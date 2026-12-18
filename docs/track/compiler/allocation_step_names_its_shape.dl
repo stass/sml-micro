@@ -1,0 +1,18 @@
+item(id: :allocation_step_names_its_shape, title: "An allocation's shape and reserved words come from Select fields that must agree with its step", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Review of M5.3c3 (deep reviewer, LOW). Select.t carries `creates` (the subject of the object
+    a boxed constructor creates) beside its ALLOC step, and Select.reserved derives the RESERVE
+    count from `creates` and the placed parts. Nothing ties `creates` to the step list or the
+    placed words to the shape's payload words: an ALLOC step without `creates` stops emission
+    as an internal error, `creates` without ALLOC emits an unused RESERVE, and a placed count
+    below the shape's payload gives a RESERVE that admission's allocation_exceeds_reservation
+    refuses (fails safe). Slots_check's shape check compares the reservation with
+    Select.reserved, so it proves Slots copied the number, not that it is right. Shape: carry
+    the subject in the ALLOC step itself (a `second` form naming the Layout.subject), drop
+    `creates`, compute the reserved words from the shape's payload words, and stop in
+    selection when the placed words differ. Also: Slots_check compares instruction kinds as
+    formatted strings ("an allocation reserving N words"); a small variant compared
+    structurally and printed only on failure would state plainly what is checked.
+  """).
+}

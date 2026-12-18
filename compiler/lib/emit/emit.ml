@@ -71,9 +71,12 @@ type item =
   | Jump_unless_zero of { slot : int; target : label }  (** [JNZ] *)
   | Place of label
 
-(* An edge out of a block: the moves that place what it passes, then
-   [target]. *)
-type edge = { target : int; moves : Slots_ir.move list }
+(* An edge out of a block: the moves that place what it passes, or the
+   field loads that read a boxed case's payload from its subject's object
+   (LDF instructions), then [target].  Both write only the target's
+   parameters, which take no word of what they read, so they run in any
+   order. *)
+type edge = { target : int; moves : Slots_ir.move list; loads : Instruction.t list }
 
 (* What the walk of one function knows and has written: [items] and
    [stubs] in reverse, the stubs' edges with their labels and the span of
@@ -86,6 +89,7 @@ type edge = { target : int; moves : Slots_ir.move list }
 type cx = {
   switch_search : switch_search;
   layout : Layout.t;
+  shapes : Layout.shapes;
   payloads : Core_ir.datatype_declaration list;
   ids : int Func_map.t;
   firsts : int Var_map.t;
@@ -173,7 +177,8 @@ let payload_types cx (constructor : Core_ir.constructor) =
 
 (* The words before a constructor's payload in its value's slots: its tag
    word, if any.  Of a boxed datatype only the null constructor, whose
-   payload has no word, has its value in slots. *)
+   payload has no word, has its value in slots; every other one's payload
+   is in its object. *)
 let tag_words cx (constructor : Core_ir.constructor) =
   match Layout.representation cx.layout constructor.datatype with
   | Enumeration | Flat { tagged = true; _ } -> 1
@@ -182,7 +187,7 @@ let tag_words cx (constructor : Core_ir.constructor) =
       if Select.is_null cx.layout constructor then 0
       else
         Internal_error.unlocated
-          "emission met a boxed constructor slot assignment refuses"
+          "emission read the slots of a boxed constructor's payload, which is in its object"
 
 (* The words of a constant as its value occupies them in slots (design 6):
    an integer's low word first, a bool as 0 or 1, a character's ordinal,
@@ -238,10 +243,18 @@ let moves cx ~at = List.iter (write_move cx ~at)
 
 (* Instructions of the SSA program *)
 
+let shape_id cx subject = Layout.shape_id cx.shapes subject
+
 (* One step of a selection (Select.step), A at the result's word; an [LI]
-   step's number is its trailing constant. *)
-let write_step cx ~at ~result ~(scratch : Slots_ir.scratch option)
+   step's number is its trailing constant, and an [ALLOC] step's shape the
+   one of the object its selection [creates]. *)
+let write_step cx ~at ~result ~(scratch : Slots_ir.scratch option) ~creates
     (step : Select.step) =
+  let shape () =
+    match creates with
+    | Some subject -> shape_id cx subject
+    | None -> Internal_error.at at "emission met a step naming the shape of no object"
+  in
   let a = result + step.word in
   let b =
     match (step.second, scratch) with
@@ -257,8 +270,8 @@ let write_step cx ~at ~result ~(scratch : Slots_ir.scratch option)
     (made step.opcode (function
       | Slot_a -> a
       | Slot_b | Immediate | Constant -> b
-      | (Delta | Function | Shape | Word_index) as operand ->
-          operand_not_given operand))
+      | Shape -> shape ()
+      | (Delta | Function | Word_index) as operand -> operand_not_given operand))
 
 let result_slot cx (instruction : Ssa_ir.instruction) =
   match instruction.defined with
@@ -266,14 +279,25 @@ let result_slot cx (instruction : Ssa_ir.instruction) =
   | _ ->
       Internal_error.at instruction.span "emission met steps with no one result"
 
-let compute cx (instruction : Ssa_ir.instruction) placements scratch =
+(* A computation: the reservation of the object it creates, if any, its
+   moves, then its steps. *)
+let compute cx (instruction : Ssa_ir.instruction)
+    (reservation : Slots_ir.reservation option) placements scratch =
   let at = instruction.span in
+  Option.iter
+    (fun ({ words; _ } : Slots_ir.reservation) ->
+      add cx ~at
+        (made Opcode_reserve (function
+          | Constant -> words
+          | (Slot_a | Slot_b | Immediate | Delta | Function | Shape | Word_index) as operand ->
+              operand_not_given operand)))
+    reservation;
   moves cx ~at placements;
   match Select.computation cx.layout instruction.computation with
   | Selected { steps = []; _ } -> ()
-  | Selected { steps; _ } ->
+  | Selected { steps; creates; _ } ->
       let result = result_slot cx instruction in
-      List.iter (write_step cx ~at ~result ~scratch) steps
+      List.iter (write_step cx ~at ~result ~scratch ~creates) steps
   | By_convention | Not_compiled _ ->
       Internal_error.at instruction.span
         "emission met a computation slot assignment places no steps for"
@@ -305,11 +329,8 @@ let call cx (instruction : Ssa_ir.instruction) ~record placements =
 let write_instruction cx (instruction : Ssa_ir.instruction)
     (slots : Slots_ir.instruction) =
   match slots with
-  | Compute { moves; scratch } -> compute cx instruction moves scratch
+  | Compute { reservation; moves; scratch } -> compute cx instruction reservation moves scratch
   | Call { record; moves; _ } -> call cx instruction ~record moves
-  | Collect _ ->
-      Internal_error.at instruction.span
-        "emission met a collection point, which slot assignment never builds"
 
 (* Edges *)
 
@@ -322,63 +343,80 @@ let jump_unless_zero cx ~at slot target =
    nothing, else a stub of its own, whose code has the origin [at] of the
    switch that branches to it. *)
 let branch_label cx ~at edge =
-  match edge.moves with
-  | [] -> Block edge.target
-  | _ :: _ ->
+  match (edge.moves, edge.loads) with
+  | [], [] -> Block edge.target
+  | _ :: _, _ | _, _ :: _ ->
       let stub = List.length cx.stubs in
       cx.stubs <- (stub, at, edge) :: cx.stubs;
       Stub stub
 
 (* [edge] written where the code goes on: its moves, then a jump unless
    its target is the block written next. *)
-let continue_along cx ~at ~label edge =
+let transfer cx ~at edge =
   moves cx ~at edge.moves;
+  List.iter (add cx ~at) edge.loads
+
+let continue_along cx ~at ~label edge =
+  transfer cx ~at edge;
   if edge.target <> label + 1 then jump cx ~at (Block edge.target)
 
-(* A constructor case's edge: a move for each word of each payload leaf
-   its target reads, from the subject's words (design 8: a constructor
-   case's parameters take no word of the subject, so the moves can run in
-   any order). *)
-let case_moves cx ~(subject : Core_ir.operand)
-    (constructor : Core_ir.constructor) fields parameters =
+(* A constructor case's edge: each word of each payload leaf its target
+   reads, into the target's parameters: a move from the subject's words,
+   or a field load (LDF) from the subject's object under the
+   constructor's shape.  A constructor case's parameters never take a
+   word of its subject, so the words can be written in any order. *)
+let case_edge_of cx ~(subject : Core_ir.operand)
+    (constructor : Core_ir.constructor) fields parameters target =
   let leaves = payload_types cx constructor in
-  let offset field =
-    tag_words cx constructor
-    + Layout.count cx.layout
-        (List.filteri (fun index _ -> index < field) leaves)
-  in
-  let source word : Slots_ir.source =
-    match subject with
-    | Var var -> Slot (first cx var + word)
-    | Constant constant -> Constant_word { constant; word }
-  in
-  let leaf_moves field parameter =
-    let from = offset field in
+  let payload_word field = Layout.count cx.layout (List.filteri (fun index _ -> index < field) leaves) in
+  let leaf_words field parameter =
     match Layout.count cx.layout [ Core_name.var_type parameter ] with
     | 0 -> []
     | width ->
         let destination = first cx parameter in
-        List.init width (fun word ->
-            {
-              Slots_ir.destination = destination + word;
-              source = source (from + word);
-            })
+        List.init width (fun word -> (destination + word, payload_word field + word))
   in
   if List.compare_lengths fields parameters <> 0 then
     Internal_error.unlocated
       "emission met a case passing other than its target's parameters";
-  List.concat (List.map2 leaf_moves fields parameters)
+  let words = List.concat (List.map2 leaf_words fields parameters) in
+  match Select.payload_source cx.layout constructor with
+  | Subject_words ->
+      let tag = tag_words cx constructor in
+      let source word : Slots_ir.source =
+        match subject with
+        | Var var -> Slot (first cx var + tag + word)
+        | Constant constant -> Constant_word { constant; word = tag + word }
+      in
+      {
+        target;
+        moves = List.map (fun (destination, word) -> { Slots_ir.destination; source = source word }) words;
+        loads = [];
+      }
+  | Fields shape ->
+      let object_slot =
+        match subject with
+        | Var var -> first cx var
+        | Constant _ -> Internal_error.unlocated "emission met a field load from a constant"
+      in
+      let id = shape_id cx shape in
+      let load (destination, word) =
+        made Opcode_ldf (function
+          | Slot_a -> destination
+          | Slot_b -> object_slot
+          | Shape -> id
+          | Word_index -> word
+          | (Immediate | Constant | Delta | Function) as operand -> operand_not_given operand)
+      in
+      { target; moves = []; loads = List.map load words }
 
 let case_edge cx ~parameters ~subject (case : Ssa_ir.case) =
   match case with
-  | Value_case { target; _ } -> { target; moves = [] }
+  | Value_case { target; _ } -> { target; moves = []; loads = [] }
   | Constructor_case { constructor; fields; target } ->
-      {
-        target;
-        moves = case_moves cx ~subject constructor fields (parameters target);
-      }
+      case_edge_of cx ~subject constructor fields (parameters target) target
 
-let default_edge target = { target; moves = [] }
+let default_edge target = { target; moves = []; loads = [] }
 
 (* Switches *)
 
@@ -397,22 +435,11 @@ let edge_or_default cx ~parameters (switch : switch) case =
       Internal_error.at switch.span
         "emission met a switch with no edge for a value"
 
-let untagged cx datatype =
-  match Layout.representation cx.layout datatype with
-  | Flat { tagged = false; _ } -> true
-  | Flat { tagged = true; _ } | Enumeration | Nullable _ | Boxed _ -> false
-
-(* A switch whose case is known: a subject of one constructor, or a
-   constant. *)
+(* A switch whose case is known (Select.Static): a subject of one
+   constructor, whose case is its first, or a constant. *)
 let known_case cx (switch : switch) =
   match switch.subject with
-  | Var var -> (
-      match Core_name.var_type var with
-      | Datatype datatype when untagged cx datatype ->
-          List.nth_opt switch.cases 0
-      | Datatype _ | Integer _ | Float _ | Bool | Char | Ref _ | Array _ | Vector _ ->
-          Internal_error.at switch.span
-            "emission met a known case of a subject of several")
+  | Var _ -> List.nth_opt switch.cases 0
   | Constant (Constructed { constructor = subject; _ }) ->
       List.find_opt
         (fun (case : Ssa_ir.case) ->
@@ -528,7 +555,7 @@ let run cx ~label ~parameters (switch : switch) tests cases ~last =
     compared;
   if last then continue_along cx ~at ~label fallen
   else begin
-    moves cx ~at fallen.moves;
+    transfer cx ~at fallen;
     jump cx ~at (Block fallen.target)
   end
 
@@ -561,17 +588,15 @@ let rec search cx ~label ~parameters (switch : switch) tests cases ~last =
     search cx ~label ~parameters switch tests upper ~last
   end
 
-(* A switch that compares: by the search over its keys, or with the
-   search off by the chain of its cases in their order. *)
-let compare_switch cx ~label ~parameters (switch : switch) ~equal ~below
-    (scratch : Slots_ir.scratch) =
-  let subject_slot =
-    match switch.subject with
-    | Var var -> first cx var
-    | Constant _ ->
-        Internal_error.at switch.span "emission met a comparison of a constant"
-  in
-  let tests = { subject_slot; scratch; equal; below } in
+let subject_slot cx (switch : switch) =
+  match switch.subject with
+  | Var var -> first cx var
+  | Constant _ ->
+      Internal_error.at switch.span "emission met a comparison of a constant"
+
+(* The tests of a switch that compares: by the search over its keys, or
+   with the search off by the chain of its cases in their order. *)
+let compare_cases cx ~label ~parameters (switch : switch) tests =
   match cx.switch_search with
   | Compare_chain ->
       run cx ~label ~parameters switch tests switch.cases ~last:true
@@ -583,16 +608,55 @@ let compare_switch cx ~label ~parameters (switch : switch) ~equal ~below
       in
       search cx ~label ~parameters switch tests sorted ~last:true
 
+let compare_switch cx ~label ~parameters (switch : switch) ~equal ~below
+    (scratch : Slots_ir.scratch) =
+  compare_cases cx ~label ~parameters switch
+    { subject_slot = subject_slot cx switch; scratch; equal; below }
+
+(* A switch that reads its subject's tag: with [null], a branch on the
+   subject's slot first, null taking the null constructor's case (or the
+   default) and any other reference going on to the tag; then TAG into
+   the first scratch word, compared as an unsigned word with each other
+   case's constructor number loaded into the second.  The cases compared
+   keep the switch's subject, from whose object their edges load. *)
+let tag_switch cx ~label ~parameters (switch : switch) ~null
+    (scratch : Slots_ir.scratch) =
+  let at = switch.span in
+  let subject = subject_slot cx switch in
+  let is_null_case case = not (nonzero cx case) in
+  if null then begin
+    let null_edge =
+      edge_or_default cx ~parameters switch (List.find_opt is_null_case switch.cases)
+    in
+    let tagged = Upper cx.uppers in
+    cx.uppers <- cx.uppers + 1;
+    jump_unless_zero cx ~at subject tagged;
+    transfer cx ~at null_edge;
+    jump cx ~at (Block null_edge.target);
+    put cx ~at (Place tagged)
+  end;
+  let tag = scratch.first in
+  add cx ~at (slot_pair Opcode_tag tag subject);
+  compare_cases cx ~label ~parameters
+    { switch with cases = List.filter (fun case -> not (is_null_case case)) switch.cases }
+    {
+      subject_slot = tag;
+      scratch = { first = tag + 1; words = 1 };
+      equal = Opcode_eq;
+      below = Opcode_ltu;
+    }
+
 let write_switch cx ~label ~parameters (switch : switch)
     (scratch : Slots_ir.scratch option) =
-  match (Select.switch cx.layout switch.subject switch.cases, scratch) with
+  match (Select.switch cx.layout switch.subject, scratch) with
   | Static, _ ->
       continue_along cx ~at:switch.span ~label
         (edge_or_default cx ~parameters switch (known_case cx switch))
   | Branch, _ -> branch_switch cx ~label ~parameters switch
   | Compare { equal; below }, Some scratch ->
       compare_switch cx ~label ~parameters switch ~equal ~below scratch
-  | Compare _, None ->
+  | Tag { null }, Some scratch -> tag_switch cx ~label ~parameters switch ~null scratch
+  | (Compare _ | Tag _), None ->
       Internal_error.at switch.span
         "emission met a comparison with no scratch words"
   | Unswitched _, _ ->
@@ -609,7 +673,7 @@ let terminator cx ~label ~parameters (block : Ssa_ir.block)
   let at = block.span in
   match (block.terminator, slots) with
   | Jump { target; _ }, Jump { moves } ->
-      continue_along cx ~at ~label { target; moves }
+      continue_along cx ~at ~label { target; moves; loads = [] }
   | Switch { subject; cases; default }, Switch { scratch } ->
       write_switch cx ~label ~parameters
         { subject; cases; default; span = at }
@@ -745,7 +809,7 @@ let rec zip what ~span visit xs ys =
   | [], _ :: _ | _ :: _, [] ->
       Internal_error.at span ("emission met slots of another count of " ^ what)
 
-let emit_function ~search ~layout ~payloads ~ids (func : Ssa_ir.func)
+let emit_function ~search ~layout ~shapes ~payloads ~ids (func : Ssa_ir.func)
     (slots : Slots_ir.func) =
   let span = Core_name.func_span func.name in
   let firsts =
@@ -764,6 +828,7 @@ let emit_function ~search ~layout ~payloads ~ids (func : Ssa_ir.func)
     {
       switch_search = search;
       layout;
+      shapes;
       payloads;
       ids;
       firsts;
@@ -784,13 +849,13 @@ let emit_function ~search ~layout ~payloads ~ids (func : Ssa_ir.func)
   List.iter
     (fun (stub, at, edge) ->
       put cx ~at (Place (Stub stub));
-      moves cx ~at edge.moves;
+      transfer cx ~at edge;
       jump cx ~at (Block edge.target))
     (List.rev cx.stubs);
   let units, origins = code span (List.rev cx.items) in
   { code = { Code_sections.code = units; last_slot = slots.frame - 1 }; origins }
 
-let program search layout checked =
+let program search layout shapes checked =
   let ssa = Slots_check.program checked in
   let slots = Slots_check.slots checked in
   let ids =
@@ -805,7 +870,7 @@ let program search layout checked =
     | [], [] -> Ok (List.rev emitted)
     | (func : Ssa_ir.func) :: functions, func_slots :: slot_functions -> (
         match
-          emit_function ~search ~layout ~payloads:ssa.datatypes ~ids func
+          emit_function ~search ~layout ~shapes ~payloads:ssa.datatypes ~ids func
             func_slots
         with
         | emitted_function ->

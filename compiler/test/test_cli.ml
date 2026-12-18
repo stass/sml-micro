@@ -186,11 +186,9 @@ let refusals =
       which generalizes");
     ("entry", "fun f () = 1\n", "the entry main names no value");
     ("not compiled yet",
-     "datatype l = N | C of int * l\n\
-      fun len (x : l) = case x of N => 0 | C (_, t) => 1 + len t\n\
-      fun f (n : int) = len (C (n, N))\nfun main () = f 2\n",
-     "p.sml:3:24: constructing a value of the boxed datatype declared at \
-      p.sml:1:1 is not compiled yet");
+     "datatype l = N | M | C of int * l\nfun g (x : l) = 1\nfun main () = g N + g M\n",
+     "p.sml:3:21: a constant of the boxed datatype declared at p.sml:1:1 is not \
+      compiled yet");
     ("frame limit", wide_text, "f.1 needs more than the 256 slots a frame holds");
     ("branch limit", far_branch_text,
      "p.sml:1:5: f.1 is too large: a branch of its code reaches past the \

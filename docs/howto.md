@@ -595,15 +595,15 @@ M0 in progress (repo + skeletons). Today:
   writes `_build/_tests` there; run via dune w/ `--build-dir`.
   Slot assignment (same lib; M4.5c): `Slots_ir` (type-only, mirrors the
   SSA program by position: per func frame size, `values` = first slot of
-  each value of >= 1 word, per instruction `Compute {moves; scratch}` /
-  `Collect {roots}`
-  (boxed `Construct` other than null = collection point,
-  `Slots.collection_point`) /
+  each value of >= 1 word, per instruction `Compute {reservation;
+  moves; scratch}` (`reservation` = RESERVE of an allocation's payload +
+  header words before its moves, w/ the root map live on entry; from
+  `Select.reserved`) /
   `Call {record; moves; roots}`, per terminator the moves of a jump /
   return span / tail-call span, `Switch {scratch}`), `Slots.program` (Layout + `Ssa_check.t`
   -> slots or `refusal` {func; reason}: `Frame_full` (first slot past 256
-  stops it: bounded search) or `Not_compiled` (boxed construction / boxed
-  switch, w/ span; one exception `Refused`, caught in `program`),
+  stops it: bounded search) or `Not_compiled` (a boxed constant other
+  than null, w/ span; one exception `Refused`, caught in `program`),
   `Slots.describe`; `Slots.written_width` = words a two-address op writes
   (a 64-bit compare or 64-bit fit writes a pair; takes a
   `Select.selection`); 12-word call
@@ -619,7 +619,7 @@ M0 in progress (repo + skeletons). Today:
   the temporary is sought only when a cycle needs one.
   `Select` (same lib) = the one instruction selection, shared w/ emission:
   `Select.computation` -> `Selected t` / `By_convention` (call) /
-  `Not_compiled` (boxed). `t.parts` = operands placed one after another
+  `Not_compiled` (boxed constant). `t.parts` = operands placed one after another
   at the result (`Select.first` = shareable first part, `Select.placed` =
   their words), the `scratch` constants, and steps whose B comes from
   the opcode's role in generated `Isa` (`Value` slot, `Scratch` offset,
@@ -629,25 +629,31 @@ M0 in progress (repo + skeletons). Today:
   design 9 sequences (`fit` by source signedness, 64-bit fit places the
   pair, widening `MOV`+`SAR 31` or `LI 0` on word 1). Flat / enum /
   nullable `Construct`, and a boxed datatype's null constructor (`[]`,
-  `Leaf`: the null word, no Collect) = parts only (tag = u32 constant of
-  the constructor's number, payload, u32 zero fill). `Select.switch`
-  (by the subject's type + representation + the switch's cases) =
+  `Leaf`: the null word) = parts only (tag = u32 constant of
+  the constructor's number, payload, u32 zero fill). Boxed constructor w/
+  payload = payload parts at the result + one `ALLOC` step (B = A =
+  `Result_word 0`), `t.creates` = its shape's `Layout.subject` (emission
+  maps it to an ID via `Layout.shapes`, passed to `Emit.program`); a
+  nullary one after null = image singleton = `Boxed_constant`.
+  `Select.switch` (subject's type + representation only) =
   `Compare` (one scratch run: scalar, enum word, flat tag word), `Branch`
-  (bool, nullable, boxed w/ null + one other constructor when no case
-  passes a payload leaf of the non-null one), `Static`, `Unswitched`
-  (other boxed: tag read or field loads not compiled). Constants = `Compute` moves w/ `Constant_word`
+  (bool, nullable, boxed w/ null + one other), `Static` (one
+  constructor), `Tag` (boxed w/ more: JNZ on null first if any, `TAG`
+  into scratch word 0, keys in word 1), `Unswitched` (boxed constant
+  subject). `Select.payload_source` = where a case's payload comes from:
+  subject words (moves) or `Fields` (LDF per word, emission's
+  `case_edge_of`). Constants = `Compute` moves w/ `Constant_word`
   sources, checked by `Slots_check.compute_placement` like a call's
   window.
   Tests: `test/test_slots.ml` (listings, move + frame counts, each
   invariant broken once, generator both self-call modes, refusal at 257
-  slots, boxed refusals). Generator programs w/ a boxed construction or
-  switch or a boxed constant are refused + skipped; the rest (flat +
-  enum constructors, > 500 counted) go through `Slots_check`. Boxed
-  allocation refused (`Select.constant_not_compiled` guards every constant
-  word `Slots.sources` places and, through `Select.switch`, every constant
-  switch subject; only null passes) -> the only references
-  are nullable ones holding null: the root-map test passes a list's `N`
-  (tracker `construct_and_tag_slots`).
+  slots, reservations, boxed constant refusals). Generator programs w/ a
+  boxed constant are refused + skipped; the rest go through
+  `Slots_check`. `Select.constant_not_compiled` guards every constant
+  word `Slots.sources` places and, through `Select.switch`, every
+  constant switch subject; only null passes (plan M5.3c6). Differential
+  written programs: lists, a tree, boxed w/o null; a seeded LDF word
+  index must be caught (`field_seed_caught`).
   Constant-operand counting tests (loads, copies, scratch words) +
   forbidden samples for loads; the 256 sample is `x - i` (each value +
   one scratch word). `test/test_select.ml` = Select's hand table (every

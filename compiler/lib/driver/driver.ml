@@ -132,8 +132,8 @@ let assigned layout checked =
   | Ok slots -> validated_slots layout checked slots
   | Error refusal -> refuse (Slots.describe refusal)
 
-let emitted search layout assigned =
-  match Emit.program search layout assigned with
+let emitted search layout shapes assigned =
+  match Emit.program search layout shapes assigned with
   | Ok functions -> functions
   | Error refusal -> refuse (Emit.describe refusal)
 
@@ -173,7 +173,7 @@ let compiled search ~path text =
   let checked, shapes = lowered mono in
   let decided = decided names checked in
   let assigned = assigned layout (ssa decided) in
-  let functions = emitted search layout assigned in
+  let functions = emitted search layout shapes assigned in
   {
     assigned;
     functions;

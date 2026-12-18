@@ -2,7 +2,7 @@
     "Call and return"; design 6, "Collection points and root maps"): for
     each function of a validated SSA program, the first slot of each value,
     the frame size, the moves of each edge, call, return and tail call, and
-    the root map of each collection point and call continuation.
+    the root map of each reservation and call continuation.
 
     It mirrors the SSA program it was assigned for: its functions, blocks
     and instructions are those of the SSA program, in the same order, so
@@ -27,18 +27,21 @@ type move = { destination : int; source : source }
     and are never a root. *)
 type scratch = { first : int; words : int }
 
+(** Room reserved before an allocation: [words] words, its object's
+    payload and header, reserved by a collection point whose [roots] are
+    the reference slots live on entry to it, ascending. *)
+type reservation = { words : int; roots : int list }
+
 (** An instruction of the SSA program: its results are in their values'
     slots (a call's in its window). *)
 type instruction =
-  | Compute of { moves : move list; scratch : scratch option }
-      (** neither a collection point nor a call: [moves], in the order
-          they run, place its selection's parts at its result's place (the
+  | Compute of { reservation : reservation option; moves : move list; scratch : scratch option }
+      (** not a call: the [reservation] of the object it creates, if any,
+          then [moves], in the order they run, which
+          place its selection's parts at its result's place (the
           two-address copy, or the load of a constant; a constructor's
-          tag, payload and zero words) and load
-          its scratch constants, in Select's order, into [scratch] *)
-  | Collect of { roots : int list }
-      (** a collection point (an allocation): [roots] is the reference
-          slots live on entry to it, ascending *)
+          tag, payload and zero words) and load its scratch constants, in
+          Select's order, into [scratch] *)
   | Call of { record : int; moves : move list; roots : int list }
       (** a direct call whose frame record is in slot [record]: [moves],
           in the order they run, place its argument words in the slots
@@ -52,9 +55,12 @@ type terminator =
           target's live parameters' slots *)
   | Switch of { scratch : scratch option }
       (** no move: a constructor case's target reads the payload leaves
-          it takes from the subject into its parameters' slots; a switch
-          that compares (Select.Compare) loads each case's constant into
-          [scratch] *)
+          it takes into its parameters' slots, from the subject's words
+          or, for a boxed constructor other than null, by field loads from
+          the subject's object; a switch that compares (Select.Compare) loads
+          each case's constant into [scratch], and one that reads a tag
+          (Select.Tag) reads it into [scratch]'s first word and each key
+          into its second *)
   | Return of { first : int; words : int; moves : move list }
       (** [moves] gather the result words in [words] slots from [first],
           which the return then moves to slot 0 *)

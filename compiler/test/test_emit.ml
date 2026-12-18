@@ -19,12 +19,12 @@ let parse_exn text =
 
 (* The checked slots of a checked SSA program, or the stage that refused
    it. *)
-let slotted layout checked =
+let slotted layout shapes checked =
   match Slots.program layout checked with
   | Error refusal -> Error (Slots.describe refusal)
   | Ok slots -> (
       match Slots_check.check layout checked slots with
-      | Ok checked -> Ok (layout, checked)
+      | Ok checked -> Ok (layout, shapes, checked)
       | Error failure ->
           Error ("Slots_check: " ^ Slots_check.invariant_name failure.invariant))
 
@@ -35,7 +35,7 @@ let assigned ?basis self program =
   | Ok closed -> (
       match Ssa_pipeline.compiled self closed with
       | Error message -> Error message
-      | Ok (layout, checked) -> slotted layout checked)
+      | Ok (layout, shapes, checked) -> slotted layout shapes checked)
 
 let assigned_exn ?basis ?(self = Ssa_build.Jump_to_entry) text =
   match assigned ?basis self (parse_exn text) with
@@ -46,8 +46,8 @@ let assigned_exn ?basis ?(self = Ssa_build.Jump_to_entry) text =
 let codes functions = List.map (fun (func : Emit.func) -> func.code) functions
 
 let emitted_exn ?basis ?self ?(search = Emit.Search_tree) text =
-  let layout, checked = assigned_exn ?basis ?self text in
-  match Emit.program search layout checked with
+  let layout, shapes, checked = assigned_exn ?basis ?self text in
+  match Emit.program search layout shapes checked with
   | Ok functions -> (checked, codes functions)
   | Error refusal -> Alcotest.fail (Emit.describe refusal)
 
@@ -835,10 +835,13 @@ let named_fault () =
     | Error failure -> Alcotest.fail (Ssa_check.invariant_name failure.invariant)
   in
   let emitted =
-    match slotted layout checked with
+    let shapes =
+      Result.get_ok (Layout.shapes layout { datatypes = []; functions = []; entries = [] })
+    in
+    match slotted layout shapes checked with
     | Error message -> Alcotest.fail message
-    | Ok (layout, checked) -> (
-        match Emit.program Search_tree layout checked with
+    | Ok (layout, shapes, checked) -> (
+        match Emit.program Search_tree layout shapes checked with
         | Ok functions -> (checked, codes functions)
         | Error refusal -> Alcotest.fail (Emit.describe refusal))
   in
@@ -855,8 +858,8 @@ let reason_name (reason : Emit.reason) =
 
 (* [layout, checked] refused for [expected], with the diagnostic
    [diagnostic]. *)
-let check_refused expected diagnostic (layout, checked) =
-  match Emit.program Search_tree layout checked with
+let check_refused expected diagnostic (layout, shapes, checked) =
+  match Emit.program Search_tree layout shapes checked with
   | Error refusal ->
       Alcotest.(check string) "reason" (reason_name expected)
         (reason_name refusal.reason);
@@ -943,8 +946,11 @@ let emits_and_decodes self (generated : Program_gen.t) =
   | Error message when String.starts_with ~prefix:"Slots_check" message ->
       QCheck2.Test.fail_report message
   | Error _ -> true
-  | Ok (layout, checked) -> (
-      match (Emit.program Search_tree layout checked, Emit.program Search_tree layout checked) with
+  | Ok (layout, shapes, checked) -> (
+      match
+        ( Emit.program Search_tree layout shapes checked,
+          Emit.program Search_tree layout shapes checked )
+      with
       | Error refusal, _ | _, Error refusal ->
           QCheck2.Test.fail_report (Emit.describe refusal)
       | Ok functions, Ok again -> (
@@ -983,9 +989,9 @@ let emits_and_decodes self (generated : Program_gen.t) =
 (* The listing's check that every instruction has an origin bites: with
    the last origin of sum.1 dropped, the listing is an internal error. *)
 let listing_needs_every_origin () =
-  let layout, checked = assigned_exn loop_text in
+  let layout, shapes, checked = assigned_exn loop_text in
   let functions =
-    match Emit.program Search_tree layout checked with
+    match Emit.program Search_tree layout shapes checked with
     | Ok functions -> functions
     | Error refusal -> Alcotest.fail (Emit.describe refusal)
   in

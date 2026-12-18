@@ -35,12 +35,13 @@ let instruction names firsts buffer
   let defined = String.concat ", " (List.map (value firsts) instruction.defined) in
   let computation = Core_print.computation names instruction.computation in
   match slots with
-  | Compute { moves; scratch } ->
+  | Compute { reservation; moves; scratch } ->
+      Option.iter
+        (fun ({ words; roots } : Slots_ir.reservation) ->
+          Printf.bprintf buffer "    reserve %d roots %s\n" words (slot_set roots))
+        reservation;
       List.iter (move names buffer) moves;
       Printf.bprintf buffer "    let %s = %s%s\n" defined computation (scratch_text scratch)
-  | Collect { roots } ->
-      Printf.bprintf buffer "    let %s = %s roots %s\n" defined computation
-        (slot_set roots)
   | Call { record; moves; roots } ->
       List.iter (move names buffer) moves;
       Printf.bprintf buffer "    let %s = %s record %d roots %s\n" defined

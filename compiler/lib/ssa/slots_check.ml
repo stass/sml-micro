@@ -287,8 +287,7 @@ let all_moves fx =
   iter_instructions fx (fun _ _ _ (instruction : Slots_ir.instruction) ->
       match instruction with
       | Call { moves = instruction_moves; _ } | Compute { moves = instruction_moves; _ } ->
-          moves := instruction_moves @ !moves
-      | Collect _ -> ());
+          moves := instruction_moves @ !moves);
   iter_terminators fx (fun _ _ (terminator : Slots_ir.terminator) ->
       match terminator with
       | Jump { moves = jump_moves }
@@ -306,7 +305,7 @@ let all_scratch fx =
       match instruction with
       | Compute { scratch = Some scratch; _ } ->
           found := (Printf.sprintf "instruction %d of block %d" index label, scratch) :: !found
-      | Compute { scratch = None; _ } | Collect _ | Call _ -> ());
+      | Compute { scratch = None; _ } | Call _ -> ());
   iter_terminators fx (fun label _ (terminator : Slots_ir.terminator) ->
       match terminator with
       | Switch { scratch = Some scratch } ->
@@ -328,19 +327,23 @@ let call_parts (computation : Core_ir.computation) =
 
 (* Shape *)
 
+(* An allocation's kind names the words it reserves, so a reservation
+   missing, extra or of other words breaks the shape. *)
+let allocation_kind words = Printf.sprintf "an allocation reserving %d words" words
+
 let instruction_kind layout (instruction : Ssa_ir.instruction) =
-  match instruction.computation with
-  | Call _ -> "a call"
-  | Operation _ | Integer_operation _ | Convert _ | Construct _ | Fault _
-  | Match _ | Decide _ ->
-      if Slots.collection_point layout instruction.computation then
-        "a collection point"
-      else "a computation"
+  match Select.computation layout instruction.computation with
+  | By_convention -> "a call"
+  | Selected selection -> (
+      match Select.reserved selection with
+      | Some words -> allocation_kind words
+      | None -> "a computation")
+  | Not_compiled _ -> "a computation"
 
 let assigned_kind (instruction : Slots_ir.instruction) =
   match instruction with
-  | Compute _ -> "a computation"
-  | Collect _ -> "a collection point"
+  | Compute { reservation = Some { words; _ }; _ } -> allocation_kind words
+  | Compute { reservation = None; _ } -> "a computation"
   | Call _ -> "a call"
 
 let terminator_kind (terminator : Ssa_ir.terminator) =
@@ -370,10 +373,10 @@ let refuse_not_compiled fx label (block : Ssa_ir.block) =
       | Selected _ | By_convention -> ())
     block.instructions;
   match block.terminator with
-  | Switch { subject; cases; _ } -> (
-      match Select.switch fx.layout subject cases with
+  | Switch { subject; _ } -> (
+      match Select.switch fx.layout subject with
       | Unswitched _ -> failf fx Shape "the switch of block %d is one selection does not compile" label
-      | Static | Branch | Compare _ -> ())
+      | Static | Branch | Compare _ | Tag _ -> ())
   | Jump _ | Return _ | Tail_call _ | Fault _ -> ()
 
 let shape_of_block fx label (block : Ssa_ir.block) =
@@ -459,7 +462,7 @@ let frame_bound fx (values : Slots_ir.value list) =
               (Layout.count fx.layout (List.map Core_name.var_type instruction.defined))
           in
           in_frame fx "a call's record and window" record (1 + window)
-      | (Call _ | Compute _ | Collect _), _ -> ());
+      | (Call _ | Compute _), _ -> ());
   iter_terminators fx (fun _ _ (terminator : Slots_ir.terminator) ->
       match terminator with
       | Return { first; words; _ } | Tail_call { first; words; _ } ->
@@ -551,7 +554,7 @@ let no_clobber fx =
                     (Var_set.union across
                        (Var_set.of_list (vars (operands instruction.computation)))))
                  instruction.defined)
-      | Collect _ | Call _ -> ());
+      | Call _ -> ());
   iter_terminators fx (fun label (block : Ssa_ir.block) (slots : Slots_ir.terminator) ->
       match slots with
       | Switch { scratch } ->
@@ -621,7 +624,7 @@ let call_window fx =
   iter_instructions fx
     (fun label index (instruction : Ssa_ir.instruction) (slots : Slots_ir.instruction) ->
       match slots with
-      | Compute _ | Collect _ -> ()
+      | Compute _ -> ()
       | Call { record; _ } ->
           let across =
             Var_set.diff fx.before.(label).(index + 1)
@@ -741,8 +744,8 @@ let simultaneous fx =
             ~preserve:(set_words fx across)
             ~wanted:(wanted_from fx (record + 1) arguments)
             moves
-      | Compute { moves; scratch }, None -> compute_placement fx label index instruction moves scratch
-      | (Call _ | Compute _ | Collect _), _ -> ());
+      | Compute { moves; scratch; _ }, None -> compute_placement fx label index instruction moves scratch
+      | (Call _ | Compute _), _ -> ());
   iter_terminators fx (fun label (block : Ssa_ir.block) (slots : Slots_ir.terminator) ->
       match (block.terminator, slots) with
       | Jump { target; arguments }, Jump { moves } ->
@@ -755,11 +758,11 @@ let simultaneous fx =
           span fx label "the return" operands first words moves
       | Tail_call { arguments; _ }, Tail_call { first; words; moves } ->
           span fx label "the tail call" arguments first words moves
-      | Switch { subject; cases; _ }, Switch { scratch } ->
+      | Switch { subject; _ }, Switch { scratch } ->
           scratch_count fx
             (Printf.sprintf "the switch of block %d" label)
             scratch
-            (Select.switch_words (Select.switch fx.layout subject cases))
+            (Select.switch_words (Select.switch fx.layout subject))
       | ( (Jump _ | Switch _ | Return _ | Tail_call _ | Fault _),
           (Jump _ | Switch _ | Return _ | Tail_call _ | Fault) ) ->
           ())
@@ -792,8 +795,8 @@ let same_map fx what expected found =
 let root_maps fx =
   iter_instructions fx (fun label index _ (slots : Slots_ir.instruction) ->
       match slots with
-      | Compute _ -> ()
-      | Collect { roots } ->
+      | Compute { reservation = None; _ } -> ()
+      | Compute { reservation = Some { roots; _ }; _ } ->
           same_map fx
             (Printf.sprintf "instruction %d of block %d" index label)
             (reference_slots fx fx.before.(label).(index))

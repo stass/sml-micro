@@ -108,15 +108,19 @@ let selection_text (selection : Select.selection) =
               (Layout.count layout [ Select.operand_leaf (Constant constant) ]))
           t.scratch
       in
+      let reserved =
+        match Select.reserved t with
+        | Some words -> [ Printf.sprintf "reserve %d" words ]
+        | None -> []
+      in
       String.concat " / "
-        [
-          String.concat " " parts;
-          String.concat " " scratch;
-          String.concat ", " (List.map step_text t.steps);
-        ]
+        ([
+           String.concat " " parts;
+           String.concat " " scratch;
+           String.concat ", " (List.map step_text t.steps);
+         ]
+        @ reserved)
   | By_convention -> "by convention"
-  | Not_compiled (Boxed_construction _) -> "boxed construction"
-  | Not_compiled (Boxed_switch _) -> "boxed switch"
   | Not_compiled (Boxed_constant _) -> "boxed constant"
 
 let check_rows name rows =
@@ -231,11 +235,13 @@ let constructions () =
       (construct large 0 [ var "x" (Integer I64) ], "0:1 x:2 /  / ");
       (construct large 1 [], "1:1 0:1 0:1 /  / ");
       (construct wrap 0 [ var "x" (Integer I32); var "b" Bool ], "x:1 b:1 /  / ");
-      (construct list 1 [ var "x" (Integer I32); var "t" (Datatype list_type) ], "boxed construction");
+      (construct list 1 [ var "x" (Integer I32); var "t" (Datatype list_type) ], "x:1 t:1 /  / ALLOC r0 / reserve 3");
+      (construct lexeme 2 [ var "a" (Integer I32); var "b" (Integer I32); var "c" (Integer I32); var "d" (Integer I32) ], "a:1 b:1 c:1 d:1 /  / ALLOC r0 / reserve 5");
+      (construct big 0 [ var "a" (Integer I32); var "b" (Integer I32); var "c" (Integer I32); var "d" (Integer I32) ], "a:1 b:1 c:1 d:1 /  / ALLOC r0 / reserve 5");
       (construct list 0 [], "0:1 /  / ");
       (construct list_option 1 [ var "t" (Datatype list_type) ], "1:1 t:1 /  / ");
       (construct lexeme 0 [], "0:1 /  / ");
-      (construct lexeme 1 [], "boxed construction");
+      (construct lexeme 1 [], "boxed constant");
     ];
   let constructed (declaration : Core_ir.datatype_declaration) index payload : Core_ir.constant =
     Constructed { constructor = { datatype = declaration.declared; index }; payload }
@@ -392,9 +398,10 @@ let float_conversions () =
     @ rounded ~from:(Float F32) ~into:(Integer I64) "F2L"
     @ rounded ~from:(Float F64) ~into:(Integer I64) "D2L")
 
-(* Switches compare by the subject's representation; a datatype with a
-   null constructor and one other branches, unless a case reads a boxed
-   payload. *)
+(* Switches decide by the subject's representation alone; a datatype with
+   a null constructor and one other branches, and a boxed one with more
+   reads its object's tag.  A boxed case other than null loads its
+   payload from fields, every other from the subject's words. *)
 
 let switch_text (switch : Select.switch) =
   match switch with
@@ -403,7 +410,10 @@ let switch_text (switch : Select.switch) =
   | Compare { equal; below } ->
       Printf.sprintf "%s %s, %d scratch" (Isa.opcode_info equal).mnemonic
         (Isa.opcode_info below).mnemonic (Select.switch_words switch)
-  | Unswitched _ -> "boxed switch"
+  | Tag { null } ->
+      Printf.sprintf "tag%s, %d scratch" (if null then " after null" else "")
+        (Select.switch_words switch)
+  | Unswitched _ -> "boxed constant"
 
 let case (declaration : Core_ir.datatype_declaration) index fields : Ssa_ir.case =
   Constructor_case { constructor = { datatype = declaration.declared; index }; fields; target = 1 }
@@ -411,7 +421,22 @@ let case (declaration : Core_ir.datatype_declaration) index fields : Ssa_ir.case
 let switches () =
   List.iter
     (fun (subject, cases, expected) ->
-      Alcotest.(check string) "switch" expected (switch_text (Select.switch layout subject cases)))
+      Alcotest.(check string) "switch" expected (switch_text (Select.switch layout subject));
+      List.iter
+        (fun (case : Ssa_ir.case) ->
+          match case with
+          | Constructor_case { constructor; _ } ->
+              Alcotest.(check string) "payload source"
+                (if Select.is_null layout constructor then "subject"
+                 else
+                   match Layout.representation layout constructor.datatype with
+                   | Boxed _ -> "fields"
+                   | Enumeration | Nullable _ | Flat _ -> "subject")
+                (match Select.payload_source layout constructor with
+                | Subject_words -> "subject"
+                | Fields _ -> "fields")
+          | Value_case _ -> ())
+        cases)
     (List.map
        (fun (subject, expected) -> (subject, [], expected))
        [
@@ -429,12 +454,15 @@ let switches () =
       (var "s" (Datatype maybe.declared), "branch");
       (var "s" (Datatype list_option.declared), "EQ LTU, 1 scratch");
       (var "s" (Datatype list_type), "branch");
-      (var "s" (Datatype lexeme.declared), "boxed switch");
+      (var "s" (Datatype lexeme.declared), "tag after null, 2 scratch");
+      (var "s" (Datatype big.declared), "static");
       (integer I32 1, "static");
     ]
     @ [
         (var "s" (Datatype list_type), [ case list 0 []; case list 1 [] ], "branch");
-        (var "s" (Datatype list_type), [ case list 0 []; case list 1 [ 1 ] ], "boxed switch");
+        (var "s" (Datatype list_type), [ case list 0 []; case list 1 [ 1 ] ], "branch");
+        (var "s" (Datatype lexeme.declared), [ case lexeme 0 []; case lexeme 2 [ 1 ] ], "tag after null, 2 scratch");
+        (var "s" (Datatype maybe.declared), [ case maybe 0 []; case maybe 1 [ 0 ] ], "branch");
         (var "s" (Datatype maybe.declared), [ case maybe 1 [ 0 ] ], "branch");
       ])
 

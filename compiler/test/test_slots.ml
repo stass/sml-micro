@@ -22,7 +22,7 @@ let compiled_exn text =
   | Error message -> Alcotest.fail message
   | Ok closed -> (
       match compiled Ssa_build.Jump_to_entry closed with
-      | Ok pair -> pair
+      | Ok (layout, _, checked) -> (layout, checked)
       | Error message -> Alcotest.fail message)
 
 let describe_failure (failure : Slots_check.failure) =
@@ -64,7 +64,7 @@ let moves_of_block (block : Slots_ir.block) =
       (fun (instruction : Slots_ir.instruction) ->
         match instruction with
         | Call { moves; _ } -> moves
-        | Compute _ | Collect _ -> [])
+        | Compute _ -> [])
       block.instructions
   in
   let terminator_moves =
@@ -87,7 +87,7 @@ let compute_moves (func : Slots_ir.func) =
         (fun (instruction : Slots_ir.instruction) ->
           match instruction with
           | Compute { moves; _ } -> moves
-          | Collect _ | Call _ -> [])
+          | Call _ -> [])
         block.instructions)
     func.blocks
 
@@ -111,7 +111,7 @@ let scratch_words (func : Slots_ir.func) =
           (fun total (instruction : Slots_ir.instruction) ->
             match instruction with
             | Compute { scratch; _ } -> total + words scratch
-            | Collect _ | Call _ -> total)
+            | Call _ -> total)
           total block.instructions
       in
       match block.terminator with
@@ -424,7 +424,7 @@ let root_maps () =
         List.filter_map
           (fun (instruction : Slots_ir.instruction) ->
             match instruction with
-            | Compute _ | Collect _ -> None
+            | Compute _ -> None
             | Call { roots; _ } -> Some roots)
           block.instructions)
       g.blocks
@@ -437,30 +437,48 @@ let list_text =
   "datatype l = N | C of int * l\n\
    fun len (x : l) = case x of N => 0 | C (_, t) => 1 + len t\n\
    fun f (n : int) = let val y = C (n, N) val z = C (n, y) in len z + len y end\n\
-   fun main () = f 2\n"
+   fun main () = f 2 + f 3\n"
 
-(* A boxed datatype's constructor allocates, and a switch on one reads
-   its object's tag: neither instruction is in spec/isa, so slot
-   assignment refuses the first it meets, by name, as a diagnostic. *)
+(* Each cons cell of f reserves its payload and header words, a
+   collection point whose root map is the references live on entry: none
+   at y's, y's slot at z's, since y is live across z's allocation. *)
+let reservations () =
+  let _, _, slots = assigned_exn list_text in
+  let f = function_named slots "f" in
+  let first name =
+    match
+      List.find_opt
+        (fun (value : Slots_ir.value) ->
+          String.starts_with ~prefix:(name ^ ".") (Core_name.var_text value.var))
+        f.values
+    with
+    | Some value -> value.first
+    | None -> Alcotest.fail ("no value " ^ name)
+  in
+  let found =
+    List.concat_map
+      (fun (block : Slots_ir.block) ->
+        List.filter_map
+          (fun (instruction : Slots_ir.instruction) ->
+            match instruction with
+            | Compute { reservation = Some { words; roots }; _ } -> Some (words, roots)
+            | Compute { reservation = None; _ } | Call _ -> None)
+          block.instructions)
+      f.blocks
+  in
+  let cell = Image.object_header_words + 2 in
+  Alcotest.(check (list (pair int (list int))))
+    "reservations of f"
+    [ (cell, []); (cell, [ first "y" ]) ]
+    found
+
+(* What selection does not compile, slot assignment refuses at the first
+   place it meets, by name, as a diagnostic. *)
 let refused_text text expected () =
   let layout, checked = compiled_exn text in
   match Slots.program layout checked with
   | Ok _ -> Alcotest.fail "a boxed datatype is assigned slots"
   | Error refusal -> Alcotest.(check string) "diagnostic" expected (Slots.describe refusal)
-
-let boxed_construction =
-  refused_text list_text
-    "test.sml:3:31: constructing a value of the boxed datatype declared at \
-     test.sml:1:1 is not compiled yet"
-
-let boxed_switch =
-  refused_text
-    "datatype l = N | C of int * l\n\
-     fun len (x : l) = case x of N => 0 | C (_, t) => 1 + len t\n\
-     fun f (x : l option) = case x of NONE => 0 | SOME y => len y\n\
-     fun main () = f NONE\n"
-    "test.sml:2:19: a case on the boxed datatype declared at test.sml:1:1 is not \
-     compiled yet"
 
 (* N is null, but M, the second nullary constructor, is an image
    singleton: a constant no instruction loads yet. *)
@@ -556,10 +574,10 @@ let jump_swap_text =
 let change_subtraction change =
   map_instructions (fun (instruction : Slots_ir.instruction) ->
       match instruction with
-      | Compute { moves; scratch = Some scratch } ->
+      | Compute { reservation; moves; scratch = Some scratch } ->
           let moves, scratch = change moves scratch in
-          Compute { moves; scratch = Some scratch }
-      | Compute { scratch = None; _ } | Collect _ | Call _ -> instruction)
+          Compute { reservation; moves; scratch = Some scratch }
+      | Compute { scratch = None; _ } | Call _ -> instruction)
 
 let is_load (move : Slots_ir.move) =
   match move.source with Constant_word _ -> true | Slot _ -> false
@@ -650,7 +668,7 @@ let forbidden =
           | Call call ->
               Call
                 { call with moves = { destination = 0; source = Slot 2 } :: call.moves }
-          | Compute _ | Collect _ -> instruction) );
+          | Compute _ -> instruction) );
     ( "a value live across a call at its record slot",
       Call_window,
       in_place_text,
@@ -658,7 +676,33 @@ let forbidden =
       map_instructions (fun (instruction : Slots_ir.instruction) ->
           match instruction with
           | Call call -> Call { call with record = 0 }
-          | Compute _ | Collect _ -> instruction) );
+          | Compute _ -> instruction) );
+    ( "an allocation without its reservation",
+      Shape,
+      list_text,
+      "f",
+      map_instructions (fun (instruction : Slots_ir.instruction) ->
+          match instruction with
+          | Compute compute -> Compute { compute with reservation = None }
+          | Call _ -> instruction) );
+    ( "a reservation of a word too few",
+      Shape,
+      list_text,
+      "f",
+      map_instructions (fun (instruction : Slots_ir.instruction) ->
+          match instruction with
+          | Compute { reservation = Some reservation; moves; scratch } ->
+              Compute { reservation = Some { reservation with words = reservation.words - 1 }; moves; scratch }
+          | Compute { reservation = None; _ } | Call _ -> instruction) );
+    ( "a reservation's root map missing a live reference",
+      Root_maps,
+      list_text,
+      "f",
+      map_instructions (fun (instruction : Slots_ir.instruction) ->
+          match instruction with
+          | Compute { reservation = Some reservation; moves; scratch } ->
+              Compute { reservation = Some { reservation with roots = [] }; moves; scratch }
+          | Compute { reservation = None; _ } | Call _ -> instruction) );
     ( "a root map missing a live reference",
       Root_maps,
       nullable_text,
@@ -666,14 +710,14 @@ let forbidden =
       map_instructions (fun (instruction : Slots_ir.instruction) ->
           match instruction with
           | Call call -> Call { call with roots = [] }
-          | Compute _ | Collect _ -> instruction) );
+          | Compute _ -> instruction) );
     ( "a constructor's tag not loaded",
       Simultaneous,
       flat_text,
       "f",
       map_instructions (fun (instruction : Slots_ir.instruction) ->
           match instruction with
-          | Compute { moves; scratch } ->
+          | Compute { reservation; moves; scratch } ->
               let loads = List.filter is_load moves in
               let lowest =
                 List.fold_left
@@ -682,6 +726,7 @@ let forbidden =
               in
               Compute
                 {
+                  reservation;
                   moves =
                     List.filter
                       (fun (move : Slots_ir.move) ->
@@ -689,7 +734,7 @@ let forbidden =
                       moves;
                   scratch;
                 }
-          | Call _ | Collect _ -> instruction) );
+          | Call _ -> instruction) );
     ( "a tag's scratch word over a live value",
       No_clobber,
       flat_text,
@@ -741,7 +786,7 @@ let assigns_and_checks self (generated : Program_gen.t) =
       | Error message when String.starts_with ~prefix:"Ssa_check" message ->
           QCheck2.Test.fail_report message
       | Error _ -> true
-      | Ok (layout, checked) -> (
+      | Ok (layout, _, checked) -> (
           let ssa = Ssa_check.program checked in
           match (Slots.program layout checked, Slots.program layout checked) with
           | Error refusal, Error _ -> (
@@ -786,8 +831,7 @@ let () =
         [
           Alcotest.test_case "listing of a loop" `Quick loop_listing;
           Alcotest.test_case "a call's arguments computed in place" `Quick in_place;
-          Alcotest.test_case "a boxed construction is refused" `Quick boxed_construction;
-          Alcotest.test_case "a switch on a boxed datatype is refused" `Quick boxed_switch;
+          Alcotest.test_case "reservations" `Quick reservations;
           Alcotest.test_case "a constant of a boxed datatype is refused" `Quick boxed_constant;
           Alcotest.test_case "a switch on a boxed constant is refused" `Quick
             boxed_constant_subject;

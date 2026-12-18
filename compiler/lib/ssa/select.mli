@@ -41,21 +41,28 @@ type part = { operand : Core_ir.operand; words : int }
     operations design 8 gives their other operand first ("A constant
     operand is loaded where its instruction reads it").  A constructor that
     allocates nothing (design 8) is its parts alone: its tag, its payload
-    and the zero words its constructor does not use. *)
-type t = { parts : part list; scratch : Core_ir.constant list; steps : step list }
+    and the zero words its constructor does not use.
 
-(** What selection does not compile: the constructor of a boxed datatype
-    other than its null constructor, which allocates or names an image
-    singleton; a switch on one that reads its object's tag or a case that
-    reads a payload from its object; and a constant of one other than
-    null, a reference to an object of the image.  None of these
-    instructions is in spec/isa.  The null constructor of a boxed
-    datatype is a placement of null and its constant the null word
-    (design 8, "A constructor that allocates nothing is a placement"). *)
-type not_compiled =
-  | Boxed_construction of Core_type.datatype
-  | Boxed_switch of Core_type.datatype
-  | Boxed_constant of Core_type.datatype
+    A constructor of a boxed datatype with a payload [creates] an object:
+    its parts are its payload, put at the result's place, and its one step
+    is ALLOC, whose B reads them from the result's first word and whose A
+    is that same word, so the reference replaces the payload's first word;
+    ALLOC names the shape of [creates].  Room for the object, its payload
+    and header words, is reserved before the parts are placed (a collection
+    point).  Every other computation creates nothing. *)
+type t = {
+  parts : part list;
+  scratch : Core_ir.constant list;
+  steps : step list;
+  creates : Layout.subject option;
+}
+
+(** What selection does not compile: a constant of a boxed datatype other
+    than null, a reference to an object of the image, and so a nullary
+    constructor of one other than its null constructor, an image
+    singleton.  The null constructor of a boxed datatype is a placement of
+    null and its constant the null word. *)
+type not_compiled = Boxed_constant of Core_type.datatype
 
 type selection =
   | Selected of t
@@ -81,6 +88,10 @@ val first : t -> Core_name.var option
 (** The words [t]'s parts put at the result's place. *)
 val placed : t -> int
 
+(** [reserved t] is the words to reserve before [t]'s parts are placed:
+    the payload and header words of the object [t] creates, if any. *)
+val reserved : t -> int option
+
 (** The scratch words [t] loads: the words of its [scratch] constants. *)
 val scratch_words : Layout.t -> t -> int
 
@@ -102,22 +113,40 @@ type switch =
           (signed for a signed integer, unsigned otherwise): a scalar's
           words, an enumeration's word or a flat datatype's tag word
           (design 8, "A switch by comparisons searches its keys") *)
+  | Tag of { null : bool }
+      (** a boxed datatype with more than one constructor other than its
+          null one: TAG reads the constructor number of the subject's
+          object into the switch's first scratch word, which is then
+          compared as an unsigned word, each key loaded into the second
+          scratch word.  With [null] a branch on the subject's slot comes
+          first, null taking the null constructor's case, since TAG reads
+          no object from null *)
   | Unswitched of not_compiled
-      (** a boxed subject whose tag must be read, or with a case that
-          reads a payload from its object, or a constant subject no
-          instruction loads ([constant_not_compiled]) *)
+      (** a constant subject no instruction loads
+          ([constant_not_compiled]) *)
+
+(** Where a constructor case's target obtains its payload leaves: the
+    subject's own words (a datatype that allocates nothing), or field
+    loads from the subject's object under the shape of this constructor
+    (a boxed one: LDF of each payload word). *)
+type payload_source = Subject_words | Fields of Layout.subject
+
+(** [payload_source layout constructor] is where a case of [constructor]
+    reads its payload leaves. *)
+val payload_source : Layout.t -> Core_ir.constructor -> payload_source
 
 (** [is_null layout constructor]: whether [constructor] is its datatype's
     null constructor (Layout.null_constructor), whose value is the null
     word. *)
 val is_null : Layout.t -> Core_ir.constructor -> bool
 
-(** [switch layout subject cases]: how a switch on [subject] with
-    [cases] compares. *)
-val switch : Layout.t -> Core_ir.operand -> Ssa_ir.case list -> switch
+(** [switch layout subject]: how a switch on [subject] decides its case;
+    the decision is the subject type's, whatever cases the switch has. *)
+val switch : Layout.t -> Core_ir.operand -> switch
 
 (** The scratch words a switch takes: as many as A of its comparison
-    reads, and none for any other switch. *)
+    reads, for a [Tag] switch the tag word and as many as A of EQ reads,
+    and none for any other switch. *)
 val switch_words : switch -> int
 
 (** [integer_words layout integer value]: the words of an integer constant as

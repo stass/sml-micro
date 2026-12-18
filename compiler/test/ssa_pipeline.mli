@@ -7,11 +7,11 @@
 val typed :
   ?basis:bool -> Ast.program -> (Match_check.checked, string) result
 
-(** [compiled self closed] is the layout of [closed] and its validated SSA
-    form, a self tail call built as [self] says, or the stage before slot
-    assignment that refused it, its name first ("Ssa_check: ..." for the
+(** [compiled self closed] is the layout of [closed], the shapes of its
+    objects and its validated SSA form, a self tail call built as [self]
+    says, or the stage before slot assignment that refused it, its name first ("Ssa_check: ..." for the
     SSA checker). *)
 val compiled :
   Ssa_build.self_tail_call ->
   Match_check.checked ->
-  (Layout.t * Ssa_check.t, string) result
+  (Layout.t * Layout.shapes * Ssa_check.t, string) result

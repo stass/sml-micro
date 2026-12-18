@@ -38,6 +38,10 @@ let compiled self (closed : Match_check.checked) =
     Result.map_error Call_limits.describe_error
       (Call_limits.check (Mono.layout mono) checked)
   in
+  let* shapes =
+    Result.map_error Layout.describe_too_large_cell
+      (Layout.shapes (Mono.layout mono) (Core_check.program checked))
+  in
   let* decided =
     Result.map_error Match_compile.describe_error
       (Match_compile.program names Heuristic ~limit:Match_compile.max_work
@@ -46,6 +50,6 @@ let compiled self (closed : Match_check.checked) =
   let* decided = Result.map_error core_refused (Core_check.check decided) in
   let ssa = Ssa_build.program self decided in
   match Ssa_check.check ssa with
-  | Ok checked -> Ok (Mono.layout mono, checked)
+  | Ok checked -> Ok (Mono.layout mono, shapes, checked)
   | Error failure ->
       Error ("Ssa_check: " ^ Ssa_check.invariant_name failure.invariant)

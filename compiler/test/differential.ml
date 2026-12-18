@@ -447,16 +447,22 @@ let fail fmt = Printf.ksprintf (fun s -> raise (Failed s)) fmt
 
 type runner = { path : string; work_dir : string }
 
-let run_vm runner compiled =
+(* [run_sections runner ~function_table ~code ~shapes]: the image's
+   sections given as bytes, so a seeded fault can change them. *)
+let rec run_vm runner compiled =
   let sections = Driver.sections compiled in
+  run_sections runner ~function_table:sections.function_table ~code:sections.code_section
+    ~shapes:(Driver.shapes compiled :> string)
+
+and run_sections runner ~function_table ~code ~shapes =
   let written name bytes =
     let path = Filename.concat runner.work_dir name in
     Out_channel.with_open_bin path (fun out -> Out_channel.output_string out bytes);
     path
   in
-  let functions = written "program.functions" sections.function_table in
-  let code = written "program.code" sections.code_section in
-  let shapes = written "program.shapes" (Driver.shapes compiled :> string) in
+  let functions = written "program.functions" function_table in
+  let code = written "program.code" code in
+  let shapes = written "program.shapes" shapes in
   match
     Spawn.run ~program:runner.path ~arguments:[ functions; code; shapes; "0" ]
       ~environment:[] ~output_limit:65_536 ~seconds:120.
@@ -664,6 +670,7 @@ let decoder_checks () =
 let real = Program_gen.Float F64
 
 let f32 = Program_gen.Float F32
+let int = Program_gen.Integer I32
 
 (* The declarations each written program of a format starts with. *)
 let real_operands =
@@ -686,6 +693,40 @@ val third = (1.0 : f32) / 3.0
 fun quotient (a : f32, b) = a / b
 |}
 
+(* Boxed datatypes: a list (null N and the cons cell C), built by a loop,
+   reversed, wrapped in an option and taken apart; a tree whose Leaf is
+   null and whose two other constructors are told apart by their tags. *)
+let boxed_list_text =
+  {|datatype l = N | C of int * l
+fun upto (n : int) = if n = 0 then N else C (n, upto (n - 1))
+fun len (x : l) = case x of N => 0 | C (_, t) => 1 + len t
+fun sum (x : l) = case x of N => 0 | C (h, t) => h + sum t
+fun rev (x : l, acc : l) = case x of N => acc | C (h, t) => rev (t, C (h, acc))
+fun first (x : l) = case x of N => 0 - 1 | C (h, _) => h
+fun some (x : l) = if len x > 3 then SOME x else NONE
+fun size (x : l option) = case x of NONE => 0 | SOME y => len y
+fun main () =
+  let
+    val xs = upto 10
+    val ys = rev (xs, N)
+  in
+    (len xs, sum xs, first ys, first xs, sum (C (100, ys)), size (some ys) + size (some N))
+  end|}
+
+let boxed_tree_text =
+  {|datatype t = Leaf | One of int | Node of t * int * t
+fun insert (x : int, s : t) =
+  case s of
+    Leaf => One x
+  | One y => if x < y then Node (One x, y, Leaf) else Node (Leaf, y, One x)
+  | Node (l, y, r) => if x < y then Node (insert (x, l), y, r) else Node (l, y, insert (x, r))
+fun total (s : t) = case s of Leaf => 0 | One y => y | Node (l, y, r) => total l + y + total r
+fun count (s : t) = case s of Leaf => 0 | One _ => 1 | Node (l, _, r) => count l + 1 + count r
+fun leftmost (s : t) = case s of Leaf => 0 - 1 | One y => y | Node (Leaf, y, _) => y | Node (l, _, _) => leftmost l
+fun build (n : int, s : t) = if n = 0 then s else build (n - 1, insert (n * 7 - (n * 7 div 13) * 13, s))
+fun main () =
+  let val s = build (20, Leaf) in (total s, count s, leftmost s, total (insert (1000, s))) end|}
+
 (* A call returns at most 12 words, so each program returns 12 or
    fewer, and a float program 6 floats or fewer, so that one given words
    it should not have still returns a value to compare. *)
@@ -703,6 +744,44 @@ let written_programs : (string * Program_gen.ty * string) list =
       ^ {|fun main () =
   (quotient (1.0, negZero), quotient (tiny, 2.0), quotient (third, inf),
    tiny * tiny, third, nan)|} );
+    ( "lists built and matched",
+      tuple 6 int,
+      boxed_list_text );
+    ( "a tree of three constructors, one null",
+      tuple 4 int,
+      boxed_tree_text );
+    ( "a boxed datatype without null, and one of one constructor",
+      tuple 4 int,
+      {|datatype shape = Circle of int | Rect of int * int | Tri of int * int * int
+datatype quad = Q of int * int * int * int * int
+fun pick (k : int, n : int) =
+  if k = 0 then Circle n else if k = 1 then Rect (n, n + 1) else Tri (n, k, 3)
+fun area (s : shape) =
+  case s of Circle r => 3 * r * r | Rect (w, h) => w * h + w | Tri (a, b, c) => a + 10 * b + 100 * c
+fun corner (q : quad) = case q of Q (a, _, _, d, e) => a * 100 + d * 10 + e
+fun main () =
+  (area (pick (0, 5)), area (pick (1, 5)), area (pick (2, 5)),
+   corner (Q (area (pick (0, 1)), 2, 3, 4, 5)))|} );
+    ( "a tag search over five constructors and null, with a default",
+      tuple 7 int,
+      {|datatype e = Nil | A of int | B of int * e | Cc of real * int | D of e * e | F of int * int * int
+fun score (x : e) =
+  case x of
+    Nil => 1
+  | A n => n
+  | B (n, t) => n + score t
+  | Cc (r, n) => Real.floor r * 1000 + n
+  | D (l, r) => score l * 2 + score r
+  | F (a, b, c) => a - b * 10 + c * 100
+fun kind (x : e) = case x of B _ => 10 | D _ => 20 | _ => 30
+fun mk (k : int, n : int) =
+  if k = 0 then Nil else if k = 1 then A n else if k = 2 then B (n, A (n + 1))
+  else if k = 3 then Cc (Real.fromInt n + 0.5, n) else if k = 4 then D (A n, Nil)
+  else F (n, 2, 3)
+fun main () =
+  (score (mk (0, 7)), score (mk (1, 7)), score (mk (2, 7)), score (mk (3, 7)),
+   score (mk (4, 7)), score (mk (5, 7)),
+   kind (mk (0, 1)) + kind (mk (2, 1)) * 100 + kind (mk (4, 1)) * 10000 + kind (mk (5, 1)) * 1000000)|} );
     ( "f32 arithmetic",
       tuple 6 f32,
       f32_operands
@@ -1084,6 +1163,59 @@ let float_programs_hold runner ~seeded_nan ~vectors_file =
     (List.length all) (List.length programs) (List.length overflowing)
     (String.concat " " left_out)
 
+(* A field load seeded with a wrong word index must show as a value that
+   differs: [P (a, b, _)] read as [P (b, b, _)], both words scalars, so
+   admission takes the seeded code and only the comparison can catch it. *)
+let seeded_field_text =
+  {|datatype p = Z | P of int * int * p
+fun mk (a : int, b : int) = P (a, b, Z)
+fun diff (x : p) = case x of Z => 0 | P (a, b, _) => a - b
+fun main () = diff (mk (7, 2)) + diff (mk (1, 9))|}
+
+let field_seed_caught runner =
+  let basis = Basis.declarations () in
+  let compiled =
+    match Driver.program Search_tree ~path:"seeded.sml" seeded_field_text with
+    | Ok compiled -> compiled
+    | Error _ -> failwith "the seeded field program does not compile"
+  in
+  let answer =
+    match oracle ~basis int seeded_field_text with
+    | Answer answer -> answer
+    | Build_fault _ | Oracle_no_verdict _ -> failwith "the seeded field program has no answer"
+  in
+  let sections = Driver.sections compiled in
+  let code = sections.code_section in
+  let units =
+    match Code_units.of_bytes code with
+    | Some units -> units
+    | None -> failwith "the seeded field program's code is not code units"
+  in
+  (* The unit of the first LDF's word index, where it is 0. *)
+  let rec index_unit pc =
+    if pc >= Code_units.count units then failwith "the seeded field program loads no word 0"
+    else
+      match Instruction.decode units ~pc with
+      | Error _ -> failwith "the seeded field program's code does not decode"
+      | Ok { instruction; length } ->
+          let last = pc + length - 1 in
+          if instruction.opcode = Opcode_ldf && Code_units.get units last = 0 then last
+          else index_unit (pc + length)
+  in
+  let at = 2 * index_unit 0 in
+  let one = Buffer.create 2 in
+  Code_units.add one 1;
+  let seeded =
+    String.sub code 0 at ^ Buffer.contents one ^ String.sub code (at + 2) (String.length code - at - 2)
+  in
+  match
+    compare_answers (layouts_of int) int answer
+      (run_sections runner ~function_table:sections.function_table ~code:seeded
+         ~shapes:(Driver.shapes compiled :> string))
+  with
+  | Agreed _ | No_verdict _ -> false
+  | exception Failed why -> String.starts_with ~prefix:"the VM returned" why
+
 (* The runner's seeded build makes one mode spend one more fuel: on a
    program that ends, it must report modes that disagree. *)
 let seeded_runner_bites seeded =
@@ -1122,6 +1254,9 @@ let () =
     prerr_endline "differential: the seeded runner's disagreeing modes were not caught";
     exit 1);
   written_programs_agree { path = runner; work_dir };
+  if not (field_seed_caught { path = runner; work_dir }) then (
+    prerr_endline "differential: a field load of the wrong word was not caught";
+    exit 1);
   float_programs_hold { path = runner; work_dir }
     ~seeded_nan:{ path = seeded_nan; work_dir } ~vectors_file;
   let test =

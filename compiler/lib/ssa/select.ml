@@ -15,11 +15,14 @@ type second =
 
 type step = { opcode : Isa.opcode; word : int; second : second }
 type part = { operand : Core_ir.operand; words : int }
-type t = { parts : part list; scratch : Core_ir.constant list; steps : step list }
-type not_compiled =
-  | Boxed_construction of Core_type.datatype
-  | Boxed_switch of Core_type.datatype
-  | Boxed_constant of Core_type.datatype
+type t = {
+  parts : part list;
+  scratch : Core_ir.constant list;
+  steps : step list;
+  creates : Layout.subject option;
+}
+
+type not_compiled = Boxed_constant of Core_type.datatype
 type selection = Selected of t | By_convention | Not_compiled of not_compiled
 
 let constant_leaf (constant : Core_ir.constant) : Core_type.leaf =
@@ -143,7 +146,7 @@ let second (scratch : scratch) opcode (operand : Core_ir.operand) =
 let whole layout operand = { operand; words = Layout.count layout [ operand_leaf operand ] }
 
 let selection scratch ~first steps =
-  { parts = [ whole scratch.layout first ]; scratch = List.rev scratch.constants; steps }
+  { parts = [ whole scratch.layout first ]; scratch = List.rev scratch.constants; steps; creates = None }
 
 (* [opcode] on [left] and [right] at [words] words, one step for each word
    when [per_word] (a bitwise operation on a pair), then [after].  The
@@ -482,7 +485,7 @@ let conversion ~from ~into (misfit : Core_ir.misfit) operand =
       | Same_bits | Nearest_float | Rounded _ ->
           Internal_error.unlocated "selection met a float conversion between integers"
   in
-  { parts = [ { operand; words } ]; scratch = []; steps }
+  { parts = [ { operand; words } ]; scratch = []; steps; creates = None }
 
 let no_float_opcode () = Internal_error.unlocated "selection met a float conversion with no opcode"
 
@@ -555,6 +558,19 @@ let is_null layout (constructor : Core_ir.constructor) =
 let word_constant value : part =
   { operand = Constant (Integer { integer = U32; value }); words = 1 }
 
+(* A boxed constructor with a payload creates its object from the payload
+   placed at the result's place: ALLOC reads it there (B) and writes the
+   reference over its first word (A), the payload read whole before A is
+   written. *)
+let allocation layout (constructor : Core_ir.constructor) payload =
+  Selected
+    {
+      parts = List.map (whole layout) payload;
+      scratch = [];
+      steps = [ { opcode = Opcode_alloc; word = 0; second = Result_word 0 } ];
+      creates = Some (Constructor (constructor.datatype, constructor.index));
+    }
+
 let construction layout (constructor : Core_ir.constructor) payload =
   let filled tag =
     let parts = tag @ List.map (whole layout) payload in
@@ -563,14 +579,16 @@ let construction layout (constructor : Core_ir.constructor) payload =
     if unused < 0 then Internal_error.unlocated "selection met a payload wider than its datatype"
     else
       Selected
-        { parts = parts @ List.init unused (fun _ -> word_constant Exact.zero); scratch = []; steps = [] }
+        { parts = parts @ List.init unused (fun _ -> word_constant Exact.zero); scratch = []; steps = []; creates = None }
   in
   match Layout.representation layout constructor.datatype with
   | Enumeration | Flat { tagged = true; _ } -> filled [ word_constant (Exact.of_int constructor.index) ]
   | Nullable _ | Flat { tagged = false; _ } -> filled []
   | Boxed _ ->
       if is_null layout constructor then filled []
-      else Not_compiled (Boxed_construction constructor.datatype)
+      else if Layout.singleton layout constructor.datatype constructor.index then
+        Not_compiled (Boxed_constant constructor.datatype)
+      else allocation layout constructor payload
 
 let computation layout (computation : Core_ir.computation) =
   let scratch = { layout; constants = []; words = 0 } in
@@ -584,11 +602,11 @@ let computation layout (computation : Core_ir.computation) =
       | Same_bits ->
           (* [toBits] and [fromBits] keep every word: they compile to
              nothing (design 9, "Floating point"). *)
-          Selected { parts = [ whole layout operand ]; scratch = []; steps = [] }
+          Selected { parts = [ whole layout operand ]; scratch = []; steps = []; creates = None }
       | Nearest_float | Rounded _ ->
           let opcode = float_conversion_opcode ~from ~into misfit in
           let step = { opcode; word = 0; second = second scratch opcode operand 0 } in
-          Selected { parts = []; scratch = List.rev scratch.constants; steps = [ step ] }
+          Selected { parts = []; scratch = List.rev scratch.constants; steps = [ step ]; creates = None }
       | Fault_overflow | Keep_low_bits -> Selected (conversion ~from ~into misfit operand))
   | Construct { constructor; payload } -> construction layout constructor payload
   | Call _ -> By_convention
@@ -614,6 +632,9 @@ let first t =
   | { operand = Constant _; _ } :: _ | [] -> None
 
 let placed t = List.fold_left (fun placed (part : part) -> placed + part.words) 0 t.parts
+
+let reserved t =
+  Option.map (fun _ -> Image.object_header_words + placed t) t.creates
 let scratch_words layout t = Layout.count layout (List.map constant_leaf t.scratch)
 
 let step_values t =
@@ -628,7 +649,16 @@ type switch =
   | Static
   | Branch
   | Compare of { equal : Isa.opcode; below : Isa.opcode }
+  | Tag of { null : bool }
   | Unswitched of not_compiled
+
+type payload_source = Subject_words | Fields of Layout.subject
+
+let payload_source layout (constructor : Core_ir.constructor) =
+  match Layout.representation layout constructor.datatype with
+  | Boxed _ when not (is_null layout constructor) ->
+      Fields (Constructor (constructor.datatype, constructor.index))
+  | Boxed _ | Enumeration | Nullable _ | Flat _ -> Subject_words
 
 (* A constructor's number, a character's ordinal and an unsigned
    integer's words compare unsigned; a signed integer's, signed. *)
@@ -636,32 +666,22 @@ let unsigned_compare = Compare { equal = Opcode_eq; below = Opcode_ltu }
 
 (* A datatype is compared by its representation: an enumeration's word
    and a flat datatype's tag, its first word, as a word.  One with a null
-   constructor branches on its slot, null taking that constructor's case
-   (design 8, "A constructor that allocates nothing is a placement"),
-   which decides when one other constructor is left: always for a
-   nullable reference, whose payload is the reference itself.  A boxed
-   datatype with more constructors needs its tag read from its object,
-   and a case that passes a payload leaf of a boxed constructor other
-   than null needs field loads; neither is compiled. *)
-let datatype_switch layout datatype cases =
-  let reads_object (case : Ssa_ir.case) =
-    match case with
-    | Constructor_case { constructor; fields = _ :: _; _ } ->
-        not (is_null layout constructor)
-    | Constructor_case { fields = []; _ } | Value_case _ -> false
-  in
+   constructor branches on its slot, null taking that constructor's case,
+   which decides when one other constructor is left: always for a nullable
+   reference, whose payload is the reference itself.  A boxed datatype of
+   one constructor needs no test, and one with more constructors than null
+   and one other reads its object's tag.  A case's payload is no concern
+   of the decision: its edge obtains it ([payload_source]). *)
+let datatype_switch layout datatype =
   match Layout.representation layout datatype with
   | Enumeration | Flat { tagged = true; _ } -> unsigned_compare
-  | Flat { tagged = false; _ } -> Static
-  | Nullable _ -> Branch
-  | Boxed { null = Some _; constructor_count = 2 }
-    when not (List.exists reads_object cases) ->
-      Branch
-  | Boxed _ -> Unswitched (Boxed_switch datatype)
+  | Flat { tagged = false; _ } | Boxed { constructor_count = 1; _ } -> Static
+  | Nullable _ | Boxed { null = Some _; constructor_count = 2 } -> Branch
+  | Boxed { null; _ } -> Tag { null = Option.is_some null }
 
 (* A constant subject's case is known, unless the constant is one no
    instruction loads: its payload would be read from it. *)
-let switch layout (subject : Core_ir.operand) cases =
+let switch layout (subject : Core_ir.operand) =
   match subject with
   | Constant constant -> (
       match constant_not_compiled layout constant with
@@ -670,7 +690,7 @@ let switch layout (subject : Core_ir.operand) cases =
   | Var var -> (
       match Core_name.var_type var with
       | Bool -> Branch
-      | Datatype datatype -> datatype_switch layout datatype cases
+      | Datatype datatype -> datatype_switch layout datatype
       | Integer integer ->
           let equal : Isa.opcode = if wide integer then Opcode_eq64 else Opcode_eq in
           Compare { equal; below = comparison_opcode (Integer integer) }
@@ -682,4 +702,5 @@ let switch layout (subject : Core_ir.operand) cases =
 let switch_words switch =
   match switch with
   | Compare { equal; _ } -> (Isa.operand_info (Isa.opcode_info equal).a).reads
+  | Tag _ -> 1 + (Isa.operand_info (Isa.opcode_info Opcode_eq).a).reads
   | Static | Branch | Unswitched _ -> 0

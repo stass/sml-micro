@@ -8,7 +8,9 @@
     a two-address form, its parameter's slot, its place in a call's window
     or a return's span).  A call's record slot is the slot above every
     value live across it.  Every placement is a simultaneous assignment,
-    made sequential with at most one temporary slot.  Root maps come from
+    made sequential with at most one temporary slot.  An allocation
+    reserves its object's words before its moves, a collection point whose
+    root map is the reference slots live on entry; root maps come from
     liveness and layout.
 
     Its result is not validated: Slots_check is the only way to a checked
@@ -37,11 +39,6 @@ val program : Layout.t -> Ssa_check.t -> (Slots_ir.program, refusal) result
 (** [describe refusal] is the diagnostic, naming the function or the
     span. *)
 val describe : refusal -> string
-
-(** [collection_point layout computation] says whether an instruction of
-    [computation] can allocate, which makes it a collection point: a
-    constructor of a boxed datatype instance. *)
-val collection_point : Layout.t -> Core_ir.computation -> bool
 
 (** [written_width layout selection result] is the count of words an
     instruction whose selection (Select.computation) is [selection] writes

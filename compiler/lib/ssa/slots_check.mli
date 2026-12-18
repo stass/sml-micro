@@ -10,8 +10,9 @@
 type invariant =
   | Shape
       (** the assignment mirrors the SSA program: its functions, blocks and
-          instructions in order, a call as a call, a collection point as a
-          collection point *)
+          instructions in order, a call as a call, and an allocation with
+          a reservation of its object's payload and header words, which
+          no other instruction has *)
   | Value_slots
       (** every value of at least one word has one first slot, and no
           other value has one *)
@@ -36,7 +37,7 @@ type invariant =
           any destination gives, and writes no word of a value live across
           it *)
   | Root_maps
-      (** the root map of each collection point and call continuation is
+      (** the root map of each reservation and call continuation is
           exactly the reference slots live on entry there *)
 
 type failure = { invariant : invariant; func : Core_name.func; what : string }

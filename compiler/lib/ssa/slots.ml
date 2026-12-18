@@ -44,19 +44,6 @@ module Int_set = Set.Make (Int)
 
 let operand_leaf = Select.operand_leaf
 
-let collection_point layout (computation : Core_ir.computation) =
-  match computation with
-  | Construct { constructor; _ } -> (
-      (* A boxed constructor allocates unless it is null; a further
-         nullary one, an image singleton, is a constant selection does
-         not compile yet. *)
-      match Layout.representation layout constructor.datatype with
-      | Boxed _ -> not (Select.is_null layout constructor)
-      | Enumeration | Nullable _ | Flat _ -> false)
-  | Operation _ | Integer_operation _ | Convert _ | Call _ | Fault _
-  | Match _ | Decide _ ->
-      false
-
 (* Parallel moves *)
 
 let reads slot (move : Slots_ir.move) =
@@ -494,7 +481,10 @@ let written_words cx var written =
    a constructor's tag, payload and unused words) and its scratch
    constants loaded into scratch words that avoid what is live across it,
    its operands and its result's place; run as one simultaneous placement
-   that keeps what is live across it and what its steps still read. *)
+   that keeps what is live across it and what its steps still read.  An
+   allocation reserves its object's words first, while only what is live
+   on entry holds a reference: the values live across it and its
+   operands. *)
 let compute cx (instruction : Ssa_ir.instruction) (selection : Select.t) ~live_after :
     Slots_ir.instruction =
   let span = instruction.span in
@@ -532,7 +522,17 @@ let compute cx (instruction : Ssa_ir.instruction) (selection : Select.t) ~live_a
         | None -> []
       in
       let preserve = words cx (Var_set.union across (Var_set.of_list (Select.step_values selection))) in
-      Compute { moves = placement ~preserve (first_moves @ scratch_moves); scratch }
+      let reservation =
+        Option.map
+          (fun words : Slots_ir.reservation ->
+            {
+              words;
+              roots =
+                reference_slots cx (Var_set.union across (var_set (operands span instruction.computation)));
+            })
+          (Select.reserved selection)
+      in
+      Compute { reservation; moves = placement ~preserve (first_moves @ scratch_moves); scratch }
   | [] | _ :: _ :: _ -> Internal_error.at span "a selected computation defines other than one leaf"
 
 let over_limit span what words =
@@ -664,13 +664,13 @@ let terminator_slots cx label : Slots_ir.terminator =
   match block.terminator with
   | Jump { target; arguments } ->
       Jump { moves = jump_moves cx block.span target arguments }
-  | Switch { subject; cases; _ } -> (
+  | Switch { subject; _ } -> (
       (* The case constants are loaded where nothing live after the
          switch, and not the subject, is. *)
       let avoid = words cx (Var_set.union cx.live_out.(label) (var_set [ subject ])) in
-      match Select.switch cx.layout subject cases with
+      match Select.switch cx.layout subject with
       | Unswitched what -> raise (Refused (Not_compiled { span = block.span; what }))
-      | (Static | Branch | Compare _) as switch ->
+      | (Static | Branch | Compare _ | Tag _) as switch ->
           Switch { scratch = place_scratch ~avoid (Select.switch_words switch) })
   | Return operands ->
       let first, words, moves = span_moves cx block.span "a return" operands in
@@ -709,8 +709,7 @@ let frame layout (values : Slots_ir.value list) (blocks : Slots_ir.block list) =
       List.iter
         (fun (instruction : Slots_ir.instruction) ->
           match instruction with
-          | Collect _ -> ()
-          | Compute { moves; scratch } ->
+          | Compute { moves; scratch; _ } ->
               reach_scratch scratch;
               reach_moves moves
           | Call { record; moves; _ } ->
@@ -866,8 +865,6 @@ let not_compiled_text (what : Select.not_compiled) =
     "the boxed datatype declared at " ^ Span.describe (Core_type.datatype_span datatype)
   in
   match what with
-  | Boxed_construction datatype -> "constructing a value of " ^ boxed datatype
-  | Boxed_switch datatype -> "a case on " ^ boxed datatype
   | Boxed_constant datatype -> "a constant of " ^ boxed datatype
 
 let describe { func; reason } =
