@@ -633,7 +633,7 @@ relation box(shape: shape, words: integer, bytes: integer) lone per shape.
 
 box(shape: x, words: n, bytes: (h + n) * z) if
   payload(shape: x, slots: s), n = length(s),
-  bound(id: :header_words, n: h), bound(id: :word_bytes, n: z).
+  bound(id: :object_header_words, n: h), bound(id: :word_bytes, n: z).
 
 # Object layout: one bit per payload word, set where the word holds a
 # reference, in object.dl's numbering: payload word i is bit i mod 32 of
@@ -806,7 +806,7 @@ elements(request: r, words: 1) if
 
 created(request: r, words: n, bytes: (h + n) * z) if
   elements(request: r, words: n), not refused(request: r),
-  bound(id: :header_words, n: h), bound(id: :word_bytes, n: z).
+  bound(id: :object_header_words, n: h), bound(id: :word_bytes, n: z).
 
 # Section 12, "Costs": a message whose representation holds no reference
 # (section 6) is received without allocation. A type is

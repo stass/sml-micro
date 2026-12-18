@@ -4,7 +4,7 @@ item(id: :layout_object_answers_in_dump, title: "Bitmaps, object sizes, tag role
     Review of M5.3a (finding M2): Layout_facts computes the reference bitmap, the object's byte
     size, the role of each constructor's number (tag, value, shape, none for null), the layout
     row of an enumeration and of a nullable reference, and which nullary constructors are
-    singletons, and restates spec/layout's bounds header_words, word_bytes and
+    singletons, and restates spec/layout's bounds object_header_words, word_bytes and
     bitmap_word_bits. The dump comparison then proves that Layout_facts agrees with
     spec/layout, not that the compiler's own answers do, and shape emission (M5.3c) would need
     a second copy of the bitmap and tag rules that nothing compares. Fix: Layout answers them

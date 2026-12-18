@@ -305,13 +305,17 @@ class TestGen < Minitest::Test
         rel = enum.relation
         first = spec.program[rel].columns.first
         type = text?(first) ? "const char *" : "long long"
+        # A member of an enumeration keyed by a byte-sized column is its
+        # key, which its lookup takes as a uint8_t.
+        key = enum.key && spec.program[rel].find_column(enum.key).type
+        arg = (key in Strata::Interval[low: 0.., high: ..255]) ? "(uint8_t)v" : "v"
         <<~C
           static #{type}
           first_#{spec.source.spec}_#{rel}(#{p}_#{rel}_t v)
           {
           \t#{p}_#{rel}_info_t info;
 
-          \tif (!#{p}_#{rel}_lookup(v, &info))
+          \tif (!#{p}_#{rel}_lookup(#{arg}, &info))
           \t\treturn (0);
           \treturn ((#{type})info.#{first.name});
           }

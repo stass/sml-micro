@@ -613,7 +613,8 @@ class TestImage < Minitest::Test
 
   def test_object_constraints
     assert_equal [:header_not_one_word],
-                 object_findings(object_edit: ["header_shape_bits, n: 15", "header_shape_bits, n: 14"]).map { _1[1] }
+                 object_findings(object_edit: ["object_header_shape_bits, n: 15",
+                                               "object_header_shape_bits, n: 14"]).map { _1[1] }
     assert_equal [:bitmap_limit_above_element_limit],
                  object_findings(object_edit: ["object_payload_words, n: 256", "object_payload_words, n: 70000"])
                    .map { _1[1] }
@@ -622,6 +623,9 @@ class TestImage < Minitest::Test
                                                "id: 4, described: :named_array, writable: 1"]).map { _1[1] }
     assert_equal [:builtins_not_from_zero],
                  object_findings(object_edit: ["writer_record,   id: 3", "writer_record,   id: 4"]).map { _1[1] }
+    assert_equal [:packed_widths_not_from_zero],
+                 object_findings(object_edit: ["packed_width(bytes: 1). packed_width(bytes: 2).",
+                                               "packed_width(bytes: 2)."]).map { _1[1] }
   end
 
   # Each sample narrows one field and widens its neighbor, so the word stays covered.

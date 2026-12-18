@@ -194,7 +194,7 @@ module ImageSamples
   # ---- part 5: the constant section ---------------------------------------
 
   # A header and an image reference, packed by object.dl's bounds.
-  def header(shape, size) = (shape << bound(:header_shape_shift)) | size
+  def header(shape, size) = (shape << bound(:object_header_shape_shift)) | size
   def ref(offset) = (1 << bound(:image_reference_bit)) | offset
 
   # One constant as [header, size, payload words]: size is the payload's
@@ -286,7 +286,8 @@ module ImageSamples
       # The count word of an incomplete object would lie at the end of the section.
       incomplete_count_word: with_constants(object(bytes, [0]), object(bytes, [], size: 2), bytes: 12),
       shape_past_table: with_constants(object(16)),
-      header_clear_bit_set: with_constants([1 << bound(:header_clear_bit), 0, []]),
+      header_clear_bit_set:
+        with_constants([1 << bound(:object_header_clear_bit), 0, []]),
       cell: with_constants(object(12, [0])),
       array: with_constants(object(6, [1, 0x41])),
       loan_descriptor: with_constants(object(builtin(:loan_descriptor))),

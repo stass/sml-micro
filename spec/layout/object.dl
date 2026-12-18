@@ -13,24 +13,25 @@ relation bound(id: symbol, n: integer) lone per id.
 # ------------------------------------------------------------ object words
 
 bound(id: :word_bytes, n: 4).               # Slots: 32-bit slots; Object layout: four-byte alignment
-bound(id: :header_words, n: 1).             # Object layout: one header word
+bound(id: :object_header_words, n: 1).      # Object layout: one header word
 bound(id: :bitmap_word_bits, n: 32).        # payload word i is bit i mod 32 of bitmap word i div 32
 
-# The header: the payload size in words in its low `header_size_bits`
-# bits, the shape ID in the `header_shape_bits` bits above them, and the top
-# bit clear. Only the allocation interface writes a header (design 6 "Headers
-# below a frontier are the runtime's").
-bound(id: :header_size_bits, n: 16).
-bound(id: :header_shape_bits, n: 15).
+# The header: the payload size in words in its low
+# `object_header_size_bits` bits, the shape ID in the
+# `object_header_shape_bits` bits above them, and the top bit clear. Only
+# the allocation interface writes a header (design 6 "Headers below a
+# frontier are the runtime's").
+bound(id: :object_header_size_bits, n: 16).
+bound(id: :object_header_shape_bits, n: 15).
 # Where each part sits: the size from bit 0, the shape above it, and the
 # clear bit above both, so the generated tables carry every position.
-bound(id: :header_shape_shift, n: s) if bound(id: :header_size_bits, n: s).
-bound(id: :header_clear_bit, n: s + h) if
-  bound(id: :header_size_bits, n: s), bound(id: :header_shape_bits, n: h).
+bound(id: :object_header_shape_shift, n: s) if bound(id: :object_header_size_bits, n: s).
+bound(id: :object_header_clear_bit, n: s + h) if
+  bound(id: :object_header_size_bits, n: s), bound(id: :object_header_shape_bits, n: h).
 
 # The two fields and the clear top bit fill the header word exactly.
 forbid header_not_one_word if
-  bound(id: :header_size_bits, n: s), bound(id: :header_shape_bits, n: h),
+  bound(id: :object_header_size_bits, n: s), bound(id: :object_header_shape_bits, n: h),
   bound(id: :word_bytes, n: z), s + h + 1 != 8 * z.
 
 # ------------------------------------------------------------ limits
@@ -45,7 +46,7 @@ bound(id: :bitmap_words, n: (w + b - 1) / b) if
 # An element-described object has what the size field states, a count word
 # included: 65,535 payload words, so a byte string of 262,136 bytes and a
 # bit string of 2,097,088 bits.
-bound(id: :element_payload_words, n: shl(1, s) - 1) if bound(id: :header_size_bits, n: s).
+bound(id: :element_payload_words, n: shl(1, s) - 1) if bound(id: :object_header_size_bits, n: s).
 bound(id: :element_payload_bytes, n: (w - 1) * z) if
   bound(id: :element_payload_words, n: w), bound(id: :word_bytes, n: z).
 bound(id: :element_payload_bits, n: 8 * b) if bound(id: :element_payload_bytes, n: b).
@@ -56,7 +57,7 @@ bound(id: :max_count, n: shl(1, 8 * z - 1) - 1) if bound(id: :word_bytes, n: z).
 
 # Object layout, "Limits": an image holds at most 2^15 shapes, the built-in
 # ones included: as many as the shape field of a header numbers.
-bound(id: :max_shapes, n: shl(1, h)) if bound(id: :header_shape_bits, n: h).
+bound(id: :max_shapes, n: shl(1, h)) if bound(id: :object_header_shape_bits, n: h).
 
 # A bitmap shape fits under the size field, so the two limits are ordered.
 forbid bitmap_limit_above_element_limit if
@@ -89,6 +90,11 @@ forbid vector_not_frozen_array if
 # 0) a run of slots with the kinds of its words.
 relation packed_width(bytes: 0..3).
 packed_width(bytes: 0). packed_width(bytes: 1). packed_width(bytes: 2).
+
+# The widths run from 0 with no gap, so a reader tests a width against the
+# largest alone (spec/image, max_packed_width).
+forbid packed_widths_not_from_zero if
+  packed_width(bytes: k), k > 0, j = k - 1, not packed_width(bytes: j).
 
 # Object layout: the four built-in shapes, the same in every image and in no
 # image's table, numbered from 0; the shapes of a table follow them. The

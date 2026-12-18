@@ -394,6 +394,22 @@ kind_uses(kind: :array,   field: :width). kind_uses(kind: :array,   field: :slot
 kind_uses(kind: :array,   field: :bitmap_index).
 kind_uses(kind: :vector,  field: :link).
 
+# The same facts a row per kind, keyed by the kind's id, for a reader that
+# looks up the fields of the kind it decoded (the generated tables).
+relation kind_fields(kind: shape_kind, id: 0..7, width: 0..1, slots: 0..1,
+                     bitmap_index: 0..1, link: 0..1)
+  lone per kind, lone per id.
+kind_fields(kind: k, id: v, width: a, slots: b, bitmap_index: c, link: d) if
+  shape_kind(name: k, id: v),
+  a = count { kind_uses(kind: k, field: :width) },
+  b = count { kind_uses(kind: k, field: :slots) },
+  c = count { kind_uses(kind: k, field: :bitmap_index) },
+  d = count { kind_uses(kind: k, field: :link) }.
+
+# The largest packed width; object.dl keeps the widths from 0 with no gap,
+# so a width is one of them exactly when it is at most this.
+constant(name: :max_packed_width, value: m) if m = max(b) { packed_width(bytes: b) }.
+
 # The kind field holds the id of every kind of object.dl, and a link holds
 # every shape ID and every function ID.
 forbid kind_field_too_narrow if
@@ -500,7 +516,8 @@ shape_breach_at(image: i, rule: :shape_kind_unknown, shape: x) if
 # A packed width that object.dl does not have.
 shape_breach_at(image: i, rule: :shape_width_unknown, shape: x) if
   shape_is(image: i, shape: x, kind: :array),
-  shape_field(image: i, shape: x, field: :width, value: w), not packed_width(bytes: w).
+  shape_field(image: i, shape: x, field: :width, value: w),
+  constant(name: :max_packed_width, value: m), w > m.
 # A field the kind does not use, slots of a packed array, or a bitmap index
 # where no bitmap is read.
 shape_breach_at(image: i, rule: :shape_field_unused, shape: x) if
@@ -634,8 +651,9 @@ constant_header(image: i, offset: o, value: h) if
 constant_header(image: i, offset: o, value: 0) if
   constant_start(image: i, offset: o), not stated_at(image: i, offset: o).
 constant_object(image: i, offset: o, size: band(h, shl(1, s) - 1), shape: shr(h, t)) if
-  constant_header(image: i, offset: o, value: h), bound(id: :header_size_bits, n: s),
-  bound(id: :header_shape_shift, n: t).
+  constant_header(image: i, offset: o, value: h),
+  bound(id: :object_header_size_bits, n: s),
+  bound(id: :object_header_shape_shift, n: t).
 
 # The element of every element-described shape: its bits when packed (0
 # for a run of slots and for an element of no slot), the slots of one

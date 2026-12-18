@@ -15,8 +15,8 @@ module Datatype_map = Map.Make (struct
   let compare = Core_type.compare_datatype
 end)
 
-(* spec/layout's bounds header_words, word_bytes and bitmap_word_bits. *)
-let header_words = 1
+(* spec/layout's bounds object_header_words, word_bytes and bitmap_word_bits. *)
+let object_header_words = 1
 
 let word_bytes = 4
 
@@ -93,7 +93,7 @@ let bitmap words =
 let box buffer ~shape words =
   let count = List.length words in
   Printf.bprintf buffer "box(shape: :%s, words: %d, bytes: %d).\n" shape count
-    ((header_words + count) * word_bytes);
+    ((object_header_words + count) * word_bytes);
   List.iteri
     (fun index bits ->
       Printf.bprintf buffer "bitmap(shape: :%s, index: %d, bits: %d).\n" shape
