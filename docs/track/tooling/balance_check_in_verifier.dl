@@ -12,6 +12,7 @@ item(id: :balance_check_in_verifier, title: "smlm-verify does not run allocation
     admission, and the spec samples run through it (an independent check of spec/isa's rule).
     Landing condition: before smlmc emits RESERVE or an allocation, smlm-verify runs the check,
     or refuses an image holding either as unsupported until it does (as
-    constant_references_unverified for the constant rule).
+    constant_references_unverified for the constant rule). Plan item M5.1d2c, with the byte
+    fixture of RESERVE and ALLOC, the independent decoder check and a fuzz corpus entry.
     """).
 }
