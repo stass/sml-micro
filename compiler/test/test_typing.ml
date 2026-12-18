@@ -113,6 +113,18 @@ let type_cases =
       [ "'a tree -> int" ] );
     ( "datatype ('a, 'b) either = L of 'a | R of 'b val xs = [L 1, R true]",
       [ "(int, bool) either list" ] );
+    (* Regular (design 6): each parameter comes back unchanged, or not at
+       all, or grown only on its way to a parameter that never returns. *)
+    ("datatype 'a rose = Rose of 'a * 'a rose list val r = Rose (1, [])",
+      [ "int rose" ]);
+    ("datatype ('a, 'b) t = A of ('b, 'a) t | B of 'a val x = B 1",
+      [ "(int, 'a) t" ]);
+    ("datatype 'a t = A of int t | B of 'a val x = B true", [ "bool t" ]);
+    ( "datatype ('a, 'b) t = A of ('a, 'a * 'a) t | B of 'b val x = B 1",
+      [ "('a, int) t" ] );
+    ( "datatype 'a t = T of 'a u | E and 'a u = U of 'a t list val x = T (U \
+       [E, E])",
+      [ "'a t" ] );
     ( "datatype tree = Node of forest and forest = Nil | Cons of tree * forest \
        fun count (Node f) = countf f and countf Nil = 0 | countf (Cons (t, \
        f)) = count t + countf f",
@@ -271,6 +283,15 @@ let duplicate_constructor =
   "this constructor name is bound twice in one declaration"
 
 let duplicate_type_name = "this type name is bound twice in one declaration"
+
+let not_regular use parameter =
+  Printf.sprintf
+    "this datatype is not regular: %s holds the parameter %s inside a \
+     larger type, and it comes back to itself there, so the instances \
+     never close; use the declaration's datatypes with their parameters \
+     unchanged, and hold a larger element in a regular datatype, such as \
+     a list of pairs"
+    use parameter
 
 let unbound_type = "this type name is not bound"
 
@@ -605,6 +626,17 @@ let error_cases =
       "test.sml:1:24: " ^ duplicate_constructor );
     ("datatype t = true | false", "test.sml:1:14: " ^ initial_rebound);
     ("datatype t = A | nil", "test.sml:1:18: " ^ initial_rebound);
+    (* A recursive datatype must be regular (design 6). *)
+    ( "datatype 'a nest = Nil | Cons of 'a * ('a * 'a) nest",
+      "test.sml:1:26: " ^ not_regular "('a * 'a) nest" "'a" );
+    ( "datatype 'a t = L of 'a | N of 'a t t",
+      "test.sml:1:27: " ^ not_regular "'a t t" "'a" );
+    ( "datatype 'a t = T of 'a u and 'a u = U of 'a list t | E",
+      "test.sml:1:38: " ^ not_regular "'a list t" "'a" );
+    ( "datatype 'a t = E | P of 'a pair t withtype 'a pair = 'a * 'a",
+      "test.sml:1:21: " ^ not_regular "('a * 'a) t" "'a" );
+    ( "datatype ('a, 'b) t = E | F of ('b, 'a -> int) t",
+      "test.sml:1:27: " ^ not_regular "('b, 'a -> int) t" "'a" );
     ( "type 'a t = 'b list",
       "test.sml:1:13: this type variable is not a parameter of its \
        declaration" );

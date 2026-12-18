@@ -2,7 +2,8 @@
 ; representation (Types), value binders (Value_var), constructors
 ; (Constructor), the typed tree (Typed_tree) and the decisions written
 ; into it at a declaration's close (Decide), the environment (Env)
-; and its initial contents (Initial), the rule for `=` (Equality), type
+; and its initial contents (Initial), the rule for `=` (Equality), the
+; regularity of recursive datatypes (Regular), type
 ; errors (Type_error), the inference walk and its entry point (Infer), the
 ; exhaustiveness and redundancy of matches (Match_check).  Pure: no I/O.
 

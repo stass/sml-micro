@@ -424,6 +424,28 @@ let datatype_constructors cx env declared : Typed_tree.datatype_declaration =
         declared.binding.desc.constructors;
   }
 
+(* The datatypes of a declaration are regular (design 6, Regular): else
+   it is refused at the constructor whose argument holds the first use
+   that grows a parameter on a chain back to it. *)
+let check_regular declared typed =
+  match Regular.growth typed with
+  | None -> ()
+  | Some { constructor; parameters; use; parameter } -> (
+      let holder =
+        List.find_opt
+          (fun declared ->
+            Types.same_tycon constructor.tycon (Datatype declared.datatype))
+          declared
+      in
+      let binding =
+        Option.bind holder (fun holder ->
+            List.nth_opt holder.binding.desc.constructors constructor.index)
+      in
+      match binding with
+      | Some binding ->
+          fail binding.span (Not_regular { parameters; use; parameter })
+      | None -> Internal_error.unlocated "a constructor of no declared datatype")
+
 (* [datatype ... withtype ...]: every datatype is declared before any
    constructor's argument is elaborated, so they may name each other; the
    [withtype] bindings see the datatypes, and the constructors see both. *)
@@ -441,6 +463,7 @@ let infer_datatype cx env span datatypes withtypes =
   let abbreviations = List.map (abbreviation cx datatype_env) withtypes in
   let constructor_env = Env.extend datatype_env abbreviations in
   let typed = List.map (datatype_constructors cx constructor_env) declared in
+  check_regular declared typed;
   let constructor_bindings =
     List.concat_map
       (fun ({ constructors; _ } : Typed_tree.datatype_declaration) ->

@@ -297,7 +297,11 @@ M0 in progress (repo + skeletons). Today:
   `test/negative_fact/missing_fact.sh` compiles `Primitive_lowering`
   against `primitive.mli` w/ one member more, must fail; its dune rule
   lists each lib `primitive.mli` reads, `exact` for `Float_rounding`), `Equality`
-  (names why `=` refuses a type; Types decides), `Type_error` (problems +
+  (names why `=` refuses a type; Types decides), `Regular` (design 6
+  regularity of one `datatype ... and ...`: graph of parameter passes,
+  refused iff a grown pass is on a cycle (Tarjan); Infer calls it per
+  declaration, so eval + compiler refuse alike; Mono's cap no longer
+  sees nested datatypes), `Type_error` (problems +
   text; never source text), `Infer` (entry `program ~basis` -> `closed`
   = typed tree + env the program leaves (required;
   `Basis.declarations ()`): Basis decs elaborated first, program in the

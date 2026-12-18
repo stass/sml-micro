@@ -499,46 +499,61 @@ let variable_nodes () =
     "this type has more than 4096 nodes; instantiation path: main.0 -> f.1 \
      (used at test.sml:11:15)"
 
-(* A nested datatype makes a new instance from each, with no function. *)
+(* A chain of functions [f0] to [f12], each using the one before at two
+   types made from its own, [wrap "x, 0"] and [wrap "x, true"]: [f12] has
+   one instance, [f11] two, and [f1] 2,048.  A datatype alone cannot
+   do this: elaboration refuses one that is not regular (design 6). *)
+let doubling_chain wrap =
+  let link k =
+    Printf.sprintf "fun f%d x = f%d %s + f%d %s\n" k (k - 1) (wrap "x, 0")
+      (k - 1) (wrap "x, true")
+  in
+  "fun f0 x = 0\n"
+  ^ String.concat "" (List.init 12 (fun k -> link (k + 1)))
+  ^ "fun main () = f12 1\n"
+
 let check_path_start (path : Mono.step list) =
   match path with
   | first :: second :: _ ->
       Alcotest.(check string) "entry" "main.0" first.instance;
       Alcotest.(check bool)
         "entry unused" true (Option.is_none first.reached_at);
-      Alcotest.(check string) "first datatype" "t.0" second.instance
+      Alcotest.(check string) "first callee" "f12.1" second.instance
   | [] | [ _ ] -> Alcotest.fail "a path of two steps or more"
 
+(* [main] and [f12] to [f1] are 4,096 instances, so the first instance of
+   [f0] is past the cap. *)
 let instance_cap () =
-  let error =
-    refusal "datatype 'a t = L of 'a | N of 'a t t\nfun main () = L 1\n"
-  in
+  let error = refusal (doubling_chain (Printf.sprintf "(%s)")) in
   match error.reason with
   | Too_many_instances { datatypes; functions; values; most } ->
       Alcotest.(check (list int))
-        "counts" [ 4_095; 1; 0 ] [ datatypes; functions; values ];
+        "counts" [ 0; 4_096; 0 ] [ datatypes; functions; values ];
       Alcotest.(check (list (pair string int)))
         "most"
-        [ ("t (test.sml:1:1)", 4_095); ("main (test.sml:2:5)", 1) ]
+        [
+          ("f1 (test.sml:2:5)", 2_048);
+          ("f2 (test.sml:3:5)", 1_024);
+          ("f3 (test.sml:4:5)", 512);
+        ]
         most;
-      Alcotest.(check int)
-        "path length" (Mono.max_instances + 1) (List.length error.path);
+      Alcotest.(check int) "path length" 14 (List.length error.path);
       check_path_start error.path;
       Alcotest.(check (pair int int))
-        "at the declaration" (1, 1)
+        "at the use in f1" (2, 12)
         (error.span.start.line, error.span.start.column)
   | Too_many_leaves | Too_many_nodes | Object_too_large _ | Unsupported _ ->
       Alcotest.fail (Mono.describe_error (Walk error))
 
-(* A built-in datatype counts as one declaration, named as built in. *)
+(* A built-in datatype counts as one declaration, named as built in: each
+   use here makes a list instance besides the function instance. *)
 let cap_names_declarations () =
-  let error =
-    refusal "datatype 'a t = L of 'a | N of 'a list t\nfun main () = L 1\n"
-  in
+  let error = refusal (doubling_chain (Printf.sprintf "[(%s)]")) in
   match error.reason with
   | Too_many_instances { most; _ } ->
       Alcotest.(check (list string))
-        "most" [ "t (test.sml:1:1)"; "list (built in)"; "main (test.sml:2:5)" ]
+        "most"
+        [ "list (built in)"; "f2 (test.sml:3:5)"; "f3 (test.sml:4:5)" ]
         (List.map fst most)
   | Too_many_leaves | Too_many_nodes | Object_too_large _ | Unsupported _ ->
       Alcotest.fail (Mono.describe_error (Walk error))

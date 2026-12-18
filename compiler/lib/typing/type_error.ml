@@ -79,6 +79,11 @@ type problem =
   | Nested_structure
   | Duplicate_constructor
   | Initial_constructor_rebound
+  | Not_regular of {
+      parameters : Types.t list;
+      use : Types.t;
+      parameter : Types.t;
+    }
   | Duplicate_label
   | Record_unknown of Types.selector
   | Val_star_not_result of Types.t
@@ -461,6 +466,20 @@ let problem_text ~here = function
   | Initial_constructor_rebound ->
       "a datatype cannot declare a constructor of `bool` or `list` \
        again"
+  | Not_regular { parameters; use; parameter } ->
+      let use, parameter =
+        (* The parameters first, so their names follow the declaration. *)
+        match List.rev (Types.describe (parameters @ [ use; parameter ])) with
+        | parameter :: use :: _ -> (use, parameter)
+        | [] | [ _ ] -> Internal_error.unlocated "describe answered too few"
+      in
+      Printf.sprintf
+        "this datatype is not regular: %s holds the parameter %s inside a \
+         larger type, and it comes back to itself there, so the instances \
+         never close; use the declaration's datatypes with their parameters \
+         unchanged, and hold a larger element in a regular datatype, such \
+         as a list of pairs"
+        use parameter
   | Duplicate_label -> "this label appears twice in one record"
   | Record_unknown selector ->
       Printf.sprintf
