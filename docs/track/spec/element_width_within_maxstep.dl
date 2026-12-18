@@ -34,7 +34,7 @@ item(id: :element_width_within_maxstep, title: "What the language does with an a
     would invent an aggregate. Resumable whole-element moves: a new pending-operation phase with
     a non-overlap rule for the reference and index slots, the most mechanism for the rarest case.
     Recommendations: Opus-max (c) at 12, (b) if declined; Astra (b') with K = 14; coordinator (c).
-    M5.1d3 implements the bound and the shape_too_large extension, which fail safely under every
+    M5.1d3c implements the bound and the shape_too_large extension, which fail safely under every
     option; until the answer the compiler refuses such an array as not yet supported, naming the
     bound. Admission samples: an element row naming a shape one slot over the bound
     (shape_too_large); for (b'), a starting index past the element and the widest run.
