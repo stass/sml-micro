@@ -107,8 +107,9 @@ typedef struct schedule_verdict {
  * Reads size bytes at bytes under limits into *out, which holds a plan
  * exactly when the verdict is SCHEDULE_READ; otherwise *out holds nothing
  * to free.  The bytes are in the binary form when the first is init's kind
- * code (SMLM_TRACE_KIND_INIT), which no line of the text form starts with,
- * and in the text form otherwise.
+ * code (SMLM_TRACE_KIND_INIT), which no line of the text form starts with
+ * (a kind's name, a comment's '#', an empty line's newline), and in the
+ * text form otherwise.
  */
 schedule_verdict_t	schedule_read(const uint8_t *bytes, size_t size,
 			    const schedule_limits_t *limits, schedule_t *out);

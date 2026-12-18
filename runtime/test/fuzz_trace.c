@@ -129,16 +129,21 @@ read_text(smlm_trace_mode_t mode, const uint8_t *data, size_t size,
 	    &engine);
 	while ((status = smlm_trace_text_next(t, &rec)) ==
 	    SMLM_TRACE_STATUS_RECORD) {
-		const uint8_t *newline = memchr(data + at, '\n', size - at);
+		const uint8_t *newline;
 		size_t line;
 
+		/* Lines skipped before the record's: comments, empty lines. */
+		while ((newline = memchr(data + at, '\n', size - at)) != NULL &&
+		    (newline == data + at || data[at] == '#'))
+			at = (size_t)(newline - data) + 1;
 		if (newline == NULL || rec.payload != t->record +
 		    SMLM_TRACE_HEADER_SIZE)
 			abort();
 		line = (size_t)(newline - (data + at)) + 1;
 		check_record(&rec, n++);
 		if (smlm_trace_text_print(&rec, printed, sizeof(printed)) !=
-		    line || memcmp(printed, data + at, line) != 0)
+		    line || memcmp(printed, data + at, line) != 0 ||
+		    smlm_trace_offset(&t->reader) != at + line)
 			abort();
 		at += line;
 	}

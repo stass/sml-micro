@@ -39,7 +39,6 @@ typedef struct walk {
 	size_t		 events;
 	uint32_t	 admit;		/* sequence number of the last admit */
 	uint64_t	 records;	/* records read */
-	size_t		 offset;	/* binary: where the next record starts */
 } walk_t;
 
 /* The storage of either reader, which is too large for a small stack. */
@@ -52,8 +51,7 @@ static void			 config_of(const uint8_t *init,
 				    smlm_config_t *cfg, uint32_t *tick_hz,
 				    uint32_t *classes);
 static bool			 is_load(const uint8_t *bytes, size_t size,
-				    schedule_form_t form, size_t offset,
-				    uint32_t sequence);
+				    schedule_form_t form, size_t offset);
 static uint64_t			 required(void *ctx, const uint8_t *init);
 static schedule_verdict_t	 take(walk_t *w,
 				    const smlm_trace_record_t *rec);
@@ -257,34 +255,27 @@ take(walk_t *w, const smlm_trace_record_t *rec)
  * load is a kind of spec/trace, but its layout is open until gate G8a, so
  * every reader refuses it as unknown_kind (tracker
  * trace_open_layout_refusal).  smlm says such a schedule is unsupported,
- * not malformed.  In the binary form the refused record starts at offset,
- * past the records accepted; in the text form it is line sequence (from
- * zero), whose first word is the kind's name.  Reads only within size.
+ * not malformed.  The refused record or line starts at offset, which the
+ * reader gives; in the text form its first word is the kind's name.
+ * Reads only within size.
  */
 static bool
 is_load(const uint8_t *bytes, size_t size, schedule_form_t form,
-    size_t offset, uint32_t sequence)
+    size_t offset)
 {
 #define	NAME(member, name)	member == SMLM_TRACE_KIND_LOAD ? #name :
 	const char *const name = SMLM_TRACE_KIND_LIST(NAME) "";
 #undef NAME
 	const size_t n = strlen(name);
-	size_t at = 0;
 
 	if (form == SCHEDULE_BINARY)
 		return (offset < size &&
 		    size - offset > SMLM_TRACE_HEADER_KIND_OFFSET &&
 		    bytes[offset + SMLM_TRACE_HEADER_KIND_OFFSET] ==
 		    SMLM_TRACE_KIND_LOAD);
-	for (uint32_t line = 0; line < sequence; line++) {
-		const uint8_t *nl = memchr(bytes + at, '\n', size - at);
-
-		if (nl == NULL)
-			return (false);
-		at = (size_t)(nl - bytes) + 1;
-	}
-	return (size - at >= n && memcmp(bytes + at, name, n) == 0 &&
-	    (size - at == n || bytes[at + n] == ' ' || bytes[at + n] == '\n'));
+	return (offset <= size && size - offset >= n &&
+	    memcmp(bytes + offset, name, n) == 0 && (size - offset == n ||
+	    bytes[offset + n] == ' ' || bytes[offset + n] == '\n'));
 }
 
 /* Reads the whole schedule once, taking each record into w's plan. */
@@ -320,15 +311,12 @@ walk(readers_t *r, const uint8_t *bytes, size_t size, schedule_form_t form,
 		v = take(w, &rec);
 		if (v.kind != SCHEDULE_READ)
 			return (v);
-		if (form == SCHEDULE_BINARY)
-			w->offset += SMLM_TRACE_HEADER_SIZE +
-			    (size_t)rec.length;
 	}
 	if (status == SMLM_TRACE_STATUS_REFUSED) {
 		v.kind = SCHEDULE_REFUSED;
 		v.rule = smlm_trace_refusal(reader, &v.sequence);
 		if (v.rule == SMLM_TRACE_REFUSAL_RULE_UNKNOWN_KIND &&
-		    is_load(bytes, size, form, w->offset, v.sequence)) {
+		    is_load(bytes, size, form, smlm_trace_offset(reader))) {
 			v.kind = SCHEDULE_APPS;
 			v.record = SMLM_TRACE_KIND_LOAD;
 		}
@@ -337,6 +325,12 @@ walk(readers_t *r, const uint8_t *bytes, size_t size, schedule_form_t form,
 	}
 	return (v);
 }
+
+/* The first byte tells the forms apart: no text line starts with init's code. */
+static_assert((int)SMLM_TRACE_KIND_INIT != (int)SMLM_TRACE_TEXT_MARK_COMMENT &&
+    (int)SMLM_TRACE_KIND_INIT != (int)SMLM_TRACE_TEXT_MARK_NEWLINE &&
+    (SMLM_TRACE_KIND_INIT < 'a' || SMLM_TRACE_KIND_INIT > 'z'),
+    "init's kind code starts a line of the text form");
 
 schedule_verdict_t
 schedule_read(const uint8_t *bytes, size_t size,

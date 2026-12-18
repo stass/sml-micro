@@ -1097,7 +1097,9 @@ M0 in progress (repo + skeletons). Today:
   model's reading + refusal; fixture `spec/bytes/trace_base.hex`; replays
   `fuzz/trace/`), `test_trace_text.c` (text form, spec/trace Part 3:
   text reader `smlm_trace_text_next()` in `src/trace_reader.c` frames a
-  line, `src/trace_text.{h,c}` parses it into the binary record, then the
+  line (skips comment `#` + empty lines, judged w/ the next record line;
+  `smlm_trace_offset()` = where reading stands, for callers locating a
+  refused line), `src/trace_text.{h,c}` parses it into the binary record, then the
   same `take()`/`judge()` as binary (no second copy of the checks; the two
   text-only refusals = candidate flags at their ranks); printer
   `smlm_trace_text_print()` = inverse, snprintf-style length; field table

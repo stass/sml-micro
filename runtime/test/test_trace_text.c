@@ -81,21 +81,21 @@ test_text_vectors(smlm_unit_t *unit)
 		smlm_trace_refusal_rule_t rule = 0;
 		uint32_t sequence = 0;
 		uint64_t need;
-		size_t at = 0;
 
 		start(v, v->bytes, v->size, &v->limits, v->line, &need);
 		while ((status = smlm_trace_text_next(&reader, &rec)) ==
 		    SMLM_TRACE_STATUS_RECORD) {
 			size_t n = smlm_trace_text_print(&rec, line,
 			    sizeof(line));
+			size_t end = smlm_trace_offset(&reader.reader);
 
-			if (n > v->size - at ||
-			    memcmp(line, v->bytes + at, n) != 0) {
+			/* Its line ends where the reader stands. */
+			if (n > end || memcmp(line, v->bytes + end - n, n) != 0 ||
+			    (end > n && v->bytes[end - n - 1] != '\n')) {
 				fail(unit, __LINE__, v->name,
 				    "a record prints as another line");
 				break;
 			}
-			at += n;
 		}
 		if (status == SMLM_TRACE_STATUS_REFUSED)
 			rule = smlm_trace_refusal(&reader.reader, &sequence);
@@ -111,6 +111,58 @@ test_text_vectors(smlm_unit_t *unit)
 		}
 		CHECK_U(unit, smlm_trace_text_next(&reader, &rec), status);
 	}
+}
+
+static const smlm_trace_vector_t *
+text_vector(const char *name)
+{
+	for (size_t i = 0; i < SMLM_TRACE_TEXT_VECTOR_COUNT; i++)
+		if (strcmp(smlm_trace_text_vectors[i].name, name) == 0)
+			return (&smlm_trace_text_vectors[i]);
+	return (NULL);
+}
+
+/*
+ * Comment and empty lines are no records: the text case with them reads as
+ * the same records, in the same order, as the case without them.
+ */
+static void
+test_skipped_lines_same_records(smlm_unit_t *unit)
+{
+	const smlm_trace_vector_t *plain = text_vector("text");
+	const smlm_trace_vector_t *commented = text_vector("text_comments");
+	static smlm_trace_text_reader_t other;
+	static uint8_t other_line[sizeof(line)];
+	smlm_trace_record_t a, b;
+	smlm_trace_status_t sa, sb;
+	uint64_t need_plain, need_commented;
+	size_t records = 0;
+
+	SMLM_CHECK(unit, plain != NULL && commented != NULL);
+	if (plain == NULL || commented == NULL)
+		return;
+	SMLM_CHECK(unit, commented->size > plain->size);
+	start(plain, plain->bytes, plain->size, &plain->limits, plain->line,
+	    &need_plain);
+	other = reader;
+	start(commented, commented->bytes, commented->size,
+	    &commented->limits, commented->line, &need_commented);
+	for (;;) {
+		size_t n, m;
+
+		sa = smlm_trace_text_next(&other, &a);
+		sb = smlm_trace_text_next(&reader, &b);
+		CHECK_U(unit, sb, sa);
+		if (sa != SMLM_TRACE_STATUS_RECORD || sb != sa)
+			break;
+		n = smlm_trace_text_print(&a, line, sizeof(line));
+		m = smlm_trace_text_print(&b, other_line, sizeof(other_line));
+		SMLM_CHECK(unit, n > 0 && n == m &&
+		    memcmp(line, other_line, n) == 0);
+		records++;
+	}
+	CHECK_U(unit, sa, SMLM_TRACE_STATUS_COMPLETE);
+	SMLM_CHECK(unit, records > 0);
 }
 
 /*
@@ -286,6 +338,7 @@ test_text_vectors_fuzz(smlm_unit_t *unit)
 
 static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_text_vectors),
+	SMLM_UNIT_CASE(test_skipped_lines_same_records),
 	SMLM_UNIT_CASE(test_binary_round_trip),
 	SMLM_UNIT_CASE(test_carried_bound),
 	SMLM_UNIT_CASE(test_width_ends),

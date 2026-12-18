@@ -9,7 +9,9 @@
  * the spelling is spec/trace's Part 3, its fields generated into
  * smlm_trace.h as smlm_trace_text_field()): one record a line, the kind's
  * name, then for each field in order the separator, the field's text name,
- * the assign mark and its value, then the newline.
+ * the assign mark and its value, then the newline.  The text reader skips
+ * comment lines (first byte the comment mark) and empty lines before it
+ * hands a line here; the printer writes neither.
  *
  * smlm_trace_text_parse() reads one line as the record it is the text of
  * and writes that record in the binary form; the text reader

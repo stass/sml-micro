@@ -343,18 +343,20 @@ refuse(smlm_trace_reader_t *r, smlm_trace_refusal_rule_t rule)
 /*
  * The end of the bytes, after r->index whole records and trailing bytes
  * that make no whole record: in the text form a last line without its
- * newline, which may be longer than the line limit.
+ * newline, which may be longer than the line limit, after comment and
+ * empty lines, of which one may be too long (too_long) and which count
+ * toward the limit on bytes.  The binary form's bytes past its last record
+ * are all trailing.
  */
 static smlm_trace_status_t
 finish(smlm_trace_reader_t *r, size_t trailing, bool too_long)
 {
-	if (trailing > 0) {
-		if (too_long)
-			return (refuse(r, SMLM_TRACE_REFUSAL_RULE_LINE_TOO_LONG));
-		if ((uint64_t)r->size > r->limits.bytes)
-			return (refuse(r, SMLM_TRACE_REFUSAL_RULE_LIMIT_BYTES));
+	if (too_long)
+		return (refuse(r, SMLM_TRACE_REFUSAL_RULE_LINE_TOO_LONG));
+	if ((uint64_t)r->size > r->limits.bytes)
+		return (refuse(r, SMLM_TRACE_REFUSAL_RULE_LIMIT_BYTES));
+	if (trailing > 0)
 		return (refuse(r, SMLM_TRACE_REFUSAL_RULE_TRUNCATED));
-	}
 	if (r->ctx == SMLM_TRACE_CTX_START)
 		return (refuse(r, SMLM_TRACE_REFUSAL_RULE_MISSING_INIT));
 	if (r->ctx == SMLM_TRACE_CTX_ADMIT)
@@ -464,24 +466,37 @@ smlm_trace_text_reader_init(smlm_trace_text_reader_t *t,
 /*
  * A line is read up to its newline, and only a line with its newline is
  * the text of a record; its length is judged before anything it holds, and
- * only a line within the limit is parsed (spec/trace, Part 3).
+ * only a line within the limit is parsed (spec/trace, Part 3).  A comment
+ * or empty line is skipped and judged with the line read after it, or at
+ * the end: a skipped line too long refuses that line as too long, and the
+ * bytes the limit counts run to that line's end.
  */
 smlm_trace_status_t
 smlm_trace_text_next(smlm_trace_text_reader_t *t, smlm_trace_record_t *out)
 {
 	smlm_trace_reader_t *r = &t->reader;
-	const uint8_t *line = r->bytes + r->at;
-	size_t left = r->size - r->at;
-	size_t size = 0;
+	const uint8_t *line;
+	size_t left, size;
+	bool skipped_too_long = false;
 	candidate_t c = { .too_long = true };
 
 	if (r->status != SMLM_TRACE_STATUS_RECORD)
 		return (r->status);
-	while (size < left && line[size] != SMLM_TRACE_TEXT_MARK_NEWLINE)
-		size++;
-	if (size == left)
-		return (finish(r, left, left > t->line_max));
-	if (size <= t->line_max) {
+	for (;;) {
+		line = r->bytes + r->at;
+		left = r->size - r->at;
+		size = 0;
+		while (size < left && line[size] != SMLM_TRACE_TEXT_MARK_NEWLINE)
+			size++;
+		if (size == left)
+			return (finish(r, left,
+			    skipped_too_long || left > t->line_max));
+		if (size > 0 && line[0] != SMLM_TRACE_TEXT_MARK_COMMENT)
+			break;
+		skipped_too_long |= size > t->line_max;
+		r->at += size + 1;
+	}
+	if (size <= t->line_max && !skipped_too_long) {
 		switch (smlm_trace_text_parse(line, size, (uint32_t)r->index,
 		    t->record)) {
 		case SMLM_TRACE_LINE_RECORD:
@@ -505,4 +520,10 @@ smlm_trace_refusal(const smlm_trace_reader_t *r, uint32_t *sequence)
 {
 	*sequence = r->refused_at;
 	return (r->rule);
+}
+
+size_t
+smlm_trace_offset(const smlm_trace_reader_t *r)
+{
+	return (r->at);
 }

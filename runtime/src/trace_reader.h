@@ -139,7 +139,7 @@ typedef struct smlm_trace_reader smlm_trace_reader_t;
 struct smlm_trace_reader {
 	const uint8_t		*bytes;
 	size_t			 size;
-	size_t			 at;		/* bytes of the records read */
+	size_t			 at;		/* bytes read: records, skipped lines */
 	uint64_t		 index;		/* records read */
 	uint64_t		 fuel;		/* total fuel of their runs */
 	smlm_trace_limits_t	 limits;
@@ -181,6 +181,14 @@ smlm_trace_status_t smlm_trace_next(smlm_trace_reader_t *r,
 smlm_trace_refusal_rule_t smlm_trace_refusal(const smlm_trace_reader_t *r,
 	    uint32_t *sequence);
 
+/*
+ * The offset in the bytes up to which r has read: after a record, the end
+ * of the record or of its line; after a refusal, where the record or line
+ * it refused starts, past the comment and empty lines before it, or at
+ * the end of the bytes, where their trailing bytes start.
+ */
+size_t	smlm_trace_offset(const smlm_trace_reader_t *r);
+
 /* The most bytes a record has in the binary form: its length is a u16. */
 #define	SMLM_TRACE_RECORD_BYTES_MAX	(SMLM_TRACE_HEADER_SIZE + UINT16_MAX)
 
@@ -214,7 +222,8 @@ void	smlm_trace_text_reader_init(smlm_trace_text_reader_t *t,
  * own two refusals (line_too_long, malformed_line) in their ranks.  *out's
  * payload is t's record, which the next call overwrites.  The refusal is
  * smlm_trace_refusal(&t->reader, ...), naming the line by its record's
- * sequence number, one less than its line number.
+ * sequence number, which counts lines of records only: comment lines (the
+ * first byte '#') and empty lines are skipped (spec/trace, Part 3).
  */
 smlm_trace_status_t smlm_trace_text_next(smlm_trace_text_reader_t *t,
 	    smlm_trace_record_t *out);

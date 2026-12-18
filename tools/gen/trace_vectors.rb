@@ -25,7 +25,8 @@
 # The text vectors are the cases written in the text form and edits of
 # them, as lines (Part 3): every limit set just below what the case needs,
 # the trace cut after a line or inside one, a record's kind or value
-# changed, and a line replaced by one that is the text of no record. Such a
+# changed, comment and empty lines added (`skipped_line`, written here as
+# bytes no record line holds), and a line replaced by one that is the text of no record. Such a
 # line is a sample of one way to break a line (a mark, a name, an order, a
 # value's form, a byte no line holds); the model is given its first word
 # and its length (`bad_line`) and judges the rest. Each line written from a
@@ -144,20 +145,28 @@ module TraceVectors
   end
 
   # The lines of a text case in order, each record's or each bad line's
-  # planted bytes with its newline, then the planted tail.
+  # planted bytes with its newline, each skipped line before what is read
+  # at its index, then the planted tail.
   def encode_text(model, id, planted)
-    lines = model.rows(:rec, trace: id).map { [_1.index, line(model, id, _1)] }
+    lines = model.rows(:rec, trace: id).map { [[_1.index, 1], line(model, id, _1)] }
     lines += model.rows(:bad_line, trace: id).map do |bad|
       bytes = planted.bad.fetch(bad.index)
       raise "#{id} bad line #{bad.index}: planted #{bytes.bytesize} bytes, stated #{bad.bytes}" unless bytes.bytesize == bad.bytes
 
-      [bad.index, bytes]
+      [[bad.index, 1], bytes]
     end
+    lines += model.rows(:skipped_line, trace: id).map { [[_1.index, 0, _1.nth], comment(_1.bytes)] }
     tail = model.rows(:trailing, trace: id).first&.bytes || 0
     raise "#{id}: planted a tail of #{planted.tail.bytesize} bytes, stated #{tail}" unless planted.tail.bytesize == tail
 
     (lines.sort_by(&:first).map { "#{_2}\n".b }.join + planted.tail).bytes
   end
+
+  # A skipped line of `bytes` bytes: empty, or the comment mark and bytes
+  # no record line may hold, which the reader does not read.
+  COMMENT = "# run at=0 fuel=1 \r\t\xFF\0".b.freeze
+
+  def comment(bytes) = "".b.ljust(bytes, COMMENT)
 
   # Ways to break a line, each giving the broken line, or nil where it does
   # not apply: a mark, a field's name, its order or presence, a value
@@ -188,7 +197,7 @@ module TraceVectors
     hex_not_a_digit: ->(l) { l.sub("event=00", "event=0g") },
     tab_mark: ->(l) { l.sub(" ", "\t") },
     capital_kind: ->(l) { l.capitalize },
-    empty_line: ->(_) { "" }
+    space_line: ->(_) { " " }
   }.freeze
 
   # A line that stands where record index was, for the model: its first
@@ -271,7 +280,30 @@ module TraceVectors
             NOTHING_PLANTED]
     out << ["tail_long_and_bytes", set_limit(set_limit(tail, :line, longest - 1), :bytes, before + longest - 1),
             tail_planted]
-    out
+    out + skipped_edits(base, text, lines)
+  end
+
+  # Edits with comment and empty lines (skipped_line): before the first
+  # record, between two and at the end, with the record limit at the
+  # records and a comment at the line limit, read as the text without
+  # them; a comment past the line limit, before a record or at the end, and
+  # before a record past the record limit; the limit on bytes reached by
+  # skipped lines; only comments; a comment as a last line without its
+  # newline.
+  def skipped_edits(base, text, lines)
+    n = lines.size
+    limit = PROGRAM.database(text:, name: base).check!.rows(:limit, trace: base.to_sym, name: :line).first.value
+    skip = ->(index, nth, bytes) { "skipped_line(trace: :#{base}, index: #{index}, nth: #{nth}, bytes: #{bytes}).\n" }
+    total = lines.sum { _1.bytesize + 1 }
+    through3 = lines.take(4).sum { _1.bytesize + 1 }
+    [["comments", set_limit(text, :records, n) + skip.(0, 0, 30) + skip.(0, 1, 0) + skip.(5, 0, limit) + skip.(n, 0, 0)],
+     ["comment_long", text + skip.(3, 0, limit + 1)],
+     ["comment_long_last", text + skip.(n, 0, limit + 1)],
+     ["comment_past_records", set_limit(text, :records, 3) + skip.(3, 0, limit + 1)],
+     ["comment_bytes", set_limit(text, :bytes, total + 19) + skip.(n, 0, 9) + skip.(n, 1, 9)],
+     ["comment_bytes_early", set_limit(text, :bytes, through3 + 9) + skip.(3, 0, 9)],
+     ["only_comments", cut(text, 0) + skip.(0, 0, 12) + skip.(0, 1, 0)]].map { [*_1, NOTHING_PLANTED] } +
+      [["comment_cut", "#{text}trailing(trace: :#{base}, bytes: 5).\n", Planted.new(bad: {}, tail: comment(5))]]
   end
 
   def set_limit(text, name, value) = text.sub(/name: :#{name}, value: \d+\)/, "name: :#{name}, value: #{value})")

@@ -754,6 +754,17 @@ smlm_refuses_load(smlm_unit_t *unit)
 	o = run_schedule(unit, "again");
 	SMLM_CHECK(unit, exited(&o, HOST_EXIT_REFUSED));
 	SMLM_CHECK(unit, strcmp(o.err, want) == 0);
+	/*
+	 * And with comment and empty lines, which are no records: a first
+	 * byte '#' is the text form, and the load line is found past them.
+	 */
+#define	COMMENTED	"# loads an image\n\n" INIT_LINE "# the load\nload at=0\n"
+	write_file(unit, "schedule", (const uint8_t *)COMMENTED,
+	    strlen(COMMENTED));
+#undef COMMENTED
+	o = run_schedule(unit, "again");
+	SMLM_CHECK(unit, exited(&o, HOST_EXIT_REFUSED));
+	SMLM_CHECK(unit, strcmp(o.err, want) == 0);
 
 	o = run_smlm(unit, (const char *const[]){ "smlm", "--schedule", path,
 	    path, NULL }, false);
