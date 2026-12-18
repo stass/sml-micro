@@ -1,0 +1,12 @@
+item(id: :seed_test_ignores_sanitizer_exit, title: "A seeded-fault test passes on its expected line even when a sanitizer reports after it", severity: :low) {
+  body(text: """
+    runtime/test/CMakeLists.txt sets PASS_REGULAR_EXPRESSION on every seeded test (test_sched_seed_*,
+    test_process_seed_*), and with it ctest ignores the exit code. A sanitizer report that exits with
+    a code after the expected line has printed (ASan's exit 1 on Linux, LSan's 23) still counts as a
+    pass; only a signal fails the test (macOS ASan aborts). A memory error in a seeded build, or in the
+    test code a seed drives, can then go unreported in the sanitize build. Options: a
+    FAIL_REGULAR_EXPRESSION matching the sanitizers' report headers on the seeded tests, or a wrapper
+    that requires both the line and an exit code the test itself chose. Review of the change making
+    the scheduler seeds run only their case (Low 3).
+    """).
+}

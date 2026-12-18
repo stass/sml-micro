@@ -270,6 +270,12 @@ target_link_libraries(test_sched_replay PRIVATE smlm_sched_traces)
 # The seeds of service work run test_sched_service, whose failed check names
 # the case after FAIL and its line; those of the trace replay run
 # test_sched_replay, whose failure names the trace and where it departs.
+#
+# A seeded test runs only what exposes its seed: the unit case named after
+# FAIL, or else test_spec_examples over the one spec example named
+# (SMLM_SCHED_SEED_EXAMPLE), so a seed costs a fraction of a second.  Under
+# the sanitizers it is built and run as the unit tests are (SMLM_SANITIZED,
+# the sanitizers' options).
 set(smlm_sched_miss "[a-z]+ state not a state of spec/sched")
 set(smlm_sched_hand_out "a hand-out broke")
 set(smlm_sched_check ".*test_sched\.c:[0-9]+")
@@ -310,9 +316,21 @@ foreach(seed_case IN ITEMS
 	if(test STREQUAL test_sched_replay)
 		target_link_libraries(${name} PRIVATE smlm_sched_traces)
 	endif()
-	add_test(NAME ${name} COMMAND ${name})
+	if(case MATCHES "^FAIL (.*)$")
+		set(only ${CMAKE_MATCH_1})
+	else()
+		set(only test_spec_examples)
+		target_compile_definitions(${name} PRIVATE
+		    "SMLM_SCHED_SEED_EXAMPLE=\"${case}\"")
+	endif()
+	add_test(NAME ${name} COMMAND ${name} ${only})
 	set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION
 	    "${case}: ${failure}")
+	if(SMLM_SANITIZE)
+		target_compile_definitions(${name} PRIVATE SMLM_SANITIZED)
+		set_tests_properties(${name} PROPERTIES
+		    ENVIRONMENT "${sanitizer_env}")
+	endif()
 endforeach()
 
 # The 32-bit x86 build and the x87 (design section 9, "Floating point",

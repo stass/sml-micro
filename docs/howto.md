@@ -767,7 +767,10 @@ M0 in progress (repo + skeletons). Today:
   spec/tla/README.md "The replay");
   seeded faults `SMLM_SCHED_SEED_*` compiled only into
   `test_sched_seed_*` (seed list in runtime/test/CMakeLists.txt names the
-  test file + case), each passing only if its test reports its failure;
+  test file + case), each passing only if its test reports its failure,
+  and running only that case (unit case by argv; spec example by
+  `SMLM_SCHED_SEED_EXAMPLE`); a `test_sched` example walk stops at its
+  first finding;
   `admission.{h,c}` = M1.1
   decoder `smlm_admit`: role + function table + code section as bytes ->
   admitted code (`smlm_code_t`, complete only in `admission.c`, written

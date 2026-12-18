@@ -407,6 +407,30 @@ poll(void *ctx)
 	return (cut_allowed(h) && draw(h, 4) == 0);
 }
 
+/*
+ * Whether the play has something to report: a state outside the example,
+ * a pass over its costs, or a hand-out that broke "Polls" or single-step
+ * mode.
+ */
+static bool
+finding(const harness_t *h)
+{
+	return (h->missed || h->overworked || h->bad_hand_out);
+}
+
+/* The poll of a play: it also stops the run once there is a finding. */
+static bool
+play_poll(void *ctx)
+{
+	harness_t *h = ctx;
+
+	if (finding(h)) {
+		h->polled = true;
+		return (true);
+	}
+	return (poll(ctx));
+}
+
 /* One run on grant: the entry observation is the next one. */
 static smlm_sched_result_t
 run(harness_t *h, const smlm_sched_env_t *env, uint32_t grant)
@@ -467,13 +491,19 @@ end_worker(harness_t *h)
  * nothing between, and by the common prefix its units are those of an
  * uncut run.  At any other return the host's events fall: a period
  * boundary and wakeups.
+ *
+ * The play stops at the next poll after its first finding (play_poll()),
+ * and a passing play never stops early.  Going on would buy nothing: one
+ * finding already fails the example; after a state outside the example,
+ * later states mean nothing; and a broken scheduler may never go idle, so
+ * the play would run to the caps.
  */
 static void
 play(harness_t *h)
 {
 	const smlm_sched_case_t *c = h->example;
 	smlm_sched_env_t env = { .ctx = h, .call = call, .observe = observe,
-	    .poll = poll, .trace = trace };
+	    .poll = play_poll, .trace = trace };
 	smlm_sched_result_t r;
 	uint32_t grant;
 
@@ -483,6 +513,9 @@ play(harness_t *h)
 		/* The bound on a pass holds between two polls of one run. */
 		memset(h->since_hand_out, 0, sizeof(h->since_hand_out));
 		r = run(h, &env, grant);
+		/* A stop for a finding is no cut of the model's: sample nothing. */
+		if (finding(h))
+			return;
 		if (r.reason == SMLM_SCHED_RETURN_GRANT && !cut_allowed(h))
 			continue;
 		sample(h, SMLM_SCHED_HOST);
@@ -544,27 +577,43 @@ test_spec_examples(smlm_unit_t *unit)
 	harness_t h;
 	bool *visited;
 	bool failed = false;
+	size_t walked = 0;
 
 	for (size_t i = 0; i < count; i++) {
 		const smlm_sched_case_t *c = &smlm_sched_cases[i];
 		bool missed = false, overworked = false, bad_hand_out = false;
+		bool found = false;
 		smlm_sched_state_t miss = { 0 };
 
+#ifdef SMLM_SCHED_SEED_EXAMPLE
+		/* A seeded build checks only the example that exposes its seed. */
+		if (strcmp(c->name, SMLM_SCHED_SEED_EXAMPLE) != 0)
+			continue;
+#endif
+		walked++;
 		visited = smlm_unit_alloc(c->state_count);
-		for (uint64_t seed = 1; seed <= SEEDS; seed++)
-			for (int mode = 0; mode < 2 && !missed; mode++) {
+		/*
+		 * The walk of an example stops at its first finding (see
+		 * play()), which is the one reported.  An example with a
+		 * finding is not checked for the states it reaches: its walk
+		 * was cut short, so states it never got to would show as
+		 * unreached.
+		 */
+		for (uint64_t seed = 1; seed <= SEEDS && !found; seed++)
+			for (int mode = 0; mode < 2 && !found; mode++) {
 				setup(&h, c, mode == 1, seed, visited);
 				play(&h);
 				missed = h.missed;
 				miss = h.miss;
-				overworked |= h.overworked;
-				bad_hand_out |= h.bad_hand_out;
+				overworked = h.overworked;
+				bad_hand_out = h.bad_hand_out;
+				found = finding(&h);
 			}
 		if (missed) {
 			describe_miss(message, sizeof(message), c->name, &miss);
 			smlm_unit_fail(unit, __FILE__, __LINE__, message);
 			failed = true;
-		} else if (deterministic(c)) {
+		} else if (!found && deterministic(c)) {
 			for (size_t j = 0; j < c->state_count; j++)
 				if (c->states[j].ph == SMLM_SCHED_PICK &&
 				    !visited[j]) {
@@ -593,6 +642,8 @@ test_spec_examples(smlm_unit_t *unit)
 		}
 		free(visited);
 	}
+	/* A seeded build that names no example has nothing to bite on. */
+	SMLM_CHECK(unit, walked != 0);
 	SMLM_CHECK(unit, !failed);
 }
 
