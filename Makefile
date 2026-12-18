@@ -210,7 +210,7 @@ $(RUNTIME_BUILDS:%=check-runtime-%): check-runtime-%:
 	    --no-tests=error --timeout 120
 
 # The long runs, in the runtime's fuzzing build (SMLM_FUZZER, which needs CC
-# set to a clang with libFuzzer): the admission fuzz target under libFuzzer
+# set to a clang with libFuzzer): each fuzz target under libFuzzer
 # for SOAK_TIME seconds, then test_schedules over SOAK_SEEDS seeds, both from
 # SOAK_SEED, or a random seed when it is empty (runtime/test/soak.rb).
 SOAK_TIME ?= 600

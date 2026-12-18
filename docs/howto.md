@@ -947,6 +947,17 @@ M0 in progress (repo + skeletons). Today:
   alone: RT flags as C23; tests `header_c99_*`, `header_c11_*` as C99 +
   C11 `-Wpedantic` w/ clang + first gcc found, for hosts on older
   toolchains),
+  `test_container.c` (container reader `src/container.{h,c}`: one
+  forbidden sample per rule in `container_samples.{h,c}`, described as
+  header values + records, encoded w/ CRC; empty base = M0.6 fixture
+  `spec/bytes/empty_image.hex`, compared byte for byte; replays
+  `fuzz/container/`), `fuzz_container.{h,c}` (fuzz target: input = image
+  bytes; seeds = the samples, written by `fuzz_container_seeds.c`),
+  `chokepoint_check.rb` (build check `container_chokepoint`: any
+  `.c`/`.h`/`.inc`/`.def` of the tree outside `runtime/test/`, other than
+  `src/container.c` (must exist), naming
+  `SMLM_IMAGE_HEADER_*` or `SMLM_IMAGE_DIRECTORY_RECORD_*`; seed
+  `chokepoint_seeds/`; tests exempt: they write images),
   `link_check.rb` (link rules `static_state`, `unprefixed_global`,
   `unlisted_import` (imports beyond `link_imports.c`'s: the toolchain's
   own for float-free code; no float helper/libm/libc) + `link_seeds/`
@@ -1148,16 +1159,17 @@ Run from repo root.
   `/usr/local/opt/llvm/bin/clang`; FreeBSD: `clang23`; Apple clang
   refused at configure; CC change -> remove `DIR/runtime/soak`).
   Fuzzing build `DIR/runtime/soak` (`SMLM_FUZZER=ON`: sanitizer build,
-  all objects `-fsanitize=fuzzer-no-link`, libFuzzer binary
-  `test/fuzz_admission`); CMake target `soak` runs
-  `runtime/test/soak.rb`: seeds afresh -> `test/soak/seeds/`, libFuzzer
-  `SOAK_TIME` s (default 600) w/ grown corpus `test/soak/corpus/`, then
+  all objects `-fsanitize=fuzzer-no-link`, libFuzzer binaries
+  `test/fuzz_admission`, `test/fuzz_container`); CMake target `soak` runs
+  `runtime/test/soak.rb`, per target (`--fuzz NAME:FUZZER:SEEDS`): seeds
+  afresh -> `test/soak/NAME/seeds/`, libFuzzer `SOAK_TIME` s (default
+  600) w/ grown corpus `test/soak/NAME/corpus/`; then
   `test_schedules` over `SOAK_SEEDS` seeds (default 100000) from the
   seed. Seed = `SOAK_SEED` or random, printed first w/ rerun command.
   Exit 1 on finding, failure, missing summary, deadline hit. Finding ->
-  `test/soak/findings/`, report prints replay + minimize commands
+  `test/soak/NAME/findings/`, report prints replay + minimize commands
   (w/ the run's ASan + UBSan options); one run per DIR at a time;
-  minimize, fix, commit minimized file to `runtime/test/fuzz/admission/`
+  minimize, fix, commit minimized file to `runtime/test/fuzz/NAME/`
   (gate replays it) w/ fix, by hand. Schedules failure -> rerun
   `SMLM_SEED=<seed>`, pin as regression.
 * Generated tables: each build regenerates its own on spec, generator or

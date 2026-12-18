@@ -4,10 +4,11 @@
 # The soak run of make soak (docs/implementation-plan.md section 2), in two
 # parts driven by one seed:
 #
-#   fuzz       the admission fuzz target under libFuzzer for SOAK_TIME
-#              seconds, from the seed corpus (fuzz_seeds.h, written afresh
-#              into DIR/seeds) and the corpus earlier runs grew (DIR/corpus);
-#              libFuzzer writes each finding into DIR/findings
+#   fuzz       each fuzz target (--fuzz NAME:FUZZER:SEEDS) under libFuzzer
+#              for SOAK_TIME seconds, from its seed corpus, written afresh
+#              into DIR/NAME/seeds, and the corpus earlier runs grew
+#              (DIR/NAME/corpus);
+#              libFuzzer writes each finding into DIR/NAME/findings
 #   schedules  test_schedules over SOAK_SEEDS seeds from the seed on, where
 #              the gate runs seeds 1 to 2,000
 #
@@ -21,7 +22,7 @@
 # deadline each fail it, and the run exits 1 when either part failed.  Each
 # finding is printed with the commands that replay and minimize it, under
 # the sanitizer options it was found under; a minimized finding is committed
-# by hand to runtime/test/fuzz/admission/, which the gate replays.
+# by hand to runtime/test/fuzz/NAME/, which the gate replays.
 #
 # CMake (test/CMakeLists.txt, target soak) starts this file with the
 # sanitizer options of the tests in the environment, the three programs and
@@ -40,7 +41,12 @@ module Soak
   Settings = Data.define(:time, :count, :seed)
 
   # The programs and the directory of a run.
-  Paths = Data.define(:fuzzer, :seeds, :schedules, :dir) do
+  Paths = Data.define(:targets, :schedules, :dir)
+
+  # A fuzz target: its name (the directory of its committed findings under
+  # runtime/test/fuzz/), its libFuzzer binary, its seed writer, and the
+  # directory of its run under the run's.
+  Target = Data.define(:name, :fuzzer, :seeds, :dir) do
     def seed_dir = File.join(dir, "seeds")
     def corpus_dir = File.join(dir, "corpus")
     def findings_dir = File.join(dir, "findings")
@@ -67,7 +73,8 @@ module Soak
   SANITIZER_OPTIONS = %w[ASAN_OPTIONS UBSAN_OPTIONS].freeze
 
   # libFuzzer's limit on one input, in seconds, far above what an input
-  # takes: the target makes at most SMLM_FUZZ_MAX_CALLS calls of at most
+  # of any target takes: the container target reads at most 4 KiB once;
+  # the admission target makes at most SMLM_FUZZ_MAX_CALLS calls of at most
   # SMLM_FUZZ_MAX_QUANTUM fuel, and support.h's watchdog aborts a call that
   # runs a second.  An input past it is a timeout finding.
   INPUT_TIMEOUT = 10
@@ -103,7 +110,7 @@ module Soak
     puts "make soak: seed #{settings.seed}; rerun with make soak " \
          "SOAK_SEED=#{settings.seed} SOAK_TIME=#{settings.time} " \
          "SOAK_SEEDS=#{settings.count}"
-    verdicts = [fuzz(paths, settings, shell),
+    verdicts = [*paths.targets.map { fuzz(_1, settings, shell) },
                 schedules(paths, settings, shell)]
     puts "", "make soak: summary"
     verdicts.each { |verdict| puts verdict.report }
@@ -114,15 +121,24 @@ module Soak
   end
 
   def parse_paths(argv)
-    names = %i[fuzzer seeds schedules dir]
+    names = %i[schedules dir]
     options = {}
+    fuzz = []
     OptionParser.new do |parser|
       names.each { |name| parser.on("--#{name} PATH") { options[name] = _1 } }
+      parser.on("--fuzz NAME:FUZZER:SEEDS") { fuzz << _1.split(":", 3) }
     end.parse!(argv.dup)
     missing = names - options.keys
     raise Error, "soak.rb needs --#{missing.join(', --')}" if missing.any?
+    raise Error, "soak.rb needs --fuzz" if fuzz.empty?
+    if (bad = fuzz.find { _1.size != 3 || _1.any?(&:empty?) })
+      raise Error, "--fuzz #{bad.join(':')} is not NAME:FUZZER:SEEDS"
+    end
 
-    Paths.new(**options)
+    targets = fuzz.map do |name, fuzzer, seeds|
+      Target.new(name:, fuzzer:, seeds:, dir: File.join(options[:dir], name))
+    end
+    Paths.new(targets:, **options)
   end
 
   # SOAK_TIME: from 1 (libFuzzer reads 0 as no limit) to LONGEST_TIME;
@@ -167,62 +183,65 @@ module Soak
     Integer(text, 10)
   end
 
-  # The fuzz part: the seeds written afresh, then one libFuzzer run.
-  def fuzz(paths, settings, shell)
-    FileUtils.rm_rf(paths.seed_dir)
-    [paths.seed_dir, paths.corpus_dir, paths.findings_dir]
+  # The fuzz part of one target: its seeds written afresh, then one
+  # libFuzzer run.
+  def fuzz(target, settings, shell)
+    FileUtils.rm_rf(target.seed_dir)
+    [target.seed_dir, target.corpus_dir, target.findings_dir]
       .each { FileUtils.mkdir_p(_1) }
-    seeded = run([paths.seeds, paths.seed_dir], deadline: FUZZ_GRACE)
+    seeded = run([target.seeds, target.seed_dir], deadline: FUZZ_GRACE)
     unless seeded.status&.success?
-      return Verdict.new(false, "fuzz: FAILED, the seed writer " \
-                                "#{describe(seeded)}")
+      return Verdict.new(false, "fuzz #{target.name}: FAILED, the seed " \
+                                "writer #{describe(seeded)}")
     end
 
-    puts "fuzz: #{Dir.children(paths.seed_dir).size} seeds in " \
-         "#{paths.seed_dir}"
-    ended = run([paths.fuzzer, "-seed=#{settings.seed}",
+    puts "fuzz #{target.name}: " \
+         "#{Dir.children(target.seed_dir).size} seeds in " \
+         "#{target.seed_dir}"
+    ended = run([target.fuzzer, "-seed=#{settings.seed}",
                  "-max_total_time=#{settings.time}",
                  "-timeout=#{INPUT_TIMEOUT}", "-print_final_stats=1",
-                 "-artifact_prefix=#{paths.findings_dir}/",
-                 paths.corpus_dir, paths.seed_dir],
+                 "-artifact_prefix=#{target.findings_dir}/",
+                 target.corpus_dir, target.seed_dir],
                 deadline: settings.time + FUZZ_GRACE)
-    fuzz_verdict(ended, paths, shell)
+    fuzz_verdict(ended, target, shell)
   end
 
   # The verdict of a libFuzzer run, from how it ended and what it wrote.
-  def fuzz_verdict(ended, paths, shell)
+  def fuzz_verdict(ended, target, shell)
     findings = ended.lines.filter_map { _1[/Test unit written to (\S+)/, 1] }
     done = ended.lines.filter_map { _1.match(/\ADone (\d+) runs in (\d+) s/) }
                 .last
+    part = "fuzz #{target.name}"
     if findings.any?
-      reports = findings.flat_map { finding_report(_1, paths, shell) }
-      Verdict.new(false, ["fuzz: FAILED, #{findings.size} finding(s)",
+      reports = findings.flat_map { finding_report(_1, target, shell) }
+      Verdict.new(false, ["#{part}: FAILED, #{findings.size} finding(s)",
                           *reports])
     elsif !ended.status&.success?
-      Verdict.new(false, "fuzz: FAILED, libFuzzer #{describe(ended)} " \
+      Verdict.new(false, "#{part}: FAILED, libFuzzer #{describe(ended)} " \
                          "without writing a finding; see its output above")
     elsif done.nil?
-      Verdict.new(false, "fuzz: FAILED, libFuzzer ended without its " \
+      Verdict.new(false, "#{part}: FAILED, libFuzzer ended without its " \
                          "summary line; no verdict")
     else
       edges = ended.lines.filter_map { _1[/\bcov: (\d+)/, 1] }.last || "unknown"
-      Verdict.new(true, "fuzz: passed, #{done[1]} inputs in #{done[2]} s, " \
+      Verdict.new(true, "#{part}: passed, #{done[1]} inputs in #{done[2]} s, " \
                         "#{edges} edges covered, " \
-                        "#{Dir.children(paths.corpus_dir).size} inputs in " \
-                        "#{paths.corpus_dir}")
+                        "#{Dir.children(target.corpus_dir).size} inputs in " \
+                        "#{target.corpus_dir}")
     end
   end
 
-  def finding_report(finding, paths, shell)
+  def finding_report(finding, target, shell)
     minimized = "#{finding}.min"
     ["  #{finding}",
-     "    replay:   #{shell.command(paths.fuzzer, finding)}",
-     "    minimize: #{shell.command(paths.fuzzer, '-minimize_crash=1',
+     "    replay:   #{shell.command(target.fuzzer, finding)}",
+     "    minimize: #{shell.command(target.fuzzer, '-minimize_crash=1',
                                     '-runs=100000',
                                     "-exact_artifact_path=#{minimized}",
                                     finding)}",
-     "    commit the minimized input under runtime/test/fuzz/admission/ " \
-     "with its fix"]
+     "    commit the minimized input under " \
+     "runtime/test/fuzz/#{target.name}/ with its fix"]
   end
 
   # The schedules part: every case of test_schedules, its random ones over

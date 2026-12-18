@@ -1,0 +1,20 @@
+item(id: :image_spec_container_refusals, title: "spec/image states the container rules as findings over a model without bytes, so the reader's refusals and their order are not facts of the spec", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    runtime/src/container.c reads the header, the directory and the CRC of design 10 "Container
+    version 1" and refuses an image for one rule, in the order container.h states. spec/image
+    states the container rules as forbid constraints over a model of the header and the
+    records (a broken case is a finding), not as refusal data with ranks as it states the form
+    rules (form_rule), so no generator can emit the reader's enumeration or vectors, and the
+    reader's samples (runtime/test/container_samples.c) name their expected rules by hand.
+    The reader also refuses for rules the spec does not state: header_truncated,
+    magic_not_smlm, version_unsupported, unknown_feature, total_not_image_size,
+    directory_past_end, padding_not_zero (design 10 says "with zero padding"; no forbid states
+    it), crc_mismatch, cost_profile_unsupported and import_abi_unsupported; and the spec's
+    section_count_mismatch and record_index_gap are artifacts of its model that bytes cannot
+    express. Wanted: container_rule(name:, rank:) beside form_rule, a breach per rule over a
+    byte-level model of the header (with header_values_per_field's header_value relation),
+    the generator emitting the rules and the vectors, and the reader's test iterating them in
+    place of the hand-written expectations. Found by M2.4a.
+  """).
+}

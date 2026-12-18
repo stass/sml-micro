@@ -1,0 +1,248 @@
+/*
+ * Copyright (c) 2026 Stanislav Sedov <stas@deglitch.com>
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+/* The container reader's samples (container_samples.h). */
+
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+
+#include "container_samples.h"
+#include "smlm_image.h"
+
+static void
+put16(uint8_t *p, uint32_t v)
+{
+	p[0] = (uint8_t)v;
+	p[1] = (uint8_t)(v >> 8);
+}
+
+static void
+put32(uint8_t *p, uint32_t v)
+{
+	put16(p, v);
+	put16(p + 2, v >> 16);
+}
+
+/* IEEE CRC-32, reflected, over count bytes. */
+static uint32_t
+crc32(const uint8_t *p, size_t count)
+{
+	uint32_t crc = 0xFFFFFFFFu;
+
+	for (size_t i = 0; i < count; i++) {
+		crc ^= p[i];
+		for (int bit = 0; bit < 8; bit++)
+			crc = (crc & 1u) ? (crc >> 1) ^ 0xEDB88320u : crc >> 1;
+	}
+	return (crc ^ 0xFFFFFFFFu);
+}
+
+size_t
+smlm_sample_encode(const smlm_sample_t *s, uint8_t out[SMLM_SAMPLE_MAX])
+{
+	const size_t size = s->size != 0 ? s->size : s->total;
+	size_t i;
+
+	memset(out, 0, SMLM_SAMPLE_MAX);
+	/* Sections first, so that a record placed over the header loses. */
+	for (i = 0; i < s->section_count && i < SMLM_SAMPLE_RECORDS; i++) {
+		const smlm_sample_record_t *r = &s->records[i];
+
+		if (r->offset <= SMLM_SAMPLE_MAX &&
+		    r->bytes <= SMLM_SAMPLE_MAX - r->offset)
+			memset(out + r->offset, 0xA0 + (int)i, r->bytes);
+	}
+	for (i = 0; i < s->section_count && i < SMLM_SAMPLE_RECORDS; i++) {
+		const smlm_sample_record_t *r = &s->records[i];
+		uint8_t *p = out + s->directory +
+		    i * SMLM_IMAGE_DIRECTORY_RECORD_SIZE;
+
+		if (p + SMLM_IMAGE_DIRECTORY_RECORD_SIZE > out + SMLM_SAMPLE_MAX)
+			break;
+		put16(p + SMLM_IMAGE_DIRECTORY_RECORD_KIND_OFFSET, r->kind);
+		put16(p + SMLM_IMAGE_DIRECTORY_RECORD_FLAGS_OFFSET, r->flags);
+		put32(p + SMLM_IMAGE_DIRECTORY_RECORD_OFFSET_OFFSET, r->offset);
+		put32(p + SMLM_IMAGE_DIRECTORY_RECORD_BYTES_OFFSET, r->bytes);
+	}
+	put32(out + SMLM_IMAGE_HEADER_MAGIC_OFFSET, s->magic);
+	out[SMLM_IMAGE_HEADER_MAJOR_OFFSET] = s->major;
+	out[SMLM_IMAGE_HEADER_MINOR_OFFSET] = s->minor;
+	put16(out + SMLM_IMAGE_HEADER_HEADER_BYTES_OFFSET, s->header_bytes);
+	put32(out + SMLM_IMAGE_HEADER_TOTAL_BYTES_OFFSET, s->total);
+	put32(out + SMLM_IMAGE_HEADER_REQUIRED_FEATURES_OFFSET, s->features);
+	put32(out + SMLM_IMAGE_HEADER_DIRECTORY_OFFSET_OFFSET, s->directory);
+	put16(out + SMLM_IMAGE_HEADER_SECTION_COUNT_OFFSET, s->section_count);
+	put16(out + SMLM_IMAGE_HEADER_COST_PROFILE_OFFSET, s->cost_profile);
+	put16(out + SMLM_IMAGE_HEADER_PROCESS_CLASS_COUNT_OFFSET,
+	    s->process_classes);
+	put16(out + SMLM_IMAGE_HEADER_IMPORT_ABI_OFFSET, s->import_abi);
+	put32(out + SMLM_IMAGE_HEADER_CRC32_OFFSET, 0);
+	if (s->poke_at != 0 && s->poke_at < SMLM_SAMPLE_MAX)
+		out[s->poke_at] = s->poke;
+	put32(out + SMLM_IMAGE_HEADER_CRC32_OFFSET,
+	    crc32(out, size) + s->crc_delta);
+	return (size);
+}
+
+/* The empty container of M0.6: kinds 1 to 7, all empty, 116 bytes. */
+static smlm_sample_t
+empty_base(void)
+{
+	smlm_sample_t s = {
+		.magic = SMLM_IMAGE_MAGIC,
+		.major = SMLM_IMAGE_MAJOR_VERSION,
+		.minor = SMLM_IMAGE_MINOR_VERSION,
+		.header_bytes = SMLM_IMAGE_HEADER_SIZE,
+		.total = 116,
+		.directory = SMLM_IMAGE_HEADER_SIZE,
+		.section_count = 7,
+		.cost_profile = SMLM_IMAGE_COST_PROFILE,
+		.import_abi = SMLM_IMAGE_IMPORT_ABI,
+	};
+
+	for (uint16_t k = 0; k < 7; k++)
+		s.records[k] = (smlm_sample_record_t){ .kind = k + 1,
+		    .offset = 116 };
+	return (s);
+}
+
+/*
+ * Code of 6 bytes at 116, two bytes of padding, a function table of 4 bytes
+ * at 124, kinds 3 to 7 empty at the end, 128.
+ */
+static smlm_sample_t
+full_base(void)
+{
+	smlm_sample_t s = empty_base();
+
+	s.total = 128;
+	s.records[0] = (smlm_sample_record_t){ .kind = 1, .offset = 116,
+	    .bytes = 6 };
+	s.records[1] = (smlm_sample_record_t){ .kind = 2, .offset = 124,
+	    .bytes = 4 };
+	for (int k = 2; k < 7; k++)
+		s.records[k].offset = 128;
+	return (s);
+}
+
+/*
+ * full_base with an eighth record, which moves every section 12 bytes on,
+ * and a debug section of 2 bytes at 140, padded to 144.
+ */
+static smlm_sample_t
+with_debug(void)
+{
+	smlm_sample_t s = full_base();
+
+	s.section_count = 8;
+	s.total = 144;
+	for (int k = 0; k < 7; k++)
+		s.records[k].offset += 12;
+	s.records[7] = (smlm_sample_record_t){ .kind = 8, .offset = 140,
+	    .bytes = 2 };
+	return (s);
+}
+
+#define	SAMPLE(n, r, s)	samples[count++] = (smlm_named_sample_t){	\
+	.name = (n), .rule = SMLM_CONTAINER_##r, .sample = (s) }
+
+const smlm_named_sample_t *
+smlm_samples(size_t *count_out)
+{
+	static smlm_named_sample_t samples[64];
+	size_t count = 0;
+	smlm_sample_t s;
+
+	SAMPLE("empty", ACCEPTED, empty_base());
+	SAMPLE("full", ACCEPTED, full_base());
+	SAMPLE("debug", ACCEPTED, with_debug());
+	s = full_base();
+	s.records[2].kind = 7;
+	s.records[6].kind = 3;
+	SAMPLE("kinds_in_any_order", ACCEPTED, s);
+
+	s = empty_base(); s.size = SMLM_IMAGE_HEADER_SIZE - 1;
+	SAMPLE("header_truncated", HEADER_TRUNCATED, s);
+	s = empty_base(); s.size = 0;
+	s.total = 0;
+	SAMPLE("no_bytes", HEADER_TRUNCATED, s);
+	s = empty_base(); s.magic ^= 1;
+	SAMPLE("magic", MAGIC_NOT_SMLM, s);
+	s = empty_base(); s.major = 2;
+	SAMPLE("major", VERSION_UNSUPPORTED, s);
+	s = empty_base(); s.minor = 1;
+	SAMPLE("minor", VERSION_UNSUPPORTED, s);
+	s = empty_base(); s.features = 0x80000000u;
+	SAMPLE("feature", UNKNOWN_FEATURE, s);
+	s = empty_base(); s.header_bytes = 36;
+	SAMPLE("header_bytes", HEADER_BYTES_NOT_HEADER_SIZE, s);
+	s = empty_base(); s.total = 120;
+	s.size = 116;
+	SAMPLE("total_above_size", TOTAL_NOT_IMAGE_SIZE, s);
+	s = empty_base(); s.size = 120;
+	SAMPLE("total_below_size", TOTAL_NOT_IMAGE_SIZE, s);
+	s = empty_base(); s.total = 118;
+	SAMPLE("total_unaligned", TOTAL_UNALIGNED, s);
+	s = empty_base(); s.directory = 36;
+	SAMPLE("directory_offset", DIRECTORY_NOT_AFTER_HEADER, s);
+	s = empty_base(); s.section_count = 33;
+	SAMPLE("too_many_sections", TOO_MANY_SECTIONS, s);
+	s = empty_base(); s.total = 112;
+	SAMPLE("directory_past_end", DIRECTORY_PAST_END, s);
+
+	s = full_base(); s.records[3].kind = 9;
+	SAMPLE("kind_9", UNKNOWN_KIND, s);
+	s = full_base(); s.records[0].kind = 0;
+	SAMPLE("kind_0", UNKNOWN_KIND, s);
+	s = full_base(); s.records[1].flags = 1;
+	SAMPLE("flags", NONZERO_FLAGS, s);
+	s = full_base(); s.records[1].offset = 122;
+	SAMPLE("misaligned", MISALIGNED_SECTION, s);
+	s = full_base(); s.records[0].offset = 112;
+	SAMPLE("in_directory", SECTION_IN_HEADER_OR_DIRECTORY, s);
+	s = full_base(); s.records[0].offset = 0;
+	s.records[0].bytes = 4;
+	SAMPLE("in_header", SECTION_IN_HEADER_OR_DIRECTORY, s);
+	s = full_base();
+	s.records[0] = full_base().records[1];
+	s.records[1] = full_base().records[0];
+	SAMPLE("not_ascending", SECTIONS_NOT_ASCENDING, s);
+	s = full_base(); s.records[0].bytes = 10;
+	SAMPLE("overlap", SECTIONS_OVERLAP, s);
+	s = full_base(); s.records[6].bytes = 4;
+	SAMPLE("past_end", SECTION_PAST_END, s);
+	s = full_base(); s.records[6].offset = 0xFFFFFFFCu;
+	SAMPLE("past_end_far", SECTION_PAST_END, s);
+	s = full_base(); s.records[6].bytes = 0xFFFFFFFFu;
+	SAMPLE("past_end_wraps", SECTION_PAST_END, s);
+	s = full_base(); s.records[6].kind = 3;
+	SAMPLE("duplicate_kind", DUPLICATE_KIND, s);
+	s = full_base(); s.poke_at = 122;
+	s.poke = 1;
+	SAMPLE("padding_between", PADDING_NOT_ZERO, s);
+	s = full_base(); s.records[0].offset = 120;
+	s.records[0].bytes = 2;
+	s.poke_at = 117;
+	s.poke = 1;
+	SAMPLE("padding_after_directory", PADDING_NOT_ZERO, s);
+	s = with_debug(); s.poke_at = 143;
+	s.poke = 1;
+	SAMPLE("padding_at_end", PADDING_NOT_ZERO, s);
+	s = empty_base(); s.section_count = 6;
+	SAMPLE("missing_kind", MISSING_REQUIRED_KIND, s);
+	s = full_base(); s.total = 132;
+	SAMPLE("trailing_data", TRAILING_DATA, s);
+	s = empty_base(); s.crc_delta = 1;
+	SAMPLE("crc", CRC_MISMATCH, s);
+	s = empty_base(); s.cost_profile = 2;
+	SAMPLE("cost_profile", COST_PROFILE_UNSUPPORTED, s);
+	s = empty_base(); s.import_abi = 0;
+	SAMPLE("import_abi", IMPORT_ABI_UNSUPPORTED, s);
+
+	*count_out = count;
+	return (samples);
+}

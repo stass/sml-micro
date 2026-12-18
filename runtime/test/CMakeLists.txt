@@ -447,6 +447,39 @@ target_include_directories(fuzz_admission_seeds PRIVATE
 target_link_libraries(fuzz_admission_seeds PRIVATE smlm_fuzz_admission
     smlm_support smlm_unit smlmicro_counting smlm_tables smlm_vectors)
 
+# The container reader's samples (container_samples.h) and its fuzz target
+# (fuzz_container.h), for test_container, which runs every sample, the
+# corpus and the committed findings, and for fuzz_container_seeds, which
+# writes the samples out as the corpus of a fuzzing engine.
+add_library(smlm_container_samples STATIC container_samples.c
+    fuzz_container.c)
+target_include_directories(smlm_container_samples PRIVATE
+    ${PROJECT_SOURCE_DIR}/src)
+target_link_libraries(smlm_container_samples PRIVATE smlmicro smlm_tables)
+target_link_libraries(test_container PRIVATE smlm_container_samples)
+target_compile_definitions(test_container PRIVATE
+    "SMLM_FUZZ_CONTAINER_FINDINGS=\"${CMAKE_CURRENT_SOURCE_DIR}/fuzz/container\""
+    "SMLM_EMPTY_IMAGE_HEX=\"${smlm_root}/spec/bytes/empty_image.hex\"")
+add_executable(fuzz_container_seeds fuzz_container_seeds.c)
+target_include_directories(fuzz_container_seeds PRIVATE
+    ${PROJECT_SOURCE_DIR}/src)
+target_link_libraries(fuzz_container_seeds PRIVATE smlm_container_samples
+    smlmicro smlm_tables)
+
+# Only the container reader reads an image's header and directory: the
+# check refuses any C source of the tree but the reader's and the tests'
+# that names a field of either (chokepoint_check.rb).  Its seed tree holds a
+# reader, which may, and a source that reads one, which is refused by name.
+add_test(NAME container_chokepoint COMMAND ${SMLM_RUBY}
+    ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_check.rb ${smlm_root}
+    runtime/src/container.c runtime/test)
+add_test(NAME container_chokepoint_seed_refused COMMAND ${SMLM_RUBY}
+    ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_check.rb
+    ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_seeds src/container.c)
+set_tests_properties(container_chokepoint_seed_refused PROPERTIES
+    PASS_REGULAR_EXPRESSION
+    "src/reads_header.c: names SMLM_IMAGE_HEADER_MAGIC_OFFSET")
+
 # The fuzzing build (SMLM_FUZZER, runtime/CMakeLists.txt): the target as a
 # libFuzzer binary, compiled from its own source since libFuzzer supplies
 # main, and the soak run, soak.rb, which make soak starts.  The run takes
@@ -460,16 +493,22 @@ if(SMLM_FUZZER)
 	    smlmicro_counting smlm_tables)
 	target_compile_definitions(fuzz_admission PRIVATE SMLM_EVERY_DISPATCH)
 	target_link_options(fuzz_admission PRIVATE -fsanitize=fuzzer)
+	add_executable(fuzz_container fuzz_container.c)
+	target_include_directories(fuzz_container PRIVATE
+	    ${PROJECT_SOURCE_DIR}/src)
+	target_link_libraries(fuzz_container PRIVATE smlmicro smlm_tables)
+	target_link_options(fuzz_container PRIVATE -fsanitize=fuzzer)
 
 	add_custom_target(soak
 	    COMMAND ${CMAKE_COMMAND} -E env ${sanitizer_env}
 	        ${SMLM_RUBY} ${CMAKE_CURRENT_SOURCE_DIR}/soak.rb
-	        --fuzzer $<TARGET_FILE:fuzz_admission>
-	        --seeds $<TARGET_FILE:fuzz_admission_seeds>
+	        --fuzz admission:$<TARGET_FILE:fuzz_admission>:$<TARGET_FILE:fuzz_admission_seeds>
+	        --fuzz container:$<TARGET_FILE:fuzz_container>:$<TARGET_FILE:fuzz_container_seeds>
 	        --schedules $<TARGET_FILE:test_schedules>
 	        --dir ${CMAKE_CURRENT_BINARY_DIR}/soak
 	    USES_TERMINAL VERBATIM)
-	add_dependencies(soak fuzz_admission fuzz_admission_seeds test_schedules)
+	add_dependencies(soak fuzz_admission fuzz_admission_seeds
+	    fuzz_container fuzz_container_seeds test_schedules)
 endif()
 
 # interp.h declares smlm_interpret_by and the strategies only with

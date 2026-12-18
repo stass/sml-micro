@@ -1,0 +1,3 @@
+# Fuzz findings: container
+
+Inputs that made the container fuzz target (`runtime/test/fuzz_container.c`, input format in `fuzz_container.h`: an image's bytes) crash or report under ASan and UBSan, one raw file each, kept after the fix. `test_container` replays every file here in the gate. `make soak` writes what it finds into its build directory and prints how to replay and minimize each finding; the developer commits the minimized input here with the fix. The seed corpus is not here: it is the samples of `container_samples.h`, which `make soak` writes into its build directory before each run.

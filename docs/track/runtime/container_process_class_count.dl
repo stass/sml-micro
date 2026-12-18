@@ -1,0 +1,10 @@
+item(id: :container_process_class_count, title: "Nothing checks the header's count of process classes against the quota section", severity: :medium) {
+  body(text: """
+    Design 10 puts a process class count in the header (offset 24) and lists the classes in the
+    quota section (kind 6). The container reader (runtime/src/container.c) checks neither and
+    passes the count on to no one, because no reader of the quota section exists. The reader
+    of that section, when it lands with the class rules (M4.2), reads the header's count with
+    it and refuses an image whose count and table disagree; otherwise a consumer sizing class
+    storage from one and walking the other overruns. Found by the review of M2.4a.
+  """).
+}

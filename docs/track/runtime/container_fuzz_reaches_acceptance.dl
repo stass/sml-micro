@@ -1,0 +1,13 @@
+item(id: :container_fuzz_reaches_acceptance, title: "The container fuzz target reaches acceptance only through inputs whose CRC matches", severity: :low) {
+  tag(name: :tooling).
+  idea(name: :rewrite_crc, claim: "Reading each input a second time with its CRC field recomputed lets mutated directories reach the accepting path and its promises; settled by the count of accepted inputs in a soak run with and without it", verdict: :untested, evidence: "").
+  body(text: """
+    runtime/test/fuzz_container.c checks its promises on accepted images (sections inside the
+    image, after the directory, aligned, disjoint) only for inputs that pass the CRC, which a
+    mutation breaks; whether libFuzzer's compare tracing solves the field is unverified. No
+    seeded fault shows that check_sections bites. Smaller points of the same review: the
+    accessor smlm_container_section() does not bound its kind (callers pass enumeration
+    constants), and soak.rb splits --fuzz NAME:FUZZER:SEEDS on colons, so a build path with
+    a colon is mis-split. Found by the review of M2.4a.
+  """).
+}

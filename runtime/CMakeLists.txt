@@ -156,6 +156,7 @@ target_include_directories(smlm_tables INTERFACE ${smlm_tables_dir})
 function(smlm_runtime_archive name)
 	add_library(${name} STATIC
 		${PROJECT_SOURCE_DIR}/src/admission.c
+		${PROJECT_SOURCE_DIR}/src/container.c
 		${PROJECT_SOURCE_DIR}/src/engine.c
 		${PROJECT_SOURCE_DIR}/src/interp.c
 		${PROJECT_SOURCE_DIR}/src/loader.c
