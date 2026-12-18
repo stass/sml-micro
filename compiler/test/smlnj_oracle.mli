@@ -120,7 +120,7 @@ val describe_failure : failure -> string
 type qualified
 
 (** [qualify installation] is [Ok] when the installation reports a
-    release at or above plan 2's floor, 110.99.6, and has each capability
+    release at or above plan 2's floor, 2026.3, and has each capability
     level 1 needs: [Int32], [Int64], [Word8], [Word32] and [Word64] of
     their widths, a default [int] of at least 32 bits, and [real] as
     binary64 with its bytes readable.  One bounded run, separate from the

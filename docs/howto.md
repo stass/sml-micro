@@ -130,7 +130,15 @@ M0 in progress (repo + skeletons). Today:
   @compiler/test/smlnj` = `make check C=smlnj` (in `make gate`; `sml`
   from `$SML` or PATH, missing -> fails; not in `@runtest`). It also
   runs design 18's seeded faults on real SML/NJ (`smlnj_level1.ml`). `smlnj_stub.exe` (env `SMLNJ_STUB`) fakes
-  failing SML/NJ. `test/test_cli.ml` =
+  failing SML/NJ. Floor 2026.3 (`Smlnj_oracle.floor_version`, plan 2;
+  older releases swap PackReal64's byte orders; 110.x < year-numbered).
+  Host w/o a release at the floor (FreeBSD): `make gate
+  SMLNJ_NOT_RUN='<reason>'` -> `check-smlnj: not run: <reason>` + gate
+  summary `make gate: not run: check-smlnj: <reason>`; unset/blank/
+  env-only (command line only counts) -> runs, missing/unqualified
+  fails. Both paths: `make check-smlnj-status` (`test/smlnj_not_run.rb`,
+  in `make gate`). Trap: `make gate: passed: ...` is the last thing a
+  passing gate prints; w/o it the gate failed; `make -i gate` refused. `test/test_cli.ml` =
   Alcotest + QCheck (fixed seed, fake reader; build refusals per stage); `test/test_code.ml` =
   programs of design 9 + spec/isa, one encoding, every first unit vs
   encoder-built oracle, refusals, asm errors, round-trip property;

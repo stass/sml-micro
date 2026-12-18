@@ -204,10 +204,16 @@ let test_drop_last () =
     "SML/NJ gave no answer for case List.rev/1/smlnj; its output ends: Standard ML of New Jersey [Version 2026.3; 64-bit]\\n"
     (compared "drop_last")
 
+(* Plan 2's floor is 2026.3, the first release with PackReal64's byte
+   orders right; FreeBSD's port, 110.99.6.1, and the year-numbered release
+   before the floor are both refused by the version, before any probe. *)
 let test_below_floor () =
   Alcotest.(check string)
-    "qualifying" "SML/NJ 110.98.1 is below the floor 110.99.6"
-    (qualified "old")
+    "the 110 series" "SML/NJ 110.99.6.1 is below the floor 2026.3"
+    (qualified "old");
+  Alcotest.(check string)
+    "a year-numbered release" "SML/NJ 2026.2 is below the floor 2026.3"
+    (qualified "old_year")
 
 (* An installation whose probe finds no Int64 fails the qualifying step,
    naming the capability (design 18, "Tests"). *)

@@ -232,6 +232,14 @@ let tail ?(n = 2000) text =
 
 type installation = { program : string; environment : string list }
 
+(* Plan 2's floor: 2026.3, the first release whose PackReal64Big and
+   PackReal64Little keep their byte orders on a little-endian host.
+   Releases compare number by number from the left, so every release of
+   the 110 series, numbered before the year-numbered ones, is below it. *)
+let floor_version = [ 2026; 3 ]
+
+let below_floor numbers = List.compare Int.compare numbers floor_version < 0
+
 type failure =
   | Cannot_start of string
   | Timed_out
@@ -257,7 +265,8 @@ let describe_failure = function
       Printf.sprintf "SML/NJ exited with status %d; its output ends: %s" status
         (shown text)
   | Below_floor version ->
-      "SML/NJ " ^ shown version ^ " is below the floor 110.99.6"
+      "SML/NJ " ^ shown version ^ " is below the floor "
+      ^ String.concat "." (List.map string_of_int floor_version)
   | No_version text -> "SML/NJ reported no version: " ^ shown text
   | Missing_capability (capability, text) ->
       Printf.sprintf "SML/NJ lacks the capability %s; its output ends: %s"
@@ -517,8 +526,8 @@ let run installation files =
   | Ok { ending = Exited status; output; truncated = false } ->
       Ok (status, output)
 
-(* The release in SML/NJ's banner, "[Version 2026.3; ...]" or, before
-   2025, "v110.99.6 [...]", as its numbers. *)
+(* The release in SML/NJ's banner, as its numbers: "[Version 2026.3; ...]"
+   in the year-numbered releases, "v110.99.6 [...]" in the 110 series. *)
 let version output =
   let numbers from =
     let stop = ref from in
@@ -548,8 +557,6 @@ let version output =
           match find_from output " v" at with
           | Some v when v < at + 80 -> numbers (v + 2)
           | _ -> None))
-
-let floor_version = [ 110; 99; 6 ]
 
 (* Each capability as an SML test that is true when it holds.  The probe
    loads before anything else, so a missing structure stops the load at
@@ -590,7 +597,7 @@ let qualify installation =
   | Ok (status, output) -> (
       match version output with
       | None -> Error (No_version (String.sub output 0 (min 200 (String.length output))))
-      | Some (text, numbers) when compare numbers floor_version < 0 ->
+      | Some (text, numbers) when below_floor numbers ->
           Error (Below_floor text)
       | Some _ -> (
           (* The first capability whose probe did not answer "yes": its

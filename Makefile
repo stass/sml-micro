@@ -17,7 +17,17 @@ CTEST ?= ctest
 
 # Suites that make gate runs: every suite that exists so far.
 GATE = spec check-gen check-compiler check-runtime check-end-to-end \
-	check-differential check-smlnj
+	check-differential check-smlnj check-smlnj-status
+
+# A gate host whose platform has no SML/NJ release at plan 2's floor sets
+# SMLNJ_NOT_RUN to the reason on make's command line (design 18,
+# "Qualifying an installation"): check-smlnj then compares nothing and
+# prints "check-smlnj: not run:" and the reason, and make gate's summary
+# repeats it.  Unset, empty, blank or only in the environment, where a
+# leftover value would go unnoticed, check-smlnj runs, and a missing or
+# unqualified SML/NJ fails it.
+SMLNJ_DECLARED := $(if $(filter command line,$(origin SMLNJ_NOT_RUN)),$(strip $(SMLNJ_NOT_RUN)))
+export SMLNJ_NOT_RUN
 
 # The runtime's host builds, one CMake build directory each.
 RUNTIME_BUILDS = plain sanitize
@@ -37,7 +47,7 @@ endif
 .DELETE_ON_ERROR:
 .PHONY: help check spec spec-deep check-gen gate soak board \
 	check-compiler check-runtime $(RUNTIME_BUILDS:%=check-runtime-%) \
-	check-end-to-end check-differential check-smlnj
+	check-end-to-end check-differential check-smlnj check-smlnj-status
 
 help:
 	@echo 'make check C=<component>  unit tests of one component'
@@ -54,6 +64,9 @@ help:
 	@echo 'make spec                  every specification and model'
 	@echo 'make spec-deep             the extended explorations'
 	@echo 'make gate                  every suite, once before each commit'
+	@echo '                           (SMLNJ_NOT_RUN= the reason, on a host'
+	@echo '                           with no SML/NJ at the floor: smlnj is'
+	@echo '                           reported not run)'
 	@echo 'make soak                  long random and fuzz runs (CC= a clang'
 	@echo '                           with libFuzzer; SOAK_TIME= seconds,'
 	@echo '                           SOAK_SEEDS= count, SOAK_SEED= seed)'
@@ -147,16 +160,38 @@ check-differential:
 # The Basis against SML/NJ's, level 1 of design 18 (plan M4.14b): every
 # paired binding on generated inputs, and design 18's seeded faults
 # (compiler/test/smlnj_level1.ml).  SML/NJ is sml in PATH or $(SML); a
-# missing SML/NJ fails the target, never passes it.  The executable runs
-# outside dune, so a result dune memoized never stands for a run.
+# missing SML/NJ fails the target, never passes it, unless SMLNJ_NOT_RUN
+# declares the host has none.  The executable runs outside dune, so a
+# result dune memoized never stands for a run.
 check-smlnj:
+ifneq ($(SMLNJ_DECLARED),)
+	@printf 'check-smlnj: not run: %s\n' "$$SMLNJ_NOT_RUN"
+else
 	mkdir -p '$(abspath $(BUILD))'
 	RUBY='$(RUBY)' $(DUNE) build --root . \
 	  --build-dir '$(abspath $(BUILD))/compiler' compiler/test/smlnj_level1.exe
 	'$(abspath $(BUILD))/compiler/default/compiler/test/smlnj_level1.exe' \
 	  compiler/test/smlnj
+endif
 
+# Both statuses of check-smlnj without a comparison, and the gate's summary
+# of each (compiler/test/smlnj_not_run.rb).
+check-smlnj-status:
+	$(RUBY) compiler/test/smlnj_not_run.rb '$(MAKE)'
+
+# The summary runs only when every suite in GATE succeeded: it names the
+# suites that passed and, apart, the one declared not run with its reason.
+# Under -i a failed suite reaches it too, so -i stops it with an error.
+# MAKEFLAGS holds the one-letter options as its first word without a dash
+# (GNU make 4) or as a word with one dash (3.81).
 gate: $(GATE)
+	$(if $(findstring i,$(filter-out --%,$(firstword -$(MAKEFLAGS)) $(filter -%,$(MAKEFLAGS)))),$(error make gate: -i ignores failed suites; run it without -i))
+ifneq ($(SMLNJ_DECLARED),)
+	@echo 'make gate: passed: $(filter-out check-smlnj,$(GATE))'
+	@printf 'make gate: not run: check-smlnj: %s\n' "$$SMLNJ_NOT_RUN"
+else
+	@echo 'make gate: passed: $(GATE)'
+endif
 
 check-runtime: $(RUNTIME_BUILDS:%=check-runtime-%)
 

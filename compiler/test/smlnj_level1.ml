@@ -32,7 +32,7 @@ let installed () =
       with
       | Some d -> Filename.concat d "sml"
       | None ->
-          fail "not run: SML/NJ missing (no sml in PATH and SML unset)")
+          fail "SML/NJ missing (no sml in PATH and SML unset)")
 
 (* The Basis with [extra] appended to list.sml, and that file's name as
    the comparison loads it. *)

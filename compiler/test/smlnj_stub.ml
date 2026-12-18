@@ -7,7 +7,10 @@
    The variable SMLNJ_STUB names how it fails:
 
      no_banner      exits at once, status 0, without output
-     old            writes the banner of release 110.98.1 and exits
+     old            writes the banner of release 110.99.6.1, of the 110
+                    series, and exits
+     old_year       writes the banner of release 2026.2, numbered by
+                    year, and exits
      silent         qualifies, then exits without output on a comparison
      drop_last      qualifies, then answers all but the last frame
      stop_in_basis  qualifies, then answers up to the load mark of the
@@ -76,7 +79,9 @@ let () =
   | Some "no_banner" -> ()
   | Some "old" ->
       print_string
-        "Standard ML of New Jersey (64-bit) v110.98.1 [built: Mon Jan 1]\n"
+        "Standard ML of New Jersey (64-bit) v110.99.6.1 [built: Mon Jan 1]\n"
+  | Some "old_year" ->
+      print_string "Standard ML of New Jersey [Version 2026.2; 64-bit]\n"
   | Some ("silent" | "drop_last" | "stop_in_basis" | "no_int64") when probing ->
       qualify ()
   | Some "silent" -> ()
@@ -97,6 +102,6 @@ let () =
       exit 1
   | _ ->
       prerr_endline
-        "smlnj_stub: SMLNJ_STUB is not no_banner, old, silent, drop_last or \
-         stop_in_basis";
+        "smlnj_stub: SMLNJ_STUB is not no_banner, old, old_year, silent, \
+         drop_last, stop_in_basis or no_int64";
       exit 2
