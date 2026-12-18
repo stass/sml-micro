@@ -15,5 +15,10 @@ item(id: :plan_wording_after_g5, title: "Plan items M5.4, M6.2 and M6.6 need rew
     rewording can follow section 5. M4.3 was reworded when it was split into M4.3a to M4.3c, after
     section 5: its parts lower first-order code, so region operands and the closure rules join with
     M5.4 and M6.
+    Fifth revision of section 5: M5.4 lifts a while with the region it names as the loop function's
+    region parameter, lays out each closure from exactly the core program's captures with the
+    identity of its fn kept through lowering, and substitutes a fn given to a combinator only where
+    the combinator applies it; M6.4 the check of native declarations; M6.6 the validation also
+    compares closure fields with captures, seeded with sizeLater.
     """).
 }

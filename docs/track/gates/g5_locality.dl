@@ -42,5 +42,31 @@ item(id: :g5_locality, title: "G5: locality, its fact contract and a soundness a
     lowering is validated for region identity, extent and frame replacement. Section 5 states them.
     Negative tests owed: nested_fun_over_argument_words_rejected (M5.4) and
     at_on_constructor_without_object_rejected (M6.2). The external review findings stay open.
+    Triage of round 3 (records:reviews/2026-12-17-opus-g5-round3-triage.md@b252b37): closable after
+    a simplicity review, with no fourth external round. A fourth revision was started against the
+    retired note and stopped unmerged (commits fb59076 and 7bfda0d, not on master); its
+    design-level answers are carried into the fifth.
+    Fifth revision of section 5, answering what blocks M5.4. H1: Provenance speaks of the values of
+    the core program; the closure an activation was called through and the words a scoped open
+    stages are call words, safe by Stack; Top is stated for the operation the running activation
+    executes. H2: a fifth lowering property, Contents: closure conversion lays out exactly the core
+    program's captures and no pass adds a capture or a reference field; validation compares each
+    closure's fields with the captures; seeded fault sizeLater. M6: a fn given to a combinator
+    builds no closure only where the combinator applies it. A while in a region: the loop function
+    takes the innermost region open where the loop stands as its region parameter (sections 5 and
+    8), and the accumulation warning fires for a loop that allocates in that region. H3 and L1: no
+    native declaration has a function type in a result or a callback parameter, and a native
+    builds no closure.
+    Declined: M7 (tail-return lemma, failing close) asks for detail; the argument's obligation is
+    that a tail call's results are the replaced frame's, by rules 3 and 5.
+    Left to items: H5 opaque_val_type_equality, M1 region_in_aggregate_typing_rule, M5
+    core_program_size_bound, M2 to M4 and L2 locality_spec_lags_g5, the tests of H3
+    native_obligation_tests.
+    Remains for the simplicity review: whether Contents needs more than the layout comparison (the
+    candidate region_exit_check_in_test_vm, not adopted), and whether the layout comparison and
+    the check of native declarations each earn their place. Remains for the owner: the validation
+    gains the closure layout beside the three properties of answer (4); the accumulation warning
+    on a while; the plan's G5 row makes aligning spec/locality part of the gate, so closing with
+    locality_spec_lags_g5 open needs the owner's OK or a reworded row.
     """).
 }

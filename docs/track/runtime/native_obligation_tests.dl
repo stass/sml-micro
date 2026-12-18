@@ -7,5 +7,10 @@ item(id: :native_obligation_tests, title: "Test each native function against the
     result reaches only what its marks say, change nothing else, run program code only as a
     scoped operation. Nothing checks a native's C body, so each Basis primitive and import needs a
     test of the parts its marks rely on.
+    Section 5 also checks declarations (round-3 H3): no native declaration has a function type in
+    a result or in a parameter of a callback, and a native builds no closure; one negative test of
+    the declaration check covers the first. A primitive that takes a region is tested for a result
+    that holds nothing of an argument at a marked parameter; Array.newIn (r, 1, cell) holds the
+    global cell (round-3 L1).
     """).
 }

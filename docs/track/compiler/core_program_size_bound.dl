@@ -1,0 +1,17 @@
+item(id: :core_program_size_bound, title: "The core program of an app has no bound on its definitions and operands", severity: :medium) {
+  needs(on: :g5_locality).
+  tag(name: :design).
+  idea(name: :one_count_for_specialization, claim: "One count of the core program's definitions and operands makes the cap on specialization unnecessary, since every instance is counted in it; whether a program that passes the specialization cap can still exceed a sensible count settles it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Section 5 bounds a type (256 leaves, 4,096 nodes) and section 8 caps specialization and
+    inlining, but nothing bounds the core program one expression can produce: 100 locally bound
+    refs under a nest of 2,000 unary fn expressions whose innermost body reads all of them give
+    200,000 capture operands with every type under its bounds
+    (records:reviews/2026-12-16-gpt-6.3-astra-g5-round3.md@61ca12d M5). It is a resource bound of
+    the compiler on untrusted source and no question of safety. Wanted with M5.4: a bound on
+    definitions and operands, counted with checked arithmetic as the core program is produced, a
+    diagnostic at the function that passes it, its value set beside the caps of section 8, and
+    that nest as the test. Section 5 names the gap under Risks and open questions.
+    """).
+}

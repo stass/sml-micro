@@ -1,0 +1,18 @@
+item(id: :opaque_val_type_equality, title: "A val-bound fn behind an opaque signature: type equality or the summary check", severity: :medium) {
+  needs(on: :g5_locality).
+  tag(name: :design).
+  body(text: """
+    Section 5 gives two readings (records:reviews/2026-12-16-gpt-6.3-astra-g5-round3.md@61ca12d H5).
+    In structure M :> sig val id : local bytes -> local bytes end = struct val id : bytes -> bytes
+    = fn x => x end, the summary of id meets the specification under rule 8, and the two function
+    types differ in marks, which the type equality of rule 4 refuses. Which type the closure has
+    in val g = M.id is open with it. Either reading is safe; the verdict must be one.
+    Recommended, to settle before M6.4: through an opaque signature a val is a value, whatever its
+    right side, compared with its specification by type equality, marks included, and called by a
+    client through that type; the summary check against a contract is for a fun. This refuses the
+    program above (it is accepted with the specification's marks written, with no type written, or
+    declared with fun), so it adds a rejection and needs the owner's OK. Not chosen: adapting the
+    type of an existing closure at an ascription, which is subsumption between function types and
+    0.1 has it nowhere else.
+    """).
+}

@@ -1,0 +1,14 @@
+item(id: :region_exit_check_in_test_vm, title: "A region-exit check in the test VM for references a lowered object should not hold", severity: :medium) {
+  needs(on: :g5_locality).
+  tag(name: :design).
+  idea(name: :exit_check_observes_contents, claim: "A check in the host-test VM, when a region is left by LEAVE or by a closing instruction, that no heap object, no object of a region still open and no root of a suspended frame refers into it catches a lowering that puts one reference in the place of another of the same type (a region copy forwarded for a heap copy), which the closure layout comparison and scratch poisoning both miss when nothing reads through the reference; seeding that fault with and without the check settles it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Candidate mechanism named in section 5 (Risks and open questions), not adopted. Its consumer is
+    the half of the lowering property Contents that validation cannot read: a field holds the very
+    reference the core program names. It needs the walk a collection makes (section 6). No pass of
+    section 8 replaces one reference by another, so the recommendation is to add the check with
+    the first pass that does (copy forwarding, value numbering over allocations). The simplicity
+    review of G5 and then the owner decide.
+    """).
+}

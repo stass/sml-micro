@@ -1,0 +1,17 @@
+item(id: :region_in_aggregate_typing_rule, title: "A region inside a tuple or record has no typing rule", severity: :medium) {
+  needs(on: :g5_locality).
+  tag(name: :design).
+  body(text: """
+    Section 5 says a region name is used only after at and as an argument of a call, and that no
+    type variable is instantiated with region, but not where region may stand in a type
+    (records:reviews/2026-12-16-gpt-6.3-astra-g5-round3.md@61ca12d M1). In fun wrap p = fn () =>
+    Bytes.copyIn p the type of p is region * bytes, the captured name is a tuple, and the scope
+    rule has no form for a region reached through it; the program can only fail validation of the
+    core program, a compiler error where a diagnostic is owed. Wanted with M6.2: region is written
+    in a type only as the argument of an arrow or as one component of a tuple or record that is
+    the argument of an arrow; no variable, field, result component or type argument has a type
+    that holds one, through abbreviations and abstract types as well, and no type variable is
+    instantiated with such a type. wrap is then rejected by the type checker with the advice the
+    scope rule gives, and has a negative test.
+    """).
+}
