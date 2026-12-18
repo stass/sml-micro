@@ -747,39 +747,48 @@ M0 in progress (repo + skeletons). Today:
   its size + offsets; no target-dependent padding, explicit `unused`
   member instead); `engine.{h,c}` = M2.1 engine core: `smlm_required`,
   `smlm_init` (pure checks in design 14 table order, then one write: engine
-  struct at NORMAL base + zeroed app table), `smlm_run` over no workers
-  (entry observation -> ENDED/STOP/DEADLINE/IDLE; never arms alarm),
-  `smlm_request_stop`; internal `smlm_engine_layout(cfg, limit, ...)` =
+  struct at NORMAL base + zeroed app table + scheduler books table),
+  `smlm_run` = `smlm_sched_run` w/ engine as env (observe = clock ->
+  period; poll = ENDED/STOP/DEADLINE; call = `smlm_interpret` on slot's
+  process, sched.h contract checked + trap; first hand-out arms alarm,
+  return disarms; wake 0 iff `smlm_sched_next` not IDLE; mandatory
+  predicate always false), `smlm_start` wakes started processes (cannot
+  fail), `smlm_request_stop`; internal `smlm_engine_layout(cfg, limit, ...)` =
   the one size computation (limit = target SIZE_MAX; tests pass
   `UINT32_MAX` to check 32-bit arithmetic), `smlm_engine_load(e, demand,
   fill, ctx)` = the one reservation funnel (design 14 "Reservation"):
   demand {fast, normal, scratch} checked whole vs each class's room (its
   configured share, not the arena), taken cleared (FAST w/o arena ->
   NORMAL, scratch last), `fill` runs, failure -> marks restored + no
-  slot, success -> scratch given back + slot holds code; no other
-  reserver; `smlm_engine_app(e, slot)`; `smlm_init` checks copies of cfg,
+  slot, success -> scratch given back + slot holds `smlm_admitted_t`
+  (code, process, stack); no other reserver; test descriptor
+  `smlm_load_body(e, image, body{entry, stack_words})` = load + one
+  process (storage NORMAL, stack FAST, started at load; class rule ->
+  IMAGE), `smlm_engine_ended(e, slot, &call, &stack)` = how tests read
+  the result (stopgap, `host_learns_app_end`); test `test_run.c`; `smlm_engine_app(e, slot)`; `smlm_init` checks copies of cfg,
   port, descriptors (stored = checked); `loader.c` = M2.4b `smlm_load`:
   image outside arenas -> container -> no policy, sections 3-7 empty
   (else UNSUPPORTED) -> funnel w/ admission (app role, advances in FAST
   when charging) as fill; code borrowed from image (no copy); `*out` not
   written (G8a); test `test_load.c` (images: `smlm_sample_program` in
-  `container_samples.c`); queues + `smlm_start` unsupported
+  `container_samples.c`); queues unsupported
   (`engine_queue_rings`); other unoffered calls return
   `SMLM_ERR_UNSUPPORTED` or stay undefined; `sched.{h,c}` = M2.2a/M2.3
-  scheduler: pure `smlm_sched_next(s, left, polled)` -> step (DISPATCH, ROUND,
+  scheduler: pure `smlm_sched_next(s, left, polled, mandatory)` -> step (DISPATCH, ROUND,
   IDLE, ASK, HAND_OUT, GRANT, END, PASS, POLL; pass = judge turn, POLL,
   select, as G2 Settle/Poll/Select); `smlm_sched_run` = loop applying
   steps via `smlm_sched_env_t` (worker `call(smlm_sched_worker_t)`: kind
   SLOT (app, slot), SOURCE, MANDATORY; `observe` -> period; `poll`;
+  `mandatory` = whether the mandatory queue has work, read every pass;
   optional `trace` told every step); workers made ready only by
-  `smlm_sched_wake{,_source,_mandatory}` (host between runs; engine from a
-  unit or observation), unready only by own WAITING answer; mandatory
+  `smlm_sched_wake{,_source}` (host between runs; engine from a unit or
+  observation), unready only by own WAITING answer; mandatory
   queue first, paid from `left` alone, no book/cursor; service turns lent
   from `smlm_sched_service_t` allowance, alternate w/ app turns
   (`last_kind`); a waited worker's turn judged in `next()` (PASS/END) only
   once the mandatory queue is empty; a cost holds only for `cost_of`;
   books lent at dispatch, returned at END; only a call that spent fuel
-  moves cursors; not yet driven by `smlm_run` (`engine_runs_scheduler`);
+  moves cursors; driven by `smlm_run`;
   tests: `test_sched` (spec/sched oracle, apps only), `test_sched_service`
   (synthetic engine "rig": slots, scopes, mandatory queue, sources; rig
   checks overtaking, books moved by a tranche, hand-outs, pass counts),

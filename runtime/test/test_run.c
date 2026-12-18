@@ -188,7 +188,7 @@ app_image(uint32_t value)
 	return (image_of(&v));
 }
 
-/* The fuel the yield body spends from its start to its HALT, in *cost. */
+/* The fuel the yield body spends from its start to its RET, in *cost. */
 static void
 yield_cost(smlm_unit_t *unit, uint32_t *cost)
 {
@@ -209,7 +209,7 @@ yield_cost(smlm_unit_t *unit, uint32_t *cost)
 }
 
 /*
- * Nothing runs before smlm_start; after it the body runs to its HALT on
+ * Nothing runs before smlm_start; after it the body runs to its RET on
  * one grant, and the next run finds nothing runnable.
  */
 static void
@@ -229,6 +229,11 @@ test_runs_after_start(smlm_unit_t *unit)
 	SMLM_CHECK(unit, r.wake == SMLM_NEVER);
 	SMLM_CHECK(unit, !ended(&f, 0));
 
+	SMLM_CHECK_EQ(unit, smlm_start(f.e), SMLM_OK);
+	/* A started engine takes no further app, and starts once. */
+	SMLM_CHECK_EQ(unit, load_body(&f, &image, p, p->entry),
+	    SMLM_ERR_UNSUPPORTED);
+	SMLM_CHECK(unit, smlm_engine_app(f.e, 1) == NULL);
 	SMLM_CHECK_EQ(unit, smlm_start(f.e), SMLM_OK);
 	r = smlm_run(f.e, 1000, SMLM_NEVER);
 	SMLM_CHECK_EQ(unit, r.reason, SMLM_RUN_IDLE);
@@ -276,6 +281,8 @@ test_grants_preempt(smlm_unit_t *unit)
 			SMLM_CHECK(unit, r.needed >= 1 &&
 			    r.needed <= SMLM_ISA_MAXSTEP);
 			SMLM_CHECK(unit, r.wake == 0);
+			/* Want of fuel leaves less than MAXSTEP unspent. */
+			SMLM_CHECK(unit, grant - r.spent < SMLM_ISA_MAXSTEP);
 			SMLM_CHECK(unit, !ended(&f, 0));
 			grant = r.needed;
 		}

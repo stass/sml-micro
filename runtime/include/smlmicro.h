@@ -252,13 +252,16 @@ smlm_err	smlm_verify(const void *image, size_t bytes, void *scratch,
  * starts nothing.  A load that fails gives back everything it took.  This
  * build offers no policy: policy is null, and an image that needs one, or
  * any section beyond its code, function table and debug metadata, is
- * SMLM_ERR_UNSUPPORTED.  The app's identity is gate G8a's, so *out is not
- * written.
+ * SMLM_ERR_UNSUPPORTED, as is a load after smlm_start().  The app's
+ * identity is gate G8a's, so *out is not written.
  */
 smlm_err	smlm_load(smlm_engine_t *e, const smlm_image_t *image,
     const smlm_policy_t *policy, smlm_app_id *out);
 
-/* Activates the loaded apps; no process runs before this call. */
+/*
+ * Activates the loaded apps; no process runs before this call, and a
+ * second call does nothing.
+ */
 smlm_err	smlm_start(smlm_engine_t *e);
 
 /*

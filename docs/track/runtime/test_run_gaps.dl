@@ -1,0 +1,15 @@
+item(id: :test_run_gaps, title: "test_run.c does not check a refused body's space returned, ENDED with a running app, or fixed scheduler values at compile time", severity: :low) {
+  body(text: """
+    From the review of M2.4c. (1) test_body_refused checks only that the slot stays empty;
+    a load that leaked a refused body's process storage or stack would pass: size the arenas
+    so a good body fits only if the space came back. (2) No test reaches SMLM_RUN_ENDED through
+    a turn-end clock reading with a running app (test_engine.c covers an engine with no app):
+    ENDED ahead of STOP and DEADLINE at the poll after that reading, and its wake time of
+    SMLM_NEVER. (3) init_sched (runtime/src/engine.c) traps at run time on values that are
+    constants of cost profile 1: static_asserts on 1 <= MAXSTEP <= TURN_SIZE, MAXSTEP <= POLL
+    and TURN_SIZE x SMLM_SCHED_WEIGHT_MAX in a uint32_t would catch a bad table at build.
+    (4) test_run.c hand-packs the RET r0,1 code unit (0x2201) in a vector edit, as
+    test_process.c and test_schedules.c do: a vectors helper that builds a unit from the
+    generated opcode and field tables would close it for all three.
+    """).
+}

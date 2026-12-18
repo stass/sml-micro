@@ -7,7 +7,7 @@
 /*
  * The calls this build does not offer: each reports SMLM_ERR_UNSUPPORTED
  * rather than pretending to succeed, before it looks at its arguments.
- * test_engine.c covers the calls it offers.
+ * test_engine.c and test_run.c cover the calls it offers.
  */
 
 #include <stddef.h>
@@ -26,15 +26,8 @@ test_verify_is_unsupported(smlm_unit_t *unit)
 	    sizeof(scratch)), SMLM_ERR_UNSUPPORTED);
 }
 
-static void
-test_start_is_unsupported(smlm_unit_t *unit)
-{
-	SMLM_CHECK_EQ(unit, smlm_start(NULL), SMLM_ERR_UNSUPPORTED);
-}
-
 static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_verify_is_unsupported),
-	SMLM_UNIT_CASE(test_start_is_unsupported),
 };
 
 int

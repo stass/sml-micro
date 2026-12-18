@@ -165,6 +165,7 @@ load_image(smlm_engine_t *e, const smlm_image_t *image,
 	smlm_container_section_t code, table;
 	smlm_demand_t demand;
 	smlm_image_t bytes;
+	smlm_body_t copy;
 	size_t stack_bytes;
 	load_t load;
 
@@ -206,12 +207,15 @@ load_image(smlm_engine_t *e, const smlm_image_t *image,
 	if (load.advances)
 		demand.fast = smlm_admission_advance_count(code.size) *
 		    sizeof(smlm_advance_t);
-	load.body = body;
+	load.body = NULL;
 	if (body != NULL) {
+		/* Read once: the size reserved is the size started. */
+		copy = *body;
+		load.body = &copy;
 		load.process_at = round_up(demand.normal);
 		load.stack_at = round_up(demand.fast);
 		demand.normal = load.process_at + sizeof(smlm_process_storage_t);
-		if (ckd_mul(&stack_bytes, (size_t)body->stack_words.raw,
+		if (ckd_mul(&stack_bytes, (size_t)copy.stack_words.raw,
 		    sizeof(uint32_t)) ||
 		    ckd_add(&demand.fast, load.stack_at, stack_bytes))
 			return (SMLM_ERR_MEMORY);

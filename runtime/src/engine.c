@@ -63,15 +63,14 @@ typedef struct smlm_space smlm_space_t;
 
 /*
  * An app slot.  A zeroed slot holds no app; smlm_engine_load() fills one,
- * and smlm_start() activates it.  The scheduler's books of the app are in
- * the engine's books table at the same index; ready is the one word of
- * its rotation over its one process slot.
+ * and smlm_start() activates it with the rest.  The scheduler's books of the
+ * app are in the engine's books table at the same index; ready is the one
+ * word of its rotation over its one process slot.
  */
 struct smlm_app_slot {
 	const smlm_code_t	*code;
 	smlm_process_t		*process;	/* NULL: the app has none */
 	const uint32_t		*stack;		/* the process's */
-	bool			 active;	/* smlm_start() has activated it */
 	bool			 ended;		/* its process has ended, by end */
 	smlm_call_t		 end;
 	uint32_t		 ready;
@@ -107,6 +106,8 @@ struct smlm_engine {
 	smlm_sched_service_t	 service;
 	/* The largest clock reading so far, at most CLOCK_END. */
 	uint64_t		 clock;
+	/* smlm_start() has activated the apps; no load follows. */
+	bool			 started;
 	/* Nonzero: return to the host.  Set from any context. */
 	_Atomic uint32_t	 stop;
 };
@@ -513,6 +514,9 @@ smlm_engine_load(smlm_engine_t *e, const smlm_demand_t *demand,
 	smlm_grant_t grant;
 	smlm_err err;
 
+	/* An app added to a started engine is later work (design 14). */
+	if (e->started)
+		return (SMLM_ERR_UNSUPPORTED);
 	/* The whole demand is checked before anything is taken. */
 	slot = 0;
 	while (slot < e->config.apps && e->apps[slot].code != NULL)
@@ -600,23 +604,20 @@ smlm_engine_ended(const smlm_engine_t *e, uint32_t slot, smlm_call_t *end,
 }
 
 /*
- * Activates every loaded app that is not active yet (design section 14,
- * "Boot and update"): its process, if it has one, becomes ready.  The load
- * reserved and started everything the app needs, so nothing here can fail
- * and no app is half started.
+ * Activates the loaded apps (design section 14, "Boot and update"): each
+ * one's process, if it has one, becomes ready.  The loads reserved and
+ * started everything the apps need, so nothing here can fail and no app
+ * is half started.  A second call finds nothing to activate.
  */
 smlm_err
 smlm_start(smlm_engine_t *e)
 {
-	for (uint32_t i = 0; i < e->config.apps; i++) {
-		smlm_app_slot_t *slot = &e->apps[i];
-
-		if (slot->code == NULL || slot->active)
-			continue;
-		slot->active = true;
-		if (slot->process != NULL)
+	if (e->started)
+		return (SMLM_OK);
+	e->started = true;
+	for (uint32_t i = 0; i < e->config.apps; i++)
+		if (e->apps[i].process != NULL)
 			(void)smlm_sched_wake(&e->sched, i, 0);
-	}
 	return (SMLM_OK);
 }
 
@@ -690,7 +691,8 @@ no_mandatory(void *ctx SMLM_UNUSED)
  * so that a break of that contract stops the engine instead of
  * overdrawing the books.  The only workers ever ready are the process
  * slots that smlm_start() woke, and a slot stops being ready when its
- * process ends.  The first hand-out of the run arms the alarm for its
+ * process ends.  The scheduler has no hook at a hand-out, so the first call
+ * with fuel, which is the run's first hand-out, arms the alarm for its
  * deadline.  An end answers WAITING: with no cleanup, the step that ends
  * the process is its slot's last unit, and the slot keeps the call that
  * ended it.
@@ -746,13 +748,14 @@ call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
  * Whether anything is runnable at a return (design section 11, "Results"):
  * a turn in flight, which the pass judged before its poll, so that its
  * worker is ready, or a turn that can be dispatched.  The scheduler's next
- * step from the state is IDLE exactly when neither holds.
+ * step from the state, with the mandatory queue's work as env says, is
+ * IDLE exactly when none holds.
  */
 static bool
-runnable(const smlm_engine_t *e)
+runnable(const smlm_engine_t *e, const smlm_sched_env_t *env)
 {
-	return (smlm_sched_next(&e->sched, UINT32_MAX, true, false).kind !=
-	    SMLM_SCHED_IDLE);
+	return (smlm_sched_next(&e->sched, UINT32_MAX, true,
+	    env->mandatory(env->ctx)).kind != SMLM_SCHED_IDLE);
 }
 
 /*
@@ -789,7 +792,7 @@ smlm_run(smlm_engine_t *e, uint32_t fuel, uint64_t deadline)
 			result.needed = r.needed.raw;
 			break;
 		}
-		if (result.reason != SMLM_RUN_ENDED && runnable(e))
+		if (result.reason != SMLM_RUN_ENDED && runnable(e, &env))
 			result.wake = 0;
 	}
 	if (run.armed)

@@ -9,11 +9,11 @@
  * tests (design section 14, "Memory classes and arenas").
  *
  * The engine structure sits at the base of the NORMAL arena, followed by
- * the app table and the scheduler's books of the apps; every later reservation is taken from the front of what is
- * free in the arena of its class, and nothing is moved or reused for the
- * life of the engine.  A FAST reservation without a FAST arena comes from
- * NORMAL.  Placement is therefore a function of the configuration and the
- * order of loads.
+ * the app table and the scheduler's books of the apps; every later
+ * reservation is taken from the front of what is free in the arena of its
+ * class, and nothing is moved or reused for the life of the engine.  A FAST
+ * reservation without a FAST arena comes from NORMAL.  Placement is
+ * therefore a function of the configuration and the order of loads.
  *
  * A load reserves through smlm_engine_load() alone (design section 14,
  * "Reservation"), the funnel that takes the load's demand whole or not at
@@ -107,7 +107,8 @@ typedef smlm_err smlm_fill_t(void *ctx, const smlm_grant_t *grant,
     smlm_admitted_t *out);
 
 /*
- * The one funnel of reservation.  Refuses with SMLM_ERR_APPS when every
+ * The one funnel of reservation.  Refuses with SMLM_ERR_UNSUPPORTED once
+ * smlm_start() has activated the apps, with SMLM_ERR_APPS when every
  * app slot holds an app, and with SMLM_ERR_MEMORY when the demand passes
  * what a class has left of its share of the configuration; then takes the
  * whole demand, clears it, and calls fill on it.  When fill fails it gives

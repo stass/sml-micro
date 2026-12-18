@@ -10,6 +10,10 @@ item(id: :engine_end_leaves_marks, title: "A process that ends with region marks
     undone that anything reads. Once regions own memory (M5) or scopes exist (G7b), a process
     that ends inside a region needs the engine's mandatory queue: one queue that the
     predicate reads, the removal tranches priced by spec/sched (G7b sets the costs), and the
-    slot's cleanup after them.
+    slot's cleanup after them. With it: smlm_run's runnable() already passes the predicate
+    (a return with only mandatory work pending is runnable); the predicate and the queue's
+    call must read one queue head, and the engine's call traps on a mandatory WAITING that
+    spent nothing while the predicate says work, since the scheduler no longer clears a copy
+    on WAITING and such a lie would loop with no fuel spent until a stop (review of M2.4c).
     """).
 }
