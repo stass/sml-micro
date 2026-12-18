@@ -11,7 +11,7 @@ item(id: :object_padding_contents_unpinned, title: "Nothing states or tests what
     unobservable to programs but present in memory and in a dump. Wanted: the zero write in the
     one allocation interface every creation goes through (design 6 "Objects come into
     existence at the frontier"), with a test that creates over storage filled with ones and
-    finds the tail zero; this is a new commitment of design 6 for the owner's OK. (2) The
+    finds the tail zero; decided (mainstream precedent: the JVM, .NET, Go and WebAssembly zero new storage; it extends the sanitizing commitment of G9): design 6 "Padding is zero from creation on"; the allocation test lands with M5.1d2b, the decoded message test with the message codec. (2) The
     compiler's zero padding has no test naming it: an emitter that filled a constant's tail
     from uninitialized storage would put build-host memory into a valid image, and the
     build-twice determinism test misses leftover memory that repeats. Wanted: an emit test for
