@@ -577,8 +577,11 @@ shapes_admitted(image: i) if well_formed(image: i), not shape_breach(image: i).
 relation checker(name: symbol).
 checker(name: :admission). checker(name: :verifier).
 
-# 10 "Constants": the constant rules, tried in the order of `rank` once the
-# shapes are admitted, since they read the shapes, and before any function.
+# 10 "Constants": the constant rules. Admission tries its rules in the
+# order of `rank` once the shapes are admitted, since they read the shapes,
+# and before any function; the verifier tries its own after every rule of
+# admission, on the admitted code, also in the order of `rank` (design 10
+# "Verification").
 relation constant_rule(name: symbol, rank: 1..7, place: place, checked_by: checker)
   lone per name, lone per rank.
 constant_rule(name: :constant_section_size,        rank: 1, place: :section,  checked_by: :admission).
@@ -588,15 +591,6 @@ constant_rule(name: :constant_shape_mutable,       rank: 4, place: :constant, ch
 constant_rule(name: :constant_count_out_of_range,  rank: 5, place: :constant, checked_by: :admission).
 constant_rule(name: :constant_size_mismatch,       rank: 6, place: :constant, checked_by: :admission).
 constant_rule(name: :constant_reference_not_start, rank: 7, place: :constant, checked_by: :verifier).
-
-# The verifier tries every rule and admission the rules it runs, both in
-# rank order; with every verifier rule after every admission rule, the two
-# report the same refusal whenever admission refuses the constant section.
-# An image admission refuses later, at a function, the verifier may refuse
-# here (README, finding 7 of the constant section).
-forbid verifier_rule_before_admission_rule if
-  constant_rule(checked_by: :verifier, rank: a),
-  b = max(r) { constant_rule(checked_by: :admission, rank: r) }, a < b.
 
 # What a case states: the words of the section that are not zero, by index,
 # and the bitmap words of the shape section that are not zero, by index
@@ -767,13 +761,21 @@ relation constant_breach_by(image: image, checked_by: checker).
 constant_breach_by(image: i, checked_by: c) if
   constant_breach(image: i, rule: n), constant_rule(name: n, checked_by: c).
 
-# The verifier's verdict once the shapes are admitted: the first constant
-# rule broken, by rank, and for a rule whose place is a constant the least
-# offset that breaks it. Admission reports the same refusal for an image
-# that breaks an admission rule (verifier_rule_before_admission_rule).
+# The verifier's verdict, in two phases (design 10 "Verification"). Once
+# the shapes are admitted, the first admission rule broken, by rank, which
+# is admission's refusal too. On an image that admission admits, the first
+# verifier rule broken, by rank: it comes after the functions, the root
+# maps and the process classes, which this spec does not model, so
+# constants_admitted stands for the admitted image. For a rule whose place
+# is a constant, the least offset that breaks it.
 relation first_constant_refusal(image: image, rule: constant_rule) lone per image.
 first_constant_refusal(image: i, rule: n) if
-  shapes_admitted(image: i), r = min(x) { constant_refusal(image: i, rank: x) },
+  shapes_admitted(image: i),
+  r = min(x) { constant_refusal(image: i, rank: x, rule: m), constant_rule(name: m, checked_by: :admission) },
+  constant_rule(name: n, rank: r).
+first_constant_refusal(image: i, rule: n) if
+  constants_admitted(image: i),
+  r = min(x) { constant_refusal(image: i, rank: x, rule: m), constant_rule(name: m, checked_by: :verifier) },
   constant_rule(name: n, rank: r).
 relation first_constant_refusal_at(image: image, offset: integer) lone per image.
 first_constant_refusal_at(image: i, offset: s) if
@@ -781,9 +783,11 @@ first_constant_refusal_at(image: i, offset: s) if
   s = min(g) { constant_breach_at(image: i, rule: n, offset: g) }.
 
 # Admission admits the constants when no rule it runs refuses them, and
-# then derives the start map from the walk; the verifier when no rule does.
+# then derives the start map from the walk; the verifier admits what
+# admission admits when no rule of its own refuses it.
 relation constants_admitted(image: image).
 constants_admitted(image: i) if
   shapes_admitted(image: i), not constant_breach_by(image: i, checked_by: :admission).
 relation constants_verified(image: image).
-constants_verified(image: i) if shapes_admitted(image: i), not constant_breach(image: i).
+constants_verified(image: i) if
+  constants_admitted(image: i), not constant_breach_by(image: i, checked_by: :verifier).

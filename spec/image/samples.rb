@@ -274,6 +274,11 @@ module ImageSamples
       cycle: with_constants(object(4, [ref(0), 0]), object(4, [ref(24), 0]), object(4, [ref(12), 0])),
       # Null in every reference slot.
       nulls: with_constants(object(4, [0, 0]), object(5, [0]), object(9, [0, 0, 0, 0])),
+      # Nonzero padding, which no step reads and neither checker checks (design
+      # 6 "References and views"): "abc" with a fourth byte, 33 bits with
+      # every bit of the last word set, and three u16 with a fourth.
+      nonzero_padding: with_constants(object(bytes, [3, 0xff636261]), object(bits, [33, 0, 0xffffffff]),
+                                      object(15, [3, 0x00020001, 0xffff0003])),
       no_constant: with_constants,
       partial_word: with_constants(bytes: 6),
       past_bound: with_constants(bytes: bound(:max_constant_bytes) + bound(:word_bytes)),
@@ -301,6 +306,9 @@ module ImageSamples
       # Two rules, the later one at the lesser offset: the first by rank is
       # reported.
       two_rules: with_constants(object(16), object(bytes, [16], size: 5), bytes: 12),
+      # A verifier rule broken at 0 and an admission rule at 12: admission's
+      # is reported, since the verifier tries its own on admitted code only.
+      verifier_and_admission: with_constants(object(4, [8, 0]), object(11, [bound(:max_count) + 1])),
       # A closure shape that names no function is the shape rules' refusal.
       closure_function_missing: with_constants(object(4, [0, 0]), shapes: { entries: [entry(:closure, link: 1)] })
     }

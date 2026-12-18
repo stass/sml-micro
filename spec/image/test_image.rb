@@ -698,6 +698,11 @@ class TestImage < Minitest::Test
     assert_constants_admitted(:no_constant)
   end
 
+  # Design 6 "References and views": a constant's padding is not checked.
+  def test_nonzero_padding_admitted
+    assert_constants_admitted(:nonzero_padding)
+  end
+
   def test_constant_section_size
     assert_constant_refused(:constant_section_size, nil, :partial_word)
     assert_constant_refused(:constant_section_size, nil, :past_bound)
@@ -755,6 +760,26 @@ class TestImage < Minitest::Test
                  constant_verdict(:two_rules)
   end
 
+  # Two phases (design 10 "Verification"): the admission rule at 12 is
+  # reported, though the verifier's own rule breaks at 0.
+  def test_verifier_rules_after_admission_rules
+    assert_equal [[:constant_count_out_of_range, 12], %i[constant_count_out_of_range constant_reference_not_start],
+                  [[:constant_count_out_of_range, 12], [:constant_reference_not_start, 0]], false, false],
+                 constant_verdict(:verifier_and_admission)
+  end
+
+  # The phases, not the ranks, order the checkers: with the reference rule
+  # ranked before the count rule, admission's refusal is still reported.
+  def test_verifier_phase_independent_of_rank
+    rules = File.read(RULES)
+                .sub("rank: 5, place: :constant, checked_by: :admission", "rank: 7, place: :constant, checked_by: :admission")
+                .sub("rank: 7, place: :constant, checked_by: :verifier", "rank: 5, place: :constant, checked_by: :verifier")
+    m = Strata.program(files: [CODE_UNIT, ImageSamples::OBJECT], text: rules)
+              .database(text: ImageSamples.form_image(:f, **ImageSamples.constant_samples.fetch(:verifier_and_admission)),
+                        name: "form").check!
+    assert_equal [:constant_count_out_of_range], m.rows(:first_constant_refusal).map(&:rule)
+  end
+
   # A refusal of the shape rules, a closure shape naming no function among
   # them, leaves no constant refusal to report.
   def test_constant_rules_after_shape_rules
@@ -771,12 +796,5 @@ class TestImage < Minitest::Test
                  image.call(sample.sub(/\}\n\z/, "  constant_word(index: 14, value: 1).\n}\n"))
     assert_equal [[:violation, :shape_bitmap_outside_section, { i: :c, x: 3, c: 3 }]],
                  image.call(sample.sub(/\}\n\z/, "  shape_bitmap(index: 3, value: 1).\n}\n"))
-  end
-
-  def test_verifier_rule_before_admission_rule
-    assert_equal %i[verifier_rule_before_admission_rule],
-                 object_findings(image_edit: ["rank: 1, place: :section,  checked_by: :admission",
-                                              "rank: 1, place: :section,  checked_by: :verifier"])
-                   .map { _1[1] }
   end
 end
