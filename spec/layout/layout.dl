@@ -11,8 +11,13 @@
 # A slot sequence is written as a string with one letter for each slot:
 #
 #   s   a scalar slot
-#   r   a reference slot that is never null
-#   n   a reference slot that may be null
+#   r   a reference slot that its type makes non-nullable
+#   n   a reference slot that its type makes nullable
+#
+# Null appears only in nullable slots in every value code can observe
+# (design 6, "References and views"). An array the Basis is still filling
+# holds null in its unwritten elements, `r` ones included, which no code
+# reads; the letter states the type, not every word's contents.
 #
 # The weak form of a sequence is the sequence with every r replaced by n.
 # It is what the slots become inside a datatype with a tag, where step 4
@@ -91,7 +96,7 @@ shape_class(id: k) if shape_kind(name: k).
 shape_class(id: :builtin).
 
 # The kinds of object a type can denote: "refs, arrays, vectors" (Slots).
-relation object_kind(id: symbol).
+relation object_kind(id: shape_kind).
 
 object_kind(id: :cell).     # a ref
 object_kind(id: :array).
@@ -100,8 +105,9 @@ object_kind(id: :vector).
 # Object layout: "The description is a packed width of one or two bytes".
 # The element types packed at those widths: the integers of 8 and 16 bits
 # and `char`, an 8-bit type represented as a `u8` (section 4). Every other
-# element is a run of its slots (README, Open 6).
-relation packing(type: symbol, bytes: packed_width) lone per type.
+# element is a run of its slots (README, Open 6): object.dl's packed width
+# 0, which `run` states here, so a packing is one or two bytes.
+relation packing(type: type, bytes: 1..2) lone per type.
 
 packing(type: :char, bytes: 1).
 packing(type: :u8, bytes: 1).
@@ -674,7 +680,7 @@ bitmap(shape: x, index: k, bits: b) if
 # strings are packed a byte wide (object.dl), the bit string's count in
 # bits ("in bits for a bit string"). Vectors: a vector shape has no
 # description of its own.
-relation packed(shape: shape, bytes: packed_width) lone per shape.
+relation packed(shape: shape, bytes: 1..2) lone per shape.
 relation run(shape: shape, slots: string) lone per shape.
 relation bit_count(shape: shape).
 
