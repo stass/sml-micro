@@ -1317,7 +1317,11 @@ M0 in progress (repo + skeletons). Today:
   process vectors + fuzz seeds (fuzz input's function table cap
   `SMLM_FUZZ_MAX_TABLE` = 63 functions)),
   `image` (container), `layout` (datatype representation), `locality`
-  (provenance, verdicts), `mailbox` (stale: sequence numbers; G6 rewrites),
+  (provenance, verdicts), `mailbox` (record ring + markers: state = ring
+  text, 3 chars a record; a decision a variant replaces is its own small
+  relation behind `not replaced(rule:)`; the mechanism takes no aggregate
+  or negation over states, else Strata refuses the stratification; replies,
+  timeouts, monitors not yet modeled),
   `lifecycle` (slot + app states, restart rule, halt traversal, start change;
   state exploration, one variant per constraint; scenarios = full scripts,
   test asserts the step each ends at; README Findings = design 12 gaps),

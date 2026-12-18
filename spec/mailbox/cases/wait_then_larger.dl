@@ -1,0 +1,3 @@
+# The process registers slot 2, reserves and waits on an empty ring; slot 2
+# fires (1) with its two-unit message, larger than any peer message.
+script(at: 1, event: :fire2).

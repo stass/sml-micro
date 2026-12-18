@@ -1,3 +1,0 @@
-# A message and a firing, so that the process can end with both waiting.
-script(at: 1, event: :send).
-script(at: 2, event: :r1).

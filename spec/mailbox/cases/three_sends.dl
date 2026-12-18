@@ -1,4 +1,0 @@
-# Three messages for a ring of two.
-script(at: 1, event: :send).
-script(at: 2, event: :send).
-script(at: 3, event: :send).

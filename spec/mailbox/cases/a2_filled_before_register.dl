@@ -1,0 +1,7 @@
+# Review round 3, A2: peers fill the message area before the one
+# registration is made; the registration then fires and its marker still
+# fits. Marker space is set aside, so under the design the second large
+# message is refused until the first is received.
+script(at: 1, event: :large).
+script(at: 2, event: :large).
+script(at: 3, event: :fire1).

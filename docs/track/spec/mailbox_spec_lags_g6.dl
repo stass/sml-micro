@@ -46,5 +46,22 @@ item(id: :mailbox_spec_lags_g6, title: "spec/mailbox lags the G6 note: rewrite f
     across its owner's restart is refused with Closed when the next incarnation opens a target in
     the same registration slot (broken variant: a serial that starts again per incarnation), and
     exhaustion retires the slot.
+    First part in the spec: the ring as a physical queue of records with a marker per slot, marker
+    reuse and its bounded exception, dead-marker removal in receive steps, merging and saturating
+    counts judged at delivery, the reservation of the largest message before a receive, Full and
+    Closed changing nothing, detachment then a cleanup that counts discards exactly; nine
+    constraints, ten broken variants each firing one, eleven cases (round 3 A1, A2, A4 among them;
+    A5 is spec/layout's), and both idea verdicts set on g6_messaging. Remaining: reply targets
+    (Reply.expect, Reply.send and Reply.cancel, the per-slot serial cut to a few values with its
+    exhaustion and retirement, an address kept across a restart, the refusal order TooLarge before
+    Closed), receiveBy naming a target and closing it in the timeout step with the replier's send
+    at every boundary, a second target answered while the first's marker waits with the message
+    area full, monitors with their end kinds and AlreadyEnded, and the cases and variants listed
+    above for them. Also from the first part's review: an exact per-state conservation check of
+    messages (every queued stamp in the ring once and every ring message queued; queued is a union
+    over paths, so duplication is caught only incidentally today); a constraint that an empty message
+    area accepts the largest message (broken variant: fits charges markers to senders); saturation
+    3 so that three firings show missed 2 unsaturated (design 12 Verification); a bounds check that
+    every slot's message size is an encoding of the type.
     """).
 }

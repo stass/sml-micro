@@ -1,0 +1,20 @@
+# Broken variant: a send that finds the message area full removes a dead
+# marker at the head of the ring before it returns Full.
+#
+# Loaded after mailbox.dl. It replaces the Full step (Messages, "Send never
+# waits": it "has then written nothing"; Invariants: "A refused step changes
+# nothing").
+#
+# Expected: refusal_changed_state alone. Removing a dead marker harms no
+# delivery, so only the refusal's promise is broken.
+
+replaced(rule: :send_full).
+
+next(from: s, kind: :send_full, src: 0, stamp: 0, count: 0, entry: 0, size: z, room: 0,
+     e: 0, n:, ring: substr(r, 4, 30), rsv:, v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, disc:) if
+  st(id: s, e: 0, n:, ring: r, rsv:, v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, disc:),
+  fits(id: s, z:, ok: 0), head_dead(id: s).
+next(from: s, kind: :send_full, src: 0, stamp: 0, count: 0, entry: 0, size: z, room: 0,
+     e: 0, n:, ring:, rsv:, v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, disc:) if
+  st(id: s, e: 0, n:, ring:, rsv:, v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, disc:),
+  fits(id: s, z:, ok: 0), live(id: s, pos: 1).

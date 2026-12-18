@@ -1,0 +1,5 @@
+# A refused send: slot 2 fires (1) and may be canceled, a large message
+# (2) fills the message area; a send then returns Full and changes
+# nothing, the dead marker at the head included.
+script(at: 1, event: :fire2).
+script(at: 2, event: :large).

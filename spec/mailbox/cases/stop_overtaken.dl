@@ -1,7 +1,0 @@
-# A Stop message arrives, and then r1 fires again and again.
-script(at: 1, event: :send).
-script(at: 2, event: :r1).
-script(at: 3, event: :r1).
-script(at: 4, event: :r1).
-script(at: 5, event: :r1).
-script(at: 6, event: :r1).

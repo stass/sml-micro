@@ -1,0 +1,6 @@
+# Discards: a message (1), a firing of slot 1 (2) and of slot 2 (3); slot 2
+# may be canceled, leaving a dead marker. The cleanup counts the message
+# and each pending slot once and a dead marker not at all.
+script(at: 1, event: :small).
+script(at: 2, event: :fire1).
+script(at: 3, event: :fire2).

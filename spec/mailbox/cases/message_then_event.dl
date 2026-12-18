@@ -1,0 +1,4 @@
+# Arrival order: a message (1) and then a firing (2) are delivered in that
+# order.
+script(at: 1, event: :small).
+script(at: 2, event: :fire1).

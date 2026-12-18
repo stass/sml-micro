@@ -1,0 +1,10 @@
+# The marker-reuse exception (Arrival order): both slots leave canceled
+# markers (1, 2) ahead of a Stop message (3); new registrations in both
+# slots fire (4, 5) and are delivered ahead of Stop, one delivery per slot;
+# a later firing of slot 1 (6) is behind Stop.
+script(at: 1, event: :fire1).
+script(at: 2, event: :fire2).
+script(at: 3, event: :small).
+script(at: 4, event: :fire1).
+script(at: 5, event: :fire2).
+script(at: 6, event: :fire1).

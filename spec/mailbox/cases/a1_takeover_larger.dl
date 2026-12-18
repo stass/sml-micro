@@ -1,0 +1,8 @@
+# Review round 3, A1: a canceled marker at the head is taken over by a new
+# registration of its slot with a larger message while a receive is about
+# to take the small message behind it. Slot 2 fires (marker, 1), a small
+# message arrives (2); slot 2 is canceled and registered again, and fires
+# (3) into the dead marker, which is then delivered first.
+script(at: 1, event: :fire2).
+script(at: 2, event: :small).
+script(at: 3, event: :fire2).

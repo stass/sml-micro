@@ -1,0 +1,27 @@
+# Broken variant: marker space is taken when a slot is registered, not set
+# aside for every configured slot, so senders may fill the space of a slot
+# that holds no registration and no marker (review round 3, A2: a 16-byte
+# mailbox filled before its one registration is made).
+#
+# Loaded after mailbox.dl. It replaces `fits` (Arrival order: "Ring space
+# for one marker is set aside for every configured registration slot").
+#
+# Expected: ring_overflow alone. Peers fill the space; the slot is then
+# registered and fires, and its marker does not fit.
+
+replaced(rule: :fits).
+
+fits(id: s, z:, ok: 1) if
+  units(id: s, u:), size(n: z), area(n: b), unclaimed(id: s, f:), u + z <= b + f.
+fits(id: s, z:, ok: 0) if
+  units(id: s, u:), size(n: z), area(n: b), unclaimed(id: s, f:), u + z > b + f.
+
+# The marker space of the slots that hold neither a registration nor a
+# marker.
+relation unclaimed(id: string, f: 0..2).
+unclaimed(id: s, f: w1 + w2) if free_space(id: s, slot: 1, w: w1), free_space(id: s, slot: 2, w: w2).
+
+relation free_space(id: string, slot: 1..2, w: 0..1).
+free_space(id: s, slot: i, w: 1) if sv(id: s, slot: i, v: 0), marker(id: s, slot: i, present: 0).
+free_space(id: s, slot: i, w: 0) if sv(id: s, slot: i, v: u), u > 0.
+free_space(id: s, slot: i, w: 0) if marker(id: s, slot: i, present: 1).

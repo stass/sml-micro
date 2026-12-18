@@ -1,0 +1,20 @@
+# Broken variant: the delivery of a repeating registration leaves its marker
+# where it stood, so that the slot's next firing reuses it.
+#
+# Loaded after mailbox.dl. It replaces `after_take` (Arrival order: "A
+# marker is delivered once").
+#
+# Expected: overtaken_twice alone. Each later firing of the slot is
+# delivered at the old marker's place, so one slot passes a message that
+# waits behind that place again and again.
+
+replaced(rule: :after_take).
+
+after_take(id: s, pos: p, ring: r) if
+  takes(id: s, pos: p), st(id: s, ring: r),
+  rec(id: s, pos: p, kind: "M", attr: i), reg_slot(id: i, repeats: 1).
+after_take(id: s, pos: p, ring: cat(substr(r, 1, 3 * p - 3), substr(r, 3 * p + 1, 30))) if
+  takes(id: s, pos: p), st(id: s, ring: r), rec(id: s, pos: p, kind: "P").
+after_take(id: s, pos: p, ring: cat(substr(r, 1, 3 * p - 3), substr(r, 3 * p + 1, 30))) if
+  takes(id: s, pos: p), st(id: s, ring: r),
+  rec(id: s, pos: p, kind: "M", attr: i), reg_slot(id: i, repeats: 0).

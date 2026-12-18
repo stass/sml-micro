@@ -1,0 +1,15 @@
+# Broken variant: a firing always appends a marker, even when a canceled
+# registration of its slot left one in the ring (design 12, Verification:
+# "a reply that always appends a marker").
+#
+# Loaded after mailbox.dl. It replaces `placed` (Arrival order: a firing
+# "appends one only when the slot has none").
+#
+# Expected: ring_overflow alone. A slot holds two markers, and with the
+# message area full the ring holds more than its size: the space set aside
+# for a slot's one marker does not hold a second.
+
+replaced(rule: :placed).
+
+placed(id: s, slot: i, at: m, kind: :fire_append, ring: cat(r, "M", hex(i, 1), hex(m, 1))) if
+  st(id: s, n: k, ring: r), m = k + 1, num(i: m), reg_slot(id: i).

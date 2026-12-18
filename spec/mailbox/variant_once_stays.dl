@@ -1,0 +1,11 @@
+# Broken variant: the delivery of a registration that fires once leaves it
+# registered, so its source can fire it again.
+#
+# Loaded after mailbox.dl. It replaces `released` (Events are messages: a
+# registration ends "delivered (for one that fires once)").
+#
+# Expected: once_refired alone.
+
+replaced(rule: :released).
+
+released(slot: i, v: 1, keep: 1) if reg_slot(id: i).

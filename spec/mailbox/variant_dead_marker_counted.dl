@@ -1,0 +1,11 @@
+# Broken variant: the cleanup counts every record of the ring as discarded,
+# the dead markers of canceled registrations included.
+#
+# Loaded after mailbox.dl. It replaces `discarded` (Replies: the cleanup
+# counts "a canceled target's leftover marker not at all").
+#
+# Expected: discard_miscounted alone.
+
+replaced(rule: :discarded).
+
+discarded(id: s, k: length(r) / 3) if st(id: s, e: 1, ring: r).

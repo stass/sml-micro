@@ -1,0 +1,21 @@
+# Broken variant: a receive skips the dead markers at the head without
+# removing them and takes the first live record behind them.
+#
+# Loaded after mailbox.dl. It replaces `takes` and the removal of a dead
+# marker (Arrival order: "A marker whose registration was canceled is
+# removed when it reaches the head").
+#
+# Expected: undrained alone. A dead marker stays in the ring for good, so
+# a process whose ring holds nothing else waits on a ring that is not
+# empty. Delivery order is kept: a slot holds at most one marker, so at most
+# one dead marker per slot stands ahead.
+
+replaced(rule: :takes).
+replaced(rule: :drop_dead).
+
+takes(id: s, pos: 1) if live(id: s, pos: 1).
+takes(id: s, pos: 2) if dead(id: s, pos: 1), live(id: s, pos: 2).
+takes(id: s, pos: 3) if dead(id: s, pos: 1), dead(id: s, pos: 2), live(id: s, pos: 3).
+
+relation dead(id: string, pos: 1..8).
+dead(id: s, pos: p) if rec(id: s, pos: p, kind: "M", attr: i), sv(id: s, slot: i, v: v), v != 2.

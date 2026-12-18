@@ -1,0 +1,7 @@
+# A slot that fires (1), is canceled and registered again, and fires again
+# (3) into its dead marker, with a large message (2) filling the message
+# area and slot 2 firing (4): the ring is exactly full.
+script(at: 1, event: :fire1).
+script(at: 2, event: :large).
+script(at: 3, event: :fire1).
+script(at: 4, event: :fire2).

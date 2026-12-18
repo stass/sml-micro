@@ -1,0 +1,12 @@
+# Broken variant: a delivery of a repeating registration hands over a
+# firing count of 1, whatever merged into it (tracker mailbox_spec_lags_g6:
+# "a broken variant delivers a repeating kind's firing without its count").
+#
+# Loaded after mailbox.dl. It replaces `reported` (Events are messages:
+# missed is "the registration's firing count less one").
+#
+# Expected: firing_miscounted alone.
+
+replaced(rule: :reported).
+
+reported(c:, count: 1) if num(i: c), c > 0.

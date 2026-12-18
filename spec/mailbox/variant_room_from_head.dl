@@ -1,0 +1,18 @@
+# Broken variant: the process reserves room for the record at the head of
+# the ring, and for the smallest message when the head holds nothing live
+# (an empty ring, or a dead marker, which the reservation looks past).
+#
+# Loaded after mailbox.dl. It replaces `room` (Invariants: what would break
+# "A receive never writes outside its room" is "Sizing the room from the
+# item at the head, which a collection or an arrival can change").
+#
+# Expected: room_short alone, in two ways: the first arrival into an empty
+# ring is larger than the room, and a canceled marker at the head is taken
+# over by a registration with a larger message (review round 3, A1).
+
+replaced(rule: :room).
+
+room(id: s, room: z) if rec(id: s, pos: 1, kind: "P", attr: z).
+room(id: s, room: z) if rec(id: s, pos: 1, kind: "M", attr: i), sv(id: s, slot: i, v: 2, z:).
+room(id: s, room: 1) if st(id: s, ring: "").
+room(id: s, room: 1) if head_dead(id: s).

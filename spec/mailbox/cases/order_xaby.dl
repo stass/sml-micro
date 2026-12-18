@@ -1,5 +1,0 @@
-# Arrival order X A B Y: A and B are messages, X is r1 and Y is r2.
-script(at: 1, event: :r1).
-script(at: 2, event: :send).
-script(at: 3, event: :send).
-script(at: 4, event: :r2).

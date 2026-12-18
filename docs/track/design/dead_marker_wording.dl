@@ -1,0 +1,13 @@
+item(id: :dead_marker_wording, title: "Section 12 does not say which step removes a dead marker or what an empty ring is", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    spec/mailbox findings 1 and 2. Section 12, Arrival order, says a canceled registration's marker
+    "is removed when it reaches the head" but names no step; section 11 prices "a receive that ...
+    removes a canceled marker" at the least a unit can cost, and section 12's Costs table has no
+    row. Messages, Receive ("a waiting process has an empty ring") and Replies (the timeout step
+    "finds the ring empty") read the ring after its dead markers are gone. The spec removes each
+    dead marker in a receive step of its own before the receive delivers, waits or times out; at
+    most one marker per slot bounds that work by the class's registrations. Arrival order should
+    say both in a sentence, and the Costs table should carry the removal's row.
+    """).
+}

@@ -1,0 +1,4 @@
+# A registration that fires once (slot 2): its second firing (2) needs a
+# second registration after the first is delivered.
+script(at: 1, event: :fire2).
+script(at: 2, event: :fire2).

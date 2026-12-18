@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
 # The mailbox specification: the model has no findings on the exhaustive
-# bounds and on every scenario, and each variant yields exactly the
-# violations named for it.
+# bounds and on every scenario, the scenarios deliver what the design says
+# they deliver, and each variant yields exactly the violations named for it.
 #
 #   ruby -I tools/strata/lib spec/mailbox/test_mailbox.rb
 
@@ -17,7 +17,7 @@ class TestMailbox < Minitest::Test
 
   # Far below Strata's defaults (2,097,152 rows and 100,000,000 steps), so a
   # change that makes the state space blow up fails here and not after minutes.
-  LIMITS = Strata::Limits.new(rows: 250_000, steps: 2_500_000)
+  LIMITS = Strata::Limits.new(rows: 1_500_000, steps: 60_000_000)
 
   PROGRAMS = Hash.new do |programs, variant|
     files = variant == :design ? [SPEC] : [SPEC, File.join(DIR, "variant_#{variant}.dl")]
@@ -25,15 +25,15 @@ class TestMailbox < Minitest::Test
   end
 
   # The database of a program (:design, or a variant's name) on the bounds,
-  # with a scenario's script if one is named, and with more facts if given.
-  # A database keeps its check, so the exhaustive check of the design runs
-  # once for all the tests that read it.
-  DATABASES = Hash.new do |databases, (variant, scenario, text)|
+  # with a scenario's script if one is named. A database keeps its check, so
+  # the exhaustive check of the design runs once for all the tests that read
+  # it.
+  DATABASES = Hash.new do |databases, (variant, scenario)|
     cases = ["bounds", *scenario].map { File.join(DIR, "cases", "#{_1}.dl") }
-    databases[[variant, scenario, text]] = PROGRAMS[variant].database(files: cases, text:)
+    databases[[variant, scenario]] = PROGRAMS[variant].database(files: cases)
   end
 
-  def database(variant, scenario = nil, text: []) = DATABASES[[variant, scenario, text]]
+  def database(variant, scenario = nil) = DATABASES[[variant, scenario]]
 
   # The complete list of findings, each a violation, as [label, bindings].
   def violations(variant, scenario = nil)
@@ -43,11 +43,26 @@ class TestMailbox < Minitest::Test
     end
   end
 
-  def model(scenario = nil, text: []) = database(:design, scenario, text:).check!(limits: LIMITS)
+  def model(scenario = nil) = database(:design, scenario).check!(limits: LIMITS)
 
-  # The bounds start the counter at 6 of 8. A scenario is small, so it can
-  # start at every value of the counter and meet the wrap at every point.
-  OTHER_STARTS = [1, 2, 3, 4, 5, 7, 8].map { "counter_start(n: #{_1})." }.freeze
+  START = "00-[]-0-0000-0000-0"
+
+  # The size of the exhaustive exploration, which the README quotes.
+  STATES = 5859
+  STEPS = 26_431
+
+  # Follows one step of each given kind (with its source slot, 0 for none)
+  # from the initial state, asserting that exactly one such step leaves each
+  # state, and returns the steps taken.
+  def walk(model, *moves)
+    state = START
+    moves.map do |kind, src|
+      steps = model.rows(:step, from: state).select { _1.kind == kind && _1.src == src }
+      assert_equal 1, steps.size, "#{kind} #{src} from #{state}"
+      state = steps.first.to
+      steps.first
+    end
+  end
 
   # ---- The design ----------------------------------------------------------
 
@@ -55,11 +70,10 @@ class TestMailbox < Minitest::Test
     assert_equal [], database(:design).check(limits: LIMITS).findings.map(&:to_s)
   end
 
-  def test_design_has_no_findings_on_any_scenario_from_any_start
+  def test_design_has_no_findings_on_any_scenario
     refute_empty SCENARIOS
     SCENARIOS.each do |scenario|
-      database = database(:design, scenario, text: OTHER_STARTS)
-      assert_equal [], database.check(limits: LIMITS).findings.map(&:to_s), scenario
+      assert_equal [], database(:design, scenario).check(limits: LIMITS).findings.map(&:to_s), scenario
     end
   end
 
@@ -68,297 +82,176 @@ class TestMailbox < Minitest::Test
   def test_exploration_covers_the_bounds
     model = model()
     states = model.rows(:st)
+    steps = model.rows(:step)
 
-    assert_equal 2611, states.count
-    assert_equal 20, states.count { _1.e == 1 }
-    assert_equal 12_928, model.rows(:step).count
-    assert_equal model.rows(:kind).map(&:name), model.rows(:step).map(&:kind).uniq.sort
+    assert_equal STATES, states.count
+    assert_equal STEPS, steps.count
+    assert_equal model.rows(:kind).map(&:name).sort, steps.map(&:kind).uniq.sort
+    assert_equal model.fetch(:arrivals).n, states.map(&:n).max
+    # Every arrival a firing of slot 1: more than the count holds.
+    assert_equal model.fetch(:arrivals).n, model.rows(:owed).map(&:k).max
+    assert_equal model.fetch(:saturation).n, steps.select { _1.kind == :receive }.map(&:count).max
+    # The ring is exactly full: the message area and both markers.
+    assert_equal 4, model.rows(:units).map { |u| u.u + model.rows(:rec, id: u.id).count { _1.kind == "M" } }.max
+    # A dead marker is taken over at the head and behind a message.
+    reuses = steps.select { _1.kind == :fire_reuse }.map { model.fetch(:st, id: _1.from).ring }
+    assert(reuses.any? { _1.start_with?("M") && _1.include?("P") })
+    assert(reuses.any? { _1.start_with?("P") && _1.include?("M") })
+    # A message is passed once by a takeover, and the cleanup discards a
+    # full message area and both pending slots.
+    assert_equal 1, model.rows(:passes).map(&:k).max
+    assert_equal 4, states.map(&:disc).max
+  end
 
-    arrivals = model.fetch(:arrivals).n
-    saturation = model.fetch(:saturation).n
-    modulus = model.fetch(:modulus).n
-    room = model.fetch(:room).n
-    assert_equal arrivals, states.map(&:n).max
-    assert_equal saturation, states.map(&:c1).max
-    assert_equal saturation, states.map(&:c2).max
-    # More firings merged than the count can hold.
-    assert_equal arrivals, model.rows(:owed).map(&:k).max
-    # The bounds on waiting and on draining are reached, so they are tight.
-    assert_equal room - 1, model.rows(:waits).map(&:k).max
-    assert_equal room, model.rows(:drains).map(&:k).max
-    # The end discards a full ring and two pending registrations.
-    assert_equal room, states.map(&:disc).max
-    # Both registrations are released or canceled in some live state.
-    assert(states.any? { _1.e.zero? && _1.x1 == 1 && _1.x2 == 1 })
-    # origin and missed take every value.
-    assert_equal [0, 1, 2], states.map(&:lo).uniq.sort
-    assert_equal saturation - 1, states.map(&:lm).max
-
-    # The serial comparison is used across the wrap and at its limit: some
-    # state holds a later item with a lower number than an earlier one, and
-    # the widest span of numbers in a state is capacity + registrations,
-    # which is half the modulus.
-    pairs = model.rows(:numbered).group_by(&:id).values.flat_map do |items|
-      items.combination(2).map do |earlier, later|
-        [(later.seq - earlier.seq - 1) % modulus + 2, later.seq < earlier.seq]
-      end
+  # With a dead marker removed when it reaches the head, no arrival changes a
+  # live head; the one arrival that changes what the head delivers is a firing
+  # that takes over a dead marker at the head.
+  def test_no_arrival_changes_a_live_head
+    model = model()
+    arrivals = model.rows(:step).select { %i[send_ok fire_append fire_reuse merge].include?(_1.kind) }
+    live_head = model.rows(:live, pos: 1).map(&:id).to_set
+    changed = arrivals.select do |step|
+      model.fetch(:st, id: step.from).ring[0, 3] != model.fetch(:st, id: step.to).ring[0, 3]
     end
-    assert_equal room, pairs.map(&:first).max
-    assert_equal modulus, 2 * room
-    assert(pairs.any? { |span, wrapped| wrapped && span == room })
+    assert(changed.all? { _1.from.include?("-[]-") }, "only an empty ring's head changes")
+    assert(arrivals.select { live_head.include?(_1.from) }.none? { changed.include?(_1) })
+    revived = arrivals.select { _1.kind == :fire_reuse && !live_head.include?(_1.from) && live_head.include?(_1.to) }
+    assert(revived.any? { model.fetch(:st, id: _1.from).ring.start_with?("M") })
   end
 
-  # ---- Ring plus pending bits cannot give arrival order ----------------------
+  # ---- The scenarios: what the design delivers -------------------------------
 
-  ORDERS = {
-    "order_axyb" => %i[ring r1 r2 ring],
-    "order_xaby" => %i[r1 ring ring r2],
-    "order_aybx" => %i[ring r2 ring r1],
-    "order_abxy" => %i[ring ring r1 r2]
-  }.freeze
+  # A1: the dead marker of slot 2 at the head is taken over by slot 2's new
+  # registration, whose two-unit message is delivered ahead of the small
+  # message within the room reserved for the largest message.
+  def test_a1_takeover_is_delivered_at_the_marker_place_within_the_room
+    taken = walk(model("a1_takeover_larger"),
+                 [:register, 2], [:fire_append, 2], [:send_ok, 0], [:cancel, 2], [:register, 2],
+                 [:reserve, 0], [:fire_reuse, 2], [:receive, 2], [:reserve, 0], [:receive, 0])
+    assert_equal [[2, 3, 1, 2, 2], [0, 2, 2, 1, 2]],
+                 taken.select { _1.kind == :receive }.map { [_1.src, _1.stamp, _1.entry, _1.size, _1.room] }
+  end
 
-  # The state a scenario's arrivals lead to when nothing is received.
-  def after_arrivals(model, state)
-    loop do
-      arrival = model.rows(:step, from: state).select { %i[send_ok fire merge].include?(_1.kind) }
-      return state if arrival.empty?
+  # A2: a large message fills the area before any registration; the second
+  # is refused until the first is received, and slot 1's marker fits beside
+  # the message that waits when it fires.
+  def test_a2_marker_fits_after_peers_filled_the_area
+    model = model("a2_filled_before_register")
+    assert_equal 2, model.rows(:units).map(&:u).max
+    assert(model.rows(:step, kind: :send_full).any? { _1.from.start_with?("01-[P21]") })
+    fired = model.rows(:step, kind: :fire_append, src: 1).map { model.fetch(:st, id: _1.to).ring }
+    assert_includes fired, "P22M13"
+  end
 
-      assert_equal 1, arrival.size
-      state = arrival.first.to
+  # A4: two dead markers ahead of one message: two removals, each its own
+  # step, then the delivery.
+  def test_a4_dead_markers_are_removed_one_step_each
+    taken = walk(model("a4_dead_markers_ahead"),
+                 [:register, 1], [:register, 2], [:fire_append, 1], [:fire_append, 2], [:send_ok, 0],
+                 [:cancel, 1], [:cancel, 2], [:reserve, 0], [:drop_dead, 0], [:drop_dead, 0], [:receive, 0])
+    assert_equal [0, 3], [taken.last.src, taken.last.stamp]
+    assert(taken.last.to.include?("-[]-"))
+  end
+
+  # The marker-reuse exception: Stop (3) is passed once by each slot's
+  # takeover (4 and 5), and the next firing of slot 1 (6) waits behind it.
+  def test_stop_is_passed_at_most_once_per_slot
+    taken = walk(model("stop_after_takeover"),
+                 [:register, 1], [:register, 2], [:fire_append, 1], [:fire_append, 2], [:send_ok, 0],
+                 [:cancel, 1], [:cancel, 2], [:register, 1], [:register, 2],
+                 [:fire_reuse, 1], [:fire_reuse, 2],
+                 [:reserve, 0], [:receive, 1], [:fire_append, 1], [:reserve, 0], [:receive, 2],
+                 [:reserve, 0], [:receive, 0], [:reserve, 0], [:receive, 1])
+    assert_equal [[1, 4], [2, 5], [0, 3], [1, 6]],
+                 taken.select { _1.kind == :receive }.map { [_1.src, _1.stamp] }
+  end
+
+  # Counts: one firing hands over 1 (missed 0), two hand over 2, three
+  # saturate at 2.
+  def test_merged_firings_are_counted_and_saturate
+    model = model("merged_counts")
+    counts = (1..3).map do |firings|
+      moves = [[:register, 1], [:fire_append, 1]] + [[:merge, 1]] * (firings - 1) + [[:reserve, 0], [:receive, 1]]
+      walk(model, *moves).last.count
     end
+    assert_equal [1, 2, 2], counts
   end
 
-  # The sources and stamps that repeated receive delivers from a state.
-  def deliveries(model, state)
-    taken = []
-    while (step = model.find(:step, from: state, kind: :receive))
-      taken << [step.src, step.stamp]
-      state = step.to
-    end
-    taken
+  # The cleanup counts the message and each pending slot once, a dead marker
+  # not at all: 3 with both slots pending, 2 when slot 2 was canceled.
+  def test_cleanup_counts_messages_and_pending_slots
+    model = model("end_discards")
+    base = [[:register, 1], [:register, 2], [:send_ok, 0], [:fire_append, 1], [:fire_append, 2]]
+    pending = walk(model, *base, [:detach, 0], [:cleanup, 0]).last
+    canceled = walk(model, *base, [:cancel, 2], [:detach, 0], [:cleanup, 0]).last
+    assert_equal [3, 2], [pending, canceled].map { model.fetch(:st, id: _1.to).disc }
   end
 
-  # Four arrival orders leave the same ring length and the same pending bits,
-  # and the design delivers each in its own order, wherever the counter
-  # stood at the start. A receive that sees only the ring and the bits sees
-  # one state, so it can be right for one of them.
-  def test_four_arrival_orders_look_alike_without_sequence_numbers
-    views = ORDERS.flat_map do |scenario, expected|
-      model = model(scenario, text: OTHER_STARTS)
-      starts = model.rows(:start)
-      assert_equal (1..model.fetch(:modulus).n).to_a, starts.map(&:seq)
-
-      starts.map do |start|
-        state = after_arrivals(model, start.id)
-        row = model.fetch(:st, id: state)
-
-        assert_equal expected.zip([1, 2, 3, 4]), deliveries(model, state), "#{scenario} from #{start.seq}"
-        [row.hs.positive?, row.ts.positive?, row.c1.positive?, row.c2.positive?]
-      end
-    end
-
-    assert_equal [[true, true, true, true]], views.uniq
-    assert_equal ORDERS.size, ORDERS.values.uniq.size
+  # The message arrived first and is delivered first.
+  def test_message_then_event_in_arrival_order
+    taken = walk(model("message_then_event"),
+                 [:register, 1], [:send_ok, 0], [:fire_append, 1], [:reserve, 0], [:receive, 0],
+                 [:reserve, 0], [:receive, 1])
+    assert_equal [[0, 1], [1, 2]], taken.select { _1.kind == :receive }.map { [_1.src, _1.stamp] }
   end
 
-  # ---- The variants: exact findings on scenarios ---------------------------
-
-  def overtaken(*pairs) = pairs.map { |delivered, waiting| [:arrival_order, { delivered:, waiting: }] }
-  def spans(*triples) = triples.map { |earlier, later, span| [:span_exceeded, { earlier:, later:, span: }] }
-  def starved(stamp, *passes) = passes.map { |passed| [:starved, { stamp:, passed:, bound: 4 }] }
-  def oldest(kind, *pairs) = pairs.map { |was, now| [:oldest_changed, { kind:, was:, now: }] }
-
-  # A step that should change nothing and does, from each of the four states
-  # that differ in which registrations the process has canceled: a
-  # cancellation is never scripted, so every scenario has all four.
-  def changed(kind, from, to)
-    ["0000-0000", "0000-1000", "1000-0000", "1000-1000"].map do |registrations|
-      [:no_effect_changed_state, { from: from.sub("*", registrations), kind:, to: to.sub("*", registrations) }]
-    end
-  end
-
-  # Each delivery out of turn is also a change of the oldest item by a step
-  # that is not the owner's: the send or the firing that put the wrong item
-  # in front.
-  def test_pending_bits_break_arrival_order
-    assert_equal overtaken([4, 2], [4, 3]) + oldest(:send_ok, [2, 4], [3, 4]),
-                 violations(:pending_bits, "order_axyb")
-    assert_equal overtaken([2, 1], [3, 1]) + oldest(:send_ok, [1, 2], [1, 3]),
-                 violations(:pending_bits, "order_xaby")
-    assert_equal overtaken([3, 2], [4, 2]) + oldest(:fire, [2, 4]) + oldest(:send_ok, [2, 3]),
-                 violations(:pending_bits, "order_aybx")
-    # Draining the ring first is right for the one order that has the
-    # messages first.
-    assert_equal [], violations(:pending_bits, "order_abxy")
-    assert_equal [], violations(:pending_bits, "stop_overtaken")
-  end
-
-  # The other half of "neither can starve the other": with the ring drained
-  # first, a pending event (stamp 1) waits behind every message of a steady
-  # stream: 5 of them, against a bound of fewer than 4. The numbers of the
-  # messages move on from the event's own, past the span that capacity plus
-  # registrations allows.
-  def test_pending_bits_starve_an_event
-    expected = overtaken([2, 1], [3, 1], [4, 1], [5, 1], [6, 1]) +
-               spans([1, 5, 5], [1, 6, 6]) +
-               starved(1, 4, 5) +
-               oldest(:send_ok, [1, 2], [1, 3], [1, 4], [1, 5], [1, 6])
-    assert_equal expected, violations(:pending_bits, "event_overtaken")
-  end
-
-  def test_events_first_break_arrival_order
-    assert_equal overtaken([2, 1], [3, 1]) + oldest(:fire, [1, 2], [1, 3]),
-                 violations(:events_first, "order_axyb")
-    assert_equal overtaken([4, 2], [4, 3]) + oldest(:fire, [2, 4], [3, 4]),
-                 violations(:events_first, "order_xaby")
-    assert_equal overtaken([2, 1], [4, 1], [4, 2], [4, 3]) + oldest(:fire, [1, 2], [1, 4], [2, 4], [3, 4]),
-                 violations(:events_first, "order_aybx")
-    assert_equal overtaken([3, 1], [3, 2], [4, 1], [4, 2]) + oldest(:fire, [1, 3], [1, 4], [2, 3], [2, 4]),
-                 violations(:events_first, "order_abxy")
-    assert_equal [], violations(:events_first, "event_overtaken")
-  end
-
-  # The Stop message (stamp 1) is passed by every firing of r1 that the
-  # script holds: by 5 of them, against a bound of fewer than 4. The last
-  # firing spans 6 numbers with it when each firing was delivered before
-  # the next, and 5 when two of them merged.
-  def test_events_first_starve_a_stop_message
-    expected = overtaken([2, 1], [3, 1], [4, 1], [5, 1], [6, 1]) +
-               spans([1, 5, 5], [1, 6, 5], [1, 6, 6]) +
-               starved(1, 4, 5) +
-               oldest(:fire, [1, 2], [1, 3], [1, 4], [1, 5], [1, 6])
-    assert_equal expected, violations(:events_first, "stop_overtaken")
-  end
-
-  # r1 fires, its delivery samples count 1, r1 fires again, the delivery
-  # clears the count: one firing is owed and the registration is idle.
-  def test_count_lost_loses_a_firing
-    assert_equal [[:firing_miscounted, { reg: :r1, owed: 1, count: 0 }]], violations(:count_lost, "refire")
-  end
-
-  # The counter starts at 6 of 8. A and X take 7 and 8; Y, B and C take 1, 2
-  # and 3. Compared as plain integers, Y (stamp 3) passes A and X, and B and
-  # C (stamps 4 and 5) pass X, which waits through four deliveries.
-  def test_seq_wraps_breaks_order_at_the_wrap
-    expected = overtaken([3, 1], [3, 2], [4, 2], [5, 2]) +
-               starved(2, 4) +
-               oldest(:fire, [1, 3], [2, 3]) + oldest(:send_ok, [2, 4], [2, 5])
-    assert_equal expected, violations(:seq_wraps, "four_waiting")
-  end
-
-  # The third send finds the ring [A B] full, returns Full and leaves [B C]:
-  # the oldest item changed under the receiver, the step changed the state,
-  # A (stamp 1) is in the ring 0 times, C (stamp 3) entered the ring without
-  # a successful send, and from then on the count at the end is one short of
-  # the messages sent and not delivered.
-  def test_full_overwrites_loses_a_message
-    expected = oldest(:send_full, [1, 2]) +
-               changed(:send_full, "028-1728-*-00-0", "031-2831-*-00-0") + [
-                 [:send_not_once, { stamp: 1, sent: 1, copies: 0 }],
-                 [:send_not_once, { stamp: 3, sent: 0, copies: 1 }],
-                 [:discard_miscounted, { held: 1, counted: 0 }],
-                 [:discard_miscounted, { held: 2, counted: 1 }],
-                 [:discard_miscounted, { held: 3, counted: 2 }]
-               ]
-    assert_equal expected, violations(:full_overwrites, "three_sends")
-  end
-
-  # A message and then a firing of r1. Ending with either or both waiting
-  # counts nothing, and the pending r1 stays behind.
-  def test_end_forgets_leaves_an_event_and_counts_nothing
-    expected = [
-      [:discard_miscounted, { held: 1, counted: 0 }],
-      [:discard_miscounted, { held: 2, counted: 0 }],
-      [:waiting_after_end, { src: :r1, stamp: 2 }]
-    ]
-    assert_equal expected, violations(:end_forgets, "end_pending")
-  end
-
-  # The same scenario. The message is counted and the pending r1 is not:
-  # the count is one short when both wait, and when r1 waits alone.
-  def test_end_uncounted_drops_a_pending_registration
-    expected = [
-      [:discard_miscounted, { held: 1, counted: 0 }],
-      [:discard_miscounted, { held: 2, counted: 1 }]
-    ]
-    assert_equal expected, violations(:end_uncounted, "end_pending")
-  end
-
-  # The monitor fires, its message is delivered, and it fires again: the
-  # second firing is taken in and delivered as a second message.
-  def test_oneshot_refires_delivers_a_second_message
-    expected = [
-      [:closed_registration_active, { reg: :r2, by: :delivery, kind: :fire }],
-      [:closed_registration_active, { reg: :r2, by: :delivery, kind: :receive }]
-    ]
-    assert_equal expected, violations(:oneshot_refires, "monitor_twice")
-  end
-
-  # r1 fires and is canceled. Its count stays at 1 with no firing owed, the
-  # end counts it as a discarded item, and a receive delivers it, after
-  # which one firing more than was taken in has been handed over.
-  def test_cancel_keeps_delivers_a_canceled_firing
-    expected = [
-      [:firing_miscounted, { reg: :r1, owed: -1, count: 0 }],
-      [:firing_miscounted, { reg: :r1, owed: 0, count: 1 }],
-      [:closed_registration_active, { reg: :r1, by: :cancel, kind: :receive }],
-      [:discard_miscounted, { held: 0, counted: 1 }]
-    ]
-    assert_equal expected, violations(:cancel_keeps, "fire_once")
-  end
-
-  # r1 fires and is received: origin is r1 and missed is 0. A receiveBy then
-  # times out and origin reads as a peer.
-  def test_timeout_clears_forgets_the_origin
-    expected = [[:origin_or_missed_wrong, { origin: 0, missed: 0, last: :r1, last_missed: 0 }]] +
-               changed(:timeout, "017-0000-*-10-0", "017-0000-*-00-0")
-    assert_equal expected, violations(:timeout_clears, "fire_once")
-  end
-
-  # A message (stamp 1, number 7) that the process does not receive, while
-  # it cancels and registers r1 again after each firing. The fourth firing
-  # (stamp 5) takes number 3, half the modulus from 7: neither is the lower
-  # and receive has nothing to take. The fifth (stamp 6) takes number 4,
-  # which compares as earlier than 7, and is delivered ahead of the message.
-  def test_reregister_outruns_the_counter
-    undrained = %w[
-      053-1700-0135-0000-00-0 053-1700-0135-1000-00-0
-      063-1700-0136-0000-00-0 063-1700-0136-1000-00-0
-      063-1700-0235-0000-00-0 063-1700-0235-1000-00-0
-    ].map { [:undrained, { state: _1 }] }
-    expected = overtaken([6, 1]) + spans([1, 5, 5], [1, 6, 5], [1, 6, 6]) + undrained + oldest(:fire, [1, 6])
-    assert_equal expected, violations(:reregister, "stop_overtaken")
-  end
-
-  # ---- The variants: which constraints fire on the exhaustive bounds ---------
+  # ---- The variants: exact findings ----------------------------------------
 
   FIRES = {
-    pending_bits: %i[arrival_order oldest_changed span_exceeded starved],
-    events_first: %i[arrival_order oldest_changed span_exceeded starved],
-    count_lost: %i[firing_miscounted],
-    seq_wraps: %i[arrival_order oldest_changed span_exceeded starved],
-    full_overwrites: %i[discard_miscounted no_effect_changed_state oldest_changed send_not_once span_exceeded
-                        undrained],
-    end_forgets: %i[discard_miscounted waiting_after_end],
-    end_uncounted: %i[discard_miscounted],
-    oneshot_refires: %i[closed_registration_active],
-    cancel_keeps: %i[closed_registration_active discard_miscounted firing_miscounted],
-    timeout_clears: %i[no_effect_changed_state origin_or_missed_wrong],
-    reregister: %i[span_exceeded undrained]
+    always_append: :ring_overflow,
+    count_dropped: :firing_miscounted,
+    dead_marker_counted: :discard_miscounted,
+    events_first: :out_of_place,
+    full_sweeps: :refusal_changed_state,
+    logical_skip: :undrained,
+    marker_kept: :overtaken_twice,
+    once_stays: :once_refired,
+    room_from_head: :room_short,
+    space_at_registration: :ring_overflow
   }.freeze
 
-  def test_each_variant_fires_its_constraints_and_no_other
+  def test_each_variant_fires_its_constraint_and_no_other
     assert_equal VARIANTS, FIRES.keys.sort
-    FIRES.each do |variant, labels|
-      assert_equal labels, violations(variant).map(&:first).uniq.sort, variant
+    FIRES.each do |variant, label|
+      assert_equal [label], violations(variant).map(&:first).uniq, variant
     end
+  end
+
+  # The scenario each variant is paired with in the README, with its complete
+  # findings.
+  def test_each_variant_fails_its_scenario
+    assert_equal [[:room_short, { size: 2, room: 1 }]], violations(:room_from_head, "a1_takeover_larger")
+    assert_equal [[:room_short, { size: 2, room: 1 }]], violations(:room_from_head, "wait_then_larger")
+    assert_equal [[:ring_overflow, { ring: "P21P22M13", units: 4, markers: 1 }]],
+                 violations(:space_at_registration, "a2_filled_before_register")
+    assert_equal [[:overtaken_twice, { waiting: 3, slot: 1 }]], violations(:marker_kept, "stop_after_takeover")
+    assert_equal [[:firing_miscounted, { slot: 1, owed: 2, count: 1 }], [:firing_miscounted, { slot: 1, owed: 3, count: 1 }]],
+                 violations(:count_dropped, "merged_counts")
+    assert_equal [[0, 1], [0, 2], [1, 2], [1, 3], [2, 3]].map { |held, counted| [:discard_miscounted, { held:, counted: }] },
+                 violations(:dead_marker_counted, "end_discards")
+    assert_equal [[:once_refired, { slot: 2, kind: :fire_append }]], violations(:once_stays, "once_twice")
+    assert_equal [[:out_of_place, { taken: 2, waiting: 1 }]], violations(:events_first, "message_then_event")
+    assert_equal [[:ring_overflow, { ring: "M11P22M13M24", units: 2, markers: 3 }]],
+                 violations(:always_append, "ring_exactly_full")
+
+    # Full sweeps slot 2's dead marker from the head: once for each
+    # reservation and registration state the process may be in.
+    swept = %w[0 2].product(%w[0000 1010], %w[0000 1020]).map do |rsv, r1, r2|
+      [:refusal_changed_state, { kind: :send_full, from: "02-[M21P22]-#{rsv}-#{r1}-#{r2}-0", to: "02-[P22]-#{rsv}-#{r1}-#{r2}-0" }]
+    end
+    assert_equal swept.sort_by(&:to_s), violations(:full_sweeps, "full_refused").sort_by(&:to_s)
+
+    # Every live state that holds a dead marker it can never remove: 96 of
+    # them, each with a marker in its ring.
+    undrained = violations(:logical_skip, "a4_dead_markers_ahead")
+    assert_equal 96, undrained.size
+    assert(undrained.all? { |label, b| label == :undrained && b[:state].include?("M") })
   end
 
   # spec/README.md: "A constraint that has never fired proves nothing."
   def test_every_constraint_fires_on_some_variant
     labels = File.read(SPEC).scan(/^forbid (\w+)/).flatten.map(&:to_sym)
-
-    assert_equal 12, labels.size
-    assert_equal labels.sort, FIRES.values.flatten.uniq.sort
+    assert_equal 9, labels.size
+    assert_equal labels.sort, FIRES.values.uniq.sort
   end
 end

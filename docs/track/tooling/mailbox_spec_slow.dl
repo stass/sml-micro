@@ -1,0 +1,12 @@
+item(id: :mailbox_spec_slow, title: "spec/mailbox's test suite takes about ten minutes", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    ruby -I tools/strata/lib spec/mailbox/test_mailbox.rb runs the exhaustive bounds once per
+    constraint's broken variant and once for the design, with limits of 1.5M rows and 60M steps,
+    and takes about ten minutes on the Mac (17.6 minutes under a load average above 10 while a
+    gate ran). That is a slow step by the working agreement. Settle
+    it from the per-test times in the log, then shrink the exhaustive bounds (ring, slots, count
+    saturation) while every broken variant still fires exactly its one constraint.
+    """).
+  idea(name: :smaller_bounds, claim: "Per-test times from the suite's log name the few tests that take most of the ten minutes; smaller exhaustive bounds keep every variant's one finding, and the suite then runs in a minute or two. Settled by running each variant on the smaller bounds and comparing its findings", verdict: :untested, evidence: "").
+}

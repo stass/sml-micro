@@ -1,0 +1,8 @@
+# Review round 3, A4: dead markers ahead of one message. Both slots fire (1,
+# 2), a message arrives (3), both are canceled: the receive removes each
+# dead marker in a step of its own, then delivers the message. A slot has
+# at most one marker, so the dead markers ahead are at most the
+# configured slots.
+script(at: 1, event: :fire1).
+script(at: 2, event: :fire2).
+script(at: 3, event: :small).
