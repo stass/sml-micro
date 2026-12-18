@@ -542,7 +542,7 @@ args or short pipeline. Loops, `case`, nested substitution -> script file
   close w/ recorded number.
 * **Host builds of RT** (interp, GC, scheduler policy, loader, verifier):
   unit tests, fuzz, sanitizers run there; CBMC only for pure arithmetic
-  (checked wrappers, fuel, ring indices), never interleavings or heap code. Host target (`smlm`) = fast
+  (checked arithmetic, fuel, ring indices), never interleavings or heap code. Host target (`smlm`) = fast
   iteration + its own release target; QEMU suite + `make board` authoritative for the M55.
 * **Sanitizers** in gate: host tests under ASan (strict `ASAN_OPTIONS`;
   leaks, use-after-return, init order fail; LSan Linux-only) + UBSan
