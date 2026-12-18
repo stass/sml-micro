@@ -1,0 +1,91 @@
+# D5 "What the rules are checked on": a `val rec` declares the functions a
+# `fun` group would and is lowered as that group, so recursion has one
+# model; "a closure in a region over a recursive function is an ordinary
+# `fn` in a binding of its own", and rules 2 and 4 apply to it as to any
+# closure. `skip` is lifted: the variable `tmp` it uses becomes a parameter
+# of it, passed by every call. The placed closure `w` uses `skip` and so
+# captures `tmp`, which it hands to the call of `skip`. The result of `w ()`
+# borrows from what `w` captured, which lies in `r`. Rejected by rule 5.
+#
+#   fun f input =
+#     region r limit 128 in
+#       let
+#         val tmp = Bytes.copyIn (r, input)
+#         val rec skip = fn n => if n = 0 then tmp else skip (n - 1)
+#         val w : unit -> local bytes = (fn () => skip 3) at r
+#       in
+#         w ()
+#       end
+#     end
+#
+# `n` is a data leaf at position 1 of `skip`, and the lifted `tmp` is
+# position 2 (README A4). The written type marks the result of `w`, so the
+# closure fits it and the escape is the one finding.
+
+fntype(id: :copyIn_t) {
+  type_region().
+  type_param(index: 2, mark: :local).
+  type_result(index: 1, mark: :local).
+}
+fn(id: :copyIn) { native(type: :copyIn_t). }
+
+# unit -> local bytes
+fntype(id: :w_t) {
+  type_result(index: 1, mark: :local).
+}
+
+# The lifted `skip`: known code, called directly, no closure.
+fn(id: :skip) {
+  value(id: :t) { param(index: 2, mark: :plain). }
+  call(id: :c_again) {
+    direct(callee: :skip).
+    call_arg(index: 2, value: :t).
+    call_result(index: 1, value: :again).
+    tail().
+  }
+  value(id: :again).
+  value(id: :skipped) { flow(from: :t). flow(from: :again). return(index: 1). }
+}
+
+# The body of `fn () => skip 3`. Environment slot 1 holds `tmp`.
+fn(id: :w_code) {
+  value(id: :tmp_e) { env(index: 1). }
+  call(id: :c_skip) {
+    direct(callee: :skip).
+    call_arg(index: 2, value: :tmp_e).
+    call_result(index: 1, value: :got_in).
+    tail().
+  }
+  value(id: :got_in) { return(index: 1). }
+}
+
+fn(id: :f) {
+  value(id: :input) { param(index: 1, mark: :plain). }
+  block(id: :r) {
+    tail().
+    block_result(index: 1, value: :got, out: :res).
+  }
+  call(id: :c_copy) {
+    direct(callee: :copyIn).
+    call_region(region: :r).
+    call_arg(index: 2, value: :input).
+    call_result(index: 1, value: :tmp).
+    within(block: :r).
+  }
+  value(id: :tmp).
+  value(id: :w) {
+    closure(code: :w_code, type: :w_t).
+    region_alloc(region: :r).
+    within(block: :r).
+    capture(index: 1, value: :tmp).
+  }
+  call(id: :c_w) {
+    direct(callee: :w_code).
+    call_env(value: :w).
+    call_result(index: 1, value: :got).
+    within(block: :r).
+    tail().
+  }
+  value(id: :got).
+  value(id: :res) { return(index: 1). }
+}

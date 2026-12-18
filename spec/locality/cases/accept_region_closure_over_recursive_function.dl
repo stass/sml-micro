@@ -1,0 +1,68 @@
+# D5 rule 2: "no closure captures itself or a member of a recursive group,
+# and provenance counts exactly what the closure holds". `loop` is a `val
+# rec`, lowered as a `fun` and lifted: `cell` and `banner` become its
+# parameters. The placed closure `go` captures them and passes them on, so
+# its code retains its environment, and every capture must be global. Both
+# are unmarked parameters of `f`, open origins, so `f` retains them and the
+# program is accepted. A closure that counted itself among its captures
+# would hold a value of `r` and be refused.
+#
+#   fun f (cell : bytes ref, banner : bytes) =
+#     region r limit 64 in
+#       let
+#         val rec loop = fn n => (cell := banner;
+#                                 if n = 0 then () else loop (n - 1))
+#         val go = (fn () => loop 3) at r
+#       in
+#         go ()
+#       end
+#     end
+#
+# `n` is a data leaf at position 1 of `loop`; the lifted `cell` and
+# `banner` are positions 2 and 3 (README A4).
+
+# unit -> unit: no position of a borrowing type.
+fntype(id: :go_t) {}
+
+fn(id: :loop) {
+  value(id: :lc) { param(index: 2, mark: :plain). }
+  value(id: :lb) { param(index: 3, mark: :plain). }
+  store(id: :s_cell, target: :lc, value: :lb).
+  call(id: :c_again) {
+    direct(callee: :loop).
+    call_arg(index: 2, value: :lc).
+    call_arg(index: 3, value: :lb).
+    tail().
+  }
+}
+
+# The body of `fn () => loop 3`. Environment slots: 1 `cell`, 2 `banner`.
+fn(id: :go_code) {
+  value(id: :cell_e) { env(index: 1). }
+  value(id: :banner_e) { env(index: 2). }
+  call(id: :c_loop) {
+    direct(callee: :loop).
+    call_arg(index: 2, value: :cell_e).
+    call_arg(index: 3, value: :banner_e).
+    tail().
+  }
+}
+
+fn(id: :f) {
+  value(id: :cell) { param(index: 1, mark: :plain). }
+  value(id: :banner) { param(index: 2, mark: :plain). }
+  block(id: :r) { tail(). }
+  value(id: :go) {
+    closure(code: :go_code, type: :go_t).
+    region_alloc(region: :r).
+    within(block: :r).
+    capture(index: 1, value: :cell).
+    capture(index: 2, value: :banner).
+  }
+  call(id: :c_go) {
+    direct(callee: :go_code).
+    call_env(value: :go).
+    within(block: :r).
+    tail().
+  }
+}

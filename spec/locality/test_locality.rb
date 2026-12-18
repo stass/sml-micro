@@ -38,6 +38,7 @@ class TestLocality < Minitest::Test
     "accept_heap_closure_updates_captured_ref" => [],
     "accept_mutual_recursion" => [],
     "accept_call_after_block" => [],
+    "accept_region_closure_over_recursive_function" => [],
 
     # --- rejected: the matrix programs of README.md --------------------------
     # `tmp` is `Bytes.copyIn (r, input)` with `input` marked `local`: by rule
@@ -110,11 +111,9 @@ class TestLocality < Minitest::Test
     "reject_region_closure_over_param_at_plain_type" => [
       v(:fn_use_result_borrows, g: :get_code, t: :unit_to_bytes, j: 1)
     ],
-    "reject_recursive_region_closure_returns_itself" => [
+    # `input` is unmarked, so `tmp` is local by `r` alone.
+    "reject_region_closure_over_recursive_function_escapes" => [
       v(:block_result_borrows_block, b: :r, v: :got)
-    ],
-    "reject_recursive_region_closure_retains_env" => [
-      v(:closure_retains_local_capture, c: :loop, v: :loop, g: :loop_code, o: :r)
     ],
     "reject_local_to_param_stored_in_region_array" => [
       v(:local_argument_retained, c: :c_put, i: 2, a: :tmp, o: :inner)
@@ -286,6 +285,18 @@ class TestLocality < Minitest::Test
              v(:heap_closure_captures_local, c: :choose, v: :younger, o: :r),
              v(:heap_closure_captures_local, c: :choose, v: :younger, o: :outer)]) do |db|
     db.without(db.fetch(:region_alloc, value: :choose))
+  end
+
+  # The placed closure over `skip` made to capture itself, the form that
+  # lifting leaves no program (D5 rule 2). The slot now holds a function
+  # value where the code reads a byte string, and the escape stays: `w`
+  # belongs to `r`.
+  integrity("closure_captures_itself", "reject_region_closure_over_recursive_function_escapes",
+            [v(:value_defined_by_itself, v: :w),
+             v(:function_type_differs, a: :w, b: :tmp_e, t: :w_t),
+             v(:block_result_borrows_block, b: :r, v: :got)]) do |db|
+    old = db.fetch(:capture, closure: :w, index: 1)
+    db.replace(old, old.with(value: :w))
   end
 
   integrity("blocks_in_a_cycle", "reject_alloc_in_outer_region",
@@ -493,6 +504,18 @@ class TestLocality < Minitest::Test
     assert_equal [1], column(m, :retains, :index, fn: :use)
     assert_equal [2], column(m, :borrows, :index, fn: :use)
     assert_equal [:outer], column(m, :provenance, :origin, value: :got)
+  end
+
+  # The lifted `loop` retains `banner`, which it stores; the placed closure
+  # hands both captures on, so its code retains its environment and `f`
+  # retains both parameters it captured. No capture of itself makes `go`
+  # local.
+  def test_region_closure_over_lifted_function_retains_its_captures
+    m = model("accept_region_closure_over_recursive_function")
+    assert_equal [3], column(m, :retains, :index, fn: :loop)
+    assert_equal [:go_code], m.rows(:retains_env).map(&:fn)
+    assert_equal [1, 2], column(m, :retains, :index, fn: :f)
+    assert_equal %i[banner cell r], column(m, :provenance, :origin, value: :go)
   end
 
   # --- the matrix itself -----------------------------------------------------

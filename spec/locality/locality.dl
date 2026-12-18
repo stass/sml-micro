@@ -299,8 +299,9 @@ built(code: g, type: t) if ascribed(code: g, type: t).
 
 # A value reached from a closure of code `code` along argument, capture and
 # block-result edges. A closure of `code` is reached from such a value and
-# from no closure of other code: the environment slot through which a
-# recursive closure calls itself, a parameter added by lifting.
+# from no closure of other code: an environment slot that holds a captured
+# closure, or a parameter, one added by lifting among them, that receives
+# one.
 relation reaches_code(value: value, code: fn).
 reaches_code(value: v, code: g) if closure(value: v, code: g).
 reaches_code(value: p, code: g) if
@@ -362,8 +363,9 @@ forbid value_undefined if value(id: v), not defined(value: v).
 forbid value_defined_twice if
   defined(value: v, kind: k), defined(value: v, kind: l), k < l.
 
-# The operands of a definition. A capture is apart: a chain of captures
-# alone is a recursive group of closures.
+# The operands of a definition. A closure captures only values that exist
+# when it is built, and no closure captures itself or a member of its
+# recursive group (D5 rule 2), so a capture is an operand like any other.
 relation operand(value: value, on: value).
 operand(value: v, on: u) if flow(from: u, to: v).
 operand(value: x, on: u) if call_result(call: c, value: x), call_arg(call: c, value: u).
@@ -371,17 +373,16 @@ operand(value: x, on: u) if call_result(call: c, value: x), call_env(call: c, va
 operand(value: x, on: u) if call_result(call: c, value: x), indirect(call: c, target: u).
 operand(value: o, on: u) if block_result(value: u, out: o).
 operand(value: w, on: u) if part(whole: w, part: u).
+operand(value: k, on: u) if capture(closure: k, value: u).
 
 relation depends(value: value, on: value).
 depends(value: v, on: u) if operand(value: v, on: u).
-depends(value: v, on: u) if capture(closure: v, value: u).
-depends(value: v, on: w) if depends(value: v, on: u), depends(value: u, on: w).
+depends(value: v, on: w) if depends(value: v, on: u), operand(value: u, on: w).
 
 # A definition whose least provenance is empty because it has no source:
 # flow(x, x); a block result whose two values are one; a call whose
-# argument is its own result.
-forbid value_defined_by_itself if operand(value: v, on: v).
-forbid value_defined_by_itself if operand(value: v, on: u), u != v, depends(value: u, on: v).
+# argument is its own result; a closure that captures itself.
+forbid value_defined_by_itself if depends(value: v, on: v).
 
 # An operand, an enclosing block or a region taken from another function,
 # whose origins mean nothing in this one.
@@ -521,9 +522,8 @@ provenance(value: w, origin: o) if flow(from: v, to: w), provenance(value: v, or
 # What the environment of a called closure stands for at a direct call
 # (rule 3): the provenances of its captures. A heap closure captures global
 # values only (rule 2), so its environment stands for nothing. An operand
-# that is no closure row, the environment slot through which a recursive
-# closure calls itself or a parameter added by lifting, stands for its own
-# provenance.
+# that is no closure row, an environment slot or a parameter that holds a
+# closure, stands for its own provenance.
 relation env_stands_for(closure: value, origin: origin).
 env_stands_for(closure: e, origin: o) if
   capture(closure: e, value: v), region_alloc(value: e), provenance(value: v, origin: o).
