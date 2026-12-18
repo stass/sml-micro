@@ -400,7 +400,8 @@ The program is one function of eleven units, 22 bytes, whose last slot is 2. Thr
 | `truncate`, `toBits`, `fromBits` | 0 or 1 |
 | A constant word | 1 below 2¹⁶, otherwise 2 |
 | Negation | 1: a subtraction from a slot that holds zero; 2 on a narrow type |
-| A bitwise operation on a 64-bit value | 2 |
+| A bitwise operation on a 64-bit value | 2, less one for each word of a constant operand that is the operation's identity |
+| An and with the low bits of a word, or with zero | 1, an extension or a load in place |
 | Allocation | None, in every step of the family |
 
 The least that an operation needs is the operation on its operand words. A narrow type adds one step, the price of four types without opcodes at each width, and a constant of 2¹⁶ or more one step, the price of keeping every form to one trailing unit.
@@ -459,7 +460,8 @@ The runtime's C computes each arithmetic step in its declared type and rounds on
 | An arithmetic step on `real` | The same, with two words read per operand and two written; on a core with double-precision registers they move by register transfer, with no conversion |
 | A step whose format the core has no hardware for | A call of a qualified helper routine or of the runtime's own routine in place of the instruction, which costs more cycles (unmeasured) and the same fuel |
 | A conversion between a float and a 64-bit integer | The runtime's integer routine, on every build, in place of the helper call or instruction sequence a compiler would emit (cycles unmeasured) |
-| Negation, absolute value | One integer step on the word that holds the sign, with its mask in a slot that the function loads once |
+| Negation | One integer step on the word that holds the sign, with its mask in a slot that the function loads once |
+| Absolute value | One extension in place on the word that holds the sign, with no mask |
 | Copying a sign | Three integer steps and a scratch slot |
 | A float constant | The integer family's constants ("Integers" above): one or two steps for each word, one word for `f32` and two for `real` |
 | `toBits`, `fromBits` | Nothing |
