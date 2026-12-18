@@ -16,5 +16,11 @@ item(id: :creation_chunk_unstated, title: "spec/isa states no creation chunk or 
     chunk in spec/isa as a named bound with the creation pricing kind and its MAXSTEP rule,
     generate both into the C and OCaml tables, and have object.h and the price function read
     the generated names (plan M5.1d2b).
+    Astra's review of the design revision
+    (records:reviews/2026-12-18-gpt-6.3-astra-m51d2b-design-revision.md): design 6's step
+    counts, verification table and counting tests and plan M5.1d2b still named spec/sched for
+    the creation chunk, and design 9's opening still promised a constant or constant-plus-B
+    price; both now name spec/isa and design 9 "Prices" as the one home (the collector's move
+    chunk stays spec/sched's), with the shape table among a price's immutable inputs.
     """).
 }

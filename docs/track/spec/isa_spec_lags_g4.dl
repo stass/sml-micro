@@ -85,7 +85,8 @@ item(id: :isa_spec_lags_g4, title: "spec/isa lacks the object family, its collec
     shape" above reads as the allow-list: a store row accepts the writable kinds of spec/layout
     (cell for a field store, array for an element store). Every part that adds rows (M5.1d2a,
     M5.1d2b, M5.1d3) brings the C and OCaml decoders, the encoder and the independent decoder
-    check for its rows, with its fixture and fuzz corpus entry.
+    check for its rows, with its fixture and fuzz corpus entry; for RESERVE and ALLOC the
+    fixture, the decoder check and the corpus entry are M5.1d2c's (plan split).
     Prices of M5.1d2a's rows: design 9 gives none for TAG, LDF, STF and LEN, and cost profile
     1 (fdda6c8:docs/design/11-fuel-and-scheduling.md, cost_profile_in_specs) prices other
     scalar loads and checked operations 1 to 2; each row resolves one reference, a checked
@@ -103,5 +104,13 @@ item(id: :isa_spec_lags_g4, title: "spec/isa lacks the object family, its collec
     samples. The receive sample waits for the receive row; the C pass waits in
     balance_check_in_verifier. Allocations of element shapes of static count and region
     allocations are not rows yet (M5.1d3).
+    Price scope (Astra's review of the M5.1d2b design revision,
+    records:reviews/2026-12-18-gpt-6.3-astra-m51d2b-design-revision.md): the creation pricing
+    kind and the payload from consecutive slots serve only allocations of fixed payload (a
+    shape with a reference bitmap). An array allocation's length can come from a slot, so two
+    executions at one PC create objects of one and of a hundred elements and the shape cannot
+    give their price. Before M5.1d3's rows, design 9 "Prices" settles the pricing rule of an
+    allocation of computed length; Astra's suggestion is a fixed worst-chunk price per step
+    (row cost plus a whole creation chunk), which keeps the price a function of row and operands.
     """).
 }

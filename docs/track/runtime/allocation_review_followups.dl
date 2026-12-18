@@ -23,5 +23,12 @@ item(id: :allocation_review_followups, title: "Follow-ups of the static allocati
     to intake 0, and add broken variants for its one per mnemonic and balance's lone per. (L5)
     no test of RESERVE 0 and RESERVE k>0 or ALLOC with no object memory, nor of RESERVE 65535.
     (L6) name smlm_creating smlm_creation_pending; the smlm_plain comment should list resumes.
+    Astra's review of the design revision
+    (records:reviews/2026-12-18-gpt-6.3-astra-m51d2b-design-revision.md): the ownership
+    invariant (design 6, invariant table) said the PC stays at the instruction whose operation is
+    pending, which a builder run's emit and seal contradict; it now reads the owning instruction
+    or the admitted builder run its reserve began. A shape of no payload words gives ALLOC a B
+    that names no slot; design 9 now makes that B an unused field that must be zero
+    (unused_field_nonzero), with a forbidden sample in spec/isa (plan M5.1d2b).
     """).
 }
