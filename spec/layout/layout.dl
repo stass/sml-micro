@@ -244,8 +244,19 @@ inside(outer: d, inner: t) if constructor(id: c, datatype: d), arg(ctor: c, type
 
 # ---------------------------------------------------------------- malformed input
 
-# Constructors and types share one name space in the facts.
-forbid name_clash if constructor(id: x), type(id: x).
+# Types, constructors and closures share one name space in the facts: a
+# name denotes one of them, so a constructor or a closure named as another
+# owner can never add its components to that owner's (a key finding of
+# `name`). `space` says which kind of declaration holds the name.
+relation name_space(id: symbol).
+
+name_space(id: :type). name_space(id: :constructor). name_space(id: :closure).
+
+relation name(id: symbol, space: name_space) lone per id.
+
+name(id: x, space: :type) if type(id: x).
+name(id: x, space: :constructor) if constructor(id: x).
+name(id: x, space: :closure) if closure(id: x).
 
 # Components are numbered 0, 1, 2, ... without a gap.
 forbid component_order if

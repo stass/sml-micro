@@ -632,7 +632,11 @@ class TestLayout < Minitest::Test
       [:violation, :no_representation, { d: :loop }]
     ],
     "bad_name_clash" => [
-      [:violation, :name_clash, { x: :point }]
+      [:duplicate, :name, { id: :point }]
+    ],
+    "bad_closure_clash" => [
+      [:duplicate, :name, { id: :SOME }],
+      [:duplicate, :name, { id: :p }]
     ],
     "bad_no_constructors" => [
       [:missing, :constructor, { datatype: :void }]

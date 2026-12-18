@@ -1,0 +1,22 @@
+# Malformed: a closure that shares its name with a constructor, and one
+# that shares its name with a product. Types, constructors and closures
+# share one name space in the facts; a closure named as a constructor or a
+# product would otherwise add its captures to that owner's components.
+
+datatype(id: :opt) {
+  exempt().
+  constructor(id: :NONE, ord: 0).
+  constructor(id: :SOME, ord: 1) { arg(ord: 0, type: :u32). }
+}
+
+closure(id: :SOME, function: :some_fn) {
+  capture(ord: 0, type: :u32). capture(ord: 1, type: :u32).
+}
+
+product(id: :p) {
+  field(ord: 0, type: :u32).
+}
+
+closure(id: :p, function: :p_fn) {
+  capture(ord: 0, type: :u8).
+}

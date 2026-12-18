@@ -10,7 +10,7 @@ ruby -I tools/strata/lib spec/layout/test_layout.rb
 |---|---|
 | `object.dl` | The facts of an object that this specification and `spec/image` share, loaded before `layout.dl` by both: the words of an object, the header, the limit of each kind of shape (in words, bytes and bits), the range of a count, the kinds of shape and the four built-in shapes. |
 | `layout.dl` | The specification. |
-| `cases/*.dl` | 37 well-formed cases (the vectors) and 12 malformed ones (`bad_*.dl`). A case that uses a type of another case does not repeat its declaration: its comment names that case's file, and the test loads that file first (`USES` in the test). |
+| `cases/*.dl` | 37 well-formed cases (the vectors) and 13 malformed ones (`bad_*.dl`). A case that uses a type of another case does not repeat its declaration: its comment names that case's file, and the test loads that file first (`USES` in the test). |
 | `broken_merge.dl`, `broken_width.dl`, `broken_tag.dl`, `broken_nullary.dl`, `broken_null.dl` | Deliberately wrong additions to the rules. The test loads each with `layout.dl` and shows that the consistency constraints, or the key of `null_constructor`, fire. |
 | `test_layout.rb` | For each vector, the exact rows of the result relations and no finding. The rows are written as facts, in a block for each datatype, constructor and shape. For each malformed case and broken variant, the complete list of findings. It also checks that every case has an expectation, that every `forbid` fires somewhere, the rows of the design's table, the rows of the built-in shapes and the named bounds. |
 
@@ -63,7 +63,7 @@ datatype(id: :u32_option) {
 | `closure(id, function)`, `capture(closure, ord, type)` | A closure, the function its shape names, and its captured values in the order closure conversion fixes. |
 | `request(id, shape, count)` | The creation of an object of a shape with an element description (its own or, for a vector, its array's) and a count. Any other shape is a `Dangling` finding (case `bad_request_shape`). |
 | `datatype(id)` | A datatype. |
-| `constructor(id, datatype, ord)` | Constructor `ord` of a datatype, in declaration order. `ord` is the constructor's number of step 7. A constructor has the name the program gives it (`:SOME`, `:TooLarge`). Constructor names are unique in a case and differ from type names, so the second instance of `option` in a case has `:NONE2` and `:SOME2`, or a letter for its type (`:NONE_p`). |
+| `constructor(id, datatype, ord)` | Constructor `ord` of a datatype, in declaration order. `ord` is the constructor's number of step 7. A constructor has the name the program gives it (`:SOME`, `:TooLarge`). Constructor names are unique in a case and differ from type and closure names, so the second instance of `option` in a case has `:NONE2` and `:SOME2`, or a letter for its type (`:NONE_p`). |
 | `arg(ctor, ord, type)` | Payload component `ord` of a constructor. A constructor declared without a payload has none. `type` names a declared or built-in type. |
 | `exempt(id)` | The datatype's declaration is exempt from step 1: its payloads reach a datatype only through its own type parameters. |
 
@@ -131,7 +131,7 @@ Results:
 | Structural words, Limits: creation derives the size from the count; a negative count is `Bounds`, one above the limit `ObjectTooLarge`, in every location | `request`, `described_by`, `elements`, `created`, `refused`, `refusal` (spec/isa's fault names) |
 | Section 12, Costs: no reference in the representation, no allocation | `scalar_only` |
 
-Malformed input is reported by `forbid name_clash`, `component_order`, `constructor_order`, `infinite_type`, `label_order` and `vector_without_array`, by the key of `shape` (a closure or object type named like a constructor's shape), by the `type` columns of `field` and `arg` (a component of an undeclared type), and by the clauses of the input relations (a datatype without a constructor, a type declared twice).
+Malformed input is reported by the key of `name` (types, constructors and closures share one name space, so a constructor or closure named as a type, or a closure named as a constructor, is a duplicate), by `forbid component_order`, `constructor_order`, `infinite_type`, `label_order` and `vector_without_array`, by the key of `shape` (an object type or closure named like a built-in shape), by the `type` columns of `field` and `arg` (a component of an undeclared type), and by the clauses of the input relations (a datatype without a constructor, a type declared twice).
 
 ### Why the rules walk the constructors
 
