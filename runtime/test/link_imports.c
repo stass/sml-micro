@@ -8,9 +8,9 @@
  * The imports of the toolchain, for link_check.rb: code with no floating
  * point, compiled with the runtime's flags, that does what the runtime
  * leaves to its toolchain or its port (design section 14).  It calls each of
- * the four memory functions, on bytes and on aligned words, which some
- * toolchains call by other names (an Arm build calls __aeabi_memclr4 to
- * zero words); it divides and takes the remainder of 64-bit integers,
+ * the four memory functions, on bytes, on aligned words and on aligned
+ * doublewords, which some toolchains call by other names (an Arm build calls
+ * __aeabi_memclr4 to zero words and __aeabi_memclr8 to zero doublewords); it divides and takes the remainder of 64-bit integers,
  * signed and unsigned, which a 32-bit core does in a helper; and it fills a
  * buffer on the stack, which a stack protector guards.  One operation per
  * function, so the compiler merges none away.  The archive is read, never
@@ -36,6 +36,11 @@ void	smlm_imports_copy_words(uint32_t *to, const uint32_t *from,
 void	smlm_imports_move_words(uint32_t *to, const uint32_t *from,
 	    size_t n);
 void	smlm_imports_zero_words(uint32_t *to, size_t n);
+void	smlm_imports_copy_doublewords(uint64_t *to, const uint64_t *from,
+	    size_t n);
+void	smlm_imports_move_doublewords(uint64_t *to, const uint64_t *from,
+	    size_t n);
+void	smlm_imports_zero_doublewords(uint64_t *to, size_t n);
 int	smlm_imports_compare(const void *a, const void *b, size_t n);
 int64_t	smlm_imports_quotient(int64_t a, int64_t b);
 int64_t	smlm_imports_remainder(int64_t a, int64_t b);
@@ -81,6 +86,24 @@ smlm_imports_move_words(uint32_t *to, const uint32_t *from, size_t n)
 
 void
 smlm_imports_zero_words(uint32_t *to, size_t n)
+{
+	__builtin_memset(to, 0, n * sizeof(*to));
+}
+
+void
+smlm_imports_copy_doublewords(uint64_t *to, const uint64_t *from, size_t n)
+{
+	__builtin_memcpy(to, from, n * sizeof(*to));
+}
+
+void
+smlm_imports_move_doublewords(uint64_t *to, const uint64_t *from, size_t n)
+{
+	__builtin_memmove(to, from, n * sizeof(*to));
+}
+
+void
+smlm_imports_zero_doublewords(uint64_t *to, size_t n)
 {
 	__builtin_memset(to, 0, n * sizeof(*to));
 }
