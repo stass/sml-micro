@@ -1182,12 +1182,33 @@ M0 in progress (repo + skeletons). Today:
   committed. Every C enumeration has `<TYPE>_LIST(X)` (X(enumerator,
   name)): spell a member's spec name from it, never by hand; byte-keyed
   ones also `<TYPE>_BY_<KEY>(X, NONE)`.
+* `tools/smlm/smlm.c`: `smlm IMAGE...` (M2.5b; design 21), real time
+  only (logical time + trace = M2.5c), hosted C over `smlmicro.h` + POSIX
+  port + `src/engine.h` (`smlm_load_demand()`, the loader's own statement
+  of a load's room, sizes the config's shares). Built by the RT CMake as
+  `$BUILD/runtime/<plain|sanitize>/smlm`. Order: hold closed fds 0-2 on
+  `/dev/null`; read each file via `section_read` under min(`image_cap`,
+  total left of 256 MiB) + 1; judge w/ `image_judge` (role app); one NORMAL
+  arena (NORMAL + FAST figures); create real port, `smlm_init`, `attach`,
+  `smlm_load` each, `smlm_start`, catch SIGINT/SIGTERM, loop. Exit 0 idle
+  (`SMLM_RUN_IDLE`, wake `SMLM_NEVER`; this loader starts no process, so
+  every image ends idle at once), 1 `SMLM_RUN_ENDED`, 2 refused (usage,
+  file, verifier, load, setup; one `smlm: PATH: why` line), first signal ->
+  port quiet, default action, re-raised; second signal -> dies at once.
+  Loop = `tools/smlm/host_loop.{h,c}` (lib `smlm_host_loop`): pure
+  `host_loop_next(result, signaled)` + applying loop; handler state is
+  smlm's statics (host program, not RT). Test
+  `tools/smlm/test/test_smlm.c` (built in `runtime/CMakeLists.txt`, not
+  TSan): decision table, in-process signal end, forked second signal,
+  spawned smlm on images from `smlm_sample_image()`.
 * `tools/smlm-verify/smlm-verify.c`: verifier host tool, hosted C, built
   by the RT CMake (not when cross-compiling) as
   `$BUILD/runtime/<plain|sanitize>/smlm-verify`. `smlm-verify ROLE
-  IMAGE` (ROLE `app`|`test`); judges by `smlm_container_read` (container
+  IMAGE` (ROLE `app`|`test`); judging + words in
+  `tools/smlm-verify/verdict.{h,c}` (lib `smlm_verdict`, shared w/ smlm):
+  `smlm_container_read` (container
   rule -> `refused: NAME`, NAME = `SMLM_CONTAINER_*` lower-cased, written
-  in the tool's one exhaustive switch: the reader exports no names) then
+  in verdict.c's one exhaustive switch: the reader exports no names) then
   `smlm_admit` on the code + function sections, no rule of its own; other
   sections unjudged (tracker `smlm_verify_reads_sections`). Reads the file
   only up to `image_cap()` (both section caps, one unit/word past each

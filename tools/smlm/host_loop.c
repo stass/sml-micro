@@ -1,0 +1,130 @@
+/*
+ * Copyright (c) 2026 Stanislav Sedov <stas@deglitch.com>
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+/*
+ * smlm's host loop and its signal handling (host_loop.h).
+ *
+ * The handler runs on the engine's thread, the one thread of the process
+ * that does not block every signal (the port's threads block them from
+ * their creation, design section 21).  It touches only what is safe there:
+ * the recorded signal, a volatile sig_atomic_t; smlm_request_stop(), one
+ * store to a lock-free atomic; smlm_posix_ring(), which the port makes safe
+ * in a signal handler; and, at a second signal, sigaction() and raise().
+ * The engine and port it reaches are set before the handler is installed
+ * and never change.
+ */
+
+#include <errno.h>
+#include <signal.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "host_loop.h"
+#include "smlm_posix.h"
+#include "smlmicro.h"
+
+/*
+ * The fuel of one run.  The stop flag, not the grant, bounds how late a run
+ * sees a signal, so the grant is the largest a run takes.
+ */
+#define	HOST_FUEL	UINT32_MAX
+
+static void	on_signal(int signo);
+
+/* The first signal caught, or 0; written by the handler alone. */
+static volatile sig_atomic_t	 caught;
+
+/* What the handler reaches, set once before it is installed. */
+static smlm_engine_t		*host_engine;
+static smlm_posix_t		*host_port;
+
+static void
+on_signal(int signo)
+{
+	struct sigaction dfl = { .sa_handler = SIG_DFL };
+	int saved = errno;
+
+	if (caught != 0) {
+		/*
+		 * The second signal: its default action ends the process
+		 * once this handler returns and unblocks it.
+		 */
+		sigemptyset(&dfl.sa_mask);
+		(void)sigaction(signo, &dfl, NULL);
+		(void)raise(signo);
+	} else {
+		caught = signo;
+		smlm_request_stop(host_engine);
+		smlm_posix_ring(host_port);
+	}
+	errno = saved;
+}
+
+host_step_t
+host_loop_next(smlm_result_t result, bool signaled)
+{
+	if (signaled)
+		return (HOST_END_SIGNALED);
+	switch (result.reason) {
+	case SMLM_RUN_ENDED:
+		return (HOST_END_ENDED);
+	case SMLM_RUN_IDLE:
+		return (result.wake == SMLM_NEVER ? HOST_END_IDLE : HOST_WAIT);
+	case SMLM_RUN_STOP:
+	case SMLM_RUN_DEADLINE:
+	case SMLM_RUN_GRANT:
+	default:
+		return (HOST_RUN);
+	}
+}
+
+int
+host_catch_signals(smlm_engine_t *e, smlm_posix_t *p)
+{
+	static const int signals[] = { SIGINT, SIGTERM };
+	struct sigaction sa = { .sa_handler = on_signal };
+
+	host_engine = e;
+	host_port = p;
+	/* Neither signal interrupts the handler of the other. */
+	sigemptyset(&sa.sa_mask);
+	for (size_t i = 0; i < sizeof(signals) / sizeof(signals[0]); i++)
+		sigaddset(&sa.sa_mask, signals[i]);
+	for (size_t i = 0; i < sizeof(signals) / sizeof(signals[0]); i++)
+		if (sigaction(signals[i], &sa, NULL) != 0)
+			return (errno);
+	return (0);
+}
+
+int
+host_signal(void)
+{
+	return (caught);
+}
+
+host_step_t
+host_loop(smlm_engine_t *e, smlm_posix_t *p)
+{
+	smlm_result_t result;
+	host_step_t step;
+
+	for (;;) {
+		/*
+		 * A ring after the clear, by a signal among others, makes the
+		 * wait below return at once, so no signal is slept through.
+		 */
+		smlm_posix_clear(p);
+		result = smlm_run(e, HOST_FUEL, SMLM_NEVER);
+		step = host_loop_next(result, caught != 0);
+		if (step == HOST_WAIT) {
+			smlm_posix_idle(p, result.wake);
+			continue;
+		}
+		if (step != HOST_RUN)
+			return (step);
+	}
+}

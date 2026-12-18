@@ -142,6 +142,25 @@ admit_into(void *ctx, const smlm_grant_t *grant, smlm_admitted_t *out)
 	return (SMLM_ERR_MEMORY);
 }
 
+smlm_demand_t
+smlm_load_demand(size_t code_bytes, bool advances)
+{
+	/*
+	 * Neither size can overflow: each count is at most one for each code
+	 * unit, below 2^24, and zero for a section too large to admit, and an
+	 * advance entry is a few bytes at most.
+	 */
+	smlm_demand_t demand = {
+		.normal = sizeof(smlm_code_storage_t),
+		.scratch = smlm_admission_scratch_bytes(code_bytes),
+	};
+
+	if (advances)
+		demand.fast = smlm_admission_advance_count(code_bytes) *
+		    sizeof(smlm_advance_t);
+	return (demand);
+}
+
 smlm_err
 smlm_load(smlm_engine_t *e, const smlm_image_t *image,
     const smlm_policy_t *policy, smlm_app_id *out SMLM_UNUSED)
@@ -194,19 +213,8 @@ load_image(smlm_engine_t *e, const smlm_image_t *image,
 	load.sections = (smlm_sections_t){ .table = table.bytes,
 	    .code = code.bytes, .table_bytes = table.size,
 	    .code_bytes = code.size };
-	/*
-	 * Neither size can overflow: each count is at most one for each code
-	 * unit, below 2^24, and zero for a section too large to admit, and an
-	 * advance entry is a few bytes at most.
-	 */
-	demand = (smlm_demand_t){
-		.normal = sizeof(smlm_code_storage_t),
-		.scratch = smlm_admission_scratch_bytes(code.size),
-	};
 	load.advances = smlm_engine_charges_blocks(e);
-	if (load.advances)
-		demand.fast = smlm_admission_advance_count(code.size) *
-		    sizeof(smlm_advance_t);
+	demand = smlm_load_demand(code.size, load.advances);
 	load.body = NULL;
 	if (body != NULL) {
 		/* Read once: the size reserved is the size started. */

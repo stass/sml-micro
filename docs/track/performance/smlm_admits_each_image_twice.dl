@@ -1,0 +1,16 @@
+item(id: :smlm_admits_each_image_twice, title: "smlm reads each image's container and admits its code twice before it runs", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Design 21 states loading an image on a host as one read into memory and one whole
+    verification. smlm (tools/smlm/smlm.c) has the verifier judge each copy (verdict.h:
+    container read, CRC, admission of the code), as design 21 asks before smlm_load, and then
+    smlm_load reads the container and admits the code again, as the loader must for every
+    image. Two CRC passes and two admissions per image, once per run at start-up. The first
+    pass exists for its diagnostic: smlm_load reports only SMLM_ERR_IMAGE, without the rule
+    and the place that a refusal must name. Options: smlm_load reports the refusal's rule and
+    place (an interface question for G8a, which decides what the loader returns), after which
+    smlm loads first and needs no pass of its own; or the cost is measured on the largest
+    image and accepted, with design 21's cost row corrected.
+    """).
+  idea(name: :measure_start_up, claim: "On a 32 MiB code section the second pass adds under 10% to smlm's start-up on the dev Mac; settled by timing smlm on such an image with and without its verify pass", verdict: :untested, evidence: "").
+}

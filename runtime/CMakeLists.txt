@@ -217,10 +217,29 @@ if(NOT CMAKE_CROSSCOMPILING)
 	target_compile_definitions(smlm_section_file PRIVATE
 	    _FILE_OFFSET_BITS=64)
 
+	# The verdict on an image and its words (verdict.h), which smlm-verify
+	# prints and smlm refuses by.
+	add_library(smlm_verdict STATIC ${smlm_root}/tools/smlm-verify/verdict.c)
+	target_include_directories(smlm_verdict PUBLIC
+	    ${smlm_root}/tools/smlm-verify src)
+	target_link_libraries(smlm_verdict PUBLIC smlmicro smlm_tables)
+
 	add_executable(smlm-verify ${smlm_root}/tools/smlm-verify/smlm-verify.c)
 	target_include_directories(smlm-verify PRIVATE src)
-	target_link_libraries(smlm-verify PRIVATE smlm_section_file smlmicro
-	    smlm_tables)
+	target_link_libraries(smlm-verify PRIVATE smlm_section_file
+	    smlm_verdict smlmicro smlm_tables)
+
+	# smlm, which runs images on this host over the runtime and the POSIX
+	# port (tools/smlm/smlm.c; design section 21).  Its host loop is a
+	# library of its own, which the loop's tests link.
+	add_library(smlm_host_loop STATIC ${smlm_root}/tools/smlm/host_loop.c)
+	target_include_directories(smlm_host_loop PUBLIC ${smlm_root}/tools/smlm)
+	target_link_libraries(smlm_host_loop PUBLIC smlm_posix smlmicro)
+
+	add_executable(smlm ${smlm_root}/tools/smlm/smlm.c)
+	target_include_directories(smlm PRIVATE src)
+	target_link_libraries(smlm PRIVATE smlm_host_loop smlm_section_file
+	    smlm_verdict smlm_posix smlmicro smlm_tables)
 endif()
 
 if(SMLM_HOST_TESTS)
@@ -232,6 +251,21 @@ if(NOT CMAKE_CROSSCOMPILING)
 endif()
 if(SMLM_HOST_TESTS AND NOT SMLM_TSAN)
 	add_subdirectory(test)
+
+	# smlm's tests, which spawn the smlm of this build.
+	add_executable(test_smlm ${smlm_root}/tools/smlm/test/test_smlm.c)
+	target_include_directories(test_smlm PRIVATE src test)
+	target_compile_definitions(test_smlm PRIVATE
+	    SMLM_BINARY="$<TARGET_FILE:smlm>")
+	target_link_libraries(test_smlm PRIVATE smlm_host_loop
+	    smlm_container_samples smlm_unit smlm_tables smlm_vectors
+	    smlm_posix smlmicro)
+	add_dependencies(test_smlm smlm)
+	add_test(NAME test_smlm COMMAND test_smlm)
+	if(SMLM_SANITIZE)
+		set_tests_properties(test_smlm PROPERTIES
+		    ENVIRONMENT "${sanitizer_env}")
+	endif()
 endif()
 
 # A device build: the port SMLM_PORT names (ports/<port>/), configured with

@@ -1,0 +1,77 @@
+/*
+ * Copyright (c) 2026 Stanislav Sedov <stas@deglitch.com>
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+/*
+ * smlm's host loop on the POSIX port in real time (design section 14, "The
+ * host loop"; section 21, "smlm"): a run on a grant of fuel, then, when
+ * nothing is runnable, a wait until the wake time or the doorbell.  It ends
+ * on an idle engine with nothing outstanding, on a run that finds the end
+ * of the engine's time, and on an interrupt or termination signal, whose
+ * handler records the signal, requests a stop and rings the doorbell, so a
+ * loop asleep in the wait wakes.  A second signal ends the process at once,
+ * by that signal, without the orderly end.
+ *
+ * The decision after each run is host_loop_next(), a pure function of the
+ * run's result and whether a signal was caught; host_loop() applies it.
+ * The caller makes the port quiet after the loop returns.  Hosted C over
+ * include/smlmicro.h and the POSIX port; nothing here is part of the
+ * runtime, and the signal state is this program's, which owns its process.
+ */
+
+#ifndef SMLM_HOST_LOOP_H
+#define SMLM_HOST_LOOP_H
+
+#include <stdbool.h>
+
+#include "smlm_posix.h"
+#include "smlmicro.h"
+
+/* smlm's exit statuses (design section 21, "Ending"). */
+enum {
+	/* The engine is idle and nothing is outstanding. */
+	HOST_EXIT_IDLE = 0,
+	/* A run found the end of the engine's time (SMLM_RUN_ENDED). */
+	HOST_EXIT_ENDED = 1,
+	/*
+	 * Nothing ran: a usage error, an image that cannot be read, that the
+	 * verifier refuses or the loader does not load, or an engine or port
+	 * that cannot be set up.
+	 */
+	HOST_EXIT_REFUSED = 2,
+};
+
+/* What the loop does after a run. */
+typedef enum host_step {
+	HOST_RUN,		/* run again */
+	HOST_WAIT,		/* wait until the wake time or the doorbell */
+	HOST_END_IDLE,		/* end: idle, nothing outstanding */
+	HOST_END_ENDED,		/* end: the engine's time has ended */
+	HOST_END_SIGNALED,	/* end: a signal was caught */
+} host_step_t;
+
+/*
+ * The decision after a run that returned result, signaled saying whether a
+ * signal has been caught.  A caught signal ends the loop whatever the run
+ * returned.  An idle run with no wake time ends it: the port of this build
+ * has no transfers, so nothing is outstanding once nothing is runnable and
+ * no timer waits.
+ */
+host_step_t	host_loop_next(smlm_result_t result, bool signaled);
+
+/*
+ * Catches SIGINT and SIGTERM for engine e on port p, which must stay valid
+ * until the process ends.  Called once, after smlm_posix_attach().  Returns
+ * 0 or the errno value of sigaction().
+ */
+int		host_catch_signals(smlm_engine_t *e, smlm_posix_t *p);
+
+/* The first signal caught, or 0. */
+int		host_signal(void);
+
+/* Runs the engine until host_loop_next() ends it; returns that end. */
+host_step_t	host_loop(smlm_engine_t *e, smlm_posix_t *p);
+
+#endif /* !SMLM_HOST_LOOP_H */

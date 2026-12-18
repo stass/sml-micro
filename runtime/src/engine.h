@@ -77,6 +77,14 @@ struct smlm_demand {
 };
 
 /*
+ * What smlm_load() asks of the arenas for an image whose code section is
+ * code_bytes long, with advances when the configuration charges fuel by
+ * blocks: the loader's one statement of it, which a host also reads to size
+ * the shares of its configuration for the images it will load (smlm).
+ */
+smlm_demand_t	smlm_load_demand(size_t code_bytes, bool advances);
+
+/*
  * The blocks of a demand, each aligned to SMLM_ARENA_ALIGN and cleared to
  * zero; a block of no bytes is a valid address that the load must not
  * read or write.

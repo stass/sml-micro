@@ -19,7 +19,8 @@
  * section.  The other sections (shapes, constants, message schemas,
  * imports, quotas and process classes, root maps, debug metadata) have no
  * reader yet, so nothing judges their contents (tracker
- * smlm_verify_reads_sections).
+ * smlm_verify_reads_sections).  The judging and the verdict's words are
+ * verdict.h's, which smlm shares.
  *
  * The verdict is one line on standard output, and the exit status says
  * which it is:
@@ -31,13 +32,6 @@
  *	2  no verdict       a usage error, or a file that cannot be read, is
  *	                    no regular file or changes while it is read; a
  *	                    diagnostic on standard error
- *
- * RULE is the rule's name in spec/image (a rule on form) or spec/isa (an
- * instruction rule), from the generated tables; or, for a rule of the
- * container reader, its name in container.h in lower case without the
- * prefix (crc_mismatch for SMLM_CONTAINER_CRC_MISMATCH), since the reader
- * exports no names and spec/image states only some of its rules (tracker
- * image_spec_container_refusals).
  *
  * The image is untrusted input, read by the host tools' one reader of files
  * (section_file.h) once into memory the tool owns, and nothing of its bytes
@@ -53,11 +47,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "admission.h"
-#include "container.h"
 #include "section_file.h"
-#include "smlm_image.h"
 #include "smlm_isa.h"
+#include "verdict.h"
 
 /* The tool's name, which starts every diagnostic. */
 #define	TOOL	"smlm-verify"
@@ -69,100 +61,8 @@ enum {
 	VERDICT_NONE = 2,
 };
 
-static const char	*container_rule_name(smlm_container_rule_t rule);
-static const char	*form_rule_name(smlm_image_form_rule_t rule);
-static const char	*reason_name(smlm_isa_reason_t reason);
 static bool		 role_named(const char *word, smlm_isa_role_t *role);
 static void		 usage(void);
-static int		 verify(smlm_isa_role_t role,
-			    const smlm_container_t *image);
-
-/*
- * The container reader's rules by name.  The reader exports none, so they
- * are written here; the switch names every member, so a rule added to the
- * reader fails the build (-Wswitch) until it has a name.
- */
-static const char *
-container_rule_name(smlm_container_rule_t rule)
-{
-	switch (rule) {
-	case SMLM_CONTAINER_ACCEPTED:
-		return ("accepted");
-	case SMLM_CONTAINER_HEADER_TRUNCATED:
-		return ("header_truncated");
-	case SMLM_CONTAINER_MAGIC_NOT_SMLM:
-		return ("magic_not_smlm");
-	case SMLM_CONTAINER_VERSION_UNSUPPORTED:
-		return ("version_unsupported");
-	case SMLM_CONTAINER_UNKNOWN_FEATURE:
-		return ("unknown_feature");
-	case SMLM_CONTAINER_HEADER_BYTES_NOT_HEADER_SIZE:
-		return ("header_bytes_not_header_size");
-	case SMLM_CONTAINER_TOTAL_NOT_IMAGE_SIZE:
-		return ("total_not_image_size");
-	case SMLM_CONTAINER_TOTAL_UNALIGNED:
-		return ("total_unaligned");
-	case SMLM_CONTAINER_DIRECTORY_NOT_AFTER_HEADER:
-		return ("directory_not_after_header");
-	case SMLM_CONTAINER_TOO_MANY_SECTIONS:
-		return ("too_many_sections");
-	case SMLM_CONTAINER_DIRECTORY_PAST_END:
-		return ("directory_past_end");
-	case SMLM_CONTAINER_UNKNOWN_KIND:
-		return ("unknown_kind");
-	case SMLM_CONTAINER_NONZERO_FLAGS:
-		return ("nonzero_flags");
-	case SMLM_CONTAINER_MISALIGNED_SECTION:
-		return ("misaligned_section");
-	case SMLM_CONTAINER_SECTION_IN_HEADER_OR_DIRECTORY:
-		return ("section_in_header_or_directory");
-	case SMLM_CONTAINER_SECTIONS_NOT_ASCENDING:
-		return ("sections_not_ascending");
-	case SMLM_CONTAINER_SECTIONS_OVERLAP:
-		return ("sections_overlap");
-	case SMLM_CONTAINER_SECTION_PAST_END:
-		return ("section_past_end");
-	case SMLM_CONTAINER_DUPLICATE_KIND:
-		return ("duplicate_kind");
-	case SMLM_CONTAINER_MISSING_REQUIRED_KIND:
-		return ("missing_required_kind");
-	case SMLM_CONTAINER_TRAILING_DATA:
-		return ("trailing_data");
-	case SMLM_CONTAINER_PADDING_NOT_ZERO:
-		return ("padding_not_zero");
-	case SMLM_CONTAINER_CRC_MISMATCH:
-		return ("crc_mismatch");
-	case SMLM_CONTAINER_COST_PROFILE_UNSUPPORTED:
-		return ("cost_profile_unsupported");
-	case SMLM_CONTAINER_IMPORT_ABI_UNSUPPORTED:
-		return ("import_abi_unsupported");
-	}
-	return ("unknown_container_rule");
-}
-
-/*
- * The name of a member as the specification spells it, from the generated
- * list macros, so that no name is written here a second time.
- */
-#define	NAME_CASE(enumerator, name)	case enumerator: return (#name);
-
-static const char *
-form_rule_name(smlm_image_form_rule_t rule)
-{
-	switch (rule) {
-	SMLM_IMAGE_FORM_RULE_LIST(NAME_CASE)
-	}
-	return ("unknown_form_rule");
-}
-
-static const char *
-reason_name(smlm_isa_reason_t reason)
-{
-	switch (reason) {
-	SMLM_ISA_REASON_LIST(NAME_CASE)
-	}
-	return ("unknown_reason");
-}
 
 static bool
 role_named(const char *word, smlm_isa_role_t *role)
@@ -187,86 +87,11 @@ usage(void)
 	fputc('\n', stderr);
 }
 
-/*
- * Admits the function table and code section of an image the container
- * reader accepted, in the role, and prints the verdict; returns the exit
- * status.  Admission is the judge: this only lends it the memory it asks
- * for and prints what it found.
- */
-static int
-verify(smlm_isa_role_t role, const smlm_container_t *image)
-{
-	const smlm_container_section_t table = smlm_container_section(image,
-	    SMLM_IMAGE_SECTION_KIND_FUNCTIONS);
-	const smlm_container_section_t code = smlm_container_section(image,
-	    SMLM_IMAGE_SECTION_KIND_CODE);
-	smlm_sections_t sections = {
-		.table = table.bytes,
-		.code = code.bytes,
-		.table_bytes = table.size,
-		.code_bytes = code.size,
-	};
-	smlm_code_storage_t storage;
-	const smlm_code_t *admitted;
-	smlm_refusal_t refusal;
-	smlm_admission_outcome_t outcome;
-	size_t scratch_bytes;
-	void *scratch;
-
-	scratch_bytes = smlm_admission_scratch_bytes(code.size);
-	/* malloc(0) may return NULL; one byte more costs nothing. */
-	scratch = malloc(scratch_bytes + 1);
-	if (scratch == NULL) {
-		fputs("smlm-verify: out of memory\n", stderr);
-		return (VERDICT_NONE);
-	}
-	outcome = smlm_admit(role, &sections, scratch, scratch_bytes, NULL, 0,
-	    &storage, &admitted, &refusal);
-	free(scratch);
-
-	switch (outcome) {
-	case SMLM_ADMITTED:
-		puts("admitted");
-		return (VERDICT_ADMITTED);
-	case SMLM_REFUSED:
-		break;
-	case SMLM_SCRATCH_TOO_SMALL:
-	case SMLM_ADVANCES_TOO_SMALL:
-	default:
-		/* The memory lent is what admission asked for: a tool bug. */
-		fprintf(stderr, "smlm-verify: admission gave no verdict "
-		    "(outcome %d)\n", (int)outcome);
-		return (VERDICT_NONE);
-	}
-
-	switch (refusal.kind) {
-	case SMLM_REFUSAL_FORM:
-		printf("refused: %s", form_rule_name(refusal.form.rule));
-		if (refusal.form.names_function)
-			printf(", function %lu",
-			    (unsigned long)refusal.form.function.raw);
-		break;
-	case SMLM_REFUSAL_INSTRUCTION:
-		printf("refused: %s, function %lu, pc %lu",
-		    reason_name(refusal.instruction.rule),
-		    (unsigned long)refusal.instruction.function.raw,
-		    (unsigned long)refusal.instruction.pc.raw);
-		break;
-	default:
-		fprintf(stderr, "smlm-verify: admission gave a refusal of no "
-		    "known kind (%d)\n", (int)refusal.kind);
-		return (VERDICT_NONE);
-	}
-	putchar('\n');
-	return (VERDICT_REFUSED);
-}
-
 int
 main(int argc, char *argv[])
 {
 	section_file_t file = { .bytes = NULL };
-	smlm_container_t image;
-	smlm_container_rule_t rule;
+	image_verdict_t verdict;
 	smlm_isa_role_t role;
 	size_t cap;
 	int status;
@@ -299,15 +124,24 @@ main(int argc, char *argv[])
 		return (VERDICT_NONE);
 	}
 
-	/* The image's sections are ranges of file.bytes, freed after them. */
-	rule = smlm_container_read(file.bytes, file.size, &image);
-	if (rule == SMLM_CONTAINER_ACCEPTED) {
-		status = verify(role, &image);
-	} else {
-		printf("refused: %s\n", container_rule_name(rule));
-		status = VERDICT_REFUSED;
-	}
+	verdict = image_judge(role, file.bytes, file.size);
 	free(file.bytes);
+	switch (verdict.kind) {
+	case IMAGE_ADMITTED:
+		status = VERDICT_ADMITTED;
+		break;
+	case IMAGE_REFUSED:
+		status = VERDICT_REFUSED;
+		break;
+	case IMAGE_UNJUDGED:
+	default:
+		fputs("smlm-verify: ", stderr);
+		image_verdict_put(stderr, &verdict);
+		fputc('\n', stderr);
+		return (VERDICT_NONE);
+	}
+	image_verdict_put(stdout, &verdict);
+	putchar('\n');
 
 	/* A verdict that did not reach its stream is no verdict. */
 	if (fflush(stdout) != 0 || ferror(stdout)) {
