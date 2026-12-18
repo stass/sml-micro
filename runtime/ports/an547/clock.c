@@ -54,9 +54,10 @@
 
 /*
  * The engine the port's handlers serve: set before the alarm's interrupt is
- * enabled and cleared after it is disabled, so the alarm's handler never
- * reads it null; a device's handler that runs without an engine reads null
- * and posts nothing.  A port's static, because a handler takes no argument.
+ * enabled and cleared after it is disabled.  A handler that runs without an
+ * engine, an alarm armed through an old engine after its quiescence
+ * included, reads null and does nothing.  A port's static, because a
+ * handler takes no argument.
  */
 static smlm_engine_t *_Atomic served;
 
@@ -118,11 +119,14 @@ void
 smlm_an547_alarm_irq(void)
 {
 	smlm_an547_timer_t *timer = smlm_an547_timer(0);
+	smlm_engine_t *engine;
 
 	if ((timer->ctl & CTL_FIRED) != CTL_FIRED)
 		return;
 	timer->ctl = 0;
-	smlm_request_stop(atomic_load_explicit(&served, memory_order_acquire));
+	engine = atomic_load_explicit(&served, memory_order_acquire);
+	if (engine != NULL)
+		smlm_request_stop(engine);
 	/* The line is low before the return, so the handler is not reentered. */
 	__builtin_arm_dsb(0xf);
 }
@@ -130,12 +134,23 @@ smlm_an547_alarm_irq(void)
 bool
 smlm_an547_post(uint32_t queue, const smlm_event_t *event)
 {
-	smlm_engine_t *engine = atomic_load_explicit(&served,
-	    memory_order_acquire);
+	smlm_engine_t *engine;
+	uint32_t primask;
+	bool posted = false;
 
-	if (engine == NULL)
-		return false;
-	return smlm_post_isr(engine, queue, event);
+	/*
+	 * Masked, so that no other handler or the thread posts between the
+	 * ring's load of its index and its publication: the port serializes
+	 * the calls for one queue across priorities (design section 14, "The
+	 * queues"), whoever calls.
+	 */
+	__asm__ volatile ("mrs %0, primask" : "=r"(primask));
+	__asm__ volatile ("cpsid i" : : : "memory");
+	engine = atomic_load_explicit(&served, memory_order_acquire);
+	if (engine != NULL)
+		posted = smlm_post_isr(engine, queue, event);
+	__asm__ volatile ("msr primask, %0" : : "r"(primask) : "memory");
+	return posted;
 }
 
 /*

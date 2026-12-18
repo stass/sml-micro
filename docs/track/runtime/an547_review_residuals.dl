@@ -29,5 +29,27 @@ item(id: :an547_review_residuals, title: "Review findings on the AN547 port's fi
     engine owns from the entry of smlm_run to its return (design 14 "The alarm"); a disarm in a
     run loses its cutoff until arm's target changes. Fix when the port gains a firmware that is
     not a test: a header of the port's own that only clock.c, idle.c and the tests include.
+    From the review of M2.6c (posting and quiescence at reset). Fixed in the commit: post
+    masks interrupts, so the port serializes one queue's posts across priorities and the
+    thread (was the firmware's duty, unenforced); the alarm's handler does nothing with no
+    engine (an alarm armed through an old engine after quiesce wrote through null into
+    ITCM); the quiesce test enables a line in the NVIC's last implemented word. Open:
+    (7) Medium. smlm_an547_quiesce must run in thread mode: from a handler, a lower-priority
+    handler preempted inside smlm_ring_post resumes after it into arenas being reused.
+    Fix: read IPSR and refuse or trap when not 0.
+    (8) Low. Reset quiets the timers and the NVIC but not core state a reset that reloads
+    nothing keeps: SysTick (SYST_CSR), PendSV/SysTick pending in ICSR, BASEPRI (a leftover
+    masks the alarm for good), FAULTMASK, NVIC priorities. Clear them beside cpsid/cpsie.
+    (9) Low. Test gaps: test_reset enters reset already masked, so losing reset's cpsid
+    passes; nothing tests init refused while an engine lives (test_clock's one_engine does,
+    over a non-quiet machine) or init again after quiesce; no record is posted by a handler
+    during smlm_run, because no loaded app keeps a run busy before M2.7.
+    (10) Low. quiet() refuses any enabled NVIC line, stricter than design 14's quiescence
+    (publishers, the alarm, handlers holding the engine): a firmware must disable an
+    unrelated interrupt (console receive) to start an engine. State it in design 15 or
+    narrow the check to the lines that can reach the engine.
+    (11) Low, readability. clock.c holds the engine's lifecycle on this port (init, quiesce,
+    post, the one engine pointer) under a name that says clock: move them to a file of their
+    own or retitle; clock.c:28 is 126 columns.
   """).
 }

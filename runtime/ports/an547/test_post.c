@@ -204,6 +204,10 @@ test_quiesce_forgets_engine(void)
 	const char *name = "quiesce_forgets_engine";
 	const smlm_event_t event = { .kind = KIND };
 
+	uint32_t last = *smlm_an547_ictr & SMLM_AN547_ICTR_INTLINESNUM;
+
+	/* The last line the core implements, enabled; nothing drives it. */
+	smlm_an547_nvic_iser[last] = 1u << 31;
 	*smlm_an547_nvic_iser = 1u << SMLM_AN547_IRQ_DEVICE;
 	smlm_an547_timer(2)->cval_lo = 0xffffffffu;
 	smlm_an547_timer(2)->cval_hi = 0xffffffffu;
@@ -212,8 +216,10 @@ test_quiesce_forgets_engine(void)
 	if (smlm_an547_timer(2)->ctl != 0)
 		return test_fail(name, "device's control",
 		    smlm_an547_timer(2)->ctl);
-	if (*smlm_an547_nvic_iser != 0)
-		return test_fail(name, "lines enabled", *smlm_an547_nvic_iser);
+	for (uint32_t w = 0; w <= last; w++)
+		if (smlm_an547_nvic_iser[w] != 0 || smlm_an547_nvic_ispr[w] != 0)
+			return test_fail(name, "lines enabled or pending in word",
+			    w);
 	if (smlm_an547_post(0, &event))
 		return test_fail(name, "post accepted", 0);
 	return true;

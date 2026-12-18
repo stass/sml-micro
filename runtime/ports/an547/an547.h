@@ -224,9 +224,10 @@ void	smlm_an547_put_hex(uint32_t value);
  *
  * smlm_an547_quiesce(), from the thread, disables every system timer at the
  * device and every NVIC line, clears what is pending and forgets the
- * engine; reset calls it before anything else.  smlm_an547_post(), from a
- * handler that is the one producer of queue, posts to the engine the
- * port's handlers serve through smlm_post_isr(); false, posting nothing,
+ * engine; reset calls it before anything else.  smlm_an547_post(), from any
+ * handler or the thread, posts to the engine the port's handlers serve
+ * through smlm_post_isr(), with interrupts masked, so the calls for one
+ * queue never overlap whoever makes them; false, posting nothing,
  * with no engine, before smlm_an547_init() or after smlm_an547_quiesce().
  */
 smlm_err	smlm_an547_init(smlm_engine_t **out, const smlm_arena_t arenas[],
