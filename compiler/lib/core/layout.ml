@@ -10,9 +10,13 @@
    each constructor into words and representing a payload instance first;
    a boxed instance's null constructor is found by occupancy
    ([occupies]), without expanding its payloads.  Once every instance is
-   represented, a boxed constructor's object is its expansion
-   ([object_words]), and [program] refuses the first whose object exceeds
-   the limit of a shape with a reference bitmap ([oversized]).
+   represented, a boxed constructor's shape is its expansion
+   ([constructor_shape]), and [program] refuses the first whose object
+   exceeds the limit of a shape with a reference bitmap ([oversized]).
+   [shapes] then answers, on request, the shape of every object: the
+   constructors' and those of the ref, array and vector types it is
+   given, read from the words above and from object.dl's bounds as the
+   generated Image module carries them.
 
    Invariants.  Once step 1's instances are taken out, the graph of
    payloads has no cycle, since every cycle holds an instance of a
@@ -62,8 +66,7 @@ type too_large = {
    three slots" (step 3). *)
 let max_flat_payload = 3
 
-(* spec/layout's bound object_payload_words (Object layout, Limits). *)
-let max_object_payload_words = 256
+let max_object_payload_words = Image.object_payload_words
 
 let representation_words = function
   | Enumeration -> [ Scalar ]
@@ -334,41 +337,54 @@ let expansion t datatype number =
     (leaf_words (representation t))
     (constructor_declaration t datatype number).payload_types
 
-(* Step 6 and "Object layout": the payload of a boxed constructor's object
-   is its expanded payload, the tag being the shape's and not a payload
-   word; a constructor without payload words builds no object. *)
-let object_words t datatype number =
+(* ---------------------------------------------------------------- shapes *)
+
+type subject = Constructor of Core_type.datatype * int | Object of Core_type.leaf
+type element = Packed of int | Run of word list
+
+type description =
+  | Bitmap of word list
+  | Element of element
+  | Named_array of { array : Core_type.leaf; element : element }
+
+type shape = { subject : subject; kind : Image.shape_kind; description : description }
+type too_large_cell = { cell : Core_type.leaf; words : int }
+type number_role = Tag | Value | Shape
+
+(* Step 6 and "Object layout": the shape of constructor [number] of a
+   boxed datatype, other than its null constructor, whose payload is its
+   expanded payload, the tag being the shape's and not a payload word.  A
+   constructor without payload words has a shape of no payload: an image
+   singleton, a header alone. *)
+let constructor_shape t datatype number =
   match representation t datatype with
-  | Boxed _ -> (
-      match expansion t datatype number with
-      | [] -> None
-      | words -> Some words)
-  | Enumeration | Nullable _ | Flat _ ->
-      Internal_error.at
-        (Core_type.datatype_span datatype)
-        "an object asked of a datatype that is not boxed"
+  | Boxed { null; _ } when null <> Some number ->
+      Some
+        {
+          subject = Constructor (datatype, number);
+          kind = Shape_kind_constructor;
+          description = Bitmap (expansion t datatype number);
+        }
+  | Boxed _ | Enumeration | Nullable _ | Flat _ -> None
 
 (* Limits: "A type whose boxed representation would exceed 256 payload
    words is rejected at compile time", the first such constructor in
    declaration order. *)
 let oversized t (declaration : Core_ir.datatype_declaration) =
-  match representation t declaration.declared with
-  | Enumeration | Nullable _ | Flat _ -> None
-  | Boxed _ ->
-      List.find_map
-        (fun (number, (constructor : Core_ir.constructor_declaration)) ->
-          let words =
-            List.length (expansion t declaration.declared number)
-          in
-          if words > max_object_payload_words then
-            Some
-              {
-                datatype = declaration.declared;
-                constructor = constructor.constructor_name;
-                words;
-              }
-          else None)
-        (List.mapi (fun number c -> (number, c)) declaration.constructors)
+  List.find_map
+    (fun (number, (constructor : Core_ir.constructor_declaration)) ->
+      match constructor_shape t declaration.declared number with
+      | Some { description = Bitmap words; _ }
+        when List.length words > max_object_payload_words ->
+          Some
+            {
+              datatype = declaration.declared;
+              constructor = constructor.constructor_name;
+              words = List.length words;
+            }
+      | Some { description = Bitmap _ | Element _ | Named_array _; _ } | None ->
+          None)
+    (List.mapi (fun number c -> (number, c)) declaration.constructors)
 
 let program declarations =
   let declared =
@@ -438,3 +454,142 @@ let words t leaf = leaf_words (representation t) leaf
 
 let count t leaves =
   List.fold_left (fun sum leaf -> sum + List.length (words t leaf)) 0 leaves
+
+(* Step 7: where a constructor's number is stored, if anywhere. *)
+let number_role t datatype number =
+  match representation t datatype with
+  | Flat { tagged = true; _ } -> Some Tag
+  | Enumeration -> Some Value
+  | Boxed { null; _ } when null <> Some number -> Some Shape
+  | Boxed _ | Flat { tagged = false; _ } | Nullable _ -> None
+
+let singleton t datatype number =
+  match constructor_shape t datatype number with
+  | Some { description = Bitmap words; _ } -> List.is_empty words
+  | Some { description = Element _ | Named_array _; _ } | None -> false
+
+(* "Object layout": an element is packed at one or two bytes when it is an
+   8- or 16-bit integer or a [char] (spec/layout's [packing]); any other is
+   a run of its words, none for an element of no slot. *)
+let element t leaves =
+  match (leaves : Core_type.leaf list) with
+  | [ (Integer (U8 | I8) | Char) ] -> Packed 1
+  | [ Integer (U16 | I16) ] -> Packed 2
+  | [
+      ( Integer (I32 | U32 | I64 | U64)
+      | Float _ | Bool | Datatype _ | Ref _ | Array _ | Vector _ );
+    ]
+  | [] | _ :: _ :: _ ->
+      Run (List.concat_map (words t) leaves)
+
+let object_shape t (leaf : Core_type.leaf) =
+  let (kind : Image.shape_kind), leaves =
+    match leaf with
+    | Ref leaves -> (Shape_kind_cell, leaves)
+    | Array leaves -> (Shape_kind_array, leaves)
+    | Vector leaves -> (Shape_kind_vector, leaves)
+    | Integer _ | Float _ | Bool | Char | Datatype _ ->
+        Internal_error.unlocated "a shape asked of a type that is no object"
+  in
+  (* object.dl's [described] says how a kind's payload is read. *)
+  let description =
+    match (Image.shape_kind_info kind).described with
+    | Bitmap -> Bitmap (List.concat_map (words t) leaves)
+    | Element -> Element (element t leaves)
+    | Named_array ->
+        Named_array { array = Core_type.Array leaves; element = element t leaves }
+  in
+  { subject = Object leaf; kind; description }
+
+module Leaf_set = Set.Make (struct
+  type t = Core_type.leaf
+
+  let compare = Core_type.compare
+end)
+
+(* The object types [roots] name, each before the object types inside it,
+   closed under elements and under the array a vector freezes ("Vectors":
+   the vector shape names the array shape it freezes), each once, in the
+   order first reached. *)
+let object_types roots =
+  let inside : Core_type.leaf -> Core_type.leaf list = function
+    | Ref leaves | Array leaves -> leaves
+    | Vector leaves -> leaves @ [ Core_type.Array leaves ]
+    | Integer _ | Float _ | Bool | Char | Datatype _ -> []
+  in
+  let rec visit (seen, order) (leaf : Core_type.leaf) =
+    match leaf with
+    | Integer _ | Float _ | Bool | Char | Datatype _ -> (seen, order)
+    | Ref _ | Array _ | Vector _ ->
+        if Leaf_set.mem leaf seen then (seen, order)
+        else
+          List.fold_left visit
+            (Leaf_set.add leaf seen, leaf :: order)
+            (inside leaf)
+  in
+  List.rev (snd (List.fold_left visit (Leaf_set.empty, []) roots))
+
+let shapes t program =
+  let constructors =
+    List.concat_map
+      (fun (declaration : Core_ir.datatype_declaration) ->
+        List.filter_map
+          (constructor_shape t declaration.declared)
+          (List.init (List.length declaration.constructors) Fun.id))
+      t.declarations
+  in
+  let named = ref [] in
+  Leaf_uses.iter program (fun leaf _ -> named := leaf :: !named);
+  let objects = List.map (object_shape t) (object_types (List.rev !named)) in
+  match
+    List.find_map
+      (fun shape ->
+        match (shape.subject, shape.description) with
+        | Object cell, Bitmap words
+          when List.length words > max_object_payload_words ->
+            Some { cell; words = List.length words }
+        | (Object _ | Constructor _), (Bitmap _ | Element _ | Named_array _) ->
+            None)
+      objects
+  with
+  | Some too_large -> Error too_large
+  | None -> Ok (constructors @ objects)
+
+(* "Object layout": bit i mod 32 of bitmap word i div 32 is set where
+   payload word i holds a reference; one bitmap word for each 32 payload
+   words or part of them. *)
+let bitmap words =
+  let bits = Image.bitmap_word_bits in
+  let map = Array.make ((List.length words + bits - 1) / bits) 0 in
+  List.iteri
+    (fun index word ->
+      match word with
+      | Scalar -> ()
+      | Reference | Nullable_reference ->
+          let k = index / bits in
+          map.(k) <- map.(k) lor (1 lsl (index mod bits)))
+    words;
+  Array.to_list map
+
+let object_bytes words =
+  (Image.object_header_words + List.length words) * Image.word_bytes
+
+(* Structural words: a packed object, and an array whose elements occupy
+   no slot, carry a count word. *)
+let count_word = function
+  | Packed _ | Run [] -> true
+  | Run (_ :: _) -> false
+
+let element_slots = function
+  | Bitmap _ -> None
+  | Element element | Named_array { element; _ } -> (
+      match element with Packed _ -> Some 1 | Run words -> Some (List.length words))
+
+(* Limits: the largest count that fits in the element payload: bytes over
+   the packed width, words over the run's, the count of an int where an
+   element takes no storage. *)
+let capacity = function
+  | Bitmap _ | Named_array _ -> None
+  | Element (Packed bytes) -> Some (Image.element_payload_bytes / bytes)
+  | Element (Run []) -> Some Image.max_count
+  | Element (Run words) -> Some (Image.element_payload_words / List.length words)

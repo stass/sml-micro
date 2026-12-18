@@ -1,0 +1,13 @@
+item(id: :shape_table_identity, title: "Layout.shapes names a shape by its leaf, so the emitter rebuilds the leaf-to-ID map", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    Review of M5.3c2a (L3). A shape's identity is its position in the list Layout.shapes returns,
+    and a vector's Named_array names its array as a Core_type.leaf, so shape emission (M5.3c2b)
+    and every instruction naming a shape must rebuild the leaf-to-index map the layout dump's
+    naming builds. Named_array also copies the array's element description, though a vector
+    holds none of its own (design 6 "Vectors"), and Packed of int admits widths other than one
+    and two bytes. Settle in M5.3c2b, the first consumer: return a table with an index per
+    subject (or a Named_array carrying the array's index), a closed packed width, and a vector's
+    element slots read through its array.
+    """).
+}

@@ -1,12 +1,12 @@
-; The layout dump: dump.exe compiles each program here
-; through monomorphization and writes its layouts as spec/layout's facts;
+; The layout dump: dump.exe lowers each program here to the core program
+; and writes its layouts and shapes as spec/layout's facts (Layout_facts);
 ; check.rb runs the specification over the dumped declarations and requires
 ; the dumped results to be exactly what it derives (design 6,
 ; "Representation of datatypes": spec/layout is the normative form).
 
 (executable
  (name dump)
- (modules dump)
+ (modules dump layout_facts)
  (libraries syntax typing core eval lower basis_testing))
 
 (rule

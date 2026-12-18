@@ -9,4 +9,5 @@ item(id: :layout_facts_in_compiler_lib, title: "Layout_facts, a test-only printe
     keep the three Layout functions only once M5.3c shape emission uses them. This can be
     folded into layout_object_answers_in_dump if that item is worked first.
     """).
+  closed(as: :done, note: "M5.3c2a: Layout_facts moved to compiler/test/layout_facts beside dump.ml; Layout.expansion and Layout.declarations stay, Layout.object_words is replaced by Layout.shapes, which shape emission (M5.3c2b) uses.").
 }

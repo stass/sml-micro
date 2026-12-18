@@ -1,8 +1,9 @@
 (* The layout dump: each program of a directory is compiled with the Basis
-   through monomorphization, and the layouts of its datatype
-   instances are written as spec/layout's facts, NAME.declarations.dl and
-   NAME.results.dl in the output directory, for check.rb to compare with
-   what the specification derives from the declarations.
+   to the core program, and the layouts of its datatype instances and the
+   shapes of every object type it names (Leaf_uses) are written as
+   spec/layout's facts, NAME.declarations.dl and NAME.results.dl in the
+   output directory, for check.rb to compare with what the specification
+   derives from the declarations.
 
      dump.exe OUTPUT DIRECTORY
 
@@ -31,12 +32,22 @@ let layout_of path =
     let* written =
       Result.map_error Eval.describe_stop (Write_back.program checked)
     in
-    Result.map_error Mono.describe_error
-      (Mono.program (Core_name.supply ()) written
-         [ { qualifiers = []; name = "main" } ])
+    let* mono =
+      Result.map_error Mono.describe_error
+        (Mono.program (Core_name.supply ()) written
+           [ { qualifiers = []; name = "main" } ])
+    in
+    let* core = Result.map_error Lower.describe_error (Lower.program mono) in
+    let layout = Mono.layout mono in
+    Result.map
+      (fun shapes -> (layout, shapes))
+      (Result.map_error
+         (fun (cell : Layout.too_large_cell) ->
+           Printf.sprintf "a ref of %d payload words" cell.words)
+         (Layout.shapes layout core))
   in
   match result with
-  | Ok mono -> Mono.layout mono
+  | Ok laid_out -> laid_out
   | Error message -> fail path message
 
 let write path text =
@@ -54,12 +65,12 @@ let () =
       in
       List.iter
         (fun path ->
-          let layout = layout_of path in
+          let layout, shapes = layout_of path in
           let name =
             Filename.concat output
               (Filename.remove_extension (Filename.basename path))
           in
-          write (name ^ ".declarations.dl") (Layout_facts.declarations layout);
-          write (name ^ ".results.dl") (Layout_facts.results layout))
+          write (name ^ ".declarations.dl") (Layout_facts.declarations layout shapes);
+          write (name ^ ".results.dl") (Layout_facts.results layout shapes))
         programs
   | _ -> fail "dump" "usage: dump.exe OUTPUT DIRECTORY"

@@ -6,11 +6,13 @@
     these words and slot assignment takes them as they are.  The core IR
     itself names no slot.
 
-    It also gives the payload words of the object each constructor of a
-    boxed datatype builds, from which its reference bitmap follows, and
-    refuses a datatype whose object would exceed the limit of a shape with
-    a reference bitmap.  [Layout_facts] writes all of it as
-    [spec/layout]'s facts. *)
+    It also answers the shape of every object (design 6, "Object layout",
+    "Vectors"): the constructors of boxed datatypes, refs, arrays and
+    vectors, each with how its payload is read, and refuses a datatype
+    whose object would exceed the limit of a shape with a reference
+    bitmap.  The layout dump of compiler/test/layout_facts prints these
+    answers as [spec/layout]'s facts and compares them with what the
+    specification derives. *)
 
 (** One 32-bit word of a value: a scalar, a reference that is never null,
     or a reference that may be null ([spec/layout]'s letters [s], [r] and
@@ -92,13 +94,83 @@ val words : t -> Core_type.leaf -> word list
     A payload without words is nullary. *)
 val expansion : t -> Core_type.datatype -> int -> word list
 
-(** [object_words t datatype number] is the payload words, word 0 first,
-    of the object constructor [number] of a [Boxed] [datatype] builds: its
-    expansion, since the tag is in the shape and not in the payload.  None
-    for a constructor without payload words, which is the null constructor
-    or an image singleton.  A datatype that is not [Boxed] stops as an
-    internal error. *)
-val object_words : t -> Core_type.datatype -> int -> word list option
-
 (** [count t leaves] is the number of words of a sequence of leaves. *)
 val count : t -> Core_type.leaf list -> int
+
+(** Where step 7 stores a constructor's number: in the tag word of a
+    tagged flat datatype, as the value of an enumeration, or in the shape
+    of a boxed datatype's constructor other than its null one. *)
+type number_role = Tag | Value | Shape
+
+(** [number_role t datatype number] is where constructor [number] stores
+    its number, none where it is stored nowhere (a datatype of one
+    constructor, a nullable reference, a boxed datatype's null). *)
+val number_role : t -> Core_type.datatype -> int -> number_role option
+
+(** [singleton t datatype number]: constructor [number] of a [Boxed]
+    datatype is a nullary constructor other than its null one, so an image
+    singleton, an object of a header alone. *)
+val singleton : t -> Core_type.datatype -> int -> bool
+
+(** What a shape describes: a constructor of a [Boxed] datatype other than
+    its null constructor, by number, or a ref, array or vector type. *)
+type subject = Constructor of Core_type.datatype * int | Object of Core_type.leaf
+
+(** An element description ("Object layout"): elements packed this many
+    bytes wide (an 8- or 16-bit integer or a [char]) after a count word,
+    or a run of each element's words, with a count word only when an
+    element has none. *)
+type element = Packed of int | Run of word list
+
+(** How the payload of a shape's objects is read, one case for each of
+    [spec/layout/object.dl]'s descriptions: a reference bitmap of these
+    payload words (a constructor, a ref holding one value of its contents);
+    an element description (an array); or a vector's, which names the
+    array type of its element and takes that array's description
+    ("Vectors"). *)
+type description =
+  | Bitmap of word list
+  | Element of element
+  | Named_array of { array : Core_type.leaf; element : element }
+
+type shape = { subject : subject; kind : Image.shape_kind; description : description }
+
+(** A ref whose cell would need [words] payload words, more than
+    [max_object_payload_words]. *)
+type too_large_cell = { cell : Core_type.leaf; words : int }
+
+(** [shapes t program] is every shape of [program], whose datatype
+    instances [t] lays out: the constructors of boxed datatypes in the
+    order of [declarations], each other than its null constructor, then
+    each ref, array and vector type the program names (every leaf
+    [Leaf_uses] visits), every object type inside one, and the array type
+    of each vector's element, each once, in the order first reached, a
+    type before the types inside it.  A ref whose cell exceeds the limit
+    of a shape with a reference bitmap gives the first such. *)
+val shapes : t -> Core_ir.program -> (shape list, too_large_cell) result
+
+(** [bitmap words] is the reference bitmap of a payload, bitmap word 0
+    first: bit i mod 32 of word i div 32 set where payload word i holds a
+    reference; one bitmap word for each 32 payload words or part of them. *)
+val bitmap : word list -> int list
+
+(** [object_bytes words] is the bytes of an object of these payload words,
+    its header included. *)
+val object_bytes : word list -> int
+
+(** [count_word element]: payload word 0 of an object of this description
+    is its count word (Structural words): a packed object, or an array
+    whose elements occupy no slot. *)
+val count_word : element -> bool
+
+(** [element_slots description] is the slots of one element that an
+    element instruction moves (design 9, "Shape operands"), the run's
+    words or one for a packed element, for an array and a vector; none for
+    a bitmap shape. *)
+val element_slots : description -> int option
+
+(** [capacity description] is the largest count an array's element payload
+    holds (Limits): bytes over the packed width, words over the run's, the
+    largest count for elements of no slot; none for a bitmap shape and a
+    vector, which takes its array's. *)
+val capacity : description -> int option

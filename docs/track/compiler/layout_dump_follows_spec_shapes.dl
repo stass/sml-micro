@@ -1,16 +1,20 @@
-item(id: :layout_dump_follows_spec_shapes, title: "The compiler's layout dump follows spec/layout's shapes", severity: :high) {
+item(id: :layout_dump_follows_spec_shapes, title: "The compiler's layout dump follows spec/layout's shapes", severity: :medium) {
   tag(name: :spec).
   body(text: """
     spec/layout states the shapes G4 decided (layout_spec_lags_g4), and its relations changed in
     ways the layout dump of M5.3a (compiler/test/layout_facts/: dump.ml writes the facts, check.rb
     compares them as a dune runtest rule) must follow.
-    In M5.3c, when the compiler emits shapes:
-    - A ref, array or vector type is object_type(id, kind, element), kind :cell, :array or
-      :vector (object.dl's names); reference(id) is a function type only. Records state label or number_label for each field, and forbid label_order checks
-      the compiler's field order. Closures are closure(id, function) with capture rows.
-    - New result relations to compare: shape (a constructor's kind is :record), packed,
-      run, count_word, freezes, element_slots, capacity.
-    Done when the dump states these facts for refs, arrays, vectors and closures and check.rb
-    compares the new results.
+    M5.3c2a states refs, arrays and vectors as object_type(id, kind, element), an element of two
+    or more leaves as a product, and check.rb compares shape, box, bitmap, packed, run,
+    count_word, freezes, element_slots and capacity for every shape the program names
+    (compiler/test/layout_facts/objects.sml).
+    Left:
+    - Closures, closure(id, function) with capture rows, once the compiler has closures and
+      their layout (M5.4).
+    - Record labels: records state label or number_label for each field, so forbid label_order
+      checks the compiler's field order. The core IR holds a record as its leaves alone, so the
+      dump states no product of a payload and an element's product without labels; stating them
+      needs the field order Mono fixes carried to the dump with its labels.
+    Done when the dump states closures and record labels and check.rb compares them.
     """).
 }

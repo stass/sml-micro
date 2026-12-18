@@ -1,0 +1,17 @@
+item(id: :packing_of_one_slot_products, title: "The compiler packs an element whose only slotted leaf is a u8; spec/layout runs it", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    Review of M5.3c2a (M1). The core IR holds a tuple or record as its leaves alone, and unit
+    is no leaf, so `(u8 * unit) array` and `{a : u8} array` are the leaf list [u8], and
+    Layout.element packs them a byte wide, as it packs `u8 array`. spec/layout keys `packing` on
+    the type: a product of one u8 field is not a packed type, so it derives run(slots: "s").
+    The layout dump states a one-leaf element as that leaf's type, so check.rb compares the
+    compiler with itself here and passes. Not unsafe (an image is consistent with itself) but the
+    compiler and the normative form disagree silently.
+    Decide in design 6 "Object layout" which is right; the compiler's answer (pack an element
+    whose only slotted component is packable) is likely better, since a one-field record and its
+    field are one representation. Then align spec/layout's packing (a Findings entry in
+    spec/layout/README.md and a case), or carry the product with its unit components and labels
+    to the dump. Related: layout_dump_follows_spec_shapes (record labels).
+    """).
+}

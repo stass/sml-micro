@@ -1,0 +1,10 @@
+item(id: :layout_facts_check_messages, title: "The layout dump's check names no row it disagrees on", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    Review of M5.3c2a (L5). compiler/test/layout_facts/check.rb reports an extra row as "a row
+    that spec/layout does not derive" without the row, and its rescue of Strata::Error covers the
+    whole comparison, so a malformed declarations file is reported as "a row spec/layout derives
+    is missing". Fix: print the set difference of the stated and derived rows, and rescue only
+    around the removal of the derived rows.
+    """).
+}

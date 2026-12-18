@@ -23,14 +23,18 @@ require "strata"
 module LayoutFacts
   # The result relations Layout_facts writes. scalar_only is compared for
   # the datatypes alone: the specification also derives it for built-in
-  # and declared scalar types, which the compiler states no row for.
-  RESULTS = %i[repr layout expansion tag null_constructor singleton box bitmap].freeze
+  # and declared scalar types and for products, which the compiler states
+  # no row for.
+  RESULTS = %i[
+    repr layout expansion tag null_constructor singleton
+    shape box bitmap packed run count_word freezes element_slots capacity
+  ].freeze
 
   def self.derived(model)
     datatypes = model.rows(:datatype).map(&:id)
-    # Of the compared relations only box and bitmap have a shape, their
-    # first column; the compiler's names (d<i>, d<i>_<k>) never are a
-    # built-in shape's, so the filter drops built-in rows alone.
+    # A compared row that names a shape names it in its first column; the
+    # compiler's names (d<i>, d<i>_<k>, o<i>) never are a built-in
+    # shape's, so the filter drops built-in rows alone.
     builtin = model.rows(:builtin_shape).map(&:name)
     rows = RESULTS.flat_map { model.rows(_1).to_a }.reject { builtin.include?(_1.to_h.values.first) }
     rows + model.rows(:scalar_only).select { datatypes.include?(_1.type) }

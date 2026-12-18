@@ -576,6 +576,23 @@ let wide_elements () =
   let six = "(" ^ reals 6 ^ ") array" in
   objects_refused ~call:"f ()" (named_at six) ~line:2 ~column:(make_column six)
 
+(* Layout.shapes refuses a ref whose cell exceeds the limit of a shape
+   with a reference bitmap, 256 payload words (design 6, "Limits"): 128
+   reals are 256 words and accepted, 129 are 258. *)
+let ref_cell_too_large () =
+  let shapes count =
+    let ty = "(" ^ reals count ^ ") ref" in
+    match lower (checked_exn (with_main "f ()" (named_at ty))) with
+    | Error message -> Alcotest.fail message
+    | Ok (mono, program) -> Layout.shapes (Mono.layout mono) program
+  in
+  (match shapes 128 with
+  | Ok _ -> ()
+  | Error _ -> Alcotest.fail "a ref of 256 words refused");
+  match shapes 129 with
+  | Error { words; _ } -> Alcotest.(check int) "cell words" 258 words
+  | Ok _ -> Alcotest.fail "a ref of 258 words accepted"
+
 (* Lowering refuses each operation on an object and each top-level value
    holding one, which the core program cannot express yet. *)
 let object_operations () =
@@ -1397,6 +1414,7 @@ let () =
           Alcotest.test_case "more constructs" `Quick more_constructs;
           Alcotest.test_case "hidden value" `Quick hidden_value;
           Alcotest.test_case "wide elements" `Quick wide_elements;
+          Alcotest.test_case "ref cell too large" `Quick ref_cell_too_large;
           Alcotest.test_case "object operations" `Quick object_operations;
         ] );
       ( "counting",

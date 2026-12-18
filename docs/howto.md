@@ -524,17 +524,28 @@ M0 in progress (repo + skeletons). Today:
   null constructor, `null_constructor` (one source: Select.is_null,
   Emit.nonzero, placements, constants) asks it. Trap: never infer null
   from payload leaves (`Empty of z`, `z = Z`, is nullary). Boxed
-  objects (M5.3a): `expansion` / `object_words` per constructor number
-  (payload word 0 first, tag in the shape); `program` returns `Error
-  too_large` past 256 payload words, Mono refuses it as
-  `Object_too_large` at the declaration. `Layout_facts` (lib `core`) =
-  the layout as spec/layout facts (`declarations`, `results`; instances
-  `d<i>`, constructors `d<i>_<k>`). Tests: `test/layout_facts/` (dune
-  runtest: `dump.exe` compiles each `*.sml` there w/ Basis through Mono,
-  `check.rb` runs spec/layout (object.dl, then layout.dl) over the dumped
-  declarations, results must equal derived rows minus the built-in
-  shapes' (`builtin_shape`); add a program there for a new layout case; `obj` =
-  4-word boxed stand-in for a reference until M5.3c);
+  objects (M5.3a): `expansion` per constructor number; `program` returns
+  `Error too_large` past 256 payload words, Mono refuses it as
+  `Object_too_large` at the declaration. Shapes (M5.3c2a; one source
+  for the dump + shape emission): `shapes t program` = every shape
+  (boxed constructors other than null, then refs/arrays/vectors the
+  core program names, via `Leaf_uses.iter`, closed under elements +
+  each vector's array); `Error
+  too_large_cell` for a ref past 256 words. Answers per shape:
+  `description` (`Bitmap` words / `Element` (`Packed` bytes | `Run`
+  words) / `Named_array`), `bitmap`, `object_bytes`, `count_word`,
+  `element_slots`, `capacity`; per constructor `number_role`,
+  `singleton`. Trap: never restate a bound object.dl gives (use
+  `Image.*`). Tests: `test/layout_facts/` (dune runtest: `dump.exe`
+  lowers each `*.sml` there w/ Basis to core, `Layout_facts` (beside
+  it, test-only; instances `d<i>`, constructors `d<i>_<k>`, objects
+  `o<i>`, elements of 2+ leaves products `p<i>`, no labels) prints
+  Layout's answers, `check.rb` runs spec/layout (object.dl, then
+  layout.dl) over the dumped declarations, results must equal derived
+  rows minus the built-in shapes' (`builtin_shape`); add a program there
+  for a new layout case; name an object type w/o operating on it
+  (`fun u (x : u8 array) = 1` called on `any ()`); `obj` = 4-word boxed
+  datatype);
   `test/test_layout.ml` (vectors restated by hand: tracker
   `layout_vectors_not_generated`).
   `lib/ssa/` (lib `ssa`, unwrapped, pure; M4.5a) = design 8 "SSA and

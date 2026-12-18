@@ -12,4 +12,5 @@ item(id: :layout_object_answers_in_dump, title: "Bitmaps, object sizes, tag role
     constructor's number; whether a nullary constructor is a singleton), oversized measures
     object_words, and Layout_facts only prints. Before M5.3c emits shapes.
     """).
+  closed(as: :done, note: "M5.3c2a: Layout answers every shape (Layout.shapes: each with its description, bitmap, object bytes, count word, element slots and capacity), the role of a constructor's number (number_role) and singletons (singleton); oversized measures the constructor's shape; the bounds come from the generated Image module; Layout_facts only prints.").
 }
