@@ -720,4 +720,59 @@ class TestTrace < Minitest::Test
     assert_equal [[:violation, :bad_line_and_rec, { t: :both, i: 3 }],
                   [:duplicate, :line_bytes, { trace: :both, index: 3 }]], findings_of(database)
   end
+
+  def skipped(id, index, nth, bytes) = "skipped_line(trace: :#{id}, index: #{index}, nth: #{nth}, bytes: #{bytes}).\n"
+
+  TEXT_BYTES = TEXT_LINES.sum { _1.bytesize + 1 }
+
+  # Comment and empty lines before the first record, between two and at the
+  # end are no records: the reading is that of the text without them, with
+  # the record limit at the number of records and a comment at the line
+  # limit.
+  def test_skipped_lines_are_no_records
+    extra = skipped(:commented, 0, 0, 30) + skipped(:commented, 0, 1, 0) + skipped(:commented, 5, 0, 256) +
+            skipped(:commented, 12, 0, 0)
+    assert_reading derived(:commented, ["name: :records, value: 64", "name: :records, value: 12"], from: "text", extra:),
+                   :complete
+  end
+
+  # Their bytes count, two of the same length each.
+  def test_skipped_line_bytes
+    extra = skipped(:commented_bytes, 12, 0, 9) + skipped(:commented_bytes, 12, 1, 9)
+    assert_refused([12, :limit_bytes], :commented_bytes, ["name: :bytes, value: 4096", "name: :bytes, value: #{TEXT_BYTES + 19}"],
+                   from: "text", extra:)
+    assert_reading derived(:commented_bytes, ["name: :bytes, value: 4096", "name: :bytes, value: #{TEXT_BYTES + 20}"],
+                           from: "text", extra:), :complete
+    extra = skipped(:early_bytes, 3, 0, 9)
+    through = TEXT_LINES.take(4).sum { _1.bytesize + 1 } + 10
+    assert_refused([3, :limit_bytes], :early_bytes, ["name: :bytes, value: 4096", "name: :bytes, value: #{through - 1}"],
+                   from: "text", extra:)
+  end
+
+  def test_long_comment
+    assert_refused [3, :line_too_long], :long_comment, from: "text", extra: skipped(:long_comment, 3, 0, 257)
+    assert_refused [12, :line_too_long], :long_last, from: "text", extra: skipped(:long_last, 12, 0, 257)
+  end
+
+  # A comment is judged with the record after it, whose place the record
+  # limit judges first.
+  def test_long_comment_past_record_limit
+    assert_refused [3, :limit_records], :long_late, ["name: :records, value: 64", "name: :records, value: 3"],
+                   from: "text", extra: skipped(:long_late, 3, 0, 257)
+  end
+
+  def test_only_comments
+    assert_refused [0, :missing_init], :only_comments, from: "text", drop_from: 0,
+                                                       extra: skipped(:only_comments, 0, 0, 12) + skipped(:only_comments, 0, 1, 0)
+  end
+
+  def test_skipped_line_in_binary
+    database = derived(:binary_skip, extra: skipped(:binary_skip, 0, 0, 3))
+    assert_equal [[:violation, :skipped_line_in_binary, { t: :binary_skip }]], findings_of(database)
+  end
+
+  def test_skipped_line_past_end
+    database = derived(:skip_past, from: "text", extra: skipped(:skip_past, 13, 0, 3))
+    assert_equal [[:violation, :skipped_line_past_end, { t: :skip_past, i: 13, n: 12 }]], findings_of(database)
+  end
 end

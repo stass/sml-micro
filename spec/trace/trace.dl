@@ -350,6 +350,14 @@ relation trailing(trace: trace, bytes: integer) lone per trace.
 # not. It stands where a record would, and the reading stops at it.
 relation bad_line(trace: trace, index: integer, word: symbol, bytes: integer)
   lone per (trace, index).
+# In the text form, a comment or empty line of `bytes` bytes before its
+# newline (Part 3), read before what is read at `index`, or after the last
+# line read when `index` is the number read; `nth` orders those before one
+# index. The reader skips it: it is no record and takes no sequence number
+# or place among the records the limit counts, but its bytes, newline too,
+# count toward the limit on bytes, and its length toward the line limit.
+relation skipped_line(trace: trace, index: integer, nth: integer, bytes: integer)
+  lone per (trace, index, nth).
 
 # The payload fields the reader's rules read. A case states each of them
 # for every record whose length holds it, and no field its length does not
@@ -396,6 +404,10 @@ forbid rec_index_gap if
   read_at(trace: t, index: i), i > 0, j = i - 1, not read_at(trace: t, index: j).
 forbid bad_line_in_binary if bad_line(trace: t), written_in(trace: t, form: :binary).
 forbid bad_line_and_rec if bad_line(trace: t, index: i), rec(trace: t, index: i).
+forbid skipped_line_in_binary if skipped_line(trace: t), written_in(trace: t, form: :binary).
+# A skipped line stands before a line read or at the end, never past it.
+forbid skipped_line_past_end if
+  skipped_line(trace: t, index: i), records(trace: t, number: n), i > n.
 forbid value_not_a_field if
   value(trace: t, index: i, field: f), rec(trace: t, index: i, kind: k),
   not field(layout: k, name: f).
@@ -442,9 +454,21 @@ rec_bytes(trace: t, index: i, bytes: l + h) if
   written_in(trace: t, form: :binary),
   rec(trace: t, index: i, length: l), constant(name: :header_bytes, value: h).
 rec_bytes(trace: t, index: i, bytes: b + 1) if line_bytes(trace: t, index: i, bytes: b).
+# A skipped line's bytes with its newline.
+relation skip_bytes(trace: trace, index: integer, nth: integer, bytes: integer)
+  lone per (trace, index, nth).
+skip_bytes(trace: t, index: i, nth: k, bytes: b + 1) if
+  skipped_line(trace: t, index: i, nth: k, bytes: b).
 relation bytes_through(trace: trace, index: integer, bytes: integer) lone per (trace, index).
-bytes_through(trace: t, index: i, bytes: b) if
-  read_at(trace: t, index: i), b = sum(x) { rec_bytes(trace: t, index: j, bytes: x), j <= i }.
+bytes_through(trace: t, index: i, bytes: b + s) if
+  read_at(trace: t, index: i), b = sum(x) { rec_bytes(trace: t, index: j, bytes: x), j <= i },
+  s = sum(y) { skip_bytes(trace: t, index: g, bytes: y), g <= i }.
+# Every byte read: the records' or lines', the skipped lines' and the
+# trailing bytes.
+relation bytes_read(trace: trace, bytes: integer) lone per trace.
+bytes_read(trace: t, bytes: a + s + x) if
+  trace(id: t), a = sum(b) { rec_bytes(trace: t, bytes: b) },
+  s = sum(y) { skip_bytes(trace: t, bytes: y) }, x = sum(z) { trailing(trace: t, bytes: z) }.
 relation run_fuel(trace: trace, index: integer, fuel: integer) lone per (trace, index).
 run_fuel(trace: t, index: i, fuel: f) if
   rec(trace: t, index: i, kind: :run), read_value(trace: t, index: i, field: :fuel, value: f).
@@ -620,13 +644,18 @@ fault(trace: t, index: i, rule: :unknown_kind) if
 # comes first, so its length is judged before anything it holds.
 fault(trace: t, index: i, rule: :line_too_long) if
   line_bytes(trace: t, index: i, bytes: b), limit(trace: t, name: :line, value: m), b > m.
+# A skipped line is judged with what is read after it, at its index: its
+# length before what it holds, and before the bytes it adds are counted.
+# At the end, it is judged where the next record would be.
+fault(trace: t, index: i, rule: :line_too_long) if
+  skipped_line(trace: t, index: i, bytes: b), limit(trace: t, name: :line, value: m), b > m.
 # A line whose first word (its bytes up to the first separator or newline)
 # names no kind the reader has a layout for is not a record of a known
 # kind; one whose first word does but which is not the text of a record of
 # that kind is malformed: a field missing, extra, out of order or misnamed,
 # a mark other than text_mark's, or a value outside its field's form (a
 # decimal beyond the width, the decimal of a named code, a hex value of odd
-# length or over max_carry bytes). A refusal names the line by its
+# length or over max_carry bytes). A refusal names the record by its
 # sequence number and the rule, never the line's text.
 fault(trace: t, index: i, rule: :unknown_kind) if
   bad_line(trace: t, index: i, word: w), not closed_kind(name: w).
@@ -676,9 +705,8 @@ fault(trace: t, index: i, rule: :limit_fuel) if
   fuel_through(trace: t, index: i, fuel: f), limit(trace: t, name: :fuel, value: m), f > m.
 # At the end: the position after the last whole record.
 fault(trace: t, index: n, rule: :limit_bytes) if
-  records(trace: t, number: n), trailing(trace: t, bytes: x), x > 0,
-  s = sum(b) { rec_bytes(trace: t, bytes: b) }, limit(trace: t, name: :bytes, value: m),
-  s + x > m.
+  records(trace: t, number: n), bytes_read(trace: t, bytes: s),
+  limit(trace: t, name: :bytes, value: m), s > m.
 fault(trace: t, index: n, rule: :truncated) if
   records(trace: t, number: n), trailing(trace: t, bytes: b), b > 0.
 fault(trace: t, index: n, rule: :line_too_long) if
@@ -728,19 +756,22 @@ forbid no_reading if trace(id: t), not reading(trace: t).
 # one record a line, and gives each record one spelling. A line is the
 # name of its record's kind; then, for each field text_field gives the
 # kind, in its order, the separator, the field's text name, the assign mark
-# and the value in the field's form; then the newline. Nothing else is a
-# line: no comment, no blank line, no other space, no carriage return. A
-# line's position from 0 is its record's sequence number, so a refusal names
-# the line that is one more than its sequence number. The text reader reads
-# a line as the record it is the text of, which the other rules then check
-# as they check a binary record; the printer writes the records a reader
-# accepted, so it writes only closed kinds.
+# and the value in the field's form; then the newline. The reader also
+# skips a comment line (its first byte the comment mark, the rest not read)
+# and an empty line (skipped_line); neither is a record, so the sequence
+# number counts the record lines only, and the printer writes neither. No
+# other line is read: no line of spaces, no other space on a record's
+# line, no carriage return. The text reader reads a line as the record it
+# is the text of, which the other rules then check as they check a binary
+# record; the printer writes the records a reader accepted, so it writes
+# only closed kinds.
 
 # The marks of a line, one ASCII byte each.
 relation text_mark(name: symbol, code: 1..127) lone per name, lone per code.
 text_mark(name: :separator, code: 32).   # " " before each field
 text_mark(name: :assign, code: 61).      # "=" between a field's name and its value
 text_mark(name: :newline, code: 10).     # ends every line, the last one too
+text_mark(name: :comment, code: 35).     # "#", the first byte of a comment line
 
 # A kind a reader has a layout for, the only kinds a line can name.
 relation closed_kind(name: layout).

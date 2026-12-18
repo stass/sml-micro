@@ -1,0 +1,11 @@
+item(id: :trace_text_refusal_line, title: "A refusal of a text schedule names no line number", severity: :low) {
+  tag(name: :spec).
+  body(text: """
+    The text form's reader skips comment and empty lines (spec/trace Part 3, Findings 20), so
+    a refusal's sequence number, which counts records only, is no longer the line number less
+    one. A person fixing a hand-written schedule counts records to find the line. smlm could
+    also print the line: the reader would count the newlines it reads and the spec would state
+    which line a refusal names (the record's line, or the skipped line too long before it).
+    """).
+  idea(name: :line_from_offset, claim: "smlm names the refused line by counting newlines before the offset the reader reports, with no change to the reader's rules; a schedule test with comments shows the right line", verdict: :untested, evidence: "").
+}

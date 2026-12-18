@@ -13,7 +13,5 @@ item(id: :trace_text_form_review_lows, title: "Low findings of the review of spe
     4. value_text writes the separator and assign mark as 2 and rec_bytes the newline as 1,
        where text_mark states them; the five value_text rules differ only in the spelling
        whose length they take, so derive that length once.
-    5. README Part 3's paragraph is dense: split it into the line grammar, the refusals and
-       the reason a last line without its newline is truncated.
     """).
 }
