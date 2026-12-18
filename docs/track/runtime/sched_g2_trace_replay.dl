@@ -36,4 +36,5 @@ item(id: :sched_g2_trace_replay, title: "The app scheduler does not yet replay t
     """).
   idea(name: :app_only_scenario, claim: "A scenario row of the G2 model with two apps, a cap, period boundaries, a host cutoff and a process that waits and wakes, all within the app scheduler's job, gives a trace the C scheduler must follow to its end, where the loop trace checks only a prefix and a departure; settled by writing the row and replaying it",
     verdict: :untested, evidence: "").
+  closed(as: :done, note: "runtime/test/test_sched_replay.c replays the six trace rows step by step (the runtime build runs them with spec/tla/run.sh, tools/gen/sched_traces.rb generates the data; TraceInit records the configuration); the map of scheduler steps to model actions and its gaps are in spec/tla/README.md, The replay; seeds stop_after_grant, service_round and slot_cursor_stuck each fail it. The app_only_scenario idea stays untested.").
 }

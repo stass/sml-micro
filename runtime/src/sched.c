@@ -69,8 +69,12 @@
  * every call instead of once the mandatory queue is empty,
  * SMLM_SCHED_SEED_SERVICE_UNCAPPED offers a service turn Q whatever the
  * service allowance, SMLM_SCHED_SEED_SOURCE_CURSOR_STUCK leaves the source
- * cursor where it is after a tranche, and SMLM_SCHED_SEED_NO_ALTERNATION
- * dispatches a service turn whenever one can be.
+ * cursor where it is after a tranche, SMLM_SCHED_SEED_NO_ALTERNATION
+ * dispatches a service turn whenever one can be,
+ * SMLM_SCHED_SEED_STOP_AFTER_GRANT decides a GRANT or IDLE return before
+ * the poll, SMLM_SCHED_SEED_SERVICE_ROUND starts a round as it dispatches a
+ * service turn, and SMLM_SCHED_SEED_SLOT_CURSOR_STUCK leaves a slot cursor where
+ * it is after a unit (the G2 model's pcur_stuck).
  */
 
 #include <stdbool.h>
@@ -579,11 +583,14 @@ judges_turn(const smlm_sched_t *s, smlm_sched_step_t step)
 	case SMLM_SCHED_ASK:
 		return (s->phase != SMLM_SCHED_NONE &&
 		    step.worker.kind != SMLM_SCHED_MANDATORY);
+	case SMLM_SCHED_IDLE:
+	case SMLM_SCHED_GRANT:
+#ifdef SMLM_SCHED_SEED_STOP_AFTER_GRANT
+		return (true);
+#endif
 	case SMLM_SCHED_DISPATCH:
 	case SMLM_SCHED_ROUND:
-	case SMLM_SCHED_IDLE:
 	case SMLM_SCHED_HAND_OUT:
-	case SMLM_SCHED_GRANT:
 	case SMLM_SCHED_POLL:
 		break;
 	}
@@ -752,8 +759,10 @@ apply_answer(smlm_sched_t *s, smlm_sched_answer_t answer)
 #endif
 		s->unobserved = true;
 		s->last_kind = t->worker.kind;
-#ifdef SMLM_SCHED_SEED_SOURCE_CURSOR_STUCK
+#if defined(SMLM_SCHED_SEED_SOURCE_CURSOR_STUCK)
 		if (t->worker.kind != SMLM_SCHED_SOURCE)
+#elif defined(SMLM_SCHED_SEED_SLOT_CURSOR_STUCK)
+		if (t->worker.kind != SMLM_SCHED_SLOT)
 #endif
 			r->cursor = after(w, r->count);
 		if (t->worker.kind == SMLM_SCHED_SLOT)
@@ -893,7 +902,15 @@ smlm_sched_run(smlm_sched_t *s, const smlm_sched_env_t *env,
 			apply_round(s);
 			continue;
 		case SMLM_SCHED_DISPATCH:
-			apply_dispatch(s, step);
+#ifdef SMLM_SCHED_SEED_SERVICE_ROUND
+if (step.worker.kind == SMLM_SCHED_SOURCE) {
+	if (env->trace != NULL)
+		env->trace(env->ctx, s, (smlm_sched_step_t){
+		    .kind = SMLM_SCHED_ROUND });
+	apply_round(s);
+}
+#endif
+apply_dispatch(s, step);
 			continue;
 		case SMLM_SCHED_PASS:
 			s->turn.worker = step.worker;

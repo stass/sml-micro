@@ -760,7 +760,11 @@ M0 in progress (repo + skeletons). Today:
   moves cursors; not yet driven by `smlm_run` (`engine_runs_scheduler`);
   tests: `test_sched` (spec/sched oracle, apps only), `test_sched_service`
   (synthetic engine "rig": slots, scopes, mandatory queue, sources; rig
-  checks overtaking, books moved by a tranche, hand-outs, pass counts);
+  checks overtaking, books moved by a tranche, hand-outs, pass counts),
+  `test_sched_replay` (G2 model's exported traces step by step; the
+  runtime build runs the trace rows of spec/tla/run.sh, so it needs a JVM
+  + `TLA_TOOLS_JAR`; data from tools/gen/sched_traces.rb; map in
+  spec/tla/README.md "The replay");
   seeded faults `SMLM_SCHED_SEED_*` compiled only into
   `test_sched_seed_*` (seed list in runtime/test/CMakeLists.txt names the
   test file + case), each passing only if its test reports its failure;

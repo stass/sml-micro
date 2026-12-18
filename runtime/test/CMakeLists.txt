@@ -202,6 +202,34 @@ add_library(smlm_sched_vectors INTERFACE
 target_include_directories(smlm_sched_vectors INTERFACE
     ${smlm_sched_vectors_dir})
 
+# The G2 model's exported traces (spec/tla/README.md, "Exported traces"):
+# spec/tla/run.sh checks the trace rows, each of which writes its trace into
+# this build, and tools/gen/sched_traces.rb turns them into
+# smlm_sched_traces.h for test_sched_replay.  TLC runs on a JVM, from the jar
+# TLA_TOOLS_JAR names in the environment of the build (about a minute).
+set(smlm_trace_rows Sched_witness_grants Sched_witness_deadline
+    Sched_witness_alarm Sched_broken_overdraw_deadline
+    Sched_broken_slot_passed_over_16 Sched_owes_short_grant)
+set(smlm_tla_dir ${CMAKE_CURRENT_BINARY_DIR}/tla)
+set(smlm_traces_dir ${CMAKE_CURRENT_BINARY_DIR}/gen/traces)
+list(TRANSFORM smlm_trace_rows APPEND .cfg OUTPUT_VARIABLE smlm_trace_cfgs)
+list(TRANSFORM smlm_trace_cfgs PREPEND ${smlm_root}/spec/tla/)
+add_custom_command(
+    OUTPUT ${smlm_traces_dir}/smlm_sched_traces.h
+    COMMAND ${CMAKE_COMMAND} -E env TLA_TRACE_DIR=${smlm_tla_dir}/traces
+        TLA_LOG_DIR=${smlm_tla_dir}/logs TLA_CACHE_DIR=${smlm_tla_dir}/cache
+        RUBY=${SMLM_RUBY} sh ${smlm_root}/spec/tla/run.sh ${smlm_trace_rows}
+    COMMAND ${SMLM_RUBY} ${smlm_root}/tools/gen/sched_traces.rb
+        ${smlm_tla_dir}/traces ${smlm_traces_dir} ${smlm_trace_rows}
+    DEPENDS ${smlm_root}/spec/tla/Sched.tla ${smlm_trace_cfgs}
+        ${smlm_root}/spec/tla/run.sh ${smlm_root}/spec/tla/export_trace.rb
+        ${smlm_root}/tools/gen/sched_traces.rb ${smlm_root}/tools/gen/gen.rb
+    COMMENT "Exporting the G2 model's traces and generating their test data"
+    VERBATIM)
+add_library(smlm_sched_traces INTERFACE
+    ${smlm_traces_dir}/smlm_sched_traces.h)
+target_include_directories(smlm_sched_traces INTERFACE ${smlm_traces_dir})
+
 # The tests reach the runtime's own interfaces (src/*.h) as well as its
 # public header.  A test runs against the archive that ships unless it
 # names a strategy or reaches one through the test support (the fuzz
@@ -231,6 +259,7 @@ foreach(source IN LISTS unit_tests)
 endforeach()
 
 target_link_libraries(test_sched PRIVATE smlm_sched_vectors)
+target_link_libraries(test_sched_replay PRIVATE smlm_sched_traces)
 
 # The seeded faults of the scheduler (src/sched.c): test_sched built over a
 # scheduler compiled with one fault, which passes only if the test reports
@@ -239,11 +268,13 @@ target_link_libraries(test_sched PRIVATE smlm_sched_vectors)
 # check of a unit case, whose line names the case after FAIL.
 #
 # The seeds of service work run test_sched_service, whose failed check names
-# the case after FAIL and its line.
+# the case after FAIL and its line; those of the trace replay run
+# test_sched_replay, whose failure names the trace and where it departs.
 set(smlm_sched_miss "[a-z]+ state not a state of spec/sched")
 set(smlm_sched_hand_out "a hand-out broke")
 set(smlm_sched_check ".*test_sched\.c:[0-9]+")
 set(smlm_service_check ".*test_sched_service\.c:[0-9]+")
+set(smlm_replay_check ".*test_sched_replay\.c:[0-9]+")
 foreach(seed_case IN ITEMS
     "first_in_line|test_sched|remainder_three_procs|${smlm_sched_miss}"
     "charge_after|test_sched|share_128_256|${smlm_sched_miss}"
@@ -259,7 +290,10 @@ foreach(seed_case IN ITEMS
     "judge_every_call|test_sched_service|FAIL test_turn_judged_when_next|${smlm_service_check}"
     "service_uncapped|test_sched_service|FAIL test_service_cap|${smlm_service_check}"
     "source_cursor_stuck|test_sched_service|FAIL test_sources_rotate|${smlm_service_check}"
-    "no_alternation|test_sched_service|FAIL test_service_alternates|${smlm_service_check}")
+    "no_alternation|test_sched_service|FAIL test_service_alternates|${smlm_service_check}"
+    "stop_after_grant|test_sched_replay|FAIL test_replay|${smlm_replay_check}: Sched_witness_alarm: line [0-9]+: departs, took GRANT"
+    "service_round|test_sched_replay|FAIL test_replay|${smlm_replay_check}: Sched_witness_grants: line [0-9]+: departs, took ROUND"
+    "slot_cursor_stuck|test_sched_replay|FAIL test_replay|${smlm_replay_check}: Sched_broken_slot_passed_over_16: line [0-9]+: follows the loop")
 	string(REPLACE "|" ";" seed_case "${seed_case}")
 	list(GET seed_case 0 seed)
 	list(GET seed_case 1 test)
@@ -273,6 +307,9 @@ foreach(seed_case IN ITEMS
 	    smlm_vectors smlm_sched_vectors)
 	target_compile_definitions(${name} PRIVATE
 	    SMLM_SCHED_SEED_${seed_macro})
+	if(test STREQUAL test_sched_replay)
+		target_link_libraries(${name} PRIVATE smlm_sched_traces)
+	endif()
 	add_test(NAME ${name} COMMAND ${name})
 	set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION
 	    "${case}: ${failure}")

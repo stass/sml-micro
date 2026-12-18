@@ -299,7 +299,9 @@ A trace is a build output, never committed: `make spec` writes
 `${TMPDIR:-/tmp}/smlmicro-tla-traces`). The file is plain text, one line
 each: `kind <kind>`; then one line per state, the action and its
 parameters as `key=value` (the first line is `Init`, with the initial
-pending units); then `end` (the last state is where the invariant failed),
+pending units and the constants a test sets up: `q`, `poll`, `maxstep`,
+`step` (1 in single-step mode), `period`, `sources`, and per slot `owner`,
+per app `weight` and `cap`, as comma lists, and `svccap`); then `end` (the last state is where the invariant failed),
 `loop N` (from the last state, the action of the Nth line leads back to
 that line's state, and the behavior repeats from there for ever) or
 `stutter` (it stays at the last state). A unit is `cost:effect`, and
@@ -316,6 +318,46 @@ Values hold no spaces.
 | `Sched_broken_overdraw_deadline.cfg` | `fault` | The deadline script with a fault, failing an invariant: driven by the environment's actions, the engine departs from the trace at the faulty action, and the test names the action it took instead |
 | `Sched_broken_slot_passed_over_16.cfg` | `loop` | A liveness failure with the assumptions kept: driven round the loop, the engine commits the unit the trace never commits, within a number of rounds the test states |
 | `Sched_owes_short_grant.cfg` | `owes` | A host that calls again and again with grants below the fuel needed (`OwedAppProgress`): the engine reproduces the trace, commits nothing, and each result says what is owed |
+
+**The replay.** `runtime/test/test_sched_replay.c` replays every trace row
+against the app scheduler (`runtime/src/sched.c`); the runtime build runs
+the rows with `run.sh` (several filters select any row whose module or
+config file name contains one) and `tools/gen/sched_traces.rb` turns the
+traces into its test data. The trace's environment actions drive the
+scheduler: Enter's grant, Tick, a stop request or the alarm (the stop
+flag), Change, and the units each worker commits, from the unit lines and
+`pend`; a worker that becomes ready in `pend` is woken. Each scheduler step
+is paired with the trace's next engine action:
+
+| Scheduler step | Model action |
+|---|---|
+| `END` | `TurnEnd`, `YieldEnd` (`Obs` exactly where the scheduler observes; `back` the turn's remainder) |
+| `PASS` | `Pass` |
+| `POLL` | `NoSettle` or `Settle` where the pass starts with one, then `Poll`, or `ReturnSTOP` where the flag is set |
+| `ROUND`, `DISPATCH`, `HAND_OUT` | `RoundDispatch` (kind, owner, worker, credit, quantum) |
+| `DISPATCH`, `HAND_OUT` | `Dispatch` |
+| `HAND_OUT` and its call | `HandOut`, then the call's units up to `EndCall` or a yield |
+| `IDLE`, `GRANT` | `ReturnIDLE`, `ReturnGRANT` (`need`) |
+| `ASK` | none: `Settle` and `Select` read the cost the scheduler asks |
+
+The map is not one to one in three places, none of which hides a step:
+`Settle` (keep) and `NoSettle` have no scheduler step and are checked at
+the `POLL` that follows (`NoSettle` exactly when no turn is in flight or the
+mandatory queue has work); `RoundDispatch` and `Dispatch` are two or three
+scheduler steps; `ASK` has no action. `ReturnDEADLINE`, `StopApp` and a
+loop back to `Init` are the engine's, outside the scheduler: the replay
+fails on them as unsupported, never skips them. A scenario or owes trace
+must be followed to its end or for three laps of its loop; a fault trace
+must depart in its last pass; a loop trace must depart by a dispatch or a
+hand-out to a worker the trace never steps. Seeded faults
+(`SMLM_SCHED_SEED_STOP_AFTER_GRANT`, `_SERVICE_ROUND`, `_SLOT_CURSOR_STUCK`)
+show each check bites.
+
+**Findings of the replay.** The trace does not record the mandatory
+queue's readiness, which the engine's scopes and halts decide: the replay
+wakes the queue where the trace's next selection hands out to it, at the
+observation or unit before, and prices its tranche from the next tranche
+line. Tracker `sched_trace_mandatory_ready`.
 
 ### The pair module
 

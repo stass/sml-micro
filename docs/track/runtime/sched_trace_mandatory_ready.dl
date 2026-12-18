@@ -1,0 +1,15 @@
+item(id: :sched_trace_mandatory_ready, title: "The G2 model's traces do not record when the mandatory queue has work", severity: :low) {
+  needs(on: :sched_g2_trace_replay).
+  body(text: """
+    The scheduler's replay of the exported traces (runtime/test/test_sched_replay.c,
+    spec/tla/README.md "The replay") must wake the mandatory queue as the engine would, at the
+    observation or unit that makes a scope due, ends a process or halts an app. The trace
+    carries no such fact, so the replay reads it ahead: it wakes the queue where the next
+    selection of the trace hands out to worker 0, and prices a tranche from the next Expire,
+    EndHalted or RemoveMark line. That holds for the rows exported today, whose mandatory work
+    ends their trace, but a trace in which the queue's work changes between a unit and the
+    next selection would be replayed from a guess.
+    Fix: record MandWork' (as `mand=0|1`) in TraceArg for every action that can change it
+    (Enter, the turn ends with Obs, the units), and have the replay wake the queue from it.
+    """).
+}

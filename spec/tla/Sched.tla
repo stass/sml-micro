@@ -1270,8 +1270,21 @@ InitState ==
     /\ bad = {}
 
 \* Under Spec `arg` stays empty, so it splits no state; SpecTrace's
-\* TraceInit records the initial pending units in it instead.
+\* TraceInit records in it instead the initial pending units and the
+\* constants a test of the engine sets up: the cost profile, the mode, the
+\* period, the number of sources, each slot's owner, each app's weight and
+\* cap, and the service cap.
 Init == InitState /\ arg = <<>>
+
+RECURSIVE NumStr(_, _, _)
+NumStr(f, i, n) ==
+    IF i > n THEN ""
+    ELSE ToString(f[i]) \o (IF i < n THEN "," ELSE "") \o NumStr(f, i + 1, n)
+TraceConfig ==
+    [pend |-> PendStr(pend, 1), q |-> Q, poll |-> POLL, maxstep |-> MAXSTEP,
+     step |-> IF StepMode THEN 1 ELSE 0, period |-> PERIOD, sources |-> NS,
+     owner |-> NumStr(Owner, 1, NP), weight |-> NumStr(Weight, 1, NA),
+     cap |-> NumStr(Cap, 1, NA), svccap |-> SvcCap]
 
 \* Every step records the action properties it violates.
 Checked(A) == A /\ bad' = bad \cup {n \in StepProps : ~StepOK(n)}
@@ -1285,7 +1298,7 @@ Spec == Init /\ [][Next]_vars /\ WF_vars(Checked(Engine) /\ UNCHANGED arg)
 \* them.  A trace row checks SpecTrace without a VIEW, so that the
 \* counterexample TLC prints carries `arg` as the step set it.
 Traced(A) == Checked(A) /\ arg' = TraceArg
-TraceInit == InitState /\ arg = [pend |-> PendStr(pend, 1)]
+TraceInit == InitState /\ arg = TraceConfig
 SpecTrace == TraceInit /\ [][Traced(Engine \/ Env)]_vars
                        /\ WF_vars(Traced(Engine))
 

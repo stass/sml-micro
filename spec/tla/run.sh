@@ -22,13 +22,14 @@
 #
 # Usage:
 #   ./run.sh                 # check every model
-#   ./run.sh RunnerSmoke     # check only models whose name matches the filter
+#   ./run.sh RunnerSmoke     # check only rows whose module or config file name
+#                            # contains a filter; several filters select any
 #   SPEC_DEEP=1 ./run.sh     # also the rows marked `deep' (make spec-deep)
 #
 set -u
 
 JAR="${TLA_TOOLS_JAR:-/Applications/TLA+ Toolbox.app/Contents/Eclipse/tla2tools.jar}"
-FILTER="${1:-}"
+FILTERS="$(printf '%s\n' "$@")"  # one per line: grep -F matches any
 
 # HOW THE MACHINE IS SPENT.  Every check is an independent TLC run -- its own
 # process, its own metadir, its own log -- so the cores can go across checks or
@@ -354,7 +355,8 @@ printf '%s\n' "$CHECKS" | while read -r module cfg expect kind when; do
         plain|pcal|scenario|fault|loop|owes) ;;
         *) printf '%s kind %s\n' "$cfg" "${kind:-}" >> "$WORK/bad_when"; continue ;;
     esac
-    if [ -n "$FILTER" ] && ! printf '%s' "$module" | grep -qF "$FILTER"; then
+    if [ -n "$FILTERS" ] &&
+        ! printf '%s\n%s\n' "$module" "$cfg" | grep -qF "$FILTERS"; then
         continue
     fi
     printf '%s\t%s\t%s\t%s\n' "$module" "$cfg" "$expect" "${kind:-plain}"
