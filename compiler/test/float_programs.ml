@@ -91,11 +91,13 @@ let rounding = function
   | letter -> failwith (Printf.sprintf "float_vectors.txt: no rounding %c" letter)
 
 (* The mnemonics whose operation the Basis does not name (tracker
-   float_square_root_name, float_conversion_names). *)
+   float_square_root_name, float_conversion_names, and rounding to an
+   integral value: float_integral_and_copy_sign). *)
 let left_out mnemonic =
   List.mem mnemonic [ "FSQRT"; "FSQRT64"; "UL2F"; "UL2D" ]
   || String.starts_with ~prefix:"F2L" mnemonic
   || String.starts_with ~prefix:"D2L" mnemonic
+  || String.starts_with ~prefix:"FRI" mnemonic
 
 let isa_vector line =
   let fail () = failwith ("float_vectors.txt: not a vector: " ^ line) in
