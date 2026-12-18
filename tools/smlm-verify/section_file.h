@@ -6,8 +6,9 @@
 
 /*
  * The host tools' one reader of the files they judge or run: the image
- * that smlm-verify judges, and the function table and code section that
- * the differential test runner (runtime/test/differential_runner.c) runs.
+ * that smlm-verify judges, and the function table, code section and shape
+ * section that the differential test runner
+ * (runtime/test/differential_runner.c) runs.
  * A file is untrusted input: it is read once, under a cap, into memory the
  * caller then owns, and nothing of its bytes is ever printed.  A path is the
  * user's text and reaches a stream only through put_untrusted(), the tools'

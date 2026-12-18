@@ -196,6 +196,7 @@ let program search ~path text =
   caught (fun () -> compiled search ~path text)
 
 let sections t = t.sections
+let shapes t = t.shapes
 
 let image t = caught (fun () -> Container.write t.sections t.shapes)
 

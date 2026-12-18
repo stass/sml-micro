@@ -98,7 +98,7 @@ M0 in progress (repo + skeletons). Today:
   subnormals; w/ Basis, each <= 12 result words = a call's limit, else
   refused): evaluator (`Eval.program ~entry:"main"`: `main ()` at run time,
   `~basis:[]`; written: `Basis.declarations ()`) vs
-  `Driver.program`, both `Emit.switch_search`es (chain run only where its code differs) -> runner `FUNCTIONS CODE 0` (main = function 0).
+  `Driver.program`, both `Emit.switch_search`es (chain run only where its code differs) -> runner `FUNCTIONS CODE SHAPES 0` (main = function 0; SHAPES empty when none).
   Words decoded by main's result type via a `Layout` the harness builds
   from the generator's datatypes (never lowering's constants); floats
   as bit patterns (`real` low word first), compared bit for bit;

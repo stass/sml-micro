@@ -1,4 +1,5 @@
 item(id: :differential_runner_objects, title: "The differential runner has no shape section and no object memory, so no compiled object reaches the evaluator's comparison", severity: :high) {
+  closed(as: :done, note: "Option (a), decided by the coordinator after both consultants converged (records:reviews/2026-12-18-gpt-6.3-astra-differential-runner-objects.md, 2026-12-18-opus-max-differential-runner-objects.md): the runner takes a fixed argv FUNCTIONS CODE SHAPES ENTRY, SHAPES always given, passes the shape section to admission and makes a fresh fixed-size object memory at every start; output unchanged. The boundary and allow-list are on differential_runner_stopgap; plan M4.8a and M4.8b rows updated. Every run now makes and binds an object memory, so a broken layout or binding fails every program; the first programs that allocate through it, and so the first test of the shape section's path to admission, are M5.3c3's (construct_and_tag_slots).").
   tag(name: :tooling).
   tag(name: :stopgap).
   body(text: """
@@ -28,5 +29,4 @@ item(id: :differential_runner_objects, title: "The differential runner has no sh
     interpreter the runner already drives, not images, processes, grants or output, which
     are what the boundary keeps out.
     """).
-  asks(question: "May the differential runner stopgap grow by objects only (an optional SHAPES argument passed to admission and a fixed-size object memory per start), so M5.3c3 to M5.3c5 get differential tests before M4.8b? Options and costs in the body; recommended: yes.").
 }

@@ -447,15 +447,18 @@ let fail fmt = Printf.ksprintf (fun s -> raise (Failed s)) fmt
 
 type runner = { path : string; work_dir : string }
 
-let run_vm runner (sections : Code_sections.t) =
-  let functions = Filename.concat runner.work_dir "program.functions" in
-  let code = Filename.concat runner.work_dir "program.code" in
-  Out_channel.with_open_bin functions (fun out ->
-      Out_channel.output_string out sections.function_table);
-  Out_channel.with_open_bin code (fun out ->
-      Out_channel.output_string out sections.code_section);
+let run_vm runner compiled =
+  let sections = Driver.sections compiled in
+  let written name bytes =
+    let path = Filename.concat runner.work_dir name in
+    Out_channel.with_open_bin path (fun out -> Out_channel.output_string out bytes);
+    path
+  in
+  let functions = written "program.functions" sections.function_table in
+  let code = written "program.code" sections.code_section in
+  let shapes = written "program.shapes" (Driver.shapes compiled :> string) in
   match
-    Spawn.run ~program:runner.path ~arguments:[ functions; code; "0" ]
+    Spawn.run ~program:runner.path ~arguments:[ functions; code; shapes; "0" ]
       ~environment:[] ~output_limit:65_536 ~seconds:120.
   with
   | Error reason -> fail "the runner cannot start: %s" reason
@@ -540,15 +543,13 @@ let check runner ~basis ty text =
       No_verdict ("not compiled: " ^ String.concat "; " why)
   | Oracle_no_verdict why, Ok _ -> No_verdict why
   | Answer answer, Ok compiled ->
-      let searched = Driver.sections compiled in
-      let verdict = compare_answers (layouts_of ty) ty answer (run_vm runner searched) in
+      let verdict = compare_answers (layouts_of ty) ty answer (run_vm runner compiled) in
       (* The search's off switch: the same program with every switch a
          chain, run again where its code differs. *)
       (match Driver.program Compare_chain ~path:"generated.sml" text with
       | Error _ -> fail "the switch chain refused a program the search compiled"
       | Ok chained ->
-          let chained = Driver.sections chained in
-          if chained <> searched then begin
+          if Driver.sections chained <> Driver.sections compiled then begin
             incr chain_runs;
             match compare_answers (layouts_of ty) ty answer (run_vm runner chained) with
             | Agreed _ | No_verdict _ -> ()
@@ -930,7 +931,7 @@ let float_program_failures runner ~basis (program : Float_programs.program) =
     | Error (Internal why) -> [ "internal error of the compiler: " ^ why ]
     | Error (Refused why) -> [ "the build refuses: " ^ String.concat "; " why ]
     | Ok compiled -> (
-        match run_vm runner (Driver.sections compiled) with
+        match run_vm runner compiled with
         | Returned words -> (
             match decode_result (layouts_of program.ty) program.ty words with
             | Ok got ->
@@ -963,7 +964,7 @@ let faulting_failures runner (vector : Float_programs.vector) =
   let vm =
     match Driver.program Search_tree ~path:"float.sml" in_main with
     | Ok compiled -> (
-        match run_vm runner (Driver.sections compiled) with
+        match run_vm runner compiled with
         | Faulted fault when overflow fault -> []
         | Returned _ | Faulted _ | Vm_no_verdict _ | (exception Failed _) -> [ "the VM does not fault with Overflow" ])
     | Error _ -> [ "the build refuses the program that faults in main" ]
@@ -1086,12 +1087,12 @@ let float_programs_hold runner ~seeded_nan ~vectors_file =
 (* The runner's seeded build makes one mode spend one more fuel: on a
    program that ends, it must report modes that disagree. *)
 let seeded_runner_bites seeded =
-  let sections =
+  let compiled =
     match Driver.program Search_tree ~path:"seeded.sml" "fun main () = 1 + 2\n" with
-    | Ok compiled -> Driver.sections compiled
+    | Ok compiled -> compiled
     | Error _ -> failwith "the seeded runner's program does not compile"
   in
-  match run_vm seeded sections with
+  match run_vm seeded compiled with
   | _ -> false
   | exception Failed why ->
       String.starts_with ~prefix:"the VM's modes disagree" why

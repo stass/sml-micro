@@ -40,6 +40,10 @@ val program :
 (** [sections t] is the function table and the code section of [t]. *)
 val sections : t -> Code_sections.t
 
+(** [shapes t] is the shape section of [t]: the shapes of the objects its
+    code creates and reads, empty when it names none. *)
+val shapes : t -> Shape_section.t
+
 (** [image t] is the image of [t]: its sections in their container
     (Container.write), the bytes [smlmc build] writes. *)
 val image : t -> (string, refusal) result

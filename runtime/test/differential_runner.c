@@ -6,26 +6,31 @@
 
 /*
  * The differential test runner: the VM side of the compiler's differential
- * test (plan M4.8a, design section 18 "Differential testing") until smlm
- * exists.  It is a stopgap of the host test build (tracker
- * differential_runner_stopgap), never installed or staged beside the
- * tools, and it never grows: a test that needs more than it does waits for
- * smlm (M4.8b).
+ * test until smlm exists.  It is a stopgap of the host test build, never
+ * installed or staged beside the tools.  It drives one process in
+ * isolation and grows only by that process's own inputs: it calls
+ * smlm_admit, smlm_objects_init, smlm_process_start and the interpreter in
+ * its test modes, and nothing that crosses a process boundary (output, a
+ * second process, mailboxes, timers, grants, the loader, images) until
+ * smlm takes its place.
  *
- *	differential_runner FUNCTIONS CODE ENTRY
+ *	differential_runner FUNCTIONS CODE SHAPES ENTRY
  *
- * FUNCTIONS and CODE are files holding a function table and a code
- * section, as smlmc build writes them, read by the tools' one reader of
- * section files (section_file.h); ENTRY is the decimal ID of the function
- * to start.  The code is admitted in the app role, and one process starts
- * at ENTRY with STACK_WORDS words of stack, SCRATCH_BYTES of scratch and
- * no test object.  It runs in every mode of support.h (each dispatch
- * strategy, block fuel charging off and on) under every schedule of
- * quanta below, each from a fresh start; a YIELD is resumed by the next
- * call.  Every run must end the same way, with the same returned words or
- * fault, after the same fuel: the VM is checked against itself.  What the
- * words mean is the harness's question; this program knows no type and no
- * value.
+ * FUNCTIONS, CODE and SHAPES are files holding a function table, a code
+ * section and a shape section, as smlmc build writes them (SHAPES is empty
+ * when the program has no shape), read by the tools' one reader of section
+ * files; ENTRY is the decimal ID of the function to start.  The code is
+ * admitted with its shapes in the app role, and one process starts at
+ * ENTRY with STACK_WORDS words of stack, SCRATCH_BYTES of scratch, no test
+ * object and a fresh object memory of HEAP_WORDS heap words, made for the
+ * admitted code at every start.  It runs in every test mode of the
+ * interpreter (each dispatch strategy, block fuel charging off and
+ * on) under every schedule of quanta below, each from a fresh start; a
+ * YIELD is resumed by the next call.  Every run must end the same way,
+ * with the same returned words or fault, after the same fuel: the VM is
+ * checked against itself.  What the words mean is the harness's question;
+ * this program knows no type and no value, and never reads an object: a
+ * returned reference is a word like any other.
  *
  * It prints one line on standard output, and the exit status says which:
  *
@@ -79,10 +84,42 @@ enum {
 /*
  * The fixed process: a stack of 64 KiB, far above the frames of the
  * generator's programs, whose recursion is bounded by a fuel argument of
- * at most 3; and scratch that no instruction allocates from yet.
+ * at most 3; and a scratch of 4 KiB, the object memory's, where region
+ * allocations go (a run that passes it faults RegionLimit, a resource
+ * fault the harness counts as no verdict).
  */
 #define	STACK_WORDS	16384u
 #define	SCRATCH_BYTES	4096u
+
+/*
+ * The object memory of the process: a heap of 4 MiB, far above what the
+ * generator's programs allocate (nothing collects it; a run that fills it
+ * faults HeapLimit, a resource fault the harness counts as no verdict),
+ * and the scratch of SCRATCH_BYTES.  The block starts with the null word,
+ * then the heap, the scratch and the start map of each, one bit per word
+ * of its space; the assertion below keeps every size a whole number of
+ * words.
+ */
+#define	HEAP_WORDS	(UINT32_C(1) << 20)
+#define	SCRATCH_WORDS	((uint32_t)(SCRATCH_BYTES / sizeof(uint32_t)))
+#define	HEAP_AT		UINT32_C(1)
+#define	SCRATCH_AT	(HEAP_AT + HEAP_WORDS)
+#define	HEAP_MAP_AT	(SCRATCH_AT + SCRATCH_WORDS)
+#define	SCRATCH_MAP_AT	(HEAP_MAP_AT + HEAP_WORDS / 32)
+#define	BLOCK_WORDS	(SCRATCH_MAP_AT + SCRATCH_WORDS / 32)
+
+static const smlm_block_layout_t block_layout = {
+	.heap_at = HEAP_AT,
+	.heap_words = HEAP_WORDS,
+	.heap_map_at = HEAP_MAP_AT,
+	.scratch_at = SCRATCH_AT,
+	.scratch_words = SCRATCH_WORDS,
+	.scratch_map_at = SCRATCH_MAP_AT,
+};
+
+static_assert(HEAP_WORDS % 32 == 0 && SCRATCH_WORDS % 32 == 0 &&
+    SCRATCH_BYTES % sizeof(uint32_t) == 0,
+    "each space and start map is a whole number of words");
 
 /*
  * The most fuel one run may spend: far above the generator's common
@@ -139,33 +176,44 @@ typedef struct end {
 	uint64_t		 fuel;
 } end_t;
 
-/* The admitted code and its process, in one mode. */
+/* The three section files of the program. */
+typedef struct program {
+	section_file_t	table;
+	section_file_t	code;
+	section_file_t	shapes;
+} program_t;
+
+/*
+ * The admitted code and its process, in one mode: the stack and the block
+ * of its object memory, lent once per mode; each start clears the stack
+ * and makes a fresh, empty object memory in the block.
+ */
 typedef struct lent {
 	smlm_code_storage_t	 code_storage;
 	const smlm_code_t	*code;
 	smlm_advance_t		*advances;
 	uint32_t		*stack;
+	uint32_t		*block;
 	smlm_mode_t		 mode;
 } lent_t;
 
-static bool		 admit(const section_file_t *table,
-			    const section_file_t *code, smlm_mode_t mode,
+static bool		 admit(const program_t *program, smlm_mode_t mode,
 			    lent_t *lent);
 static const char	*class_rule_name(smlm_isa_class_rule_t rule);
 static const char	*fault_name(smlm_isa_fault_t fault);
 static const char	*form_rule_name(smlm_image_form_rule_t rule);
+static const char	*shape_rule_name(smlm_image_shape_rule_t rule);
 static uint32_t		 next_derived(derived_t *derived);
 static const char	*reason_name(smlm_isa_reason_t reason);
-static uint32_t		 input_hash(const section_file_t *table,
-			    const section_file_t *code, uint32_t entry);
+static uint32_t		 input_hash(const program_t *program,
+			    uint32_t entry);
 static void		 print_end(const char *prefix, const end_t *end,
 			    const uint32_t *words);
 static int		 run(const lent_t *lent, smlm_function_id_t entry,
 			    size_t schedule, uint32_t hash, end_t *end);
 static bool		 same_end(const end_t *a, const uint32_t *words_a,
 			    const end_t *b, const uint32_t *words_b);
-static int		 runner(const section_file_t *table,
-			    const section_file_t *code, uint32_t entry);
+static int		 runner(const program_t *program, uint32_t entry);
 static void		 usage(void);
 
 #define	NAME_CASE(enumerator, name)	case enumerator: return (#name);
@@ -189,6 +237,15 @@ form_rule_name(smlm_image_form_rule_t rule)
 }
 
 static const char *
+shape_rule_name(smlm_image_shape_rule_t rule)
+{
+	switch (rule) {
+	SMLM_IMAGE_SHAPE_RULE_LIST(NAME_CASE)
+	}
+	return ("unknown_shape_rule");
+}
+
+static const char *
 reason_name(smlm_isa_reason_t reason)
 {
 	switch (reason) {
@@ -209,21 +266,24 @@ class_rule_name(smlm_isa_class_rule_t rule)
 static void
 usage(void)
 {
-	fputs("usage: " TOOL " FUNCTIONS CODE ENTRY\n", stderr);
+	fputs("usage: " TOOL " FUNCTIONS CODE SHAPES ENTRY\n", stderr);
 }
 
-/* FNV-1a over the two sections and the entry: the derived schedule's seed. */
+/*
+ * FNV-1a over the three sections and the entry: the derived schedule's
+ * seed.
+ */
 static uint32_t
-input_hash(const section_file_t *table, const section_file_t *code,
-    uint32_t entry)
+input_hash(const program_t *program, uint32_t entry)
 {
+	const section_file_t *files[] = { &program->table, &program->code,
+	    &program->shapes };
 	uint32_t h = UINT32_C(2166136261);
-	size_t i;
+	size_t f, i;
 
-	for (i = 0; i < table->size; i++)
-		h = (h ^ table->bytes[i]) * UINT32_C(16777619);
-	for (i = 0; i < code->size; i++)
-		h = (h ^ code->bytes[i]) * UINT32_C(16777619);
+	for (f = 0; f < sizeof(files) / sizeof(files[0]); f++)
+		for (i = 0; i < files[f]->size; i++)
+			h = (h ^ files[f]->bytes[i]) * UINT32_C(16777619);
 	for (i = 0; i < 4; i++)
 		h = (h ^ ((entry >> (8 * i)) & 0xFF)) * UINT32_C(16777619);
 	return (h);
@@ -249,18 +309,20 @@ next_derived(derived_t *derived)
 
 /*
  * Admits the sections in the app role, with advances when the mode has
- * block charging, and lends a stack; returns false, with the refusal
- * printed, when admission refuses the code.  Exits on no memory.
+ * block charging, and lends a stack and the block of an object memory;
+ * returns false, with the refusal printed, when admission refuses the
+ * code.  Exits on no memory.
  */
 static bool
-admit(const section_file_t *table, const section_file_t *code,
-    smlm_mode_t mode, lent_t *lent)
+admit(const program_t *program, smlm_mode_t mode, lent_t *lent)
 {
 	smlm_sections_t sections = {
-		.table = table->bytes,
-		.code = code->bytes,
-		.table_bytes = table->size,
-		.code_bytes = code->size,
+		.table = program->table.bytes,
+		.code = program->code.bytes,
+		.shapes = program->shapes.bytes,
+		.table_bytes = program->table.size,
+		.code_bytes = program->code.size,
+		.shapes_bytes = program->shapes.size,
 	};
 	smlm_refusal_t refusal;
 	smlm_admission_outcome_t outcome;
@@ -268,14 +330,15 @@ admit(const section_file_t *table, const section_file_t *code,
 	void *scratch;
 
 	lent->mode = mode;
-	scratch_bytes = smlm_admission_scratch_bytes(code->size);
-	count = smlm_admission_advance_count(code->size);
+	scratch_bytes = smlm_admission_scratch_bytes(program->code.size);
+	count = smlm_admission_advance_count(program->code.size);
 	/* malloc(0) may return NULL; one more costs nothing. */
 	scratch = malloc(scratch_bytes + 1);
 	lent->advances = mode.block_charging ?
 	    calloc(count + 1, sizeof(*lent->advances)) : NULL;
 	lent->stack = calloc(STACK_WORDS, sizeof(*lent->stack));
-	if (scratch == NULL || lent->stack == NULL ||
+	lent->block = calloc(BLOCK_WORDS, sizeof(*lent->block));
+	if (scratch == NULL || lent->stack == NULL || lent->block == NULL ||
 	    (mode.block_charging && lent->advances == NULL)) {
 		fputs(TOOL ": out of memory\n", stderr);
 		exit(STATUS_USAGE);
@@ -295,6 +358,13 @@ admit(const section_file_t *table, const section_file_t *code,
 	if (refusal.kind == SMLM_REFUSAL_FORM)
 		printf("refused at admission: %s\n",
 		    form_rule_name(refusal.form.rule));
+	else if (refusal.kind == SMLM_REFUSAL_SHAPE && refusal.shape.names_shape)
+		printf("refused at admission: %s, shape %lu\n",
+		    shape_rule_name(refusal.shape.rule),
+		    (unsigned long)refusal.shape.shape.raw);
+	else if (refusal.kind == SMLM_REFUSAL_SHAPE)
+		printf("refused at admission: %s\n",
+		    shape_rule_name(refusal.shape.rule));
 	else
 		printf("refused at admission: %s, function %lu, pc %lu\n",
 		    reason_name(refusal.instruction.rule),
@@ -321,6 +391,8 @@ run(const lent_t *lent, smlm_function_id_t entry, size_t schedule,
 		.stack_words = smlm_words(STACK_WORDS),
 		.scratch_bytes = SCRATCH_BYTES,
 	};
+	const smlm_constants_t no_constants = { .words = 0 };
+	smlm_objects_storage_t objects_storage;
 	smlm_process_storage_t storage;
 	smlm_process_t *process;
 	smlm_start_outcome_t started;
@@ -331,7 +403,20 @@ run(const lent_t *lent, smlm_function_id_t entry, size_t schedule,
 	uint64_t spent;
 	uint32_t quantum, needed;
 
+	/* An object memory binds to one start: a fresh one for each. */
+	if (!smlm_objects_init(&objects_storage, lent->block, BLOCK_WORDS,
+	    &block_layout, lent->code, &no_constants, &request.objects)) {
+		fputs(TOOL ": the object memory's layout was refused\n",
+		    stderr);
+		exit(STATUS_USAGE);
+	}
 	started = smlm_process_start(&request, &storage, &process);
+	if (!started.started && started.objects_of_other_code) {
+		/* Both name lent->code: a runner bug. */
+		fputs(TOOL ": the start took the object memory for other "
+		    "code\n", stderr);
+		exit(STATUS_USAGE);
+	}
 	if (!started.started) {
 		printf("refused at start: %s\n",
 		    class_rule_name(started.refused));
@@ -422,8 +507,7 @@ print_end(const char *prefix, const end_t *end, const uint32_t *words)
  * first; returns the exit status, its line printed.
  */
 static int
-runner(const section_file_t *table, const section_file_t *code,
-    uint32_t entry)
+runner(const program_t *program, uint32_t entry)
 {
 	lent_t lent;
 	end_t first = { .ending = ENDING_CAPPED }, end;
@@ -432,7 +516,7 @@ runner(const section_file_t *table, const section_file_t *code,
 	bool capped;
 	int status;
 
-	hash = input_hash(table, code, entry);
+	hash = input_hash(program, entry);
 	first_words = calloc(STACK_WORDS, sizeof(*first_words));
 	if (first_words == NULL) {
 		fputs(TOOL ": out of memory\n", stderr);
@@ -441,7 +525,7 @@ runner(const section_file_t *table, const section_file_t *code,
 	capped = false;
 	status = STATUS_ENDED;
 	for (m = 0; m < SMLM_MODES && status == STATUS_ENDED; m++) {
-		if (!admit(table, code, smlm_mode_number(m), &lent))
+		if (!admit(program, smlm_mode_number(m), &lent))
 			status = STATUS_REFUSED;
 		for (s = 0; s < SCHEDULES && status == STATUS_ENDED; s++) {
 			status = run(&lent, smlm_function_id(entry), s, hash,
@@ -484,6 +568,7 @@ runner(const section_file_t *table, const section_file_t *code,
 		}
 		free(lent.advances);
 		free(lent.stack);
+		free(lent.block);
 	}
 	if (status == STATUS_ENDED && capped) {
 		puts("no verdict: fuel cap");
@@ -499,36 +584,47 @@ runner(const section_file_t *table, const section_file_t *code,
 int
 main(int argc, char *argv[])
 {
-	section_file_t table = { .bytes = NULL }, code = { .bytes = NULL };
-	size_t table_cap, code_cap;
+	program_t program = { .table = { .bytes = NULL },
+	    .code = { .bytes = NULL }, .shapes = { .bytes = NULL } };
+	size_t table_cap, code_cap, shapes_cap;
 	unsigned long entry;
 	char *rest;
 	int status;
 
-	if (argc != 4) {
+	if (argc != 5) {
 		usage();
 		return (STATUS_USAGE);
 	}
 	errno = 0;
-	entry = strtoul(argv[3], &rest, 10);
-	if (argv[3][0] < '0' || argv[3][0] > '9' || *rest != '\0' ||
+	entry = strtoul(argv[4], &rest, 10);
+	if (argv[4][0] < '0' || argv[4][0] > '9' || *rest != '\0' ||
 	    errno != 0 || entry > UINT32_MAX) {
 		fputs(TOOL ": ENTRY is no function ID: ", stderr);
-		put_untrusted(stderr, (untrusted_text_t){ argv[3] });
+		put_untrusted(stderr, (untrusted_text_t){ argv[4] });
 		fputc('\n', stderr);
 		usage();
 		return (STATUS_USAGE);
 	}
-	if (!section_caps(TOOL, &table_cap, &code_cap))
+	/*
+	 * The shapes' cap is the image's: one byte past a whole number of
+	 * words, so a longer file, read as its first cap bytes, is no whole
+	 * number of words and admission refuses it by its own rule.
+	 */
+	if (!section_caps(TOOL, &table_cap, &code_cap) ||
+	    !image_cap(TOOL, &shapes_cap))
 		return (STATUS_USAGE);
 
 	status = STATUS_USAGE;
 	if (section_read(TOOL, (untrusted_text_t){ argv[1] }, table_cap,
-	    &table) &&
-	    section_read(TOOL, (untrusted_text_t){ argv[2] }, code_cap, &code))
-		status = runner(&table, &code, (uint32_t)entry);
-	free(table.bytes);
-	free(code.bytes);
+	    &program.table) &&
+	    section_read(TOOL, (untrusted_text_t){ argv[2] }, code_cap,
+	    &program.code) &&
+	    section_read(TOOL, (untrusted_text_t){ argv[3] }, shapes_cap,
+	    &program.shapes))
+		status = runner(&program, (uint32_t)entry);
+	free(program.table.bytes);
+	free(program.code.bytes);
+	free(program.shapes.bytes);
 
 	/* A line that did not reach its stream is no verdict. */
 	if (fflush(stdout) != 0 || ferror(stdout)) {
