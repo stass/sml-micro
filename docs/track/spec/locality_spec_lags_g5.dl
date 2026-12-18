@@ -23,9 +23,13 @@ item(id: :locality_spec_lags_g5, title: "spec/locality lags the G5 fact contract
     (native_region_reading_optional); known calls are read after top-level aliases are written
     back; the combinator rule is on the fully expanded body; the accumulation condition (an
     iteration's allocations dead at the next) replaces the plain recursive-cycle warning; a mark
-    is compared where the type borrows by the one predicate; region type formation. The
-    recursive-capture facts and reject_recursive_region_closure_returns_itself wait on the
-    owner's answer (g5_locality). Both reviewers: the plan's G5 row keeps this alignment inside
-    the gate.
+    is compared where the type borrows by the one predicate; region type formation. Both
+    reviewers: the plan's G5 row keeps this alignment inside the gate.
+    The recursive cases follow the owner's answer of 17 December 2026
+    (recursive_region_closure_lifting, option a): remove the synthetic self and sibling capture
+    edges of recursive closures from the facts, and replace
+    reject_recursive_region_closure_returns_itself and any other recursive placed-closure case by
+    a val rec group lowered as a fun group with a separate placed closure over it; an at on a val
+    rec is refused by the type checker, before any fact is printed.
     """).
 }

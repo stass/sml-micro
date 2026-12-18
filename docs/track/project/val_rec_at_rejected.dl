@@ -1,0 +1,11 @@
+item(id: :val_rec_at_rejected, title: "at on the right-hand side of a val rec needs its diagnostic and negative test", severity: :low) {
+  body(text: """
+    Design sections 4 (Fixed operators and the core forms left out) and 5 (What the rules are
+    checked on): the right-hand side of a val rec is a fn expression, and an at placing it in a
+    region is refused, because the lifted group builds nothing for it to place. M5.4 (closure
+    conversion) or the typing of at in M6.2, whichever reads val rec first, lands the negative
+    test: val rec walk = (fn () => Walker walk) at r refused with a diagnostic that names the
+    replacement, fun walk () = ... followed by val w = (fn () => walk ()) at r, and that
+    rewritten program accepted. The plan does not name the test.
+    """).
+}

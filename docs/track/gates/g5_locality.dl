@@ -2,7 +2,6 @@ item(id: :g5_locality, title: "G5: locality, its fact contract and a soundness a
   serves(criterion: "gates before M5").
   tag(name: :gate).
   needs(on: :recursive_region_closure_lifting).
-  asks(question: "G5, confirm two regroupings of answered rules: answer (4)'s region identity, extent and frame replacement are checked as one region stack inside the SSA checker of section 8, none dropped; answer (3) iii's data means a type that does not borrow by the one predicate of section 5.").
   body(text: """
     Gate G5, before closure conversion (M5.4). A hole here is a dangling reference. Settles the
     intermediate language that flow facts come from, the check that emitted facts are complete,
@@ -120,5 +119,14 @@ item(id: :g5_locality, title: "G5: locality, its fact contract and a soundness a
     arity-raising wrapper case, Option.bind and Result.bind under @noheap with the expansion
     seeded shallow, and the top-level alias case; with M6.2 the negative test of region type
     formation; with the memory report the accumulation cases.
+    The owner answered on 17 December 2026 (design section 20, Decisions recorded): (a) option a,
+    a val rec takes a fn expression, an at on it is refused, lifting is the one recursion model
+    and the self and sibling capture edges are removed (sections 4 and 5;
+    recursive_region_closure_lifting closed; negative test val_rec_at_rejected); (b) marking
+    asserts Older in test and stress builds, and in release builds unless the marking cost
+    measured at board checkpoint B1 rules it out (sections 5 and 6; the idea
+    older_assertion_in_release on region_exit_check_in_test_vm); (d) both regroupings confirmed.
+    (c) stays on combinator_list_enumeration, after 0.1. Remains before the gate closes: aligning
+    spec/locality (locality_spec_lags_g5, the recursive cases included), then close.
     """).
 }

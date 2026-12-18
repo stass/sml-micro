@@ -1,6 +1,6 @@
 item(id: :recursive_region_closure_lifting, title: "A recursive closure placed in a region against lifting of val rec", severity: :high) {
   tag(name: :question).
-  asks(question: "A recursive closure placed in a region, val rec walk = (fn () => Walker walk) at r: (a) restrict val rec to a bare fn and drop self and sibling captures from provenance (Astra; adds a rejection; the design writer's recommendation), or (b) keep recursive placed closures as rule 2 of section 5 states them (Opus found them sound)?").
+  closed(as: :done, note: "The owner chose (a) on 17 December 2026 (design section 20, Decisions recorded): val rec takes a fn expression, an at on it is refused, lifting is the one recursion model and the self and sibling capture edges are removed; sections 4 and 5 state it. The negative test is val_rec_at_rejected; removing the edges and the recursive placed-closure cases from spec/locality is locality_spec_lags_g5.").
   body(text: """
     records:reviews/2026-12-17-gpt-6.3-astra-g5-simplicity.md@d2fd5aa finding 2 (high, blocks
     M5.4): section 5 carries two models of recursion. Every val rec group is lifted as a fun
