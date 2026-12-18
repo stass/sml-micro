@@ -1,0 +1,13 @@
+item(id: :regular_check_readability, title: "Regular and its caller: lookups the walk could carry", severity: :low) {
+  body(text: """
+    From the review of the regularity-check fixes. Infer.constructor_site finds a
+    constructor's binding by name, correct only because check_constructor_names runs first;
+    datatype_constructors already pairs each Constructor.t with its Ast binding, so keeping
+    that pairing (or the span) removes the lookup. In Regular.constructor_passes,
+    `parameter_of` looks a node up with List.assoc_opt and an internal-error branch: held sets
+    carrying (node, parameter) pairs, or an array built once, remove both; `node_of` could
+    match the scheme's quantified variables directly; the fold helper `argument` shares its
+    name with its parameter; `pass_on` takes five positional arguments.
+    """).
+  tag(name: :simplify).
+}

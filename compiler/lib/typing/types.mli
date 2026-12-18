@@ -359,6 +359,7 @@ val describe : t list -> string list
 
 (** [describe_named named types] is [describe types], but writes each
     variable of [named] by the name beside it there (the names a
-    declaration gives its parameters, written with their quote); other
-    variables take the first names in order that none of those took. *)
+    declaration gives its parameters, written with their quote); each
+    other variable takes the next name in order, from the count of
+    [named], that no variable has taken. *)
 val describe_named : (string * t) list -> t list -> string list
