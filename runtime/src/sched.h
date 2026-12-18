@@ -196,15 +196,18 @@ struct smlm_sched_answer {
  * - DISPATCH, ROUND and IDLE: no turn in flight.
  * - PASS: a turn in flight whose worker is no longer ready.
  * - END: a turn in flight or over.
- * - ASK, HAND_OUT and GRANT: either, pricing or running the next unit,
- *   which is the mandatory queue's next tranche if it has work, else the
- *   pending unit of the turn's worker, else the first unit of the worker
- *   the dispatch would select, before any round starts or credit is lent.
+ * - POLL, ASK, HAND_OUT and GRANT: either; ASK, HAND_OUT and GRANT price
+ *   or run the next unit, which is the mandatory queue's next tranche if
+ *   it has work, else the pending unit of the turn's worker, else the
+ *   first unit of the worker the dispatch would select, before any round
+ *   starts or credit is lent.
  *
- * A pass of the loop ends the turn if it is over, or judges it (END, PASS)
- * once the mandatory queue has no work, and asks the costs it needs; then
- * it polls once; then it returns, or starts a round, dispatches and hands
- * out.  The hand-out's call ends the pass.
+ * A pass of the loop has the G2 model's three parts (spec/tla/Sched.tla:
+ * Settle, Poll, Select).  It ends the turn if it is over, or judges it
+ * once the mandatory queue has no work: END, PASS, or ASK of the turn's
+ * worker.  Then POLL, once.  Then it prices the unit it would run (ASK)
+ * and returns, or starts a round, dispatches and hands out.  The
+ * hand-out's call, or the end of a turn, ends the pass.
  */
 typedef enum smlm_sched_step_kind {
 	SMLM_SCHED_DISPATCH = 1,	/* lend an offer to a turn of worker */
@@ -215,6 +218,7 @@ typedef enum smlm_sched_step_kind {
 	SMLM_SCHED_GRANT,		/* return: fuel is the unit's cost */
 	SMLM_SCHED_END,			/* end the turn and settle the books */
 	SMLM_SCHED_PASS,		/* the turn's remainder to worker */
+	SMLM_SCHED_POLL,		/* read the stop flag: set, return */
 } smlm_sched_step_kind_t;
 
 struct smlm_sched_step {
@@ -237,7 +241,7 @@ struct smlm_sched_step {
  * makes the mandatory queue ready.  The scheduler relies
  * on these and does not check them: a worker that spends more breaks the
  * books, and one that answers a cost above the credit of every turn is
- * dispatched again and again with no poll.  observe reads the clock and
+ * dispatched again and again, a poll before each.  observe reads the clock and
  * returns its period, which never goes back; it wakes the workers the
  * reading makes ready.  poll reads the stop flag.  trace, if not NULL, is
  * told every step before it is applied.
@@ -287,8 +291,12 @@ bool		smlm_sched_wake(smlm_sched_t *s, uint32_t app, uint32_t slot);
 bool		smlm_sched_wake_source(smlm_sched_t *s, uint32_t source);
 void		smlm_sched_wake_mandatory(smlm_sched_t *s);
 
-/* The next step, from the state and what is left of the grant. */
-smlm_sched_step_t smlm_sched_next(const smlm_sched_t *s, uint32_t left);
+/*
+ * The next step, from the state, what is left of the grant and whether the
+ * pass has polled.
+ */
+smlm_sched_step_t smlm_sched_next(const smlm_sched_t *s, uint32_t left,
+    bool polled);
 
 /*
  * Runs on a grant until a step returns.  The entry observation comes

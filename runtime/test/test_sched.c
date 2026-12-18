@@ -110,7 +110,7 @@ typedef struct {
 	 * two askings of a cost, one end of a turn, one dispatch, one round,
 	 * one pass of a remainder.
 	 */
-	uint32_t		 since_hand_out[SMLM_SCHED_PASS + 1];
+	uint32_t		 since_hand_out[SMLM_SCHED_POLL + 1];
 	bool			 overworked;
 	/* The step is an ask whose dispatch starts a round. */
 	bool			 round_ahead;
@@ -869,6 +869,70 @@ test_stop_before_dispatch(smlm_unit_t *unit)
 	}
 }
 
+/* Counts the calls and the steps a return could follow. */
+typedef struct {
+	script_t	sc;
+	uint32_t	calls;
+	uint32_t	returns;	/* GRANT and IDLE steps */
+} counted_t;
+
+static smlm_sched_answer_t
+counted_call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
+{
+	counted_t *c = ctx;
+
+	c->calls++;
+	return (script_call(&c->sc, worker, quantum));
+}
+
+static uint64_t
+counted_observe(void *ctx)
+{
+	return (script_observe(&((counted_t *)ctx)->sc));
+}
+
+static bool
+counted_poll(void *ctx)
+{
+	return (script_poll(&((counted_t *)ctx)->sc));
+}
+
+static void
+counted_trace(void *ctx, const smlm_sched_t *s, smlm_sched_step_t step)
+{
+	(void)s;
+	if (step.kind == SMLM_SCHED_GRANT || step.kind == SMLM_SCHED_IDLE)
+		((counted_t *)ctx)->returns++;
+}
+
+/*
+ * A stop found where a GRANT or an IDLE return is due returns STOP, and the
+ * pass polls before it prices anything (the G2 model's Poll before Select):
+ * no call and no other return is decided first.
+ */
+static void
+test_stop_before_grant_or_idle(smlm_unit_t *unit)
+{
+	smlm_sched_result_t r;
+	counted_t c;
+	const smlm_sched_env_t env = { .ctx = &c, .call = counted_call,
+	    .observe = counted_observe, .poll = counted_poll,
+	    .trace = counted_trace };
+
+	for (int mode = 0; mode < 4; mode++) {
+		c = (counted_t){ 0 };
+		script_setup(&c.sc, (mode & 1) != 0, 0);
+		if (mode < 2)
+			smlm_sched_wake(&c.sc.sched, 0, 0);
+		c.sc.stop = true;
+		r = smlm_sched_run(&c.sc.sched, &env,
+		    smlm_fuel(SCRIPT_COST - 1));
+		SMLM_CHECK_EQ(unit, r.reason, SMLM_SCHED_RETURN_STOP);
+		SMLM_CHECK_EQ(unit, c.calls, 0);
+		SMLM_CHECK_EQ(unit, c.returns, 0);
+	}
+}
+
 /* What smlm_sched_init() and smlm_sched_wake() refuse. */
 static void
 test_refusals(smlm_unit_t *unit)
@@ -929,6 +993,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_grant_then_wakeup),
 	SMLM_UNIT_CASE(test_grant_then_period),
 	SMLM_UNIT_CASE(test_stop_before_dispatch),
+	SMLM_UNIT_CASE(test_stop_before_grant_or_idle),
 	SMLM_UNIT_CASE(test_refusals),
 };
 

@@ -19,4 +19,5 @@ item(id: :sched_poll_as_step, title: "The scheduler's once-per-pass poll is orde
     next ready worker) joins END and ASK before the poll, and the mandatory queue's
     HAND_OUT polls like any hand-out; the replay (M2.2c) settles it.
     """).
+  closed(as: :done, note: "smlm_sched_next() takes whether the pass has polled and returns a POLL step once per pass, after the turn is judged (END, PASS, the ASK of its worker) and before the candidate or the mandatory queue is priced; the loop only applies steps; test_stop_before_grant_or_idle.").
 }

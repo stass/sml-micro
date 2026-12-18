@@ -744,8 +744,9 @@ M0 in progress (repo + skeletons). Today:
   port, descriptors (stored = checked); queues + `smlm_start`/`load` unsupported
   (`engine_queue_rings`); other unoffered calls return
   `SMLM_ERR_UNSUPPORTED` or stay undefined; `sched.{h,c}` = M2.2a/M2.3
-  scheduler: pure `smlm_sched_next(s, left)` -> step (DISPATCH, ROUND,
-  IDLE, ASK, HAND_OUT, GRANT, END, PASS); `smlm_sched_run` = loop applying
+  scheduler: pure `smlm_sched_next(s, left, polled)` -> step (DISPATCH, ROUND,
+  IDLE, ASK, HAND_OUT, GRANT, END, PASS, POLL; pass = judge turn, POLL,
+  select, as G2 Settle/Poll/Select); `smlm_sched_run` = loop applying
   steps via `smlm_sched_env_t` (worker `call(smlm_sched_worker_t)`: kind
   SLOT (app, slot), SOURCE, MANDATORY; `observe` -> period; `poll`;
   optional `trace` told every step); workers made ready only by

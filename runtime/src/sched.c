@@ -521,8 +521,12 @@ running_step(const smlm_sched_t *s, uint32_t left)
 	return (turn_step(s, left));
 }
 
-smlm_sched_step_t
-smlm_sched_next(const smlm_sched_t *s, uint32_t left)
+/*
+ * What the pass does next, its poll aside: the turn judged, the mandatory
+ * queue's tranche, or the selection.
+ */
+static smlm_sched_step_t
+decide(const smlm_sched_t *s, uint32_t left)
 {
 	dispatch_t d;
 
@@ -558,6 +562,42 @@ smlm_sched_next(const smlm_sched_t *s, uint32_t left)
 		return ((smlm_sched_step_t){ .kind = SMLM_SCHED_ROUND });
 	return ((smlm_sched_step_t){ .kind = SMLM_SCHED_DISPATCH,
 	    .worker = d.worker });
+}
+
+/*
+ * Whether step judges the turn, which a pass does before its poll (the G2
+ * model's Settle): it ends the turn, passes its remainder, or asks the
+ * cost of its worker's pending unit.  Every other step follows the poll.
+ */
+static bool
+judges_turn(const smlm_sched_t *s, smlm_sched_step_t step)
+{
+	switch (step.kind) {
+	case SMLM_SCHED_END:
+	case SMLM_SCHED_PASS:
+		return (true);
+	case SMLM_SCHED_ASK:
+		return (s->phase != SMLM_SCHED_NONE &&
+		    step.worker.kind != SMLM_SCHED_MANDATORY);
+	case SMLM_SCHED_DISPATCH:
+	case SMLM_SCHED_ROUND:
+	case SMLM_SCHED_IDLE:
+	case SMLM_SCHED_HAND_OUT:
+	case SMLM_SCHED_GRANT:
+	case SMLM_SCHED_POLL:
+		break;
+	}
+	return (false);
+}
+
+smlm_sched_step_t
+smlm_sched_next(const smlm_sched_t *s, uint32_t left, bool polled)
+{
+	smlm_sched_step_t step = decide(s, left);
+
+	if (!polled && !judges_turn(s, step))
+		return ((smlm_sched_step_t){ .kind = SMLM_SCHED_POLL });
+	return (step);
 }
 
 /*
@@ -832,26 +872,17 @@ smlm_sched_run(smlm_sched_t *s, const smlm_sched_env_t *env,
 	/* A cost holds for the state it was asked in: a host call came. */
 	s->cost_known = false;
 	for (;;) {
-		step = smlm_sched_next(s, left);
+		step = smlm_sched_next(s, left, polled);
 		if (env->trace != NULL)
 			env->trace(env->ctx, s, step);
-		/*
-		 * A pass judges the turn (END, PASS) and asks the costs it
-		 * needs (ASK), which change nothing the selection reads, then
-		 * polls once before applying the selection's outcome: a stop
-		 * returns before a return, a round, a dispatch or a hand-out.
-		 * The call a hand-out makes ends the pass.
-		 */
-		if (!polled && step.kind != SMLM_SCHED_END &&
-		    step.kind != SMLM_SCHED_PASS &&
-		    step.kind != SMLM_SCHED_ASK) {
+		switch (step.kind) {
+		case SMLM_SCHED_POLL:
 			polled = true;
 			if (env->poll(env->ctx)) {
 				result.reason = SMLM_SCHED_RETURN_STOP;
 				break;
 			}
-		}
-		switch (step.kind) {
+			continue;
 		case SMLM_SCHED_IDLE:
 			result.reason = SMLM_SCHED_RETURN_IDLE;
 			break;
@@ -879,6 +910,7 @@ smlm_sched_run(smlm_sched_t *s, const smlm_sched_env_t *env,
 			if (s->unobserved)
 				observe(s, env);
 			apply_end(s);
+			polled = false;
 			continue;
 		}
 		break;

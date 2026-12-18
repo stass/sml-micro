@@ -110,7 +110,7 @@ typedef struct {
 	/* The checks every test holds (file comment). */
 	uint32_t		left;
 	bool			polled;
-	uint32_t		since[SMLM_SCHED_PASS + 1];
+	uint32_t		since[SMLM_SCHED_POLL + 1];
 	bool			overworked;
 	bool			bad_hand_out;
 	bool			overtaken;
