@@ -1,10 +1,13 @@
-item(id: :cbmc_on_gate_hosts, title: "CBMC is missing on the FreeBSD gate host and from the CI plan", severity: :medium) {
-  asks(question: "May CBMC 6.6.0 or later be installed from ports on the shared FreeBSD host p620, for make check-cbmc in its second-OS gate?").
+item(id: :cbmc_on_gate_hosts, title: "CBMC is missing from the CI plan", severity: :medium) {
   body(text: """
     make gate runs check-cbmc (plan M2.9), which refuses with a diagnostic when cbmc is not in
     PATH or is older than 6.6.0. The FreeBSD gate host has none installed, so its gate fails
     there until it is; installing a port on the shared host is the owner's call. The hosted CI
     machines of M2.10 need it too (Homebrew on macOS, a package or release binary on Linux).
     The four checks run at once and take about two minutes on the Mac.
+    The FreeBSD gate host has CBMC 6.11.0 from ports (devel/cbmc), installed with the owner's
+    standing permission for ports; it was built without the port's run-time dependencies cvc5 and
+    z3, optional SMT back ends make check-cbmc does not use, because cvc5 needs OpenJDK, which
+    does not build there. What remains is the CI hosts of M2.10.
     """).
 }
