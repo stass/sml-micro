@@ -18,11 +18,13 @@
 
    Bounds.  The walk spends the typing budget (Types.charge): a step for
    each visit, for each comparison of a part with another its table holds
-   under the same hash, for each comparison of a variable with its
+   in the same bucket, for each comparison of a variable with its
    datatype's parameters, and for each parameter the parts of a new part
    hold (which bounds the union of their sets and the passes a use adds).
    Past the budget, or deeper than [Types.max_depth] (the walk recurses on
-   the native stack), the check stops at that bound. *)
+   the native stack), the check stops at that bound.  Tarjan's algorithm
+   keeps its path on the heap, so a long chain of passes costs no native
+   stack. *)
 
 type growth = {
   constructor : Constructor.t;
@@ -146,8 +148,9 @@ let constructor_passes budget first_nodes seen own passes
      each it holds. *)
   let pass_on ~use ~argument target held passes =
     match Types.view argument with
-    | Variable variable ->
-        { source = node_of variable; target; grown = None } :: passes
+    | Variable _ ->
+        (* [held] is the one node of the parameter [argument] is. *)
+        { source = Int_set.min_elt held; target; grown = None } :: passes
     | Constructed _ | Function _ | Tuple _ | Record _ ->
         Int_set.fold
           (fun source passes ->
@@ -217,20 +220,16 @@ let components count (passes : pass list) =
   let visited = ref 0 in
   let found = ref 0 in
   let stack = ref [] in
-  let rec visit node =
+  (* [node] numbered and on the stack, with its successors to follow. *)
+  let start node =
     index.(node) <- !visited;
     low.(node) <- !visited;
     incr visited;
     stack := node :: !stack;
     on_stack.(node) <- true;
-    List.iter
-      (fun next ->
-        if index.(next) < 0 then (
-          visit next;
-          low.(node) <- Int.min low.(node) low.(next))
-        else if on_stack.(next) then
-          low.(node) <- Int.min low.(node) index.(next))
-      successors.(node);
+    (node, successors.(node))
+  in
+  let finish node =
     if low.(node) = index.(node) then (
       let rec pop () =
         match !stack with
@@ -244,8 +243,24 @@ let components count (passes : pass list) =
       pop ();
       incr found)
   in
+  (* The recursion of the algorithm, with its path of nodes (innermost
+     first, each with the successors it has still to follow) on the heap. *)
+  let rec follow = function
+    | [] -> ()
+    | (node, next :: rest) :: path ->
+        if index.(next) < 0 then follow (start next :: (node, rest) :: path)
+        else (
+          if on_stack.(next) then low.(node) <- Int.min low.(node) index.(next);
+          follow ((node, rest) :: path))
+    | (node, []) :: path ->
+        finish node;
+        (match path with
+        | (parent, _) :: _ -> low.(parent) <- Int.min low.(parent) low.(node)
+        | [] -> ());
+        follow path
+  in
   for node = 0 to count - 1 do
-    if index.(node) < 0 then visit node
+    if index.(node) < 0 then follow [ start node ]
   done;
   component
 

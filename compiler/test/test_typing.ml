@@ -905,7 +905,8 @@ let regular_steps text =
    (design 6: linear in the declaration).  [p] pairs its argument with
    itself, so [int p ... p] of 30 [p]'s is a tree of 2^31 - 1 nodes but 31
    parts, each pair meeting its one part twice: 62 visits with [Leaf]'s
-   [t], each a step, and at most one comparison of parts for each.  A walk of the tree takes about a minute here. *)
+   [t], each a step, and at most one comparison of parts for
+   each.  A walk of the tree takes about a minute here. *)
 let regular_shared_parts () =
   let ps = String.concat " " (List.init 30 (fun _ -> "p")) in
   let text =
@@ -931,6 +932,22 @@ let regular_closed_abbreviation () =
   in
   let steps = regular_steps text in
   let most = 4 * (21 + constructors) in
+  if steps > most then
+    Alcotest.failf "the check took %d steps, at most %d expected" steps most
+
+(* A parameter passed on unchanged costs a step for each use, not a scan
+   of the parameters for each: 2,000 parameters, the last passed at every
+   position. *)
+let regular_one_parameter_reused () =
+  let count = 2000 in
+  let parameters = List.init count (fun index -> Printf.sprintf "'a%d" index) in
+  let text =
+    Printf.sprintf "datatype (%s) t = A of (%s) t | B"
+      (String.concat ", " parameters)
+      (String.concat ", " (List.init count (fun _ -> "'a1999")))
+  in
+  let steps = regular_steps text in
+  let most = 10 * count in
   if steps > most then
     Alcotest.failf "the check took %d steps, at most %d expected" steps most
 
@@ -960,8 +977,9 @@ let regular_same_shaped_parts () =
     2.0
 
 (* The check finds a parameter's node by comparing it with the
-   datatype's parameters in turn: 8,000 parameters are 3.2e7
-   comparisons, past the typing budget. *)
+   datatype's parameters in turn, and the parameters, alike in shape,
+   share a bucket of its table of parts: 8,000 parameters each used once
+   are 3.2e7 comparisons of each kind, either past the typing budget. *)
 let regular_many_parameters () =
   let parameters = List.init 8000 (fun index -> Printf.sprintf "'a%d" index) in
   refused_at_budget
@@ -1433,7 +1451,9 @@ let () =
           Alcotest.test_case "regular same-shaped parts" `Quick
             regular_same_shaped_parts;
           Alcotest.test_case "regular many parameters" `Quick
-            regular_many_parameters ] );
+            regular_many_parameters;
+          Alcotest.test_case "regular one parameter reused" `Quick
+            regular_one_parameter_reused ] );
       ( "typed tree",
         List.map meaning_test meaning_cases );
       ("closed trees", List.map closed_test type_cases);

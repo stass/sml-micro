@@ -1,0 +1,14 @@
+item(id: :regular_walk_shape, title: "Regular: parameters by node for the declaration, site by index, one walk record", severity: :low) {
+  body(text: """
+    From the review of Regular's budget charge. parameter_of indexes the constructor's
+    datatype's parameters and is in range only because Infer scopes a constructor's
+    argument to its own datatype's parameters; one array of parameters by node for the
+    whole declaration, built beside `numbered`, makes it defined for every node by
+    construction. Infer.constructor_site finds the binding by physical identity of the
+    Constructor.t; the datatype by same_tycon and the binding at Constructor.index needs
+    neither. In Regular, `datatype` names both a type and a function, and
+    constructor_passes takes budget, first_nodes, seen, own and passes positionally: one
+    record for the walk would carry them.
+    """).
+  tag(name: :simplify).
+}

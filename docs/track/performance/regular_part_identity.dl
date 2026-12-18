@@ -2,11 +2,15 @@ item(id: :regular_part_identity, title: "Regular tells parts and parameters apar
   body(text: """
     Regular's table of parts is keyed by physical identity and hashed by `Hashtbl.hash`,
     which reads only the top of a part, so N parts of one shape deeper than about eight
-    levels share a bucket (about N^2 / 2 comparisons), and it finds a type variable's
+    levels share a bucket (about N^2 / 2 comparisons), as do all parameters' variables,
+    whatever their count, and it finds a type variable's
     parameter by comparing it with its datatype's k parameters in turn (k^2 / 2 over a
     datatype that uses them all). Both are charged to the typing budget, so hostile source
-    is refused with Beyond_bound in bounded time (design 6), but a program past about 6,000
-    such parts or parameters is refused though linear work would check it. OCaml offers no
+    is refused with Beyond_bound in bounded time (design 6), but a program past about 4,500
+    such parts or used parameters is refused though linear work would check it. The step
+    count, and so where refusal starts, also depends on the standard library's hash and
+    bucket order, which may change between OCaml releases (regular closed abbreviation
+    passes because the abbreviation's body is first in its bucket). OCaml offers no
     hash of an address without `Obj`; an exact table needs an identity Types gives each node
     and variable, which Types does not have: its constructors take no inference context,
     so a stamp needs either one threaded through about 40 callers or a counter outside it.
