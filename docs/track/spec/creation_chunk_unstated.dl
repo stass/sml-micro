@@ -23,4 +23,11 @@ item(id: :creation_chunk_unstated, title: "spec/isa states no creation chunk or 
     price; both now name spec/isa and design 9 "Prices" as the one home (the collector's move
     chunk stays spec/sched's), with the shape table among a price's immutable inputs.
     """).
+  closed(as: :done, note: """
+    spec/isa states constant creation_chunk 12 and pricing kind :creation (ALLOC's), with the
+    rules creation_above_maxstep (broken variant: chunk 13), payload_without_its_price and
+    creation_without_payload; the generated SMLM_ISA_CREATION_CHUNK replaces object.h's
+    constant, and smlm_price(code, op, o) prices a creation step as the cost plus
+    smlm_code_creation_words (test_step_alloc_price; seed row_price).
+    """).
 }

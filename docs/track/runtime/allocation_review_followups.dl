@@ -30,5 +30,19 @@ item(id: :allocation_review_followups, title: "Follow-ups of the static allocati
     or the admitted builder run its reserve began. A shape of no payload words gives ALLOC a B
     that names no slot; design 9 now makes that B an unused field that must be zero
     (unused_field_nonzero), with a forbidden sample in spec/isa (plan M5.1d2b).
+    Done in M5.1d2b: M1 (smlm_owner_t, kind and PC, recorded by smlm_create_begin and compared
+    by smlm_create_step, SMLM_CREATE_NOT_OWNER faulting Bounds; test_step_alloc_other_owner,
+    seed any_owner), L6 (smlm_creation_pending; smlm_plain's comment lists resumes), and the
+    zero-payload B (sample allocation_zero_payload_b, admission's shape_operand_breach). Open:
+    M2, M4, L1 to L5.
+    Deep review of the completed M5.1d2b: (M5) the multi-step creation runs under the default
+    dispatch strategy only (test_object's ALLOC tests call smlm_interpret): run them through
+    smlm_interpret_by for each strategy; and fuzz_admission starts its processes with no object
+    memory, so every RESERVE k>0 and ALLOC faults HeapLimit at once and the cross-strategy
+    comparison never reaches a pending creation: give the fuzz processes an object memory.
+    (L7) no test asserts the fuel left around an ALLOC: a paid run whose plain step faults
+    before an ALLOC gives back the creation price (assert call.left). Fixed in M5.1d2b: the
+    creation_without_resumes rule (M), the stale frame comment, the seed patterns' escaping,
+    the prototype width, step()'s price comment.
     """).
 }

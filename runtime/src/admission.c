@@ -304,6 +304,26 @@ smlm_code_shape(const smlm_code_t *code, smlm_shape_id_t id,
 	return (true);
 }
 
+/*
+ * A bitmap shape's payload is at most the header's size field, so the sum
+ * with the header does not wrap.  Its trailing unit, the shape ID, lies in
+ * the code: decode() admitted the instruction whole.
+ */
+uint32_t
+smlm_code_creation_words(const smlm_code_t *code, const smlm_operands_t *o)
+{
+	smlm_shape_t shape;
+	uint32_t words;
+
+	if (!smlm_code_shape(code,
+	    smlm_shape_id(smlm_code_unit_at(code->code, o->word_at + 1)),
+	    &shape))
+		return (SMLM_ISA_CREATION_CHUNK);
+	words = shape.slots + SMLM_IMAGE_OBJECT_HEADER_WORDS;
+	return (words < SMLM_ISA_CREATION_CHUNK ? words :
+	    SMLM_ISA_CREATION_CHUNK);
+}
+
 uint32_t
 smlm_code_shape_bitmap(const smlm_code_t *code, smlm_shape_id_t id,
     uint32_t index)
@@ -504,8 +524,9 @@ branch_lands(const smlm_function_t *function, const uint8_t *map,
  * starts a new sum with its price; a plain step adds its price to the sum,
  * which is that of the next start, in the same function: a plain step is
  * never the last of its function (runs_off_end).  Every price is the one
- * price function's (smlm_price()), from the step's opcode and operands,
- * which admission has judged by then, so a count is within its range.
+ * price function's (smlm_price()), from the step's opcode and operands and
+ * the shape table, which admission has judged by then, so a count is
+ * within its range and a creation's shape is of the table.
  *
  * An entry is zero, no advance kept, where the sum is past what it holds,
  * so that an entry is never cut down to a figure that would charge a run
@@ -543,9 +564,9 @@ derive_advances(const smlm_code_t *code, const uint8_t *map,
 		smlm_operands_at(code->code, at - 1, &o);
 		op = (smlm_isa_opcode_t)o.op;
 		if (smlm_plain(op))
-			sum += smlm_price(op, o.b);
+			sum += smlm_price(code, op, &o);
 		else
-			sum = smlm_price(op, o.b);
+			sum = smlm_price(code, op, &o);
 		if (sum <= SMLM_ADVANCE_MAX)
 			advances[at - 1] = (smlm_advance_t)sum;
 	}
@@ -694,7 +715,8 @@ operand_breach(const smlm_code_t *code, const smlm_decoded_t *decoded,
  * field's word index inside the shape's payload (field_outside_shape); and
  * an allocation's payload operand B spans the shape's payload words, each a
  * slot of the frame (slot_out_of_frame; its first slot field_breach judges
- * as any read's), so the step reads no word past the frame.  A
+ * as any read's), so the step reads no word past the frame; a payload of no
+ * words names no slot, so its B is zero (unused_field_nonzero).  A
  * row names a shape exactly when it accepts a kind, which spec/isa checks
  * both ways, so the generated mask of accepted kinds decides it.  The mask
  * has bit n for the kind numbered n in a shape entry, as the decoded kind
@@ -730,6 +752,9 @@ shape_operand_breach(smlm_isa_reason_t *least, const smlm_code_t *code,
 		breach(least, SMLM_ISA_REASON_SHAPE_NOT_ACCEPTED);
 		return;
 	}
+	if (decoded->opcode.b == SMLM_ISA_OPERAND_PAYLOAD && shape.slots == 0 &&
+	    decoded->b != 0)
+		breach(least, SMLM_ISA_REASON_UNUSED_FIELD_NONZERO);
 #ifndef SMLM_ADMISSION_SEED_NO_PAYLOAD_RULE
 	if (decoded->opcode.b == SMLM_ISA_OPERAND_PAYLOAD && shape.slots > 0 &&
 	    decoded->b + shape.slots - 1 > last_slot)

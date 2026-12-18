@@ -32,6 +32,10 @@
 #include "smlm_isa.h"
 
 #define	HEAP_WORDS	96
+
+/* The owner of the creations the fuzzer begins: no instruction's. */
+#define	TEST_OWNER	((smlm_owner_t){ .kind = SMLM_PENDING_CREATION, \
+			    .pc = UINT32_MAX })
 #define	GUARD		0x5a5a5a5au
 
 static void	exercise_objects(const smlm_code_t *code);
@@ -144,7 +148,7 @@ exercise_objects(const smlm_code_t *code)
 	for (id = 0; id < SMLM_IMAGE_BUILTIN_SHAPES ||
 	    smlm_code_shape(code, smlm_shape_id(id), &shape); id++) {
 		at = smlm_frontier(objects, SMLM_SPACE_HEAP);
-		begun = smlm_create_begin(objects, SMLM_SPACE_HEAP,
+		begun = smlm_create_begin(objects, TEST_OWNER, SMLM_SPACE_HEAP,
 		    smlm_shape_id(id), SMLM_FUZZ_SHAPES_COUNT, 0);
 		if (begun != SMLM_CREATE_STARTED) {
 			require(smlm_frontier(objects, SMLM_SPACE_HEAP) == at,
@@ -153,7 +157,7 @@ exercise_objects(const smlm_code_t *code)
 		}
 		steps = 0;
 		do
-			step = smlm_create_step(objects, source, &object);
+			step = smlm_create_step(objects, TEST_OWNER, source, &object);
 		while (step == SMLM_CREATE_MORE && ++steps < HEAP_WORDS);
 		require(step == SMLM_CREATE_DONE && object.at == at &&
 		    smlm_frontier(objects, SMLM_SPACE_HEAP) ==

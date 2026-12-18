@@ -531,6 +531,35 @@ scheduled_watch(size_t i, uint32_t call)
  * The promises of one call on a process of the entry function, made with
  * the quantum given.
  */
+/*
+ * The price of a step of instr in code, from spec/isa's row apart from
+ * smlm_price() (design section 9, "Prices"): the cost, plus B for a count,
+ * plus the created object's words with its header, up to the creation
+ * chunk, for a creation.  A creation's shape is of the table: admission
+ * checked it.
+ */
+static uint32_t
+step_price(const smlm_code_t *code, const smlm_test_instr_t *instr)
+{
+	smlm_shape_t shape = { .slots = 0 };
+	uint32_t words;
+
+	switch (instr->opcode.pricing) {
+	case SMLM_ISA_PRICING_TABLE:
+		break;
+	case SMLM_ISA_PRICING_TABLE_PLUS_COUNT:
+		return ((uint32_t)instr->opcode.cost + instr->b);
+	case SMLM_ISA_PRICING_CREATION:
+		require(smlm_code_shape(code, smlm_shape_id((uint32_t)instr->imm),
+		    &shape), "a creation names no shape of the table");
+		words = shape.slots + 1;
+		if (words > SMLM_ISA_CREATION_CHUNK)
+			words = SMLM_ISA_CREATION_CHUNK;
+		return ((uint32_t)instr->opcode.cost + words);
+	}
+	return ((uint32_t)instr->opcode.cost);
+}
+
 static void
 check_call(const smlm_code_t *code, const smlm_function_t *entry,
     const bool *starts, const smlm_process_t *process, smlm_fuel_t given,
@@ -573,9 +602,7 @@ check_call(const smlm_code_t *code, const smlm_function_t *entry,
 	require(call->needed.raw > call->left.raw,
 	    "out of fuel with the pending step's cost in the fuel left");
 	require(smlm_test_instr_at(code, pc, &instr) &&
-	    call->needed.raw == (uint32_t)instr.opcode.cost +
-	    (instr.opcode.pricing == SMLM_ISA_PRICING_TABLE_PLUS_COUNT ?
-	    instr.b : 0),
+	    call->needed.raw == step_price(code, &instr),
 	    "out of fuel names other than the pending step's price");
 }
 

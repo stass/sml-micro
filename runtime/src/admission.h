@@ -36,6 +36,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "load.h"
 #include "smlm_image.h"
 #include "smlm_isa.h"
 #include "units.h"
@@ -277,7 +278,9 @@ bool		smlm_code_function(const smlm_code_t *code,
 /*
  * Whether a step of op is plain (design section 9, "Runs and advances"):
  * its price is fixed, it goes on to the next instruction unless it faults,
- * it takes no intake and it is no collection point.  Every row of the
+ * it takes no intake, it is no collection point and it does not resume (a
+ * step of it can leave a pending operation and continue at the same PC,
+ * so it moves its own PC).  Every row of the
  * generated table states each of these facts.  Every pricing kind of the
  * table is fixed (smlm_price() below), whose assertion stops the build when
  * a kind is added, so that this function, smlm_price() and admission's
@@ -299,30 +302,58 @@ smlm_plain(smlm_isa_opcode_t op)
 }
 
 /*
- * The price of a step of op whose B field is b (design section 9,
- * "Prices"): the row's cost, plus b for the kind that includes a count.
- * This is the one price function: admission sums it into the advances, the
- * per-step path charges it and a fault inside a paid run gives back the
- * advance less it, so no two of them can price a step differently.  Every
- * kind of spec/isa is fixed, the opcode and the operands giving the price;
- * the assertion fails the build when a kind is added, so that this
- * function and smlm_plain() learn whether it is.  Admission keeps a count
- * at most MAXSTEP less the cost, so the price is at most MAXSTEP.  Called
- * with a constant op, it folds to the cost or to the cost plus b.
+ * The words that one step of the creation of the instruction whose
+ * operands are *o writes, in code (design section 9, "Prices"): the words
+ * of the object that its shape operand names, header included, up to
+ * SMLM_ISA_CREATION_CHUNK.  The shape table is admitted and immutable, so
+ * the figure is one per PC.  An ID that names no shape of the table, which
+ * admission refuses, gives a whole chunk, so a price never falls short of
+ * the words a step writes.
  */
-static_assert(SMLM_ISA_PRICING_COUNT == 2,
+uint32_t	smlm_code_creation_words(const smlm_code_t *code,
+    const smlm_operands_t *o);
+
+/*
+ * The price of a step of op whose operands are *o, in code (design section
+ * 9, "Prices"): the row's cost; plus B for the kind that includes a count;
+ * plus the words one step writes for a creation.  This is the one price
+ * function: admission sums it into the advances, the per-step path charges
+ * it and a fault inside a paid run gives back the advance less it, so no
+ * two of them can price a step differently.  Every kind of spec/isa is
+ * fixed, the opcode, the operands and the admitted shape table giving the
+ * price; the assertion fails the build when a kind is added, so that this
+ * function and smlm_plain() learn whether it is.  Admission keeps a count
+ * at most MAXSTEP less the cost, and spec/isa a creation's cost plus its
+ * chunk at most MAXSTEP, so the price is at most MAXSTEP.  Called with a
+ * constant op, it folds to the cost, the cost plus B or the creation call.
+ * The seeded fault SMLM_ADMISSION_SEED_ROW_PRICE (test/CMakeLists.txt)
+ * prices a creation step by the row's cost alone.
+ */
+static_assert(SMLM_ISA_PRICING_COUNT == 3,
     "smlm_price(), smlm_plain() and derive_advances() know the fixed "
-    "kinds table and table_plus_count only; a kind the state sets "
-    "belongs to no run");
+    "kinds table, table_plus_count and creation only; a kind the state "
+    "sets belongs to no run");
 
 static inline uint32_t
-smlm_price(smlm_isa_opcode_t op, uint32_t b)
+smlm_price(const smlm_code_t *code, smlm_isa_opcode_t op,
+    const smlm_operands_t *o)
 {
 	smlm_isa_opcode_info_t info = { .cost = 0 };
 
 	(void)smlm_isa_opcode_lookup((uint8_t)op, &info);
-	if (info.pricing == SMLM_ISA_PRICING_TABLE_PLUS_COUNT)
-		return ((uint32_t)info.cost + b);
+	switch (info.pricing) {
+	case SMLM_ISA_PRICING_TABLE:
+		break;
+	case SMLM_ISA_PRICING_TABLE_PLUS_COUNT:
+		return ((uint32_t)info.cost + o->b);
+	case SMLM_ISA_PRICING_CREATION:
+#ifndef SMLM_ADMISSION_SEED_ROW_PRICE
+		return ((uint32_t)info.cost + smlm_code_creation_words(code, o));
+#else
+		(void)code;
+		break;
+#endif
+	}
 	return ((uint32_t)info.cost);
 }
 

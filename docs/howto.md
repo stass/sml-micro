@@ -851,8 +851,10 @@ M0 in progress (repo + skeletons). Today:
   (`smlm_constants_t`, caller's until M5.1d4); headers
   `smlm_header_make/_size/_shape`; the one allocation interface
   `smlm_create_begin/_step/_abandon` (size from count, room in one
-  checked add, `SMLM_CREATION_CHUNK` words a step, frontier moves on the
-  last); the one resolver `smlm_resolve` w/ `smlm_access_t` per design 6
+  checked add, `SMLM_ISA_CREATION_CHUNK` (spec/isa `creation_chunk`) words a
+  step, frontier moves on the last; begin + step take the `smlm_owner_t`
+  (kind + PC) that began it, a step of another owner writes nothing:
+  `SMLM_CREATE_NOT_OWNER`, ALLOC faults Bounds; tests begin as `TEST_OWNER`); the one resolver `smlm_resolve` w/ `smlm_access_t` per design 6
   "One resolver" row; `smlm_object_load`/`_store`/`_tag`/`_length`,
   `smlm_freeze` each take
   the reference word + resolve it in the same call (`smlm_object_t` =
@@ -871,8 +873,9 @@ M0 in progress (repo + skeletons). Today:
   object-family step faults Bounds); steps TAG/LDF/STF/LEN in `steps.h`
   call the `smlm_object_*` functions, never the resolver's parts.
   RESERVE/ALLOC: `smlm_heap_has_room`; ALLOC's pending construction =
-  the object memory's one creation (`smlm_creating`), PC stays at the
-  ALLOC until the last chunk; spec/isa column `resumes` makes it not plain
+  the object memory's one creation (`smlm_creation_pending`), PC stays at the
+  ALLOC until the last chunk; each step priced by spec/isa kind `:creation`
+  (cost + object words w/ header, up to the chunk: `smlm_code_creation_words`); spec/isa column `resumes` makes it not plain
   (ends its run). Balance = spec/isa `balance_effect` + verifier rule
   `allocation_exceeds_reservation` (spec only; tracker
   `balance_check_in_verifier`). Step tests over created objects:
@@ -894,8 +897,8 @@ M0 in progress (repo + skeletons). Today:
   `derive_advances()` fills it once every function passed (backward running sum,
   zero = not kept), `smlm_code_advances()` for the interpreter,
   `smlm_plain()` (admission.h) = the one plainness rule both use,
-  `smlm_price(op, b)` (admission.h) = the one price function (cost, + B
-  for `:table_plus_count`) of advances, per-step charge + give-back; its
+  `smlm_price(code, op, o)` (admission.h) = the one price function (cost, + B
+  for `:table_plus_count`, + creation words for `:creation`) of advances, per-step charge + give-back; its
   `static_assert` names every pricing kind; entry
   max `SMLM_ADVANCE_MAX` derived from `smlm_advance_t`, checked vs
   `SMLM_ISA_POLL` by `static_assert`; `load.h` = the

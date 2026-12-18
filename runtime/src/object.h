@@ -36,13 +36,33 @@
 #include "smlm_image.h"
 #include "units.h"
 
+#include "smlm_isa.h"
+
 /*
- * The most words one step of a creation writes, its header included and
- * written first (design section 6, "An allocation"): 12, so a 257-word
- * object takes 22 steps.  Design 6 names it a figure of spec/sched, which
- * does not state it yet; it is not the collector's move chunk.
+ * A step of a creation writes at most SMLM_ISA_CREATION_CHUNK words, its
+ * header first (design section 6, "An allocation"), the bound that
+ * spec/isa states with the creation price; a chunk of no words would never
+ * finish an object.
  */
-#define	SMLM_CREATION_CHUNK	12
+static_assert(SMLM_ISA_CREATION_CHUNK > 0, "a creation step writes a word");
+
+/*
+ * The instruction that began a pending operation, its owner (design
+ * section 6, "The pending operation names its owner"): the operation's
+ * kind and the PC of the instruction's start.  Only the instruction that
+ * began an operation continues it, so a step never finishes another
+ * instruction's object.  A creation is the one kind the interpreter begins.
+ */
+typedef enum smlm_pending_kind {
+	SMLM_PENDING_CREATION = 1,
+} smlm_pending_kind_t;
+
+typedef struct smlm_owner smlm_owner_t;
+
+struct smlm_owner {
+	smlm_pending_kind_t	kind;
+	uint32_t		pc;
+};
 
 /*
  * A header (spec/layout/object.dl): the payload size in words in its low
@@ -206,7 +226,7 @@ uint32_t	smlm_frontier(const smlm_objects_t *objects,
 bool		smlm_heap_has_room(const smlm_objects_t *objects, uint32_t words);
 
 /* True when a creation is under way: the process's pending construction. */
-bool		smlm_creating(const smlm_objects_t *objects);
+bool		smlm_creation_pending(const smlm_objects_t *objects);
 
 typedef enum smlm_create_outcome {
 	/* The creation is under way: step it until it is done. */
@@ -236,8 +256,10 @@ typedef enum smlm_create_outcome {
  * that fills the payload, for a packed object.  The size is derived from
  * the count, and the room tested in one checked addition, before anything
  * is written; the outcomes are tested in the order of the enumeration.
+ * The creation records owner, the instruction that began it.
  */
 smlm_create_outcome_t smlm_create_begin(smlm_objects_t *objects,
+    smlm_owner_t owner,
     smlm_space_kind_t space, smlm_shape_id_t shape, int32_t count,
     uint32_t source_words);
 
@@ -248,16 +270,20 @@ typedef enum smlm_step_outcome {
 	SMLM_CREATE_DONE,
 	/* No creation is under way. */
 	SMLM_CREATE_IDLE,
+	/* The creation under way is another instruction's; nothing written. */
+	SMLM_CREATE_NOT_OWNER,
 } smlm_step_outcome_t;
 
 /*
  * Writes the next chunk of the creation beyond the frontier, with the
  * start bit of every word it writes, from source (source_words words, read
- * in this step only, NULL when none).  The step that writes the last word
- * moves the frontier past the object, fills *object and ends the creation.
+ * in this step only, NULL when none), if owner began it; a creation that
+ * another instruction began is left as it is.  The step that writes the
+ * last word moves the frontier past the object, fills *object and ends
+ * the creation.
  */
 smlm_step_outcome_t smlm_create_step(smlm_objects_t *objects,
-    const uint32_t *source, smlm_object_t *object);
+    smlm_owner_t owner, const uint32_t *source, smlm_object_t *object);
 
 /*
  * Ends the creation under way, if any, without its object: the frontier

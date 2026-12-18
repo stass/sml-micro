@@ -11,7 +11,7 @@
  * A space is a run of words of the block with a frontier: below it lie
  * complete objects, each a header and its payload, and the start map of the
  * space has a bit set exactly at each header.  A creation writes its object
- * beyond the frontier, at most SMLM_CREATION_CHUNK words a step, each word
+ * beyond the frontier, at most SMLM_ISA_CREATION_CHUNK words a step, each word
  * with its start bit, and the step that writes the last word moves the
  * frontier past it; nothing else moves a frontier.  So the bits below a
  * frontier are exact, and the resolver, which reads a header only where
@@ -47,7 +47,8 @@ struct space {
 };
 
 /*
- * The creation under way, if any: its space, its header's word, its shape
+ * The creation under way, if any: the instruction that began it (owner),
+ * its space, its header's word, its shape
  * and the header made from it, the payload size and count it validated
  * before writing, its source's words, the bits of its last word that hold
  * elements (tail_mask), and the words of the object (header included)
@@ -57,6 +58,7 @@ typedef struct creation creation_t;
 
 struct creation {
 	bool			active;
+	smlm_owner_t		owner;
 	bool			count_word;
 	smlm_space_kind_t	space;
 	smlm_shape_id_t		shape;
@@ -239,14 +241,15 @@ smlm_heap_has_room(const smlm_objects_t *objects, uint32_t words)
 }
 
 bool
-smlm_creating(const smlm_objects_t *objects)
+smlm_creation_pending(const smlm_objects_t *objects)
 {
 	return (objects->creation.active);
 }
 
 smlm_create_outcome_t
-smlm_create_begin(smlm_objects_t *objects, smlm_space_kind_t space,
-    smlm_shape_id_t shape, int32_t count, uint32_t source_words)
+smlm_create_begin(smlm_objects_t *objects, smlm_owner_t owner,
+    smlm_space_kind_t space, smlm_shape_id_t shape, int32_t count,
+    uint32_t source_words)
 {
 	description_t d;
 	smlm_header_t header;
@@ -279,6 +282,7 @@ smlm_create_begin(smlm_objects_t *objects, smlm_space_kind_t space,
 
 	objects->creation = (creation_t){
 		.active = true,
+		.owner = owner,
 		.count_word = d.count_word,
 		.space = space,
 		.shape = shape,
@@ -296,8 +300,8 @@ smlm_create_begin(smlm_objects_t *objects, smlm_space_kind_t space,
 }
 
 smlm_step_outcome_t
-smlm_create_step(smlm_objects_t *objects, const uint32_t *source,
-    smlm_object_t *object)
+smlm_create_step(smlm_objects_t *objects, smlm_owner_t owner,
+    const uint32_t *source, smlm_object_t *object)
 {
 	creation_t *c;
 	space_t *s;
@@ -306,11 +310,21 @@ smlm_create_step(smlm_objects_t *objects, const uint32_t *source,
 	c = &objects->creation;
 	if (!c->active)
 		return (SMLM_CREATE_IDLE);
+	/*
+	 * The seeded fault SMLM_OBJECT_SEED_ANY_OWNER (test/CMakeLists.txt)
+	 * drops the comparison, so a step continues any creation under way.
+	 */
+#ifndef SMLM_OBJECT_SEED_ANY_OWNER
+	if (c->owner.kind != owner.kind || c->owner.pc != owner.pc)
+		return (SMLM_CREATE_NOT_OWNER);
+#else
+	(void)owner;
+#endif
 	s = space_of(objects, c->space);
 	total = c->size + SMLM_IMAGE_OBJECT_HEADER_WORDS;
 	n = total - c->written;
-	if (n > SMLM_CREATION_CHUNK)
-		n = SMLM_CREATION_CHUNK;
+	if (n > SMLM_ISA_CREATION_CHUNK)
+		n = SMLM_ISA_CREATION_CHUNK;
 	for (w = c->written; w < c->written + n; w++) {
 		if (w == 0)
 			value = c->header.raw;

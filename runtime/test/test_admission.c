@@ -176,19 +176,34 @@ release(admission_t *a)
 }
 
 /*
- * The price of a step of op whose B is b, from the generated tables, and
- * whether it is plain: the row's cost, plus b where the price counts it
- * (design section 9, "Prices"), computed here apart from smlm_price().
+ * The price of a step of op whose B is b and whose trailing unit is imm,
+ * from the generated tables and the shape table of code, and whether it is
+ * plain: the row's cost, plus b where the price counts it, plus the words
+ * of a created object with its header up to the creation chunk (design
+ * section 9, "Prices"), computed here apart from smlm_price().  code is
+ * NULL for a row priced without a shape.
  */
 static uint32_t
-price(smlm_isa_opcode_t op, uint32_t b, bool *plain)
+price(const smlm_code_t *code, smlm_isa_opcode_t op, uint32_t b,
+    int32_t imm, bool *plain)
 {
 	smlm_isa_opcode_info_t info = { .cost = 0 };
+	smlm_shape_t shape = { .slots = 0 };
+	uint32_t words;
 
 	(void)smlm_isa_opcode_lookup((uint8_t)op, &info);
 	*plain = smlm_plain(op);
 	if (info.pricing == SMLM_ISA_PRICING_TABLE_PLUS_COUNT)
 		return ((uint32_t)info.cost + b);
+	if (info.pricing == SMLM_ISA_PRICING_CREATION) {
+		if (code == NULL || !smlm_code_shape(code,
+		    smlm_shape_id((uint32_t)imm), &shape))
+			return (UINT32_MAX);
+		words = shape.slots + 1;
+		if (words > SMLM_ISA_CREATION_CHUNK)
+			words = SMLM_ISA_CREATION_CHUNK;
+		return ((uint32_t)info.cost + words);
+	}
 	return ((uint32_t)info.cost);
 }
 
@@ -200,7 +215,8 @@ price(smlm_isa_opcode_t op, uint32_t b, bool *plain)
  * sum is a second derivation, independent of admission's backward pass.
  */
 static bool
-advances_are(const smlm_advance_t *advances, const smlm_vector_t *v)
+advances_are(const smlm_code_t *code, const smlm_advance_t *advances,
+    const smlm_vector_t *v)
 {
 	uint32_t pc, sum, want;
 	size_t m, n;
@@ -213,8 +229,8 @@ advances_are(const smlm_advance_t *advances, const smlm_vector_t *v)
 			sum = 0;
 			plain = true;
 			for (m = n; m < v->instr_count && plain; m++)
-				sum += price(v->instrs[m].op, v->instrs[m].b,
-				    &plain);
+				sum += price(code, v->instrs[m].op,
+				    v->instrs[m].b, v->instrs[m].imm, &plain);
 			want = sum <= SMLM_ADVANCE_MAX ? sum : 0;
 			n++;
 		}
@@ -306,7 +322,7 @@ verdict_holds(const smlm_vector_t *v, size_t offset)
 		    smlm_code_role(a.code) == v->role &&
 		    smlm_code_length(a.code).raw * SMLM_ISA_CODE_UNIT_BYTES ==
 		    v->code_bytes && instrs_are(a.code, v) &&
-		    advances_are(a.advances, v);
+		    advances_are(a.code, a.advances, v);
 		break;
 	case SMLM_VECTOR_REFUSED:
 		holds = a.outcome == SMLM_REFUSED &&
@@ -555,7 +571,7 @@ price_of(smlm_isa_opcode_t op)
 {
 	bool plain;
 
-	return (price(op, 0, &plain));
+	return (price(NULL, op, 0, 0, &plain));
 }
 
 /*

@@ -270,7 +270,8 @@ check_point(smlm_hot_t *r)
  *
  * Paid by itself, the step first charges its price and does nothing else
  * if it does not fit; paid by its run, it charges nothing.  The price is
- * the one price function's, smlm_price() of op and the operands (every
+ * the one price function's, smlm_price() of op, the operands and the
+ * admitted shape table (every
  * pricing kind of spec/isa is fixed; admission.h asserts it).  Then the
  * meaning commits, yields or ends the process.
  *
@@ -318,7 +319,8 @@ after(smlm_payment_t payment, smlm_isa_opcode_t op, const smlm_operands_t *o,
 	if (next == SMLM_STEP_CHECK_POINT && payment == SMLM_PER_STEP)
 		return (SMLM_STEP_GO_ON);
 	if (next == SMLM_STEP_ENDED && payment == SMLM_PAID_RUN)
-		r->left += r->advances[r->pc] - smlm_price(op, o->b);
+		r->left += r->advances[r->pc] -
+		    smlm_price(r->process->code, op, o);
 	return (next);
 }
 
@@ -665,12 +667,15 @@ meaning_reserve(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
  * from slot B, its reference in A.  The step at the instruction's entry
  * begins the construction, which tests the room in one checked addition
  * before it writes (HeapLimit where there is none); every step, that one
- * included, writes the next chunk of at most SMLM_CREATION_CHUNK words.
+ * included, writes the next chunk of at most SMLM_ISA_CREATION_CHUNK words.
  * While the construction is pending the PC stays here, so the next step of
- * the process is its next chunk at the row's one price, and no other
+ * the process is its next chunk at the step's one price, and no other
  * instruction of the process runs; the step that writes the last word moves
  * the frontier past the object, writes A and moves the PC.  The construction
- * is held in the process's object memory and only this step writes it.  A
+ * is held in the process's object memory, owned by this instruction (its
+ * kind and PC), and only this step writes it; a step that finds a
+ * creation that another instruction began writes nothing and faults with
+ * Bounds (design section 6, "The pending operation names its owner").  A
  * stop between two steps leaves the frontier before the object, so nothing
  * reads the words written.  The payload is read from the slots in the step
  * that writes it: no other instruction runs between the steps, so the slots
@@ -686,12 +691,13 @@ meaning_alloc(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 	smlm_object_t object;
 	smlm_shape_t shape = { .slots = 0 };
 	smlm_shape_id_t id = smlm_shape_id(trailing(r, o));
+	smlm_owner_t owner = { .kind = SMLM_PENDING_CREATION, .pc = r->pc };
 
 	if (objects == NULL)
 		return (fault(r, SMLM_ISA_FAULT_HEAP_LIMIT));
-	if (!smlm_creating(objects)) {
+	if (!smlm_creation_pending(objects)) {
 		(void)smlm_code_shape(r->process->code, id, &shape);
-		switch (smlm_create_begin(objects, SMLM_SPACE_HEAP, id, 0,
+		switch (smlm_create_begin(objects, owner, SMLM_SPACE_HEAP, id, 0,
 		    shape.slots)) {
 		case SMLM_CREATE_STARTED:
 			break;
@@ -705,7 +711,7 @@ meaning_alloc(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 			return (fault(r, SMLM_ISA_FAULT_BOUNDS));
 		}
 	}
-	switch (smlm_create_step(objects, &r->slots[o->b], &object)) {
+	switch (smlm_create_step(objects, owner, &r->slots[o->b], &object)) {
 	case SMLM_CREATE_MORE:
 		return (SMLM_STEP_GO_ON);
 	case SMLM_CREATE_DONE:
@@ -713,6 +719,7 @@ meaning_alloc(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 		r->pc = end;
 		return (SMLM_STEP_GO_ON);
 	case SMLM_CREATE_IDLE:
+	case SMLM_CREATE_NOT_OWNER:
 		break;
 	}
 	return (fault(r, SMLM_ISA_FAULT_BOUNDS));
@@ -2274,7 +2281,7 @@ charge(smlm_payment_t payment, smlm_hot_t *r, smlm_isa_opcode_t op,
 	if (payment == SMLM_PAID_RUN)
 		return (true);
 	count_check(r);
-	need = smlm_price(op, o->b);
+	need = smlm_price(r->process->code, op, o);
 	if (need > r->left) {
 		r->need = need;
 		return (false);

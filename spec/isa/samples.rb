@@ -182,7 +182,8 @@ module IsaSamples
     allocation_array: ["allocation", :allocation, [[:recode, 3, 0x0007]]],
     allocation_payload_past_frame: ["allocation", :allocation, [[:recode, 2, 0x3503]]],
     allocation_short_reserve: ["allocation", :allocation, [[:recode, 1, 0x0005]]],
-    allocation_unreserved: ["allocation", :allocation, [[:recode, 1, 0x0000]]]
+    allocation_unreserved: ["allocation", :allocation, [[:recode, 1, 0x0000]]],
+    allocation_zero_payload_b: ["allocation", :allocation, [[:recode, 6, 0x3501]]]
   }.freeze
 
   module_function

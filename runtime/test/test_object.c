@@ -56,6 +56,13 @@ enum {
 #define	STACK_AT	(SCRATCH_MAP_AT + 1)
 #define	BLOCK_WORDS	(STACK_AT + 16)
 
+/*
+ * The owner of a creation that a test begins through the allocation
+ * interface: a PC no step of these tests' code starts at.
+ */
+#define	TEST_OWNER	((smlm_owner_t){ .kind = SMLM_PENDING_CREATION, \
+			    .pc = UINT32_MAX })
+
 static const smlm_block_layout_t LAYOUT = {
 	.heap_at = HEAP_AT, .heap_words = HEAP_WORDS, .heap_map_at = HEAP_MAP_AT,
 	.scratch_at = SCRATCH_AT, .scratch_words = SCRATCH_WORDS,
@@ -225,12 +232,12 @@ create(fixture_t *f, smlm_space_kind_t space, uint32_t shape, int32_t count,
 	smlm_step_outcome_t step;
 	int steps;
 
-	if (smlm_create_begin(f->objects, space, smlm_shape_id(shape), count,
+	if (smlm_create_begin(f->objects, TEST_OWNER, space, smlm_shape_id(shape), count,
 	    source_words) != SMLM_CREATE_STARTED)
 		return (0);
 	steps = 0;
 	do
-		step = smlm_create_step(f->objects, source, object);
+		step = smlm_create_step(f->objects, TEST_OWNER, source, object);
 	while (++steps < 1000 && step == SMLM_CREATE_MORE);
 	return (step == SMLM_CREATE_DONE ? steps : 0);
 }
@@ -323,7 +330,7 @@ test_layout_refused(smlm_unit_t *unit)
 
 /*
  * An array of sixteen elements of two slots is 33 words: three steps of
- * SMLM_CREATION_CHUNK (12), 12 and 9.  After each step but the last the
+ * SMLM_ISA_CREATION_CHUNK (12), 12 and 9.  After each step but the last the
  * frontier has not moved, and no access, the collector's included, reaches
  * the object or any word of it; the last step publishes it whole.  A creation abandoned after a step
  * leaves the frontier where it was, and the next creation takes its place.
@@ -339,12 +346,12 @@ test_creation_stopped_after_every_step(smlm_unit_t *unit)
 
 	at = smlm_frontier(f->objects, SMLM_SPACE_HEAP);
 	SMLM_CHECK(unit, at == HEAP_AT);
-	SMLM_CHECK(unit, smlm_create_begin(f->objects, SMLM_SPACE_HEAP,
+	SMLM_CHECK(unit, smlm_create_begin(f->objects, TEST_OWNER, SMLM_SPACE_HEAP,
 	    smlm_shape_id(RUN), 16, 2) == SMLM_CREATE_STARTED);
-	SMLM_CHECK(unit, smlm_create_begin(f->objects, SMLM_SPACE_HEAP,
+	SMLM_CHECK(unit, smlm_create_begin(f->objects, TEST_OWNER, SMLM_SPACE_HEAP,
 	    smlm_shape_id(CELL), 0, 0) == SMLM_CREATE_BUSY);
 	for (steps = 1; steps < 3; steps++) {
-		SMLM_CHECK(unit, smlm_create_step(f->objects, element,
+		SMLM_CHECK(unit, smlm_create_step(f->objects, TEST_OWNER, element,
 		    &object) == SMLM_CREATE_MORE);
 		SMLM_CHECK(unit, smlm_frontier(f->objects, SMLM_SPACE_HEAP) ==
 		    at);
@@ -352,9 +359,9 @@ test_creation_stopped_after_every_step(smlm_unit_t *unit)
 			SMLM_CHECK(unit, !resolves(f, 4 * w,
 			    SMLM_ACCESS_COLLECTOR, 0, NULL));
 	}
-	SMLM_CHECK(unit, smlm_create_step(f->objects, element, &object) ==
+	SMLM_CHECK(unit, smlm_create_step(f->objects, TEST_OWNER, element, &object) ==
 	    SMLM_CREATE_DONE);
-	SMLM_CHECK(unit, smlm_create_step(f->objects, element, &object) ==
+	SMLM_CHECK(unit, smlm_create_step(f->objects, TEST_OWNER, element, &object) ==
 	    SMLM_CREATE_IDLE);
 	SMLM_CHECK(unit, smlm_frontier(f->objects, SMLM_SPACE_HEAP) == at + 33);
 	SMLM_CHECK(unit, object.at == at && object.size == 32 &&
@@ -370,9 +377,9 @@ test_creation_stopped_after_every_step(smlm_unit_t *unit)
 		    NULL));
 
 	at = smlm_frontier(f->objects, SMLM_SPACE_HEAP);
-	SMLM_CHECK(unit, smlm_create_begin(f->objects, SMLM_SPACE_HEAP,
+	SMLM_CHECK(unit, smlm_create_begin(f->objects, TEST_OWNER, SMLM_SPACE_HEAP,
 	    smlm_shape_id(RUN), 10, 0) == SMLM_CREATE_STARTED);
-	SMLM_CHECK(unit, smlm_create_step(f->objects, NULL, &object) ==
+	SMLM_CHECK(unit, smlm_create_step(f->objects, TEST_OWNER, NULL, &object) ==
 	    SMLM_CREATE_MORE);
 	smlm_create_abandon(f->objects);
 	SMLM_CHECK(unit, smlm_frontier(f->objects, SMLM_SPACE_HEAP) == at);
@@ -414,32 +421,32 @@ test_size_from_count(smlm_unit_t *unit)
 	SMLM_CHECK(unit, create(f, SMLM_SPACE_SCRATCH, BYTES, 0, NULL, 0,
 	    &o) == 1 && o.size == 1);
 
-	SMLM_CHECK(unit, smlm_create_begin(f->objects, SMLM_SPACE_HEAP,
+	SMLM_CHECK(unit, smlm_create_begin(f->objects, TEST_OWNER, SMLM_SPACE_HEAP,
 	    smlm_shape_id(BYTES), -1, 0) == SMLM_CREATE_NEGATIVE);
-	SMLM_CHECK(unit, smlm_create_begin(f->objects, SMLM_SPACE_HEAP,
+	SMLM_CHECK(unit, smlm_create_begin(f->objects, TEST_OWNER, SMLM_SPACE_HEAP,
 	    smlm_shape_id(BYTES), SMLM_IMAGE_ELEMENT_PAYLOAD_BYTES + 1, 0) ==
 	    SMLM_CREATE_TOO_LARGE);
-	SMLM_CHECK(unit, smlm_create_begin(f->objects, SMLM_SPACE_HEAP,
+	SMLM_CHECK(unit, smlm_create_begin(f->objects, TEST_OWNER, SMLM_SPACE_HEAP,
 	    smlm_shape_id(RUN), INT32_MAX, 0) == SMLM_CREATE_TOO_LARGE);
-	SMLM_CHECK(unit, smlm_create_begin(f->objects, SMLM_SPACE_HEAP,
+	SMLM_CHECK(unit, smlm_create_begin(f->objects, TEST_OWNER, SMLM_SPACE_HEAP,
 	    smlm_shape_id(BYTES), SMLM_IMAGE_ELEMENT_PAYLOAD_BYTES, 0) ==
 	    SMLM_CREATE_NO_ROOM);
-	SMLM_CHECK(unit, smlm_create_begin(f->objects, SMLM_SPACE_HEAP,
+	SMLM_CHECK(unit, smlm_create_begin(f->objects, TEST_OWNER, SMLM_SPACE_HEAP,
 	    smlm_shape_id(BYTES), (HEAP_WORDS - 2) * 4 + 1, 0) ==
 	    SMLM_CREATE_NO_ROOM);
 	SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, BYTES,
 	    (HEAP_WORDS - 2) * 4, NULL, 0, &o) == 6 && o.size == HEAP_WORDS - 1);
 
-	SMLM_CHECK(unit, smlm_create_begin(f->objects, SMLM_SPACE_SCRATCH,
+	SMLM_CHECK(unit, smlm_create_begin(f->objects, TEST_OWNER, SMLM_SPACE_SCRATCH,
 	    smlm_shape_id(SMLM_IMAGE_BUILTIN_SHAPE_LOAN_DESCRIPTOR), 0, 0) ==
 	    SMLM_CREATE_REFUSED);
-	SMLM_CHECK(unit, smlm_create_begin(f->objects, SMLM_SPACE_SCRATCH,
+	SMLM_CHECK(unit, smlm_create_begin(f->objects, TEST_OWNER, SMLM_SPACE_SCRATCH,
 	    smlm_shape_id(SHAPES_END), 0, 0) == SMLM_CREATE_REFUSED);
-	SMLM_CHECK(unit, smlm_create_begin(f->objects, SMLM_SPACE_IMAGE,
+	SMLM_CHECK(unit, smlm_create_begin(f->objects, TEST_OWNER, SMLM_SPACE_IMAGE,
 	    smlm_shape_id(CELL), 0, 0) == SMLM_CREATE_REFUSED);
-	SMLM_CHECK(unit, smlm_create_begin(f->objects, SMLM_SPACE_SCRATCH,
+	SMLM_CHECK(unit, smlm_create_begin(f->objects, TEST_OWNER, SMLM_SPACE_SCRATCH,
 	    smlm_shape_id(PAIR), 0, 1) == SMLM_CREATE_REFUSED);
-	SMLM_CHECK(unit, smlm_create_begin(f->objects, SMLM_SPACE_SCRATCH,
+	SMLM_CHECK(unit, smlm_create_begin(f->objects, TEST_OWNER, SMLM_SPACE_SCRATCH,
 	    smlm_shape_id(BYTES), 1, 2) == SMLM_CREATE_REFUSED);
 	release(f);
 }
@@ -693,7 +700,6 @@ test_held_object_refused(smlm_unit_t *unit)
  * test checks that the objects it creates lie where its code says.
  */
 
-/* The frame of a program: slots 0 to 3. */
 /* The reference word of the first object of the heap. */
 #define	FIRST_REF	(4 * HEAP_AT)
 
@@ -1187,6 +1193,32 @@ faulted(smlm_call_t call, smlm_isa_fault_t fault)
 	return (call.result == SMLM_ISA_RESULT_FAULTED && call.fault == fault);
 }
 
+/* The cost of op's row in the generated table. */
+static uint32_t
+row_cost(smlm_isa_opcode_t op)
+{
+	smlm_isa_opcode_info_t info = { .cost = 0 };
+
+	(void)smlm_isa_opcode_lookup((uint8_t)op, &info);
+	return ((uint32_t)info.cost);
+}
+
+/*
+ * The price of a step of an ALLOC whose shape has payload_words words,
+ * computed here apart from smlm_price(): the row's cost plus the object's
+ * words with its header, up to the creation chunk (design section 9,
+ * "Prices").
+ */
+static uint32_t
+creation_price(uint32_t payload_words)
+{
+	uint32_t words = payload_words + 1;
+
+	if (words > SMLM_ISA_CREATION_CHUNK)
+		words = SMLM_ISA_CREATION_CHUNK;
+	return (row_cost(SMLM_ISA_OPCODE_ALLOC) + words);
+}
+
 /*
  * RESERVE of the whole heap commits and one word more faults with
  * HeapLimit; a small ALLOC after it writes its payload from the slots and
@@ -1266,7 +1298,7 @@ test_step_alloc_heap_limit(smlm_unit_t *unit)
  * An ALLOC of BIG_WORDS + 1 words takes three steps of the creation chunk
  * (12, 12, 7) at one price each.  Stopped after every step, with a query
  * of a quantum of zero between them: the PC stays at the ALLOC, the pending
- * step's price is the row's, the frontier has not moved and the resolver
+ * step's price is the creation price, the frontier has not moved and the resolver
  * finds no object at the new reference, until the step that writes the last
  * word publishes it and writes A.
  */
@@ -1285,10 +1317,10 @@ test_step_alloc_stopped_after_every_step(smlm_unit_t *unit)
 	smlm_start_t request = { .stack = stack,
 	    .entry = smlm_function_id(0),
 	    .stack_words = smlm_words(STEP_SLOTS) };
-	uint32_t price = smlm_price(SMLM_ISA_OPCODE_ALLOC, 0);
+	uint32_t price = creation_price(BIG_WORDS);
 
-	static_assert(BIG_WORDS + 1 > 2 * SMLM_CREATION_CHUNK &&
-	    BIG_WORDS + 1 <= 3 * SMLM_CREATION_CHUNK, "three chunks");
+	static_assert(BIG_WORDS + 1 > 2 * SMLM_ISA_CREATION_CHUNK &&
+	    BIG_WORDS + 1 <= 3 * SMLM_ISA_CREATION_CHUNK, "three chunks");
 	emit_li(&p, 3, 0x1234);
 	emit_li(&p, 15, 0x5678);	/* payload word 14 */
 	emit_reserve(&p, BIG_WORDS + 1);
@@ -1300,7 +1332,8 @@ test_step_alloc_stopped_after_every_step(smlm_unit_t *unit)
 	SMLM_CHECK(unit, smlm_process_start(&request, &f->process,
 	    &process).started);
 	/* LI, LI, RESERVE and the first step of ALLOC. */
-	call = smlm_interpret(process, smlm_fuel(2 * 1 + 2 + price));
+	call = smlm_interpret(process, smlm_fuel(2 * row_cost(SMLM_ISA_OPCODE_LI) +
+	    row_cost(SMLM_ISA_OPCODE_RESERVE) + price));
 	for (int step = 1; step < 3; step++) {
 		SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_OUT_OF_FUEL &&
 		    call.needed.raw == price);
@@ -1331,7 +1364,111 @@ test_step_alloc_stopped_after_every_step(smlm_unit_t *unit)
 	release(f);
 }
 
+/*
+ * A step of ALLOC is charged the creation price before it writes (design
+ * section 9, "Prices"): a pair, three words with its header, costs 7, and
+ * every step of BIG, of more words than a chunk, 16.  After the RESERVE, a
+ * quantum one below the price runs no step of the ALLOC: the process asks
+ * for the price, its PC stays at the ALLOC and the word at the frontier
+ * keeps its contents.  A quantum equal to it runs the step, which writes
+ * the header there.
+ */
+static void
+test_step_alloc_price(smlm_unit_t *unit)
+{
+	static const struct {
+		uint32_t	shape, words, price;
+	} objects[] = { { PAIR, 2, 7 }, { BIG, BIG_WORDS, 16 } };
+	const uint32_t poison = 0xDEADBEEF;
+
+	for (size_t i = 0; i < sizeof(objects) / sizeof(objects[0]); i++) {
+		for (uint32_t enough = 0; enough < 2; enough++) {
+			program_t p = { .units = 0 };
+			uint32_t stack[STEP_SLOTS];
+			uint32_t alloc_pc, price = creation_price(objects[i].words);
+			smlm_process_t *process;
+			smlm_call_t call;
+			fixture_t *f;
+			smlm_start_t request = { .stack = stack,
+			    .entry = smlm_function_id(0),
+			    .stack_words = smlm_words(STEP_SLOTS) };
+
+			SMLM_CHECK(unit, price == objects[i].price);
+			emit_reserve(&p, objects[i].words + 1);
+			alloc_pc = p.units;
+			emit_alloc(&p, 0, 1, objects[i].shape);
+			f = step_fixture(unit, &p);
+			request.code = f->code;
+			request.objects = f->objects;
+			SMLM_CHECK(unit, smlm_process_start(&request, &f->process,
+			    &process).started);
+			f->block[HEAP_AT] = poison;
+			call = smlm_interpret(process, smlm_fuel(
+			    row_cost(SMLM_ISA_OPCODE_RESERVE) + price - 1 + enough));
+			if (enough == 0) {
+				SMLM_CHECK(unit,
+				    call.result == SMLM_ISA_RESULT_OUT_OF_FUEL &&
+				    call.needed.raw == price);
+				SMLM_CHECK(unit,
+				    smlm_process_pc(process).raw == alloc_pc &&
+				    f->block[HEAP_AT] == poison);
+			} else
+				SMLM_CHECK(unit, f->block[HEAP_AT] != poison);
+			release(f);
+		}
+	}
+}
+
+/*
+ * A creation pending at one ALLOC, reached by another (design section 6,
+ * "The pending operation names its owner").  The test begins BIG's
+ * creation as the ALLOC at owner_pc, which the JMP passes over, and writes
+ * its first chunk.  The ALLOC after it finds a creation that it did not
+ * begin: it writes nothing and faults with Bounds, the frontier and the
+ * heap's words as the first chunk left them.
+ */
+static void
+test_step_alloc_other_owner(smlm_unit_t *unit)
+{
+	program_t p = { .units = 0 };
+	uint32_t stack[STEP_SLOTS];
+	uint32_t source[BIG_WORDS] = { 0 };
+	uint32_t heap[HEAP_WORDS];
+	smlm_owner_t owner = { .kind = SMLM_PENDING_CREATION };
+	smlm_process_t *process;
+	smlm_object_t o;
+	smlm_call_t call;
+	fixture_t *f;
+	smlm_start_t request = { .stack = stack,
+	    .entry = smlm_function_id(0),
+	    .stack_words = smlm_words(STEP_SLOTS) };
+
+	emit_reserve(&p, BIG_WORDS + 1);
+	emit_word(&p, SMLM_ISA_OPCODE_JMP, 0, 0);
+	emit_unit(&p, 2);			/* past the ALLOC at owner_pc */
+	owner.pc = p.units;
+	emit_alloc(&p, 0, 1, BIG);
+	emit_alloc(&p, 2, 0, PAIR);
+	f = step_fixture(unit, &p);
+	request.code = f->code;
+	request.objects = f->objects;
+	SMLM_CHECK(unit, smlm_process_start(&request, &f->process,
+	    &process).started);
+	SMLM_CHECK(unit, smlm_create_begin(f->objects, owner, SMLM_SPACE_HEAP,
+	    smlm_shape_id(BIG), 0, BIG_WORDS) == SMLM_CREATE_STARTED);
+	SMLM_CHECK(unit, smlm_create_step(f->objects, owner, source, &o) ==
+	    SMLM_CREATE_MORE);
+	memcpy(heap, f->block + HEAP_AT, sizeof(heap));
+	call = smlm_interpret(process, smlm_fuel(1000));
+	SMLM_CHECK(unit, faulted_bounds(call));
+	SMLM_CHECK(unit, smlm_frontier(f->objects, SMLM_SPACE_HEAP) == HEAP_AT &&
+	    memcmp(heap, f->block + HEAP_AT, sizeof(heap)) == 0);
+	release(f);
+}
+
 static const smlm_unit_case_t cases[] = {
+	SMLM_UNIT_CASE(test_step_alloc_price),
+	SMLM_UNIT_CASE(test_step_alloc_other_owner),
 	SMLM_UNIT_CASE(test_step_reserve_and_alloc),
 	SMLM_UNIT_CASE(test_step_alloc_heap_limit),
 	SMLM_UNIT_CASE(test_step_alloc_stopped_after_every_step),

@@ -22,6 +22,7 @@ constant(name: :slot_bits, value: 32).      # 9: a slot is a 32-bit word
 constant(name: :region_marks, value: 16).   # 9: the region marks of a process
 constant(name: :wide_prefix, value: 0xFF).  # 9: the opcode byte of the prefix
 constant(name: :call_words, value: 13).     # 9: the words a call's move must reach
+constant(name: :creation_chunk, value: 12). # 9 "Prices": the most words a creation step writes
 constant(name: :record_pc_bits, value: n) if pc(bits: n). # 9: a frame record's PC; code_unit.dl
 
 # Exploration bounds of the run (spec/README.md rule): no run spends more
@@ -147,8 +148,11 @@ flow(name: :tail,  falls_through: 0, continues: 1).
 # How the price of a step is set (design 9 "Operands and prices"). :table:
 # the opcode's cost is the price of every step of it. :table_plus_count: the
 # cost plus the count in B, for an instruction that moves B words, with no
-# case on A. Both are fixed: the opcode and the operands give the price, and
-# one function of the row and the operands prices a step for the advances,
+# case on A. :creation: for an allocation of fixed payload, the cost plus
+# the words of the object its shape names, header included, up to the
+# creation chunk; every step of the creation pays it. All three are fixed:
+# the opcode, the operands and the admitted shape table they name give the
+# price, and one function of them prices a step for the advances,
 # the per-step charge and the give-back of a fault. A family whose price the
 # state of the process sets adds its kind here; a step of it belongs to no
 # run.
@@ -157,6 +161,7 @@ flow(name: :tail,  falls_through: 0, continues: 1).
 relation pricing(name: symbol).
 pricing(name: :table).
 pricing(name: :table_plus_count).
+pricing(name: :creation).
 
 # ---------------------------------------------------------------------------
 # Opcode table (design 9 "Bring-up instruction slice", "Operands and
@@ -262,12 +267,14 @@ opcode(number: 0x33, mnemonic: "LEN",   trailing: :shape, a: :write, b: :read, l
 # shape's words read from the slots from B (a span of `payload`), and
 # writes its reference to slot A. It tests its room before it writes and
 # faults with HeapLimit where there is none. It writes at most the creation
-# chunk (spec/sched) in each step, the header first, and an object larger
+# chunk (`creation_chunk`) in each step, the header first, and an object larger
 # than a chunk takes several steps at the same PC, the construction its
 # pending operation; the PC moves past it, and slot A is written, in the
-# step that writes its last word. Every step of it costs the row's price.
+# step that writes its last word. Every step of it costs the creation
+# price: 4 and the object's words up to the chunk (a cons cell 7, every
+# step of a larger object 16), the cost provisional until the E8's cycles.
 opcode(number: 0x34, mnemonic: "RESERVE", trailing: :k, a: :none, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 1, resumes: 0, test_only: 0).
-opcode(number: 0x35, mnemonic: "ALLOC", trailing: :shape, a: :write, b: :payload, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :table, intake: 0, collection_point: 0, resumes: 1, test_only: 0).
+opcode(number: 0x35, mnemonic: "ALLOC", trailing: :shape, a: :write, b: :payload, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :creation, intake: 0, collection_point: 0, resumes: 1, test_only: 0).
 
 # 9 "Shape operands": the kinds of shape that each row naming a shape
 # accepts, an allow-list (spec/layout's kinds). The built-in shapes have no
@@ -477,6 +484,21 @@ forbid price_without_its_count if
 # Only A counts: the rules of admission and the run read a count's span from A.
 forbid counted_in_b if opcode(number: n, b: r), operand(name: r, counted: 1).
 
+# 9 "Prices": a row that creates from a payload is priced by the creation
+# kind, and only such a row is: each half without the other would write
+# words that no price covers, or price a step by a shape that gives no size.
+forbid payload_without_its_price if opcode(number: n, b: :payload, pricing: k), k != :creation.
+forbid creation_without_payload if opcode(number: n, pricing: :creation, b: r), r != :payload.
+# 6 "One pending operation": a creation larger than a chunk stays pending at
+# its PC, so a creation row resumes; else a plain step would move past it
+# with its object unfinished and A unwritten.
+forbid creation_without_resumes if opcode(number: n, pricing: :creation, resumes: 0).
+# 9 "Prices", 11: a full step of a creation, the row's cost and a whole
+# chunk, costs at most MAXSTEP, so a creation preempts as any step does.
+forbid creation_above_maxstep if
+  opcode(number: n, pricing: :creation, cost: c), constant(name: :maxstep, value: m),
+  constant(name: :creation_chunk, value: k), c + k > m.
+
 # 9 "Bounds that follow": the range of each row's immediate. Every price lies
 # between 1 and MAXSTEP, so the top of a count that the price includes is
 # MAXSTEP less the row's cost: derived, and stated nowhere, so its row
@@ -484,6 +506,7 @@ forbid counted_in_b if opcode(number: n, b: r), operand(name: r, counted: 1).
 relation range(mnemonic: opcode, low: integer, high: integer)
   one per mnemonic, in opcode(mnemonic).
 range(mnemonic: name, low: lo, high: hi) if opcode(mnemonic: name, low: lo, high: hi, pricing: :table).
+range(mnemonic: name, low: lo, high: hi) if opcode(mnemonic: name, low: lo, high: hi, pricing: :creation).
 range(mnemonic: name, low: lo, high: m - c) if
   opcode(mnemonic: name, low: lo, cost: c, pricing: :table_plus_count),
   constant(name: :maxstep, value: m).
@@ -879,6 +902,11 @@ breach(prog: p, fn: f, pc: pc, reason: :slot_out_of_frame) if
   operand_at(prog: p, fn: f, pc: pc, field: :b, value: v, operand: :payload),
   accepted(prog: p, fn: f, pc: pc, words: w), w > 0,
   function(prog: p, id: f, last_slot: l), v + w - 1 > l.
+# 9 "Shape operands": a payload of no words names no slot, so its B is not
+# used and must be zero, as a counted A of count 0.
+breach(prog: p, fn: f, pc: pc, reason: :unused_field_nonzero) if
+  operand_at(prog: p, fn: f, pc: pc, field: :b, value: v, operand: :payload), v != 0,
+  accepted(prog: p, fn: f, pc: pc, words: 0).
 # A test-only instruction in code admitted for an app.
 breach(prog: p, fn: f, pc: pc, reason: :test_only_in_app) if
   program(id: p, role: :app), head(prog: p, fn: f, pc: pc, op: op),

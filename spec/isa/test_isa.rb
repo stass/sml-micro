@@ -117,7 +117,7 @@ class TestIsa < Minitest::Test
     m = model
     assert_equal [*0x00..0x22, *0x30..0x35, 0x70, *0x80..0xAF, *0xC0..0xDD], m.rows(:opcode).map(&:number).sort
     assert_equal({ maxstep: 16, poll: 32, turn_size: 128, code_unit_bytes: 2, slot_bits: 32,
-                   region_marks: 16, wide_prefix: 0xFF, call_words: 13, record_pc_bits: 24,
+                   region_marks: 16, wide_prefix: 0xFF, call_words: 13, creation_chunk: 12, record_pc_bits: 24,
                    a_values: 256, b_values: 256, canonical_nan_f32: 0x7FC00000,
                    canonical_nan_real_high: 0x7FF80000 },
                  m.rows(:constant).to_h { [_1.name, _1.value] })
@@ -814,24 +814,47 @@ class TestIsa < Minitest::Test
     end
   end
 
-  # Admission's samples: an allocation naming an array shape, and a payload
-  # whose second word lies past the frame (its first slot in it).
+  # Admission's samples: an allocation naming an array shape, a payload
+  # whose second word lies past the frame (its first slot in it), and a
+  # nonzero B for a shape of no payload words, which names no slot.
   def test_allocation_refused
     assert_refused(sample(:allocation_array), :allocation, [[0, 1, 2, :shape_not_accepted]], [0, 2, :shape_not_accepted])
     assert_refused(sample(:allocation_payload_past_frame), :allocation,
                    [[0, 1, 2, :slot_out_of_frame]], [0, 2, :slot_out_of_frame])
     assert_equal [], verifier_breaches(sample(:allocation_array).check!, :allocation)
+    assert_refused(sample(:allocation_zero_payload_b), :allocation,
+                   [[0, 1, 6, :unused_field_nonzero]], [0, 6, :unused_field_nonzero])
+  end
+
+  # The creation price (design 9 "Prices"): ALLOC alone is priced by it.
+  # Seeded failures: a chunk one word larger, so a full step costs MAXSTEP
+  # plus one; ALLOC priced by the table alone; TAG priced as a creation;
+  # ALLOC not resuming.
+  def test_creation_price_rules
+    assert_equal ["ALLOC"], model.rows(:opcode, pricing: :creation).map(&:mnemonic)
+    chunk = "constant(name: :creation_chunk, value: 12)."
+    assert_equal [[:violation, :creation_above_maxstep, { n: 0x35, c: 4, m: 16, k: 13 }]],
+                 findings(db(rules: patched(chunk => chunk.sub("12", "13"))))
+    alloc = 'b: :payload, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :creation,'
+    assert_equal [[:violation, :payload_without_its_price, { n: 0x35, k: :table }]],
+                 findings(db(rules: patched(alloc => alloc.sub(":creation", ":table"))))
+    resumes = 'pricing: :creation, intake: 0, collection_point: 0, resumes: 1,'
+    assert_equal [[:violation, :creation_without_resumes, { n: 0x35 }]],
+                 findings(db(rules: patched(resumes => resumes.sub("resumes: 1", "resumes: 0"))))
+    tag = 'mnemonic: "TAG",   trailing: :none, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0,'
+    assert_equal [[:violation, :creation_without_payload, { n: 0x30, r: :read }]],
+                 findings(db(rules: patched(tag => tag.sub(":table", ":creation").sub("resumes: 0", "resumes: 1"))))
   end
 
   # Seeded failures: an allocation row accepting the array; a payload
-  # operand on a row that names no shape.
+  # operand, priced as a creation, on a row that names no shape.
   def test_allocation_variants
     row = 'accepts(mnemonic: "ALLOC", kind: :closure).'
     assert_equal [%i[violation payload_of_unsized_kind]],
                  kinds(db("allocation", rules: patched(row => "#{row} accepts(mnemonic: \"ALLOC\", kind: :array).")))
-    tag = 'mnemonic: "TAG",   trailing: :none, a: :write, b: :read,'
-    assert_equal [%i[violation payload_without_shape]],
-                 kinds(db("allocation", rules: patched(tag => tag.sub("b: :read", "b: :payload"))))
+    tag = 'mnemonic: "TAG",   trailing: :none, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0,'
+    payload = tag.sub("b: :read", "b: :payload").sub(":table", ":creation").sub("resumes: 0", "resumes: 1")
+    assert_equal [%i[violation payload_without_shape]], kinds(db("allocation", rules: patched(tag => payload)))
   end
 
   # Seeded failures, each breaking one constraint on the rows or the table:
