@@ -10,6 +10,7 @@
 require "minitest/autorun"
 require "strata"
 require "zlib"
+require_relative "../image/samples"
 
 class TestBytes < Minitest::Test
   DIR = __dir__
@@ -150,9 +151,8 @@ class TestBytes < Minitest::Test
   end
 
   def image_model(file = "valid_empty.dl")
-    Strata.program(files: [File.join(DIR, "..", "isa", "code_unit.dl"), File.join(IMAGE, "image.dl")])
-          .database(files: [File.join(IMAGE, "cases", file)])
-          .check!
+    # The program of spec/image, with the files it loads first.
+    ImageSamples.program.database(files: [File.join(IMAGE, "cases", file)]).check!
   end
 
   # The header fields whose values version 1 fixes, from the constants of
