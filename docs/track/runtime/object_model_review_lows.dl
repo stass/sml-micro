@@ -19,6 +19,9 @@ item(id: :object_model_review_lows, title: "Low findings of the M5.1d1 review: p
     files[] length; test_resolver_refusals' comment names a case it does not check. (5)
     smlm_access_t states no length for a KERNEL access's references. (6) The new tracker bodies
     name the review and milestone they came from, and object.h, object.c cite tracker ids.
+    Fixed since: verdict.h's contract names the shape section among those admission judges, and
+    the plan and gate references in the comments of trace_writer.h, host_loop.h and smlm.c are
+    gone.
     """).
   idea(name: :resolve_decode_cost, claim: "Decoding a shape entry on every resolve costs a measurable share of a field load on the E8; a decoded-geometry cache in admitted code would remove it; the bench/ field-load loop with and without the cache settles it", verdict: :untested, evidence: "").
 }

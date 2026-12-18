@@ -49,8 +49,9 @@ struct space {
 /*
  * The creation under way, if any: its space, its header's word, its shape
  * and the header made from it, the payload size and count it validated
- * before writing, its source's words, and the words of the object (header
- * included) written so far.
+ * before writing, its source's words, the bits of its last word that hold
+ * elements (tail_mask), and the words of the object (header included)
+ * written so far.
  */
 typedef struct creation creation_t;
 
@@ -64,6 +65,7 @@ struct creation {
 	uint32_t		size;
 	uint32_t		count;
 	uint32_t		source_words;
+	uint32_t		tail_mask;
 	uint32_t		written;
 };
 
@@ -119,6 +121,7 @@ static bool	disjoint(uint32_t a, uint32_t a_words, uint32_t b,
     uint32_t b_words);
 static bool	inside(uint32_t at, uint32_t words, uint32_t block_words);
 static bool	map_has(const uint32_t *map, uint32_t bit);
+static uint32_t	packed_tail_mask(uint32_t count, uint32_t element_bits);
 static void	map_put(uint32_t *map, uint32_t bit, bool set);
 static bool	reaches_image(const smlm_access_t *access);
 static space_t	*space_of(smlm_objects_t *objects, smlm_space_kind_t space);
@@ -256,6 +259,9 @@ smlm_create_begin(smlm_objects_t *objects, smlm_space_kind_t space,
 		.size = (uint32_t)size,
 		.count = d.element ? (uint32_t)count : 0,
 		.source_words = source_words,
+		.tail_mask = d.element && d.element_bits > 0 ?
+		    packed_tail_mask((uint32_t)count, d.element_bits) :
+		    UINT32_MAX,
 		.written = 0,
 	};
 	return (SMLM_CREATE_STARTED);
@@ -287,6 +293,9 @@ smlm_create_step(smlm_objects_t *objects, const uint32_t *source,
 			    (c->count_word ? 1 : 0);
 			value = source == NULL || c->source_words == 0 ? 0 :
 			    source[p % c->source_words];
+			/* Padding is zero, whatever the source holds there. */
+			if (w + 1 == total)
+				value &= c->tail_mask;
 		}
 		objects->block[c->at + w] = value;
 		map_put(objects->block + s->map_at, c->at + w - s->at, w == 0);
@@ -455,6 +464,29 @@ accepts(const smlm_objects_t *objects, const smlm_access_t *access,
 		return (true);
 	}
 	return (false);
+}
+
+/*
+ * The bits of a packed object's last payload word that hold its count
+ * elements of element_bits bits (design section 6, "Padding is zero from
+ * creation on"): every bit when they fill whole words; else the bytes they
+ * reach from the word's low end, and of a bit string's last byte only the
+ * bits of its length, from bit 7 down (design section 7, "Bit syntax").
+ * Elements of 8 or 16 bits end on a byte, so only a bit string has a
+ * partial byte.
+ */
+static uint32_t
+packed_tail_mask(uint32_t count, uint32_t element_bits)
+{
+	uint32_t bits, whole;
+
+	bits = (uint32_t)((uint64_t)count * element_bits % 32);
+	if (bits == 0)
+		return (UINT32_MAX);
+	/* The bits of the whole bytes, then the high bits of the next byte. */
+	whole = bits / 8 * 8;
+	return (((UINT32_C(1) << whole) - 1) |
+	    ((UINT32_C(0xFF) << (8 - bits % 8)) & 0xFF) << whole);
 }
 
 /*

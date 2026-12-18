@@ -57,9 +57,9 @@ typedef enum host_step {
  * signal has been caught.  A caught signal ends the loop whatever the run
  * returned.  An idle run with no wake time ends it.  That stands in for
  * design 21's end, no app with a live process or a pending restart, which
- * the health report gives (plan M9c.7): it is the same while the loader
- * starts no process and the port has no transfers, and it is not once a
- * process can wait in receive with no timer (tracker
+ * the health report gives and this build does not have: it is the same
+ * while the loader starts no process and the port has no transfers, and it
+ * is not once a process can wait in receive with no timer (tracker
  * smlm_idle_end_stands_in).
  */
 host_step_t	host_loop_next(smlm_result_t result, bool signaled);

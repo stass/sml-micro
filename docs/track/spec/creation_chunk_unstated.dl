@@ -3,9 +3,13 @@ item(id: :creation_chunk_unstated, title: "spec/sched states no creation chunk, 
   body(text: """
     Design 6 ("Objects come into existence at the frontier") has an allocation write its object
     in steps of at most the creation chunk that spec/sched states; spec/sched states move_chunk
-    and payload_stretch for the collector and no creation chunk. runtime/src/object.h holds
-    SMLM_CREATION_CHUNK = 8 (the move chunk) as a plain constant. State the fact in spec/sched
-    (with the price of a creation step, which the allocation rows of M5.1d2 need), generate it
-    into the C tables, and have object.h read it. Found implementing M5.1d1.
+    and payload_stretch for the collector and no creation chunk. G4 fixed the creation chunk at
+    12 words, the header counted first, so a 257-word object takes 22 steps, the last writing 5
+    (cost_profile_in_specs; plan M5.1d2b). runtime/src/object.h holds SMLM_CREATION_CHUNK = 12
+    as a plain constant citing G4, and test_object counts its steps (33 words in 12, 12 and 9).
+    No design or spec ties the creation chunk to the collector's move chunk (8). spec/sched
+    generates no C constants yet. State the fact in spec/sched as a named bound (with the price
+    of a creation step, which the allocation rows of M5.1d2 need), generate it into the C
+    tables, and have object.h read the generated name.
     """).
 }

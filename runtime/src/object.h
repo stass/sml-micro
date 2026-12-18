@@ -37,12 +37,12 @@
 #include "units.h"
 
 /*
- * The most words one step of a creation writes, its header included
- * (design section 6, "One way to create an object").  Design 6 names it a
- * figure of spec/sched, which states none (tracker item
- * creation_chunk_unstated); it is the chunk of the collector's move.
+ * The most words one step of a creation writes, its header included and
+ * written first (design section 6, "An allocation"): 12, so a 257-word
+ * object takes 22 steps.  Design 6 names it a figure of spec/sched, which
+ * does not state it yet; it is not the collector's move chunk.
  */
-#define	SMLM_CREATION_CHUNK	8
+#define	SMLM_CREATION_CHUNK	12
 
 /*
  * A header (spec/layout/object.dl): the payload size in words in its low

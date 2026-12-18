@@ -1,0 +1,11 @@
+item(id: :image_layout_encoders, title: "Tests hand-pack spec/image layouts that the generator could encode", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    tools/gen renders encoders only for :indexed layouts (tables.rb:95-96, 'the :sized ones of
+    spec/image are only read in C'), yet test_object.c put_entry, test_admission.c:660 and
+    test_load.c:148 hand-pack image layouts, and fuzz_shapes hand-decodes counts. An image
+    layout change updates the generated offsets and the readers but not these fixtures, so a
+    test can pass against a fixture that no longer matches the format. Render encoders for
+    spec/image's sized layouts, use them in the tests, and correct the comment.
+    """).
+}

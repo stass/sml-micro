@@ -37,6 +37,7 @@ enum {
 	BYTES,					/* array of bytes */
 	FROZEN,					/* vector of RUN */
 	UNITS,					/* array of elements of no slot */
+	HALVES,					/* array of two-byte elements */
 	SHAPES_END
 };
 
@@ -65,7 +66,7 @@ struct fixture {
 	const smlm_code_t	*code;
 	smlm_objects_t		*objects;
 	uint8_t			*scratch;
-	uint8_t			 shapes[64];
+	uint8_t			 shapes[80];
 	uint8_t			 constants[8 * 4];
 	uint32_t		 starts[1];
 	uint32_t		 block[BLOCK_WORDS];
@@ -117,6 +118,7 @@ shape_section(uint8_t *s)
 	put_entry(s + (at += 8), SMLM_IMAGE_SHAPE_KIND_ARRAY, 1, 0, 0);
 	put_entry(s + (at += 8), SMLM_IMAGE_SHAPE_KIND_VECTOR, 0, 0, RUN);
 	put_entry(s + (at += 8), SMLM_IMAGE_SHAPE_KIND_ARRAY, 0, 0, 0);
+	put_entry(s + (at += 8), SMLM_IMAGE_SHAPE_KIND_ARRAY, 2, 0, 0);
 	put_le(s + (at += 8), 1u << 1);
 	return (at + 4);
 }
@@ -290,10 +292,10 @@ test_layout_refused(smlm_unit_t *unit)
 }
 
 /*
- * An array of ten elements of two slots is 21 words: three steps of 8, 8
- * and 5.  After each step but the last the frontier has not moved, and no
- * access, the collector's included, reaches the object or any word of it;
- * the last step publishes it whole.  A creation abandoned after a step
+ * An array of sixteen elements of two slots is 33 words: three steps of
+ * SMLM_CREATION_CHUNK (12), 12 and 9.  After each step but the last the
+ * frontier has not moved, and no access, the collector's included, reaches
+ * the object or any word of it; the last step publishes it whole.  A creation abandoned after a step
  * leaves the frontier where it was, and the next creation takes its place.
  */
 static void
@@ -308,7 +310,7 @@ test_creation_stopped_after_every_step(smlm_unit_t *unit)
 	at = smlm_frontier(f->objects, SMLM_SPACE_HEAP);
 	SMLM_CHECK(unit, at == HEAP_AT);
 	SMLM_CHECK(unit, smlm_create_begin(f->objects, SMLM_SPACE_HEAP,
-	    smlm_shape_id(RUN), 10, 2) == SMLM_CREATE_STARTED);
+	    smlm_shape_id(RUN), 16, 2) == SMLM_CREATE_STARTED);
 	SMLM_CHECK(unit, smlm_create_begin(f->objects, SMLM_SPACE_HEAP,
 	    smlm_shape_id(CELL), 0, 0) == SMLM_CREATE_BUSY);
 	for (steps = 1; steps < 3; steps++) {
@@ -316,7 +318,7 @@ test_creation_stopped_after_every_step(smlm_unit_t *unit)
 		    &object) == SMLM_CREATE_MORE);
 		SMLM_CHECK(unit, smlm_frontier(f->objects, SMLM_SPACE_HEAP) ==
 		    at);
-		for (uint32_t w = at; w < at + 21; w++)
+		for (uint32_t w = at; w < at + 33; w++)
 			SMLM_CHECK(unit, !resolves(f, 4 * w,
 			    SMLM_ACCESS_COLLECTOR, 0, NULL));
 	}
@@ -324,16 +326,16 @@ test_creation_stopped_after_every_step(smlm_unit_t *unit)
 	    SMLM_CREATE_DONE);
 	SMLM_CHECK(unit, smlm_create_step(f->objects, element, &object) ==
 	    SMLM_CREATE_IDLE);
-	SMLM_CHECK(unit, smlm_frontier(f->objects, SMLM_SPACE_HEAP) == at + 21);
-	SMLM_CHECK(unit, object.at == at && object.size == 20 &&
+	SMLM_CHECK(unit, smlm_frontier(f->objects, SMLM_SPACE_HEAP) == at + 33);
+	SMLM_CHECK(unit, object.at == at && object.size == 32 &&
 	    object.shape.raw == RUN && smlm_object_word(&object) == 4 * at);
 	SMLM_CHECK(unit, resolves(f, 4 * at, SMLM_ACCESS_LOAD, RUN, NULL));
-	for (uint32_t i = 0; i < 20; i++)
+	for (uint32_t i = 0; i < 32; i++)
 		SMLM_CHECK(unit, load(f, &object, i,
 		    &value) && value == element[i % 2]);
-	SMLM_CHECK(unit, !load(f, &object, 20, &value));
+	SMLM_CHECK(unit, !load(f, &object, 32, &value));
 	/* Only the header is a start: every interior word is refused. */
-	for (uint32_t w = at + 1; w < at + 21; w++)
+	for (uint32_t w = at + 1; w < at + 33; w++)
 		SMLM_CHECK(unit, !resolves(f, 4 * w, SMLM_ACCESS_COLLECTOR, 0,
 		    NULL));
 
@@ -396,7 +398,7 @@ test_size_from_count(smlm_unit_t *unit)
 	    smlm_shape_id(BYTES), (HEAP_WORDS - 2) * 4 + 1, 0) ==
 	    SMLM_CREATE_NO_ROOM);
 	SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, BYTES,
-	    (HEAP_WORDS - 2) * 4, NULL, 0, &o) == 8 && o.size == HEAP_WORDS - 1);
+	    (HEAP_WORDS - 2) * 4, NULL, 0, &o) == 6 && o.size == HEAP_WORDS - 1);
 
 	SMLM_CHECK(unit, smlm_create_begin(f->objects, SMLM_SPACE_SCRATCH,
 	    smlm_shape_id(SMLM_IMAGE_BUILTIN_SHAPE_LOAN_DESCRIPTOR), 0, 0) ==
@@ -409,6 +411,47 @@ test_size_from_count(smlm_unit_t *unit)
 	    smlm_shape_id(PAIR), 0, 1) == SMLM_CREATE_REFUSED);
 	SMLM_CHECK(unit, smlm_create_begin(f->objects, SMLM_SPACE_SCRATCH,
 	    smlm_shape_id(BYTES), 1, 2) == SMLM_CREATE_REFUSED);
+	release(f);
+}
+
+/*
+ * A packed creation writes its fill into its elements only: over storage
+ * of ones, with a fill of ones, the bytes of the last word beyond the last
+ * element, and the bits of a bit string's last byte beyond its length, are
+ * zero (design section 6, "Padding is zero from creation on").  Bytes lie
+ * in a word from its low end and bits in a byte from bit 7 down (design
+ * section 7), so a 33-bit string keeps bit 7 of its fifth byte.  A count
+ * that fills whole words keeps its last word whole.
+ */
+static void
+test_packed_tail_zero(smlm_unit_t *unit)
+{
+	const struct {
+		uint32_t shape;
+		int32_t count;
+		uint32_t last;
+	} cases[] = {
+		{ SMLM_IMAGE_BUILTIN_SHAPE_BYTE_STRING, 3, 0x00FFFFFF },
+		{ SMLM_IMAGE_BUILTIN_SHAPE_BYTE_STRING, 5, 0x000000FF },
+		{ SMLM_IMAGE_BUILTIN_SHAPE_BIT_STRING, 33, 0x00000080 },
+		{ SMLM_IMAGE_BUILTIN_SHAPE_BIT_STRING, 43, 0x0000E0FF },
+		{ HALVES, 3, 0x0000FFFF },
+		{ BYTES, 8, UINT32_MAX },
+	};
+	fixture_t *f = fixture(unit);
+	smlm_object_t o;
+	uint32_t fill = UINT32_MAX, value;
+
+	memset(f->block + SCRATCH_AT, 0xFF, SCRATCH_WORDS * 4);
+	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		SMLM_CHECK(unit, create(f, SMLM_SPACE_SCRATCH, cases[i].shape,
+		    cases[i].count, &fill, 1, &o) == 1);
+		for (uint32_t w = 1; w + 1 < o.size; w++)
+			SMLM_CHECK(unit, load(f, &o, w, &value) &&
+			    value == UINT32_MAX);
+		SMLM_CHECK(unit, load(f, &o, o.size - 1, &value) &&
+		    value == cases[i].last);
+	}
 	release(f);
 }
 
@@ -616,6 +659,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_layout_refused),
 	SMLM_UNIT_CASE(test_creation_stopped_after_every_step),
 	SMLM_UNIT_CASE(test_size_from_count),
+	SMLM_UNIT_CASE(test_packed_tail_zero),
 	SMLM_UNIT_CASE(test_resolver_refusals),
 	SMLM_UNIT_CASE(test_resolver_accesses),
 	SMLM_UNIT_CASE(test_store),

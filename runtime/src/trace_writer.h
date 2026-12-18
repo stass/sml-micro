@@ -32,7 +32,7 @@
  * the calls follow the grammar of a trace; test_trace_writer reads every
  * kind back.  The writer has no static state: its storage is the caller's,
  * and only these functions change it.  It never writes a load record, whose
- * payload gate G8a has yet to state (spec/trace, open_layout).
+ * payload spec/trace leaves open (open_layout).
  */
 
 #ifndef SMLM_TRACE_WRITER_H

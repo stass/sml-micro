@@ -44,8 +44,7 @@
  * sees how it ended.  This build's loader starts no process (loader.c), so
  * an image that loads runs nothing and the engine is idle from its first
  * run.  smlm offers no status from how each process ended, no exit route,
- * no orderly end and no logical time (plan M9c.7 and M2.5c; tracker
- * smlm_idle_end_stands_in).
+ * no orderly end and no logical time (tracker smlm_idle_end_stands_in).
  *
  * Every diagnostic starts "smlm: ".  A path is the user's text and reaches
  * standard error only through put_untrusted(), the host tools' one escaping

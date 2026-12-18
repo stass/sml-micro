@@ -1,0 +1,10 @@
+item(id: :trace_writer_kinds_listed_twice, title: "The trace kinds written from their fields alone are listed twice by hand", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    The 13 kinds written from their fields alone are listed by hand in trace_writer.h
+    (SMLM_TRACE_WRITE_DECLARE) and trace_writer.c (WRITE_FIELDS). A kind added to spec/trace gets
+    a generated encoder but no writer function, and nothing fails: the reader accepts traces
+    without it, so the missing record goes unnoticed until replay diverges. Generate an X-macro
+    list of these kinds from spec/trace and expand it in both files.
+    """).
+}
