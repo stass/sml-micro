@@ -12,4 +12,5 @@ item(id: :smlnj_freebsd_patches_upstream, title: "Offer SML/NJ the five FreeBSD 
     the submission. The package is records:tools/smlnj-2026.3-freebsd/upstream/SUBMISSION.md;
     this item closes when upstream carries the patches or declines them.
     """).
+  asks(question: "Submit the five FreeBSD build patches to SML/NJ upstream: the package with its cover note is records:tools/smlnj-2026.3-freebsd/upstream/SUBMISSION.md (you approved the offer on 2026-12-17 and file it yourself).").
 }
