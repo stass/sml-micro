@@ -2,12 +2,12 @@
 
 require "strata"
 
-# The images of the form rules (part 3 of image.dl) that decoders are tested
-# on. Each is an image whose only nonempty sections are the function table
-# and then the code section, so that sections of any size break no
+# The images of the form rules (the form rules of image.dl) that decoders are
+# tested on. Each is an image whose only nonempty sections are the function
+# table and then the code section, so that sections of any size break no
 # container rule. test_image.rb asserts each one's verdict; tools/gen/
-# vectors.rb writes each, with the verdict its model derives, as a vector
-# of the runtime's admission test.
+# vectors.rb writes each, with the verdict its model derives, as a vector of the
+# runtime's admission test.
 module ImageSamples
   DIR = __dir__
   RULES = File.join(DIR, "image.dl")
@@ -23,15 +23,15 @@ module ImageSamples
     last_slot_255: { code_bytes: 2, words: [[0, 255]] },
     no_function_no_code: { code_bytes: 0 },
     code_section_odd: { code_bytes: 3, words: [[0, 0]] },
-    # Design 9 "Execution contract": a function table of five bytes.
+    # A function table of five bytes.
     table_partial_word: { code_bytes: 2, words: [[0, 0]], table_bytes: 5 },
     first_entry_not_zero: { code_bytes: 4, words: [[1, 0]] },
-    # README finding 1: two equal entries name function 1.
+    # Two equal entries name function 1.
     equal_entries: { code_bytes: 4, words: [[0, 0], [0, 0]] },
-    # README finding 1: entries 0, 5 and 3 over four units name function 1, whose entry
+    # Entries 0, 5 and 3 over four units name function 1, whose entry
     # is not below the count; function 2 is not above the one before it.
     entries_in_table_order: { code_bytes: 8, words: [[0, 0], [5, 0], [3, 0]] },
-    # README finding 1: one word over no code names function 0, which has no code unit.
+    # One word over no code names function 0, which has no code unit.
     function_over_no_code: { code_bytes: 0, words: [[0, 0]] },
     # Code and no function: the refusal names no function.
     code_without_function: { code_bytes: 2 },
@@ -277,8 +277,8 @@ module ImageSamples
       cycle: with_constants(object(4, [ref(0), 0]), object(4, [ref(24), 0]), object(4, [ref(12), 0])),
       # Null in every reference slot.
       nulls: with_constants(object(4, [0, 0]), object(5, [0]), object(9, [0, 0, 0, 0])),
-      # Nonzero padding, which no step reads and neither checker checks (design
-      # 6 "References and views"): "abc" with a fourth byte, 33 bits with
+      # Nonzero padding, which no step reads and neither checker checks: "abc"
+      # with a fourth byte, 33 bits with
       # every bit of the last word set, and three u16 with a fourth.
       nonzero_padding: with_constants(object(bytes, [3, 0xff636261]), object(bits, [33, 0, 0xffffffff]),
                                       object(15, [3, 0x00020001, 0xffff0003])),

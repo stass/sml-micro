@@ -684,8 +684,8 @@ smlm_code_shape(const smlm_code_t *code, smlm_shape_id_t id,
 
 /*
  * An array is created by an allocation of computed length, whose length is
- * a slot's value, so every step of it pays for a whole chunk (design
- * section 9, "Prices").  A bitmap shape's payload is at most the header's
+ * a slot's value, so every step of it pays for a whole chunk.  A bitmap
+ * shape's payload is at most the header's
  * size field, so the sum with the header does not wrap.  Its trailing
  * unit, the shape ID, lies in the code: decode() admitted the instruction
  * whole.
@@ -927,8 +927,8 @@ branch_lands(const smlm_function_t *function, const uint8_t *map,
 }
 
 /*
- * The advances of admitted code (design section 9, "Admission derives the
- * advances"), into its count of units entries: the advance of the run at
+ * The advances of admitted code, into its count of units entries: the advance
+ * of the run at
  * each instruction start, and zero at every other unit.  One pass from the
  * last unit to the first carries one running sum, the advance of the run at
  * the start it passed last.  A step that is not plain ends its run, so it
@@ -1117,7 +1117,7 @@ operand_breach(const smlm_code_t *code, const smlm_decoded_t *decoded,
 }
 
 /*
- * The two rules of a shape operand (design section 9, "Shape operands"),
+ * The two rules of a shape operand,
  * judged against the shape table of code, which admission has checked by
  * the time any function is judged: the shape the instruction names is a
  * shape of the table of a kind its row accepts (shape_not_accepted), a
@@ -1151,8 +1151,8 @@ static_assert(SMLM_IMAGE_SHAPE_KIND_COUNT <=
     "the mask of accepted kinds has no bit for some kind");
 
 /*
- * The span of an allocation's inputs from B (design section 9, "Shape
- * operands"), from the shape the row accepted: a bitmap shape's payload
+ * The span of an allocation's inputs from B, from the shape the row accepted:
+ * a bitmap shape's payload
  * words, for an allocation of fixed payload; for an array, which only an
  * allocation of computed length accepts, the length slot and one element,
  * a packed element one slot, so one more than the element's slots.
@@ -1247,8 +1247,8 @@ static_assert((uint64_t)SMLM_ISA_A_VALUES + SMLM_ISA_B_VALUES <= UINT32_MAX,
 
 /*
  * The rules on one operand field of an instruction of opcode, whose value
- * is v, a prefix's nibble included, and whose operand role is use (design 9
- * "Operands and prices"): a field whose role reads, writes and carries
+ * is v, a prefix's nibble included, and whose operand role is use: a field
+ * whose role reads, writes and carries
  * nothing is zero (unused_field_nonzero); an immediate lies in the range of
  * the opcode's row (immediate_out_of_range); every slot of a slot operand's
  * span, the longer of the slots the step reads and writes, lies in the
@@ -1289,8 +1289,8 @@ field_breach(smlm_isa_reason_t *least, const smlm_isa_opcode_info_t *opcode,
 }
 
 /*
- * The top of the range of the immediate of opcode (design section 9,
- * "Bounds that follow"): MAXSTEP less the row's cost for a count that the
+ * The top of the range of the immediate of opcode: MAXSTEP less the row's cost
+ * for a count that the
  * price includes, which the row does not state, and otherwise the row's.
  * spec/isa keeps every cost between 1 and MAXSTEP, so this does not wrap.
  */
@@ -1426,7 +1426,7 @@ map_has(const uint8_t *map, uint32_t pc)
 }
 
 /*
- * The shape rules of spec/image (part 4), in one pass over the shape
+ * The shape rules of spec/image, in one pass over the shape
  * section, once the rules on form have passed and before any function is
  * admitted, since the closure rule reads the count of functions.  The
  * section's size is judged first, from its byte count and the count in its
@@ -1525,7 +1525,7 @@ shape_breach(const smlm_code_t *code, uint32_t x)
 	/*
 	 * A bitmap shape's payload over its limit, or an array's element run
 	 * over the element bound, which keeps an element row's price within
-	 * MAXSTEP (design section 9, "Shape operands").
+	 * MAXSTEP.
 	 */
 	if ((kind.described == SMLM_IMAGE_DESCRIPTION_BITMAP &&
 	    s.slots > SMLM_IMAGE_OBJECT_PAYLOAD_WORDS) ||

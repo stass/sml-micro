@@ -1,10 +1,9 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # frozen_string_literal: true
 
-# The bounded checks of make check-cbmc (plan item M2.9): each harness of
+# The bounded checks of make check-cbmc: each harness of
 # this directory under CBMC, which must verify it, and each seeded fault,
-# which must make CBMC report the property it breaks (CLAUDE.md, "Seeded
-# faults prove a check bites").
+# which must make CBMC report the property it breaks.
 #
 #   ruby runtime/test/cbmc/run.rb DIR
 #

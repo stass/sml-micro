@@ -9,7 +9,7 @@
  *
  * The handler runs on the engine's thread, the one thread of the process
  * that does not block every signal (the port's threads block them from
- * their creation, design section 21).  It touches only what is safe there:
+ * their creation).  It touches only what is safe there:
  * the recorded signal, a volatile sig_atomic_t; smlm_request_stop(), one
  * store to a lock-free atomic; smlm_posix_ring(), which the port makes safe
  * in a signal handler; and, at a second signal, sigaction() and raise().

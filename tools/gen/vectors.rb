@@ -79,7 +79,7 @@ module Gen
 
     # A process starts only from an admitted program and a class the class
     # rules admit; the model gives the others no point. The runtime's start
-    # writes no argument word (design 9 "A slot machine"), so a process
+    # writes no argument word, so a process
     # whose class has argument words has no vector.
     def processes
       IsaSamples::PROGRAM_CASES.flat_map do |file|

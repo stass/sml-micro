@@ -6,8 +6,7 @@
 
 /*
  * The scripted logical-time mode of the AN547 port (an547.h,
- * smlm_an547_script; design section 15, "Logical time on the bare-metal
- * ports").
+ * smlm_an547_script).
  *
  * A schedule is untrusted input even when the firmware links it in.  The
  * mode reads it twice with the runtime's readers (trace_reader.h), which
@@ -27,12 +26,11 @@
  * Any other record where one part expects its own is a departure: the run
  * is stopped, nothing more is taken, and the mode reports the record's
  * sequence number.  A post that the ring refuses makes the schedule
- * malformed, reported by the sequence number of its admit, as smlm does
- * (design section 17, "Replaying").
+ * malformed, reported by the sequence number of its admit, as smlm does.
  *
  * The mode's state is one static object: the reader of the text form holds
  * a record of up to 64 KiB, too large for the stack, and a port may hold
- * statics (design section 14).  Everything the mode prints is its own text,
+ * statics.  Everything the mode prints is its own text,
  * numbers and generated rule names, and the trace in hex, so no byte of
  * the schedule reaches the console.
  */
@@ -48,8 +46,8 @@
 #include "trace_reader.h"
 
 /*
- * The reader's limits, the mode's bounds on a schedule (design section
- * 17, "Reading a trace"): its records, a line of the text form, and the
+ * The reader's limits, the mode's bounds on a schedule: its records, a line of
+ * the text form, and the
  * total fuel of its runs, which bounds the work it makes the core do.  Its
  * bytes are the firmware's own; the memory is what the linker script
  * places (required()).
@@ -400,7 +398,7 @@ follow(script_t *s, const uint8_t *bytes, size_t size)
 		return SMLM_AN547_SCRIPT_REFUSED;
 	}
 	if (err != SMLM_OK) {
-		/* The replay stops at a refused init (design section 17). */
+		/* The replay stops at a refused init. */
 		say("the engine refused the schedule's configuration (error ");
 		put_decimal(err);
 		smlm_an547_puts(")\n");

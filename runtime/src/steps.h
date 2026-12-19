@@ -9,8 +9,8 @@
  * which interp.c alone includes (it defines SMLM_INTERPRETER first).  It
  * holds the process type, the hot state of a call, the check point of
  * block fuel charging, the step that every instruction shares and the
- * meaning of each instruction.  interp.c holds the dispatch strategies
- * (design section 9, "Dispatch strategies"), which pass control from step
+ * meaning of each instruction.  interp.c holds the dispatch strategies,
+ * which pass control from step
  * to step and reach each step through the list of opcodes generated from
  * spec/isa (SMLM_ISA_OPCODE_LIST).  This header and admission's rules are
  * the only runtime sources that name an opcode; a build check
@@ -36,7 +36,7 @@
  * frame that is not the entry frame lies the record its CALL wrote, which
  * no step of a frame above can name.
  *
- * Block fuel charging (design section 9, "Block fuel charging") pays for a
+ * Block fuel charging pays for a
  * run of steps at once.  Code admitted with advances is run from check
  * points: where the call begins, and after each step of a paid run that is
  * not plain.  There check_point() reads the advance at the PC, and if one
@@ -64,8 +64,8 @@
 
 /*
  * The process type is complete here, so only the interpreter may include
- * this header: the process is made and written by interp.c alone (design
- * section 9, "Execution contract"), and the negative compile test
+ * this header: the process is made and written by interp.c alone, and the
+ * negative compile test
  * steps_outside_interpreter proves that another includer fails.
  */
 #ifndef SMLM_INTERPRETER
@@ -155,8 +155,8 @@ typedef enum smlm_payment {
  * (count_start(), count_resumption()).
  *
  * A strategy keeps the PC and the fuel in its own copy for the whole call
- * and writes them back when the call ends.  The stop invariant (design
- * section 9) holds because no step calls a helper that can allocate,
+ * and writes them back when the call ends.  The stop invariant holds because
+ * no step calls a helper that can allocate,
  * collect or call the host (fault() only records the end in the process,
  * and the call returns at once); the first that does needs a write-back
  * before it (tracker hot_state_write_back).
@@ -278,8 +278,8 @@ check_point(smlm_hot_t *r)
  * with op from one entry of the generated list of opcodes.  step(), after()
  * and the meanings are always inlined, so op, its price and the length of
  * its instruction are constants of each instantiation, and so is the
- * payment: a step of a paid run tests neither the payment nor the fuel
- * (design section 9, "Costs"); an inlining hint would leave that to the
+ * payment: a step of a paid run tests neither the payment nor the fuel;
+ * an inlining hint would leave that to the
  * optimizer.  The meaning is reached through a pointer that is a constant
  * once step() is inlined, so it is inlined in every optimized build; an
  * unoptimized build (-O0, the sanitizer build) calls it out of line, with
@@ -413,7 +413,7 @@ meaning_halt(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 
 /*
  * FAULT n: the process ends with the language fault numbered n and writes
- * nothing (design section 9, "A named language fault").  spec/isa numbers
+ * nothing.  spec/isa numbers
  * the faults from 1 with no gap, each fault's number is its value in
  * smlm_isa_fault_t, and admission keeps n in FAULT's range, which is
  * exactly those numbers, so n names a fault.
@@ -433,8 +433,8 @@ meaning_yield(smlm_hot_t *r, const smlm_operands_t *o SMLM_UNUSED, uint32_t end)
 }
 
 /*
- * The frame record that a CALL writes (design section 9, "Call and
- * return"): the continuation PC in its low SMLM_ISA_RECORD_PC_BITS bits and
+ * The frame record that a CALL writes: the continuation PC in its low
+ * SMLM_ISA_RECORD_PC_BITS bits and
  * the record slot A above them.  A PC is below SMLM_IMAGE_MAX_CODE_UNITS
  * and A below SMLM_ISA_A_VALUES, so both fit and the packing is exact.
  * The specs require both (spec/isa record_slot_does_not_fit; one PC width
@@ -541,7 +541,7 @@ meaning_tailcallc(smlm_hot_t *r, const smlm_operands_t *o,
 }
 
 /*
- * RET A,B (design section 9, "Call and return"): the B words from slot A
+ * RET A,B: the B words from slot A
  * move to slot 0 upward.  In the entry frame, whose base is the start of
  * the stack, the process ends with the result returned: its words are
  * the first B words of the stack, and the PC stays at the RET.  Below
@@ -615,8 +615,7 @@ meaning_get8(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 }
 
 /*
- * The object family (design section 9, "Naming a field"; section 6, "Every
- * access names its shape", "One resolver").  Each step resolves the
+ * The object family.  Each step resolves the
  * reference word in slot B once, through the resolver of the process's
  * object memory, and faults with Bounds, writing nothing, when it gives no
  * object for the access; a process with no object memory has no object.
@@ -692,8 +691,8 @@ meaning_len(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 
 /*
  * LDE A,B,s: the slots from A become the element at the index in slot
- * B + 1 of the array or vector of exactly shape s that slot B names (design
- * section 9, "Element loads and stores"): a packed element zero-extended
+ * B + 1 of the array or vector of exactly shape s that slot B names: a packed
+ * element zero-extended
  * into A, nothing for an element of no slot.  The reference and the index
  * are read before A is written, so A may overlap them; admission keeps the
  * element's slots from A, which the object memory writes, in the frame.
@@ -729,8 +728,8 @@ meaning_ste(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 
 /*
  * FREEZE A,s: the array that A names, of exactly the array shape that the
- * vector shape s names, takes s as its shape in place (design section 6,
- * "Vectors").  Anything else the resolver refuses, a vector already frozen
+ * vector shape s names, takes s as its shape in place.  Anything else the
+ * resolver refuses, a vector already frozen
  * or an object still being created included, faults with Bounds, changing
  * nothing; a store that names the array shape then faults the same way.
  */
@@ -1056,7 +1055,7 @@ meaning_or(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 }
 
 /*
- * The integers (design section 9, "Integers").  A slot is a u32 word; a
+ * The integers.  A slot is a u32 word; a
  * signed operation reads it as two's complement through signed_word() and
  * writes its result back as the word of the same bits, a conversion C
  * defines.  C leaves the signed minimum divided by -1, signed overflow and
@@ -1373,7 +1372,7 @@ meaning_lih(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 }
 
 /*
- * The second forms (design section 9, "Integers"): a 64-bit value is the
+ * The second forms: a 64-bit value is the
  * two slots from the one an operand names, low word first, which admission
  * keeps inside the frame.  Each meaning reads every source, pairs and the
  * count of a shift, into locals before it writes A, so operands that
@@ -1700,7 +1699,7 @@ meaning_fitu64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED
 }
 
 /*
- * Floating point (design section 9, "Floating point"): an f32 is the
+ * Floating point: an f32 is the
  * pattern in one slot, a real the pattern in the pair from its slot.  An
  * arithmetic step computes in its declared type, rounded once (contraction
  * off, the evaluation method asserted below; a square root is the builtin,
@@ -1712,8 +1711,8 @@ meaning_fitu64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED
  * bit; nothing else here holds a float.  Each meaning reads its operands
  * into locals before it writes A, as the integer steps do.
  *
- * Seeded faults show that the float vectors catch a broken step (design
- * section 9, "Tests").  SMLM_STEPS_SEED_NAN_TEST drops the NaN test, so a
+ * Seeded faults show that the float vectors catch a broken step.
+ * SMLM_STEPS_SEED_NAN_TEST drops the NaN test, so a
  * NaN result keeps the pattern the core gives it; the compiler's
  * differential test runs its float programs on a runner built with it.
  * Compiled only into the 32-bit x86 test build, which shows that its float
@@ -1932,13 +1931,13 @@ meaning_fle64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 /*
  * Conversions into a float.  Between the formats and from an i32, C's
  * conversion is IEEE 754's on these binary formats, rounded once in the
- * port's round-to-nearest environment (design section 14), as the
+ * port's round-to-nearest environment, as the
  * arithmetic is; a NaN from F2D or D2F is made canonical like any result,
  * and a conversion from an i32 gives no NaN, so its pattern is stored as
  * it is.  From a 64-bit integer the result is the runtime's own integer
  * routine below, never a C conversion: a 32-bit core calls a helper for
- * that, and 32-bit x86 uses the x87, whose precision control rounds twice
- * (design section 9).  B is read into a local before A is written.
+ * that, and 32-bit x86 uses the x87, whose precision control rounds twice.
+ * B is read into a local before A is written.
  */
 
 /* The number of significant bits of n: 0 for 0, else 1 to 64. */
@@ -2427,8 +2426,7 @@ meaning_d2ln(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 /*
  * Rounding to an integral value is the runtime's own integer routine on the
  * pattern, as the conversions to an i64 are: the runtime links no C math
- * library, so C's floor and its siblings are not offered (design 9,
- * "Floating point").
+ * library, so C's floor and its siblings are not offered.
  *
  * The float of pattern bits, in the binary format whose significand has p
  * bits (implicit bit included), whose exponent bias is bias and whose
@@ -2622,8 +2620,8 @@ charge(smlm_payment_t payment, smlm_hot_t *r, smlm_isa_opcode_t op,
 }
 
 /*
- * Count one piece of fuel work in a build that counts it (design section
- * 9, "Tests"): the charge of a run, and the fuel check of a step that pays
+ * Count one piece of fuel work in a build that counts it: the charge of a run,
+ * and the fuel check of a step that pays
  * for itself.  Elsewhere they are nothing.
  */
 static inline void
@@ -2817,8 +2815,8 @@ past(smlm_isa_opcode_t op, const smlm_operands_t *o)
 
 /*
  * Whether the view in view[0], view[1] and view[2] (owner, bit offset, bit
- * length) has a byte k, which is then *byte (design section 9 "Regions and
- * views"): the bit offset is a multiple of eight, 8k + 8 is at most the bit
+ * length) has a byte k, which is then *byte: the bit offset is a multiple of
+ * eight, 8k + 8 is at most the bit
  * length, and the bytes this process may read through the owner word hold
  * one at offset / 8 + k.  These are tests of one load, not of the view.
  * No sum wraps: k is below 2^16, so 8k + 8 is at most 2^19, and

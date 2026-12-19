@@ -5,8 +5,8 @@
  */
 
 /*
- * The host loop's doorbell and its race-free idle (design section 14, "The
- * host loop").  The engine neither calls nor sees either.
+ * The host loop's doorbell and its race-free idle.  The engine neither calls
+ * nor sees either.
  *
  * Whoever gives the loop work while it may sleep makes the work visible and
  * then rings the doorbell, a release store.  The loop clears it, an

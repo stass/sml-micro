@@ -5,7 +5,7 @@
  */
 
 /*
- * A producer's queue ring (src/ring.h; design section 14, "The queues"):
+ * A producer's queue ring (src/ring.h):
  * posts until full, what an observation admits, the order of the records
  * taken, the slots across many laps of the ring, and the index arithmetic
  * at the wrap of 2^32.  Single-threaded: each case interleaves the

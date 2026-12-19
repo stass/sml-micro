@@ -9,8 +9,7 @@
  * device registers it touches, the console, the end of a run and the
  * arenas the linker script places.  Addresses and fields are cited from
  * the sources the port was written against (QEMU's model of the machine,
- * Arm's CMSIS-Core for the M55); runtime/ports/an547/README.md lists them
- * with their versions.
+ * Arm's CMSIS-Core for the M55).
  */
 
 #ifndef SMLM_AN547_H
@@ -77,7 +76,7 @@ enum {
 
 /*
  * Enables the FPU for privileged and unprivileged code and sets the modes
- * the runtime relies on (design section 14, "Floating-point state"):
+ * the runtime relies on:
  * rounding to nearest, subnormals kept, NaNs propagated, IEEE half
  * precision.  FPSCR gets them for the reset code and the engine thread,
  * FPDSCR for every handler, whose new context takes its modes from it.
@@ -218,7 +217,7 @@ void	smlm_an547_put_hex(uint32_t value);
  * handlers and only then enables the alarm's interrupt.  One engine at a
  * time, because there is one alarm: a second is SMLM_ERR_PORT until
  * smlm_an547_quiesce() has forgotten the first.  So is an engine over a
- * machine that is not quiet (design section 14, "Quiescence"): a system
+ * machine that is not quiet: a system
  * timer enabled or an NVIC line enabled; a firmware enables its sources
  * only after smlm_an547_init() has returned.
  *
@@ -244,18 +243,16 @@ smlm_err	smlm_an547_init_scripted(smlm_engine_t **out,
     const smlm_port_t *port);
 
 /*
- * The scripted logical-time mode (script.c; design section 15, "Logical
- * time on the bare-metal ports"): replays the schedule of size bytes at
- * schedule, which the firmware links in, as smlm does in logical time on a
- * POSIX host (design section 21).  It reads the schedule whole first, with
- * the runtime's readers of either form under the mode's limits, and runs
- * nothing of one they refuse; then it makes the engine of its init in the
- * arenas the linker script places, makes the schedule's host calls in
- * order and answers every intake from the schedule.  Each record of the
- * trace the engine writes goes to the console as it is written, one line
- * "trace " followed by the record's bytes in lowercase hex.  Every other
- * line it writes starts "schedule: "; none holds a byte of the schedule.
- * Returns one of the statuses below.
+ * The scripted logical-time mode (script.c): replays the schedule of size bytes
+ * at schedule, which the firmware links in, as smlm does in logical time on a
+ * POSIX host.  It reads the schedule whole first, with the runtime's readers of
+ * either form under the mode's limits, and runs nothing of one they refuse;
+ * then it makes the engine of its init in the arenas the linker script places,
+ * makes the schedule's host calls in order and answers every intake from the
+ * schedule.  Each record of the trace the engine writes goes to the console as
+ * it is written, one line "trace " followed by the record's bytes in lowercase
+ * hex.  Every other line it writes starts "schedule: "; none holds a byte of
+ * the schedule.  Returns one of the statuses below.
  */
 enum {
 	SMLM_AN547_SCRIPT_FOLLOWED = 0,	/* followed to its end */
@@ -277,11 +274,11 @@ void		smlm_an547_alarm_irq(void);
 void		smlm_an547_wake_irq(void);
 
 /*
- * The host loop's doorbell and idle (idle.c), design section 14 "The host
- * loop".  ring may be called from any handler; clear and idle_until from
- * the host loop.  idle_until returns at once if the doorbell has rung since
- * the last clear or the clock has reached wake, and otherwise sleeps until
- * one of them or any interrupt; it may return early, never miss either.
+ * The host loop's doorbell and idle (idle.c).  ring may be called from any
+ * handler; clear and idle_until from the host loop.  idle_until returns at once
+ * if the doorbell has rung since the last clear or the clock has reached wake,
+ * and otherwise sleeps until one of them or any interrupt; it may return early,
+ * never miss either.
  */
 void		smlm_an547_doorbell_ring(void);
 void		smlm_an547_doorbell_clear(void);

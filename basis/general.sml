@@ -1,7 +1,7 @@
-(* General: SML's `order`, the functions that `o`, `before` and `:=` name
-   (design 4, "What each operator means"), SML's `ignore` and `!`, also
-   bound at the top level, and the deliberate fault (design 4, "The
-   deliberate fault").  `!` and `assign` are the primitives over refs,
+(* General: SML's `order`, the functions that `o`, `before` and `:=` name,
+   SML's `ignore` and `!`, also
+   bound at the top level, and the deliberate fault.  `!` and `assign` are the
+   primitives over refs,
    bound directly so that each use is the primitive applied where it is
    written. *)
 

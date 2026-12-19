@@ -113,7 +113,7 @@ class TestLifecycle < Minitest::Test
     end
   end
 
-  # The numbers the README quotes, and evidence that the exploration is not
+  # The numbers of the exploration, and evidence that the exploration is not
   # vacuous: every kind of step occurs and every state of the app and of a
   # slot is reached, each halt bound included.
   def test_exploration_covers_the_bounds

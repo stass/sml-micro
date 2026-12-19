@@ -5,7 +5,7 @@
  */
 
 /*
- * A producer's queue ring (design section 14, "The queues"): capacity
+ * A producer's queue ring: capacity
  * fixed-size event records, written by one producer, an interrupt handler
  * through smlm_post_isr(), and read by the engine thread.
  *

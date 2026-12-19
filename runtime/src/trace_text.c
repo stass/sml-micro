@@ -231,7 +231,7 @@ smlm_trace_text_parse(const uint8_t *line, size_t size, uint32_t sequence,
 
 	if (!closed_kind(word, length, &code, &info))
 		return (SMLM_TRACE_LINE_UNKNOWN_KIND);
-	/* The toolchain or the port supplies memset (design section 14). */
+	/* The toolchain or the port supplies memset. */
 	__builtin_memset(record, 0, SMLM_TRACE_HEADER_SIZE + info.fixed_bytes);
 	length = info.fixed_bytes;
 	for (size_t i = 0; smlm_trace_text_field(code, i, &f); i++)

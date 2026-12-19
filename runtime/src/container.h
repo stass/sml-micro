@@ -6,7 +6,7 @@
 
 /*
  * The container reader: the one place that reads an image's header and
- * directory (design section 10, "Container version 1"; the layouts, the
+ * directory (the layouts, the
  * values of a version 1 header and the section kinds are spec/image's).
  *
  * smlm_container_read() is a pure decision over the image's bytes: it
@@ -16,7 +16,7 @@
  * image is untrusted: every offset and size is checked by subtraction
  * against the bytes present before anything at it is read.
  *
- * The rules are tried in the order design section 10 gives the loader:
+ * The rules are tried in this order:
  * magic, version, features, sizes, section table, CRC, cost profile and
  * import ABI.  Within the section table the records are checked in
  * directory order, each against the rules in the order of the enumeration

@@ -1,8 +1,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # frozen_string_literal: true
 
-# The build check on opcode names (design section 9, "Dispatch strategies",
-# "One definition of each step"; "Operands and prices"): no runtime source
+# The build check on opcode names: no runtime source
 # names an opcode except the step definitions (src/steps.h) and the tables
 # generated from spec/isa, which are build outputs and not scanned.
 # Admission reads an opcode's roles, range and price from its row.  A

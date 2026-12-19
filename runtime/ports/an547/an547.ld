@@ -5,7 +5,7 @@
  */
 
 /*
- * The AN547 firmware's memory (README.md cites the map).  The core starts
+ * The AN547 firmware's memory.  The core starts
  * secure with the SAU off, so every address is secure.  The vector table is
  * at address 0, the start of ITCM, where the core reads it at reset; code,
  * constants and the load image of initialized data follow it in ITCM.
@@ -42,7 +42,7 @@ SECTIONS
 	} > ITCM
 
 	/*
-	 * The runtime keeps no mutable static state (docs/c-style.md): its
+	 * The runtime keeps no mutable static state: its
 	 * writable sections are gathered here and must be empty.  The link
 	 * check reads the archive's symbols; this reads its sections, which
 	 * also covers data without a symbol.

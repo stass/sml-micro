@@ -6,7 +6,7 @@
 
 /*
  * The object memory of a process: the allocation interface and the
- * resolver (object.h; design section 6).
+ * resolver (object.h).
  *
  * A space is a run of words of the block with a frontier: below it lie
  * complete objects, each a header and its payload, and the start map of the
@@ -1937,8 +1937,8 @@ update_field(collector_t *c, uint32_t at, uint32_t index)
 }
 
 /*
- * Whether the object found is one the access accepts, by the table of
- * design section 6, "One resolver"; the spaces were judged already.
+ * Whether the object found is one the access accepts, by the resolver's
+ * table; the spaces were judged already.
  */
 static bool
 accepts(const smlm_objects_t *objects, const smlm_access_t *access,
@@ -2063,7 +2063,7 @@ element_at(const smlm_objects_t *objects, const smlm_object_t *object,
 
 /*
  * A payload word of packed elements each equal to the low element_bits
- * bits of value (design section 6, "An allocation"): the high bits of a
+ * bits of value: the high bits of a
  * hand-built slot reach no element.  element_bits divides 32.
  */
 static uint32_t
@@ -2080,10 +2080,10 @@ packed_fill(uint32_t value, uint32_t element_bits)
 
 /*
  * The bits of a packed object's last payload word that hold its count
- * elements of element_bits bits (design section 6, "Padding is zero from
- * creation on"): every bit when they fill whole words; else the bytes they
+ * elements of element_bits bits: every bit when they fill whole words; else
+ * the bytes they
  * reach from the word's low end, and of a bit string's last byte only the
- * bits of its length, from bit 7 down (design section 7, "Bit syntax").
+ * bits of its length, from bit 7 down.
  * Elements of 8 or 16 bits end on a byte, so only a bit string has a
  * partial byte.
  */
@@ -2162,8 +2162,7 @@ space_of(smlm_objects_t *objects, smlm_space_kind_t space)
 
 /*
  * The frontier of the heap or the scratch, in words of the block.  The
- * scratch's is the bump offset of the region state (design section 6, "The
- * scratch's frontier is its bump offset"), a whole number of words; an
+ * scratch's is the bump offset of the region state, a whole number of words; an
  * unbound scratch is empty.
  */
 static uint32_t

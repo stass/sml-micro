@@ -466,7 +466,7 @@ smlm_trace_text_reader_init(smlm_trace_text_reader_t *t,
 /*
  * A line is read up to its newline, and only a line with its newline is
  * the text of a record; its length is judged before anything it holds, and
- * only a line within the limit is parsed (spec/trace, Part 3).  A comment
+ * only a line within the limit is parsed (spec/trace).  A comment
  * or empty line is skipped and judged with the line read after it, or at
  * the end: a skipped line too long refuses that line as too long, and the
  * bytes the limit counts run to that line's end.

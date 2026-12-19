@@ -5,8 +5,8 @@
  */
 
 /*
- * CBMC harness: the index arithmetic of a queue ring (plan M2.9; design
- * section 14, "The queues"; runtime/src/ring.h, file comment).
+ * CBMC harness: the index arithmetic of a queue ring (runtime/src/ring.h, file
+ * comment).
  *
  * The failure it prevents: a full ring read as empty, so the producer
  * overwrites a record the engine has not read, or an empty one read as
@@ -17,7 +17,7 @@
  * covers every capacity smlm_init() accepts (a power of two, so 1 to 2^31)
  * and every pair of indices, the wrap included.
  *
- * Taken single-threaded, as plan M2.9 says: what one side loads is any
+ * Taken single-threaded: what one side loads is any
  * value the other side's contract lets it store.  The interleavings of a
  * producer with the engine are left to the ring's TLA+ model (tracker
  * ring_tla_model), which does not exist yet.

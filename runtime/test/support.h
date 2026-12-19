@@ -7,8 +7,7 @@
 /*
  * What the interpreter's tests and the fuzz target share (hosted): the
  * modes a process runs in, each dispatch strategy of the host test build
- * with block fuel charging off and on (design section 9, "Block fuel
- * charging", "Dispatch strategies"); the comparison of two answers and of
+ * with block fuel charging off and on; the comparison of two answers and of
  * two saved states; and the one way they call the interpreter, under a
  * watchdog that names a call that never returns.
  *
@@ -16,10 +15,9 @@
  * second.  A call that is still running at a tick, when no call has begun
  * since the tick before, has run for at least a second: no call of a test
  * comes near that, so the watchdog writes what the call was for to stderr
- * and aborts.  A run that escapes its fuel (design section 9, "Execution
- * contract": a call commits only steps it has paid for) thus aborts within
- * two seconds of CPU time, naming the call, instead of at the test
- * runner's timeout.  The timer starts at the first call.
+ * and aborts.  A run that escapes its fuel (a call commits only steps it has
+ * paid for) thus aborts within two seconds of CPU time, naming the call,
+ * instead of at the test runner's timeout.  The timer starts at the first call.
  */
 
 #ifndef SMLM_SUPPORT_H

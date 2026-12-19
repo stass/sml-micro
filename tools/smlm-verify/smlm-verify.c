@@ -5,8 +5,8 @@
  */
 
 /*
- * smlm-verify: the verifier as a host tool (design section 10,
- * "Verification").  It judges an image by the runtime's container reader,
+ * smlm-verify: the verifier as a host tool.  It judges an image by the
+ * runtime's container reader,
  * admission and the verifier's checks at build and by nothing else, so an
  * image it admits is one a load on the device admits:
  *

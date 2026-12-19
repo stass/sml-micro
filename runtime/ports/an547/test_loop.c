@@ -6,12 +6,12 @@
 
 /*
  * The AN547 port's doorbell and idle (idle.c) under QEMU, and the host loop
- * of design section 14 built from them around an engine with nothing
+ * built from them around an engine with nothing
  * loaded.  System timer 2 plays a device: its handler records an event and
  * rings the doorbell, as a handler that posts does.
  *
- * QEMU's time is the host's, so no check here is a duration (design section
- * 15).  An idle that never returns is caught by qemu_run.rb's deadline.
+ * QEMU's time is the host's, so no check here is a duration.  An idle that
+ * never returns is caught by qemu_run.rb's deadline.
  */
 
 #include <stdatomic.h>
@@ -131,7 +131,7 @@ firmware_work(void)
 }
 
 /*
- * The loop of design section 14: clear, run a slice, do the firmware's
+ * The host loop: clear, run a slice, do the firmware's
  * work or sleep until the run's wake time.  The engine has nothing to run,
  * so every run returns IDLE with no wake time, and only the device's
  * doorbell wakes the loop, which must sleep between events.

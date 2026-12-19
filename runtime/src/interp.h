@@ -103,8 +103,8 @@ struct smlm_start {
 };
 
 /*
- * The outcome of a start: started, or refused by a class rule of spec/isa
- * (design section 9 "A slot machine"), which names no place: the request
+ * The outcome of a start: started, or refused by a class rule of spec/isa,
+ * which names no place: the request
  * states the entry function and the stack itself.  A request gives no
  * argument words, so the start reports only the first two rules:
  * SMLM_ISA_CLASS_RULE_ENTRY_FUNCTION_MISSING when the code has no function
@@ -150,7 +150,7 @@ struct smlm_call {
 		 * result SMLM_ISA_RESULT_RETURNED: the count of words that
 		 * the RET of the entry frame returned, the first words of the
 		 * process's stack, which stay as they are until the caller
-		 * discards the process (design section 9, "Call and return")
+		 * discards the process
 		 */
 		uint32_t		 words;
 	};
@@ -169,8 +169,8 @@ smlm_start_outcome_t smlm_process_start(const smlm_start_t *start,
     smlm_process_storage_t *storage, smlm_process_t **process);
 
 /*
- * Runs a process on a quantum of fuel (design section 9 "Execution
- * contract").  Each step is charged its cost before it has any effect, and
+ * Runs a process on a quantum of fuel.  Each step is charged its cost before
+ * it has any effect, and
  * runs only if the cost fits the fuel left.  The call returns when the
  * pending step does not fit (out of fuel; the process is as the last
  * committed step left it), after a YIELD (yielded; the PC past it), at a
@@ -188,8 +188,8 @@ typedef struct smlm_pc_counts smlm_pc_counts_t;
 
 #ifdef SMLM_EVERY_DISPATCH
 /*
- * The dispatch strategies of the interpreter (design section 9, "Dispatch
- * strategies").  A build compiles one, which smlm_interpret uses; the host
+ * The dispatch strategies of the interpreter.  A build compiles one, which
+ * smlm_interpret uses; the host
  * test build compiles all three, and smlm_interpret_by runs a call under
  * the one it names, so that one test run compares them call by call.
  */
@@ -201,7 +201,7 @@ typedef enum smlm_dispatch {
 
 /*
  * The fuel work of one call of the interpreter, which the counting test of
- * block fuel charging reads (design section 9, "Tests"): the charges of
+ * block fuel charging reads: the charges of
  * paid runs, and the fuel checks of steps that pay for themselves, the
  * check that finds a step too dear included.  Only the host test build
  * counts it, and only smlm_interpret_by reports it, so no other build
@@ -262,7 +262,7 @@ smlm_isa_status_t smlm_process_status(const smlm_process_t *process);
 smlm_code_units_t smlm_process_pc(const smlm_process_t *process);
 /*
  * The frame base: the word of the stack that slot 0 of the running frame
- * is, 0 in the entry frame (design section 9, "Call and return").  A CALL
+ * is, 0 in the entry frame.  A CALL
  * raises it and a RET below the entry frame lowers it.
  */
 smlm_words_t	smlm_process_base(const smlm_process_t *process);

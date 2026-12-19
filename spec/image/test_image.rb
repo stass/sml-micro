@@ -389,7 +389,7 @@ class TestImage < Minitest::Test
     assert_equal [:f], m.rows(:well_formed).map(&:image)
   end
 
-  # G3: "M1's single function is a table of one word with entry 0."
+  # The single function is a table of one word with entry 0.
   def test_one_function
     assert_well_formed(**sample(:one_function))
     m = form_db(**sample(:last_slot_255)).check!
@@ -420,7 +420,7 @@ class TestImage < Minitest::Test
                  form(code_bytes: 2 * 0x1000000 + 2, words: [[0, 0]])
   end
 
-  # Design 9 "Execution contract": a function table of five bytes.
+  # A function table of five bytes.
   def test_function_table_partial_word
     assert_equal [[:function_table_size], [:function_table_size], []],
                  form(**sample(:table_partial_word))
@@ -440,13 +440,13 @@ class TestImage < Minitest::Test
                  form(**sample(:first_entry_not_zero))
   end
 
-  # README finding 1: two equal entries name function 1.
+  # Two equal entries name function 1.
   def test_equal_entries
     assert_equal [[:functions_do_not_tile, 1], [:functions_do_not_tile], [[:functions_do_not_tile, 1]]],
                  form(**sample(:equal_entries))
   end
 
-  # README finding 1: entries 0, 5 and 3 over four units name function 1, whose entry is
+  # Entries 0, 5 and 3 over four units name function 1, whose entry is
   # not below the count; function 2 is not above the one before it.
   def test_entries_tested_in_table_order
     assert_equal [[:functions_do_not_tile, 1], [:functions_do_not_tile],
@@ -454,7 +454,7 @@ class TestImage < Minitest::Test
                  form(**sample(:entries_in_table_order))
   end
 
-  # README finding 1: one word over no code names function 0, which has no code unit.
+  # One word over no code names function 0, which has no code unit.
   def test_function_over_no_code
     assert_equal [[:functions_do_not_tile, 0], [:functions_do_not_tile], [[:functions_do_not_tile, 0]]],
                  form(**sample(:function_over_no_code))
@@ -591,7 +591,7 @@ class TestImage < Minitest::Test
     assert_refused_at(:closure_function_missing, 4, :closure_function_missing)
   end
 
-  # Design 6 "Object layout": a vector names a mutable array shape of the
+  # A vector names a mutable array shape of the
   # table and nothing else.
   def test_vector_names_no_array
     assert_refused_at(:vector_names_no_array, 4, :vector_of_byte_string)
@@ -720,7 +720,7 @@ class TestImage < Minitest::Test
                  m.rows(:reference_word).map { [_1.holder, _1.offset] }.sort
   end
 
-  # Design 10 "Constants": several references may name one object, and
+  # Several references may name one object, and
   # nothing needs the objects to form a tree.
   def test_shared_and_cyclic_constants
     assert_constants_admitted(:shared)
@@ -730,7 +730,7 @@ class TestImage < Minitest::Test
     assert_constants_admitted(:no_constant)
   end
 
-  # Design 6 "References and views": a constant's padding is not checked.
+  # A constant's padding is not checked.
   def test_nonzero_padding_admitted
     assert_constants_admitted(:nonzero_padding)
   end
@@ -792,7 +792,7 @@ class TestImage < Minitest::Test
                  constant_verdict(:two_rules)
   end
 
-  # Two phases (design 10 "Verification"): the admission rule at 12 is
+  # Two phases: the admission rule at 12 is
   # reported, though the verifier's own rule breaks at 0.
   def test_verifier_rules_after_admission_rules
     assert_equal [[:constant_count_out_of_range, 12], %i[constant_count_out_of_range constant_reference_not_start],

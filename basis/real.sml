@@ -1,4 +1,4 @@
-(* The float structures of design 4 ("Floating point", "Basis"): `Real`
+(* The float structures: `Real`
    (also `F64`) after SML's REAL signature, `F32` with the same members
    at `f32`, and `IEEEReal`, which holds the result type of `compareReal`
    alone.  `Real.Math` is the top-level `Math` (math.sml, which comes
@@ -8,13 +8,13 @@
    structure's type, as in the integer structures.  Each structure
    declares its type last, so `real` in its body is still `f64`.
 
-   The native operations are primitives (design 8, "Primitives"): `==`,
+   The native operations are primitives: `==`,
    which compares as IEEE 754 does; `toBits` and `fromBits`, which keep
    the whole pattern; and the conversions, each rounding once to nearest
    with ties to even into a float, or by its named rounding into an
    integer, faulting with `Overflow` on a NaN, an infinity or a value
-   outside `int`.  The rest is SMLMicro code built on them (design 9,
-   "Floating point").  The constants are written as their patterns, but
+   outside `int`.  The rest is SMLMicro code built on them.  The constants are
+   written as their patterns, but
    the NaN, which is the canonical one any arithmetic step gives.
 
    `min` and `max` compare first and test for a NaN only when neither
@@ -23,8 +23,8 @@
    first of two equal zeros.
 
    `compare` and `sign` are left out: each fails only on a NaN, and
-   typing refuses a use with a diagnostic that names `compareReal`
-   (design 4, "Where SML raises").  `F32.fromReal` rounds a `real` into
+   typing refuses a use with a diagnostic that names `compareReal`.
+   `F32.fromReal` rounds a `real` into
    `f32`, which SML's `fromLarge` does under a rounding mode.  Left out
    until their names are settled (tracker float_conversion_names): the
    conversions that take a rounding mode, return `option` or meet the

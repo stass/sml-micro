@@ -5,9 +5,9 @@
  */
 
 /*
- * The POSIX port (design section 21): the clock, the alarm, the trace sink
+ * The POSIX port: the clock, the alarm, the trace sink
  * and the doorbell that a host program on macOS, Linux or FreeBSD hands the
- * engine through smlm_port_t (design section 14, "Ports").
+ * engine through smlm_port_t.
  *
  * A port runs in one of two times, chosen when it is created:
  *
@@ -25,7 +25,7 @@
  * The port owns the order of the host's calls: smlm_posix_init() makes
  * the engine and attaches the port to it in one call, and smlm_posix_run()
  * clears the doorbell, runs and writes out the trace in one call, so the
- * host loop of design section 14 on this port is
+ * host loop on this port is
  *
  *	error = smlm_posix_run(p, fuel, deadline, &result);
  *	smlm_posix_idle(p, result.wake);
@@ -46,7 +46,7 @@
  * trace fills until it overflows and is partial.  Call smlm_posix_run().
  *
  * This header and the port are plain C11 with POSIX threads, so a host's own
- * toolchain compiles them (design section 14, "Building the runtime").
+ * toolchain compiles them.
  */
 
 #ifndef SMLM_POSIX_H
@@ -72,8 +72,8 @@ typedef struct smlm_posix smlm_posix_t;
 /*
  * One intake of a schedule, in the order the recorded run took it: each
  * observation's reading, followed by the records admitted at it, and a stop
- * at the poll that found the flag set (design section 17, "The recorder and
- * the replay trace").  The event of a POST is the host's and stays valid
+ * at the poll that found the flag set.  The event of a POST is the host's and
+ * stays valid
  * until the port is destroyed.
  */
 typedef struct smlm_posix_intake {
@@ -165,7 +165,7 @@ int	smlm_posix_flush(smlm_posix_t *p);
 
 /*
  * Whether the trace sink has refused a record.  The trace then ends with
- * overflow (design section 17), or is empty when the record refused was the
+ * overflow, or is empty when the record refused was the
  * first, and every record after it is dropped: the trace is partial, which
  * the host reports.  False on a port with no sink.
  */
@@ -179,7 +179,7 @@ bool	smlm_posix_trace_partial(const smlm_posix_t *p);
 uint32_t	smlm_posix_schedule_status(const smlm_posix_t *p, size_t *next);
 
 /*
- * Make the port quiet (design section 14, "Quiescence"): the alarm thread is
+ * Make the port quiet: the alarm thread is
  * stopped and joined and the port drops its engine pointer, so nothing of
  * the port calls the engine again.  Idempotent.
  */

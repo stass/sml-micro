@@ -5,16 +5,16 @@
  */
 
 /*
- * CBMC harness: the scheduler's books never wrap (plan M2.9; design
- * section 11; runtime/src/sched.c, file comment).
+ * CBMC harness: the scheduler's books never wrap (runtime/src/sched.c, file
+ * comment).
  *
  * The failure it prevents: a deficit, an allowance, a turn's credit or
  * what is left of a grant that wraps around 2^32, which would hand a
  * worker nearly 2^32 units of fuel or starve an app forever.  The
  * scheduler uses no checked arithmetic for them; it rests on a bound
  * smlm_sched_init() checks once and on every hand-out staying within the
- * credit, POLL and what is left.  Unit tests and the G2 model's traces use
- * small numbers; this proves the bound for every configuration init
+ * credit, POLL and what is left.  Unit tests and the scheduler model's traces
+ * use small numbers; this proves the bound for every configuration init
  * accepts, values near 2^32 included.
  *
  * The proof is by induction over the steps of a run.  The base: init

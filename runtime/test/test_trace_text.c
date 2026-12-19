@@ -6,7 +6,7 @@
 
 /*
  * The text form's reader and printer (src/trace_text.h, the text reader of
- * src/trace_reader.h) against spec/trace, Part 3: every text vector
+ * src/trace_reader.h) against spec/trace's text form: every text vector
  * generated from its cases (tools/gen/trace_vectors.rb) reads as the
  * spec's model reads it; every record a text vector holds prints as the
  * line it was read from; every record a binary vector holds prints as a

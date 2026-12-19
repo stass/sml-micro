@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
-# Design 9 "Integers", test row "Integer vectors": every operation of the
+# Every operation of the
 # family at both widths on 0, 1, -1, the minimum and the maximum, and the
-# result each gives by section 4's definitions, written here in Ruby's own
+# result each gives by the language's definitions, written here in Ruby's own
 # integers and independent of spec/isa's rules. The cases edges.dl and
 # pair_edges.dl hold one function for each entry of FUNCTIONS, laid out as
 # described there; test_isa.rb compares each process's last slots with

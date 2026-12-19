@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: BSD-2-Clause
 
-# The G2 model's exported traces (spec/tla/README.md, "Exported traces") as
+# The scheduler model's exported traces as
 # C test data: smlm_sched_traces.h, one array of lines per trace, for the
 # scheduler's replay test (runtime/test/test_sched_replay.c).
 #

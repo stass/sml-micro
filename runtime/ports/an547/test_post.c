@@ -5,10 +5,9 @@
  */
 
 /*
- * Posting from an interrupt handler on the AN547 (design section 14, "The
- * queues" and "Quiescence") under QEMU.  System timer 2 plays a device:
- * each time it fires, its handler posts one record to queue 0 through
- * smlm_an547_post() and counts the posts refused.
+ * Posting from an interrupt handler on the AN547 under QEMU.  System timer 2
+ * plays a device: each time it fires, its handler posts one record to queue 0
+ * through smlm_an547_post() and counts the posts refused.
  *
  * No source serves a queue yet (tracker event_record_stopgap), so the test
  * reads the engine's ring (runtime/src/ring.h) to see what an observation
@@ -106,8 +105,8 @@ test_post_before_init(void)
 }
 
 /*
- * A source enabled before the engine is outside the contract (design
- * section 14, "Quiescence"): the port refuses to initialize over one,
+ * A source enabled before the engine is outside the contract: the port refuses
+ * to initialize over one,
  * enabled at the NVIC or at the device, and stores no engine.
  */
 static bool

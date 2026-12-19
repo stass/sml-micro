@@ -6,7 +6,7 @@
 
 /*
  * The engine's placement of memory, for the runtime's other modules and the
- * tests (design section 14, "Memory classes and arenas").
+ * tests.
  *
  * The engine structure sits at the base of the NORMAL arena, followed by
  * the app table, the scheduler's books of the apps and the queues' rings
@@ -16,8 +16,8 @@
  * reservation without a FAST arena comes from NORMAL.  Placement is
  * therefore a function of the configuration and the order of loads.
  *
- * A load reserves through smlm_engine_load() alone (design section 14,
- * "Reservation"), the funnel that takes the load's demand whole or not at
+ * A load reserves through smlm_engine_load() alone, the funnel that takes the
+ * load's demand whole or not at
  * all, lets the load fill its blocks, and keeps them or gives back all of
  * them.  The marks it gives back to never leave it, so nothing outside the
  * engine can give back the engine's tables or another app's block.
@@ -136,7 +136,7 @@ typedef smlm_err smlm_fill_t(void *ctx, const smlm_grant_t *grant,
 smlm_err	smlm_engine_load(smlm_engine_t *e, const smlm_demand_t *demand,
     smlm_fill_t *fill, void *ctx);
 
-/* Whether the configuration charges fuel by blocks (design section 9). */
+/* Whether the configuration charges fuel by blocks. */
 bool		smlm_engine_charges_blocks(const smlm_engine_t *e);
 
 /*
@@ -150,7 +150,7 @@ bool		smlm_engine_overlaps(const smlm_engine_t *e, const void *bytes,
  * The ring of queue, or NULL when queue is not below the configuration's
  * queues; its capacity is the configuration's queue_records.  Every observation admits what its
  * producer has published (ring.h); no source of this build takes from it,
- * so the source that serves a queue (gate G8b) and the tests do.
+ * so the source that serves a queue and the tests do.
  */
 smlm_ring_t	*smlm_engine_ring(smlm_engine_t *e, uint32_t queue);
 
@@ -158,8 +158,8 @@ smlm_ring_t	*smlm_engine_ring(smlm_engine_t *e, uint32_t queue);
 const smlm_code_t *smlm_engine_app(const smlm_engine_t *e, uint32_t slot);
 
 /*
- * The test descriptor (plan item M2.4c), the stopgap until gate G8a's
- * process classes say which processes an image starts: a function of the
+ * The test descriptor, the stopgap until process classes say
+ * which processes an image starts: a function of the
  * image that becomes the body of the app's one process, with a stack of
  * stack_words words.  smlm_load() gives an app no process; the loader's
  * smlm_load_body() is smlm_load() with a body, whose process storage and
@@ -181,8 +181,8 @@ smlm_err	smlm_load_body(smlm_engine_t *e, const smlm_image_t *image,
  * Whether the process of the app in slot has ended, and if so the call of
  * the interpreter that ended it in *end and its stack in *stack, whose
  * first end->words words a RET of the entry frame returned: the stopgap
- * through which a host test reads what a body computed until gate G8a
- * says how a host learns of an app's end.
+ * through which a host test reads what a body computed, since no other way
+ * lets a host learn of an app's end.
  */
 bool		smlm_engine_ended(const smlm_engine_t *e, uint32_t slot,
     smlm_call_t *end, const uint32_t **stack);

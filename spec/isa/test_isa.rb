@@ -140,7 +140,7 @@ class TestIsa < Minitest::Test
                  model.rows(:word_field).to_h { [_1.name, [_1.shift, _1.width]] })
   end
 
-  # Design 9 "Operands and prices": the roles of an operand field, the units
+  # The roles of an operand field, the units
   # each trailing kind adds, and the roles and range of two rows.
   def test_operands
     m = model
@@ -198,8 +198,8 @@ class TestIsa < Minitest::Test
   end
 
   # Broken variants: a row that leaves out a fact the runtime derives
-  # plainness, the end of a run or an advance from (design 9 "Runs and
-  # advances") does not build, so no later row can be summed into an advance
+  # plainness, the end of a run or an advance from does not build, so no later
+  # row can be summed into an advance
   # for want of one.
   def test_a_row_must_state_every_fact_of_its_step
     %w[trailing: a: b: low: high: flow: faults: cost: pricing: intake: collection_point: resumes:].each do |column|
@@ -473,7 +473,7 @@ class TestIsa < Minitest::Test
                    [[0, 1, 11, :unused_field_nonzero]], [0, 11, :unused_field_nonzero])
   end
 
-  # Design 9 "Operands and prices": SHR r1,32 in place of SHR r1,31 is above
+  # SHR r1,32 in place of SHR r1,31 is above
   # the top of its range. With A also past the frame the instruction breaks
   # two rules, and the immediate's ranks first, so a count is judged before
   # a span is derived.
@@ -493,7 +493,7 @@ class TestIsa < Minitest::Test
     assert_equal 1, m.fetch(:halt_value, proc: :immediates).value
   end
 
-  # ---- design 9 "Call and return": RET in the entry frame ------------------
+  # ---- RET in the entry frame ------------------
 
   # Each RET moves its words to slot 0 upward, reading every source first,
   # and ends the process with the count returned; its price is 3 plus B,
@@ -517,7 +517,7 @@ class TestIsa < Minitest::Test
     assert_equal [[:returned, 47, 0, 17]], calls(m, :ret_thirteen, "whole")
   end
 
-  # The counts and spans of RET (design 9 "Operands and prices"): a count
+  # The counts and spans of RET: a count
   # above its top is refused before a span is derived from it, under WIDE
   # too; a span past the frame; an A that names no slot.
   def test_ret_refusals
@@ -565,7 +565,7 @@ class TestIsa < Minitest::Test
     assert_equal [[2, 1, 10, :immediate_out_of_range], [2, 1, 10, :slot_out_of_frame]], refusals(m, :ret)
   end
 
-  # ---- design 9 "Call and return" below the entry frame ---------------------
+  # ---- call and return below the entry frame ---------------------
 
   def stack_at(m, proc, spent) = m.rows(:stack_word, proc: proc, spent: spent).sort_by(&:index).map(&:value)
   def base_at(m, proc, spent) = m.fetch(:base, proc: proc, spent: spent).base
@@ -637,7 +637,7 @@ class TestIsa < Minitest::Test
     assert_equal [[:returned, 33, 0, 31]], calls(m, :two_levels, "whole")
   end
 
-  # G3's vector (design 9 "Operands and prices"): two LIs, then a TAILCALL of
+  # Two LIs, then a TAILCALL of
   # thirteen words to a function whose 32 slots do not fit a stack of 16.
   # At a quantum of 2 + 15 the LIs commit and the call needs 16; at 2 + 16
   # the TAILCALL faults with StackLimit, leaving no fuel and the stack as
@@ -698,7 +698,7 @@ class TestIsa < Minitest::Test
     assert_equal [%i[violation return_not_to_its_call]], kinds(db("calls", rules:))
   end
 
-  # ---- design 9 "A named language fault" -------------------------------------
+  # ---- a named language fault -------------------------------------
 
   # FAULT n ends the process with the fault numbered n, paid: after LI r0,7
   # the FAULT 3 of function 0 faults with Bounds at PC 2 and writes nothing,
@@ -743,8 +743,7 @@ class TestIsa < Minitest::Test
                  m.rows(:instr, prog: :faults).sort_by(&:pc).map { [_1.pc, _1.mnemonic, _1.a, _1.b, _1.imm, _1.units] }
   end
 
-  # ---- the object family's first rows (design 9 "Shape operands", "Naming a
-  # field"; design 6 "Every access names its shape") ---------------------------
+  # ---- the object family's first rows ---------------------------
 
   def test_fields_admitted
     m = model("fields")
@@ -782,8 +781,8 @@ class TestIsa < Minitest::Test
                    [0, 1, :truncated_instruction])
   end
 
-  # ---- static allocation and the reservation balance (design 6
-  # "Reservations", "The balance") ---------------------------------------------
+  # ---- static allocation and the reservation balance
+  # ---------------------------------------------
 
   def balances(m, prog) = m.rows(:balance, prog: prog).map { [_1.pc, _1.words] }.sort
 
@@ -801,7 +800,7 @@ class TestIsa < Minitest::Test
     assert_equal %i[allocation], m.rows(:verified).map(&:prog).select { _1 == :allocation }
   end
 
-  # The verifier's forbidden samples: the loop of design 6 (the back edge
+  # The verifier's forbidden samples: the loop (the back edge
   # makes the allocation's balance zero), an allocation at the target of a
   # conditional branch after a RESERVE (the one on the fall-through
   # admitted), a RESERVE one word short and a RESERVE of zero. Each is
@@ -833,13 +832,12 @@ class TestIsa < Minitest::Test
                    [[0, 1, 6, :unused_field_nonzero]], [0, 6, :unused_field_nonzero])
   end
 
-  # The heap allocation of computed length (design 9 "Shape operands", 6
-  # "Reservations"): admitted with its inputs' span ending in the frame's
-  # last slot, with and without the prefix, and with an element of no slot;
-  # it ends a reservation and takes none. Refused: naming a bitmap shape,
-  # and a span one slot past the frame, with and without the prefix. Seeded
-  # failures of the row's rules: ALLOCN also accepting a cell (both forms),
-  # or a vector (no inputs of that kind).
+  # The heap allocation of computed length: admitted with its inputs' span
+  # ending in the frame's last slot, with and without the prefix, and with an
+  # element of no slot; it ends a reservation and takes none. Refused: naming a
+  # bitmap shape, and a span one slot past the frame, with and without the
+  # prefix. Seeded failures of the row's rules: ALLOCN also accepting a cell
+  # (both forms), or a vector (no inputs of that kind).
   def test_computed_allocation
     m = model("allocation")
     assert_equal [], refusals(m, :computed_allocation)
@@ -862,14 +860,13 @@ class TestIsa < Minitest::Test
                  kinds(db(rules: patched(both => "#{both} accepts(mnemonic: \"ALLOCN\", kind: :vector).")))
   end
 
-  # The region allocation of computed length (design 9 "Shape operands", 6
-  # "Reservations"): ALLOCN's inputs, admitted with the span ending in the
-  # frame's last slot, with and without the prefix, and with an element of
-  # no slot. It is no collection point and passes the reservation on, so the
-  # ALLOC after it takes from the RESERVE before it. Refused: naming a bitmap
-  # shape, and a span one slot past the frame, with and without the prefix.
-  # Seeded failure: the passing clause excluding every creation, as it did
-  # before this row, leaves the row no balance_effect.
+  # The region allocation of computed length: ALLOCN's inputs, admitted with the
+  # span ending in the frame's last slot, with and without the prefix, and with
+  # an element of no slot. It is no collection point and passes the reservation
+  # on, so the ALLOC after it takes from the RESERVE before it. Refused: naming
+  # a bitmap shape, and a span one slot past the frame, with and without the
+  # prefix. Seeded failure: the passing clause excluding every creation, as it
+  # did before this row, leaves the row no balance_effect.
   def test_region_allocation
     m = model("allocation")
     assert_equal [], refusals(m, :region_allocation)
@@ -889,7 +886,7 @@ class TestIsa < Minitest::Test
                  kinds(db(rules: patched(clause => "collection_point: 0), not opcode(mnemonic: m, b: :payload),")))
   end
 
-  # Element loads and stores (design 9 "Shape operands"): admitted with the
+  # Element loads and stores: admitted with the
   # value ending in the frame's last slot and overlapping the reference and
   # index, through a vector, a packed element and one of no slot, with and
   # without the prefix; they take no reservation. Refused: the bit string
@@ -914,7 +911,7 @@ class TestIsa < Minitest::Test
     end
   end
 
-  # The element price and the element bound (design 9 "Bounds that follow"):
+  # The element price and the element bound:
   # LDE and STE are priced by the element kind. Seeded failures: a cost of 5,
   # so the widest element costs MAXSTEP plus one; LDE priced by the table;
   # LEN priced by the element; LDE's index in a plain read; STE accepting
@@ -944,8 +941,7 @@ class TestIsa < Minitest::Test
                  kinds(db("elements").with(text: "packed(prog: :elements, shape: 4, width: 2)."))
   end
 
-  # The freeze (design 6 "Vectors", 9 "Element loads and stores and the
-  # freeze"): FREEZE names the vector shape and reads its reference from A,
+  # The freeze: FREEZE names the vector shape and reads its reference from A,
   # with and without the prefix; it is priced by the table, takes no
   # reservation, is no collection point and faults. Refused: a closure, the
   # array itself and the bit string shape named; the reference one slot past
@@ -1011,7 +1007,7 @@ class TestIsa < Minitest::Test
     assert_equal [], refusals(seeded.check!, :closure_calls)
   end
 
-  # The creation price (design 9 "Prices"): the three allocations are priced by it.
+  # The creation price: the three allocations are priced by it.
   # Seeded failures: a chunk one word larger, so a full step costs MAXSTEP
   # plus one; ALLOC priced by the table alone; TAG priced as a creation;
   # ALLOC not resuming.
@@ -1089,12 +1085,12 @@ class TestIsa < Minitest::Test
     assert_equal [%i[missing outcome]], kinds(db("faults", rules:))
   end
 
-  # ---- design 9 "A slot machine": the class rules ----------------------------
+  # ---- The class rules ----------------------------
 
   def class_refusals(m) = m.rows(:class_refusal).to_h { [_1.proc, _1.rule] }
   def class_breaches(m, proc) = m.rows(:class_breach, proc: proc).map(&:rule).sort
 
-  # G3's class vectors: each rule alone, the frame judged before the
+  # The class vectors: each rule alone, the frame judged before the
   # argument words (n = 3, F = 2, W = 1), and the entry before both. A
   # class whose entry is not a function has no frame to judge. The class
   # n = F = W = 2 starts with its argument words in slots 0 and 1.
@@ -1150,8 +1146,8 @@ class TestIsa < Minitest::Test
     assert_equal [%i[dangling stack_word], %i[dangling start_word]], kinds(db("classes", rules:))
   end
 
-  # ---- design 9 "Integers": vectors ----------------------------------------
-  # Each expected result is written here from section 4's definitions, as
+  # ---- Vectors ----------------------------------------
+  # Each expected result is written here from the language's definitions, as
   # an integer of either sign; a slot holds its u32 word.
 
   def words(*values) = values.map { _1 & 0xFFFF_FFFF }
@@ -1247,7 +1243,7 @@ class TestIsa < Minitest::Test
     end
   end
 
-  # Design 9 "Operands and prices": the top of every immediate's range is
+  # The top of every immediate's range is
   # admitted (the cases above), and one step above it, or SEXT and ZEXT from
   # 0 bits, is refused by immediate_out_of_range alone. A PC counts from the
   # start of the code section, and function 0 of widths is 45 units.
@@ -1270,9 +1266,9 @@ class TestIsa < Minitest::Test
     assert_equal [[:duplicate, :outcome], [:duplicate, :point]], kinds(db("division_edges", rules:))
   end
 
-  # ---- design 9 "Integers": 0, 1, -1, the minimum and the maximum ---------
+  # ---- 0, 1, -1, the minimum and the maximum ---------
 
-  # Design 9 "Floating point": the float vectors (float_vectors.txt), run by
+  # The float vectors (float_vectors.txt), run by
   # spec/isa's rules from the case that float_vectors.rb lays out, end with
   # each expected pattern; a process whose last vector faults ends in
   # Overflow, every other one halts.
@@ -1363,7 +1359,7 @@ class TestIsa < Minitest::Test
     assert_equal [%i[violation float_nan_not_canonical]], kinds(db.with(text: payload))
   end
 
-  # Design 9 "Floating point": real operands at 252 and 254 in a frame of
+  # Real operands at 252 and 254 in a frame of
   # 256 slots are admitted and run; a pair moved to 255, as A of a sum, a
   # comparison, a square root, a conversion to a real or one to an i64, or
   # as B of a sum, of a conversion from an i64 or of one from a real to an
@@ -1380,7 +1376,7 @@ class TestIsa < Minitest::Test
   end
 
   # Every function of integer_vectors.rb halts with its five values and the
-  # result that section 4's definitions give for each operation on them, at
+  # result that the language's definitions give for each operation on them, at
   # 32 bits (edges) and on 64-bit pairs (pair_edges).
   def test_integer_edges
     models = { 32 => model("edges"), 64 => model("pair_edges") }
@@ -1391,7 +1387,7 @@ class TestIsa < Minitest::Test
     end
   end
 
-  # ---- design 9 "Integers": 64-bit values ----------------------------------
+  # ---- 64-bit values ----------------------------------
   # A 64-bit value is a pair of slots, low word first.
 
   def pair(*values) = values.flat_map { IntegerVectors.words(_1, 64) }
@@ -1480,7 +1476,7 @@ class TestIsa < Minitest::Test
                  last_slots(model("pairs"), :pair_overlap)
   end
 
-  # Design 9 "Operands and prices": pairs that start at 254 in a frame of
+  # Pairs that start at 254 in a frame of
   # 256 slots are admitted and run (0xFFFFFFFF + 1, 1 <u 2^32, the fit of
   # 2^32 to 33 bits, 2^32 shifted by 1); a pair that starts at 255, a
   # comparison whose A is the last slot, B's pair or a fit's pair past the
@@ -1574,7 +1570,7 @@ class TestIsa < Minitest::Test
                    [[1, 2, 4, :branch_target_not_start]], [1, 4, :branch_target_not_start])
   end
 
-  # G3's vector: the second pass of function 0 comes before the first pass
+  # The second pass of function 0 comes before the first pass
   # of function 1. With function 0 ending in HALT, function 1 is first.
   def test_refusal_order_over_functions
     assert_refused(db("refusals"), :g3, [[0, 2, 0, :runs_off_end], [1, 1, 1, :undefined_opcode]], [0, 0, :runs_off_end])
@@ -1653,7 +1649,7 @@ class TestIsa < Minitest::Test
     assert_equal 6, m.fetch(:halt_value, proc: :golden).value
   end
 
-  # Design 9: quanta of four stop with the next PC at 7, 8 and 10, each out
+  # Quanta of four stop with the next PC at 7, 8 and 10, each out
   # of fuel with one needed, and a last quantum of one completes it.
   def test_golden_quanta_of_four
     m = model("golden")
@@ -1891,7 +1887,7 @@ class TestIsa < Minitest::Test
     assert_equal [[:left, -1]], misfits.map { [_1.column, _1.row.left] }.uniq
   end
 
-  # Design 9 "Operands and prices": an immediate in A, and a B that writes,
+  # An immediate in A, and a B that writes,
   # are refused by the table's constraints.
   def test_immediate_in_a_and_b_written
     rules = patched('mnemonic: "SHR",   trailing: :none, a: :update, b: :immediate' =>

@@ -3,7 +3,7 @@
 # Run from the repository root:
 #   ruby -I tools/strata/lib spec/ownership/test_ownership.rb
 # Set SPEC_DEEP=1 to also explore cases/full.dl and cases/deep.dl.
-# Set OWNERSHIP_STATS=1 to print the row and step counts that README.md quotes.
+# Set OWNERSHIP_STATS=1 to print the row and step counts.
 
 require "minitest/autorun"
 require "strata"
@@ -11,7 +11,7 @@ require "strata"
 class TestOwnership < Minitest::Test
   DIR = __dir__
 
-  # Reachable states of each faithful case. README.md quotes these numbers.
+  # Reachable states of each faithful case.
   STATES = {
     "small.dl" => 2_718,
     "quota.dl" => 336,
@@ -197,7 +197,7 @@ class TestOwnership < Minitest::Test
     end
   end
 
-  # -- reachable states behind README.md -------------------------------------
+  # -- reachable states -------------------------------------
 
   # A submission returns Busy: the process is live with its request slot
   # free, and both transfer records are abandoned. The two abandoned

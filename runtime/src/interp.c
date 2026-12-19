@@ -22,20 +22,18 @@
  * reference to a descriptor its caller could reuse.  The request is read
  * once, so what is checked is what is used.
  *
- * A call gives the answers of the listing of design section 9 "Execution
- * contract".  interpret() keeps the hot state of the call (smlm_hot_t) and
- * hands it to one dispatch strategy (design section 9, "Dispatch
- * strategies"), which runs the steps from the PC to the end of the call
- * and writes the hot state back.  A strategy adds only the passing of
- * control: it fetches the next opcode, runs its step by passing step() the
- * opcode and its meaning from the list of opcodes generated from spec/isa,
- * and goes where after() says, so it names no opcode and decides nothing
- * about fuel.
- * Each strategy instantiates its dispatch once for each payment of
- * smlm_payment_t, with the payment a constant.  Code with advances starts
- * at a check point and goes from paid run to check point while each run
- * fits; code without them, and the first check point that cannot pay its
- * run, go to the per-step path, which runs to the end of the call.
+ * A call gives the answers its contract lists.  interpret() keeps the hot state
+ * of the call (smlm_hot_t) and hands it to one dispatch strategy, which runs
+ * the steps from the PC to the end of the call and writes the hot state back.
+ * A strategy adds only the passing of control: it fetches the next opcode, runs
+ * its step by passing step() the opcode and its meaning from the list of
+ * opcodes generated from spec/isa, and goes where after() says, so it names no
+ * opcode and decides nothing about fuel.  Each strategy instantiates its
+ * dispatch once for each payment of smlm_payment_t, with the payment a
+ * constant.  Code with advances starts at a check point and goes from paid run
+ * to check point while each run fits; code without them, and the first check
+ * point that cannot pay its run, go to the per-step path, which runs to the end
+ * of the call.
  *
  * - switch_call(): a loop that selects the step with a switch.
  * - goto_call(): each step ends by jumping through a table of label

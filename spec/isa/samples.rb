@@ -53,7 +53,7 @@ module IsaSamples
     alu_nop_a: ["alu", :alu, [[:recode, 11, 0x0010]]],
     # SHR r1,32 in place of SHR r1,31: the prefix's B nibble 2.
     immediates_shr_32: ["immediates", :immediates, [[:recode, 4, 0xFF02], [:recode, 5, 0x0E10]]],
-    # Design 9 "Operands and prices": each immediate one above the top of its
+    # Each immediate one above the top of its
     # range (31 becomes 32: the prefix nibble 2 and the field 0), and SEXT and
     # ZEXT from 0 bits, below the bottom of theirs.
     shifts_shl_32: ["shifts", :shifts, [[:recode, 7, 0xFF02], [:recode, 8, 0x1B20]]],
@@ -64,7 +64,7 @@ module IsaSamples
     widths_fitu_32: ["widths", :widths, [[:recode, 29, 0xFF02, 1], [:recode, 30, 0xC560, 1]]],
     widths_sext_0: ["widths", :widths, [[:recode, 2, 0xC200]]],
     widths_zext_0: ["widths", :widths, [[:recode, 28, 0xC360]]],
-    # Design 9 "A named language fault": FAULT 0 and FAULT 11 name no
+    # FAULT 0 and FAULT 11 name no
     # language fault, below and above the numbers 1 to 10 of spec/isa's
     # faults, and FAULT 19 under WIDE in place of the FAULT 3 and the RET;
     # FAULT with a nonzero A, which it does not use.
@@ -76,7 +76,7 @@ module IsaSamples
     # in pair_shift_cross and FITU64 r12,64 in pair_fits.
     pairs_shl64_64: ["pairs", :pairs, [[:recode, 21, 0xFF04, 2], [:recode, 22, 0xD3A0, 2]]],
     pairs_fitu64_64: ["pairs", :pairs, [[:recode, 40, 0xFF04, 6], [:recode, 41, 0xDDC0, 6]]],
-    # Design 9 "Operands and prices": a pair leaves the frame. In pair_frame,
+    # A pair leaves the frame. In pair_frame,
     # whose last slot is 255, ADD64 r255,r252 (a pair that starts at 255),
     # LTU64 r255,r254 (a comparison whose A is the last slot: it writes one
     # slot and reads two), LTU64 r252,r255 (B's pair) and FITU64 r255,33 (a
@@ -98,7 +98,7 @@ module IsaSamples
     float_frame_from_pair_255: ["float_frame", :float_frame, [[:recode, 15, 0x9EFF]]],
     float_frame_integral_255: ["float_frame", :float_frame, [[:recode, 17, 0xAFFC]]],
     float_frame_integral_b_255: ["float_frame", :float_frame, [[:recode, 17, 0xAFEF]]],
-    # Design 9 "Call and return", "Operands and prices", on the program ret:
+    # On the program ret:
     # RET r15,14 in function 2, whose last slot is 15, a count one above its
     # top whose span from A would also leave the frame (only the count is
     # judged); RET r16,16 under WIDE in function 3; RET r4,13 in function 2,
@@ -107,7 +107,7 @@ module IsaSamples
     ret_count_16_wide: ["ret", :ret, [[:recode, 3, 0xFF11, 3], [:recode, 4, 0x2200, 3]]],
     ret_span_past_frame: ["ret", :ret, [[:recode, 2, 0x224D, 2]]],
     ret_a_without_count: ["ret", :ret, [[:recode, 0, 0x2210, 1]]],
-    # Design 9 "Call and return": a CALL and a TAILCALL whose function ID
+    # A CALL and a TAILCALL whose function ID
     # names no function (9 and 0xFFFF; calls has nine); a CALL whose record
     # slot is past the frame and whose ID is past the functions, refused by
     # slot_out_of_frame first; function 0 cut after its CALL, which then
@@ -145,7 +145,7 @@ module IsaSamples
                     [[:rerole, :app], [:text, "code(prog: :jmps, fn: 0, at: 4, value: 0x0700)."]]],
     # Function 1's JMP lands on PC 2, a start of function 0 only.
     two_into_function_0: ["two", :two, [[:recode, 2, 0xFFFC, 1]]],
-    # G3's vector with function 0 ending in HALT: function 1 is refused.
+    # Function 0 ending in HALT: function 1 is refused.
     g3_halt: ["refusals", :g3, [[:text, "code(prog: :g3, fn: 0, at: 1, value: 0x0700)."]]],
     # Two rules at one PC, the lower rank reported. HALT r5 with B = 1 in a
     # frame whose last slot is 1: unused_field_nonzero and slot_out_of_frame.
@@ -158,7 +158,7 @@ module IsaSamples
     # The golden program without its HALT and with the JNZ delta -5: at PC 8
     # branch_target_not_start and runs_off_end.
     golden_cut_9_into_li: ["golden", :golden, [[:cut, 10], [:recode, 9, 0xFFFB]]],
-    # The object family (design 9 "Shape operands", "Naming a field").
+    # The object family.
     # STF names the constructor shape 4: a kind no store accepts.
     fields_store_constructor: ["fields", :fields, [[:recode, 5, 0x0004]]],
     # LDF and STF name the loan descriptor, a built-in shape of no kind.

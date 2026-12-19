@@ -3,8 +3,6 @@
 # The project's C warning set, every warning an error, for the runtime, the
 # hosted test code and generated C alike.  The set is clang's, the one
 # compiler of runtime sources (runtime/CMakeLists.txt checks it).
-# docs/c-style.md "Compiler warnings" gives the reasons, and the warnings
-# deliberately left out.
 
 # SMLM_WARNINGS is the set itself, as plain flags, for the negative compile
 # tests and the configure-time probe, which must see the flags the build

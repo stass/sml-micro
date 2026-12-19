@@ -138,7 +138,7 @@ module Gen
 
     # An enumeration keyed by a byte (an opcode by its number) also has a
     # list macro indexed by the byte, for code that indexes tables by it:
-    # the interpreter's dispatch strategies (design section 9), which expand
+    # the interpreter's dispatch strategies, which expand
     # it with their own X and so name no member themselves. No other
     # enumeration has a consumer for it.
     def byte_keyed?(enum) = (enum.key&.type in Int[low: 0, high: 255])

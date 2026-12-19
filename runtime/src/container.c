@@ -14,10 +14,9 @@
  * directory's records, each checked against the record before it, with the
  * padding before each section; then one CRC pass over the whole image.
  * Each field is decoded once into a local; the reader relies on the bytes
- * not changing during the call, which design 14 promises ("Who owns the
- * memory": an image's bytes do not change from smlm_load on), and does not
- * guard against a writer racing it.  Nothing is written to *out until every
- * rule has passed.
+ * not changing during the call, which the engine contract promises (an image's
+ * bytes do not change from smlm_load on), and does not guard against a writer
+ * racing it.  Nothing is written to *out until every rule has passed.
  */
 
 #include <stdbool.h>
@@ -27,7 +26,7 @@
 #include "container.h"
 #include "smlm_image.h"
 
-/* The IEEE CRC-32 polynomial, reflected (design 10: "IEEE reflected"). */
+/* The IEEE CRC-32 polynomial, reflected. */
 #define	CRC32_REFLECTED	0xEDB88320u
 
 /* The kinds an image must have a record of: every kind but debug. */

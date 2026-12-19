@@ -5,8 +5,8 @@
  */
 
 /*
- * smlm's host loop on the POSIX port in real time (design section 14, "The
- * host loop"; section 21, "smlm"): a run on a grant of fuel, then, when
+ * smlm's host loop on the POSIX port in real time: a run on a grant of fuel,
+ * then, when
  * nothing is runnable, a wait until the wake time or the doorbell.  It ends
  * on an idle engine with nothing outstanding, on a run that finds the end
  * of the engine's time, and on an interrupt or termination signal, whose
@@ -31,8 +31,8 @@
 #include "smlmicro.h"
 
 /*
- * smlm's exit statuses, the one place their numbers are written (design
- * section 21, "Exit statuses"): success is 0, a value the exit route
+ * smlm's exit statuses, the one place their numbers are written: success is 0,
+ * a value the exit route
  * carries below HOST_EXIT_BAND is the program's, and each of smlm's own
  * outcomes has a status in its band, HOST_EXIT_BAND to HOST_EXIT_FAILED.
  * The band ends below 124: GNU timeout reserves 124 to 127 and env 125 to
@@ -58,13 +58,13 @@ enum {
 	/* A run found the end of the engine's time (SMLM_RUN_ENDED). */
 	HOST_EXIT_ENDED = HOST_EXIT_BAND + 1,
 	/*
-	 * In logical time, a run departed from its schedule (design section
-	 * 17, "Replaying"): it took an intake the schedule does not have
+	 * In logical time, a run departed from its schedule: it took an intake
+	 * the schedule does not have
 	 * next, or not every intake the schedule gives it.
 	 */
 	HOST_EXIT_DIVERGED = HOST_EXIT_BAND + 2,
 	/*
-	 * In logical time, the trace ended with overflow (design section 17)
+	 * In logical time, the trace ended with overflow
 	 * and the run otherwise followed its schedule: the trace holds only
 	 * the records before the overflow.
 	 */
@@ -82,7 +82,7 @@ enum {
 /*
  * The status a value on the exit route gives smlm: the value itself below
  * HOST_EXIT_BAND, and HOST_EXIT_OUT_OF_RANGE for any other, negative, in
- * the band or above it (design section 21, "Exit statuses": the route is
+ * the band or above it (the route is
  * a send, so it maps a value it cannot pass rather than refuse it).  Real
  * time only; in a replay the route never sets the status.  This smlm has
  * no exit route (tracker smlm_idle_end_stands_in), so only its tests call
@@ -103,7 +103,7 @@ typedef enum host_step {
  * The decision after a run that returned result, signaled saying whether a
  * signal has been caught.  A caught signal ends the loop whatever the run
  * returned.  An idle run with no wake time ends it.  That stands in for
- * design 21's end, no app with a live process or a pending restart, which
+ * the end of a run, no app with a live process or a pending restart, which
  * the health report gives and this build does not have: it is the same
  * while the loader starts no process and the port has no transfers, and it
  * is not once a process can wait in receive with no timer (tracker

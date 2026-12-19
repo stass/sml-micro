@@ -18,7 +18,7 @@
  * instead of writing below the stack; every interrupt source the port
  * knows disabled and no engine held (smlm_an547_quiesce()), before any
  * static is reset; the FPU enabled with IEEE 754's
- * modes (design sections 14 and 15, "Floating point"); the system counter
+ * modes; the system counter
  * running, the engine's clock (clock.c); initialized data
  * copied and zeroed data cleared, so a warm reset starts as power-on does.
  * The firmware's smlm_an547_main runs next, and its return ends the run
@@ -129,8 +129,8 @@ smlm_an547_reset(void)
 	__asm__ volatile ("msr msplim, %0" : : "r"(smlm_an547_stack_limit));
 
 	/*
-	 * Quiet before any static is reset (design section 14,
-	 * "Quiescence"): a warm reset can leave devices running and lines
+	 * Quiet before any static is reset: a warm reset can leave devices
+	 * running and lines
 	 * enabled, whose handlers would read statics being rewritten.  Masked
 	 * until then; the mask is lifted after, as power-on leaves it.
 	 */

@@ -5,7 +5,7 @@
  */
 
 /*
- * The verifier's checks at build (design section 10, "Verification") over
+ * The verifier's checks at build over
  * code that admission has admitted whole.  Two rules are checked, in this
  * order: constant_reference_not_start, which refuses a constant holding a
  * reference that is neither null nor an image reference to the header of a

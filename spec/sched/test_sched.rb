@@ -127,7 +127,7 @@ class TestSched < Minitest::Test
     end
   end
 
-  # Section 11: a saved turn holds a unit that fits its credit, and "a cost
+  # A saved turn holds a unit that fits its credit, and "a cost
   # holds for the state it was asked in", so a resumed turn runs a unit.
   # Only a host call that changes the pending unit (:kill) can make the next
   # run end the turn without one; the explorations that allow it reach that.
@@ -154,7 +154,7 @@ class TestSched < Minitest::Test
     assert_equal [*(0..22).step(2), 26], passed.map(&:cr).uniq.sort
   end
 
-  # Section 11: weights 1 and 2 spend 128 and 256 per round on unit-cost
+  # Weights 1 and 2 spend 128 and 256 per round on unit-cost
   # steps, whether the first app has one process or two.
   def test_share_example
     %w[share_128_256 share_two_procs].each do |name|
@@ -163,7 +163,7 @@ class TestSched < Minitest::Test
     end
   end
 
-  # Section 11: 90 units of collection leave 166 for the code; with steps of
+  # 90 units of collection leave 166 for the code; with steps of
   # other costs the figures hold to within a fragment.
   def test_collection_example
     m = model("share_collect")
@@ -175,7 +175,7 @@ class TestSched < Minitest::Test
     assert_equal [[:b, 160]], m.rows(:round_code).map { [_1.app, _1.fuel] }
   end
 
-  # Section 6, "The price of the next step comes from its phase": `collecting`
+  # The price of the next step comes from its phase: `collecting`
   # stands for the steps of every phase at one cost, which holds while every
   # phase's price fits MAXSTEP. Each price has a case that collects at it
   # and checks clean.
@@ -193,7 +193,7 @@ class TestSched < Minitest::Test
     assert_equal [56, 72], rounds.select { _1.app == :b }.map(&:spent).minmax
   end
 
-  # Section 11: a 128-unit turn interrupted after 50 units resumes with 78,
+  # A 128-unit turn interrupted after 50 units resumes with 78,
   # whatever the host offers. Wherever the host cuts, the rounds are the
   # same.
   def test_cutoff_example
@@ -233,7 +233,7 @@ class TestSched < Minitest::Test
     assert_equal 28, pairs.count { _1 != _2 }
   end
 
-  # Section 11, "Single-step mode": every hand-out is the cost of the pending
+  # Every hand-out is the cost of the pending
   # unit, and the turns commit the units of the ordinary mode. Under the
   # twin, which runs in the ordinary mode, the cut-invariance constraints
   # find nothing, and the worked example spends what it spends uncut.
@@ -259,7 +259,7 @@ class TestSched < Minitest::Test
     assert_equal [0, 1, 2, 3, 4, 5, 6, 11, 16, 21], m.rows(:book, app: :a).map(&:al).uniq.sort
   end
 
-  # Section 11: "the accounting does not depend on where the host cut". The
+  # "the accounting does not depend on where the host cut". The
   # worked example: a turn cut with 18 left and resumed after a period
   # boundary leaves the books what they are without cutoffs.
   def test_period_accounting_example
@@ -301,7 +301,7 @@ class TestSched < Minitest::Test
     assert_empty ended.map { 111 + _1 } - kept
   end
 
-  # Section 11: a boundary that falls after a turn is dispatched and before
+  # A boundary that falls after a turn is dispatched and before
   # its first unit leaves the whole turn, Q, to be spent in the new period.
   def test_period_overshoot_of_exactly_q
     m = model("period_overshoot_q")
@@ -339,7 +339,7 @@ class TestSched < Minitest::Test
     assert_equal [1], dispatched
   end
 
-  # Section 11, "A halt is one bounded change": an app of 20 slots halts in
+  # An app of 20 slots halts in
   # tranches of 8, 8 and 4 slots, 23 fuel in all. A case that leaves out a
   # tranche it reaches, or expects one it does not, has exactly that finding.
   def test_halt_example
@@ -354,7 +354,7 @@ class TestSched < Minitest::Test
                  labels(db.with(text: "expect_halt_tranche(slots: 20, index: 4, visits: 0, fuel: 1)."))
   end
 
-  # Section 11, rule 1: for every cap from MAXSTEP to MAXSTEP + 16 the rules
+  # For every cap from MAXSTEP to MAXSTEP + 16 the rules
   # have no finding, every remaining allowance from 0 to 15 is reached and
   # the app sleeps with no deficit; an earlier rule 1 dispatches the offer
   # below MAXSTEP and runs nothing.

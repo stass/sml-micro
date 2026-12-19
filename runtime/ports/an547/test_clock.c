@@ -12,15 +12,15 @@
  * returns SMLM_RUN_STOP when the flag is set and SMLM_RUN_IDLE otherwise.
  *
  * Every poll is a run of its own, and every return of a run consumes the
- * stop flag, STOP or not (design section 11, "The stop flag"), while a
+ * stop flag, STOP or not, while a
  * firing is one request: one the handler makes after a poll has read the
  * flag and before that run returns is consumed by a run that returns IDLE.
  * So a case that waits for a firing arms the alarm before every poll, as
  * the engine arms before every run that hands out fuel: arming again makes
  * the timer fire again, at once if its time has passed.
  *
- * QEMU's time is the host's, so no check here is a duration (design section
- * 15): a firing before its time fails, and a firing that has not come by a
+ * QEMU's time is the host's, so no check here is a duration: a firing before
+ * its time fails, and a firing that has not come by a
  * second of counter time after its time is taken never to come.  Nor does
  * a check assume how soon the guest gets from one step to the next: a
  * setting to be replaced or disarmed is armed with interrupts masked up to

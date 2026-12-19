@@ -47,7 +47,7 @@ class TestMailbox < Minitest::Test
 
   START = "00-[]-0-0000-0000-0"
 
-  # The size of the exhaustive exploration, which the README quotes.
+  # The size of the exhaustive exploration.
   STATES = 5859
   STEPS = 26_431
 
@@ -77,7 +77,7 @@ class TestMailbox < Minitest::Test
     end
   end
 
-  # The numbers the README quotes, and evidence that the exploration is not
+  # The numbers of the exploration, and evidence that the exploration is not
   # vacuous: every kind of step occurs and every bound is reached.
   def test_exploration_covers_the_bounds
     model = model()
@@ -217,7 +217,7 @@ class TestMailbox < Minitest::Test
     end
   end
 
-  # The scenario each variant is paired with in the README, with its complete
+  # The scenario each variant is paired with, with its complete
   # findings.
   def test_each_variant_fails_its_scenario
     assert_equal [[:room_short, { size: 2, room: 1 }]], violations(:room_from_head, "a1_takeover_larger")
@@ -248,7 +248,7 @@ class TestMailbox < Minitest::Test
     assert(undrained.all? { |label, b| label == :undrained && b[:state].include?("M") })
   end
 
-  # spec/README.md: "A constraint that has never fired proves nothing."
+  # A constraint that has never fired proves nothing.
   def test_every_constraint_fires_on_some_variant
     labels = File.read(SPEC).scan(/^forbid (\w+)/).flatten.map(&:to_sym)
     assert_equal 9, labels.size

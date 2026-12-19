@@ -5,7 +5,7 @@
  */
 
 /*
- * The POSIX port (smlm_posix.h; design section 21): the clock, the alarm on
+ * The POSIX port (smlm_posix.h): the clock, the alarm on
  * its thread, the doorbell from a thread and from a signal handler, the trace
  * sink, and logical time from a schedule.  Each case runs an engine on the
  * port where the engine's part shows the port's: a stop the alarm or the
@@ -106,8 +106,8 @@ sleep_ms(unsigned ms)
  * GIVE_UP_NS have passed.  Returns whether a run stopped.
  *
  * These runs hand out nothing, so the engine never arms; the case arms before
- * each run in its place.  Every return consumes the stop flag, STOP or not
- * (design section 11, "The stop flag"), and a firing is one request: one the
+ * each run in its place.  Every return consumes the stop flag, STOP or not,
+ * and a firing is one request: one the
  * alarm thread stores after a run's last poll and before its exchange is
  * consumed by a run that returns IDLE.  Arming again makes the port fire
  * again, at once if at has passed.

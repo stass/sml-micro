@@ -2,9 +2,7 @@
 # frozen_string_literal: true
 
 # Replays one schedule on the AN547 firmware under QEMU and with smlm on
-# this host, and checks that both wrote the same trace, byte for byte
-# (design section 11, "Logical time"; section 15, "Logical time on the
-# bare-metal ports").
+# this host, and checks that both wrote the same trace, byte for byte.
 #
 #   ruby script_check.rb --smlm SMLM --schedule FILE --log FILE
 #                        --expect-status N --expect-smlm-status M
@@ -21,8 +19,8 @@
 # it says what differed on standard error and exits 1.
 #
 # The init record's build identifier names the native build that wrote a
-# trace, the one field a replay's comparison leaves out (design section
-# 17).  This runtime writes 0 on every build, so the bytes compare whole;
+# trace, the one field a replay's comparison leaves out.  This runtime writes 0
+# on every build, so the bytes compare whole;
 # tracker an547_script_build_id names the change once builds differ.
 
 require "optparse"

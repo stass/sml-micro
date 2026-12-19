@@ -2,12 +2,12 @@
 # frozen_string_literal: true
 
 # The container chokepoint: only the container reader reads an image's
-# header and directory (design 10, "Container version 1"; runtime/src/
-# container.h). A C source that names a field or the size of either layout,
-# a generated name SMLM_IMAGE_HEADER_* or SMLM_IMAGE_DIRECTORY_RECORD_*,
-# decodes one, so every C-family source of the tree but the reader's is
-# refused for naming one. What the check sees is names: a source that reads
-# a field at a literal offset passes it, and review is what refuses that.
+# header and directory (runtime/src/container.h). A C source that names a field
+# or the size of either layout, a generated name SMLM_IMAGE_HEADER_* or
+# SMLM_IMAGE_DIRECTORY_RECORD_*, decodes one, so every C-family source of the
+# tree but the reader's is refused for naming one. What the check sees is names:
+# a source that reads a field at a literal offset passes it, and review is what
+# refuses that.
 #
 #   ruby chokepoint_check.rb ROOT ALLOWED EXEMPT...
 #

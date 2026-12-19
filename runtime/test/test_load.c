@@ -5,7 +5,7 @@
  */
 
 /*
- * smlm_load (design section 14, "Reservation"; section 10, "Verification"):
+ * smlm_load:
  * an image is admitted in place, keeping in the arenas only its admitted
  * code and its advances; every failure, before reservation or after it,
  * leaves the engine as it found it.

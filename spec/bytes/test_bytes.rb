@@ -5,8 +5,7 @@
 #
 # Checks the byte fixtures of this directory against sources that do not
 # read them: the empty container against the facts of spec/image and
-# Zlib's CRC-32, the telemetry vectors against the parse rules of design
-# section 7.
+# Zlib's CRC-32, the telemetry vectors against the parse rules of a prefix.
 require "minitest/autorun"
 require "strata"
 require "zlib"
@@ -68,7 +67,7 @@ class TestBytes < Minitest::Test
 
   # ---- telemetry.txt ------------------------------------------------------
 
-  # The parse form of design section 7, "Parsing a prefix", field by field
+  # The parse form of a prefix, field by field
   # in wire order:
   #   <<0xA7:u8, 1:u3, flags:u5, n:u16be, t:i16le, body:bytes(n max 512)>>
   # A field has a width in bits, or takes its size in bytes from an earlier
@@ -125,7 +124,7 @@ class TestBytes < Minitest::Test
 
   # ---- trace_base.hex -----------------------------------------------------
 
-  # The decoder of a trace, written here from design section 17's words and
+  # The decoder of a trace, written here from the trace format's description and
   # not from the generators: each record is a header of the kind (u8), a
   # zero byte, the payload's length (u16), the sequence number (u32) and the
   # fuel count (u64), little-endian, then the payload. Of spec/trace it reads

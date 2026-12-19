@@ -6,7 +6,7 @@
 
 /*
  * The reader of a replay trace or a schedule in its binary form or in
- * smlm's text form (design section 17, "Reading a trace"; the format, the
+ * smlm's text form (the format, the
  * text form, the grammar and the order of the checks are spec/trace's, its
  * tables generated into smlm_trace.h).  The text reader reads each line as
  * the record it is the text of (trace_text.h) and checks that record as
@@ -196,7 +196,7 @@ size_t	smlm_trace_offset(const smlm_trace_reader_t *r);
 #define	SMLM_TRACE_RECORD_BYTES_MAX	(SMLM_TRACE_HEADER_SIZE + UINT16_MAX)
 
 /*
- * A reader of the text form (spec/trace, Part 3; trace_text.h): the binary
+ * A reader of the text form (spec/trace; trace_text.h): the binary
  * reader's state and checks, with the limit on the bytes of a line before
  * its newline and the record the last line read is the text of, in the
  * binary form.  The caller provides its storage and touches no member.
@@ -226,7 +226,7 @@ void	smlm_trace_text_reader_init(smlm_trace_text_reader_t *t,
  * payload is t's record, which the next call overwrites.  The refusal is
  * smlm_trace_refusal(&t->reader, ...), naming the line by its record's
  * sequence number, which counts lines of records only: comment lines (the
- * first byte '#') and empty lines are skipped (spec/trace, Part 3).
+ * first byte '#') and empty lines are skipped (spec/trace).
  */
 smlm_trace_status_t smlm_trace_text_next(smlm_trace_text_reader_t *t,
 	    smlm_trace_record_t *out);
@@ -262,7 +262,7 @@ const smlm_trace_reader_t *smlm_trace_either_reader(
 
 /*
  * Whether the record r refused as of no known kind is a load: load is a
- * kind of spec/trace, but its layout is open until gate G8a, so every
+ * kind of spec/trace, but its layout is undefined, so every
  * reader refuses it as unknown_kind (tracker trace_open_layout_refusal),
  * and a replay says such a schedule is unsupported, not malformed.  Reads
  * the refused record's kind code, or its line's first word, within the

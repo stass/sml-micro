@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 # Turns the counterexample in a TLC log of the scheduler model into a trace
-# file the engine's tests replay (README.md, "Exported traces").  run.sh calls
+# file the engine's tests replay.  run.sh calls
 # it for every row whose kind is a trace kind, once the row has met its
 # expectation:
 #

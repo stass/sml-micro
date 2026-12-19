@@ -5,7 +5,7 @@
  */
 
 /*
- * Admission of an app's image into an engine (design sections 10 and 14):
+ * Admission of an app's image into an engine:
  * validate, then reserve, then admit, and start nothing.
  *
  * The checks that need no memory come first, as pure decisions over the
@@ -19,7 +19,7 @@
  * of the image, and keeps in the arenas only the admitted code with the start
  * map of its constants and, under block charging, its advances.
  *
- * This build offers no policy, no catalog and no imports (gate G8a): an
+ * This build offers no policy, no catalog and no imports: an
  * image that needs a section beyond its code, function table, shapes,
  * constants, root maps and debug metadata is refused as unsupported, never
  * loaded

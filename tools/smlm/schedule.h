@@ -5,8 +5,7 @@
  */
 
 /*
- * A schedule as smlm runs it in logical time (design section 17,
- * "Replaying"; section 21, "Logical time").
+ * A schedule as smlm runs it in logical time.
  *
  * schedule_read() takes the bytes of a schedule in the binary or the
  * text form, telling them apart by the first byte, and gives a plan: the

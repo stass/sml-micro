@@ -5,13 +5,13 @@
  */
 
 /*
- * The verifier's verdict on an image, as the host tools give it (design
- * section 10, "Verification"): the runtime's container reader judges the
+ * The verifier's verdict on an image, as the host tools give it: the runtime's
+ * container reader judges the
  * header and directory, then admission judges the function table, the
  * code section and the shape section in a role, then the verifier's
  * checks at build judge the admitted code (verifier.h), and nothing else
  * judges.  smlm-verify prints the verdict; smlm refuses an image by it
- * before smlm_load (design section 21, "Which images run").  Hosted C over
+ * before smlm_load.  Hosted C over
  * the runtime's interfaces in src/; nothing here is part of the runtime.
  */
 

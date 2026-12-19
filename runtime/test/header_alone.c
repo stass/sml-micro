@@ -8,8 +8,7 @@
  * The interface header on its own: built with the runtime's flags, it needs
  * nothing but the compiler's freestanding headers; compiled by the
  * header_c99_* and header_c11_* tests, it is strict C99 and C11 as well,
- * for firmware hosts on older toolchains (design section 14 "Building the
- * runtime").
+ * for firmware hosts on older toolchains.
  */
 
 #include "smlmicro.h"

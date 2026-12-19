@@ -9,7 +9,7 @@ target_link_libraries(header_alone PRIVATE smlmicro)
 target_compile_options(header_alone PRIVATE ${SMLM_FREESTANDING})
 
 # The header is also compiled by firmware hosts whose own toolchain is older
-# than the runtime's (design section 14 "Building the runtime"): it compiles
+# than the runtime's: it compiles
 # as C99 and as C11, with clang and, where one is installed, with gcc, the
 # compiler of such hosts.  A gcc is taken by a versioned name first, oldest
 # first since the oldest hosts matter most, and a plain "gcc" last, since it
@@ -53,13 +53,12 @@ add_test(NAME hosted_finds_libc_header COMMAND ${CMAKE_C_COMPILER}
 
 # Admitted code is made by admission alone, a process by the interpreter
 # alone, and the object memory (object.h) by object.c alone: outside
-# admission.c, interp.c and object.c none can be declared or written (design
-# section 9 "Execution contract", section 6 "One way to create an object"),
+# admission.c, interp.c and object.c none can be declared or written,
 # and no other source can include steps.h, where the process type is
 # complete.  One seed for each type: declaring one or writing a field of
 # one fails for the one reason that the type is incomplete.  A store takes
-# the reference word, never a report of an object the resolver gave
-# (design section 6 "One resolver"): passing a report fails as no word.
+# the reference word, never a report of an object the resolver gave: passing a
+# report fails as no word.
 # Every write to an object takes a writable_t, which only the heap and
 # the scratch give: passing a report, which an object of the
 # constant section is, fails as no writable_t.
@@ -82,8 +81,8 @@ foreach(seed_expect IN ITEMS "code_declared|incomplete type"
 endforeach()
 
 # A build that selects a dispatch strategy its platform does not offer fails
-# at configure, naming the strategy and the platform (design section 9,
-# "Dispatch strategies", "Refusal").  The test selects threaded, a name that
+# at configure, naming the strategy and the platform.  The test selects
+# threaded, a name that
 # is no strategy and so is offered on no platform: it shows the refusal and
 # its message.  It cannot show a known strategy refused, since the host test
 # build needs a compiler that builds all of them.
@@ -96,7 +95,7 @@ add_test(NAME dispatch_not_offered_refused COMMAND ${CMAKE_COMMAND}
 # The runtime's test-only archive: the selected strategy as smlm_interpret,
 # plus every strategy through smlm_interpret_by (src/interp.h), which the
 # tests call and which also reports the call's fuel work, for the counting
-# test of block fuel charging (design section 9, "Tests").  No archive that
+# test of block fuel charging.  No archive that
 # ships counts it.
 # Only the targets that name a strategy, or reach one through the test
 # support, link this archive; every other test links smlmicro, the archive
@@ -104,7 +103,7 @@ add_test(NAME dispatch_not_offered_refused COMMAND ${CMAKE_COMMAND}
 smlm_runtime_archive(smlmicro_counting ${SMLM_DISPATCH_DEFINITION}
     SMLM_EVERY_DISPATCH)
 
-# The build check on opcode names (design section 9, "Dispatch strategies"):
+# The build check on opcode names:
 # no runtime source but the step definitions and admission's rules names an
 # opcode, and the seed that does is refused.
 add_test(NAME opcode_names COMMAND ${SMLM_RUBY}
@@ -112,8 +111,8 @@ add_test(NAME opcode_names COMMAND ${SMLM_RUBY}
 set_tests_properties(opcode_names PROPERTIES ENVIRONMENT
     "SMLM_ISA_HEADER=${smlm_tables_dir}/smlm_isa.h;SMLM_RUNTIME_ROOT=${PROJECT_SOURCE_DIR}")
 
-# The build check on the width of an entry of the advances (design section
-# 9, "What an entry holds"): the runtime's build passes it, and a
+# The build check on the width of an entry of the advances: the runtime's build
+# passes it, and a
 # configuration whose POLL an entry cannot hold must fail.
 add_test(NAME advance_below_poll_refused COMMAND ${CMAKE_COMMAND}
     "-DCOMMAND=${syntax_check}|-I${PROJECT_SOURCE_DIR}/src|-I${smlm_tables_dir}"
@@ -218,7 +217,7 @@ add_library(smlm_sched_vectors INTERFACE
 target_include_directories(smlm_sched_vectors INTERFACE
     ${smlm_sched_vectors_dir})
 
-# The G2 model's exported traces (spec/tla/README.md, "Exported traces"):
+# The scheduler model's exported traces:
 # spec/tla/run.sh checks the trace rows, each of which writes its trace into
 # this build, and tools/gen/sched_traces.rb turns them into
 # smlm_sched_traces.h for test_sched_replay.  TLC runs on a JVM, from the jar
@@ -283,7 +282,7 @@ target_link_libraries(test_sched_replay PRIVATE smlm_sched_traces)
 # The seeded faults of the scheduler (src/sched.c): test_sched built over a
 # scheduler compiled with one fault, which passes only if the test reports
 # the failure that exposes it on its case: a state outside spec/sched or a
-# hand-out beyond design section 11's bounds on a spec example, or a failed
+# hand-out beyond the scheduler's bounds on a spec example, or a failed
 # check of a unit case, whose line names the case after FAIL.
 #
 # The seeds of service work run test_sched_service, whose failed check names
@@ -380,8 +379,7 @@ foreach(seed_case IN ITEMS
 	endif()
 endforeach()
 
-# The seeded faults of the shape operands and the field load (design
-# section 6, "Every access names its shape"; section 9, "Shape operands"):
+# The seeded faults of the shape operands and the field load:
 # a test built over a runtime compiled with one rule dropped, which passes
 # only if the named case fails on the program or check that the rule
 # decides: admission that ignores a row's accepted kinds admits a field
@@ -470,8 +468,8 @@ foreach(seed_case IN ITEMS
 	endif()
 endforeach()
 
-# The 32-bit x86 build and the x87 (design section 9, "Floating point",
-# "Tests").  steps.h refuses a build whose arithmetic is the x87's, all of it
+# The 32-bit x86 build and the x87.  steps.h refuses a build whose arithmetic
+# is the x87's, all of it
 # (-mno-sse) or that of reals (-mno-sse2).  test_process runs the float
 # vectors with the x87 precision control set (SMLM_TEST_X87_PRECISION), and
 # each seeded build passes only if a float vector fails: one computing with

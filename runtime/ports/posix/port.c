@@ -5,7 +5,7 @@
  */
 
 /*
- * The POSIX port (smlm_posix.h; design sections 14 and 21).
+ * The POSIX port (smlm_posix.h).
  *
  * The port's one waiting primitive is the bell: an atomic flag and a pipe of
  * the port's own.  Ringing sets the flag and, when it was clear, writes one
@@ -23,7 +23,7 @@
  * time and rings, and the thread requests the stop once the clock has reached
  * the time it reads.  The armed time is an atomic word that both sides change
  * only by store and compare-exchange, so a firing that races a new arming is
- * either the old one, which design section 14 allows as stale, or none.
+ * either the old one, which the contract allows as stale, or none.
  *
  * Waits are sliced at WAIT_SLICE_MS: poll() measures its timeout on a clock
  * that may stop during a system suspend, so each slice rereads the clock that
@@ -507,7 +507,7 @@ smlm_posix_port(const smlm_posix_t *p)
 
 /*
  * The thread is created with every signal blocked, so it inherits a full
- * mask and handles no signal meant for the program (design section 21).
+ * mask and handles no signal meant for the program.
  * The port is marked as having made its engine before smlm_init(), so
  * neither a refusal nor a thread that cannot be created lets it make a
  * second: a refused smlm_init() may already have used the port, taken a

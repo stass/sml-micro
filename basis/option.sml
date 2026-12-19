@@ -1,6 +1,6 @@
-(* Option: SML's OPTION signature, with `bind` and `withDefault` (design 4,
-   "Basis").  `valOf NONE` faults with `Bounds`, where SML raises `Option`
-   (design 4, "Where SML raises"). *)
+(* Option: SML's OPTION signature, with `bind` and `withDefault`.
+   `valOf NONE` faults with `Bounds`, where SML raises `Option`.
+   *)
 
 structure Option = struct
   fun getOpt (SOME x, _) = x
@@ -36,7 +36,7 @@ structure Option = struct
       SOME y => f y
     | NONE => NONE
 
-  (* `bind f x` is `mapPartial f x`, under the name design 4 gives it. *)
+  (* `bind f x` is `mapPartial f x`, under another name. *)
   fun bind f x = mapPartial f x
 
   (* `withDefault default x` is `getOpt (x, default)`, curried. *)

@@ -5,8 +5,7 @@
  */
 
 /*
- * The tests of smlm (tools/smlm/smlm.c) and its host loop (host_loop.h),
- * design section 21, "smlm".
+ * The tests of smlm (tools/smlm/smlm.c) and its host loop (host_loop.h).
  *
  * The loop's decision after a run is a pure function, tested over every
  * reason a run returns, as is the status a value on the exit route
@@ -805,7 +804,7 @@ loop_decides(smlm_unit_t *unit)
 }
 
 /*
- * One status space (design section 21, "Exit statuses"): each of smlm's own
+ * One status space: each of smlm's own
  * outcomes lies in its band, below timeout's 124 and env's 125 and a
  * shell's signal statuses;
  * an exit-route value below the band passes through as the status, and any

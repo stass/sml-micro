@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 #
-# The interpreter's dispatch strategy (design section 9, "Dispatch
-# strategies"): switch, goto (computed goto) or tail (tail calls marked
+# The interpreter's dispatch strategy: switch, goto (computed goto) or tail
+# (tail calls marked
 # musttail).  It is a build option, never a runtime option, and a build
 # compiles the one it names (runtime/src/interp.c); the host test build
 # compiles all three.
@@ -60,8 +60,8 @@ if(NOT SMLM_DISPATCH IN_LIST smlm_dispatch_offered)
 	    "offers those that ${CMAKE_C_COMPILER} builds for it with the "
 	    "runtime's flags (runtime/cmake/dispatch_<strategy>_probe.c).")
 endif()
-# The host tests run every suite under all three (design section 9,
-# "Tests"), so their build needs all three.
+# The host tests run every suite under all three, so their build needs all
+# three.
 if(SMLM_HOST_TESTS AND NOT smlm_dispatch_offered STREQUAL
     "${SMLM_DISPATCH_STRATEGIES}")
 	message(FATAL_ERROR "The host tests compile every dispatch strategy, "

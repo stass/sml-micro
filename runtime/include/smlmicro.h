@@ -5,8 +5,7 @@
  */
 
 /*
- * The C interface between an SMLMicro engine and the firmware that hosts it
- * (design section 14).
+ * The C interface between an SMLMicro engine and the firmware that hosts it.
  *
  * The host owns the RAM of the arenas and the bytes of every image for the
  * engine's lifetime; the runtime never allocates memory of its own.  Only
@@ -96,9 +95,9 @@ enum {
 
 /* The bits of smlm_config_t's options. */
 enum {
-	/* Each hand-out of fuel is the cost of one unit (design section 11). */
+	/* Each hand-out of fuel is the cost of one unit. */
 	SMLM_OPTION_SINGLE_STEP = 1u << 0,
-	/* Admitted code is charged per step, never per block (section 9). */
+	/* Admitted code is charged per step, never per block. */
 	SMLM_OPTION_NO_BLOCK_CHARGING = 1u << 1,
 };
 
@@ -110,7 +109,7 @@ enum {
 
 /*
  * The bytes a port's trace sink keeps for the one record the engine hands
- * it after the sink refuses one: the overflow record of design section 17,
+ * it after the sink refuses one: the overflow record,
  * whose size spec/trace gives and the runtime asserts equals this.  A sink
  * refuses a record that would leave less than the reserve, takes the one
  * record that follows into it, and refuses every record after that.
@@ -174,7 +173,7 @@ struct smlm_result {
 /*
  * An app's image as the loader receives it: its bytes, which the host owns,
  * places outside every arena and leaves unchanged until the engine ends,
- * and their count.  Gate G8a decides what else the loader receives.
+ * and their count.  The loader receives nothing else.
  */
 typedef struct smlm_image smlm_image_t;
 
@@ -185,7 +184,7 @@ struct smlm_image {
 
 /*
  * A fixed-size event record that an interrupt handler posts with
- * smlm_post_isr().  Gate G8b defines the event; until then it is a stopgap
+ * smlm_post_isr().  The event is a stopgap
  * of two words, a kind and a value, with no padding on any target.
  */
 typedef struct smlm_event smlm_event_t;
@@ -228,7 +227,7 @@ SMLM_LAYOUT_CHECK(image, sizeof(smlm_image_t) == 2 * SMLM_PTR);
 SMLM_LAYOUT_CHECK(event_value, offsetof(smlm_event_t, value) == 4);
 SMLM_LAYOUT_CHECK(event_size, sizeof(smlm_event_t) == 8);
 /*
- * A trace copies an event whole (design section 17), so it has no padding:
+ * A trace copies an event whole, so it has no padding:
  * its size is the sum of its members', and a member added without its term
  * here fails.
  */
@@ -241,13 +240,13 @@ SMLM_LAYOUT_CHECK(event_no_padding, sizeof(smlm_event_t) ==
 /* An engine; it lives in the NORMAL arena, and the host holds a pointer. */
 typedef struct smlm_engine smlm_engine_t;
 
-/* The imports and limits the host grants an app: gate G8a. */
+/* The imports and limits the host grants an app; declared only. */
 typedef struct smlm_policy smlm_policy_t;
 
-/* The identity of a loaded app: gate G8a. */
+/* The identity of a loaded app; declared only. */
 typedef struct smlm_app_id smlm_app_id;
 
-/* What the engine reports to the host's watchdog policy: gates G8b and G6. */
+/* The engine's report to the host's watchdog policy; declared only. */
 typedef struct smlm_health_report smlm_health_report_t;
 
 /*
@@ -272,7 +271,7 @@ smlm_err	smlm_size_arenas(smlm_arena_t arenas[], size_t count,
 
 /*
  * Initializes an engine in the given arenas and stores it in *out.  Checks
- * in the order of design section 14 "Initialization" (CONFIG, PORT,
+ * in the order (CONFIG, PORT,
  * ARENA_CLASS, ARENA_ALIGN, ARENA_OVERLAP, ARENA_SIZE) and returns the
  * first refusal, having written nothing to the arenas and left *out
  * unchanged.  With queues, queue_records is a power of two.  The arenas
@@ -292,7 +291,7 @@ smlm_err	smlm_verify(const void *image, size_t bytes, void *scratch,
  * build offers no policy: policy is null, and an image that needs one, or
  * any section beyond its code, function table and debug metadata, is
  * SMLM_ERR_UNSUPPORTED, as is a load after smlm_start().  The app's
- * identity is gate G8a's, so *out is not written.
+ * identity is not defined, so *out is not written.
  */
 smlm_err	smlm_load(smlm_engine_t *e, const smlm_image_t *image,
     const smlm_policy_t *policy, smlm_app_id *out);

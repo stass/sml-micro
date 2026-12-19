@@ -5,9 +5,8 @@
  */
 
 /*
- * The writer of the replay trace (design section 17, "The recorder and the
- * replay trace"; the format is spec/trace's, its layouts and encoders
- * generated into smlm_trace.h).
+ * The writer of the replay trace (the format is spec/trace's, its layouts and
+ * encoders generated into smlm_trace.h).
  *
  * The engine calls one function for each kind of record, with the fuel
  * count for the header and the fields of the payload.  The writer numbers

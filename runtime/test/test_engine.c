@@ -5,7 +5,7 @@
  */
 
 /*
- * The engine core (design section 14, "C interface"; section 11, "Results"):
+ * The engine core:
  * the sizes smlm_required() reports, every refusal of smlm_init() with
  * nothing written, where the engine and its reservations are placed, and
  * smlm_run() on an engine that has no app.

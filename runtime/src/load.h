@@ -8,7 +8,7 @@
  * The one load function of the bytes of admitted code, the fields of a
  * code unit, and the one reader of an instruction's operands.  Admission
  * and the interpreter read every code unit and every function word through
- * smlm_load_le and nothing else (design section 9 "Execution contract"):
+ * smlm_load_le and nothing else:
  * the bytes are little-endian at any address, so they need no alignment
  * and the host's byte order does not matter.  The positions and widths of
  * a unit's fields are those of the generated table; called with a constant
@@ -118,8 +118,8 @@ smlm_word_at(const uint8_t *code, uint32_t pc)
 }
 
 /*
- * The one reader of an instruction's operands (design section 9,
- * "Execution contract"): admission judges the operands it returns, and the
+ * The one reader of an instruction's operands: admission judges the operands
+ * it returns, and the
  * interpreter's steps index slots with them, so the slots admission keeps
  * in the frame are the slots a step uses.  Reads the instruction that
  * starts at pc, whose instruction word the caller knows lies in the code:
@@ -154,8 +154,8 @@ smlm_operands_at(const uint8_t *code, uint32_t pc, smlm_operands_t *o)
 }
 
 /*
- * The one branch-target calculation (design section 9, "Execution
- * contract").  A branch's trailing unit is a delta, read as two's
+ * The one branch-target calculation.  A branch's trailing unit is a delta,
+ * read as two's
  * complement; the branch lands at end, the PC just past it, moved by the
  * delta, the sum taken modulo 2^32.  Admission refuses a branch unless that
  * target is an instruction start of the branch's function, and the

@@ -106,7 +106,7 @@ typedef struct {
 	bool			*visited;	/* by state index, or NULL */
 	/*
 	 * The steps since the last hand-out, by kind, and whether a pass
-	 * did more uncharged work than design section 11's "Costs" allow:
+	 * did more uncharged work than the scheduler's costs allow:
 	 * two askings of a cost, one end of a turn, one dispatch, one round,
 	 * one pass of a remainder.
 	 */
@@ -572,7 +572,7 @@ describe_miss(char *buf, size_t size, const char *name,
 
 /*
  * Every state of every example's runs is a state of spec/sched, every pass
- * keeps within section 11's costs, and a deterministic example reaches all
+ * keeps within the scheduler's costs, and a deterministic example reaches all
  * its states with no turn in flight.
  */
 static void
@@ -665,7 +665,7 @@ example(const char *name)
 }
 
 /*
- * Design section 11, "Fuel share": a busy app of three processes on steps
+ * A busy app of three processes on steps
  * of 1 and an app of one process on steps of 16, weights 1 and 2, in
  * logical time with no cap.  Over many rounds each gets its weighted share
  * within one turn per round, whatever its number of processes or costs,
@@ -702,7 +702,7 @@ test_busy_app_cannot_starve(smlm_unit_t *unit)
 }
 
 /*
- * Design section 11, "A host interrupt is not a new turn": a turn cut by
+ * A turn cut by
  * the grant at every step boundary resumes with its credit and worker, and
  * commits the units of the uncut run: the books, the turn and the cursors
  * are the same at the same fuel spent.
@@ -833,8 +833,7 @@ script_run(script_t *sc, uint32_t grant)
 }
 
 /*
- * The tests below take design section 11's "The next unit is priced before
- * it is paid" and "Polls" as the G2 model's Poll and Select do: the run
+ * The tests below follow the scheduler model's Poll and Select: the run
  * polls, then prices the first unit of the worker a dispatch would select,
  * and returns GRANT before any round starts or turn is lent.  Each runs in
  * both modes.
@@ -966,8 +965,8 @@ counted_trace(void *ctx, const smlm_sched_t *s, smlm_sched_step_t step)
 
 /*
  * A stop found where a GRANT or an IDLE return is due returns STOP, and the
- * pass polls before it prices anything (the G2 model's Poll before Select):
- * no call and no other return is decided first.
+ * pass polls before it prices anything (the scheduler model's Poll before
+ * Select): no call and no other return is decided first.
  */
 static void
 test_stop_before_grant_or_idle(smlm_unit_t *unit)

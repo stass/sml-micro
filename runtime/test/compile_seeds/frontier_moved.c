@@ -7,8 +7,7 @@
 /*
  * A seeded fault for expect_compile_error.cmake: a frontier moved outside
  * the allocation interface, past words no creation wrote.  The object
- * memory has no complete type outside object.c, so this must not compile
- * (design section 6, "One way to create an object").
+ * memory has no complete type outside object.c, so this must not compile.
  */
 
 #include "object.h"

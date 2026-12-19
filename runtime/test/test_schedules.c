@@ -5,8 +5,8 @@
  */
 
 /*
- * The interpreter under schedules of quanta (design section 9, "Execution
- * contract").  What is tested is that the state of a process is a function
+ * The interpreter under schedules of quanta.  What is tested is that the state
+ * of a process is a function
  * of what it started with and of the fuel it has spent.  Under any sequence
  * of quanta a process runs a prefix of its one uninterrupted run, a call
  * never commits a step it has not paid for, a call that can pay for the
@@ -15,24 +15,22 @@
  * spec/isa under the schedules the specification states, against its model.
  *
  * The oracle of the random programs is the single-step run of the same
- * program in a second process (design section 9, "Execution contract", its
- * last paragraph): each call is given exactly the fuel needed, and the
- * need is checked against the cost that the generated opcode table gives
+ * program in a second process: each call is given exactly the fuel needed, and
+ * the need is checked against the cost that the generated opcode table gives
  * for the instruction at the saved PC.  The fuel of each of its points is
- * therefore a sum of the table's costs, not a figure of the interpreter's
- * own, and its calls cross a call boundary after every step, each with no
- * fuel left that a step could misspend, where the run under test crosses
- * one at arbitrary places with fuel to spare.  What the instructions
- * compute is not this file's question: test_process.c checks it against
- * the model of spec/isa, and a second model of the instructions here would
- * be a second copy of their meaning to keep in step with the first.
+ * therefore a sum of the table's costs, not a figure of the interpreter's own,
+ * and its calls cross a call boundary after every step, each with no fuel left
+ * that a step could misspend, where the run under test crosses one at arbitrary
+ * places with fuel to spare.  What the instructions compute is not this file's
+ * question: test_process.c checks it against the model of spec/isa, and a
+ * second model of the instructions here would be a second copy of their meaning
+ * to keep in step with the first.
  *
  * The reference runs in one fixed mode, the switch strategy with every step
  * paying for itself (support.h), whatever is under test.  Every test that
  * compares calls with the reference runs its program in a lineup: one
  * process in each of the six modes (each dispatch strategy with block fuel
- * charging off and on; design section 9, "Block fuel charging", "The off
- * switch", "Dispatch strategies") under the same quanta, all compared with
+ * charging off and on) under the same quanta, all compared with
  * each other and with the reference after every call.  So the strategies
  * and the two charging settings are compared call by call, against a
  * reference whose mode is that of the first process but whose schedule, a
@@ -1040,7 +1038,7 @@ run_uniform(interp_t *in, process_t *p, uint32_t q, uint32_t *spent)
 
 /*
  * The golden program with LI r2,1 changed to LI r2,3 halts with 3 after 7
- * fuel at every quantum from 1 to 16 (design section 9, "Golden test").
+ * fuel at every quantum from 1 to 16.
  * test_process.c compares every call of the unedited program's runs at
  * those quanta with the specification (schedules u1 to u16); the edited
  * program, which no specification case states, shows that the runs follow
@@ -1413,8 +1411,8 @@ check_call(const process_t *p, const costs_t *costs, uint32_t quantum,
 }
 
 /*
- * The fuel work one call must do in one mode (design section 9, "Paying a
- * run"), worked out from the steps that the reference runs over the fuel
+ * The fuel work one call must do in one mode, worked out from the steps that
+ * the reference runs over the fuel
  * the call spent, each told to work_step() before it runs.  Code without
  * advances (advances NULL) checks the fuel of every step by itself.  Code
  * with them has a check point where the call begins and after each step of
@@ -1986,7 +1984,7 @@ unchanged_but_status(const process_t *p, const smlm_saved_t *state,
  * lineup's own checks, which agree every process with the first, each call
  * must answer as expected, and a call that spends only the cost of the
  * step pending before it and faults must leave the saved state as it was
- * but for the status (design section 9, "Execution contract": a fault is
+ * but for the status (a fault is
  * paid for and commits nothing).  The process runs over object, or over
  * its own test object when object is NULL.  Returns the promise broken, if
  * one was, with the index of the call in *at.
@@ -2174,7 +2172,7 @@ test_yield_and_fault(smlm_unit_t *unit)
 }
 
 /*
- * GET8 (design section 9, "Bring-up instruction slice"): edits of the get8
+ * GET8: edits of the get8
  * program of spec/isa, over the bytes 11 22 33 44 under the owner word 7.
  * The program is LI r1,7; LI r2,0; LI r3,32; GET8 r0,r1,0 at PC 6; GET8
  * r4,r1,3 at PC 8; ADD r0,r4; HALT r0 at PC 11.  Where a GET8 faults, a
@@ -2280,7 +2278,7 @@ struct view {
  * Runs GET8 r0,r1,k and HALT r0 after code that builds the view in r1 to
  * r3, on the test object of random programs, in a lineup, with one quantum
  * more than the program can spend, and checks the outcome against the
- * three tests of design section 9 "Regions and views" on the view's words,
+ * three tests the contract states on the view's words,
  * computed here without wrapping: the bit offset is a multiple of eight,
  * 8k + 8 is at most the bit length, and the owner word is the object's
  * with a byte at offset / 8 + k.  Then the HALT returns that byte, and
@@ -2416,11 +2414,10 @@ test_hostile_owner(smlm_unit_t *unit)
 }
 
 /*
- * The counting test of block fuel charging (design section 9, "Costs" and
- * "Tests"): the golden program, run with one quantum of 13, halts with 6.
- * With advances it pays 6 at PC 0, 3 at PC 6 twice and 1 at PC 10, four
- * charges, and checks the fuel of no single step; without them it checks
- * each of its thirteen steps and pays no run.
+ * The counting test of block fuel charging: the golden program, run with one
+ * quantum of 13, halts with 6.  With advances it pays 6 at PC 0, 3 at PC 6
+ * twice and 1 at PC 10, four charges, and checks the fuel of no single step;
+ * without them it checks each of its thirteen steps and pays no run.
  */
 static void
 test_fuel_work(smlm_unit_t *unit)
@@ -2444,7 +2441,7 @@ test_fuel_work(smlm_unit_t *unit)
 	close_process(&p);
 
 	/*
-	 * Design 9 "Operands and prices", Tests: a function whose last run
+	 * A function whose last run
 	 * ends in a RET of one word (LI r0,4; RET r0,1, price 1 + 4) is paid
 	 * by one charge, the price plus a count being fixed.
 	 */
@@ -2505,7 +2502,7 @@ one_call(const program_t *program, uint32_t q, smlm_call_t *got,
 }
 
 /*
- * G3's vector (design section 9, "Operands and prices", Tests): two LIs,
+ * Two LIs,
  * then a TAILCALL of thirteen words, price 16, to a function whose frame
  * does not fit the stack.  A quantum of the LIs' prices plus 15 commits the
  * LIs and runs out of fuel needing 16; plus 16, the TAILCALL faults with
@@ -2547,8 +2544,8 @@ test_tail_call_fault(smlm_unit_t *unit)
 }
 
 /*
- * A quantum below a run's advance but at least the price of its first step
- * (design section 9, "What follows"): LEAVE then HALT, with no region
+ * A quantum below a run's advance but at least the price of its first step:
+ * LEAVE then HALT, with no region
  * open, has an advance of 3.  Quanta of 0 and 1 are out of fuel needing 2;
  * quanta of 2, 3 and 4 fault with RegionLimit, leaving 0, 1 and 2.  A check
  * point that answered out of fuel with the advance as the need would fail
@@ -2583,7 +2580,7 @@ test_run_that_does_not_fit(smlm_unit_t *unit)
 }
 
 /*
- * A fault at each position of a run (design section 9, "Tests"): a run of
+ * A fault at each position of a run: a run of
  * four steps, one of which faults, the others NOP, then HALT.  The step
  * that faults is LEAVE with no region open, GET8 of a view with a null
  * owner, or ENTER with every mark in use: a prefix of REGION_MARKS ENTERs
@@ -2654,8 +2651,8 @@ test_fault_in_run(smlm_unit_t *unit)
 }
 
 /*
- * A run whose advance exceeds what an entry holds (design section 9, "What
- * an entry holds"): 44 NOPs, ENTER 0 and LEAVE (2 each), 252 NOPs and a
+ * A run whose advance exceeds what an entry holds: 44 NOPs, ENTER 0 and LEAVE
+ * (2 each), 252 NOPs and a
  * HALT cost 301.  The advance at the LEAVE is 255, the most an entry
  * holds, and is kept; none before it is: the one at the ENTER would be
  * 257.  A call of 1,000 halts leaving 699, and one of 300 runs out of fuel
@@ -2707,8 +2704,8 @@ test_advance_beyond_entry(smlm_unit_t *unit)
 }
 
 /*
- * A call that reaches the per-step path stays on it to its end (design
- * section 9, "Paying a run"): SMLM_ADVANCE_MAX NOPs and a JMP to the next
+ * A call that reaches the per-step path stays on it to its end:
+ * SMLM_ADVANCE_MAX NOPs and a JMP to the next
  * instruction are a run whose advance is not kept, and the NOP and HALT
  * after it a run whose advance is.  A quantum of 1,000, more than the
  * steps cost, halts in both modes with the program's price spent and

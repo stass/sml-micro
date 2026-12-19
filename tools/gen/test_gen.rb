@@ -22,7 +22,7 @@ class TestGen < Minitest::Test
   CC = ENV.fetch("CC", "cc")
   C_FLAGS = %w[-std=c23 -pedantic -Werror -Wall -Wextra -Wconversion
                -Wsign-conversion -Wshadow].freeze
-  # The flag set of docs/ocaml-style.md, "Compiler flags".
+  # The compiler flag set of the project's OCaml.
   OCAML_FLAGS = %w[-w @a-40-42-58 -strict-sequence -strict-formats
                    -short-paths -g].freeze
 

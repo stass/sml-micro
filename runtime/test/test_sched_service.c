@@ -5,15 +5,15 @@
  */
 
 /*
- * Tests of service work in the scheduler (src/sched.h; design section 11,
- * "Service work"): the mandatory queue ahead of everything and paid from
- * the grant alone, service turns lent from the service allowance and
- * alternating with app turns, and the rotation over the sources.
+ * Tests of service work in the scheduler (src/sched.h): the mandatory queue
+ * ahead of everything and paid from the grant alone, service turns lent from
+ * the service allowance and alternating with app turns, and the rotation over
+ * the sources.
  *
- * The workers are a synthetic engine, the rig, which keeps what the design
- * gives the engine: process slots that run, wait and end, scopes with
+ * The workers are a synthetic engine, the rig, which keeps what the engine
+ * provides: process slots that run, wait and end, scopes with
  * deadlines that each give their holder one mark, the mandatory queue
- * (design section 11, "Mandatory work": the expiry of the due scope with
+ * (the expiry of the due scope with
  * the earliest deadline, else the removal of the mark of the first process
  * in the queue), and sources whose records take a number of tranches.  Its
  * clock is the fuel committed, so a schedule is the same in every mode and
@@ -27,7 +27,7 @@
  * never skipped, never overtaken"), a mandatory tranche moves no book, no
  * credit and no cursor ("paid from the grant alone"), a hand-out follows a
  * poll and is at most POLL, what is left and, in a turn, the credit, and a
- * pass does no more uncharged work than design section 11's "Costs" allow
+ * pass does no more uncharged work than the scheduler's costs allow
  * (the counting test): two askings of a cost, one end of a turn, one
  * dispatch, one round, one pass of a remainder.
  */
@@ -644,7 +644,7 @@ test_service_remainder(smlm_unit_t *unit)
 }
 
 /*
- * Design section 11, "Verification": the turn is judged only when it is
+ * The turn is judged only when it is
  * next, which shows only when mandatory work ends a turn's worker.  A turn
  * of slot 0 is saved with a credit of 4; at the next entry its scope is
  * due, and the expiry ends it, so its cleanup (12) no longer fits the

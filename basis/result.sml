@@ -1,7 +1,7 @@
-(* Result: the combinators design 4 names for the initial `result`
+(* Result: the combinators of the initial `result`
    datatype, curried as Option's are.  `fromOption` brings an option into
-   a chain of `val*`, naming the error its absence means (design 4,
-   "Passing an error on"); `toOption` goes the other way and drops the
+   a chain of `val*`, naming the error its absence means; `toOption` goes the
+   other way and drops the
    error. *)
 
 structure Result = struct

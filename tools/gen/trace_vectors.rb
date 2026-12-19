@@ -23,7 +23,7 @@
 # reader's tests.
 #
 # The text vectors are the cases written in the text form and edits of
-# them, as lines (Part 3): every limit set just below what the case needs,
+# them, as lines: every limit set just below what the case needs,
 # the trace cut after a line or inside one, a record's kind or value
 # changed, comment and empty lines added (`skipped_line`, written here as
 # bytes no record line holds), and a line replaced by one that is the text of no record. Such a

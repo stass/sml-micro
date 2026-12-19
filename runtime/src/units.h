@@ -73,8 +73,7 @@ struct smlm_shape_id {
 
 /*
  * Fuel: a quantum given to the interpreter, the fuel a call leaves and the
- * fuel a step needs.  A quantum is any value from 0 to 2^32 - 1 (design
- * section 9, "Execution contract").
+ * fuel a step needs.  A quantum is any value from 0 to 2^32 - 1.
  */
 typedef struct smlm_fuel smlm_fuel_t;
 

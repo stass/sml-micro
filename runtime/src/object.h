@@ -5,8 +5,7 @@
  */
 
 /*
- * The object memory of a process (design section 6, "Object layout",
- * "Objects come into existence at the frontier", "One resolver"): its heap
+ * The object memory of a process: its heap
  * and its scratch, each a space of words with a frontier and a start map,
  * and the constant section of its image; the region state, whose bump
  * offset is the scratch's frontier; the one allocation interface, which
@@ -46,7 +45,7 @@
 
 /*
  * A step of a creation writes at most SMLM_ISA_CREATION_CHUNK words, its
- * header first (design section 6, "An allocation"), the bound that
+ * header first, the bound that
  * spec/isa states with the creation price; a chunk of no words would never
  * finish an object.
  */
@@ -158,8 +157,7 @@ smlm_start_map_words(uint32_t words)
 /*
  * A bump offset and a ceiling, in bytes from the start of the scratch: the
  * region state of a process, and what a region mark saves of it.  The bump
- * offset is the scratch's frontier (design section 6, "The scratch's
- * frontier is its bump offset"), a whole number of words, and never above
+ * offset is the scratch's frontier, a whole number of words, and never above
  * the ceiling.
  */
 typedef struct smlm_region_state smlm_region_state_t;
@@ -314,7 +312,7 @@ uint32_t	smlm_frontier(const smlm_objects_t *objects,
 
 /*
  * True when words words are free beyond the frontier of the heap, before
- * its end: the test of RESERVE (design section 6, "Reservations"), in one
+ * its end: the test of RESERVE, in one
  * checked addition.  It writes nothing and reserves nothing; each
  * allocation tests its own room again (smlm_create_begin).
  */
@@ -538,7 +536,7 @@ smlm_collections_t smlm_objects_collections(const smlm_objects_t *objects);
 
 /* ------------------------------------------------------------ resolver */
 
-/* The accesses of design section 6, "One resolver". */
+/* The kinds of access the resolver judges. */
 typedef enum smlm_access_kind {
 	/* A field, element or length: exactly the named table shape. */
 	SMLM_ACCESS_LOAD = 1,
@@ -621,7 +619,7 @@ bool		smlm_object_length(const smlm_objects_t *objects,
     uint32_t word, smlm_shape_id_t shape, uint32_t *count);
 
 /*
- * The element load (design section 9, "Element loads and stores"):
+ * The element load:
  * resolves word for a load of exactly the array or vector shape and
  * writes the element at index, read unsigned, to value: a packed
  * element's bits zero-extended into value[0], or the smlm_element_slots()

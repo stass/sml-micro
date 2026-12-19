@@ -5,10 +5,10 @@
  */
 
 /*
- * The object memory through its interface (object.h; design section 6):
+ * The object memory through its interface (object.h):
  * headers, the creation of an object stopped after every step, the size an
  * element-described object takes from its count, and the resolver's answer
- * for each access of "One resolver" and each word it must refuse.
+ * for each kind of access and each word it must refuse.
  *
  * Every case runs over one fixture: admitted code (the golden program with
  * the shape table of shape_section() below), a process block laid out as
@@ -518,9 +518,9 @@ test_size_from_count(smlm_unit_t *unit)
  * A packed creation writes its fill into its elements only: over storage
  * of ones, with a fill of ones, the bytes of the last word beyond the last
  * element, and the bits of a bit string's last byte beyond its length, are
- * zero (design section 6, "Padding is zero from creation on").  Bytes lie
- * in a word from its low end and bits in a byte from bit 7 down (design
- * section 7), so a 33-bit string keeps bit 7 of its fifth byte.  A count
+ * zero.  Bytes lie
+ * in a word from its low end and bits in a byte from bit 7 down, so a 33-bit
+ * string keeps bit 7 of its fifth byte.  A count
  * that fills whole words keeps its last word whole.
  */
 static void
@@ -756,7 +756,7 @@ test_held_object_refused(smlm_unit_t *unit)
 }
 
 /*
- * The steps of the object family (design section 9, "Naming a field"),
+ * The steps of the object family,
  * run by the interpreter on hand-assembled code over objects that the
  * tests create through the allocation interface.  The code names the
  * shapes of the table above; it loads each reference with LI, so it
@@ -902,7 +902,7 @@ test_step_tag(smlm_unit_t *unit)
 
 /*
  * TAG of a closure, a vector and a byte string faults with Bounds and
- * writes no slot (design section 6, "One resolver").
+ * writes no slot.
  */
 static void
 test_step_tag_faults(smlm_unit_t *unit)
@@ -1076,7 +1076,7 @@ test_step_length(smlm_unit_t *unit)
 /*
  * LEN naming the vector shape of an array not yet frozen faults with Bounds
  * and writes nothing: the resolver gives an object only under exactly the
- * shape an access names (design section 6, "Every access names its shape").
+ * shape an access names.
  */
 static void
 test_step_length_vector_of_array(smlm_unit_t *unit)
@@ -1230,8 +1230,7 @@ row_cost(smlm_isa_opcode_t op)
 /*
  * The price of a step of an ALLOC whose shape has payload_words words,
  * computed here apart from smlm_price(): the row's cost plus the object's
- * words with its header, up to the creation chunk (design section 9,
- * "Prices").
+ * words with its header, up to the creation chunk.
  */
 static uint32_t
 creation_price(uint32_t payload_words)
@@ -1397,8 +1396,8 @@ test_step_alloc_stopped_after_every_step(smlm_unit_t *unit)
 }
 
 /*
- * A step of ALLOC is charged the creation price before it writes (design
- * section 9, "Prices"): a pair, three words with its header, costs 7, and
+ * A step of ALLOC is charged the creation price before it writes: a pair,
+ * three words with its header, costs 7, and
  * every step of BIG, of more words than a chunk, 16.  After the RESERVE, a
  * quantum one below the price runs no step of the ALLOC: the process asks
  * for the price, its PC stays at the ALLOC and the word at the frontier
@@ -1455,7 +1454,7 @@ test_step_alloc_price(smlm_unit_t *unit)
  * ALLOCN of 20 elements of RUN, two slots each, 41 words over four steps:
  * its A is its length slot B, written only in the last step, so every step
  * reads the length and the element the compiler placed, and every element
- * is the initial value (design section 9, "Shape operands").
+ * is the initial value.
  */
 static void
 test_step_allocn_run(smlm_unit_t *unit)
@@ -1489,7 +1488,7 @@ test_step_allocn_run(smlm_unit_t *unit)
 /*
  * A packed initial value with high bits set: every byte element of a
  * BYTES array of 5 is the slot's low byte, and the tail of the last word
- * is zero (design section 6, "An allocation").  An array of elements of no
+ * is zero.  An array of elements of no
  * slot of the largest LI length is two words, created in one step, and
  * reads no slot past its length.
  */
@@ -1529,7 +1528,7 @@ test_step_allocn_packed_and_empty(smlm_unit_t *unit)
 
 /*
  * Every step of ALLOCN pays its row's cost and a whole chunk, whatever the
- * length (design section 9, "Prices"): an array of one element, one
+ * length: an array of one element, one
  * below that price, runs no step of it and writes nothing.  A negative
  * length and a length too long for the heap each fault before writing,
  * with Bounds and HeapLimit, at the same price.
@@ -1591,8 +1590,8 @@ test_step_allocn_price_and_faults(smlm_unit_t *unit)
  * stays at the ALLOCN, each step's price is the row's cost and a whole
  * chunk, the frontier has not moved and the resolver finds no object,
  * until the last step publishes it and writes A; every element is the
- * initial value, so no step read A's new value (design section 9, "Shape
- * operands").  The room is there: a step stopped where a collection runs
+ * initial value, so no step read A's new value.  The room is there: a step
+ * stopped where a collection runs
  * waits for the collector (tracker reserve_before_collector_stopgap).
  */
 static void
@@ -1665,8 +1664,8 @@ test_step_allocn_stopped_after_every_step(smlm_unit_t *unit)
 }
 
 /*
- * A region's array lives until its LEAVE (design section 6, "The scratch's
- * frontier is its bump offset"): ALLOCRN of 3 RUN elements, 7 words, at
+ * A region's array lives until its LEAVE: ALLOCRN of 3 RUN elements, 7 words,
+ * at
  * the scratch's first word; after LEAVE the frontier is back there, LEN on
  * the reference kept across the LEAVE faults with Bounds, and the next
  * region's array takes the same words.  An array of 10 elements, 21 words,
@@ -1736,8 +1735,8 @@ test_step_region_allocation(smlm_unit_t *unit)
 }
 
 /*
- * ALLOCRN tests its room against the region's ceiling, in whole words
- * (design section 5): under ENTER 28 an array of 3 RUN elements, 7 words,
+ * ALLOCRN tests its room against the region's ceiling, in whole words:
+ * under ENTER 28 an array of 3 RUN elements, 7 words,
  * fits exactly; under ENTER 27 and ENTER 24 it faults with RegionLimit,
  * the bump offset unchanged and no word written, though the scratch has
  * room.  Under ENTER 65535 an array larger than the scratch faults with
@@ -1850,8 +1849,7 @@ test_step_region_nested(smlm_unit_t *unit)
 }
 
 /*
- * A creation pending at one ALLOC, reached by another (design section 6,
- * "The pending operation names its owner").  The test begins BIG's
+ * A creation pending at one ALLOC, reached by another.  The test begins BIG's
  * creation as the ALLOC at owner_pc, which the JMP passes over, and writes
  * its first chunk.  The ALLOC after it finds a creation that it did not
  * begin: it writes nothing and faults with Bounds, the frontier and the
@@ -1906,7 +1904,7 @@ test_step_alloc_other_owner(smlm_unit_t *unit)
 }
 
 /*
- * Element loads and stores (design section 9, "Element loads and stores"):
+ * Element loads and stores:
  * STE writes element 1 of an array of three five-slot elements from slots
  * 10 to 14, and LDE reads it back into slots 1 to 5, over its own reference
  * and index, and element 2 into slots 20 to 24, which the store left as
@@ -2092,7 +2090,7 @@ test_step_element_faults(smlm_unit_t *unit)
 }
 
 /*
- * FREEZE (design section 6, "Vectors"): the array keeps its place, size and
+ * FREEZE: the array keeps its place, size and
  * elements and takes the vector shape, so LEN and LDE then read it under
  * FROZEN, and an element store under RUN, the array's shape, faults with
  * Bounds and writes nothing.  The freeze is priced by its row alone.

@@ -5,8 +5,8 @@
  */
 
 /*
- * The verifier (verifier.h).  The balance check (design section 6, "The
- * balance") is two walks over admitted code in code order.  The first marks
+ * The verifier (verifier.h).  The balance check is two walks over admitted
+ * code in code order.  The first marks
  * in the scratch map every instruction that an edge reaches; the second
  * carries one number, the balance, through each function from its start:
  * zero at the start and at every marked instruction, and otherwise what
@@ -217,8 +217,8 @@ read_at(const smlm_code_t *code, uint32_t pc, instruction_t *in)
 }
 
 /*
- * Marks every instruction that an edge reaches (design section 6, "The
- * balance"): the target of every branch, by the one target calculation
+ * Marks every instruction that an edge reaches: the target of every branch, by
+ * the one target calculation
  * (load.h).  Admission proved each target a start of its own function, so
  * each lies inside the map.
  */

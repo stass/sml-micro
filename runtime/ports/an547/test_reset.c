@@ -5,7 +5,7 @@
  */
 
 /*
- * Quiescence at reset on the AN547 (design section 14, "Quiescence") under
+ * Quiescence at reset on the AN547 under
  * QEMU.  The firmware's first life leaves interrupt sources running, as a
  * warm reset may: the device, system timer 2, firing with its line enabled
  * and pending, and the alarm's timer enabled.  It masks interrupts and

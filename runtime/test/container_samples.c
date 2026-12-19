@@ -101,7 +101,7 @@ smlm_sample_encode_into(const smlm_sample_t *s, uint8_t *out, size_t room)
 	return (size);
 }
 
-/* The empty container of M0.6: kinds 1 to 7, all empty, 116 bytes. */
+/* The empty container: kinds 1 to 7, all empty, 116 bytes. */
 static smlm_sample_t
 empty_base(void)
 {

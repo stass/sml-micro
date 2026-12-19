@@ -251,7 +251,7 @@ write_step(smlm_trace_writer_t *w, const step_t *s)
 		    .account = (uint32_t)v[2], .cost = (uint32_t)v[3],
 		    .subject = (uint32_t)v[4] });
 		break;
-	case SMLM_TRACE_KIND_LOAD:	/* open: no writer until G8a */
+	case SMLM_TRACE_KIND_LOAD:	/* open: not written */
 	case SMLM_TRACE_KIND_OVERFLOW:	/* the writer's own */
 		break;
 	}

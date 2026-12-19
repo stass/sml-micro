@@ -5,9 +5,8 @@
  */
 
 /*
- * The G2 model's exported traces replayed against the scheduler (design
- * section 11, "Verification"; spec/tla/README.md, "Exported traces" and
- * "The replay").  The trace's environment actions drive the scheduler: the
+ * The scheduler model's exported traces replayed against the scheduler.
+ * The trace's environment actions drive the scheduler: the
  * grant of each Enter, the clock's ticks, a stop request or the alarm, and
  * the units each worker commits, read from the trace's Step, Release and
  * mandatory lines and its pend lists.  Every step the scheduler takes is
@@ -593,7 +592,7 @@ replay(replay_t *r, const smlm_trace_t *t)
 			    (int)res.reason, (unsigned)res.spent.raw);
 			return;
 		}
-		/* Every return consumes the request (design section 11). */
+		/* Every return consumes the request. */
 		r->stop = false;
 	}
 }

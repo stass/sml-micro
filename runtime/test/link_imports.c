@@ -7,7 +7,7 @@
 /*
  * The imports of the toolchain, for link_check.rb: code with no floating
  * point, compiled with the runtime's flags, that does what the runtime
- * leaves to its toolchain or its port (design section 14).  It calls each of
+ * leaves to its toolchain or its port.  It calls each of
  * the four memory functions, on bytes, on aligned words and on aligned
  * doublewords, which some toolchains call by other names (an Arm build calls
  * __aeabi_memclr4 to zero words and __aeabi_memclr8 to zero doublewords); it divides and takes the remainder of 64-bit integers,

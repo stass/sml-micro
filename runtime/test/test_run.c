@@ -5,8 +5,8 @@
  */
 
 /*
- * smlm_start and smlm_run over loaded apps (design section 14, "Running";
- * section 11, "Engine loop"): an app loaded with a test descriptor
+ * smlm_start and smlm_run over loaded apps: an app loaded with a test
+ * descriptor
  * (engine.h) runs nothing before smlm_start, then runs to its end on the
  * fuel of one or several grants, and a run returns for a stop request and
  * for its deadline on the port's clock, arming the alarm while it runs.
@@ -519,10 +519,9 @@ test_body_refused(smlm_unit_t *unit)
 }
 
 /*
- * A stop the port's poll() requests is found by that poll (design section
- * 14, port.poll): here at the first poll after the YIELD's unit, which
- * the run returns at, the body not ended.  poll() was handed every poll's
- * spent figure, 0 first.
+ * A stop the port's poll() requests is found by that poll (port.poll): here at
+ * the first poll after the YIELD's unit, which the run returns at, the body not
+ * ended.  poll() was handed every poll's spent figure, 0 first.
  */
 static void
 test_poll_requests_stop(smlm_unit_t *unit)
@@ -766,8 +765,8 @@ check_scenario(smlm_unit_t *unit, const sink_t *sink, uint64_t s1,
 }
 
 /*
- * The engine writes each record of the dispatch trace at its moment
- * (design section 17): init and start with their results, the run, each
+ * The engine writes each record of the dispatch trace at its moment:
+ * init and start with their results, the run, each
  * observation's reading, the period it enters and what it admits, and the
  * scheduler's round, dispatches, turn ends and verdict, then the return.
  * The first unit, to the YIELD, spends s1 and the run total; both are read

@@ -5,8 +5,8 @@
  */
 
 /*
- * The text form of a trace or a schedule (design section 17, "Replaying";
- * the spelling is spec/trace's Part 3, its fields generated into
+ * The text form of a trace or a schedule (the spelling is
+ * spec/trace's, its fields generated into
  * smlm_trace.h as smlm_trace_text_field()): one record a line, the kind's
  * name, then for each field in order the separator, the field's text name,
  * the assign mark and its value, then the newline.  The text reader skips

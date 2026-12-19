@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # frozen_string_literal: true
 
-# The soak run of make soak (docs/implementation-plan.md section 2), in two
+# The soak run of make soak, in two
 # parts driven by one seed:
 #
 #   fuzz       each fuzz target (--fuzz NAME:FUZZER:SEEDS) under libFuzzer

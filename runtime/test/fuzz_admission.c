@@ -24,7 +24,7 @@
  *   an instruction start of a function of the code (the entry function or
  *   one reached from it by CALL or TAILCALL); out of fuel names the cost of
  *   the pending step, which is more than the fuel left;
- * - the dispatch strategies (design section 9, "Dispatch strategies"): the
+ * - the dispatch strategies: the
  *   code admitted with advances runs under the schedule once for each,
  *   side by side, and every call gives the same answer and fuel work under
  *   each and leaves the same saved state, slots included;
@@ -573,7 +573,7 @@ scheduled_watch(size_t i, uint32_t call)
 
 /*
  * The price of a step of instr in code, from spec/isa's row apart from
- * smlm_price() (design section 9, "Prices"): the cost, plus B for a count,
+ * smlm_price(): the cost, plus B for a count,
  * plus the created object's words with its header, up to the creation
  * chunk, for a creation, or the whole chunk for an array, whose length a
  * slot gives; plus one element's slots for an element row, one for a
@@ -614,7 +614,7 @@ step_price(const smlm_code_t *code, const smlm_test_instr_t *instr)
 /*
  * The promises of one call on a process of the entry function, made with
  * the quantum given.  The call may end in any function reached from the
- * entry function by CALL or TAILCALL (design section 9, "Call and return"),
+ * entry function by CALL or TAILCALL,
  * so the PC is an instruction start of any function of the code:
  * walk_admitted marked every function's starts.
  */
@@ -670,7 +670,7 @@ check_call(const smlm_code_t *code, const bool *starts,
  * call in *last.  The fuel is what a run under some schedule spent, so the
  * process stops where that run did: the saved state is a function of the
  * fuel spent alone, whatever the quanta (spec/isa, relations call and
- * point; design section 9 "Execution contract"), because every step costs
+ * point), because every step costs
  * at least one, is paid whole before it commits, and no call keeps fuel.
  */
 static uint32_t

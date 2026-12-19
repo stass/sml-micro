@@ -5,7 +5,7 @@
  */
 
 /*
- * The C23 the runtime relies on (docs/c-style.md "Language and compiler"),
+ * The C23 the runtime relies on,
  * compiled at configure time with the runtime's own flags and warnings
  * (runtime/CMakeLists.txt): a compiler that refuses it cannot build the
  * runtime.  <stdckdint.h> and unreachable() come from the compiler's own

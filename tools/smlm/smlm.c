@@ -5,7 +5,7 @@
  */
 
 /*
- * smlm: runs images on a POSIX host (design section 21, "smlm"), a small
+ * smlm: runs images on a POSIX host, a small
  * program over the runtime (include/smlmicro.h) and the POSIX port
  * (smlm_posix.h), in real time or, under a schedule, in logical time:
  *
@@ -15,11 +15,11 @@
  *	    [--limit-memory N] [--limit-fuel N]
  *
  * Each option serves smlm's job of running images on a host, by the host
- * policy its command line states (design section 21, "smlm"): a schedule
- * (design section 17, in the binary or the text form, which smlm tells
+ * policy its command line states: a schedule
+ * (in the binary or the text form, which smlm tells
  * apart by the first byte) is where a test or a replay takes every intake
  * from, the trace is the record of the run, and each limit is the reading tool's bound on a schedule, which the schedule
- * itself never sets (design section 17, "Reading a trace").
+ * itself never sets.
  *
  * Each IMAGE is a file holding an app's image.  The user who names one
  * vouches for it, as for a native program they run; nothing else makes an
@@ -45,8 +45,8 @@
  * the images), on every path, a refusal's included; a process the second
  * signal ends by its default action frees nothing, as its end frees all.
  *
- * Its exit statuses are host_loop.h's (design section 21, "Exit
- * statuses").  It ends with HOST_EXIT_REFUSED and one diagnostic, having
+ * Its exit statuses are host_loop.h's.  It ends with HOST_EXIT_REFUSED and one
+ * diagnostic, having
  * run nothing, at any refusal of steps 1 to 4; with HOST_EXIT_SUCCESS when
  * the engine is idle with nothing outstanding; with HOST_EXIT_ENDED when a
  * run finds the end of the engine's time; and by the signal itself, its
@@ -72,7 +72,7 @@
  * finds malformed, a configuration the engine refuses, or a trace that
  * cannot be written; and HOST_EXIT_PARTIAL, in place of HOST_EXIT_SUCCESS,
  * when the trace ended with overflow, which smlm reports whatever the
- * status (design section 21, "Ending in logical time").  A schedule
+ * status.  A schedule
  * takes no images on the command line, as this smlm runs no load.
  *
  * Every diagnostic starts "smlm: ".  A path is the user's text and reaches
@@ -112,7 +112,7 @@
 #define	IMAGES_TOTAL_MAX	((size_t)256 << 20)
 
 /*
- * The defaults of the reader's limits (design section 17): the bytes and
+ * The defaults of the reader's limits: the bytes and
  * the records of a schedule, which bound what smlm reads and the plan it
  * allocates; a line of the text form; the arenas init's configuration
  * needs, which smlm allocates; and the total fuel of the runs, which
@@ -298,7 +298,7 @@ read_images(image_t images[], size_t count)
 
 /*
  * Adds bytes, rounded up to SMLM_ARENA_ALIGN as the engine's funnel rounds
- * each block (design section 14, "Reservation"), to a share of the
+ * each block, to a share of the
  * configuration; false when the share would pass what it can state.
  */
 static bool
@@ -319,8 +319,7 @@ add_room(uint32_t *share, size_t bytes)
  * The configuration of one engine with an app slot for each image and
  * shares that hold what each load keeps and, past it, the largest working
  * memory of one admission: a load gives its working memory back, so the
- * loads that follow find the same room for theirs (design section 14,
- * "Reservation").
+ * loads that follow find the same room for theirs.
  */
 static bool
 size_engine(const image_t images[], size_t count, smlm_config_t *cfg)
@@ -693,7 +692,7 @@ run_schedule(held_t *h, const options_t *o)
 	rc = smlm_posix_init(h->port, &e, arenas, count, &plan->config,
 	    &err);
 	if (err != SMLM_OK) {
-		/* The replay stops at a refused init (design section 17). */
+		/* The replay stops at a refused init. */
 		fprintf(stderr, TOOL ": the engine refused the schedule's "
 		    "configuration (error %lu)\n", (unsigned long)err);
 		status = HOST_EXIT_REFUSED;

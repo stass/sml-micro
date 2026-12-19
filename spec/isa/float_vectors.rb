@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# Design 9 "Floating point", test row "Float vectors": the vectors of
+# The vectors of
 # float_vectors.txt, read here, and the case that runs them through spec/isa,
 # laid out here and never written to a file: IsaSamples.database gives the
 # case float_vectors this text. Each function of the case loads the
@@ -169,10 +169,10 @@ module FloatVectors
     "  function(id: #{id}, last_slot: #{at - 1}) {\n#{lines.join}  }\n"
   end
 
-  # The units of one instruction in design 9's layout (opcode byte, then A's
-  # and B's low four bits), each [value, note]: the prefix first when an
-  # operand is above 15 (its byte, then A's and B's high four bits), and k
-  # after it when the instruction has a trailing unit (k not nil; B unused).
+  # The units of one instruction in the instruction layout (opcode byte, then
+  # A's and B's low four bits), each [value, note]: the prefix first when an
+  # operand is above 15 (its byte, then A's and B's high four bits), and k after
+  # it when the instruction has a trailing unit (k not nil; B unused).
   def instr(op, prefix, a, b, k, name)
     note = k ? format("%s r%d,0x%X", name, a, k) : "#{name} r#{a},r#{b}"
     out = []

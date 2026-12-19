@@ -1,5 +1,5 @@
 # The empty container: image `empty` of spec/image/cases/valid_empty.dl.
-# Form and sources: spec/bytes/README.md. Comments name the fields; the
+# Comments name the fields; the
 # bytes alone state the values.
 
 # Header, 32 bytes

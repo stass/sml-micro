@@ -5,7 +5,7 @@
  */
 
 /*
- * A producer's queue ring (ring.h; design section 14, "The queues").  The
+ * A producer's queue ring (ring.h).  The
  * producer's call and the engine's two are each one pass: load the other
  * side's index once, decide with the arithmetic of ring.h, copy one record,
  * store the own index.  No loop waits for the other side.

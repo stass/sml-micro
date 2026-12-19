@@ -10,9 +10,9 @@
  * the processes of spec/isa with every point the model derives for their run
  * and their calls under every schedule it states, starts in the state of its
  * first point here, and under each schedule returns the calls the model
- * derives, each leaving the saved state of the point at the fuel spent
- * (design section 9, "Execution contract").  The start's two rules, which no
- * specification states (design section 9, "A slot machine"), are tested on
+ * derives, each leaving the saved state of the point at the fuel spent.
+ * The start's two rules, which no
+ * specification states, are tested on
  * the vectors' programs, and a seeded failure of the specification runs on
  * one of them, edited.  GET8's bounds are test_schedules.c's.
  *
@@ -21,16 +21,16 @@
  * word the start fails to clear shows.
  *
  * The tests that interpret code run in each mode, each dispatch strategy
- * with block fuel charging off and on (modes.h; design section 9, "The off
- * switch"): lend() admits the code with advances when the mode has block
- * charging on, and the model's calls are the same in every mode.  The
- * start's rules, which interpret no code, and the seeded failure run once.
+ * with block fuel charging off and on (modes.h): lend() admits the code with
+ * advances when the mode has block charging on, and the model's calls are the
+ * same in every mode.  The start's rules, which interpret no code, and the
+ * seeded failure run once.
  *
  * On the 32-bit x86 build the float vectors run with the x87 precision
- * control set to SMLM_TEST_X87_PRECISION bits (runtime/test/CMakeLists.txt;
- * design section 9, "Tests"): the runtime computes with SSE2 and its own
- * conversion routine, so no result depends on it, and each seeded build
- * that uses the x87 fails at the precision that exposes it.
+ * control set to SMLM_TEST_X87_PRECISION bits (runtime/test/CMakeLists.txt):
+ * the runtime computes with SSE2 and its own conversion routine, so no result
+ * depends on it, and each seeded build that uses the x87 fails at the precision
+ * that exposes it.
  */
 
 #include <stdbool.h>

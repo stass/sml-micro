@@ -5,8 +5,7 @@
  */
 
 /*
- * The scheduler (design section 11, "Engine loop", "Scheduling across
- * apps" and "Service work"): weighted deficit round robin over apps with
+ * The scheduler: weighted deficit round robin over apps with
  * optional period caps, one turn at a time handed to one process slot of
  * the app; service turns, lent from the service allowance, that alternate
  * with app turns; and the mandatory queue ahead of everything.
@@ -16,7 +15,7 @@
  * calling the workers, the observation and the poll through the
  * environment it is given.  spec/sched states the app rules as a model; the
  * scheduler test checks that every state the loop passes through is a state
- * of that model.  The G2 model (spec/tla/Sched.tla) states the service
+ * of that model.  The scheduler model (spec/tla/Sched.tla) states the service
  * rules as well.
  *
  * Fuel exists only in the grant of a run.  A turn's credit, an app's
@@ -28,7 +27,7 @@
  * The mandatory queue holds no turn: it is handed at most POLL and what is
  * left, and its tranches touch no book.
  *
- * Three kinds of worker (design section 11, "Units and workers"): a process
+ * Three kinds of worker: a process
  * slot, a service source and the mandatory queue.  What a unit does, which
  * account it names, the scopes, deadlines and the engine's clock are the
  * engine's; the scheduler sees only whether a worker is ready and what its
@@ -74,8 +73,7 @@ struct smlm_sched_config {
 
 /*
  * A rotation: a cursor over a fixed order of workers, with a bit for each
- * worker that has a pending unit (design section 11, "Every rotation is a
- * cursor over a fixed order").  The host passes count and ready,
+ * worker that has a pending unit.  The host passes count and ready,
  * (count + 31) / 32 words; smlm_sched_init() clears them and sets the
  * rest.  ready_count is the number of bits set: a wake function and the
  * worker's waiting answer are its only writers.
@@ -100,8 +98,8 @@ struct smlm_sched_app {
 };
 
 /*
- * The service sources and their allowance (design section 11, "Service
- * turns"): a closed set fixed at initialization, one per port queue in
+ * The service sources and their allowance: a closed set fixed at
+ * initialization, one per port queue in
  * queue order, then the engine's own.  The host passes cap and the
  * rotation's count, 0 for none, and ready.
  */
@@ -112,7 +110,7 @@ struct smlm_sched_service {
 };
 
 /*
- * A worker (design section 11, "Units and workers"): a process slot of an
+ * A worker: a process slot of an
  * app, a service source, or the mandatory queue.  app is a slot's only;
  * index is the slot or the source, 0 for the mandatory queue.
  */
@@ -173,7 +171,7 @@ struct smlm_sched {
 };
 
 /*
- * A worker's answer to a call (design section 11, "Units and workers").  A
+ * A worker's answer to a call.  A
  * slot answers any of the four; a source never ends, and the mandatory
  * queue answers SMLM_SCHED_OUT_OF_FUEL while it has work and
  * SMLM_SCHED_WAITING once it has none.
@@ -204,7 +202,7 @@ struct smlm_sched_answer {
  *   first unit of the worker the dispatch would select, before any round
  *   starts or credit is lent.
  *
- * A pass of the loop has the G2 model's three parts (spec/tla/Sched.tla:
+ * A pass of the loop has the scheduler model's three parts (spec/tla/Sched.tla:
  * Settle, Poll, Select).  It ends the turn if it is over, or judges it
  * once the mandatory queue has no work: END, PASS, or ASK of the turn's
  * worker.  Then POLL, once.  Then it prices the unit it would run (ASK)
@@ -233,8 +231,7 @@ struct smlm_sched_step {
 };
 
 /*
- * A decision of the scheduler that a replay trace records (design section
- * 17, the output kinds; section 11 for what each means), reported once it
+ * A decision of the scheduler that a replay trace records, reported once it
  * is applied:
  *
  * - ROUND: a round started at position first of the ring.
@@ -257,14 +254,14 @@ typedef enum smlm_sched_decision_kind {
 	SMLM_SCHED_DECIDED_VERDICT,
 } smlm_sched_decision_kind_t;
 
-/* Why a turn ended (design section 11, "The turn is judged when it is next"). */
+/* Why a turn ended. */
 typedef enum smlm_sched_cause {
 	SMLM_SCHED_CAUSE_CREDIT = 1,	/* the next unit costs more than the credit */
 	SMLM_SCHED_CAUSE_YIELD,		/* its worker yielded */
 	SMLM_SCHED_CAUSE_NO_WORKER,	/* its owner has no ready worker left */
 } smlm_sched_cause_t;
 
-/* Why an app is no longer eligible (design section 11, rule 3). */
+/* Why an app is no longer eligible. */
 typedef enum smlm_sched_verdict {
 	SMLM_SCHED_VERDICT_RETIRED = 1,	/* a deficit below MAXSTEP */
 	SMLM_SCHED_VERDICT_ASLEEP,	/* an allowance below MAXSTEP */
@@ -282,8 +279,8 @@ struct smlm_sched_decision {
 };
 
 /*
- * The edge.  call runs a worker on a quantum under the contract of design
- * section 9: it commits units while each fits and spends at most the
+ * The edge.  call runs a worker on a quantum under the interpreter's
+ * contract: it commits units while each fits and spends at most the
  * quantum; a quantum of 0, which the scheduler passes only to a ready
  * worker, commits nothing and answers SMLM_SCHED_OUT_OF_FUEL with the
  * cost; a cost it answers is 1 to MAXSTEP; its answer is one its kind
@@ -313,7 +310,7 @@ struct smlm_sched_env {
 	    smlm_sched_step_t step);
 };
 
-/* Why a run returned, in the order design section 11 tests them. */
+/* Why a run returned, in the order the scheduler tests them. */
 typedef enum smlm_sched_reason {
 	SMLM_SCHED_RETURN_STOP = 1,	/* a poll found the stop flag */
 	SMLM_SCHED_RETURN_IDLE,		/* nothing is runnable */
@@ -330,7 +327,7 @@ struct smlm_sched_result {
  * Sets up s over apps[0, app_count), the ring in that order, and service,
  * with empty books, every allowance its cap, every cursor at 0, no worker
  * ready.  False, writing nothing, when the
- * configuration breaks a rule of design section 11: 1 <= MAXSTEP <= Q and
+ * configuration breaks a rule of the scheduler: 1 <= MAXSTEP <= Q and
  * MAXSTEP <= POLL, a weight of 1 to SMLM_SCHED_WEIGHT_MAX, a cap of 0 or at
  * least MAXSTEP, no app.
  */

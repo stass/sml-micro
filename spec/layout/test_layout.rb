@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# Tests of spec/layout, the representation of datatypes (design section 6).
+# Tests of spec/layout, the representation of datatypes.
 #
 #   ruby -I tools/strata/lib spec/layout/test_layout.rb
 #
@@ -805,7 +805,7 @@ class TestLayout < Minitest::Test
     assert_equal labels, fired
   end
 
-  # Design section 6: the rows of the table of representations, in the
+  # The rows of the table of representations, in the
   # table's order. A row is [case, datatype, shape, null, rest]: `null` is
   # the null constructor the row names, or nil; for a flat datatype `rest`
   # is the tag slot and the payload kinds, for a boxed one the reasons it is
@@ -884,7 +884,7 @@ class TestLayout < Minitest::Test
   end
 
   # Object layout, Records of a scope: the four built-in shapes, the same in
-  # every program. The writer record's words are not stated (README).
+  # every program. The writer record's words are not stated.
   def test_builtin_shapes
     model = database("u32_option").check!
     rows = RESULTS.flat_map { |name| model.rows(name).map { [name, _1.to_h] } }

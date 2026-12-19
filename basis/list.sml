@@ -1,16 +1,16 @@
 (* List: SML's LIST signature over the initial `list` datatype, each
-   function with SML's meaning.  `@` names `append` (design 4, "What each
-   operator means"), so this structure writes `append` by name.  Where
+   function with SML's meaning.  `@` names `append`, so this structure writes
+   `append` by name.  Where
    SML raises `Subscript` (`nth`, `take`, `drop`), the function faults
-   with `Bounds` (design 4), by the primitive `boundsFault`, and so does
+   with `Bounds`, by the primitive `boundsFault`, and so does
    `tabulate` for a negative count, where SML raises `Size`; `hd`, `tl`
    and `last` fault the same way on `[]`, where SML raises `Empty`.
    `tryNth` returns `NONE` where `nth` faults, and `foldlResult` is
    `foldl` with a step that can fail, and `sort` a stable merge sort by a
-   comparison that returns `order` (design 4, "Basis").
+   comparison that returns `order`.
 
-   Every function runs in constant stack apart from its callbacks
-   (design 4, "Basis"): a loop over a list is a tail call.  A function
+   Every function runs in constant stack apart from its callbacks: a loop over
+   a list is a tail call.  A function
    that builds a list conses what it keeps onto a reversed accumulator
    and reverses it at the end, so it allocates two cells per element kept
    and calls its callback on the elements left to right, as SML's Basis
@@ -133,7 +133,7 @@ structure List = struct
         [] => Primitive.boundsFault ()
       | x :: rest => if i = 0 then x else nth (rest, i - 1)
 
-  (* `nth` with `NONE` where `nth` faults (design 4, "Basis"). *)
+  (* `nth` with `NONE` where `nth` faults. *)
   fun tryNth (xs, i) =
     if i < 0 then NONE
     else
@@ -180,7 +180,7 @@ structure List = struct
       if n < 0 then Primitive.boundsFault () else build (0, [])
     end
 
-  (* `sort` is a stable bottom-up merge sort (design 4, "Basis"): each
+  (* `sort` is a stable bottom-up merge sort: each
      pass of `mergeRuns` merges neighboring runs, each run sorted, until
      one is left.  A merge conses onto an accumulator, so its result runs
      the other way, and a pass conses its results onto `merged`, so it

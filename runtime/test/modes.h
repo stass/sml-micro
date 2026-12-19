@@ -5,8 +5,8 @@
  */
 
 /*
- * The runner of the interpreter suites (design section 9, "Block fuel
- * charging" and "Dispatch strategies", their tests).  A suite's main()
+ * The runner of the interpreter suites, which test block fuel charging
+ * and the dispatch strategies.  A suite's main()
  * passes smlm_modes_main() two lists of cases: those that interpret code in
  * the mode being run, which it runs in each of the six modes of support.h,
  * and those it runs once, in the first mode: cases that interpret no code,

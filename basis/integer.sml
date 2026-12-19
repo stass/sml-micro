@@ -1,12 +1,12 @@
-(* The integer structures of design 4 ("Numbers"): `Int` (also `I32`),
+(* The integer structures: `Int` (also `I32`),
    `I8`, `I16` and `I64` after SML's INTEGER signature, `U8` to `U64`
    after its WORD signature.  The arithmetic and ordering themselves are
-   the overloaded operators, which no structure names again (design 4,
-   "What each operator means").  Each structure declares its type last, so
+   the overloaded operators, which no structure names again.  Each structure
+   declares its type last, so
    `int` in its body is still the initial `int`.
 
-   The native operations are primitives (design 8, "Primitives"), bound
-   by name: by design 4's conversion naming rule, `toInt` and `fromInt`
+   The native operations are primitives, bound
+   by name: by the conversion naming rule, `toInt` and `fromInt`
    fault with `Overflow` when the value does not fit, and `toU16` and its
    siblings return `option`.  `quot` and `rem` are the signed structures',
    the bit operations and the named shifts (`shiftLeft`, `shiftRight`,
@@ -20,14 +20,14 @@
    one: `toLarge` widens to it, a signed `fromLarge` converts back and
    faults as `fromInt` does, and `truncate` keeps the low bits of it.
    An unsigned structure has no `fromLarge`, since SML's keeps the low
-   bits (design 4, "Numbers").  In `I64` and `U64` they are the identity.
+   bits.  In `I64` and `U64` they are the identity.
 
    A signed structure's `toBits` gives its value's two's-complement
    pattern as the unsigned type of its width, and `fromBits` reads such a
    pattern back with the sign.  Each is the conversion that keeps the low
    bits, as `truncate` is, between types of one width, so it keeps every
    bit and never faults; an unsigned `fromInt` faults on a negative
-   value (design 4, "Numbers").
+   value.
 
    Left out: `toString`, `fromString`, `fmt` and `scan`, which need
    `String`.  The structures repeat one text per type (tracker

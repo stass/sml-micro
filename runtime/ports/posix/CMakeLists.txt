@@ -1,15 +1,15 @@
 # SPDX-License-Identifier: BSD-2-Clause
 #
-# The POSIX port (smlm_posix.h; design section 21), a library that smlm and
+# The POSIX port (smlm_posix.h), a library that smlm and
 # embedding programs link beside the runtime.  It is host glue, plain C11
-# with POSIX threads that a host's own toolchain compiles (design section 14,
-# "Building the runtime"), so its sources are built as C11 rather than as the
+# with POSIX threads that a host's own toolchain compiles, so its sources are
+# built as C11 rather than as the
 # runtime's C23.
 #
 # Its suite runs in every host build: plain, ASan and UBSan, and the
 # ThreadSanitizer build (SMLM_TSAN), which builds the port's suite alone.
 # Two seeded ports must fail it: an alarm that never fires and one that
-# fires at once (design section 21, "Verification").
+# fires at once.
 
 find_package(Threads REQUIRED)
 

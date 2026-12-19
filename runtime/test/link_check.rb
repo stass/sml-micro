@@ -17,9 +17,9 @@
 #                      no floating point (link_imports.c: the memory
 #                      functions, 64-bit division, the stack protector), so
 #                      no floating-point helper, C math function or other C
-#                      library function is linked (design sections 9 and 14)
+#                      library function is linked
 #
-# Design section 14 admits as well the floating-point helpers a build
+# The list admits as well the floating-point helpers a build
 # qualified with the float vectors.  Every build this check runs on has both
 # formats in hardware and qualifies none, so the list admits none.
 #

@@ -13,7 +13,7 @@
  *
  * The clock and the alarm are this test's own: the clock stands still and
  * the alarm is never armed, because a run with nothing to do hands out no
- * fuel (design section 14, "The alarm").  test_clock.c tests the port's
+ * fuel.  test_clock.c tests the port's
  * own clock and alarm.
  */
 

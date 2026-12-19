@@ -1,6 +1,6 @@
-(* Char: SML's CHAR signature over the 8-bit `char` of design 4, ordinals
+(* Char: SML's CHAR signature over the 8-bit `char`, ordinals
    0 to 255.  The conversions to and from `u8` are primitives that compile
-   to no instruction (design 8, "Primitives"); everything else is built
+   to no instruction; everything else is built
    on them and on `U8`.  Where SML raises `Chr`, `chr` of a value outside
    0 to 255 and `succ` and `pred` past the ends fault with `Overflow`, as
    `U8.fromInt` does.  The comparisons are the overloaded operators,
@@ -8,7 +8,7 @@
 
    Left out: `contains` and `notContains`, which need `String`; the
    escape-text functions (`toString`, `fromString`, `scan` and their C
-   forms), settled with the Basis's text functions (design 4). *)
+   forms), settled with the Basis's text functions. *)
 
 structure Char = struct
   val toU8 = Primitive.charToU8

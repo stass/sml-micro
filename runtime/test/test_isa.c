@@ -6,8 +6,8 @@
 
 /*
  * A lookup of the generated instruction table (smlm_isa.h) that finds no
- * row leaves its output as it was: the WIDE prefix byte is no opcode
- * (design section 9).  tools/gen/test_gen.rb checks every row of the table,
+ * row leaves its output as it was: the WIDE prefix byte is no opcode.
+ * tools/gen/test_gen.rb checks every row of the table,
  * and the keys without one, against the specification.
  */
 

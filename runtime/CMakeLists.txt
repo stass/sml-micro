@@ -16,14 +16,12 @@ option(SMLM_SANITIZE "Build everything with ASan and UBSan" OFF)
 option(SMLM_FUZZER "Build the libFuzzer binary and the soak run" OFF)
 option(SMLM_TSAN "Build the POSIX port's suite alone, under ThreadSanitizer" OFF)
 
-# The runtime is C23, built with clang 20 or later and with no other compiler
-# (docs/c-style.md "Language and compiler"): the owner chose clang for the
-# code it generates for the interpreter, and clang 20 is the first release
-# with every C23 feature the runtime uses (enumerations with a fixed
-# underlying type arrived last).  A firmware host with an older or other
-# toolchain links the library this project builds (design section 14
-# "Building the runtime").  The standard is a flag, not CMAKE_C_STANDARD,
-# which knows C23 only from CMake 3.21.
+# The runtime is C23, built with clang 20 or later and with no other compiler:
+# the owner chose clang for the code it generates for the interpreter, and clang
+# 20 is the first release with every C23 feature the runtime uses (enumerations
+# with a fixed underlying type arrived last).  A firmware host with an older or
+# other toolchain links the library this project builds.  The standard is a
+# flag, not CMAKE_C_STANDARD, which knows C23 only from CMake 3.21.
 if(NOT CMAKE_C_COMPILER_ID MATCHES "^(AppleClang|Clang)$")
 	message(FATAL_ERROR "The runtime is built with clang 20 or later and "
 	    "no other compiler: the project chose clang for the code it "
@@ -47,7 +45,7 @@ if(SMLM_SANITIZE)
 	add_link_options(-fsanitize=address,undefined)
 endif()
 
-# The suites that run threads, the POSIX port's (design section 21), also
+# The suites that run threads, the POSIX port's, also
 # run under ThreadSanitizer, which no other sanitizer accompanies.
 if(SMLM_TSAN)
 	if(SMLM_SANITIZE OR SMLM_FUZZER)
@@ -104,14 +102,13 @@ endif()
 # are the only ones it can include, so a C library header fails to compile.
 # Storage the host lends is untyped bytes to the runtime, which places its
 # own structures in it, so the runtime is built without type-based alias
-# analysis (design section 14 "Lent storage is untyped bytes").
+# analysis.
 set(SMLM_FREESTANDING -ffreestanding -nostdlibinc -fno-strict-aliasing)
-# The float steps round each operation once in its declared type (design
-# section 9, "Floating point"; docs/c-style.md): no contraction into a
-# fused multiply-add, and no errno, so on a core with the format in
+# The float steps round each operation once in its declared type: no contraction
+# into a fused multiply-add, and no errno, so on a core with the format in
 # hardware a square root is the core's instruction, not a call into a math
-# library (a build without it is qualified per design section 14).  steps.h
-# asserts the evaluation method.
+# library (a build without it links helpers that its float vectors qualify).
+# steps.h asserts the evaluation method.
 list(APPEND SMLM_FREESTANDING -ffp-contract=off -fno-math-errno)
 # A 32-bit x86 host build (the Makefile's host32, -m32 on an x86-64 host)
 # computes both formats with SSE2, not with the x87, whose wider format rounds
@@ -206,8 +203,8 @@ smlm_runtime_archive(smlmicro ${SMLM_DISPATCH_DEFINITION})
 
 # The trace's readers, of its binary form (src/trace_reader.h) and its text
 # form (src/trace_text.h, with the printer): a library of their own, since
-# only a replay reads a trace (smlm in logical time, design section 21, and
-# a bare-metal port's scripted mode, section 15), so the archive a device's
+# only a replay reads a trace (smlm in logical time, and
+# a bare-metal port's scripted mode), so the archive a device's
 # firmware links keeps only the writer.  Freestanding like the runtime, so
 # the fuzz targets and tests reach the code a replay runs.
 add_library(smlm_trace_readers STATIC
@@ -249,7 +246,7 @@ if(NOT CMAKE_CROSSCOMPILING)
 	    smlm_verdict smlmicro smlm_tables)
 
 	# smlm, which runs images on this host over the runtime and the POSIX
-	# port (tools/smlm/smlm.c; design section 21).  Its host loop is a
+	# port (tools/smlm/smlm.c).  Its host loop is a
 	# library of its own, which the loop's tests link.
 	add_library(smlm_host_loop STATIC ${smlm_root}/tools/smlm/host_loop.c)
 	target_include_directories(smlm_host_loop PUBLIC ${smlm_root}/tools/smlm)

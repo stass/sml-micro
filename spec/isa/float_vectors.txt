@@ -1,4 +1,4 @@
-# Design 9 "Floating point", test row "Float vectors": the float
+# The float
 # arithmetic, comparisons, conversions and roundings to an integral value at their hard cases, one vector per line:
 # mnemonic, the pattern of A, the pattern of B, the expected result, in
 # hex. A square root, a conversion or a rounding reads B alone and writes A, so its A is "-". A
@@ -133,7 +133,7 @@ FLT 00000001 00000000 0
 # finite 7fefffffffffffff), smallest subnormal 0000000000000001, smallest
 # normal 0010000000000000.
 
-# real addition, as f32's, with the second-rounding case of design 9 (1 +
+# real addition, as f32's, with the second-rounding case (1 +
 # (2^-53 + 2^-65) is above the tie) and the widest exponent gap (the
 # largest finite plus the smallest subnormal).
 FADD64 3ff0000000000000 4000000000000000 4008000000000000
@@ -207,8 +207,7 @@ FLT64 bff0000000000000 c000000000000000 0
 FLE64 fff0000000000000 7ff0000000000000 1
 FLT64 0000000000000000 0000000000000001 1
 
-# Conversions into a float (design 9 "Floating point"; section 4
-# "Conversions are explicit"): B the source, at its width (an f32 or an i32
+# Conversions into a float: B the source, at its width (an f32 or an i32
 # a word, a real, an i64 or a u64 a pair), the result A's format.
 #
 # f32 to real is exact: zeros, 1, 0.1f, the least and the largest
@@ -229,7 +228,7 @@ F2D - ffc00042 7ff8000000000000
 
 # real to f32 rounds once: 0.1 (above the tie), 1 + 2^-24 (a tie, down to
 # even), 1 + 3 * 2^-24 (a tie, up to even), 1 + 2^-24 + 2^-52 (just above);
-# the overflow boundary of design 9 (0x1.fffffe8p+127 stays 7f7fffff,
+# the overflow boundary (0x1.fffffe8p+127 stays 7f7fffff,
 # 0x1.ffffffp+127 is a tie that rounds to the infinity), the largest reals;
 # the subnormals: 2^-149, 2^-150 (a tie, down to zero), 2^-150 (1 + 2^-52)
 # (up), 3 * 2^-150 (a tie, up to even 2), 2^-126 - 2^-150 (a tie whose
@@ -304,7 +303,7 @@ L2D - 0020000000000003 4340000000000002
 L2D - 7ffffffffffffdff 43dfffffffffffff
 L2D - 7ffffffffffffe00 43e0000000000000
 
-# u64 to f32: 0, the maximum (to 2^64), 2^63, design 9's
+# u64 to f32: 0, the maximum (to 2^64), 2^63,
 # 0x8000008000000001 (just above a tie: 5f000001, where a 53-bit
 # intermediate gives 5f000000), the tie below it (down to even) and a tie
 # from an odd last bit (up).
@@ -328,8 +327,7 @@ UL2D - 8000000000000401 43e0000000000001
 UL2D - fffffffffffff800 43efffffffffffff
 UL2D - fffffffffffffc00 43f0000000000000
 
-# Conversions to an integer (design 9 "Floating point"; section 4
-# "Conversions are explicit"): B the float at its format's width, the
+# Conversions to an integer: B the float at its format's width, the
 # result A's i32 or i64 in two's complement, or "overflow" where the step
 # faults with Overflow and writes nothing. The roundings M (floor), P
 # (ceiling), Z (truncation), N (to nearest, ties to even).

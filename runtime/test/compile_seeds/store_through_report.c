@@ -8,7 +8,7 @@
  * A seeded fault for expect_compile_error.cmake: a store through a report
  * of an object kept from an earlier resolve, which a freeze may have made
  * stale.  A store takes the reference word and resolves it itself, so this
- * must not compile (design section 6, "One resolver").
+ * must not compile.
  */
 
 #include "object.h"

@@ -5,7 +5,7 @@
  */
 
 /*
- * The engine core (design sections 11 and 14): the checks of smlm_init()
+ * The engine core: the checks of smlm_init()
  * on what the host passes, the placement of the engine in its arenas, the
  * funnel through which a load reserves, smlm_start(), and smlm_run(),
  * which drives the scheduler (sched.h) over the started processes.
@@ -26,18 +26,18 @@
  * them and is the edge where the clock, the alarm and the stop flag are
  * read and written.
  *
- * This build is a stopgap behind the interfaces of sections 11 and 14
- * (plan item M2.4c): an app has at most one process, from a test
- * descriptor (engine.h), with weight 1 and no cap, since gate G8a decides
- * what an image's processes and an app's policy are; an ended process has
- * no cleanup, so its end is its slot's last unit; nothing makes mandatory
- * work and no service source exists, because no scope or halt does and
- * gate G8b decides how a queue is served.  Each queue has its ring
- * (ring.h), into which smlm_post_isr() posts and whose published records
- * every observation admits, in queue order; nothing in this build takes
- * them, so a ring takes queue_records posts and then counts losses.
+ * This build is a stopgap behind the scheduler's and the engine's
+ * interfaces: an app has at most one process, from a test
+ * descriptor (engine.h), with weight 1 and no cap, since an image does not yet
+ * say what its processes and an app's policy are; an ended process has no
+ * cleanup, so its end is its slot's last unit; nothing makes mandatory work and
+ * no service source exists, because no scope or halt does and a queue has no
+ * source.  Each queue has its ring (ring.h), into which smlm_post_isr() posts
+ * and whose published records every observation admits, in queue order; nothing
+ * in this build takes them, so a ring takes queue_records posts and then counts
+ * losses.
  *
- * The engine writes the replay trace (design section 17) through its one
+ * The engine writes the replay trace through its one
  * writer (trace_writer.h) to the port's sink: each host call it records
  * (init, start, run) with its result, each intake of a run as it is read
  * (the observation's clock reading, the period it enters, what each queue
@@ -497,7 +497,7 @@ smlm_init(smlm_engine_t **out, const smlm_arena_t arenas[], size_t count,
 		return (err);
 
 	base = by_class[SMLM_MEMORY_NORMAL - 1]->base;
-	/* The toolchain or the port supplies memset (design section 14). */
+	/* The toolchain or the port supplies memset. */
 	__builtin_memset(base, 0, layout.tables_end);
 	e = (void *)base;
 	e->config = config;
@@ -546,7 +546,7 @@ arena_classes(const smlm_arena_t *by_class[CLASSES])
 	return (set);
 }
 
-/* The result record of a host call other than smlm_run (design 17). */
+/* The result record of a host call other than smlm_run. */
 static void
 write_result(smlm_engine_t *e, smlm_err code)
 {
@@ -593,7 +593,7 @@ space_of(smlm_engine_t *e, smlm_memory_class cls)
 /*
  * Takes bytes, a multiple of SMLM_ARENA_ALIGN that the caller has checked
  * against the room of the class, from the front of what is free in space,
- * and clears them (design section 14, "Reservation").
+ * and clears them.
  */
 static void *
 take(smlm_space_t *space, size_t bytes)
@@ -617,7 +617,7 @@ smlm_engine_load(smlm_engine_t *e, const smlm_demand_t *demand,
 	smlm_grant_t grant;
 	smlm_err err;
 
-	/* An app added to a started engine is later work (design 14). */
+	/* An app added to a started engine is later work. */
 	if (e->started)
 		return (SMLM_ERR_UNSUPPORTED);
 	/* The whole demand is checked before anything is taken. */
@@ -707,7 +707,7 @@ smlm_engine_ended(const smlm_engine_t *e, uint32_t slot, smlm_call_t *end,
 }
 
 /*
- * Activates the loaded apps (design section 14, "Boot and update"): each
+ * Activates the loaded apps: each
  * one's process, if it has one, becomes ready.  The loads reserved and
  * started everything the apps need, so nothing here can fail and no app
  * is half started.  A second call finds nothing to activate.
@@ -740,13 +740,13 @@ typedef struct {
 } run_t;
 
 /*
- * An observation (design section 11).  It reads the port's clock once,
+ * An observation.  It reads the port's clock once,
  * keeps the larger of the reading and the clock value, at most CLOCK_END,
  * and returns the period of that value; the scheduler restores the
  * allowances when the period is a later one.  Then it admits, in queue
  * order, what each queue's producer has published, by one load of the
  * ring's published index; it processes nothing.  Its trace records are
- * written in that order (design section 17): the reading as the port gave
+ * written in that order: the reading as the port gave
  * it, the period when the scheduler will enter one, and for each queue that
  * admitted any its count and then each record.
  */
@@ -803,13 +803,13 @@ admit(smlm_engine_t *e, uint32_t queue)
 }
 
 /*
- * A poll: the reasons a poll returns for, in their order (design section
- * 11, "Results").  The end of the engine's time and the deadline are those
+ * A poll: the reasons a poll returns for, in their order.  The end of the
+ * engine's time and the deadline are those
  * of the clock value of the last observation, and no unit lies between
  * the two: an observation is made at the entry and at the end of a turn,
  * and the scheduler polls before the next step that hands anything out.
  * The port's poll(), if it has one, comes first, with what the run has
- * spent, which names the poll (design section 14); a stop it requests is
+ * spent, which names the poll; a stop it requests is
  * found by this poll.  A stop found is an intake, with that figure.
  */
 static bool
@@ -905,7 +905,7 @@ call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
 }
 
 /*
- * A decision of the scheduler, as its trace record (design section 17).  A
+ * A decision of the scheduler, as its trace record.  A
  * turn's owner is its app and its worker the process slot within the app;
  * the scheduler's codes of a cause and a verdict become spec/trace's.  Only
  * process slots are dispatched in this build (call()).
@@ -974,7 +974,7 @@ decided(void *ctx, const smlm_sched_decision_t *d)
 }
 
 /*
- * Whether anything is runnable at a return (design section 11, "Results"):
+ * Whether anything is runnable at a return:
  * a turn in flight, which the pass judged before its poll, so that its
  * worker is ready, or a turn that can be dispatched.  The scheduler's next
  * step from the state, with the mandatory queue's work as env says, is
@@ -988,7 +988,7 @@ runnable(const smlm_engine_t *e, const smlm_sched_env_t *env)
 }
 
 /*
- * The loop of design section 11, which is the scheduler's (sched.h), over
+ * The engine loop, which is the scheduler's (sched.h), over
  * the engine as its environment.  Once the engine's time has ended a run
  * does nothing else.  Every return disarms the alarm if the run armed it
  * and consumes the stop flag, whatever the reason.  Nothing outstanding

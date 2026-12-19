@@ -5,9 +5,9 @@
  */
 
 /*
- * The scheduler (sched.h; design section 11).
+ * The scheduler (sched.h).
  *
- * smlm_sched_next() is the rule (design section 11, "The rule"): the next
+ * smlm_sched_next() is the rule: the next
  * unit is the mandatory queue's next tranche if it has work; else the
  * pending unit of the turn in flight, once the turn is judged; else the
  * first unit of the worker a dispatch selects; else none.  The apply
@@ -29,9 +29,9 @@
  * the service offer is at least MAXSTEP, and either the last turn to commit
  * a unit was an app's or no app's turn can be dispatched ("Dispatch",
  * "Alternation"); it starts no round.  Each pass polls once, after judging
- * the turn and before applying what the selection decides (the G2 model's
- * Settle, Poll, Select), so a stop leaves the same.  The next run selects
- * again from the state it finds.
+ * the turn and before applying what the selection decides (the scheduler
+ * model's Settle, Poll, Select), so a stop leaves the same.  The next run
+ * selects again from the state it finds.
  *
  * Only a unit moves a cursor: a call that committed a unit puts its owner's
  * cursor just past the worker, and for an app's turn the ring cursor just
@@ -74,8 +74,8 @@
  * SMLM_SCHED_SEED_STOP_AFTER_GRANT decides a GRANT or IDLE return before
  * the poll, SMLM_SCHED_SEED_SERVICE_ROUND starts a round as it dispatches a
  * service turn, and SMLM_SCHED_SEED_SLOT_CURSOR_STUCK leaves a slot cursor where
- * it is after a unit (the G2 model's pcur_stuck).  For the books' bounded
- * check (runtime/test/cbmc/sched_books.c): SMLM_SCHED_SEED_NO_BOUND
+ * it is after a unit (the scheduler model's pcur_stuck).  For the books'
+ * bounded check (runtime/test/cbmc/sched_books.c): SMLM_SCHED_SEED_NO_BOUND
  * accepts a configuration whose largest deficit does not fit.
  */
 
@@ -183,8 +183,7 @@ set_ready(smlm_sched_rotation_t *r, uint32_t i)
 
 /*
  * The first ready worker at or after the cursor, in the rotation's order
- * and around (design section 11, "Every rotation is a cursor over a fixed
- * order").
+ * and around.
  */
 static bool
 first_ready(const smlm_sched_rotation_t *r, uint32_t *at)
@@ -469,8 +468,7 @@ mandatory_step(const smlm_sched_t *s, uint32_t left)
 			}
 
 /*
- * The turn in flight, judged on the state it is found in (design section
- * 11, the table of "The turn is judged when it is next"): a worker that is
+ * The turn in flight, judged on the state it is found in: a worker that is
  * no longer ready passes the remainder to its owner's first ready worker
  * at or after the cursor, or with none the turn ends; a unit above the
  * credit ends it; a unit above what is left returns GRANT; else the worker
@@ -574,9 +572,9 @@ decide(const smlm_sched_t *s, uint32_t left, bool mandatory)
 			}
 
 /*
- * Whether step judges the turn, which a pass does before its poll (the G2
- * model's Settle): it ends the turn, passes its remainder, or asks the
- * cost of its worker's pending unit.  Every other step follows the poll.
+ * Whether step judges the turn, which a pass does before its poll (the
+ * scheduler model's Settle): it ends the turn, passes its remainder, or asks
+ * the cost of its worker's pending unit.  Every other step follows the poll.
  */
 static bool
 judges_turn(const smlm_sched_t *s, smlm_sched_step_t step)

@@ -19,8 +19,8 @@
 # Exit status is 0 iff every expectation holds (a TOOL row exits 1 too).
 #
 # Requirements: a JVM, Ruby (the clock, the cache key, the trace export) and
-# the TLA+ tools jar (tla2tools.jar), release 1.8.0 or later (plan section 2
-# gives the reason, the URL and the SHA-256), named by $TLA_TOOLS_JAR.
+# the TLA+ tools jar (tla2tools.jar), release 1.8.0 or later, named by
+# $TLA_TOOLS_JAR.
 #
 # Usage:
 #   ./run.sh                 # check every model
@@ -100,13 +100,13 @@ KEY_JVM="${TLA_JVM_MEM:-} -XX:+UseParallelGC"
 # directory.
 TLC_ARGS="-deadlock -noTE -workers $WORKERS -cleanup"
 # A TRACE ROW EXPORTS ITS COUNTEREXAMPLE, which the engine's tests replay, so
-# the counterexample must be the same on every run and host (CLAUDE.md,
-# determinism).  Three things TLC leaves to chance decide it, and each is
-# pinned here: worker scheduling (one worker), the fingerprint polynomial TLC
-# draws at random on each run, which orders the liveness search (`-fp'), and
-# the moments TLC checks liveness during the search, which depend on elapsed
-# time (`-lncheck final': once, after the state space is complete).  The
-# polynomial index is arbitrary; changing it changes every exported loop.
+# the counterexample must be the same on every run and host (determinism).
+# Three things TLC leaves to chance decide it, and each is pinned here: worker
+# scheduling (one worker), the fingerprint polynomial TLC draws at random on
+# each run, which orders the liveness search (`-fp'), and the moments TLC checks
+# liveness during the search, which depend on elapsed time (`-lncheck final':
+# once, after the state space is complete).  The polynomial index is arbitrary;
+# changing it changes every exported loop.
 TRACE_TLC_ARGS="-deadlock -noTE -workers 1 -fp 7 -lncheck final -cleanup"
 
 # The directories a caller names are read against the directory the runner
@@ -189,8 +189,8 @@ cd "$(dirname "$0")" || exit 2
 #           BEGIN/END TRANSLATION markers) before checking; or a trace kind,
 #           "scenario", "fault", "loop" or "owes": hand-written TLA+ whose
 #           counterexample, once the row has met its expectation, is
-#           exported by export_trace.rb to TRACE_DIR/<config>.trace (README,
-#           "Exported traces").  A trace row runs with TRACE_TLC_ARGS, so
+# exported by export_trace.rb to TRACE_DIR/<config>.trace.  A trace row runs
+# with TRACE_TLC_ARGS, so
 #           that its counterexample is the same on every run; its cache
 #           entry keeps the trace, so a cached trace row still writes it.
 #   <when>: "always", or "deep" for a row only SPEC_DEEP runs.

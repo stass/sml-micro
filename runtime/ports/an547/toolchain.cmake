@@ -6,15 +6,15 @@
 #
 # -mcpu=cortex-m55+nomve: the core with its scalar FPU in single and double
 # precision and no M-profile vector extension, so the compiler emits no MVE
-# instruction in the runtime or the port (design section 15, "Floating
-# point"); +nomve removes the integer and the floating-point vector
+# instruction in the runtime or the port; +nomve removes the integer and the
+# floating-point vector
 # extension both.  -mfloat-abi=hard passes floats in FPU registers, the ABI
 # of the run-time library linked beside it.
 #
 # The final link is lld's (SMLM_LLD, ld.lld 20 or later), with the run-time
 # ABI helpers (__aeabi_) and the memory functions from Arm's toolchain for
 # embedded (SMLM_ARM_RUNTIMES, the multilib directory of the same core
-# configuration; plan section 2, "Device").
+# configuration).
 
 set(CMAKE_SYSTEM_NAME Generic)
 set(CMAKE_SYSTEM_PROCESSOR arm)

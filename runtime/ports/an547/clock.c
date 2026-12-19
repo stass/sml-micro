@@ -5,8 +5,7 @@
  */
 
 /*
- * The engine's clock and its one alarm on the AN547 (design section 14,
- * "The clock" and "The alarm").
+ * The engine's clock and its one alarm on the AN547.
  *
  * The clock is the SSE-300 system counter, which counts SYSCLK cycles,
  * 32 MHz on this machine, in 64 bits, so it needs no extension: from zero
@@ -32,18 +31,18 @@
  * setting it did not see fire, so no firing is lost, and an entry left
  * pending by a replaced setting requests no stop.  The one stale firing is
  * the previous setting's when it fires just as the engine replaces it,
- * which costs that run its remaining hand-outs, as design section 14
- * allows.  The handler writes nothing but the timer's control and the
+ * which costs that run its remaining hand-outs, a loss the engine's
+ * contract allows.  The handler writes nothing but the timer's control and the
  * engine's stop flag.
  *
  * The engine pointer here is the only one the port hands to a handler: the
  * alarm's handler stops that engine and smlm_an547_post() posts to it, so
- * no handler keeps a copy, and forgetting this one forgets them all (design
- * section 14, "Quiescence", the fourth sense).  Initialization stores it
- * before any source can be enabled, and smlm_an547_quiesce() clears it only
- * after every source the port knows is disabled at the device and at the
- * NVIC, so a handler that loads it finds either the engine or null, never a
- * stale one.  Reset quiets the same sources before it touches a static.
+ * no handler keeps a copy, and forgetting this one forgets them all.
+ * Initialization stores it before any source can be enabled, and
+ * smlm_an547_quiesce() clears it only after every source the port knows is
+ * disabled at the device and at the NVIC, so a handler that loads it finds
+ * either the engine or null, never a stale one.  Reset quiets the same sources
+ * before it touches a static.
  */
 
 #include <stdatomic.h>
@@ -141,8 +140,7 @@ smlm_an547_post(uint32_t queue, const smlm_event_t *event)
 	/*
 	 * Masked, so that no other handler or the thread posts between the
 	 * ring's load of its index and its publication: the port serializes
-	 * the calls for one queue across priorities (design section 14, "The
-	 * queues"), whoever calls.
+	 * the calls for one queue across priorities, whoever calls.
 	 */
 	__asm__ volatile ("mrs %0, primask" : "=r"(primask));
 	__asm__ volatile ("cpsid i" : : : "memory");
@@ -233,8 +231,8 @@ smlm_an547_init_scripted(smlm_engine_t **out, const smlm_arena_t arenas[],
 }
 
 /*
- * The port's share of making the arenas quiet (design section 14,
- * "Quiescence"): every system timer, the alarm, the idle's wake and the
+ * The port's share of making the arenas quiet: every system timer, the alarm,
+ * the idle's wake and the
  * device left to the firmware, disabled at the device, so none fires again
  * when a line is next enabled; every NVIC line disabled, after which no
  * handler can start on this core; what is pending cleared; and only then

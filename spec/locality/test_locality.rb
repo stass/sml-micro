@@ -5,8 +5,8 @@
 #   ruby -I tools/strata/lib spec/locality/test_locality.rb
 #
 # Every case asserts the complete list of findings, so an unexpected finding
-# fails the test. The expectations are written by hand from design section 5
-# and the README of this directory, never from the engine's output.
+# fails the test. The expectations are written by hand from the locality rules,
+# never from the engine's output.
 
 require "minitest/autorun"
 require "strata"
@@ -44,7 +44,7 @@ class TestLocality < Minitest::Test
     "accept_use_demo" => [],
     "accept_count_standalone" => [],
 
-    # --- rejected: the matrix programs of README.md --------------------------
+    # --- rejected: the matrix programs --------------------------
     # `tmp` is `Bytes.copyIn (r, input)` with `input` marked `local`: by rule
     # 8 it borrows from the region and from the view, so each sink reports
     # both strict origins (D5: "a diagnostic may name both").
@@ -82,7 +82,7 @@ class TestLocality < Minitest::Test
       v(:fn_use_result_borrows, g: :cb, t: :frame_cb, j: 1)
     ],
     # An element write is the native `Array.update`, whose element parameter
-    # is unmarked: rule 6 for an array is a retaining parameter (README A2).
+    # is unmarked: rule 6 for an array is a retaining parameter.
     "reject_local_stored_in_array" => [
       v(:local_argument_retained, c: :c_put_scratch, i: 3, a: :tmp, o: :r),
       v(:local_argument_retained, c: :c_put_scratch, i: 3, a: :tmp, o: :input),

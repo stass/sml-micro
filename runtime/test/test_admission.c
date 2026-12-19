@@ -16,8 +16,8 @@
  * past a section is a sanitizer report.
  *
  * Every admission here is made twice, without and with the advances of
- * block fuel charging (design section 9, "Admission derives the
- * advances"): both must give the same verdict, a refusal must leave the
+ * block fuel charging: both must give the same verdict, a refusal must leave
+ * the
  * storage of the advances as it was, and the advances of admitted code must
  * be those that summing the table's prices forward over each run gives.
  */
@@ -181,8 +181,8 @@ release(admission_t *a)
  * plain: the row's cost, plus b where the price counts it, plus the words
  * of a created object with its header up to the creation chunk, or the
  * whole chunk for an array, whose length a slot gives, or one element's
- * slots for an element row, a packed element one (design section 9,
- * "Prices"), computed here apart from smlm_price().  code is
+ * slots for an element row, a packed element one, computed here apart from
+ * smlm_price().  code is
  * NULL for a row priced without a shape.
  */
 static uint32_t
@@ -371,7 +371,7 @@ verdict_holds(const smlm_vector_t *v, size_t offset)
  *
  * The sample g3_halt is refused at function 1, its last, after function 0
  * passed: it shows that code refused at its last function leaves the
- * advances as they were (design section 9, "Tests"; admit_at()), and the
+ * advances as they were (admit_at()), and the
  * test checks it is still refused there.  The sample wide_past_code
  * branches to unit 8 of eight, just past the bits of a one-byte map: with
  * the bound on a function's end dropped from admission's branch check, the
@@ -515,8 +515,8 @@ test_advances_too_small(smlm_unit_t *unit)
 }
 
 /*
- * The advances of the golden program (design section 9, "Runs and
- * advances"): 6, 5, 4, 3, 2, 1 and 1 at PCs 0, 2, 4, 6, 7, 8 and 10, and
+ * The advances of the golden program: 6, 5, 4, 3, 2, 1 and 1 at PCs 0, 2, 4,
+ * 6, 7, 8 and 10, and
  * zero at the trailing units.
  */
 static void
@@ -597,8 +597,8 @@ price_of(smlm_isa_opcode_t op)
 /*
  * Whether the advances of admit_run()'s code of the given count of units
  * are the sums of the prices from each unit to the end of its run, where
- * an entry holds them, and zero at every unit whose sum it does not hold
- * (design section 9, "What an entry holds"): the sum at a unit contains the
+ * an entry holds them, and zero at every unit whose sum it does not hold:
+ * the sum at a unit contains the
  * sum at every later unit of its run, and no entry is cut down.  Each sum
  * is counted from the run's shape, apart from admission's backward walk.
  */
@@ -651,11 +651,10 @@ test_long_run(smlm_unit_t *unit)
 }
 
 /*
- * A branch whose target lies below unit 0 is refused (design section 9,
- * "Execution contract"; load.h): the golden program's JNZ at PC 8 ends at
- * 10, and a delta of -11 (unit FFF5 in place of FFFC) gives -1, which the
- * target's sum modulo 2^32 wraps beyond every function's end, where the
- * bound refuses it before the map of starts is read.
+ * A branch whose target lies below unit 0 is refused (load.h): the golden
+ * program's JNZ at PC 8 ends at 10, and a delta of -11 (unit FFF5 in place of
+ * FFFC) gives -1, which the target's sum modulo 2^32 wraps beyond every
+ * function's end, where the bound refuses it before the map of starts is read.
  */
 static void
 test_branch_below_zero(smlm_unit_t *unit)

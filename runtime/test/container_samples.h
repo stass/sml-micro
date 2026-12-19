@@ -12,7 +12,7 @@
  * A sample is described, not written out: its header values and its
  * directory records, which smlm_sample_encode() lays out with the CRC the
  * reader expects, so that an edit breaks one rule and no other.  The empty
- * base is the empty container of M0.6 (spec/bytes/empty_image.hex), which
+ * base is the empty container (spec/bytes/empty_image.hex), which
  * test_container compares byte for byte; the other base has code, a
  * function table and padding.  smlm_sample_image() describes an accepted
  * image around a given code section and function table, for the tests of

@@ -26,7 +26,7 @@
 /*
  * The sequence number wraps at the width of its field (spec/trace, wrap),
  * which the writer's counter has; the length field holds the longest
- * payload, an event record with its queue (design section 17).
+ * payload, an event record with its queue.
  */
 static_assert(sizeof(((smlm_trace_header_fields_t *)0)->sequence) ==
     sizeof(((smlm_trace_writer_t *)0)->sequence), "sequence wraps alike");
@@ -196,7 +196,7 @@ smlm_trace_write_record(smlm_trace_writer_t *w, uint64_t fuel, uint32_t queue,
 
 	smlm_trace_put_record(payload,
 	    &(smlm_trace_record_fields_t){ .queue = queue });
-	/* The toolchain or the port supplies memcpy (design section 14). */
+	/* The toolchain or the port supplies memcpy. */
 	__builtin_memcpy(payload + SMLM_TRACE_RECORD_EVENT_OFFSET, event,
 	    sizeof(*event));
 	emit(w, SMLM_TRACE_KIND_RECORD, fuel, rec, sizeof(rec));

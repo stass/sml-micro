@@ -5,7 +5,7 @@
 # lld, and its tests, which run each firmware under QEMU (qemu_run.rb) and
 # the link check on the runtime archive as this toolchain builds it.
 # Configured by the top-level Makefile's check-qemu with toolchain.cmake and
-# SMLM_PORT=an547.  QEMU tests architecture, never timing (design section 15).
+# SMLM_PORT=an547.  QEMU tests architecture, never timing.
 
 find_program(SMLM_LLD NAMES ld.lld REQUIRED)
 find_program(SMLM_QEMU NAMES qemu-system-arm REQUIRED)

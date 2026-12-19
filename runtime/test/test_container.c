@@ -7,7 +7,7 @@
 /*
  * The container reader (container.h): every sample of container_samples.h
  * gets exactly its answer, every rule has a forbidden sample, the empty
- * base is the fixture of M0.6, the CRC covers every byte of a section, an
+ * base is the fixture, the CRC covers every byte of a section, an
  * accepted image's sections are ranges of its own bytes (the reader copies
  * nothing), and the fuzz target's corpus and committed findings run clean.
  */

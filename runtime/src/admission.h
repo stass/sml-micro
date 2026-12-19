@@ -20,8 +20,8 @@
  * bytes alone, and nothing checks that.  The scratch memory is lent for one
  * call.
  *
- * Admission also derives the advances of block fuel charging (design
- * section 9, "Block fuel charging"), when its caller lends storage for
+ * Admission also derives the advances of block fuel charging, when its caller
+ * lends storage for
  * them: one entry for each code unit, the advance of the run at that PC, or
  * zero where none is kept.  That storage is lent as the storage of admitted
  * code is, and admission writes it only once every function has been
@@ -335,8 +335,8 @@ bool		smlm_code_shape(const smlm_code_t *code, smlm_shape_id_t id,
     smlm_shape_t *shape);
 
 /*
- * The slots of one element of the array shape *array (design section 9,
- * "Shape operands"): one for a packed element, else its run, 0 for an
+ * The slots of one element of the array shape *array: one for a packed
+ * element, else its run, 0 for an
  * element of no slot.  The one rule that the spans admission derives, the
  * element price and the words an element step moves all read, so none of
  * them can disagree on an element's width.  spec/image keeps a run at most
@@ -441,8 +441,8 @@ smlm_plain(smlm_isa_opcode_t op)
 }
 
 /*
- * Whether an instruction of the row info has an edge (design section 6,
- * "The balance"): a target that its trailing unit names as a delta, where
+ * Whether an instruction of the row info has an edge: a target that its
+ * trailing unit names as a delta, where
  * it continues other than at the next instruction.  Admission checks that
  * each lands on an instruction start of its function, and the verifier
  * marks each as a place where no reservation reaches.
@@ -455,7 +455,7 @@ smlm_branches(const smlm_isa_opcode_info_t *info)
 
 /*
  * The words that one step of the creation of the instruction whose
- * operands are *o is priced for, in code (design section 9, "Prices"): for
+ * operands are *o is priced for, in code: for
  * a bitmap shape, the words of the object, header included, up to
  * SMLM_ISA_CREATION_CHUNK; for an array, which only an allocation of
  * computed length names, the whole chunk, whatever the length.  The shape
@@ -468,7 +468,7 @@ uint32_t	smlm_code_creation_words(const smlm_code_t *code,
 
 /*
  * The words of one element of the shape that the element instruction whose
- * operands are *o names, in code (design section 9, "Prices"):
+ * operands are *o names, in code:
  * smlm_element_slots() of its array shape.  An ID that names no array or
  * vector, which admission refuses, gives the element bound, so a price
  * never falls short of the words a step moves.
@@ -491,8 +491,8 @@ uint32_t	smlm_code_creation_inputs(const smlm_code_t *code,
     const smlm_operands_t *o);
 
 /*
- * The price of a step of op whose operands are *o, in code (design section
- * 9, "Prices"): the row's cost; plus B for the kind that includes a count;
+ * The price of a step of op whose operands are *o, in code: the row's cost;
+ * plus B for the kind that includes a count;
  * plus smlm_code_creation_words() for a creation; plus
  * smlm_code_element_words() for an element.  This is the one price
  * function: admission sums it into the advances, the per-step path charges
