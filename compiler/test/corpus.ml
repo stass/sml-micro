@@ -129,6 +129,28 @@ val r = let val* v = pair (Ok 1, SOME (2, 3)) in Ok v end
 val s = let val*? = Err 1 in Ok 0 end
 |}
 
+let signatures =
+  {|(* Signatures: named and written in place, value and type
+   specifications, and opaque ascription of a structure and of an alias. *)
+signature COUNTER =
+sig
+  type t
+  val create : unit -> t
+  val record : t -> u32 -> unit; val value : t -> u32
+end
+and EMPTY = sig end
+structure Counter :> COUNTER =
+struct
+  type t = u32 ref
+  fun create () = ref 0w0
+  fun record c n = c := U32.addWrap (!c, n)
+  fun value c = !c
+end
+structure Pairs :> sig type ('a, 'b) p = 'a * 'b and u = int
+  val swap : ('a, 'b) p -> ('b, 'a) p and k : u end = struct end
+structure E :> EMPTY = Pairs
+|}
+
 let programs =
   [ counter; lists; datatypes; expressions; declarations; annotations;
-    structures; errors ]
+    structures; errors; signatures ]

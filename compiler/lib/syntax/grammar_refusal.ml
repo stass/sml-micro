@@ -15,5 +15,8 @@ type t =
   | Val_star_rec
   | Region_limit_word of string
   | Guard_equality
+  | Transparent_ascription
+  | Datatype_specification
+  | Structure_specification
 
 exception Refused of Span.t * t

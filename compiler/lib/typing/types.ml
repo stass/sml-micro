@@ -1601,12 +1601,29 @@ let solve_marks cx =
   !clash
 
 (* The types first, so that a variable nothing solved is [unit] when the
-   marks are solved, and a mark at it decides nothing. *)
+   marks are solved, and a mark at it decides nothing.  A rigid variable
+   no generalization quantified is the exception: it stands for every
+   type, not for none, so the marks are solved while it is a variable,
+   which can hold a reference, and it becomes [unit] only after.  So no
+   clash at a type an annotation or a specification names is lost,
+   whether or not anything generalized its variables.  After a clash the
+   declaration is refused, and the rigid variables stay as they are, so
+   the diagnostic names them as written. *)
 let close_declaration cx =
   bounded (fun () ->
-      List.iter close_variable cx.made;
+      let rigid, others =
+        List.partition
+          (fun variable ->
+            match variable.state with
+            | Rigid _ -> true
+            | Unbound _ | Pending_record _ | Link _ | Generic -> false)
+          cx.made
+      in
+      List.iter close_variable others;
+      let clash = solve_marks cx in
+      if Option.is_none clash then List.iter close_variable rigid;
       cx.made <- [];
-      solve_marks cx)
+      clash)
 
 (* Printing *)
 

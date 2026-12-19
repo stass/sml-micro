@@ -168,6 +168,9 @@ and dec_desc =
       (** [structure A = ... and B = ...]: each body sees the environment
           before the declaration *)
   | Open of structure_path node list  (** [open A B.C], one or more *)
+  | Signature of signature_binding node list
+      (** [signature S = ... and T = ...]: the grammar reads one only at
+          the top level of a program *)
 
 (** A structure name, possibly qualified: [A.B] is [["A"; "B"]], never
     empty. *)
@@ -175,6 +178,8 @@ and structure_path = string list
 
 and structure_binding = {
   structure_name : string;
+  seal : signature_expression node option;
+      (** [structure S :> SIG = ...]: opaque ascription *)
   structure_body : structure_expression;
 }
 
@@ -182,6 +187,27 @@ and structure_expression =
   | Struct of dec list  (** [struct ... end] *)
   | Alias of structure_path
       (** [structure L = List]: another name for a structure *)
+
+and signature_binding = {
+  signature_name : string;
+  signature_body : signature_expression node;
+}
+
+and signature_expression =
+  | Sig of specification node list  (** [sig ... end] *)
+  | Signature_name of string  (** a signature declared before *)
+
+and specification =
+  | Val_spec of { value_name : string; value_ty : ty }
+      (** [val x : t]; [val x : t and y : u] is two *)
+  | Type_spec of type_specification node list
+      (** [type t and 'a u = ty]: one group, as a [type] declaration *)
+
+and type_specification = {
+  spec_params : string list;
+  spec_name : string;
+  spec_definition : ty option;  (** [None]: an abstract type, [type t] *)
+}
 
 and val_binding = { pattern : pat; definition : exp }
 

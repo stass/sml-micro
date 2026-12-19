@@ -25,6 +25,9 @@ type t =
   | Guard_equality
       (** a [fun] clause whose guard ends at an [=] outside parentheses
           that is followed by another: [fun f x if x = 0 = ...] *)
+  | Transparent_ascription  (** [structure S : SIG = ...] *)
+  | Datatype_specification  (** [datatype] in a signature *)
+  | Structure_specification  (** [structure] in a signature *)
 
 (** Raised by a semantic action of the grammar at the span of the form;
     Parse turns it into its error. *)

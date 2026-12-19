@@ -212,13 +212,14 @@ each test's comment names its seed).
   bytes; only text out = `escaped`/`escaped_character`/`escaped_path`,
   printable ASCII; raw print won't compile,
   `test/negative/print_*_literal.ml`, `print_source_path.ml`), `Ast` (type-only
-  `ast.mli`: SML core w/o exceptions + structures w/o signatures
-  (`Structure`: `Struct` body or `Alias` path; `Open`), every node
+  `ast.mli`: SML core w/o exceptions + structures + signatures
+  (`Structure`: `Struct` body or `Alias` path, `seal` = `:>` signature; `Open`;
+  `Signature`: top level only, by grammar), every node
   `{desc; span}`; `Fun` keeps its annotations; no name spells an infix identifier: `op +` =
   `Operator`, `op :: p` = `Pat_op_con`), `Lexer` (`lexer.mll`, ocamllex; quiet: answers
   `Token`/`Problem`, refusals of design 4 w/ replacement named, a
-  qualified name ending in an infix identifier among them; signature
-  words + `:>` unsupported (M6.4);
+  qualified name ending in an infix identifier among them; `include`
+  + `where` unsupported; `:`, `datatype`/`structure` specs refused (Grammar_refusal);
   `*_types.mli` hold answer types; `@` + word = annotation only if the
   word names one, else the rule gives the word back and answers append;
   `val*` one token only w/o a symbolic char after `*`, else `val` + the
@@ -345,7 +346,9 @@ each test's comment names its seed).
   the marks as an equation (`unify_marks`), so nothing about marks is
   known mid-declaration (a diagnostic printed then shows open marks
   unmarked); `Types.close_declaration` makes leftover type variables
-  `unit`, then `solve_marks` walks each equation along its final type:
+  `unit` (an ungeneralized rigid var only after the marks: it stands for
+  every type, so a clash at it, e.g. a seal's spec var, is kept), then
+  `solve_marks` walks each equation along its final type:
   per component where a side has `Components`, else open variables
   joined (union-find on `mark_state`) + written marks = sightings, only
   where the type `borrows` (type variable counts; every non-enum
@@ -366,7 +369,9 @@ each test's comment names its seed).
   `Typed_tree` (type-only: every node `{desc; ty; span}`; `program` =
   every top-level dec in build-time evaluation order, Basis first; a
   structure leaves no node, its body's decs stand in its place (alias:
-  none); a `type` or an `open` leaves none either (typing expanded or
+  none; `:>` none: Infer.seal matches the env + gives the client one binding
+  per spec, each value its own binder at the spec scheme; signatures =
+  `cx.signatures`, top level only); a `type` or an `open` leaves none either (typing expanded or
   resolved its names); `Fun` has no annotations (typing refuses them);
   infix =
   operator applied to pair; `Operation of Primitive.t` (an operator's

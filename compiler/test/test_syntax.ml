@@ -147,7 +147,8 @@ let span_text ({ start; stop; _ } : Span.t) =
 let only_val_binding (d : Ast.dec) =
   match d.desc with
   | Val { bindings = [ binding ]; tyvars = _; recursive = _ } -> binding
-  | Val _ | Fun _ | Type _ | Datatype _ | Local _ | Structure _ | Open _ ->
+  | Val _ | Fun _ | Type _ | Datatype _ | Local _ | Structure _ | Open _
+  | Signature _ ->
       Alcotest.fail "not one val binding"
 
 let check_span name expected (span : Span.t) =
@@ -175,7 +176,8 @@ let annotation_spans_test () =
        | Fun { annotations = [ first; second ]; tyvars = _; functions = _ } ->
            check_span "first annotation" "2:1-2:8" first.span;
            check_span "second annotation" "2:10-2:18" second.span
-       | Fun _ | Val _ | Type _ | Datatype _ | Local _ | Structure _ | Open _ ->
+       | Fun _ | Val _ | Type _ | Datatype _ | Local _ | Structure _ | Open _
+       | Signature _ ->
            Alcotest.fail "not a fun with two annotations");
       check_span "plain dec" "3:1-3:12" plain.span
   | _ -> Alcotest.fail "not three declarations"
@@ -294,12 +296,27 @@ let error_cases =
     ( "val v = #[1, 2]",
       "test.sml:1:9: `#[` is not SMLMicro 0.1 syntax: write `vector \
        [e1, ..., en]`" );
-    ( "signature S = sig end",
-      "test.sml:1:1: this compiler does not read signatures: declare \
-       the structure without one, as `structure S = struct ... end`" );
-    ( "structure S :> T = struct end",
-      "test.sml:1:13: this compiler does not read signatures: declare \
-       the structure without one, as `structure S = struct ... end`" );
+    ( "structure S : T = struct end",
+      "test.sml:1:13: this compiler reads only opaque ascription: write \
+       `structure S :> SIG = ...`, which binds only what the signature \
+       specifies" );
+    ( "signature S = sig datatype t = A end",
+      "test.sml:1:19: this compiler does not read a `datatype` in a \
+       signature: declare the datatype outside the structure and specify \
+       the values that use it" );
+    ( "signature S = sig structure A : T end",
+      "test.sml:1:19: this compiler does not read a `structure` in a \
+       signature: ascribe each structure its own signature where it is \
+       declared" );
+    ( "signature S = sig include T end",
+      "test.sml:1:19: this compiler does not read `include` or `where` in \
+       a signature: write each specification out in the signature" );
+    ( "structure M :> S where type t = int = struct end",
+      "test.sml:1:18: this compiler does not read `include` or `where` in \
+       a signature: write each specification out in the signature" );
+    (* A signature is declared at the top level only, as in SML. *)
+    ( "structure M = struct signature S = sig end end",
+      "test.sml:1:22: syntax error: `signature` is not expected here" );
     ( "val y = x << 2",
       "test.sml:1:11: `<<` and `>>` delimit bit syntax, which this \
        compiler does not read; shifts are named functions" );

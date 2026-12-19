@@ -1,0 +1,11 @@
+item(id: :signature_constructor_as_value, title: "A value specification met by a constructor is refused", severity: :low) {
+  needs(on: :signature_specification_forms).
+  body(text: """
+    SML matches `val A : t` with a constructor `A` of the structure, and the client then sees `A`
+    as a plain value, never a pattern. The compiler refuses the match, and the diagnostic names
+    `val make = A` in the structure as the replacement, because the environment has no entry for
+    a constructor seen as a value: the client would otherwise match on it. Building it needs
+    such an entry (a value whose evaluation applies the constructor) or a binder the matching
+    creates.
+    """).
+}

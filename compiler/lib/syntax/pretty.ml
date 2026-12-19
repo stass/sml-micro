@@ -133,6 +133,31 @@ let type_binding (binding : Ast.type_binding Ast.node) =
   let { Ast.type_params; type_name; abbreviation } = binding.desc in
   tyvars_prefix type_params ^ type_name ^ " = " ^ ty_at Any abbreviation
 
+let type_specification (spec : Ast.type_specification Ast.node) =
+  let { Ast.spec_params; spec_name; spec_definition } = spec.desc in
+  tyvars_prefix spec_params ^ spec_name
+  ^
+  match spec_definition with
+  | None -> ""
+  | Some definition -> " = " ^ ty_at Any definition
+
+let specification (spec : Ast.specification Ast.node) =
+  match spec.desc with
+  | Val_spec { value_name; value_ty } ->
+      "val " ^ value_name ^ " : " ^ ty_at Any value_ty
+  | Type_spec types ->
+      "type " ^ String.concat " and " (List.map type_specification types)
+
+let signature_expression (signature : Ast.signature_expression Ast.node) =
+  match signature.desc with
+  | Sig specs ->
+      String.concat " " ([ "sig" ] @ List.map specification specs @ [ "end" ])
+  | Signature_name name -> name
+
+let signature_binding (binding : Ast.signature_binding Ast.node) =
+  binding.desc.signature_name ^ " = "
+  ^ signature_expression binding.desc.signature_body
+
 let constructor (c : Ast.constructor_binding Ast.node) =
   match c.desc.argument with
   | None -> c.desc.constructor_name
@@ -262,6 +287,9 @@ and dec (d : Ast.dec) =
   | Structure bindings ->
       "structure "
       ^ String.concat " and " (List.map structure_binding bindings)
+  | Signature bindings ->
+      "signature "
+      ^ String.concat " and " (List.map signature_binding bindings)
   | Open paths ->
       "open "
       ^ String.concat
@@ -273,7 +301,11 @@ and dec (d : Ast.dec) =
 and path names = String.concat "." names
 
 and structure_binding (binding : Ast.structure_binding Ast.node) =
-  binding.desc.structure_name ^ " = "
+  binding.desc.structure_name
+  ^ (match binding.desc.seal with
+    | None -> ""
+    | Some signature -> " :> " ^ signature_expression signature)
+  ^ " = "
   ^
   match binding.desc.structure_body with
   | Struct decs ->

@@ -73,6 +73,8 @@ let reserved_words =
     ("open", Keyword Parser.OPEN);
     ("rec", Keyword Parser.REC);
     ("region", Keyword Parser.REGION);
+    ("sig", Keyword Parser.SIG);
+    ("signature", Keyword Parser.SIGNATURE);
     ("struct", Keyword Parser.STRUCT);
     ("structure", Keyword Parser.STRUCTURE);
     ("then", Keyword Parser.THEN);
@@ -91,10 +93,8 @@ let reserved_words =
     ("functor", Refused_word Lexer_types.Functors);
     ("sharing", Refused_word Lexer_types.Functors);
     ("eqtype", Refused_word Lexer_types.Equality_types);
-    ("signature", Unsupported_word Lexer_types.Signatures);
-    ("sig", Unsupported_word Lexer_types.Signatures);
-    ("include", Unsupported_word Lexer_types.Signatures);
-    ("where", Unsupported_word Lexer_types.Signatures) ]
+    ("include", Unsupported_word Lexer_types.Signature_extensions);
+    ("where", Unsupported_word Lexer_types.Signature_extensions) ]
 
 (* Runs of symbolic characters that are reserved, other than infix
    identifiers. *)
@@ -104,7 +104,7 @@ let reserved_symbols =
     ("=>", Keyword Parser.DARROW);
     ("->", Keyword Parser.ARROW);
     ("#", Keyword Parser.HASH);
-    (":>", Unsupported_word Lexer_types.Signatures);
+    (":>", Keyword Parser.SEAL);
     ("<<", Unsupported_word Lexer_types.Bit_syntax);
     (">>", Unsupported_word Lexer_types.Bit_syntax) ]
 
@@ -314,8 +314,8 @@ let token_kind (token : Parser.token) : token_kind =
   | EOF -> "the end of the text"
   | VAL_STAR -> quoted "val*"
   | AND | ANDALSO | AS | AT | CASE | DATATYPE | DO | ELSE | END | FN | FUN | IF
-  | IN | LET | LOCAL | OF | OP | OPEN | ORELSE | REC | REGION | STRUCT | STRUCTURE
-  | THEN | TYPE | VAL | WHILE
+  | IN | LET | LOCAL | OF | OP | OPEN | ORELSE | REC | REGION | SEAL | SIG
+  | SIGNATURE | STRUCT | STRUCTURE | THEN | TYPE | VAL | WHILE
   | WITHTYPE | COLON | BAR | ARROW | DARROW | HASH ->
       reserved_spelling token
 

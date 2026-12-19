@@ -159,6 +159,49 @@ type problem =
   | Nested_structure
       (** a [structure] declaration inside [let], or inside a [local]
           there, which may hold only core declarations *)
+  | Unbound_signature  (** a signature name not declared before *)
+  | Duplicate_signature_name
+      (** a signature name bound twice in one declaration *)
+  | Duplicate_specification
+      (** a value or type name specified twice in one signature *)
+  | Abstract_type_specification
+      (** [type t] in a signature, with no definition *)
+  | Missing_value of string
+      (** a value the signature specifies and the structure lacks *)
+  | Missing_type of string
+      (** a type the signature specifies and the structure lacks *)
+  | Specified_constructor of string
+      (** a value specification the structure meets with a
+          constructor *)
+  | Value_not_matching of {
+      name : string;
+      specified : Types.t;
+      declared : Types.t;
+    }
+      (** a value whose specified type is not an instance of the type
+          the structure declares it with: both as schemes' bodies *)
+  | Value_not_generalized of {
+      name : string;
+      specified : Types.t;
+      declared : Types.t;
+    }
+      (** a value whose declared type holds a variable the value
+          restriction kept open, which a specification with a type
+          variable of its own would make polymorphic *)
+  | Type_not_matching of {
+      name : string;
+      specified : Types.t;
+      declared : Types.t;
+    }
+      (** a type whose specified definition differs from the
+          structure's *)
+  | Type_arity_not_matching of {
+      name : string;
+      specified : int;
+      declared : int;
+    }
+      (** a type specified with another number of parameters than the
+          structure declares it with *)
   | Duplicate_constructor
       (** a constructor name bound twice in one declaration *)
   | Initial_constructor_rebound

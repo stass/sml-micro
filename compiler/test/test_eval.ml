@@ -275,6 +275,15 @@ let run_main text =
   let typed, main = with_main text in
   run_entry typed main
 
+(* Opaque ascription leaves no trace: a call through a signature, at an
+   instance of the declared scheme, runs the structure's own function. *)
+let signatures =
+  [ ( "structure S :> sig val twice : (int -> int) -> int -> int \
+       val step : int -> int end = struct fun bump x = x + 1 \
+       fun step n = bump n fun twice f x = f (f x) end \
+       fun main () = S.twice S.step 40",
+      "42" ) ]
+
 let main_case (text, expected) =
   Alcotest.test_case text `Quick (fun () ->
       Alcotest.(check string) text expected (run_main text))
@@ -1168,6 +1177,7 @@ let () =
       ("arrays at build time", List.map case arrays_at_build_time);
       ("arrays at run time", List.map main_case arrays_at_run_time);
       ("regions", List.map main_case regions);
+      ("signatures", List.map main_case signatures);
       ("captured regions", List.map captured_case captured_regions);
       ("regions at build time", List.map case regions_at_build_time);
       ("functions in data", List.map case functions_in_data);

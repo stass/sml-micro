@@ -1,0 +1,17 @@
+item(id: :signature_specification_forms, title: "Which specification forms a 0.1 signature reads", severity: :medium) {
+  tag(name: :design).
+  tag(name: :question).
+  body(text: """
+    Design 4 keeps "structures, signatures and opaque ascription" and removes functors, sharing
+    constraints and equality types, but does not say which specification forms a signature
+    holds. The compiler reads `val`, `type t = ty` and (M6.4b) `type t`, and refuses with a
+    diagnostic a `datatype` specification, a `structure` specification, `include` and `where
+    type`. SML signatures in ported code use all four; the Basis's signatures (M8.1) may want
+    `datatype` specifications (a datatype shared through `:>`, its constructors visible) and
+    `include`. Each refusal is a scope decision of design 4 (reason, user impact, diagnostic,
+    negative test), or a form to build in a named row. Also open: a value specification met by
+    a constructor of the structure, which SML accepts (the client then sees a plain value) and
+    the compiler refuses, naming `val make = C` as the replacement
+    (signature_constructor_as_value).
+    """).
+}

@@ -92,6 +92,33 @@ type problem =
   | Qualified_variable
   | Duplicate_structure_name
   | Nested_structure
+  | Unbound_signature
+  | Duplicate_signature_name
+  | Duplicate_specification
+  | Abstract_type_specification
+  | Missing_value of string
+  | Missing_type of string
+  | Specified_constructor of string
+  | Value_not_matching of {
+      name : string;
+      specified : Types.t;
+      declared : Types.t;
+    }
+  | Value_not_generalized of {
+      name : string;
+      specified : Types.t;
+      declared : Types.t;
+    }
+  | Type_not_matching of {
+      name : string;
+      specified : Types.t;
+      declared : Types.t;
+    }
+  | Type_arity_not_matching of {
+      name : string;
+      specified : int;
+      declared : int;
+    }
   | Duplicate_constructor
   | Initial_constructor_rebound
   | Not_regular of {
@@ -566,6 +593,58 @@ let problem_text ~here = function
   | Nested_structure ->
       "a structure is declared only among the declarations of a program or \
        of a structure, or in a `local` among them, not inside `let`"
+  | Unbound_signature -> "this signature name is not bound"
+  | Duplicate_signature_name ->
+      "this signature name is bound twice in one declaration"
+  | Duplicate_specification ->
+      "this name is specified twice in one signature"
+  | Abstract_type_specification ->
+      "this compiler does not read a type specification without a \
+       definition: specify the type with its definition, as in `type t = \
+       int`"
+  | Missing_value name ->
+      Printf.sprintf
+        "the structure declares no value `%s`, which its signature \
+         specifies"
+        name
+  | Missing_type name ->
+      Printf.sprintf
+        "the structure declares no type `%s`, which its signature \
+         specifies"
+        name
+  | Specified_constructor name ->
+      Printf.sprintf
+        "`%s` is a constructor of the structure, and this compiler \
+         matches a value specification only with a value: bind one to \
+         it in the structure, as in `val make = %s`, and specify that"
+        name name
+  | Value_not_matching { name; specified; declared } ->
+      let specified, declared = two_types specified declared in
+      Printf.sprintf
+        "the structure declares `%s` with type %s, and its signature \
+         specifies %s, which is not an instance of it"
+        name declared specified
+  | Type_not_matching { name; specified; declared } ->
+      let specified, declared = two_types specified declared in
+      Printf.sprintf
+        "the structure declares the type `%s` as %s, and its signature \
+         specifies %s"
+        name declared specified
+  | Type_arity_not_matching { name; specified; declared } ->
+      Printf.sprintf
+        "the structure declares the type `%s` with %d type %s, and its \
+         signature specifies %d"
+        name declared
+        (if declared = 1 then "parameter" else "parameters")
+        specified
+  | Value_not_generalized { name; specified; declared } ->
+      let specified, declared = two_types specified declared in
+      Printf.sprintf
+        "the structure declares `%s` with type %s, which the value \
+         restriction keeps at one type, and its signature specifies %s, \
+         which is polymorphic: specify the one type the program uses \
+         `%s` at"
+        name declared specified name
   | Duplicate_constructor ->
       "this constructor name is bound twice in one declaration"
   | Initial_constructor_rebound ->

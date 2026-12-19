@@ -237,11 +237,22 @@ let refused_form_text : Grammar_refusal.t -> string = function
        parentheses, and another `=` follows it: parenthesize a guard that \
        compares with `=`, as in `fun f x if (x = 0) = ...`, or a body that \
        does"
+  | Transparent_ascription ->
+      "this compiler reads only opaque ascription: write \
+       `structure S :> SIG = ...`, which binds only what the signature \
+       specifies"
+  | Datatype_specification ->
+      "this compiler does not read a `datatype` in a signature: declare \
+       the datatype outside the structure and specify the values that \
+       use it"
+  | Structure_specification ->
+      "this compiler does not read a `structure` in a signature: ascribe \
+       each structure its own signature where it is declared"
 
 let unsupported_text : Lexer.unsupported -> string = function
-  | Signatures ->
-      "this compiler does not read signatures: declare the structure \
-       without one, as `structure S = struct ... end`"
+  | Signature_extensions ->
+      "this compiler does not read `include` or `where` in a signature: \
+       write each specification out in the signature"
   | Bit_syntax ->
       "`<<` and `>>` delimit bit syntax, which this compiler does not read; \
        shifts are named functions"

@@ -1101,6 +1101,10 @@ let mark_error_cases =
       "test.sml:1:42: two function types differ in a `local` mark: one has local string where the other has string, and marks must be equal wherever a type can hold a reference: write the same marks on both" );
     ( "fun h (f : 'a -> int) (k : local 'a -> int) = [f, k]",
       "test.sml:1:51: two function types differ in a `local` mark: one has 'a where the other has local 'a, and marks must be equal wherever a type can hold a reference: write the same marks on both" );
+    (* A type variable stands for every type, so a clash at it counts
+       whether or not the value restriction generalized it. *)
+    ( "val _ = (fn (f : local 'a -> unit) => ()) ((fn x => ()) : 'a -> unit)",
+      "test.sml:1:45: two function types differ in a `local` mark: one has local 'a where the other has 'a, and marks must be equal wherever a type can hold a reference: write the same marks on both" );
     ( "fun app f = f \"a\" fun len (s : local string) = 0 val r = app len",
       "test.sml:1:62: two function types differ in a `local` mark: one has string where the other has local string, and marks must be equal wherever a type can hold a reference: write the same marks on both" );
     ("val x : local string = \"a\"", "test.sml:1:9: `local` stands only on a function type's parameter or result, or on a tuple or record component of one: for a type argument or a constructor field, mark the function's parameter instead, as in `local (string list)`; for an abbreviation, write `type t = string` and mark the function type, `local t`; for a value annotation, drop the mark, since a value's origin is inferred");
@@ -1862,6 +1866,179 @@ let basis_scope () =
         [ "'a option -> bool"; "bool"; "int"; "int" ]
         (List.concat_map binder_types typed)
 
+(* Signatures and opaque ascription (the Definition's signature matching
+   and opaque ascription): the binders' types, structure bodies in
+   place; a client sees each value at its specified type. *)
+let signature_cases =
+  [ ( "signature S = sig val f : int -> int end \
+       structure M :> S = struct fun f x = x + 1 end val y = M.f 2",
+      [ "int -> int"; "int" ] );
+    (* A specification may be an instance of the declared scheme, and
+       the client sees only the instance. *)
+    ( "structure M :> sig val id : int -> int end = struct fun id x = x end \
+       val y = M.id 3",
+      [ "'a -> 'a"; "int" ] );
+    ( "structure M :> sig val pair : 'a -> 'a * 'a end = \
+       struct fun pair x = (x, x) end val p = M.pair true",
+      [ "'a -> 'a * 'a"; "bool * bool" ] );
+    (* A name the signature does not specify is hidden. *)
+    ( "structure M :> sig val a : int end = struct val a = 1 val b = 2 end \
+       val b = true val c = (M.a, b)",
+      [ "int"; "int"; "bool"; "int * bool" ] );
+    (* A manifest type, which later specifications see. *)
+    ( "structure M :> sig type t = int val x : t end = \
+       struct type t = int val x = 4 end val y : M.t = M.x + 1",
+      [ "int"; "int" ] );
+    ( "structure M :> sig type 'a pair = 'a * 'a val dup : 'a -> 'a pair \
+       end = struct type 'a pair = 'a * 'a fun dup x = (x, x) end \
+       val d : int M.pair = M.dup 1",
+      [ "'a -> 'a * 'a"; "int * int" ] );
+    (* A named signature means what it meant where it was declared. *)
+    ( "type t = int signature S = sig val x : t end type t = bool \
+       structure M :> S = struct val x = 1 end val y = M.x + 1",
+      [ "int"; "int" ] );
+    (* An alias may be ascribed, and the original stays whole. *)
+    ( "structure A = struct val x = 1 val y = 2 end \
+       structure B :> sig val x : int end = A val z = B.x + A.y",
+      [ "int"; "int"; "int" ] );
+    (* Inside a [local], a specification fixes a type the declaration
+       leaves open until the [local] closes. *)
+    ( "local structure H :> sig val dbl : u32 -> u32 end = \
+       struct fun dbl x = x + x end in val m = H.dbl 0w1 end",
+      [ "u32 -> u32"; "u32" ] );
+    (* [signature ... and ...]: the bodies do not see each other. *)
+    ( "signature A = sig val x : int end and B = sig val y : bool end \
+       structure M :> B = struct val y = true end val z = M.y",
+      [ "bool"; "bool" ] );
+    (* A value the structure brings in with [open] is declared. *)
+    ( "structure A = struct val x = 1 end \
+       structure M :> sig val x : int end = struct open A end val y = M.x",
+      [ "int"; "int" ] );
+    (* Marks at a seal: equal marks match, and a mark on data has no
+       effect. *)
+    ( "structure M :> sig val f : local int list -> int end = \
+       struct val f : local int list -> int = fn _ => 0 end",
+      [ "local int list -> int" ] );
+    ( "structure M :> sig val f : local int -> int end = \
+       struct fun f (x : int) = x end",
+      [ "int -> int" ] );
+    ( "structure M :> sig val id : local 'a -> 'a end = \
+       struct val id : local 'a -> 'a = fn x => x end",
+      [ "local 'a -> 'a" ] ) ]
+
+let signature_error_cases =
+  [ ( "structure M :> S = struct end",
+      "test.sml:1:16: this signature name is not bound" );
+    ( "structure M :> sig val x : int end = struct end",
+      "test.sml:1:24: the structure declares no value `x`, which its \
+       signature specifies" );
+    ( "structure M :> sig type t = int end = struct end",
+      "test.sml:1:25: the structure declares no type `t`, which its \
+       signature specifies" );
+    ( "structure M :> sig val a : int end = struct val a = 1 val b = 2 end \
+       val c = M.b",
+      "test.sml:1:77: this name is not bound" );
+    (* The specification must be an instance of the declared scheme, not
+       more general. *)
+    ( "structure M :> sig val id : 'a -> 'a end = \
+       struct fun id (x : int) = x end",
+      "test.sml:1:24: the structure declares `id` with type int -> int, and \
+       its signature specifies 'a -> 'a, which is not an instance of it" );
+    ( "structure M :> sig val x : bool end = struct val x = 1 end",
+      "test.sml:1:24: the structure declares `x` with type int, and its \
+       signature specifies bool, which is not an instance of it" );
+    (* A monomorphic variable a [local] leaves open cannot be every type. *)
+    ( "local structure M :> sig val r : 'a list ref end = \
+       struct val r = ref [] end in end",
+      "test.sml:1:30: the structure declares `r` with type 'b list ref, \
+       which the value restriction keeps at one type, and its signature \
+       specifies 'a list ref, which is polymorphic: specify the one type \
+       the program uses `r` at" );
+    ( "structure M :> sig type t = int end = struct type 'a t = 'a list end",
+      "test.sml:1:25: the structure declares the type `t` with 1 type \
+       parameter, and its signature specifies 0" );
+    ( "structure M :> sig type t = int end = struct type t = bool end",
+      "test.sml:1:25: the structure declares the type `t` as bool, and its \
+       signature specifies int" );
+    ( "structure M :> sig type 'a t = 'a list end = struct type t = int end",
+      "test.sml:1:25: the structure declares the type `t` with 0 type \
+       parameters, and its signature specifies 1" );
+    ( "datatype t = A structure M :> sig val A : t end = \
+       struct datatype u = A end",
+      "test.sml:1:39: `A` is a constructor of the structure, and this \
+       compiler matches a value specification only with a value: bind one \
+       to it in the structure, as in `val make = A`, and specify that" );
+    ( "structure M :> sig val x : int val x : int end = struct val x = 1 end",
+      "test.sml:1:36: this name is specified twice in one signature" );
+    ( "signature S = sig end and S = sig end",
+      "test.sml:1:27: this signature name is bound twice in one declaration" );
+    ( "structure M :> sig type t end = struct type t = int end",
+      "test.sml:1:25: this compiler does not read a type specification \
+       without a definition: specify the type with its definition, as in \
+       `type t = int`" );
+    (* A specification's type variables are its own: a type name in a
+       specification must be bound where the signature is written. *)
+    ( "signature S = sig val x : t end",
+      "test.sml:1:27: this type name is not bound" );
+    ( "structure M :> sig type u = t end = struct type t = int end",
+      "test.sml:1:29: this type name is not bound" );
+    (* The bindings of one type specification do not see each other. *)
+    ( "structure M :> sig type t = int and u = t end = \
+       struct type t = int type u = int end",
+      "test.sml:1:41: this type name is not bound" );
+    (* The rules on regions hold for the instance matching takes. *)
+    ( "structure M :> sig val f : region -> int end = struct fun f _ = 1 end",
+      "test.sml:1:24: a type variable is instantiated here with \
+       region, which holds `region`: a polymorphic function or \
+       datatype does not take a region; write a function that takes \
+       the region as a parameter of its own" );
+    (* Marks at a seal must be equal where a type can hold a reference,
+       a specification's type variable included, in both directions. *)
+    ( "structure M :> sig val f : local int list -> int end = \
+       struct fun f (l : int list) = 0 end",
+      "test.sml:1:24: two function types differ in a `local` mark: one \
+       has local int list where the other has int list, and marks must be \
+       equal wherever a type can hold a reference: write the same marks \
+       on both" );
+    ( "structure M :> sig val id : local 'a -> 'a end = \
+       struct fun id x = x end",
+      "test.sml:1:24: two function types differ in a `local` mark: one \
+       has local 'a where the other has 'a, and marks must be \
+       equal wherever a type can hold a reference: write the same marks \
+       on both" );
+    ( "structure M :> sig val id : 'a -> 'a end = \
+       struct val id : local 'a -> 'a = fn x => x end",
+      "test.sml:1:24: two function types differ in a `local` mark: one \
+       has 'a where the other has local 'a, and marks must be \
+       equal wherever a type can hold a reference: write the same marks \
+       on both" );
+    (* The diagnostic names a specification's variables as written. *)
+    ( "structure M :> sig val f : 'b -> local 'c -> 'c end = \
+       struct fun f _ x = x end",
+      "test.sml:1:24: two function types differ in a `local` mark: one \
+       has local 'c where the other has 'c, and marks must be \
+       equal wherever a type can hold a reference: write the same marks \
+       on both" );
+    ( "structure M :> sig val f : local ('a * int) -> int end = \
+       struct fun f (p : 'a * int) = 0 end",
+      "test.sml:1:24: two function types differ in a `local` mark: one \
+       has local 'a where the other has 'a, and marks must be \
+       equal wherever a type can hold a reference: write the same marks \
+       on both" );
+    ( "structure M :> sig type 'a t = local 'a -> unit end = \
+       struct type 'a t = 'a -> unit end",
+      "test.sml:1:25: two function types differ in a `local` mark: one \
+       has local 'a where the other has 'a, and marks must be \
+       equal wherever a type can hold a reference: write the same marks \
+       on both" );
+    ( "local structure M :> sig val id : local 'a -> 'a end = \
+       struct val id : 'a -> 'a = fn x => x end in end",
+      "test.sml:1:30: two function types differ in a `local` mark: one \
+       has local 'a where the other has 'a, and marks must be \
+       equal wherever a type can hold a reference: write the same marks \
+       on both" ) ]
+
+
 let () =
   Alcotest.run
     "typing"
@@ -1875,6 +2052,9 @@ let () =
             Alcotest.test_case "basis scope" `Quick basis_scope;
             Alcotest.test_case "open bound" `Quick open_bound;
             Alcotest.test_case "alias paths" `Quick alias_paths ] );
+      ( "signatures",
+        List.map type_test signature_cases
+        @ List.map error_test signature_error_cases );
       ("errors", List.map error_test error_cases);
       ( "regions",
         List.map type_test region_cases

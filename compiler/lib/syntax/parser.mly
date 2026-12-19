@@ -155,7 +155,8 @@ and scoped_val_star span (star : Ast.val_binding Ast.node) after body =
 %token STAR EQUALS CONS
 %token AND ANDALSO AS CASE DATATYPE DO ELSE END FN FUN IF IN LET LOCAL OF
 %token AT REGION
-%token OP OPEN ORELSE REC STRUCT STRUCTURE THEN TYPE VAL VAL_STAR WHILE
+%token OP OPEN ORELSE REC SEAL SIG SIGNATURE STRUCT STRUCTURE THEN TYPE VAL
+%token VAL_STAR WHILE
 %token WITHTYPE
 %token LPAREN RPAREN LBRACKET RBRACKET LBRACE RBRACE
 %token COMMA COLON SEMICOLON DOTS UNDERSCORE BAR ARROW DARROW HASH
@@ -195,6 +196,7 @@ top_decs:
 top_decs_after_dec:
   | (* none *) { [] }
   | d = dec ds = top_decs_after_dec { d :: ds }
+  | d = signature_dec ds = top_decs_after_dec { d :: ds }
   | misplaced_val_star ds = top_decs_after_dec { ds }
   | SEMICOLON ds = top_decs { ds }
 
@@ -496,8 +498,49 @@ dec:
       { node $loc (Ast.Open paths) }
 
 structure_binding:
-  | structure_name = ALNUM EQUALS body = structure_expression
-      { node $loc { Ast.structure_name; structure_body = body } }
+  | structure_name = ALNUM seal = option(preceded(SEAL, signature_expression))
+    EQUALS body = structure_expression
+      { node $loc { Ast.structure_name; seal; structure_body = body } }
+  | ALNUM COLON { refuse $loc($2) Grammar_refusal.Transparent_ascription }
+
+(* Signatures.  A signature is declared only at the top level, as in
+   SML, so the grammar reads one only among a program's declarations. *)
+signature_dec:
+  | SIGNATURE bindings = separated_nonempty_list(AND, signature_binding)
+      { node $loc (Ast.Signature bindings) }
+
+signature_binding:
+  | signature_name = ALNUM EQUALS body = signature_expression
+      { node $loc { Ast.signature_name; signature_body = body } }
+
+signature_expression:
+  | SIG specs = specifications END { node $loc (Ast.Sig specs) }
+  | name = ALNUM { node $loc (Ast.Signature_name name) }
+
+specifications:
+  | (* none *) { [] }
+  | s = specification ss = specifications { s @ ss }
+  | SEMICOLON ss = specifications { ss }
+
+(* [val x : t and y : u] is two value specifications; a [type] group
+   stays one, since its bindings do not see each other. *)
+specification:
+  | VAL values = separated_nonempty_list(AND, value_specification)
+      { values }
+  | TYPE types = separated_nonempty_list(AND, type_specification)
+      { [ node $loc (Ast.Type_spec types) ] }
+  | DATATYPE { refuse $loc Grammar_refusal.Datatype_specification }
+  | STRUCTURE { refuse $loc Grammar_refusal.Structure_specification }
+
+value_specification:
+  | value_name = ALNUM COLON value_ty = ty
+      { node $loc (Ast.Val_spec { value_name; value_ty }) }
+
+type_specification:
+  | spec_params = tyvars spec_name = ALNUM
+    spec_definition = option(preceded(EQUALS, ty))
+      { node ($symbolstartpos, $endpos)
+          { Ast.spec_params; spec_name; spec_definition } }
 
 structure_expression:
   | STRUCT decs = decs END { Ast.Struct decs }

@@ -3,9 +3,6 @@ item(id: :structures_review_leftovers, title: "Findings of the M3.5 structures r
     (1) `open` charges its structure's size to the program's work bound (`Types.charge`), so a
     program that opens a large structure many times stops with the work-bound diagnostic, whose
     text ends "a type grows too large": true of the unification walks it was written for, not
-    of `open`. The diagnostic should name what took the work. (2) A signature ascription,
-    `structure S : T = ...`, is a plain syntax error at `:`, where `:>` and the signature
-    words say that this compiler does not read signatures; a refusal naming the same
-    replacement would read better, until signatures land (M6.4).
+    of `open`. The diagnostic should name what took the work.
     """).
 }

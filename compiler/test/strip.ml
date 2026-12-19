@@ -116,13 +116,43 @@ and dec (d : Ast.dec) : Ast.dec =
               (fun (b : Ast.structure_binding Ast.node) ->
                 node
                   { b.desc with
+                    seal = Option.map signature b.desc.seal;
                     structure_body =
                       (match b.desc.structure_body with
                        | Struct decs -> Struct (List.map dec decs)
                        | Alias _ as alias -> alias) })
               bindings)
      | Open paths -> Open (List.map (fun (p : _ Ast.node) -> node p.desc) paths)
+     | Signature bindings ->
+         Signature
+           (List.map
+              (fun (b : Ast.signature_binding Ast.node) ->
+                node
+                  { b.desc with signature_body = signature b.desc.signature_body })
+              bindings)
       : Ast.dec_desc)
+
+and signature (s : Ast.signature_expression Ast.node) =
+  node
+    (match s.desc with
+     | Sig specs -> Sig (List.map specification specs)
+     | Signature_name _ as name -> name
+      : Ast.signature_expression)
+
+and specification (s : Ast.specification Ast.node) =
+  node
+    (match s.desc with
+     | Val_spec { value_name; value_ty } ->
+         Val_spec { value_name; value_ty = ty value_ty }
+     | Type_spec types ->
+         Type_spec
+           (List.map
+              (fun (t : Ast.type_specification Ast.node) ->
+                node
+                  { t.desc with
+                    spec_definition = Option.map ty t.desc.spec_definition })
+              types)
+      : Ast.specification)
 
 and val_binding ({ pattern; definition } : Ast.val_binding) : Ast.val_binding
     =

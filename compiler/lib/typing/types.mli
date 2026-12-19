@@ -425,7 +425,9 @@ val settle_pending : cx -> settling
     becomes [unit], and the [=] that fixed a type is
     forgotten, so a later declaration's mismatch does not name it.  Then
     the marks the declaration's unifications met are solved, with every
-    type known, so the order of those unifications decides no verdict:
+    type known, so the order of those unifications decides no verdict;
+    a rigid variable stands for every type, so it becomes [unit] only
+    after, and a mark at it is a mark at a variable:
     each open mark takes the mark it met, unmarked if none.  The result is
     the first mark clash of the declaration at a position that can hold a
     reference: a variable or a type that can reach one, every datatype
