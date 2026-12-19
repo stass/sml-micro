@@ -1,24 +1,31 @@
-item(id: :function_values_in_top_level_values, title: "A function value with an empty environment inside a top-level value is refused", severity: :medium) {
+item(id: :function_values_in_top_level_values, title: "Two kinds of function value with an empty environment inside a top-level value are still refused", severity: :medium) {
   body(text: """
-    Lowering refuses, with "a top-level value holding a function value is not compiled yet"
-    (Lower reason Function_constant), every evaluator function value it meets in a top-level
-    value: a `fn` that captured a binder of its definition's `let`
-    (`val h = let val t = ... in fn i => ... end`), a partial application
-    (`val p = (add 1, 1)`), and any function in a tuple, list or vector constant
-    (`val fs = [fn (x : int) => x + 1]`, `val makers = [Vector.fromList]`). Negative tests:
-    compiler/test/test_lower.ml, top_level_function_value_refused and the `(add 1, 1)` case.
-    A closure that captures nothing is already a constant object (Core_ir contents Closure, a
-    header alone), and the constant section admits closure shapes by its existing rules. What
-    is missing is the code: no function instance exists for a function reached only through
-    an evaluator value. Mono instantiates the functions the lowered tree uses, and a top-level
-    value's definition is never lowered, so the `fn` of a value, or the code of the missing
-    argument of a partial application at the value's type, has no instance, no Core_name.func
-    and no capture order. Doing it takes Mono walking the function values of every used
-    top-level value against the type of their position (leaves alone cannot be split back among type variables) and
-    lowering each `fn`'s rules as closure code outside any enclosing instance. Only function
-    values with an empty environment are in scope: plan row M5.4c3c. A function value that
-    captured values of an enclosing function, a partial application among them, stays
-    refused in 0.1 by the owner's decision recorded in design 20 ("Top-level closures"),
-    revisited when ported code needs it. Unblocks builder_in_aggregate_constant_untested.
+    Design 8 ("From value to constant") writes a function value with an empty environment
+    (section 5) back as that function at the type of its position. What compiles: a top-level
+    `fun`, a constructor, a primitive, and a `fn` written in a top-level `val`'s definition that
+    reads no binder but top-level ones, which Write_back lifts into a top-level `fun` of its own
+    before the evaluator runs (Write_back.function_use). Mono walks each used top-level value at
+    the type of the use, keyed on the type with each variable's leaves (Mono.Constant_key), and
+    hands lowering each function value closed: the instance a known function's use calls, or
+    the constructor or primitive use with the place whose type variables it names
+    (Mono.function_constant). Lowering writes one constant closure per instance of the code,
+    and a construction or vector holding function values once per walked type
+    (Mono.constant, Lower.held_constant), so two uses that split a polymorphic function's type
+    differently among its type variables hold two instances (differential programs "a list of
+    one polymorphic fn used at two splits of the same layout", "a tuple of one polymorphic fun
+    used at two splits of the same layout", "a constant of functions used by two polymorphic
+    local values").
+
+    Still refused, though their environment is empty: (1) a local `fun` that reads only itself
+    and top-level values, `val f = let fun loop (i : int) = if i = 0 then 0 else loop (i - 1)
+    in loop end` (the evaluator's value is a Recursive function of no top-level group);
+    (2) a `fn` that a top-level function's body made at build time, `fun mk () = fn (x : int)
+    => x + 1` with `val g = [mk ()]` (a Closure value whose code is inside mk). Both get the
+    Function_constant diagnostic, which names them. Compiling (1) takes lifting a local `fun`
+    group that reads no outer binder the way Write_back lifts a `fn`; compiling (2) takes
+    giving the inner `fn` of a top-level function an instance of its own reachable from the
+    evaluator's closure value, without changing how the function itself is lowered. A function
+    value that captured values of an enclosing function, a partial application among them,
+    stays refused in 0.1 by the owner's decision recorded in design 20 ("Top-level closures").
     """).
 }

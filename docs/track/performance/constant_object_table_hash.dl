@@ -16,5 +16,11 @@ item(id: :constant_object_table_hash, title: "Lowering's table of constant objec
     hashes every vector of one length identically, so a table of many independent equal-length
     vectors degenerates into a linear search per insertion; a better key for sharing is needed,
     as the idea above says.
+
+    Mono.Constant_table (the walk of the uses of top-level values, keyed
+    by a value and the type it is used at) hashes by Hashtbl.hash of the value too and holds
+    every atom the walk meets, data included, so it has the same exposure: a list of 60,000
+    equal cells used once is about 1.8e9 identity comparisons (estimated by review). One
+    stamp per evaluator value would serve both tables.
     """).
 }

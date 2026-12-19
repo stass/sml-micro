@@ -95,14 +95,16 @@ let call_limits mono program =
   | Error failure -> Alcotest.fail failure.what
   | Ok checked -> Call_limits.check (Mono.layout mono) checked
 
-(* The refusal of lowering, or of the verdict on the limits of a call that
-   follows it, as its message and span. *)
+(* The refusal of a walk of monomorphization, of lowering, or of the
+   verdict on the limits of a call that follows it, as its message and
+   span. *)
 let refusal ?basis ~call text =
   let closed = checked_exn ?basis (with_main call text) in
   let written = written_back closed in
   let names = Core_name.supply () in
   match Mono.program names written [ { qualifiers = []; name = "main" } ] with
-  | Error error -> Alcotest.fail (Mono.describe_error error)
+  | Error (Walk walk as error) -> (Mono.describe_error error, walk.span)
+  | Error (Entry _ as error) -> Alcotest.fail (Mono.describe_error error)
   | Ok mono -> (
       match Lower.program
           (Combinator_expansion.of_checked Expand closed)
@@ -771,6 +773,17 @@ let function_values () =
     (List.rev_map fst !seen)
     (List.rev_map snd !seen)
 
+(* Lowering's refusal of a function value in a top-level value that has
+   no constant form in 0.1. *)
+let keeps_values =
+  "this top-level value holds a function that 0.1 cannot write as a \
+   constant: a partial application, a fun declared inside a let or a \
+   function, a fn that reads a binder of a let or of a function around it, \
+   or a fn that a function's body made; a function in a top-level value \
+   compiles only as a top-level fun, a constructor, a primitive or a fn \
+   that reads no binder but top-level ones, so write a top-level fun \
+   instead"
+
 let hidden_value () =
   (* A value of a [local]'s hidden part is a constant as a visible one
      is. *)
@@ -786,8 +799,7 @@ let hidden_value () =
     ];
   check_refusal ~call:"f 1"
     "fun add x y = x + y\nval p = (add 1, 1)\nfun f (y : int) = #2 p + y\n"
-    ~line:3 ~column:22
-    "a top-level value holding a function value is not compiled yet"
+    ~line:3 ~column:22 keeps_values
 
 (* The element bound (design 8, "Lowering"; design 9, "Elements wider
    than the bound").  No operation on an object compiles yet, so each
@@ -959,7 +971,8 @@ let constant_too_large () =
   (* A table makes a constant a cell: one table of 40,000 cells fits, and
      its second use references the same object; a second table of as many
      cells passes the bound, which covers all uses together, so a short
-     source cannot multiply one large value by its uses. *)
+     source cannot multiply one large value by its uses.  The walk of the
+     uses refuses it, before lowering writes any. *)
   let table name =
     Printf.sprintf "val %s = Vector.tabulate (40000, fn i => i)\n" name
   in
@@ -969,7 +982,9 @@ let constant_too_large () =
   check_refusal ~basis:true ~call:"f 1"
     (table "a" ^ table "b"
     ^ "fun f (x : int) = Vector.sub (a, x) + Vector.sub (b, x)\n")
-    ~line:3 ~column:51 refused_text
+    ~line:3 ~column:51
+    (refused_text
+    ^ "; instantiation path: main.0 -> f.1 (used at test.sml:4:15)")
 
 (* A float conversion is one conversion; a float's [~] and [abs] are
    its pattern's sign bit flipped or cleared by one integer operation
@@ -1723,17 +1738,65 @@ let top_level_fn_called_directly () =
   in
   Alcotest.(check (list string)) "direct calls in main" [ "f.1"; "f.1" ] callees
 
-(* A function value a top-level value computed other than as a [fn] the
-   value is, or an alias of one, a constructor or a primitive, has no
-   constant form yet and stays refused: a [fn] that captured a binder of
-   its definition, a function in a list. *)
+(* A function value that keeps values of the code that made it has no
+   constant form and stays refused in 0.1, with a diagnostic that names
+   the rule and proposes a top-level fun: a [fn] that captured a binder
+   of its definition's [let], alone or in a list, and a partial
+   application in a tuple.  It fails when such a function is lifted out
+   of its definition, which would lose the value it read.  A local [fun]
+   that reads only itself, and a [fn] a top-level function's body made,
+   keep nothing yet are refused with the same diagnostic, which names
+   them. *)
 let top_level_function_value_refused () =
   check_refusal ~basis:true ~call:"h 2"
     "val h = let val t = Vector.fromList [1, 2, 3] in fn i => Vector.sub (t, i) end\n"
-    ~line:2 ~column:15 "a top-level value holding a function value is not compiled yet";
+    ~line:2 ~column:15 keeps_values;
   check_refusal ~basis:true ~call:"List.length fs"
-    "val fs = [fn (x : int) => x + 1]\n" ~line:2 ~column:27
-    "a top-level value holding a function value is not compiled yet"
+    "val fs = let val t = 3 in [fn (x : int) => x + t] end\n" ~line:2
+    ~column:27 keeps_values;
+  check_refusal ~call:"f 1"
+    "fun add x y = x + y\nval p = (add 1, 1)\nfun f (y : int) = #2 p + y\n"
+    ~line:3 ~column:22 keeps_values;
+  check_refusal ~call:"f 1"
+    "val g = let fun loop (i : int) = if i = 0 then 0 else loop (i - 1) \
+     in loop end\nfun f (y : int) = g y\n"
+    ~line:2 ~column:19 keeps_values;
+  check_refusal ~basis:true ~call:"f 1"
+    "fun mk () = fn (x : int) => x + 1\nval g = [mk ()]\n\
+     fun f (y : int) = hd g y\n"
+    ~line:3 ~column:22 keeps_values
+
+(* Function values with an empty environment in top-level values: a [fn]
+   in a list, a [fn] beside a top-level [fun] and a constructor in a
+   tuple, each the one constant closure of its code, so no function of the
+   program builds a closure at run time (a counting test).  It fails when
+   a [fn] of a value's definition is not lifted out (the use is refused)
+   or when its closure is built where the value is used. *)
+let function_values_in_constants () =
+  let program =
+    lowered_exn ~basis:true ~call:"(List.length fs, #1 ops 2 + #2 ops 3)"
+      "fun double (x : int) = x * 2\n\
+       val fs = [fn (x : int) => x + 1, fn (x : int) => x * 3]\n\
+       val ops = (fn (x : int) => x - 1, double, SOME)\n"
+  in
+  List.iter
+    (fun (func : Core_ir.func) ->
+      Alcotest.(check int)
+        (Core_name.func_text func.name ^ " closures built")
+        0
+        (List.length
+           (List.filter
+              (fun (binding : Core_ir.binding) ->
+                match binding.computation with
+                | Fn _ -> true
+                | Operation _ | Integer_operation _ | Convert _ | Fault _
+                | Construct _ | Call _ | Call_value _ | Call_with_environment _
+                | New_ref _ | Read_ref _ | Write_ref _ | New_array _
+                | New_zeroed_array _ | Freeze _ | Read_element _
+                | Write_element _ | Length _ | Match _ | Decide _ ->
+                    false)
+              (Core_tree.bindings func.body))))
+    program.functions
 
 (* An app's own [vectorFromList] is ordinary code: its application calls
    the app's function, and [Vector.fromList] beside it calls the body's
@@ -2375,6 +2438,8 @@ let () =
             top_level_fn_called_directly;
           Alcotest.test_case "top-level function value refused" `Quick
             top_level_function_value_refused;
+          Alcotest.test_case "function values in constants" `Quick
+            function_values_in_constants;
           Alcotest.test_case "builder written as the primitive" `Quick
             builder_written_as_primitive;
           Alcotest.test_case "builder in a top-level value" `Quick

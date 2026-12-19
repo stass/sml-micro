@@ -1,0 +1,16 @@
+item(id: :two_constant_node_budgets, title: "Mono's walk and Lower each count the constant nodes of top-level values against one bound", severity: :low) {
+  body(text: """
+    Mono's walk of the uses of top-level values charges each atom it walks, once at each type
+    a value is used at and once more for each reference, against Mono.max_constant_nodes, and
+    refuses past it (Too_many_constants); Lower then charges the constants it writes against
+    the same figure (Lower.max_constant_nodes, Constant_too_large). Mono's walk is keyed
+    finer (per type with each variable's leaves, not per layout), so it reaches the bound
+    first on every program test_lower's constant_too_large case and the differential suite
+    have; Lower's count can exceed Mono's only where it rewrites a construction placed in
+    slots at each reference, a bounded factor. Two counts of one bound are one concept too
+    many: drop Lower's, after a counting case shows that Mono's bound also bounds what Lower
+    writes (or state the factor), and update lowering_value_constants_stopgap and the howto
+    entry. Found while fixing M5.4c3c's review findings.
+    """).
+  tag(name: :simplify).
+}

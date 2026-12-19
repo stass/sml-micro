@@ -1525,6 +1525,80 @@ let function_value_programs : (string * Program_gen.ty * string) list =
       {|val inc = fn (x : int) => x + 1
 fun app (f : int -> int, x : int) = f x
 fun main () = (app (inc, 1) + inc 5, app (fn (y : int) => y * 4, 3))|} );
+    ( "functions in a tuple constant, taken out and called",
+      tuple 2 int,
+      {|fun double (x : int) = x * 2
+val ops = (fn (x : int) => x + 1, double, SOME)
+fun main () =
+  let val (inc, dbl, some) = ops
+  in (inc 4 + dbl 5, case some 3 of SOME v => v | NONE => 0) end|} );
+    ( "functions in a list constant",
+      int,
+      {|val fs = [fn (x : int) => x + 1, fn (x : int) => x * 3, fn (x : int) => x - 7]
+fun sum (f :: rest) = f 10 + sum rest
+  | sum [] = 0
+fun main () = sum fs|} );
+    ( "functions in a vector constant",
+      tuple 2 int,
+      {|val table = Vector.fromList [fn (x : int) => x + 1, fn (x : int) => x * x]
+fun main () = (Vector.sub (table, 0) 5, Vector.sub (table, 1) 5)|} );
+    ( "functions in constructor constants, a constructor among them",
+      tuple 2 int,
+      {|datatype shape = Scaled of (int -> int) * int | Plain of int
+val s = Scaled (fn (x : int) => x * 10, 4)
+val makers = [SOME, fn (_ : int) => NONE]
+fun apply (Scaled (f, n)) = f n
+  | apply (Plain n) = n
+fun pick (m :: _) = (case m 7 of SOME v => v | NONE => 0)
+  | pick [] = 0
+fun main () = (apply s, pick makers)|} );
+    ( "a polymorphic value of functions used at two types",
+      tuple 2 int,
+      {|fun pair x = (x, x)
+val ids = (fn x => x, pair)
+val idl = [fn x => x]
+fun first y = case idl of f :: _ => f y | [] => y
+fun main () =
+  let val (a, b) = #2 ids 4
+  in (#1 ids 3 + a + b + first 5, if #1 ids true andalso first true then 1 else 0) end|} );
+    ( "a builder primitive held in a list",
+      int,
+      {|val makers = [Vector.fromList]
+fun main () =
+  case makers of
+    m :: _ => Vector.length (m [4, 5, 6]) + Vector.sub (m [7], 0)
+  | [] => 0|} );
+    ( "operations held in a tuple constant",
+      tuple 2 int,
+      {|val ops : (int -> int) * (int * int -> bool) = (~, op <)
+fun main () = (#1 ops 5, if #2 ops (1, 2) then 1 else 0)|} );
+    ( "a list of one polymorphic fn used at two splits of the same layout",
+      tuple 3 int,
+      {|val swaps = [fn (x, y) => (y, x)]
+fun main () =
+  let
+    val a = hd swaps ((1, 2), 3)
+    val b = hd swaps (4, (5, 6))
+  in (#1 a, #1 (#2 a), #1 (#1 b)) end|} );
+    ( "a tuple of one polymorphic fun used at two splits of the same layout",
+      tuple 2 int,
+      {|fun swap (x, y) = (y, x)
+val two = (swap, swap)
+fun main () =
+  let
+    val a = #1 two ((1, 2), 3)
+    val b = #2 two (4, (5, 6))
+  in (#1 a, #1 (#1 b)) end|} );
+    ( "a constant of functions used by two polymorphic local values",
+      tuple 2 int,
+      {|val swaps = [fn (x, y) => (y, x)]
+fun main () =
+  let
+    val q = (swaps, 1)
+    val p = (swaps, 2)
+  in
+    (#1 (hd (#1 p) (1, 2)), #1 (hd (#1 q) (3, 4)))
+  end|} );
     ( "a constant closure captured by a nested fun",
       tuple 2 int,
       {|fun main () =
@@ -2522,6 +2596,15 @@ let closure_counts_hold runner =
      fun app (f : int -> int) = f 2 + 1\n\
      fun loop (i : int, acc : int) =\n\
     \  if i = 0 then acc else loop (i - 1, acc + app inc)\n\
+     fun main () = loop (10, 0) + loop (5, 1)\n"
+    { built = 0; captures = []; calls = 15; bounces = 0 };
+  expect "functions of a list constant passed in a loop"
+    "val fs = [fn (x : int) => x + 1, fn (x : int) => x * 2]\n\
+     fun app (f : int -> int) = f 2 + 1\n\
+     fun pick (f :: _) = f\n\
+    \  | pick [] = (fn (x : int) => x)\n\
+     fun loop (i : int, acc : int) =\n\
+    \  if i = 0 then acc else loop (i - 1, acc + app (pick fs))\n\
      fun main () = loop (10, 0) + loop (5, 1)\n"
     { built = 0; captures = []; calls = 15; bounces = 0 }
 

@@ -542,7 +542,8 @@ let instance_cap () =
       Alcotest.(check (pair int int))
         "at the use in f1" (2, 12)
         (error.span.start.line, error.span.start.column)
-  | Too_many_leaves | Too_many_nodes | Object_too_large _ | Unsupported _ ->
+  | Too_many_leaves | Too_many_nodes | Too_many_constants | Object_too_large _
+  | Unsupported _ ->
       Alcotest.fail (Mono.describe_error (Walk error))
 
 (* A regular datatype multiplies instances too (design 8): each
@@ -577,7 +578,8 @@ let regular_datatype_cap () =
       Alcotest.(check (pair int int))
         "at the declaration" (1, 1)
         (error.span.start.line, error.span.start.column)
-  | Too_many_leaves | Too_many_nodes | Object_too_large _ | Unsupported _ ->
+  | Too_many_leaves | Too_many_nodes | Too_many_constants | Object_too_large _
+  | Unsupported _ ->
       Alcotest.fail (Mono.describe_error (Walk error))
 
 (* A built-in datatype counts as one declaration, named as built in: each
@@ -595,7 +597,8 @@ let cap_names_declarations () =
         "most"
         [ "list (built in)"; "f2 (test.sml:3:5)"; "f3 (test.sml:4:5)" ]
         (List.map fst most)
-  | Too_many_leaves | Too_many_nodes | Object_too_large _ | Unsupported _ ->
+  | Too_many_leaves | Too_many_nodes | Too_many_constants | Object_too_large _
+  | Unsupported _ ->
       Alcotest.fail (Mono.describe_error (Walk error))
 
 (* Not yet compiled *)

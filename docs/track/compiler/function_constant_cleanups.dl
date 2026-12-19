@@ -1,0 +1,19 @@
+item(id: :function_constant_cleanups, title: "Function constants of top-level values: one decision written twice, code read back from lowering output", severity: :low) {
+  body(text: """
+    Review findings of M5.4c3c (low). (1) Write_back.uses_of and Write_back.function_use each
+    decide when an evaluator function value is a top-level fun, a constructor or a primitive,
+    each from its own set of top-level functions; Lower's state.values and Mono's top_values
+    are two copies of one map from Write_back.bindings. When function_values_in_top_level_values
+    teaches function_use a new kind (a lifted local fun), uses_of would not follow and an alias
+    of it would take the constant-closure route. Fix: uses_of calls function_use, one set in
+    Write_back.t, Lower asks Mono for the values. (2) Lower.constant_closure gets the code of a
+    function constant by running lower_function_value or lowering a constructor or primitive
+    use into a scratch block and matching "one Fn binding capturing nothing"; a helper that one
+    day emits one more binding turns every such program into an internal error. Split each
+    helper into making the code (a Core_name.func) and closure_of, and call the first; the
+    shape check goes. (3) The types Mono.constant and Mono.function_constant are documented in
+    both mono.ml and mono.mli; keep the .mli's. (4) The Function_constant diagnostic is one
+    long sentence; split what was found from what compiles instead.
+    """).
+  tag(name: :simplify).
+}

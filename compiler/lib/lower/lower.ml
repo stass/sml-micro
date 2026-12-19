@@ -34,7 +34,7 @@ type error = { reason : reason; span : Span.t }
 
 exception Refused of error
 
-let max_constant_nodes = 65_536
+let max_constant_nodes = Mono.max_constant_nodes
 
 let refuse reason span = raise (Refused { reason; span })
 
@@ -47,7 +47,13 @@ let describe_error error =
         max_constant_nodes
   | Ref_pattern -> "a ref pattern is not compiled yet"
   | Function_constant ->
-      "a top-level value holding a function value is not compiled yet"
+      "this top-level value holds a function that 0.1 cannot write as a \
+       constant: a partial application, a fun declared inside a let or a \
+       function, a fn that reads a binder of a let or of a function around \
+       it, or a fn that a function's body made; a function in a top-level \
+       value compiles only as a top-level fun, a constructor, a primitive or \
+       a fn that reads no binder but top-level ones, so write a top-level fun \
+       instead"
 
 (* Maps over the core program's variables, beside [Var_map] over the
    source's. *)
@@ -232,12 +238,20 @@ let scope_of mono =
    paths reach it, is one object at each type it is written at, and two
    equal ones the program built apart stay two; a singleton is one object
    at each type, however the program built it; a closure that captures
-   nothing is one object for its code. *)
+   nothing is one object for its code.  Where a top-level value holds
+   function values (Mono.constant), a closure of a known function is one
+   object for the instance it calls, one of a constructor or a primitive
+   one for the evaluator's function value at each type, and a
+   construction or a vector holding them one for the [number] Mono gave
+   it, one for each split of its type among type variables. *)
 type source =
   | Vector_value of Value.t Iarray.t
   | Constructed_value of Value.t
   | Singleton of int
   | Closure_code of Core_name.func
+  | Function_code of Core_name.func
+  | Applied_value of Value.t
+  | Holding of int
 
 module Object_table = Hashtbl.Make (struct
   type t = Core_type.leaf * source
@@ -248,7 +262,13 @@ module Object_table = Hashtbl.Make (struct
     | Constructed_value value, Constructed_value value' -> value == value'
     | Singleton index, Singleton index' -> Int.equal index index'
     | Closure_code code, Closure_code code' -> Core_name.same_func code code'
-    | (Vector_value _ | Constructed_value _ | Singleton _ | Closure_code _), _ ->
+    | Function_code callee, Function_code callee' ->
+        Core_name.same_func callee callee'
+    | Applied_value value, Applied_value value' -> value == value'
+    | Holding number, Holding number' -> Int.equal number number'
+    | ( ( Vector_value _ | Constructed_value _ | Singleton _ | Closure_code _
+        | Function_code _ | Applied_value _ | Holding _ ),
+        _ ) ->
         false)
     && Core_type.equal leaf leaf'
 
@@ -259,6 +279,9 @@ module Object_table = Hashtbl.Make (struct
     | Constructed_value value -> Hashtbl.hash value
     | Singleton index -> index
     | Closure_code code -> Hashtbl.hash (Core_name.func_text code)
+    | Function_code callee -> Hashtbl.hash (Core_name.func_text callee)
+    | Applied_value value -> Hashtbl.hash value
+    | Holding number -> number
 end)
 
 (* The constant objects written so far: the number each got, and the
@@ -426,7 +449,7 @@ let placement (state : state) (constructor : Core_ir.constructor) =
      however many paths reach it is one object.
    With [wordless_construction] the only maker of a constant
    construction. *)
-let rec constructed_constant state span ~(value : Value.t)
+let rec constructed_constant state span ~source
     (constructor : Core_ir.constructor) payload : Core_ir.constant =
   match placement state constructor with
   | In_slots -> Constructed { constructor; payload = payload () }
@@ -436,7 +459,7 @@ let rec constructed_constant state span ~(value : Value.t)
       Object
         {
           object_id =
-            object_for state span object_type (Constructed_value value)
+            object_for state span object_type source
               (fun () -> Construction { constructor; payload = payload () });
           object_type;
         }
@@ -512,6 +535,11 @@ let rec atoms (value : Value.t) =
   | Vector _
   | Function _ -> [ value ]
 
+(* One constant node more of [nodes], refused past them. *)
+let charge_constant span nodes =
+  decr nodes;
+  if !nodes < 0 then refuse Constant_too_large span
+
 (* [nodes]: the constant nodes the program's uses of top-level values may
    still make, so values that make, over all their uses together, more
    than [max_constant_nodes] are refused as they are built.  A constant
@@ -519,8 +547,7 @@ let rec atoms (value : Value.t) =
    short source cannot multiply one large value by its uses. *)
 let rec value_constant state span nodes (leaf : Core_type.leaf)
     (value : Value.t) : Core_ir.constant =
-  decr nodes;
-  if !nodes < 0 then refuse Constant_too_large span;
+  charge_constant span nodes;
   match (leaf, value) with
   | Integer integer, Integer value -> Integer { integer; value }
   | Bool, Constructed { con; arg = None } when is_bool con ->
@@ -529,7 +556,8 @@ let rec value_constant state span nodes (leaf : Core_type.leaf)
   | Float format, Float pattern when Float_pattern.format pattern = format -> Float pattern
   | Datatype datatype, Constructed { con; arg } ->
       let constructor : Core_ir.constructor = { datatype; index = con.index } in
-      constructed_constant state span ~value constructor (fun () ->
+      constructed_constant state span ~source:(Constructed_value value)
+        constructor (fun () ->
           value_constants state span nodes
             (payload_types state span constructor)
             (match arg with None -> [] | Some arg -> atoms arg))
@@ -551,7 +579,9 @@ let rec value_constant state span nodes (leaf : Core_type.leaf)
          so no top-level value holds one. *)
       Internal_error.at span "a top-level value holding a ref or an array"
   | Vector _, _ -> Internal_error.at span "a top-level value not of its type"
-  | Function _, _ -> refuse Function_constant span
+  | Function _, _ ->
+      (* Mono's walk gives every function value apart (Mono.constant). *)
+      Internal_error.at span "a function value among a top-level value's data"
   | ( (Integer _ | Float _ | Bool | Char | Datatype _),
       ( Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
       | Ref _ | Array _ | Vector _ | Function _ ) ) ->
@@ -931,10 +961,10 @@ and lower_var cx (exp : Typed_tree.exp) var =
           | Some value ->
               List.map
                 (fun constant -> Core_ir.Constant constant)
-                (value_constants cx.state exp.span
-                   cx.state.constant_nodes
+                (held_constants cx exp.span
                    (leaves cx exp.span exp.ty)
-                   (atoms value))
+                   (Mono.constant cx.state.mono cx.place exp.span exp.ty
+                      value))
           | None ->
               (* Write_back refuses a program whose evaluation stopped, so
                  every top-level binder, hidden ones included, has a value;
@@ -1002,6 +1032,104 @@ and construction ~name cx builder span result
   | In_slots | Object_built ->
       define cx builder name span result (Construct { constructor; payload })
 
+(* A top-level value's atoms at a use, as Mono's walk met them there
+   (Mono.constant), as the constants of [leaves]: data at its leaves
+   alone ([value_constant]); a function value as the one constant closure
+   of its code ([constant_closure]); a construction or a vector that holds
+   function values as the one object of its [number], so two uses that
+   split its type differently among type variables hold two.  Each node
+   is charged as [value_constant] charges it. *)
+and held_constants cx span leaves (constants : Mono.constant list) =
+  if List.compare_lengths leaves constants <> 0 then
+    Internal_error.at span "a top-level value of other leaves than its type"
+  else List.map2 (held_constant cx span) leaves constants
+
+and held_constant cx span (leaf : Core_type.leaf) (constant : Mono.constant) :
+    Core_ir.constant =
+  let state = cx.state in
+  match (leaf, constant) with
+  | _, Data value -> value_constant state span state.constant_nodes leaf value
+  | Function _, Function None -> refuse Function_constant span
+  | Function _, Function (Some code) ->
+      charge_constant span state.constant_nodes;
+      constant_closure cx span leaf code
+  | Datatype datatype, Construction { con; number; payload } ->
+      charge_constant span state.constant_nodes;
+      let constructor : Core_ir.constructor = { datatype; index = con.index } in
+      constructed_constant state span ~source:(Holding number) constructor
+        (fun () ->
+          held_constants cx span (payload_types state span constructor) payload)
+  | Vector element_leaves, Elements { number; elements } ->
+      charge_constant span state.constant_nodes;
+      Object
+        {
+          object_id =
+            object_for state span leaf (Holding number) (fun () ->
+                Elements
+                  (List.map (held_constants cx span element_leaves) elements));
+          object_type = leaf;
+        }
+  | ( ( Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _
+      | Vector _ | Function _ ),
+      (Function _ | Construction _ | Elements _) ) ->
+      Internal_error.at span "a top-level value not of its type"
+
+(* A function value a top-level value holds, at its function type [leaf]:
+   the one constant closure of its code, which captures nothing.  The
+   code is built at the place Mono's walk met it at ([at]), whose type
+   variables its types name, beside the instance being lowered, when the
+   first use writes it; the closure that building defines is dropped,
+   since the constant stands for it. *)
+and constant_closure cx span (leaf : Core_type.leaf)
+    (code : Mono.function_constant) : Core_ir.constant =
+  let at place =
+    {
+      cx with
+      place;
+      env = Var_map.empty;
+      instance_env = Instance_var_map.empty;
+    }
+  in
+  let source, build =
+    match code with
+    | Calls { callee; use; at = place } ->
+        ( Function_code (Mono.func callee),
+          fun builder ->
+            lower_function_value ~name:"constant" (at place) builder use
+              (Mono.binding callee).var callee [] [] )
+    | Applies { applied; use; at = place } ->
+        (Applied_value applied, fun builder -> lower_exp (at place) builder use)
+  in
+  let not_a_closure () =
+    Internal_error.at span
+      "a function value with an empty environment that is not one closure \
+       capturing nothing"
+  in
+  let contents () : Core_ir.contents =
+    let built = block build in
+    match (built.bindings, built.result) with
+    | [ binding ], [ Var result ] -> (
+        match (binding.computation, binding.defined) with
+        | Fn { code; captures = [] }, [ var ]
+          when Core_name.compare_var var result = 0 ->
+            Closure code
+        | ( ( Fn _ | Operation _ | Integer_operation _ | Convert _ | Fault _
+            | Call _ | Call_with_environment _ | Call_value _ | Construct _
+            | New_ref _ | Read_ref _ | Write_ref _ | New_array _
+            | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
+            | Length _ | Match _ | Decide _ ),
+            _ ) ->
+            not_a_closure ())
+    | [ _ ], ([] | Constant _ :: _ | Var _ :: _ :: _)
+    | ([] | _ :: _ :: _), ([] | (Var _ | Constant _) :: _) ->
+        not_a_closure ()
+  in
+  Object
+    {
+      object_id = object_for cx.state span leaf source contents;
+      object_type = leaf;
+    }
+
 (* A constructor or primitive [exp] used as a value, of a function type
    from [domain]: the [fn] of its one argument that applies it, closure
    code of its own that captures nothing, whose body [apply] gives from
@@ -1054,10 +1182,8 @@ and apply_values ~name cx builder callee applied =
       let arguments = lower_exp cx builder arg in
       let computation : Core_ir.computation =
         match callee with
-        | [ (Var _ as callee) ] -> Call_value { callee; arguments }
-        | [ Constant _ ] ->
-            Internal_error.at node.span
-              "a function value as a constant, which lowering never makes"
+        | [ ((Var _ | Constant _) as callee) ] ->
+            Call_value { callee; arguments }
         | [] | _ :: _ :: _ ->
             Internal_error.at node.span "a function value of other than one leaf"
       in

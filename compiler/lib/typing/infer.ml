@@ -1590,6 +1590,7 @@ type closed = {
   typed : Typed_tree.program;
   basis : Typed_tree.program;
   environment : Env.t;
+  binders : Value_var.supply;
 }
 
 (* The structure [Primitive] is the Basis's alone: what the Basis binds
@@ -1644,6 +1645,7 @@ let infer_program ~basis program =
     typed = basis @ program;
     basis;
     environment = Env.extend after_basis bindings;
+    binders = cx.vars;
   }
 
 let program ~basis program =

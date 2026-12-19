@@ -18,8 +18,14 @@
     its pattern a variable and its definition directly a [fn], is the
     function [f], a group of its own whose clauses are the rules, before
     the evaluator runs, so [f] and every alias of it are that known
-    function.  Every other value stays a use of its binder, which lowering
-    reads as the evaluator's constants. *)
+    function.  Inside the definition of any other top-level [val], which
+    only the evaluator runs, a [fn] that reads no value but top-level
+    ones and its own becomes, before the evaluator runs, a use of a
+    top-level function of its own whose clauses are its rules, declared
+    before the [val]: a function value with an empty environment that a
+    top-level value holds is then a top-level function, a constructor or
+    a primitive ([function_use]).  Every other value stays a use of its
+    binder, which lowering reads as the evaluator's constants. *)
 
 (** A program the evaluator ran to its end, with its values written back:
     the one way into monomorphization and lowering ([Mono.program]).  A
@@ -49,3 +55,14 @@ val environment : t -> Env.t
 (** The evaluator's values of the tree's top-level binders, in order, the
     hidden parts of [local]s included. *)
 val bindings : t -> Eval.binding list
+
+(** [function_use t func] is the expression that a function value of the
+    evaluator, found in a top-level value, stands for when its environment
+    is empty: a use of the top-level [fun] it is (a lifted [fn] among
+    them), the constructor it is, or the primitive it is, written as any
+    use of that primitive is (a use of its body where lowering compiles
+    it as Basis code).  [None] for a function that keeps values of the
+    code that made it: a partial application, a [fn] or a nested [fun]
+    that reads a binder of a [let] or of a function around it, or a [fn]
+    a function's body made at build time. *)
+val function_use : t -> Value.func -> Typed_tree.exp_desc option

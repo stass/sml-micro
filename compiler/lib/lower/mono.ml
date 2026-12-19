@@ -35,6 +35,7 @@ type step = { instance : string; reached_at : Span.t option }
 type reason =
   | Too_many_leaves
   | Too_many_nodes
+  | Too_many_constants
   | Too_many_instances of {
       datatypes : int;
       functions : int;
@@ -227,6 +228,89 @@ let function_place instance =
 let value_place value =
   { place_assignment = value.value_assignment; within = value.inside }
 
+(* Top-level values as constants *)
+
+(* A function value that a top-level value holds, at the type of its
+   position: the use of the known function it is, with the instance
+   [callee] that use calls, or of the constructor or primitive it is;
+   [at] is the place whose type variables the use's type names.  Lowering
+   builds the closure's code from it at [at], wherever the top-level
+   value is used. *)
+type function_constant =
+  | Calls of { callee : instance; use : Typed_tree.exp; at : place }
+  | Applies of { applied : Value.t; use : Typed_tree.exp; at : place }
+
+(* An atom of a top-level value (Value: a tuple or a record is its
+   fields) at the type of its position, as lowering writes it:
+   - [Data]: it holds no function value, so its leaves alone decide its
+     constant;
+   - [Function]: a function value; [None] where it keeps values of the
+     code that made it (Write_back.function_use), which no constant holds;
+   - [Construction], [Elements]: a constructed value with a payload, or a
+     vector, that holds function values: its payload's atoms or each
+     element's; [number] names the one object it is, one for each type
+     the value is written at. *)
+type constant =
+  | Data of Value.t
+  | Function of function_constant option
+  | Construction of {
+      con : Constructor.t;
+      number : int;
+      payload : constant list;
+    }
+  | Elements of { number : int; elements : constant list list }
+
+(* A value of the evaluator, by identity, at a type at a place.  Two keys
+   are equal where their types have one structure and each type variable
+   stands for the same leaves, so a function value at either is one
+   instance of its code.  Equal leaves are not enough: ['a * 'b -> 'b * 'a]
+   lays out alike at ['a = int * int, 'b = int] and at
+   ['a = int, 'b = int * int], two instances of its code. *)
+module Constant_key = struct
+  type t = { value : Value.t; assignment : assignment; ty : Types.t }
+
+  let stands_for assignment variable =
+    List.find_map
+      (fun (other, leaves) ->
+        if Types.same_variable variable other then Some leaves else None)
+      assignment
+
+  let rec same_type assignment ty assignment' ty' =
+    let same a b = same_type assignment a assignment' b in
+    match (Types.view ty, Types.view ty') with
+    | Variable variable, Variable variable' ->
+        Option.equal
+          (List.equal Core_type.equal)
+          (stands_for assignment variable)
+          (stands_for assignment' variable')
+    | Constructed a, Constructed b ->
+        Types.same_tycon a.tycon b.tycon && List.equal same a.args b.args
+    | Function a, Function b -> same a.domain b.domain && same a.range b.range
+    | Tuple parts, Tuple parts' -> List.equal same parts parts'
+    | Record fields, Record fields' ->
+        List.equal
+          (fun (field : Types.field) (field' : Types.field) ->
+            String.equal field.label field'.label
+            && same field.field_ty field'.field_ty)
+          fields fields'
+    | (Variable _ | Constructed _ | Function _ | Tuple _ | Record _), _ ->
+        false
+
+  let equal key key' =
+    key.value == key'.value
+    && same_type key.assignment key.ty key'.assignment key'.ty
+
+  let hash key = Hashtbl.hash key.value
+end
+
+module Constant_table = Hashtbl.Make (Constant_key)
+
+(* The constant nodes the walks of the uses of top-level values may make
+   in all, each value's counted once at each type it is written at and
+   each reference to it once more, so a short source cannot multiply one
+   large value by its uses. *)
+let max_constant_nodes = 65_536
+
 type binder = Known_function | Polymorphic_value | Value
 
 (* Every declaration of the program, from [register]. *)
@@ -254,6 +338,11 @@ type state = {
   pending_datatypes : datatype_instance Queue.t;
   pending_values : value_instance Queue.t;
   pending_functions : instance Queue.t;
+  written : Write_back.t;
+  top_values : Value.t Var_map.t;  (* the evaluator's, by binder *)
+  constants : constant Constant_table.t;
+  mutable constant_nodes : int;  (* of [max_constant_nodes], still to make *)
+  mutable constants_numbered : int;  (* [Construction]s and [Elements] *)
 }
 
 type t = {
@@ -270,6 +359,7 @@ type t = {
   values_made : value_instance list;  (* in order made *)
   supply : Core_name.supply;  (* the instances' names came from *)
   written : Write_back.t;  (* the program settled *)
+  settled_constants : constant Constant_table.t;
 }
 
 (* Who answers a question about an instance: the collection, which makes
@@ -344,6 +434,11 @@ let reason_text = function
         max_leaves
   | Too_many_nodes ->
       Printf.sprintf "this type has more than %d nodes" max_nodes
+  | Too_many_constants ->
+      Printf.sprintf
+        "the top-level values used up to this one hold more than %d \
+         constants, more than a program's top-level values may hold"
+        max_constant_nodes
   | Too_many_instances { datatypes; functions; values; most } ->
       Printf.sprintf
         "the program needs more than %d instances of its datatypes, \
@@ -919,6 +1014,26 @@ let function_info registry span var =
   | Some info -> info
   | None -> Internal_error.at span "a use of a function no fun group declares"
 
+(* The type of [con]'s payload in a value of [tycon] applied to [args]:
+   the domain of its scheme applied to them. *)
+let payload_type registry span tycon args (con : Constructor.t) =
+  match
+    List.find_opt
+      (fun (other, _) -> Constructor.equal con other)
+      (constructors_of registry span tycon)
+  with
+  | Some (_, scheme) -> (
+      match Types.apply (Types.start ()) scheme args with
+      | Within ty -> (
+          match Types.view ty with
+          | Function { domain; _ } -> domain
+          | Variable _ | Constructed _ | Tuple _ | Record _ ->
+              Internal_error.at span
+                "a constructor with an argument and no function type")
+      | Beyond _ ->
+          Internal_error.at span "a payload type past typing's bounds")
+  | None -> Internal_error.at span "a constructor its datatype does not have"
+
 (* [bound]: each variable of [group] that [generic] has where [at] has a
    type, first occurrence first. *)
 let rec match_type span group bound ~generic ~at =
@@ -1113,6 +1228,25 @@ let value_in maker place ~code span var ty =
    nothing: lowering calls it or applies the constructor or operation
    there.  A polymorphic [val] is walked only at its value instances. *)
 
+(* The atoms of a top-level value [value] at [ty] (Value: a tuple or a
+   record is its fields, in label order), each given by [atom]. *)
+let rec constant_atoms atom span ty (value : Value.t) : constant list =
+  let parts types parts =
+    if List.compare_lengths types parts <> 0 then
+      Internal_error.at span "a top-level value not of its type"
+    else List.concat (List.map2 (constant_atoms atom span) types parts)
+  in
+  match (value, Types.view ty) with
+  | Record fields, Tuple types -> parts types (Iarray.to_list fields)
+  | Record fields, Record types ->
+      parts (field_types types) (Iarray.to_list fields)
+  | Record _, (Variable _ | Function _ | Constructed _) ->
+      Internal_error.at span "a top-level value not of its type"
+  | ( ( Integer _ | Float _ | Char _ | String _ | Constructed _ | Ref _
+      | Array _ | Vector _ | Function _ ),
+      _ ) ->
+      [ atom ty value ]
+
 type cx = { state : state; place : place; from : node; code : code }
 
 let maker cx = Make { state = cx.state; from = cx.from }
@@ -1131,7 +1265,13 @@ let rec walk_exp cx (exp : Typed_tree.exp) =
           (* Used as a value: lowering calls the instance from the code of
              the last fn it makes of the use. *)
           ignore (callee_in (maker cx) cx.place exp.span var exp.ty)
-      | Value -> ())
+      | Value -> (
+          match Var_map.find_opt var cx.state.top_values with
+          | Some value ->
+              ignore
+                (constant_atoms (constant_atom cx exp.span) exp.span exp.ty
+                   value)
+          | None -> ()))
   | Con _ -> ()
   | Operation _ -> ()
   | Literal _ -> ()
@@ -1181,6 +1321,95 @@ and walk_head_var cx (head : Typed_tree.exp) var =
   | Known_function ->
       ignore (callee_in (maker cx) cx.place head.span var head.ty)
   | Polymorphic_value | Value -> walk_exp cx head
+
+(* An atom of a top-level value at [ty], which lowering writes as
+   constants ([constant]): walked once at each type ([Constant_table]),
+   each function value it holds made the instance its use as a value
+   calls.  The walk follows [ty] and not its leaves, since leaves do not
+   keep how a type splits among a polymorphic function's type variables.
+   Each walk of an atom, a first one or a reference to one walked
+   before, is charged against [max_constant_nodes]. *)
+and constant_atom cx span ty (value : Value.t) : constant =
+  cx.state.constant_nodes <- cx.state.constant_nodes - 1;
+  if cx.state.constant_nodes < 0 then
+    refuse (maker cx) Too_many_constants span;
+  let key =
+    { Constant_key.value; assignment = cx.place.place_assignment; ty }
+  in
+  match Constant_table.find_opt cx.state.constants key with
+  | Some constant -> constant
+  | None ->
+      let constant = new_constant cx span ty value in
+      Constant_table.add cx.state.constants key constant;
+      constant
+
+(* The walk of an atom not met before at [ty]: a container whose parts
+   hold no function value is [Data] as a whole. *)
+and new_constant cx span ty (value : Value.t) : constant =
+  let atoms = constant_atoms (constant_atom cx span) span in
+  let holds_function =
+    List.exists (fun (constant : constant) ->
+        match constant with
+        | Data _ -> false
+        | Function _ | Construction _ | Elements _ -> true)
+  in
+  let number () =
+    cx.state.constants_numbered <- cx.state.constants_numbered + 1;
+    cx.state.constants_numbered
+  in
+  let not_its_type () =
+    Internal_error.at span "a top-level value not of its type"
+  in
+  match value with
+  | Integer _ | Float _ | Char _ | String _ | Ref _ | Array _
+  | Constructed { arg = None; _ } ->
+      Data value
+  | Function func -> Function (function_constant cx span ty ~applied:value func)
+  | Constructed { con; arg = Some arg } -> (
+      match Types.view ty with
+      | Constructed { tycon; args } ->
+          let payload =
+            atoms (payload_type cx.state.registry span tycon args con) arg
+          in
+          if holds_function payload then
+            Construction { con; number = number (); payload }
+          else Data value
+      | Variable _ | Function _ | Tuple _ | Record _ -> not_its_type ())
+  | Vector elements -> (
+      match Types.view ty with
+      | Constructed { args = [ element ]; _ } ->
+          let elements = List.map (atoms element) (Iarray.to_list elements) in
+          if List.exists holds_function elements then
+            Elements { number = number (); elements }
+          else Data value
+      | Constructed _ | Variable _ | Function _ | Tuple _ | Record _ ->
+          not_its_type ())
+  | Record _ -> not_its_type ()
+
+(* The function value [func] at [ty], which a top-level value holds: the
+   use it stands for (Write_back.function_use), walked at this place so
+   the instance a known function's use calls is made, with that
+   instance; none where it keeps values of the code that made it. *)
+and function_constant cx span ty ~applied func =
+  Option.map
+    (fun desc : function_constant ->
+      let use : Typed_tree.exp = { desc; ty; span } in
+      walk_exp cx use;
+      match desc with
+      | Var var ->
+          Calls
+            {
+              callee = callee_in (maker cx) cx.place span var ty;
+              use;
+              at = cx.place;
+            }
+      | Con _ | Operation _ -> Applies { applied; use; at = cx.place }
+      | Literal _ | Tuple _ | Select _ | Record _ | Sequence _ | List _
+      | Let _ | Apply _ | Andalso _ | Orelse _ | If _ | While _ | Case _
+      | Fn _ ->
+          Internal_error.at span
+            "a function value that is no function, constructor or primitive")
+    (Write_back.function_use cx.state.written func)
 
 and walk_rule cx (rule : Typed_tree.rule) =
   walk_pat cx rule.pat;
@@ -1381,6 +1610,15 @@ let collect names written roots =
       pending_datatypes = Queue.create ();
       pending_values = Queue.create ();
       pending_functions = Queue.create ();
+      written;
+      top_values =
+        List.fold_left
+          (fun values (binding : Eval.binding) ->
+            Var_map.add binding.var binding.value values)
+          Var_map.empty (Write_back.bindings written);
+      constants = Constant_table.create 64;
+      constant_nodes = max_constant_nodes;
+      constants_numbered = 0;
     }
   in
   List.iter (make_root state) roots;
@@ -1406,6 +1644,7 @@ let collect names written roots =
     values_made;
     supply = names;
     written;
+    settled_constants = state.constants;
   }
 
 (* Every entry is checked before any walk, the first refused in order
@@ -1427,9 +1666,21 @@ let program names written entries =
 (* Lowering's questions *)
 
 let supply t = t.supply
-let values t = Write_back.bindings t.written
+let values (t : t) = Write_back.bindings t.written
 
 let leaves t place span ty = spread (Find t) place.place_assignment span ty
+
+let constant t place span ty value =
+  constant_atoms
+    (fun ty value ->
+      match
+        Constant_table.find_opt t.settled_constants
+          { value; assignment = place.place_assignment; ty }
+      with
+      | Some constant -> constant
+      | None ->
+          Internal_error.at span "a top-level value no walk met at its type")
+    span ty value
 
 let callee t instance span var ty =
   callee_in (Find t) (function_place instance) span var ty

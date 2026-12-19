@@ -13,6 +13,9 @@ type closed = private {
   basis : Typed_tree.program;
       (** the Basis's items, with which [typed] starts *)
   environment : Env.t;
+  binders : Value_var.supply;
+      (** the supply [typed]'s binders came from, so a binder a later
+          stage makes for the tree differs from every binder in it *)
 }
 
 (** [program ~basis ast] is the closed program the Basis's declarations

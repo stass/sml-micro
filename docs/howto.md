@@ -911,11 +911,21 @@ each test's comment names its seed).
   each of `val ... and ...`) becomes `Fun` group of its own, clauses = the
   rules, before `Eval.program` runs (`Write_back.functions_of_fns`, top
   level only: a local `val f = fn` stays a known closure), so the
-  evaluator gives `f` + its aliases `Recursive { name = f }`. Still refused
-  ("a top-level value holding a function value"): a fn capturing a
-  binder of its definition's `let`, a partial application, a function
-  inside a tuple/list/vector constant (no instance/code exists for a fn
-  reached only through a value: tracker `function_values_in_top_level_values`). A
+  evaluator gives `f` + its aliases `Recursive { name = f }`. Inside any
+  other top-level val's definition (run only by eval), every `fn` reading
+  only top-level binders + its own is lifted (`lift_exp`) into a `Fun`
+  group of its own, binder `fn` from `Infer.closed.binders` (the tree's
+  supply), declared before the val, `generalized` = the type vars of the
+  declarations around it; so a function value with an empty environment
+  in a value is a top-level fun / constructor / primitive:
+  `Write_back.function_use t func` = the expression it stands for (one
+  funnel; primitive via `primitive_use`, so a builder = its body), `None`
+  = no constant form (partial application, local fun, fn reading a
+  let's or function's binder, fn made by a function at build time; the
+  owner's 0.1 refusal of captured values = design 20 "Top-level
+  closures", the two empty-environment kinds = tracker
+  `function_values_in_top_level_values`): refused by Lower's
+  `Function_constant`, whose text names them + proposes a top-level fun. A
   `local`'s hidden part is listed and written back as a visible one is.
   The one way in: `Mono.program names
   written entries` takes only a `Write_back.t` and entry names, so no
@@ -951,8 +961,28 @@ each test's comment names its seed).
   vectors. Then `Layout.shapes` (driver): a ref cell or a closure over
   256 payload words -> `Layout.too_large_object` refusal (closure at
   its code's span; test `end_to_end/refused/closure_too_large.sml`).
-  Function values compile through emission; a top-level value holding
-  one is still Lower's `Function_constant`. Constant closures: every `Fn`
+  Function values compile through emission. Function values in
+  top-level values: Mono's `constant_atom` walks every used top-level
+  value against the use's `Types.t` at its place (not leaves: they lose
+  how a type splits among type vars, `'a * 'b -> 'b * 'a` at
+  (int*int, int) vs (int, int*int) = same leaves, two instances;
+  `payload_type` = `Types.apply` of a constructor's scheme), once per
+  `Constant_key` (value by identity, type w/ each var's leaves) in
+  `Constant_table`, each reference charged vs `Mono.max_constant_nodes`
+  (`Too_many_constants`, before Lower's own budget). Result = closed
+  `Mono.constant` atoms: `Data` (no function inside: Lower's
+  `value_constant` by leaves, shared per layout), `Function` w/ a
+  `function_constant` (`Calls` = callee instance Mono made + use + place
+  `at`; `Applies` = constructor/primitive use + `at`; `None` = no constant
+  form), `Construction`/`Elements` w/ `number` (holds functions: one
+  object per walked type). Lower: `Mono.constant` at the use ->
+  `held_constants`; `constant_closure` builds the code at `at` (cx place
+  swapped, never the using instance's), in a scratch block (one `Fn`
+  capturing nothing, dropped), `Closure code` via `object_for`, keyed
+  `Function_code` (callee instance) / `Applied_value` (by identity, per
+  leaf); holders keyed `Holding number`. Regression programs: differential
+  "... two splits of the same layout", "... two polymorphic local values".
+  Applying such a constant = `Call_value` w/ a constant callee. Constant closures: every `Fn`
   whose code captures nothing -> `Lower.constant_closures` (last step of
   `Lower.program`, after `Known_closures`) makes it the one constant
   object of contents `Core_ir.Closure code` (via `object_for`, a header

@@ -25,7 +25,7 @@ let rec declared (dec : Typed_tree.dec) =
   | Local { hidden; visible } -> List.concat_map declared (hidden @ visible)
 
 let of_checked switch checked =
-  let ({ basis; environment; typed = _ } : Infer.closed) =
+  let ({ basis; environment; typed = _; binders = _ } : Infer.closed) =
     Match_check.closed_program checked
   in
   let in_basis = List.concat_map declared basis in

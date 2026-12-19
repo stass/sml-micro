@@ -1,0 +1,15 @@
+item(id: :write_back_lifting_side_channels, title: "Write_back's fn lifting and binder scan pass results through mutable fields", severity: :low) {
+  body(text: """
+    Write_back.lift_exp hands the groups it lifts out of a top-level val's definition back
+    through the mutable field `lifting.lifted`, which functions_of_fns reads and clears after
+    each val; scan_exp collects the binders a fn reads and binds in the mutable fields of
+    `scan`. Both are side channels a reader must follow across calls to see what a call
+    returns. Rewrite both as pure folds: lift_exp, lift_rule, lift_dec and lift_binding take
+    the groups lifted so far and return them with the lifted tree (List.fold_left_map), and
+    scan_exp, scan_rule and scan_dec fold an immutable record of used and bound binders.
+    Behavior stays; the differential programs of function values in top-level values and
+    test_lower's function_values_in_constants cover it. Review finding of M5.4c3c (readability,
+    low).
+    """).
+  tag(name: :simplify).
+}

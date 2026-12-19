@@ -16,4 +16,5 @@ item(id: :builder_in_aggregate_constant_untested, title: "No test of a builder p
     holding a function value (Lower reason Function_constant), since Core_ir.constant has no
     closure constant yet.
     """).
+  closed(as: :done, note: "Differential program a builder primitive held in a list (val makers = [Vector.fromList], taken out and applied twice) agrees with the evaluator. Write_back.function_use writes a primitive held in a value through primitive_use, so the builder is a use of its body. Seeded failure: function_use answering Operation for every primitive, the build of that program stops (lowering meets a builder with no computations), and the differential suite fails.").
 }

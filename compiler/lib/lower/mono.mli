@@ -52,6 +52,9 @@ type step = { instance : string; reached_at : Span.t option }
 type reason =
   | Too_many_leaves  (** more than [max_leaves] leaves in one type *)
   | Too_many_nodes  (** more than [max_nodes] nodes in one type *)
+  | Too_many_constants
+      (** the uses of top-level values, at the types they are used at,
+          hold more than [max_constant_nodes] constant nodes *)
   | Too_many_instances of {
       datatypes : int;
       functions : int;
@@ -183,6 +186,50 @@ val value_place : value_instance -> place
 (** [leaves t place span ty] is [ty], a type at [place], spread into
     leaves; [span] is the construct whose type it is. *)
 val leaves : t -> place -> Span.t -> Types.t -> Core_type.leaf list
+
+(** A function value that a top-level value holds, at the type of its
+    position, closed: the use of the known function it is, with the
+    instance [callee] that use calls, or of the constructor or primitive
+    it is; [at] is the place whose type variables [use]'s type names, so
+    lowering builds the code of its closure at [at], wherever the
+    top-level value is used.  One constant closure stands for each
+    instance of that code. *)
+type function_constant =
+  | Calls of { callee : instance; use : Typed_tree.exp; at : place }
+  | Applies of { applied : Value.t; use : Typed_tree.exp; at : place }
+
+(** An atom of a top-level value (Value: a tuple or a record is its
+    fields) at the type of its position:
+    - [Data]: it holds no function value, so its leaves alone decide its
+      constant;
+    - [Function]: a function value; [None] where it keeps values of the
+      code that made it (Write_back.function_use), which no constant can
+      hold;
+    - [Construction], [Elements]: a constructed value with a payload, or
+      a vector, that holds function values: its payload's atoms or each
+      element's.  [number] names the one object it is: one for each type,
+      split among type variables as the type has it, the value is written
+      at. *)
+type constant =
+  | Data of Value.t
+  | Function of function_constant option
+  | Construction of {
+      con : Constructor.t;
+      number : int;
+      payload : constant list;
+    }
+  | Elements of { number : int; elements : constant list list }
+
+(** The constant nodes the uses of top-level values may make, all uses of
+    the program together, a value's counted once at each type it is
+    written at and each reference to it once more. *)
+val max_constant_nodes : int
+
+(** [constant t place span ty value] is the top-level value [value], used
+    at [ty] at [place], as its atoms, as the walk of that use met it.
+    Raises [Internal_error.Stop] for a use no walk met. *)
+val constant :
+  t -> place -> Span.t -> Types.t -> Value.t -> constant list
 
 (** [callee t instance span var ty] is the instance that a use of the
     known function [var] at type [ty], at [span] in the body of

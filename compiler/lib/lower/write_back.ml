@@ -25,23 +25,28 @@ let rec top_level_functions found (dec : Typed_tree.dec) =
       List.fold_left top_level_functions found (hidden @ visible)
   | Val _ | Datatype _ -> found
 
+(* [fn rules] as the clauses of a function: one parameter each, as
+   [val rec] gives. *)
+let clauses_of_rules rules =
+  List.map
+    (fun (rule : Typed_tree.rule) : Typed_tree.clause Ast.node ->
+      {
+        desc =
+          {
+            params = [ rule.pat ];
+            clause_guard = rule.guard;
+            clause_body = rule.body;
+          };
+        span = { rule.pat.span with stop = rule.body.span.stop };
+      })
+    rules
+
 (* A top-level [val] whose pattern is a variable and whose definition is
    directly a [fn], [val f = fn rules], as the function [f]: a group of
-   its own whose clauses are the rules, one parameter each, as [val rec]
-   gives.  [f] is then a known function, called directly where it is
-   applied and used as a value as any top-level [fun] is. *)
+   its own whose clauses are the rules.  [f] is then a known function,
+   called directly where it is applied and used as a value as any
+   top-level [fun] is. *)
 let fn_function (binding : Typed_tree.val_binding) =
-  let clause (rule : Typed_tree.rule) : Typed_tree.clause Ast.node =
-    {
-      desc =
-        {
-          params = [ rule.pat ];
-          clause_guard = rule.guard;
-          clause_body = rule.body;
-        };
-      span = { rule.pat.span with stop = rule.body.span.stop };
-    }
-  in
   match binding.pattern.desc with
   | Pat_bind var -> (
       match binding.definition.desc with
@@ -50,7 +55,7 @@ let fn_function (binding : Typed_tree.val_binding) =
             ({
                var;
                function_ty = binding.pattern.ty;
-               clauses = List.map clause rules;
+               clauses = clauses_of_rules rules;
              }
               : Typed_tree.function_binding)
       | Literal _ | Var _ | Con _ | Operation _ | Tuple _ | Select _
@@ -61,13 +66,234 @@ let fn_function (binding : Typed_tree.val_binding) =
   | Pat_list _ | Pat_record _ ->
       None
 
+let rec pattern_binders found (pat : Typed_tree.pat) =
+  match pat.desc with
+  | Pat_wildcard | Pat_literal _ | Pat_con { arg = None; _ } -> found
+  | Pat_bind var -> Binder_map.add var () found
+  | Pat_as { var; pat } -> pattern_binders (Binder_map.add var () found) pat
+  | Pat_con { arg = Some arg; _ } -> pattern_binders found arg
+  | Pat_tuple parts | Pat_list parts ->
+      List.fold_left pattern_binders found parts
+  | Pat_record fields ->
+      List.fold_left
+        (fun found (field : (_, _) Typed_tree.field) ->
+          pattern_binders found field.value)
+        found fields
+
+(* Every binder the top-level declarations bind, a [local]'s hidden part
+   included. *)
+let rec top_level_binders found (dec : Typed_tree.dec) =
+  match dec.desc with
+  | Val bindings ->
+      List.fold_left
+        (fun found (binding : Typed_tree.val_binding) ->
+          pattern_binders found binding.pattern)
+        found bindings
+  | Fun _ -> top_level_functions found dec
+  | Local { hidden; visible } ->
+      List.fold_left top_level_binders found (hidden @ visible)
+  | Datatype _ -> found
+
+(* The binders a piece of the tree reads, and those it binds itself. *)
+type scan = {
+  mutable used : unit Binder_map.t;
+  mutable bound : unit Binder_map.t;
+}
+
+let rec scan_exp scan (exp : Typed_tree.exp) =
+  let walk = List.iter (scan_exp scan) in
+  match exp.desc with
+  | Var var -> scan.used <- Binder_map.add var () scan.used
+  | Literal _ | Con _ | Operation _ -> ()
+  | Tuple parts | Sequence parts | List parts -> walk parts
+  | Select { record; _ } -> walk [ record ]
+  | Record fields ->
+      walk
+        (List.map
+           (fun (field : (_, _) Typed_tree.field) -> field.value)
+           fields)
+  | Let { decs; body } ->
+      List.iter (scan_dec scan) decs;
+      walk [ body ]
+  | Apply { func = left; arg = right }
+  | Andalso { left; right }
+  | Orelse { left; right }
+  | While { condition = left; body = right } ->
+      walk [ left; right ]
+  | If { condition; consequent; alternative } ->
+      walk [ condition; consequent; alternative ]
+  | Case { subject; rules; written = _ } ->
+      walk [ subject ];
+      List.iter (scan_rule scan) rules
+  | Fn rules -> List.iter (scan_rule scan) rules
+
+and scan_rule scan (rule : Typed_tree.rule) =
+  scan.bound <- pattern_binders scan.bound rule.pat;
+  List.iter (scan_exp scan) (Typed_tree_walk.rule_exps rule)
+
+and scan_dec scan (dec : Typed_tree.dec) =
+  match dec.desc with
+  | Val bindings ->
+      List.iter
+        (fun (binding : Typed_tree.val_binding) ->
+          scan.bound <- pattern_binders scan.bound binding.pattern;
+          scan_exp scan binding.definition)
+        bindings
+  | Fun { functions; _ } ->
+      List.iter
+        (fun (binding : Typed_tree.function_binding) ->
+          scan.bound <- Binder_map.add binding.var () scan.bound;
+          List.iter
+            (fun (clause : Typed_tree.clause Ast.node) ->
+              scan.bound <-
+                List.fold_left pattern_binders scan.bound clause.desc.params;
+              List.iter (scan_exp scan)
+                (Typed_tree_walk.clause_exps clause.desc))
+            binding.clauses)
+        functions
+  | Local { hidden; visible } -> List.iter (scan_dec scan) (hidden @ visible)
+  | Datatype _ -> ()
+
+(* Whether [fn rules] reads no binder but top-level ones and its own: its
+   environment is then empty. *)
+let reads_only_top_level top_level rules =
+  let scan = { used = Binder_map.empty; bound = Binder_map.empty } in
+  List.iter (scan_rule scan) rules;
+  Binder_map.for_all
+    (fun var () ->
+      Binder_map.mem var top_level || Binder_map.mem var scan.bound)
+    scan.used
+
+(* Lifting the [fn]s out of a top-level [val]'s definition.  The
+   definition runs in the evaluator alone, never in the image, so a [fn]
+   in it that reads no binder but top-level ones and its own becomes a
+   use of a function of its own, declared before the [val]: the evaluator
+   then gives the function value it makes as that top-level function,
+   which a top-level value can hold as a constant (Mono, Lower).  The new
+   group quantifies the type variables of the declarations around the
+   [fn], [generalized], the only ones its types can name besides its own
+   declarations'; one its uses do not fix stands for unit, as in any
+   group.  A [fn] that reads a binder of the definition stays: the
+   function value it makes keeps that value, and a top-level value
+   holding it is refused.  [lifted]: the groups made for the [val] being
+   lifted, last first. *)
+type lifting = {
+  binders : Value_var.supply;
+  top_level : unit Binder_map.t;
+  mutable lifted : Typed_tree.dec list;
+}
+
+let rec lift_exp lifting generalized (exp : Typed_tree.exp) : Typed_tree.exp =
+  let lift = lift_exp lifting generalized in
+  let desc : Typed_tree.exp_desc =
+    match exp.desc with
+    | Fn rules when reads_only_top_level lifting.top_level rules ->
+        let var = Value_var.fresh lifting.binders "fn" exp.span in
+        let func : Typed_tree.function_binding =
+          { var; function_ty = exp.ty; clauses = clauses_of_rules rules }
+        in
+        lifting.lifted <-
+          { desc = Fun { functions = [ func ]; generalized }; span = exp.span }
+          :: lifting.lifted;
+        Var var
+    | Fn rules -> Fn (List.map (lift_rule lifting generalized) rules)
+    | (Var _ | Literal _ | Con _ | Operation _) as desc -> desc
+    | Tuple parts -> Tuple (List.map lift parts)
+    | Select { label; record } -> Select { label; record = lift record }
+    | Record fields ->
+        Record
+          (List.map
+             (fun (field : (_, _) Typed_tree.field) ->
+               { field with value = lift field.value })
+             fields)
+    | Sequence parts -> Sequence (List.map lift parts)
+    | List elements -> List (List.map lift elements)
+    | Let { decs; body } ->
+        Let
+          {
+            decs = List.map (lift_dec lifting generalized) decs;
+            body = lift body;
+          }
+    | Apply { func; arg } -> Apply { func = lift func; arg = lift arg }
+    | Andalso { left; right } ->
+        Andalso { left = lift left; right = lift right }
+    | Orelse { left; right } -> Orelse { left = lift left; right = lift right }
+    | If { condition; consequent; alternative } ->
+        If
+          {
+            condition = lift condition;
+            consequent = lift consequent;
+            alternative = lift alternative;
+          }
+    | While { condition; body } ->
+        While { condition = lift condition; body = lift body }
+    | Case { subject; rules; written } ->
+        Case
+          {
+            subject = lift subject;
+            rules = List.map (lift_rule lifting generalized) rules;
+            written;
+          }
+  in
+  { exp with desc }
+
+and lift_rule lifting generalized (rule : Typed_tree.rule) : Typed_tree.rule =
+  let lift = lift_exp lifting generalized in
+  { rule with guard = Option.map lift rule.guard; body = lift rule.body }
+
+and lift_dec lifting generalized (node : Typed_tree.dec) : Typed_tree.dec =
+  let desc : Typed_tree.dec_desc =
+    match node.desc with
+    | Val bindings -> Val (List.map (lift_binding lifting generalized) bindings)
+    | Fun group ->
+        let lift = lift_exp lifting (generalized @ group.generalized) in
+        let clause (clause : Typed_tree.clause Ast.node) =
+          {
+            clause with
+            desc =
+              {
+                clause.desc with
+                clause_guard = Option.map lift clause.desc.clause_guard;
+                clause_body = lift clause.desc.clause_body;
+              };
+          }
+        in
+        Fun
+          {
+            group with
+            functions =
+              List.map
+                (fun (binding : Typed_tree.function_binding) ->
+                  { binding with clauses = List.map clause binding.clauses })
+                group.functions;
+          }
+    | Local { hidden; visible } ->
+        Local
+          {
+            hidden = List.map (lift_dec lifting generalized) hidden;
+            visible = List.map (lift_dec lifting generalized) visible;
+          }
+    | Datatype _ as desc -> desc
+  in
+  { node with desc }
+
+and lift_binding lifting generalized (binding : Typed_tree.val_binding) =
+  {
+    binding with
+    definition =
+      lift_exp lifting (generalized @ binding.generalized) binding.definition;
+  }
+
 (* A top-level declaration with each [val] that [fn_function] makes a
    function as a group of its own, after the rest of its [val]: a [fn]
    is a value with no effect, and the other bindings of a
-   [val ... and ...] cannot name it, so the order does not matter.  Run
-   before the evaluator, which then gives [f] and every alias of it the
-   value of the function [f]. *)
-let rec functions_of_fns (node : Typed_tree.dec) : Typed_tree.dec list =
+   [val ... and ...] cannot name it, so the order does not matter.  The
+   groups lifted out of the rest's definitions ([lifting]) come first,
+   so each is declared before the definition that uses it.  Run before
+   the evaluator, which then gives [f] and every alias of it the value of
+   the function [f]. *)
+let rec functions_of_fns lifting (node : Typed_tree.dec) : Typed_tree.dec list
+    =
   match node.desc with
   | Val bindings ->
       let made, kept =
@@ -75,9 +301,11 @@ let rec functions_of_fns (node : Typed_tree.dec) : Typed_tree.dec list =
           (fun (binding : Typed_tree.val_binding) ->
             match fn_function binding with
             | Some func -> Left (binding.generalized, func)
-            | None -> Right binding)
+            | None -> Right (lift_binding lifting [] binding))
           bindings
       in
+      let lifted = List.rev lifting.lifted in
+      lifting.lifted <- [];
       let group (generalized, func) : Typed_tree.dec =
         { node with desc = Fun { functions = [ func ]; generalized } }
       in
@@ -86,7 +314,7 @@ let rec functions_of_fns (node : Typed_tree.dec) : Typed_tree.dec list =
         | [] -> []
         | _ :: _ -> [ { node with desc = Typed_tree.Val kept } ]
       in
-      kept @ List.map group made
+      lifted @ kept @ List.map group made
   | Local { hidden; visible } ->
       [
         {
@@ -94,8 +322,8 @@ let rec functions_of_fns (node : Typed_tree.dec) : Typed_tree.dec list =
           desc =
             Local
               {
-                hidden = List.concat_map functions_of_fns hidden;
-                visible = List.concat_map functions_of_fns visible;
+                hidden = List.concat_map (functions_of_fns lifting) hidden;
+                visible = List.concat_map (functions_of_fns lifting) visible;
               };
         };
       ]
@@ -243,30 +471,46 @@ type t = {
   typed : Typed_tree.program;
   environment : Env.t;
   bindings : Eval.binding list;
+  bodies : Basis_bodies.t;
+  functions : unit Binder_map.t;
+      (* the top-level [fun]s, the lifted ones included *)
 }
 
 let program checked =
-  let ({ typed; basis; environment } : Infer.closed) =
+  let ({ typed; basis; environment; binders } : Infer.closed) =
     Match_check.closed_program checked
   in
-  let typed = List.concat_map functions_of_fns typed in
+  let lifting =
+    {
+      binders;
+      top_level = List.fold_left top_level_binders Binder_map.empty typed;
+      lifted = [];
+    }
+  in
+  let typed = List.concat_map (functions_of_fns lifting) typed in
   match Eval.program typed with
   | { stopped = Some stopped; bindings = _; steps = _; entry = _ } ->
       Error stopped
   | { stopped = None; bindings; steps = _; entry = _ } ->
-      let cx =
-        {
-          bodies = Basis_bodies.resolve basis;
-          uses = uses_of typed bindings;
-        }
-      in
+      let bodies = Basis_bodies.resolve basis in
+      let cx = { bodies; uses = uses_of typed bindings } in
       Ok
         {
           typed = List.map (dec cx) typed;
           environment;
           bindings;
+          bodies;
+          functions = List.fold_left top_level_functions Binder_map.empty typed;
         }
 
 let typed t = t.typed
 let environment t = t.environment
 let bindings t = t.bindings
+
+let function_use t (func : Value.func) : Typed_tree.exp_desc option =
+  match func with
+  | Recursive { name; supplied = []; _ } when Binder_map.mem name t.functions ->
+      Some (Var name)
+  | Constructor_function con -> Some (Con con)
+  | Primitive_function primitive -> Some (primitive_use t.bodies primitive)
+  | Recursive _ | Closure _ -> None
