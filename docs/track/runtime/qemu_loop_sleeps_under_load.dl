@@ -1,0 +1,14 @@
+item(id: :qemu_loop_sleeps_under_load, title: "qemu_an547_loop's host_loop case counts sleeps against QEMU's host clock and fails under host load", severity: :medium) {
+  tag(name: :tooling).
+  body(text: """
+    runtime/ports/an547/test_loop.c, host_loop, requires at least EVENTS idle sleeps while the
+    device timer fires EVENTS times. QEMU's timer follows the host clock, so when the host is
+    loaded (load average near 39 during a gate on the Mac, with agents building beside it) two
+    device events can fall inside one sleep and the case reports "sleeps 0x00000002" and fails.
+    It failed once in gate d876acf5 (a batch with no runtime change) and passed three reruns
+    at once afterward. QEMU makes no timing claims, so a count of sleeps per event is not a
+    property this target can assert. Fix: assert what holds on any schedule (every event is
+    seen, the loop ends idle, at least one sleep), or run QEMU with -icount so its clock is
+    instruction-driven, and keep the per-event sleep count to the board suite.
+    """).
+}
