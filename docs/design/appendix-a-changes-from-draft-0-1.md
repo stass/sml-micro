@@ -22,7 +22,7 @@
 | Stop and deadline | Checked before every step | Stop flag every 32 fuel, clock between turns | Per-instruction clock reads are too expensive |
 | Verifier | Independent decoder; device-side structural check always | One C verifier, run at build time, optional on device | Independent of the OCaml compiler by construction; saves flash for trusted images |
 | Prefix parser | Described without syntax | `parse` with `Done`, `Need` and `Bad` arms, and `max` bounds | Needed to write the telemetry example |
-| Match guards | Pure guards allowed | None, as in SML | Smaller match compiler |
+| Match guards | Pure guards allowed | Any `bool` expression, `p if e` | Owner decision: guards as OCaml and Rust have them, with no purity rule to explain; `if` adds no reserved word |
 | Hardware access | Generated MMIO accessors | Imports only: native operations and generated register accessors | No integer in a program becomes an address |
 | Hosts | Bare metal, Zephyr and FreeRTOS together | Simulator and bare metal first | Owner decision |
 | Deferred features | Functors, `@bounded`, `f32`, live session, zero-copy IPC in P1 | Later, except floating point: 0.1 has `f32` and the 64-bit `real` (section 4) | Owner decisions on 0.1 scope (section 20) |
