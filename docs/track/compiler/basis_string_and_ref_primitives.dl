@@ -6,12 +6,12 @@ item(id: :basis_string_and_ref_primitives, title: "`String.append` (`^`) waits f
     its values exist. `Char.contains` and `notContains` wait for `String`.
     `!` and `General.assign` (`:=`) are the primitives `deref` and `assign`, the first two
     build-time evaluation may not run (Eval.at_build_time).
-    The text functions of `Real` and `F32` (plan M5.10c) return a `string` built from
+    The text functions of `Real` and `F32` (plan M7.6b) return a `string` built from
     digits, signs and exponents, so they need, in the evaluator and in lowering, the
     `string` type (lowering refuses it, `Unsupported String_type` in Lower.Mono) and an
-    operation that builds a text from characters or joins texts. No plan item before M5.10c
+    operation that builds a text from characters or joins texts. No plan item before M7.6b
     provides either; its row names only vector constants and M5.10a. Until a plan item for
-    text lands, M5.10c cannot be written, in the evaluator or compiled, and neither can its
+    text lands, M7.6b cannot be written, in the evaluator or compiled, and neither can its
     comparison with SML/NJ: the only public path to the shortest digits is `fmt EXACT`.
     """).
 }
