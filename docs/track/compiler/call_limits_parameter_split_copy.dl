@@ -1,0 +1,10 @@
+item(id: :call_limits_parameter_split_copy, title: "Call_limits splits a function's parameters into own and captured words with a copy of Core_check's split", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    compiler/lib/core/call_limits.ml (split_at, own_and_captured) decides which parameters of a
+    function are its own and which are captures, the same decision Core_check.split_by_capture
+    makes and Known_closures now reads. Two copies of one rule can drift: a change to how
+    captures follow a function's own parameters would have to be made in both. Call_limits
+    should use Core_check.split_by_capture (found while fixing known_closures_review_findings).
+    """).
+}
