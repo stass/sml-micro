@@ -33,9 +33,12 @@ end)
 (* Where a core block's result goes when the block ends: returned from
    the function, passed to a block that continues after a decision or a
    call built in place, or given by a function built in place to [exit],
-   where the call that built it would have given it.  The continuation
-   block is reserved only when a block reaches it ([lazy]), so a decision
-   whose every join body faults, or a loop that never ends, makes none.
+   where the call that built it would have given it.  A block another
+   block may go to once it ends (a continuation, a guard's pass and fail
+   trees, a decision's join points) is reserved, and a tree built, only
+   when a block reaches it ([lazy]): code that never ends (a fault, a
+   decision whose every join body faults, a loop that never ends) names
+   no successor, so every block built is reachable.
    A block ending at [Return_result] or [Leave] is in tail position in
    the function as written, the host or one built in place; one ending
    at [Return_result], or at a [Leave] whose exit leads to it, returns
@@ -44,7 +47,7 @@ type continuation =
   | Return_result
   | Continue of Ssa_ir.label Lazy.t
   | Leave of continuation
-  | Branch of { pass : Ssa_ir.label; fail : Ssa_ir.label }
+  | Branch of { pass : Ssa_ir.label Lazy.t; fail : Ssa_ir.label Lazy.t }
       (* a guard's: its one [bool] leaf picks [pass] or [fail] *)
 
 (* The function being built: its name, the role of every function of the
@@ -97,6 +100,8 @@ let rec end_block fx block span continuation result =
   | Branch { pass; fail } -> (
       match result with
       | [ subject ] ->
+          let pass = Lazy.force pass in
+          let fail = Lazy.force fail in
           let case value target : Ssa_ir.case =
             Value_case { value = Bool value; target }
           in
@@ -165,6 +170,21 @@ let tail_call fx callee arguments : Ssa_ir.terminator =
   | Jump_to_entry when Core_name.same_func callee fx.name ->
       Jump { target = 0; arguments }
   | Jump_to_entry | Tail_call -> Tail_call { callee; arguments }
+
+(* [sure_joins tree] are the join points [tree] reaches on a path that
+   passes no guard: the tree's switches go to every case, so building the
+   tree jumps to each of them, while a guard may never give its result. *)
+let rec sure_joins (tree : Core_ir.tree) =
+  match tree with
+  | Jump { join; _ } -> [ join ]
+  | Switch { cases; default; _ } ->
+      List.concat_map
+        (fun (case : Core_ir.case) ->
+          match case with
+          | Value_case { tree; _ } | Constructor_case { tree; _ } -> sure_joins tree)
+        cases
+      @ Option.fold ~none:[] ~some:sure_joins default
+  | Guard _ -> []
 
 (* [bindings fx block span continuation bindings result] fills [block]
    with the rest of a core block: [bindings], then [result] given to
@@ -252,30 +272,42 @@ and in_place fx block span exit (func : Core_ir.func) arguments =
     func.body.bindings func.body.result
 
 (* [decision fx block span continuation joins tree]: [block] ends with the
-   decision's tree, and each join body's result goes to [continuation]. *)
+   decision's tree, and the body of each join point the tree reaches gets
+   a block, whose result goes to [continuation].  The join points the
+   tree surely reaches ([sure_joins]) are reserved first, in join order;
+   any other is reserved when a guard's pass or fail tree first jumps
+   there, so one reached only past a guard that faults gets none.  The
+   whole tree, every guard's pass and fail trees within it included, is
+   built before the loop over the join points, so the join points reached
+   are known by then. *)
 and decision fx block span continuation joins tree =
-  let labels = List.map (fun (_ : Core_ir.join) -> reserve fx) joins in
-  let labels = Array.of_list labels in
+  let labels = Array.of_list (List.map (fun (_ : Core_ir.join) -> lazy (reserve fx)) joins) in
+  let sure = sure_joins tree in
+  Array.iteri
+    (fun index label -> if List.mem index sure then ignore (Lazy.force label : Ssa_ir.label))
+    labels;
   end_with_tree fx block span labels tree;
   List.iteri
     (fun index (join : Core_ir.join) ->
-      bindings fx
-        (start labels.(index) join.join_parameters)
-        span continuation join.join_body.bindings join.join_body.result)
+      if Lazy.is_val labels.(index) then
+        bindings fx
+          (start (Lazy.force labels.(index)) join.join_parameters)
+          span continuation join.join_body.bindings join.join_body.result)
     joins
 
 (* [end_with_tree fx block span labels tree]: [block] ends with [tree]; a
    guard's instructions go in [block], and its result picks the block of
-   its pass or of its fail tree. *)
+   its pass or of its fail tree, each built when the guard's code first
+   gives its result. *)
 and end_with_tree fx block span labels (tree : Core_ir.tree) =
   match tree with
   | Jump { join; arguments } ->
-      finish fx block span (Jump { target = labels.(join); arguments })
+      finish fx block span (Jump { target = Lazy.force labels.(join); arguments })
   | Switch { subject; cases; default } ->
       finish fx block span (switch fx span labels subject cases default)
   | Guard { guard; pass; fail } ->
-      let pass = subtree fx span labels [] pass in
-      let fail = subtree fx span labels [] fail in
+      let pass = lazy (subtree fx span labels [] pass) in
+      let fail = lazy (subtree fx span labels [] fail) in
       bindings fx block span (Branch { pass; fail }) guard.bindings guard.result
 
 and switch fx span labels subject cases default : Ssa_ir.terminator =
@@ -315,7 +347,7 @@ and subtree fx span labels parameters (tree : Core_ir.tree) =
   match tree with
   | Jump { join; arguments }
     when One_continuation.gives_exactly parameters arguments ->
-      labels.(join)
+      Lazy.force labels.(join)
   | Jump _ | Switch _ | Guard _ ->
       let label = reserve fx in
       end_with_tree fx (start label parameters) span labels tree;

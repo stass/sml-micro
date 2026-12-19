@@ -682,7 +682,12 @@ each test's comment names its seed).
   verdict derived twice, never recorded (no mark on `Core_ir.func`):
   here + `Call_limits`; trap: a test whose `main` calls `f` once sees
   `f` built in `main`: give `f` two callers that continue differently
-  (`f 3 + f 4`); at the end, per function, `without_trivial` removes every
+  (`f 3 + f 4`); a block another may go to once it ends (continuation,
+  guard's pass/fail tree, join point reached only past a guard) =
+  `Lazy.t`, reserved when first reached, so code that never ends (a
+  fault) names no successor + `Ssa_check`'s reachability holds; join
+  points reached through no guard (`sure_joins`) reserved first, in join
+  order (keeps block layout); at the end, per function, `without_trivial` removes every
   trivial block parameter (Braun et al.; work list, chains resolved;
   entry + constructor-case targets never), so an unchanged loop variable
   or a join passed one operand is no parameter; no `Ssa_check` invariant

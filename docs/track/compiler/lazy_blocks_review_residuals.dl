@@ -1,0 +1,15 @@
+item(id: :lazy_blocks_review_residuals, title: "Review residuals of dead jump arguments and lazily built blocks", severity: :low) {
+  tag(name: :residual).
+  body(text: """
+    From the deep review of the fixes for a reference passed to a dead join parameter (slot
+    liveness counts a jump argument only where its parameter is live) and a guard that always
+    faults (SSA construction builds pass, fail and guard-only join blocks on demand).
+    (L1) Ssa_build.decision builds the body of each join point whose label is forced by the time
+    the tree is built; a later change forcing a join label after that loop would leave a reserved
+    block unbuilt, which func reports as an internal error, not silently. Loop until no new label
+    is forced, or refuse a label forced after the loop.
+    (L2) No test reaches slot assignment with a cycle of non-trivial parameters across two blocks
+    that only pass each other, the case where Slots' and Slots_check's least-solution liveness
+    matters; add one to test_slots (Slots_check would refuse a disagreement on it).
+    """).
+}

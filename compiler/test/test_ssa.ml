@@ -522,6 +522,40 @@ let continuation () =
   Alcotest.(check int) "continuation blocks" 1 (List.length continuations);
   Alcotest.(check int) "blocks" 4 (List.length f.blocks)
 
+(* Guards that always fault: the guard's code never gives its result, so
+   neither its pass nor its fail tree, nor a join point reached only past
+   it, gets a block, and every block built is reachable.  [blocks] counts
+   f's blocks: a guard that faults directly is f's one block; one whose
+   nested decision faults on every branch adds that decision's two join
+   points; in a join body, f has its switch on k, the default's block
+   that passes k to j, the join bodies 5 and the guard's, and the
+   continuation that adds 1, which only the first join body reaches. *)
+let faulting_guards () =
+  let blocks text =
+    let program = parse_exn (text ^ "fun main () = f 3 + f 4\n") in
+    match Ssa_pipeline.typed ~basis:true program with
+    | Error message -> Alcotest.fail message
+    | Ok closed -> (
+        match Ssa_pipeline.compiled Ssa_build.Jump_to_entry closed with
+        | Error message -> Alcotest.fail message
+        | Ok (_, _, checked) ->
+            List.length (function_named (Ssa_check.program checked) "f").blocks)
+  in
+  Alcotest.(check int) "a guard that faults" 1
+    (blocks "fun f (k : int) = case k of _ if General.unreachable () => 1 | _ => 2\n");
+  Alcotest.(check int) "a guard whose every branch faults" 3
+    (blocks
+       "fun f (k : int) =\n\
+       \  case k of\n\
+       \    n if (case n of 0 => General.unreachable () | _ => General.unreachable ()) => 1\n\
+       \  | _ => 2\n");
+  Alcotest.(check int) "a guard in a join body" 5
+    (blocks
+       "fun f (k : int) =\n\
+       \  (case k of\n\
+       \     0 => 5\n\
+       \   | j => (case j of i if General.unreachable () => i | i => i + 1)) + 1\n")
+
 (* A constructor case reads only the payload leaf its rule binds, into
    its target's parameter; the nullary case goes straight to its join
    point's block. *)
@@ -1438,6 +1472,7 @@ let () =
           Alcotest.test_case "the off switch keeps the tail call" `Quick
             self_tail_call_off;
           Alcotest.test_case "a decision that continues" `Quick continuation;
+          Alcotest.test_case "guards that always fault" `Quick faulting_guards;
           Alcotest.test_case "a case reads its payload" `Quick payload_case;
           Alcotest.test_case "a while is blocks of its function" `Quick
             while_in_place;

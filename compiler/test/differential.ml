@@ -1516,7 +1516,22 @@ let faulting_programs : (string * string) list =
     ("floor of an f32 infinity", "fun main () = F32.floor (F32.fromBits 0wx7F800000)");
     ( "an unused conversion",
       "fun main () = let val _ = Real.trunc (Real.fromBits 0wx7FF0000000000000) in 1 end" );
-    ("floor of a negative fraction to u32", "fun main () = (U32.fromInt (Real.floor ~0.75); 1)") ]
+    ("floor of a negative fraction to u32", "fun main () = (U32.fromInt (Real.floor ~0.75); 1)");
+    ( "a guard that always faults",
+      "fun main () = case true of _ if General.unreachable () => 1 | _ => 2" );
+    ( "a guard whose every branch faults",
+      "fun main () =\n\
+      \  case 3 of\n\
+      \    n if (case n of 0 => General.unreachable () | _ => General.unreachable ()) => 1\n\
+      \  | _ => 2" );
+    ( "a join body whose guard always faults",
+      "fun main () =\n\
+      \  let val r = ref 0\n\
+      \      val x =\n\
+      \        case !r of\n\
+      \          0 => (case !r of k if General.unreachable () => k | k => k + 1)\n\
+      \        | k => k\n\
+      \  in x + 1 end" ) ]
 
 (* Programs with function values: each form of making one (a fn, a fun,
    a constructor or an operator used as a value, a partial application)
