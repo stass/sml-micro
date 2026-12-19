@@ -97,11 +97,13 @@ let entries () =
      fun f (x : int) = x\n\
      fun p () = []\n\
      fun g () = 0 and h x = (g (); x)\n\
-     val v = fn () => 1\n\
+     val v = if true then fn () => 1 else fn () => 2\n\
+     val w = fn () => 1\n\
      datatype d = D\n\
      local fun hidden () = 2 in end\n"
   in
   check_listing text ~entries:[ "S.start" ] [ "function start.0 = start" ];
+  check_listing text ~entries:[ "w" ] [ "function w.0 = w" ];
   let check name expected =
     Alcotest.(check string) name expected (entry_refusal text name)
   in

@@ -1660,6 +1660,69 @@ let builder_as_value () =
       | Error failure -> Alcotest.fail failure.what
       | Ok _ -> ())
 
+(* The computations of [block] that make or call a function value, the
+   blocks of its matches and joins included. *)
+let rec function_value_computations (block : Core_ir.block) =
+  List.fold_left
+    (fun count (binding : Core_ir.binding) ->
+      match binding.computation with
+      | Fn _ | Call_value _ | Call_with_environment _ -> count + 1
+      | Match { rules; _ } ->
+          List.fold_left
+            (fun count (rule : Core_ir.rule) -> count + function_value_computations rule.body)
+            count rules
+      | Decide { joins; _ } ->
+          List.fold_left
+            (fun count (join : Core_ir.join) -> count + function_value_computations join.join_body)
+            count joins
+      | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _
+      | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
+      | Read_element _ | Write_element _ | Length _ ->
+          count)
+    0 block.bindings
+
+(* A top-level [val f = fn ...] is the function [f], and [val g = f] that
+   function too: [f 2] and [g 3] are two direct calls of [f]'s one
+   instance, and no function of the program makes a closure or calls
+   through a value (a counting test).  It fails when the write-back
+   leaves the [val] a value: each use is then refused as a top-level
+   value holding a function value. *)
+let top_level_fn_called_directly () =
+  let program =
+    lowered_exn ~call:"f 2 + g 3" "val f = fn (x : int) => x + 1\nval g = f\n"
+  in
+  List.iter
+    (fun (func : Core_ir.func) ->
+      Alcotest.(check int)
+        (Core_name.func_text func.name ^ " function values")
+        0 (function_value_computations func.body))
+    program.functions;
+  let callees =
+    List.filter_map
+      (fun (computation : Core_ir.computation) ->
+        match computation with
+        | Call { callee; _ } -> Some (Core_name.func_text callee)
+        | Operation _ | Integer_operation _ | Convert _ | Fault _ | Construct _ | Fn _
+        | Call_value _ | Call_with_environment _ | New_ref _ | Read_ref _ | Write_ref _
+        | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
+        | Length _ | Match _ | Decide _ ->
+            None)
+      (computations (core_function program "main").body)
+  in
+  Alcotest.(check (list string)) "direct calls in main" [ "f.1"; "f.1" ] callees
+
+(* A function value a top-level value computed other than as a [fn] the
+   value is, or an alias of one, a constructor or a primitive, has no
+   constant form yet and stays refused: a [fn] that captured a binder of
+   its definition, a function in a list. *)
+let top_level_function_value_refused () =
+  check_refusal ~basis:true ~call:"h 2"
+    "val h = let val t = Vector.fromList [1, 2, 3] in fn i => Vector.sub (t, i) end\n"
+    ~line:2 ~column:15 "a top-level value holding a function value is not compiled yet";
+  check_refusal ~basis:true ~call:"List.length fs"
+    "val fs = [fn (x : int) => x + 1]\n" ~line:2 ~column:27
+    "a top-level value holding a function value is not compiled yet"
+
 (* An app's own [vectorFromList] is ordinary code: its application calls
    the app's function, and [Vector.fromList] beside it calls the body's
    one instance, a different callee.  It fails when the body's name is
@@ -2208,6 +2271,10 @@ let () =
             primitive_binding_no_call;
           Alcotest.test_case "builder through an alias" `Quick builder_alias;
           Alcotest.test_case "builder as a value" `Quick builder_as_value;
+          Alcotest.test_case "top-level fn called directly" `Quick
+            top_level_fn_called_directly;
+          Alcotest.test_case "top-level function value refused" `Quick
+            top_level_function_value_refused;
           Alcotest.test_case "builder written as the primitive" `Quick
             builder_written_as_primitive;
           Alcotest.test_case "builder in a top-level value" `Quick

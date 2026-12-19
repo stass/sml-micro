@@ -13,8 +13,13 @@
     than its own, such as [not] of [val not = Bool.not], becomes a use of
     that function at the type of the use, so [not b] is a direct call of
     [Bool.not] and [not] as a value is the function value [Bool.not] is.
-    Every other value stays a use of its binder, which lowering reads as
-    the evaluator's constants. *)
+    Each use of a top-level binder whose value is a constructor becomes
+    that constructor ([Typed_tree.Con]).  A top-level [val f = fn rules],
+    its pattern a variable and its definition directly a [fn], is the
+    function [f], a group of its own whose clauses are the rules, before
+    the evaluator runs, so [f] and every alias of it are that known
+    function.  Every other value stays a use of its binder, which lowering
+    reads as the evaluator's constants. *)
 
 (** A program the evaluator ran to its end, with its values written back:
     the one way into monomorphization and lowering ([Mono.program]).  A

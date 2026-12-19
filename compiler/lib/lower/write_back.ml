@@ -3,8 +3,10 @@
    written as a primitive, by that primitive, or by its body's binder
    where lowering compiles the primitive as Basis code (a binder bound to
    such a primitive goes straight to the body); and each use of a binder
-   bound to a top-level [fun] by that function's binder.  The result keeps the tree and the values it was evaluated to
-   together.  Binders are unique, so no scope is tracked: a local binder
+   bound to a top-level [fun] by that function's binder, and of one bound
+   to a constructor by that constructor.  Before the evaluator runs, each
+   top-level [val f = fn rules] becomes the function [f].  The result
+   keeps the tree and the values it was evaluated to together.  Binders are unique, so no scope is tracked: a local binder
    is never among the top-level bindings.  A use written as a top-level
    [fun] may stand where the source cannot name that fun (its group in a
    [local]'s hidden part): monomorphization knows every top-level [fun],
@@ -23,9 +25,83 @@ let rec top_level_functions found (dec : Typed_tree.dec) =
       List.fold_left top_level_functions found (hidden @ visible)
   | Val _ | Datatype _ -> found
 
+(* A top-level [val] whose pattern is a variable and whose definition is
+   directly a [fn], [val f = fn rules], as the function [f]: a group of
+   its own whose clauses are the rules, one parameter each, as [val rec]
+   gives.  [f] is then a known function, called directly where it is
+   applied and used as a value as any top-level [fun] is. *)
+let fn_function (binding : Typed_tree.val_binding) =
+  let clause (rule : Typed_tree.rule) : Typed_tree.clause Ast.node =
+    {
+      desc = { params = [ rule.pat ]; clause_body = rule.body };
+      span = { rule.pat.span with stop = rule.body.span.stop };
+    }
+  in
+  match binding.pattern.desc with
+  | Pat_bind var -> (
+      match binding.definition.desc with
+      | Fn rules ->
+          Some
+            ({
+               var;
+               function_ty = binding.pattern.ty;
+               clauses = List.map clause rules;
+             }
+              : Typed_tree.function_binding)
+      | Literal _ | Var _ | Con _ | Operation _ | Tuple _ | Select _
+      | Record _ | Sequence _ | List _ | Let _ | Apply _ | Andalso _
+      | Orelse _ | If _ | While _ | Case _ ->
+          None)
+  | Pat_wildcard | Pat_literal _ | Pat_as _ | Pat_con _ | Pat_tuple _
+  | Pat_list _ | Pat_record _ ->
+      None
+
+(* A top-level declaration with each [val] that [fn_function] makes a
+   function as a group of its own, after the rest of its [val]: a [fn]
+   is a value with no effect, and the other bindings of a
+   [val ... and ...] cannot name it, so the order does not matter.  Run
+   before the evaluator, which then gives [f] and every alias of it the
+   value of the function [f]. *)
+let rec functions_of_fns (node : Typed_tree.dec) : Typed_tree.dec list =
+  match node.desc with
+  | Val bindings ->
+      let made, kept =
+        List.partition_map
+          (fun (binding : Typed_tree.val_binding) ->
+            match fn_function binding with
+            | Some func -> Left (binding.generalized, func)
+            | None -> Right binding)
+          bindings
+      in
+      let group (generalized, func) : Typed_tree.dec =
+        { node with desc = Fun { functions = [ func ]; generalized } }
+      in
+      let kept =
+        match kept with
+        | [] -> []
+        | _ :: _ -> [ { node with desc = Typed_tree.Val kept } ]
+      in
+      kept @ List.map group made
+  | Local { hidden; visible } ->
+      [
+        {
+          node with
+          desc =
+            Local
+              {
+                hidden = List.concat_map functions_of_fns hidden;
+                visible = List.concat_map functions_of_fns visible;
+              };
+        };
+      ]
+  | Fun _ | Datatype _ -> [ node ]
+
 (* What a top-level binder's value makes each use of it: the primitive
-   the value is, or the top-level function it is. *)
-type use = Primitive_value of Primitive.t | Function_value of Value_var.t
+   the value is, the top-level function it is, or the constructor it is. *)
+type use =
+  | Primitive_value of Primitive.t
+  | Function_value of Value_var.t
+  | Constructor_value of Constructor.t
 
 (* What the walk reads: the Basis's bodies, and the use each top-level
    binder that is written back becomes. *)
@@ -35,8 +111,11 @@ type context = { bodies : Basis_bodies.t; uses : use Binder_map.t }
    is, or the top-level function its value is (an alias such as
    [val not = Bool.not]; the evaluator gives every alias in a chain the
    function's value itself, and a function's own binder maps to itself).
-   A function with arguments supplied, or of a nested [fun], stays a
-   value. *)
+   A constructor is that constructor: monomorphization knows every
+   datatype of the program, one declared inside a [let] of a top-level
+   definition included, so the constructor names its datatype wherever
+   it is used.  A function with arguments supplied, of a nested [fun], or
+   of a [fn] stays a value. *)
 let uses_of typed (bindings : Eval.binding list) =
   let functions = List.fold_left top_level_functions Binder_map.empty typed in
   List.fold_left
@@ -47,7 +126,9 @@ let uses_of typed (bindings : Eval.binding list) =
       | Function (Recursive { name; supplied = []; _ })
         when Binder_map.mem name functions ->
           Binder_map.add binding.var (Function_value name) found
-      | Function (Closure _ | Recursive _ | Constructor_function _)
+      | Function (Constructor_function con) ->
+          Binder_map.add binding.var (Constructor_value con) found
+      | Function (Closure _ | Recursive _)
       | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
       | Ref _ | Array _ | Vector _ ->
           found)
@@ -73,6 +154,7 @@ let rec exp ({ bodies; uses } as cx) (node : Typed_tree.exp) : Typed_tree.exp =
         match Binder_map.find_opt var uses with
         | Some (Primitive_value primitive) -> primitive_use bodies primitive
         | Some (Function_value name) -> Var name
+        | Some (Constructor_value con) -> Con con
         | None -> node.desc)
     | Operation primitive -> primitive_use bodies primitive
     | (Literal _ | Con _) as desc -> desc
@@ -161,6 +243,7 @@ let program checked =
   let ({ typed; basis; environment } : Infer.closed) =
     Match_check.closed_program checked
   in
+  let typed = List.concat_map functions_of_fns typed in
   match Eval.program typed with
   | { stopped = Some stopped; bindings = _; steps = _; entry = _ } ->
       Error stopped

@@ -1287,7 +1287,45 @@ fun main () =
   in
     (total s, count s, total (Array.sub (cells, 3)), count (!r), total (!r), g + h,
      List.foldl (fn (f, acc) => acc + f 1) 0 fs)
-  end|} ) ]
+  end|} );
+    ( "a top-level fn called, aliased and passed",
+      tuple 3 int,
+      {|val f = fn (x : int) => x + 1
+val g = f
+fun app (h : int -> int, x : int) = h x
+fun main () = (f 2, g 10, app (g, 20))|} );
+    ( "a polymorphic top-level fn of several rules at two types",
+      tuple 2 int,
+      {|val first = fn ([], d) => d | (x :: _, _) => x
+fun main () = (first ([3, 4], 0), if first ([], true) then 1 else 2)|} );
+    ( "a top-level alias of a constructor applied and passed",
+      int,
+      {|val some = SOME
+fun get (NONE, d) = d | get (SOME x, _) = x
+fun main () = get (some 5, 0) + get (Option.map (fn x => x * 2) (some 4), 0)
+  + List.foldl (fn (x, a) => get (x, 0) + a) 0 (List.map some [1, 2])|} );
+    ( "top-level fns beside a value of one val, and in a local",
+      int,
+      {|val n = 4 and f = fn (x : int) => x * 10
+local val h = fn (y : int) => y + n in val g = fn (z : int) => h z + f z end
+fun main () = g 2 + f n|} );
+    ( "a constructor alias of a datatype declared in its definition",
+      int,
+      {|val mk = let datatype t = A of int | B in A end
+fun main () = (mk 1; mk 2; 7)|} );
+    ( "a top-level fn reading a top-level vector",
+      int,
+      {|val table = Vector.fromList [10, 20, 30]
+val get = fn i => Vector.sub (table, i)
+fun main () = get 0 + get 2 * 100|} );
+    ( "a builder applied through a function value",
+      int,
+      {|fun apply (f, xs : int list) : int vector = f xs
+fun main () = let val v = apply (Vector.fromList, [7, 8, 9]) in Vector.sub (v, 2) + Vector.length v end|} );
+    ( "a builder passed to a function that never applies it",
+      int,
+      {|fun ignore (f : int list -> int vector) = 5
+fun main () = ignore Vector.fromList|} ) ]
 
 (* Each written program gives a value, equal on both sides. *)
 let written_programs_agree runner =

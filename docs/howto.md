@@ -856,7 +856,17 @@ each test's comment names its seed).
   whose value is a primitive (`val toInt = Primitive.u8ToI32`, the app's
   own aliases too) is `Operation p`, and every use of one whose value is
   another top-level `fun` (`val not = Bool.not`, chains too) is `Var` of
-  that fun (direct call; first-class use refused as the fun's). Aliases
+  that fun (direct call; first-class use = closure of the fun); one whose
+  value is a constructor is `Con c`. A top-level `val f = fn rules`
+  (variable pattern, definition directly a `fn`; also in a `local`,
+  each of `val ... and ...`) becomes `Fun` group of its own, clauses = the
+  rules, before `Eval.program` runs (`Write_back.functions_of_fns`, top
+  level only: a local `val f = fn` stays a known closure), so the
+  evaluator gives `f` + its aliases `Recursive { name = f }`. Still refused
+  ("a top-level value holding a function value"): a fn capturing a
+  binder of its definition's `let`, a partial application, a function
+  inside a tuple/list/vector constant (constant section has no closure
+  object yet). Aliases
   in a `local`'s hidden part: not listed by Eval, not written back
   (tracker `eval_hidden_local_values`).
   The one way in: `Mono.program names

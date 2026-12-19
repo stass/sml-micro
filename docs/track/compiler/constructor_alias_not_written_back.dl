@@ -12,4 +12,5 @@ item(id: :constructor_alias_not_written_back, title: "A top-level value whose va
     declared inside a let in the value's definition cannot reach a use outside its scope
     (local_datatype_escape); test it in test_mono alias_of_function.
     """).
+  closed(as: :done, note: "Write_back.uses_of writes a use of a top-level binder whose value is Constructor_function c as Con c. A constructor of a datatype declared inside a let of the definition reaches such a use safely: Mono registers every datatype of the program, those of let declarations in top-level definitions included; differential program: a constructor alias of a datatype declared in its definition. Differential program: a top-level alias of a constructor applied and passed.").
 }
