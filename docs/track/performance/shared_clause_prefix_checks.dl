@@ -9,6 +9,6 @@ item(id: :shared_clause_prefix_checks, title: "Clauses of a binary case that beg
     selection while it shares the checks.
     Source: records:studies/2026-12-18-otp-binary-matching-vs-design7.md@00d3879 (R4).
     """).
-  idea(name: :shared_prefix_decision_tree, claim: "The two-clause loop over n bytes costs n + 1 comparisons of the length and n loads: settled by the counting test of design section 7 (seeded fault: a lowering that tests each clause from its start gives 2n + 1)",
+  idea(name: :shared_prefix_decision_tree, claim: "The two-clause loop over n bytes costs n + 1 comparisons of the length and n loads: settled by the counting test of design section 7 (seeded fault: a lowering that tests each clause from its start gives n + 2), and a case of two nonempty clauses that share their first field costs one comparison of the length and one load where that lowering gives two of each",
        verdict: :untested, evidence: "").
 }

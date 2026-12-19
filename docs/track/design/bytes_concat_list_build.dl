@@ -3,18 +3,27 @@ item(id: :bytes_concat_list_build, title: "The builder instruction behind Bytes.
   tag(name: :spec).
   body(text: """
     Design section 7 (Construction, "A value of many parts") gives Bytes a concatenation of a
-    list of bytes values: one pass over the list for the total, one reservation of exactly that
-    size, each byte copied once, each part one bulk operation. It is a build whose operands are
-    the elements of a list, and section 6 admits a builder run only as a straight line from a
-    reserve to a seal, with a fixed number of copies. M7.5 settles in sections 6 and 9 and in
-    spec/isa the instruction that copies the elements of a list inside a run: the position it
-    keeps in the pending operation (the list cell and the offset in its part), the fault of a
-    list whose parts do not fill the reserved room exactly (Bounds, nothing published), and its
-    chunk rows. The pass that adds the lengths does no work in one step that grows with the
-    list. It replaces the accumulator rebuilt at each turn of a loop, which copies on the order
-    of k * n bytes for k pieces of n bytes together.
+    list of bytes values. It takes one operand, the list, and its parts are not operands of a
+    builder. One pass over the list, in bounded steps, adds the lengths and faults with
+    ObjectTooLarge at the first part that takes the total above the limit of a byte string, so
+    it has no Overflow; one reservation of exactly the total; each byte copied once, each part
+    one bulk operation of at least one chunk, the traversal of every cell charged. Section 6
+    admits a builder run only as a straight line from a reserve to a seal, with a fixed number
+    of copies, and lets no hidden continuation hold a managed reference. M7.5 settles in
+    sections 6 and 9 and in spec/isa the instruction that copies the parts of a list inside a
+    run: the figures it keeps in the pending operation (the total, the position in the
+    destination and the offset in its part, never a list cell), the mapped reference slots that
+    hold the list across the reservation and any collection it causes and the cell the copy has
+    reached, the fault of a list whose parts do not fill the reserved room exactly (Bounds,
+    nothing published), and its chunk rows. A cell kept in the pending operation instead, even
+    only between the successful reservation and the seal, where no collection can start,
+    contradicts section 6 as written and needs that section changed first. It replaces the
+    accumulator rebuilt at each turn of a loop, which copies on the order of k * n bytes for k
+    pieces of n bytes together.
     Source: records:studies/2026-12-18-otp-binary-matching-vs-design7.md@00d3879 (R2, K2).
     """).
   idea(name: :concat_copies_each_byte_once, claim: "Bytes.concatHeap of k parts of n bytes together makes one reservation and copies n bytes: settled by the counting test of design section 7 (seeded fault: concatenation by repeated builds of two parts copies on the order of k * n)",
+       verdict: :untested, evidence: "").
+  idea(name: :concat_list_survives_collection, claim: "A heap concatenation whose reservation collects and moves the list copies the parts' bytes in list order: settled by the case of design section 7 (seeded fault: a cell kept outside a mapped slot across the reservation copies from where the list was)",
        verdict: :untested, evidence: "").
 }

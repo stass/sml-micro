@@ -1,14 +1,16 @@
 item(id: :literal_run_single_compare, title: "Adjacent literal and pin fields of one window cost one comparison when all match", severity: :low) {
   body(text: """
     Design section 7 (Parsing a prefix, the order rule; Costs) states that adjacent literal and
-    pin fields that lie in one window and are all present are compared together, and that only a
-    failed comparison is followed by the comparison of each field, in field order, to find the
-    first that differs, whose offset the Bad carries. No measurement supports the saving: how
-    many layouts of the M7 corpus have such a run, and what the joined comparison saves per
-    parse in instructions and fuel, is not known. A run that holds a pin assembles its expected
-    bits at run time, which may cost what it saves.
+    pin fields that lie in one window and are all present may be compared together, that the
+    joined comparison passes exactly when each field passes its own check against the whole
+    pinned value (a pinned value outside its field's range fails), and that a failure gives the
+    Bad of the first field, in field order, whose own check fails. No measurement supports the
+    saving: how many layouts of the M7 corpus have such a run, and what the joined comparison
+    saves per parse in instructions and fuel, is not known. A run that holds a pin assembles its
+    expected bits at run time and tests that each pinned value fits its field, which may cost
+    what it saves.
     Source: records:studies/2026-12-18-otp-binary-matching-vs-design7.md@00d3879 (R3).
     """).
-  idea(name: :joined_literal_comparison, claim: "A frame whose adjacent literal fields all match spends one comparison for the run, and a mismatch in the second literal still reports the second field's offset: settled by the counting test and offset fixture of design section 7 (seeded fault: a joined comparison that reports the run's first field), with a bench/ count of instructions per parse over the M7 corpus with the joined comparison and without",
+  idea(name: :joined_literal_comparison, claim: "A frame whose adjacent literal fields all match spends one comparison for the run, and a mismatch in the second literal still reports the second field's offset: settled by the counting test and offset fixture of design section 7 (seeded faults: a joined comparison that reports the run's first field; a pin compared by the low bits its field holds), with a bench/ count of instructions per parse over the M7 corpus with the joined comparison and without",
        verdict: :untested, evidence: "").
 }
