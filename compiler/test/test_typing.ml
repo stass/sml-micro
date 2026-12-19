@@ -311,6 +311,11 @@ let type_cases =
       [ "'a -> 'a"; "'a -> 'a" ] );
     ( "val 'a f = fn (x : 'a) => x and g = fn (y : 'a) => y",
       [ "'a -> 'a"; "'a -> 'a" ] );
+    (* A listed list is bound afresh for each binding: b's 'a is its own,
+       not the one a's argument meets. *)
+    ( "fun h u = let val 'a a = (fn (y : 'a) => 1) u and b = (fn (z : 'a) \
+       => z) in b 1 end",
+      [ "'a -> int" ] );
     ("fun 'a f (x : 'a) = let val y : 'a = x in y end", [ "'a -> 'a" ]);
     ( "fun 'a f x = let val r : 'a list ref = ref [] in r end",
       [ "'a -> 'b list ref" ] );
@@ -826,14 +831,25 @@ let error_cases =
     ("val f : 'a -> 'a = (fn x => x) (fn y => y)", "test.sml:1:9: " ^ not_generalized);
     ("val r : 'a list ref = ref []", "test.sml:1:9: " ^ not_generalized);
     ("fun f x = let fun g (y : 'a) = if true then x else y in g x end", "test.sml:1:26: " ^ not_generalized);
-    ("fun f x = let val r : 'a list ref = ref [] in r end", "test.sml:1:23: " ^ not_generalized);
-    ("fun h (u, v) = let val a = (fn (y : 'a) => 1) u and b = (fn (z : 'a) => 2) v in if true then u else v end", "test.sml:1:101: type mismatch in the branches of `if`: expected 'a, found 'b");
+    ( "fun f x = let val r : 'a list ref = ref [] in r end",
+      "test.sml:1:23: " ^ not_generalized );
+    (* Each binding of [val ... and ...] binds its own 'a, so the branches
+       differ.  The second prints as 'b, where SML/NJ prints both as 'a:
+       this pins the naming defect rigid_type_variable_followups records. *)
+    ( "fun h (u, v) = let val a = (fn (y : 'a) => 1) u and b = (fn (z : \
+       'a) => 2) v in if true then u else v end",
+      "test.sml:1:101: type mismatch in the branches of `if`: expected 'a, \
+       found 'b" );
     (* A listed type variable follows the same rules. *)
     ("val 'a r : 'a list ref = ref []", "test.sml:1:12: " ^ not_generalized);
-    ("val 'a n = let val y : 'a list = [] in y end", "test.sml:1:1: " ^ not_generalized);
-    ("fun f x = let val 'a g = fn (y : 'a) => if true then y else x in g end", "test.sml:1:34: " ^ not_generalized);
+    ( "val 'a n = let val y : 'a list = [] in y end",
+      "test.sml:1:1: " ^ not_generalized );
+    ( "fun f x = let val 'a g = fn (y : 'a) => if true then y else x in g \
+       end",
+      "test.sml:1:34: " ^ not_generalized );
     ("fun 'a f (x : 'a) = x + 1", "test.sml:1:21: `+` does not apply to 'a");
-    ("fun ('a, 'a) f (x : 'a) = x", "test.sml:1:1: this declaration lists a type variable twice");
+    ( "fun ('a, 'a) f (x : 'a) = x",
+      "test.sml:1:1: this declaration lists a type variable twice" );
     (* `=` on datatypes and records. *)
     ( "datatype t = A of int | B val b = A 1 = B",
       "test.sml:1:35: " ^ equality_on_datatype );
@@ -977,6 +993,41 @@ let wide_record () =
   Alcotest.(check int) "binders" 2 binders;
   if seconds > 2.0 then
     Alcotest.failf "typing a record of %d fields took %.1f s" count seconds
+
+(* [val ('a0, ..., 'a<n-1>) x0 = 1 and ... and x<k-1> = 1]. *)
+let listed_declaration ~names ~bindings =
+  Printf.sprintf "val (%s) %s"
+    (String.concat ", " (List.init names (Printf.sprintf "'a%d")))
+    (String.concat " and "
+       (List.init bindings (Printf.sprintf "x%d = 1")))
+
+(* The type variables listed after a [val] take time near linear in the
+   list: 80,000 names (the source under its 1 MiB bound), with the Basis,
+   type within two seconds of processor time.  A membership test that
+   scans the list per name takes about a minute here. *)
+let long_type_variable_list () =
+  let text = listed_declaration ~names:80_000 ~bindings:1 in
+  let start = Sys.time () in
+  let binders = List.length (types_of text) in
+  let seconds = Sys.time () -. start in
+  Alcotest.(check int) "binders" 1 binders;
+  if seconds > 2.0 then
+    Alcotest.failf "typing a list of 80000 type variables took %.1f s"
+      seconds
+
+(* Each binding of a [val ... and ...] binds the whole list afresh, so the
+   variables made grow with the product of the two lengths, 16 million
+   here, from source of about 100 KiB.  Each variable made is a step of
+   the work bound, and so is checking that its binding generalizes it:
+   two steps each, past the bound, where one each stays within it. *)
+let listed_type_variables_bound () =
+  let diagnostic =
+    error_of (listed_declaration ~names:4000 ~bindings:4000)
+  in
+  Alcotest.(check bool)
+    diagnostic
+    true
+    (String.ends_with ~suffix:"a type grows too large" diagnostic)
 
 (* The steps the regularity check takes on the datatype declaration of
    [text]. *)
@@ -1540,6 +1591,10 @@ let () =
             doubling_parameterized_abbreviations;
           Alcotest.test_case "wide datatype" `Quick wide_datatype;
           Alcotest.test_case "wide record" `Quick wide_record;
+          Alcotest.test_case "long type variable list" `Quick
+            long_type_variable_list;
+          Alcotest.test_case "listed type variables bound" `Quick
+            listed_type_variables_bound;
           Alcotest.test_case "regular shared parts" `Quick
             regular_shared_parts;
           Alcotest.test_case "regular closed abbreviation" `Quick

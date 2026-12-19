@@ -210,13 +210,6 @@ val start : unit -> cx
 (** [fresh cx] is a new variable at the current level. *)
 val fresh : cx -> t
 
-(** [rigid cx name] is a new variable at the current level that an
-    annotation names, ['name]: it stands for one type that nothing
-    chooses.  No unification solves it, and it admits no overload and no
-    selection; an unbound variable that meets it links to it, and
-    generalization quantifies it as an unbound one. *)
-val rigid : cx -> string -> t
-
 (** [overloaded cx use] is a new variable at the current level that stands
     for one type [use] admits. *)
 val overloaded : cx -> use -> t
@@ -273,6 +266,15 @@ type 'a bounded = Within of 'a | Beyond of bound
     work typing does outside a walk of a type, such as bringing a
     structure's names into scope with [open]. *)
 val charge : cx -> int -> unit bounded
+
+(** [rigid cx name] is a new variable at the current level that an
+    annotation names, ['name]: it stands for one type that nothing
+    chooses.  No unification solves it, and it admits no overload and no
+    selection; an unbound variable that meets it links to it, and
+    generalization quantifies it as an unbound one.  Each is a step of
+    the work bound, as a declaration makes one per listed name for each
+    of its bindings. *)
+val rigid : cx -> string -> t bounded
 
 type unification =
   | Unified

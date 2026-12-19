@@ -451,8 +451,6 @@ let fresh cx = logged cx (Unbound { level = cx.level; uses = [] })
 
 let overloaded cx use = logged cx (Unbound { level = cx.level; uses = [ use ] })
 
-let rigid cx name = logged cx (Rigid { level = cx.level; name })
-
 let pending_record cx selection labeled =
   let fields =
     List.map (fun (label, field_ty) -> { label; field_ty }) labeled
@@ -514,10 +512,18 @@ let bounded walk =
       Stopped (Clash | Cycle | Fixed_clash _ | Refused _ | Disjoint _) ->
       Internal_error.unlocated "unification stop outside unify"
 
-let charge cx steps =
+let spend cx steps =
+  if steps > cx.steps_left then raise (Stopped (Bound Too_much_work));
+  cx.steps_left <- cx.steps_left - steps
+
+let charge cx steps = bounded (fun () -> spend cx steps)
+
+(* A step of the budget each: a declaration makes one per type variable
+   listed after it for each of its bindings, a count no type walk sees. *)
+let rigid cx name =
   bounded (fun () ->
-      if steps > cx.steps_left then raise (Stopped (Bound Too_much_work));
-      cx.steps_left <- cx.steps_left - steps)
+      spend cx 1;
+      logged cx (Rigid { level = cx.level; name }))
 
 (* Overloads *)
 

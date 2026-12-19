@@ -22,5 +22,33 @@ item(id: :rigid_type_variable_followups, title: "Findings of the review of type 
     type for a rigid would make misuse unwritable); `with_type_variables` restores the scope
     only on return (`Fun.protect` would make it hold by construction); several added lines
     in types.ml and test_typing.ml exceed 80 columns.
+    From the deep review of listed type variables (val or fun followed by a list), not yet
+    done: (6) design 4 should state the list's scope: bound afresh for each binding of
+    `val ... and ...`, once for a `fun` or `val rec` group. (7) Missing tests:
+    `fun f (x : 'a) = let val 'a a = 1 and b = (x : 'a) in b end` refused at 1:44 (expected
+    'a, found 'b); `fun 'a f (x : 'a) = g x and g (y : 'a) = y` accepted; `val (n, r) =
+    (1, ref ([] : 'a list))` refused as not generalized.
+    From the deep review of the work-bound charge: (8) with_type_variables returns the
+    implicit variables first, then the listed ones by name, so when several fail
+    check_type_variables reports one that is not the first in the source
+    (`val ('b) r = ref (fn (x : 'b) => x, fn (y : 'a) => y)` reports 'a): build the list
+    by walking the occurrences, then the listed names that do not occur. (9) The bound
+    diagnostic says "a type grows too large" when the listed-variable product stops typing.
+    (10) Readability: in with_type_variables `listed` names three values of two types
+    (rename `listed_spans`, `listed_vars`), the local `rigid` returns a triple, and the
+    "mapped in place" comment is a performance note; Types.rigid documents its caller
+    instead of saying each variable made is a step; `visit` could call `spend`. (11) A
+    wildcard version of "listed type variables bound" (`val ('a0, ...) _ = 1 and _ = 1 ...`)
+    charges one step per variable, so 16 million type to completion, holding them all.
     """).
+  idea(name: :listed_rigids_on_lookup, claim: """
+    A declaration makes a rigid variable for each listed name in each binding of
+    `val ... and ...`, a product of the two lengths that only the work bound stops: about
+    0.35 us per variable on the dev Mac, so a 100 KiB source stops at the bound after about
+    3.5 s of processor time (test_typing "listed type variables bound"), where a walk step
+    costs about 25 ns. Making a listed name's variable at its first lookup, at the
+    declaration's level, would make typing linear in the source and drop the memory the
+    product holds until the top-level declaration closes (up to the bound, about 20 million
+    variables, some gigabytes); settle by that test's time and peak memory.
+    """, verdict: :untested, evidence: "").
 }

@@ -123,8 +123,8 @@ type problem =
           quote, that the declaration binding it does not generalize: the
           type of a binding it makes still holds it *)
   | Duplicate_type_variable
-      (** a type variable twice in a datatype's parameters or the list
-          after [val] or [fun] *)
+      (** a type variable twice in the parameters of a [type] or
+          [datatype] declaration, or in the list after [val] or [fun] *)
   | Duplicate_type_name  (** a type name bound twice in one declaration *)
   | Unbound_structure
       (** a structure path, or the qualifier of a name, names no
