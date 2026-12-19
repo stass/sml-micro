@@ -1584,6 +1584,39 @@ let closure_shape_seed_caught runner =
                field_outside_shape,"
             why)
 
+(* Cutting the last word of the constant section leaves the program's one
+   constant, the vector [1, 2, 3] at byte 0, running past the section's
+   end; the runner must report admission's refusal by its constant rule,
+   constant_incomplete at byte 0. *)
+let truncated_constant_refused runner =
+  let text =
+    {|val table = Vector.fromList [1, 2, 3]
+fun main () = Vector.sub (table, 1)|}
+  in
+  let compiled =
+    match Driver.program Search_tree ~path:"seeded.sml" text with
+    | Ok compiled -> compiled
+    | Error _ -> failwith "the truncated constant's program does not compile"
+  in
+  let constants = Driver.constants compiled in
+  if String.length constants < 8 then
+    failwith "the truncated constant's program has no constant object";
+  let sections = Driver.sections compiled in
+  match
+    run_sections runner ~function_table:sections.function_table
+      ~code:sections.code_section
+      ~shapes:(Driver.shapes compiled :> string)
+      ~constants:(String.sub constants 0 (String.length constants - 4))
+      ~root_maps:sections.root_map_table
+  with
+  | _ -> false
+  | exception Failed why ->
+      String.starts_with
+        ~prefix:
+          "the runtime refuses the compiled code: refused at admission: \
+           constant_incomplete, constant at byte 0"
+        why
+
 (* The runner's seeded build makes one mode spend one more fuel: on a
    program that ends, it must report modes that disagree. *)
 let seeded_runner_bites seeded =
@@ -1644,6 +1677,11 @@ let () =
   if not (closure_shape_seed_caught { path = runner; work_dir }) then (
     prerr_endline
       "differential: a closure shape with a field dropped was not refused";
+    exit 1);
+  if not (truncated_constant_refused { path = runner; work_dir }) then (
+    prerr_endline
+      "differential: a truncated constant section was not refused by its \
+       constant rule";
     exit 1);
   float_programs_hold { path = runner; work_dir }
     ~seeded_nan:{ path = seeded_nan; work_dir } ~vectors_file;

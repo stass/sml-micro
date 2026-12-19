@@ -247,6 +247,8 @@ static uint32_t		 input_hash(const program_t *program,
 			    uint32_t entry);
 static void		 print_end(const char *prefix, const end_t *end,
 			    const uint32_t *words);
+static void		 print_refusal(const smlm_refusal_t *refusal);
+static const char	*root_map_rule_name(smlm_image_root_map_rule_t rule);
 static int		 run(const lent_t *lent, smlm_function_id_t entry,
 			    size_t schedule, uint32_t hash, end_t *end);
 static bool		 same_end(const end_t *a, const uint32_t *words_a,
@@ -277,6 +279,15 @@ constant_rule_name(smlm_image_constant_rule_t rule)
 	SMLM_IMAGE_CONSTANT_RULE_LIST(NAME_CASE)
 	}
 	return ("unknown_constant_rule");
+}
+
+static const char *
+root_map_rule_name(smlm_image_root_map_rule_t rule)
+{
+	switch (rule) {
+	SMLM_IMAGE_ROOT_MAP_RULE_LIST(NAME_CASE)
+	}
+	return ("unknown_root_map_rule");
 }
 
 static const char *
@@ -423,22 +434,64 @@ admit(const program_t *program, smlm_mode_t mode, lent_t *lent)
 		    "%d)\n", (int)outcome);
 		exit(STATUS_USAGE);
 	}
-	if (refusal.kind == SMLM_REFUSAL_FORM)
-		printf("refused at admission: %s\n",
-		    form_rule_name(refusal.form.rule));
-	else if (refusal.kind == SMLM_REFUSAL_SHAPE && refusal.shape.names_shape)
-		printf("refused at admission: %s, shape %lu\n",
-		    shape_rule_name(refusal.shape.rule),
-		    (unsigned long)refusal.shape.shape.raw);
-	else if (refusal.kind == SMLM_REFUSAL_SHAPE)
-		printf("refused at admission: %s\n",
-		    shape_rule_name(refusal.shape.rule));
-	else
-		printf("refused at admission: %s, function %lu, pc %lu\n",
-		    reason_name(refusal.instruction.rule),
-		    (unsigned long)refusal.instruction.function.raw,
-		    (unsigned long)refusal.instruction.pc.raw);
+	print_refusal(&refusal);
 	return (false);
+}
+
+/*
+ * Prints admission's refusal as one line, the rule by its name and what it
+ * names: each kind reads only its own member of the refusal.
+ */
+static void
+print_refusal(const smlm_refusal_t *refusal)
+{
+	switch (refusal->kind) {
+	case SMLM_REFUSAL_FORM:
+		if (refusal->form.names_function)
+			printf("refused at admission: %s, function %lu\n",
+			    form_rule_name(refusal->form.rule),
+			    (unsigned long)refusal->form.function.raw);
+		else
+			printf("refused at admission: %s\n",
+			    form_rule_name(refusal->form.rule));
+		return;
+	case SMLM_REFUSAL_INSTRUCTION:
+		printf("refused at admission: %s, function %lu, pc %lu\n",
+		    reason_name(refusal->instruction.rule),
+		    (unsigned long)refusal->instruction.function.raw,
+		    (unsigned long)refusal->instruction.pc.raw);
+		return;
+	case SMLM_REFUSAL_SHAPE:
+		if (refusal->shape.names_shape)
+			printf("refused at admission: %s, shape %lu\n",
+			    shape_rule_name(refusal->shape.rule),
+			    (unsigned long)refusal->shape.shape.raw);
+		else
+			printf("refused at admission: %s\n",
+			    shape_rule_name(refusal->shape.rule));
+		return;
+	case SMLM_REFUSAL_CONSTANT:
+		if (refusal->constant.names_constant)
+			printf("refused at admission: %s, constant at byte "
+			    "%lu\n", constant_rule_name(refusal->constant.rule),
+			    (unsigned long)refusal->constant.offset);
+		else
+			printf("refused at admission: %s\n",
+			    constant_rule_name(refusal->constant.rule));
+		return;
+	case SMLM_REFUSAL_ROOT_MAP:
+		if (refusal->root_map.names_entry)
+			printf("refused at admission: %s, map entry %lu\n",
+			    root_map_rule_name(refusal->root_map.rule),
+			    (unsigned long)refusal->root_map.entry);
+		else
+			printf("refused at admission: %s\n",
+			    root_map_rule_name(refusal->root_map.rule));
+		return;
+	}
+	/* A kind admission does not give: say so, never a rule it did not. */
+	printf("refused at admission: unknown refusal kind %d\n",
+	    (int)refusal->kind);
 }
 
 /*

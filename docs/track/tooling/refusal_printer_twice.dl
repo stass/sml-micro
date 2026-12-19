@@ -1,0 +1,17 @@
+item(id: :refusal_printer_twice, title: "Admission's refusal is printed by two tools, worded differently", severity: :medium) {
+  body(text: """
+    smlm-verify (tools/smlm-verify/verdict.c) and the differential runner
+    (runtime/test/differential_runner.c, print_refusal) each turn an smlm_refusal_t into a
+    line, each with its own rule-name tables; the runner names a constant's place "constant at
+    byte N", smlm-verify "constant at N". A new refusal kind or field has to be added in both,
+    and smlm-verify's if-chain gets no switch warning for a new kind. Fix: one formatter of a
+    refusal (rule name and what it names) in a host-tool library both link, so the lines agree
+    by construction; or nothing, if the runner is deleted first (it is a stopgap, tracker
+    differential_runner_stopgap).
+    Also from the same review: truncated_constant_refused (compiler/test/differential.ml)
+    checks only that the constant section has two words, not that it holds one object at byte
+    0, so a change of the compiler's layout fails it with a message pointing at the runtime.
+    """).
+  tag(name: :simplify).
+  tag(name: :tooling).
+}
