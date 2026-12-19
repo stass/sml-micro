@@ -299,6 +299,11 @@ borrow. A function that accepts local arguments can stand in for one that
 expects global ones, never the reverse. So `fn x => x` fits `bytes -> bytes`
 and does not fit `local bytes -> bytes`.
 
+A type written on a parameter or a result gives the value's type, not its
+mark: `app (fn (s : bytes) => 0)` takes the marks `app` expects, as
+`app (fn s => 0)` does. A written function type without `local`, such as
+`bytes -> int`, is unmarked.
+
 A mark that nothing written determines is unmarked. A `fn` whose result may
 be local needs the mark written, or it is refused where it is built.
 Between two function types the marks must be equal in 0.1; there is no
