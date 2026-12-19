@@ -1,13 +1,11 @@
-(** Infer: type inference for SMLMicro programs (design 4, "Static and
-    dynamic rules"; design 8, step 2): Hindley-Milner with the value
+(** Infer: type inference for SMLMicro programs: Hindley-Milner with the value
     restriction and monomorphic recursion inside a recursive group, over
     the core forms of the syntax tree and structures without signatures,
     giving the typed tree. *)
 
 (** A closed program: its typed tree, and the environment it leaves, in
-    which an app's entry is looked up (Mono.program; design 8,
-    "Monomorphization").  Private: only [program] makes one, so the tree
-    and the environment are of one elaboration. *)
+    which an app's entry is looked up (Mono.program).  Private: only [program]
+    makes one, so the tree and the environment are of one elaboration. *)
 type closed = private {
   typed : Typed_tree.program;
   basis : Typed_tree.program;

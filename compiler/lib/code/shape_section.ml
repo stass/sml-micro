@@ -5,7 +5,7 @@
    of its first, then every entry's two words are packed field by field
    from spec/image's word fields, and the section is the head, the
    entries in order and the bitmap words.
-   What the writer guarantees: the layout of spec/image part 4, every
+   What the writer guarantees: the layout of spec/image's shape section, every
    field a kind does not use zero (each kind carries only the fields it
    uses), a payload of no slot at bitmap index 0, and the count within
    the table's bound, the one rule it refuses.  What its caller (Layout,

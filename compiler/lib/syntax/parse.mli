@@ -1,4 +1,4 @@
-(** Parse: SMLMicro source text as a syntax tree (design 8, step 1). *)
+(** Parse: SMLMicro source text as a syntax tree. *)
 
 type problem = Parse_types.problem
 

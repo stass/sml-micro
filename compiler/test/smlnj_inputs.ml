@@ -1,4 +1,4 @@
-(* Smlnj_inputs: the cases of level 1 (design 18, "Level 1"), generated
+(* Smlnj_inputs: the cases of level 1, generated
    from each paired binding's type.  Every argument of a type gets that
    type's samples: its edges first, then values a generator seeded from
    [seed] and the binding's name draws, so a run is the same on every
@@ -7,7 +7,7 @@
    order and the arguments of callbacks are part of what is compared.
    Type variables stand at [i32].  Each case's printer is chosen from its
    result type, so every [i32] a case observes goes through Oracle.int
-   and its 32-bit range check (design 18, "Level 1"); every [i32]
+   and its 32-bit range check; every [i32]
    argument is written within that range. *)
 
 let seed = 0x5eed14

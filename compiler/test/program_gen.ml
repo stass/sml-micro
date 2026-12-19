@@ -21,7 +21,7 @@
    [real] and [f32] as well: float literals (zeros of both signs, the
    largest and least values of each format and small decimals),
    arithmetic, [~], [abs] and ordering over them, and a float matched by a
-   catch-all only, as a float literal pattern is refused (design 4).
+   catch-all only, as a float literal pattern is refused.
    Without it the generator draws exactly as it would with no float in
    it, so the lowering tests, which floats do not reach yet, see the same
    programs.
@@ -319,7 +319,7 @@ let is_enum datatype =
     (fun { argument; _ } -> Option.is_none argument)
     datatype.constructors
 
-(* The types [=] applies to (design 4): integers, [bool] and enums. *)
+(* The types [=] applies to: integers, [bool] and enums. *)
 let equality_types datatypes =
   List.map (fun integer -> Integer integer) integers
   @ [ Bool ]
@@ -476,8 +476,7 @@ and refined_cover_gen depth = function
   | Integer integer as ty ->
       (* Distinct literals, then a catch-all: no integer type has as few
          values as eight.  Up to eight, so that a switch's search splits
-         its keys (design 8, "A switch by comparisons searches its
-         keys"). *)
+         its keys. *)
       let+ literals = Gen.list_size (Gen.int_range 1 8) (literal_gen integer)
       and+ last = catch_all_gen ty in
       List.map
@@ -485,7 +484,7 @@ and refined_cover_gen depth = function
         (List.sort_uniq compare literals)
       @ [ last ]
   | Float _ as ty ->
-      (* A float literal pattern is refused (design 4), so only a
+      (* A float literal pattern is refused, so only a
          catch-all covers a float. *)
       Gen.map (fun pattern -> [ pattern ]) (catch_all_gen ty)
   | Bool as ty ->
@@ -1306,8 +1305,7 @@ let function_item_gen cx index =
     after = { cx with functions = signature :: cx.functions } }
 
 (* The app's entry, [fun main () = e]: what [e] computes runs on the VM,
-   not at build time as a top-level value does (design 8, "Top-level
-   values"). *)
+   not at build time as a top-level value does. *)
 let main_item_gen cx =
   (* Half the time, when a function in scope gives a function whose range
      reaches no object, [main] gives that range, so that its body may

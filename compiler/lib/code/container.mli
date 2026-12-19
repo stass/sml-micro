@@ -1,4 +1,4 @@
-(** The container of an image (design section 10, "Container version 1"):
+(** The container of an image:
     the one writer of the header and the directory, around the sections
     Code_sections and Shape_section write.  The layouts, the values of a version 1 header,
     the section kinds and the alignment are facts of spec/image, read

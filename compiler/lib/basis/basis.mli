@@ -1,5 +1,5 @@
 (** Basis: the declarations of the Basis, the SMLMicro source of basis/
-    that the build carries inside the compiler (design 8, "Order"). *)
+    that the build carries inside the compiler. *)
 
 (** [declarations ()] is the declarations of every Basis file, in the
     order the closed program elaborates them, which Infer.program takes as

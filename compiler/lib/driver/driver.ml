@@ -1,5 +1,5 @@
 (* Driver: one program from its source text to the two sections of its
-   image (design 8, "Pipeline").
+   image.
 
    The stages, in order: the Basis and the source are typed as one closed
    program (Parse, Basis, Infer); its matches are checked (Match_check),
@@ -85,7 +85,7 @@ let validated_core program =
            ^ Core_check.invariant_name failure.invariant
            ^ ": " ^ failure.what))
 
-(* The core program of design 5, validated, its verdict on the limits of a
+(* The core program, validated, its verdict on the limits of a
    call, which no later stage changes, and the shapes of its objects. *)
 let lowered expansion mono =
   match Lower.program expansion mono with

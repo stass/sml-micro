@@ -28,8 +28,9 @@ and the files asm and build write.
   smlmc plan: not implemented yet: provided by plan item M9d.6
   [2]
 
-The golden program of design section 9, with a comment and blanks, assembles
-to its 22 bytes; dis prints it back in the one spelling, on standard output.
+The golden program of the VM's bring-up slice, with a comment and blanks,
+assembles to its 22 bytes; dis prints it back in the one spelling, on standard
+output.
 
   $ cat > golden.s <<'EOF'
   > ; sum down from three

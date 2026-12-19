@@ -1,5 +1,5 @@
-; Negative compile test of lowering's fact about each primitive (design 8,
-; "Primitives"; docs/style.md, "Negative compile tests"): missing_fact.sh
+; Negative compile test of lowering's fact about each primitive:
+; missing_fact.sh
 ; compiles Primitive_lowering against the closed set of primitives with
 ; one member more, with the build's own ocamlc and the compiler's flags,
 ; and requires that it does not compile.

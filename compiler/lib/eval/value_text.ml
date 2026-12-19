@@ -56,7 +56,7 @@ let constructed_pieces value (con : Constructor.t) arg =
 (* A float as the application that rebuilds its exact pattern, a NaN's
    payload included: [Real.fromBits 0wx3FF8000000000000] is 1.5.  A
    decimal would need a shortest-digits algorithm, which is the Basis's
-   formatting (design 4, "Basis"), not the evaluator's. *)
+   formatting, not the evaluator's. *)
 let float_text pattern =
   let bits = Float_pattern.bits pattern in
   match Float_pattern.format pattern with
@@ -79,7 +79,7 @@ let ref_pieces shown (cell : Value.cell) =
     [ Text "ref "; Argument cell.contents ]
   end
 
-(* An array as SML spells its making from a list; a vector as design 4
+(* An array as SML spells its making from a list; a vector as SMLMicro
    writes one, [vector [e1, ..., en]]. *)
 let elements_pieces elements =
   (Text "[" :: separated (fun v -> [ Whole v ]) elements) @ [ Text "]" ]

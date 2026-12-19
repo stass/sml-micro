@@ -1,6 +1,6 @@
 (** Leaf_uses: every leaf type a core program names, each with a source
     position that uses it, for the checks that judge types wherever the
-    program names them (design 8, "Lowering": the element bound).
+    program names them (the element bound).
 
     A program names a leaf type in a constructor's payload, at its
     datatype's declaration; in a function's results, at the function's

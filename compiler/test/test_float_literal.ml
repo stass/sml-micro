@@ -1,7 +1,7 @@
-(* Tests of Float_literal, the compiler's own decimal conversion (design
-   4, "Floating point"): vectors whose patterns were worked out by hand
-   from the formats [L14], and properties checked through a decoder of
-   patterns written here, apart from the conversion's encoder.
+(* Tests of Float_literal, the compiler's own decimal conversion: vectors whose
+   patterns were worked out by hand from the formats [L14], and properties
+   checked through a decoder of patterns written here, apart from the
+   conversion's encoder.
 
    - Vectors: exact values, the largest and least values of each format,
      halfway cases that round to even, f32 literals that round

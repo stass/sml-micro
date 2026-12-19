@@ -1,6 +1,6 @@
 #!/bin/sh
-# Negative compile test of lowering's fact about each primitive (design 8,
-# "Primitives"): Primitive_lowering.form, compiled against the closed set
+# Negative compile test of lowering's fact about each primitive:
+# Primitive_lowering.form, compiled against the closed set
 # of primitives with one member more, does not compile, and names the new
 # member.  The same compile against the set as it is must pass, so a
 # failure is the missing fact and not the harness.

@@ -289,7 +289,7 @@ let nullary_enumeration cx span datatype =
     (declaration cx span datatype).constructors
 
 (* [operation_result ~nullary operation at] is the type of the leaf the
-   operation defines at [at], or [None] where design 4 does not define the
+   operation defines at [at], or [None] where SMLMicro does not define the
    operation at that type; [nullary datatype] tells whether the instance
    is an enumeration whose constructors carry no payload. *)
 let operation_result ~nullary (operation : Infix.operation)
@@ -361,11 +361,11 @@ let check_total cx span ~subject cases default =
       fail Total_switch span
         "the switch has no default and its cases do not name every value"
 
-(* [conversion_defined ~from ~into misfit]: design 4 converts between two
+(* [conversion_defined ~from ~into misfit]: SMLMicro converts between two
    different integer types, faulting or keeping the low bits, and between
    [char] and [u8], where every value fits; a float's [toBits] and
    [fromBits] keep every bit, between the float and the unsigned integer
-   of its width; and design 9's float family converts between the two
+   of its width; and the VM's float family converts between the two
    formats and from [i32], [i64] and [u64] to the nearest float, and from
    a float to [i32] or [i64] under a rounding.  Selection has an opcode
    for each conversion defined here and for no other. *)

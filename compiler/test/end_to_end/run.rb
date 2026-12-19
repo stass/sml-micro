@@ -1,14 +1,13 @@
 # frozen_string_literal: true
 
 # The end-to-end test of smlmc build: each program of this directory built
-# twice, by smlmc staged beside smlm-verify as a release lays them out
-# (design 21), into two output directories, each with its listing
-# (design 17, "Build output").  Each build must exit 0 with nothing on
-# either stream, which it does only when smlm-verify admitted the image it
-# wrote: the runtime's container reader accepted it and gave the code and
-# the function table that admission then admitted (design 10); and the two
+# twice, by smlmc staged beside smlm-verify as a release lays them out,
+# into two output directories, each with its listing.  Each build must exit 0
+# with nothing on either stream, which it does only when smlm-verify admitted
+# the image it wrote: the runtime's container reader accepted it and gave the
+# code and the function table that admission then admitted; and the two
 # builds of a program must write the same bytes, image and listing alike
-# (design 8, determinism).
+# (the build is deterministic).
 #
 # The image of each program whose root-map table holds two entries or more
 # is also seeded with a fault by ROOT_MAP_FAULT, its first two entries

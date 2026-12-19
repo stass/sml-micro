@@ -1,4 +1,4 @@
-(* The test side of the SML/NJ oracle (design 18): the fault mapping,
+(* The test side of the SML/NJ oracle: the fault mapping,
    the printers of observations and the framing of answers.  It loads
    after the shim and the structure Frame that Smlnj_oracle writes (the
    markers its reader looks for), and before the Basis, so every name
@@ -11,14 +11,13 @@
    know. *)
 
 structure Oracle = struct
-  (* Design 4, "Where SML raises": the one fault mapping, from an
+  (* Where SML raises: the one fault mapping, from an
      exception that escapes to the fault it stands for.  Shim.Fault is
      the Basis's own fault, raised by a primitive; Narrowed is an int
      outside 32 bits (below).  `Size` maps to `Bounds`: the inputs reach
-     it only through a negative length (design 18, "What a comparison
-     observes").  `Domain` is a fault only from a conversion, which
-     [conversion] marks.  Any other exception is no fault, and its case
-     is a disagreement. *)
+     it only through a negative length.  `Domain` is a fault only from a
+     conversion, which [conversion] marks.  Any other exception is no fault, and
+     its case is a disagreement. *)
   exception Narrowed
 
   fun fault (Shim.Fault name) = SOME name
@@ -34,13 +33,12 @@ structure Oracle = struct
     | fault _ = NONE
 
   (* SML's conversion [f] to an integer: `Domain`, which SML raises on a
-     NaN, is `Overflow` here, as design 4 maps it from a conversion. *)
+     NaN, is `Overflow` here, as SMLMicro maps it from a conversion. *)
   fun conversion f x = f x handle Domain => raise Overflow
 
   (* Printers: one text per value, the same for both sides.  [int] reads
      an `i32`, SML/NJ's 63-bit int in the shim: a value outside 32 bits is
-     one SMLMicro faults with Overflow on producing, so it raises Narrowed
-     (design 18, "Level 1"). *)
+     one SMLMicro faults with Overflow on producing, so it raises Narrowed. *)
   fun int n =
     if n < ~2147483648 orelse 2147483647 < n then raise Narrowed
     else if n < 0 then "-" ^ Int.toString (~ n)
@@ -64,7 +62,7 @@ structure Oracle = struct
     ^ "|]"
 
   (* A real by its exact binary64 encoding, sixteen hex digits, most
-     significant byte first; every NaN alike (design 18, "Floats"). *)
+     significant byte first; every NaN alike. *)
   fun hexByte b =
     StringCvt.padLeft #"0" 2 (Word8.fmt StringCvt.HEX b)
   fun real r =

@@ -1,5 +1,5 @@
 (* Tests of the typing library: the types inferred for the binders of
-   small programs, each derived by hand from the rules of design 4 (SML's
+   small programs, each derived by hand from the rules of SMLMicro (SML's
    Hindley-Milner with the value restriction, monomorphic recursion inside
    a group, fixed operator meanings, the scalar rule for `=`); the exact
    diagnostic of every type error and refusal; the bounds on type depth
@@ -113,7 +113,7 @@ let type_cases =
       [ "'a tree -> int" ] );
     ( "datatype ('a, 'b) either = L of 'a | R of 'b val xs = [L 1, R true]",
       [ "(int, bool) either list" ] );
-    (* Regular (design 6): each parameter comes back unchanged, or not at
+    (* Regular: each parameter comes back unchanged, or not at
        all, or grown only on its way to a parameter that never returns. *)
     ("datatype 'a rose = Rose of 'a * 'a rose list val r = Rose (1, [])",
       [ "int rose" ]);
@@ -154,7 +154,7 @@ let type_cases =
       [ "{x : int, y : bool} -> int" ] );
     ("val second = #2 (1, true)", [ "bool" ]);
     ("val g = (#a : {a : int} -> int)", [ "{a : int} -> int" ]);
-    (* Design 4, the static rule on field selectors: a selection's record
+    (* A selection's record
        type is settled within its top-level declaration, wherever the
        declaration fixes it. *)
     ( map_text
@@ -177,7 +177,7 @@ let type_cases =
     (* A top-level [local] may hold a datatype; its type outlives its
        name, as in SML. *)
     ("local datatype t = A in val x = A end", [ "t" ]);
-    (* A datatype inside [let] (design 4): a value of it leaves the scope
+    (* A datatype inside [let]: a value of it leaves the scope
        of its name, the same type for every call of the function. *)
     ( "fun mk x = let datatype t = On | Off in On end val saved = mk 0 fun \
        check () = saved = mk true",
@@ -200,7 +200,7 @@ let type_cases =
     ( "datatype color = Red | Green fun same (a, b) = a = Red andalso b <> \
        Green",
       [ "color * color -> bool" ] );
-    (* Design 4, overloading: defaulting to int, joint resolution of the
+    (* Overloading: defaulting to int, joint resolution of the
        overloads on one type, [/] making its type real. *)
     ("fun add (x, y) = x + y", [ "int * int -> int" ]);
     ("fun h x = x + x / x", [ "real -> real" ]);
@@ -228,8 +228,8 @@ let type_cases =
     ("val n : i64 = ~9223372036854775808", [ "i64" ]);
     ("val n : u64 = 18446744073709551615", [ "u64" ]);
     ("fun z 0 = true | z (_ : u8) = false", [ "u8 -> bool" ]);
-    (* A float literal is real unless its expected type is f32 (design 4,
-       "Floating point"), and joins the float overloads. *)
+    (* A float literal is real unless its expected type is f32, and joins the
+       float overloads. *)
     ("val r = 1.5", [ "real" ]);
     ("val r = ~6.02E23", [ "real" ]);
     ("val r : f64 = 1E~9", [ "real" ]);
@@ -398,7 +398,7 @@ let error_cases =
   [ (* A guard of a rule of `fn` is a `bool`. *)
     ( "val f = fn (x : int) if x => 1 | _ => 2",
       "test.sml:1:25: type mismatch in a guard: expected bool, found int" );
-    (* `val*` is checked as written (design 4, "Passing an error on"). *)
+    (* `val*` is checked as written. *)
     ( "val r = let val* a = SOME 1 in Ok a end",
       "test.sml:1:22: `val*` takes a `result`, and this is int option: \
        write `Result.fromOption err e`, which turns `NONE` into `Err err`" );
@@ -648,7 +648,7 @@ let error_cases =
        x) end",
       "test.sml:1:66: type mismatch in the argument of an application: \
        expected int, found bool" );
-    (* A float literal that rounds to an infinity (design 4): binary64's
+    (* A float literal that rounds to an infinity: binary64's
        boundary lies between 1.7976931348623158E308, which rounds down,
        and 1.7976931348623159E308; binary32's between 3.4028235677E38 and
        3.4028235678E38, which binary64 holds apart. *)
@@ -706,7 +706,7 @@ let error_cases =
       "test.sml:1:24: " ^ duplicate_constructor );
     ("datatype t = true | false", "test.sml:1:14: " ^ initial_rebound);
     ("datatype t = A | nil", "test.sml:1:18: " ^ initial_rebound);
-    (* A recursive datatype must be regular (design 6). *)
+    (* A recursive datatype must be regular. *)
     ( "datatype 'a nest = Nil | Cons of 'a * ('a * 'a) nest",
       "test.sml:1:26: " ^ not_regular "('a * 'a) nest" "'a" );
     ( "datatype 'a t = L of 'a | N of 'a t t",
@@ -721,7 +721,7 @@ let error_cases =
        in alphabetical order. *)
     ( "datatype ('b, 'a) t = E | F of ('a, 'b -> int) t",
       "test.sml:1:27: " ^ not_regular "('a, 'b -> int) t" "'b" );
-    (* Instances are counted by their type arguments (design 6): a record
+    (* Instances are counted by their type arguments: a record
        of one field and a pair with [unit] grow their parameter. *)
     ( "datatype 'a t = E | F of {x : 'a} t",
       "test.sml:1:21: " ^ not_regular "{x : 'a} t" "'a" );
@@ -862,7 +862,8 @@ let error_cases =
     ( "val s = \"a\" ^ \"b\"",
       "test.sml:1:9: `^` names the Basis function `String.append`, \
        which the Basis does not provide" );
-    (* Effect annotations parse but are not checked before M6.10. *)
+    (* Effect annotations parse but are not checked until effect summaries
+       exist. *)
     ( "@noheap fun f x = x",
       "test.sml:1:1: typing does not support the annotation `@noheap`, \
        which is checked from M6.10 on" );
@@ -1047,7 +1048,7 @@ let regular_steps text =
   | None -> Alcotest.fail "expected a datatype declaration"
 
 (* The regularity check visits each part of a constructor's argument once
-   (design 6: linear in the declaration).  [p] pairs its argument with
+   (linear in the declaration).  [p] pairs its argument with
    itself, so [int p ... p] of 30 [p]'s is a tree of 2^31 - 1 nodes but 31
    parts, each pair meeting its one part twice: 62 visits with [Leaf]'s
    [t], each a step, and at most one comparison of parts for
@@ -1064,7 +1065,7 @@ let regular_shared_parts () =
 
 (* One table of parts serves the whole declaration: a closed abbreviation
    of 21 parts used by 1,000 constructors is walked once, then met once
-   per constructor (design 6: linear in the declaration), not walked
+   per constructor (linear in the declaration), not walked
    again for each. *)
 let regular_closed_abbreviation () =
   let constructors = 1000 in
@@ -1211,7 +1212,7 @@ let meaning_test (text, expected_head, expected_type) =
           Alcotest.fail "not a function")
 
 (* Every type in a typed tree, for the check that typing leaves none open
-   (design 8, step 2: only variables some scheme quantifies). *)
+   (only variables some scheme quantifies). *)
 let rec exp_types (exp : Typed_tree.exp) =
   exp.ty :: exp_part_types exp.desc
 
@@ -1346,8 +1347,7 @@ let structure_cases =
        settle at its own end. *)
     ( "structure A = struct val add = op + val n = add (1, 2) end",
       [ "int * int -> int"; "int" ] );
-    (* A structure in a [local] (design 4, "Top-level declarations and
-       their type variables"): a helper shared by two public structures. *)
+    (* A structure in a [local]: a helper shared by two public structures. *)
     ( "local fun crc8 x = x + 1 in structure SensorA = struct val a = crc8 1 \
        end structure SensorB = struct val b = crc8 2 end end \
        val c = SensorA.a + SensorB.b",
@@ -1431,7 +1431,7 @@ let structure_error_cases =
     ("datatype t = nil", "test.sml:1:14: " ^ initial_rebound) ]
 
 (* `@` is the Basis's own `List.append`, whatever `List` means where it is
-   written (design 4, "What each operator means"). *)
+   written. *)
 let append_ignores_user_list () =
   let typed =
     match

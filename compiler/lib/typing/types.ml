@@ -57,8 +57,8 @@
    pending record variable, once bound to a type that is no variable,
    keeps that [=] or selection on its link ([fixed_by]), and [compress]
    keeps it on every link of the chain; so when a later unification
-   clashes on that type, the mismatch names it (design 4: a helper used
-   at two types).  [close_declaration] forgets these, as each
+   clashes on that type, the mismatch names it (a helper used at two
+   types).  [close_declaration] forgets these, as each
    declaration's [=] and selections are settled.
 
    Entry points: [view] for readers; [start], [fresh], [overloaded],
@@ -472,7 +472,7 @@ let quantified_types scheme =
 
 let same_quantified scheme body = { quantified = scheme.quantified; body }
 
-(* Design 4's nullary enum: one or more constructors, none with an
+(* SMLMicro's nullary enum: one or more constructors, none with an
    argument. *)
 let declare_datatype cx ~name ~arity ~constructors =
   let stamp = cx.next_stamp in
@@ -573,7 +573,7 @@ let demand use =
   | Word_literal -> Word_constant
   | Float_literal -> Float_constant
 
-(* Design 4: arithmetic over the integer and float types, [/] over the
+(* Arithmetic over the integer and float types, [/] over the
    floats, [div] and [mod] over the integers, ordering also over [char],
    [=] over [unit], nullary enums and the scalars other than floats; an
    integer literal over the integer types, a word literal over the
@@ -999,7 +999,7 @@ let lower cx variable =
   | Generic | Link _ -> ()
 
 (* A pending record type is never generalized, nor any variable in its
-   fields (design 4), so these join the current level first, before any
+   fields, so these join the current level first, before any
    of them can be quantified where it also occurs outside the fields. *)
 let hold_pending cx types =
   let hold variable =
@@ -1014,7 +1014,7 @@ let hold_pending cx types =
   List.iter (iter_variables cx 0 hold) types
 
 (* Each variable of the inner level becomes generic, except an overloaded
-   one (design 4: never generalized), which joins the current level as a
+   one (never generalized), which joins the current level as a
    variable the value restriction keeps does: it escapes the binding, so
    no later generalization at this level may quantify it, nor a variable
    that a later solution of it holds. *)
@@ -1148,7 +1148,7 @@ type settling = Settled | No_default of use | Record_unknown of selection
 
 let unit_type = Product []
 
-(* Design 4: a word literal's default is [word], a float literal's and
+(* A word literal's default is [word], a float literal's and
    [/]'s [real], every other overload's [int]. *)
 let default_builtin uses =
   if List.exists (demands Word_constant) uses then Integer U32
@@ -1268,7 +1268,7 @@ let name_of printer variable =
       name
 
 (* An overloaded variable reads as the type it defaults to, as the
-   reader of design 4 expects of a literal; one only [=] uses, which has
+   reader of SMLMicro expects of a literal; one only [=] uses, which has
    no default, as a variable. *)
 let print_variable printer variable =
   let name =

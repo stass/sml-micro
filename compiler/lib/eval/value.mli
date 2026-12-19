@@ -21,7 +21,7 @@
 type t =
   | Integer of Exact.t
   | Float of Float_pattern.t
-      (** a float as its bit pattern (design 8, "Reference evaluator") *)
+      (** a float as its bit pattern *)
   | Char of Source_text.character
   | String of Source_text.t
   | Record of t iarray
@@ -32,18 +32,17 @@ type t =
   | Ref of cell
   | Array of slots
   | Vector of { elements : t iarray; stamp : int }
-      (** an immutable vector (design 4, "Vectors"), its elements in index
-          order; the evaluator builds it whole, never through an array
-          (design 8, "What may run") *)
+      (** an immutable vector, its elements in index
+          order; the evaluator builds it whole, never through an array *)
   | Function of { func : func; stamp : int }
 
-(** A ref cell (design 4): a location whose contents [:=] replaces.  A
+(** A ref cell: a location whose contents [:=] replaces.  A
     location is its record: two refs are the same location exactly when
     they hold the same record, so sharing in a value is the sharing of
     its cells. *)
 and cell = { mutable contents : t }
 
-(** An array (design 4): locations, one per index, whose contents
+(** An array: locations, one per index, whose contents
     [Array.update] replaces.  As a ref's cell, an array is its record, so
     two arrays are the same exactly when they hold the same record, the
     empty ones included. *)
@@ -64,7 +63,7 @@ and func =
   | Constructor_function of Constructor.t
       (** a constructor that takes an argument, as a value *)
   | Primitive_function of Primitive.t
-      (** a primitive (design 8, "Primitives") at the type of its use *)
+      (** a primitive at the type of its use *)
 
 (** The values bound in a scope, by binder. *)
 and env = t Binder_map.t

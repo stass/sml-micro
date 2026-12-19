@@ -92,7 +92,7 @@ let trailing_operand (trailing : Isa.trailing) =
   | Trailing_shape -> [ Shape ]
   | Trailing_field -> [ Shape; Word_index ]
 
-(* Design 9 places an immediate in B only; spec/isa states no row with one
+(* The VM places an immediate in B only; spec/isa states no row with one
    in A, and one would be refused here rather than encoded wrongly. *)
 let operands opcode =
   let info = Isa.opcode_info opcode in

@@ -2,7 +2,7 @@
    holds the Basis files named on the command line, in their order, each
    as "basis/NAME" and its text in a quoted string literal, so the
    generated module reads as the source does.  A file that is not ASCII
-   (CLAUDE.md, "ASCII-only sources") or that holds the literal's closing
+   (a source is ASCII only) or that holds the literal's closing
    delimiter is refused, and the build stops. *)
 
 let delimiter = "basis"

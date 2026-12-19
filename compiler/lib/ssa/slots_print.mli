@@ -1,5 +1,5 @@
 (** Slots_print: an SSA program with its slots as text, for listings and
-    tests (design 8, "SSA and slots").  The text is not an interface:
+    tests.  The text is not an interface:
     nothing reads it back.  It prints an assignment Slots_check refused
     too, so a failure can be shown with what broke it; where the two
     disagree in shape it prints the part they share.

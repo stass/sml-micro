@@ -1,6 +1,6 @@
-(** The SSA form (design 8, "SSA and slots"): the program of design 8
-    step 4, a graph of basic blocks built from the core program that match
-    compilation leaves.  It names no slot, instruction or encoding.
+(** The SSA form: the program of
+    SSA construction, a graph of basic blocks built from the core program that
+    match compilation leaves.  It names no slot, instruction or encoding.
 
     Its values are the core IR's variables (Core_name) and its operands
     the core IR's operands, so it adds no new kind of value and no copy: a

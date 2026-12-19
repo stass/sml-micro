@@ -11,7 +11,7 @@
    the function, in the order Slots_check.invariant declares them;
    [check] is the entry.  It is independent of Slots, not of Select: which
    operand is placed at a result and which constants are loaded is the one
-   selection both read (design 8, "SSA and slots"). *)
+   selection both read. *)
 
 type invariant =
   | Shape

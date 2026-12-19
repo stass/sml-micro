@@ -1,5 +1,5 @@
 (* Tests of the reference evaluator (Eval): the value of every top-level
-   binder of small programs, each worked out by hand from design 4's
+   binder of small programs, each worked out by hand from SMLMicro's
    dynamic rules; each language fault at its span, at the edges of every
    integer width; evaluation order observed through which of two faulting
    operands stops first; the refusals of what the evaluator does not run
@@ -246,9 +246,8 @@ let order =
          test.sml:1:13" ] ) ]
 
 (* A function value may sit in data: `o` applies `General.compose` to the
-   pair of its operands, two functions (design 8, "Top-level values";
-   lowering refuses such a value only where a function needs a
-   constant). *)
+   pair of its operands, two functions (lowering refuses such a value only where
+   a function needs a constant). *)
 let functions_in_data =
   [ ( "val h = (fn x => x + 1) o (fn x => x * 2) val v = h 3",
       [ "h = fn"; "v = 7" ] );
@@ -276,9 +275,8 @@ let main_case (text, expected) =
   Alcotest.test_case text `Quick (fun () ->
       Alcotest.(check string) text expected (run_main text))
 
-(* A top-level value may not create, read or update a ref (design 4,
-   "What a top-level value may not do"); a function that would is a
-   value, and a branch not taken refuses nothing. *)
+(* A top-level value may not create, read or update a ref; a function that would
+   is a value, and a branch not taken refuses nothing. *)
 let state_replacement =
   " (create the state in the process that uses it; for a table, a vector \
    built by Vector.tabulate or Vector.fromList)"
@@ -321,7 +319,7 @@ let refs_at_run_time =
       "fault DivideByZero at test.sml:1:36, in the declaration at \
        test.sml:1:5" ) ]
 
-(* Vectors at build time (design 8, "What may run"): the evaluator's own
+(* Vectors at build time: the evaluator's own
    [fromList], [tabulate], [sub] and [length], [tabulate] applying its
    function in increasing index order, [Bounds] where SML raises
    [Subscript] or [Size], a vector inside other
@@ -359,7 +357,7 @@ let vectors =
       [ "fault Bounds at basis/vector.sml:73:42, in the declaration at \
          test.sml:1:1" ] ) ]
 
-(* Arrays at build time: creating one is refused with design 4's
+(* Arrays at build time: creating one is refused with SMLMicro's
    diagnostic and replacement; a function that would is a value. *)
 let arrays_at_build_time =
   [ ( "val a = Array.array (3, 0)",
@@ -420,7 +418,7 @@ let unsupported =
     ("val v = if true then [1] else [1] @ [2]", [ "v = [1]" ]) ]
 
 (* A float literal is its pattern, rounded once into the format its type
-   selects (design 4, "Floating point"); the conversion's own vectors are
+   selects; the conversion's own vectors are
    in test_float_literal.  The operations run at the type typing gives
    them; their own vectors are in test_float_arithmetic. *)
 let floats =
@@ -474,14 +472,14 @@ let floats =
         "e = true" ] ) ]
 
 (* `@` runs the Basis's own `List.append`, whatever `List` means where it
-   is written (design 4, "What each operator means"). *)
+   is written. *)
 let fixed_names =
   [ ("val l = [1] @ [2, 3]", [ "l = [1, 2, 3]" ]);
     ( "structure List = struct fun append (x, _) = x end val l = [1] @ [2]",
       [ "append = fn"; "l = [1, 2]" ] );
     ("val x = 1 before ()", [ "x = 1" ]) ]
 
-(* `val*` (design 4, "Passing an error on"): the `case` it means binds an
+(* `val*`: the `case` it means binds an
    `Ok` and passes an `Err` on, with the initial `result`'s constructors
    whatever the program binds under their names. *)
 let val_star =
@@ -570,7 +568,7 @@ let wide_components () =
          Value_var.name binding.var ^ " = " ^ Value_text.describe binding.value)
        (Basis_fixture.program_bindings outcome.bindings))
 
-(* The build-time step bound (design 8), over all declarations together,
+(* The build-time step bound, over all declarations together,
    reached here with a smaller bound so that nothing runs long; the
    endless loop at the real bound is the end-to-end test's, which a
    deadline guards. *)

@@ -13,7 +13,7 @@
    parser's table engine run in time and memory linear in it, without
    recursion on the native stack; the tree is at most [max_nesting] deep.
 
-   The grammar reads the core forms design 4 refuses only to refuse them:
+   The grammar reads the core forms SMLMicro refuses only to refuse them:
    its semantic action raises Grammar_refusal.Refused, which [drive] turns
    into [Failed] at once, so a refusal takes the path of a syntax error.
 
@@ -233,7 +233,7 @@ let unsupported_text : Lexer.unsupported -> string = function
       "`<<` and `>>` delimit bit syntax, which this compiler does not read; \
        shifts are named functions"
 
-(* What design 4 writes instead of a qualified operator name: the operator
+(* What SMLMicro writes instead of a qualified operator name: the operator
    with `op`, or the Basis function it names. *)
 let qualified_operator_replacement operator =
   let written = Infix.spelling operator in

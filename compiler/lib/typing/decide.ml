@@ -38,7 +38,7 @@ let float_format span ty =
   | Variable _ | Function _ | Tuple _ | Record _ ->
       Internal_error.at span "a float literal not of a float type"
 
-(* An integer or word literal must fit its type (design 4); a float
+(* An integer or word literal must fit its type; a float
    literal must round to a finite value in its format.  Each is converted
    here once, for every later stage. *)
 let integer_value span ty ~negative magnitude =

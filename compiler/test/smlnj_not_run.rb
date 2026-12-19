@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 # The status of make check-smlnj on a gate host without a qualifying
-# SML/NJ (design 18, "Qualifying an installation" and "Tests").  Declared
+# SML/NJ.  Declared
 # with SMLNJ_NOT_RUN on make's command line, check-smlnj compares nothing,
 # prints "check-smlnj: not run: REASON" and succeeds, and make gate
 # ends by naming it with its reason.  Undeclared (empty or blank), an

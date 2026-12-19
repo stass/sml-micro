@@ -1,4 +1,4 @@
-(* Integer_arithmetic: design 4's integer operations, as an exact result
+(* Integer_arithmetic: SMLMicro's integer operations, as an exact result
    (Exact) and then the width of the type it is computed at.  The width,
    the signedness and the range are read from Types.integer_form and
    Types.integer_range, which derives from it: an unsigned type's modulus

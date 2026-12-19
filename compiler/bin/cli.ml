@@ -7,7 +7,7 @@
    own, so the answer is tested without running the binary or touching a
    file.
 
-   [commands] lists every subcommand the design and plan name.  build,
+   [commands] lists every subcommand the compiler is to have.  build,
    asm and dis are implemented; each other command names the plan item that
    provides it and answers "not implemented yet" with a nonzero status, so
    no caller mistakes a stub for success.  An unknown or missing command,

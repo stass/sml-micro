@@ -1,4 +1,4 @@
-(** Ssa_build: construction of the SSA form (design 8, "SSA and slots")
+(** Ssa_build: construction of the SSA form
     from a validated core program that match compilation left, with tail
     calls selected as it walks.
 
@@ -16,10 +16,10 @@
     only if a join body reaches it.
 
     How each function is built is One_continuation's verdict, derived on
-    [checked] (design 8, "One continuation").  A function the root alone
+    [checked].  A function the root alone
     dominates ([Own]) is a function of the SSA program.  A function with
     one continuation ([In_place]) is not: it is built as blocks of its
-    host, the function its calls return to (design 8), where the walk of
+    host, the function its calls return to, where the walk of
     the host's body first reaches a call of it (contification), and
     every call of it, from the host, from itself or from its group, is a
     jump to its entry block, its result going to its continuation, the
@@ -28,7 +28,7 @@
     never runs ([Unreached]) is not built.  Contification has no off
     switch, and the switch below does not touch it: it is part of the
     language, which accepts such a function over the limits of a call
-    because it is no call (design 8).  Any other call is a tail
+    because it is no call.  Any other call is a tail
     call only when it is in tail position in the function as written and
     its block's result returns from the host; otherwise it returns to the
     point after it.  A tail call of the function itself is a jump to its

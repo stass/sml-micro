@@ -8,7 +8,7 @@
     declaration at the top level ([close_declaration]), no operation here
     changes any type of it: every variable left in it is generic.
 
-    Overloads (design 4, "Static and dynamic rules").  An operator the
+    Overloads.  An operator the
     compiler types, or an integer literal, gives its type a variable that
     carries the [use]: the variable stands for one type the use admits,
     and is never generalized.  Unification refuses to solve it with a type
@@ -16,7 +16,7 @@
     type admits; when the top-level declaration closes, a variable still
     unsolved takes its default ([settle_pending]).
 
-    Selections (design 4, the static rule on field selectors).  A field
+    Selections.  A field
     selector or a record pattern with [...] gives the record type it
     applies to a variable known only to have the fields named so far
     ([pending_record]): unification with a record or tuple type requires
@@ -28,7 +28,7 @@
     A type abbreviation is no type of its own: elaboration replaces it by
     its definition ([apply]), so every type here is already expanded. *)
 
-(** The integer types of design 4: [I32] is [int]. *)
+(** The integer types of SMLMicro: [I32] is [int]. *)
 type integer = I8 | I16 | I32 | I64 | U8 | U16 | U32 | U64
 
 (** How an integer type holds its values: its width in bits, and whether
@@ -49,7 +49,7 @@ val integer_range : integer -> range
 (** [integer_name integer] is the type's name in source: [int] for [I32]. *)
 val integer_name : integer -> string
 
-(** The float types of design 4: [F64] is [real].  The formats are
+(** The float types of SMLMicro: [F64] is [real].  The formats are
     Float_pattern's, which the decimal conversion and the evaluator's
     patterns name too. *)
 type float_format = Float_pattern.format = F32 | F64
@@ -154,7 +154,7 @@ val field_position : t -> label -> int option
 val field_positions : t -> label -> int option
 
 (** [nullary_enum datatype] says whether every constructor of [datatype]
-    takes no argument: design 4's nullary enum, a property of the
+    takes no argument: SMLMicro's nullary enum, a property of the
     declaration, never of the representation. *)
 val nullary_enum : datatype -> bool
 
@@ -360,7 +360,7 @@ val settle_pending : cx -> settling
 (** [close_declaration cx] ends a top-level declaration, after its
     refusals: each variable made since the last call that no scheme
     quantifies and nothing solved, which no binder can reach any more,
-    becomes [unit] (design 8, step 2), and the [=] that fixed a type is
+    becomes [unit], and the [=] that fixed a type is
     forgotten, so a later declaration's mismatch does not name it. *)
 val close_declaration : cx -> unit
 

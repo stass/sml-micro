@@ -1,12 +1,12 @@
-(** Match_compile: match compilation (design 8, "Match compilation"), a
-    pass of design 8 step 3.  It replaces every match of a validated core
+(** Match_compile: match compilation, a
+    lowering pass.  It replaces every match of a validated core
     program by a decision: each rule's block becomes a join point, in rule
     order, whose parameters are the variables the rule's patterns bind,
     and a decision tree of switches on one leaf at a time jumps to the
     join point of the first rule that matches.  Nothing else changes, and
     a program after it holds no match.
 
-    It decides nothing about coverage: the match check of design 8 step 2
+    It decides nothing about coverage: the match check of typing
     established that the rules of every match cover every value, so a
     value no rule matches is an internal error (Internal_error).
 
@@ -21,7 +21,7 @@
     value. *)
 type column_choice = Heuristic | Leftmost
 
-(** The work one match's tree may take to build, design 8's limit: the
+(** The work one match's tree may take to build, the compiler's limit: the
     cells of every row of every matrix the pass builds and the arguments
     of every jump.  The rest of the pass's work on a match is bounded by
     that count up to logarithmic factors. *)
@@ -36,7 +36,7 @@ val describe_error : error -> string
 
 (** [program names choice ~limit checked] is [checked] with each match
     replaced by a decision, or the first match, in program order, whose
-    work passes [limit].  A program is built with [max_work], design 8's
+    work passes [limit].  A program is built with [max_work], the compiler's
     limit; any other figure is for a test that reads a match's count
     (compiled at its count, refused one below it).  [names] is the supply
     the program's variables come from; the payload variables of the

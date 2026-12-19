@@ -4,10 +4,10 @@
 type unsupported =
   | State_at_build_time of string
       (** an operation that creates, reads or updates state, which
-          build-time evaluation may not run (design 8, "What may run"), as
-          design 4's diagnostic names it: "creating an array" *)
+          build-time evaluation may not run, as
+          SMLMicro's diagnostic names it: "creating an array" *)
 
-(** A language fault of design 4: spec/isa's list, the type a compiled
+(** A language fault of SMLMicro: spec/isa's list, the type a compiled
     program's fault has (Core_ir.fault), so the two compare without a
     mapping.  The evaluator raises [Overflow], [Divide_by_zero] and
     [Bounds]. *)
@@ -15,12 +15,11 @@ type fault = Isa.fault
 
 (** Why evaluation stopped. *)
 type stop =
-  | Fault of fault  (** a language fault (design 4) *)
+  | Fault of fault  (** a language fault *)
   | Unsupported of unsupported
   | Too_deep  (** more evaluations open at once than Eval.max_depth *)
   | Step_bound of int
-      (** more steps than the build-time step bound, the figure given
-          (design 8, "The build-time step bound") *)
+      (** more steps than the build-time step bound, the figure given *)
 
 type stopped = {
   stop : stop;

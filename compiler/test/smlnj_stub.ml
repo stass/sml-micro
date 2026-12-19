@@ -1,6 +1,6 @@
 (* Smlnj_stub: a program test_smlnj runs in place of SML/NJ, to show
    that an SML/NJ that fails is reported as failing and never as
-   agreement (design 18, "Tests").  It answers the way SML/NJ would, in
+   agreement.  It answers the way SML/NJ would, in
    order, every frame its argument files ask for: each load mark and
    probe written through Frame.write, and each case Oracle.observe
    answers.  A probe answers "yes", a load mark "loaded", a case "x".

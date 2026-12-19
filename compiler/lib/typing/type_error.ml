@@ -215,7 +215,7 @@ let selection_note ~here ({ selector; selection_span } : Types.selection) =
       (selector_text ~here_text:"the" selector)
       (Span.describe selection_span)
 
-(* Design 4: an overload, the operand type of [=] and the record type of a
+(* An overload, the operand type of [=] and the record type of a
    selection are each one type in their top-level declaration; the
    operator or selection that fixed the clashing type is named, unless it
    stands right where the diagnostic does, whose own operands disagree. *)
@@ -298,7 +298,7 @@ let range_text integer =
   in
   Printf.sprintf "%s to %Lu" low positive_limit
 
-(* The Basis structure of a float format (design 4, "Basis"). *)
+(* The Basis structure of a float format. *)
 let float_structure : Types.float_format -> string = function
   | F64 -> "Real"
   | F32 -> "F32"
@@ -317,7 +317,7 @@ let refused_by_float_literal (first : Types.use) (second : Types.use) =
 
 (* The definition of a `val*` is a `result`.  An `option` is brought into
    the chain by naming the error its absence means, and any other value is
-   matched by hand (design 4, "Passing an error on"). *)
+   matched by hand. *)
 let val_star_not_result_text found =
   let replacement =
     match Types.view found with

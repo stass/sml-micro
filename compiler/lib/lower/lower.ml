@@ -1,5 +1,5 @@
 (* Lower: the core program from the typed tree, one function instance at a
-   time (design 8, "Lowering").
+   time.
 
    Data flow.  [program] first reads, from the text of every function
    instance's binding, which values each function uses and binds
@@ -174,7 +174,7 @@ let new_tally mono binder_types =
    with its type; a value used and not among them is a top-level value.
    [captures]: for each function, the values bound outside its text and
    inside an enclosing function that it uses, itself or through the
-   nested functions it calls (design 5). *)
+   nested functions it calls. *)
 type scope = {
   binder_types : Types.t Var_map.t;
   captures : Var_set.t Var_map.t;
@@ -1316,7 +1316,7 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
       _ ) ->
       Internal_error.at exp.span "a primitive's operand of another shape"
 
-(* [x] at the option of [into] (design 4's conversion naming rule): the
+(* [x] at the option of [into] (SMLMicro's conversion naming rule): the
    bounds of [into] that a value of [from] can pass, tested, then [SOME]
    of the conversion, which cannot fault, when every test passes, and
    [NONE] when one does not. *)

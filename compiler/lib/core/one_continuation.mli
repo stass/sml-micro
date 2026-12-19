@@ -1,5 +1,5 @@
 (** One_continuation: which functions of a core program return to one
-    place (design 8, "One continuation"), read off the graph of calls and
+    place, read off the graph of calls and
     continuations of Fluet and Weeks.  Its nodes are a root, the functions
     and the continuation sites, the calls not in tail position.  The root
     has an edge to each entry of the program and each continuation site; a
@@ -17,10 +17,10 @@
     tail call from a function in the subtree.  Following those tail calls
     back, every call of [F] returns where [T] returns: after the call [T]
     stands for, or at the return of the function [T] is.  That function,
-    or the one holding the call, is [F]'s host (design 8), and a walk of
+    or the one holding the call, is [F]'s host, and a walk of
     the host's body meets [T] before any other call of [F].
 
-    The fact is derived, never recorded: on the core program of design 5,
+    The fact is derived, never recorded: on the core program,
     for the limits of a call (Call_limits), and on the program match
     compilation leaves, for construction (Ssa_build).  Both read tail
     position by [passes_position], which holds for matches and decisions
@@ -36,7 +36,7 @@ val gives_exactly : Core_name.var list -> Core_ir.operand list -> bool
     [result], and defines exactly those leaves in their order.  In a block
     in tail position such a call is in tail position, and such a match or
     decision puts the block of each of its rules or join points in tail
-    position (design 8, "Tail calls"). *)
+    position. *)
 val passes_position :
   rest:Core_ir.binding list -> Core_ir.binding -> result:Core_ir.operand list -> bool
 

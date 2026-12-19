@@ -1,6 +1,6 @@
 (** The infix operators of SMLMicro.
 
-    The language has no fixity declarations (design 4), so the infix
+    The language has no fixity declarations, so the infix
     identifiers are the fixed set of SML's initial basis, with SML's
     precedences (those live in the grammar, parser.mly). *)
 
@@ -46,9 +46,8 @@ type operation =
   | Arithmetic of arithmetic
   | Ordering of ordering
 
-(** What an operator denotes, which the compiler fixes (design 4, "What
-    each operator means"); [op] before an operator gives the same meaning
-    as a value. *)
+(** What an operator denotes, which the compiler fixes; [op] before an operator
+    gives the same meaning as a value. *)
 type meaning =
   | Constructor  (** [::], the constructor of the initial [list] datatype *)
   | Operation of operation  (** an operation typing resolves *)

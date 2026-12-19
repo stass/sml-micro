@@ -1,6 +1,6 @@
 (* Tests of monomorphization (Mono): the instances of small programs
    reached from their entries, listed exactly, each listing worked out by
-   hand from design 8, "Monomorphization": one function instance for each
+   hand from the rules of monomorphization: one function instance for each
    distinct leaf instantiation, nested functions inside the instance of
    the function they are nested in, value instances of polymorphic local
    values, datatype instances in dependency order with their exemption,
@@ -266,8 +266,8 @@ let float_instances () =
       "function main.0 = main";
     ]
 
-(* Each instance carries its declaration's exemption from step 1 of
-   design 6, read before specialization: payloads that reach a datatype
+(* Each instance carries its declaration's exemption from the
+   regularity check, read before specialization: payloads that reach a datatype
    only through the declaration's own type parameters, through tuples
    and records, are exempt (option, result, w, a record wrapper); one
    naming a datatype is not, whatever its type arguments (list, nat,
@@ -313,7 +313,7 @@ let exemption () =
     ]
 
 (* Instances made are exactly the distinct instantiations: the counting
-   test of design 8's costs.  Many uses at few instantiations, a record
+   test of the compiler's costs.  Many uses at few instantiations, a record
    and a tuple of the same leaves, and the same datatype from many
    places. *)
 let counting () =
@@ -621,7 +621,7 @@ let instance_cap () =
   | Unsupported _ ->
       Alcotest.fail (Mono.describe_error (Walk error))
 
-(* A regular datatype multiplies instances too (design 8): each
+(* A regular datatype multiplies instances too: each
    constructor of [t] uses it with one of its 12 parameters replaced by
    [unit], so its use at [int]s reaches each choice of the parameters that
    are [unit], 2^12 = 4,096 instances; with [main], the last is past the
@@ -698,8 +698,8 @@ let unsupported () =
     ~column:16
     "a string value is not compiled yet; instantiation path: main.0"
 
-(* Design 6, "Limits": "A type whose boxed representation would exceed 256
-   payload words is rejected at compile time", at the datatype's
+(* A type whose boxed representation would exceed 256 payload words is
+   rejected at compile time, at the datatype's
    declaration; 256 words are within the limit.  Each [u64] is two words,
    so the frame's limit on leaves is not what refuses. *)
 let wide_datatype count =
@@ -733,7 +733,7 @@ let function_in_value () =
                        fun main () = v\n")
 
 (* A top-level value whose value is a top-level [fun] is that function
-   wherever it is used (design 8, "From value to constant"): applied, it
+   wherever it is used: applied, it
    is a call of the function, at the type of the use, through any chain
    of such values and across structures, the Basis's [not] among them;
    as a value, it is the function used as a value.  A partial

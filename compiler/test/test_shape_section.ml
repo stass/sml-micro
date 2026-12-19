@@ -1,6 +1,6 @@
 (* Tests of the writer of the shape section (Shape_section).
 
-   Expected words are written here as spec/image part 4 states the
+   Expected words are written here as spec/image states the
    section (a head of one u32 count; an entry of two little-endian words,
    the form with the kind in bits 0 to 2, the packed width in bits 3 and 4
    and the first bitmap word's index from bit 5, the names with the slots

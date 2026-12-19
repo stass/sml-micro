@@ -1,4 +1,4 @@
-(* Parser: the grammar of SMLMicro's core language (design 4): SML '97's
+(* Parser: the grammar of SMLMicro's core language: SML '97's
    core without exceptions and without fixity declarations.
 
    Input: the tokens of Lexer, with their positions.  Output: the
@@ -11,13 +11,13 @@
    has no other place for one, so an annotation elsewhere is a syntax
    error, which Parse words as a misplaced annotation.
 
-   The grammar also reads the SML core forms that design 4 refuses, each
+   The grammar also reads the SML core forms that SMLMicro refuses, each
    only far enough to refuse it at its exact span (Grammar_refusal): a
    binding of an infix identifier ([binder]), an infix-form `fun` clause,
    `op` or an infix identifier as a constructor in a `datatype`, `rec`
    after `and` in a `val`, and a bare expression at the top level.
 
-   `val*` (design 4, "Passing an error on") stands only among the
+   `val*` stands only among the
    declarations of a `let` ([let_decs]); the other lists of declarations,
    at the top level, in a structure and in a `local`, read one only to
    refuse it ([misplaced_val_star]).  A `let` with a `val*` becomes the
@@ -452,7 +452,7 @@ val_star:
   | VAL_STAR val_binding AND { refuse $loc($3) Grammar_refusal.Val_star_and }
   | VAL_STAR REC { refuse $loc($2) Grammar_refusal.Val_star_rec }
 
-(* A `val*` where design 4 does not place it, refused once it is read. *)
+(* A `val*` where SMLMicro does not place it, refused once it is read. *)
 misplaced_val_star:
   | val_star { refuse $loc Grammar_refusal.Val_star_outside_let }
 

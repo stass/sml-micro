@@ -1,6 +1,5 @@
-(** Verifier: smlm-verify, the verifier as a host tool (design 10,
-    "Verification"), run on an app's image, and its answer read back.  Its
-    interface: [smlm-verify app IMAGE]
+(** Verifier: smlm-verify, the verifier as a host tool, run on an app's image,
+    and its answer read back.  Its interface: [smlm-verify app IMAGE]
     exits 0 with ["admitted"], 1 with one line ["refused: RULE[, function
     F][, pc P]"], 2 with a diagnostic and no verdict
     (tools/smlm-verify/smlm-verify.c). *)
@@ -20,7 +19,7 @@ type verdict =
 val tool : string
 
 (** [beside ~executable] is the path of the tool in the directory of the
-    file [executable]: where a release puts it beside [smlmc] (design 21),
+    file [executable]: where a release puts it beside [smlmc],
     and where a checkout's build stages both. *)
 val beside : executable:string -> string
 

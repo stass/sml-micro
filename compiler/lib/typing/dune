@@ -1,4 +1,4 @@
-; Typing (design 4 "Static and dynamic rules", design 8 step 2): the type
+; Typing: the type
 ; representation (Types), value binders (Value_var), constructors
 ; (Constructor), the typed tree (Typed_tree) and the decisions written
 ; into it at a declaration's close (Decide), the environment (Env)

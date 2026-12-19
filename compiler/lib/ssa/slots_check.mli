@@ -1,9 +1,7 @@
-(** Slots_check: the independent check of a slot assignment (design 8,
-    "SSA and slots", invariant "Frame safety"; design 6, "Collection
-    points and root maps").  It recomputes liveness its own way, apart
-    from Slots, and its verdict is the only way to a checked assignment,
-    which emission takes.  A failure is a compiler error, never a
-    diagnostic about the source program: it names the invariant broken,
+(** Slots_check: the independent check of a slot assignment.  It recomputes
+    liveness its own way, apart from Slots, and its verdict is the only way to a
+    checked assignment, which emission takes.  A failure is a compiler error,
+    never a diagnostic about the source program: it names the invariant broken,
     the function and what broke it. *)
 
 (** The invariants, each named by what it keeps true. *)

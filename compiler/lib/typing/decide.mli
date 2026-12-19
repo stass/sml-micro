@@ -1,5 +1,5 @@
 (** Decide: the decisions typing finishes when a top-level declaration
-    closes (design 8, step 2), written into its tree.  Infer builds the
+    closes, written into its tree.  Infer builds the
     tree of a top-level declaration with each primitive as its name
     refers to it, each literal as written and each field by its label;
     once the declaration's overloads and record types have settled

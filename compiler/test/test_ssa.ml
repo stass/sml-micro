@@ -1,11 +1,11 @@
-(* Tests of the SSA form (design 8, "SSA and slots"): Ssa_check on a
+(* Tests of the SSA form: Ssa_check on a
    hand-built program it accepts and on that program changed to break
    each invariant once, refused with that invariant; Ssa_build on small
    programs, one for each shape construction meets (a loop by self tail
    call with the switch on and off, a tail call of another function, a
    decision that continues, a constructor case reading its payload), with
    one listing worked out by hand; and, over the programs of the
-   generator of M3.8 with the switch on and off, every program lowered,
+   generator (Program_gen) with the switch on and off, every program lowered,
    match-compiled and built is accepted by Ssa_check, the same each time,
    with exactly one instruction, tail call or self jump for each
    operation, conversion, call and constructor binding of the core
@@ -352,8 +352,7 @@ let verdicts checked =
 (* [compiled self closed] is the core program match compilation leaves of
    [closed], validated, and its SSA form, or the stage that refused.  The
    verdict of One_continuation on each function is the same before match
-   compilation and after it, as design 8 requires of every pass of step
-   3. *)
+   compilation and after it, as the compiler requires of every lowering pass. *)
 let compiled self (closed : Match_check.checked) =
   let names = Core_name.supply () in
   let ( let* ) = Result.bind in
@@ -935,7 +934,7 @@ let while_in_tail () =
     ^ "\n")
     (Ssa_print.program ssa)
 
-(* One continuation (design 8, "One continuation"): each with the seeded
+(* One continuation: each with the seeded
    fault that shows it ran, recorded in tracker while_contification. *)
 
 (* [refused_text text] is the refusal of [text] before SSA, or a failure

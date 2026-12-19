@@ -1,6 +1,6 @@
-(** Spawn: the compiler's one way to run another program (CLAUDE.md,
-    "Subprocesses"): from an argument vector, never through a shell, with
-    its output captured up to a bound and its run bounded in time. *)
+(** Spawn: the compiler's one way to run another program: from an argument
+    vector, never through a shell, with its output captured up to a bound and
+    its run bounded in time. *)
 
 (** How the program ended. *)
 type ending =

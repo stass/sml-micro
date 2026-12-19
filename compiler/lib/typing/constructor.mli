@@ -25,7 +25,7 @@ val none : t
 
 val some : t
 
-(** [Ok] and [Err] of [('ok, 'err) result] (design 4, "Failure model"). *)
+(** [Ok] and [Err] of [('ok, 'err) result]. *)
 val ok : t
 
 val err : t

@@ -1,7 +1,6 @@
-(* Tests of the SML/NJ oracle that need no SML/NJ (Smlnj_oracle; design
-   18, "An independent implementation of SML"): the classification
-   classifies every public binding of the Basis exactly, and a binding
-   planted without an entry, one bound by a tuple pattern among them,
+(* Tests of the SML/NJ oracle that need no SML/NJ (Smlnj_oracle): the
+   classification classifies every public binding of the Basis exactly, and a
+   binding planted without an entry, one bound by a tuple pattern among them,
    fails by name; the reader takes exactly one completed answer per case,
    in order, and refuses a missing, extra, foreign, unterminated or
    unmapped one; and an SML/NJ that exits without output, drops the last
@@ -226,7 +225,7 @@ let test_hang () =
     | Error failure -> Smlnj_oracle.describe_failure failure)
 
 (* An installation whose probe finds no Int64 fails the qualifying step,
-   naming the capability (design 18, "Tests"). *)
+   naming the capability. *)
 let test_no_int64 () =
   Alcotest.(check string)
     "qualifying"

@@ -1,10 +1,10 @@
-(* Smlnj_level1: the Basis against SML/NJ's, level 1 of design 18, run by
+(* Smlnj_level1: the Basis against SML/NJ's, level 1, run by
    the dune alias smlnj and by make check-smlnj.  Its argument is the
    directory of the oracle's SML files (smlnj/).  It finds [sml] (the
    variable SML, else the first [sml] in PATH), qualifies the
    installation, then compares every paired binding on the cases
    Smlnj_inputs generates, and exits 0 only when every case's two answers
-   are the same bytes and each seeded fault of design 18 ("Tests") makes
+   are the same bytes and each seeded fault makes
    the comparison fail the way it should: a Basis file that does not
    type-check, List.partition applying its predicate from right to left,
    List.nth answering at the length, Array.update without its store,

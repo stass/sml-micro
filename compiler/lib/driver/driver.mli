@@ -1,8 +1,7 @@
 (** Driver: one program from its source text to the function table and
-    the code section of its image, and the image around them (design 8,
-    "Pipeline"), the stages in their one order, each refusal as its
-    diagnostic.  The caller reads the source and writes the image; the driver does no
-    I/O. *)
+    the code section of its image, and the image around them, the stages in
+    their one order, each refusal as its diagnostic.  The caller reads the
+    source and writes the image; the driver does no I/O. *)
 
 (** Why no sections: the program is refused, with the diagnostics of the
     stage that refused it, at least one, in source order (the match check
@@ -20,7 +19,7 @@ type refusal = Refused of string list | Internal of string
 val max_path_bytes : int
 
 (** The name of the app's entry: a top-level [fun main ()] of type
-    [unit -> t] (design 8, "Monomorphization"), until a manifest names an
+    [unit -> t], until a manifest names an
     app's entries (tracker [interim_unit_entry]). *)
 val entry : Ast.long_name
 

@@ -52,7 +52,7 @@ val run : read:(path:string -> limit:int -> input) -> string list -> outcome
 (** [verifier_refused refusal] is the answer when the verifier refuses an
     image smlmc wrote, [refusal] being the text after "refused: ": an
     internal error, since a refusal of the compiler's own output is a
-    defect of the compiler (design 10, "Verification"). *)
+    defect of the compiler. *)
 val verifier_refused : string -> outcome
 
 (** The answer when two of SOURCE, FUNCTIONS, CODE and LISTING are one

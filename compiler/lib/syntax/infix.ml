@@ -3,7 +3,7 @@
    [spelling] gives the identifier each operator is written as, and [all]
    lists the operators, so [of_spelling] is their inverse; the lexer
    classifies an identifier with it, and the printer writes one.
-   [meaning] is design 4's fixed meaning of each operator.  The
+   [meaning] is SMLMicro's fixed meaning of each operator.  The
    precedences are the grammar's (parser.mly).
 
    Entry points: [meaning], [spelling], [of_spelling], [all].  Callers:

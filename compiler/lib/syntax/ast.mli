@@ -1,6 +1,6 @@
 (** The syntax tree of SMLMicro source, as Parse builds it.
 
-    It is the SML core of design 4 without exceptions: types, patterns,
+    It is the SML core of SMLMicro without exceptions: types, patterns,
     expressions and declarations.  Every construct that stands for a piece
     of source is a [node] with its span.  The tree keeps the source's
     structure and resolves nothing: a name is not yet a variable or a
@@ -16,7 +16,7 @@ type 'desc node = { desc : 'desc; span : Span.t }
 
 (** A possibly qualified identifier: [List.map] is qualifiers [["List"]]
     and name ["map"].  No name spells an infix identifier: an infix
-    identifier always denotes its fixed operator (design 4), so [op +] is
+    identifier always denotes its fixed operator, so [op +] is
     the node [Operator], and the lexer refuses a qualified name that ends
     in one ([Int.+]).  Typing therefore can neither look an operator up
     nor bind one. *)
@@ -33,12 +33,11 @@ type literal =
           integer type; typing checks the range of the literal's type. *)
   | Word of Int64.t  (** [0w5], [0wx1F]; unsigned, as [Int]. *)
   | Real of string
-      (** The literal as written, such as ["6.02E~23"]: design 4 rounds it
+      (** The literal as written, such as ["6.02E~23"]: SMLMicro rounds it
           once into the format its type selects, which typing knows. *)
   | Char of Source_text.character
-      (** [#"a"]: one 8-bit character, ordinal 0 to 255 (design 4,
-          "Characters"); the lexer accepts only a literal that is one
-          byte. *)
+      (** [#"a"]: one 8-bit character, ordinal 0 to 255; the lexer accepts only
+          a literal that is one byte. *)
   | String of Source_text.t  (** The text after escapes: valid UTF-8. *)
 
 (** One field of a record type, pattern or expression, in source order. *)
@@ -94,7 +93,7 @@ and exp_desc =
   | Literal of literal
   | Name of long_name
   | Operator of Infix.t
-      (** [op +]: the operator as a value, with the meaning design 4 fixes
+      (** [op +]: the operator as a value, with the meaning SMLMicro fixes
           for it (Infix.meaning) *)
   | Selector of label  (** [#lab] *)
   | Tuple of exp list  (** [()] is the empty tuple *)
@@ -104,13 +103,12 @@ and exp_desc =
   | Let of { decs : dec list; body : exp }
       (** A body [e1; e2] is a [Sequence]. *)
   | Val_star of { pattern : pat; definition : exp; rest : exp }
-      (** [val* pattern = definition] among the declarations of a [let]
-          (design 4, "Passing an error on"), with [rest] what it scopes
-          over: the declarations after it and the [let]'s body, as a [Let],
-          or the body alone when no declaration follows.  So [let D1 val*
-          p = e D2 in b end] is [Let D1] around [Val_star p e (Let D2 b)];
-          the grammar has no other place for one, so no [Val_star] stands
-          outside a [let]. *)
+      (** [val* pattern = definition] among the declarations of a [let], with
+          [rest] what it scopes over: the declarations after it and the [let]'s
+          body, as a [Let], or the body alone when no declaration follows.  So
+          [let D1 val* p = e D2 in b end] is [Let D1] around [Val_star p e (Let
+          D2 b)]; the grammar has no other place for one, so no [Val_star]
+          stands outside a [let]. *)
   | Apply of { func : exp; arg : exp }
   | Infix of { operator : Infix.t; left : exp; right : exp }
   | Constraint of { exp : exp; ty : ty }
@@ -141,7 +139,7 @@ and dec_desc =
   | Fun of {
       annotations : Annotation.t node list;
           (** As written before [fun], in order; each marks every function
-              of the declaration (design 4, "Effect annotations"). *)
+              of the declaration. *)
       tyvars : string list;
       functions : clause node list list;
     }

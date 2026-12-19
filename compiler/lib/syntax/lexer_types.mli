@@ -1,9 +1,8 @@
 (** The types of Lexer's answers, declared once for lexer.mli and
     lexer.mll. *)
 
-(** A construct of Standard ML that SMLMicro leaves out (design 4,
-    "Differences from Standard ML '97"); its diagnostic names what to
-    write instead. *)
+(** A construct of Standard ML that SMLMicro leaves out; its diagnostic names
+    what to write instead. *)
 type refused =
   | Exception_declaration  (** [exception] *)
   | Raise  (** [raise] *)
@@ -36,8 +35,7 @@ type problem =
   | Integer_too_large  (** a magnitude above [2^64 - 1] *)
   | Qualified_operator of Infix.t
       (** a qualified identifier whose last part is an infix identifier,
-          such as [Int.+]: refused in 0.1 (design 4, "What each operator
-          means") *)
+          such as [Int.+]: refused in 0.1 *)
   | Refused of refused
   | Unsupported of unsupported
 

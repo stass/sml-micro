@@ -203,16 +203,15 @@ let integer_name : Types.integer -> string = function
   | U32 -> "U32"
   | U64 -> "U64"
 
-(* The widest type of an integer type's signedness: what [truncate] takes
-   (design 4, "Numbers"). *)
+(* The widest type of an integer type's signedness: what [truncate] takes. *)
 let large : Types.integer -> Types.integer = function
   | I8 | I16 | I32 | I64 -> I64
   | U8 | U16 | U32 | U64 -> U64
 
-(* The conversions between two different types that keep the low bits
-   (design 4, "Numbers"): [truncate], from the widest type of the target's
-   signedness, and a signed structure's [toBits] and [fromBits], between
-   the two types of one width, which keep every bit. *)
+(* The conversions between two different types that keep the low bits:
+   [truncate], from the widest type of the target's signedness, and a signed
+   structure's [toBits] and [fromBits], between the two types of one width,
+   which keep every bit. *)
 let keeps_low_bits ~from ~into =
   from = large into
   || (Types.integer_form from).bits = (Types.integer_form into).bits

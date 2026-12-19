@@ -1,9 +1,8 @@
-(** Float_rounding: exact numbers into and out of the float formats
-    (design 4, "Floating point").  A number goes in by rounding once, to
-    nearest with ties to even, directly into its format; a float comes out
-    as the exact integer its named rounding gives.  No OCaml [float]
-    stands between, so no step rounds twice: an [i64] reaches [f32]
-    without passing through binary64.  Callers: Float_literal, for a
+(** Float_rounding: exact numbers into and out of the float formats.  A number
+    goes in by rounding once, to nearest with ties to even, directly into its
+    format; a float comes out as the exact integer its named rounding gives.  No
+    OCaml [float] stands between, so no step rounds twice: an [i64] reaches
+    [f32] without passing through binary64.  Callers: Float_literal, for a
     literal's decimal, and the evaluator, for the conversions between
     floats and integers. *)
 

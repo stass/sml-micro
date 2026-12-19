@@ -61,7 +61,7 @@ let operator (operator : Primitive.operator) =
   | Ordering { at = Ordered_number (Float_number at); _ } ->
       Operation { operation; at = Float at }
 
-(* A float's sign operation on its pattern (design 9, "Floating point"):
+(* A float's sign operation on its pattern:
    negation flips the sign bit, the highest of the format's bits; the
    absolute value clears it and keeps every other. *)
 let float_sign (format : Types.float_format) ~negate =

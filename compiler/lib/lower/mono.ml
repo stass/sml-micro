@@ -1,4 +1,4 @@
-(* Mono: monomorphization (design 8, "Monomorphization").  [program]
+(* Mono: monomorphization.  [program]
    first checks each entry ([entry]) against the environment the program
    leaves.  Then it registers every function, datatype and
    polymorphic local value declaration of the typed tree (the functions
@@ -11,7 +11,7 @@
    type a walk spreads names datatype instances, a use of a known
    function names a function instance and a use of a polymorphic local
    value names a value instance, each made the first time and queued.
-   Every type is counted against design 5's bounds before it is spread
+   Every type is counted against the call and element bounds before it is spread
    ([counted]), and every instance made is counted against the cap
    ([check_cap]).
 
@@ -1079,7 +1079,7 @@ let payload maker instance span
   in
   { Core_ir.constructor_name = con.name; payload_types }
 
-(* Whether a declaration is exempt from step 1 of design 6, read from its
+(* Whether a declaration is exempt from the regularity check, read from its
    constructors' generic types before any instance is made, so every
    instance of it shares the answer: its payloads, through tuples and
    records, reach a datatype only through one of its own type parameters
@@ -1697,7 +1697,7 @@ let by_binding values =
     Binding_map.empty (List.rev values)
 
 (* The layout of the settled instances, or the refusal of a datatype
-   whose object exceeds the limit (design 6, "Limits"), at its
+   whose object exceeds the limit, at its
    declaration. *)
 let laid_out declarations =
   match Layout.program declarations with

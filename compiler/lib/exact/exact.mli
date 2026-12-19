@@ -1,5 +1,5 @@
 (** Exact: the integers of mathematics, of any size, as the reference
-    evaluator computes with them (design 8, "Reference evaluator").  An
+    evaluator computes with them.  An
     operation here never wraps or overflows; the width of an SMLMicro
     integer type is applied afterwards, by Integer_arithmetic. *)
 

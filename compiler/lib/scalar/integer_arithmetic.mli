@@ -1,6 +1,6 @@
-(** Integer_arithmetic: the integer operations of design 4 ("Numbers") at
+(** Integer_arithmetic: the integer operations of SMLMicro at
     one integer type, the one definition of them that the evaluator uses
-    and constant folding is to share (design 8, "Reference evaluator").
+    and constant folding is to share.
 
     Every operation computes its exact result first (Exact) and then
     applies the type's width: a signed type faults with [Overflow] when the
@@ -11,7 +11,7 @@
     is [0].  The width of each type, and whether it is signed, come from
     [Types.integer_form] alone. *)
 
-(** The language faults of design 4 that integer arithmetic raises. *)
+(** The language faults of SMLMicro that integer arithmetic raises. *)
 type fault = Overflow | Divide_by_zero
 
 (** [fits integer n] says whether [n] is a value of [integer]. *)
@@ -58,12 +58,11 @@ val bitwise :
 val complement : Types.integer -> Exact.t -> Exact.t
 
 (** [truncate integer a] is the value of [integer] whose pattern is the
-    low bits of [a]'s, design 4's [truncate]: [a] may be of any integer
+    low bits of [a]'s, SMLMicro's [truncate]: [a] may be of any integer
     type, and the result never faults. *)
 val truncate : Types.integer -> Exact.t -> Exact.t
 
 (** [shift integer direction a count] shifts the pattern of [a] by
-    [count], a nonnegative number.  Shifts are total (design 4,
-    "Numbers"): a count at or past the width gives 0, or for
-    [Right_arithmetic] the sign bit in every place. *)
+    [count], a nonnegative number.  Shifts are total: a count at or past the
+    width gives 0, or for [Right_arithmetic] the sign bit in every place. *)
 val shift : Types.integer -> Primitive.shift -> Exact.t -> Exact.t -> Exact.t

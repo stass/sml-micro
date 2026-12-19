@@ -1,4 +1,4 @@
-(** The typed tree: a program as typing leaves it (design 8, step 2), the
+(** The typed tree: a program as typing leaves it, the
     input of the reference evaluator and of lowering.
 
     It keeps the source's structure and span for every node, and resolves
@@ -18,12 +18,11 @@
     annotated.  No type holds an abbreviation (Types).
 
     Types.  After typing, every type variable in the tree is generic,
-    bound by the [generalized] list of the declaration that quantified it
-    (design 8, step 2).  Every overload is settled: an [Operation] node's
-    type is the operation at one type, and a literal's type is the one
-    integer type it has.  A variable no binder could reach any more when
-    its top-level declaration closed, as the type of [z] in
-    [(fn _ => 1) (fn z => z)], was fixed to [unit].  A use of a
+    bound by the [generalized] list of the declaration that quantified it.
+    Every overload is settled: an [Operation] node's type is the operation at
+    one type, and a literal's type is the one integer type it has.  A variable
+    no binder could reach any more when its top-level declaration closed, as the
+    type of [z] in [(fn _ => 1) (fn z => z)], was fixed to [unit].  A use of a
     polymorphic binder carries the instance of its type at that use; a
     use inside its own recursive group carries the group's own type
     variables, as recursion is monomorphic. *)
@@ -81,7 +80,7 @@ and ('operation, 'literal, 'label) exp_desc_of =
   | Con of Constructor.t
       (** as a value: a function when the constructor takes an argument *)
   | Operation of 'operation
-      (** a primitive (design 8, "Primitives") as a function value at the
+      (** a primitive as a function value at the
           node's type: an operator's operation is a function of a pair,
           [int * int -> bool] for [<] at [int]; [~] at [u8] is
           [u8 -> u8]; a named one has its one type, or for
@@ -141,7 +140,7 @@ and ('operation, 'literal, 'label) exp_desc_of =
 and written_case =
   | Case_expression  (** a [case] *)
   | Val_star_declaration
-      (** [val* p = e] in a [let] (design 4, "Passing an error on"), which
+      (** [val* p = e] in a [let], which
           typing gives as the [case] it means: [e] the subject, then the
           rules [Ok p => rest] and [Err x => Err x], where [rest] is what
           the [val*] scopes over, [x] a binder no source names, and [Ok]
@@ -208,7 +207,7 @@ type literal =
   | Integer_value of { at : Types.integer; value : Exact.t }
       (** an integer or word literal, within the range of [at] *)
   | Float_value of Float_pattern.t
-      (** a float literal rounded once into its format (design 4) *)
+      (** a float literal rounded once into its format *)
   | Char_value of Source_text.character
   | String_value of Source_text.t
 
@@ -238,8 +237,8 @@ type function_binding = (Primitive.t, literal, position) function_binding_of
 
 type clause = (Primitive.t, literal, position) clause_of
 
-(** Every top-level declaration (design 4) of the closed program, in the
-    order build-time evaluation runs them (design 8, "Order"): the
+(** Every top-level declaration of the closed program, in the
+    order build-time evaluation runs them: the
     Basis's, then the program's, each in source order.  A structure
     leaves no node: typing resolved every name it declares to its binder,
     constructor or type, so its body's declarations stand where it stood,

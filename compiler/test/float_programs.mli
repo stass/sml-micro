@@ -1,5 +1,5 @@
 (** Float_programs: the float vectors and the bit-operation vectors of
-    design 9 ("Floating point", "Tests") as SMLMicro programs over the
+    the VM as SMLMicro programs over the
     Basis structures [Real] and [F32], each with its expected result
     written down, never computed: the vectors of
     spec/isa/float_vectors.txt whose operation the Basis names, the
@@ -38,12 +38,12 @@ type vector = {
     read, or a mnemonic it does not know, fails with [Failure]. *)
 val isa_vectors : string -> vector list * string list
 
-(** The bit-operation vectors of design 9 that the Basis can express, and
+(** The bit-operation vectors of the VM that the Basis can express, and
     more of the same kind: a sign operation keeps every bit it does not
     set, a signaling NaN's payload included. *)
 val bit_operations : vector list
 
-(** Design 9's one value computed twice: a negated NaN with a payload, a
+(** the VM's one value computed twice: a negated NaN with a payload, a
     subnormal sum and a tie. *)
 val computed_twice : vector list
 
@@ -52,11 +52,10 @@ val computed_twice : vector list
 val basis_members : vector list
 
 (** A program of vectors that give results: each vector's [step] applied
-    once by a top-level [val], which the build evaluates (design 8,
-    "Top-level values"), and once in [main] at run time; [main] returns
-    the tuple of both, vector by vector, the top-level one first, so
-    [expected] repeats each result.  [names] are the vectors' names, in
-    order. *)
+    once by a top-level [val], which the build evaluates, and once in [main] at
+    run time; [main] returns the tuple of both, vector by vector, the top-level
+    one first, so [expected] repeats each result.  [names] are the vectors'
+    names, in order. *)
 type program = {
   program_name : string;
   names : string list;

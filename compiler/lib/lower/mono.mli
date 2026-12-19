@@ -1,11 +1,11 @@
-(** Mono: monomorphization (design 8, "Monomorphization"), the first part
-    of design 8 step 3.  It settles every instance of a typed program
+(** Mono: monomorphization, the first part
+    of the lowering stage.  It settles every instance of a typed program
     reached from the app's entries before lowering starts: the datatype
     instances, in dependency order, the function instances, in the order
     of a work list, and the value instances of the polymorphic local
     values the walks use.  Code no entry reaches, in the Basis or the
     program, is neither walked nor refused.  Every type it meets is
-    counted against design 5's bounds before it is spread into leaves,
+    counted against the call and element bounds before it is spread into leaves,
     and the instances together are capped per app.
 
     The interface to lowering.  Lowering takes [functions] in order and
@@ -24,7 +24,7 @@
 
 (** Why an entry is refused.  An entry is the function its name names in
     the environment the program leaves, the lookup a process class's
-    entry gets (design 12): a top-level [fun] whose group quantifies no
+    entry gets: a top-level [fun] whose group quantifies no
     variable, of type [unit -> t] until process classes exist (tracker
     [interim_unit_entry]). *)
 type entry_refusal =
@@ -66,9 +66,8 @@ type reason =
     }
   | Object_too_large of { constructor : string; words : int }
       (** a constructor of a boxed datatype instance whose object needs
-          [words] payload words, more than [Layout.max_object_payload_words]
-          (design 6, "Limits"); refused at the datatype's declaration, its
-          path the instance alone *)
+          [words] payload words, more than [Layout.max_object_payload_words];
+          refused at the datatype's declaration, its path the instance alone *)
   | Unsupported of unsupported
 
 (** A refusal at the construct [span] covers: the expression or pattern
@@ -83,14 +82,14 @@ type walk_error = { reason : reason; span : Span.t; path : step list }
     refusal a walk met. *)
 type error = Entry of entry_error | Walk of walk_error
 
-(** The leaves of one type: the slots of a frame (design 5). *)
+(** The leaves of one type: the slots of a frame. *)
 val max_leaves : int
 
-(** The nodes of one type (design 5). *)
+(** The nodes of one type. *)
 val max_nodes : int
 
 (** The instances of one app, datatype, function and value instances
-    together (design 8, "Monomorphization"). *)
+    together. *)
 val max_instances : int
 
 (** [describe_error error] is the refusal as one line: the entry it names,
@@ -139,8 +138,8 @@ val values : t -> Eval.binding list
     order. *)
 val datatypes : t -> Core_ir.datatype_declaration list
 
-(** The layout of [datatypes] (design 6), computed once as the instances
-    are settled (design 8, "Monomorphization"). *)
+(** The layout of [datatypes], computed once as the instances
+    are settled. *)
 val layout : t -> Layout.t
 
 (** Every function instance, in the order of the work list: the entries

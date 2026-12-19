@@ -1,4 +1,4 @@
-(* `val*` chains (design 4, "Passing an error on"): typing gives lowering
+(* `val*` chains: typing gives lowering
    the `case` each means, on an `Ok` path, an `Err` path and a loop that
    calls itself last. *)
 fun first b = if b > 0 then Ok b else Err b

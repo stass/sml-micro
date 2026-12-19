@@ -1,4 +1,4 @@
-(** Emission (design 8, "SSA and slots", "Emission"; design 9): the code of
+(** Emission: the code of
     each function of a checked slot assignment, in the form the writer of
     the code section and the function table takes (Code_sections).
 
@@ -33,7 +33,7 @@
 type reason =
   | Branch_out_of_reach
       (** a branch would reach farther than its trailing unit's delta
-          holds, and section 9 has no longer form *)
+          holds, and the VM has no longer form *)
   | Code_too_large  (** the function's code is longer than a code section *)
   | Too_many_functions
       (** the program has more functions than a function table holds:
@@ -42,7 +42,7 @@ type reason =
 (** [span] is the function's declaration. *)
 type refusal = { func : Core_name.func; span : Span.t; reason : reason }
 
-(** Where an instruction comes from (design 17, "Build output"): [span]
+(** Where an instruction comes from: [span]
     locates the source construct it computes, the SSA instruction or the
     block's terminator it was written for (a move placing an operand or a
     switch edge's payload is the construct's); [inlined_at] would list each
@@ -75,8 +75,7 @@ type func = {
 (** How a switch that compares (Select.Compare) decides: by a search over
     its keys sorted by value, the compiler's choice ([Search_tree]), or
     by testing its cases one by one in their order ([Compare_chain]), the
-    off switch of the search (design 8, "A switch by comparisons searches
-    its keys").  Both reach the same case for every subject. *)
+    off switch of the search.  Both reach the same case for every subject. *)
 type switch_search = Search_tree | Compare_chain
 
 (** Whether functions with equal keys are one function in the image

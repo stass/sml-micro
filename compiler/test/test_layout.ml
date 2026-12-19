@@ -1,4 +1,4 @@
-(* Tests of Layout (design 6, "Representation of datatypes"): the layout
+(* Tests of Layout: the layout
    vectors of spec/layout that leaf types can state, each named by its
    case file, with the exempt mark the case gives each declaration; the
    words of every scalar leaf; and declarations in any order.

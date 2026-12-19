@@ -106,7 +106,7 @@ let integer_operation_name (operation : Core_ir.integer_operation) =
   | Shift_right_logical -> "shr"
   | Shift_right_arithmetic -> "ashr"
 
-(* Design 4 spells each fault as spec/isa names it, each word capitalized
+(* SMLMicro spells each fault as spec/isa names it, each word capitalized
    and the underscores dropped. *)
 let fault_name (fault : Core_ir.fault) =
   (Isa.fault_info fault).name

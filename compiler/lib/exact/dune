@@ -1,6 +1,6 @@
-; Exact numbers (design 8, "Reference evaluator"): integers of any size
+; Exact numbers: integers of any size
 ; (Exact) and the decimal conversion that rounds a float literal once into
-; its format (Float_literal, design 4, "Floating point").  Below typing,
+; its format (Float_literal).  Below typing,
 ; which refuses a literal that rounds to an infinity, and below the
 ; scalar arithmetic and the evaluator, which compute with them.  Pure: no
 ; I/O.

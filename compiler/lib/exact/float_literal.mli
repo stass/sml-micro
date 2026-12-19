@@ -1,8 +1,6 @@
-(** Float_literal: the compiler's own decimal conversion (design 4,
-    "Floating point", and its alternative "Literals rounded by an exact
-    conversion of the compiler's own").  A float literal is rounded once,
-    to nearest with ties to even, directly into its format, never through
-    the other format or a host's C library, so it gives the same pattern
+(** Float_literal: the compiler's own decimal conversion.  A float literal is
+    rounded once, to nearest with ties to even, directly into its format, never
+    through the other format or a host's C library, so it gives the same pattern
     on every host.  Typing calls it to refuse a literal that rounds to an
     infinity; the evaluator, for the literal's value. *)
 

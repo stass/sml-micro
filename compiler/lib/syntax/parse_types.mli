@@ -10,7 +10,7 @@ type problem =
   | Misplaced_annotation of Annotation.t
       (** an annotation that does not stand before `fun` *)
   | Refused_form of Grammar_refusal.t
-      (** an SML core form that design 4 leaves out *)
+      (** an SML core form that SMLMicro leaves out *)
   | Too_deep  (** a node nested deeper than Parse.max_nesting *)
 
 type error = { span : Span.t; problem : problem }

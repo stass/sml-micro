@@ -1,13 +1,13 @@
 (* Tests of lowering (Lower): the core program of small programs, one for
    each construct, listed exactly as Core_print writes it and each
-   accepted by Core_check, every listing worked out by hand from design 8,
-   "Core IR" and "Lowering"; the refusals at their spans, each just past
-   its bound and accepted at it; the counting test that lowering builds
-   no value the program did not write; and, over the programs of the
-   generator of M3.8, that every one lowers to a program Core_check
-   accepts, the same each time, with exactly the constructions its source
-   writes; and the primitives, through the Basis's names of them, each
-   lowered to the computations design 8, "Lowering", gives it. *)
+   accepted by Core_check, every listing worked out by hand from the rules of
+   the core IR and of lowering; the refusals at their spans, each just past its
+   bound and accepted at it; the counting test that lowering builds no value the
+   program did not write; and, over the programs of the generator (Program_gen),
+   that every one lowers to a program Core_check accepts, the same each time,
+   with exactly the constructions its source writes; and the primitives, through
+   the Basis's names of them, each lowered to the computations lowering gives
+   it. *)
 
 let parse_exn text =
   match Parse.program ~path:"test.sml" text with
@@ -389,7 +389,7 @@ let over_words_nested =
   \  let fun g (x : i64, y : i64) = a + b + c + d + e + x + y\n\
   \  in g (a, b) + g (b, a) end\n"
 
-(* The limits of a call, counted in the words of layout (design 6): each
+(* The limits of a call, counted in the words of layout: each
    at the bound and one past it.  A function refused is entered from two
    places that continue differently, so it has no one continuation. *)
 let capture_words () =
@@ -827,8 +827,7 @@ let hidden_value () =
     "fun add x y = x + y\nval p = (add 1, 1)\nfun f (y : int) = #2 p + y\n"
     ~line:3 ~column:22 keeps_values
 
-(* The element bound (design 8, "Lowering"; design 9, "Elements wider
-   than the bound").  No operation on an object compiles yet, so each
+(* The element bound.  No operation on an object compiles yet, so each
    program names its array or vector type at a value that [make] never
    returns. *)
 let make = "fun make () = make ()\n"
@@ -1014,7 +1013,7 @@ let constant_too_large () =
 
 (* A float conversion is one conversion; a float's [~] and [abs] are
    its pattern's sign bit flipped or cleared by one integer operation
-   between [toBits] and [fromBits] (design 8, "Lowering"). *)
+   between [toBits] and [fromBits]. *)
 let float_primitives () =
   check_listing ~basis:true ~call:"f (1.5, 2)"
     "fun f (x : real, n : int) =\n\
@@ -1042,7 +1041,7 @@ let float_primitives () =
     ]
 
 (* Constructs the generator does not write, each accepted by Core_check;
-   their results are checked only once M4.8 runs them (tracker
+   their results are checked only once the differential test runs them (tracker
    lowering_differential_check). *)
 let more_constructs () =
   List.iter
@@ -1129,7 +1128,7 @@ let polymorphic_values () =
     ]
 
 (* Primitives: each through a name the program or the Basis gives it,
-   lowered to the computations design 8, "Lowering", states, at i8, u16,
+   lowered to the computations lowering states, at i8, u16,
    i32 and u64 among the integer types. *)
 
 let negate_and_absolute () =
@@ -1416,7 +1415,7 @@ let ref_operations () =
 
 (* Array.array, sub, update and length: a new array of the length and
    the initial element's leaves, an element read defining both leaves,
-   an element write taking both, a length (design 8, "Lowering"). *)
+   an element write taking both, a length. *)
 let array_operations () =
   let program =
     lowered_exn ~basis:true ~call:"f 3"
@@ -2077,7 +2076,7 @@ let bounds_fault () =
          sum + count (is_fault Bounds) func.body)
        0 program.functions)
 
-(* Design 4, "The deliberate fault": [General.unreachable ()] is the
+(* The deliberate fault: [General.unreachable ()] is the
    primitive applied where the program writes it, one [Unreachable] fault
    in [f] located on its line, and no call.  Fails when [General] wraps
    the primitive in a function, whose fault is located in
@@ -2486,7 +2485,7 @@ let no_allocation_added () =
   Alcotest.(check int) "constructions" 4 (constructions program);
   Alcotest.(check int) "written" 4 (written_by mono)
 
-(* The counting test of design 8's costs for polymorphic local values:
+(* The counting test of the compiler's costs for polymorphic local values:
    [s] builds its [SOME] once for each of its two instances, [n] and [e]
    build nothing, [u] has no instance, and [SOME e] is written once. *)
 let value_constructions () =
@@ -2553,7 +2552,7 @@ let generated_closed (generated : Program_gen.t) =
 (* Every generated program whose top-level values the evaluator computes
    lowers to a program Core_check accepts, the same twice, with exactly
    the constructions its source writes.  One whose evaluation faults is
-   refused by the build before lowering (design 8, "Top-level values"). *)
+   refused by the build before lowering. *)
 let lowered_count = ref 0
 
 let lowers_and_checks generated =

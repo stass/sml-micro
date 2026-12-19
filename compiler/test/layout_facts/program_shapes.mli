@@ -1,5 +1,5 @@
 (** Program_shapes: the programs of a test directory, each compiled with
-    the Basis to the core program of design 5 (entry [main]), with the
+    the Basis to the core program (entry [main]), with the
     layout of its datatype instances and its shapes (Layout.shapes). *)
 
 (** [fail path message] prints [path: message] and exits with status 1. *)

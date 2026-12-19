@@ -1,4 +1,4 @@
-(** The readable listing of a build (design 17, "Build output"): the
+(** The readable listing of a build: the
     program with its slots, each function's instructions with their PCs,
     code units and source chains, and the size report.  Text for a reader,
     not an interface: no tool reads it back. *)

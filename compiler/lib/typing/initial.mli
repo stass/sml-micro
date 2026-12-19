@@ -1,7 +1,7 @@
 (** Initial: what the compiler itself declares, the environment the Basis
     and then the program are elaborated in (Infer.program).
 
-    The integer and float types of design 4 ([int], [i8] to [u64],
+    The integer and float types of SMLMicro ([int], [i8] to [u64],
     [word], [byte], [real], [f64], [f32]), [char], [string], [unit] and
     ['a ref]; the datatypes of the initial basis, [bool], ['a list],
     ['a option] and [('ok, 'err) result], with their constructors [false],

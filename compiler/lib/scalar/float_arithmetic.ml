@@ -1,7 +1,7 @@
 (* Float_arithmetic: the float operations on bit patterns.
 
-   An arithmetic step computes in OCaml's binary64 arithmetic, as design 8
-   ("Reference evaluator") says.  The operands are read into OCaml floats
+   An arithmetic step computes in OCaml's binary64 arithmetic, as the
+   reference evaluator's rule says.  The operands are read into OCaml floats
    exactly: binary64 holds every binary32 number.  A [real] result is the
    binary64 operation's own, correctly rounded once.  An [f32] result is
    the binary64 result rounded once more, to binary32; that gives the

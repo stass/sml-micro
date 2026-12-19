@@ -1,6 +1,6 @@
 (* Tests of the writer of an image's container (Container).
 
-   Expected bytes are written here as design section 10 states the
+   Expected bytes are written here as the image format states the
    container (a 32-byte header, 12-byte records, little-endian fields,
    four-byte alignment), read back with String.get_int32_le and
    get_uint16_le, independently of the writer's field table.  The

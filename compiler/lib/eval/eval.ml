@@ -44,7 +44,7 @@ exception Stop_at of { stop : Eval_types.stop; at : Span.t }
 
 let stop_at at stop = raise (Stop_at { stop; at })
 
-(* The build-time step bound (design 8): the steps the evaluation of all
+(* The build-time step bound: the steps the evaluation of all
    the program's top-level values may take together, the Basis's
    included.  Each step does at most a fixed amount of work and
    allocation, up to the logarithm of the scope's size, so the figure
@@ -53,7 +53,7 @@ let stop_at at stop = raise (Stop_at { stop; at })
 let step_bound = 10_000_000
 
 (* One evaluation's state: its bound, the steps it may still take, and
-   whether it is build-time evaluation, which refuses what design 8's
+   whether it is build-time evaluation, which refuses what the compiler's
    "What may run" leaves out, or the program running, which refuses
    nothing. *)
 type run = {
@@ -193,7 +193,7 @@ let literal_value (literal : Typed_tree.literal) : Value.t =
   | Char_value c -> Char c
   | String_value s -> String s
 
-(* Operations: design 4's [=] on scalars, arithmetic and ordering. *)
+(* Operations: SMLMicro's [=] on scalars, arithmetic and ordering. *)
 
 let operands span (arg : Value.t) = pair span arg
 
@@ -265,15 +265,14 @@ let int_of span value =
   | None -> Internal_error.at span "Eval: an int outside the host's integers"
 
 (* [index] when it lies inside [length] elements; else the [Bounds] fault
-   of SML's [Subscript] (design 4, "Failure model"). *)
+   of SML's [Subscript]. *)
 let checked_index span ~length index =
   let index = int_of span index in
   if index < 0 || index >= length then stop_at span (Fault Bounds) else index
 
 (* A new object of [length] elements, which first takes a step per
-   element, so the step bound limits what is allocated before it is
-   (design 8, "The build-time step bound"); [Bounds] for a negative
-   length, where SML raises [Size] (design 4, "Vectors"). *)
+   element, so the step bound limits what is allocated before it is; [Bounds]
+   for a negative length, where SML raises [Size]. *)
 let checked_length run span length =
   let length = int_of span length in
   if length < 0 then stop_at span (Fault Bounds);
@@ -361,7 +360,7 @@ let ordered span ordering (at : Primitive.ordered) a b =
       Float_arithmetic.holds format ordering (float_of span a)
         (float_of span b)
 
-(* Design 4's operators at the operand type typing decided. *)
+(* SMLMicro's operators at the operand type typing decided. *)
 let operator_result span (operator : Primitive.operator) arg =
   let a, b = operands span arg in
   match operator with
@@ -374,23 +373,22 @@ let operator_result span (operator : Primitive.operator) arg =
   | Equality { equality = Equal_to; at } -> bool (equal span at a b)
   | Equality { equality = Not_equal_to; at } -> bool (not (equal span at a b))
 
-(* Primitives (design 8, "Primitives"): the value of each, and whether
+(* Primitives: the value of each, and whether
    build-time evaluation may run it, by total matches over the closed
    set. *)
 
 (* Whether build-time evaluation may run a primitive: it [Runs], or it
-   creates, reads or updates [State], the operation named for design 4's
+   creates, reads or updates [State], the operation named for SMLMicro's
    diagnostic. *)
 type build_time = Runs | State of string | No_value
 
-(* Design 8, "What may run": every primitive that [Runs] computes its
+(* What may run at build time: every primitive that [Runs] computes its
    result from its operands alone, or faults, the evaluator's own vector
    primitives included; those over refs and arrays create, read or
-   update state, which a top-level value may not hold or depend on
-   (design 4, "What a top-level value may not do").  The operations only
-   a builder's body reaches have [No_value]: the reference semantics has
-   no array with an element that holds no value yet, so applying one,
-   at build time or at run time, is a defect of the compiler. *)
+   update state, which a top-level value may not hold or depend on.  The
+   operations only a builder's body reaches have [No_value]: the reference
+   semantics has no array with an element that holds no value yet, so applying
+   one, at build time or at run time, is a defect of the compiler. *)
 let at_build_time : Primitive.t -> build_time = function
   | Overloaded (Operator _ | Negate _ | Absolute _) -> Runs
   | Named
@@ -440,7 +438,7 @@ let option_value run (content : Value.t option) : Value.t =
         { con = Constructor.some; arg = Some value; stamp = stamp run }
   | None -> none
 
-(* Design 4's conversion naming rule: a value that does not fit the
+(* SMLMicro's conversion naming rule: a value that does not fit the
    target type faults with [Overflow], is [NONE], or keeps its low
    bits. *)
 let conversion run span (into : Types.integer) (misfit : Primitive.misfit) n =
@@ -549,7 +547,7 @@ let named_result run ~apply span (named : Primitive.named) arg : Value.t =
   | Integer_to_float { into; from = _ } ->
       Float (Float_rounding.of_integer into (integer_of span arg))
   | Float_to_integer { from; into; rounding } -> (
-      (* Design 4: a NaN, an infinity and a value that does not fit all
+      (* A NaN, an infinity and a value that does not fit all
          fault with [Overflow]. *)
       match Float_rounding.to_integer rounding (float_at span from arg) with
       | Some n when Integer_arithmetic.fits into n -> Integer n
@@ -820,8 +818,8 @@ and apply_function run depth span (func : Value.func) arg =
       in
       primitive_result run ~apply span primitive arg
 
-(* [ref v] creates a new cell, which build-time evaluation refuses
-   (design 8, "What may run"); every other constructor builds a value. *)
+(* [ref v] creates a new cell, which build-time evaluation refuses; every other
+   constructor builds a value. *)
 and construct run span con arg : Value.t =
   if Constructor.equal con Constructor.ref_cell then begin
     if run.build_time then
@@ -965,7 +963,7 @@ let program ?(step_bound = step_bound) ?entry typed =
 
 (* Text. *)
 
-(* Design 4's replacement for an operation on state, "What a top-level
+(* SMLMicro's replacement for an operation on state, "What a top-level
    value may not do". *)
 let state_replacement =
   " (create the state in the process that uses it; for a table, a vector \

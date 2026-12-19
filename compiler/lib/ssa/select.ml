@@ -1,6 +1,6 @@
 (* Select: the steps of a leaf computation and the comparison of a switch
    (the contract is in select.mli).  Each computation picks its opcodes by
-   its type, as design 9 "Integers" gives them; [second] then gives each
+   its type, as the VM's instruction set gives them; [second] then gives each
    step its B from the opcode's role in spec/isa, so whether an operand is
    read from a slot, held as an immediate, or loaded into scratch words is
    decided there alone.  A conversion's steps act on the result's own
@@ -50,8 +50,7 @@ let b_role opcode = Isa.operand_info (Isa.opcode_info opcode).b
    puts a constant operand of one in A, where it is loaded into the
    result's place, instead of in B, where it would take a scratch word.  A
    float sum, product or equality is one of them: its result depends on
-   the operand patterns alone, every NaN result canonical (design 9,
-   "Floating point"). *)
+   the operand patterns alone, every NaN result canonical. *)
 let commutative (opcode : Isa.opcode) =
   match opcode with
   | Opcode_add | Opcode_mul | Opcode_addo | Opcode_mulo | Opcode_and | Opcode_or
@@ -185,13 +184,13 @@ let binary scratch ?(per_word = 1) opcode ~left ~right ~after =
 let no_after _ = []
 
 (* The negation of a comparison where a value is needed: an exclusive or
-   with 1 (design 9, "Derived operations take no opcode"). *)
+   with 1. *)
 let negation scratch =
   [ { opcode = Opcode_xor; a = Result_word 0; second = second scratch Opcode_xor (Constant (Bool true)) 0 } ]
 
 let zero integer : Core_ir.operand = Constant (Integer { integer; value = Exact.zero })
 
-(* Arithmetic (design 9, "Integers"): checked on a signed type, modular on
+(* Arithmetic: checked on a signed type, modular on
    an unsigned one, then the width step of a narrow type. *)
 let arithmetic_opcode (arithmetic : Infix.arithmetic) integer : Isa.opcode =
   match (arithmetic, signed integer, wide integer) with
@@ -229,7 +228,7 @@ let comparison_opcode (leaf : Core_type.leaf) : Isa.opcode =
   | Float _ | Bool | Datatype _ | Ref _ | Array _ | Vector _ | Function _ ->
       Internal_error.unlocated "selection met an ordering of no integer"
 
-(* A float operation (design 9, "Floating point"): each operation in each
+(* A float operation: each operation in each
    format is an opcode of its own.  An ordering never negates another,
    which a NaN operand would make wrong: a greater-than is a less-than and
    a greater-or-equal a less-or-equal, with the operands exchanged, and
@@ -293,7 +292,7 @@ let operation scratch (operation : Infix.operation) (at : Core_type.leaf) ~left 
       in
       binary scratch opcode ~left ~right ~after
 
-(* A shift (design 9, "Narrow types"): by an immediate when the count is
+(* A shift: by an immediate when the count is
    a constant below the type's width, by a slot otherwise; a constant
    count at or above the width gives 0, or the arithmetic shift by the
    width less 1.  On a narrow type a left shift is followed by the type's
@@ -352,8 +351,8 @@ let shift scratch kind integer ~left ~(count : Core_ir.operand) =
       in
       selection scratch ~first:left steps
 
-(* The words of an integer constant as its value occupies them in slots
-   (design 6): the low word first, as many as the layout gives its type. *)
+(* The words of an integer constant as its value occupies them in slots: the low
+   word first, as many as the layout gives its type. *)
 let integer_words layout integer value =
   let bits = Exact.low_bits value in
   let low = Int64.to_int (Int64.logand bits 0xFFFF_FFFFL) in
@@ -375,8 +374,7 @@ let word_step (opcode : Isa.opcode) word =
   else if opcode = Opcode_and && low_bits then Low_bits (Exact.bit_length (Exact.of_int word))
   else Operation word
 
-(* A bitwise operation (design 8, "A constant operand is loaded where its
-   instruction reads it"; design 9, "Integers"), one step on each word.  A
+(* A bitwise operation, one step on each word.  A
    constant operand none of whose words is cheaper than the operation is
    A, as for any commutative opcode.  Otherwise the other operand is A and
    each word costs its [word_step]: an identity word none, a zero or
@@ -432,7 +430,7 @@ let integer_operation scratch (operation : Core_ir.integer_operation) integer ~l
   | Shift_right_logical, _, _ -> shift scratch Right_logical integer ~left ~count:right
   | Shift_right_arithmetic, _, _ -> shift scratch Right_arithmetic integer ~left ~count:right
 
-(* Conversions (design 9, "Conversions").  A char is a u8.  A conversion
+(* Conversions.  A char is a u8.  A conversion
    that every value survives is nothing, or a widening into the result's
    high word; any other is a fit, which tests the whole source in the
    result's place, or for [Keep_low_bits] the low word and the target's
@@ -508,7 +506,7 @@ let conversion ~from ~into (misfit : Core_ir.misfit) operand =
 
 let no_float_opcode () = Internal_error.unlocated "selection met a float conversion with no opcode"
 
-(* A conversion of design 9's float family, [A <- op B], one opcode for
+(* A conversion of the VM's float family, [A <- op B], one opcode for
    each source, target and rounding (spec/isa's float_conversion and
    integer_conversion): A is the result's place at the target's width, B
    the operand at the source's, so the step needs no part.  A conversion
@@ -567,10 +565,9 @@ let is_null layout (constructor : Core_ir.constructor) =
     (Layout.null_constructor layout constructor.datatype)
     (Some constructor.index)
 
-(* Constructors that allocate nothing (design 8; design 6, "Representation
-   of datatypes"): the tag or an enumeration's word, the constructor's
-   number; the payload's words; then a zero, null for a reference, in
-   every word the constructor does not use.  The null constructor of a
+(* Constructors that allocate nothing: the tag or an enumeration's word, the
+   constructor's number; the payload's words; then a zero, null for a reference,
+   in every word the constructor does not use.  The null constructor of a
    boxed datatype is one such: its payload has no word, so its value is
    the null word alone. *)
 
@@ -698,7 +695,7 @@ let computation layout (computation : Core_ir.computation) =
       match misfit with
       | Same_bits ->
           (* [toBits] and [fromBits] keep every word: they compile to
-             nothing (design 9, "Floating point"). *)
+             nothing. *)
           Selected { parts = [ whole layout operand ]; scratch = []; steps = []; shape = None; fields = [] }
       | Nearest_float | Rounded _ ->
           let opcode = float_conversion_opcode ~from ~into misfit in

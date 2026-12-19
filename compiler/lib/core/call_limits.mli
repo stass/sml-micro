@@ -1,28 +1,24 @@
-(** Call_limits: the verdict on the limits of a call (design 8,
-    "Lowering"; design 5), taken once on the validated core program of
-    design 5, before any pass of design 8 step 3, so no optimization
-    changes which programs are refused.  One off switch does: that core
-    program holds the functions of [Option] and [Result] already
-    expanded where called (Combinator_expansion), and an expanded one is
-    reached by no call, so its limits are checked only under the off
-    switch [Keep_calls], which can refuse a call that the expansion
-    compiles, as [getOpt] at a pair of twelve words.
+(** Call_limits: the verdict on the limits of a call, taken once on the
+    validated core program, before any lowering pass, so no optimization changes
+    which programs are refused.  One off switch does: that core program holds
+    the functions of [Option] and [Result] already expanded where called
+    (Combinator_expansion), and an expanded one is reached by no call, so its
+    limits are checked only under the off switch [Keep_calls], which can refuse
+    a call that the expansion compiles, as [getOpt] at a pair of twelve words.
 
     A function that a call enters must take at most [max_argument_words]
     argument words, its own and those of the variables of enclosing
-    functions it takes, and give at most [max_result_words] result words
-    (design 9), counted in the words of layout (design 6).  A function
-    with one continuation (One_continuation) is built as blocks of the
-    function its calls return to, so it is no call and has no limits; one
-    that never runs is never built either.  A call through a function
-    value passes the parameters of the value's type and returns its
-    results, whatever function it reaches, so each one in a function that
-    is built is held to the same limits, even where no function of that
-    type is built and the call never runs.
+    functions it takes, and give at most [max_result_words] result words,
+    counted in the words of layout.  A function with one continuation
+    (One_continuation) is built as blocks of the function its calls return to,
+    so it is no call and has no limits; one that never runs is never built
+    either.  A call through a function value passes the parameters of the
+    value's type and returns its results, whatever function it reaches, so each
+    one in a function that is built is held to the same limits, even where no
+    function of that type is built and the call never runs.
 
-    The same check, first, takes the verdict on elements (design 8, "Lowering";
-    design 9, "Elements wider than the bound"): every array or vector type
-    the program names, in any function or payload (Leaf_uses), has an
+    The same check, first, takes the verdict on elements: every array or vector
+    type the program names, in any function or payload (Leaf_uses), has an
     element of at most [Image.element_words] words, the element bound,
     counted in the words of layout. *)
 
@@ -74,6 +70,6 @@ val describe_error : error -> string
     function of its own and is over a limit, its arguments checked before
     its results; then the first call through a function value over a
     limit, at the call, in the order of the functions that are built and
-    of their bindings (Core_tree.bindings).  [checked] is the core program of design 5 and [layout]
-    the layout of its datatype instances. *)
+    of their bindings (Core_tree.bindings).  [checked] is the core program and
+    [layout] the layout of its datatype instances. *)
 val check : Layout.t -> Core_check.t -> (unit, error) result

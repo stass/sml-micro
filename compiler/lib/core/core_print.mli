@@ -1,7 +1,6 @@
-(** Core_print: the core IR as text, for listings and tests (design 8,
-    "Core IR").  The text is not an interface: nothing reads it back.  It
-    prints any program, a refused one too, so a failure of Core_check can
-    be shown with the program that broke it.
+(** Core_print: the core IR as text, for listings and tests.  The text is not an
+    interface: nothing reads it back.  It prints any program, a refused one too,
+    so a failure of Core_check can be shown with the program that broke it.
 
     The form, one line for each declaration, binding, rule and result:
     {v
@@ -46,7 +45,7 @@ val operand : names -> Core_ir.operand -> string
 val constant : names -> Core_ir.constant -> string
 val constructor : names -> Core_ir.constructor -> string
 
-(** [fault_name fault] is the fault as design 4 spells it, [DivideByZero]
+(** [fault_name fault] is the fault as SMLMicro spells it, [DivideByZero]
     for spec/isa's [divide_by_zero]. *)
 val fault_name : Core_ir.fault -> string
 

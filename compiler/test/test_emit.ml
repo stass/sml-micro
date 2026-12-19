@@ -1,4 +1,4 @@
-(* Tests of emission (design 8, "SSA and slots", "Emission"; design 9):
+(* Tests of emission:
    listings of fixed programs, each instruction derived by hand from the
    slot listing of compiler/test/test_slots.ml or from the program's slots
    as the comment beside it states them (a loop both ways a self tail
@@ -6,7 +6,7 @@
    switch, a switch on a null constructor, the conversion kinds) and two
    language faults in SSA built by hand; the refusal of a branch out of reach (a code section's length and
    a table's count of functions are not reached by any test: see
-   Emit.reason); and every program of the generator of M3.8, both ways a
+   Emit.reason); and every program of the generator (Program_gen), both ways a
    self tail call is built, emitted twice the same, decoded back by the
    generated decoder to the units it was encoded as, every branch landing
    on an instruction start of its own function and no function's code
@@ -101,7 +101,7 @@ let check_function emitted name expected =
 (* Each function a listing shows is called at two places that continue
    differently (twice by main, or once by main and once by another
    function), so it has no one continuation and is built as a function of
-   its own, not as blocks of its caller (design 8, "One continuation"). *)
+   its own, not as blocks of its caller. *)
 let loop_text =
   "fun sum (n : int, acc : int) = if n = 0 then acc else sum (n - 1, acc + n)\n\
    fun main () = sum (3, 0) + sum (4, 0)\n"
@@ -218,9 +218,8 @@ let value_switch () =
       "RET r0,1";
     ]
 
-(* The search over a switch's keys (design 8, "A switch by comparisons
-   searches its keys").  Five signed keys: the run of five splits after
-   its first three by LT against 0, the third key, branching to the upper
+(* The search over a switch's keys.  Five signed keys: the run of five splits
+   after its first three by LT against 0, the third key, branching to the upper
    run (7, 900), written after the lower one (~40, ~3, 0), which tests
    each key for equality and jumps to the default.  ~40 and ~3 are loaded
    as LI of the low half and LIH of the high half of their 32-bit
@@ -615,8 +614,7 @@ let flat_constructor_and_switch () =
 (* A switch on a datatype with a null constructor branches on its slot:
    when it is not zero, to the other constructor's case.  Empty's payload
    has a leaf of z but no word, so Empty is null although it has a
-   payload (design 8, "A constructor that allocates nothing is a
-   placement").  A list's N is null too, and the switch of len decides
+   payload.  A list's N is null too, and the switch of len decides
    without reading its object.  JNZ skips the null case's LI (two units)
    and RET (one).  In u the null constructor Gone is the second: h's JNZ
    skips the JMP (two units) to Here's case, and the JMP goes over Here's
@@ -673,11 +671,11 @@ let null_constructor_switch () =
     ]
 
 (* b in slot 0, c in 1 and 2.  U16.fromInt b: b copied to its result's
-   place, 3, and the unsigned fit to 16 bits, as int is signed (design 9,
-   "Conversions").  I8.truncate c: c's low word in place, c dying, and the
-   extension from 8 bits.  Int.toLarge b: b's word into 4, then its copy
-   shifted right arithmetically by 31 into the high word, 5.  The return
-   gathers the four result words from slot 2: two moves, 4 and 5 in place. *)
+   place, 3, and the unsigned fit to 16 bits, as int is signed.  I8.truncate c:
+   c's low word in place, c dying, and the extension from 8 bits.  Int.toLarge
+   b: b's word into 4, then its copy shifted right arithmetically by 31 into the
+   high word, 5.  The return gathers the four result words from slot 2: two
+   moves, 4 and 5 in place. *)
 let conversions () =
   let emitted =
     emitted_exn ~basis:true
@@ -699,7 +697,7 @@ let conversions () =
       "RET r2,4";
     ]
 
-(* toBits and fromBits keep every bit (design 9, "Conversions").  x in
+(* toBits and fromBits keep every bit.  x in
    slot 0, y in 1, z in 2 and 3, each already in its result's place: the
    u16 read as i16 is one extension from 16 bits in place, and int to
    u32 and i64 to u64 are no instruction, so the return gathers the
@@ -713,7 +711,7 @@ let bit_patterns () =
   in
   check_function emitted "f" [ "last slot 3"; "SEXT r0,16"; "RET r0,4" ]
 
-(* Floats (design 9, "Floating point"): x in slot 0, y in 1 and 2, z
+(* Floats: x in slot 0, y in 1 and 2, z
    in 3 and 4.  [y >= z] is FLE64 with the operands exchanged, never a
    negated FLT, which a NaN operand would make true; [toBits] is no
    instruction but the moves that gather the result; [real]'s constant
@@ -744,18 +742,17 @@ let floats () =
       "RET r2,6";
     ]
 
-(* The steps of a float's sign operations (design 9, "Floating point").
+(* The steps of a float's sign operations.
    Each count is the instructions a function computing the operation has
    beyond the same function returning its operand unchanged, so the moves
    of the call and the return cancel; it fails above its figure.  The
    absolute value is ZEXT 31 on the sign word.  The negation is the
    exclusive or on the sign word with its mask's two loads at each use,
-   into the result's place for an f32 and a scratch word for a real (design
-   8, "SSA and slots": a constant is loaded where its instruction reads
-   it; tracker constant_operand_steps weighs hoisting).  An f32 operand that stays live
-   costs one more, the copy that toBits makes of it (tracker
-   same_bits_conversion_copies); a real's is the copy the unchanged
-   function makes too. *)
+   into the result's place for an f32 and a scratch word for a real (a constant
+   is loaded where its instruction reads it; tracker constant_operand_steps
+   weighs hoisting).  An f32 operand that stays live costs one more, the copy
+   that toBits makes of it (tracker same_bits_conversion_copies); a real's is
+   the copy the unchanged function makes too. *)
 let sign_operation_steps () =
   let count source =
     let emitted =
@@ -791,10 +788,9 @@ let sign_operation_steps () =
          ("real", "abs", (1, 1, 1));
        ])
 
-(* The steps of an integer negation (design 9, "Integers": zero loaded
-   into the result's place and a subtraction, one more on a 64-bit or a
-   narrow type).  [~x] is [0 - x], its zero loaded where the subtraction
-   reads it (design 8, "SSA and slots").  Counted as the float sign
+(* The steps of an integer negation (zero loaded into the result's place and a
+   subtraction, one more on a 64-bit or a narrow type).  [~x] is [0 - x], its
+   zero loaded where the subtraction reads it.  Counted as the float sign
    operations are, beyond the same function returning its operand
    unchanged; each fails above its figure. *)
 let integer_negation_steps () =
@@ -815,7 +811,7 @@ let integer_negation_steps () =
     "negations above their figure" []
     (List.filter_map above_figure [ ("int", 2); ("i64", 3); ("i8", 3) ])
 
-(* A language fault (design 9, "A named language fault").  No source
+(* A language fault.  No source
    program reaches one: only Basis list code applies
    Primitive.boundsFault, and slot assignment refuses its boxed lists.  So
    the SSA is built by hand: f (n) faults with Bounds and g (n) with Quota,

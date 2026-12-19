@@ -1,8 +1,8 @@
-(** Core_name: the identities of the core IR's variables and functions
-    (design 8, "Core IR").  A variable is one leaf: it carries its leaf
-    type, so a use cannot read it at another type than its definition
-    gave it.  Both carry their source name, a lexed identifier kept for
-    listings and the checker's messages, and the span of their binder.
+(** Core_name: the identities of the core IR's variables and functions.  A
+    variable is one leaf: it carries its leaf type, so a use cannot read it at
+    another type than its definition gave it.  Both carry their source name, a
+    lexed identifier kept for listings and the checker's messages, and the span
+    of their binder.
 
     A variable or function is the value [var] or [func] made: its number
     orders and names it, but two made by different supplies can share a

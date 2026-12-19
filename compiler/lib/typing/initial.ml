@@ -77,7 +77,7 @@ let builtin_type name builtin =
   in
   Env.Type_name { name; definition }
 
-(* Design 4's integer and float types: [int] is [i32], [word] is [u32],
+(* SMLMicro's integer and float types: [int] is [i32], [word] is [u32],
    [byte] is [u8], and [real] is [f64]. *)
 let integer_names : (string * Types.integer) list =
   [ ("int", I32);
@@ -107,7 +107,7 @@ let integer integer = Types.constructed (Builtin (Integer integer)) []
 
 let float format = Types.constructed (Builtin (Float format)) []
 
-(* A named primitive's type (design 8, "Primitives").  Every one is
+(* A named primitive's type.  Every one is
    monomorphic but [boundsFault] and [unreachableFault], whose result is
    any type, as SML's [raise] is, and those over refs, arrays and
    vectors, at any contents or element type, as SML's are. *)

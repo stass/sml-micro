@@ -1,9 +1,8 @@
-(** Overload: the primitives typing resolves by overloading (design 4,
-    "What each operator means"), each use to one type: the operation an
-    operator denotes, and the initial names [~] and [abs].  They are the
-    overloaded part of the one closed set of primitives (Primitive); a use
-    records which one it is (Types.site), so a type the use does not admit
-    is refused with the primitive named. *)
+(** Overload: the primitives typing resolves by overloading, each use to one
+    type: the operation an operator denotes, and the initial names [~] and
+    [abs].  They are the overloaded part of the one closed set of primitives
+    (Primitive); a use records which one it is (Types.site), so a type the use
+    does not admit is refused with the primitive named. *)
 
 type t =
   | Operator of Infix.operation

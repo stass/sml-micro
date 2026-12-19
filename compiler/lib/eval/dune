@@ -1,4 +1,4 @@
-; The reference evaluator (design 8, "Reference evaluator"): its values
+; The reference evaluator: its values
 ; (Value, type-only) and their text (Value_text), scopes keyed by binder
 ; (Binder_map), the types of its answers (Eval_types, type-only) and the
 ; evaluator itself (Eval).  Pure: no I/O.

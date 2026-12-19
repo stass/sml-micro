@@ -18,7 +18,7 @@
  (modules test_shape_section)
  (libraries code tables alcotest))
 
-; Reads the empty container of M0.6, the writer's golden image.
+; Reads the empty container, the writer's golden image.
 
 (test
  (name test_container)
@@ -67,7 +67,7 @@
 (cram
  (deps ../bin/smlmc.exe spawn_stub.exe end_to_end/sum_loop.sml))
 
-; The SML/NJ oracle, level 1 of design 18 (Smlnj_oracle).  test_smlnj
+; The SML/NJ oracle, level 1 (Smlnj_oracle).  test_smlnj
 ; needs no SML/NJ: the classification against the Basis, the reader of
 ; answers, and smlnj_stub standing in for an SML/NJ that fails.
 ; smlnj_level1 runs the installed SML/NJ, under the alias smlnj.
@@ -335,7 +335,7 @@
   qcheck-core
   qcheck-alcotest))
 
-; The differential test (plan M4.8a): generated programs on the evaluator
+; The differential test: generated programs on the evaluator
 ; and, compiled, on the runtime's differential test runner, which dune
 ; cannot build; make check-differential builds both and runs it.
 

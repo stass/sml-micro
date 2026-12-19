@@ -1,18 +1,18 @@
-(** Lower: lowering of first-order code (design 8, "Lowering"), the second
-    part of design 8 step 3.  It turns each function instance that
+(** Lower: lowering of first-order code, the second
+    part of the lowering stage.  It turns each function instance that
     monomorphization settled (Mono) into a function of the core IR, from
     the typed tree of the instance's binding at that instance, and makes
-    the core program of design 5: tuples and records spread into leaves,
+    the core program: tuples and records spread into leaves,
     every decision a match over leaves, every function closed, each
     recording the variables of enclosing functions it takes for the
     verdict on the limits of a call (Call_limits).
 
     It asks Mono only for the settled instances and the evaluator's
     values ([Mono.values]), so it makes no instance and
-    meets no type over design 5's bounds.  It builds nothing the program
+    meets no type over the bounds Mono counts.  It builds nothing the program
     did not write: the only [Construct] is a constructor the source
     applies, a cell of a list expression it writes, or the [SOME] of a
-    conversion that returns an [option] (design 8, "Lowering").  A top-level value
+    conversion that returns an [option].  A top-level value
     enters as the constants of the value the evaluator computed for it.
 
     Its result is not validated: Core_check is the only way to a validated

@@ -1,6 +1,5 @@
 (** Layout_facts: a program's layouts and shapes as [spec/layout]'s facts
-    (design 6, "Representation of datatypes", "Object layout", "Vectors":
-    the specification is the normative form of what [Layout] answers).  A
+    (the specification is the normative form of what [Layout] answers).  A
     test gives [declarations] to the specification and requires the rows
     it derives to be exactly [results], so the compiler's answers are
     compared with the specification's and never copied from it.

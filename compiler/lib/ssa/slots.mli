@@ -1,6 +1,5 @@
-(** Slots: slot assignment over a validated SSA program (design 8, "SSA
-    and slots"), with the words of each leaf type and which of them hold
-    references from Layout (design 6).
+(** Slots: slot assignment over a validated SSA program, with the words of each
+    leaf type and which of them hold references from Layout.
 
     Each value gets the lowest run of free slots at its definition, the
     blocks visited in reverse postorder, so a block follows its dominator;
@@ -24,13 +23,13 @@ type reason = Frame_full
 
 type refusal = { func : Core_name.func; reason : reason }
 
-(** The most slots a frame holds (design 9). *)
+(** The most slots a frame holds. *)
 val max_frame : int
 
 (** [program layout checked] is the slots of every function of [checked],
     or the first function, in program order, that would need a slot at or
     above [max_frame] or holds what selection does not compile.  A call, a return or a tail call over the 12-word limits
-    of design 9, which lowering refuses at each declaration, stops as an
+    of the VM, which lowering refuses at each declaration, stops as an
     internal error. *)
 val program : Layout.t -> Ssa_check.t -> (Slots_ir.program, refusal) result
 
@@ -40,7 +39,7 @@ val describe : refusal -> string
 
 (** [written_width layout selection result] is the count of words an
     instruction whose selection (Select.computation) is [selection] writes
-    from [result]'s first slot: a two-address form of design 9 first
+    from [result]'s first slot: a two-address form of the VM first
     places its parts there, so it writes as many words as it
     places when more than [result] has. *)
 val written_width : Layout.t -> Select.selection -> Core_name.var -> int

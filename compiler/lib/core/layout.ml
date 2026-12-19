@@ -1,6 +1,5 @@
-(* Layout: the words of every leaf type (design 6, "Representation of
-   datatypes"; normative form spec/layout, whose steps the comments
-   name).
+(* Layout: the words of every leaf type.  The normative
+   form is spec/layout, whose steps the comments name.
 
    Data flow.  [program] first finds the instances that step 1 boxes,
    from the declarations alone ([recursive]): the instances of

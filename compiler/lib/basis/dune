@@ -1,10 +1,9 @@
-; The Basis's SMLMicro source, built into the compiler (design 8,
-; "Order"): Embed writes the files of basis/ into the module Basis_text as
-; text, in the order this rule lists them, which is the order the closed
-; program elaborates them; Basis parses them once.  A release smlmc reads
-; no file beside itself, and the build reads nothing from the network.
-; The rule reruns when a listed file changes; a new file of basis/ is
-; part of the Basis once it is listed here.
+; The Basis's SMLMicro source, built into the compiler: Embed writes the files
+; of basis/ into the module Basis_text as text, in the order this rule lists
+; them, which is the order the closed program elaborates them; Basis parses them
+; once.  A release smlmc reads no file beside itself, and the build reads
+; nothing from the network. The rule reruns when a listed file changes; a new
+; file of basis/ is part of the Basis once it is listed here.
 
 (library
  (name basis)

@@ -1,5 +1,5 @@
 (** Regular: the check that the datatypes of one [datatype] declaration
-    are regular (design 6, "Recursive datatypes are regular"), so that
+    are regular, so that
     monomorphization makes finitely many instances of them.
 
     A use of one of the declaration's datatypes in a constructor's
@@ -29,7 +29,7 @@ type verdict = {
           time it met a part of the constructors' arguments, a part met
           before (an abbreviation's shared argument, a closed
           abbreviation's body) walked only the first time, and the
-          comparisons and unions its work takes (design 6), which
+          comparisons and unions its work takes, which
           counting tests check *)
 }
 

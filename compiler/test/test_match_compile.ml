@@ -1,12 +1,11 @@
-(* Tests of match compilation (Match_compile, design 8, "Match
-   compilation"): the decisions of small programs, one for each kind of
-   pattern, listed exactly as Core_print writes them and accepted by
-   Core_check, each worked out by hand; the column heuristic and its off
-   switch; the work count of hand-worked matches, ordinary matches far
+(* Tests of match compilation (Match_compile): the decisions of small programs,
+   one for each kind of pattern, listed exactly as Core_print writes them and
+   accepted by Core_check, each worked out by hand; the column heuristic and its
+   off switch; the work count of hand-worked matches, ordinary matches far
    below the limit and the refusal over it, guard copies and their own
    matches counted in it; a forbidden sample for each
    rule Core_check gives decisions; and, over the programs of the
-   generator of M3.8, with the heuristic on and off: every program
+   generator (Program_gen), with the heuristic on and off: every program
    compiles to one Core_check accepts, the same each time, with no match
    left, no rule body copied, no column tested twice on a path, no
    payload leaf read that its subtree does not use, and a tree that
@@ -15,7 +14,7 @@
    each guard's result drawn at random per rule; and a match whose guard
    the tree reaches on several paths, a copy of it on each, counted
    exactly for a small one.
-   Design 8 names no oracle of rule selection over the core IR, so the
+   No oracle of rule selection over the core IR exists, so the
    first-match selection and the tree's run are small functions here. *)
 
 let parse_exn text =
@@ -69,7 +68,7 @@ let lowered (closed : Match_check.checked) =
 
 (* [compiled_within ~limit choice typed] is the lowered program and the
    program match compilation makes of it under the work [limit], which
-   Core_check accepts; [compiled] is it under design 8's limit. *)
+   Core_check accepts; [compiled] is it under the compiler's limit. *)
 let compiled_within ~limit choice closed =
   match lowered closed with
   | Error message -> Error message
@@ -380,7 +379,7 @@ let work_limit choice () =
   | Ok _ -> Alcotest.fail "a tree over the work limit was compiled"
 
 (* Matches an ordinary program writes, far below the limit by the count
-   design 8 states: a list of seven elements, a list of at least seven,
+   the work limit states: a list of seven elements, a list of at least seven,
    and two rules over 36 booleans. *)
 let numbered prefix n =
   List.init n (fun i -> Printf.sprintf "%s%d" prefix (i + 1))
@@ -416,7 +415,7 @@ let ordinary choice () =
     [ list_pattern 7; cons_prefix 7; booleans 36 ]
 
 (* [check_work ~text work] checks that the one match of [text] takes
-   [work] by design 8's count with the heuristic on and off: it compiles
+   [work] by the compiler's count with the heuristic on and off: it compiles
    under a limit of [work] and is refused under one less. *)
 let check_work ~text work =
   List.iter
@@ -632,7 +631,7 @@ and selects objects env subject (case : Core_ir.case) =
 
 (* Sample subject values: for each leaf type, 0 and the scalars the match
    names with their successors, both booleans, positive zero for a float,
-   which no pattern tests (a float is no equality type, design 4), and the
+   which no pattern tests (a float is no equality type), and the
    constructors of a datatype over sampled payloads two levels deep. *)
 let rec scalars acc (pattern : Core_ir.pattern) =
   match pattern with

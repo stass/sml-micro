@@ -1,6 +1,6 @@
 (** Match_check: exhaustiveness and redundancy of every match of a typed
-    program (design 4: a non-exhaustive match is a build error, and
-    redundant clauses are reported; design 8, step 2).  Each [case] and
+    program (a non-exhaustive match is a build error, and redundant
+    clauses are reported).  Each [case] and
     [fn], each function of a [fun] group or [val rec], and each [val]
     binding is a match; it must cover every value of its subject, and no
     rule or clause of it may be redundant. *)

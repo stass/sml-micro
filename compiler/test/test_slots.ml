@@ -1,4 +1,4 @@
-(* Tests of slot assignment (design 8, "SSA and slots"): listings of small
+(* Tests of slot assignment: listings of small
    programs worked out by hand (a loop, a call whose arguments are
    computed in place, a nullable reference's root map); counting tests of
    moves and frame sizes against least figures derived by hand (no move
@@ -6,7 +6,7 @@
    nested while keeping their caller's slots, the frame
    bound at 256 and its refusal at 257); Slots_check on assignments
    changed to break each invariant once, refused with that invariant; and
-   every program of the generator of M3.8, both ways a self tail call is
+   every program of the generator (Program_gen), both ways a self tail call is
    built, assigned, accepted by Slots_check and the same each time. *)
 
 let parse_exn text =
@@ -49,7 +49,7 @@ let assigned_exn ?basis text =
 (* A function a test looks up, and each function it calls that the test
    is about, is called from two places in main that continue differently,
    so it has no one continuation and is built as a function of its own,
-   not as blocks of its caller (design 8, "One continuation"). *)
+   not as blocks of its caller. *)
 let function_named (slots : Slots_ir.program) name =
   match
     List.find_opt

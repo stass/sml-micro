@@ -6,7 +6,7 @@
    Entry point: [programs].  Callers: test_syntax, fuzz_syntax. *)
 
 let counter =
-  {|(* The counter of design 4, without its structure. *)
+  {|(* The counter of SMLMicro, without its structure. *)
 type t = u32 ref
 fun create () = ref 0w0
 fun record c n = c := U32.addWrap (!c, n)

@@ -1,5 +1,4 @@
-(** The shape section of an image (design section 10, "Container version
-    1"; design 6, "Object layout", "Vectors"), as the bytes the runtime's
+(** The shape section of an image, as the bytes the runtime's
     admission takes (runtime/src/admission.h, [smlm_sections_t]): the one
     writer of it.  The head, the two words of an entry, their fields, the
     kinds' IDs and every bound are facts of spec/image (part 4), read

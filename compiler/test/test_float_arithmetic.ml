@@ -1,5 +1,4 @@
-(* Tests of Float_arithmetic, the float operations on bit patterns (design
-   4, "Floating point"; design 9, "Floating point").
+(* Tests of Float_arithmetic, the float operations on bit patterns.
 
    - Vectors: each operation at its hard cases, the expected patterns
      worked out by hand from the formats [L14] and written here as hex,
@@ -364,9 +363,8 @@ let oracle name format count =
     (operands_gen format)
     (correctly_rounded format)
 
-(* The float vectors of spec/isa (design 9, "Floating point", test row
-   "Float vectors"), which spec/isa's test and the runtime's steps also
-   run: each line of spec/isa/float_vectors.txt, a mnemonic and three hex
+(* The float vectors of spec/isa, which spec/isa's test and the runtime's steps
+   also run: each line of spec/isa/float_vectors.txt, a mnemonic and three hex
    patterns, through the evaluator's operation of that mnemonic.  The
    evaluator has no square root (tracker float_square_root_name) and no
    rounding to an integral value (tracker float_integral_and_copy_sign),

@@ -1,7 +1,6 @@
-(** Primitive: the one closed set of what the compiler itself computes
-    (design 8, "Primitives"): the overloaded operations typing
-    resolves (Overload), and the named primitives the Basis binds to its
-    public names ([val toInt = Primitive.u8ToI32]).
+(** Primitive: the one closed set of what the compiler itself computes: the
+    overloaded operations typing resolves (Overload), and the named primitives
+    the Basis binds to its public names ([val toInt = Primitive.u8ToI32]).
 
     Each fact about a primitive is a total function over this type in the
     stage that owns the fact, so a new primitive does not compile until
@@ -17,12 +16,12 @@
 (** [andb], [orb], [xorb]: on the two's-complement pattern of the type. *)
 type bitwise = And | Or | Xor
 
-(** The shifts of design 4, "Numbers": total, so a count at or past the
+(** The shifts of SMLMicro, "Numbers": total, so a count at or past the
     width gives 0, or the sign fill for [Right_arithmetic]. *)
 type shift = Left | Right_logical | Right_arithmetic
 
 (** What a conversion gives when the value does not fit the target type:
-    design 4's naming rule, [fromInt] faults, [toU16] returns [option] and
+    SMLMicro's naming rule, [fromInt] faults, [toU16] returns [option] and
     [truncate] keeps the low bits of the pattern, read with the target's
     signedness. *)
 type misfit = Fault_overflow | None_option | Keep_low_bits
@@ -48,7 +47,7 @@ type named =
   | Unreachable_fault
       (** [unit -> 'a]: stops the process with the [Unreachable] fault;
           [General.unreachable] names it, for a branch the program's
-          logic excludes (design 4, "The deliberate fault") *)
+          logic excludes *)
   | Deref  (** ['a ref -> 'a]: [!], what the ref holds *)
   | Assign
       (** ['a ref * 'a -> unit]: [:=], [General.assign], which stores the
@@ -123,10 +122,9 @@ type reference = Overload_reference of Overload.t | Named_reference of named
 
     Typing settles every overload's type when its top-level declaration
     closes ([resolve]); the typed tree holds the operation at that type.
-    Each type below is the closed set of types the overload policy
-    (design 4, "What each operator means") admits for one kind of
-    operation, so an operation at a type the policy refuses, such as [~]
-    at [bool] or [/] at [int], cannot be written. *)
+    Each type below is the closed set of types the overload policy admits for
+    one kind of operation, so an operation at a type the policy refuses, such as
+    [~] at [bool] or [/] at [int], cannot be written. *)
 
 (** A number type: what [+], [-], [*], [~] and [abs] are over.  [abs] is
     over the signed integer types and the floats; at an unsigned type it
@@ -190,7 +188,7 @@ val operation : operator -> Infix.operation
 (** Every named primitive, in a fixed order: the members of the structure
     [Primitive].  A [Convert] from a type to itself is not one, and one
     that keeps the low bits is either from [i64] or [u64] into a narrower
-    type of the same signedness, design 4's [truncate], or between the
+    type of the same signedness, SMLMicro's [truncate], or between the
     signed and the unsigned type of one width, its [toBits] and
     [fromBits].  The conversions
     between floats and integers are those the Basis names: from [int] and
@@ -198,7 +196,7 @@ val operation : operator -> Infix.operation
 val all : named list
 
 (** [bits_type format] is the unsigned integer type of [format]'s width,
-    which holds its pattern in [toBits] and [fromBits] (design 4). *)
+    which holds its pattern in [toBits] and [fromBits]. *)
 val bits_type : Types.float_format -> Types.integer
 
 (** [name primitive] is its member name in the structure [Primitive]:

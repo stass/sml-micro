@@ -353,7 +353,7 @@ and subtree fx span labels parameters (tree : Core_ir.tree) =
       end_with_tree fx (start label parameters) span labels tree;
       label
 
-(* Trivial parameters (design 8, "Construction").  A block parameter
+(* Trivial parameters.  A block parameter
    whose incoming operands, other than itself, are one operand is a
    second name of that operand: a loop's variable passed back unchanged,
    a join point passed the operand its variable is bound to, a

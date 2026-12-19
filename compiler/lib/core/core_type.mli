@@ -1,4 +1,4 @@
-(** Core_type: the types of the core IR (design 8, "Core IR").  A value of
+(** Core_type: the types of the core IR.  A value of
     the IR is a leaf, and its type is a leaf type: tuples, records and
     [unit] are sequences of leaves, never a leaf type, and no type
     variable is representable.  A ref, an array and a vector are leaves,

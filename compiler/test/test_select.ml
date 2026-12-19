@@ -1,5 +1,4 @@
-(* Tables of instruction selection (Select; design 9, "Integers" and
-   "Conversions"; design 8, "SSA and slots"): the parts, scratch
+(* Tables of instruction selection (Select): the parts, scratch
    constants and steps of each conversion between integer types under
    both misfits, of each constructor that allocates nothing, of the
    operations by signedness and width, and the comparison of each kind of
@@ -330,7 +329,7 @@ let operations () =
       (operation (Arithmetic Add) (Integer I32) (integer I32 2) (integer I32 3), "2:1 / 3:1 / ADDO s0");
     ]
 
-(* Floats (design 9, "Floating point"): an opcode for each operation
+(* Floats: an opcode for each operation
    and format, [real] in two words; an ordering never negates another,
    which a NaN operand would make wrong, so [>] and [>=] are [<] and [<=]
    with the operands exchanged; a constant operand is a scratch of its

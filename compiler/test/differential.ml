@@ -1,36 +1,35 @@
-(* The differential test of the compiler (plan M4.8a; design 18,
-   "Differential testing"; CLAUDE.md, "eval = oracle for compiler"): each
-   program of M3.8's generator (Program_gen), floats drawn too, and each
-   of the written float programs below runs on the reference evaluator, which applies [main ()], and is compiled by [Driver.program]
-   and run by the differential test runner of the runtime's host tests
+(* The differential test of the compiler (the evaluator is the
+   oracle for the compiler): each program of the generator (Program_gen), floats
+   drawn too, and each of the written float programs below runs on the reference
+   evaluator, which applies [main ()], and is compiled by [Driver.program] and
+   run by the differential test runner of the runtime's host tests
    (runtime/test/differential_runner.c), which runs it in every mode and
-   schedule of the VM and checks the VM against itself.  The two answers
-   must agree:
+   schedule of the VM and checks the VM against itself.  The two answers must
+   agree:
 
    - a value: the words the VM returned, decoded by [main]'s result type
-     through [Layout] (design 6), equal the evaluator's value.  The decoding
+     through [Layout], equal the evaluator's value.  The decoding
      is this file's own, from the words and the type alone, never through
      lowering's constants, and it refuses a word that is not canonical: a
-     narrow integer not extended by its sign or by zeros (design 9,
-     "Narrow types"), a [bool] or a tag out of range, a payload word that
-     no constructor uses not zero (design 6, step 4); a float is its bit
-     pattern, a [real] low word first, compared bit for bit;
+     narrow integer not extended by its sign or by zeros, a [bool] or a tag out
+     of range, a payload word that no constructor uses not zero; a float is its
+     bit pattern, a [real] low word first, compared bit for bit;
    - a language fault: the same fault (Isa.fault, the evaluator's own
-     type).  A resource fault of the VM (design 5: RegionLimit, HeapLimit,
+     type).  A resource fault of the VM (RegionLimit, HeapLimit,
      StackLimit, ObjectTooLarge) where the evaluator ended otherwise is the
      stop earlier the contract allows, but the runner's limits are far
      above the generator's needs, so it counts as no verdict, under the
      share below;
    - a fault of the evaluator in a top-level value, which the build
-     refuses (design 8, "Top-level values"): [Driver.program] refuses.
+     refuses: [Driver.program] refuses.
 
    Each program is compiled both ways a switch can search its keys
    (Emit.switch_search) and run the second way too where its code
    differs; that run must agree with the evaluator as the first must,
    and may give no verdict, as when it stops earlier on a limit.
 
-   The float programs (Float_programs; plan M4.13c) are judged otherwise:
-   design 9's float vectors and bit-operation vectors, each computed by a
+   The float programs (Float_programs) are judged otherwise:
+   the VM's float vectors and bit-operation vectors, each computed by a
    top-level value and at run time, every result compared bit for bit
    with the pattern the vector writes down, on the evaluator and on the
    build and the VM alike; and each of their seeded faults must show as
@@ -78,10 +77,10 @@ let runner_refused = 2
 let runner_no_verdict = 3
 
 (* A value as both sides are compared: an integer, a float by its bit
-   pattern (design 4, "Floating point": compared bit for bit, so a NaN's
+   pattern (compared bit for bit, so a NaN's
    payload and a zero's sign count), a constructor of [bool] or of a
-   generated datatype by its number in declaration order (design 6, step
-   7) with its argument, or a tuple. *)
+   generated datatype by its number in declaration order with its argument, or a
+   tuple. *)
 type observed =
   | Int of Exact.t
   | Flt of Float_pattern.t
@@ -245,7 +244,7 @@ let signed_of bits word =
 (* The value of a word, from 0 to 2^32 - 1, of an integer type of [bits]
    bits up to 32: canonical only when it is the 32-bit extension of its
    low [bits] bits, by the sign for a signed type and by zeros for an
-   unsigned one (design 9, "Narrow types"). *)
+   unsigned one. *)
 let extended ~bits ~signed word =
   let low = word land ((1 lsl bits) - 1) in
   let value = if signed then signed_of bits low else low in
@@ -304,7 +303,7 @@ let rec decode layouts (ty : Program_gen.ty) words =
       let word, words = next words in
       (Flt (Float_pattern.of_bits F32 (Int64.of_int word)), words)
   | Float F64 ->
-      (* Low word first, as a 64-bit integer (design 6). *)
+      (* Low word first, as a 64-bit integer. *)
       let low, words = next words in
       let high, words = next words in
       let bits = Int64.(logor (shift_left (of_int high) 32) (of_int low)) in
@@ -376,8 +375,7 @@ type answer = Value of observed | Fault of Isa.fault
 
 (* What the evaluator says of the program: the answer of [main ()], which
    it applies as the program runs (Eval.program's entry); a fault in a
-   top-level value, which the build refuses (design 8, "Top-level
-   values"); or no verdict. *)
+   top-level value, which the build refuses; or no verdict. *)
 type oracle =
   | Answer of answer
   | Build_fault of string
@@ -422,7 +420,7 @@ let oracle ~basis ty text =
    spec/isa; or no verdict. *)
 type vm = Returned of int list | Faulted of Isa.fault | Vm_no_verdict of string
 
-(* The resource faults of design 5, whose limits the evaluator does not
+(* The resource faults of the VM, whose limits the evaluator does not
    have: a run that stops with one before the evaluator's end stopped
    earlier, which the differential contract allows.  The runner's limits
    are fixed far above what the generator's programs need, so such a stop
@@ -794,7 +792,7 @@ let decoder_checks () =
     cases
 
 (* Written programs: floats at the operands that tell one pattern from
-   another (design 9, "Floating point"), which the generator draws too
+   another, which the generator draws too
    rarely or not at all: a NaN's payload, quiet and signaling, of either
    sign; both zeros; the infinities; the smallest subnormal.  Each must
    give a value, compared bit for bit.  Arithmetic and [/] in both formats,
@@ -2094,11 +2092,10 @@ let written_programs_agree runner =
           exit 1)
     faulting_programs
 
-(* The float programs (Float_programs; plan M4.13c; design 9, "Floating
-   point", "Tests"): each vector run by the evaluator, by the build's
-   evaluation of top-level values and by the VM, and each result compared
-   bit for bit with the pattern the vector writes down, not with another
-   side's.  A component at an even place of a program's result is its
+(* The float programs (Float_programs): each vector run by the evaluator, by the
+   build's evaluation of top-level values and by the VM, and each result
+   compared bit for bit with the pattern the vector writes down, not with
+   another side's.  A component at an even place of a program's result is its
    vector's top-level value, at an odd place the call in [main]. *)
 
 let observed_of : Float_programs.result -> observed = function
@@ -2204,8 +2201,7 @@ let faulting_failures runner (vector : Float_programs.vector) =
   List.map (fun failure -> vector.name ^ ": " ^ failure) (evaluator @ vm @ top_level)
 
 (* The Basis with one seeded fault: [F32.~] computed as an arithmetic
-   step, [0.0 - x], which makes a NaN canonical (design 9, test row "Bit
-   operations on NaNs"). *)
+   step, [0.0 - x], which makes a NaN canonical. *)
 let seeded_basis () =
   let sound = "  val ~ : f32 -> f32 = ~\n" in
   let seeded = "  val ~ : f32 -> f32 = fn x => (0.0 : f32) - x\n" in
@@ -2239,7 +2235,7 @@ let seeded_basis () =
      operands the C compiler cannot fold, so the call in main gives
      7fc00042 where the build's constant is 7fc00000;
    - the evaluator's negation computed as an arithmetic step (the seeded
-     Basis): the evaluator gives 7fc00000 for both of design 9's negated
+     Basis): the evaluator gives 7fc00000 for both of the VM's negated
      NaN computed twice, and the build and the VM, over the sound Basis,
      still agree with the vector. *)
 let float_seeds_caught runner ~seeded_nan ~vectors =

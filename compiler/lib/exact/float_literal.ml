@@ -140,7 +140,7 @@ let read text =
     if has_exponent then read_exponent text (fraction_end + 1)
     else (0, fraction_end)
   in
-  (* An integer literal is never a float (design 4). *)
+  (* An integer literal is never a float. *)
   if stop <> length || (fraction_end = whole_end && not has_exponent) then
     malformed text;
   let whole = String.sub text whole_start (whole_end - whole_start) in

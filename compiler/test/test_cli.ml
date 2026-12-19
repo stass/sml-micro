@@ -1,7 +1,7 @@
 (* Tests of Cli, the answer smlmc gives an argument list.
 
    Files are a list of (path, contents) that a fake [read] serves, so no
-   test touches the file system.  A stub names the plan item that provides
+   test touches the file system.  A stub names the item that provides
    it and fails.  build answers with the image to write, the same bytes
    for the same source, and refuses a program with the diagnostic of the
    stage that refused it (parse, type, match check, evaluator, entry, the
@@ -53,7 +53,7 @@ let stub_names_its_item () =
 (* build *)
 
 (* main calls sum twice, so sum is a function of its own, not blocks of
-   main (design 8, "One continuation"); so are the functions main calls
+   main; so are the functions main calls
    twice below. *)
 let sum_loop =
   "fun sum (n : int, acc : int) = if n = 0 then acc else sum (n - 1, acc + n)\n\
@@ -102,9 +102,8 @@ let build_writes_the_image () =
   | Ok _ -> ()
   | Error refusal -> Alcotest.fail (Dis.describe refusal)
 
-(* A top-level value is computed at build time (design 8, "Top-level
-   values"): the code of main loads the sum 5050 and calls nothing, so the
-   loop that computed it is not in the image. *)
+(* A top-level value is computed at build time: the code of main loads the sum
+   5050 and calls nothing, so the loop that computed it is not in the image. *)
 let build_computes_top_level_values () =
   let text =
     "val total =\n\
@@ -275,7 +274,7 @@ let build_refuses_inputs () =
   overlap [ "--listing"; "p.img"; "p.sml"; "p.img" ];
   overlap [ "p.sml"; "p.img"; "--listing"; "p.img" ]
 
-(* The listing of [sum_loop] (design 17, "Build output").  Its size report
+(* The listing of [sum_loop].  Its size report
    checked by hand against the code part: main.0 is four LIs and two
    CALLs of two units each, an ADDO and a RET of one, 14 units; sum.1 is
    16 units (LI 2, EQ 1, JNZ 2, JMP 2, RET 1, MOV 1, LI 2, SUBO 1, ADDO 1,
@@ -439,7 +438,7 @@ let listing_of_a_switch_stub () =
   | Image { listing = None; _ } | Nothing | File _ ->
     Alcotest.fail "no listing to write"
 
-(* Design 4, "The deliberate fault": the image's FAULTs are FAULT 10,
+(* The deliberate fault: the image's FAULTs are FAULT 10,
    Unreachable, one for each application of [General.unreachable], and
    the origin of each, the source map a fault report reads, is the line
    of p.sml that applies it.  Fails when

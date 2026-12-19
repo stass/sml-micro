@@ -1,5 +1,4 @@
-(* Spawn: the compiler's one way to run another program (CLAUDE.md,
-   "Subprocesses").
+(* Spawn: the compiler's one way to run another program.
 
    [run] starts the program with Unix.create_process_env, which execs the
    file named directly with the environment given, and never hands the

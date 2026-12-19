@@ -1,7 +1,7 @@
 (* Lexer: SMLMicro source text as tokens.
 
    The lexical rules are SML '97's (Definition, section 2), narrowed by
-   design 4: no exceptions, no fixity declarations, no equality type
+   SMLMicro: no exceptions, no fixity declarations, no equality type
    variables, and `<<` and `>>` are tokens of their own (bit syntax), as is
    `val*` when no other symbolic character follows it
    ([val_before_symbol]).  An unqualified identifier is classified once,
@@ -20,7 +20,7 @@
    the tree keeps: an integer as its unsigned 64-bit magnitude (a larger
    one is a problem), a string with its escapes decoded and checked to be
    UTF-8 text, a character as its one byte.  A float literal keeps its
-   text (design 4 rounds it into the format its type selects).
+   text (SMLMicro rounds it into the format its type selects).
 
    Bounds: every rule consumes at least one byte or ends the text (the
    rule for `@` before a word gives the word back, so a byte is read at
@@ -189,7 +189,7 @@ let is_one_character text =
   && Uchar.utf_decode_length (String.get_utf_8_uchar text 0)
      = String.length text
 
-(* A character is 8 bits (design 4, "Characters"): its literal holds one
+(* A character is 8 bits: its literal holds one
    byte after escapes.  A character outside ASCII, written as itself or as
    an escape, is several bytes, and is refused as such. *)
 let char_literal text : outcome =
@@ -238,7 +238,7 @@ let emit (token : Parser.token) : outcome = Token token
 let fail (problem : problem) : outcome = Problem problem
 
 (* A qualified identifier, unless its last part is an infix identifier
-   (`Int.+`, `List.@`), which design 4 refuses: an operator is written
+   (`Int.+`, `List.@`), which SMLMicro refuses: an operator is written
    with `op`, or as the Basis function it names.  Every qualified name of
    the tree is built here, so none ends in an operator. *)
 let qualified ~identifier path name =
@@ -256,13 +256,13 @@ let give_back (lexbuf : Lexing.lexbuf) ~kept token : outcome =
   Token token
 
 (* `@` directly before a word is an annotation only when the word names
-   one (design 4, "Effect annotations"); before any other word it is list
+   one; before any other word it is list
    append, so `xs @ys` appends.  The rule that read `@` and the word then
    gives the word back. *)
 let append_before_word lexbuf = give_back lexbuf ~kept:1 (infix_token Append)
 
 (* `val*` is one token only when no other symbolic character follows the
-   `*` (design 4, "Passing an error on"); otherwise the text keeps SML's
+   `*`; otherwise the text keeps SML's
    reading, `val` before a symbolic identifier, so `val*?` binds `*?`.
    The rule that read `val*` and the next symbolic character gives back
    all but `val`. *)

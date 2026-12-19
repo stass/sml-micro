@@ -1,4 +1,4 @@
-(* The deliberate fault (design 4): `General.unreachable ()` lowers to a
+(* The deliberate fault: `General.unreachable ()` lowers to a
    FAULT of `Unreachable` in `pick`, which the verifier admits. *)
 fun pick (n : int) =
   case n of

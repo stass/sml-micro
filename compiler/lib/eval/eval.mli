@@ -1,12 +1,12 @@
-(** Eval: the reference evaluator (design 8, "Reference evaluator"), the
+(** Eval: the reference evaluator, the
     oracle the compiled program is tested against.  It runs the typed tree
-    of a program that typing and the match check have accepted, by design
-    4's dynamic rules: call by value, operands and fields left to right, a
-    match subject evaluated once and its first matching rule taken, and
+    of a program that typing and the match check have accepted, by
+    SMLMicro's dynamic rules: call by value, operands and fields left to right,
+    a match subject evaluated once and its first matching rule taken, and
     integers exact with the width of their type applied to every result
     (Integer_arithmetic).
 
-    Its work is bounded by steps (design 8, "The build-time step bound"):
+    Its work is bounded by steps:
     each expression evaluated, each pattern node matched and each
     declaration counts one, and an operation whose work grows with a size
     in the program counts one for each element it processes (each charge
@@ -15,7 +15,7 @@
     the scope's size, so the bound limits the build's time and memory.
     The count is a function of the program alone.
 
-    What build-time evaluation may not run (design 8, "What may run") it
+    What build-time evaluation may not run it
     refuses by name ([Unsupported]) when evaluation reaches it, and never
     answers instead.  A branch not taken refuses nothing.
 

@@ -1,7 +1,6 @@
 ; Negative compile tests: samples that must not compile against the
-; interfaces of the compiler's libraries (docs/style.md, "Negative compile
-; tests").  The samples are not modules of any stanza; expect_error.sh
-; compiles each with the build's own ocamlc.
+; interfaces of the compiler's libraries.  The samples are not modules of any
+; stanza; expect_error.sh compiles each with the build's own ocamlc.
 
 (rule
  (alias runtest)

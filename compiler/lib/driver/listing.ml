@@ -1,4 +1,4 @@
-(* Listing: the readable listing of a build (design 17, "Build output").
+(* Listing: the readable listing of a build.
 
    Three parts, each headed by its name on a line of its own:
    - [slots]: the program with its slots (Slots_print), its frames, moves,

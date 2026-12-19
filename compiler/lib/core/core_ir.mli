@@ -1,6 +1,6 @@
-(** The core IR (design 8, "Core IR"): the program from lowering to the
-    conversion to SSA, and, before any pass of design 8 step 3, the core
-    program of design 5.  It names no slot, tag or instruction.
+(** The core IR: the program from lowering to the
+    conversion to SSA, and, before any lowering pass, the
+    core program.  It names no slot, tag or instruction.
 
     Every value is a leaf (Core_type); a tuple, a record or [unit] is a
     sequence of leaves in component order.  Every variable has exactly one
@@ -70,7 +70,7 @@ type constant_object = {
 
 type operand = Var of Core_name.var | Constant of constant
 
-(** The integer operations of the Basis (design 4, "Numbers"): [quot]
+(** The integer operations of the Basis: [quot]
     truncates toward zero and faults [DivideByZero], and [Overflow] for
     the signed minimum by [~1]; [rem] is the remainder that goes with it;
     the bitwise operations act on the two's-complement pattern; a shift
@@ -86,13 +86,13 @@ type integer_operation =
   | Shift_right_logical
   | Shift_right_arithmetic
 
-(** A language fault (design 4), from spec/isa's one list of them: what a
+(** A language fault, from spec/isa's one list of them: what a
     [Fault] ends the process with.  Basis code names [Bounds]; the other
     faults come from the operations that raise them. *)
 type fault = Isa.fault
 
 (** What a conversion gives for a value the target type does not hold.
-    Between two integer types (design 4's naming rule): [fromInt] faults
+    Between two integer types (SMLMicro's naming rule): [fromInt] faults
     with [Overflow], and [truncate] keeps the low bits of its
     two's-complement pattern, read with the target's signedness.  A
     float's [toBits] and [fromBits] keep every bit ([Same_bits]).  A
@@ -100,7 +100,7 @@ type fault = Isa.fault
     ties to even ([Nearest_float]); one from a float to an integer gives
     the integer its rounding names, and faults with [Overflow] for a NaN,
     an infinity or a rounded value the target does not hold ([Rounded];
-    design 9, "Floating point"). *)
+    the VM's float conversion). *)
 type misfit =
   | Fault_overflow
   | Keep_low_bits
@@ -115,7 +115,7 @@ type computation =
       left : operand;
       right : operand;
     }
-      (** an operation of design 4 at the leaf type [at], whose operands
+      (** an operation of SMLMicro at the leaf type [at], whose operands
           are both of that type; it defines one leaf, of type [at] for
           arithmetic and [bool] for a comparison.  Equality is at a
           scalar or at a datatype instance whose constructors carry no
@@ -223,11 +223,10 @@ type computation =
           defines the leaves of that rule's block result.  There is at
           least one rule.  The rules cover every value, which the match
           check established on the source and Core_check does not check
-          again (design 8, "Core IR"). *)
+          again. *)
   | Decide of { joins : join list; tree : tree }
-      (** a match after match compilation (design 8, "Match
-          compilation"): the tree runs, and the block of the join point it
-          jumps to gives the leaves the decision defines. *)
+      (** a match after match compilation: the tree runs, and the block of the
+          join point it jumps to gives the leaves the decision defines. *)
 
 (** A binding defines [defined] by [computation], which [span] locates in
     the source. *)
@@ -335,11 +334,10 @@ type constructor_declaration = {
 }
 
 (** A datatype instance with its constructors in declaration order.
-    [exempt] says its source declaration is exempt from step 1 of design
-    6: its payloads reach a datatype only through its own type
+    [exempt] says its source declaration is exempt from the regularity
+    check: its payloads reach a datatype only through its own type
     parameters, which the leaves no longer show.  All instances of a
-    declaration share it (design 8, "Datatype instances are declared in
-    the program"). *)
+    declaration share it. *)
 type datatype_declaration = {
   declared : Core_type.datatype;
   exempt : bool;

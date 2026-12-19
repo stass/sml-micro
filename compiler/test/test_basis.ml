@@ -2,7 +2,7 @@
    level declares, each the type SML's signature gives the function, and
    the value the reference evaluator computes for every function on small
    arguments, each worked out by hand from SML's meaning, faults
-   included: where SML raises, the Basis faults as design 4 maps it. *)
+   included: where SML raises, the Basis faults as SMLMicro maps it. *)
 
 let parse_file path text =
   match Parse.program ~path text with
@@ -38,7 +38,7 @@ let rec typed_binders (dec : Typed_tree.dec) =
       List.concat_map typed_binders (hidden @ visible)
   | Datatype _ -> []
 
-(* The conversions of design 4's naming rule: [toInt] and [fromInt], then
+(* The conversions of SMLMicro's naming rule: [toInt] and [fromInt], then
    [toI8] to [toU64] into option, each but the structure's own type. *)
 let conversions ty =
   let names =
@@ -485,7 +485,7 @@ let two_files () =
 
 (* [General.unreachable] at any type, and passed as a value, which
    applies nothing over an empty list; applied, it stops the build with
-   [Unreachable] (design 4, "The deliberate fault"). *)
+   [Unreachable]. *)
 let general =
   [ ("val a = 1 before ()", [ "a = 1" ]);
     ("val a = ignore 5 val b = General.ignore [true]", [ "a = ()"; "b = ()" ]);
@@ -645,7 +645,7 @@ let vector =
       [ "a = LESS"; "b = GREATER"; "c = LESS"; "d = GREATER"; "e = EQUAL";
         "f = LESS"; "g = GREATER" ] ) ]
 
-(* ListPair (design 4, "Basis"): the plain forms stop at the shorter
+(* ListPair: the plain forms stop at the shorter
    list's end, whichever it is; the [Eq] forms' faults are in
    [partial_lists]. *)
 let list_pair =
@@ -736,7 +736,7 @@ let integer =
        U64.compare (0w0, 0w18446744073709551615)",
       [ "a = 255"; "b = 8"; "c = 2"; "d = GREATER"; "e = LESS" ] ) ]
 
-(* Design 4's conversion naming rule; [quot] and [rem] truncate; the
+(* SMLMicro's conversion naming rule; [quot] and [rem] truncate; the
    minimum by [~1] faults under [quot]; a zero divisor faults. *)
 let conversions_and_division =
   [ ( "val a = U8.toInt 0w255 val b = Int.toU8 300 val c = Int.toU8 255 val \
@@ -937,7 +937,7 @@ let partial_lists =
       [ "fault Bounds" ] );
   ]
 
-(* The List builders and [foldr] loop by tail calls (design 4, "Basis"),
+(* The List builders and [foldr] loop by tail calls,
    and each gives what the textbook recursion below gives: the same
    result, and the same first callback run.  [probe] shows which
    element its caller passed first by the fault it stops with: 1 divides
@@ -1209,7 +1209,7 @@ let long_case (text, expected) =
         expected
         (run_program ~step_bound:(10 * Eval.step_bound) (parse_exn text)))
 
-(* Floats (design 4, "Floating point").  Every pattern below is worked
+(* Floats.  Every pattern below is worked
    out by hand from the IEEE 754 formats: binary64 has a 52-bit fraction
    and exponent bias 1023, binary32 a 23-bit fraction and bias 127.  A
    float shows as the [fromBits] of its pattern. *)
@@ -1413,8 +1413,7 @@ let integer_to_float =
 
 (* To an integer by each rounding; [round] breaks a tie toward the even
    integer, and 0.49999999999999994, the float below 0.5, rounds to 0.
-   A NaN, an infinity and a value outside [int] fault with [Overflow]
-   (design 4, "Where SML raises"). *)
+   A NaN, an infinity and a value outside [int] fault with [Overflow]. *)
 let float_to_integer =
   [ ( "val a = floor 2.5 val b = ceil 2.5 val c = trunc 2.5 val d = round \
        2.5 val e = round 3.5 val f = floor ~2.5 val g = ceil ~2.5 val h = \

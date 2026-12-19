@@ -1,12 +1,12 @@
 (* Tests of the encoder, the decoder, the assembler and the disassembler.
 
-   Code is written here as lists of code units in hex, as the design and
-   spec/isa write it, and packed into little-endian bytes with
-   Buffer.add_uint16_le, independently of Code_units.
+   Code is written here as lists of code units in hex, as spec/isa writes it,
+   and packed into little-endian bytes with Buffer.add_uint16_le, independently
+   of Code_units.
 
-   - Programs of the design and spec/isa: their text assembles to their
+   - Programs of spec/isa: their text assembles to their
      units and their units disassemble to their text.
-   - One encoding (design section 9, "Bring-up instruction slice"):
+   - One encoding:
      for every opcode, with operands 0, 15, 16 and 255, view bases 15, 253
      and 254, and the ends of each immediate's range, make, encode and
      decode agree, and so do the text and the bytes.

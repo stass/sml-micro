@@ -37,8 +37,8 @@
    rule's redundancy before its body, so the refusals come in source
    order.  It recurses only as deep as the tree nests, which Parse bounds.
 
-   Entry point: [program], last.  Callers: the stage after Infer (design 8,
-   step 2) and the tests. *)
+   Entry point: [program], last.  Callers: the stage after Infer and
+   the tests. *)
 
 type error = Match_check_types.error
 

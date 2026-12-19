@@ -1,5 +1,4 @@
-(* Emission: the code of each function of a checked slot assignment
-   (design 8, "SSA and slots", "Emission"; design 9).
+(* Emission: the code of each function of a checked slot assignment.
 
    [program] walks each function of the SSA program beside its slots,
    which Slots_check accepted, so the n-th block and instruction of one
@@ -161,7 +160,7 @@ let slot_and_constant opcode slot k =
         operand_not_given operand)
 
 (* A 32-bit word into [slot]: LI below 2^16, else LI of its low half and
-   the load of its high half (design 9, "Constants"). *)
+   the load of its high half. *)
 let load_word cx ~at slot word =
   let half = 1 lsl 16 in
   add cx ~at (slot_and_constant Opcode_li slot (word land (half - 1)));
@@ -694,8 +693,7 @@ let run cx ~label ~parameters (switch : switch) tests cases ~last =
 
 (* The longest run tested one by one: splitting a run of four or more
    lowers its worst case by a test and never raises its mean count of
-   tests, and splitting a shorter one raises the mean (design 8, "A
-   switch by comparisons searches its keys"). *)
+   tests, and splitting a shorter one raises the mean. *)
 let longest_run = 3
 
 (* The search over [cases], sorted by value: a run longer than

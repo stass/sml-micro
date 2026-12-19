@@ -3,9 +3,9 @@
 # The admission test of the shape section: shape_image.exe writes the
 # image of each program of this directory, its shapes as the compiler
 # writes them, twice, into two output directories; the two runs must
-# write the same files with the same bytes (design 8, determinism); the
+# write the same files with the same bytes (the build is deterministic); the
 # runtime's admission, through smlm-verify, must admit each image
-# (design 10: the container reader, then the shape rules and the code)
+# (the container reader, then the shape rules and the code)
 # and refuse each faulted image, whose vectors name themselves in place
 # of their arrays, with vector_names_no_array at the least vector's
 # shape ID, the line NAME.faulted.expected states.  At least one program

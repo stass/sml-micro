@@ -1,8 +1,7 @@
 (** The forms the grammar reads only to refuse them: core forms of
-    Standard ML that SMLMicro leaves out (design 4, "Fixed operators and
-    the core forms left out"), and [val*] where design 4 does not place it
-    ("Passing an error on").  Each refusal's diagnostic (Parse.describe)
-    names what to write instead. *)
+    Standard ML that SMLMicro leaves out, and [val*] where SMLMicro does not
+    place it ("Passing an error on").  Each refusal's diagnostic
+    (Parse.describe) names what to write instead. *)
 
 type t =
   | Rebound_infix of Infix.t

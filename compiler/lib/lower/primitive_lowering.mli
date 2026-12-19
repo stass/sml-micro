@@ -50,7 +50,7 @@ type form =
       operation : Core_ir.integer_operation;
       mask : Exact.t;
     }
-      (** a float's negation or absolute value, which design 9 defines on
+      (** a float's negation or absolute value, which the VM defines on
           the sign bit alone: [toBits], then [operation] ([xorb] or
           [andb]) with [mask] at the unsigned integer of [format]'s width,
           then [fromBits], so every other bit of the pattern, a NaN's

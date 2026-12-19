@@ -1,17 +1,15 @@
-(** Layout: the words of every leaf type of a program (design 6, "Slots"
-    and "Representation of datatypes"; normative form [spec/layout]).
+(** Layout: the words of every leaf type of a program.  Its normative
+    form is [spec/layout].
     Computed once, right after monomorphization, from the program's
-    datatype instances in the order Mono declares them (design 8,
-    "Monomorphization"): lowering counts the 12-word limits of a call in
-    these words and slot assignment takes them as they are.  The core IR
-    itself names no slot.
+    datatype instances in the order Mono declares them: lowering counts the
+    12-word limits of a call in these words and slot assignment takes them as
+    they are.  The core IR itself names no slot.
 
-    It also answers the shape of every object (design 6, "Object layout",
-    "Vectors"): the constructors of boxed datatypes, refs, arrays and
-    vectors, each with how its payload is read, and refuses a datatype
-    whose object would exceed the limit of a shape with a reference
-    bitmap.  The layout dump of compiler/test/layout_facts prints these
-    answers as [spec/layout]'s facts and compares them with what the
+    It also answers the shape of every object: the constructors of boxed
+    datatypes, refs, arrays and vectors, each with how its payload is read, and
+    refuses a datatype whose object would exceed the limit of a shape with a
+    reference bitmap.  The layout dump of compiler/test/layout_facts prints
+    these answers as [spec/layout]'s facts and compares them with what the
     specification derives. *)
 
 (** One 32-bit word of a value: a scalar, a reference that is never null,
@@ -19,7 +17,7 @@
     [n]). *)
 type word = Scalar | Reference | Nullable_reference
 
-(** How a datatype instance is represented (design 6, steps 1 to 6). *)
+(** How a datatype instance is represented. *)
 type representation =
   | Enumeration
       (** two or more constructors, all nullary: one scalar word holding
@@ -48,7 +46,7 @@ type representation =
 type t
 
 (** The payload words a shape with a reference bitmap holds at most
-    (design 6, "Limits"; [spec/layout]'s bound [object_payload_words]). *)
+    ([spec/layout]'s bound [object_payload_words]). *)
 val max_object_payload_words : int
 
 (** A constructor of a boxed datatype whose object would need [words]
@@ -62,9 +60,9 @@ type too_large = {
 (** [program declarations] lays out every instance of [declarations], a
     program's datatype instances in any order, in time linear in the
     instances and their payloads, or gives the first boxed constructor, in
-    the order of [declarations], whose object exceeds the limit (design 6:
-    "A type whose boxed representation would exceed 256 payload words is
-    rejected at compile time").  A payload naming an instance with no
+    the order of [declarations], whose object exceeds the limit: a type whose
+    boxed representation would exceed 256 payload words is rejected at compile
+    time.  A payload naming an instance with no
     declaration stops as an internal error. *)
 val program : Core_ir.datatype_declaration list -> (t, too_large) result
 
@@ -76,7 +74,7 @@ val declarations : t -> Core_ir.datatype_declaration list
 val representation : t -> Core_type.datatype -> representation
 
 (** [null_constructor t datatype] is the number of the datatype's null
-    constructor (design 6, the paragraph after step 7): the nullary
+    constructor: the nullary
     constructor of a [Nullable] one, the first nullary constructor of a
     [Boxed] one, and none for any other.  A datatype of one constructor
     has none of its own, even when its payload is a nullable reference. *)
@@ -172,7 +170,7 @@ type too_large_object = { oversized : oversized; words : int; span : Span.t }
 val describe_too_large_object : too_large_object -> string
 
 (** The shapes of one program, numbered: the one map between a shape's
-    subject and its shape ID (spec/image part 4), which the shape section
+    subject and its shape ID, which the shape section
     and every instruction naming a shape read. *)
 type shapes
 
@@ -217,7 +215,7 @@ val object_bytes : word list -> int
 val count_word : element -> bool
 
 (** [element_slots description] is the slots of one element that an
-    element instruction moves (design 9, "Shape operands"), the run's
+    element instruction moves, the run's
     words or one for a packed element, for an array and for a vector
     through the array it names; none for a bitmap shape. *)
 val element_slots : shapes -> description -> int option

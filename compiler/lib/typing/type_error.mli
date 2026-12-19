@@ -34,10 +34,10 @@ type role =
     handle; each is refused rather than typed wrongly. *)
 type unsupported =
   | Effect_annotation of Annotation.t
-      (** checked from M6.10 on, when effect summaries exist; accepted
+      (** checked once effect summaries exist; accepted
           unchecked it would promise what the build does not keep *)
 
-(** The names of SML's REAL that design 4 refuses in a float structure:
+(** The names of SML's REAL that SMLMicro refuses in a float structure:
     [compare] and [sign] fail only on a NaN, where [compareReal] cannot
     fail; [fromLarge] takes a rounding mode, and only rounding to nearest
     exists. *)
@@ -71,16 +71,14 @@ type problem =
   | Unbound_name
   | Unbound_from_large
       (** an unbound [fromLarge]: the unsigned structures have none,
-          because SML's keeps the low bits, which only [truncate] does
-          (design 4, "Numbers") *)
+          because SML's keeps the low bits, which only [truncate] does *)
   | Unbound_vector_max_len
       (** an unbound [Vector.maxLen]: the longest vector depends on its
           element, so the diagnostic names the words its elements may
           fill *)
   | Unbound_float_name of { structure : string; name : float_name }
       (** a name of SML's REAL left unbound in [Real], [F64] or [F32], as
-          the program qualified it (design 4, "Where SML raises",
-          "Conversions are explicit") *)
+          the program qualified it *)
   | Undeclared_basis_function of {
       operator : Infix.t;
       structure : string;
@@ -148,18 +146,17 @@ type problem =
     }
       (** a constructor's argument holds [use], a use of a datatype of the
           same declaration that passes [parameter] on inside a larger type,
-          and a chain of such uses passes it back to [parameter] (design 6,
-          "Recursive datatypes are regular"); [parameters] are the
-          constructor's datatype's, each beside the name its declaration
+          and a chain of such uses passes it back to [parameter]; [parameters]
+          are the constructor's datatype's, each beside the name its declaration
           gives it (without the quote) *)
   | Duplicate_label  (** a label twice in one record *)
   | Record_unknown of Types.selector
       (** a field selector or record pattern with [...] whose record type
           nothing in its top-level declaration fixes *)
   | Val_star_not_result of Types.t
-      (** the definition of a [val*] has this type, which is no [result]
-          (design 4, "Passing an error on"); the diagnostic names
-          [Result.fromOption] for an [option] and [case] otherwise *)
+      (** the definition of a [val*] has this type, which is no [result]; the
+          diagnostic names [Result.fromOption] for an [option] and [case]
+          otherwise *)
   | Val_star_error_types of { passed : Types.t; found : Types.t }
       (** what a [val*] scopes over gives a [result] whose error type
           [found] differs from the one the [val*] passes on, [passed]: the

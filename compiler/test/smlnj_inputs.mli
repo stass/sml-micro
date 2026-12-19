@@ -1,4 +1,4 @@
-(** Smlnj_inputs: the cases of level 1 of design 18, generated from each
+(** Smlnj_inputs: the cases of level 1, generated from each
     paired binding's type with a fixed seed: each type's edges (ints at
     0, ±1 and their extremes, words at 0 and their maximum, chars, lists
     empty, of one element and longer, reals at signed zeros, subnormals,

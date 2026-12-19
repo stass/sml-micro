@@ -1,8 +1,7 @@
-(** Ssa_print: the SSA form as text, for listings and tests (design 8,
-    "SSA and slots").  The text is not an interface: nothing reads it
-    back.  It prints any program, a refused one too, so a failure of
-    Ssa_check can be shown with the program that broke it.  Constants,
-    operands and computations are spelled as Core_print spells them.
+(** Ssa_print: the SSA form as text, for listings and tests.  The text is not an
+    interface: nothing reads it back.  It prints any program, a refused one too,
+    so a failure of Ssa_check can be shown with the program that broke it.
+    Constants, operands and computations are spelled as Core_print spells them.
 
     The form, one line for each function, block, instruction, terminator
     and switch case:

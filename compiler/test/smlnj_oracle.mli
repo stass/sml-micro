@@ -1,5 +1,4 @@
-(** Smlnj_oracle: the Basis compared with SML/NJ's, level 1 of design
-    18 ("An independent implementation of SML").  The Basis's public
+(** Smlnj_oracle: the Basis compared with SML/NJ's, level 1.  The Basis's public
     bindings come from the front end; the classification pairs each with
     an adapted SML/NJ expression or excludes it with its reason; SML/NJ
     loads the shim (smlnj/shim.sml, the structure Primitive this module
@@ -26,8 +25,7 @@ val public_bindings : Ast.program -> (binding list, string) result
 
 (** {1 The classification} *)
 
-(** Why a binding is not compared (design 18, "The classification of the
-    Basis"). *)
+(** Why a binding is not compared. *)
 type exclusion =
   | Added  (** SMLMicro adds it; SML has no counterpart *)
   | Differs  (** its meaning differs from SML's, the difference stated *)
@@ -39,8 +37,7 @@ type exclusion =
 type inputs =
   | All
   | No_nan
-      (** never a NaN: the binding reads the sign or the bits of a float
-          (design 18, "Floats") *)
+      (** never a NaN: the binding reads the sign or the bits of a float *)
   | Small_ints
       (** ints of a few units only: an int is a count the call allocates *)
 
@@ -125,7 +122,7 @@ val describe_failure : failure -> string
 type qualified
 
 (** [qualify installation] is [Ok] when the installation reports a
-    release at or above plan 2's floor, 2026.3, and has each capability
+    release at or above the floor, 2026.3, and has each capability
     level 1 needs: [Int32], [Int64], [Word8], [Word32] and [Word64] of
     their widths, a default [int] of at least 32 bits, and [real] as
     binary64 with its bytes readable.  One bounded run, separate from the

@@ -15,7 +15,7 @@
    group is generalized only once all its functions are typed
    ([infer_group]).
 
-   Overloads (design 4).  Operators take their fixed meanings
+   Overloads.  Operators take their fixed meanings
    (Infix.meaning).  Each use of an overloaded primitive (Overload: an
    operator's operation, [~], [abs]), and each integer or word literal,
    gives its type an overloaded variable (Types.overloaded) that carries
@@ -48,9 +48,8 @@
    before any constructor's argument type is elaborated, so they may name
    each other and themselves.  A datatype may be declared inside [let] as
    at the top level: it is identified by its declaration, so a value of it
-   may leave the scope of its name, and nothing checks for that (design
-   4, the static rule on datatypes inside [let]).  An annotation unifies
-   its type with what it annotates and leaves no node in the typed tree;
+   may leave the scope of its name, and nothing checks for that.  An annotation
+   unifies its type with what it annotates and leaves no node in the typed tree;
    a type variable in one is refused until explicit type variables are
    scoped.
 
@@ -58,10 +57,9 @@
    exactly the fields it lists.  A field selector [#lab] and a record
    pattern with [...] give the record type they apply to a pending record
    variable with the fields they name (Types.pending_record), which the
-   rest of the declaration must fix (design 4, the static rule on field
-   selectors); a selector not applied is the function [fn r => #lab r]
-   ([infer_selector]).  So every selection reaches the typed tree at a
-   record or tuple type, and a pattern with [...] lists only some of its
+   rest of the declaration must fix; a selector not applied is the function [fn
+   r => #lab r] ([infer_selector]).  So every selection reaches the typed tree
+   at a record or tuple type, and a pattern with [...] lists only some of its
    type's fields.
 
    Structures, without signatures.  A structure means the environment
@@ -129,7 +127,7 @@ type cx = {
          structure that is an item itself is added after its own items
          closed and dropped when the next declaration begins *)
   mutable fixed : Env.t;
-      (* where an operator's Basis function is looked up (design 4): the
+      (* where an operator's Basis function is looked up: the
          environment the Basis leaves, and inside the Basis the one its
          declarations before the current item leave *)
   mutable type_variables : Types.t Names.t;
@@ -456,7 +454,7 @@ let constructor_site declared typed (constructor : Constructor.t) =
   | Some (_, In_annotation _) | None ->
       Internal_error.unlocated "a constructor of no declared datatype"
 
-(* The datatypes of a declaration are regular (design 6, Regular): else
+(* The datatypes of a declaration are regular: else
    it is refused at the constructor whose argument holds the first use
    that grows a parameter on a chain back to it, or at the declaration
    when the check would pass the typing budget. *)
@@ -947,7 +945,7 @@ let local_dec ~decs env span hidden visible :
   in
   ({ desc = Local { hidden; visible }; span }, visible_bindings)
 
-(* A name of SML's REAL that design 4 refuses in [Real], [F64] or [F32],
+(* A name of SML's REAL that SMLMicro refuses in [Real], [F64] or [F32],
    with the structure as the program wrote it. *)
 let refused_float_name (long_name : Ast.long_name) =
   let refused : Type_error.float_name option =
@@ -1118,13 +1116,12 @@ and value_span (exp : pending_exp) =
     ->
       exp.span
 
-(* [val* p = e] and what it scopes over, [rest] (design 4, "Passing an
-   error on"), checked as written, so each refusal names [val*]: [e] is a
-   [(t, err) result], [p] a pattern of [t] whose variables are monomorphic,
-   as a [case] rule's are, and [rest] a [(t', err) result], the same [err].
-   The tree is the [case] the declaration means (Typed_tree.written_case),
-   with the initial [result]'s constructors whatever the program binds
-   under their names, so no later stage meets a [val*]. *)
+(* [val* p = e] and what it scopes over, [rest], checked as written, so each
+   refusal names [val*]: [e] is a [(t, err) result], [p] a pattern of [t] whose
+   variables are monomorphic, as a [case] rule's are, and [rest] a [(t', err)
+   result], the same [err]. The tree is the [case] the declaration means
+   (Typed_tree.written_case), with the initial [result]'s constructors whatever
+   the program binds under their names, so no later stage meets a [val*]. *)
 and infer_val_star cx env span pattern definition rest =
   let definition = infer_exp cx env definition in
   let ok = fresh cx in
@@ -1460,8 +1457,7 @@ let settle_pending cx =
       fail selection_span (Record_unknown selector)
 
 (* A binding the declaration makes visible: its type may hold no variable
-   its scheme leaves free (design 4, "Top-level declarations and their
-   type variables").  A structure the binding names or opens makes each of
+   its scheme leaves free.  A structure the binding names or opens makes each of
    its own bindings visible.  A [local] may declare a structure, whose
    items then close with the [local], and name or open it in its visible
    part, so the check descends into each structure this declaration
@@ -1553,8 +1549,7 @@ let infer_structures ~item cx env bindings =
   (List.concat_map fst structures, List.map snd structures)
 
 (* A declaration at structure level inside a top-level [local], walked
-   without closing: it closes with that [local] (design 4, "Top-level
-   declarations and their type variables"), so the visible part can fix
+   without closing: it closes with that [local], so the visible part can fix
    what a structure in the hidden part leaves open.  Such a [local],
    unlike one inside [let] (infer_dec), may declare a structure in either
    part. *)
@@ -1573,8 +1568,7 @@ let rec walk_item cx env (dec : Ast.dec) =
       ([ local ], bindings)
   | Val _ | Fun _ | Type _ | Datatype _ | Open _ -> infer_dec cx env dec
 
-(* An item of the declaration sequence of a program or of a structure
-   (design 4, "Top-level declarations and their type variables"): a
+(* An item of the declaration sequence of a program or of a structure: a
    structure declaration, each of whose body's items is one, or a
    top-level declaration, closed on its own.  A top-level [local] is one
    item, whatever structures it declares. *)

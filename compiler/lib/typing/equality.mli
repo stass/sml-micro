@@ -1,4 +1,4 @@
-(** Equality: why design 4's [=] and [<>] refuse a type.  They compare two
+(** Equality: why SMLMicro's [=] and [<>] refuse a type.  They compare two
     values of one type that is [unit], a nullary enum or a scalar other
     than a float, and are refused on every other type; Types decides which
     (an overload's admitted families), and this names the refusal. *)

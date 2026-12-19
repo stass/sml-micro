@@ -1,8 +1,7 @@
-(* The shim of the SML/NJ oracle (design 18, "Level 1: the Basis against
-   SML's"): what SMLMicro adds to SML and the Basis relies on, written on
-   SML/NJ's own Basis, so that basis/ loads into SML/NJ as written.  It
-   loads first; Smlnj_oracle writes the structure Primitive after it, one
-   value per named primitive of the compiler, from the helpers of Shim;
+(* The shim of the SML/NJ oracle: what SMLMicro adds to SML and the Basis relies
+   on, written on SML/NJ's own Basis, so that basis/ loads into SML/NJ as
+   written.  It loads first; Smlnj_oracle writes the structure Primitive after
+   it, one value per named primitive of the compiler, from the helpers of Shim;
    oracle.sml follows, then the Basis.
 
    NJ keeps SML/NJ's own structures under one name before the Basis
@@ -48,12 +47,12 @@ type i16 = IntInf.int
 type u16 = Word.word
 type f32 = real
 
-(* SMLMicro's initial `result` (design 4). *)
+(* SMLMicro's initial `result`. *)
 datatype ('a, 'e) result = Ok of 'a | Err of 'e
 
 structure Shim = struct
-  (* A faulting primitive raises Fault with the fault's name, as design
-     4's table spells it; Oracle maps it to itself. *)
+  (* A faulting primitive raises Fault with the fault's name, as the
+     fault table spells it; Oracle maps it to itself. *)
   exception Fault of string
 
   (* An integer type: its values as IntInf, its width and signedness. *)

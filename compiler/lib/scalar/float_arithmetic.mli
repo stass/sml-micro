@@ -1,10 +1,9 @@
-(** Float_arithmetic: the float operations of design 4 ("Floating point")
+(** Float_arithmetic: the float operations of SMLMicro
     on a float's bit pattern, the one definition of them that the
-    evaluator uses and constant folding is to share (design 8, "Reference
-    evaluator").  The result of each depends on the operands' patterns
-    alone.
+    evaluator uses and constant folding is to share.  The result of each depends
+    on the operands' patterns alone.
 
-    Design 9's two kinds of operation are kept apart here.  An arithmetic
+    the VM's two kinds of operation are kept apart here.  An arithmetic
     step ([arithmetic]) rounds once, to nearest with ties to even, into
     its format, and every NaN it gives is [canonical_nan].  A sign
     operation ([negate], [absolute]) acts on the sign bit of the pattern
