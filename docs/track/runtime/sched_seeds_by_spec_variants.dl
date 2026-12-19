@@ -18,5 +18,15 @@ item(id: :sched_seeds_by_spec_variants, title: "Seeded faults are compiled into 
     is harder to read than its seeds. The item widens to every runtime seed: where a TLA
     _broken_ config or a spec/sched variant expresses the rule, its exported trace or vector is
     the seed; keep C seeds only where none can (NO_POLL, the ring and float seeds).
+
+    M5 exit simplicity review (Opus finding 8,
+    records:reviews/2026-12-19-opus-5.5-simplicity-m5.md@4c34aee): object.c holds 34
+    SMLM_OBJECT_SEED_ sites (sched.c 41, admission.c 14), several inside accepts(),
+    writable_of(), changes_refused() and smlm_collection_step(), so a reader of the access path
+    evaluates four ifdef variants in their head. Extend this item to object.c and admission.c:
+    confine each seed to one site, either a named constant (as STRETCH and CHUNK at
+    object.c:285-296 already are) or a whole static function swapped under one ifdef at its
+    definition; never a seed in the middle of a function body. The seeds themselves stay
+    (project rule).
     """).
 }

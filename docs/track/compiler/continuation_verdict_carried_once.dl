@@ -9,5 +9,24 @@ item(id: :continuation_verdict_carried_once, title: "One_continuation is compute
     and an accepted program stops with an internal error. Fix: compute the verdict once and
     pass it to both (one funnel), or design 8 states that each step-3 pass keeps the call
     graph. Prefer the first: it removes the condition instead of stating it.
+
+    M5 exit simplicity review (Opus finding 6,
+    records:reviews/2026-12-19-opus-5.5-simplicity-m5.md@4c34aee; Astra finding 14,
+    records:reviews/2026-12-19-gpt-6.3-astra-simplicity-m5.md@4c34aee): extend to every analysis
+    fact derived from the validated program more than once: function roles (Core_check.roles,
+    core_check.ml:101), known captures (a fixpoint in Known_closures that states it uses
+    Core_check's rules, core/known_closures.ml:1-16), continuation verdicts
+    (One_continuation.derive runs in Call_limits.check, core/call_limits.ml:154, and again in
+    Ssa_build) and the own and captured parameter split (Call_limits.own_and_captured,
+    core/call_limits.ml:91-123, repeats Core_check.split_by_capture, core_check.ml:518-536;
+    Arity_raising.clonable re-asks Call_limits.fits_direct per callee). Each is a pure function
+    of the validated program. Change: Core_check.check returns the validated program together
+    with one analysis record (roles, continuation verdicts, parameter split) computed once; a
+    pass that changes the program revalidates, which it already does (driver/driver.ml:147-148,
+    :109), and gets a fresh record. Removes the obligation that the derivations agree. The two
+    continuation analyses of design 8 (one before optimization, one for the actual SSA) stay
+    two: sharing a cached answer across those different programs would add a hard preservation
+    obligation (Astra). One_continuation.derive's per-function cardinal is
+    one_continuation_cardinal. Absorbs call_limits_parameter_split_copy (closed as superseded).
     """).
 }

@@ -1,0 +1,11 @@
+item(id: :layout_flat_payload_bound, title: "The compiler repeats the specification's flat-payload limit as a literal", severity: :low) {
+  tag(name: :simplify).
+  tag(name: :spec).
+  body(text: """
+    Found by the M5 exit simplicity review (Astra finding 5,
+    records:reviews/2026-12-19-gpt-6.3-astra-simplicity-m5.md@4c34aee). The flat-payload limit
+    is written as 3 in compiler/lib/core/layout.ml:67-69 and declared in
+    spec/layout/layout.dl:41. Generate the bound from the spec alongside the other layout
+    bounds, so the two cannot drift (one source for every fact).
+    """).
+}

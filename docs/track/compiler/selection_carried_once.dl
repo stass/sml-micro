@@ -8,6 +8,19 @@ item(id: :selection_carried_once, title: "Selection is recomputed by Slots, Slot
     declarations' layout and Layout answer payload types and offsets (also settles
     emit_review_residuals (1)). Found by drift review 2
     (records:reviews/2026-12-17-opus-drift-review-2.md).
+
+    M5 exit simplicity review (Astra finding 2,
+    records:reviews/2026-12-19-gpt-6.3-astra-simplicity-m5.md@4c34aee): count for an ordinary
+    single-result non-call computation: up to ten invocations of Select.computation, at
+    ssa/slots.ml:670 (assignment), slots_check.ml:342 (shape), :520 (written widths, reached
+    several times from :553, :562, :609), :590 (operand overlap), slots.ml:727 (placement), :861
+    (root maps), emit/emit.ml:368 (emission) and :1062 (reservation grouping); the selection
+    builds lists of parts, scratch operands, steps and fields and can compute layouts and field
+    offsets. Change: one immutable selected computation (computation plus selection) as the
+    input of slot assignment, its checker and emission. Keep Slots_check's liveness independent:
+    repeating the same selection function adds no independent evidence.
+    reserve_maps_before_grouping is the reservation half; layout_physical_fields removes the
+    field-offset work the selection repeats.
     """).
   tag(name: :simplify).
 }

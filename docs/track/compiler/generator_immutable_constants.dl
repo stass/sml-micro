@@ -1,0 +1,22 @@
+item(id: :generator_immutable_constants, title: "Generated top-level values exclude immutable object graphs and the functions computing them", severity: :medium) {
+  tag(name: :simplify).
+  body(text: """
+    Found by the M5 exit simplicity review (Astra finding 12,
+    records:reviews/2026-12-19-gpt-6.3-astra-simplicity-m5.md@4c34aee).
+    compiler/test/program_gen.ml:1274-1285 switches off all objects in top-level value
+    generation and removes callable functions from scope, to avoid mutable build-time values;
+    that also avoids immutable vector constants, lists referencing shared constant objects and
+    functions computing pure constant tables. The generator's result (:1311-1329) is restricted
+    to what the runner decodes, which is reasonable; restricting the program that builds the
+    result is not.
+
+    Change: separate what may run at build time from what main may return; generate programs
+    that build immutable object graphs at build time and observe them through scalar
+    computations. Also the generated properties test_lower.ml:2340, test_match_compile.ml:980,
+    test_ssa.ml:1212, test_slots.ml:1025 and test_emit.ml:1347 select ~objects:false, so the
+    per-pass counting properties never see objects. Related: generator_objects_three_way (the
+    SML/NJ side), differential_no_verdict_allow_list. The differential harness (differential.ml)
+    is large: separate the execution and comparison machinery from the fixed regression corpus,
+    the float-vector runner and the instrumentation checks.
+    """).
+}

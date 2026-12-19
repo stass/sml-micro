@@ -1,0 +1,50 @@
+item(id: :core_ir_child_functions, title: "One child function per tree: every walk over the core IR and the typed tree derives from it", severity: :medium) {
+  tag(name: :simplify).
+  body(text: """
+    Found by the M5 exit simplicity review, by both reviewers (Opus finding 1,
+    records:reviews/2026-12-19-opus-5.5-simplicity-m5.md@4c34aee; Astra finding 1,
+    records:reviews/2026-12-19-gpt-6.3-astra-simplicity-m5.md@4c34aee). Every walker over the
+    core IR lists for itself where nested blocks live (a rule's guard and body, a join's body,
+    the Guard nodes of a decision tree); the typed tree has the same shape for the children of
+    each expression form. Core IR: Core_tree.bindings (core/core_tree.ml:38-95) is reimplemented
+    as Combinator_expansion.bindings, with a different order for joins and guards; Core_tree's
+    operand rewrite (:97-180), Core_check's roles (core_check.ml:101-149), Leaf_uses (:17-64),
+    One_continuation (:52-89), Known_closures (:133-180), Arity_raising (:41-145, :182-199,
+    :306-360), Combinator_expansion (:102-260, :273-289, :313-368), Match_compile's guard copy
+    (:584-661) and Core_print each match Match and Decide themselves. SSA repeats the
+    multiplication: ssa_build.ml:503-537, slots.ml:133-152, slots_check.ml:98-117. Typed tree:
+    Write_back.exp (lower/write_back.ml:160-200), Mono.register_exp (lower/mono.ml:455-480,
+    :1154), Lower.tally_* (lower/lower.ml:83-155), Body_only_check, Match_check, Unguarded,
+    Decide and syntax/nesting.ml each list the children of every expression form;
+    Typed_tree_walk offers only rule_exps and clause_exps.
+
+    Consequence already seen: two walks of Combinator_expansion missed guards when guards
+    arrived. The next block-holding field is missed the same way wherever a walk reads r.body
+    instead of matching exhaustively.
+
+    Change: Core_tree.sub_blocks (computation to its nested blocks, guards of a tree included,
+    exhaustive) and map_sub_blocks; Typed_tree_walk.children and map_children (and the same for
+    declarations). A read-only walk becomes a fold over them; a rewriting walk handles only the
+    constructors it changes and delegates the rest. Visit bindings and operands without first
+    building flattened lists. Not a visitor framework with a callback per constructor: only the
+    few structural operations the passes share. Each pass keeps its own decision (the copy
+    budget of Match_compile, which calls Arity_raising removes, tail position in
+    One_continuation). Removes the obligation that about 12 core IR walkers and 9 typed-tree
+    walkers each know every nesting site, and the Core_tree.guards special case from callers.
+    Estimate (Opus) minus 400 to 600 lines over 10-15 files, mechanical, existing tests cover
+    it.
+
+    Also establish whether any caller still needs to traverse already compiled decision trees
+    before Match_compile (Arity_raising, Combinator_expansion and Known_closures run before it
+    and carry code for them); if none does, confine the distinction to the shared traversal
+    (Astra). Untested path carried over from core_nested_blocks_walk: in a copied combinator
+    body, a match subject that every rule only names leaves the match, and its variable is
+    replaced by the subject in the guard as in the body; no Basis combinator has a guard, so a
+    unit test on a hand-built Core_ir function is needed.
+
+    Supersedes core_nested_blocks_walk, guard_walkers_one_traversal and core_operand_walkers
+    (closed as superseded). core_copy_one_renaming builds on it.
+    """).
+  idea(name: :child_function_walker_count, claim: "After the change at most two functions (one per tree) list the nested blocks or child expressions of a form, and no other walker matches Match, Decide or a rule guard by hand; counting the walkers that still do before and after settles it",
+       verdict: :untested, evidence: "").
+}

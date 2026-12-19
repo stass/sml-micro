@@ -9,5 +9,22 @@ item(id: :combinator_expansion_quadratic, title: "Combinator_expansion is quadra
     (use count, all applied) and a set of passed variables, one program-wide map of Fn count
     per code, List.map2 or arrays for the columns; replaces the List.nth/List.combine that
     raise instead of Internal_error on a lowering bug. Found by the M5.4d review.
+
+    M5 exit simplicity review (Astra finding 6,
+    records:reviews/2026-12-19-gpt-6.3-astra-simplicity-m5.md@4c34aee): the work after expansion
+    is recovery of information: find the Basis functions to expand, copy and substitute their
+    bodies, find variables passed to them in the original program, enumerate uses before and
+    after, filter the use lists per candidate, enumerate every closure construction again, count
+    constructions of each candidate's code, then walk again to replace applications and remove
+    closures (core/combinator_expansion.ml:20-49, :273-309, :371-459); uses_of, find_applied and
+    sole make it quadratic in a function with callback arguments. Change: determine the eligible
+    binder identities while processing the Basis (as Basis_bodies does for builder primitives);
+    collect use counts and kinds into maps in one traversal; reuse that analysis for
+    Arity_raising's applied_once (arity_raising.ml:259-272); share the copy-and-substitute of
+    core_copy_one_renaming. Known_closures keeps its own responsibility; its whole-program scan
+    per iteration (known_closures.ml:120-131) and settling pass (:213-222) could become a
+    dependency worklist if a measurement justifies it, and lower.ml:209-225 has another
+    whole-program iteration for free variables; the two answer different questions, so do not
+    merge their fixed points.
     """).
 }

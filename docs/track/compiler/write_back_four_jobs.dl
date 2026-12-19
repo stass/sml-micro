@@ -1,0 +1,14 @@
+item(id: :write_back_four_jobs, title: "Write_back does four jobs, of which only one is a write-back", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Found by the M5 exit simplicity review (Opus finding 10,
+    records:reviews/2026-12-19-opus-5.5-simplicity-m5.md@4c34aee). lower/write_back.ml:1-13 (1)
+    rewrites val f = fn rules into a fun, (2) runs the evaluator, (3) replaces primitive uses,
+    or a primitive's Basis body binder, (4) replaces uses of top-level funs and constructors.
+    Jobs 3 and 4 are one name-resolution rewrite; job 1 is a typed-tree normalization that
+    belongs with the other elaboration rewrites; job 2 is the only write-back. Splitting makes
+    the module's job its name and lets Write_back.t stop being the carrier Mono reads the
+    environment through (mono.ml:272, :524, :532). Medium-low payoff; see also
+    write_back_one_funnel (closed) for the shape of the carrier.
+    """).
+}

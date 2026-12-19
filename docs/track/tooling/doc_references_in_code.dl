@@ -1,5 +1,6 @@
 item(id: :doc_references_in_code, title: "Comments in code and specs cite design sections and other files", severity: :medium) {
   tag(name: :tooling).
+  tag(name: :simplify).
   body(text: """
     docs/style.md "Self-contained" forbids pointers to a design document, a section number or a
     link in a comment: a comment states its contract or invariant itself. The owner restated
@@ -13,5 +14,13 @@ item(id: :doc_references_in_code, title: "Comments in code and specs cite design
     catches a planted reference. Exempt: a function naming the rule or algorithm it implements
     by its own name. Do the sweep after the agents writing code now have landed, so it
     conflicts with none of them.
+
+    M5 exit simplicity review (Opus finding 12,
+    records:reviews/2026-12-19-opus-5.5-simplicity-m5.md@4c34aee): 328 occurrences of design N
+    or section N references were counted across compiler/lib and runtime/src (against the
+    roughly 223 recorded above), and the M5 commits added more while the gate check was still
+    not landed. Do the sweep as one mechanical commit with the gate check, after the writing
+    agents have landed; design_6_8_condensation carries the related cut of the design files
+    themselves.
     """).
 }

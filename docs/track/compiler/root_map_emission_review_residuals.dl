@@ -19,5 +19,11 @@ item(id: :root_map_emission_review_residuals, title: "Review residuals of root-m
     target as live, so a call's continuation map can list a dead result; emission keeps it out of
     a collection point's map, and the map of a continuation alone is read only below the record
     slot, but the maps would be exact if liveness did not count such an argument.
+
+    M5 exit simplicity review (Astra finding 2,
+    records:reviews/2026-12-19-gpt-6.3-astra-simplicity-m5.md@4c34aee): emission's
+    reconstruction of reservation effects and grouping of slot reservations
+    (emit/emit.ml:1056-1110, emit/reservations.ml:9-37) is the cost reserve_maps_before_grouping
+    removes; check that item before settling the residuals here.
     """).
 }

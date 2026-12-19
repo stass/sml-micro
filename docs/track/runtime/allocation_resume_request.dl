@@ -1,0 +1,22 @@
+item(id: :allocation_resume_request, title: "A resumed allocation step reconstructs a request the pending operation already holds, and the interpreter knows its transitions", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Found by the M5 exit simplicity review (Astra finding 10,
+    records:reviews/2026-12-19-gpt-6.3-astra-simplicity-m5.md@4c34aee). steps.h:789-815,
+    :897-989 and object.c:587-635, :1107-1134, :1143-1220 jointly decide whether creation or
+    collection is pending, whether to begin or resume, whether a collection hands over to a
+    creation, whether the instruction advances its PC and whether another step is needed at the
+    same PC; the interpreter must know that finishing RESERVE advances the PC while finishing an
+    ALLOCN collection leaves a creation pending. create_array reads the shape and length again
+    on each resumed step, even during collection, although the validated request is saved.
+
+    Change: the object-memory operation returns an outcome that states directly whether the
+    instruction has finished, still has work at this PC, or has faulted; initial request and
+    resumption separate enough that resumption needs only the owner and the current source slots
+    when copying. Keep the owner check and the rule that only the final chunk publishes the
+    object. object.c:1352-1367 uses enum arithmetic for next_stage and updating while phase_of
+    and collect_unit classify the same stages independently; do that cleanup (L3 of
+    collector_review_followups) together with this one. Removes duplicated transition decisions
+    and request reconstruction.
+    """).
+}

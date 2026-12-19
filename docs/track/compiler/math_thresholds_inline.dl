@@ -18,6 +18,11 @@ item(id: :math_thresholds_inline, title: "basis/math.sml writes its thresholds i
     multiply-adds on the costliest path): compute the ten terms once. (6) test_math's count
     check asserts only more than 400 vectors per type: count per function and type, each
     non-zero.
+
+    M5 exit simplicity review (Astra finding 13,
+    records:reviews/2026-12-19-gpt-6.3-astra-simplicity-m5.md@4c34aee): see
+    math_large_reduction_allocates for the large-argument reduction; keep thresholds and numeric
+    constants together as the item asks.
     """).
   serves(criterion: "release targets hold").
   tag(name: :simplify).

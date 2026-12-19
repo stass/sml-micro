@@ -10,5 +10,13 @@ item(id: :capture_fixpoint_scope, title: "Lower.settle_captures maps every funct
     components in reverse topological order. Small; high confidence.
     Record: records:reviews/2026-12-17-opus-audit-compiler.md@153ee9d, finding 9. Related:
     capture_words_before_layout.
+
+    M5 exit simplicity review (Opus finding 1,
+    records:reviews/2026-12-19-opus-5.5-simplicity-m5.md@4c34aee; Astra finding 14,
+    records:reviews/2026-12-19-gpt-6.3-astra-simplicity-m5.md@4c34aee): the capture fixpoint is
+    one of the passes that should read the shared child functions of core_ir_child_functions,
+    and Call_limits.own_and_captured (core/call_limits.ml:91-123) repeats the split of
+    Core_check.split_by_capture (core_check.ml:518-536), now carried by
+    continuation_verdict_carried_once.
     """).
 }

@@ -11,6 +11,14 @@ item(id: :differential_no_verdict_allow_list, title: "The differential gate lets
     allow-list of no-verdict reasons (the fuel cap, resource stops, named unsupported
     constructs), each with its own bound; accept a build fault as agreed only on Write_back's
     refusal. Related: lowering_differential_check, fixed_program_differential.
+
+    M5 exit simplicity review (Astra finding 12,
+    records:reviews/2026-12-19-gpt-6.3-astra-simplicity-m5.md@4c34aee):
+    compiler/test/differential.ml:603-605 accepts a rerun that produces no verdict without
+    counting it, and :594-607 decides whether to rerun an optimization variant by comparing
+    Driver.sections only (shapes and constants are separate), which hides an image that differs
+    in constant bytes or a closure shape's function link. Account for every alternative build's
+    outcome; compare the complete runner input.
     """).
   tag(name: :tooling).
 }

@@ -13,6 +13,13 @@ item(id: :merging_closure_shapes, title: "Copies of a capturing nested function 
     section. Needs a design decision first (which shape a merged closure's allocation names).
     Pin: a fixed program with two copies of a capturing nested function.
     Record: review of the M5.11 commit (deep-reviewer), finding M1.
+
+    M5 exit simplicity review (Astra finding 11,
+    records:reviews/2026-12-19-gpt-6.3-astra-simplicity-m5.md@4c34aee): emit.ml:1241-1251
+    distinguishes direct and closure roles and nullable from non-nullable reference words in the
+    merge key, while design 6 allows merging across roles where the physical layout agrees.
+    Normalize the complete physical parameter layout, the implicit environment reference
+    included, before merging across roles; see merging_structural_key.
     """).
   tag(name: :design).
 }

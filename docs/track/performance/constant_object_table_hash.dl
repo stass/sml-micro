@@ -10,5 +10,11 @@ item(id: :constant_object_table_hash, title: "Lowering's table of constant objec
     its objects, bounded by max_constant_nodes (estimated, not measured, near 5e8 steps for
     32k one-element vectors). Review findings on constant objects for vectors and for boxed
     datatype constants.
+
+    M5 exit simplicity review (Astra finding 7,
+    records:reviews/2026-12-19-gpt-6.3-astra-simplicity-m5.md@4c34aee): lower/lower.ml:242-262
+    hashes every vector of one length identically, so a table of many independent equal-length
+    vectors degenerates into a linear search per insertion; a better key for sharing is needed,
+    as the idea above says.
     """).
 }

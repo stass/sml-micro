@@ -13,5 +13,11 @@ item(id: :generator_objects_three_way, title: "The generator's datatypes, closur
     objects switch so arrays and vectors can be left out, rather than filter programs after
     drawing. The other names the programs use (List.length, !, :=, ref, ::) must be paired
     by the classification, as M4.15 requires of every generated program.
+
+    M5 exit simplicity review (Astra finding 12,
+    records:reviews/2026-12-19-gpt-6.3-astra-simplicity-m5.md@4c34aee): the M5.8 three-way
+    comparison remains incomplete; the Makefile's SML/NJ target runs smlnj_level1.exe
+    (Makefile:195-203) and no generated-program consumer exists for the shared subset of design
+    18 level 2. Related: generator_immutable_constants.
     """).
 }

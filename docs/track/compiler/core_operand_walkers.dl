@@ -9,4 +9,5 @@ item(id: :core_operand_walkers, title: "Three walks over every operand of a core
     edit in every walker; copy could become Core_tree.rewrite plus a renaming of the
     defined variables.
     """).
+  closed(as: :superseded, note: "Superseded by core_ir_child_functions and core_copy_one_renaming: map_sub_blocks gives the operand walks their descent, and the renaming copy is one function.").
 }

@@ -1,0 +1,26 @@
+item(id: :design_6_8_condensation, title: "Designs 6 and 8 hold proofs and operational rules past the design level", severity: :medium) {
+  tag(name: :design).
+  tag(name: :simplify).
+  body(text: """
+    Found by the M5 exit simplicity review (Opus finding 12,
+    records:reviews/2026-12-19-opus-5.5-simplicity-m5.md@4c34aee). Measurements: design 06 is
+    180 KB in 556 lines, 09 is 163 KB, 08 is 126 KB; eight lines in 05/06/08/09 exceed 3 KB
+    each; design 6's Collection subsection alone is 22 KB; design 8's Core IR bullet A body is a
+    block (08:24) is one paragraph of about 4 KB that also states operational rules (ref read
+    and write order, effect order, what a pass may remove). The plan's M5 has 75 rows, 18 of
+    them Split into, Folded into or Moved to placeholders; the tracker holds about 600 open
+    items.
+
+    Change: (a) condense design 6 and 8 to the design-level rule: each paragraph states a
+    contract or invariant once, a proof sketch such as every reference word is updated exactly
+    once becomes one sentence plus the name of the test that holds it; (b) delete the plan
+    placeholder rows once their children land (git keeps them); (c) merge granular simplify
+    items into the structural items (core_ir_child_functions, core_copy_one_renaming,
+    core_ssa_shared_facts, continuation_verdict_carried_once; done for the first batch by the
+    filing of this review) and close them as superseded; (d) doc_references_in_code: land the
+    gate check and strip the references in one mechanical commit. Cuts what a maintainer must
+    read before touching M5 code, which is the readability standard's concern. Opus marks this
+    the owner's call, so the condensation itself needs the design-revision process (design
+    writer, then review).
+    """).
+}

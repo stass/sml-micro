@@ -1,0 +1,35 @@
+item(id: :access_accepts_without_describe, title: "An object access describes the object's shape before comparing it, though admission has already proved the shape's kind", severity: :medium) {
+  body(text: """
+    Found by the M5 exit simplicity review, by both reviewers (Opus finding 4,
+    records:reviews/2026-12-19-opus-5.5-simplicity-m5.md@4c34aee; Astra finding 3,
+    records:reviews/2026-12-19-gpt-6.3-astra-simplicity-m5.md@4c34aee). accepts() in
+    runtime/src/object.c:1943-1995 first calls smlm_code_describe on every access (a cross-file
+    call into admission.c:402, a shape-table lookup, a kind lookup and, for a vector, a second
+    shape lookup) and only then compares shapes; the caller often describes the same object
+    again. Design 6 Costs prices a field load as a range test, one start-map bit and the
+    header's shape compared with the shape the instruction names.
+
+    Opus: for SMLM_ACCESS_LOAD and SMLM_ACCESS_STORE the describe is redundant. Admission
+    already proves that an instruction's shape operand is a table shape of an accepted kind
+    (spec/isa/isa.dl:362-372, :1022-1032: LDF and LDE name constructor, cell, closure, array or
+    vector shapes; STF and STE name a cell or array, both writable), so object->shape ==
+    access->shape implies both table and writable; only TAG, CALL, FREEZE and KERNEL need the
+    description. Compute it only for those kinds: LOAD and STORE become one compare, about 10
+    lines. Astra counts the shape-table reads on the execution path: tag load 2, closure call 2,
+    array length 2, vector length 4, array element load 2, vector element load 4 (pricing
+    excluded); pointers object.c:947-971, :983-1004, :1944-1995, :2046-2054,
+    admission.c:402-438, :713-735, steps.h:2747-2758. Resolution should return the facts the
+    access needs alongside the object: the element description for an element access, the
+    function link for a closure call (closure_call_decodes_shape_twice); the collector's accepts
+    asks for a full description although its case returns true. Keep the single authority for
+    validating references. Least needed: one description per access, one vector description plus
+    its array description for vector elements.
+
+    Needs a before and after from bench/ (interpreter-loop rule) and a counting test of
+    shape-table reads, which the current counting tests (steps and writes) do not have. The
+    verifier remains the boundary; the forbidden samples of the shape-operand rule check the
+    argument. Supersedes describe_across_files by subtraction instead of inlining.
+    """).
+  idea(name: :load_store_one_compare, claim: "Dropping the describe for LOAD and STORE makes an LDF/STF-heavy bench/ workload measurably cheaper on the host and the E8 (cycles before and after), and a counting test shows zero shape-table reads for an exact-shape field load",
+       verdict: :untested, evidence: "").
+}

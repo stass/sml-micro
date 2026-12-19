@@ -1,0 +1,19 @@
+item(id: :basis_builder_callback_loops, title: "Array and vector builders and callback folds duplicate their loops and build adapter closures", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Found by the M5 exit simplicity review (Astra finding 8,
+    records:reviews/2026-12-19-gpt-6.3-astra-simplicity-m5.md@4c34aee). The two fromList and two
+    tabulate implementations differ mostly in the final freeze and in how their fill helpers are
+    written (basis/array.sml:12-42, basis/vector.sml:17-50): share the private filling logic
+    where the Basis reachability check permits, and keep the freeze at the vector boundary.
+    Array.app, foldl, foldr, exists, all and the vector equivalents build adapter functions that
+    capture the callback (array.sml:104-162, vector.sml:103-147); a hand-written exists loop
+    avoids the adapter closure and an intermediate option result, which can be boxed for wide
+    elements, and all adds another adapter around exists. Measure with the closure counters
+    before duplicating loops: a general improvement to known callback calls (combinator
+    expansion, the inliner of core_copy_one_renaming) could remove more than individual
+    rewrites.
+    """).
+  idea(name: :exists_without_adapter, claim: "A direct exists loop removes one closure and one option allocation per call; the closure and allocation counters over Array.exists with a capturing callback, before and after, settle whether the rewrites beat a general known-callback improvement",
+       verdict: :untested, evidence: "").
+}

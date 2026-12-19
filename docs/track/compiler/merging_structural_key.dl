@@ -1,0 +1,23 @@
+item(id: :merging_structural_key, title: "Function equality for merging is a private textual serialization that also encodes instructions three times", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Found by the M5 exit simplicity review (Astra finding 11,
+    records:reviews/2026-12-19-gpt-6.3-astra-simplicity-m5.md@4c34aee).
+    compiler/lib/emit/emit.ml:1205-1308 builds a string key (delimiters, path lengths, label
+    letters, word classes, instruction encodings, sites, callee identities) to compare
+    functions: over 100 lines making a string injective over an existing structure. Ordinary
+    instructions are encoded for the key, again for item lengths and again for the final bytes
+    (emit.ml:886-904, :987-1016, :1253-1259).
+
+    Change: a structural key from the normalized assigned items, with a normalized callee
+    identity and explicit source attribution, compared directly; known encoded lengths and one
+    final encoding. Keep deterministic order and the treatment of recursive components
+    (compiler_shared_components supplies the components). Design 6 Collection points and root
+    maps allows merging across function roles when the physical layout agrees, while
+    emit.ml:1241-1251 distinguishes direct and closure roles and nullable from non-nullable
+    reference words: conservative; normalize the whole physical parameter layout, the implicit
+    environment reference included, before trying to merge across roles (stripping the role
+    alone would be wrong); see merging_closure_shapes. Removes a textual encoding used as a data
+    structure and another place that knows every representation detail.
+    """).
+}

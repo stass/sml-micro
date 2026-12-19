@@ -1,0 +1,14 @@
+item(id: :layout_test_only_queries, title: "Layout answers that only a report calls, and a parameter split that is written twice", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Found by the M5 exit simplicity review (Astra finding 14,
+    records:reviews/2026-12-19-gpt-6.3-astra-simplicity-m5.md@4c34aee). Layout.object_bytes,
+    Layout.element_slots and Layout.capacity (core/layout.ml:699-723) appear to be consumed only
+    by compiler/test/layout_facts/layout_facts.ml:274-299: decide whether they are compiler
+    obligations (then use them in compilation) or report-only (then move them into the report).
+    Select still describes constant objects as nonexistent in comments at ssa/select.ml:624-625
+    and :649-650; the vector statement is obsolete and the ref restriction follows from
+    build-time purity: correct the comments. Core_check and Ssa_check each validate constant
+    objects (core/core_check.ml:928-971, ssa/ssa_check.ml:625-666): see core_ssa_shared_facts.
+    """).
+}

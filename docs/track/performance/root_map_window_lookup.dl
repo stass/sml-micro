@@ -7,6 +7,14 @@ item(id: :root_map_window_lookup, title: "A frame's root map costs one binary se
     so one search for the least key at or above the PC's window 0, then a walk while the PC
     matches, reads the same words. Settle when the collector (M5.6) reads maps and its
     counting test counts the probes of a frame.
+
+    M5 exit simplicity review (Astra cost table,
+    records:reviews/2026-12-19-gpt-6.3-astra-simplicity-m5.md@4c34aee):
+    runtime/src/admission.c:311-347 searches the whole table for every window that
+    object.c:1543-1547 requests, up to eight binary searches per phase for a 256-slot frame;
+    least is one lower-bound search followed by ordered entries, with a frame cursor retaining
+    the table position between windows. Preserve the bound on work per collector unit and
+    measure whether the extra cursor state pays for itself; the idea above settles it.
     """).
   idea(name: :one_search_per_frame, claim: "One search per frame and a walk of at most eight entries reads fewer table words than eight searches for frames of more than 32 slots, measured by the collector's counting test", verdict: :untested, evidence: "").
 }

@@ -1,0 +1,11 @@
+item(id: :vector_tabulate_length, title: "The vector tabulate loop rereads a known length on every iteration", severity: :low) {
+  body(text: """
+    Found by the M5 exit simplicity review (Astra finding 8,
+    records:reviews/2026-12-19-gpt-6.3-astra-simplicity-m5.md@4c34aee). basis/vector.sml:36-49
+    reads the array length on every iteration, n + 1 unnecessary length instructions;
+    basis/array.sml:19-28 already has the form that uses the original length. Pass n to the loop
+    or capture it as the array body does.
+    """).
+  idea(name: :tabulate_no_length_reads, claim: "Instruction count of Vector.tabulate over 1,000 elements drops by n + 1 length instructions, counted by the instruction counters before and after",
+       verdict: :untested, evidence: "").
+}

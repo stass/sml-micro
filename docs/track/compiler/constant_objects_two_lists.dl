@@ -7,5 +7,20 @@ item(id: :constant_objects_two_lists, title: "Constant objects are placed from t
     emission write wrong image references. Fix: place the objects of the program emission reads
     (Slots_check.program checked), so the checked list is the placed one, and drop the separate
     constants argument. Review of M5.3c5a, finding 2.
+
+    M5 exit simplicity review (Astra finding 7,
+    records:reviews/2026-12-19-gpt-6.3-astra-simplicity-m5.md@4c34aee): same finding seen once
+    more (Ssa_build copies the core list at ssa_build.ml:655-662, the SSA checker checks that
+    copy, the driver places the core list at driver/driver.ml:180-184, :194-210; they agree only
+    because no pass between changes them). Extend the item: make the checked constant table an
+    immutable component carried through the pipeline by identity, with queries for object
+    contents and closure code, and place and emit that same table. Two more costs in the same
+    area. Lower.constant_closures (lower/lower.ml:1664-1712) discovers constant closures after
+    the other closure work, in a second traversal that replaces variables and removes bindings,
+    while Known_closures knows no such constants exist yet (known_closures.ml:107-110) and
+    Arity_raising rebuilds an object-id-to-function table (arity_raising.ml:216-237, :377-383).
+    Constant serialization (emit/constant_section.ml:92-115, :151-171, :199-202) copies a packed
+    vector from a zero-filled Bytes into a Buffer into the final string though its offset and
+    extent are known: write directly into one destination buffer including zero padding.
     """).
 }

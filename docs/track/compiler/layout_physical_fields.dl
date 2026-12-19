@@ -1,0 +1,26 @@
+item(id: :layout_physical_fields, title: "Layout, selection and emission each derive constructor tags, padding and field offsets", severity: :medium) {
+  tag(name: :simplify).
+  body(text: """
+    Found by the M5 exit simplicity review (Astra finding 5,
+    records:reviews/2026-12-19-gpt-6.3-astra-simplicity-m5.md@4c34aee). Layout is the natural
+    owner of physical representation, but consumers finish its work independently: the
+    constructor tag and padding rules appear in ssa/select.ml:594-615 and again in
+    emit/emit.ml:205-255; Layout.placement rebuilds a constructor shape with its expanded
+    payload only to decide whether the payload has words (core/layout.ml:340-343, :373-382,
+    :480-487); Emit searches datatype declarations and counts the leaves before each selected
+    field (emit.ml:180-201, :464-478); ref selection counts preceding leaves again
+    (select.ml:626-647); Lower has its own declaration and payload queries
+    (lower/lower.ml:332-337, :490-499). For a constructor of n one-word leaves, emitting every
+    field filters a list of n leaves and counts prefixes: quadratic where one running offset
+    suffices.
+
+    Change: Layout keeps the computed constructor representation (placement, ordered leaf
+    offsets and widths, total payload words) and every consumer (runtime construction, constant
+    construction, matching, ref selection) reads that answer. Removes duplicated tag rules,
+    declaration searches and repeated payload layouts. Preserve zero-word datatypes, null
+    constructors, singleton objects and the distinct representation of nullable references.
+    layout_flat_payload_bound is the same principle for one constant.
+    """).
+  idea(name: :running_field_offset, claim: "Computing field offsets once per constructor makes emission linear in the leaves; compile time of a program with a constructor of 64 one-word leaves, before and after, settles whether it matters beyond readability",
+       verdict: :untested, evidence: "").
+}

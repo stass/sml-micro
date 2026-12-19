@@ -1,0 +1,14 @@
+item(id: :compiler_shared_components, title: "Three implementations of strongly connected components in the compiler", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Found by the M5 exit simplicity review (Astra finding 9,
+    records:reviews/2026-12-19-gpt-6.3-astra-simplicity-m5.md@4c34aee). Tarjan's algorithm is
+    written in compiler/lib/typing/regular.ml:209-265 (regular recursive datatypes, with an
+    explicit path), core/layout.ml:104-199 (recursive representation) and emit/merging.ml:18-59
+    (function merging); the last two recurse. All need component membership; merging also needs
+    callee-first order. Extract the iterative one over numbered nodes, returning membership and
+    completion order; each consumer keeps building its own graph and reading its components.
+    Removes two implementations of low-link, stack management and cycle detection and their
+    different stack-depth assumptions: about 100-150 lines.
+    """).
+}

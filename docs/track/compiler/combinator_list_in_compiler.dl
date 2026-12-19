@@ -1,0 +1,32 @@
+item(id: :combinator_list_in_compiler, title: "Combinator expansion is keyed by structure names in compiler code", severity: :medium) {
+  tag(name: :design).
+  tag(name: :simplify).
+  body(text: """
+    Found by the M5 exit simplicity review (Opus finding 5,
+    records:reviews/2026-12-19-opus-5.5-simplicity-m5.md@4c34aee); partly a language fork, so
+    the project's consult step (Astra and Opus-max) comes before the owner.
+    Combinator_expansion.structures = [Option; Result] (core/combinator_expansion.ml:17), and
+    design 5 makes the noheap verdict depend on the expanded bodies. This is the one place in M5
+    where a pass treats code apart by name, which design 8 forbids for layout (no datatype is
+    treated apart by name), and it hides a dependency from the user: whether Option.map (fn ...)
+    allocates depends on membership in a compiler list.
+
+    Two ways to dissolve it. (a) Declare it where the code is: an attribute on the Basis
+    declaration, or a property derived from it (a non-recursive Basis function whose function
+    parameters are only applied); the list lives in basis/*.sml and the rule applies to any such
+    function. (b) State the locality rule on a parameter property instead of expansion: a fn
+    argument whose callee parameter is only applied builds no closure, and expansion becomes an
+    optimization of the inliner of core_copy_one_renaming, not a semantic step before the
+    verdict. (b) removes a semantic pass from before the verdict and makes noheap depend on a
+    derived property of callee bodies, which expansion already does for two structures. Opus
+    recommends (a) now and (b) evaluated when the general inliner is designed. Size: (a) small,
+    (b) medium plus a design 5 edit. Also Astra
+    (records:reviews/2026-12-19-gpt-6.3-astra-simplicity-m5.md@4c34aee, finding 6): of_checked
+    searches the user's final environment for Option and Result although it wants the Basis
+    definitions, so shadowing them changes the optimization of calls already resolved
+    (combinator_binders_shadowing); determining the eligible binders while processing the Basis,
+    as Basis_bodies does for builder primitives, fixes both.
+    """).
+  idea(name: :basis_declared_combinators, claim: "Declaring the combinators in basis/*.sml (a) removes the name list from combinator_expansion.ml and the shadowing failure of combinator_binders_shadowing while every existing expansion test passes unchanged; the test suite after the change, plus a program shadowing Option, settles it",
+       verdict: :untested, evidence: "").
+}

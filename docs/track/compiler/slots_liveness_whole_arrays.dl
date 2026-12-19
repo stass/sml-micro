@@ -1,0 +1,13 @@
+item(id: :slots_liveness_whole_arrays, title: "Slots.liveness allocates the full per-instruction live-after arrays to read one entry set", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Found by the M5 exit simplicity review (Astra finding 14,
+    records:reviews/2026-12-19-gpt-6.3-astra-simplicity-m5.md@4c34aee).
+    compiler/lib/ssa/slots.ml:204-252 builds the complete live-after array of a block on every
+    fixed-point iteration to obtain only the entry set, then builds the complete arrays again at
+    :894-902. A backward fold answers the entry question without the intermediate arrays. Keep
+    Slots_check's independent liveness as it is: its independence is the evidence.
+    """).
+  idea(name: :liveness_fold, claim: "A backward fold for the block entry set removes the per-iteration arrays; allocation count (OCaml Gc counters) of slot assignment over the differential corpus before and after settles it",
+       verdict: :untested, evidence: "").
+}

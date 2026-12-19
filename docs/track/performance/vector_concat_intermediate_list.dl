@@ -1,0 +1,23 @@
+item(id: :vector_concat_intermediate_list, title: "Vector.concat builds an intermediate list of every element", severity: :medium) {
+  body(text: """
+    Found by the M5 exit simplicity review (Astra finding 8,
+    records:reviews/2026-12-19-gpt-6.3-astra-simplicity-m5.md@4c34aee). basis/vector.sml:76-88
+    performs, for k vectors of n elements in total, k list cells to reverse the input list, n
+    list cells to gather the elements, a length walk of that list, allocation and zero fill of
+    the final array, a second walk writing the elements, and one freeze. For 1,000 one-word
+    elements the temporary list alone is roughly 12 KiB with headers, against about 4 KiB for
+    the vector.
+
+    Change: use the private builder discipline to compute the total length, allocate once and
+    copy each source vector in order; freeze once. Settle first: Vector.concat must stay usable
+    at build time, where ordinary mutable arrays are refused, so the solution has to keep the
+    distinction between evaluator semantics and compiled builder bodies already used for
+    Vector.fromList and Vector.tabulate (builder_bodies_unplanned, builder_run_shape). The two
+    writes per element of the zero-initialized builder stay: a callback can allocate and collect
+    before the next element, so the collector needs a valid object throughout. Keep the
+    evaluator's independent implementation of arrays and vectors (reusing the compiled bodies
+    there would weaken the oracle).
+    """).
+  idea(name: :concat_one_allocation, claim: "A concat of 1,000 one-word elements in 10 vectors allocates one 1,000-element vector and no list cells, shown by the heap high-water mark before and after",
+       verdict: :untested, evidence: "").
+}

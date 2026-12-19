@@ -1,0 +1,11 @@
+item(id: :basis_fun_walkers_three, title: "Three walkers for every top-level fun of the Basis", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Found by the M5 exit simplicity review (Opus finding 9,
+    records:reviews/2026-12-19-opus-5.5-simplicity-m5.md@4c34aee). Basis_bodies.functions
+    (lower/basis_bodies.ml:7-13), Combinator_expansion.declared
+    (core/combinator_expansion.ml:20-25) and Write_back.top_level_functions
+    (lower/write_back.ml:16-25) are the same recursion through Local. Make it one function in
+    Typed_tree_walk: about minus 20 lines.
+    """).
+}

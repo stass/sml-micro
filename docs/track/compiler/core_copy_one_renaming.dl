@@ -1,0 +1,26 @@
+item(id: :core_copy_one_renaming, title: "One renaming copy and one call-site substitution for the passes that copy function bodies", severity: :medium) {
+  tag(name: :simplify).
+  needs(on: :core_ir_child_functions).
+  body(text: """
+    Found by the M5 exit simplicity review (Opus finding 2,
+    records:reviews/2026-12-19-opus-5.5-simplicity-m5.md@4c34aee; Astra finding 1,
+    records:reviews/2026-12-19-gpt-6.3-astra-simplicity-m5.md@4c34aee). Three passes carry their
+    own copy of a block under a substitution with fresh binders, each knowing how to copy
+    computations, introduce binders, substitute operands and descend into patterns:
+    Combinator_expansion (core/combinator_expansion.ml:55-180, define and operand substitution,
+    fresh variables when copying), Arity_raising (core/arity_raising.ml:20-60, copied, fresh,
+    copy) and Match_compile's guard copy (core/match_compile.ml:584-661). Design 8 step 3 also
+    names inline small wrappers as a pass to come, and continuation_verdict_carried_once already
+    anticipates once an inliner lands.
+
+    Change: one Core_copy.fresh_body (names, substitution, block to block), beside Core_tree and
+    built on core_ir_child_functions' map_sub_blocks, and one inline_call (function, operands to
+    bindings and result). Combinator expansion becomes a policy (which calls to expand, before
+    the verdict as design 5 fixes), Arity_raising a policy (clone of the closure's code), the
+    wrapper inliner a third; Match_compile keeps its work budget and only drops its copy code.
+    Removes two copies of alpha-renaming, each with its own scoping obligations, and a third
+    when the general inliner arrives. Estimate (Opus) minus 150 lines now, about plus 200
+    avoided later. Medium risk: renaming bugs are silent, but Core_check runs on every pass
+    output in tests and catches scope breaks.
+    """).
+}

@@ -8,6 +8,15 @@ item(id: :math_real_members_twice, title: "basis/math.sml defines the Real membe
     these definitions where both can take them (needs a way for a Basis file to share hidden
     bindings with a later one, or a named structure the design admits), or Real declared in
     the same local as Math. Settle with the Basis order decision.
+
+    M5 exit simplicity review (Astra finding 13,
+    records:reviews/2026-12-19-gpt-6.3-astra-simplicity-m5.md@4c34aee): Math and Real both need
+    the small definitions of infinity bit patterns, the NaN test and the sign-bit operation
+    (compare basis/math.sml:51-64 with basis/real.sml:43-72); the file ordering currently forces
+    duplicating them. Share them; keep the numeric constants and thresholds together before the
+    scalar-row work of design 22, and preserve the operation order of the approximations. The
+    f32 functions reusing the real implementation through widening and narrowing
+    (real.sml:115-134) is the right design: keep it.
     """).
   serves(criterion: "release targets hold").
   tag(name: :simplify).

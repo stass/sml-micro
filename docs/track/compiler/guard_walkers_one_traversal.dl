@@ -12,4 +12,5 @@ item(id: :guard_walkers_one_traversal, title: "Every tree walker must visit a ru
     """).
   idea(name: :subexpressions_per_tree, claim: "One subexpressions function per tree (typed, core), used by every walker that treats children alike, removes the per-walker guard visits; counting the walkers that still match rules by hand before and after settles it", verdict: :untested, evidence: "").
   tag(name: :simplify).
+  closed(as: :superseded, note: "Superseded by core_ir_child_functions: Typed_tree_walk.children and Core_tree.sub_blocks, one child function per tree, which is the subexpressions idea of this item.").
 }

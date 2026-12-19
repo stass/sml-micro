@@ -9,5 +9,12 @@ item(id: :closure_call_decodes_shape_twice, title: "A closure call decodes its c
     work done twice on every closure call, and its failure branch is a trap that holds only
     because a process's object memory is bound to the process's own code at start. Review of
     M5.4a, LOW.
+
+    M5 exit simplicity review (Astra finding 3,
+    records:reviews/2026-12-19-gpt-6.3-astra-simplicity-m5.md@4c34aee; Opus finding 4,
+    records:reviews/2026-12-19-opus-5.5-simplicity-m5.md@4c34aee): the closure call is one of
+    the accesses access_accepts_without_describe covers; resolution should return the function
+    link from the accepted shape (Astra counts two shape-table reads per closure call, one
+    least). Settle together with that item's bench/ before and after.
     """).
 }

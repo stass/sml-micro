@@ -1,0 +1,21 @@
+item(id: :reserve_maps_before_grouping, title: "Root maps are computed for static allocations whose reservations emission then discards", severity: :medium) {
+  tag(name: :simplify).
+  needs(on: :selection_carried_once).
+  body(text: """
+    Found by the M5 exit simplicity review (Astra finding 2,
+    records:reviews/2026-12-19-gpt-6.3-astra-simplicity-m5.md@4c34aee). Slot assignment builds a
+    reservation with root maps for every static allocation (ssa/slots.ml:580-611); emission
+    recomputes the effects of the selected instructions, groups them, and rewrites the slot
+    instructions to drop the reservations it does not need (emit/emit.ml:1056-1110,
+    emit/reservations.ml:9-37). A group of ten allocations constructs ten reservation maps and
+    keeps one. The reservation field has two meanings on the way.
+
+    Change: derive the reservation groups from the selection before computing root maps, so one
+    group costs one map (selection_carried_once supplies the selection to derive them from).
+    Preserve ALLOCN's exact boundary rules, overflow splitting, root placement and initial-value
+    roots. Removes the obligation that emission reconstruct the decisions behind slot
+    assignment.
+    """).
+  idea(name: :one_map_per_group, claim: "A counting test of root-map constructions during slot assignment of a group of ten static allocations drops from ten to one; the count before and after settles it",
+       verdict: :untested, evidence: "").
+}

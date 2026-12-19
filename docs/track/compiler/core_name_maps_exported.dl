@@ -1,0 +1,9 @@
+item(id: :core_name_maps_exported, title: "Var_map, Var_set and Func_map are redeclared in many files", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Found by the M5 exit simplicity review (Opus finding 11,
+    records:reviews/2026-12-19-opus-5.5-simplicity-m5.md@4c34aee). module Var_map = Map.Make
+    over Core_name.compare_var appears in 14 files and Func_map in 7. Export Var_map, Var_set
+    and Func_map from Core_name. Mechanical.
+    """).
+}

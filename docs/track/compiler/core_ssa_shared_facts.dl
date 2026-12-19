@@ -14,5 +14,22 @@ item(id: :core_ssa_shared_facts, title: "Core_check and Ssa_check copy the facts
     Ssa_print writes a constant case of a nullary constructor and a constructor case that reads
     nothing alike. The invariant and failure types are written in both .ml and .mli of each
     checker (the OCaml guide asks for a types-only .mli).
+
+    M5 exit simplicity review (Opus finding 3 and L1,
+    records:reviews/2026-12-19-opus-5.5-simplicity-m5.md@4c34aee; Astra finding 14,
+    records:reviews/2026-12-19-gpt-6.3-astra-simplicity-m5.md@4c34aee): raise to the first wave.
+    The copies have diverged again in a second place: constant_type (core/core_check.ml:244-300
+    and ssa/ssa_check.ml:187-220), declare_object (core_check.ml:928-990 and
+    ssa_check.ml:625-670), declare_datatype, declare_function and closure_type are near-verbatim
+    and differ only in the invariant tag, and for a closure constant Core_check refuses it when
+    declaration.captured is non-empty (about :955) while Ssa_check refuses it unless role =
+    Closure with captures = [] (about :650). Both are right today only because the role
+    derivation makes a constant-named function closure code; a change to either lets a constant
+    closure of direct code through one checker. Move the typing of constants and constant
+    objects, the constructor payload, the operand and result types and the declaration maps into
+    one module (Core_facts), parameterized by how a failure is reported; each checker keeps only
+    the invariants of its IR form (scope versus dominance, match and decision versus edges).
+    About 150 duplicated lines. zero_leaf_constant_closure is a case of the same two definitions
+    of an empty closure.
     """).
 }

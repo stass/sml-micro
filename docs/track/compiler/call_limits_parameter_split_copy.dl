@@ -7,4 +7,5 @@ item(id: :call_limits_parameter_split_copy, title: "Call_limits splits a functio
     captures follow a function's own parameters would have to be made in both. Call_limits
     should use Core_check.split_by_capture (found while fixing known_closures_review_findings).
     """).
+  closed(as: :superseded, note: "Superseded by continuation_verdict_carried_once, which carries the parameter split with the validated program once.").
 }

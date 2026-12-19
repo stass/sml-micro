@@ -1,0 +1,28 @@
+item(id: :collector_pointer_free_runs, title: "The collector decodes the object's shape for every payload word and every unit, though scalar payloads hold no reference", severity: :medium) {
+  body(text: """
+    Found by the M5 exit simplicity review, by both reviewers (Astra finding 3,
+    records:reviews/2026-12-19-gpt-6.3-astra-simplicity-m5.md@4c34aee; Opus finding 4, whose
+    proposed id was collector_describes_per_unit,
+    records:reviews/2026-12-19-opus-5.5-simplicity-m5.md@4c34aee). may_hold_reference
+    (runtime/src/object.c:1290-1297) treats packed and zero-width elements as pointer-free, but
+    an ordinary int array, real vector or scalar-only bitmap object still counts as possibly
+    holding references; stretch_end (object.c:1312-1326, admission.c:739-757) then checks each
+    payload word, and the bitmap accessor decodes the shape again per word (a cross-file call
+    with a modulus and a division); stretch_end also calls smlm_code_describe on every unit of
+    tracing, update and walk. A traced object of n words re-describes its shape n times, and a
+    live 1,024-word scalar array costs up to 2,048 bitmap queries across marking and update,
+    plus 32 payload-stretch units per phase.
+
+    Change: read the element bitmap once per visit and skip the whole run when it is zero;
+    examine bitmap shapes a bitmap word at a time inside the existing bounded stretches; keep
+    the object's description (stated_by, slots: two words) in collection_t beside seek, which is
+    resumable; give the verifier the same representation-reading operation
+    (runtime/src/verifier.c:134-163 has its own per-slot bitmap walk). The collector still
+    counts and marks all live words and moves them; only the search for references goes.
+    Counting tests of shape reads and bitmap reads are needed
+    (runtime/test/test_object.c:3313-3358 counts units only). Subsumes M3 of
+    collector_review_followups.
+    """).
+  idea(name: :bitmap_once_per_visit, claim: "Reading the element bitmap once per visit makes the mark and update phases of a heap holding a 1,024-word int array cost a constant number of bitmap queries instead of 2,048; a counting test of queries and a GC-heavy bench/ workload, before and after, settle it",
+       verdict: :untested, evidence: "").
+}

@@ -7,4 +7,5 @@ item(id: :describe_across_files, title: "Object access describes a shape through
     Review of M5.1d4a (deep reviewer, finding L7).
     """).
   idea(name: :describe_inline_cost, claim: "Moving the description into object.c's translation unit (or a static inline in admission.h) changes the cycles of an LDF/LDE-heavy bench/ workload by under 2% on the host and on the E8; a before/after of that workload settles it", verdict: :untested, evidence: "").
+  closed(as: :superseded, note: "Superseded by access_accepts_without_describe: LOAD and STORE need no description at all (admission proved the shape operand), and the collector's per-word decodes are collector_pointer_free_runs, so inlining the call is not needed.").
 }

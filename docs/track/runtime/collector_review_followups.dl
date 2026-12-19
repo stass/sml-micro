@@ -70,5 +70,19 @@ item(id: :collector_review_followups, title: "Findings of the review of the coll
     reaches creations; smlm_hot's comment says no step calls a helper that can collect, and
     collection points now do (still safe: the collector reads frames built from the hot
     state); placed() reads as a predicate but writes the creation's place (rename place()).
+
+    M5 exit simplicity review (Opus finding 7,
+    records:reviews/2026-12-19-opus-5.5-simplicity-m5.md@4c34aee; Astra finding 10,
+    records:reviews/2026-12-19-gpt-6.3-astra-simplicity-m5.md@4c34aee), extending P4: besides
+    smlm_heap_make_room (object.c:1079-1104, object.h:463; no caller in src, ports, tools or
+    tests, and its comment describes a mode the runtime no longer has: delete it with its
+    documentation), delete smlm_create_abandon (a mechanism with no consumer: nothing in the
+    runtime abandons a creation, and process end discards the block) with its test, and the
+    test-only exports smlm_header_make and smlm_frontier; smlm_objects_collections has no
+    non-test caller and smlm_heap_has_room is used only inside object.c and in one test: make
+    them static or delete them. About 50 lines plus tests and two public entry points whose
+    contracts a reader must learn. M3 (per-word bitmap decode) is now
+    collector_pointer_free_runs; L3 (stage ordering) is done together with
+    allocation_resume_request.
   """).
 }

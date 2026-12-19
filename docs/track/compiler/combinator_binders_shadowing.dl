@@ -9,5 +9,12 @@ item(id: :combinator_binders_shadowing, title: "A program shadowing Option or Re
     declaration. Fix: take the binders from the environment the Basis leaves (Infer would
     expose it with the closed program), matched by binder, which covers aliases. Found by the
     M5.4d review.
+
+    M5 exit simplicity review (Astra finding 6,
+    records:reviews/2026-12-19-gpt-6.3-astra-simplicity-m5.md@4c34aee): same defect seen as a
+    coupling: of_checked searches the user's final environment for Option and Result although it
+    is identifying definitions that belong to the Basis. Fixed by taking the eligible binder
+    identities while the Basis is processed, which combinator_list_in_compiler (option a) also
+    needs.
     """).
 }

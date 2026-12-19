@@ -1,0 +1,12 @@
+item(id: :one_continuation_cardinal, title: "One_continuation.derive takes the map's cardinality for every function it adds", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Found by the M5 exit simplicity review (Astra finding 14,
+    records:reviews/2026-12-19-gpt-6.3-astra-simplicity-m5.md@4c34aee).
+    compiler/lib/core/one_continuation.ml:93-99 calls Func_map.cardinal while adding each
+    function; OCaml's Map.cardinal traverses the map, so numbering is quadratic. Number the
+    functions with a running index, as Emit.numbered does.
+    """).
+  idea(name: :running_index_numbering, claim: "A running index makes One_continuation.derive linear; compile time of a program of 5,000 functions before and after settles whether it is visible",
+       verdict: :untested, evidence: "").
+}

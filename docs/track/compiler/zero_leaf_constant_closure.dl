@@ -1,0 +1,23 @@
+item(id: :zero_leaf_constant_closure, title: "A closure capturing only unit is rejected as a malformed constant", severity: :medium) {
+  body(text: """
+    Found by the M5 exit simplicity review (Astra, Medium,
+    records:reviews/2026-12-19-gpt-6.3-astra-simplicity-m5.md@4c34aee); by tracing the source,
+    not yet executed, so the regression test comes first. Reproductions: fun main () = let val u
+    = () val f = fn () => (u; 7) in f () end, and fun addOne () x = x + 1 with fun main () = let
+    val f = addOne () in f 3 end.
+
+    A captured unit contributes a capture record with leaves = 0 and an empty operand list.
+    Lower.constant_closures recognizes Fn with captures = [] (the record list, but not what the
+    records hold) and builds a constant closure; Core_check then requires the declaration's
+    captured list to be empty, which is a different condition, and refuses the program as a
+    malformed constant. A valid program is rejected. Pointers:
+    compiler/lib/lower/mono.ml:777-782; lower/lower.ml:339-361, :1322-1338, :1383-1429,
+    :1664-1676; core/core_check.ml:518-536, :955-964; ssa/ssa_build.ml:596-603;
+    ssa/ssa_check.ml:650-662.
+
+    Fix: normalize zero-leaf captures where they are created, or define closure emptiness the
+    same way everywhere, by captured leaves. Keep a zero-leaf source variable distinguishable
+    from a datatype leaf that happens to occupy zero physical words. core_ssa_shared_facts (one
+    definition of a valid closure constant for both checkers) removes the second definition.
+    """).
+}
