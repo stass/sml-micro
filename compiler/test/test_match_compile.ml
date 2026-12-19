@@ -956,7 +956,7 @@ let generated name choice =
     (QCheck2.Test.make ~name ~count:2_000
        ~print:(fun (generated : Program_gen.t) ->
          Pretty.program generated.program)
-       (Program_gen.generate ~floats:true)
+       (Program_gen.generate ~floats:true ~objects:false)
        (compiles_and_selects choice))
 
 (* Forbidden samples: one compiled program, each changed to break one

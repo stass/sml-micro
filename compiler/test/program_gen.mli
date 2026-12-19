@@ -1,16 +1,22 @@
-(** Random well-typed first-order programs over integers and, on request,
-    floats, with the type the generator intended for each top-level
+(** Random well-typed programs over integers and, on request, floats
+    and objects, with the type the generator intended for each top-level
     binder. *)
 
 (** The types a generated program uses: integers of every width, the
-    float formats when asked for, booleans, tuples and the program's own
-    datatypes. *)
+    float formats when asked for, booleans, tuples, the program's own
+    datatypes and, when asked for, lists, refs, arrays, vectors and
+    functions. *)
 type ty =
   | Integer of Types.integer
   | Float of Types.float_format
   | Bool
   | Tuple of ty list  (** two or three components *)
   | Data of datatype
+  | List of ty
+  | Ref of ty
+  | Array of ty
+  | Vector of ty
+  | Arrow of { domain : ty; range : ty }
 
 and datatype = { datatype_name : string; constructors : constructor list }
 
@@ -32,5 +38,8 @@ type t = { program : Ast.program; binders : binder list }
     declaration is the app's entry, [fun main () = e], whose binder type
     has no parameters.  Deterministic for a given random state; it
     shrinks to smaller programs that are well typed as well.  With
-    [~floats:true] the programs compute with [real] and [f32] as well. *)
-val generate : floats:bool -> t QCheck2.Gen.t
+    [~floats:true] the programs compute with [real] and [f32] as well;
+    with [~objects:true] they build objects and read them back, and are
+    typed after the Basis, whose functions they name.  The type of a
+    top-level value and of [main]'s result reaches no object either way. *)
+val generate : floats:bool -> objects:bool -> t QCheck2.Gen.t

@@ -325,7 +325,8 @@ let rec words : Program_gen.ty -> int = function
   | Integer (I64 | U64) | Float F64 -> 2
   | Integer (I8 | I16 | I32 | U8 | U16 | U32) | Float F32 | Bool -> 1
   | Tuple tys -> List.fold_left (fun sum ty -> sum + words ty) 0 tys
-  | Data _ -> failwith "Float_programs: a datatype result"
+  | Data _ | List _ | Ref _ | Array _ | Vector _ | Arrow _ ->
+      failwith "Float_programs: a result of a datatype or an object"
 
 
 let result_of vector =

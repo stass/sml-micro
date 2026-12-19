@@ -36,10 +36,11 @@
    build and the VM alike; and each of their seeded faults must show as
    the one failure it causes.
 
-   The evaluator runs a generated program without the Basis, as the
-   generator's tests type it (its programs name nothing of the Basis), and
-   a written one after it (they name [Real.fromBits]); the compiler builds
-   each after the Basis, as every program.
+   The evaluator runs every program after the Basis, as the compiler
+   builds it: a generated program names it to build and read objects
+   ([Array.array], [Vector.fromList], [!]), a written one to read a float's
+   bits ([Real.fromBits]).  The generator's objects never reach [main]'s
+   result, which stays words the runner's one line holds.
 
    Some programs give no verdict and are counted: the evaluator's
    [Too_deep], [Step_bound] or [Unsupported]; a program the compiler
@@ -117,6 +118,10 @@ let constructor_at (datatype : Program_gen.datatype) index =
   | Some constructor -> constructor
   | None -> failwith "a constructor its datatype does not declare"
 
+(* A result type reaches no object (Program_gen), so nothing here reads
+   one. *)
+let object_result () = failwith "a result type that reaches an object"
+
 (* The evaluator's value of type [ty], as observed. *)
 let rec of_value (ty : Program_gen.ty) (value : Value.t) =
   let mismatch () = failwith "the evaluator's value does not match its type" in
@@ -149,6 +154,7 @@ let rec of_value (ty : Program_gen.ty) (value : Value.t) =
       | None, None -> Con (con.index, None)
       | Some ty, Some arg -> Con (con.index, Some (of_value ty arg))
       | None, Some _ | Some _, None -> mismatch ())
+  | List _ | Ref _ | Array _ | Vector _ | Arrow _ -> object_result ()
   | Float format -> (
       match value with
       | Float pattern when Float_pattern.format pattern = format -> Flt pattern
@@ -177,6 +183,7 @@ type layouts = {
 let rec datatypes_of (ty : Program_gen.ty) found =
   match ty with
   | Integer _ | Float _ | Bool -> found
+  | List _ | Ref _ | Array _ | Vector _ | Arrow _ -> object_result ()
   | Tuple tys -> List.fold_left (fun found ty -> datatypes_of ty found) found tys
   | Data datatype ->
       if List.mem_assoc datatype.datatype_name found then found
@@ -201,6 +208,7 @@ let rec leaves instances (ty : Program_gen.ty) : Core_type.leaf list =
   | Tuple tys -> List.concat_map (leaves instances) tys
   | Data datatype -> [ Datatype (instance instances datatype) ]
   | Float format -> [ Float format ]
+  | List _ | Ref _ | Array _ | Vector _ | Arrow _ -> object_result ()
 
 let layouts_of ty =
   let datatypes = datatypes_of ty [] in
@@ -291,6 +299,7 @@ let rec decode layouts (ty : Program_gen.ty) words =
       in
       (Tup (List.rev parts), words)
   | Data datatype -> decode_data layouts datatype words
+  | List _ | Ref _ | Array _ | Vector _ | Arrow _ -> object_result ()
   | Float F32 ->
       let word, words = next words in
       (Flt (Float_pattern.of_bits F32 (Int64.of_int word)), words)
@@ -374,10 +383,9 @@ type oracle =
   | Build_fault of string
   | Oracle_no_verdict of string
 
-(* [oracle ~basis ty text]: the program after the declarations [basis].  A
-   generated program names nothing of the Basis and runs without it ([]);
-   a written one may name it ([Real.fromBits]), and runs after it, as the
-   compiler builds every program; a seeded fault may change it. *)
+(* [oracle ~basis ty text]: the program after the declarations [basis],
+   the Basis as the compiler builds every program after it, or a seeded
+   fault's change of it. *)
 let oracle ~basis ty text =
   let closed =
     match Parse.program ~path:"generated.sml" text with
@@ -642,9 +650,9 @@ let print_counts table =
   Hashtbl.to_seq table |> List.of_seq |> List.sort compare
   |> List.iter (fun (kind, n) -> Printf.printf "  %5d  %s\n" n kind)
 
-let property runner (generated : Program_gen.t) =
+let property runner ~basis (generated : Program_gen.t) =
   match
-    check runner ~basis:[] (main_result generated)
+    check runner ~basis (main_result generated)
       (Pretty.program generated.program)
   with
   | Agreed kind ->
@@ -1488,33 +1496,6 @@ fun main () =
     ( "a fn returning a fn of no captures, applied curried",
       int,
       "fun main () = (fn (_ : int) => fn (y : int) => y + 1) 0 4\n" );
-    (* A tree kept in a local, an array, a list of closures and a ref
-       while garbage drives collections; the fn given to List.foldl
-       captures nothing, and is made where slot 0 of main holds a dead
-       reference. *)
-    ( "a retained graph",
-      tuple 7 int,
-      {|datatype t = Leaf | Node of t * int * t
-fun build (d : int, k : int) =
-  if d = 0 then Leaf else Node (build (d - 1, 2 * k), k, build (d - 1, 2 * k + 1))
-fun total (s : t) = case s of Leaf => 0 | Node (l, k, r) => total l + k + total r
-fun count (s : t) = case s of Leaf => 0 | Node (l, _, r) => count l + 1 + count r
-fun garbage (n : int, acc : int) =
-  if n = 0 then acc else garbage (n - 1, acc + List.length [n, n, n])
-fun main () =
-  let
-    val s = build (8, 1)
-    val cells = Array.array (8, Leaf)
-    val () = Array.update (cells, 3, s)
-    val fs = [fn (x : int) => x + count s, fn (x : int) => x * 2]
-    val g = garbage (500, 0)
-    val r = ref (build (5, 1))
-    val () = r := Node (!r, 99, Array.sub (cells, 3))
-    val h = garbage (500, 0)
-  in
-    (total s, count s, total (Array.sub (cells, 3)), count (!r), total (!r), g + h,
-     List.foldl (fn (f, acc) => acc + f 1) 0 fs)
-  end|} );
     ( "a top-level fn with guarded rules, called and passed",
       tuple 3 int,
       {|val sign = fn (x : int) if x > 0 => 1 | x if x < 0 => ~1 | _ => 0
@@ -1558,6 +1539,60 @@ fun main () = let val v = apply (Vector.fromList, [7, 8, 9]) in Vector.sub (v, 2
       int,
       {|fun ignore (f : int list -> int vector) = 5
 fun main () = ignore Vector.fromList|} ) ]
+
+(* Programs that put the collector under load, each read back through
+   scalars: a graph kept live across collections, and churn, many
+   short-lived lists, vectors, arrays, refs and closures made and dropped
+   in a loop while little stays live.  Only the runner's checked run
+   collects, at every reservation: the other runs' heap holds all they
+   allocate; both stay well within the checked run's fuel cap, past which
+   it gives no verdict. *)
+let stress_programs : (string * Program_gen.ty * string) list =
+  let int = Program_gen.Integer I32 in
+  [ (* A tree kept in a local, an array, a list of closures and a ref
+       while garbage drives collections; the fn given to List.foldl
+       captures nothing, and is made where slot 0 of main holds a dead
+       reference. *)
+    ( "a retained graph",
+      Program_gen.Tuple (List.init 7 (fun _ -> int)),
+      {|datatype t = Leaf | Node of t * int * t
+fun build (d : int, k : int) =
+  if d = 0 then Leaf else Node (build (d - 1, 2 * k), k, build (d - 1, 2 * k + 1))
+fun total (s : t) = case s of Leaf => 0 | Node (l, k, r) => total l + k + total r
+fun count (s : t) = case s of Leaf => 0 | Node (l, _, r) => count l + 1 + count r
+fun garbage (n : int, acc : int) =
+  if n = 0 then acc else garbage (n - 1, acc + List.length [n, n, n])
+fun main () =
+  let
+    val s = build (8, 1)
+    val cells = Array.array (8, Leaf)
+    val () = Array.update (cells, 3, s)
+    val fs = [fn (x : int) => x + count s, fn (x : int) => x * 2]
+    val g = garbage (500, 0)
+    val r = ref (build (5, 1))
+    val () = r := Node (!r, 99, Array.sub (cells, 3))
+    val h = garbage (500, 0)
+  in
+    (total s, count s, total (Array.sub (cells, 3)), count (!r), total (!r), g + h,
+     List.foldl (fn (f, acc) => acc + f 1) 0 fs)
+  end|} );
+    ( "churn",
+      Tuple [ int; int ],
+      {|datatype t = Leaf | Node of t * int * t
+fun churn (n : int, acc : int) =
+  if n = 0 then acc
+  else
+    let
+      val xs = [n, n + 1, n + 2, n + 3]
+      val v = Vector.fromList xs
+      val a = Array.array (4, n)
+      val r = ref (Node (Leaf, n, Leaf))
+      val f = fn (k : int) => k + Vector.sub (v, 2) + Array.sub (a, 3)
+      val m = case !r of Node (_, m, _) => m | Leaf => 0
+    in
+      churn (n - 1, acc + List.length xs + f 1 + m)
+    end
+fun main () = (churn (1000, 0), churn (10, 7))|} ) ]
 
 (* Programs with chains of the combinators of Option and Result: [fn]s
    that the expanded bodies only apply, a [fun] passed by name, a [fn]
@@ -1636,7 +1671,8 @@ let written_programs_agree runner =
       | exception Failed why ->
           prerr_endline (Printf.sprintf "differential: %s: %s" name why);
           exit 1)
-    (written_programs @ function_value_programs @ combinator_programs);
+    (written_programs @ function_value_programs @ combinator_programs
+   @ stress_programs);
   List.iter
     (fun (name, text) ->
       match check runner ~basis:(Basis.declarations ()) (Integer I32) text with
@@ -2202,8 +2238,10 @@ let () =
   let test =
     QCheck2.Test.make ~count ~name:"the VM agrees with the evaluator"
       ~print:(fun (generated : Program_gen.t) -> Pretty.program generated.program)
-      (Program_gen.generate ~floats:true)
-      (property { path = runner; work_dir })
+      QCheck2.Gen.(
+        let* objects = bool in
+        Program_gen.generate ~floats:true ~objects)
+      (property { path = runner; work_dir } ~basis:(Basis.declarations ()))
   in
   match QCheck2.Test.check_exn ~rand:(Random.State.make [| seed |]) test with
   | exception QCheck2.Test.Test_fail (_, reports) ->

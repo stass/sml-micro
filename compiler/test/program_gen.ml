@@ -1,5 +1,5 @@
-(* Program_gen: random well-typed first-order programs over integers and,
-   on request, floats.
+(* Program_gen: random well-typed programs over integers and, on
+   request, floats and objects.
 
    The generator is type directed: it fixes the type of each expression
    first, then draws a form of that type, reading the variables,
@@ -26,7 +26,23 @@
    it, so the lowering tests, which floats do not reach yet, see the same
    programs.
 
-   Four rules keep the programs well typed and finite:
+   With [~objects:true] the types include objects as well: lists, refs,
+   arrays, vectors and functions, and datatypes whose constructors carry
+   them.  They are built (list literals and [::], [ref], [Array.array],
+   [Vector.fromList], [fn] closing over the variables in scope, and a
+   function declared without fuel named as a value) and read back
+   ([case] over [[]] and [::], [!], [Array.sub], [Vector.sub], the
+   lengths, application, and an assignment or [Array.update] of a ref or
+   array in scope before an expression).  The type of a top-level value
+   and of [main]'s result reaches no object, so a test reads every result
+   as scalars; the objects live inside the computation.  A top-level
+   value's body builds no object and calls no top-level function, as the
+   build-time evaluation refuses a ref or an array and a top-level
+   function's body may build one.  These programs name the Basis, so they
+   are typed after it.  Without [~objects:true] the generator draws
+   exactly as it would with no object in it.
+
+   Five rules keep the programs well typed and finite:
    - A literal of a type other than [int] carries a constraint naming its
      type, since a literal nothing else fixes defaults to [int], unless
      its context fixes the type ([cx.typed_by_context]): then the
@@ -42,6 +58,9 @@
      let val r = f (n - 1, args) in step end], where [base], [args] and
      [step] cannot call [f], and every other call passes a fuel literal
      from 0 to 3: a call runs its body at most four times.
+   - No function reaches itself through an object: the element of a ref
+     or an array has no function in its type, a [fn] cannot name itself,
+     and a function's body sees only the functions declared before it.
    - No binder shadows another: a binder made at depth [d] of the walk is
      named after [d], which only decreases going inward, so the variables
      in scope at a point all have distinct names.  Top-level functions'
@@ -52,8 +71,8 @@
    multiplies along chains of calls and has no stated bound yet (tracker
    [generated_program_cost_bound]).
 
-   Entry points: [generate], [program].  Callers: test_program_gen, and
-   the lowering tests through [program]. *)
+   Entry point: [generate].  Callers: test_program_gen, the differential,
+   and the match-compile, lowering, SSA, slot and emit tests. *)
 
 module Gen = QCheck2.Gen
 
@@ -69,10 +88,19 @@ type ty =
   | Bool
   | Tuple of ty list
   | Data of datatype
+  | List of ty
+  | Ref of ty
+  | Array of ty
+  | Vector of ty
+  | Arrow of { domain : ty; range : ty }
 
 and datatype = { datatype_name : string; constructors : constructor list }
 
 and constructor = { constructor_name : string; argument : ty option }
+
+(* Which object types may be drawn: none, all but functions (the
+   element of a ref or an array), or all. *)
+type objects = No_objects | Without_functions | With_functions
 
 type binder_ty =
   | Value_ty of ty
@@ -101,6 +129,7 @@ type cx = {
   datatypes : datatype list;
   typed_by_context : bool;
   floats : bool;  (** whether a float type may be drawn *)
+  objects : objects;  (** which object types may be drawn *)
 }
 
 (* Syntax *)
@@ -129,6 +158,11 @@ let tuple_exp = function [ single ] -> single | exps -> node (Ast.Tuple exps)
 
 let apply function_name arguments =
   node (Ast.Apply { func = name_exp function_name; arg = tuple_exp arguments })
+
+(* [structure.name (arguments)], a function of the Basis applied. *)
+let apply_basis structure name arguments =
+  let func = node (Ast.Name { Ast.qualifiers = [ structure ]; name }) in
+  node (Ast.Apply { func; arg = tuple_exp arguments })
 
 let val_dec pattern definition =
   node
@@ -178,12 +212,65 @@ let rec ast_ty_gen : ty -> Ast.ty Gen.t = function
         (fun tys -> node (Ast.Ty_tuple tys))
         (Gen.flatten_list (List.map ast_ty_gen components))
   | Data datatype -> Gen.return (named_ty datatype.datatype_name)
+  | List element -> container_ty_gen "list" element
+  | Ref element -> container_ty_gen "ref" element
+  | Array element -> container_ty_gen "array" element
+  | Vector element -> container_ty_gen "vector" element
+  | Arrow { domain; range } ->
+      let+ domain = ast_ty_gen domain and+ range = ast_ty_gen range in
+      node (Ast.Ty_arrow { domain; range })
+
+and container_ty_gen con element =
+  Gen.map
+    (fun element ->
+      node (Ast.Ty_con { args = [ element ]; con = long_name con }))
+    (ast_ty_gen element)
 
 let float_formats = [ Types.F64; F32 ]
 
-(* A type of [depth] levels of tuples at most; a float format only when
-   [floats]. *)
-let rec ty_gen ~floats datatypes depth =
+(* Whether [ty] reaches only the object types [objects] allows. *)
+let rec allowed objects = function
+  | Integer _ | Float _ | Bool -> true
+  | Tuple components -> List.for_all (allowed objects) components
+  | Data datatype ->
+      List.for_all
+        (fun { argument; _ } ->
+          Option.fold ~none:true ~some:(allowed objects) argument)
+        datatype.constructors
+  | List element | Ref element | Array element | Vector element ->
+      objects <> No_objects && allowed objects element
+  | Arrow { domain; range } ->
+      objects = With_functions && allowed objects domain
+      && allowed objects range
+
+(* A type of [depth] levels of tuples and objects at most; a float format
+   only when [floats], an object type only as [objects] allows. *)
+let rec ty_gen ~floats ~objects datatypes depth =
+  let element below = ty_gen ~floats ~objects:below datatypes (depth - 1) in
+  let containers =
+    if depth <= 0 || objects = No_objects then []
+    else
+      [ (2, Gen.map (fun ty -> List ty) (element objects));
+        (1, Gen.map (fun ty -> Vector ty) (element objects));
+        (1, Gen.map (fun ty -> Ref ty) (element Without_functions));
+        (1, Gen.map (fun ty -> Array ty) (element Without_functions)) ]
+  in
+  let functions =
+    if depth <= 0 || objects <> With_functions then []
+    else
+      [ ( 2,
+          let+ domain = element objects and+ range = element objects in
+          Arrow { domain; range } ) ]
+  in
+  let drawable =
+    List.filter (fun datatype -> allowed objects (Data datatype)) datatypes
+  in
+  Gen.oneof_weighted
+    (plain_ty_weights ~floats ~objects drawable depth
+    @ containers @ functions)
+
+(* The weights of the types other than objects. *)
+and plain_ty_weights ~floats ~objects datatypes depth =
   let scalars =
     [ (4, Gen.map (fun integer -> Integer integer) (Gen.oneof_list integers));
       (2, Gen.return Bool) ]
@@ -210,10 +297,14 @@ let rec ty_gen ~floats datatypes depth =
             (fun components -> Tuple components)
             (Gen.list_size
                (Gen.int_range 2 3)
-               (ty_gen ~floats datatypes (depth - 1)))
+               (ty_gen ~floats ~objects datatypes (depth - 1)))
         ) ]
   in
-  Gen.oneof_weighted (scalars @ data @ tuples)
+  scalars @ data @ tuples
+
+(* A type of [depth] levels at most that [cx] allows. *)
+let cx_ty_gen cx depth =
+  ty_gen ~floats:cx.floats ~objects:cx.objects cx.datatypes depth
 
 let is_enum datatype =
   List.for_all
@@ -320,6 +411,8 @@ type pattern =
   | Bool_pattern of bool
   | Constructor_pattern of constructor * pattern option
   | Tuple_pattern of pattern list
+  | Nil_pattern
+  | Cons_pattern of pattern * pattern
 
 (* [pattern] as syntax, its binders named [level] and numbered left to
    right after the [bound] ones; and the bindings, newest first. *)
@@ -346,6 +439,11 @@ let rec ast_pattern level bound pattern : Ast.pat * (string * ty) list =
           components
       in
       (node (Ast.Pat_tuple (List.rev reversed)), bound)
+  | Nil_pattern -> (node (Ast.Pat_list []), bound)
+  | Cons_pattern (head, tail) ->
+      let head, bound = ast_pattern level bound head in
+      let tail, bound = ast_pattern level bound tail in
+      (node (Ast.Pat_cons { head; tail }), bound)
 
 let catch_all_gen ty = Gen.oneof_list [ Binder ty; Wildcard ]
 
@@ -419,6 +517,23 @@ and refined_cover_gen depth = function
         Gen.map
           (fun last -> List.concat covers @ [ last ])
           (catch_all_gen ty)
+  | List element as ty ->
+      (* [[]] before or after the conses, whose head or tail is refined,
+         the other caught whole. *)
+      let catch ty = Gen.map (fun pattern -> [ pattern ]) (catch_all_gen ty) in
+      let* refine_head = Gen.bool in
+      let+ heads =
+        if refine_head then cover_gen depth element else catch element
+      and+ tails = if refine_head then catch ty else cover_gen depth ty
+      and+ nil_first = Gen.bool in
+      let conses =
+        List.concat_map
+          (fun head -> List.map (fun tail -> Cons_pattern (head, tail)) tails)
+          heads
+      in
+      if nil_first then Nil_pattern :: conses else conses @ [ Nil_pattern ]
+  | (Ref _ | Array _ | Vector _ | Arrow _) as ty ->
+      Gen.map (fun pattern -> [ pattern ]) (catch_all_gen ty)
 
 and constructor_cover_gen depth constructor =
   match constructor.argument with
@@ -475,6 +590,16 @@ type form =
   | Orelse
   | Tuple_form of ty list
   | Construction of datatype
+  | List_form of ty  (** a list of the element type written out, or [::] *)
+  | Ref_form of ty
+  | Array_form of ty
+  | Vector_form of ty
+  | Fn_form of { domain : ty; range : ty }
+  | Deref  (** [!] of a ref *)
+  | Subscript  (** [Array.sub] or [Vector.sub] *)
+  | Length  (** of a list, an array or a vector *)
+  | Application  (** of a function value *)
+  | Update  (** [:=] or [Array.update] of a variable, then an expression *)
 
 let shaped_forms = function
   | Integer _ -> [ (5, Arithmetic) ]
@@ -482,6 +607,38 @@ let shaped_forms = function
   | Bool -> [ (3, Comparison); (2, Equality); (1, Andalso); (1, Orelse) ]
   | Tuple components -> [ (2, Tuple_form components) ]
   | Data datatype -> [ (2, Construction datatype) ]
+  | List element -> [ (3, List_form element) ]
+  | Ref element -> [ (2, Ref_form element) ]
+  | Array element -> [ (2, Array_form element) ]
+  | Vector element -> [ (2, Vector_form element) ]
+  | Arrow { domain; range } -> [ (3, Fn_form { domain; range }) ]
+
+(* A variable in scope that [Update] writes, by its element type. *)
+type mutable_value = Ref_cell of ty | Array_cells of ty
+
+(* The variables in scope that hold a ref or an array. *)
+let mutable_values cx =
+  List.filter_map
+    (fun (name, ty) ->
+      match ty with
+      | Ref element -> Some (name, Ref_cell element)
+      | Array element -> Some (name, Array_cells element)
+      | Integer _ | Float _ | Bool | Tuple _ | Data _ | List _ | Vector _
+      | Arrow _ ->
+          None)
+    cx.values
+
+(* The forms over objects that give a value of [ty]: reading an object
+   back, or writing a ref or an array in scope before an expression. *)
+let object_forms cx ty =
+  if cx.objects = No_objects then []
+  else
+    let mutable_element =
+      if allowed Without_functions ty then [ (1, Deref) ] else []
+    in
+    let length = if ty = Integer I32 then [ (1, Length) ] else [] in
+    let update = if mutable_values cx = [] then [] else [ (1, Update) ] in
+    [ (1, Application); (1, Subscript) ] @ mutable_element @ length @ update
 
 let forms cx ty =
   let calls =
@@ -493,6 +650,7 @@ let forms cx ty =
   [ (2, Leaf); (2, If); (2, Let); (2, Case); (1, Constrained) ]
   @ calls
   @ shaped_forms ty
+  @ object_forms cx ty
 
 (* What a [let] declares. *)
 type let_kind = Let_value | Let_tuple | Let_function
@@ -511,12 +669,57 @@ let construct_gen argument_gen constructor =
         (fun arg -> apply constructor.constructor_name [ arg ])
         (argument_gen argument)
 
+(* The functions in scope, declared without fuel, that are values of
+   [ty]: a fueled one is never a value, as its fuel would come from
+   outside the literals that bound its recursion. *)
+let function_values cx ty =
+  match ty with
+  | Arrow { domain; range } ->
+      List.filter_map
+        (fun signature ->
+          let parameter =
+            match signature.params with
+            | [ single ] -> single
+            | params -> Tuple params
+          in
+          if
+            (not signature.fueled)
+            && parameter = domain
+            && signature.result = range
+          then Some signature.function_name
+          else None)
+        cx.functions
+  | Integer _ | Float _ | Bool | Tuple _ | Data _ | List _ | Ref _ | Array _
+  | Vector _ ->
+      []
+
+(* A list written out of [elements]; an empty one carries a constraint
+   naming its type unless its context fixes the type. *)
+let list_literal cx ty elements =
+  let literal = node (Ast.List elements) in
+  if elements = [] && not cx.typed_by_context then constrained literal ty
+  else Gen.return literal
+
+(* The length of a list, a vector or an array a leaf writes out, and of
+   an array an expression makes: mostly one to three, now and then
+   empty. *)
+let length_gen =
+  Gen.oneof_weighted [ (1, Gen.return 0); (6, Gen.int_range 1 3) ]
+
+(* An index into an array or a vector: mostly 0 or 1, which the
+   containers drawn mostly hold, now and then 2 or 3, past the end of
+   most, so that some subscripts and updates fault and most read on. *)
+let index_gen =
+  Gen.oneof_weighted
+    [ (6, Gen.return 0); (3, Gen.return 1); (1, Gen.int_range 2 3) ]
+
 (* A variable or a constant. *)
 let rec leaf_gen cx ty =
   let variables =
     List.filter_map
       (fun (name, value_ty) -> if value_ty = ty then Some name else None)
       cx.values
+    @ function_values cx ty
   in
   match variables with
   | [] -> constant_gen cx ty
@@ -536,6 +739,24 @@ and constant_gen cx = function
   | Data datatype ->
       let* constructor = Gen.oneof_list datatype.constructors in
       construct_gen (leaf_gen (fixed cx)) constructor
+  | List element as ty ->
+      let* elements = Gen.list_size length_gen (leaf_gen cx element) in
+      list_literal cx ty elements
+  | Ref element ->
+      Gen.map (fun leaf -> apply "ref" [ leaf ]) (leaf_gen cx element)
+  | Array element ->
+      let+ size = length_gen and+ initial = leaf_gen cx element in
+      apply_basis "Array" "array" [ int_literal size; initial ]
+  | Vector element ->
+      let* elements = Gen.list_size length_gen (leaf_gen cx element) in
+      let+ list = list_literal cx (List element) elements in
+      apply_basis "Vector" "fromList" [ list ]
+  | Arrow { domain; range } ->
+      let+ domain = ast_ty_gen domain and+ body = leaf_gen cx range in
+      let pat =
+        node (Ast.Pat_constraint { pat = node Ast.Pat_wildcard; ty = domain })
+      in
+      node (Ast.Fn [ { pat; guard = None; body } ])
 
 (* An expression of type [ty], nested [depth] levels at most. *)
 let rec exp_gen cx depth ty : Ast.exp Gen.t =
@@ -563,7 +784,9 @@ and form_gen cx depth ty form =
       let operators =
         match ty with
         | Float _ -> float_operators
-        | Integer _ | Bool | Tuple _ | Data _ -> arithmetic_operators
+        | Integer _ | Bool | Tuple _ | Data _ | List _ | Ref _ | Array _
+        | Vector _ | Arrow _ ->
+            arithmetic_operators
       in
       let+ operator = Gen.oneof_list operators
       and+ left = inner ty
@@ -597,6 +820,84 @@ and form_gen cx depth ty form =
   | Construction datatype ->
       let* constructor = Gen.oneof_list datatype.constructors in
       construct_gen (exp_gen (fixed cx) (depth - 1)) constructor
+  | List_form element ->
+      Gen.oneof
+        [ (let* elements = Gen.list_size (Gen.int_range 1 3) (inner element) in
+           list_literal cx ty elements);
+          (let+ head = inner element and+ tail = inner ty in
+           infix Infix.Cons head tail) ]
+  | Ref_form element -> Gen.map (fun exp -> apply "ref" [ exp ]) (inner element)
+  | Array_form element ->
+      let+ size = length_gen and+ initial = inner element in
+      apply_basis "Array" "array" [ int_literal size; initial ]
+  | Vector_form element ->
+      Gen.map
+        (fun list -> apply_basis "Vector" "fromList" [ list ])
+        (inner (List element))
+  | Fn_form { domain; range } ->
+      let name = binder_name depth 0 in
+      let fn_cx = add_values cx [ (name, domain) ] in
+      let+ domain_ty = ast_ty_gen domain
+      and+ guarded =
+        Gen.option ~ratio:0.25 (guarded_gen fn_cx (depth - 1) range)
+      and+ body = exp_gen fn_cx (depth - 1) range in
+      let pat =
+        node (Ast.Pat_constraint { pat = name_pat name; ty = domain_ty })
+      in
+      let rule = { Ast.pat; guard = None; body } in
+      (* At random after a guarded copy, as a case's rules are. *)
+      node
+        (Ast.Fn
+           (match guarded with
+           | None -> [ rule ]
+           | Some (guard, body) ->
+               [ { Ast.pat; guard = Some guard; body }; rule ]))
+  | Deref -> Gen.map (fun exp -> apply "!" [ exp ]) (inner (Ref ty))
+  | Subscript ->
+      let* use_array =
+        if allowed Without_functions ty then Gen.bool else Gen.return false
+      in
+      let structure, container =
+        if use_array then ("Array", Array ty) else ("Vector", Vector ty)
+      in
+      let+ container = inner container and+ index = index_gen in
+      apply_basis structure "sub" [ container; int_literal index ]
+  | Length ->
+      (* Nothing fixes the element's type but the container itself. *)
+      let* element =
+        ty_gen ~floats:cx.floats ~objects:Without_functions cx.datatypes 0
+      in
+      let container = exp_gen (unfixed cx) (depth - 1) in
+      let length structure container_ty =
+        Gen.map
+          (fun exp -> apply_basis structure "length" [ exp ])
+          (container container_ty)
+      in
+      Gen.oneof
+        [ length "List" (List element);
+          length "Array" (Array element);
+          length "Vector" (Vector element) ]
+  | Application ->
+      let* domain = cx_ty_gen cx 0 in
+      let+ func = inner (Arrow { domain; range = ty })
+      and+ arg = exp_gen (unfixed cx) (depth - 1) domain in
+      node (Ast.Apply { func; arg })
+  | Update ->
+      let* name, target = Gen.oneof_list (mutable_values cx) in
+      let value = exp_gen (fixed cx) (depth - 1) in
+      let* write =
+        match target with
+        | Ref_cell element ->
+            Gen.map
+              (fun exp -> infix Infix.Assign (name_exp name) exp)
+              (value element)
+        | Array_cells element ->
+            let+ index = index_gen and+ exp = value element in
+            apply_basis "Array" "update"
+              [ name_exp name; int_literal index; exp ]
+      in
+      let+ body = inner ty in
+      node (Ast.Sequence [ write; body ])
 
 and let_gen cx depth ty =
   let* dec, body_cx = let_dec_gen cx depth in
@@ -612,7 +913,10 @@ and let_dec_gen cx depth =
   in
   match kind with
   | Let_value ->
-      let* ty = ty_gen ~floats:cx.floats cx.datatypes 1 in
+      (* Two levels with objects, so that an object holds objects (a
+         vector of refs, a list of lists). *)
+      let levels = if cx.objects = No_objects then 1 else 2 in
+      let* ty = cx_ty_gen cx levels in
       let+ definition = exp_gen (unfixed cx) (depth - 1) ty in
       let name = binder_name depth 0 in
       (val_dec (name_pat name) definition, add_values cx [ (name, ty) ])
@@ -620,7 +924,7 @@ and let_dec_gen cx depth =
       let* components =
         Gen.list_size
           (Gen.int_range 2 3)
-          (ty_gen ~floats:cx.floats cx.datatypes 0)
+          (cx_ty_gen cx 0)
       in
       let* pattern =
         Gen.map (fun row -> Tuple_pattern row)
@@ -638,7 +942,7 @@ and let_dec_gen cx depth =
       (dec, { cx with functions = signature :: cx.functions })
 
 and case_gen cx depth ty =
-  let* subject_ty = ty_gen ~floats:cx.floats cx.datatypes 1 in
+  let* subject_ty = cx_ty_gen cx 1 in
   let* subject = exp_gen (unfixed cx) (depth - 1) subject_ty in
   let* patterns = cover_gen 2 subject_ty in
   let+ rules = Gen.flatten_list (List.map (rules_gen cx depth ty) patterns) in
@@ -678,9 +982,9 @@ and function_gen cx ~function_name ~level depth =
   let* params =
     Gen.list_size
       (Gen.int_range 1 3)
-      (ty_gen ~floats:cx.floats cx.datatypes 1)
+      (cx_ty_gen cx 1)
   in
-  let* result = ty_gen ~floats:cx.floats cx.datatypes 1 in
+  let* result = cx_ty_gen cx 1 in
   let* fueled = Gen.bool in
   let signature = { function_name; params; result; fueled } in
   let named =
@@ -742,10 +1046,11 @@ and recursive_body_gen cx ~level depth signature =
 
 (* Programs *)
 
-let datatype_gen ~floats earlier index =
+let datatype_gen ~floats ~objects earlier index =
   let argument_gen =
     Gen.oneof
-      [ Gen.return None; Gen.map Option.some (ty_gen ~floats earlier 1) ]
+      [ Gen.return None;
+        Gen.map Option.some (ty_gen ~floats ~objects earlier 1) ]
   in
   let+ arguments = Gen.list_size (Gen.int_range 1 4) argument_gen in
   { datatype_name = Printf.sprintf "t%d" index;
@@ -780,20 +1085,30 @@ let datatype_dec_gen datatype =
 
 (* [count] datatypes, each after [earlier] (newest first), whose
    constructors it may carry. *)
-let rec datatypes_gen ~floats earlier count =
+let rec datatypes_gen ~floats ~objects earlier count =
   if count = 0 then Gen.return (List.rev earlier)
   else
-    let* datatype = datatype_gen ~floats earlier (List.length earlier) in
-    datatypes_gen ~floats (datatype :: earlier) (count - 1)
+    let* datatype =
+      datatype_gen ~floats ~objects earlier (List.length earlier)
+    in
+    datatypes_gen ~floats ~objects (datatype :: earlier) (count - 1)
 
 (* One top-level declaration that binds [index]'s name: a function or a
    value; and what is in scope after it. *)
 type item = { dec : Ast.dec; binder : binder; after : cx }
 
 let value_item_gen cx index =
-  let* ty = ty_gen ~floats:cx.floats cx.datatypes 1 in
+  let* ty = ty_gen ~floats:cx.floats ~objects:No_objects cx.datatypes 1 in
   let* depth = Gen.int_range 0 4 in
-  let+ definition = exp_gen (unfixed cx) depth ty in
+  (* The build-time evaluation refuses a ref or an array, which an object
+     form or a top-level function's body may create; without objects
+     nothing creates one, and the context stays as it is, so the draws do
+     too. *)
+  let body_cx =
+    if cx.objects = No_objects then cx
+    else { cx with objects = No_objects; functions = [] }
+  in
+  let+ definition = exp_gen (unfixed body_cx) depth ty in
   let binder_name = Printf.sprintf "v%d" index in
   { dec = val_dec (name_pat binder_name) definition;
     binder = { binder_name; binder_ty = Value_ty ty };
@@ -820,7 +1135,7 @@ let function_item_gen cx index =
    not at build time as a top-level value does (design 8, "Top-level
    values"). *)
 let main_item_gen cx =
-  let* ty = ty_gen ~floats:cx.floats cx.datatypes 1 in
+  let* ty = ty_gen ~floats:cx.floats ~objects:No_objects cx.datatypes 1 in
   let* depth = Gen.int_range 0 4 in
   let+ clause_body = exp_gen (unfixed cx) depth ty
   and+ result_ty = ast_ty_gen ty in
@@ -853,9 +1168,12 @@ let rec items_gen cx items count =
     in
     items_gen item.after (item :: items) (count - 1)
 
-let generate ~floats =
+let generate ~floats ~objects =
+  let object_kinds = if objects then With_functions else No_objects in
   let* datatype_count = Gen.int_range 0 3 in
-  let* datatypes = datatypes_gen ~floats [] datatype_count in
+  let* datatypes =
+    datatypes_gen ~floats ~objects:object_kinds [] datatype_count
+  in
   let* item_count = Gen.int_range 0 3 in
   let+ datatype_decs = Gen.flatten_list (List.map datatype_dec_gen datatypes)
   and+ items =
@@ -864,7 +1182,8 @@ let generate ~floats =
         functions = [];
         datatypes;
         typed_by_context = false;
-        floats }
+        floats;
+        objects = object_kinds }
       []
       item_count
   in

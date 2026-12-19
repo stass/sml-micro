@@ -1347,7 +1347,7 @@ let generated name self =
     (QCheck2.Test.make ~name ~count:2_000
        ~print:(fun (generated : Program_gen.t) ->
          Pretty.program generated.program)
-       (Program_gen.generate ~floats:true) (emits_and_decodes self))
+       (Program_gen.generate ~floats:true ~objects:false) (emits_and_decodes self))
 
 let generator_reaches () =
   Alcotest.(check bool)

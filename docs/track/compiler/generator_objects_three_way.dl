@@ -1,0 +1,17 @@
+item(id: :generator_objects_three_way, title: "The generator's datatypes, closures, lists and refs are not run against SML/NJ", severity: :medium) {
+  tag(name: :residual).
+  body(text: """
+    Plan M5.8 carries the datatypes, closures, lists and refs of the generator
+    (compiler/test/program_gen.ml, ~objects:true) into the three-way differential of plan
+    M4.15, which is not built: only the evaluator and the compiled image compare them
+    (compiler/test/differential.ml), and the SML/NJ oracle runs level 1 only
+    (compiler/test/smlnj_level1.ml, the Basis bindings one at a time). That slice waits on
+    M4.15. When it lands: the generator's object programs also build arrays and vectors and
+    name Array.array, Array.sub, Array.update, Array.length and the Vector functions, which
+    are outside the shared subset, so the three-way run needs a draw of the shared subset's
+    objects alone (lists, refs, functions, datatypes carrying them): split the generator's one
+    objects switch so arrays and vectors can be left out, rather than filter programs after
+    drawing. The other names the programs use (List.length, !, :=, ref, ::) must be paired
+    by the classification, as M4.15 requires of every generated program.
+    """).
+}

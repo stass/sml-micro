@@ -125,8 +125,12 @@ each test's comment names its seed).
   no captures, `ALLOC rA,r0,s`, reads no slot (trap: its B, kept at zero, is no read, so
   slot 0 may hold a dead reference outside the map); cases + seed `test_object_seed_shadow_forgets` in `test_object.c`),
   stopgap `differential_runner_stopgap`; never staged in `$BUILD/bin`);
-  2000 `Program_gen.generate ~floats:true` programs (seed 4808, ~25 s)
-  + `written_programs` (floats at NaN payloads, zeros, infinities,
+  2000 `Program_gen.generate ~floats:true ~objects` programs, `objects`
+  drawn per program (seed 4808; w/ objects a top-level `val` calls no
+  function, so w/o objects keeps build-time calls compared)
+  + `written_programs` + `stress_programs` (churn loop of lists, vectors,
+  arrays, refs, closures; a retained graph: tree kept in a local,
+  array, ref + closure list across collections); written: (floats at NaN payloads, zeros, infinities,
   subnormals; w/ Basis, each <= 12 result words = a call's limit, else
   refused): evaluator (`Eval.program ~entry:main`, `main` from the env: `main ()` at run time,
   `~basis:[]`; written: `Basis.declarations ()`) vs
@@ -990,7 +994,22 @@ each test's comment names its seed).
   literals, `+ - * /`, `~`, `abs`, ordering, catch-all covers only)
   (all widths, bool, tuples, enums + non-recursive datatypes, `if`,
   `let`, `case` w/ exhaustive non-redundant covers, local + recursive
-  `fun`, faulting arithmetic); answers `Ast.program` + intended type
+  `fun`, faulting arithmetic; `~objects:true` (differential +
+  test_program_gen; other callers pass `false`, draws unchanged):
+  `List`/`Ref`/`Array`/`Vector`/`Arrow` types + datatypes carrying them,
+  built (`[..]`, `::`, `ref`,
+  `Array.array`, `Vector.fromList`, `fn` closing over scope, non-fueled
+  `fun` as value) + read back (`[]`/`::` covers, `!`, `sub`, `length`,
+  application, `:=`/`Array.update` of a variable before an expression;
+  lengths mostly 1..3, indices mostly 0/1, so some `sub`/`update` fault,
+  most read on);
+  names the Basis -> type it after the Basis; top-level `val` +
+  `main` result types reach no object (`allowed No_objects`), so results
+  stay words; top-level `val` bodies build no object + call no top-level
+  function
+  w/ objects on (build-time evaluation refuses ref/array; trap: a callee
+  body may build one); ref/array elements have no function type, so no closure
+  reaches itself through a cell); answers `Ast.program` + intended type
   of each top-level binder. Termination: recursion only through a fuel
   param (literal 0..3 at calls). Traps: a non-`int` literal needs a
   constraint unless its context fixes the type (`cx.typed_by_context`:
@@ -1001,7 +1020,8 @@ each test's comment names its seed).
   shadows. `test/test_program_gen.ml` = round trip, intended types,
   match check, Eval answers values or a `Fault` (never `Unsupported`/
   `Too_deep`/exception), same answer twice (seed 38, 2000 each, over
-  `~floats:true`), and floats drawn in a fixed sample.
+  `~floats:true`, once w/o objects + once w/), and floats drawn in a
+  fixed sample.
   Float reference vectors (M5.10a, `test/float_reference/`):
   `math.txt` (sin cos atan2 exp ln pow, real + f32: `ARGS RESULT LOW
   HIGH`; RESULT correctly rounded; accept = same sign bit as LOW/HIGH +

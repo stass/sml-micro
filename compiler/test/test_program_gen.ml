@@ -5,7 +5,9 @@
    value for each binder or stops at a language fault, never raising,
    and the same answer each time.  The programs compute with floats as
    well ([Program_gen.generate ~floats:true]), so the last two hold of
-   float arithmetic too. *)
+   float arithmetic too; and each law holds of programs without objects
+   and of programs that build objects and read them back
+   ([~objects:true]). *)
 
 (* The parts of a type the generator's types can be: Infer's type and the
    generator's are compared in these terms. *)
@@ -16,6 +18,8 @@ type shape =
   | Tuple_shape of shape list
   | Datatype_shape of string
   | Function_shape of { domain : shape; range : shape }
+  | Container_shape of { container : string; element : shape }
+      (** a list, a ref, an array or a vector *)
   | Other_shape of string  (** a type the generator never intends *)
 
 let describe_one ty =
@@ -36,6 +40,14 @@ let rec shape_of_type ty =
   | Function { domain; range } ->
       Function_shape
         { domain = shape_of_type domain; range = shape_of_type range }
+  | Constructed { tycon = Builtin List; args = [ element ] } ->
+      container_shape "list" element
+  | Constructed { tycon = Builtin Ref; args = [ element ] } ->
+      container_shape "ref" element
+  | Constructed { tycon = Builtin Array; args = [ element ] } ->
+      container_shape "array" element
+  | Constructed { tycon = Builtin Vector; args = [ element ] } ->
+      container_shape "vector" element
   | Constructed
       {
         tycon =
@@ -46,12 +58,24 @@ let rec shape_of_type ty =
   | Variable _ | Record _ ->
       Other_shape (describe_one ty)
 
+and container_shape container element =
+  Container_shape { container; element = shape_of_type element }
+
 let rec shape_of_ty : Program_gen.ty -> shape = function
   | Integer integer -> Integer_shape integer
   | Float format -> Float_shape format
   | Bool -> Bool_shape
   | Tuple components -> Tuple_shape (List.map shape_of_ty components)
   | Data datatype -> Datatype_shape datatype.datatype_name
+  | List element -> container_shape_of_ty "list" element
+  | Ref element -> container_shape_of_ty "ref" element
+  | Array element -> container_shape_of_ty "array" element
+  | Vector element -> container_shape_of_ty "vector" element
+  | Arrow { domain; range } ->
+      Function_shape { domain = shape_of_ty domain; range = shape_of_ty range }
+
+and container_shape_of_ty container element =
+  Container_shape { container; element = shape_of_ty element }
 
 let shape_of_binder : Program_gen.binder_ty -> shape = function
   | Value_ty ty -> shape_of_ty ty
@@ -141,16 +165,21 @@ let evaluates (generated : Program_gen.t) =
 let evaluates_the_same generated =
   answer (checked_exn generated) = answer (checked_exn generated)
 
-let with_floats = Program_gen.generate ~floats:true
+let with_floats = Program_gen.generate ~floats:true ~objects:false
 
-let property name law =
-  QCheck2.Test.make ~name ~count:2_000 ~print with_floats law
+(* [law] of 2000 programs, with objects as [objects] says. *)
+let property ~objects name law =
+  let named = if objects then name ^ ", with objects" else name in
+  QCheck2.Test.make ~name:named ~count:2_000 ~print
+    (Program_gen.generate ~floats:true ~objects)
+    law
 
 let rec has_float = function
   | Float_shape _ -> true
   | Integer_shape _ | Bool_shape | Datatype_shape _ | Other_shape _ -> false
   | Tuple_shape components -> List.exists has_float components
   | Function_shape { domain; range } -> has_float domain || has_float range
+  | Container_shape { element; _ } -> has_float element
 
 (* The properties above say nothing of floats unless the programs use
    them: some of a fixed sample's binders have a float in their type. *)
@@ -174,15 +203,21 @@ let floats_drawn () =
     (count >= 20)
 
 let properties =
-  [ property "a generated program prints as text that parses back to it"
-      round_trips;
-    property "typing gives each binder of a generated program its intended type"
-      has_intended_types;
-    property "every match of a generated program is exhaustive, none redundant"
-      passes_match_check;
-    property "evaluation answers a value for each binder, or a fault"
-      evaluates;
-    property "evaluation answers the same each time" evaluates_the_same ]
+  List.concat_map
+    (fun objects ->
+      let make = property ~objects in
+      [ make "a generated program prints as text that parses back to it"
+          round_trips;
+        make
+          "typing gives each binder of a generated program its intended type"
+          has_intended_types;
+        make
+          "every match of a generated program is exhaustive, none redundant"
+          passes_match_check;
+        make "evaluation answers a value for each binder, or a fault"
+          evaluates;
+        make "evaluation answers the same each time" evaluates_the_same ])
+    [ false; true ]
 
 let () =
   Alcotest.run
