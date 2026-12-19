@@ -139,6 +139,9 @@ let rec exp (node : pending_exp) : Typed_tree.exp =
         let subject = exp subject in
         Case { subject; rules = List.map rule rules; written }
     | Fn rules -> Fn (List.map rule rules)
+    | Region_block { region; limit; body } ->
+        Region_block { region; limit; body = exp body }
+    | At { exp = placed; region } -> At { exp = exp placed; region }
   in
   { node with desc }
 

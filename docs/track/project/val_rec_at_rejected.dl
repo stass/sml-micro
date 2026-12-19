@@ -8,4 +8,5 @@ item(id: :val_rec_at_rejected, title: "at on the right-hand side of a val rec ne
     replacement, fun walk () = ... followed by val w = (fn () => walk ()) at r, and that
     rewritten program accepted. The plan does not name the test.
     """).
+  closed(as: :done, note: "Typing refuses at on the right-hand side of a val rec with a diagnostic naming fun walk () = ... and val w = (fn () => walk ()) at r; the rewritten program is accepted. Both are cases of test_typing's regions suite.").
 }

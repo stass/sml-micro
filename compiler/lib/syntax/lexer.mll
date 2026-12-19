@@ -55,6 +55,7 @@ let reserved_words =
   @ [ ("and", Keyword Parser.AND);
     ("andalso", Keyword Parser.ANDALSO);
     ("as", Keyword Parser.AS);
+    ("at", Keyword Parser.AT);
     ("case", Keyword Parser.CASE);
     ("datatype", Keyword Parser.DATATYPE);
     ("do", Keyword Parser.DO);
@@ -71,6 +72,7 @@ let reserved_words =
     ("orelse", Keyword Parser.ORELSE);
     ("open", Keyword Parser.OPEN);
     ("rec", Keyword Parser.REC);
+    ("region", Keyword Parser.REGION);
     ("struct", Keyword Parser.STRUCT);
     ("structure", Keyword Parser.STRUCTURE);
     ("then", Keyword Parser.THEN);
@@ -311,8 +313,8 @@ let token_kind (token : Parser.token) : token_kind =
   | UNDERSCORE -> quoted "_"
   | EOF -> "the end of the text"
   | VAL_STAR -> quoted "val*"
-  | AND | ANDALSO | AS | CASE | DATATYPE | DO | ELSE | END | FN | FUN | IF
-  | IN | LET | LOCAL | OF | OP | OPEN | ORELSE | REC | STRUCT | STRUCTURE
+  | AND | ANDALSO | AS | AT | CASE | DATATYPE | DO | ELSE | END | FN | FUN | IF
+  | IN | LET | LOCAL | OF | OP | OPEN | ORELSE | REC | REGION | STRUCT | STRUCTURE
   | THEN | TYPE | VAL | WHILE
   | WITHTYPE | COLON | BAR | ARROW | DARROW | HASH ->
       reserved_spelling token

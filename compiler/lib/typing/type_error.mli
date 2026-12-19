@@ -29,6 +29,7 @@ type role =
   | Constructor_argument  (** a constructor pattern's argument *)
   | Annotation  (** an annotation's type and the type of what it annotates *)
   | Selected_record  (** a field selector's argument and its record type *)
+  | At_region  (** the name after [at], a region *)
 
 (** A construct the typing of SMLMicro has but this typing does not yet
     handle; each is refused rather than typed wrongly. *)
@@ -42,6 +43,30 @@ type unsupported =
     fail; [fromLarge] takes a rounding mode, and only rounding to nearest
     exists. *)
 type float_name = Float_compare | Float_sign | Float_from_large
+
+(** A refusal of the rules for regions: where a region name may stand,
+    which region an allocation may name, and which types may hold
+    [region]. *)
+type region_problem =
+  | Limit_not_count
+      (** the limit of a [region] block is not an integer literal from 0
+          to [2^32 - 1] *)
+  | At_no_object  (** [e at r] where [e] is no construction, [ref] or [fn] *)
+  | At_not_region of string  (** the name after [at] is no value in scope *)
+  | Val_rec_at  (** [val rec f = (fn ...) at r] *)
+  | Region_as_value of string
+      (** a region name other than after [at] or as an argument of a call *)
+  | Region_out_of_scope of string
+      (** a region of an enclosing function, named in a [fn] or [fun] *)
+  | Not_innermost of { named : string; innermost : string }
+  | Partial_application of string
+      (** a known function whose region parameter is not its last, used
+          with fewer arguments than it declares *)
+  | Region_parameters  (** a function with two region parameters *)
+  | Type_holds_region of Types.t
+      (** a value, field or result whose type holds [region] *)
+  | Instance_holds_region of Types.t
+      (** a type variable instantiated with a type that holds [region] *)
 
 type problem =
   | Mismatch of {
@@ -164,6 +189,7 @@ type problem =
           [Result.mapErr] *)
   | Val_star_rest_not_result of Types.t
       (** what a [val*] scopes over gives this type, which is no [result] *)
+  | Region of region_problem
   | Unsupported of unsupported
 
 type t = { span : Span.t; problem : problem }

@@ -47,7 +47,9 @@ type ty = ty_desc node
 
 and ty_desc =
   | Ty_var of string  (** ['a] is ["a"] *)
-  | Ty_con of { args : ty list; con : long_name }  (** [(int, bool) t] *)
+  | Ty_con of { args : ty list; con : long_name }
+      (** [(int, bool) t]; the reserved word [region] is the name
+          ["region"], which only the initial environment binds *)
   | Ty_tuple of ty list  (** two or more *)
   | Ty_record of ty field list
   | Ty_arrow of { domain : ty; range : ty }
@@ -118,6 +120,12 @@ and exp_desc =
   | While of { condition : exp; body : exp }
   | Case of { subject : exp; rules : rule list }
   | Fn of rule list
+  | Region of { region : string; limit : literal; body : exp }
+      (** [region r limit n in body end]: [r] names the region in [body];
+          typing checks that [n] is a count of bytes *)
+  | At of { exp : exp; region : string }
+      (** [e at r]: the object [e] builds is placed in the region [r];
+          [at] binds as [:] does, so [x :: xs at r] places the cell *)
 
 and rule = {
   pat : pat;

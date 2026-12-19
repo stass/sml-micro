@@ -796,7 +796,7 @@ let lookups () =
     | Apply _ | Tuple _ | Literal _ | Var _ | Con _ | Operation _
     | Select _
     | Record _ | Sequence _ | List _ | Let _ | Andalso _ | Orelse _ | If _
-    | While _ | Case _ | Fn _ ->
+    | While _ | Case _ | Fn _ | Region_block _ | At _ ->
         Alcotest.fail "a call"
   in
   (match body.desc with
@@ -806,7 +806,7 @@ let lookups () =
   | Tuple _ | Apply _ | Literal _ | Var _ | Con _ | Operation _
   | Select _
   | Record _ | Sequence _ | List _ | Let _ | Andalso _ | Orelse _ | If _
-  | While _ | Case _ | Fn _ ->
+  | While _ | Case _ | Fn _ | Region_block _ | At _ ->
       Alcotest.fail "a pair");
   Alcotest.(check (list string))
     "leaves" [ "bool"; "int" ]

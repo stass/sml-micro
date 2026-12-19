@@ -1746,7 +1746,7 @@ let argument (exp : Typed_tree.exp) =
   | Apply { arg; func = _ } -> arg
   | Literal _ | Var _ | Con _ | Operation _ | Tuple _ | Select _ | Record _
   | Sequence _ | List _ | Let _ | Andalso _ | Orelse _ | If _ | While _
-  | Case _ | Fn _ ->
+  | Case _ | Fn _ | Region_block _ | At _ ->
       Alcotest.fail "not an application"
 
 (* The name of the binder [exp] uses, if it is a use of a binder. *)
@@ -1755,7 +1755,7 @@ let binder_name (exp : Typed_tree.exp) =
   | Var var -> Some (Value_var.name var)
   | Literal _ | Con _ | Operation _ | Tuple _ | Select _ | Record _
   | Sequence _ | List _ | Let _ | Apply _ | Andalso _ | Orelse _ | If _
-  | While _ | Case _ | Fn _ ->
+  | While _ | Case _ | Fn _ | Region_block _ | At _ ->
       None
 
 (* A builder used as a value, by its public name in [h] and through an
@@ -2435,6 +2435,8 @@ let rec written times (exp : Typed_tree.exp) =
   | Case { subject; rules; written = _ } ->
       written subject
       + all (List.map (fun (rule : Typed_tree.rule) -> rule.body) rules)
+  | Region_block { body; _ } -> written body
+  | At { exp; _ } -> written exp
 
 and written_dec times (dec : Typed_tree.dec) =
   match dec.desc with

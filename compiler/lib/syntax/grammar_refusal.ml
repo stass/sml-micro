@@ -13,6 +13,7 @@ type t =
   | Val_star_outside_let
   | Val_star_and
   | Val_star_rec
+  | Region_limit_word of string
   | Guard_equality
 
 exception Refused of Span.t * t

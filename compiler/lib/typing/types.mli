@@ -126,6 +126,14 @@ val constructed : tycon -> t list -> t
 
 val arrow : domain:t -> range:t -> t
 
+(** [region]: the type of a region name.  A region has no value a program
+    can build or hold, so it is a datatype with no constructors, one that
+    [declare_datatype] never makes. *)
+val region : t
+
+(** [is_region t]: [t] is [region]. *)
+val is_region : t -> bool
+
 (** [tuple components] is the tuple type of [components], which are none
     (the type [unit]) or two or more. *)
 val tuple : t list -> t

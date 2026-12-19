@@ -23,11 +23,25 @@ type role =
   | Constructor_argument
   | Annotation
   | Selected_record
+  | At_region
 
 type unsupported =
   | Effect_annotation of Annotation.t
 
 type float_name = Float_compare | Float_sign | Float_from_large
+
+type region_problem =
+  | Limit_not_count
+  | At_no_object
+  | At_not_region of string
+  | Val_rec_at
+  | Region_as_value of string
+  | Region_out_of_scope of string
+  | Not_innermost of { named : string; innermost : string }
+  | Partial_application of string
+  | Region_parameters
+  | Type_holds_region of Types.t
+  | Instance_holds_region of Types.t
 
 type problem =
   | Mismatch of {
@@ -90,6 +104,7 @@ type problem =
   | Val_star_not_result of Types.t
   | Val_star_error_types of { passed : Types.t; found : Types.t }
   | Val_star_rest_not_result of Types.t
+  | Region of region_problem
   | Unsupported of unsupported
 
 type t = { span : Span.t; problem : problem }
@@ -116,12 +131,74 @@ let role_text = function
   | Constructor_argument -> "the argument of a constructor pattern"
   | Annotation -> "a type annotation"
   | Selected_record -> "the record a field selector applies to"
+  | At_region -> "the name after `at`, which is a region"
 
 let unsupported_text = function
   | Effect_annotation annotation ->
       Printf.sprintf
         "the annotation `%s`, which is checked from M6.10 on"
         (Annotation.spelling annotation)
+
+let region_text one_type = function
+  | Limit_not_count ->
+      "the limit of a `region` block is a count of bytes, an integer \
+       literal from 0 to 4294967295"
+  | At_no_object ->
+      "`at` places the object that a constructor, `ref` or `fn` builds \
+       where it is written, and this expression builds none: a tuple, \
+       record, literal or name needs no placement, so write it without \
+       `at`; to place what a call builds, pass the region to a function \
+       that allocates in it"
+  | At_not_region name ->
+      Printf.sprintf
+        "`%s` after `at` is not a region in scope: name the `region` block \
+         that encloses this, or the function's region parameter"
+        name
+  | Val_rec_at ->
+      "the right-hand side of a `val rec` builds nothing to place: declare \
+       the function with `fun`, as `fun walk () = ...`, and place a closure \
+       over it in a binding of its own, as `val w = (fn () => walk ()) at r`"
+  | Region_as_value name ->
+      Printf.sprintf
+        "the region `%s` is used here as a value; a region name stands only \
+         after `at` and as an argument of a call: pass the region at the \
+         call that allocates"
+        name
+  | Region_out_of_scope name ->
+      Printf.sprintf
+        "the region `%s` belongs to an enclosing function, and a `fn` or \
+         `fun` written inside it does not see it: give this function a \
+         region parameter and pass the region at its call"
+        name
+  | Not_innermost { named; innermost } ->
+      Printf.sprintf
+        "`%s` is not the innermost region open here, `%s` is: an object \
+         placed in an outer region while an inner one is open would be \
+         freed with the inner one; allocate in `%s`, or end its block first"
+        named innermost innermost
+  | Partial_application func ->
+      Printf.sprintf
+        "`%s` takes its region before its last parameter, so a use of it \
+         without all its arguments builds a closure that could hold the \
+         region: pass every argument in one call, or write a `fn` that \
+         takes the region as its parameter"
+        func
+  | Region_parameters ->
+      "a function takes at most one region parameter: allocate in the \
+       innermost region and pass that one alone"
+  | Type_holds_region ty ->
+      Printf.sprintf
+        "the type %s holds `region`, which stands only as the type of a \
+         region name and as the argument, or one component of the argument \
+         tuple, of a function type: bind the region to a name of its own"
+        (one_type ty)
+  | Instance_holds_region ty ->
+      Printf.sprintf
+        "a type variable is instantiated here with %s, which holds \
+         `region`: a polymorphic function or datatype does not take a \
+         region; write a function that takes the region as a parameter of \
+         its own"
+        (one_type ty)
 
 let bound_text : Types.bound -> string = function
   | Too_deep ->
@@ -520,6 +597,7 @@ let problem_text ~here = function
         "the declarations and body after a `val*` give its `let`'s value, \
          which is a `result`, and this is %s: wrap the value in `Ok`"
         (one_type found)
+  | Region problem -> region_text one_type problem
   | Unsupported what ->
       Printf.sprintf "typing does not support %s" (unsupported_text what)
 

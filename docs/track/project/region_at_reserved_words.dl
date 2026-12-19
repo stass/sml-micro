@@ -1,0 +1,12 @@
+item(id: :region_at_reserved_words, title: "Design 4 does not say that region and at are reserved words", severity: :medium) {
+  body(text: """
+    The front end reserves region and at, as the region block and e at r need, and reads limit as
+    a word only after region r, with at binding as a type constraint does (spec/locality README,
+    finding A6). An SML program that names a value at or region is refused, where SML/NJ reads
+    it. Options: (a) state the two reserved words and the precedence of at in design 4, as
+    implemented; (b) make at contextual too, which needs a grammar in which f at r is not an
+    application. Recommendation (a), as SML reserves its own keywords.
+    """).
+  asks(question: "May design 4 reserve region and at, with at binding as a type constraint does (option a)?").
+  tag(name: :design).
+}

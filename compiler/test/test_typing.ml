@@ -880,6 +880,131 @@ let error_test (text, expected) =
   Alcotest.test_case text `Quick (fun () ->
       Alcotest.(check string) text expected (error_of text))
 
+(* Regions *)
+
+let box = "datatype box = Box of int * int "
+
+(* Programs with region blocks, [at] and region parameters that typing
+   accepts, and the types of their binders. *)
+let region_cases =
+  [ ( box ^ "fun f () = region r limit 64 in case Box (1, 2) at r of Box (a, _) => a end",
+      [ "unit -> int" ] );
+    ( box
+      ^ "fun mk (r : region, n) = Box (n, n) at r \
+         fun use () = region r limit 64 in mk (r, 1) end",
+      [ "region * int -> box"; "unit -> box" ] );
+    ( box
+      ^ "fun copy r x = Box (x, x) at r \
+         fun use () = region r limit 64 in (copy r) 1 end",
+      [ "region -> int -> box"; "unit -> box" ] );
+    ( box
+      ^ "fun f () = region a limit 64 in region b limit 32 in Box (1, 1) at b \
+         end end",
+      [ "unit -> box" ] );
+    (box ^ "val g = fn (r : region) => Box (1, 2) at r", [ "region -> box" ]);
+    ("fun f () = region r limit 0xFFFFFFFF in 1 :: [] at r end", [ "unit -> int list" ]);
+    ( "fun f () = region r limit 64 in ref 1 at r; (fn x => x + 1) at r end",
+      [ "unit -> int -> int" ] );
+    ( "fun walk () = 0 \
+       fun f () = region r limit 64 in let val w = (fn () => walk ()) at r in \
+       w () end end",
+      [ "unit -> int"; "unit -> int" ] );
+    ( box
+      ^ "fun f () = region r limit 64 in let val n = 1 in while false do \
+         ignore (Box (n, n) at r); n end end",
+      [ "unit -> int" ] ) ]
+
+(* Each rule on regions refused, with its diagnostic. *)
+let region_error_cases =
+  [ ( "datatype box = Box of int * int fun copy r x = Box (x, x) at r fun id x = x fun f () = region r limit 64 in id copy r 1 end",
+      "test.sml:1:112: `copy` takes its region before its last parameter, so a use of it without all its arguments builds a closure that could hold the region: pass every argument in one call, or write a `fn` that takes the region as its parameter" );
+    ( "datatype box = Box of int * int fun copy r x = Box (x, x) at r val g = copy",
+      "test.sml:1:72: `copy` takes its region before its last parameter, so a use of it without all its arguments builds a closure that could hold the region: pass every argument in one call, or write a `fn` that takes the region as its parameter" );
+    ( "datatype box = Box of int * int fun mk (r : region, n) = Box (n, n) at r fun f () = region a limit 64 in region b limit 32 in mk (a, 1) end end",
+      "test.sml:1:131: `a` is not the innermost region open here, `b` is: an object placed in an outer region while an inner one is open would be freed with the inner one; allocate in `b`, or end its block first" );
+    ( box
+      ^ "fun f () = region a limit 64 in region b limit 32 in Box (1, 1) at a \
+         end end",
+      "test.sml:1:86: `a` is not the innermost region open here, `b` \
+       is: an object placed in an outer region while an inner one is \
+       open would be freed with the inner one; allocate in `b`, or end \
+       its block first" );
+    ("fun f () = region r limit 4294967296 in 0 end", "test.sml:1:12: the limit of a `region` block is a count of \
+       bytes, an integer literal from 0 to 4294967295");
+    ("fun f () = region r limit 64 in (1, 2) at r end", "test.sml:1:33: `at` places the object that a constructor, `ref` \
+       or `fn` builds where it is written, and this expression builds \
+       none: a tuple, record, literal or name needs no placement, so \
+       write it without `at`; to place what a call builds, pass the \
+       region to a function that allocates in it");
+    ("fun f () = region r limit 64 in ref 1 at q end", "test.sml:1:33: `q` after `at` is not a region in scope: name the \
+       `region` block that encloses this, or the function's region \
+       parameter");
+    ("fun f () = region r limit 64 in let val rec w = (fn () => 1) at r in w () end end", "test.sml:1:49: the right-hand side of a `val rec` builds nothing \
+       to place: declare the function with `fun`, as `fun walk () = \
+       ...`, and place a closure over it in a binding of its own, as \
+       `val w = (fn () => walk ()) at r`");
+    ("fun f () = region r limit 64 in let val s = r in 0 end end", "test.sml:1:45: the region `r` is used here as a value; a region \
+       name stands only after `at` and as an argument of a call: pass \
+       the region at the call that allocates");
+    ( box
+      ^ "fun f () = region r limit 64 in let val g = fn x => Box (x, x) at r in \
+         g 1 end end",
+      "test.sml:1:85: the region `r` belongs to an enclosing function, \
+       and a `fn` or `fun` written inside it does not see it: give this \
+       function a region parameter and pass the region at its call" );
+    ( box
+      ^ "fun f () = region r limit 64 in let fun g x = Box (x, x) at r in g 1 \
+         end end",
+      "test.sml:1:79: the region `r` belongs to an enclosing function, \
+       and a `fn` or `fun` written inside it does not see it: give this \
+       function a region parameter and pass the region at its call" );
+    ( box
+      ^ "fun copy r x = Box (x, x) at r \
+         fun f () = region r limit 64 in let val g = copy r in g 1 end end",
+      "test.sml:1:108: `copy` takes its region before its last \
+       parameter, so a use of it without all its arguments builds a \
+       closure that could hold the region: pass every argument in one \
+       call, or write a `fn` that takes the region as its parameter" );
+    ("fun f (a : region, b : region) = 0", "test.sml:1:5: a function takes at most one region parameter: \
+       allocate in the innermost region and pass that one alone");
+    (box ^ "fun mk (r : region, n) = Box (n, n) at r fun wrap p = mk p", "test.sml:1:83: the type region * int holds `region`, which \
+       stands only as the type of a region name and as the argument, or \
+       one component of the argument tuple, of a function type: bind \
+       the region to a name of its own");
+    ("fun k x = 0 fun f () = region r limit 64 in k r end", "test.sml:1:45: a type variable is instantiated here with region, \
+       which holds `region`: a polymorphic function or datatype does \
+       not take a region; write a function that takes the region as a \
+       parameter of its own");
+    ("fun id x = x fun f () = region r limit 64 in id r end", "test.sml:1:46: a type variable is instantiated here with region, \
+       which holds `region`: a polymorphic function or datatype does \
+       not take a region; write a function that takes the region as a \
+       parameter of its own");
+    ("datatype t = T of region", "test.sml:1:1: the type region holds `region`, which stands only \
+       as the type of a region name and as the argument, or one \
+       component of the argument tuple, of a function type: bind the \
+       region to a name of its own");
+    ("fun f (r : region) = r", "test.sml:1:22: the region `r` is used here as a value; a region \
+       name stands only after `at` and as an argument of a call: pass \
+       the region at the call that allocates");
+    ("fun f (r : region) = [r]", "test.sml:1:22: the type region list holds `region`, which stands \
+       only as the type of a region name and as the argument, or one \
+       component of the argument tuple, of a function type: bind the \
+       region to a name of its own") ]
+
+(* The stages after typing see no program that uses a region: the driver
+   refuses one where [first_use] finds a use, which fails when the walk
+   misses a region block, an [at] or a type that holds [region]. *)
+let region_first_use () =
+  let first text = Region_check.first_use (typed_exn text) in
+  Alcotest.(check bool) "no region" true (first "fun f x = x + 1" = None);
+  List.iter
+    (fun text -> Alcotest.(check bool) text true (first text <> None))
+    [ "fun f () = region r limit 8 in 0 end";
+      "fun f (r : region) = 0";
+      "val g = fn (k : region -> int) => 0";
+      "datatype t = T of region -> int";
+      box ^ "fun f () = region r limit 8 in Box (1, 1) at r end" ]
+
 (* Bounds *)
 
 (* [count] declarations, each a list of the one before: the last type is
@@ -1174,7 +1299,7 @@ let head (exp : Typed_tree.exp) =
       Option.value ~default:"another operation"
         (List.assoc_opt operation named_operations)
   | Literal _ | Select _ | Tuple _ | Record _ | Sequence _ | List _ | Let _
-  | Apply _ | Andalso _ | Orelse _ | If _ | While _ | Case _ | Fn _ ->
+  | Apply _ | Andalso _ | Orelse _ | If _ | While _ | Case _ | Fn _ | Region_block _ | At _ ->
       "another expression"
 
 let application (exp : Typed_tree.exp) =
@@ -1182,7 +1307,7 @@ let application (exp : Typed_tree.exp) =
   | Apply { func; arg } -> (func, arg)
   | Literal _ | Var _ | Con _ | Operation _ | Select _ | Tuple _
   | Record _ | Sequence _ | List _ | Let _ | Andalso _ | Orelse _
-  | If _ | While _ | Case _ | Fn _ ->
+  | If _ | While _ | Case _ | Fn _ | Region_block _ | At _ ->
       Alcotest.fail "not an application"
 
 (* An infix application is the operator's fixed meaning, at its type,
@@ -1234,6 +1359,8 @@ and exp_part_types : Typed_tree.exp_desc -> Types.t list = function
   | Case { subject; rules; written = _ } ->
       exp_types subject @ List.concat_map rule_types rules
   | Fn rules -> List.concat_map rule_types rules
+  | Region_block { body; _ } -> exp_types body
+  | At { exp; _ } -> exp_types exp
 
 and rule_types ({ pat; guard; body } : Typed_tree.rule) =
   pat_types pat
@@ -1457,7 +1584,7 @@ let append_ignores_user_list () =
             (Value_var.equal var basis_append)
       | Literal _ | Con _ | Operation _ | Select _ | Tuple _ | Record _
       | Sequence _ | List _ | Let _ | Apply _ | Andalso _ | Orelse _ | If _
-      | While _ | Case _ | Fn _ ->
+      | While _ | Case _ | Fn _ | Region_block _ | At _ ->
           Alcotest.fail "not a binder")
   | [], _ | _, None -> Alcotest.fail "no declarations, or no Basis append"
 
@@ -1580,6 +1707,10 @@ let () =
             Alcotest.test_case "open bound" `Quick open_bound;
             Alcotest.test_case "alias paths" `Quick alias_paths ] );
       ("errors", List.map error_test error_cases);
+      ( "regions",
+        List.map type_test region_cases
+        @ List.map error_test region_error_cases
+        @ [ Alcotest.test_case "first use" `Quick region_first_use ] );
       ( "bounds",
         [ Alcotest.test_case "too deep" `Quick too_deep;
           Alcotest.test_case "deep but within" `Quick deep_but_within;

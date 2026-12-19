@@ -219,6 +219,11 @@ let refused_form_text : Grammar_refusal.t -> string = function
   | Val_star_rec ->
       "`rec` does not follow `val*`: write consecutive `val*` \
        declarations, and a recursive function with `fun` before them"
+  | Region_limit_word word ->
+      Printf.sprintf
+        "a `region` block names its bound with `limit`, not `%s`: write \
+         `region r limit 256 in ... end`"
+        word
   | Guard_equality ->
       "the guard of a `fun` clause ends at its first `=` outside \
        parentheses, and another `=` follows it: parenthesize a guard that \

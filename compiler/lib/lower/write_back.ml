@@ -60,7 +60,7 @@ let fn_function (binding : Typed_tree.val_binding) =
               : Typed_tree.function_binding)
       | Literal _ | Var _ | Con _ | Operation _ | Tuple _ | Select _
       | Record _ | Sequence _ | List _ | Let _ | Apply _ | Andalso _
-      | Orelse _ | If _ | While _ | Case _ ->
+      | Orelse _ | If _ | While _ | Case _ | Region_block _ | At _ ->
           None)
   | Pat_wildcard | Pat_literal _ | Pat_as _ | Pat_con _ | Pat_tuple _
   | Pat_list _ | Pat_record _ ->
@@ -126,6 +126,8 @@ let rec scan_exp scan (exp : Typed_tree.exp) =
       walk [ subject ];
       List.iter (scan_rule scan) rules
   | Fn rules -> List.iter (scan_rule scan) rules
+  | Region_block _ | At _ -> Internal_error.at exp.span
+        "a region block or `at`, which the driver refuses before this stage"
 
 and scan_rule scan (rule : Typed_tree.rule) =
   scan.bound <- pattern_binders scan.bound rule.pat;
@@ -234,6 +236,8 @@ let rec lift_exp lifting generalized (exp : Typed_tree.exp) : Typed_tree.exp =
             rules = List.map (lift_rule lifting generalized) rules;
             written;
           }
+    | Region_block _ | At _ -> Internal_error.at exp.span
+        "a region block or `at`, which the driver refuses before this stage"
   in
   { exp with desc }
 
@@ -418,6 +422,8 @@ let rec exp ({ bodies; uses } as cx) (node : Typed_tree.exp) : Typed_tree.exp =
     | Case { subject; rules; written } ->
         Case { subject = exp subject; rules = List.map rule rules; written }
     | Fn rules -> Fn (List.map rule rules)
+    | Region_block _ | At _ -> Internal_error.at node.span
+          "a region block or `at`, which the driver refuses before this stage"
   in
   { node with desc }
 

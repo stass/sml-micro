@@ -147,11 +147,12 @@ let datatype_binding (binding : Ast.datatype_binding Ast.node) =
 let exp_level (e : Ast.exp) =
   match e.desc with
   | Literal _ | Name _ | Operator _ | Selector _ | Tuple _ | Sequence _
-  | List _ | Record _ | Let _ | Val_star _ ->
+  | List _ | Record _ | Let _ | Val_star _ | Region _ ->
       Atomic
   | Apply _ -> Applied
   | Infix _ -> Infixed
-  | Constraint _ | Andalso _ | Orelse _ | If _ | While _ | Case _ | Fn _ ->
+  | Constraint _ | Andalso _ | Orelse _ | If _ | While _ | Case _ | Fn _
+  | At _ ->
       Any
 
 (* [alternatives] writes the elements of a `|` list: each but the last is
@@ -204,20 +205,26 @@ and exp (e : Ast.exp) =
   | Case { subject; rules } ->
       "case " ^ exp_at Any subject ^ " of " ^ alternatives rule rules
   | Fn rules -> "fn " ^ alternatives rule rules
+  | Region { region; limit; body } ->
+      String.concat " "
+        [ "region"; region; "limit"; literal limit; "in"; block_body body; "end" ]
+  | At { exp = placed; region } -> exp_at Infixed placed ^ " at " ^ region
 
 and sequence es = String.concat "; " (List.map (exp_at Any) es)
 
 (* A [let] of the declarations [decs], as text, and [body]. *)
 and let_exp decs body =
-  let body_text =
-    match body.desc with
-    | Sequence es -> sequence es
-    | Literal _ | Name _ | Operator _ | Selector _ | Tuple _ | List _
-    | Record _ | Let _ | Val_star _ | Apply _ | Infix _ | Constraint _
-    | Andalso _ | Orelse _ | If _ | While _ | Case _ | Fn _ ->
-        exp_at Any body
-  in
-  String.concat " " ([ "let" ] @ decs @ [ "in"; body_text; "end" ])
+  String.concat " " ([ "let" ] @ decs @ [ "in"; block_body body; "end" ])
+
+(* The body of a `let` or a `region` block, where a sequence needs no
+   parentheses. *)
+and block_body body =
+  match body.desc with
+  | Sequence es -> sequence es
+  | Literal _ | Name _ | Operator _ | Selector _ | Tuple _ | List _
+  | Record _ | Let _ | Val_star _ | Apply _ | Infix _ | Constraint _
+  | Andalso _ | Orelse _ | If _ | While _ | Case _ | Fn _ | Region _ | At _ ->
+      exp_at Any body
 
 and rule (r : Ast.rule) ~body_limit =
   pat_at Any r.pat ^ guard r.guard ^ " => " ^ exp_at body_limit r.body

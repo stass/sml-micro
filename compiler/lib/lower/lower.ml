@@ -113,6 +113,9 @@ let rec tally_exp tally (exp : Typed_tree.exp) =
       each [ subject ];
       List.iter (tally_rule tally) rules
   | Fn rules -> List.iter (tally_rule tally) rules
+  | Region_block _ | At _ ->
+      Internal_error.at exp.span
+        "a region block or `at`, which the driver refuses before this stage"
 
 and tally_rule tally (rule : Typed_tree.rule) =
   tally_pat tally rule.pat;
@@ -824,7 +827,7 @@ let rec spine (exp : Typed_tree.exp) applied =
   | Apply { func; arg } -> spine func ((exp, arg) :: applied)
   | Literal _ | Var _ | Con _ | Operation _ | Tuple _
   | Select _ | Record _ | Sequence _ | List _ | Let _ | Andalso _ | Orelse _
-  | If _ | While _ | Case _ | Fn _ ->
+  | If _ | While _ | Case _ | Fn _ | Region_block _ | At _ ->
       (exp, applied)
 
 (* Whether [var] names a [fun], called directly; any other variable holds
@@ -924,6 +927,9 @@ let rec lower_exp ?(name = "t") cx builder (exp : Typed_tree.exp) :
                  ~on_false:(fun builder -> lower_exp cx builder alternative);
            })
   | While { condition; body } -> lower_while cx builder exp ~condition ~body
+  | Region_block _ | At _ ->
+      Internal_error.at exp.span
+        "a region block or `at`, which the driver refuses before this stage"
   | Case { subject; rules; written = _ } ->
       let subjects = lower_exp cx builder subject in
       let rule (rule : Typed_tree.rule) : Core_ir.rule =
@@ -1011,7 +1017,7 @@ and lower_apply ~name cx builder (exp : Typed_tree.exp) =
       Internal_error.at exp.span "an application of another arity"
   | ( ( Var _ | Literal _ | Tuple _ | Select _ | Record _
       | Sequence _ | List _ | Let _ | Apply _ | Andalso _ | Orelse _ | If _
-      | While _ | Case _ | Fn _ ),
+      | While _ | Case _ | Fn _ | Region_block _ | At _ ),
       _ ) ->
       apply_values ~name cx builder (lower_exp cx builder head) applied
 

@@ -733,6 +733,7 @@ let rec evaluate run depth env (exp : Typed_tree.exp) : Value.t =
       let value = evaluate run (depth + 1) env subject in
       choose_rule run depth env exp.span rules value
   | Fn rules -> Function { func = Closure { rules; env }; stamp = stamp run }
+  | Region_block _ | At _ -> stop_at exp.span (Unsupported Regions)
 
 and constructor_value run (con : Constructor.t) : Value.t =
   if con.has_argument then
@@ -976,6 +977,7 @@ let describe_unsupported (unsupported : unsupported) =
   | State_at_build_time operation ->
       operation ^ ", which build-time evaluation may not run"
       ^ state_replacement
+  | Regions -> "a region block or `at`, which the evaluator runs from M6.3 on"
 
 let describe_stop ({ stop; at; declaration } : stopped) =
   let why =

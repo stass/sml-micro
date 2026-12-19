@@ -133,6 +133,18 @@ and ('operation, 'literal, 'label) exp_desc_of =
       written : written_case;
     }
   | Fn of ('operation, 'literal, 'label) rule_of list
+  | Region_block of {
+      region : Value_var.t;  (** of type [Types.region] *)
+      limit : Int64.t;  (** a count of bytes below [2^32] *)
+      body : ('operation, 'literal, 'label) exp_of;
+    }  (** [region r limit n in body end] *)
+  | At of {
+      exp : ('operation, 'literal, 'label) exp_of;
+          (** a constructor applied, [ref] applied, or a [fn] *)
+      region : Value_var.t;
+    }
+      (** [e at r]: the object [exp] builds, placed in [region]; its type
+          is [exp]'s *)
 
 (** What the source wrote for a [Case]: Match_check names it in its
     diagnostics, and no other stage reads it. *)

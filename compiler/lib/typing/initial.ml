@@ -214,7 +214,9 @@ let environment =
         builtin_type "array" Array;
         builtin_type "vector" Vector;
         Env.Type_name
-          { name = "unit"; definition = Types.monomorphic unit } ]
+          { name = "unit"; definition = Types.monomorphic unit };
+        Env.Type_name
+          { name = "region"; definition = Types.monomorphic Types.region } ]
     @ List.map
         (fun overload ->
           Env.Value_name

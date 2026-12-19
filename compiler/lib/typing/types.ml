@@ -413,6 +413,26 @@ let start () =
 
 let new_variable state = { state }
 
+(* Its stamp is below every stamp [declare_datatype] gives, so it is
+   distinct from every declared datatype. *)
+let region_datatype =
+  {
+    stamp = -1;
+    name = "region";
+    datatype_arity = 0;
+    constructors = [||];
+    enum = false;
+  }
+
+let region = Con { tycon = Datatype region_datatype; args = [] }
+
+let is_region t =
+  match resolve t with
+  | Con { tycon = Datatype { stamp; _ }; args = _ } ->
+      stamp = region_datatype.stamp
+  | Con { tycon = Builtin _; _ } | Var _ | Arrow _ | Product _ | Fields _ ->
+      false
+
 module Label_map = Map.Make (String)
 
 (* The position of the [label] field of [components], a tuple's. *)

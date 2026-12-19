@@ -295,6 +295,17 @@ each test's comment names its seed).
   `of_datatype` = a declared datatype's, which `Types.constructors`
   carries; `redeclarable` = allow-list of what a `datatype` may declare
   again),
+  regions: `region`/`at` reserved, `limit` a word only after
+  `region r`, `at` binds as `:`; type `region` = `Types.region`, a
+  constructorless datatype of reserved stamp, bound by name in Initial;
+  `Region_check` (typing/) holds the rules on region names + types:
+  Infer records each polymorphic use's type args (`cx.instances`) and,
+  at a top-level dec's close after Decide, runs `Region_check.instance`
+  on them and `Region_check.dec` on the decided dec; the driver refuses
+  any program `Region_check.first_use` finds, so eval (Unsupported
+  `Regions`), Write_back, Mono and Lower never meet `Region_block`/`At`
+  (their cases are Internal_error); tests: test_typing suite `regions`,
+  `Alcotest` writes `_build/` in the cwd: run from a scratch dir,
   `Typed_tree` (type-only: every node `{desc; ty; span}`; `program` =
   every top-level dec in build-time evaluation order, Basis first; a
   structure leaves no node, its body's decs stand in its place (alias:

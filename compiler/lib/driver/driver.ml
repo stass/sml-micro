@@ -55,8 +55,17 @@ let parsed ~path text =
 
 let typed program =
   match Infer.program ~basis:(Basis.declarations ()) program with
-  | Ok closed -> closed
   | Error error -> refuse (Type_error.describe error)
+  | Ok closed -> (
+      (* Typing checks the rules on regions; the stages after it do not
+         compile regions, so a program that uses one stops here. *)
+      match Region_check.first_use closed.typed with
+      | None -> closed
+      | Some span ->
+          refuse
+            (at span
+               "a region block, `at` or the `region` type, which the \
+                compiler builds from M6.8 on"))
 
 let checked closed =
   match Match_check.closed closed with

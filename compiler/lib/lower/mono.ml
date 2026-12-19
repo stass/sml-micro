@@ -669,6 +669,8 @@ and register_exp within registry (exp : Typed_tree.exp) =
       exps registry (subject :: rule_bodies rules)
   | Fn rules ->
       register_exps (inner_within exp within) registry (rule_bodies rules)
+  | Region_block _ | At _ -> Internal_error.at exp.span
+        "a region block or `at`, which the driver refuses before this stage"
 
 and register_exps within registry exps =
   List.fold_left (register_exp within) registry exps
@@ -1409,7 +1411,9 @@ let rec walk_exp cx (exp : Typed_tree.exp) =
       List.iter (walk_exp in_loop) [ condition; body ]
   | Case { subject; rules; written = _ } ->
       walk [ subject ];
-      List.iter (walk_rule cx) rules);
+      List.iter (walk_rule cx) rules
+  | Region_block _ | At _ -> Internal_error.at exp.span
+        "a region block or `at`, which the driver refuses before this stage");
   spread_node cx exp.span exp.ty
 
 (* The function position of an application.  An inner application's
@@ -1424,7 +1428,8 @@ and walk_head cx (head : Typed_tree.exp) =
       spread_node cx head.span head.ty
   | Operation _ | Con _ -> ()
   | Literal _ | Tuple _ | Select _ | Record _ | Sequence _ | List _ | Let _
-  | Andalso _ | Orelse _ | If _ | While _ | Case _ | Fn _ ->
+  | Andalso _ | Orelse _ | If _ | While _ | Case _ | Fn _ | Region_block _
+  | At _ ->
       walk_exp cx head
 
 (* A name in function position: a call of a known function, or a function
@@ -1523,7 +1528,7 @@ and function_constant cx span ty ~applied func =
       | Con _ | Operation _ -> Applies { applied; use; at = cx.place }
       | Literal _ | Tuple _ | Select _ | Record _ | Sequence _ | List _
       | Let _ | Apply _ | Andalso _ | Orelse _ | If _ | While _ | Case _
-      | Fn _ ->
+      | Fn _ | Region_block _ | At _ ->
           Internal_error.at span
             "a function value that is no function, constructor or primitive")
     (Write_back.function_use cx.state.written func)

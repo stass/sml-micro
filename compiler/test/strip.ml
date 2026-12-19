@@ -83,6 +83,8 @@ let rec exp (e : Ast.exp) : Ast.exp =
      | Case { subject; rules } ->
          Case { subject = exp subject; rules = List.map rule rules }
      | Fn rules -> Fn (List.map rule rules)
+     | Region { region; limit; body } -> Region { region; limit; body = exp body }
+     | At { exp = e; region } -> At { exp = exp e; region }
       : Ast.exp_desc)
 
 and rule ({ pat = p; guard; body } : Ast.rule) : Ast.rule =

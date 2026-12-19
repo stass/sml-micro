@@ -1074,8 +1074,8 @@ fun main () =
     ( "a top-level table a function reads",
       Tuple [ int; int; int ],
       {|val table = Vector.fromList [1, 2, 3]
-fun at i = Vector.sub (table, i)
-fun main () = (at 0 + at 2, Vector.length table, at 1)|} );
+fun entry i = Vector.sub (table, i)
+fun main () = (entry 0 + entry 2, Vector.length table, entry 1)|} );
     ( "one top-level vector reached by several paths",
       Tuple [ int; int; int ],
       {|val shared = Vector.fromList [10, 20, 30]
@@ -1204,8 +1204,8 @@ fun main () = n * 2|} );
   val twice = scale
   val len = Vector.length
 in
-  fun at i = Vector.sub (table, i) + base
-  fun main () = (at 3, scale 2, twice (len table))
+  fun entry i = Vector.sub (table, i) + base
+  fun main () = (entry 3, scale 2, twice (len table))
 end|} );
     ( "a structure opened from a local's hidden part",
       int,

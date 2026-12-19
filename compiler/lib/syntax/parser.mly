@@ -34,10 +34,10 @@
    - below_BAR < BAR: a match, or the clauses of a `fun`, extend as far
      right as they can, so a `|` after a nested `case` or `fn` continues
      the innermost match, as in SML.
-   - DARROW, DO, ELSE < ORELSE < ANDALSO < COLON: the bodies of `fn`,
+   - DARROW, DO, ELSE < ORELSE < ANDALSO < COLON, AT: the bodies of `fn`,
      `while` and `if` extend as far right as they can (`if a then b else
      c : t` constrains `c`), and `:` binds tighter than `andalso`, which
-     binds tighter than `orelse`.
+     binds tighter than `orelse`; `e at r` binds as `e : t` does.
    - below_COLON < COLON: in a pattern, `x : t` is read as the start of
      the layered pattern `x : t as p` (shift), which yields the same tree
      as a constraint of `x` when no `as` follows; and the pattern after
@@ -98,11 +98,12 @@ let rec leading_equality (start : Span.position) (exp : Ast.exp) =
           leading_equality start left)
   | Andalso { left; _ }
   | Orelse { left; _ }
-  | Constraint { exp = left; _ } ->
+  | Constraint { exp = left; _ }
+  | At { exp = left; _ } ->
       leading_equality start left
   | Literal _ | Name _ | Operator _ | Selector _ | Tuple _ | Sequence _
   | List _ | Record _ | Let _ | Val_star _ | Apply _ | If _ | While _
-  | Case _ | Fn _ ->
+  | Case _ | Fn _ | Region _ ->
       false
 
 (* A declaration of a `let`: an ordinary one, or a `val*`. *)
@@ -153,6 +154,7 @@ and scoped_val_star span (star : Ast.val_binding Ast.node) after body =
 %token <Infix.t> INFIX7 INFIX6 INFIXR5 INFIX4 INFIX3 INFIX0
 %token STAR EQUALS CONS
 %token AND ANDALSO AS CASE DATATYPE DO ELSE END FN FUN IF IN LET LOCAL OF
+%token AT REGION
 %token OP OPEN ORELSE REC STRUCT STRUCTURE THEN TYPE VAL VAL_STAR WHILE
 %token WITHTYPE
 %token LPAREN RPAREN LBRACKET RBRACKET LBRACE RBRACE
@@ -165,7 +167,7 @@ and scoped_val_star span (star : Ast.val_binding Ast.node) after body =
 %right ORELSE
 %right ANDALSO
 %nonassoc below_COLON
-%left COLON
+%left COLON AT
 %left INFIX0
 %left INFIX3
 %left INFIX4 EQUALS
@@ -263,6 +265,7 @@ app_ty:
 atomic_ty:
   | v = TYVAR { node $loc (Ast.Ty_var v) }
   | con = long_tycon { node $loc (Ast.Ty_con { args = []; con }) }
+  | REGION { node $loc (Ast.Ty_con { args = []; con = unqualified "region" }) }
   | LPAREN t = ty RPAREN { t }
   | LBRACE fs = separated_list(COMMA, ty_field) RBRACE
       { node $loc (Ast.Ty_record fs) }
@@ -358,6 +361,8 @@ exp_over(operand):
   | e = operand { e }
   | exp = exp_over(operand) COLON ty = ty
       { node $loc (Ast.Constraint { exp; ty }) }
+  | exp = exp_over(operand) AT region = ALNUM
+      { node $loc (Ast.At { exp; region }) }
   | left = exp_over(operand) ANDALSO right = exp_over(operand)
       { node $loc (Ast.Andalso { left; right }) }
   | left = exp_over(operand) ORELSE right = exp_over(operand)
@@ -422,6 +427,10 @@ atomic_exp:
       { node $loc (Ast.Record fs) }
   | LET decs = let_decs IN body = let_body END
       { let_scope (Span.of_lexing $loc) decs body }
+  | REGION region = ALNUM word = ALNUM limit = literal IN body = let_body END
+      { if word <> "limit" then
+          refuse $loc(word) (Grammar_refusal.Region_limit_word word);
+        node $loc (Ast.Region { region; limit; body }) }
 
 exp_field:
   | label = label EQUALS value = exp { { Ast.label; value } }

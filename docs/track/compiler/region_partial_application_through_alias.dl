@@ -1,0 +1,14 @@
+item(id: :region_partial_application_through_alias, title: "A type constraint does not end an application that passes a region", severity: :low) {
+  body(text: """
+    Design section 5 (What the rules are checked on): a type constraint ends an application,
+    so (copy r : int -> box) 1 is copy r, a partial application, followed by a call of the
+    closure. Typing leaves no node for an annotation, so Region_check reads it as the one call
+    copy r 1 and accepts it, and the core program built from the typed tree makes the same one
+    call, so no closure holds the region; the program means another thing than the design says,
+    not an escape. Either keep a node for a constraint on an application or state in the design
+    that a constraint does not end one. Every other way to hold a region in a closure is refused
+    by construction: a known function whose region parameter is not its last is refused when used
+    with fewer arguments than it declares, aliases and bare uses included.
+    """).
+  tag(name: :design).
+}

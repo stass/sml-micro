@@ -679,6 +679,8 @@ let rec check_exp state (exp : Typed_tree.exp) =
   | Fn rules ->
       check_rules state (exp.span, Match_check_types.Rules) ~subject:None
         rules
+  | Region_block { body; _ } -> check_exp state body
+  | At { exp; _ } -> check_exp state exp
 
 and check_field state (field : (_, Typed_tree.exp) Typed_tree.field) =
   check_exp state field.value

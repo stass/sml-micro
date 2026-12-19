@@ -11,7 +11,7 @@ datatype token = Token
 datatype gain = Muted | Level of {gain : f32, offset : real}
 datatype reading = Idle | Reading of u8 * u32 option
 datatype summary = Summary of {flags : u8, t : i16, peak : u32}
-datatype at = Never | At of u64
+datatype absent = Never | At of u64
 
 fun any () = any ()
 fun u1 (x : u32 option) = 1
@@ -25,7 +25,7 @@ fun u8 (x : gain) = 1
 fun u9 (x : u32 option option) = 1
 fun u10 (x : reading) = 1
 fun u11 (x : summary) = 1
-fun u12 (x : at) = 1
+fun u12 (x : absent) = 1
 fun u13 (x : (u64 * u64) option) = 1
 fun u14 (x : (bool, char) outcome) = 1
 

@@ -32,7 +32,9 @@
    format, and each literal keeps its value; each binding the
    declaration makes visible must have a type its scheme quantifies
    wholly ([check_visible]), so a variable the value restriction left
-   open is refused even where a later declaration would fix it; and
+   open is refused even where a later declaration would fix it; the
+   rules on regions hold (Region_check), for the type arguments of each
+   polymorphic use and for the decided tree; and
    every variable left, which no binder reaches, becomes [unit]
    (Types.close_declaration).  The typed tree then holds only variables
    some scheme quantifies.
@@ -118,6 +120,12 @@ type cx = {
       (* the binders of the current top-level declaration that are a whole
          [val] binding the value restriction kept monomorphic: the
          application it kept, which a [fun] would generalize *)
+  mutable instances : (Span.t * Types.t list) list;
+      (* the uses of polymorphic names in the current top-level
+         declaration, each with the types it instantiates its type
+         variables with, which Region_check reads when the declaration
+         closes *)
+  regions : Region_check.known;
   mutable declared : Env.t list;
       (* the structures whose bodies were walked since the last top-level
          declaration began, each the environment its body made
@@ -205,7 +213,10 @@ let unify cx span role ~expected ~found =
   unify_or cx span role ~expected ~found ~mismatch:(fun fixed_by ->
       Type_error.Mismatch { role; expected; found; fixed_by })
 
-let instantiate cx span scheme = within span (Types.instantiate cx.types scheme)
+let instantiate cx span (scheme : Types.scheme) =
+  let args = List.map (fun _ -> Types.fresh cx.types) scheme.quantified in
+  if args <> [] then cx.instances <- (span, args) :: cx.instances;
+  within span (Types.apply cx.types scheme args)
 
 let fresh cx = Types.fresh cx.types
 
@@ -724,7 +735,7 @@ let is_value_constructor (exp : pending_exp) =
   | Con con -> builds_value con
   | Literal _ | Var _ | Operation _ | Tuple _ | Select _
   | Record _ | Sequence _ | List _ | Let _ | Apply _ | Andalso _ | Orelse _
-  | If _ | While _ | Case _ | Fn _ ->
+  | If _ | While _ | Case _ | Fn _ | Region_block _ | At _ ->
       false
 
 (* SML '97's non-expansive expressions (Definition, section 4.7), those
@@ -743,7 +754,9 @@ let rec nonexpansive (exp : pending_exp) =
           nonexpansive value)
         fields
   | Apply { func; arg } -> is_value_constructor func && nonexpansive arg
-  | Sequence _ | Let _ | Andalso _ | Orelse _ | If _ | While _ | Case _ -> false
+  | Sequence _ | Let _ | Andalso _ | Orelse _ | If _ | While _ | Case _
+  | Region_block _ | At _ ->
+      false
 
 let close cx span ~generalizable types =
   within span (Types.close cx.types ~generalizable types)
@@ -891,9 +904,11 @@ let val_rec_function ({ pattern; definition } : Ast.val_binding) =
   let rules =
     match definition.desc with
     | Fn rules -> rules
+    | At { exp = { desc = Fn _; _ }; _ } -> fail definition.span (Region Val_rec_at)
     | Literal _ | Name _ | Operator _ | Selector _ | Tuple _ | Sequence _
     | List _ | Record _ | Let _ | Val_star _ | Apply _ | Infix _
-    | Constraint _ | Andalso _ | Orelse _ | If _ | While _ | Case _ ->
+    | Constraint _ | Andalso _ | Orelse _ | If _ | While _ | Case _
+    | Region _ | At _ ->
         fail definition.span Val_rec_not_fn
   in
   let source_clause ({ pat; guard; body } : Ast.rule) =
@@ -1009,6 +1024,9 @@ let rec infer_exp cx env (exp : Ast.exp) : pending_exp =
   | While { condition; body } -> infer_while cx env span condition body
   | Case { subject; rules } -> infer_case cx env span subject rules
   | Fn rules -> infer_fn cx env span rules
+  | Region { region; limit; body } ->
+      infer_region cx env span region limit body
+  | At { exp; region } -> infer_at cx env span exp region
 
 and infer_name cx env span long_name =
   match lookup span env long_name with
@@ -1111,9 +1129,10 @@ and value_span (exp : pending_exp) =
       match List.rev parts with
       | last :: _ -> value_span last
       | [] -> exp.span)
+  | Region_block { body; _ } -> value_span body
   | Literal _ | Var _ | Con _ | Operation _ | Tuple _ | Select _ | Record _
   | List _ | Apply _ | Andalso _ | Orelse _ | If _ | While _ | Case _ | Fn _
-    ->
+  | At _ ->
       exp.span
 
 (* [val* p = e] and what it scopes over, [rest], checked as written, so each
@@ -1240,6 +1259,45 @@ and infer_while cx env span condition body =
     ~found:condition.ty;
   let body = infer_exp cx env body in
   exp_node (While { condition; body }) Initial.unit span
+
+(* A region block binds its name, of type [region], in its body, whose
+   value is the block's.  Where the name may then stand is Region_check's,
+   once the declaration's types are known. *)
+and infer_region cx env span region limit body =
+  let limit =
+    match (limit : Ast.literal) with
+    | Int { negative = false; magnitude }
+      when Int64.unsigned_compare magnitude 0x1_0000_0000L < 0 ->
+        magnitude
+    | Int _ | Word _ | Real _ | Char _ | String _ ->
+        fail span (Region Limit_not_count)
+  in
+  let var = Value_var.fresh cx.vars region span in
+  let body_env =
+    Env.extend env [ value_binding region var (Types.monomorphic Types.region) ]
+  in
+  let body = infer_exp cx body_env body in
+  exp_node (Region_block { region = var; limit; body }) body.ty span
+
+(* [e at r]: [e] builds an object where it is written, a constructor or
+   [ref] applied, or a [fn]; anything else has no storage of its own to
+   place.  Whether a constructor builds an object at all is decided on
+   each monomorphic instance, by the stage that lays objects out. *)
+and infer_at cx env span exp region =
+  let placed = infer_exp cx env exp in
+  (match placed.desc with
+  | Fn _ | Apply { func = { desc = Con _; _ }; _ } -> ()
+  | Literal _ | Var _ | Con _ | Operation _ | Tuple _ | Select _ | Record _
+  | Sequence _ | List _ | Let _ | Apply _ | Andalso _ | Orelse _ | If _
+  | While _ | Case _ | Region_block _ | At _ ->
+      fail span (Region At_no_object));
+  match Env.find env region with
+  | Some (Value { var; scheme }) ->
+      unify cx span At_region ~expected:Types.region
+        ~found:(instantiate cx span scheme);
+      exp_node (At { exp = placed; region = var }) placed.ty span
+  | Some (Constructor _ | Primitive _) | None ->
+      fail span (Region (At_not_region region))
 
 and infer_case cx env span subject rules =
   let subject = infer_exp cx env subject in
@@ -1510,6 +1568,15 @@ let close_top_dec cx span walk =
   let typed, bindings = walk () in
   settle_pending cx;
   let decided = List.map decide typed in
+  let region_checked = function
+    | Ok () -> ()
+    | Error error -> raise (Failed error)
+  in
+  List.iter
+    (fun (span, args) -> region_checked (Region_check.instance span args))
+    (List.rev cx.instances);
+  cx.instances <- [];
+  List.iter (fun d -> region_checked (Region_check.dec cx.regions d)) decided;
   List.iter (check_visible cx span) bindings;
   Types.close_declaration cx.types;
   (decided, bindings)
@@ -1618,6 +1685,8 @@ let infer_program ~basis program =
       types;
       vars = Value_var.supply ();
       kept = [];
+      instances = [];
+      regions = Region_check.known ();
       declared = [];
       fixed = Initial.environment;
       type_variables = Names.empty;

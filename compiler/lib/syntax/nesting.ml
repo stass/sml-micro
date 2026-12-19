@@ -108,6 +108,8 @@ let rec exp cx depth (e : Ast.exp) =
       inner subject;
       List.iter rule rules
   | Fn rules -> List.iter rule rules
+  | Region { body; _ } -> inner body
+  | At { exp = placed; _ } -> inner placed
 
 and dec cx depth (d : Ast.dec) =
   enter cx depth d;
