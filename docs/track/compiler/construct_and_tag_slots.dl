@@ -47,8 +47,10 @@ item(id: :construct_and_tag_slots, title: "Slot assignment places no word for a 
     in the last step, runtime/src/steps.h create_in), so Slots' placement and Slots_check's
     simultaneous and no-clobber checks hold unchanged; Compute gains an optional reservation
     (RESERVE of payload plus header words before the moves, its root map the reference slots
-    live on entry) and Collect goes. Grouping allocations under one RESERVE is plan M5.5's;
-    one RESERVE per allocation satisfies the verifier's balance until then. Emission needs
+    live on entry) and Collect goes. Emission groups the reservations of each straight-line
+    run of a block's allocations under one RESERVE before the first (M5.5c: Emit.grouped,
+    Reservations.counts), with that allocation's root map; the verifier's balance passes on
+    every compiled test image, the differential runner verifying each. Emission needs
     Layout's shapes (ALLOC's shape, LDF's shape and word index); a boxed case's edge carries
     field loads beside moves. A nullary constructor after the null one is an image singleton,
     a constant: M5.1d4 and M5.3c5, not this item. Differential evidence waits on

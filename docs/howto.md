@@ -634,9 +634,14 @@ M0 in progress (repo + skeletons). Today:
   Slot assignment (same lib; M4.5c): `Slots_ir` (type-only, mirrors the
   SSA program by position: per func frame size, `values` = first slot of
   each value of >= 1 word, per instruction `Compute {reservation;
-  moves; scratch; step_roots}` (`reservation` = RESERVE of an allocation's payload +
-  header words before its moves, w/ the root map live on entry; from
-  `Select.reserved`; `step_roots` = root map of a step that collects,
+  moves; scratch; step_roots}` (`reservation` = an allocation's payload +
+  header words, w/ the root map live on entry; from
+  `Select.reserved`; emission groups them (`Emit.grouped` +
+  `Reservations.counts`): one RESERVE per straight-line group of a block's
+  allocations, before its first, w/ that one's root map; a group ends at a
+  call or a step whose generated `balance_effect` is `Ends`, + splits past
+  RESERVE's u16 count; counting tests `test_emit` "reservation";
+  `step_roots` = root map of a step that collects,
   `Select.collects` = the opcode's generated `collection_point` column,
   never a list of opcodes) /
   `Call {record; moves; roots}`, per terminator the moves of a jump /

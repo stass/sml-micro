@@ -1,0 +1,17 @@
+item(id: :reservation_grouping_residuals, title: "Reservation grouping: review residuals and a group across fall-through blocks", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Low findings of the M5.5c review left open. (1) Emit.grouped rewrites a Compute's
+    Slots_ir reservation to mean the RESERVE before it (the group's count, or none), while
+    slots_ir.mli describes it as that allocation's own need; pass emission its own
+    reserve value instead and keep Slots_ir's meaning. (2) The differential runner verifies
+    the image once per mode; the verdict depends only on code and constants, so verify
+    once before the mode loop, and place verified() beside admit(). (3) The runner's
+    constant_rule_name and verifier_rule_name repeat tools/smlm-verify/verdict.c's name
+    tables: a shared test-support helper. (4) No seeded case shows the runner reports
+    "refused at verification" (a hand-made ALLOC with no RESERVE, status 2 expected).
+    (5) No test pins that the one RESERVE's root map lists a reference used only by a
+    later allocation of its group.
+    """).
+  idea(name: :group_across_fall_through, claim: "A block reached only through an elided jump is no edge target, so a group could continue into it and save a RESERVE; settled by counting, over the differential corpus, the RESERVEs that sit at the start of such a block", verdict: :untested, evidence: "").
+}

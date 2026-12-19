@@ -1183,6 +1183,66 @@ let continuation_at_collection_point () =
     "the maps of g" []
     (List.map (fun (map : Code_sections.root_map) -> (map.pc, map.slots)) g.root_maps)
 
+(* The counts of the RESERVEs of the function named [name], in code
+   order. *)
+let reserve_counts emitted name =
+  match decoded (function_named emitted name : Code_sections.func).code with
+  | Ok instructions ->
+      List.filter_map
+        (fun (_, (decoded : Instruction.decoded)) ->
+          if decoded.instruction.opcode = Isa_types.Opcode_reserve then
+            Some decoded.instruction.imm
+          else None)
+        instructions
+  | Error problem -> Alcotest.fail problem
+
+(* A straight-line group of allocations gets one RESERVE: f builds three
+   cells of two payload words each, with an addition (which may fault,
+   but falls through) between them, so its one RESERVE counts the three
+   objects with their headers. *)
+let one_reservation_per_group () =
+  let emitted =
+    emitted_exn ~basis:true
+      "datatype t = N | C of int * t\n\
+       fun f (x : int) = C (x, C (x + 1, C (x + 2, N)))\n\
+       fun head (l : t) = case l of C (a, _) => a | N => 0\n\
+       fun main () = head (f 1) + head (f 2)\n"
+  in
+  Alcotest.(check (list int))
+    "the RESERVEs of f"
+    [ 3 * (2 + Image.object_header_words) ]
+    (reserve_counts emitted "f")
+
+(* A group ends at an instruction an edge reaches, where the verifier's
+   balance is zero: g's cell of x is made before the branch on c and its
+   cell of y in the block both branches join, so each gets its own
+   RESERVE. *)
+let reservation_split_at_edge_target () =
+  let emitted =
+    emitted_exn ~basis:true
+      "fun g (c : bool, x : int) =\n\
+      \  let val a = ref x val y = if c then x else x + 1 val b = ref y\n\
+      \  in !a + !b end\n\
+       fun main () = g (true, 1) + g (false, 2)\n"
+  in
+  let cell = 1 + Image.object_header_words in
+  Alcotest.(check (list int)) "the RESERVEs of g" [ cell; cell ] (reserve_counts emitted "g")
+
+(* The grouping itself: a group spans instructions that pass the
+   reservation on, closes at one that ends it, and closes before an
+   allocation that would take it past the limit, which opens the next;
+   an allocation over the limit alone is an internal error. *)
+let reservation_groups () =
+  let span = Span.of_lexing (Lexing.dummy_pos, Lexing.dummy_pos) in
+  Alcotest.(check (list (option int)))
+    "the counts under a limit of 10"
+    [ Some 8; None; None; Some 4; None; Some 3; Some 10; None ]
+    (Reservations.counts ~span ~limit:10
+       [ Allocates 4; Passes; Allocates 4; Allocates 4; Ends; Allocates 3; Allocates 10; Passes ]);
+  match Reservations.counts ~span ~limit:10 [ Passes; Allocates 11 ] with
+  | _ -> Alcotest.fail "an allocation over the limit was given a RESERVE"
+  | exception Internal_error.Stop _ -> ()
+
 (* The listing's check that every instruction has an origin bites: with
    the last origin of sum.1 dropped, the listing is an internal error. *)
 let listing_needs_every_origin () =
@@ -1341,6 +1401,11 @@ let () =
             vector_from_list_counts;
           Alcotest.test_case "a continuation at a collection point" `Quick
             continuation_at_collection_point;
+          Alcotest.test_case "one reservation per straight-line group" `Quick
+            one_reservation_per_group;
+          Alcotest.test_case "a reservation split at an edge target" `Quick
+            reservation_split_at_edge_target;
+          Alcotest.test_case "reservation groups" `Quick reservation_groups;
         ] );
       ( "refusal",
         [

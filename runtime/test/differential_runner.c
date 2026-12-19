@@ -9,7 +9,8 @@
  * test until smlm exists.  It is a stopgap of the host test build, never
  * installed or staged beside the tools.  It drives one process in
  * isolation and grows only by that process's own inputs: it calls
- * smlm_admit, smlm_objects_init, smlm_process_start and the interpreter in
+ * smlm_admit, smlm_verify_code, smlm_objects_init, smlm_process_start and
+ * the interpreter in
  * its test modes, and nothing that crosses a process boundary (output, a
  * second process, mailboxes, timers, grants, the loader, images) until
  * smlm takes its place.
@@ -21,7 +22,8 @@
  * build writes them (SHAPES is empty when the program has no shape,
  * CONSTANTS when it has no constant object), read by the tools' one reader of section
  * files; ENTRY is the decimal ID of the function to start.  The code is
- * admitted with its shapes and constants in the app role, and one process starts at
+ * admitted with its shapes and constants in the app role and verified, as
+ * smlmc build verifies every image it keeps, and one process starts at
  * ENTRY with STACK_WORDS words of stack, SCRATCH_BYTES of scratch, no test
  * object and a fresh object memory of HEAP_WORDS heap words, made for the
  * admitted code at every start.  It runs in every test mode of the
@@ -41,7 +43,8 @@
  *	                  spec/isa; F the fuel the run spent, in decimal
  *	1  disagree       "disagree: ..." naming the mode and schedule whose
  *	                  run differs from the first run
- *	2  refused        "refused at admission: RULE..." or "refused at
+ *	2  refused        "refused at admission: RULE...", "refused at
+ *	                  verification: RULE..." or "refused at
  *	                  start: RULE", the rule's name in spec/image or
  *	                  spec/isa: code smlmc wrote that the runtime refuses
  *	                  is a compiler bug
@@ -70,6 +73,7 @@
 #include "smlm_isa.h"
 #include "support.h"
 #include "units.h"
+#include "verifier.h"
 
 #define	TOOL	"differential_runner"
 
@@ -216,6 +220,7 @@ typedef struct lent {
 static bool		 admit(const program_t *program, smlm_mode_t mode,
 			    lent_t *lent);
 static const char	*class_rule_name(smlm_isa_class_rule_t rule);
+static const char	*constant_rule_name(smlm_image_constant_rule_t rule);
 static const char	*fault_name(smlm_isa_fault_t fault);
 static const char	*form_rule_name(smlm_image_form_rule_t rule);
 static const char	*shape_rule_name(smlm_image_shape_rule_t rule);
@@ -231,6 +236,8 @@ static bool		 same_end(const end_t *a, const uint32_t *words_a,
 			    const end_t *b, const uint32_t *words_b);
 static int		 runner(const program_t *program, uint32_t entry);
 static void		 usage(void);
+static bool		 verified(const smlm_code_t *code);
+static const char	*verifier_rule_name(smlm_isa_verifier_rule_t rule);
 
 #define	NAME_CASE(enumerator, name)	case enumerator: return (#name);
 
@@ -241,6 +248,24 @@ fault_name(smlm_isa_fault_t fault)
 	SMLM_ISA_FAULT_LIST(NAME_CASE)
 	}
 	return ("unknown_fault");
+}
+
+static const char *
+constant_rule_name(smlm_image_constant_rule_t rule)
+{
+	switch (rule) {
+	SMLM_IMAGE_CONSTANT_RULE_LIST(NAME_CASE)
+	}
+	return ("unknown_constant_rule");
+}
+
+static const char *
+verifier_rule_name(smlm_isa_verifier_rule_t rule)
+{
+	switch (rule) {
+	SMLM_ISA_VERIFIER_RULE_LIST(NAME_CASE)
+	}
+	return ("unknown_verifier_rule");
 }
 
 static const char *
@@ -368,7 +393,7 @@ admit(const program_t *program, smlm_mode_t mode, lent_t *lent)
 	    &lent->code_storage, &lent->code, &refusal);
 	free(scratch);
 	if (outcome == SMLM_ADMITTED)
-		return (true);
+		return (verified(lent->code));
 	if (outcome != SMLM_REFUSED) {
 		/* The memory lent is what admission asked for: a runner bug. */
 		fprintf(stderr, TOOL ": admission gave no verdict (outcome "
@@ -666,4 +691,47 @@ main(int argc, char *argv[])
 		return (STATUS_USAGE);
 	}
 	return (status);
+}
+
+/*
+ * Whether the verifier passes the admitted code: its checks of the whole
+ * image, the balance of reserved words among them, which smlmc build runs
+ * on every image it keeps.  A refusal is printed; code smlmc wrote that
+ * the verifier refuses is a compiler bug.
+ */
+static bool
+verified(const smlm_code_t *code)
+{
+	smlm_breach_t breach;
+	smlm_verifier_outcome_t outcome;
+	size_t scratch_bytes;
+	void *scratch;
+
+	scratch_bytes = smlm_verifier_scratch_bytes(code);
+	/* malloc(0) may return NULL; one more costs nothing. */
+	scratch = malloc(scratch_bytes + 1);
+	if (scratch == NULL) {
+		fputs(TOOL ": out of memory\n", stderr);
+		exit(STATUS_USAGE);
+	}
+	outcome = smlm_verify_code(code, scratch, scratch_bytes, &breach);
+	free(scratch);
+	if (outcome == SMLM_VERIFIED)
+		return (true);
+	if (outcome != SMLM_BREACHED) {
+		/* The scratch lent is what the verifier asked for: a runner bug. */
+		fprintf(stderr, TOOL ": the verifier gave no verdict (outcome "
+		    "%d)\n", (int)outcome);
+		exit(STATUS_USAGE);
+	}
+	if (breach.kind == SMLM_BREACH_CONSTANT)
+		printf("refused at verification: %s, constant at byte %lu\n",
+		    constant_rule_name(breach.constant.rule),
+		    (unsigned long)breach.constant.offset);
+	else
+		printf("refused at verification: %s, function %lu, pc %lu\n",
+		    verifier_rule_name(breach.instruction.rule),
+		    (unsigned long)breach.instruction.function.raw,
+		    (unsigned long)breach.instruction.pc.raw);
+	return (false);
 }

@@ -15,7 +15,9 @@
     encoded by the generated encoder (Instruction).  A function's ID is its place in the program.
 
     Every root map slot assignment gives becomes the map at the PC of its
-    point: a reservation's at its [RESERVE], a collecting step's at that
+    point: a reservation's at its [RESERVE] (one [RESERVE] for each
+    straight-line group of a block's allocations of static size, before
+    its first, with that allocation's map; Reservations), a collecting step's at that
     step's instruction, a call's at its continuation, the instruction after
     the [CALL].  Where a continuation is also a collection point, the
     collection point's map is the one written, and the continuation's map

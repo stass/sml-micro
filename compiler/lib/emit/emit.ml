@@ -319,8 +319,9 @@ let result_slot cx (instruction : Ssa_ir.instruction) =
   in
   from 0 instruction.defined
 
-(* A computation: the reservation of the object it creates, if any, its
-   moves, then its steps.  A reservation is a collection point, and so is
+(* A computation: the reservation placed before it, if any (that of the
+   group of allocations it opens; see [grouped]), its moves, then its
+   steps.  A reservation is a collection point, and so is
    a step whose opcode the instruction table marks as one; each gets its
    root map right before it, so the map lands at its PC. *)
 let compute cx (instruction : Ssa_ir.instruction)
@@ -938,6 +939,77 @@ let rec zip what ~span visit xs ys =
   | [], _ :: _ | _ :: _, [] ->
       Internal_error.at span ("emission met slots of another count of " ^ what)
 
+(* Reservations *)
+
+(* The most words one RESERVE states: the range of its count, as the
+   encoder takes it. *)
+let reserve_limit = (Instruction.range Constant).high
+
+(* What an instruction does to a reservation open before it, by the
+   balance effect the instruction table gives each opcode it emits: a
+   call's CALL or CALLC ends it; a computation ends it when one of its
+   steps or field instructions does (a heap allocation of computed size,
+   or a step that does not fall through), and takes from it when one
+   takes, which is exactly when slot assignment gave it a reservation, of
+   the words that step takes.  Its moves (MOV, LI, LIH) pass it on.  A
+   computation whose effects and reservation disagree is an internal
+   error, never a group that the verifier would refuse. *)
+let role cx (instruction : Ssa_ir.instruction) (slots : Slots_ir.instruction) :
+    Reservations.role =
+  match slots with
+  | Call _ -> Ends
+  | Compute { reservation; _ } -> (
+      let effects =
+        match Select.computation cx.layout instruction.computation with
+        | Selected { steps; fields; _ } ->
+            List.map (fun (step : Select.step) -> step.opcode) steps
+            @ List.map
+                (fun (field : Select.field) ->
+                  match field.access with
+                  | Load _ -> Isa_types.Opcode_ldf
+                  | Store _ -> Isa_types.Opcode_stf)
+                fields
+            |> List.map (fun opcode -> (Isa.opcode_info opcode).balance_effect)
+        | By_convention | Not_compiled _ -> []
+      in
+      let has action = List.mem action effects in
+      match (reservation, has Isa_types.Takes, has Isa_types.Ends) with
+      | Some { words; _ }, true, false -> Allocates words
+      | None, false, true -> Ends
+      | None, false, false -> Passes
+      | Some _, _, _ | None, true, _ ->
+          Internal_error.at instruction.span
+            "emission met a computation whose reservation disagrees with what its steps take \
+             from or end")
+
+(* A block's instructions with each computation's reservation replaced by
+   the RESERVE emitted before it: one for each straight-line group of
+   allocations (Reservations), at the group's first allocation, counting
+   the words of the whole group, with that allocation's root map, which
+   lists what is live where the RESERVE may collect; the later
+   allocations of the group take from it and reserve nothing.  That one
+   map suffices: nothing between the RESERVE and the group's end
+   collects, so what is made after it is never a root of that
+   collection.  The rewritten reservation means the RESERVE before the
+   instruction, no longer that allocation's own need. *)
+let grouped cx ~span (instructions : Ssa_ir.instruction list)
+    (slots : Slots_ir.instruction list) =
+  if List.compare_lengths instructions slots <> 0 then
+    Internal_error.at span "emission met slots of another count of instructions";
+  let counts =
+    Reservations.counts ~span ~limit:reserve_limit (List.map2 (role cx) instructions slots)
+  in
+  List.map2
+    (fun (slot : Slots_ir.instruction) count ->
+      match (slot, count) with
+      | Compute ({ reservation = Some reservation; _ } as compute), Some words ->
+          Slots_ir.Compute { compute with reservation = Some { reservation with words } }
+      | Compute compute, None -> Compute { compute with reservation = None }
+      | Call _, None -> slot
+      | (Compute { reservation = None; _ } | Call _), Some _ ->
+          Internal_error.at span "emission placed a reservation before no allocation")
+    slots counts
+
 (* Closure code's entry: an LDF of each word of each capture from the
    closure in slot 0, under the shape of the code's closures, whose payload
    is the captures' words in order.  Slot assignment keeps every capture
@@ -1001,7 +1073,7 @@ let emit_function ~search ~layout ~shapes ~constants ~payloads ~ids (func : Ssa_
     (fun (block : Ssa_ir.block) (block_slots : Slots_ir.block) ->
       put cx ~at:block.span (Place (Block !label));
       zip "instructions" ~span (write_instruction cx) block.instructions
-        block_slots.instructions;
+        (grouped cx ~span block.instructions block_slots.instructions);
       terminator cx ~label:!label ~parameters block block_slots.terminator;
       incr label)
     func.blocks slots.blocks;
