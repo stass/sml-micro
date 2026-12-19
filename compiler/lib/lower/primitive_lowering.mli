@@ -57,8 +57,12 @@ type form =
           payload included, is kept *)
   | Deref  (** [!]: one read of each leaf the ref holds *)
   | Assign  (** [:=]: one write of each leaf the ref holds *)
+  | New_array  (** [Array.array]: one new array of its length and initial element *)
+  | Element_read  (** [Array.sub]: one read of the element at the index *)
+  | Element_write  (** [Array.update]: one write of the element at the index *)
+  | Object_length  (** [Array.length]: one length *)
   | Object_operation
-      (** an operation on an array or a vector, which Lower refuses as
-          not compiled yet *)
+      (** an operation on a vector, which Lower refuses as not compiled
+          yet *)
 
 val form : Primitive.t -> form

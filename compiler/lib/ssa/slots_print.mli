@@ -30,6 +30,7 @@
     A call lists the moves into its window, then the call with its record
     slot and the root map of its continuation, as
     [let r.6@4 = call g.2 (x.3) record 3 roots {}]; a collection point its
-    root map, as [roots {0, 2}]; a return and a tail call the first slot
+    root map, as [roots {0, 2}] (a reservation's on its own line, a
+    collecting step's after its computation); a return and a tail call the first slot
     and the count of words they move, as [return 4 x2]. *)
 val program : Ssa_ir.program -> Slots_ir.program -> string

@@ -23,6 +23,10 @@ type form =
     }
   | Deref
   | Assign
+  | New_array
+  | Element_read
+  | Element_write
+  | Object_length
   | Object_operation
 
 let bitwise : Primitive.bitwise -> Core_ir.integer_operation = function
@@ -96,9 +100,11 @@ let form : Primitive.t -> form = function
   | Named Unreachable_fault -> Fault Unreachable
   | Named Deref -> Deref
   | Named Assign -> Assign
-  | Named
-      ( Array_make | Array_sub | Array_update | Array_length
-      | Vector_from_list | Vector_tabulate | Vector_sub | Vector_length ) ->
+  | Named Array_make -> New_array
+  | Named Array_sub -> Element_read
+  | Named Array_update -> Element_write
+  | Named Array_length -> Object_length
+  | Named (Vector_from_list | Vector_tabulate | Vector_sub | Vector_length) ->
       Object_operation
   | Named (Float_equal at) -> Operation { operation = Equality Equal_to; at = Float at }
   | Named (Float_to_bits format) ->

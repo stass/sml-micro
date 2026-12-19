@@ -157,6 +157,15 @@ let leaf_text cx (computation : Core_ir.computation) =
   | Read_ref { ref; leaf } -> Printf.sprintf "read %s.%d" (operand_text cx ref) leaf
   | Write_ref { ref; leaf; value } ->
       Printf.sprintf "write %s.%d %s" (operand_text cx ref) leaf (operand_text cx value)
+  | New_array { length; initial } ->
+      applied "array" (List.map (operand_text cx) (length :: initial))
+  | Read_element { indexed; index } ->
+      Printf.sprintf "element %s[%s]" (operand_text cx indexed) (operand_text cx index)
+  | Write_element { array; index; value } ->
+      applied
+        (Printf.sprintf "write %s[%s]" (operand_text cx array) (operand_text cx index))
+        (List.map (operand_text cx) value)
+  | Length indexed -> Printf.sprintf "length %s" (operand_text cx indexed)
   | Match _ -> "match"
   | Decide _ -> "decide"
 
@@ -183,7 +192,7 @@ and binding cx depth (binding : Core_ir.binding) =
       tree cx (depth + 1) decision;
       List.iteri (join cx (depth + 1)) joins
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
-  | Construct _ | New_ref _ | Read_ref _ | Write_ref _ ->
+  | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | Read_element _ | Write_element _ | Length _ ->
       line cx depth (start ^ leaf_text cx binding.computation)
 
 and rule cx depth (rule : Core_ir.rule) =

@@ -276,17 +276,17 @@ let write_field cx ~at ~result ~scratch (field : Select.field) =
       | Word_index -> field.index
       | (Immediate | Constant | Delta | Function) as operand -> operand_not_given operand))
 
-(* One step of a selection (Select.step), A at the result's word; an [LI]
-   step's number is its trailing constant, and an [ALLOC] step's shape the
-   one of the object its selection [creates]. *)
-let write_step cx ~at ~result ~(scratch : Slots_ir.scratch option) ~creates
+(* One step of a selection (Select.step), A where its [a] points; an
+   [LI] step's number is its trailing constant, and a step that names a
+   shape names its selection's [shape]. *)
+let write_step cx ~at ~result ~(scratch : Slots_ir.scratch option) ~shape
     (step : Select.step) =
   let shape () =
-    match creates with
-    | Some subject -> shape_id cx subject
+    match (shape : Select.shape option) with
+    | Some (Allocated subject | Named subject) -> shape_id cx subject
     | None -> Internal_error.at at "emission met a step naming the shape of no object"
   in
-  let a = result () + step.word in
+  let a = second_slot cx ~result ~scratch step.a in
   let b = second_slot cx ~result ~scratch step.second in
   add cx ~at
     (made step.opcode (function
@@ -295,11 +295,18 @@ let write_step cx ~at ~result ~(scratch : Slots_ir.scratch option) ~creates
       | Shape -> shape ()
       | (Delta | Function | Word_index) as operand -> operand_not_given operand))
 
+(* The first slot of the result's place: of the one result, or of the
+   run the results of an element read take, found from its first result
+   with a slot less the words of those before it. *)
 let result_slot cx (instruction : Ssa_ir.instruction) =
-  match instruction.defined with
-  | [ var ] -> first cx var
-  | _ ->
-      Internal_error.at instruction.span "emission met steps with no one result"
+  let rec from before = function
+    | [] -> Internal_error.at instruction.span "emission met steps writing no result"
+    | var :: rest -> (
+        match Var_map.find_opt var cx.firsts with
+        | Some slot -> slot - before
+        | None -> from (before + Layout.count cx.layout [ Core_name.var_type var ]) rest)
+  in
+  from 0 instruction.defined
 
 (* A computation: the reservation of the object it creates, if any, its
    moves, then its steps. *)
@@ -316,10 +323,10 @@ let compute cx (instruction : Ssa_ir.instruction)
     reservation;
   moves cx ~at placements;
   match Select.computation cx.layout instruction.computation with
-  | Selected { steps; creates; fields; _ } ->
-      (* A write of a ref defines no leaf, and reads no result's place. *)
+  | Selected { steps; shape; fields; _ } ->
+      (* A write defines no leaf, and reads no result's place. *)
       let result () = result_slot cx instruction in
-      List.iter (write_step cx ~at ~result ~scratch ~creates) steps;
+      List.iter (write_step cx ~at ~result ~scratch ~shape) steps;
       List.iter (write_field cx ~at ~result ~scratch) fields
   | By_convention | Not_compiled _ ->
       Internal_error.at instruction.span
@@ -346,13 +353,13 @@ let call cx (instruction : Ssa_ir.instruction) ~record placements =
             operand ->
               operand_not_given operand))
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Construct _ | New_ref _
-  | Read_ref _ | Write_ref _ | Match _ | Decide _ ->
+  | Read_ref _ | Write_ref _ | New_array _ | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ ->
       Internal_error.at instruction.span "emission met a call slot of no call"
 
 let write_instruction cx (instruction : Ssa_ir.instruction)
     (slots : Slots_ir.instruction) =
   match slots with
-  | Compute { reservation; moves; scratch } -> compute cx instruction reservation moves scratch
+  | Compute { reservation; moves; scratch; _ } -> compute cx instruction reservation moves scratch
   | Call { record; moves; _ } -> call cx instruction ~record moves
 
 (* Edges *)

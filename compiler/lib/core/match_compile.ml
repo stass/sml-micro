@@ -533,7 +533,7 @@ and binding env (binding : Core_ir.binding) : Core_ir.binding =
       let joins = List.map (join env) joins in
       { binding with computation = Decide { joins; tree } }
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | New_ref _
-  | Read_ref _ | Write_ref _ ->
+  | Read_ref _ | Write_ref _ | New_array _ | Read_element _ | Write_element _ | Length _ ->
       binding
 
 and join env (join : Core_ir.join) : Core_ir.join =

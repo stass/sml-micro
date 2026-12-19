@@ -63,3 +63,12 @@ val operand_and_result_types :
     that leaf.  The one statement of a ref operation's types, which this
     checker and Ssa_check both judge by. *)
 val held_leaf : Core_type.leaf -> int -> (Core_type.leaf, string) result
+
+(** The type of an array's index and length, and of a vector's: [int]. *)
+val index_type : Core_type.leaf
+
+(** [element_leaves ~writable indexed]: the leaves of an element of an
+    object of type [indexed], an array or, unless [writable], a vector,
+    or what is wrong where it is neither.  The one statement of an element
+    operation's types, which this checker and Ssa_check both judge by. *)
+val element_leaves : writable:bool -> Core_type.leaf -> (Core_type.leaf list, string) result

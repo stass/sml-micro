@@ -221,7 +221,7 @@ let scalar_operands (computation : Core_ir.computation) =
   | Operation { left; right; _ } | Integer_operation { left; right; _ } ->
       [ left; right ]
   | Convert { operand; _ } -> [ operand ]
-  | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | Match _
+  | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | Read_element _ | Write_element _ | Length _ | Match _
   | Decide _ ->
       []
 
@@ -243,6 +243,13 @@ let check_scalar cx scope span (instruction : Ssa_ir.instruction) =
 let held cx scope span ref leaf =
   match Core_check.held_leaf (operand_type cx scope span ref) leaf with
   | Ok held -> held
+  | Error what -> fail Operand_type span what
+
+(* The element leaves of the array (or, unless [writable], vector)
+   [indexed], judged by the core IR checker's one statement of them. *)
+let elements cx scope span ~writable indexed =
+  match Core_check.element_leaves ~writable (operand_type cx scope span indexed) with
+  | Ok element -> element
   | Error what -> fail Operand_type span what
 
 let check_instruction cx scope (instruction : Ssa_ir.instruction) =
@@ -273,6 +280,22 @@ let check_instruction cx scope (instruction : Ssa_ir.instruction) =
   | Write_ref { ref; leaf; value } ->
       leaves cx scope span ~what:"the written value" [ held cx scope span ref leaf ] [ value ];
       check_gives span ~defined:instruction.defined []
+  | New_array { length; initial } ->
+      leaves cx scope span ~what:"the length" [ Core_check.index_type ] [ length ];
+      check_gives span ~defined:instruction.defined
+        [ Array (List.map (operand_type cx scope span) initial) ]
+  | Read_element { indexed; index } ->
+      let element = elements cx scope span ~writable:false indexed in
+      leaves cx scope span ~what:"the index" [ Core_check.index_type ] [ index ];
+      check_gives span ~defined:instruction.defined element
+  | Write_element { array; index; value } ->
+      let element = elements cx scope span ~writable:true array in
+      leaves cx scope span ~what:"the index" [ Core_check.index_type ] [ index ];
+      leaves cx scope span ~what:"the written element" element value;
+      check_gives span ~defined:instruction.defined []
+  | Length indexed ->
+      ignore (elements cx scope span ~writable:false indexed);
+      check_gives span ~defined:instruction.defined [ Core_check.index_type ]
   | Match _ | Decide _ | Fault _ ->
       fail Leaf_computation span
         "a match, a decision or a fault is not an instruction");

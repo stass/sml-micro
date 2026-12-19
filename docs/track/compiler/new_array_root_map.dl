@@ -1,0 +1,29 @@
+item(id: :new_array_root_map, title: "A new array's ALLOCN collects, but slot assignment gives it no root map", severity: :high) {
+  body(text: """
+    An allocation of computed length (ALLOCN, from Array.array) is a collection point: when the
+    heap's room is short it collects and moves objects, as an ALLOC behind its reservation does.
+    Select gives a fixed-size allocation a reservation (Select.reserved), and Slots records the
+    reference slots live there as that reservation's root map; an ALLOCN's selection has no
+    reservation (its shape is Named, its size is computed), so Slots records no map for it, and
+    a reference live across Array.array (another array, a list) has no entry the collector could
+    read. Emission writes no root-map table for any collection point yet (plan M5.5, tracker
+    image_spec_root_map_tables), so nothing reads the missing map today; M5.5 must give an ALLOCN
+    the map of the references live across it, checked by Slots_check's root maps like an ALLOC's,
+    and a differential program that collects inside Array.array with a reference live across it.
+    The map must also hold the instruction's own reference inputs (design 6, collection points:
+    "the initial value of an allocation of computed size"): ALLOCN's copied initial element sits
+    in slots B + 1 on, in the result's place, which is no value's slot, so a map built from
+    liveness alone cannot list it. Cause, from the review of M5.3c4b1 (HIGH, latent): Slots and
+    Slots_check decide that an instruction is a collection point by its having a reservation
+    (Select.reserved; Slots_check.root_maps skips a Compute without one), where spec/isa's
+    collection_point column is the fact. Fix: mark a collection point from the selected steps'
+    collection_point column; give Slots_ir.Compute roots whenever a step is one, including the
+    reference words of the parts placed at the result's place by the element's layout; have
+    Slots_check.root_maps check every such instruction. Failure once maps are emitted:
+    let val x = C (1, N) val a = Array.array (n, x) in ... x ... end, the collection inside
+    ALLOCN moves x's object and nothing updates x's slot or the copied initial element.
+    Found in M5.3c4b1.
+    """).
+  needs(on: :image_spec_root_map_tables).
+  closed(as: :done, note: "Select.collects marks an instruction whose step is a collection point by the opcode's collection_point column of the generated instruction table; Slots_ir.Compute carries step_roots for it, the references live across the instruction or read by its steps and the reference words of the parts at the result's place (Select.placed_references: ALLOCN's copied initial element from B + 1); Slots_check.root_maps checks every such map against its own liveness and refuses a missing or extra one. Design 6 settles that the copied element is a root (a map lists the instruction's own reference inputs, the initial value of an allocation of computed size). test_slots: new array's step root map, and three seeds (a live reference dropped, the copied element dropped, the map missing). Emitting the map and a differential program that collects inside Array.array remain with image_spec_root_map_tables.").
+}

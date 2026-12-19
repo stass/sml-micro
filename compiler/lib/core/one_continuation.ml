@@ -68,7 +68,7 @@ let rec calls_in graph nodes ~holder ~tail (block : Core_ir.block) =
                 calls_in graph nodes ~holder ~tail:passes join.join_body)
               joins
         | Operation _ | Integer_operation _ | Convert _ | Fault _ | Construct _ | New_ref _
-        | Read_ref _ | Write_ref _ -> ());
+        | Read_ref _ | Write_ref _ | New_array _ | Read_element _ | Write_element _ | Length _ -> ());
         walk rest
   in
   walk block.bindings

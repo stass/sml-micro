@@ -164,7 +164,7 @@ let rec bindings fx block span continuation (rest : Core_ir.binding list)
           | Instruction ->
               instruction fx block span continuation binding computation rest result)
       | ( Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _
-        | Write_ref _ ) as computation ->
+        | Write_ref _ | New_array _ | Read_element _ | Write_element _ | Length _ ) as computation ->
           instruction fx block span continuation binding computation rest result
       | Fault fault -> finish fx block span (Fault fault)
       | Decide { joins; tree } ->
@@ -459,6 +459,11 @@ let computation_operands f (computation : Core_ir.computation) : Core_ir.computa
   | New_ref contents -> New_ref (List.map f contents)
   | Read_ref read -> Read_ref { read with ref = f read.ref }
   | Write_ref write -> Write_ref { write with ref = f write.ref; value = f write.value }
+  | New_array { length; initial } -> New_array { length = f length; initial = List.map f initial }
+  | Read_element { indexed; index } -> Read_element { indexed = f indexed; index = f index }
+  | Write_element { array; index; value } ->
+      Write_element { array = f array; index = f index; value = List.map f value }
+  | Length indexed -> Length (f indexed)
   | Fault _ | Match _ | Decide _ ->
       (* never an instruction construction makes *)
       computation

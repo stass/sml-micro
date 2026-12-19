@@ -25,8 +25,9 @@ type second =
       (** B holds this number; for [LI], whose B takes none, the number
           its trailing unit loads *)
 
-(** One step: A is the result's place from word [word]. *)
-type step = { opcode : Isa.opcode; word : int; second : second }
+(** One step: [a] is where its A field points, the result's place at a
+    word ([Result_word]) or the scratch words ([Scratch]). *)
+type step = { opcode : Isa.opcode; a : second; second : second }
 
 (** The first [words] words of [operand], put at the result's place. *)
 type part = { operand : Core_ir.operand; words : int }
@@ -40,12 +41,19 @@ type access = Load of { word : int } | Store of { from : second }
     shape of [cell] (a ref type); B of the instruction is [ref]'s slot. *)
 type field = { cell : Layout.subject; ref : Core_name.var; index : int; access : access }
 
+(** The shape a selection's steps name: [Allocated] for ALLOC, which
+    creates an object of a fixed payload whose room is reserved before the
+    parts are placed (a collection point); [Named] for a step that names
+    the shape of an object it creates of a computed length (ALLOCN, which
+    tests its own room) or reads or writes (LDE, STE, LEN). *)
+type shape = Allocated of Layout.subject | Named of Layout.subject
+
 (** A leaf computation in the two-address form of design 9: its [parts]
     are put at the result's place one after another from its first word,
     each copied from its operand's slots or loaded when it is a constant;
-    the words of the [scratch] constants are loaded, in order, into the
-    scratch words; then [steps] run in order.  An operation's or a
-    conversion's one part is its first operand; a constant first operand
+    the words of the [scratch] operands are loaded or copied, in order,
+    into the scratch words; then [steps] run in order.  An operation's or
+    a conversion's one part is its first operand; a constant first operand
     takes no scratch word, and neither does the constant of a commutative
     operation, which selection makes the first, except the bitwise
     operations design 8 gives their other operand first ("A constant
@@ -53,33 +61,35 @@ type field = { cell : Layout.subject; ref : Core_name.var; index : int; access :
     allocates nothing (design 8) is its parts alone: its tag, its payload
     and the zero words its constructor does not use.
 
-    A constructor of a boxed datatype with a payload [creates] an object:
+    A constructor of a boxed datatype with a payload creates an object:
     its parts are its payload, put at the result's place, and its one step
     is ALLOC, whose B reads them from the result's first word and whose A
-    is that same word, so the reference replaces the payload's first word;
-    ALLOC names the shape of [creates].  Room for the object, its payload
-    and header words, is reserved before the parts are placed (a collection
-    point).  Every other computation creates nothing.
-
+    is that same word, so the reference replaces the payload's first word.
     A new ref creates its cell the same way, its parts the leaves it
     holds.  A read of a leaf of a ref is a field load ([fields]) for each
     of the leaf's words, at the result's place; a write is a field store
     for each, from the value's own slots or from the scratch words its
     constant is loaded into, and defines nothing.  Fields run after the
-    steps, in order. *)
+    steps, in order.
+
+    A new array's parts are its length and then its initial element, and
+    its one step is ALLOCN, reading them from the result's first word and
+    writing the reference there.  An element read copies the object and
+    the index into two scratch words, which LDE reads as B and B + 1, and
+    writes the element at the result's place, the defined leaves one run
+    in leaf order (an element of no word is written nowhere: LDE's A is
+    the immediate 0).  An element write copies the
+    array, the index and the element into the scratch words, which STE
+    reads, and defines nothing.  A length is LEN from the object's own
+    slot into the result. *)
 type t = {
   parts : part list;
-  scratch : Core_ir.constant list;
+  scratch : Core_ir.operand list;
   steps : step list;
-  creates : Layout.subject option;
+  shape : shape option;
   fields : field list;
 }
 
-(** What selection does not compile: a constant of a boxed datatype other
-    than null, a reference to an object of the image, and so a nullary
-    constructor of one other than its null constructor, an image
-    singleton.  The null constructor of a boxed datatype is a placement of
-    null and its constant the null word. *)
 type not_compiled = Boxed_constant of Core_type.datatype
 
 type selection =
@@ -107,10 +117,26 @@ val first : t -> Core_name.var option
 val placed : t -> int
 
 (** [reserved t] is the words to reserve before [t]'s parts are placed:
-    the payload and header words of the object [t] creates, if any. *)
+    the payload and header words of the object [t] creates by ALLOC, if
+    any. *)
 val reserved : t -> int option
 
-(** The scratch words [t] loads: the words of its [scratch] constants. *)
+(** Whether one of [t]'s steps is a collection point, by its opcode's
+    [collection_point] fact in the instruction table: the step may collect
+    once [t]'s parts are placed, and reads its inputs from the result's
+    place (a new array's ALLOCN, whose copied initial element must survive
+    the collection there); such a step is its selection's only step and
+    reads no scratch word, which slot assignment holds it to.  Its root map is then the references live
+    across the instruction and the reference words of the parts
+    ([placed_references]). *)
+val collects : t -> bool
+
+(** [placed_references layout t] is the offsets, from the result's first
+    word, of the reference words [t]'s parts put at the result's place,
+    ascending. *)
+val placed_references : Layout.t -> t -> int list
+
+(** The scratch words [t] loads: the words of its [scratch] operands. *)
 val scratch_words : Layout.t -> t -> int
 
 (** The values [t]'s steps and fields read from their own slots once its

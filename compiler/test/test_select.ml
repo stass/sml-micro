@@ -82,8 +82,14 @@ let operand_text (operand : Core_ir.operand) =
   | Var var -> base_name (Core_name.var_text var)
   | Constant constant -> constant_text constant
 
-let step_text ({ opcode; word; second } : Select.step) =
-  let a = if word = 0 then "" else Printf.sprintf "@%d" word in
+let step_text ({ opcode; a; second } : Select.step) =
+  let a =
+    match a with
+    | Result_word 0 -> ""
+    | Result_word word -> Printf.sprintf "@%d" word
+    | Scratch offset -> Printf.sprintf "@s%d" offset
+    | Value _ | Immediate _ -> "@?"
+  in
   let b =
     match second with
     | Value { var; word } -> Printf.sprintf "%s.%d" (base_name (Core_name.var_text var)) word
@@ -103,9 +109,9 @@ let selection_text (selection : Select.selection) =
       in
       let scratch =
         List.map
-          (fun constant ->
-            Printf.sprintf "%s:%d" (constant_text constant)
-              (Layout.count layout [ Select.operand_leaf (Constant constant) ]))
+          (fun operand ->
+            Printf.sprintf "%s:%d" (operand_text operand)
+              (Layout.count layout [ Select.operand_leaf operand ]))
           t.scratch
       in
       let reserved =

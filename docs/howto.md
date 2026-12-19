@@ -596,9 +596,11 @@ M0 in progress (repo + skeletons). Today:
   Slot assignment (same lib; M4.5c): `Slots_ir` (type-only, mirrors the
   SSA program by position: per func frame size, `values` = first slot of
   each value of >= 1 word, per instruction `Compute {reservation;
-  moves; scratch}` (`reservation` = RESERVE of an allocation's payload +
+  moves; scratch; step_roots}` (`reservation` = RESERVE of an allocation's payload +
   header words before its moves, w/ the root map live on entry; from
-  `Select.reserved`) /
+  `Select.reserved`; `step_roots` = root map of a step that collects,
+  `Select.collects` = the opcode's generated `collection_point` column,
+  never a list of opcodes) /
   `Call {record; moves; roots}`, per terminator the moves of a jump /
   return span / tail-call span, `Switch {scratch}`), `Slots.program` (Layout + `Ssa_check.t`
   -> slots or `refusal` {func; reason}: `Frame_full` (first slot past 256
@@ -648,6 +650,24 @@ M0 in progress (repo + skeletons). Today:
   test program using it is typed w/ the Basis (`Ssa_pipeline.typed
   ~basis:true`, `test_slots` `forbidden_fields`). The `ref` pattern is
   still refused (`Object_operation`).
+  Arrays (core `New_array` / `Read_element` / `Write_element` /
+  `Length`, from `Array.array` / `sub` / `update` / `length` in
+  `Lower`; leaves checked by `Core_check.element_leaves`): `New_array` =
+  ALLOCN, its parts placed from the result's slot (length at B, initial
+  leaves from B + 1, reference written at A = B); `Length` = LEN. `Read_element` / `Write_element` copy the
+  array + index into scratch words (LDE/STE read ref at B, index at
+  B + 1) and STE's element too; `Select.step` operands are
+  `second` values: `Result_word n` (result's word n) or `Scratch n`
+  (scratch word n), so a step may name scratch as A. An element of no
+  word (unit) has A = `Immediate 0` (admission wants it). An element
+  read is the one computation defining several leaves: `Slots.place_run`
+  puts them in one run in leaf order (`Slots_check` `Result_run`).
+  `Select.shape` = `Allocated` (ALLOC, reserved) or `Named` (ALLOCN,
+  LDE, STE, LEN: shape operand only, no reservation; ALLOCN collects:
+  `step_roots` = live across + `Select.placed_references` (copied
+  initial element from B + 1), checked by `Slots_check` `Root_maps`). Tests: `test_lower` (lowering),
+  `test_slots` `forbidden_elements` (Basis-typed), differential array
+  programs (packed u8 / i8 / i16, unit, 6 reals, Bounds faults).
   `Select.switch` (subject's type + representation only) =
   `Compare` (one scratch run: scalar, enum word, flat tag word), `Branch`
   (bool, nullable, boxed w/ null + one other), `Static` (one

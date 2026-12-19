@@ -431,7 +431,7 @@ let self_jump () =
               (fun (instruction : Ssa_ir.instruction) ->
                 match instruction.computation with
                 | Call { callee; _ } -> Core_name.same_func callee sum.name
-                | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _
+                | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | Read_element _ | Write_element _ | Length _
                 | Fault _ | Match _ | Decide _ ->
                     false)
               block.instructions)
@@ -551,7 +551,7 @@ let calls (func : Ssa_ir.func) =
              (fun (instruction : Ssa_ir.instruction) ->
                match instruction.computation with
                | Call _ -> true
-               | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _
+               | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | Read_element _ | Write_element _ | Length _
                | Fault _ | Match _ | Decide _ ->
                    false)
              block.instructions)
@@ -881,7 +881,7 @@ let instruction_calls (func : Ssa_ir.func) =
            (fun (instruction : Ssa_ir.instruction) ->
              match instruction.computation with
              | Call _ -> true
-             | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _
+             | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | Read_element _ | Write_element _ | Length _
              | Fault _ | Match _ | Decide _ ->
                  false)
            block.instructions)
@@ -990,7 +990,7 @@ let rec leaf_bindings (block : Core_ir.block) =
   List.fold_left
     (fun (count, fault) (binding : Core_ir.binding) ->
       match binding.computation with
-      | Operation _ | Integer_operation _ | Convert _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ ->
+      | Operation _ | Integer_operation _ | Convert _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | Read_element _ | Write_element _ | Length _ ->
           (count + 1, fault)
       | Fault _ -> (count, true)
       | Decide { joins; _ } ->
@@ -1078,7 +1078,7 @@ let rec calls_in_place verdict (block : Core_ir.block) =
             (fun count (join : Core_ir.join) ->
               count + calls_in_place verdict join.join_body)
             count joins
-      | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | Fault _
+      | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | Read_element _ | Write_element _ | Length _ | Fault _
       | Match _ ->
           count)
     0 block.bindings

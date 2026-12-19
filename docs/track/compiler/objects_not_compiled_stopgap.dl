@@ -1,4 +1,4 @@
-item(id: :objects_not_compiled_stopgap, title: "Refs, arrays and vectors reach the core program but nothing past the element check compiles them", severity: :medium) {
+item(id: :objects_not_compiled_stopgap, title: "Vectors reach the core program but nothing past the element check compiles them", severity: :medium) {
   tag(name: :stopgap).
   body(text: """
     M5.3c1 brings ref, array and vector types into the core program (Core_type.Ref, Array,
@@ -21,8 +21,12 @@ item(id: :objects_not_compiled_stopgap, title: "Refs, arrays and vectors reach t
     (fun f (ref x) = x, still refused; no milestone compiles it: tracker
     ref_pattern_not_compiled), and Objects_not_compiled only array and vector types, alone
     or held by a ref.
-    Done when M5.3c4b lowers the array and vector operations (Object_operation refuses only
-    the ref pattern, Objects_not_compiled is deleted) and M5.3c5 writes vector constants
-    back (Object_constant goes).
+    M5.3c4b1 compiles arrays: Array.array, Array.sub, Array.update and Array.length lower to
+    New_array, Read_element, Write_element and Length, so Object_operation now covers only the
+    vector primitives and the ref pattern, and Objects_not_compiled only vector types, alone or
+    held by a ref or an array.
+    Done when M5.3c4b2 lowers the vector operations (Object_operation refuses only the ref
+    pattern, Objects_not_compiled is deleted) and M5.3c5 writes vector constants back
+    (Object_constant goes).
     """).
 }

@@ -141,6 +141,10 @@ let operands span (computation : Core_ir.computation) =
   | New_ref contents -> contents
   | Read_ref { ref; _ } -> [ ref ]
   | Write_ref { ref; value; _ } -> [ ref; value ]
+  | New_array { length; initial } -> length :: initial
+  | Read_element { indexed; index } -> [ indexed; index ]
+  | Write_element { array; index; value } -> array :: index :: value
+  | Length indexed -> [ indexed ]
   | Fault _ | Match _ | Decide _ ->
       Internal_error.at span "slot assignment met an instruction that is not a leaf computation"
 
@@ -443,8 +447,22 @@ let shared_first cx selection live_after =
       Some first
   | Some _ | None -> None
 
+(* Results that one step writes together, the leaves of an element read,
+   take one run of slots in leaf order, which avoids [avoid]. *)
+let place_run cx ~avoid defined =
+  let widths = List.map (width cx.layout) defined in
+  let total = List.fold_left ( + ) 0 widths in
+  if total > 0 then
+    ignore
+      (List.fold_left2
+         (fun at var width ->
+           if width > 0 then pin cx var at;
+           at + width)
+         (lowest (fits ~avoid ~shared:None ~width:total) total)
+         defined widths)
+
 (* A result avoids what is live after its instruction and every operand
-   but a shared first one. *)
+   but a shared first one; several results are one run. *)
 let place_results cx (instruction : Ssa_ir.instruction) selection ~live_after =
   let operands = operands instruction.span instruction.computation in
   let shared_var = shared_first cx selection live_after in
@@ -464,14 +482,16 @@ let place_results cx (instruction : Ssa_ir.instruction) selection ~live_after =
           (slot cx first))
   in
   let shared_slot = Option.to_list (Option.map fst shared) in
-  List.iter
-    (fun result ->
-      place cx ~avoid:!avoid ~shared
-        ~preferred:(shared_slot @ preferred_by_uses cx result)
-        ~written:(written_width cx.layout (Selected selection) result)
-        result;
-      avoid := Int_set.union !avoid (words cx (Var_set.singleton result)))
-    instruction.defined
+  match instruction.defined with
+  | [] | [ _ ] ->
+      List.iter
+        (fun result ->
+          place cx ~avoid:!avoid ~shared
+            ~preferred:(shared_slot @ preferred_by_uses cx result)
+            ~written:(written_width cx.layout (Selected selection) result)
+            result)
+        instruction.defined
+  | _ :: _ :: _ -> place_run cx ~avoid:!avoid instruction.defined
 
 (* The words [written] from [var]'s first slot. *)
 let written_words cx var written =
@@ -487,25 +507,26 @@ let written_words cx var written =
    that keeps what is live across it and what its steps still read.  An
    allocation reserves its object's words first, while only what is live
    on entry holds a reference: the values live across it and its
-   operands.  A computation that defines no leaf (a ref's write) places
-   nothing at a result: only its scratch constants. *)
+   operands.  A computation that places no part (a ref's write, an
+   element's read or write) has only its scratch operands to load. *)
 let compute cx (instruction : Ssa_ir.instruction) (selection : Select.t) ~live_after :
     Slots_ir.instruction =
   let span = instruction.span in
   let result =
     match instruction.defined with
     | [ result ] -> Some result
-    | [] when Select.placed selection = 0 -> None
+    | ([] | _ :: _ :: _) when Select.placed selection = 0 -> None
     | [] | _ :: _ :: _ ->
         Internal_error.at span
-          "a selected computation defines other than one leaf, or places parts and defines none"
+          "a selected computation places parts at a result's place and defines other than one leaf"
   in
   let across = Var_set.diff live_after (Var_set.of_list instruction.defined) in
   let result_words =
-    match result with
-    | Some result ->
-        written_words cx result (written_width cx.layout (Selected selection) result)
-    | None -> Int_set.empty
+    List.fold_left
+      (fun written result ->
+        Int_set.union written
+          (written_words cx result (written_width cx.layout (Selected selection) result)))
+      Int_set.empty instruction.defined
   in
   let scratch =
     place_scratch
@@ -531,7 +552,7 @@ let compute cx (instruction : Ssa_ir.instruction) (selection : Select.t) ~live_a
     match scratch with
     | Some { first; _ } ->
         into first
-          (List.concat_map (fun constant -> sources cx span (Constant constant)) selection.scratch)
+          (List.concat_map (sources cx span) selection.scratch)
     | None -> []
   in
   let preserve = words cx (Var_set.union across (Var_set.of_list (Select.step_values selection))) in
@@ -545,7 +566,28 @@ let compute cx (instruction : Ssa_ir.instruction) (selection : Select.t) ~live_a
         })
       (Select.reserved selection)
   in
-  Compute { reservation; moves = placement ~preserve (first_moves @ scratch_moves); scratch }
+  (* A step that collects runs once the parts are placed, as its
+     instruction's only step, reading no scratch word: what it must keep
+     is what lives across the instruction, what it reads from its own
+     slots, and the references among the placed parts. *)
+  let step_roots =
+    if not (Select.collects selection) then None
+    else if List.length selection.steps <> 1 || selection.scratch <> [] then
+      Internal_error.at span
+        "a step that collects is not its instruction's only step, or reads scratch words"
+    else
+      match Option.bind result (slot cx) with
+      | Some first ->
+          Some
+            (List.sort_uniq Int.compare
+               (reference_slots cx
+                  (Var_set.union across (Var_set.of_list (Select.step_values selection)))
+               @ List.map (fun offset -> first + offset)
+                   (Select.placed_references cx.layout selection)))
+      | None -> Internal_error.at span "slot assignment placed no result of a step that collects"
+  in
+  Compute
+    { reservation; moves = placement ~preserve (first_moves @ scratch_moves); scratch; step_roots }
 
 let over_limit span what words =
   if words > max_call_words then
@@ -594,7 +636,7 @@ let place_instruction cx label index (instruction : Ssa_ir.instruction) :
   match instruction.computation with
   | Call { arguments; _ } -> place_call cx instruction ~live_after arguments
   | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _
-  | Write_ref _ | Fault _ | Match _ | Decide _ -> (
+  | Write_ref _ | New_array _ | Read_element _ | Write_element _ | Length _ | Fault _ | Match _ | Decide _ -> (
       match Select.computation cx.layout instruction.computation with
       | Selected selection ->
           place_results cx instruction selection ~live_after;
@@ -769,7 +811,7 @@ let use_sites layout blocks order live_after =
         in
         add_words (fun offset -> Window { across; offset }) arguments
     | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _
-    | Write_ref _ | Fault _ | Match _ | Decide _ ->
+    | Write_ref _ | New_array _ | Read_element _ | Write_element _ | Length _ | Fault _ | Match _ | Decide _ ->
         ()
   in
   let add_terminator (terminator : Ssa_ir.terminator) =

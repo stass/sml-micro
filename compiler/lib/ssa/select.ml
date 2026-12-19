@@ -13,16 +13,18 @@ type second =
   | Result_word of int
   | Immediate of int
 
-type step = { opcode : Isa.opcode; word : int; second : second }
+type step = { opcode : Isa.opcode; a : second; second : second }
 type part = { operand : Core_ir.operand; words : int }
 type access = Load of { word : int } | Store of { from : second }
 type field = { cell : Layout.subject; ref : Core_name.var; index : int; access : access }
 
+type shape = Allocated of Layout.subject | Named of Layout.subject
+
 type t = {
   parts : part list;
-  scratch : Core_ir.constant list;
+  scratch : Core_ir.operand list;
   steps : step list;
-  creates : Layout.subject option;
+  shape : shape option;
   fields : field list;
 }
 
@@ -102,7 +104,7 @@ let bits (integer : Types.integer) =
 let narrow integer = bits integer < 32
 
 (* A step with an immediate B, which reads no slot. *)
-let immediate opcode number = { opcode; word = 0; second = Immediate number }
+let immediate opcode number = { opcode; a = Result_word 0; second = Immediate number }
 
 (* The type's own extension, and the other one. *)
 let extension integer : Isa.opcode = if signed integer then Opcode_sext else Opcode_zext
@@ -116,8 +118,18 @@ let width_step integer =
   else if signed integer then [ immediate Opcode_fits (bits integer) ]
   else [ immediate Opcode_zext (bits integer) ]
 
-(* The steps' scratch constants, gathered as the steps are made. *)
-type scratch = { layout : Layout.t; mutable constants : Core_ir.constant list; mutable words : int }
+(* The operands loaded into the scratch words, latest first, gathered as
+   the steps are made, and the words they take. *)
+type scratch = { layout : Layout.t; mutable loaded : Core_ir.operand list; mutable words : int }
+
+(* Loads [operand] into the next scratch words; the offset of its first. *)
+let load (scratch : scratch) operand =
+  let base = scratch.words in
+  scratch.loaded <- operand :: scratch.loaded;
+  scratch.words <- base + Layout.count scratch.layout [ operand_leaf operand ];
+  base
+
+let loaded scratch = List.rev scratch.loaded
 
 let is_constant (operand : Core_ir.operand) =
   match operand with Constant _ -> true | Var _ -> false
@@ -128,10 +140,8 @@ let is_constant (operand : Core_ir.operand) =
 let from_slot (scratch : scratch) (operand : Core_ir.operand) =
   match operand with
   | Var var -> fun word -> Value { var; word }
-  | Constant constant ->
-      let base = scratch.words in
-      scratch.constants <- constant :: scratch.constants;
-      scratch.words <- base + Layout.count scratch.layout [ constant_leaf constant ];
+  | Constant _ ->
+      let base = load scratch operand in
       fun word -> Scratch (base + word)
 
 (* B of [opcode] for [operand], as a function of the operand's word, by
@@ -153,7 +163,7 @@ let second (scratch : scratch) opcode (operand : Core_ir.operand) =
 let whole layout operand = { operand; words = Layout.count layout [ operand_leaf operand ] }
 
 let selection scratch ~first steps =
-  { parts = [ whole scratch.layout first ]; scratch = List.rev scratch.constants; steps; creates = None; fields = [] }
+  { parts = [ whole scratch.layout first ]; scratch = loaded scratch; steps; shape = None; fields = [] }
 
 (* [opcode] on [left] and [right] at [words] words, one step for each word
    when [per_word] (a bitwise operation on a pair), then [after].  The
@@ -168,7 +178,7 @@ let binary scratch ?(per_word = 1) opcode ~left ~right ~after =
   in
   let second_word = second scratch opcode other in
   let steps =
-    List.init per_word (fun word -> { opcode; word; second = second_word word })
+    List.init per_word (fun word -> { opcode; a = Result_word word; second = second_word word })
   in
   selection scratch ~first (steps @ after scratch)
 
@@ -177,7 +187,7 @@ let no_after _ = []
 (* The negation of a comparison where a value is needed: an exclusive or
    with 1 (design 9, "Derived operations take no opcode"). *)
 let negation scratch =
-  [ { opcode = Opcode_xor; word = 0; second = second scratch Opcode_xor (Constant (Bool true)) 0 } ]
+  [ { opcode = Opcode_xor; a = Result_word 0; second = second scratch Opcode_xor (Constant (Bool true)) 0 } ]
 
 let zero integer : Core_ir.operand = Constant (Integer { integer; value = Exact.zero })
 
@@ -315,7 +325,7 @@ let shift scratch kind integer ~left ~(count : Core_ir.operand) =
         | Left | Right_logical -> None
         | Right_arithmetic -> Some (immediate by_immediate (width - 1)))
     | Some number -> Some (immediate by_immediate number)
-    | None -> Some { opcode = by_slot; word = 0; second = second scratch by_slot count 0 }
+    | None -> Some { opcode = by_slot; a = Result_word 0; second = second scratch by_slot count 0 }
   in
   match shift_step with
   | None -> selection scratch ~first:(zero integer) []
@@ -391,11 +401,11 @@ let bitwise scratch opcode integer ~(left : Core_ir.operand) ~(right : Core_ir.o
   | Some (value, other) when List.exists cheap (word_steps value) ->
       let step word = function
         | Identity -> []
-        | Zero -> [ { opcode = Opcode_li; word; second = Immediate 0 } ]
-        | Low_bits count -> [ { opcode = Opcode_zext; word; second = Immediate count } ]
+        | Zero -> [ { opcode = Opcode_li; a = Result_word word; second = Immediate 0 } ]
+        | Low_bits count -> [ { opcode = Opcode_zext; a = Result_word word; second = Immediate count } ]
         | Operation constant_word ->
             let loaded = Core_ir.Constant (Integer { integer = U32; value = Exact.of_int constant_word }) in
-            [ { opcode; word; second = second scratch opcode loaded 0 } ]
+            [ { opcode; a = Result_word word; second = second scratch opcode loaded 0 } ]
       in
       selection scratch ~first:other (List.concat (List.mapi step (word_steps value)))
   | Some _ | None ->
@@ -468,10 +478,10 @@ let fit ~source ~target =
 let high_word ~negative =
   if negative then
     [
-      { opcode = Opcode_mov; word = 1; second = Result_word 0 };
-      { opcode = Opcode_sar; word = 1; second = Immediate 31 };
+      { opcode = Opcode_mov; a = Result_word 1; second = Result_word 0 };
+      { opcode = Opcode_sar; a = Result_word 1; second = Immediate 31 };
     ]
-  else [ { opcode = Opcode_li; word = 1; second = Immediate 0 } ]
+  else [ { opcode = Opcode_li; a = Result_word 1; second = Immediate 0 } ]
 
 let conversion ~from ~into (misfit : Core_ir.misfit) operand =
   let source = integer_of from and target = integer_of into in
@@ -492,7 +502,7 @@ let conversion ~from ~into (misfit : Core_ir.misfit) operand =
       | Same_bits | Nearest_float | Rounded _ ->
           Internal_error.unlocated "selection met a float conversion between integers"
   in
-  { parts = [ { operand; words } ]; scratch = []; steps; creates = None; fields = [] }
+  { parts = [ { operand; words } ]; scratch = []; steps; shape = None; fields = [] }
 
 let no_float_opcode () = Internal_error.unlocated "selection met a float conversion with no opcode"
 
@@ -574,8 +584,8 @@ let allocation layout (constructor : Core_ir.constructor) payload =
     {
       parts = List.map (whole layout) payload;
       scratch = [];
-      steps = [ { opcode = Opcode_alloc; word = 0; second = Result_word 0 } ];
-      creates = Some (Constructor (constructor.datatype, constructor.index));
+      steps = [ { opcode = Opcode_alloc; a = Result_word 0; second = Result_word 0 } ];
+      shape = Some (Allocated (Constructor (constructor.datatype, constructor.index)));
       fields = [];
     }
 
@@ -587,7 +597,7 @@ let construction layout (constructor : Core_ir.constructor) payload =
     if unused < 0 then Internal_error.unlocated "selection met a payload wider than its datatype"
     else
       Selected
-        { parts = parts @ List.init unused (fun _ -> word_constant Exact.zero); scratch = []; steps = []; creates = None; fields = [] }
+        { parts = parts @ List.init unused (fun _ -> word_constant Exact.zero); scratch = []; steps = []; shape = None; fields = [] }
   in
   match Layout.representation layout constructor.datatype with
   | Enumeration | Flat { tagged = true; _ } -> filled [ word_constant (Exact.of_int constructor.index) ]
@@ -630,8 +640,33 @@ let held_fields layout ref leaf access =
   List.init held.words (fun word ->
       { cell = held.shape; ref = held.var; index = held.start + word; access = access word })
 
+(* The leaves of an element of the array or vector [indexed], which is
+   never a constant: no constant of the core IR is an object. *)
+let element_leaves (indexed : Core_ir.operand) =
+  match operand_leaf indexed with
+  | Array element | Vector element -> element
+  | Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ ->
+      Internal_error.unlocated "selection met an element operation on no array or vector"
+
+let element_words layout indexed = Layout.count layout (element_leaves indexed)
+
+(* A packed load gives the element's bytes zero-extended to the word; a
+   signed element is then sign-extended from its width, the canonical
+   word of its type. *)
+let packed_extension layout indexed =
+  let leaves = element_leaves indexed in
+  match Layout.element layout leaves with
+  | Run _ -> []
+  | Packed _ ->
+      List.concat_map
+        (fun (leaf : Core_type.leaf) ->
+          match leaf with
+          | Integer integer when signed integer -> [ immediate Opcode_sext (bits integer) ]
+          | Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ -> [])
+        leaves
+
 let computation layout (computation : Core_ir.computation) =
-  let scratch = { layout; constants = []; words = 0 } in
+  let scratch = { layout; loaded = []; words = 0 } in
   match computation with
   | Operation { operation = infix; at; left; right } ->
       Selected (operation scratch infix at ~left ~right)
@@ -642,11 +677,11 @@ let computation layout (computation : Core_ir.computation) =
       | Same_bits ->
           (* [toBits] and [fromBits] keep every word: they compile to
              nothing (design 9, "Floating point"). *)
-          Selected { parts = [ whole layout operand ]; scratch = []; steps = []; creates = None; fields = [] }
+          Selected { parts = [ whole layout operand ]; scratch = []; steps = []; shape = None; fields = [] }
       | Nearest_float | Rounded _ ->
           let opcode = float_conversion_opcode ~from ~into misfit in
-          let step = { opcode; word = 0; second = second scratch opcode operand 0 } in
-          Selected { parts = []; scratch = List.rev scratch.constants; steps = [ step ]; creates = None; fields = [] }
+          let step = { opcode; a = Result_word 0; second = second scratch opcode operand 0 } in
+          Selected { parts = []; scratch = loaded scratch; steps = [ step ]; shape = None; fields = [] }
       | Fault_overflow | Keep_low_bits -> Selected (conversion ~from ~into misfit operand))
   | Construct { constructor; payload } -> construction layout constructor payload
   | New_ref contents ->
@@ -660,18 +695,72 @@ let computation layout (computation : Core_ir.computation) =
         {
           parts;
           scratch = [];
-          steps = [ { opcode = Opcode_alloc; word = 0; second = payload } ];
-          creates = Some (Object (Ref (List.map operand_leaf contents)));
+          steps = [ { opcode = Opcode_alloc; a = Result_word 0; second = payload } ];
+          shape = Some (Allocated (Object (Ref (List.map operand_leaf contents))));
           fields = [];
         }
   | Read_ref { ref; leaf } ->
       let fields = held_fields layout ref leaf (fun word -> Load { word }) in
-      Selected { parts = []; scratch = []; steps = []; creates = None; fields }
+      Selected { parts = []; scratch = []; steps = []; shape = None; fields }
   | Write_ref { ref; leaf; value } ->
       let from = from_slot scratch value in
       let fields = held_fields layout ref leaf (fun word -> Store { from = from word }) in
       Selected
-        { parts = []; scratch = List.rev scratch.constants; steps = []; creates = None; fields }
+        { parts = []; scratch = loaded scratch; steps = []; shape = None; fields }
+  | New_array { length; initial } ->
+      Selected
+        {
+          parts = List.map (whole layout) (length :: initial);
+          scratch = [];
+          steps = [ { opcode = Opcode_allocn; a = Result_word 0; second = Result_word 0 } ];
+          shape = Some (Named (Object (Array (List.map operand_leaf initial))));
+          fields = [];
+        }
+  | Read_element { indexed; index } ->
+      (* LDE reads the reference at B and the index at B + 1, so the
+         index is loaded right after the one word of the reference. *)
+      let at = load scratch indexed in
+      ignore (load scratch index);
+      (* An element of no word is written nowhere, and admission wants
+         the A that LDE then does not use to be 0. *)
+      let a = if element_words layout indexed = 0 then Immediate 0 else Result_word 0 in
+      Selected
+        {
+          parts = [];
+          scratch = loaded scratch;
+          steps = { opcode = Opcode_lde; a; second = Scratch at } :: packed_extension layout indexed;
+          shape = Some (Named (Object (operand_leaf indexed)));
+          fields = [];
+        }
+  | Write_element { array; index; value } ->
+      (* STE reads the reference at B, the index at B + 1 and the element
+         where A points: loaded in that order, the reference and the index
+         one word each, the element starts at scratch offset 2. *)
+      let at = load scratch array in
+      ignore (load scratch index);
+      (* An element of no word is read from nowhere, and admission wants
+         the A that STE then does not use to be 0. *)
+      let element = scratch.words in
+      List.iter (fun leaf -> ignore (load scratch leaf)) value;
+      let a = if element_words layout array = 0 then Immediate 0 else Scratch element in
+      Selected
+        {
+          parts = [];
+          scratch = loaded scratch;
+          steps = [ { opcode = Opcode_ste; a; second = Scratch at } ];
+          shape = Some (Named (Object (operand_leaf array)));
+          fields = [];
+        }
+  | Length indexed ->
+      Selected
+        {
+          parts = [];
+          scratch = [];
+          steps =
+            [ { opcode = Opcode_len; a = Result_word 0; second = second scratch Opcode_len indexed 0 } ];
+          shape = Some (Named (Object (operand_leaf indexed)));
+          fields = [];
+        }
   | Call _ -> By_convention
   | Fault _ | Match _ | Decide _ ->
       Internal_error.unlocated "selection met a computation that is not a leaf"
@@ -696,9 +785,32 @@ let first t =
 
 let placed t = placed_words t.parts
 
-let reserved t =
-  Option.map (fun _ -> Image.object_header_words + placed t) t.creates
-let scratch_words layout t = Layout.count layout (List.map constant_leaf t.scratch)
+let reserved (t : t) =
+  match t.shape with
+  | Some (Allocated _) -> Some (Image.object_header_words + placed t)
+  | Some (Named _) | None -> None
+
+let collects t =
+  List.exists (fun step -> (Isa.opcode_info step.opcode).collection_point) t.steps
+
+let placed_references layout t =
+  let part_references (offset, references) part =
+    let leaf_words = Layout.words layout (operand_leaf part.operand) in
+    let references =
+      List.concat
+        (List.mapi
+           (fun word (kind : Layout.word) ->
+             match kind with
+             | (Reference | Nullable_reference) when word < part.words -> [ offset + word ]
+             | Reference | Nullable_reference | Scalar -> [])
+           leaf_words)
+      @ references
+    in
+    (offset + part.words, references)
+  in
+  List.sort Int.compare (snd (List.fold_left part_references (0, []) t.parts))
+
+let scratch_words layout t = Layout.count layout (List.map operand_leaf t.scratch)
 
 let step_values t =
   let value = function

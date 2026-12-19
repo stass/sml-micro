@@ -128,6 +128,9 @@ val packed_bytes : packed_width -> int
     only when an element has none. *)
 type element = Packed of packed_width | Run of word list
 
+(** [element t leaves] is the description of an element of [leaves]. *)
+val element : t -> Core_type.leaf list -> element
+
 (** How the payload of a shape's objects is read, one case for each of
     [spec/layout/object.dl]'s descriptions: a reference bitmap of these
     payload words (a constructor, a ref holding one value of its contents);

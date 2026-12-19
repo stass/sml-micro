@@ -524,6 +524,13 @@ let map_instructions change =
       { block with instructions = List.map change block.instructions })
 
 let move_value var_name first (func : Slots_ir.func) =
+  let named (value : Slots_ir.value) =
+    String.starts_with ~prefix:(var_name ^ ".") (Core_name.var_text value.var)
+  in
+  if not (List.exists named func.values) then
+    Alcotest.fail
+      (Printf.sprintf "no value %s to move among %s" var_name
+         (String.concat " " (List.map (fun (value : Slots_ir.value) -> Core_name.var_text value.var) func.values)));
   {
     func with
     values =
@@ -593,9 +600,9 @@ let store_text =
 let change_scratch change =
   map_instructions (fun (instruction : Slots_ir.instruction) ->
       match instruction with
-      | Compute { reservation; moves; scratch = Some scratch } ->
+      | Compute { reservation; moves; scratch = Some scratch; step_roots } ->
           let moves, scratch = change moves scratch in
-          Compute { reservation; moves; scratch = Some scratch }
+          Compute { reservation; moves; scratch = Some scratch; step_roots }
       | Compute { scratch = None; _ } | Call _ -> instruction)
 
 let is_load (move : Slots_ir.move) =
@@ -642,6 +649,148 @@ let forbidden_fields =
       change_scratch (fun moves scratch ->
           (List.filter (fun move -> not (is_load move)) moves, scratch)) );
     ("a stored constant's scratch word over the ref", No_clobber, store_text, "f", scratch_at 0);
+  ]
+
+(* A read of a pair element: its one step writes both leaves, t.9 and
+   t.10, which take one run of slots. *)
+let element_read_text =
+  "fun f (a : (int * int) array, i : int) = let val (x, y) = Array.sub (a, i) in x + y + i end\n\
+   fun main () = f (Array.array (2, (1, 2)), 1) + f (Array.array (3, (4, 5)), 2)\n"
+
+(* A write of an element: the array, the index and the value are copied
+   into scratch words, which the step reads; k is live across it. *)
+let element_write_text =
+  "fun f (a : int array, i : int, k : int) = (Array.update (a, i, k + 1); k)\n\
+   fun main () = f (Array.array (2, 1), 1, 3) + f (Array.array (3, 4), 2, 5)\n"
+
+(* Puts the value named exactly [var_text] in a new slot at the top of
+   the frame. *)
+let move_to_top var_text (func : Slots_ir.func) =
+  if not (List.exists (fun (value : Slots_ir.value) -> Core_name.var_text value.var = var_text) func.values)
+  then Alcotest.fail ("no value " ^ var_text);
+  {
+    func with
+    frame = func.frame + 1;
+    values =
+      List.map
+        (fun (value : Slots_ir.value) ->
+          if Core_name.var_text value.var = var_text then { value with first = func.frame } else value)
+        func.values;
+  }
+
+(* Moves the scratch words, and every move into them, onto [var_name]'s
+   first slot. *)
+let scratch_onto var_name func =
+  let first = first_of func var_name in
+  change_scratch
+    (fun moves (scratch : Slots_ir.scratch) ->
+      let shifted destination =
+        if destination >= scratch.first && destination < scratch.first + scratch.words then
+          destination - scratch.first + first
+        else destination
+      in
+      ( List.map (fun (move : Slots_ir.move) -> { move with destination = shifted move.destination }) moves,
+        { scratch with first } ))
+    func
+
+(* A new array of refs: its ALLOCN collects once the length and the
+   initial element are placed at the result's place, so its step's root
+   map holds y, a reference live across it, and the copied element at
+   a's second word; x, whose last use it is, is in no map. *)
+let new_array_text =
+  "fun f (n : int, x : int ref, y : int ref) =\n\
+  \  let val a = Array.array (n, x) in Array.length a + !y end\n\
+   fun main () = f (2, ref 1, ref 2) + f (3, ref 3, ref 4)\n"
+
+(* A new array of pairs: the copied element's reference is its second
+   word, at a's third. *)
+let new_array_pair_text =
+  "fun f (n : int, k : int, r : int ref) =\n\
+  \  let val a = Array.array (n, (k, r)) in Array.length a end\n\
+   fun main () = f (2, 1, ref 1) + f (3, 2, ref 2)\n"
+
+let step_roots_of (func : Slots_ir.func) =
+  List.concat_map
+    (fun (block : Slots_ir.block) ->
+      List.filter_map
+        (fun (instruction : Slots_ir.instruction) ->
+          match instruction with
+          | Compute { step_roots; _ } -> step_roots
+          | Call _ -> None)
+        block.instructions)
+    func.blocks
+
+let new_array_roots () =
+  let _, _, slots = assigned_exn ~basis:true new_array_text in
+  let f = function_named slots "f" in
+  Alcotest.(check (list (list int)))
+    "step root maps of f"
+    [ List.sort Int.compare [ first_of f "y"; first_of f "a" + 1 ] ]
+    (step_roots_of f)
+
+let new_array_pair_roots () =
+  let _, _, slots = assigned_exn ~basis:true new_array_pair_text in
+  let f = function_named slots "f" in
+  Alcotest.(check (list (list int)))
+    "step root maps of f"
+    [ [ first_of f "a" + 2 ] ]
+    (step_roots_of f)
+
+(* Changes the root map of each step that collects by [change], given the
+   function. *)
+let change_step_roots change func =
+  map_instructions
+    (fun (instruction : Slots_ir.instruction) ->
+      match instruction with
+      | Compute compute when Option.is_some compute.step_roots ->
+          Compute { compute with step_roots = change func compute.step_roots }
+      | Compute _ | Call _ -> instruction)
+    func
+
+let without_slot slot = Option.map (List.filter (fun root -> root <> slot))
+
+(* Element reads and writes, typed with the Basis around them. *)
+let forbidden_elements =
+  [
+    ( "a new array's root map missing a reference live across it",
+      Slots_check.Root_maps,
+      new_array_text,
+      "f",
+      change_step_roots (fun func -> without_slot (first_of func "y")) );
+    ( "a new array's root map missing its copied initial element",
+      Root_maps,
+      new_array_text,
+      "f",
+      change_step_roots (fun func -> without_slot (first_of func "a" + 1)) );
+    ( "a new array without its step's root map",
+      Root_maps,
+      new_array_text,
+      "f",
+      change_step_roots (fun _ _ -> None) );
+    ( "a new array's root map holding its length",
+      Root_maps,
+      new_array_text,
+      "f",
+      change_step_roots (fun func roots ->
+          Option.map (fun roots -> List.sort Int.compare (first_of func "a" :: roots)) roots) );
+    ("an element read's leaves apart", Slots_check.Result_run, element_read_text, "f", move_to_top "t.10");
+    ( "an element write's scratch words over a live value",
+      No_clobber,
+      element_write_text,
+      "f",
+      scratch_onto "k" );
+    ( "an element write's array not copied to scratch",
+      Simultaneous,
+      element_write_text,
+      "f",
+      change_scratch (fun moves (scratch : Slots_ir.scratch) ->
+          ( List.filter
+              (fun (move : Slots_ir.move) ->
+                match move.source with
+                | Slot _ -> move.destination <> scratch.first
+                | Constant_word _ -> true)
+              moves,
+            scratch )) );
   ]
 
 let forbidden =
@@ -723,8 +872,8 @@ let forbidden =
       "f",
       map_instructions (fun (instruction : Slots_ir.instruction) ->
           match instruction with
-          | Compute { reservation = Some reservation; moves; scratch } ->
-              Compute { reservation = Some { reservation with words = reservation.words - 1 }; moves; scratch }
+          | Compute { reservation = Some reservation; moves; scratch; step_roots } ->
+              Compute { reservation = Some { reservation with words = reservation.words - 1 }; moves; scratch; step_roots }
           | Compute { reservation = None; _ } | Call _ -> instruction) );
     ( "a reservation's root map missing a live reference",
       Root_maps,
@@ -732,8 +881,8 @@ let forbidden =
       "f",
       map_instructions (fun (instruction : Slots_ir.instruction) ->
           match instruction with
-          | Compute { reservation = Some reservation; moves; scratch } ->
-              Compute { reservation = Some { reservation with roots = [] }; moves; scratch }
+          | Compute { reservation = Some reservation; moves; scratch; step_roots } ->
+              Compute { reservation = Some { reservation with roots = [] }; moves; scratch; step_roots }
           | Compute { reservation = None; _ } | Call _ -> instruction) );
     ( "a root map missing a live reference",
       Root_maps,
@@ -749,7 +898,7 @@ let forbidden =
       "f",
       map_instructions (fun (instruction : Slots_ir.instruction) ->
           match instruction with
-          | Compute { reservation; moves; scratch } ->
+          | Compute { reservation; moves; scratch; step_roots } ->
               let loads = List.filter is_load moves in
               let lowest =
                 List.fold_left
@@ -765,6 +914,7 @@ let forbidden =
                         not (is_load move && move.destination = lowest))
                       moves;
                   scratch;
+                  step_roots;
                 }
           | Call _ -> instruction) );
     ( "a tag's scratch word over a live value",
@@ -798,7 +948,7 @@ let constructors (ssa : Ssa_ir.program) =
           List.fold_left
             (fun count (instruction : Ssa_ir.instruction) ->
               match instruction.computation with
-              | Construct _ | New_ref _ | Read_ref _ | Write_ref _ -> count + 1
+              | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | Read_element _ | Write_element _ | Length _ -> count + 1
               | Operation _ | Integer_operation _ | Convert _ | Call _ | Fault _ | Match _
               | Decide _ ->
                   count)
@@ -864,6 +1014,8 @@ let () =
           Alcotest.test_case "listing of a loop" `Quick loop_listing;
           Alcotest.test_case "a call's arguments computed in place" `Quick in_place;
           Alcotest.test_case "reservations" `Quick reservations;
+          Alcotest.test_case "a new array's step root map" `Quick new_array_roots;
+          Alcotest.test_case "a new array of pairs' step root map" `Quick new_array_pair_roots;
           Alcotest.test_case "a constant of a boxed datatype is refused" `Quick boxed_constant;
           Alcotest.test_case "a switch on a boxed constant is refused" `Quick
             boxed_constant_subject;
@@ -901,7 +1053,7 @@ let () =
         @ List.map
             (fun (name, invariant, text, func, change) ->
               Alcotest.test_case name `Quick (refused_by ~basis:true invariant text func change))
-            forbidden_fields );
+            (forbidden_fields @ forbidden_elements) );
       ( "generator",
         [
           generated "jump to entry" Ssa_build.Jump_to_entry;

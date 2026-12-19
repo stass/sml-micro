@@ -1,0 +1,12 @@
+item(id: :element_scratch_copies, title: "Each element read or write copies its array and index into scratch words", severity: :low) {
+  body(text: """
+    LDE and STE read the array reference at slot B and the index at slot B + 1, and STE reads the
+    element from A on. Select copies the array and the index (and a written element's words) into
+    fresh scratch words for every access, so Array.sub (a, i) costs two MOV steps before its LDE
+    and Array.update one more per element word. Slot assignment could place an index next to its
+    array where both are values (a loop's i beside a), or a written value at A where it is
+    computed, and drop the copies; the cost is a placement preference across instructions, which
+    Slots has for call windows only. Found in M5.3c4b1.
+    """).
+  idea(name: :adjacent_array_and_index, claim: "Placing an element access's index in the slot after its array, and a written element where STE reads it, removes most of the scratch MOV steps of element accesses without raising frame sizes; settled by the dynamic MOV count in scratch positions before LDE and STE over the differential and end-to-end array programs, and the frame-size change", verdict: :untested, evidence: "").
+}

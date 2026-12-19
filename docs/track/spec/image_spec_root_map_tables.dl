@@ -27,6 +27,10 @@ item(id: :image_spec_root_map_tables, title: "spec/image lacks the root-map tabl
     section; the functions; the root-map table; the process classes. G3's key convention (two tables
     keyed by PC and kind) is superseded.
     Emission (compiler/lib/emit) writes no map yet: the roots that Slots_ir gives each call and
-    collection point wait for this table, and Emit keys each by the PC of its point when it lands.
+    collection point wait for this table, and Emit keys each by the PC of its point when it lands:
+    a reservation's map at its RESERVE, a call's at its continuation, and a collecting step's
+    (Slots_ir.Compute step_roots, a new array's ALLOCN) at that step. With it lands a differential
+    program that collects inside Array.array with a reference live across it and a reference
+    initial element (from new_array_root_map).
     """).
 }

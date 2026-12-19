@@ -15,7 +15,7 @@
     else may assume them of a program Core_check has not accepted.
 
     This is the IR of first-order code.  Function values with their
-    captures, the operations on arrays and vectors, regions and marks
+    captures, the making of vectors, regions and marks
     join it with the features that bring them.  Match compilation (Match_compile) replaces
     each match by a decision, so a program after it holds none. *)
 
@@ -133,6 +133,23 @@ type computation =
       (** stores [value] as the leaf at [leaf] of what the ref holds; it
           defines no leaf.  Assigning a ref of several leaves is one write
           of each, in leaf order. *)
+  | New_array of { length : operand; initial : operand list }
+      (** a new array of [length] elements, each the leaves [initial]; it
+          defines one leaf, of type [Array] of their types, and faults
+          with [Bounds] where [length] is negative, and in the runtime
+          with ObjectTooLarge where [length] is above its shape's limit
+          and with HeapLimit where the heap has no room for it *)
+  | Read_element of { indexed : operand; index : operand }
+      (** the element at [index] (from 0) of the array or vector
+          [indexed]: it defines every leaf of the element, and faults with
+          [Bounds] where [index] is not below the length *)
+  | Write_element of { array : operand; index : operand; value : operand list }
+      (** stores the leaves [value] as the element at [index] of [array];
+          it defines no leaf, and faults with [Bounds] where [index] is
+          not below the length *)
+  | Length of operand
+      (** the count of elements of an array or a vector; it defines one
+          [int] *)
   | Match of { subjects : operand list; rules : rule list }
       (** the first rule whose patterns match the subjects runs; it
           defines the leaves of that rule's block result.  There is at

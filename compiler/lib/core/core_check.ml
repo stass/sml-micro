@@ -354,7 +354,7 @@ let scalar_signature ~nullary (computation : Core_ir.computation) =
                 | Nearest_float -> " to the nearest float"
                 | Rounded rounding ->
                     " by " ^ Float_rounding.name rounding)))
-  | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | Match _
+  | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | Read_element _ | Write_element _ | Length _ | Match _
   | Decide _ ->
       None
 
@@ -372,6 +372,18 @@ let held_leaf (ref : Core_type.leaf) leaf =
       Error
         (Printf.sprintf "a ref's operation is applied to a %s"
            (Core_type.text other))
+
+let index_type : Core_type.leaf = Integer I32
+
+let element_leaves ~writable (indexed : Core_type.leaf) =
+  match indexed with
+  | Array element -> Ok element
+  | Vector element when not writable -> Ok element
+  | (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Vector _) as other ->
+      Error
+        (Printf.sprintf "an element operation is applied to a %s, not %s"
+           (Core_type.text other)
+           (if writable then "an array" else "an array or a vector"))
 
 let operand_and_result_types datatypes computation =
   let nullary datatype =
@@ -431,6 +443,22 @@ and check_computation cx scope span ~result_types
         [ held_operand_leaf cx scope span ref leaf ]
         [ value ];
       check_gives span ~result_types []
+  | New_array { length; initial } ->
+      check_operands cx scope span ~what:"the length" [ index_type ] [ length ];
+      check_gives span ~result_types
+        [ Array (List.map (operand_type cx scope span) initial) ]
+  | Read_element { indexed; index } ->
+      let element = operand_elements cx scope span ~writable:false indexed in
+      check_operands cx scope span ~what:"the index" [ index_type ] [ index ];
+      check_gives span ~result_types element
+  | Write_element { array; index; value } ->
+      let element = operand_elements cx scope span ~writable:true array in
+      check_operands cx scope span ~what:"the index" [ index_type ] [ index ];
+      check_operands cx scope span ~what:"the written element" element value;
+      check_gives span ~result_types []
+  | Length indexed ->
+      ignore (operand_elements cx scope span ~writable:false indexed);
+      check_gives span ~result_types [ index_type ]
   | Match { subjects = _; rules = [] } ->
       fail Exact_leaves span "the match has no rule to give its leaves"
   | Match { subjects; rules } ->
@@ -445,6 +473,13 @@ and check_computation cx scope span ~result_types
 and held_operand_leaf cx scope span ref leaf =
   match held_leaf (operand_type cx scope span ref) leaf with
   | Ok held -> held
+  | Error what -> fail Operand_type span what
+
+(* The element leaves of the array (or, unless [writable], vector)
+   [indexed]. *)
+and operand_elements cx scope span ~writable indexed =
+  match element_leaves ~writable (operand_type cx scope span indexed) with
+  | Ok element -> element
   | Error what -> fail Operand_type span what
 
 (* An operation, an integer operation or a conversion, judged by the one

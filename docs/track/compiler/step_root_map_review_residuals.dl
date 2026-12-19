@@ -1,0 +1,26 @@
+item(id: :step_root_map_review_residuals, title: "Review residuals of the root map of a step that collects", severity: :medium) {
+  tag(name: :residual).
+  body(text: """
+    From the deep review of M5.3c4b1's ALLOCN root map. (M1) Slots_check.step_map derives a
+    collecting step's map from the same Select.step_values and Select.placed_references Slots
+    uses, so only liveness is independent: a wrong offset or word kind in placed_references (the
+    part truncation word < part.words, a Nullable_reference taken as scalar) passes Root_maps.
+    Derive the placed roots in the checker from compute_placement's first_wanted (a destination
+    holding a word of a reference operand, or a constant's reference word by Layout.words).
+    test_slots pins one element of a reference at offset 0 and one at element offset 1 (the
+    new array of pairs). (M2) Slots refuses, as an internal error, a collecting step that is not
+    its selection's only step or that has scratch operands; Slots_check does not refuse those
+    shapes, and Select could make them unwritable (the collecting step its own field, its inputs
+    the parts alone). (L1) No seed attaches a step map to an instruction that does not collect
+    (the Some, None arm of root_maps) or adds a dead slot to a map. (L2) root_maps walks the
+    instructions twice; one walk over (slots, collects) reads straight through. (L3)
+    "Reference words of a leaf" is written three times (Select.placed_references,
+    Slots.reference_offsets, Slots_check.reference_slots); one Layout function. (L4)
+    Select.packed_extension maps over leaves where a packed element has one, and takes the width
+    from the integer type, not the packed width Layout returns; the rule that a signed packed
+    element is extended after loading lives at that one site, the element shape carrying no
+    signedness, so a later reader of packed arrays (runtime natives, inspect tools) must learn it
+    again. (L5) test_slots' move_to_top matches the exact generated name t.10 and repeats
+    move_value's lookup; one helper taking a predicate.
+    """).
+}

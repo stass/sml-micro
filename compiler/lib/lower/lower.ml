@@ -46,8 +46,7 @@ let describe_error error =
          are not compiled yet"
         max_constant_nodes
   | Object_operation ->
-      "an operation on an array or a vector, or a ref pattern, is not \
-       compiled yet"
+      "an operation on a vector, or a ref pattern, is not compiled yet"
   | Object_constant ->
       "a top-level value holding a ref, an array or a vector is not compiled \
        yet"
@@ -869,6 +868,14 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
           ignore (define cx builder name exp.span [] (Write_ref { ref; leaf; value })))
         values;
       []
+  | New_array, length :: initial ->
+      define cx builder name exp.span result (New_array { length; initial })
+  | Element_read, [ indexed; index ] ->
+      define cx builder name exp.span result (Read_element { indexed; index })
+  | Element_write, array :: index :: value ->
+      ignore (define cx builder name exp.span [] (Write_element { array; index; value }));
+      []
+  | Object_length, [ indexed ] -> define cx builder name exp.span result (Length indexed)
   | Object_operation, _ -> refuse Object_operation exp.span
   | Float_sign { format; operation; mask }, [ x ] ->
       let bits = Primitive.bits_type format in
@@ -890,7 +897,8 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
       compute builder (reinterpret ~from:(Integer bits) ~into:(Float format) masked)
   | ( ( Operation _ | Unit_equality _ | Constructor_equality _
       | Integer_operation _ | Negate _ | Absolute _ | Complement _ | Convert _
-      | Convert_option _ | Float_sign _ | Deref | Assign ),
+      | Convert_option _ | Float_sign _ | Deref | Assign | New_array | Element_read
+      | Element_write | Object_length ),
       _ ) ->
       Internal_error.at exp.span "a primitive's operand of another shape"
 

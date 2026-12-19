@@ -765,6 +765,79 @@ fun main () =
       Tuple [ int; real; Program_gen.Bool ],
       {|fun main () =
   let val r = ref (0, 0.0, false) in r := (12, ~2.5, true); !r end|} );
+    (* Arrays, observed through scalars: one-word elements filled and
+       summed in loops; an element of an int, a real and a bool; six reals,
+       the element bound's 12 words; seven reals wrapped in a datatype of
+       one constructor, a one-word element; packed elements of one and two
+       bytes, signed and unsigned; elements of no word, whose read
+       and write still test the index; an index at the length, a negative
+       index and a negative length, each faulting with Bounds. *)
+    ( "an array filled and summed",
+      Tuple [ int; int; int ],
+      {|fun fill (a : int array, i : int) =
+  if i = Array.length a then () else (Array.update (a, i, i * i); fill (a, i + 1))
+fun sum (a : int array, i : int) =
+  if i = Array.length a then 0 else Array.sub (a, i) + sum (a, i + 1)
+fun main () =
+  let val a = Array.array (6, 7) in fill (a, 1); (sum (a, 0), Array.length a, Array.sub (a, 0)) end|} );
+    ( "an array of three leaves",
+      Tuple [ int; real; Program_gen.Bool; Program_gen.Bool ],
+      {|fun main () =
+  let val a = Array.array (3, (1, 0.5, false))
+  in Array.update (a, 2, (9, ~1.5, true));
+     let val (n, x, b) = Array.sub (a, 2) val (m, y, c) = Array.sub (a, 0)
+     in (n + m, x + y, b, c) end
+  end|} );
+    ( "an array of six reals",
+      tuple 6 real,
+      {|fun main () =
+  let val a = Array.array (2, (1.0, 2.0, 3.0, 4.0, 5.0, 6.0))
+  in Array.update (a, 1, (0.5, 0.25, 0.125, 1.5, 2.5, 3.5));
+     let val (p, q, r, s, t, u) = Array.sub (a, 1) val (v, _, _, _, _, w) = Array.sub (a, 0)
+     in (p + v, q, r, s, t, u + w) end
+  end|} );
+    ( "an array of seven reals in a datatype",
+      tuple 2 real,
+      {|datatype w = W of real * real * real * real * real * real * real
+fun main () =
+  let val a = Array.array (2, W (1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0))
+  in Array.update (a, 0, W (0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 9.5));
+     case (Array.sub (a, 0), Array.sub (a, 1)) of
+       (W (p, _, _, _, _, _, g), W (x, _, _, _, _, _, y)) => (p + x, g + y)
+  end|} );
+    ( "packed arrays of bytes and of two-byte integers",
+      Tuple
+        [
+          Program_gen.Integer U8;
+          Program_gen.Integer U8;
+          Program_gen.Integer I16;
+          Program_gen.Integer I16;
+          Program_gen.Integer I8;
+          int;
+        ],
+      {|fun main () =
+  let val b = Array.array (5, (0w7 : u8)) val h = Array.array (3, (~300 : i16))
+      val c = Array.array (2, (~5 : i8))
+  in Array.update (b, 1, 0w250); Array.update (b, 4, 0w255); Array.update (h, 2, 32767);
+     (Array.sub (b, 1), Array.sub (b, 0) + Array.sub (b, 4), Array.sub (h, 0), Array.sub (h, 2),
+      Array.sub (c, 1), Array.length b + Array.length h)
+  end|} );
+    ( "an array of unit",
+      int,
+      {|fun main () =
+  let val a = Array.array (3, ()) in Array.update (a, 2, ()); Array.sub (a, 1); Array.length a end|} );
+    ( "an index at the length",
+      int,
+      {|fun main () = let val a = Array.array (3, 1) in Array.sub (a, 3) end|} );
+    ( "a negative index",
+      int,
+      {|fun main () = let val a = Array.array (3, 1) in Array.update (a, ~1, 5); 0 end|} );
+    ( "a unit element outside the array",
+      int,
+      {|fun main () = let val a = Array.array (2, ()) in Array.sub (a, 2); 1 end|} );
+    ( "a negative length",
+      int,
+      {|fun main () = Array.length (Array.array (~1, 0.5))|} );
     ( "real arithmetic",
       tuple 6 real,
       real_operands

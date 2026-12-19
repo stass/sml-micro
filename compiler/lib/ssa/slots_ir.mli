@@ -35,13 +35,24 @@ type reservation = { words : int; roots : int list }
 (** An instruction of the SSA program: its results are in their values'
     slots (a call's in its window). *)
 type instruction =
-  | Compute of { reservation : reservation option; moves : move list; scratch : scratch option }
+  | Compute of {
+      reservation : reservation option;
+      moves : move list;
+      scratch : scratch option;
+      step_roots : int list option;
+    }
       (** not a call: the [reservation] of the object it creates, if any,
           then [moves], in the order they run, which
           place its selection's parts at its result's place (the
           two-address copy, or the load of a constant; a constructor's
           tag, payload and zero words) and load its scratch constants, in
-          Select's order, into [scratch] *)
+          Select's order, into [scratch]; when one of its steps is a
+          collection point, [step_roots] is that step's root map: the
+          reference slots live on entry to the step, which are those
+          live across the instruction and the reference words of the
+          parts at the result's place (a new array's copied initial
+          element), ascending; [None] for an instruction whose steps do
+          not collect *)
   | Call of { record : int; moves : move list; roots : int list }
       (** a direct call whose frame record is in slot [record]: [moves],
           in the order they run, place its argument words in the slots

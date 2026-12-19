@@ -21,6 +21,7 @@ type invariant =
   | No_clobber
   | Operand_overlap
   | Call_window
+  | Result_run
   | Simultaneous
   | Root_maps
 
@@ -52,6 +53,7 @@ let invariant_name = function
   | No_clobber -> "no clobber"
   | Operand_overlap -> "operand overlap"
   | Call_window -> "call window"
+  | Result_run -> "result run"
   | Simultaneous -> "simultaneous"
   | Root_maps -> "root maps"
 
@@ -102,6 +104,10 @@ let operands (computation : Core_ir.computation) =
   | New_ref contents -> contents
   | Read_ref { ref; _ } -> [ ref ]
   | Write_ref { ref; value; _ } -> [ ref; value ]
+  | New_array { length; initial } -> length :: initial
+  | Read_element { indexed; index } -> [ indexed; index ]
+  | Write_element { array; index; value } -> array :: index :: value
+  | Length indexed -> [ indexed ]
   | Fault _ | Match _ | Decide _ -> []
 
 let terminator_operands (terminator : Ssa_ir.terminator) =
@@ -325,7 +331,7 @@ let call_parts (computation : Core_ir.computation) =
   match computation with
   | Call { arguments; _ } -> Some arguments
   | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _
-  | Write_ref _ | Fault _ | Match _ | Decide _ ->
+  | Write_ref _ | New_array _ | Read_element _ | Write_element _ | Length _ | Fault _ | Match _ | Decide _ ->
       None
 
 (* Shape *)
@@ -652,6 +658,26 @@ let call_window fx =
                  expected + width fx result)
                (record + 1) instruction.defined))
 
+(* Result runs *)
+
+let result_run fx =
+  iter_instructions fx
+    (fun label index (instruction : Ssa_ir.instruction) (slots : Slots_ir.instruction) ->
+      match (slots, instruction.defined) with
+      | Compute _, (_ :: _ :: _ as defined) ->
+          ignore
+            (List.fold_left
+               (fun expected result ->
+                 match (Var_map.find_opt result fx.first, expected) with
+                 | Some first, Some expected when first <> expected ->
+                     failf fx Result_run
+                       "the result %s of instruction %d of block %d is at slot %d, not %d"
+                       (Core_name.var_text result) index label first expected
+                 | Some first, (Some _ | None) -> Some (first + width fx result)
+                 | None, expected -> expected)
+               None defined)
+      | Compute _, ([] | [ _ ]) | Call _, _ -> ())
+
 (* Simultaneous placements *)
 
 let wanted_from fx first operands =
@@ -708,8 +734,7 @@ let compute_placement fx label index (instruction : Ssa_ir.instruction) moves sc
         let part_contents (part : Select.part) =
           List.filteri (fun word _ -> word < part.words) (expected fx part.operand)
         in
-        (* The checked SSA program gives a selected computation one leaf,
-           except a ref's write, which defines none and places no part. *)
+        (* Only a selected computation of one leaf places parts. *)
         let result_first =
           match instruction.defined with
           | [ result ] -> Var_map.find_opt result fx.first
@@ -727,7 +752,7 @@ let compute_placement fx label index (instruction : Ssa_ir.instruction) moves sc
           match scratch with
           | Some { first; _ } ->
               wanted_from fx first
-                (List.map (fun constant -> Core_ir.Constant constant) selection.scratch)
+                selection.scratch
           | None -> []
         in
         (first_wanted @ scratch_wanted, Var_set.of_list (Select.step_values selection))
@@ -802,15 +827,52 @@ let same_map fx what expected found =
       (String.concat ", " (List.map string_of_int found))
       (String.concat ", " (List.map string_of_int expected))
 
+(* The root map of a step that collects, once the parts are placed: the
+   references live across the instruction or read by the steps from their
+   own slots, and the reference words of the parts at the result's place.
+   The result's own slots hold the parts then, not its value. *)
+let step_map fx label index (instruction : Ssa_ir.instruction) selection =
+  let across =
+    Var_set.diff fx.before.(label).(index + 1) (Var_set.of_list instruction.defined)
+  in
+  let placed =
+    match List.filter_map (fun result -> Var_map.find_opt result fx.first) instruction.defined with
+    | [ first ] ->
+        List.map (fun offset -> first + offset) (Select.placed_references fx.layout selection)
+    | _ ->
+        failf fx Root_maps
+          "instruction %d of block %d collects in a step but has no one placed result" index
+          label
+  in
+  List.sort_uniq Int.compare
+    (reference_slots fx (Var_set.union across (Var_set.of_list (Select.step_values selection)))
+    @ placed)
+
 let root_maps fx =
+  iter_instructions fx (fun label index instruction (slots : Slots_ir.instruction) ->
+      let what = Printf.sprintf "instruction %d of block %d" index label in
+      (match slots with
+      | Compute { reservation = None; _ } | Call _ -> ()
+      | Compute { reservation = Some { roots; _ }; _ } ->
+          same_map fx what (reference_slots fx fx.before.(label).(index)) roots);
+      let collects =
+        match Select.computation fx.layout instruction.computation with
+        | Selected selection when Select.collects selection -> Some selection
+        | Selected _ | By_convention | Not_compiled _ -> None
+      in
+      match (slots, collects) with
+      | Compute { step_roots = Some roots; _ }, Some selection ->
+          same_map fx ("the collecting step of " ^ what)
+            (step_map fx label index instruction selection)
+            roots
+      | Compute { step_roots = None; _ }, Some _ ->
+          failf fx Root_maps "%s collects in a step but has no root map for it" what
+      | Compute { step_roots = Some _; _ }, None ->
+          failf fx Root_maps "%s has a root map for a step but none of its steps collects" what
+      | Compute { step_roots = None; _ }, None | Call _, (Some _ | None) -> ());
   iter_instructions fx (fun label index _ (slots : Slots_ir.instruction) ->
       match slots with
-      | Compute { reservation = None; _ } -> ()
-      | Compute { reservation = Some { roots; _ }; _ } ->
-          same_map fx
-            (Printf.sprintf "instruction %d of block %d" index label)
-            (reference_slots fx fx.before.(label).(index))
-            roots
+      | Compute _ -> ()
       | Call { roots; _ } ->
           same_map fx
             (Printf.sprintf "the continuation of instruction %d of block %d" index
@@ -854,6 +916,7 @@ let check_function layout names (func : Ssa_ir.func) (slots : Slots_ir.func) =
   no_clobber fx;
   operand_overlap fx;
   call_window fx;
+  result_run fx;
   simultaneous fx;
   root_maps fx
 

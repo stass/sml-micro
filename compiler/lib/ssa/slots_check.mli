@@ -32,13 +32,19 @@ type invariant =
   | Call_window
       (** every value live across a call is below its record slot, and its
           results are from the slot above the record upward *)
+  | Result_run
+      (** the results of a computation that defines several leaves, an
+          element read, are one run of slots in leaf order, which its one
+          step writes *)
   | Simultaneous
       (** every placement gives what reading every source before writing
           any destination gives, and writes no word of a value live across
           it *)
   | Root_maps
-      (** the root map of each reservation and call continuation is
-          exactly the reference slots live on entry there *)
+      (** the root map of each reservation, call continuation and step
+          that collects is exactly the reference slots live on entry
+          there; an instruction has a step's map exactly when one of its
+          steps is a collection point *)
 
 type failure = { invariant : invariant; func : Core_name.func; what : string }
 

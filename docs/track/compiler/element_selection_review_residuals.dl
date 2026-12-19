@@ -1,0 +1,25 @@
+item(id: :element_selection_review_residuals, title: "Review residuals of array selection and slot placement", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    From the deep review of M5.3c4b1 (arrays as computations). (M1) The first slot of an element
+    read's result run is derived three times: Slots.place_run places it, Slots_check.result_run
+    re-derives consecutive leaf order, and Emit.result_slot rebuilds A from the first placed leaf
+    minus the widths before it; record the result place's first slot in Slots_ir.Compute, set by
+    Slots, checked per leaf by Slots_check, read by Emit. (M2) A computation's operands are listed
+    in Slots.operands, Slots_check.operands and Ssa_build.computation_operands; one function beside
+    Core_ir (see also slots_review_residuals (4)). (L1) Select.step's A reuses type second, whose
+    doc says B; A can be written as Value, which step_values ignores; give A its own type (result
+    word, scratch, none) and fix the step doc, which omits Immediate 0 for an element of no word.
+    (L2) select.mli says an element of no word is written "at the scratch words"; LDE gets A = 0
+    and writes nothing. (L3) LDE and STE need the index at B + 1 and STE's element at offset 2,
+    which rests on the order of the load calls in Read_element and Write_element; one helper that
+    loads reference, index and element and returns their offsets. (L4) Slots_check's
+    compute_placement treats parts of an instruction defining several leaves as no parts instead
+    of refusing them (Slots refuses the combination itself). (L5) Core_ir's New_array doc names
+    only Bounds; ALLOCN also faults ObjectTooLarge and HeapLimit. (L6) Program_gen makes no
+    arrays, so arrays are covered only by written differential programs.
+    Done: L2 (select.mli states that LDE's A is the immediate 0 for an element of no word) and L5
+    (New_array's doc names ObjectTooLarge and HeapLimit). L3: comments at Read_element and
+    Write_element state the order LDE and STE need; the one helper remains.
+    """).
+}

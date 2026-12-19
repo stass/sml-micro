@@ -117,8 +117,8 @@ let check_refusal ?basis ~call text ~line ~column expected =
 
 (* [text] lowers, Core_check accepts it, and so does the verdict on the
    limits of a call. *)
-let accepted ~call text =
-  match lower (checked_exn (with_main call text)) with
+let accepted ?basis ~call text =
+  match lower (checked_exn ?basis (with_main call text)) with
   | Error message -> Alcotest.fail message
   | Ok (mono, program) -> (
       match call_limits mono program with
@@ -573,7 +573,7 @@ let wide_elements () =
     (element_refused 14 (seven ^ " vector"));
   (* Six reals are 12 words, at the bound: the verdict accepts them, and
      only Objects_not_compiled refuses the array type. *)
-  let six = "(" ^ reals 6 ^ ") array" in
+  let six = "(" ^ reals 6 ^ ") vector" in
   objects_refused ~call:"f ()" (named_at six) ~line:2 ~column:(make_column six)
 
 (* Layout.shapes refuses a ref whose cell exceeds the limit of a shape
@@ -613,11 +613,11 @@ let ref_cell_too_large () =
    program cannot express yet. *)
 let object_operations () =
   let operation =
-    "an operation on an array or a vector, or a ref pattern, is not \
-     compiled yet"
+    "an operation on a vector, or a ref pattern, is not compiled yet"
   in
-  check_refusal ~basis:true ~call:"f 3" "fun f (n : int) = Array.array (n, 0)\n"
-    ~line:1 ~column:19 operation;
+  check_refusal ~basis:true ~call:"f ()"
+    "fun f () = let val v : int vector = Vector.fromList [1] in Vector.length v end\n"
+    ~line:1 ~column:37 operation;
   check_refusal ~call:"f (make ())" (make ^ "fun f (ref (n : int)) = n\n")
     ~line:2 ~column:8 operation;
   check_refusal ~basis:true ~call:"f ()"
@@ -988,7 +988,7 @@ let rec bindings (block : Core_ir.block) =
                (fun (join : Core_ir.join) -> bindings join.join_body)
                joins
       | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
-      | Construct _ | New_ref _ | Read_ref _ | Write_ref _ ->
+      | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | Read_element _ | Write_element _ | Length _ ->
           [ binding ])
     block.bindings
 
@@ -1014,7 +1014,7 @@ let ref_operations () =
         | Write_ref { leaf; _ } -> Some (Printf.sprintf "write %d" leaf)
         | Operation _ -> Some "operation"
         | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | Match _
-        | Decide _ ->
+        | Decide _ | New_array _ | Read_element _ | Write_element _ | Length _ ->
             None)
       (computations (core_function program "f").body)
   in
@@ -1023,25 +1023,68 @@ let ref_operations () =
     [ "new 2"; "operation"; "write 0"; "write 1"; "read 0"; "read 1" ]
     kinds
 
+(* Array.array, sub, update and length: a new array of the length and
+   the initial element's leaves, an element read defining both leaves,
+   an element write taking both, a length (design 8, "Lowering"). *)
+let array_operations () =
+  let program =
+    lowered_exn ~basis:true ~call:"f 3"
+      "fun f (x : int) =\n\
+      \  let val a = Array.array (x, (x, 2.5)) in\n\
+      \  Array.update (a, 1, (x + 1, 3.5)); #1 (Array.sub (a, 0)) + Array.length a end\n"
+  in
+  let kinds =
+    List.filter_map
+      (fun (binding : Core_ir.binding) ->
+        match binding.computation with
+        | New_array { initial; _ } -> Some (Printf.sprintf "new %d" (List.length initial))
+        | Read_element _ -> Some (Printf.sprintf "read %d" (List.length binding.defined))
+        | Write_element { value; _ } -> Some (Printf.sprintf "write %d" (List.length value))
+        | Length _ -> Some "length"
+        | Operation _ -> Some "operation"
+        | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | Match _
+        | Decide _ | New_ref _ | Read_ref _ | Write_ref _ ->
+            None)
+      (core_function program "f").body.bindings
+  in
+  Alcotest.(check (list string))
+    "computations"
+    [ "new 2"; "operation"; "write 2"; "read 2"; "length"; "operation" ]
+    kinds
+
+(* The element bound reached through operations: Array.array of a
+   seven-real tuple is refused with the advice to wrap it, and the same
+   tuple wrapped in a datatype of one constructor, or six reals, lower
+   and pass the verdict. *)
+let element_bound_through_operations () =
+  let seven = "(" ^ reals 7 ^ ")" in
+  let text tuple = "fun f (x : real) = Array.length (Array.array (2, " ^ tuple ^ "))\n" in
+  let sevens = "(x, x, x, x, x, x, x)" in
+  check_refusal ~basis:true ~call:"f 1.0" (text sevens) ~line:1 ~column:34
+    (element_refused 14 (seven ^ " array"));
+  accepted ~basis:true ~call:"f 1.0"
+    ("datatype w = W of " ^ seven ^ "\n" ^ text ("W " ^ sevens));
+  accepted ~basis:true ~call:"f 1.0" (text "(x, x, x, x, x, x)")
+
 let count predicate block =
   List.length (List.filter predicate (computations block))
 
 let is_call : Core_ir.computation -> bool = function
   | Call _ -> true
-  | Operation _ | Integer_operation _ | Convert _ | Fault _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _
+  | Operation _ | Integer_operation _ | Convert _ | Fault _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | Read_element _ | Write_element _ | Length _
   | Match _ | Decide _ ->
       false
 
 let is_convert : Core_ir.computation -> bool = function
   | Convert _ -> true
-  | Operation _ | Integer_operation _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _
+  | Operation _ | Integer_operation _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | Read_element _ | Write_element _ | Length _
   | Match _ | Decide _ ->
       false
 
 let is_fault (wanted : Core_ir.fault) : Core_ir.computation -> bool =
   function
   | Fault fault -> fault = wanted
-  | Operation _ | Integer_operation _ | Convert _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _
+  | Operation _ | Integer_operation _ | Convert _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | Read_element _ | Write_element _ | Length _
   | Match _ | Decide _ ->
       false
 
@@ -1145,7 +1188,7 @@ let is_some (computation : Core_ir.computation) =
   match computation with
   | Construct { constructor; _ } -> constructor.index = Constructor.some.index
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Match _
-  | Decide _ | New_ref _ | Read_ref _ | Write_ref _ ->
+  | Decide _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | Read_element _ | Write_element _ | Length _ ->
       false
 
 (* Whether the lowered option conversion [func] of [x] gives [SOME]: its
@@ -1162,7 +1205,7 @@ let gives_some (func : Core_ir.func) x =
     match binding.computation with
     | Operation { operation; right; _ } ->
         holds operation (Exact.compare x (bound right))
-    | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _
+    | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | Read_element _ | Write_element _ | Length _
     | Match _ | Decide _ ->
         Alcotest.fail "a test of another shape"
   in
@@ -1191,7 +1234,7 @@ let gives_some (func : Core_ir.func) x =
           then shape ();
           List.for_all test tests
       | ( ( Construct _ | Match _ | Operation _ | Integer_operation _
-          | Convert _ | Fault _ | Call _ | Decide _ | New_ref _ | Read_ref _ | Write_ref _ ),
+          | Convert _ | Fault _ | Call _ | Decide _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | Read_element _ | Write_element _ | Length _ ),
           _ ) ->
           shape ())
 
@@ -1251,7 +1294,7 @@ let constructions (program : Core_ir.program) =
           (fun sum (join : Core_ir.join) -> sum + in_block join.join_body)
           0 joins
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Read_ref _
-    | Write_ref _ ->
+    | Write_ref _ | New_array _ | Read_element _ | Write_element _ | Length _ ->
         0
   in
   List.fold_left
@@ -1459,6 +1502,9 @@ let () =
           Alcotest.test_case "ref cell too large" `Quick ref_cell_too_large;
           Alcotest.test_case "object operations" `Quick object_operations;
           Alcotest.test_case "ref operations" `Quick ref_operations;
+          Alcotest.test_case "array operations" `Quick array_operations;
+          Alcotest.test_case "element bound through operations" `Quick
+            element_bound_through_operations;
         ] );
       ( "counting",
         [
