@@ -2279,6 +2279,24 @@ Run from repo root.
   process + compares the value w/ the C version's (`bench/<b>/<b>.c`, count
   as its one argument, exit 2 on a bad count). Numbers = interim,
   interpreter only.
+* **Time the benchmark set on a host** (`bench/run.rb`): after the steps
+  above plus `cmake --build $BUILD/runtime/plain --target
+  bench_runner_switch bench_runner_goto bench_runner_tail`, on the Mac
+  `ruby bench/run.rb --build $BUILD --out OUT --clang
+  /usr/local/opt/llvm/bin/clang --wasi-sysroot
+  /usr/local/opt/wasi-libc/share/wasi-sysroot --wasm-ld
+  /usr/local/bin/wasm-ld --wamr-bin T/bin --awfy
+  /Volumes/Optaine/smlmicro-sources/bench/dl/awfy-8443f81.tar.gz --lua
+  /usr/local/opt/lua@5.4/bin/lua < /dev/null` (`T` = baselines dir below;
+  `--runs N` default 5 after one warm-up, `--timeout SECS` per run, `--only
+  a,b`). Builds under `$BUILD/bench-run/<b>/` (run logs there too), writes
+  only `OUT/table.md` + `OUT/results.json` (OUT outside the tree: records
+  repo). One count per benchmark in `BENCHMARKS` (SMLMicro about 1 s; Tak
+  fixed at 1 = about 40 s on SMLMicro), used by every implementation: C
+  argument, build copy of the `.sml` count constant, AWFY harness inner
+  iterations. AWFY archive SHA-256 checked before unpacking; QuickJS runs
+  AWFY's JS through a CommonJS shim in `run.rb`. Full set, all 11
+  implementations: about 30 min on the Mac.
 * **Update imported Strata/strata-track.** Both together: `git archive`
   of the paths `ORIGIN.md` lists, replace dir, rerun all specs +
   `tools/track`, rewrite both `ORIGIN.md` (revision, archive SHA-256,
