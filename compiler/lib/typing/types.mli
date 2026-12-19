@@ -124,7 +124,36 @@ val arity : tycon -> int
     [arity tycon] types. *)
 val constructed : tycon -> t list -> t
 
+(** A [local] mark on a parameter or result position of a function type,
+    or its absence. *)
+type mark = Local | Plain
+
+(** The marks of one position of a function type: written, given by the
+    components of a tuple or record position, or not yet determined. *)
+type marks
+
+(** [unmarked]: a position written without [local]. *)
+val unmarked : marks
+
+(** [written_marks mark]: [mark] on the whole of a position, every
+    component of an aggregate included. *)
+val written_marks : mark -> marks
+
+(** [component_marks parts]: the marks of a tuple position, one per
+    component in order. *)
+val component_marks : marks list -> marks
+
+(** [record_marks labeled]: the marks of a record position, given per
+    label; they take the order [record] gives the fields. *)
+val record_marks : (label * marks) list -> marks
+
+(** [arrow ~domain ~range]: the function type with both positions
+    unmarked, as one written without [local] is. *)
 val arrow : domain:t -> range:t -> t
+
+(** [marked_arrow ~domain:(ty, marks) ~range:(ty, marks)]: the function
+    type with these marks on its parameter and result. *)
+val marked_arrow : domain:t * marks -> range:t * marks -> t
 
 (** [region]: the type of a region name.  A region has no value a program
     can build or hold, so it is a datatype with no constructors, one that
@@ -301,7 +330,28 @@ type unification =
 (** [unify cx ~expected ~found] makes the two types equal by solving
     variables in both.  After [Mismatch] or [Cyclic] the types are
     partly solved and inference stops. *)
-val unify : cx -> expected:t -> found:t -> unification bounded
+val unify : cx -> at:Span.t -> expected:t -> found:t -> unification bounded
+
+(** [open_marks cx]: marks nothing has determined yet, for a function type
+    inference builds.  Unification gives them the marks they meet;
+    [close_declaration] makes those still open unmarked. *)
+val open_marks : cx -> marks
+
+(** [unify_position cx ~at ~expected:(ty, marks) ~found:(ty, marks)]: two
+    descriptions of one parameter or result made equal, the types as
+    [unify] makes them and then the marks as [unify] makes those of two
+    function types: a clash is noted for [close_declaration]. *)
+val unify_position :
+  cx -> at:Span.t -> expected:t * marks -> found:t * marks -> unification bounded
+
+(** Two different marks that met at a position of type [position], in the
+    unification at [clash_span]. *)
+type mark_clash = private {
+  clash_span : Span.t;
+  position : t;
+  expected_mark : mark;
+  found_mark : mark;
+}
 
 (** What [close] decided for one binding: the variables it quantified.
     Only [close] makes one, so a scheme quantifies only variables that
@@ -367,14 +417,22 @@ val settle_pending : cx -> settling
     refusals: each variable made since the last call that no scheme
     quantifies and nothing solved, which no binder can reach any more,
     becomes [unit], and the [=] that fixed a type is
-    forgotten, so a later declaration's mismatch does not name it. *)
-val close_declaration : cx -> unit
+    forgotten, so a later declaration's mismatch does not name it.  Each
+    mark still open becomes unmarked.  The result is the first mark clash
+    of the declaration at a position that can hold a reference: a
+    variable or a type that can reach one, every datatype with an
+    argument included; a clash at a position of data is no clash. *)
+val close_declaration : cx -> mark_clash option bounded
 
 (** [describe types] writes each type in SML syntax, naming variables
     ['a], ['b], ... in order of first appearance across all of [types], so
     the names agree between them.  A type too large to read is cut short
     with [...]. *)
 val describe : t list -> string list
+
+(** [describe_marked mark t]: [t] as a position that [mark] marks, as
+    [describe] would write it in a function type. *)
+val describe_marked : mark -> t -> string
 
 (** [describe_named named types] is [describe types], but writes each
     variable of [named] by the name beside it there (the names a

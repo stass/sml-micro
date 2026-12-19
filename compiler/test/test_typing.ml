@@ -1029,6 +1029,67 @@ let region_error_cases =
 (* The stages after typing see no program that uses a region: the driver
    refuses one where [first_use] finds a use, which fails when the walk
    misses a region block, an [at] or a type that holds [region]. *)
+(* Marks *)
+
+(* Programs with [local] marks that typing accepts, and the types of
+   their binders: a mark written on a parameter, a component, a result
+   and a function type; a [fn] that takes its marks from the type it
+   meets; marks compared component by component; a mark at a position
+   of data not compared. *)
+let mark_cases =
+  [ ("fun len (s : local string) = 0", [ "local string -> int" ]);
+    ("fun len (s : local string list) = 0", [ "local string list -> int" ]);
+    ( "fun note (cell : string ref, s : local string) = ()",
+      [ "string ref * local string -> unit" ] );
+    ( "fun first (a : local string) (b : string) : local string = a",
+      [ "local string -> string -> local string" ] );
+    ( "fun get {key : local string, count : int} = count",
+      [ "{count : int, key : local string} -> int" ] );
+    ( "fun run (f : local (string -> int)) = f \"a\"",
+      [ "local (string -> int) -> int" ] );
+    ("val g : local string -> string = fn s => \"x\"", [ "local string -> string" ]);
+    ( "fun len (s : local string) = 0 val both = [len, fn s => 1]",
+      [ "local string -> int"; "(local string -> int) list" ] );
+    ( "fun app (f : local (string * string) -> int) = f (\"a\", \"b\") \
+       val r = app (fn (a : local string, b : local string) => 0)",
+      [ "(local (string * string) -> int) -> int"; "int" ] );
+    ( "fun app (f : local int -> int) = f 1 val r = app (fn (x : int) => x)",
+      [ "(local int -> int) -> int"; "int" ] );
+    ( "datatype color = Red | Green \
+       fun app (f : local color -> int) = f Red \
+       val r = app (fn (c : color) => 0)",
+      [ "(local color -> int) -> int"; "int" ] ) ]
+
+(* Each refusal of a mark, with its diagnostic: two function types whose
+   marks differ where the position can hold a reference, a type variable
+   counting as one; a mark nothing determined, unmarked once its
+   declaration ends; [local] where it marks no position. *)
+let mark_error_cases =
+  [ ( "fun app (f : local string -> int) = f \"a\" \
+       val r = app (fn (s : string) => 0)",
+      "test.sml:1:56: two function types differ in a `local` mark: one has local string where the other has string, and marks must be equal wherever a type can hold a reference: write the same marks on both" );
+    ( "fun app (f : local string -> int) = f \"a\" \
+       val r = app ((fn s => 0) : string -> int)",
+      "test.sml:1:57: two function types differ in a `local` mark: one has local string where the other has string, and marks must be equal wherever a type can hold a reference: write the same marks on both" );
+    ( "fun f (s : local string) \"a\" = 0 | f (t : string) _ = 1",
+      "test.sml:1:39: two function types differ in a `local` mark: one has local string where the other has string, and marks must be equal wherever a type can hold a reference: write the same marks on both" );
+    ( "fun h (f : 'a -> int) (k : local 'a -> int) = [f, k]",
+      "test.sml:1:51: two function types differ in a `local` mark: one has 'a where the other has local 'a, and marks must be equal wherever a type can hold a reference: write the same marks on both" );
+    ( "fun app f = f \"a\" fun len (s : local string) = 0 val r = app len",
+      "test.sml:1:62: two function types differ in a `local` mark: one has string where the other has local string, and marks must be equal wherever a type can hold a reference: write the same marks on both" );
+    ("val x : local string = \"a\"", "test.sml:1:9: `local` marks a parameter or the result of a function type, or a tuple or record component of one, and stands nowhere else: write it in the function's type or on the parameter's pattern");
+    ("val y = (\"a\" : local string)", "test.sml:1:16: `local` marks a parameter or the result of a function type, or a tuple or record component of one, and stands nowhere else: write it in the function's type or on the parameter's pattern");
+    ("fun f (x : (local string) list) = 0", "test.sml:1:13: `local` marks a parameter or the result of a function type, or a tuple or record component of one, and stands nowhere else: write it in the function's type or on the parameter's pattern");
+    ("datatype t = T of local string", "test.sml:1:19: `local` marks a parameter or the result of a function type, or a tuple or record component of one, and stands nowhere else: write it in the function's type or on the parameter's pattern");
+    ("type t = local string", "test.sml:1:10: `local` marks a parameter or the result of a function type, or a tuple or record component of one, and stands nowhere else: write it in the function's type or on the parameter's pattern");
+    ("fun f x = case x of (y : local string) => 0", "test.sml:1:26: `local` marks a parameter or the result of a function type, or a tuple or record component of one, and stands nowhere else: write it in the function's type or on the parameter's pattern");
+    ("fun f (SOME (x : local string)) = 0 | f NONE = 1", "test.sml:1:18: `local` marks a parameter or the result of a function type, or a tuple or record component of one, and stands nowhere else: write it in the function's type or on the parameter's pattern");
+    ("val f = fn (a, b) => 0 | (c, d, e) => 1", "test.sml:1:26: type mismatch in the patterns of a match: expected 'a * 'b, found 'c * 'd * 'e");
+    ("val f = fn (x : string) => 0 | (a, b) => 1", "test.sml:1:32: type mismatch in the patterns of a match: expected string, found 'a * 'b");
+    ( "fun f 0 : local string * string = (\"\", \"\") \
+       | f _ : string * string * string = (\"\", \"\", \"\")",
+      "test.sml:1:79: type mismatch in the results of a function's clauses: expected string * string, found string * string * string" ) ]
+
 let region_first_use () =
   let first text = Region_check.first_use (typed_exn text) in
   Alcotest.(check bool) "no region" true (first "fun f x = x + 1" = None);
@@ -1746,6 +1807,8 @@ let () =
         List.map type_test region_cases
         @ List.map error_test region_error_cases
         @ [ Alcotest.test_case "first use" `Quick region_first_use ] );
+      ( "marks",
+        List.map type_test mark_cases @ List.map error_test mark_error_cases );
       ( "bounds",
         [ Alcotest.test_case "too deep" `Quick too_deep;
           Alcotest.test_case "deep but within" `Quick deep_but_within;

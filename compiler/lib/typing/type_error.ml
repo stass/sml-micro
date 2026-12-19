@@ -105,6 +105,12 @@ type problem =
   | Val_star_error_types of { passed : Types.t; found : Types.t }
   | Val_star_rest_not_result of Types.t
   | Region of region_problem
+  | Local_not_at_position
+  | Marks_differ of {
+      position : Types.t;
+      expected_mark : Types.mark;
+      found_mark : Types.mark;
+    }
   | Unsupported of unsupported
 
 type t = { span : Span.t; problem : problem }
@@ -600,6 +606,17 @@ let problem_text ~here = function
          which is a `result`, and this is %s: wrap the value in `Ok`"
         (one_type found)
   | Region problem -> region_text one_type problem
+  | Local_not_at_position ->
+      "`local` marks a parameter or the result of a function type, or a \
+       tuple or record component of one, and stands nowhere else: write it \
+       in the function's type or on the parameter's pattern"
+  | Marks_differ { position; expected_mark; found_mark } ->
+      Printf.sprintf
+        "two function types differ in a `local` mark: one has %s where the \
+         other has %s, and marks must be equal wherever a type can hold a \
+         reference: write the same marks on both"
+        (Types.describe_marked expected_mark position)
+        (Types.describe_marked found_mark position)
   | Unsupported what ->
       Printf.sprintf "typing does not support %s" (unsupported_text what)
 

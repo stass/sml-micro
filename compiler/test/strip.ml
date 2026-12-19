@@ -23,6 +23,7 @@ let rec ty (t : Ast.ty) : Ast.ty =
      | Ty_record fields -> Ty_record (List.map (field ty) fields)
      | Ty_arrow { domain; range } ->
          Ty_arrow { domain = ty domain; range = ty range }
+     | Ty_local marked -> Ty_local (ty marked)
       : Ast.ty_desc)
 
 let rec pat (p : Ast.pat) : Ast.pat =

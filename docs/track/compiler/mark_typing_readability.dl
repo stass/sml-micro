@@ -1,0 +1,13 @@
+item(id: :mark_typing_readability, title: "Mark clashes take their span from mutable state; two meanings of position", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Types notes a mark clash at `cx.unifying_at`, which each unifying entry point sets before
+    its walk and nothing resets: correct while every entry point sets it, a stale span for one
+    that does not. Pass the span down through `unify_at` and `unify_marks` instead. In Infer,
+    `position` names the elaborator of a parameter or result type, while in Types `position`
+    is the type of a marked position; `infer_param`'s record case needs type annotations on
+    two lambdas because `record_fields` returns fields rather than pairs. A `local` type in a
+    tuple prints as `(local string) * int` (Pretty gives `Ty_local` the tuple's level), which
+    reparses to the same tree. From the review of the `local` mark in typing.
+    """).
+}

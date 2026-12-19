@@ -119,7 +119,8 @@ let rec ty_gen depth : Ast.ty Gen.t =
           Gen.map2
             (fun domain range -> node (Ast.Ty_arrow { domain; range }))
             inner
-            inner ])
+            inner;
+          Gen.map (fun marked -> node (Ast.Ty_local marked)) inner ])
 
 let rec pat_gen depth : Ast.pat Gen.t =
   let leaves =

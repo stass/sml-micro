@@ -122,6 +122,9 @@ let structure_cases =
     ("val ('a, 'b) rec f = fn x => x", "val ('a, 'b) rec f = fn x => x\n");
     ( "type ('a, 'b) t = 'a -> 'b -> 'a * 'b * int list list",
       "type ('a, 'b) t = 'a -> 'b -> 'a * 'b * int list list\n" );
+    ( "type t = local int array * int -> local (int * int)",
+      "type t = (local int array) * int -> local (int * int)\n" );
+    ("type t = (local int) list", "type t = (local int) list\n");
     ( "type t = (int -> int) -> (int * int) list",
       "type t = (int -> int) -> (int * int) list\n" );
     ( "type t = (int, bool) either U32.t",

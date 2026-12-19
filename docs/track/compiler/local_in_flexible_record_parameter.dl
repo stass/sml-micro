@@ -1,0 +1,13 @@
+item(id: :local_in_flexible_record_parameter, title: "A `local` mark in a parameter's record pattern with `...` is refused", severity: :low) {
+  tag(name: :residual).
+  body(text: """
+    A parameter's record pattern that lists every field carries the marks written on its
+    fields, one per component in label order. With `...` the fields not listed are unknown
+    when the pattern is typed, so its marks cannot be laid out by component, and typing
+    types it as any other pattern: a `local` written on one of its fields is refused as a
+    mark that stands on no position (`fun f {key : local bytes, ...} = ...`). The design
+    allows a mark on a record component. Fix when a program needs it: keep the marks of a
+    pending record type per label and lay them out when the record type is settled; the
+    workaround is a record type written on the whole parameter.
+    """).
+}

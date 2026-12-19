@@ -179,7 +179,9 @@ type group_member = {
   source : source_function;
   member_var : Value_var.t;
   param_tys : Types.t list;
+  param_marks : Types.marks list;
   result_ty : Types.t;
+  result_marks : Types.marks;
   member_ty : Types.t;
 }
 
@@ -199,8 +201,7 @@ let within span = function
    types, and refuses a mismatch with the problem [mismatch fixed_by]
    gives: a construct whose diagnostic says more than which types differ
    passes its own. *)
-let unify_or cx span role ~expected ~found ~mismatch =
-  match within span (Types.unify cx.types ~expected ~found) with
+let refuse_failed span role ~expected ~found ~mismatch = function
   | Types.Unified -> ()
   | Mismatch { fixed_by } -> fail span (mismatch fixed_by)
   | Cyclic -> fail span (Cyclic { role; expected; found })
@@ -208,6 +209,10 @@ let unify_or cx span role ~expected ~found ~mismatch =
       fail span (Not_admitted { use; ty; equality })
   | No_common_type { first; second } ->
       fail span (No_common_type { first; second })
+
+let unify_or cx span role ~expected ~found ~mismatch =
+  refuse_failed span role ~expected ~found ~mismatch
+    (within span (Types.unify cx.types ~at:span ~expected ~found))
 
 let unify cx span role ~expected ~found =
   unify_or cx span role ~expected ~found ~mismatch:(fun fixed_by ->
@@ -220,10 +225,32 @@ let instantiate cx span (scheme : Types.scheme) =
 
 let fresh cx = Types.fresh cx.types
 
-let rec curried params result =
+(* The function type of [params], each a type with its marks, to
+   [result], a type with its marks; the function each parameter but the
+   last gives has open marks as a result. *)
+let rec curried cx params result =
   match params with
-  | [] -> result
-  | param :: rest -> Types.arrow ~domain:param ~range:(curried rest result)
+  | [] -> Internal_error.unlocated "a function of no parameters"
+  | [ param ] -> Types.marked_arrow ~domain:param ~range:result
+  | param :: rest ->
+      Types.marked_arrow ~domain:param
+        ~range:(curried cx rest result, Types.open_marks cx.types)
+
+(* A function type inference builds, its marks open. *)
+let open_arrow cx ~domain ~range =
+  Types.marked_arrow
+    ~domain:(domain, Types.open_marks cx.types)
+    ~range:(range, Types.open_marks cx.types)
+
+(* Two descriptions of one parameter or result, each a type with its
+   marks: a rule's or clause's pattern and its function's parameter, an
+   annotation and what it annotates. *)
+let unify_position cx span role ~expected ~found =
+  refuse_failed span role ~expected:(fst expected) ~found:(fst found)
+    ~mismatch:(fun fixed_by ->
+      Type_error.Mismatch
+        { role; expected = fst expected; found = fst found; fixed_by })
+    (within span (Types.unify_position cx.types ~at:span ~expected ~found))
 
 let function_parts span t =
   match Types.view t with
@@ -298,10 +325,13 @@ let type_variable span tyvars name =
 
 (* The type a type expression stands for.  The recursion follows the
    syntax tree, whose depth Parse bounds; applying a definition is a
-   bounded walk of its body. *)
+   bounded walk of its body.  A [local] mark is refused here: only the
+   parameter and result of a function type, and their components, carry
+   marks ([position]). *)
 let rec elaborate cx env tyvars (ty : Ast.ty) =
   let span = ty.span in
   match ty.desc with
+  | Ty_local _ -> fail span Local_not_at_position
   | Ty_var name -> type_variable span tyvars name
   | Ty_con { args; con } ->
       let definition = lookup_type span env con in
@@ -319,8 +349,31 @@ let rec elaborate cx env tyvars (ty : Ast.ty) =
              (label, elaborate cx env tyvars value))
            fields)
   | Ty_arrow { domain; range } ->
-      let domain = elaborate cx env tyvars domain in
-      Types.arrow ~domain ~range:(elaborate cx env tyvars range)
+      let domain = position cx env tyvars domain in
+      Types.marked_arrow ~domain ~range:(position cx env tyvars range)
+
+(* A parameter or result type with its marks: [local] on the whole, or
+   on components of a tuple or record, each written mark determined. *)
+and position cx env tyvars (ty : Ast.ty) =
+  match ty.desc with
+  | Ty_local marked ->
+      (fst (position cx env tyvars marked), Types.written_marks Local)
+  | Ty_tuple tys ->
+      let parts = List.map (position cx env tyvars) tys in
+      (Types.tuple (List.map fst parts), Types.component_marks (List.map snd parts))
+  | Ty_record fields ->
+      check_distinct_labels fields;
+      let labeled =
+        List.map
+          (fun ({ label; value } : Ast.ty Ast.field) ->
+            (label, position cx env tyvars value))
+          fields
+      in
+      ( Types.record (List.map (fun (label, (ty, _)) -> (label, ty)) labeled),
+        Types.record_marks
+          (List.map (fun (label, (_, marks)) -> (label, marks)) labeled) )
+  | Ty_var _ | Ty_con _ | Ty_arrow _ ->
+      (elaborate cx env tyvars ty, Types.unmarked)
 
 (* An annotation: what it annotates has its type. *)
 let annotate cx env span ty found =
@@ -622,6 +675,15 @@ let applied_constructor span env long_name =
       (con, scheme)
   | Some (Value _ | Primitive _) | None -> fail span Not_a_constructor
 
+(* The fields of a record pattern, each typed by [field], in source
+   order. *)
+let record_fields ~field fields =
+  check_distinct_labels fields;
+  List.map
+    (fun ({ label; value } : Ast.pat Ast.field) ->
+      { Typed_tree.label; value = field value })
+    fields
+
 let rec infer_pat cx env scope (pat : Ast.pat) : pending_pat =
   let span = pat.span in
   match pat.desc with
@@ -652,15 +714,57 @@ let rec infer_pat cx env scope (pat : Ast.pat) : pending_pat =
       pat
   | Pat_as { alias; pat } -> infer_pat_as cx env scope span alias pat
 
+(* A parameter's pattern, with the marks it writes on the parameter: on
+   the whole ([p : local ty]) or on the components of a tuple or record
+   pattern that lists every field.  Any other pattern writes none, and a
+   [local] inside it is refused as on any pattern. *)
+and infer_param cx env scope (pat : Ast.pat) =
+  let span = pat.span in
+  match pat.desc with
+  | Pat_constraint { pat = inner; ty } ->
+      let (inner : pending_pat), inner_marks = infer_param cx env scope inner in
+      let written, marks =
+        position cx env (In_annotation cx.type_variables) ty
+      in
+      unify_position cx inner.span Annotation ~expected:(written, marks)
+        ~found:(inner.ty, inner_marks);
+      (inner, marks)
+  | Pat_tuple pats ->
+      let typed = List.map (infer_param cx env scope) pats in
+      let pats = List.map fst typed in
+      ( pat_node
+          (Pat_tuple pats)
+          (Types.tuple (List.map (fun (p : pending_pat) -> p.ty) pats))
+          span,
+        Types.component_marks (List.map snd typed) )
+  | Pat_record { fields; flexible = false } ->
+      let typed = record_fields ~field:(infer_param cx env scope) fields in
+      let fields =
+        List.map
+          (fun ({ label; value = value, _ } : (_, pending_pat * _) Typed_tree.field) ->
+            { Typed_tree.label; value })
+          typed
+      in
+      ( record_pattern cx span ~flexible:false fields,
+        Types.record_marks
+          (List.map
+             (fun ({ label; value = _, marks } : (_, _ * Types.marks) Typed_tree.field) ->
+               (label, marks))
+             typed) )
+  | Pat_as { alias; pat = inner } ->
+      let (inner : pending_pat), marks = infer_param cx env scope inner in
+      let var = bind_variable cx env scope span alias inner.ty in
+      (pat_node (Pat_as { var; pat = inner }) inner.ty span, marks)
+  | Pat_wildcard | Pat_literal _ | Pat_name _ | Pat_con _ | Pat_op_con _
+  | Pat_cons _ | Pat_list _ | Pat_record { flexible = true; _ } ->
+      (infer_pat cx env scope pat, Types.open_marks cx.types)
+
 (* With [...], the record type has at least the fields listed. *)
 and infer_pat_record cx env scope span ~flexible fields =
-  check_distinct_labels fields;
-  let fields =
-    List.map
-      (fun ({ label; value } : Ast.pat Ast.field) ->
-        { Typed_tree.label; value = infer_pat cx env scope value })
-      fields
-  in
+  record_pattern cx span ~flexible
+    (record_fields ~field:(infer_pat cx env scope) fields)
+
+and record_pattern cx span ~flexible fields =
   let labeled =
     List.map
       (fun ({ label; value } : (Ast.label, pending_pat) Typed_tree.field) ->
@@ -1141,7 +1245,7 @@ and infer_selector cx span label =
       body = exp_node (Select { label; record }) field_ty span;
     }
   in
-  exp_node (Fn [ rule ]) (Types.arrow ~domain:record_ty ~range:field_ty) span
+  exp_node (Fn [ rule ]) (open_arrow cx ~domain:record_ty ~range:field_ty) span
 
 and infer_let cx env span decs body =
   let decs, bindings = infer_decs cx env decs in
@@ -1249,7 +1353,7 @@ and infer_apply cx span (func : pending_exp) (arg : pending_exp) =
   let domain = fresh cx in
   let range = fresh cx in
   unify cx func.span Applied_function
-    ~expected:(Types.arrow ~domain ~range)
+    ~expected:(open_arrow cx ~domain ~range)
     ~found:func.ty;
   unify cx arg.span Application_argument ~expected:domain ~found:arg.ty;
   exp_node (Apply { func; arg }) range span
@@ -1353,22 +1457,39 @@ and infer_at cx env span exp region =
 and infer_case cx env span subject rules =
   let subject = infer_exp cx env subject in
   let result = fresh cx in
-  let rules = infer_rules cx env ~param:subject.ty ~result rules in
+  let rules =
+    infer_rules cx env ~param:subject.ty ~result
+      ~pattern:(infer_pat cx env) rules
+  in
   exp_node (Case { subject; rules; written = Case_expression }) result span
 
+(* Each rule's pattern is a parameter, so the marks written on it are the
+   function type's. *)
 and infer_fn cx env span rules =
   let param = fresh cx in
   let result = fresh cx in
-  let rules = infer_rules cx env ~param ~result rules in
-  exp_node (Fn rules) (Types.arrow ~domain:param ~range:result) span
+  let param_marks = Types.open_marks cx.types in
+  let parameter scope pat =
+    let pat, marks = infer_param cx env scope pat in
+    unify_position cx pat.span Match_patterns ~expected:(param, param_marks)
+      ~found:(pat.ty, marks);
+    pat
+  in
+  let rules = infer_rules cx env ~param ~result ~pattern:parameter rules in
+  let fn_ty =
+    Types.marked_arrow ~domain:(param, param_marks)
+      ~range:(result, Types.open_marks cx.types)
+  in
+  exp_node (Fn rules) fn_ty span
 
 (* A match: every pattern has the type [param] and every body [result];
-   a guard sees the variables of its pattern, as the body does. *)
-and infer_rules cx env ~param ~result rules =
+   a guard sees the variables of its pattern, as the body does.  [pattern]
+   types a rule's pattern in its scope. *)
+and infer_rules cx env ~param ~result ~pattern rules =
   List.map
     (fun ({ pat; guard; body } : Ast.rule) ->
       let scope = new_scope () in
-      let pat = infer_pat cx env scope pat in
+      let pat = pattern scope pat in
       unify cx pat.span Match_patterns ~expected:param ~found:pat.ty;
       let body_env = Env.extend env (monomorphic_bindings scope) in
       let guard = Option.map (infer_guard cx body_env) guard in
@@ -1511,13 +1632,20 @@ and member_binding member scheme =
 and group_member cx env source =
   let param_tys = List.init source.arity (fun _ -> fresh cx) in
   let result_ty = fresh cx in
+  let param_marks =
+    List.map (fun _ -> Types.open_marks cx.types) param_tys
+  in
+  let result_marks = Types.open_marks cx.types in
   {
     source;
     member_var =
       new_binder cx env source.function_span source.function_name;
     param_tys;
+    param_marks;
     result_ty;
-    member_ty = curried param_tys result_ty;
+    result_marks;
+    member_ty =
+      curried cx (List.combine param_tys param_marks) (result_ty, result_marks);
   }
 
 and infer_function cx env member : pending_function_binding =
@@ -1536,12 +1664,13 @@ and infer_clause cx env member (clause : source_clause Ast.node) =
     Internal_error.at clause.span "a clause of the wrong arity";
   let params =
     List.map2
-      (fun param param_ty ->
-        let param = infer_pat cx env scope param in
-        unify cx param.span Clause_parameter ~expected:param_ty ~found:param.ty;
+      (fun param (param_ty, param_marks) ->
+        let param, marks = infer_param cx env scope param in
+        unify_position cx param.span Clause_parameter
+          ~expected:(param_ty, param_marks) ~found:(param.ty, marks);
         param)
       clause.desc.source_params
-      member.param_tys
+      (List.combine member.param_tys member.param_marks)
   in
   let body_env = Env.extend env (monomorphic_bindings scope) in
   let clause_guard =
@@ -1549,7 +1678,14 @@ and infer_clause cx env member (clause : source_clause Ast.node) =
   in
   let body = infer_exp cx body_env clause.desc.source_body in
   Option.iter
-    (fun result_ty -> annotate cx env body.span result_ty body.ty)
+    (fun result_ty ->
+      let written, marks =
+        position cx env (In_annotation cx.type_variables) result_ty
+      in
+      unify cx body.span Annotation ~expected:written ~found:body.ty;
+      unify_position cx body.span Clause_result
+        ~expected:(member.result_ty, member.result_marks)
+        ~found:(written, marks))
     clause.desc.source_result_ty;
   unify cx body.span Clause_result ~expected:member.result_ty ~found:body.ty;
   {
@@ -1629,7 +1765,10 @@ let close_top_dec cx span walk =
   cx.instances <- [];
   List.iter (fun d -> region_checked (Region_check.dec cx.regions d)) decided;
   List.iter (check_visible cx span) bindings;
-  Types.close_declaration cx.types;
+  (match within span (Types.close_declaration cx.types) with
+  | None -> ()
+  | Some { clash_span; position; expected_mark; found_mark } ->
+      fail clash_span (Marks_differ { position; expected_mark; found_mark }));
   (decided, bindings)
 
 (* A declaration sequence, each declaration walked by [item] in the

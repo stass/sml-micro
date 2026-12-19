@@ -25,6 +25,7 @@ let rec ty_occurrences (ty : Ast.ty) =
         (fun ({ label = _; value } : Ast.ty Ast.field) -> ty_occurrences value)
         fields
   | Ty_arrow { domain; range } -> ty_occurrences domain @ ty_occurrences range
+  | Ty_local marked -> ty_occurrences marked
 
 let rec pat_occurrences (pat : Ast.pat) =
   match pat.desc with

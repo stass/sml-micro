@@ -1,0 +1,16 @@
+item(id: :mark_verdict_order_dependent, title: "A mark settled at a data position decides a later comparison", severity: :medium) {
+  body(text: """
+    Marks are not generalized, so every use of a `let`-bound function within a top-level
+    declaration shares its mark variables, and the first unification solves them. A use at a
+    position of data therefore fixes the mark a later use at a borrowing position is compared
+    with: `let val id = fn x => x in ((id : string -> string), (id : local int -> int)) end`
+    is accepted and the same pair swapped is refused at the `string` use. No local value is
+    accepted where it must not be, since marks that differ survive only at positions whose
+    type is data, but the verdict depends on the order of subexpressions, where design 5
+    gives a declaration one verdict and a mark on data no effect. Also conservative: a clash
+    at a variable that the declaration's close then makes `unit` is reported. Fix: record the
+    equations between marks with their position types and solve them when the declaration
+    closes, after dropping those at positions that do not borrow, so the order of
+    unification does not matter. From the review of the `local` mark in typing.
+    """).
+}

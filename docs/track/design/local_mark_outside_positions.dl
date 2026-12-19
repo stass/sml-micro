@@ -1,0 +1,27 @@
+item(id: :local_mark_outside_positions, title: "Where may `local` be written other than on a function type's positions", severity: :medium) {
+  tag(name: :question).
+  tag(name: :design).
+  body(text: """
+    Design 5 gives a `local` mark a meaning only on the parameter and result positions of a
+    function type, and on a parameter of a function definition, with a mark on a tuple,
+    record, type parameter or abstract type applying to every leaf it expands to. It does
+    not say what `local` means, or whether it is allowed, anywhere else: on a value's
+    annotation (`val x : local bytes = ...`, `(e : local bytes)`), on a `case` or `val`
+    pattern, inside a type constructor's argument (`(local bytes) list`, which reads as a
+    list that may hold local elements, a datatype being one value with the union of its
+    fields' provenances), in a datatype's constructor argument (`A of local bytes`) or at
+    the top of an abbreviation's definition (`type frame = local bytes`).
+    Typing refuses `local` in all those places with one diagnostic ("`local` marks a
+    parameter or the result of a function type, or a tuple or record component of one, and
+    stands nowhere else"), which fails safely and keeps a written mark from being dropped
+    without effect.
+    (a) Keep the refusal and state it in design 4 and 5 with its reason (a mark there would
+    promise something no rule reads) and a negative test per place.
+    (b) Accept and ignore a mark on a value's annotation, as design 5 already ignores one on
+    a data type, and refuse it only inside a constructor argument and in declarations.
+    (c) Give `(local t) c` the meaning of `local (t c)`.
+    Recommended (a): a written mark that changes nothing misleads, and every place it can
+    mean something already accepts it. Adding the refusal to the design is a scope fork.
+    """).
+  asks(question: "May `local` written outside a function type's parameter or result positions (value annotations, non-parameter patterns, constructor arguments, datatype and abbreviation definitions) stay a compile error, stated in the design?").
+}

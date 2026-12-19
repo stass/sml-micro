@@ -190,6 +190,18 @@ type problem =
   | Val_star_rest_not_result of Types.t
       (** what a [val*] scopes over gives this type, which is no [result] *)
   | Region of region_problem
+  | Local_not_at_position
+      (** [local] written where it marks no parameter or result of a
+          function type, nor a component of one: on a type an expression,
+          a value's pattern or a declaration's definition has, or inside a
+          type constructor's argument *)
+  | Marks_differ of {
+      position : Types.t;
+      expected_mark : Types.mark;
+      found_mark : Types.mark;
+    }
+      (** two function types unified whose marks differ at a position of
+          type [position] that can hold a reference *)
   | Unsupported of unsupported
 
 type t = { span : Span.t; problem : problem }

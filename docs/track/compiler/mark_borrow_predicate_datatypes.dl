@@ -1,0 +1,15 @@
+item(id: :mark_borrow_predicate_datatypes, title: "Mark comparison counts every datatype with an argument as borrowing", severity: :medium) {
+  tag(name: :residual).
+  body(text: """
+    Typing compares two marks at a position only where its type can hold a reference
+    (Types.borrows, run when a top-level declaration closes). That predicate counts option,
+    result and every declared datatype with a constructor that takes an argument as
+    borrowing, because typing does not know which datatypes are flat: a flat datatype whose
+    fields are all data, such as `int option`, is data by the one predicate of design 5, so
+    `fn (x : int option) => 0` passed where `local int option -> int` is expected is refused
+    where the design accepts it. The over-approximation only refuses more. Fix: one borrowing
+    predicate, shared by typing and the locality check, that reads the flat or boxed decision
+    of design 6 from the datatype's declaration (constructor argument types and the slot
+    rule), so typing and the locality check agree on which types are data.
+    """).
+}

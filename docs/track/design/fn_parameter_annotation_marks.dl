@@ -1,0 +1,20 @@
+item(id: :fn_parameter_annotation_marks, title: "Does a type written on a `fn` parameter without `local` fix it as unmarked", severity: :medium) {
+  tag(name: :question).
+  tag(name: :design).
+  body(text: """
+    Design 5 rule 4 says a `fn` takes its marks from the type expected of it, and that a
+    written arrow with no `local` is unmarked. It does not say what a type written on a
+    parameter's pattern without `local` does. Typing reads it as written and unmarked, so
+    `app (fn (s : string) => 0)` is refused where `app : (local string -> int) -> int`,
+    while `app (fn s => 0)` is accepted; a program that annotates a lambda's parameter, as a
+    record parameter often needs, must repeat `local` there.
+    (a) Written unmarked, as built: every written type means what it says, the same rule as
+    for a written arrow.
+    (b) An annotation without `local` leaves the parameter's mark open, so the `fn` still
+    takes its marks from the expected type; `local` written stays determined.
+    Recommended (b): the annotation is there for the type, and (b) is what "a `fn` takes its
+    marks from the type expected of it" promises; it changes no verdict of a direct call,
+    which reads the summary.
+    """).
+  asks(question: "Should a type written on a `fn` or `fun` parameter without `local` leave the parameter's mark to the expected type, rather than fixing it as unmarked?").
+}

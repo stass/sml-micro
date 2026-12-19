@@ -53,6 +53,21 @@
    ([hold_pending]).  [settle_pending] refuses one still pending when the
    top-level declaration closes.
 
+   Marks.  A function type carries [marks] for its parameter and for its
+   result, beside their types and never inside them, so a value's own
+   type has none and only a function type can differ from another by its
+   marks.  The marks of a position are one mark for all of it, one per
+   component of a tuple or record position, or an undetermined mark
+   variable; a mark over an aggregate stands for each of its components,
+   so two marks are compared component by component ([unify_marks]) and
+   [local (bytes * bytes)] equals [local bytes * local bytes].  Unifying
+   two function types unifies their marks after their types; an
+   undetermined mark takes the other side's, and two different marks are
+   noted as a clash at the type of their position.  [close_declaration]
+   reports the first clash whose position can hold a reference
+   ([borrows]) and makes every mark still undetermined unmarked, so a
+   mark is generalized never and determined by nothing later.
+
    Naming what fixed a type.  A variable whose uses include an [=], or a
    pending record variable, once bound to a type that is no variable, keeps
    that [=] or selection on its link ([fixed_by]), and [compress] keeps it on
@@ -112,10 +127,22 @@ type selection = { selector : selector; selection_span : Span.t }
 
 type fixer = Use of use | Selection of selection
 
+type mark = Local | Plain
+
+(* [Components]: one entry per component of a tuple or record position,
+   in label order.  [Undetermined]: a mark variable, solved at most once,
+   to another position's marks. *)
+type marks =
+  | Uniform of mark
+  | Components of marks list
+  | Undetermined of mark_variable
+
+and mark_variable = { mutable solution : marks option }
+
 type t =
   | Var of variable
   | Con of { tycon : tycon; args : t list }
-  | Arrow of { domain : t; range : t }
+  | Arrow of { domain : t; range : t; domain_marks : marks; range_marks : marks }
   | Product of t list
   | Fields of field list
 
@@ -153,6 +180,15 @@ type scheme = { quantified : variable list; body : t }
 
 type generalization = variable list
 
+(* Two different marks met at a position of type [position], in the
+   unification at [clash_span]. *)
+type mark_clash = {
+  clash_span : Span.t;
+  position : t;
+  expected_mark : mark;
+  found_mark : mark;
+}
+
 type cx = {
   mutable level : int;
   mutable steps_left : int;
@@ -160,6 +196,13 @@ type cx = {
   mutable made : variable list;
       (* every variable made since the top-level declaration began, newest
          first *)
+  mutable made_marks : mark_variable list;
+      (* every mark variable made since the top-level declaration began *)
+  mutable clashes : mark_clash list;
+      (* the clashes noted since the top-level declaration began, newest
+         first *)
+  mutable unifying_at : Span.t option;
+      (* the span of the unification under way, once one has begun *)
 }
 
 type bound = Too_deep | Too_much_work
@@ -300,7 +343,17 @@ let constructed tycon args =
     Internal_error.unlocated "type constructor applied to the wrong arity";
   Con { tycon; args }
 
-let arrow ~domain ~range = Arrow { domain; range }
+let unmarked = Uniform Plain
+
+let written_marks mark = Uniform mark
+
+let component_marks parts = Components parts
+
+let marked_arrow ~domain:(domain, domain_marks) ~range:(range, range_marks) =
+  Arrow { domain; range; domain_marks; range_marks }
+
+let arrow ~domain ~range =
+  marked_arrow ~domain:(domain, unmarked) ~range:(range, unmarked)
 
 let tuple components =
   if List.compare_length_with components 1 = 0 then
@@ -333,6 +386,12 @@ let tuple_shaped fields =
     (fun field position -> String.equal field.label (Int.to_string position))
     fields
     (List.init (List.length fields) (fun index -> index + 1))
+
+(* In the label order [record] gives the fields. *)
+let record_marks labeled =
+  Components
+    (List.map snd
+       (List.sort (fun (a, _) (b, _) -> compare_labels a b) labeled))
 
 let record labeled =
   let fields =
@@ -402,14 +461,27 @@ let view t =
   match resolve t with
   | Var variable -> Variable variable
   | Con { tycon; args } -> Constructed { tycon; args }
-  | Arrow { domain; range } -> Function { domain; range }
+  | Arrow { domain; range; _ } -> Function { domain; range }
   | Product components -> Tuple components
   | Fields fields -> Record fields
 
 (* Inference state *)
 
 let start () =
-  { level = 0; steps_left = max_steps; next_stamp = 0; made = [] }
+  {
+    level = 0;
+    steps_left = max_steps;
+    next_stamp = 0;
+    made = [];
+    made_marks = [];
+    clashes = [];
+    unifying_at = None;
+  }
+
+let open_marks cx =
+  let variable = { solution = None } in
+  cx.made_marks <- variable :: cx.made_marks;
+  Undetermined variable
 
 let new_variable state = { state }
 
@@ -701,6 +773,78 @@ let pending_fields variable =
   | Pending_record { fields; _ } -> fields
   | Unbound _ | Rigid _ | Link _ | Generic -> []
 
+(* The marks [marks] stand for: an undetermined variable's solution,
+   followed to its end, and each variable passed points at that end, so
+   a chain is walked once. *)
+let rec solved_marks marks =
+  match marks with
+  | Undetermined ({ solution = Some solution } as variable) ->
+      let solved = solved_marks solution in
+      variable.solution <- Some solved;
+      solved
+  | Undetermined { solution = None } | Uniform _ | Components _ -> marks
+
+(* The types of the components of an aggregate position, in the order
+   of its [Components] marks. *)
+let component_types position =
+  match resolve position with
+  | Product parts -> parts
+  | Fields fields -> List.map (fun field -> field.field_ty) fields
+  | Var _ | Con _ | Arrow _ ->
+      Internal_error.unlocated "marks of components at a type that has none"
+
+(* Whether [marks] mark some component [local]. *)
+let rec has_local marks =
+  match solved_marks marks with
+  | Uniform Local -> true
+  | Uniform Plain | Undetermined _ -> false
+  | Components parts -> List.exists has_local parts
+
+(* Notes a clash for [close_declaration], at the span of the unification
+   under way. *)
+let note_clash cx position expected_mark found_mark =
+  match cx.unifying_at with
+  | Some clash_span ->
+      cx.clashes <-
+        { clash_span; position; expected_mark; found_mark } :: cx.clashes
+  | None -> Internal_error.unlocated "a mark clash outside a unification"
+
+(* The marks of one position, whose type is [position] (already unified):
+   an undetermined side takes the other's marks, one mark over an
+   aggregate meets each component's, and two different marks are a clash
+   noted for [close_declaration], which alone can tell whether the
+   position holds a reference. *)
+let rec unify_marks cx depth position expected found =
+  visit cx depth;
+  match (solved_marks expected, solved_marks found) with
+  | Undetermined e, Undetermined f when e == f -> ()
+  | Undetermined variable, solved | solved, Undetermined variable ->
+      variable.solution <- Some solved
+  | Uniform e, Uniform f -> (
+      match (e, f) with
+      | Local, Local | Plain, Plain -> ()
+      | Local, Plain | Plain, Local -> note_clash cx position e f)
+  | (Uniform _ as uniform), Components parts ->
+      unify_components cx depth position
+        (List.map (fun _ -> uniform) parts)
+        parts
+  | Components parts, (Uniform _ as uniform) ->
+      unify_components cx depth position parts
+        (List.map (fun _ -> uniform) parts)
+  | Components e, Components f -> unify_components cx depth position e f
+
+and unify_components cx depth position expected found =
+  let rec each expected found types =
+    match (expected, found, types) with
+    | e :: expected, f :: found, part_ty :: types ->
+        unify_marks cx (depth + 1) part_ty e f;
+        each expected found types
+    | [], [], [] -> ()
+    | _, _, _ ->
+        Internal_error.unlocated "marks of another shape than their type"
+  in
+  each expected found (component_types position)
+
 (* The occurs check, with the level adjustment of the model above; the
    fields of a pending record type are part of it. *)
 let rec occurs_adjust cx depth ~variable ~level t =
@@ -719,7 +863,7 @@ let rec occurs_adjust cx depth ~variable ~level t =
         (fun field ->
           occurs_adjust cx (depth + 1) ~variable ~level field.field_ty)
         fields
-  | Arrow { domain; range } ->
+  | Arrow { domain; range; _ } ->
       occurs_adjust cx (depth + 1) ~variable ~level domain;
       occurs_adjust cx (depth + 1) ~variable ~level range
 
@@ -944,7 +1088,9 @@ and unify_resolved cx depth expected found =
       unify_parts cx depth e.args f.args
   | Arrow e, Arrow f ->
       unify_at cx depth e.domain f.domain;
-      unify_at cx depth e.range f.range
+      unify_at cx depth e.range f.range;
+      unify_marks cx depth e.domain e.domain_marks f.domain_marks;
+      unify_marks cx depth e.range e.range_marks f.range_marks
   | Product e, Product f -> unify_parts cx depth e f
   | Fields e, Fields f -> unify_fields cx depth e f
   | Con _, (Arrow _ | Product _ | Fields _)
@@ -968,8 +1114,9 @@ and unify_fields cx depth expected found =
     expected
     found
 
-let unify cx ~expected ~found =
-  match unify_at cx 0 expected found with
+(* The answer of a unification [walk]. *)
+let unification walk =
+  match walk () with
   | () -> Within Unified
   | exception Stopped Clash -> Within (Mismatch { fixed_by = None })
   | exception Stopped (Fixed_clash fixer) ->
@@ -980,6 +1127,18 @@ let unify cx ~expected ~found =
   | exception Stopped (Disjoint { first; second }) ->
       Within (No_common_type { first; second })
   | exception Stopped (Bound bound) -> Beyond bound
+
+let unify cx ~at ~expected ~found =
+  cx.unifying_at <- Some at;
+  unification (fun () -> unify_at cx 0 expected found)
+
+(* The types first, so that the marks meet a position of one shape. *)
+let unify_position cx ~at ~expected:(expected, expected_marks)
+    ~found:(found, found_marks) =
+  cx.unifying_at <- Some at;
+  unification (fun () ->
+      unify_at cx 0 expected found;
+      unify_marks cx 0 expected expected_marks found_marks)
 
 (* Generalization *)
 
@@ -1000,7 +1159,7 @@ let rec iter_variables cx depth on_variable t =
       List.iter
         (fun field -> iter_variables cx (depth + 1) on_variable field.field_ty)
         fields
-  | Arrow { domain; range } ->
+  | Arrow { domain; range; _ } ->
       iter_variables cx (depth + 1) on_variable domain;
       iter_variables cx (depth + 1) on_variable range
 
@@ -1080,11 +1239,11 @@ let rec copy cx depth fresh_of t =
       let copies = List.map (copy cx (depth + 1) fresh_of) args in
       if List.equal ( == ) copies args then resolved
       else Con { tycon; args = copies }
-  | Arrow { domain; range } ->
+  | Arrow ({ domain; range; _ } as arrow) ->
       let domain_copy = copy cx (depth + 1) fresh_of domain in
       let range_copy = copy cx (depth + 1) fresh_of range in
       if domain_copy == domain && range_copy == range then resolved
-      else Arrow { domain = domain_copy; range = range_copy }
+      else Arrow { arrow with domain = domain_copy; range = range_copy }
   | Product components ->
       let copies = List.map (copy cx (depth + 1) fresh_of) components in
       if List.equal ( == ) copies components then resolved
@@ -1220,9 +1379,40 @@ let close_variable variable =
       variable.state <- Link { target; fixed_by = None }
   | Link { fixed_by = None; _ } | Generic -> ()
 
+(* Whether a value of [t] can hold a reference.  A variable stands for
+   any type, so it can; so can every datatype that is no enumeration,
+   [region] included, which is more than a datatype whose arguments are
+   all data needs. *)
+let rec borrows cx depth t =
+  visit cx depth;
+  match resolve t with
+  | Var _ | Arrow _ -> true
+  | Con { tycon = Builtin (Integer _ | Float _ | Bool | Char); _ } -> false
+  | Con { tycon = Builtin (String | List | Ref | Array | Vector); _ } -> true
+  | Con { tycon = Builtin (Option | Result); _ } -> true
+  | Con { tycon = Datatype datatype; _ } -> not datatype.enum
+  | Product parts -> List.exists (borrows cx (depth + 1)) parts
+  | Fields fields ->
+      List.exists (fun field -> borrows cx (depth + 1) field.field_ty) fields
+
+let first_clash cx =
+  List.find_opt
+    (fun clash -> borrows cx 0 clash.position)
+    (List.rev cx.clashes)
+
 let close_declaration cx =
-  List.iter close_variable cx.made;
-  cx.made <- []
+  bounded (fun () ->
+      let clash = first_clash cx in
+      List.iter
+        (fun variable ->
+          if Option.is_none variable.solution then
+            variable.solution <- Some unmarked)
+        cx.made_marks;
+      cx.made_marks <- [];
+      cx.clashes <- [];
+      List.iter close_variable cx.made;
+      cx.made <- [];
+      clash)
 
 (* Printing *)
 
@@ -1307,10 +1497,10 @@ let rec print printer depth precedence t =
   printer.nodes_left <- printer.nodes_left - 1;
   if depth > max_printed_depth || printer.nodes_left < 0 then
     Buffer.add_string printer.buffer "..."
-  else print_view printer depth precedence (view t)
+  else print_resolved printer depth precedence (resolve t)
 
-and print_view printer depth precedence = function
-  | Variable variable -> (
+and print_resolved printer depth precedence = function
+  | Var variable -> (
       (* A pending record type reads as the fields known so far. *)
       match variable.state with
       | Pending_record { fields; _ } ->
@@ -1319,20 +1509,59 @@ and print_view printer depth precedence = function
           Buffer.add_string printer.buffer
             (if List.is_empty fields then "...}" else ", ...}")
       | Unbound _ | Rigid _ | Link _ | Generic -> print_variable printer variable)
-  | Constructed { tycon; args } -> print_constructed printer depth tycon args
-  | Tuple [] -> Buffer.add_string printer.buffer "unit"
-  | Tuple components ->
+  | Con { tycon; args } -> print_constructed printer depth tycon args
+  | Product [] -> Buffer.add_string printer.buffer "unit"
+  | Product components ->
       parenthesized printer (precedence > tuple_precedence) (fun () ->
           print_separated printer depth " * " components)
-  | Function { domain; range } ->
+  | Arrow { domain; range; domain_marks; range_marks } ->
       parenthesized printer (precedence > arrow_precedence) (fun () ->
-          print printer (depth + 1) tuple_precedence domain;
+          print_position printer (depth + 1) tuple_precedence domain_marks
+            domain;
           Buffer.add_string printer.buffer " -> ";
-          print printer (depth + 1) arrow_precedence range)
-  | Record fields ->
+          print_position printer (depth + 1) arrow_precedence range_marks range)
+  | Fields fields ->
       Buffer.add_char printer.buffer '{';
       print_fields printer depth ~first:true fields;
       Buffer.add_char printer.buffer '}'
+
+(* A parameter or result with its marks: [local] before a marked type,
+   which binds as a type constructor does, and a tuple or record whose
+   components differ in their marks written component by component.
+   Marks with no [local] in them are not written. *)
+and print_position printer depth precedence marks t =
+  if not (has_local marks) then print printer depth precedence t
+  else
+    match (solved_marks marks, resolve t) with
+    | Uniform Local, _ ->
+        Buffer.add_string printer.buffer "local ";
+        print printer depth constructed_precedence t
+    | Components parts, Product components ->
+        parenthesized printer (precedence > tuple_precedence) (fun () ->
+            print_marked_components printer depth parts components)
+    | Components parts, Fields fields ->
+        Buffer.add_char printer.buffer '{';
+        print_marked_fields printer depth parts fields;
+        Buffer.add_char printer.buffer '}'
+    | Components _, (Var _ | Con _ | Arrow _) ->
+        Internal_error.unlocated "marks of components at a type that has none"
+    | (Uniform Plain | Undetermined _), _ -> print printer depth precedence t
+
+and print_marked_components printer depth parts components =
+  List.iteri
+    (fun index (part, component) ->
+      if index > 0 then Buffer.add_string printer.buffer " * ";
+      print_position printer (depth + 1) constructed_precedence part component)
+    (List.combine parts components)
+
+and print_marked_fields printer depth parts fields =
+  List.iteri
+    (fun index (part, field) ->
+      if index > 0 then Buffer.add_string printer.buffer ", ";
+      add_name printer field.label;
+      Buffer.add_string printer.buffer " : ";
+      print_position printer (depth + 1) arrow_precedence part field.field_ty)
+    (List.combine parts fields)
 
 (* Fields up to the node budget, then one [...] for the rest. *)
 and print_fields printer depth ~first = function
@@ -1404,3 +1633,10 @@ let describe_named named types =
     types
 
 let describe types = describe_named [] types
+
+let describe_marked mark t =
+  let printer =
+    { buffer = Buffer.create 64; names = []; nodes_left = max_printed_nodes }
+  in
+  print_position printer 0 arrow_precedence (Uniform mark) t;
+  Buffer.contents printer.buffer

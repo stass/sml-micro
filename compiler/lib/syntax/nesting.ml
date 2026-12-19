@@ -30,6 +30,7 @@ let rec ty cx depth (t : Ast.ty) =
   | Ty_arrow { domain; range } ->
       inner domain;
       inner range
+  | Ty_local marked -> inner marked
 
 let rec pat cx depth (p : Ast.pat) =
   enter cx depth p;

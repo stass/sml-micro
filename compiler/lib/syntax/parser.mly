@@ -250,9 +250,15 @@ ty:
       { node $loc (Ast.Ty_arrow { domain; range }) }
 
 tuple_ty:
-  | t = app_ty { t }
-  | t = app_ty STAR ts = separated_nonempty_list(STAR, app_ty)
+  | t = marked_ty { t }
+  | t = marked_ty STAR ts = separated_nonempty_list(STAR, marked_ty)
       { node $loc (Ast.Ty_tuple (t :: ts)) }
+
+(* [local] binds as a type constructor does: [local int array] marks
+   [int array], and [local bytes * int] marks [bytes] alone. *)
+marked_ty:
+  | t = app_ty { t }
+  | LOCAL t = marked_ty { node $loc (Ast.Ty_local t) }
 
 app_ty:
   | t = atomic_ty { t }

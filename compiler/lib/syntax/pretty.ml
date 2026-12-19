@@ -61,7 +61,7 @@ let ty_level (t : Ast.ty) =
   match t.desc with
   | Ty_var _ | Ty_record _ | Ty_con { args = []; con = _ } -> Atomic
   | Ty_con { args = _ :: _; con = _ } -> Applied
-  | Ty_tuple _ -> Infixed
+  | Ty_tuple _ | Ty_local _ -> Infixed
   | Ty_arrow _ -> Any
 
 let rec ty_at limit t = at limit (ty_level t) (ty t)
@@ -80,6 +80,7 @@ and ty (t : Ast.ty) =
       record fields (fun label value -> label ^ " : " ^ ty_at Any value)
   | Ty_arrow { domain; range } ->
       ty_at Infixed domain ^ " -> " ^ ty_at Any range
+  | Ty_local marked -> "local " ^ ty_at Applied marked
 
 (* Patterns *)
 

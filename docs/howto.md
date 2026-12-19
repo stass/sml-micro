@@ -336,6 +336,23 @@ each test's comment names its seed).
   `differential_region_ended_verdict`); limit not enforced (no resource limits in eval);
   tests: test_eval suites `regions`, `regions at build time`;
   test_typing suite `regions`, test_cli `region limit names`,
+  `local` marks: `Ast.Ty_local` (parser `marked_ty`, binds as a type
+  constructor); `Types.Arrow` carries `domain_marks`/`range_marks`
+  (`Types.marks`, abstract: uniform, per component in label order, or
+  an open mark variable) beside the types, so only function types have
+  marks; `Types.unify` (and `unify_position`: a parameter pattern or
+  annotation vs its function's position) unifies them after the types +
+  notes a clash;
+  `Types.close_declaration` refuses the first clash whose position
+  `borrows` (type variable counts; every non-enum datatype too, tracker
+  `mark_borrow_predicate_datatypes`) + makes open marks unmarked (never
+  generalized). Infer: written marks only via `position` (arrow sides,
+  `fun` result annotation) + `infer_param` (`fn`/`fun` parameter
+  patterns); `elaborate` refuses `local` elsewhere
+  (`Local_not_at_position`); arrows inference builds use `open_arrow`,
+  written/built-in ones `Types.arrow` (unmarked): an unmarked arrow
+  where open marks belong refuses marked callees; tests: test_typing
+  suite `marks`,
   `Alcotest` writes `_build/` in the cwd: run from a scratch dir,
   `Typed_tree` (type-only: every node `{desc; ty; span}`; `program` =
   every top-level dec in build-time evaluation order, Basis first; a

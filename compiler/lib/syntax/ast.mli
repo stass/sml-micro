@@ -53,6 +53,7 @@ and ty_desc =
   | Ty_tuple of ty list  (** two or more *)
   | Ty_record of ty field list
   | Ty_arrow of { domain : ty; range : ty }
+  | Ty_local of ty  (** [local ty]: a [local] mark on [ty] *)
 
 type pat = pat_desc node
 
