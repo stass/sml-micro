@@ -1,12 +1,14 @@
 # frozen_string_literal: true
 
 # Tests of spec/codec, the message codec's wire table, canonical form and
-# descriptor representation rules (design section 12).
+# descriptor representation rules.
 #
 #   ruby -I tools/strata/lib spec/codec/test_codec.rb
 #
 # Every case asserts its complete list of findings. A forbidden sample is an
-# accepted case with one edit, refused by exactly the rule it breaks.
+# accepted case with a few edits, refused by the rule it breaks; where the
+# edit also leaves an alternative with no action or two, or a table that
+# no form describes (schema_wire_differs), that is listed.
 
 require "minitest/autorun"
 require "strata"
@@ -18,10 +20,19 @@ class TestCodec < Minitest::Test
 
   # The bindings that name what a finding is about, per constraint.
   KEYS = {
-    alternative_slots_differ: %i[e c], alternative_unwritten: %i[e c], table_too_wide: [], slot_kind_differs: %i[e c k], shape_differs: %i[e c],
+    form_too_large: %i[f], children_count_differs: %i[x], child_gap: %i[p], leaf_type_unknown: %i[x],
+    vector_as_leaf: %i[x], constructor_misplaced: %i[x], name_differs: %i[x], label_differs: %i[p],
+    labels_unordered: %i[p],
+    entry_type_unknown: %i[e], datatype_entry_differs: %i[e], run_unreached: %i[r], entry_gap: %i[r],
+    datatype_without_constructor: %i[e], one_constructor_entry: %i[e], alternative_out_of_range: %i[e c],
+    alternative_missing: %i[e], constructor_unknown: %i[e c], end_mark_differs: %i[r], root_run_reused: %i[r], empty_run: %i[r],
+    table_too_wide: [],
+    alternative_slots_differ: %i[e c], alternative_unwritten: %i[e c], slot_kind_differs: %i[e c k],
+    shape_differs: %i[e c],
+    null_constructor_differs: %i[e c], singleton_differs: %i[e c], nullable_ctors_differ: %i[e],
+    nullable_payload_nullable: %i[e c], schema_wire_differs: %i[d],
     end_action_differs: %i[r], figure_differs: %i[d], too_many_slots: %i[d],
-    slot_out_of_frame: %i[i], table_malformed: [], form_malformed: %i[x],
-    form_too_large: %i[f], destination_bound_differs: [], reply_send_exceeds_call: []
+    destination_bound_differs: [], reply_send_exceeds_call: [], slot_out_of_frame: %i[i]
   }.freeze
 
   def case_text(name) = File.read(File.join(DIR, "cases", "#{name}.dl"))
@@ -85,7 +96,8 @@ class TestCodec < Minitest::Test
     assert_equal %i[i16 i32 i64 i8], extensions.select { _2 == :sign }.keys.sort
   end
 
-  # Tag widths, from forms of datatypes of 2, 256, 257 and 4,000 constructors.
+  # Tag widths at their edges, from forms of datatypes of 1, 2, 256 and 257
+  # constructors.
   def datatype_form(id, ctors)
     lines = ["form(id: :#{id}, version: 1, name: \"t.#{id}\", root: :#{id})."]
     lines << "node(id: :#{id}, kind: :datatype, name: \"t.#{id}\")."
@@ -97,8 +109,8 @@ class TestCodec < Minitest::Test
   end
 
   def test_tag_widths
-    text = { d2: 2, d256: 256, d257: 257, d4000: 4000 }.map { datatype_form(_1, _2) }.join("\n")
-    assert_equal [[:d2, 1], [:d256, 1], [:d257, 2], [:d4000, 2]], rows(database(text: text), :tag)
+    text = { d1: 1, d2: 2, d256: 256, d257: 257 }.map { datatype_form(_1, _2) }.join("\n")
+    assert_equal [[:d1, 0], [:d2, 1], [:d256, 1], [:d257, 2]], rows(database(text: text), :tag)
   end
 
   # ------------------------------------------------------------ canonical form
@@ -140,32 +152,83 @@ class TestCodec < Minitest::Test
     assert_findings [%i[form_too_large deep]], database(text: deep_form(33))
   end
 
-  def test_form_malformed
+  def test_children_count_differs
     one = "form(id: :one, version: 1, name: \"t\", root: :t).\nnode(id: :t, kind: :tuple, name: \"\").\n" \
           "node(id: :t0, kind: :leaf, name: \"u8\").\nchild(parent: :t, ord: 0, node: :t0, label: \"\")."
-    assert_findings [%i[form_malformed t]], database(text: one)
-    assert_findings [%i[form_malformed tu]], derived("forms", ['name: "u32"', 'name: "u24"'])
-    # A vector written as a leaf, which would make a u8 vector and a u16
-    # vector one form.
-    assert_findings [%i[form_malformed ra_vec]],
+    assert_findings [%i[children_count_differs t]], database(text: one)
+    # A vector with two elements.
+    assert_findings [%i[children_count_differs fo_vec]],
+                    derived("forms", added: "node(id: :fo_to2, kind: :leaf, name: \"u8\").\n" \
+                                            "child(parent: :fo_vec, ord: 1, node: :fo_to2, label: \"\").")
+  end
+
+  def test_child_gap
+    assert_findings [%i[child_gap fo]], derived("forms", ["child(parent: :fo, ord: 1,", "child(parent: :fo, ord: 2,"])
+  end
+
+  def test_leaf_type_unknown
+    assert_findings [%i[leaf_type_unknown tu]], derived("forms", ['name: "u32"', 'name: "u24"'])
+    assert_findings [%i[leaf_type_unknown tu]], derived("forms", ['name: "u32"', 'name: "u 32"'])
+  end
+
+  # A vector written as a leaf, which would make a u8 vector and a u16
+  # vector one form.
+  def test_vector_as_leaf
+    assert_findings [%i[vector_as_leaf ra_vec]],
                     derived("forms", ['node(id: :ra_vec, kind: :vector, name: "")', 'node(id: :ra_vec, kind: :leaf, name: "vector")'],
                             ['child(parent: :ra_vec, ord: 0, node: :ra_u16, label: "").', ""],
                             ['node(id: :ra_u16, kind: :leaf, name: "u16").', ""])
-    # Two fields of one record with one label.
-    assert_findings [%i[form_malformed fo]], derived("forms", ['label: "to")', 'label: "n")'])
-    # A constructor outside a datatype.
-    assert_findings [%i[form_malformed fo_n]],
-                    derived("forms", ['node(id: :fo_n, kind: :leaf, name: "u8")', 'node(id: :fo_n, kind: :constructor, name: "N")'])
   end
 
-  # ------------------------------------------------------------ descriptors: H1
+  def test_constructor_misplaced
+    # A constructor in a record.
+    assert_findings [%i[constructor_misplaced fo_n]],
+                    derived("forms", ['node(id: :fo_n, kind: :leaf, name: "u8")', 'node(id: :fo_n, kind: :constructor, name: "N")'])
+    # A datatype holding a leaf.
+    assert_findings [%i[constructor_misplaced ra_missing]],
+                    derived("forms", ['node(id: :ra_missing, kind: :constructor, name: "Missing")',
+                                      'node(id: :ra_missing, kind: :leaf, name: "u8")'])
+  end
+
+  def test_name_differs
+    assert_findings [%i[name_differs fo]], derived("forms", ['node(id: :fo, kind: :record, name: "")', 'node(id: :fo, kind: :record, name: "r")'])
+    assert_findings [%i[name_differs ra_missing]], derived("forms", ['name: "Missing")', 'name: "")'])
+  end
+
+  def test_label_differs
+    assert_findings [%i[label_differs fo]], derived("forms", ['label: "n")', 'label: "")'])
+    assert_findings [%i[label_differs ra_vec]], derived("forms", ['child(parent: :ra_vec, ord: 0, node: :ra_u16, label: "")',
+                                                                  'child(parent: :ra_vec, ord: 0, node: :ra_u16, label: "x")'])
+  end
+
+  # Fields out of label order, and two fields of one label.
+  def test_labels_unordered
+    assert_findings [%i[labels_unordered fo]], derived("forms", ['label: "n")', 'label: "zz")'])
+    assert_findings [%i[labels_unordered fo]], derived("forms", ['label: "to")', 'label: "n")'])
+  end
+
+  # ------------------------------------------------------------ descriptors: ownership
 
   def test_nested
     db = database("nested")
     assert_findings [], db
     assert_equal [
       [:b_u16, :p, 2], [:b_u8, :p, 1], [:i_u8, :p, 2], [:inner, :p, 1], [:j_u8a, :p, 2],
-      [:j_u8b, :p, 3], [:msg, :nested, 0], [:outer, :p, 0], [:p_u8, :p, 4]
+      [:j_u8b, :p, 3], [:msg, :nested_root, 0], [:outer, :p, 0], [:p_u8, :p, 4]
+    ], rows(db, :destination)
+  end
+
+  # A box holding a flat alternative, another box and a trailing scalar:
+  # every constructor of inner and q writes its whole layout, so the u8 is
+  # P's word 4 under each of the four choices, and Q1's run is written into
+  # Q1's own object.
+  def test_boxes
+    db = database("boxes")
+    assert_findings [], db
+    assert_equal [[:inner, 0, "ssz"], [:inner, 1, "sss"], [:msg, 0, "r"], [:q, 0, "n"], [:q, 1, "r"]], rows(db, :writes)
+    assert_equal [
+      [:i_u8, :p, 1], [:inner, :p, 0], [:j_u8a, :p, 1], [:j_u8b, :p, 2], [:msg, :boxes_root, 0], [:p_u8, :p, 4],
+      [:q, :p, 3], [:q1_u16, :q1, 0], [:q1_u32a, :q1, 1], [:q1_u32b, :q1, 2], [:q1_u32c, :q1, 3]
     ], rows(db, :destination)
   end
 
@@ -174,6 +237,9 @@ class TestCodec < Minitest::Test
                     derived("nested", ["end_mark(run: :a, leaves: :inline)", "end_mark(run: :a, leaves: :object)"])
     assert_findings [%i[end_action_differs p]],
                     derived("nested", ["end_mark(run: :p, leaves: :object)", "end_mark(run: :p, leaves: :inline)"])
+    # The end of the inner box that stays in it.
+    assert_findings [%i[end_action_differs q1]],
+                    derived("boxes", ["end_mark(run: :q1, leaves: :object)", "end_mark(run: :q1, leaves: :inline)"])
   end
 
   def test_h1_broken
@@ -212,10 +278,20 @@ class TestCodec < Minitest::Test
                     database("mode", program: broken("broken_c1.dl"))
   end
 
+  # A nullary constructor of a nullable entry that is not its null
+  # alternative has no action.
+  def test_alternative_unwritten
+    assert_findings [[:alternative_unwritten, :option_field, 0]],
+                    derived("mode", ["null_alternative(entry: :option_field, ctor: 0).", ""])
+  end
+
   def test_slot_kind_differs
     assert_findings [[:slot_kind_differs, :option_field, 1, 1]],
                     derived("mode", ["entry(id: :some_vector, run: :some_run, ord: 0, type: :vector)",
-                                     "entry(id: :some_vector, run: :some_run, ord: 0, type: :u32)"])
+                                     "entry(id: :some_vector, run: :some_run, ord: 0, type: :u32)"],
+                            [%q(node(id: :f_vec, kind: :vector, name: "")), %q(node(id: :f_vec, kind: :leaf, name: "u32"))],
+                            ["child(parent: :f_vec, ord: 0, node: :f_vec_u32, label: \"\").", ""],
+                            [%q(node(id: :f_vec_u32, kind: :leaf, name: "u32").), ""])
   end
 
   def test_shape_differs
@@ -229,42 +305,6 @@ class TestCodec < Minitest::Test
                                      "descriptor(id: :mode, root: :mode_root, slots: 3)"])
   end
 
-  def test_table_malformed
-    assert_findings [[:table_malformed]], derived("nested", ["end_mark(run: :i, leaves: :inline).", ""])
-    assert_findings [[:table_malformed]],
-                    derived("nested", ["alternative(entry: :inner, ctor: 1, unused: 0).", ""])
-    assert_findings [[:table_malformed]],
-                    derived("nested", ["entry(id: :p_u8, run: :p, ord: 1, type: :u8)",
-                                       "entry(id: :p_u8, run: :p, ord: 1, type: :u24)"])
-  end
-
-  # A boxed one-constructor entry whose run is its own descriptor's root:
-  # a walk that opens objects forever and reads no byte. The root run then
-  # has two owners, which `owner`'s key refuses as well, and the runs left
-  # unreached give their alternatives no action.
-  def test_root_run_as_alternative
-    assert_findings [[:table_malformed], [:duplicate, :owner, { run: :nested_root }],
-                     [:alternative_unwritten, :inner, 0], [:alternative_unwritten, :inner, 1],
-                     [:alternative_unwritten, :outer, 0], [:alternative_unwritten, :outer, 1]],
-                    derived("nested", ["run_of(entry: :msg, ctor: 0, run: :p)", "run_of(entry: :msg, ctor: 0, run: :nested_root)"],
-                            ["end_mark(run: :p, leaves: :object)", "end_mark(run: :nested_root, leaves: :object)"],
-                            ["box(entry: :msg, ctor: 0, shape: :p_shape)", "box(entry: :msg, ctor: 0, shape: :root_shape)"],
-                            added: 'shape(id: :root_shape, payload: "r").')
-  end
-
-  # Every alternative has exactly one action: a nullary constructor of a
-  # nullable entry marked as a singleton has none.
-  def test_alternative_unwritten
-    assert_findings [[:alternative_unwritten, :option_field, 0], [:table_malformed]],
-                    derived("mode", added: "singleton(entry: :option_field, ctor: 0).")
-  end
-
-  def test_zero_constructors
-    assert_findings [[:table_malformed]],
-                    derived("mode", ["datatype_entry(entry: :state, repr: :scalar, ctors: 2", "datatype_entry(entry: :state, repr: :scalar, ctors: 0"],
-                            ["alternative(entry: :state, ctor: 0, unused: 0).\nalternative(entry: :state, ctor: 1, unused: 0).", ""])
-  end
-
   # A layout longer than the table bound, whose positions past it no check
   # would read. Idle, whose unused slots exceed the bound, has no action.
   def test_table_too_wide
@@ -274,6 +314,218 @@ class TestCodec < Minitest::Test
                             ["alternative(entry: :mode_field, ctor: 0, unused: 3)", "alternative(entry: :mode_field, ctor: 0, unused: 129)"],
                             ["alternative(entry: :mode_field, ctor: 1, unused: 0)", "alternative(entry: :mode_field, ctor: 1, unused: 126)"],
                             ['payload: "sssssr"', "payload: \"ssss#{'r' * 126}sr\""])
+  end
+
+  # ------------------------------------------------------------ descriptors: table structure
+
+  def test_entry_type_unknown
+    assert_findings [%i[entry_type_unknown p_u8], %i[schema_wire_differs nested]],
+                    derived("nested", ["entry(id: :p_u8, run: :p, ord: 1, type: :u8)", "entry(id: :p_u8, run: :p, ord: 1, type: :u24)"])
+  end
+
+  def test_datatype_entry_differs
+    assert_findings [%i[datatype_entry_differs p_u8], %i[schema_wire_differs nested]],
+                    derived("nested", ["entry(id: :p_u8, run: :p, ord: 1, type: :u8)", "entry(id: :p_u8, run: :p, ord: 1, type: :datatype)"])
+    assert_findings [%i[datatype_entry_differs p_u8]],
+                    derived("nested", added: 'datatype_entry(entry: :p_u8, repr: :scalar, ctors: 2, layout: "s").' \
+                                             "\nalternative(entry: :p_u8, ctor: 0, unused: 0).\nalternative(entry: :p_u8, ctor: 1, unused: 0).")
+  end
+
+  def test_run_unreached
+    assert_findings [%i[run_unreached nowhere]], derived("nested", added: "entry(id: :stray, run: :nowhere, ord: 0, type: :u8).")
+  end
+
+  def test_entry_gap
+    assert_findings [%i[entry_gap p], %i[schema_wire_differs nested]], derived("nested", ["entry(id: :p_u8, run: :p, ord: 1,", "entry(id: :p_u8, run: :p, ord: 2,"])
+  end
+
+  def test_datatype_without_constructor
+    assert_findings [%i[datatype_without_constructor state], %i[schema_wire_differs mode]],
+                    derived("mode", ["datatype_entry(entry: :state, repr: :scalar, ctors: 2", "datatype_entry(entry: :state, repr: :scalar, ctors: 0"],
+                            ["alternative(entry: :state, ctor: 0, unused: 0).\nalternative(entry: :state, ctor: 1, unused: 0).", ""])
+  end
+
+  # A scalar datatype of one constructor, which has no tag on the wire.
+  def test_one_constructor_entry
+    assert_findings [%i[one_constructor_entry state], %i[schema_wire_differs mode]],
+                    derived("mode", ["datatype_entry(entry: :state, repr: :scalar, ctors: 2", "datatype_entry(entry: :state, repr: :scalar, ctors: 1"],
+                            ["alternative(entry: :state, ctor: 1, unused: 0).", ""])
+  end
+
+  def test_alternative_out_of_range
+    assert_findings [[:alternative_out_of_range, :state, 2], %i[schema_wire_differs mode]],
+                    derived("mode", ["alternative(entry: :state, ctor: 1,", "alternative(entry: :state, ctor: 2,"])
+    assert_findings [[:alternative_out_of_range, :state, -1], %i[schema_wire_differs mode]],
+                    derived("mode", ["alternative(entry: :state, ctor: 1,", "alternative(entry: :state, ctor: -1,"])
+  end
+
+  def test_alternative_missing
+    assert_findings [%i[alternative_missing state], %i[schema_wire_differs mode]], derived("mode", ["alternative(entry: :state, ctor: 1, unused: 0).", ""])
+  end
+
+  def test_constructor_unknown
+    assert_findings [[:constructor_unknown, :lex, 5]], derived("nulls", added: "singleton(entry: :lex, ctor: 5).")
+  end
+
+  def test_end_mark_differs
+    assert_findings [%i[end_mark_differs i]], derived("nested", ["end_mark(run: :i, leaves: :inline).", ""])
+    assert_findings [%i[end_mark_differs nested_root]], derived("nested", added: "end_mark(run: :nested_root, leaves: :object).")
+  end
+
+  # A boxed one-constructor entry whose run is its own descriptor's root:
+  # a walk that opens objects forever and reads no byte. P's run and the
+  # runs below it are left unreached, so their alternatives have no action.
+  def test_root_run_reused
+    assert_findings [%i[root_run_reused nested_root], %i[run_unreached p], %i[run_unreached a], %i[run_unreached b],
+                     %i[run_unreached i], %i[run_unreached j], [:alternative_unwritten, :inner, 0],
+                     [:alternative_unwritten, :inner, 1], [:alternative_unwritten, :outer, 0],
+                     [:alternative_unwritten, :outer, 1], %i[schema_wire_differs nested]],
+                    derived("nested", ["run_of(entry: :msg, ctor: 0, run: :p)", "run_of(entry: :msg, ctor: 0, run: :nested_root)"],
+                            ["end_mark(run: :p, leaves: :object)", "end_mark(run: :nested_root, leaves: :object)"],
+                            ["box(entry: :msg, ctor: 0, shape: :p_shape)", "box(entry: :msg, ctor: 0, shape: :root_shape)"],
+                            added: 'shape(id: :root_shape, payload: "r").')
+  end
+
+  # ------------------------------------------------------------ descriptors: null and singleton alternatives
+
+  # reply's null is constructor 1; lexeme's Eof is null and only Comma has a
+  # singleton; packet option is flat, a tag and a nullable reference.
+  def test_nulls
+    db = database("nulls")
+    assert_findings [], db
+    assert_equal [
+      [:lex, 0, "n"], [:lex, 1, "r"], [:lex, 2, "r"], [:opt, 0, "sz"], [:opt, 1, "sn"],
+      [:packet, 0, "n"], [:packet, 1, "r"], [:reply, 0, "r"], [:reply, 1, "n"]
+    ], rows(db, :writes)
+    assert_equal [[:lex, 0], [:packet, 0], [:reply, 1]], rows(db, :null_ctor)
+  end
+
+  # Constructor 0 named as reply's null: Data then has two actions and
+  # Missing none.
+  def test_null_not_first_nullary
+    assert_findings [[:null_constructor_differs, :reply, 0], [:alternative_unwritten, :reply, 0],
+                     [:alternative_unwritten, :reply, 1]],
+                    derived("nulls", ["null_alternative(entry: :reply, ctor: 1)", "null_alternative(entry: :reply, ctor: 0)"])
+  end
+
+  # Comma named both null and a singleton, Eof neither.
+  def test_null_and_singleton
+    assert_findings [[:null_constructor_differs, :lex, 1], [:alternative_unwritten, :lex, 0],
+                     [:alternative_unwritten, :lex, 1]],
+                    derived("nulls", ["null_alternative(entry: :lex, ctor: 0)", "null_alternative(entry: :lex, ctor: 1)"])
+  end
+
+  # A null alternative in a flat entry, which no reference represents.
+  def test_null_in_flat
+    assert_findings [[:null_constructor_differs, :opt, 0]], derived("nulls", added: "null_alternative(entry: :opt, ctor: 0).")
+  end
+
+  def test_singleton_differs
+    # Eof, the null constructor, given a singleton as well.
+    assert_findings [[:singleton_differs, :lex, 0], [:alternative_unwritten, :lex, 0]],
+                    derived("nulls", added: "singleton(entry: :lex, ctor: 0).")
+    # A singleton in a nullable entry.
+    assert_findings [[:singleton_differs, :option_field, 0]], derived("mode", added: "singleton(entry: :option_field, ctor: 0).")
+    # A singleton for a constructor with a payload, whose action is the
+    # reference the box's own action writes.
+    assert_findings [[:singleton_differs, :lex, 2]], derived("nulls", added: "singleton(entry: :lex, ctor: 2).")
+  end
+
+  # reply described with two payload constructors: both decode to one
+  # reference.
+  def test_nullable_ctors_differ
+    assert_findings [%i[nullable_ctors_differ reply]],
+                    derived("nulls", ["alternative(entry: :reply, ctor: 1, unused: 0).\nnull_alternative(entry: :reply, ctor: 1).",
+                                      "alternative(entry: :reply, ctor: 1, unused: 0).\nrun_of(entry: :reply, ctor: 1, run: :more).\n" \
+                                      "end_mark(run: :more, leaves: :inline).\nentry(id: :more_vector, run: :more, ord: 0, type: :vector)."],
+                            added: "node(id: :rp_more_vec, kind: :vector, name: \"\").\nnode(id: :rp_more_u32, kind: :leaf, name: \"u32\").\n" \
+                                   "child(parent: :rp_missing, ord: 0, node: :rp_more_vec, label: \"\").\n" \
+                                   "child(parent: :rp_more_vec, ord: 0, node: :rp_more_u32, label: \"\").")
+  end
+
+  # packet option described as a nullable reference to packet, whose own
+  # null is Empty: NONE and SOME Empty would decode alike.
+  def test_nullable_payload_nullable
+    assert_findings [[:nullable_payload_nullable, :opt, 1]],
+                    derived("nulls", ['datatype_entry(entry: :opt, repr: :flat, ctors: 2, layout: "sn")',
+                                      'datatype_entry(entry: :opt, repr: :nullable, ctors: 2, layout: "n")'],
+                            ["alternative(entry: :opt, ctor: 0, unused: 1).",
+                             "alternative(entry: :opt, ctor: 0, unused: 0).\nnull_alternative(entry: :opt, ctor: 0)."],
+                            ["descriptor(id: :lexes, root: :lexes_root, slots: 3)", "descriptor(id: :lexes, root: :lexes_root, slots: 2)"])
+  end
+
+  def test_nullable_payload_broken
+    assert_findings [[:nullable_payload_nullable, :reply, 0], [:alternative_unwritten, :reply, 0]],
+                    database("nulls", program: broken("broken_null.dl"))
+  end
+
+  # ------------------------------------------------------------ descriptors: agreement with the form
+
+  # datatype w = W of v, datatype v = V of u8: a chain of one-constructor
+  # wrappers around a u8 is the u8's entry alone.
+  WRAPPERS = <<~DL
+    descriptor(id: :w, root: :w_root, slots: 1).
+    entry(id: :w_u8, run: :w_root, ord: 0, type: :u8).
+    describes(descriptor: :w, form: :w_form).
+    form(id: :w_form, version: 1, name: "t.w", root: :w).
+    node(id: :w, kind: :datatype, name: "t.w").
+    node(id: :w_w, kind: :constructor, name: "W").
+    node(id: :v, kind: :datatype, name: "t.v").
+    node(id: :v_v, kind: :constructor, name: "V").
+    node(id: :v_u8, kind: :leaf, name: "u8").
+    child(parent: :w, ord: 0, node: :w_w, label: "").
+    child(parent: :w_w, ord: 0, node: :v, label: "").
+    child(parent: :v, ord: 0, node: :v_v, label: "").
+    child(parent: :v_v, ord: 0, node: :v_u8, label: "").
+  DL
+
+  def test_schema_wrappers
+    assert_findings [], database(text: WRAPPERS)
+    assert_findings [%i[schema_wire_differs w]], database(text: WRAPPERS.sub("type: :u8)", "type: :u16)"))
+  end
+
+  # A descriptor with no canonical form, whose table nothing compares.
+  def test_schema_missing
+    assert_findings [%i[schema_wire_differs nested]],
+                    derived("nested", ["describes(descriptor: :nested, form: :nested_form).", ""])
+  end
+
+  # A u32 where the form sends a u16, inside the inner box.
+  def test_schema_leaf_differs
+    assert_findings [%i[schema_wire_differs boxes]],
+                    derived("boxes", ["entry(id: :q1_u16, run: :q1, ord: 0, type: :u16)", "entry(id: :q1_u16, run: :q1, ord: 0, type: :u32)"])
+  end
+
+  # A form of four lexeme constructors against a table of three.
+  def test_schema_ctors_differ
+    assert_findings [%i[schema_wire_differs lexes]],
+                    derived("nulls", added: "node(id: :lx_colon, kind: :constructor, name: \"Colon\").\n" \
+                                            "child(parent: :lx_lex, ord: 3, node: :lx_colon, label: \"\").")
+  end
+
+  # Missing given a payload in the form while its alternative has no run.
+  def test_schema_payload_differs
+    assert_findings [%i[schema_wire_differs reply]],
+                    derived("nulls", added: "node(id: :rp_m_u32, kind: :leaf, name: \"u32\").\n" \
+                                            "child(parent: :rp_missing, ord: 0, node: :rp_m_u32, label: \"\").")
+  end
+
+  # datatype reply = Data of unit | Missing, all nullary in its
+  # representation: Data given an empty run, which a nullable entry would
+  # decode as the zero word, null, like Missing.
+  def test_empty_run
+    assert_findings [%i[empty_run data]],
+                    derived("nulls", ["entry(id: :data_vector, run: :data, ord: 0, type: :vector).", ""],
+                            ["alternative(entry: :reply, ctor: 0, unused: 0)", "alternative(entry: :reply, ctor: 0, unused: 1)"],
+                            ['node(id: :rp_vec, kind: :vector, name: "")', 'node(id: :rp_vec, kind: :leaf, name: "unit")'],
+                            ['child(parent: :rp_vec, ord: 0, node: :rp_u32, label: "").', ""],
+                            ['node(id: :rp_u32, kind: :leaf, name: "u32").', ""])
+  end
+
+  # Two constructors naming one shape, which states one tag.
+  def test_shape_shared
+    assert_findings [[:duplicate, :box, { shape: :word_shape }]],
+                    derived("nulls", ["box(entry: :packet, ctor: 1, shape: :pair_shape)", "box(entry: :packet, ctor: 1, shape: :word_shape)"])
   end
 
   # ------------------------------------------------------------ slots and destinations
@@ -289,12 +541,20 @@ class TestCodec < Minitest::Test
                     derived("nine", ["slots: 9)", "slots: 10)"],
                             ["entry(id: :f8, run: :nine_root, ord: 8, type: :u32).",
                              "entry(id: :f8, run: :nine_root, ord: 8, type: :u32).\n" \
-                             "entry(id: :f9, run: :nine_root, ord: 9, type: :u32)."])
+                             "entry(id: :f9, run: :nine_root, ord: 9, type: :u32)."],
+                            added: "node(id: :g9, kind: :leaf, name: \"u32\").\nchild(parent: :g, ord: 9, node: :g9, label: \"j\").")
   end
 
   def test_receive
     assert_findings [%i[slot_out_of_frame nine_by_244], %i[slot_out_of_frame none_by_255],
                      %i[slot_out_of_frame one_last]], database("nine", "receive")
+  end
+
+  # A receive at a negative slot, whose span would end inside the frame.
+  def test_receive_negative_slot
+    assert_findings [%i[slot_out_of_frame nine_by_244], %i[slot_out_of_frame none_by_255],
+                     %i[slot_out_of_frame one_at_252], %i[slot_out_of_frame one_last]],
+                    derived("receive", ["descriptor: :one, at: 252,", "descriptor: :one, at: -1,"], extra: ["nine"])
   end
 
   # The written-down bounds are checked against what they derive from.

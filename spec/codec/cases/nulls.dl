@@ -1,0 +1,109 @@
+# Null and singleton alternatives.
+#
+#   datatype reply  = Data of u32 vector | Missing  nullable, Missing null
+#   datatype lexeme = Eof | Comma | Word of bytes * u32
+#                                                    boxed, Eof null, Comma a
+#                                                    singleton
+#   datatype packet = Empty | Pair of bytes * u32   boxed, Empty null
+#   message types   reply; lexeme * packet option   one slot; three slots
+#
+# The null constructor of reply is constructor 1: null is the first nullary
+# constructor, not constructor 0. packet option is flat, a tag and a
+# reference: packet's reference may be null, so the option has no word
+# left for NONE.
+
+descriptor(id: :reply, root: :reply_root, slots: 1).
+
+entry(id: :reply, run: :reply_root, ord: 0, type: :datatype).
+datatype_entry(entry: :reply, repr: :nullable, ctors: 2, layout: "n").
+alternative(entry: :reply, ctor: 0, unused: 0).
+run_of(entry: :reply, ctor: 0, run: :data).
+end_mark(run: :data, leaves: :inline).
+entry(id: :data_vector, run: :data, ord: 0, type: :vector).
+alternative(entry: :reply, ctor: 1, unused: 0).
+null_alternative(entry: :reply, ctor: 1).
+
+descriptor(id: :lexes, root: :lexes_root, slots: 3).
+
+entry(id: :lex, run: :lexes_root, ord: 0, type: :datatype).
+entry(id: :opt, run: :lexes_root, ord: 1, type: :datatype).
+
+datatype_entry(entry: :lex, repr: :boxed, ctors: 3, layout: "n").
+alternative(entry: :lex, ctor: 0, unused: 0).
+null_alternative(entry: :lex, ctor: 0).
+alternative(entry: :lex, ctor: 1, unused: 0).
+singleton(entry: :lex, ctor: 1).
+alternative(entry: :lex, ctor: 2, unused: 0).
+run_of(entry: :lex, ctor: 2, run: :word).
+end_mark(run: :word, leaves: :object).
+box(entry: :lex, ctor: 2, shape: :word_shape).
+shape(id: :word_shape, payload: "rsss").
+entry(id: :word_bytes, run: :word, ord: 0, type: :bytes).
+entry(id: :word_u32, run: :word, ord: 1, type: :u32).
+
+datatype_entry(entry: :opt, repr: :flat, ctors: 2, layout: "sn").
+alternative(entry: :opt, ctor: 0, unused: 1).
+alternative(entry: :opt, ctor: 1, unused: 0).
+run_of(entry: :opt, ctor: 1, run: :some_packet).
+end_mark(run: :some_packet, leaves: :inline).
+entry(id: :packet, run: :some_packet, ord: 0, type: :datatype).
+
+datatype_entry(entry: :packet, repr: :boxed, ctors: 2, layout: "n").
+alternative(entry: :packet, ctor: 0, unused: 0).
+null_alternative(entry: :packet, ctor: 0).
+alternative(entry: :packet, ctor: 1, unused: 0).
+run_of(entry: :packet, ctor: 1, run: :pair).
+end_mark(run: :pair, leaves: :object).
+box(entry: :packet, ctor: 1, shape: :pair_shape).
+shape(id: :pair_shape, payload: "rsss").
+entry(id: :pair_bytes, run: :pair, ord: 0, type: :bytes).
+entry(id: :pair_u32, run: :pair, ord: 1, type: :u32).
+
+# The canonical forms the two tables describe.
+describes(descriptor: :reply, form: :reply_form).
+form(id: :reply_form, version: 1, name: "t.reply", root: :rp).
+node(id: :rp, kind: :datatype, name: "t.reply").
+node(id: :rp_data, kind: :constructor, name: "Data").
+node(id: :rp_vec, kind: :vector, name: "").
+node(id: :rp_u32, kind: :leaf, name: "u32").
+node(id: :rp_missing, kind: :constructor, name: "Missing").
+child(parent: :rp, ord: 0, node: :rp_data, label: "").
+child(parent: :rp, ord: 1, node: :rp_missing, label: "").
+child(parent: :rp_data, ord: 0, node: :rp_vec, label: "").
+child(parent: :rp_vec, ord: 0, node: :rp_u32, label: "").
+
+describes(descriptor: :lexes, form: :lexes_form).
+form(id: :lexes_form, version: 1, name: "t.lexes", root: :lx).
+node(id: :lx, kind: :tuple, name: "").
+child(parent: :lx, ord: 0, node: :lx_lex, label: "").
+child(parent: :lx, ord: 1, node: :lx_opt, label: "").
+node(id: :lx_lex, kind: :datatype, name: "t.lexeme").
+node(id: :lx_eof, kind: :constructor, name: "Eof").
+node(id: :lx_comma, kind: :constructor, name: "Comma").
+node(id: :lx_word, kind: :constructor, name: "Word").
+node(id: :lx_word_t, kind: :tuple, name: "").
+node(id: :lx_word_bytes, kind: :leaf, name: "bytes").
+node(id: :lx_word_u32, kind: :leaf, name: "u32").
+child(parent: :lx_lex, ord: 0, node: :lx_eof, label: "").
+child(parent: :lx_lex, ord: 1, node: :lx_comma, label: "").
+child(parent: :lx_lex, ord: 2, node: :lx_word, label: "").
+child(parent: :lx_word, ord: 0, node: :lx_word_t, label: "").
+child(parent: :lx_word_t, ord: 0, node: :lx_word_bytes, label: "").
+child(parent: :lx_word_t, ord: 1, node: :lx_word_u32, label: "").
+node(id: :lx_opt, kind: :datatype, name: "basis.option").
+node(id: :lx_none, kind: :constructor, name: "NONE").
+node(id: :lx_some, kind: :constructor, name: "SOME").
+child(parent: :lx_opt, ord: 0, node: :lx_none, label: "").
+child(parent: :lx_opt, ord: 1, node: :lx_some, label: "").
+child(parent: :lx_some, ord: 0, node: :lx_packet, label: "").
+node(id: :lx_packet, kind: :datatype, name: "t.packet").
+node(id: :lx_empty, kind: :constructor, name: "Empty").
+node(id: :lx_pair, kind: :constructor, name: "Pair").
+node(id: :lx_pair_t, kind: :tuple, name: "").
+node(id: :lx_pair_bytes, kind: :leaf, name: "bytes").
+node(id: :lx_pair_u32, kind: :leaf, name: "u32").
+child(parent: :lx_packet, ord: 0, node: :lx_empty, label: "").
+child(parent: :lx_packet, ord: 1, node: :lx_pair, label: "").
+child(parent: :lx_pair, ord: 0, node: :lx_pair_t, label: "").
+child(parent: :lx_pair_t, ord: 0, node: :lx_pair_bytes, label: "").
+child(parent: :lx_pair_t, ord: 1, node: :lx_pair_u32, label: "").

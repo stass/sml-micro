@@ -1,0 +1,10 @@
+# A deliberately wrong addition to the codec rules, loaded only by the test.
+#
+# It is the reading that lets a nullable entry reuse a reference that may
+# itself be null: the payload of a nullable entry taken as nullable, as
+# inside a tag. The constraint nullable_payload_nullable must then fire on
+# the payload constructor Data of a nullable reply, and alternative_unwritten on the two actions
+# Data then has.
+
+payload(entry: e, ctor: c, slots: replace(s, "r", "n")) if
+  datatype_entry(entry: e, repr: :nullable), run_of(entry: e, ctor: c, run: x), run_slots(run: x, slots: s).

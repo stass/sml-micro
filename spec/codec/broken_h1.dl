@@ -1,9 +1,9 @@
-# A deliberately wrong addition to codec.dl, loaded only by the test.
+# A deliberately wrong addition to the codec rules, loaded only by the test.
 #
 # It is the reading round 3's H1 found ambiguous: an end mark leaves the
 # object whenever its run lies inside one, so the end of an inline
 # alternative inside a box would return to the box's parent. The constraint
 # end_action_differs must then fire on the end marks of I, J, A and B in
-# cases/nested.dl.
+# the nested case.
 
-leaves(run: r, leaves: :object) if run_of(run: r), owner(run: r, object: o), not descriptor(id: o).
+leaves(run: r, leaves: :object) if run_of(run: r), owner(run: r, object: o), not descriptor(root: o).

@@ -1,26 +1,21 @@
 # spec/codec: the message codec's wire table, the canonical form of a
 # message type, and the admission rules of a descriptor's representation.
 #
-# Normative for what design section 12 ("Sendable types", "One codec",
-# "Send is atomic", Interfaces: "Virtual machine") leaves to a specification:
-# the wire form of every leaf type, the tag widths, the canonical form and
-# its bound, the slots a descriptor's codec table writes along every choice
-# of constructors, which object owns every slot it writes and where that
-# ownership ends, and the bounds of a receive's destination. The figures of
-# a descriptor beyond its slots (w, objects, words, smallest encoding), the
-# entry grammar and its visit figures, vectors' element runs, the null and
-# singleton alternatives and the bytes of the form are not stated here yet
-# (README, "Not yet stated").
+# It states the wire form of every leaf type, the tag widths, the
+# canonical form and its bound, the slots a descriptor's codec table writes
+# along every choice of constructors, which constructor a decode writes as
+# null and which as an image singleton, which object owns every slot it
+# writes and where that ownership ends, and the bounds of a receive's
+# destination.
 #
-# A slot sequence is a string with one letter for each slot, as in
-# spec/layout:
+# A slot sequence is a string with one letter for each slot:
 #
 #   s   a scalar slot
 #   r   a reference slot the codec never writes null into
 #   n   a reference slot that may hold null
 #   z   a slot the codec fills with the all-zero word, which is both the
-#       scalar zero and null (design 6, step 4: "slots a constructor does
-#       not use are zero if scalar and null if reference")
+#       scalar zero and null: slots a constructor does not use are zero if
+#       scalar and null if reference
 #
 # A table states sequences with s, r and n only; z appears only in what an
 # alternative writes.
@@ -29,26 +24,25 @@
 
 relation bound(id: symbol, n: integer) lone per id.
 
-bound(id: :slot_bytes, n: 4).               # design 6, "Slots": frames hold 32-bit slots
-bound(id: :sendable_slots, n: 9).           # design 12, "Sendable types": at most nine slots (the owner's decision, design 20)
-bound(id: :origin_payload_words, n: 2).     # design 12, "Events are messages": the origin is a flat datatype of a tag and at most two words
-bound(id: :outcome_words, n: 1).            # design 12, Interfaces: the outcome that tells a delivery from a timeout
-bound(id: :receive_destination_slots, n: 13). # design 12, Interfaces: "up to thirteen slots in all"; checked by destination_bound_differs
-bound(id: :call_argument_words, n: 12).     # design 12, Interfaces: "the twelve argument words of a call"
-bound(id: :form_nodes, n: 4096).            # design 12, "Sendable types": the size of its canonical form; retired G6 note, "The schema"
-bound(id: :form_levels, n: 32).
-bound(id: :table_slots, n: 128).           # design 12, "Sendable types": the words a decode creates; no layout, shape payload or run holds more
+bound(id: :slot_bytes, n: 4).               # frames hold 32-bit slots
+bound(id: :sendable_slots, n: 9).           # the most slots a sendable type takes
+bound(id: :origin_payload_words, n: 2).     # the origin is a tag and at most two words
+bound(id: :outcome_words, n: 1).            # the word that tells a delivery from a timeout
+bound(id: :receive_destination_slots, n: 13). # checked by destination_bound_differs
+bound(id: :call_argument_words, n: 12).     # the argument words of a call
+bound(id: :form_nodes, n: 4096).            # the nodes of a canonical form
+bound(id: :form_levels, n: 32).             # the levels of a canonical form
+bound(id: :table_slots, n: 128).            # the words a decode creates; no layout, shape payload or run holds more
 
 # ---------------------------------------------------------------- wire table
 #
-# Design 12, "One codec": "A value's wire form follows from its type alone,
-# and one value has one encoding." Every multi-byte field is little-endian
-# and nothing is padded or aligned.
+# A value's wire form follows from its type alone, and one value has one
+# encoding. Every multi-byte field is little-endian and nothing is padded
+# or aligned.
 
 # How a decode widens a field's bytes to its slots: a signed integer by its
 # sign, an unsigned one by zero; a float is its bit pattern, never
-# canonicalized ("A float's wire form is its bit pattern ... the sign of a
-# zero and the payload of a NaN included").
+# canonicalized, so the sign of a zero and the payload of a NaN survive.
 relation extension(id: symbol).
 
 extension(id: :zero).
@@ -69,10 +63,9 @@ number(id: :i64, bits: 64, extension: :sign).
 number(id: :f32, bits: 32, extension: :pattern).
 number(id: :real, bits: 64, extension: :pattern).
 
-# The address leaves are numbers in a row (design 12, "Replies": an
-# address is "process slot and registration slot in one word, then a
-# 64-bit reply serial"; a pid is its process slot and generation; a
-# service its number in its app).
+# The address leaves are numbers in a row: a pid is its process slot and
+# generation, a service its number in its app, and a reply address the
+# process slot and registration slot in one word, then a 64-bit serial.
 relation part(of: symbol, ord: integer, number: number) lone per (of, ord).
 
 part(of: :pid, ord: 0, number: :u32).
@@ -81,11 +74,9 @@ part(of: :service, ord: 0, number: :u32).
 part(of: :reply_to, ord: 0, number: :u32).
 part(of: :reply_to, ord: 1, number: :u64).
 
-# The leaves that create an object on decode: a count, then the elements.
-# Design 12, "One codec": "A vector's length on the wire is a non-negative
-# int, as every count is (section 6)". The count of bytes is an int too
-# (README, Findings 1). Slots: a view is a reference and two scalars, a
-# vector one reference (design 6, "Slots").
+# The leaves that create an object on decode: a count, a non-negative int
+# as every count is, then the elements. Slots: a view is a reference and
+# two scalars, a vector one reference.
 relation counted(id: symbol, count: number, slots: string) lone per id.
 
 counted(id: :bytes, count: :i32, slots: "rss").
@@ -132,18 +123,16 @@ row(of: a, n: 0, bytes: 0, slots: "") if part(of: a, ord: 0).
 row(of: a, n: k + 1, bytes: c + b, slots: cat(p, s)) if
   row(of: a, n: k, bytes: c, slots: p), part(of: a, ord: k, number: t), number_slots(number: t, bytes: b, slots: s).
 
-# Design 12, "Sendable types": a pid, a service and a reply address stay
-# inside their app.
+# A pid, a service and a reply address stay inside their app.
 relation address(id: symbol).
 
 address(id: :pid).
 address(id: :service).
 address(id: :reply_to).
 
-# Tag widths (retired G6 note, "Wire encoding"): a datatype of one
-# constructor has no tag, one of 2 to 256 a one-byte tag, and one of more
-# the tag in two bytes. The form's bound of nodes keeps every sendable
-# datatype within the two widths.
+# Tag widths: a datatype of one constructor has no tag, one of 2 to 256 a
+# one-byte tag, and one of more the tag in two bytes. The form's bound of
+# nodes keeps every sendable datatype within the two widths.
 relation tag_width(bytes: integer).
 
 tag_width(bytes: 1).
@@ -158,15 +147,14 @@ tag_bytes(ctors: n, bytes: b) if
 
 # ---------------------------------------------------------------- canonical form
 #
-# Design 12, "One codec": a descriptor's canonical form describes the type
-# and nothing about any image; "a route whose two sides disagree on a float
-# type does not bind". The form is a tree in preorder: an integer or float
-# names its leaf type, f32 and real distinct from u32 and u64; a tuple its
-# components (at least two); a record its fields in label order (at least
-# one), each with its label; a datatype its qualified name and its
-# constructors (at least one) in declaration order, each with its name and
-# its payload if it has one; a vector its element. The node codes and the
-# bytes of the form are not stated yet (README, "Not yet stated").
+# A descriptor's canonical form describes the type and nothing about any
+# image; a route whose two sides disagree on a float type does not bind.
+# The form is a tree in preorder: an integer or float names its leaf type,
+# f32 and real distinct from u32 and u64; a tuple its components (at least
+# two); a record its fields in label order (at least one), each with its
+# label; a datatype its qualified name and its constructors (at least one)
+# in declaration order, each with its name and its payload if it has one;
+# a vector its element.
 
 relation node_kind(id: symbol, least: integer, most: integer) lone per id.
 
@@ -176,6 +164,13 @@ node_kind(id: :record, least: 1, most: b) if bound(id: :form_nodes, n: b).
 node_kind(id: :datatype, least: 1, most: b) if bound(id: :form_nodes, n: b).
 node_kind(id: :constructor, least: 0, most: 1).
 node_kind(id: :vector, least: 1, most: 1).
+
+# The kinds whose node carries a name.
+relation named(kind: node_kind).
+
+named(kind: :leaf).
+named(kind: :datatype).
+named(kind: :constructor).
 
 # A node of a form. A leaf node's name is its leaf type; a datatype's its
 # qualified name; a constructor's its name; others have the name "".
@@ -189,9 +184,9 @@ relation child(parent: node, ord: integer, node: node, label: string)
 # message type, and the root of its tree.
 relation form(id: symbol, version: integer, name: string, root: node) lone per id.
 
-# The nodes and levels of a form ("Its depth counts a node as one level
-# below the tuple, record or constructor that holds it, and a constructor
-# as one level below its datatype").
+# The nodes and levels of a form: a node is one level below the tuple,
+# record or constructor that holds it, and a constructor one level below
+# its datatype.
 relation level(form: form, node: node, n: integer).
 
 level(form: f, node: r, n: 1) if form(id: f, root: r).
@@ -249,9 +244,9 @@ relation holds_address(form: form).
 holds_address(form: f) if
   level(form: f, node: x), node(id: x, kind: :leaf, name: m), is_symbol(m) = 1, a = symbol(m), address(id: a).
 
-# Binding a route (design 12, "Routes between apps"): the sender's form
-# and the destination mailbox's form are compared byte for byte, and no
-# form that holds an address at any depth binds.
+# Binding a route: the sender's form and the destination mailbox's form
+# are compared byte for byte, and no form that holds an address at any
+# depth binds.
 relation route(id: symbol, sender: form, receiver: form) lone per id.
 relation binding(route: route, outcome: symbol) lone per route.
 
@@ -266,55 +261,70 @@ binding(route: r, outcome: :forms_differ) if
 binding(route: r, outcome: :binds) if
   route(id: r), not crosses_address(route: r), not forms_differ(route: r).
 
-# Design 12, "Sendable types": "A sendable type is also bounded ... in the
-# size of its canonical form". A form is refused at its node 4,097 or its
-# level 33.
+# ---------------------------------------------------------------- form rules
+#
+# Each rule names the failure it prevents.
+
+# A form is refused at its node 4,097 or its level 33. Prevents a verifier
+# stack that grows with the image.
 forbid form_too_large if
   form_size(form: f, nodes: n), bound(id: :form_nodes, n: b), n > b.
 forbid form_too_large if
   level(form: f, n: k), bound(id: :form_levels, n: b), k > b.
 
-# Retired G6 note, "What the verifier establishes", schema_form_malformed:
-# a node with fewer or more children than its kind allows, a leaf naming no
-# leaf type of a form (`vector` is a node kind of its own), children
-# numbered with a gap, a datatype holding anything but constructors or a
-# constructor outside a datatype, a name where the kind has none or none
-# where it has one, a record field without a label or with a label another
-# field of the record has, a label outside a record. Label order is not
-# checked yet (tracker message_codec_spec_rest).
-forbid form_malformed if
-  node(id: x, kind: k), node_kind(id: k, least: a, most: b),
-  n = count { child(parent: x) }, n < a.
-forbid form_malformed if
-  node(id: x, kind: k), node_kind(id: k, least: a, most: b),
-  n = count { child(parent: x) }, n > b.
-forbid form_malformed if node(id: x, kind: :leaf, name: m), is_symbol(m) = 0.
-forbid form_malformed if node(id: x, kind: :leaf, name: "vector").
-forbid form_malformed if child(parent: p, node: x), node(id: p, kind: :datatype), not node(id: x, kind: :constructor).
-forbid form_malformed if child(parent: p, node: x), node(id: x, kind: :constructor), not node(id: p, kind: :datatype).
-forbid form_malformed if node(id: x, kind: k, name: m), m != "", not named(kind: k).
-forbid form_malformed if node(id: x, kind: k, name: ""), named(kind: k).
-forbid form_malformed if child(parent: p, label: ""), node(id: p, kind: :record).
-forbid form_malformed if child(parent: p, label: l), l != "", not node(id: p, kind: :record).
-forbid form_malformed if child(parent: x, ord: j, label: l), l != "", child(parent: x, ord: k, label: l), j < k.
+# A node has as many children as its kind allows. Prevents a reader that
+# expects a payload, a component or an element that is not there.
+forbid children_count_differs if
+  node(id: x, kind: k), node_kind(id: k, least: a), n = count { child(parent: x) }, n < a.
+forbid children_count_differs if
+  node(id: x, kind: k), node_kind(id: k, most: b), n = count { child(parent: x) }, n > b.
 
-# The kinds whose node carries a name.
-relation named(kind: node_kind).
+# Children are numbered from zero without a gap. Prevents a reader that
+# stops at the gap and leaves the rest of the node unread.
+forbid child_gap if child(parent: p, ord: k), k > 0, j = k - 1, not child(parent: p, ord: j).
 
-named(kind: :leaf).
-named(kind: :datatype).
-named(kind: :constructor).
-forbid form_malformed if node(id: x, kind: :leaf, name: m), is_symbol(m) = 1, t = symbol(m), not leaf(id: t).
-forbid form_malformed if child(parent: p, ord: k), k > 0, j = k - 1, not child(parent: p, ord: j).
+# A leaf names a leaf type of the wire table. Prevents a form whose leaf no
+# codec can size.
+forbid leaf_type_unknown if node(id: x, kind: :leaf, name: m), is_symbol(m) = 0.
+forbid leaf_type_unknown if node(id: x, kind: :leaf, name: m), is_symbol(m) = 1, t = symbol(m), not leaf(id: t).
+
+# A vector is a node with its element, never a leaf. Prevents a u8 vector
+# and a u16 vector having one form.
+forbid vector_as_leaf if node(id: x, kind: :leaf, name: "vector").
+
+# A datatype holds constructors and only constructors, and a constructor
+# sits only in a datatype. Prevents a constructor's name read as a type or
+# a type read as a constructor.
+forbid constructor_misplaced if
+  child(parent: p, node: x), node(id: p, kind: :datatype), not node(id: x, kind: :constructor).
+forbid constructor_misplaced if
+  child(parent: p, node: x), node(id: x, kind: :constructor), not node(id: p, kind: :datatype).
+
+# A node has a name exactly when its kind carries one. Prevents two forms
+# that differ only in a name no reader looks at.
+forbid name_differs if node(id: x, kind: k, name: m), m != "", not named(kind: k).
+forbid name_differs if node(id: x, kind: k, name: ""), named(kind: k).
+
+# A child has a label exactly when its parent is a record. Prevents a
+# record field without a name and two forms that differ only in a label
+# no reader looks at.
+forbid label_differs if child(parent: p, label: ""), node(id: p, kind: :record).
+forbid label_differs if child(parent: p, label: l), l != "", not node(id: p, kind: :record).
+
+# A record's fields are in label order, each label after the one before it
+# in byte order. Prevents one record type having two forms, and two fields
+# of one label.
+forbid labels_unordered if
+  node(id: p, kind: :record), child(parent: p, ord: k, label: m), k > 0, j = k - 1,
+  child(parent: p, ord: j, label: l), l >= m.
 
 # ---------------------------------------------------------------- descriptors
 #
-# Design 12, "One codec": each message type has a descriptor, "its
-# canonical form, its codec table and its figures". This part states the
-# table's representation of slots and the slot figure. The verifier checks
-# a representation and does not derive one (design 12, Alternatives), so
-# every rule below compares what the table states with what the codec
-# writes along each choice of constructors.
+# Each message type has a descriptor: its canonical form, its codec table
+# and its figures. This part states the table's representation of slots
+# and the slot figure. The verifier checks a representation and does not
+# derive one, so every rule below compares what the table states with what
+# the codec writes along each choice of constructors.
 #
 # The table is runs of entries. The root run is the message; a datatype
 # entry has one alternative for each constructor, and an alternative with a
@@ -323,13 +333,13 @@ forbid form_malformed if child(parent: p, ord: k), k > 0, j = k - 1, not child(p
 
 relation representation(id: symbol).
 
-representation(id: :scalar).     # design 6, step 5: the value is the constructor
-representation(id: :flat).       # design 6, steps 3 and 4: a tag slot, then the payload slots
-representation(id: :nullable).   # design 6, step 5: one reference, null for the nullary constructor
-representation(id: :boxed).      # design 6, step 6: one reference to an object of the constructor's shape
+representation(id: :scalar).     # the value is the constructor
+representation(id: :flat).       # a tag slot, then the payload slots
+representation(id: :nullable).   # one reference, null for the nullary constructor
+representation(id: :boxed).      # one reference to an object of the constructor's shape
 
 # Where an end mark sends the codec's cursor: on in the same object, or
-# back behind the reference of the object its run filled (H1).
+# back behind the reference of the object its run filled.
 relation leaving(id: symbol).
 
 leaving(id: :inline).
@@ -344,10 +354,9 @@ relation entry(id: symbol, run: symbol, ord: integer, type: symbol)
 # sequence that the representation takes in its owner.
 relation datatype_entry(entry: entry, repr: representation, ctors: integer, layout: string) lone per entry.
 
-# Every constructor of a datatype entry has an alternative, which states
-# how many slots the codec fills with zero after the constructor's own
-# slots, a nullary constructor included (H1: "the corresponding action for
-# a flat constructor with no run").
+# Every constructor of a datatype entry has an alternative, named by its
+# number, which states how many slots the codec fills with zero after the
+# constructor's own slots, a nullary constructor included.
 relation alternative(entry: datatype_entry, ctor: integer, unused: 0..255) lone per (entry, ctor).
 
 # The run of a constructor with a payload.
@@ -358,12 +367,17 @@ relation end_mark(run: symbol, leaves: leaving) lone per run.
 
 # The shape a boxed constructor with a payload creates, and its payload:
 # one letter per word, s for a scalar word and r for a word the reference
-# bitmap marks (design 6, "Object layout").
+# bitmap marks. A shape states its constructor tag, so no two constructors
+# share one (`lone per shape`): a receiver tells them apart by the shape.
 relation shape(id: symbol, payload: string) lone per id.
-relation box(entry: datatype_entry, ctor: integer, shape: shape) lone per (entry, ctor).
+relation box(entry: datatype_entry, ctor: integer, shape: shape) lone per (entry, ctor), lone per shape.
 
-# A boxed nullary constructor that is an image singleton rather than null
-# (design 6, step 6). Which constructor that may be is not checked here.
+# The constructor a decode writes as null, in an entry represented by one
+# reference.
+relation null_alternative(entry: datatype_entry, ctor: integer) lone per entry.
+
+# A nullary constructor of a boxed entry that a decode writes as the
+# reference of its image singleton.
 relation singleton(entry: datatype_entry, ctor: integer).
 
 # The runs of a descriptor: its root and every alternative's run.
@@ -376,6 +390,20 @@ run(id: r, descriptor: d) if run_of(entry: e, run: r), entry(id: e, run: p), run
 relation opens(entry: datatype_entry, ctor: integer).
 
 opens(entry: e, ctor: c) if datatype_entry(entry: e, repr: :boxed), run_of(entry: e, ctor: c).
+
+# A constructor without a payload.
+relation nullary(entry: datatype_entry, ctor: integer).
+
+nullary(entry: e, ctor: c) if alternative(entry: e, ctor: c), not run_of(entry: e, ctor: c).
+
+# The type's null constructor: where a datatype is represented by one
+# reference, null is its first nullary constructor, which need not be
+# constructor 0.
+relation null_ctor(entry: datatype_entry, ctor: integer) lone per entry.
+
+null_ctor(entry: e, ctor: c) if
+  datatype_entry(entry: e, repr: r), untagged_null(repr: r), nullary(entry: e),
+  c = min(k) { nullary(entry: e, ctor: k) }.
 
 # The slots one entry takes in the run that holds it.
 relation slots(entry: entry, slots: string).
@@ -394,15 +422,15 @@ relation run_slots(run: symbol, slots: string).
 
 run_slots(run: r, slots: s) if run(id: r), n = count { entry(run: r) }, run_prefix(run: r, n: n, slots: s).
 
-# What the codec writes in the owner of a datatype entry for constructor c
-# (design 6, steps 4 to 6; design 12, "Send is atomic"):
+# What the codec writes in the owner of a datatype entry for constructor c:
 #   scalar and flat: the tag, then the constructor's run, then its unused
 #                    slots as zero;
-#   nullable:        null for a nullary constructor, else its run, which
-#                    is the one reference;
-#   boxed:           null, or a singleton's reference, for a nullary
-#                    constructor; the new object's reference for one with
+#   nullable:        null for the null alternative, else its run, which is
+#                    the one reference;
+#   boxed:           null for the null alternative, a singleton's
+#                    reference, or the new object's reference for one with
 #                    a run, whose run is written into that object.
+# Every action ends with the alternative's unused slots as zero.
 relation writes(entry: datatype_entry, ctor: integer, slots: string).
 
 writes(entry: e, ctor: c, slots: cat("s", p, z)) if
@@ -414,9 +442,8 @@ writes(entry: e, ctor: c, slots: cat(p, z)) if
   alternative(entry: e, ctor: c, unused: u), payload(entry: e, ctor: c, slots: p),
   fill(n: u, slots: z, letter: "z").
 writes(entry: e, ctor: c, slots: cat("n", z)) if
-  datatype_entry(entry: e, repr: r), untagged_null(repr: r),
-  alternative(entry: e, ctor: c, unused: u), not run_of(entry: e, ctor: c), not singleton(entry: e, ctor: c),
-  fill(n: u, slots: z, letter: "z").
+  datatype_entry(entry: e, repr: r), untagged_null(repr: r), null_alternative(entry: e, ctor: c),
+  alternative(entry: e, ctor: c, unused: u), fill(n: u, slots: z, letter: "z").
 writes(entry: e, ctor: c, slots: cat("r", z)) if
   datatype_entry(entry: e, repr: :boxed),
   alternative(entry: e, ctor: c, unused: u), singleton(entry: e, ctor: c),
@@ -435,11 +462,12 @@ untagged_null(repr: :nullable).
 untagged_null(repr: :boxed).
 
 # The slots a constructor's run writes in place: its run's slots, every
-# reference nullable inside a tag (design 6, step 4: "The collector treats reference slots of
-# a flat datatype as nullable"), or nothing for a nullary constructor.
+# reference nullable inside a tag (the collector treats the reference slots
+# of a flat datatype as nullable), the run's slots as they are in a
+# nullable entry, or nothing for a nullary constructor.
 relation payload(entry: datatype_entry, ctor: integer, slots: string).
 
-payload(entry: e, ctor: c, slots: "") if alternative(entry: e, ctor: c), not run_of(entry: e, ctor: c).
+payload(entry: e, ctor: c, slots: "") if nullary(entry: e, ctor: c).
 payload(entry: e, ctor: c, slots: replace(s, "r", "n")) if
   datatype_entry(entry: e, repr: r), tagged(repr: r), run_of(entry: e, ctor: c, run: x), run_slots(run: x, slots: s).
 payload(entry: e, ctor: c, slots: s) if
@@ -464,17 +492,16 @@ position(n: k + 1) if position(n: k), bound(id: :table_slots, n: b), k < b.
 
 # ---------------------------------------------------------------- ownership
 #
-# H1 (round 3 of the G6 review; records:reviews/2026-12-18-gpt-6.3-astra-
-# g6-simplicity.md, finding 2): "The admitted structure determines which
-# object owns every destination and where that ownership ends. Inline
-# alternatives never change object ownership." The owner of the root run
-# is the descriptor's destination (the message's slots); a boxed
-# alternative's run is owned by the object it opens; every other run by the
-# owner of the run that holds its datatype entry.
+# The admitted structure determines which object owns every destination and
+# where that ownership ends; inline alternatives never change it. The owner
+# of the root run is the message's slots, named by the root run; a boxed
+# alternative's run is owned by the object it opens, named by that run;
+# every other run by the owner of the run that holds its datatype entry.
+# Every owner is a run's name, so no two owners share one.
 
 relation owner(run: symbol, object: symbol) lone per run.
 
-owner(run: r, object: d) if descriptor(id: d, root: r).
+owner(run: r, object: r) if descriptor(root: r).
 owner(run: r, object: r) if run_of(entry: e, ctor: c, run: r), opens(entry: e, ctor: c).
 owner(run: r, object: o) if
   run_of(entry: e, ctor: c, run: r), not opens(entry: e, ctor: c),
@@ -504,35 +531,72 @@ relation destination(entry: entry, object: symbol, offset: integer).
 destination(entry: e, object: o, offset: k + length(a)) if
   entry(id: e, run: r, ord: i), owner(run: r, object: o), start(run: r, offset: k), run_prefix(run: r, n: i, slots: a).
 
-# ---------------------------------------------------------------- descriptor rules
+# ---------------------------------------------------------------- table rules
 #
-# Each rule names the failure it prevents. Names follow the retired G6
-# note's proposals where one fits.
+# Each rule names the failure it prevents. Together the structural rules
+# keep every walk inside the table and finite: a run is the run of at most
+# one alternative (`lone per run`) and is reached from its descriptor's
+# root, which is no alternative's run, so the runs form a tree and a cycle
+# is never reached.
 
-# Retired G6 note, schema_table_malformed: an entry of no leaf type, a run
-# that no descriptor reaches, a gap in a run's entries, an alternative of
-# no constructor, a constructor without an alternative, a run without its
-# end mark or a root run with one, a root run that is also an alternative's.
-# Prevents a walk that reads outside the table or does not end: a run is
-# the run of at most one alternative (`lone per run`) and reached from its
-# descriptor's root, so the runs form a tree and a cycle is never reached.
-forbid table_malformed if entry(id: e, type: t), t != :datatype, not leaf(id: t).
-forbid table_malformed if entry(id: e, type: :datatype), not datatype_entry(entry: e).
-forbid table_malformed if datatype_entry(entry: e), not entry(id: e, type: :datatype).
-forbid table_malformed if entry(id: e, run: r), not run(id: r).
-forbid table_malformed if entry(run: r, ord: k), k > 0, j = k - 1, not entry(run: r, ord: j).
-forbid table_malformed if alternative(entry: e, ctor: c), datatype_entry(entry: e, ctors: n), c >= n.
-forbid table_malformed if alternative(entry: e, ctor: c), c < 0.
-forbid table_malformed if
-  datatype_entry(entry: e, ctors: n), m = count { alternative(entry: e, ctor: c) }, m != n.
-forbid table_malformed if run_of(entry: e, ctor: c), not alternative(entry: e, ctor: c).
-forbid table_malformed if run_of(run: r), not end_mark(run: r).
-forbid table_malformed if end_mark(run: r), not run_of(run: r).
-forbid table_malformed if descriptor(root: r), run_of(run: r).
-forbid table_malformed if datatype_entry(entry: e, ctors: n), n < 1.
-forbid table_malformed if singleton(entry: e), not datatype_entry(entry: e, repr: :boxed).
-forbid table_malformed if singleton(entry: e, ctor: c), run_of(entry: e, ctor: c).
-forbid table_malformed if singleton(entry: e, ctor: c), not alternative(entry: e, ctor: c).
+# An entry is a leaf of the wire table or a datatype. Prevents a walk that
+# meets an entry it cannot size.
+forbid entry_type_unknown if entry(id: e, type: t), t != :datatype, not leaf(id: t).
+
+# A datatype entry states its representation, and only a datatype entry
+# does. Prevents a walk that meets a datatype with no alternatives, and a
+# representation no walk reads.
+forbid datatype_entry_differs if entry(id: e, type: :datatype), not datatype_entry(entry: e).
+forbid datatype_entry_differs if datatype_entry(entry: e), not entry(id: e, type: :datatype).
+
+# Every entry sits in a run its descriptor reaches. Prevents an entry that
+# no walk visits and no rule checks.
+forbid run_unreached if entry(id: e, run: r), not run(id: r).
+
+# A run's entries are numbered from zero without a gap. Prevents a walk
+# that stops at the gap with the rest of the run unwritten.
+forbid entry_gap if entry(run: r, ord: k), k > 0, j = k - 1, not entry(run: r, ord: j).
+
+# A datatype entry has at least one constructor. Prevents a walk that can
+# decode no value of the entry.
+forbid datatype_without_constructor if datatype_entry(entry: e, ctors: n), n < 1.
+
+# A scalar or flat entry has at least two constructors: a datatype of one
+# constructor is represented exactly as its payload and has no tag, on the
+# wire or in its slots. Prevents a decode that writes a tag the wire never
+# carries.
+forbid one_constructor_entry if datatype_entry(entry: e, repr: r, ctors: 1), tagged(repr: r).
+
+# An alternative names a constructor of its entry. Prevents a tag that
+# selects past the alternatives.
+forbid alternative_out_of_range if alternative(entry: e, ctor: c), datatype_entry(entry: e, ctors: n), c >= n.
+forbid alternative_out_of_range if alternative(entry: e, ctor: c), c < 0.
+
+# Every constructor has an alternative. Prevents a tag that selects no
+# action.
+forbid alternative_missing if
+  datatype_entry(entry: e, ctors: n), m = count { alternative(entry: e, ctor: c) }, m < n.
+
+# A run and a singleton belong to a constructor that has an alternative.
+# Prevents a table part that no tag selects.
+forbid constructor_unknown if run_of(entry: e, ctor: c), not alternative(entry: e, ctor: c).
+forbid constructor_unknown if singleton(entry: e, ctor: c), not alternative(entry: e, ctor: c).
+
+# A run has an end mark exactly when it is an alternative's run. Prevents a
+# walk that runs on past its payload, and an end mark the root run never
+# reaches.
+forbid end_mark_differs if run_of(run: r), not end_mark(run: r).
+forbid end_mark_differs if end_mark(run: r), not run_of(run: r).
+
+# An alternative's run holds an entry: a payload without wire bytes, as
+# of unit, makes its constructor nullary, with no run. Prevents a
+# constructor that a nullable entry decodes as the zero word, null, like
+# its null constructor.
+forbid empty_run if run_of(run: r), run_length(run: r, n: 0).
+
+# The root run is no alternative's run. Prevents a walk that opens objects
+# forever and reads no byte.
+forbid root_run_reused if descriptor(root: r), run_of(run: r).
 
 # A slot sequence longer than the table bound. Prevents a layout whose
 # positions past the bound no check reads (slot_kind_differs walks
@@ -541,36 +605,33 @@ forbid table_too_wide if datatype_entry(entry: e, layout: l), bound(id: :table_s
 forbid table_too_wide if shape(id: h, payload: p), bound(id: :table_slots, n: b), length(p) > b.
 forbid table_too_wide if run_slots(run: r, slots: s), bound(id: :table_slots, n: b), length(s) > b.
 
-# C1 (round 3 of the G6 review; records:reviews/2026-12-18-gpt-6.3-astra-
-# g6-simplicity.md, finding 1): "Every alternative produces exactly the
-# representation's slot sequence, including the tag and every unused
-# slot. The span follows from that sequence. A nullary alternative obeys
-# the same rule." Design 12, "Send is atomic" and Invariants: a receive
-# never writes outside its room. Prevents a descriptor that claims fewer
-# slots than its decode writes, as a flat datatype of two nullary
-# constructors claiming none.
-# C1 is a rule over every alternative, not over the rows `writes` derives:
-# an alternative with no action, or with two, is refused too.
+# ---------------------------------------------------------------- slot rules
+
+# Every alternative produces exactly the representation's slot sequence,
+# including the tag and every unused slot; a nullary alternative obeys the
+# same rule, and the span follows from that sequence. Prevents a
+# descriptor that claims fewer slots than its decode writes, as a flat
+# datatype of two nullary constructors claiming none.
+# The rule is over every alternative, not over the rows `writes` derives:
+# an alternative with no action, or with two (a constructor named both null
+# and a singleton), is refused too.
 forbid alternative_unwritten if
   alternative(entry: e, ctor: c), n = count { writes(entry: e, ctor: c, slots: w) }, n != 1.
 
 forbid alternative_slots_differ if
   datatype_entry(entry: e, layout: l), writes(entry: e, ctor: c, slots: w), length(w) != length(l).
 
-# Design 6, step 4 and "Object layout"; design 12, Invariants: every
-# reference the codec leaves is null or valid. Prevents a scalar written
-# into a slot the collector reads as a reference, a reference into a
-# scalar slot, and null or zero into a slot the type makes non-null.
+# Every reference the codec leaves is null or valid. Prevents a scalar
+# written into a slot the collector reads as a reference, a reference into
+# a scalar slot, and null or zero into a slot the type makes non-null.
 forbid slot_kind_differs if
   datatype_entry(entry: e, layout: l), writes(entry: e, ctor: c, slots: w),
   position(n: k), k <= length(w), k <= length(l),
   x = substr(w, k, 1), y = substr(l, k, 1), not fits(written: x, layout: y).
 
-# Retired G6 note, schema_shape_differs: a boxed constructor's run fills
-# its shape's payload exactly, word for word, references where the bitmap
-# marks them. Prevents an object with a word never written or a reference
-# word holding a scalar (design 12, Invariants: "A decoded object is
-# whole").
+# A boxed constructor's run fills its shape's payload exactly, word for
+# word, references where the bitmap marks them. Prevents an object with a
+# word never written or a reference word holding a scalar.
 relation box_fits(entry: datatype_entry, ctor: integer).
 
 box_fits(entry: e, ctor: c) if
@@ -582,29 +643,151 @@ forbid shape_differs if
   box(entry: e, ctor: c), run_of(entry: e, ctor: c, run: r), run_slots(run: r), not box_fits(entry: e, ctor: c).
 forbid shape_differs if box(entry: e, ctor: c), not opens(entry: e, ctor: c).
 
-# H1: an end mark that leaves an object where its run is inline, or stays
+# ---------------------------------------------------------------- null rules
+#
+# Null in the slot of a datatype with a null constructor is that
+# constructor: the walk encodes it and follows nothing, and a decode of it
+# writes null, so the wire form is the same whatever represents the value.
+
+# The null alternative is the type's null constructor. Prevents a decode
+# that writes null for one constructor where the receiver's code reads
+# null as another, and null in an entry no reference represents.
+forbid null_constructor_differs if null_alternative(entry: e, ctor: c), not null_ctor(entry: e, ctor: c).
+
+# A singleton is named only for a nullary constructor of a boxed entry
+# that is not its null constructor. Prevents a decode that writes an object
+# where the receiver's code tests for null, or a singleton's reference for
+# a constructor whose payload the receiver then reads.
+forbid singleton_differs if singleton(entry: e, ctor: c), not datatype_entry(entry: e, repr: :boxed).
+forbid singleton_differs if singleton(entry: e, ctor: c), run_of(entry: e, ctor: c).
+forbid singleton_differs if singleton(entry: e, ctor: c), null_ctor(entry: e, ctor: c).
+
+# A nullable entry is two constructors, one nullary: its null, and one
+# whose payload is the reference. Prevents two constructors that decode to
+# one reference, the tag lost.
+forbid nullable_ctors_differ if datatype_entry(entry: e, repr: :nullable, ctors: n), n != 2.
+forbid nullable_ctors_differ if datatype_entry(entry: e, repr: :nullable), n = count { run_of(entry: e) }, n != 1.
+
+# The payload reference a nullable entry reuses cannot itself be null.
+# Prevents an option of a type with a null constructor decoding NONE and
+# SOME of that null constructor alike.
+forbid nullable_payload_nullable if
+  datatype_entry(entry: e, repr: :nullable), payload(entry: e, ctor: c, slots: p), index(p, "n") > 0.
+
+# ---------------------------------------------------------------- agreement with the form
+#
+# A table agrees with its descriptor's canonical form when the form's tree,
+# read in preorder, is the table's runs: a leaf is one entry of its leaf
+# type, unit none; a tuple or record its components' entries in a row; a
+# datatype one datatype entry of as many constructors, each constructor's
+# payload the entries of its alternative's run and a constructor without
+# one, or whose payload has no wire bytes (of unit), no run; a datatype of one constructor may also be its payload's entries
+# alone, as a flat datatype of one constructor has no entry; a vector one
+# vector entry. A vector's element is not compared yet.
+
+# The form a descriptor's table describes.
+relation describes(descriptor: descriptor, form: form) lone per descriptor.
+
+# The nodes of described forms and the points between a run's entries.
+relation described(node: node).
+
+described(node: x) if describes(form: f), level(form: f, node: x).
+
+relation run_point(run: symbol, at: integer).
+
+run_point(run: r, at: 0) if run(id: r).
+run_point(run: r, at: k + 1) if run(id: r), entry(run: r, ord: k).
+
+relation run_length(run: symbol, n: integer).
+
+run_length(run: r, n: n) if run(id: r), n = count { entry(run: r) }.
+
+relation product(kind: node_kind).
+
+product(kind: :tuple).
+product(kind: :record).
+
+# A node of a described form is the entries from..to of a run.
+relation matches(node: node, run: symbol, from: integer, to: integer).
+
+matches(node: x, run: r, from: i, to: i + 1) if
+  described(node: x), node(id: x, kind: :leaf, name: m), m != "unit", is_symbol(m) = 1, t = symbol(m),
+  entry(run: r, ord: i, type: t).
+matches(node: x, run: r, from: i, to: i) if
+  described(node: x), node(id: x, kind: :leaf, name: "unit"), run_point(run: r, at: i).
+matches(node: x, run: r, from: i, to: i + 1) if
+  described(node: x), node(id: x, kind: :vector), entry(run: r, ord: i, type: :vector).
+matches(node: x, run: r, from: i, to: j) if
+  node(id: x, kind: g), product(kind: g), n = count { child(parent: x) }, row_matches(node: x, k: n, run: r, from: i, to: j).
+matches(node: x, run: r, from: i, to: i + 1) if
+  entry(id: e, run: r, ord: i, type: :datatype), datatype_entry(entry: e, ctors: n),
+  n = count { child(parent: x) }, ctors_agree(node: x, entry: e, k: n).
+matches(node: x, run: r, from: i, to: i) if
+  described(node: x), node(id: x, kind: :datatype), n = count { child(parent: x) }, n = 1,
+  child(parent: x, node: c), not child(parent: c), run_point(run: r, at: i).
+matches(node: x, run: r, from: i, to: j) if
+  described(node: x), node(id: x, kind: :datatype), n = count { child(parent: x) }, n = 1,
+  child(parent: x, node: c), child(parent: c, node: p), matches(node: p, run: r, from: i, to: j).
+
+# The first k components of a tuple or record are the entries from..to.
+relation row_matches(node: node, k: integer, run: symbol, from: integer, to: integer).
+
+row_matches(node: x, k: 0, run: r, from: i, to: i) if
+  described(node: x), node(id: x, kind: g), product(kind: g), run_point(run: r, at: i).
+row_matches(node: x, k: k + 1, run: r, from: i, to: j) if
+  row_matches(node: x, k: k, run: r, from: i, to: h), child(parent: x, ord: k, node: y), matches(node: y, run: r, from: h, to: j).
+
+# The first k constructors of a datatype node agree with the alternatives
+# of a datatype entry.
+relation ctors_agree(node: node, entry: datatype_entry, k: integer).
+
+ctors_agree(node: x, entry: e, k: 0) if
+  described(node: x), node(id: x, kind: :datatype), datatype_entry(entry: e).
+ctors_agree(node: x, entry: e, k: k + 1) if
+  ctors_agree(node: x, entry: e, k: k), child(parent: x, ord: k, node: c), not child(parent: c), nullary(entry: e, ctor: k).
+ctors_agree(node: x, entry: e, k: k + 1) if
+  ctors_agree(node: x, entry: e, k: k), child(parent: x, ord: k, node: c), child(parent: c, node: p),
+  entry(id: e, run: r), matches(node: p, run: r, from: 0, to: 0), nullary(entry: e, ctor: k).
+ctors_agree(node: x, entry: e, k: k + 1) if
+  ctors_agree(node: x, entry: e, k: k), child(parent: x, ord: k, node: c), child(parent: c, node: p),
+  run_of(entry: e, ctor: k, run: q), run_length(run: q, n: m), matches(node: p, run: q, from: 0, to: m).
+
+# A table that is not its form's preorder. Prevents a decode that reads
+# the bytes of one type into the slots of another: a u16 where the form
+# sends a u32, a tag of three constructors where the form has two.
+forbid schema_wire_differs if
+  describes(descriptor: d, form: f), descriptor(id: d, root: r), form(id: f, root: x),
+  run_length(run: r, n: n), not matches(node: x, run: r, from: 0, to: n).
+forbid schema_wire_differs if descriptor(id: d), not describes(descriptor: d).
+
+# ---------------------------------------------------------------- ownership rules
+
+# An end mark that leaves an object where its run is inline, or stays
 # where its run filled an object. Prevents a decode that writes the slots
 # after an inline alternative into the parent's destination, or the slots
 # after a box into the box.
 forbid end_action_differs if
   end_mark(run: r, leaves: a), leaves(run: r, leaves: b), a != b.
 
-# Design 12, Invariants: "The engine relies on no figure an image chose".
-# The descriptor's slot figure is its root run's length.
+# ---------------------------------------------------------------- figures
+
+# The descriptor's slot figure is its root run's length: the engine relies
+# on no figure an image chose.
 forbid figure_differs if
   descriptor(id: d, root: r, slots: n), run_slots(run: r, slots: s), length(s) != n.
 
-# Design 12, "Sendable types": at most nine slots.
+# At most nine slots. Prevents a message wider than every receive form
+# and Reply.send take.
 forbid too_many_slots if
   descriptor(id: d, root: r), run_slots(run: r, slots: s),
   bound(id: :sendable_slots, n: b), length(s) > b.
 
 # ---------------------------------------------------------------- receive destination
 #
-# Design 12, Interfaces, "Virtual machine": a receive's span is the
-# message's slots, the origin every receive delivers, and the outcome a
-# form with a deadline delivers. Each plain form shares its instruction
-# with its receiveFrom form, so the instructions are three.
+# A receive's span is the message's slots, the origin every receive
+# delivers, and the outcome a form with a deadline delivers. Each plain
+# form shares its instruction with its receiveFrom form, so the
+# instructions are three.
 
 relation word(id: symbol, slots: integer) lone per id.
 
@@ -640,15 +823,16 @@ forbid destination_bound_differs if
   bound(id: :receive_destination_slots, n: b), bound(id: :sendable_slots, n: s),
   m = max(k) { beside(slots: k) }, s + m != b.
 
-# Design 12, Interfaces: "the three address words and the message slots of
-# Reply.send fit the twelve argument words of a call".
+# The three address words and the message slots of Reply.send fit the
+# argument words of a call.
 forbid reply_send_exceeds_call if
   leaf(id: :reply_to, slots: a), bound(id: :sendable_slots, n: s),
   bound(id: :call_argument_words, n: b), length(a) + s > b.
 
-# A receive instruction at a slot of a frame. Design 12, Verification:
-# admission keeps the whole span inside the frame (slot_out_of_frame).
+# A receive instruction at a slot of a frame. Admission keeps the whole
+# span inside the frame, from a slot that is not negative.
 relation receive(id: symbol, form: receive_form, descriptor: descriptor, at: integer, frame: integer) lone per id.
 
 forbid slot_out_of_frame if
   receive(id: i, form: f, descriptor: d, at: a, frame: n), span(descriptor: d, form: f, slots: k), a + k > n.
+forbid slot_out_of_frame if receive(id: i, at: a), a < 0.

@@ -1,5 +1,4 @@
-# H1: a boxed constructor holding flat datatypes, followed by a scalar
-# (retired G6 note, "The schema"; round 3 of the G6 review, H1).
+# A boxed constructor holding flat datatypes, followed by a scalar.
 #
 #   datatype inner = I of u8 | J of u8 * u8      flat, width 3
 #   datatype outer = A of inner | B of u8 * u16   flat, width 4
@@ -43,3 +42,40 @@ entry(id: :j_u8a, run: :j, ord: 0, type: :u8).
 entry(id: :j_u8b, run: :j, ord: 1, type: :u8).
 entry(id: :b_u8, run: :b, ord: 0, type: :u8).
 entry(id: :b_u16, run: :b, ord: 1, type: :u16).
+
+# The canonical form the table describes.
+describes(descriptor: :nested, form: :nested_form).
+form(id: :nested_form, version: 1, name: "t.msg", root: :n_msg).
+node(id: :n_msg, kind: :datatype, name: "t.msg").
+node(id: :n_p, kind: :constructor, name: "P").
+node(id: :n_pt, kind: :tuple, name: "").
+node(id: :n_p_u8, kind: :leaf, name: "u8").
+child(parent: :n_msg, ord: 0, node: :n_p, label: "").
+child(parent: :n_p, ord: 0, node: :n_pt, label: "").
+child(parent: :n_pt, ord: 0, node: :n_outer, label: "").
+child(parent: :n_pt, ord: 1, node: :n_p_u8, label: "").
+node(id: :n_outer, kind: :datatype, name: "t.outer").
+node(id: :n_a, kind: :constructor, name: "A").
+node(id: :n_b, kind: :constructor, name: "B").
+node(id: :n_bt, kind: :tuple, name: "").
+node(id: :n_b_u8, kind: :leaf, name: "u8").
+node(id: :n_b_u16, kind: :leaf, name: "u16").
+child(parent: :n_outer, ord: 0, node: :n_a, label: "").
+child(parent: :n_outer, ord: 1, node: :n_b, label: "").
+child(parent: :n_a, ord: 0, node: :n_inner, label: "").
+child(parent: :n_b, ord: 0, node: :n_bt, label: "").
+child(parent: :n_bt, ord: 0, node: :n_b_u8, label: "").
+child(parent: :n_bt, ord: 1, node: :n_b_u16, label: "").
+node(id: :n_inner, kind: :datatype, name: "t.inner").
+node(id: :n_i, kind: :constructor, name: "I").
+node(id: :n_i_u8, kind: :leaf, name: "u8").
+node(id: :n_j, kind: :constructor, name: "J").
+node(id: :n_jt, kind: :tuple, name: "").
+node(id: :n_j_u8a, kind: :leaf, name: "u8").
+node(id: :n_j_u8b, kind: :leaf, name: "u8").
+child(parent: :n_inner, ord: 0, node: :n_i, label: "").
+child(parent: :n_inner, ord: 1, node: :n_j, label: "").
+child(parent: :n_i, ord: 0, node: :n_i_u8, label: "").
+child(parent: :n_j, ord: 0, node: :n_jt, label: "").
+child(parent: :n_jt, ord: 0, node: :n_j_u8a, label: "").
+child(parent: :n_jt, ord: 1, node: :n_j_u8b, label: "").

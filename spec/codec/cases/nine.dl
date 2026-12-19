@@ -1,5 +1,4 @@
-# Design 12, "Sendable types" and Verification: a record of nine u32
-# fields, the most slots a sendable type takes.
+# A record of nine u32 fields, the most slots a sendable type takes.
 
 descriptor(id: :nine, root: :nine_root, slots: 9).
 
@@ -12,3 +11,26 @@ entry(id: :f5, run: :nine_root, ord: 5, type: :u32).
 entry(id: :f6, run: :nine_root, ord: 6, type: :u32).
 entry(id: :f7, run: :nine_root, ord: 7, type: :u32).
 entry(id: :f8, run: :nine_root, ord: 8, type: :u32).
+
+# The canonical form the table describes: {a .. i : u32}.
+describes(descriptor: :nine, form: :nine_form).
+form(id: :nine_form, version: 1, name: "t.nine", root: :g).
+node(id: :g, kind: :record, name: "").
+node(id: :g0, kind: :leaf, name: "u32").
+node(id: :g1, kind: :leaf, name: "u32").
+node(id: :g2, kind: :leaf, name: "u32").
+node(id: :g3, kind: :leaf, name: "u32").
+node(id: :g4, kind: :leaf, name: "u32").
+node(id: :g5, kind: :leaf, name: "u32").
+node(id: :g6, kind: :leaf, name: "u32").
+node(id: :g7, kind: :leaf, name: "u32").
+node(id: :g8, kind: :leaf, name: "u32").
+child(parent: :g, ord: 0, node: :g0, label: "a").
+child(parent: :g, ord: 1, node: :g1, label: "b").
+child(parent: :g, ord: 2, node: :g2, label: "c").
+child(parent: :g, ord: 3, node: :g3, label: "d").
+child(parent: :g, ord: 4, node: :g4, label: "e").
+child(parent: :g, ord: 5, node: :g5, label: "f").
+child(parent: :g, ord: 6, node: :g6, label: "g").
+child(parent: :g, ord: 7, node: :g7, label: "h").
+child(parent: :g, ord: 8, node: :g8, label: "i").

@@ -1,5 +1,4 @@
-# Canonical forms and route binding (design 12, "One codec", "Sendable
-# types", "Routes between apps").
+# Canonical forms and route binding.
 
 # f32 against u32, and real against u64: the same bytes on the wire, other
 # forms, no binding.

@@ -1,10 +1,10 @@
-# A deliberately wrong addition to codec.dl, loaded only by the test.
+# A deliberately wrong addition to the codec rules, loaded only by the test.
 #
 # It is the decode that round 3's C1 found unchecked, seen from the other
 # side: a nullary constructor of a flat datatype writes nothing, as if its
 # alternative took no slot. The constraints alternative_slots_differ and
 # alternative_unwritten (two actions for one constructor) must then fire on
-# the nullary constructor Idle of cases/mode.dl.
+# the nullary constructor Idle of the mode case.
 
 writes(entry: e, ctor: c, slots: "") if
   datatype_entry(entry: e, repr: :flat), alternative(entry: e, ctor: c), not run_of(entry: e, ctor: c).

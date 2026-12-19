@@ -1,4 +1,4 @@
-# Design 12, Verification: each receive instruction's forbidden samples
+# Each receive instruction's forbidden samples,
 # whose message fits the frame while a word the instruction adds does not.
 # Loaded with nine.dl.
 
@@ -19,3 +19,11 @@ receive(id: :one_at_252, form: :receive, descriptor: :one, at: 252, frame: 256).
 receive(id: :one_last, form: :receive, descriptor: :one, at: 255, frame: 256).
 receive(id: :nine_by_244, form: :receive_by, descriptor: :nine, at: 244, frame: 256).
 receive(id: :none_by_255, form: :receive_by, descriptor: :none, at: 255, frame: 256).
+
+# The canonical forms the tables describe: u32 and unit.
+describes(descriptor: :one, form: :one_form).
+form(id: :one_form, version: 1, name: "t.one", root: :one_leaf).
+node(id: :one_leaf, kind: :leaf, name: "u32").
+describes(descriptor: :none, form: :none_form).
+form(id: :none_form, version: 1, name: "t.none", root: :none_leaf).
+node(id: :none_leaf, kind: :leaf, name: "unit").

@@ -1,6 +1,6 @@
-# C1: every alternative writes exactly its representation's slots, a
-# nullary one too (round 3 of the G6 review, C1: "a positive case covering
-# a nullary constructor of a four-slot flat datatype inside an object").
+# Every alternative writes exactly its representation's slots, a
+# nullary one too: a nullary constructor of a four-slot flat datatype
+# inside an object.
 #
 #   datatype mode  = Idle | Run of u8 * u16 * u32      flat, width 4
 #   datatype state = On | Off                           scalar
@@ -42,6 +42,7 @@ alternative(entry: :state_field, ctor: 1, unused: 0).
 
 datatype_entry(entry: :option_field, repr: :nullable, ctors: 2, layout: "n").
 alternative(entry: :option_field, ctor: 0, unused: 0).
+null_alternative(entry: :option_field, ctor: 0).
 alternative(entry: :option_field, ctor: 1, unused: 0).
 run_of(entry: :option_field, ctor: 1, run: :some_run).
 end_mark(run: :some_run, leaves: :inline).
@@ -50,3 +51,50 @@ entry(id: :some_vector, run: :some_run, ord: 0, type: :vector).
 datatype_entry(entry: :state, repr: :scalar, ctors: 2, layout: "s").
 alternative(entry: :state, ctor: 0, unused: 0).
 alternative(entry: :state, ctor: 1, unused: 0).
+
+# The canonical form the table describes.
+describes(descriptor: :mode, form: :mode_form).
+form(id: :mode_form, version: 1, name: "t.message", root: :f_root).
+node(id: :f_root, kind: :tuple, name: "").
+child(parent: :f_root, ord: 0, node: :f_m, label: "").
+child(parent: :f_root, ord: 1, node: :f_state, label: "").
+node(id: :f_m, kind: :datatype, name: "t.m").
+node(id: :f_m_m, kind: :constructor, name: "M").
+node(id: :f_m_t, kind: :tuple, name: "").
+child(parent: :f_m, ord: 0, node: :f_m_m, label: "").
+child(parent: :f_m_m, ord: 0, node: :f_m_t, label: "").
+child(parent: :f_m_t, ord: 0, node: :f_mode, label: "").
+child(parent: :f_m_t, ord: 1, node: :f_state2, label: "").
+child(parent: :f_m_t, ord: 2, node: :f_option, label: "").
+node(id: :f_mode, kind: :datatype, name: "t.mode").
+node(id: :f_idle, kind: :constructor, name: "Idle").
+node(id: :f_run, kind: :constructor, name: "Run").
+node(id: :f_run_t, kind: :tuple, name: "").
+node(id: :f_run_u8, kind: :leaf, name: "u8").
+node(id: :f_run_u16, kind: :leaf, name: "u16").
+node(id: :f_run_u32, kind: :leaf, name: "u32").
+child(parent: :f_mode, ord: 0, node: :f_idle, label: "").
+child(parent: :f_mode, ord: 1, node: :f_run, label: "").
+child(parent: :f_run, ord: 0, node: :f_run_t, label: "").
+child(parent: :f_run_t, ord: 0, node: :f_run_u8, label: "").
+child(parent: :f_run_t, ord: 1, node: :f_run_u16, label: "").
+child(parent: :f_run_t, ord: 2, node: :f_run_u32, label: "").
+node(id: :f_state, kind: :datatype, name: "t.state").
+node(id: :f_on, kind: :constructor, name: "On").
+node(id: :f_off, kind: :constructor, name: "Off").
+child(parent: :f_state, ord: 0, node: :f_on, label: "").
+child(parent: :f_state, ord: 1, node: :f_off, label: "").
+node(id: :f_state2, kind: :datatype, name: "t.state").
+node(id: :f_on2, kind: :constructor, name: "On").
+node(id: :f_off2, kind: :constructor, name: "Off").
+child(parent: :f_state2, ord: 0, node: :f_on2, label: "").
+child(parent: :f_state2, ord: 1, node: :f_off2, label: "").
+node(id: :f_option, kind: :datatype, name: "basis.option").
+node(id: :f_none, kind: :constructor, name: "NONE").
+node(id: :f_some, kind: :constructor, name: "SOME").
+node(id: :f_vec, kind: :vector, name: "").
+node(id: :f_vec_u32, kind: :leaf, name: "u32").
+child(parent: :f_option, ord: 0, node: :f_none, label: "").
+child(parent: :f_option, ord: 1, node: :f_some, label: "").
+child(parent: :f_some, ord: 0, node: :f_vec, label: "").
+child(parent: :f_vec, ord: 0, node: :f_vec_u32, label: "").
