@@ -22,7 +22,9 @@ module Gen
     end
 
     def header(tables, prefix)
-      guard = "#{prefix.upper}_H"
+      # _TABLES_H, so a hand-written header of the same prefix (as
+      # SMLM_SCHED_H) never shares a generated header's guard.
+      guard = "#{prefix.upper}_TABLES_H"
       constants = tables.constants.map do
         [(prefix + _1.name).upper, number(_1.value, hex: _1.hex)]
       end

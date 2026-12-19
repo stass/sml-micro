@@ -28,11 +28,13 @@ class TestGen < Minitest::Test
 
   Spec = Data.define(:source, :program, :model)
 
-  def specs
+  # The specifications rendered in language.
+  def specs(language = "c")
     @specs ||= Gen::SOURCES.map do |source|
       program = source.program(ROOT)
       Spec.new(source:, program:, model: program.database.check!)
     end
+    @specs.select { _1.source.languages.include?(language) }
   end
 
   def run!(*argv, chdir: Dir.pwd)
@@ -52,8 +54,8 @@ class TestGen < Minitest::Test
   # One line per constant, enumeration count and row, layout and field,
   # with every column of a row in declaration order. A symbol, including a
   # reference into another enumeration, prints as its name.
-  def expected
-    specs.flat_map do |spec|
+  def expected(language = "c")
+    specs(language).flat_map do |spec|
       s = spec.source.spec
       m = spec.model
       constants = m.rows(spec.source.constants).map(&:to_h)
@@ -249,7 +251,7 @@ class TestGen < Minitest::Test
       File.utime(Time.at(0), Time.at(0), header)
       File.write(File.join(dir, "stale.h"), "")
       generate("c", dir)
-      assert_equal %w[.gitignore smlm_image.h smlm_isa.h smlm_trace.h],
+      assert_equal %w[.gitignore smlm_image.h smlm_isa.h smlm_sched.h smlm_trace.h],
                    Dir.children(dir).sort
       assert_equal Gen::OWNED, File.read(File.join(dir, ".gitignore"))
       assert_equal Time.at(0), File.mtime(header),
@@ -516,7 +518,7 @@ class TestGen < Minitest::Test
   def test_ocaml_compiles_and_agrees_with_the_specifications
     Dir.mktmpdir do |tmp|
       generate("ocaml", "#{tmp}/gen")
-      units = specs.flat_map do |spec|
+      units = specs("ocaml").flat_map do |spec|
         %w[_types.mli .mli .ml].map { "gen/#{spec.source.spec}#{_1}" }
       end
       File.write("#{tmp}/driver.mli", "")
@@ -524,7 +526,7 @@ class TestGen < Minitest::Test
       run!("ocamlopt", *OCAML_FLAGS, "-I", "gen", "-o", "driver", *units,
            "driver.mli", "driver.ml", chdir: tmp)
       lines = run!("./driver", chdir: tmp).lines(chomp: true).sort
-      assert_equal expected, lines
+      assert_equal expected("ocaml"), lines
     end
   end
 
@@ -533,7 +535,7 @@ class TestGen < Minitest::Test
   # the key's inverse finds each member, and finds exactly the members over
   # the key's range (one past the stated keys for an unbounded column).
   def ocaml_driver
-    body = specs.flat_map do |spec|
+    body = specs("ocaml").flat_map do |spec|
       s = spec.source.spec
       m = s.to_s.capitalize
       constants = spec.model.rows(spec.source.constants).map(&:name)

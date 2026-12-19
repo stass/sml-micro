@@ -5,5 +5,11 @@ item(id: :collector_slicing_test_gaps, title: "Sliced marking's tests miss a who
     bitmap in one fill unit (fill_unit's 32-bit branch): slicing_fixture's BIG cell spans two
     words partially. A heap object of 64 payload words or more, or one whose payload starts on a
     bitmap word, would cover it; the fixture's heap is too small for the first.
+    From the M5.7c1 review: test_collect_units_bounded catches a stretch or a chunk too large
+    (seeds whole_payload, stretch_one, chunk_one) but pins neither figure exactly: a stretch
+    of 2 or a chunk of 2 passes every check. Exact checks: a cell whose tail after its
+    reference is exactly the stretch takes one marking and one update unit more than one
+    with a one-word tail spanning the same map words; moving BIG takes exactly its chunks
+    plus the fixed bitmap and header units more than keeping it.
   """).
 }

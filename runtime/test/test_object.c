@@ -25,6 +25,7 @@
 #include "interp.h"
 #include "object.h"
 #include "smlm_image.h"
+#include "smlm_sched.h"
 #include "unit.h"
 #include "units.h"
 #include "vectors.h"
@@ -41,6 +42,8 @@ enum {
 	HALVES,					/* array of two-byte elements */
 	BIG,					/* a cell of BIG_WORDS words, word 1 a reference */
 	FIVE,					/* array: five slots, the second a reference */
+	SPAN,					/* a cell of SPAN_WORDS words, word 1 a reference */
+	SPAN_PAST,				/* a cell of SPAN_WORDS + 1 words, likewise */
 	SHAPES_END
 };
 
@@ -49,6 +52,8 @@ enum {
 #define	HEAP_WORDS	64
 #define	HEAP_MAP_AT	(HEAP_AT + HEAP_WORDS)
 #define	BIG_WORDS	30
+/* Word 0, word 1 a reference, then a payload stretch without one. */
+#define	SPAN_WORDS	(SMLM_SCHED_PAYLOAD_STRETCH + 2)
 #define	STEP_SLOTS	32
 #define	PROGRAM_UNITS	64
 #define	SCRATCH_AT	(HEAP_MAP_AT + 2)
@@ -89,7 +94,7 @@ struct fixture {
 	const smlm_code_t	*code;
 	smlm_objects_t		*objects;
 	uint8_t			*scratch;
-	uint8_t			 shapes[96];
+	uint8_t			 shapes[112];
 	uint8_t			 constants[CONSTANT_WORDS * 4];
 	/*
 	 * The storage of the process run_steps starts, whose copy of the code
@@ -131,7 +136,8 @@ put_entry(uint8_t *at, smlm_image_shape_kind_t kind, uint32_t width,
 
 /*
  * The table: every shape reads bitmap word 0, whose bit 1 is set, so
- * PAIR's second word and the second slot of RUN's element are references.
+ * PAIR's second word and the second slot of RUN's element are references;
+ * SPAN and SPAN_PAST also read word 1, which is clear.
  * Returns the bytes of the section.
  */
 static size_t
@@ -151,7 +157,11 @@ shape_section(uint8_t *s)
 	put_entry(s + (at += 8), SMLM_IMAGE_SHAPE_KIND_ARRAY, 2, 0, 0);
 	put_entry(s + (at += 8), SMLM_IMAGE_SHAPE_KIND_CELL, 0, BIG_WORDS, 0);
 	put_entry(s + (at += 8), SMLM_IMAGE_SHAPE_KIND_ARRAY, 0, 5, 0);
+	put_entry(s + (at += 8), SMLM_IMAGE_SHAPE_KIND_CELL, 0, SPAN_WORDS, 0);
+	put_entry(s + (at += 8), SMLM_IMAGE_SHAPE_KIND_CELL, 0, SPAN_WORDS + 1,
+	    0);
 	put_le(s + (at += 8), 1u << 1);
+	put_le(s + (at += 4), 0);
 	return (at + 4);
 }
 
@@ -2854,7 +2864,7 @@ begin_collection(fixture_t *f, const smlm_frames_t *frames)
  * gives every step but the last all of them.  Every phase stops between
  * its units: the BIG cell slides down by fewer words than it has, so its
  * move overwrites its own source header, and steps of one unit stop after
- * every word of that move.
+ * every chunk of that move.
  */
 static void
 test_collect_in_steps(smlm_unit_t *unit)
@@ -2898,8 +2908,8 @@ units_to_collect(smlm_unit_t *unit, uint32_t shape, uint32_t payload,
     bool moves)
 {
 	program_t p = { .units = 0 };
-	uint32_t stack[STEP_SLOTS] = { 0 }, source[BIG_WORDS] = { 0 }, used;
-	uint32_t steps = 0;
+	uint32_t stack[STEP_SLOTS] = { 0 }, source[SPAN_WORDS + 1] = { 0 };
+	uint32_t steps = 0, used;
 	smlm_room_outcome_t outcome = SMLM_ROOM_BOUNDS;
 	smlm_frames_t frames = { .stack = stack, .words = STEP_SLOTS,
 	    .base = 0, .pc = 2 };
@@ -2930,11 +2940,16 @@ units_to_collect(smlm_unit_t *unit, uint32_t shape, uint32_t payload,
 }
 
 /*
- * No unit grows with the size of an object.  Marking and the update each
- * examine a cell of BIG_WORDS words a payload word per unit, so its
- * collection takes at least 2 * (BIG_WORDS - 2) more steps of one unit than
- * a pair's; and the slide moves it a word per unit, so moving it takes at
- * least its BIG_WORDS + 1 words more than keeping it in the live prefix.
+ * No unit grows with the size of an object, and the units cross and move
+ * the payload stretch and the move chunk of the collector's figures.  BIG's
+ * payload after its reference is one stretch, so marking and the update each
+ * cross it in one unit, where a word per unit would take BIG_WORDS - 2
+ * units more each than a pair's two words; the slide moves BIG's
+ * BIG_WORDS + 1 words in chunks, at least one unit per chunk, where a word
+ * per unit would take a unit per word.  A unit crosses no more than the
+ * stretch: SPAN_PAST, whose payload after its reference is one word longer
+ * than the stretch, takes one unit more than SPAN to mark and one more to
+ * update, the two spanning the same words of the heap's map.
  */
 static void
 test_collect_units_bounded(smlm_unit_t *unit)
@@ -2942,9 +2957,23 @@ test_collect_units_bounded(smlm_unit_t *unit)
 	uint32_t small = units_to_collect(unit, PAIR, 2, false);
 	uint32_t big = units_to_collect(unit, BIG, BIG_WORDS, false);
 	uint32_t moved = units_to_collect(unit, BIG, BIG_WORDS, true);
+	uint32_t span = units_to_collect(unit, SPAN, SPAN_WORDS, false);
+	uint32_t past = units_to_collect(unit, SPAN_PAST, SPAN_WORDS + 1, false);
+	uint32_t chunks = (BIG_WORDS + 1 + SMLM_SCHED_MOVE_CHUNK - 1) /
+	    SMLM_SCHED_MOVE_CHUNK;
 
-	SMLM_CHECK(unit, big >= small + 2 * (BIG_WORDS - 2));
-	SMLM_CHECK(unit, moved >= big + BIG_WORDS + 1);
+	static_assert(BIG_WORDS - 2 <= SMLM_SCHED_PAYLOAD_STRETCH,
+	    "BIG's payload after its reference is one stretch");
+	static_assert(BIG_WORDS + 1 > 2 * SMLM_SCHED_MOVE_CHUNK,
+	    "BIG moves in several chunks, far fewer than its words");
+	static_assert(BIG_WORDS <= SPAN_WORDS + 1 && SPAN_WORDS + 2 <= HEAP_WORDS &&
+	    SPAN_WORDS / 32 == (SPAN_WORDS + 1) / 32,
+	    "the source holds BIG; SPAN_PAST fits the heap; SPAN and SPAN_PAST "
+	    "span the same map words");
+	SMLM_CHECK(unit, big < small + 2 * (BIG_WORDS - 2));
+	SMLM_CHECK(unit, moved >= big + chunks);
+	SMLM_CHECK(unit, moved < big + BIG_WORDS + 1);
+	SMLM_CHECK(unit, past == span + 2);
 }
 
 /*

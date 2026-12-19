@@ -2,12 +2,11 @@ item(id: :collector_marking_units_interim, title: "Sliced marking's units differ
   tag(name: :residual).
   body(text: """
     M5.7a (runtime/src/object.c, collect_unit and the units below it) slices marking into units
-    of a fixed bound, with three differences from design 6 ("A step pays for advancing its
-    cursor", "The mark stack is bounded") that later parts settle:
-    (1) A payload word examined is a unit, where design 6 and spec/sched (payload_stretch) make
-    a stretch of up to 32 words without a reference one unit. The figure is not generated into
-    the runtime yet (M5.7c); until then tracing a pointer-free stretch takes more steps, never a
-    longer one.
+    of a fixed bound. M5.7c1 settled three of its differences from design 6: a unit crosses a
+    stretch of a payload without references of up to spec/sched's payload_stretch (stretch_end,
+    in tracing, the scratch and heap field visits of marking and the update), describing the
+    shape once per stretch, and the slide moves up to move_chunk words per unit; both figures
+    come from the generated smlm_sched.h. Open:
     (2) An object whose shape may hold references by its kind (a bitmap shape, an array of a run
     of slots) takes a stack entry even when its bitmap lists none, until tracing finds no
     reference and gives it up; design 6 gives an entry only to a shape with reference words. The
@@ -15,19 +14,13 @@ item(id: :collector_marking_units_interim, title: "Sliced marking's units differ
     can owe a walk that finds nothing. Closing it needs a per-description fact "holds a
     reference" (collector_review_followups M3).
     (3) A collection and a creation can both be recorded at once in smlm_objects_t: begin
-    refuses during a creation, but smlm_create_begin does not refuse during a collection. No
-    caller can reach it while smlm_heap_make_room runs a collection to completion in one
-    instruction step; M5.7c makes the pending operation one of none, a construction or a
-    collection.
-    (4) Each payload word examined (trace_unit, scratch_unit) describes the object's shape again
-    through is_reference and may_hold_reference: a fixed cost per word, repeated for every word
-    of an object, where the description could be read once per entry. It goes with (1): the
-    stretch unit of M5.7c reads the description once per stretch.
-    (5) The slide moves one word per unit, a chunk smaller than spec/sched's move_chunk, and the
-    update examines one payload word per unit as marking does (1); both settle with the figures
-    of M5.7c, and until then a move or an update takes more steps, never a longer one.
-    Also unmeasured: smlm_code_function_at and smlm_code_root_bits, each called within one unit,
-    search the code's tables; whether that search is bounded by a fixed figure is for M5.7c's
-    price check.
+    refuses during a creation, and smlm_create_begin refuses during a collection. M5.7c2 makes
+    the pending operation one of none, a construction or a collection.
+    (6) A step crosses phases and takes the units its caller gives, not at most its phase's
+    units of spec/sched's collector_step; M5.7c2 bounds a step to one phase and its units.
+    Also: stretch_end still reads the shape's bitmap word through smlm_code_shape_bitmap for each
+    payload word of a stretch (the description is read once); and smlm_code_function_at and
+    smlm_code_root_bits, each called within one unit, search the code's tables. Whether these
+    are bounded by a fixed figure is for M5.7c2's price check.
   """).
 }

@@ -41,5 +41,9 @@ item(id: :collector_review_followups, title: "Findings of the review of the coll
     dissolve L5 of the M5.6 review.
     L7 (cost): every store, element store, freeze, ENTER and LEAVE now loads the collection
     stage; measure with bench/ when the interpreter benchmarks cover them.
-    """).
+      From the M5.7c1 review: spec/sched states the move chunk and the payload stretch as
+    `constant` rows (lone per name), so deleting one passes the spec and fails only the
+    runtime's compile. A constraint that both names are present (with its broken variant)
+    would make the spec state that the figures exist.
+  """).
 }

@@ -11,7 +11,9 @@
 #
 # Lines of the form "# @section name" and "# @end name" delimit the rules a
 # broken variant (variant_*.dl) replaces; a section may lie inside another.
-# See README.md, "Broken variants".
+# See README.md, "Broken variants". The section `collector` holds every
+# fact and rule of the collector's figures and checks alone, without a
+# configuration.
 
 # ---------------------------------------------------------------------------
 # The names the model uses. Each is a closed domain: a rule, a constraint or
@@ -1043,6 +1045,7 @@ forbid config_halting if halting(slots: s), s < 1.
 # in every case.
 # ---------------------------------------------------------------------------
 
+# @section collector
 # The phases of a collection, in order.
 relation collector_phase(id: symbol).
 collector_phase(id: :mark).
@@ -1060,19 +1063,20 @@ collector_phase(id: :slide).
 # last object, completes the collection point (a `RESERVE` commits, or the
 # construction it hands over becomes the pending operation) and updates the
 # counters. The price is read from the phase alone, so a query with a
-# quantum of zero searches nothing. The chunk of a move and the stretch of a
-# payload without references, in words, bound the work of one unit.
+# quantum of zero searches nothing. The chunk of a move (`move_chunk`) and
+# the stretch of a payload without references (`payload_stretch`), in
+# words, bound the work of one unit.
 relation collector_step(phase: collector_phase, units: 1..64, fuel: 1..64) one per phase.
-relation move_chunk(words: 1..256) one.
-relation payload_stretch(words: 1..256) one.
+relation constant(name: symbol, value: 1..256) lone per name.
 # @section collector_figures
 collector_step(phase: :mark, units: 12, fuel: 16).
 collector_step(phase: :compute, units: 16, fuel: 16).
 collector_step(phase: :update, units: 16, fuel: 16).
 collector_step(phase: :slide, units: 8, fuel: 16).
-move_chunk(words: 8).
-payload_stretch(words: 32).
+constant(name: :move_chunk, value: 8).
+constant(name: :payload_stretch, value: 32).
 # @end collector_figures
+# @end collector
 
 # Section 11, "Units and workers": a unit costs 1 to MAXSTEP, and a
 # collector step is a unit of its slot.

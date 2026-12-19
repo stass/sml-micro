@@ -3,7 +3,7 @@
 
 require "strata"
 
-# The tables of spec/isa, spec/image and spec/trace, read from the checked Strata model
+# The tables of spec/isa, spec/image, spec/trace and spec/sched, read from the checked Strata model
 # into a value both renderers (c.rb, ocaml.rb) share. Every name, number and
 # type comes from the model and the declarations of its relations; SOURCES
 # says only which relations are tables and what shape each has. gen.rb is
@@ -124,12 +124,32 @@ module Gen
   # in a shape entry (spec/layout `shape_kind`), which a reader tests
   # without a list of its own.
   SetColumn = Data.define(:relation, :member, :element, :of)
-  Source = Data.define(:spec, :path, :uses, :constants, :enums, :layouts) do
+  # section: the name of the one section of path ("# @section name" to
+  # "# @end name") that holds every table, read alone because the rest of
+  # the file is checked only with a configuration (spec/sched's cases), or
+  # nil for the whole file. languages: the renderers whose output has a
+  # consumer; spec/sched has none in OCaml, so it renders no OCaml module.
+  Source = Data.define(:spec, :path, :uses, :constants, :enums, :layouts, :section,
+                       :languages) do
+    def initialize(spec:, path:, uses:, constants:, enums:, layouts:, section: nil,
+                   languages: %w[c ocaml])
+      super
+    end
+
     # The Strata program of the specification in the tree at root: its
-    # uses, then the file at path, or text read in place of that file.
+    # uses, then the file at path (or its section), or text read in place
+    # of that file.
     def program(root, text: nil)
+      text ||= section_text(root) if section
       files = [*uses, *(path unless text)].map { File.join(root, _1) }
       text ? Strata.program(files:, text:, name: path) : Strata.program(files:)
+    end
+
+    private
+
+    def section_text(root)
+      File.read(File.join(root, path))[/^# @section #{section}\n.*?^# @end #{section}\n/m] or
+        raise Error, "#{path} has no section #{section}"
     end
   end
 
@@ -191,6 +211,13 @@ module Gen
               EnumSource.new(relation: :value_form, name: :name),
               EnumSource.new(relation: :text_mark, name: :name, key: :code)],
       layouts: :indexed
+    ),
+    Source.new(
+      spec: :sched, path: "spec/sched/sched.dl", uses: [], section: "collector",
+      languages: %w[c],
+      constants: :constant,
+      enums: [EnumSource.new(relation: :collector_step, name: :phase)],
+      layouts: false
     )
   ].freeze
 

@@ -2,11 +2,12 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # frozen_string_literal: true
 
-# The table generator: renders the tables of spec/isa, spec/image and
-# spec/trace (SOURCES in tables.rb) for one language into a directory it
-# owns.
+# The table generator: renders the tables of spec/isa, spec/image,
+# spec/trace and spec/sched (SOURCES in tables.rb) for one language into a
+# directory it owns; spec/sched only in C.
 #
-#   ruby tools/gen/gen.rb c DIR       smlm_isa.h, smlm_image.h, smlm_trace.h
+#   ruby tools/gen/gen.rb c DIR       smlm_isa.h, smlm_image.h, smlm_trace.h,
+#                                     smlm_sched.h
 #   ruby tools/gen/gen.rb ocaml DIR   isa_types.mli, isa.mli, isa.ml and
 #                                     image_types.mli, image.mli, image.ml and
 #                                     trace_types.mli, trace.mli, trace.ml
@@ -31,7 +32,7 @@ module Gen
   # under root.
   def self.files(language, root:)
     renderer = RENDERERS.fetch(language)
-    SOURCES.map do |source|
+    SOURCES.select { _1.languages.include?(language) }.map do |source|
       program = source.program(root)
       renderer.render(Reader.read(source, program))
     end.reduce({}, :merge)

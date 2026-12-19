@@ -5,5 +5,5 @@ collector_step(phase: :mark, units: 12, fuel: 16).
 collector_step(phase: :compute, units: 16, fuel: 16).
 collector_step(phase: :update, units: 16, fuel: 16).
 collector_step(phase: :slide, units: 8, fuel: 17).
-move_chunk(words: 8).
-payload_stretch(words: 32).
+constant(name: :move_chunk, value: 8).
+constant(name: :payload_stretch, value: 32).
