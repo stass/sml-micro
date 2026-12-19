@@ -403,6 +403,47 @@ let value_instances () =
       "value p [bool] in wrap.2";
     ]
 
+(* A use inside a value instance's definition is settled at that
+   instance: a known function used there, alone or through an alias, is
+   made at the value's leaves, and a declaration nested in the definition
+   is made inside each value instance, never shared between two. *)
+let nested_in_values () =
+  check_listing
+    "fun id x = x\n\
+     fun main () = let val f = id val g = f in (f 1, g 2.5) end\n"
+    [
+      "function main.0 = main";
+      "function id.1 = id [int]";
+      "function id.2 = id [real]";
+      "value f [int] in main.0";
+      "value g [real] in main.0";
+      "value f [real] in main.0";
+    ];
+  check_listing
+    "fun main () =\n\
+    \  let val f = fn x => let fun ret () = x in ret () end\n\
+    \  in (f 1, f true) end\n"
+    [
+      "function main.0 = main";
+      "function ret.1 = ret in value f [int] in main.0";
+      "function ret.2 = ret in value f [bool] in main.0";
+      "value f [int] in main.0";
+      "value f [bool] in main.0";
+    ];
+  check_listing
+    "fun main () =\n\
+    \  let val f = fn x => let val g = fn y => (x, y) in (g 1, g 2.5) end\n\
+    \  in (f true, f 3) end\n"
+    [
+      "function main.0 = main";
+      "value f [bool] in main.0";
+      "value f [int] in main.0";
+      "value g [int] in value f [bool] in main.0";
+      "value g [real] in value f [bool] in main.0";
+      "value g [int] in value f [int] in main.0";
+      "value g [real] in value f [int] in main.0";
+    ]
+
 (* A use from code its [val] does not stand in would be a capture of
    each instance. *)
 let captured_value () =
@@ -716,7 +757,8 @@ let lookups () =
   let call (exp : Typed_tree.exp) =
     match exp.desc with
     | Apply { func = { desc = Var var; ty; span }; _ } ->
-        Core_name.func_text (Mono.func (Mono.callee t main span var ty))
+        let callee = Mono.callee t (Mono.function_place main) span var ty in
+        Core_name.func_text (Mono.func callee)
     | Apply _ | Tuple _ | Literal _ | Var _ | Con _ | Operation _
     | Select _
     | Record _ | Sequence _ | List _ | Let _ | Andalso _ | Orelse _ | If _
@@ -786,6 +828,7 @@ let () =
           Alcotest.test_case "object too large" `Quick object_too_large;
           Alcotest.test_case "function in a value" `Quick function_in_value;
           Alcotest.test_case "alias of a function" `Quick alias_of_function;
+          Alcotest.test_case "nested in values" `Quick nested_in_values;
           Alcotest.test_case "captured value" `Quick captured_value;
           Alcotest.test_case "variable nodes" `Quick variable_nodes;
         ] );

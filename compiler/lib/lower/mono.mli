@@ -104,13 +104,13 @@ val describe_error : error -> string
 type t
 
 (** A function instance: one function at one leaf sequence for each type
-    variable of its group, inside one instance of the function it is
-    nested in. *)
+    variable of its group, inside one instance of the function or the
+    polymorphic local [val] it is nested in. *)
 type instance
 
 (** A value instance: a polymorphic local [val] at one leaf sequence for
-    each variable it generalizes, inside the function instance it stands
-    in. *)
+    each variable it generalizes, inside one instance of the function or
+    the polymorphic local [val] it is nested in. *)
 type value_instance
 
 (** [program names written entries] settles the instances of the tree
@@ -162,9 +162,6 @@ val binding : instance -> Typed_tree.function_binding
     value, the [fn] of each missing argument. *)
 val arity : Typed_tree.function_binding -> int
 
-(** The instance of the function this one is nested in, if any. *)
-val enclosing : instance -> instance option
-
 (** What a value name in a function's body refers to. *)
 type binder =
   | Known_function  (** a function of a [fun] group, which a use calls *)
@@ -176,7 +173,10 @@ type binder =
 val classify : t -> Value_var.t -> binder
 
 (** Where a type in a body is spread: in a function instance's body, or
-    in a value instance's definition and pattern. *)
+    in a value instance's definition and pattern.  It is the one input to
+    every question below about a type or a use in that body: it settles
+    what each type variable in scope stands for, including those of the
+    value instances and function instances it is nested in. *)
 type place
 
 val function_place : instance -> place
@@ -231,16 +231,15 @@ val max_constant_nodes : int
 val constant :
   t -> place -> Span.t -> Types.t -> Value.t -> constant list
 
-(** [callee t instance span var ty] is the instance that a use of the
-    known function [var] at type [ty], at [span] in the body of
-    [instance]'s function, calls. *)
-val callee : t -> instance -> Span.t -> Value_var.t -> Types.t -> instance
+(** [callee t place span var ty] is the instance that a use of the known
+    function [var] at type [ty], at [span] at [place], calls. *)
+val callee : t -> place -> Span.t -> Value_var.t -> Types.t -> instance
 
-(** [value_instances t instance binding] is every value instance of the
-    polymorphic [val] [binding] in [instance]'s function, in the order
-    made: none if no use reads it. *)
+(** [value_instances t place binding] is every value instance of the
+    polymorphic [val] [binding] declared at [place], in the order made:
+    none if no use reads it. *)
 val value_instances :
-  t -> instance -> Typed_tree.val_binding -> value_instance list
+  t -> place -> Typed_tree.val_binding -> value_instance list
 
 (** [value_used t place span var ty] is the value instance a use of the
     polymorphic local value [var] at type [ty], at [place], reads. *)

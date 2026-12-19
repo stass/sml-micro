@@ -97,8 +97,8 @@ end
 
 module Datatype_map = Map.Make (Datatype_key)
 
-(* A function instance's key: its function, the number of the instance it
-   is nested in, and the leaves of its group's variables. *)
+(* A function instance's key: its function, the number of the place its
+   group is declared in, and the leaves of its group's variables. *)
 module Function_key = struct
   type t = { var : Value_var.t; inside : int option; arguments : leaves list }
 
@@ -114,8 +114,8 @@ end
 module Function_map = Map.Make (Function_key)
 
 (* A value instance's key: the first variable its binding binds, the
-   number of the function instance its [val] stands in, and the leaves of
-   the variables the binding generalizes. *)
+   number of the place its [val] is declared in, and the leaves of the
+   variables the binding generalizes. *)
 module Value_key = struct
   type t = { first : Value_var.t; inside : int; arguments : leaves list }
 
@@ -141,7 +141,7 @@ end)
 (* Declarations and instances *)
 
 (* A function of a [fun] group: its binding, the variables its group
-   quantifies, and the function its group is nested in. *)
+   quantifies, and the declaration its group is nested in. *)
 type function_info = {
   binding : Typed_tree.function_binding;
   group : Types.variable list;
@@ -162,14 +162,24 @@ let same_code a b =
 
 (* A variable of a polymorphic local [val]: its binding, the first
    variable the binding binds, the variables it generalizes, its type in
-   the pattern and the code the [val] stands in. *)
+   the pattern, the code the [val] stands in and the declaration it is
+   nested in. *)
 type value_info = {
   value_binding : Typed_tree.val_binding;
   first : Value_var.t;
   generalized : Types.variable list;
   binder_ty : Types.t;
   owner : code;
+  value_nested_in : Value_var.t;
 }
+
+(* Where a declaration inside a function stands: the code it stands in,
+   and the innermost declaration around it that makes instances, a
+   function or a polymorphic local [val] (named by its first variable).
+   A declaration nested in one has its instances made inside each
+   instance of it, since its types and captures may name the variables
+   that instance assigns. *)
+type within = { code : code; around : Value_var.t }
 
 (* A declared datatype: where, and its constructors with their schemes. *)
 type declared = {
@@ -192,23 +202,31 @@ and instance = {
   func : Core_name.func;
   number : int;  (* one numbering over instances of all kinds, in order made *)
   info : function_info;
-  enclosing : instance option;
+  enclosing : place option;  (* where its group is declared, none at top *)
   arguments : leaves list;  (* one for each variable of [info.group] *)
-  assignment : assignment;  (* the enclosing instance's, then the group's *)
+  assignment : assignment;  (* [enclosing]'s, then the group's *)
   reached_from : origin;
 }
 
 (* A polymorphic local value at one leaf sequence for each variable its
-   binding generalizes, inside the function instance its [val] stands
-   in; always made by a use. *)
+   binding generalizes, inside the place its [val] is declared in; always
+   made by a use. *)
 and value_instance = {
   value_number : int;  (* the same numbering as [instance.number] *)
   value_info : value_info;
-  inside : instance;
+  declared_in : place;
   value_arguments : leaves list;  (* one for each generalized variable *)
-  value_assignment : assignment;  (* [inside]'s, then the value's *)
+  value_assignment : assignment;  (* [declared_in]'s, then the value's *)
   value_reached_from : origin;
 }
+
+(* Where a type in a body is spread, and where a declaration nested in a
+   function is declared: a function instance's body, or a value
+   instance's definition and pattern.  Its assignment says what every
+   type variable in scope there stands for.  Every question about a type
+   or a use there, while collecting and while lowering, is asked at it,
+   and an instance of a declaration nested there is made inside it. *)
+and place = Function_place of instance | Value_place of value_instance
 
 (* Where an instance was first used: none for an entry. *)
 and origin = Root | Use of { from : node; at : Span.t }
@@ -218,15 +236,36 @@ and node =
   | Datatype_node of datatype_instance
   | Value_node of value_instance
 
-(* Where a type in a body is spread: what its variables stand for, and
-   the function instance whose body holds it. *)
-type place = { place_assignment : assignment; within : instance }
+let function_place instance = Function_place instance
 
-let function_place instance =
-  { place_assignment = instance.assignment; within = instance }
+let value_place value = Value_place value
 
-let value_place value =
-  { place_assignment = value.value_assignment; within = value.inside }
+let place_assignment = function
+  | Function_place instance -> instance.assignment
+  | Value_place value -> value.value_assignment
+
+let place_number = function
+  | Function_place instance -> instance.number
+  | Value_place value -> value.value_number
+
+(* [place] itself, or the innermost place around it, that is an instance
+   of the declaration [name]: the chain of places around a use follows
+   the source nesting, and a use stands inside the declarations it can
+   see, so one is always found. *)
+let rec declaration_place span name place =
+  let declares, outer =
+    match place with
+    | Function_place instance ->
+        (Value_var.equal instance.info.binding.var name, instance.enclosing)
+    | Value_place value ->
+        (Value_var.equal value.value_info.first name, Some value.declared_in)
+  in
+  if declares then place
+  else
+    match outer with
+    | Some outer -> declaration_place span name outer
+    | None ->
+        Internal_error.at span "a nested declaration used outside its scope"
 
 (* Top-level values as constants *)
 
@@ -377,8 +416,6 @@ let func instance = instance.func
 
 let binding instance = instance.info.binding
 
-let enclosing instance = instance.enclosing
-
 let value_number value = value.value_number
 
 let classify_in registry var =
@@ -505,29 +542,40 @@ let rec pattern_binders (pat : Typed_tree.pat) =
 (* A [val] inside a function whose type generalizes variables: each
    variable it binds names its value instances.  A top-level [val], and
    one inside the definition of a top-level [val], is a constant of the
-   evaluator and has none. *)
-let register_value code registry (binding : Typed_tree.val_binding) =
-  match (code, binding.generalized, pattern_binders binding.pattern) with
-  | None, _, _ | Some _, [], _ | Some _, _ :: _, [] -> registry
-  | Some owner, (_ :: _ as generalized), ((first, _) :: _ as binders) ->
+   evaluator and has none.  Answers the registry and where the [val]'s
+   definition stands: inside the [val] itself where it makes instances. *)
+let register_value within registry (binding : Typed_tree.val_binding) =
+  match (within, binding.generalized, pattern_binders binding.pattern) with
+  | None, _, _ | Some _, [], _ | Some _, _ :: _, [] -> (registry, within)
+  | ( Some { code = owner; around },
+      (_ :: _ as generalized),
+      ((first, _) :: _ as binders) ) ->
       let add values (var, binder_ty) =
         Var_map.add var
-          { value_binding = binding; first; generalized; binder_ty; owner }
+          {
+            value_binding = binding;
+            first;
+            generalized;
+            binder_ty;
+            owner;
+            value_nested_in = around;
+          }
           values
       in
-      { registry with values = List.fold_left add registry.values binders }
+      ( { registry with values = List.fold_left add registry.values binders },
+        Some { code = owner; around = first } )
 
-(* [code]: the code the declaration stands in, none at top level. *)
-let rec register_dec code registry (dec : Typed_tree.dec) =
+(* [within]: where the declaration stands, none at top level. *)
+let rec register_dec within registry (dec : Typed_tree.dec) =
   match dec.desc with
   | Val bindings ->
       List.fold_left
         (fun registry (binding : Typed_tree.val_binding) ->
-          register_exp code (register_value code registry binding)
-            binding.definition)
+          let registry, definition = register_value within registry binding in
+          register_exp definition registry binding.definition)
         registry bindings
   | Fun { functions; generalized; _ } ->
-      let nested_in = Option.map (fun code -> code.in_function) code in
+      let nested_in = Option.map (fun within -> within.around) within in
       let registry =
         List.fold_left
           (register_function nested_in generalized)
@@ -537,18 +585,30 @@ let rec register_dec code registry (dec : Typed_tree.dec) =
   | Datatype declarations ->
       List.fold_left (register_datatype dec.span) registry declarations
   | Local { hidden; visible } ->
-      List.fold_left (register_dec code) registry (hidden @ visible)
+      List.fold_left (register_dec within) registry (hidden @ visible)
 
 and register_clauses registry (binding : Typed_tree.function_binding) =
-  let code = Some { in_function = binding.var; inner = None } in
+  let within =
+    Some
+      {
+        code = { in_function = binding.var; inner = None };
+        around = binding.var;
+      }
+  in
   List.fold_left
     (fun registry (clause : Typed_tree.clause Ast.node) ->
-      List.fold_left (register_exp code) registry
+      List.fold_left (register_exp within) registry
         (Typed_tree_walk.clause_exps clause.desc))
     registry binding.clauses
 
-and register_exp code registry (exp : Typed_tree.exp) =
-  let exps = register_exps code in
+(* The code of the [while] loop or [fn] [exp], where [within] stands. *)
+and inner_within exp within =
+  Option.map
+    (fun within -> { within with code = inner_code exp within.code })
+    within
+
+and register_exp within registry (exp : Typed_tree.exp) =
+  let exps = register_exps within in
   match exp.desc with
   | Literal _ | Var _ | Con _ | Operation _ -> registry
   | Tuple parts | Sequence parts | List parts -> exps registry parts
@@ -556,23 +616,21 @@ and register_exp code registry (exp : Typed_tree.exp) =
   | Record fields ->
       exps registry (List.map (fun { Typed_tree.value; _ } -> value) fields)
   | Let { decs; body } ->
-      exps (List.fold_left (register_dec code) registry decs) [ body ]
+      exps (List.fold_left (register_dec within) registry decs) [ body ]
   | Apply { func; arg } -> exps registry [ func; arg ]
   | Andalso { left; right } | Orelse { left; right } ->
       exps registry [ left; right ]
   | If { condition; consequent; alternative } ->
       exps registry [ condition; consequent; alternative ]
   | While { condition; body } ->
-      register_exps (Option.map (inner_code exp) code) registry
-        [ condition; body ]
+      register_exps (inner_within exp within) registry [ condition; body ]
   | Case { subject; rules; written = _ } ->
       exps registry (subject :: rule_bodies rules)
   | Fn rules ->
-      register_exps (Option.map (inner_code exp) code) registry
-        (rule_bodies rules)
+      register_exps (inner_within exp within) registry (rule_bodies rules)
 
-and register_exps code registry exps =
-  List.fold_left (register_exp code) registry exps
+and register_exps within registry exps =
+  List.fold_left (register_exp within) registry exps
 
 and rule_bodies rules = List.concat_map Typed_tree_walk.rule_exps rules
 
@@ -1067,21 +1125,12 @@ and match_types span group bound generic at =
   | [], _ :: _ | _ :: _, [] ->
       Internal_error.at span "types of different shapes"
 
-(* The instance of the function [name] is nested in, found among [from]
-   and the instances it is nested in. *)
-let rec enclosing_instance span name (from : instance) =
-  if Value_var.equal from.info.binding.var name then from
-  else
-    match from.enclosing with
-    | Some outer -> enclosing_instance span name outer
-    | None -> Internal_error.at span "a nested function used outside its scope"
-
 (* The key of the instance a use of [var] at [ty] in [from] calls.  A
    variable of the group the use's type does not fix stands for unit. *)
 type call = {
   key : Function_key.t;
   callee_info : function_info;
-  callee_enclosing : instance option;
+  callee_enclosing : place option;
 }
 
 let registry_of = function
@@ -1092,12 +1141,13 @@ let registry_of = function
    where the use's type [ty] has a type; a variable [ty] does not fix
    stands for unit. *)
 let instantiation maker place span group ~generic ty =
-  counted maker place.place_assignment span ty;
+  let assignment = place_assignment place in
+  counted maker assignment span ty;
   let bound = match_type span group [] ~generic ~at:ty in
   let argument variable =
     let same (other, _) = Types.same_variable variable other in
     match List.find_opt same bound with
-    | Some (_, at) -> spread maker place.place_assignment span at
+    | Some (_, at) -> spread maker assignment span at
     | None -> []
   in
   List.map argument group
@@ -1109,16 +1159,10 @@ let call_of maker place span var ty =
       ~generic:info.binding.function_ty ty
   in
   let enclosing =
-    Option.map
-      (fun name -> enclosing_instance span name place.within)
-      info.nested_in
+    Option.map (fun name -> declaration_place span name place) info.nested_in
   in
   let key =
-    {
-      Function_key.var;
-      inside = Option.map (fun outer -> outer.number) enclosing;
-      arguments;
-    }
+    { Function_key.var; inside = Option.map place_number enclosing; arguments }
   in
   { key; callee_info = info; callee_enclosing = enclosing }
 
@@ -1129,7 +1173,7 @@ let make_function state reached_from span call =
     ~instance:(instance_text name key.arguments)
     reached_from span;
   let inherited =
-    match enclosing with Some outer -> outer.assignment | None -> []
+    match enclosing with Some outer -> place_assignment outer | None -> []
   in
   let instance =
     {
@@ -1171,14 +1215,18 @@ let value_info registry span var =
   | Some info -> info
   | None -> Internal_error.at span "a use of a value no polymorphic val binds"
 
+(* The key of the value instance a use of [info]'s variable at [ty], at
+   [place], reads, and the place its [val] is declared in. *)
 let value_key_of maker place span info ty =
   let arguments =
     instantiation maker place span info.generalized ~generic:info.binder_ty
       ty
   in
-  { Value_key.first = info.first; inside = place.within.number; arguments }
+  let declared_in = declaration_place span info.value_nested_in place in
+  let inside = place_number declared_in in
+  ({ Value_key.first = info.first; inside; arguments }, declared_in)
 
-let make_value state reached_from span info ~inside key =
+let make_value state reached_from span info ~declared_in key =
   let { Value_key.arguments; _ } = key in
   check_cap state
     ~instance:(instance_text (Value_var.name info.first) arguments)
@@ -1187,10 +1235,11 @@ let make_value state reached_from span info ~inside key =
     {
       value_number = state.made;
       value_info = info;
-      inside;
+      declared_in;
       value_arguments = arguments;
       value_assignment =
-        inside.assignment @ zip_assignment span info.generalized arguments;
+        place_assignment declared_in
+        @ zip_assignment span info.generalized arguments;
       value_reached_from = reached_from;
     }
   in
@@ -1207,7 +1256,7 @@ let value_in maker place ~code span var ty =
   let info = value_info (registry_of maker) span var in
   if not (same_code code info.owner) then
     refuse maker (Unsupported Captured_polymorphic_value) span;
-  let key = value_key_of maker place span info ty in
+  let key, declared_in = value_key_of maker place span info ty in
   match maker with
   | Find t -> (
       match Value_map.find_opt key t.settled_values with
@@ -1217,8 +1266,7 @@ let value_in maker place ~code span var ty =
       match Value_map.find_opt key state.value_table with
       | Some value -> value
       | None ->
-          make_value state (Use { from; at = span }) span info
-            ~inside:place.within key)
+          make_value state (Use { from; at = span }) span info ~declared_in key)
 
 (* The walk of a function instance's body, or of a value instance's
    definition: every expression's and pattern's type spread at the
@@ -1252,7 +1300,7 @@ type cx = { state : state; place : place; from : node; code : code }
 let maker cx = Make { state = cx.state; from = cx.from }
 
 let spread_node cx span ty =
-  ignore (spread (maker cx) cx.place.place_assignment span ty)
+  ignore (spread (maker cx) (place_assignment cx.place) span ty)
 
 let rec walk_exp cx (exp : Typed_tree.exp) =
   let walk = List.iter (walk_exp cx) in
@@ -1334,7 +1382,7 @@ and constant_atom cx span ty (value : Value.t) : constant =
   if cx.state.constant_nodes < 0 then
     refuse (maker cx) Too_many_constants span;
   let key =
-    { Constant_key.value; assignment = cx.place.place_assignment; ty }
+    { Constant_key.value; assignment = place_assignment cx.place; ty }
   in
   match Constant_table.find_opt cx.state.constants key with
   | Some constant -> constant
@@ -1566,13 +1614,13 @@ let make_root state var =
   if not (Function_map.mem key state.function_table) then
     ignore (make_function state Root span call)
 
-(* The value instances of each [val] in each function instance, in the
-   order made. *)
+(* The value instances of each [val] at each place it is declared in, in
+   the order made. *)
 let by_binding values =
   List.fold_left
     (fun map value ->
       Binding_map.update
-        (value.value_info.first, value.inside.number)
+        (value.value_info.first, place_number value.declared_in)
         (fun found -> Some (value :: Option.value found ~default:[]))
         map)
     Binding_map.empty (List.rev values)
@@ -1668,29 +1716,28 @@ let program names written entries =
 let supply t = t.supply
 let values (t : t) = Write_back.bindings t.written
 
-let leaves t place span ty = spread (Find t) place.place_assignment span ty
+let leaves t place span ty = spread (Find t) (place_assignment place) span ty
 
 let constant t place span ty value =
   constant_atoms
     (fun ty value ->
       match
         Constant_table.find_opt t.settled_constants
-          { value; assignment = place.place_assignment; ty }
+          { value; assignment = place_assignment place; ty }
       with
       | Some constant -> constant
       | None ->
           Internal_error.at span "a top-level value no walk met at its type")
     span ty value
 
-let callee t instance span var ty =
-  callee_in (Find t) (function_place instance) span var ty
+let callee t place span var ty = callee_in (Find t) place span var ty
 
-let value_instances t instance (binding : Typed_tree.val_binding) =
+let value_instances t place (binding : Typed_tree.val_binding) =
   match pattern_binders binding.pattern with
   | [] -> []
   | (first, _) :: _ ->
       Option.value ~default:[]
-        (Binding_map.find_opt (first, instance.number) t.by_binding)
+        (Binding_map.find_opt (first, place_number place) t.by_binding)
 
 (* A use stands in the code of its value's [val]: [value_in] refused
    every other use while collecting. *)
@@ -1715,10 +1762,19 @@ let datatype_line
     (instance_text (Types.tycon_name instance.tycon) instance.type_arguments)
     (String.concat " | " (List.map constructor_text declaration.constructors))
 
+(* A value instance is named with the places it is declared in, since
+   instances of one [val] declared in different places may have the same
+   leaves. *)
+let rec place_text = function
+  | Function_place instance -> Core_name.func_text instance.func
+  | Value_place value ->
+      Printf.sprintf "value %s in %s" (value_text value)
+        (place_text value.declared_in)
+
 let function_line instance =
   let inside =
     match instance.enclosing with
-    | Some outer -> " in " ^ Core_name.func_text outer.func
+    | Some outer -> " in " ^ place_text outer
     | None -> ""
   in
   Printf.sprintf "function %s = %s%s"
@@ -1728,9 +1784,7 @@ let function_line instance =
        instance.arguments)
     inside
 
-let value_line value =
-  Printf.sprintf "value %s in %s" (value_text value)
-    (Core_name.func_text value.inside.func)
+let value_line value = place_text (Value_place value)
 
 let describe t =
   String.concat ""

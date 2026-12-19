@@ -1612,7 +1612,72 @@ let faulting_programs : (string * string) list =
    program spend. *)
 let function_value_programs : (string * Program_gen.ty * string) list =
   let tuple n ty = Program_gen.Tuple (List.init n (fun _ -> ty)) in
-  [ ( "a fn applied where it stands",
+  (* Polymorphic local values whose definitions use known functions or
+     declare functions and values of their own, each instance settled
+     where it stands: an alias, a fn calling a known function, a nested
+     function, a nested polymorphic value, each used at int, bool, a
+     tuple and real. *)
+  [ ( "a polymorphic alias of a known function",
+      int,
+      "fun id x = x\nfun main () = let val f = id in f 1 end\n" );
+    ( "a polymorphic fn calling a known function",
+      int,
+      "fun id x = x\nfun main () = let val f = fn x => id x in f 1 end\n" );
+    ( "a polymorphic fn calling a Basis function",
+      int,
+      "fun main () = let val f = fn x => List.length [x] in f 1 end\n" );
+    ( "a function nested in a polymorphic fn",
+      Program_gen.Tuple [ int; Program_gen.Bool ],
+      {|fun main () =
+  let val f = fn x => let fun ret () = x in ret () end
+  in (f 1, f true) end|} );
+    ( "polymorphic aliases used at several widths",
+      Program_gen.Tuple [ tuple 2 int; real; Program_gen.Tuple [ int; real ] ],
+      {|fun id x = x
+fun main () =
+  let
+    val f = id
+    val g = f
+    val h = fn x => id x
+    val (a, b) = g (2, 3)
+  in ((f 1, a + b), g 2.5, (h 4, h 1.5)) end|} );
+    ( "values and functions nested in a polymorphic fn",
+      Program_gen.Tuple [ int; Program_gen.Tuple [ real; real ]; int ],
+      {|fun main () =
+  let
+    val f = fn x =>
+      let
+        val g = fn y => (x, y)
+        fun ret () = x
+        fun pair y = (y, ret ())
+        val (_, q) = g 2.5
+        val (_, p) = pair true
+      in (ret (), q, p) end
+    val (a, c, _) = f 1
+    val ((_, b), _, _) = f (true, 3)
+    val (r, _, _) = f 4.0
+  in (a + b, (c, r), #3 (f 5)) end|} );
+    ( "recursion, a loop, a closure and a partial application in a \
+       polymorphic fn",
+      Program_gen.Tuple
+        [ int; Program_gen.Tuple [ Program_gen.Bool; int ]; real ],
+      {|fun add (x : int) (y : int) = x + y
+fun main () =
+  let
+    val f = fn x =>
+      let
+        fun count (n : int) = if n = 0 then x else count (n - 1)
+        fun even (n : int) = if n = 0 then true else odd (n - 1)
+        and odd (n : int) = if n = 0 then false else even (n - 1)
+        val r = ref 0
+        val _ = while !r < 3 do r := !r + 1
+        fun keep () = x
+        val inc = add (!r)
+      in (count 2, (even 4, inc 1), keep) end
+    val (a, (e, i), k) = f 7
+    val (_, _, k2) = f 2.5
+  in (a + i, (e, k ()), k2 ()) end|} );
+    ( "a fn applied where it stands",
       int,
       "fun main () = (fn (x : int) => x * 3) 7\n" );
     ( "a closed fn bound at top level, called and passed",

@@ -1,0 +1,16 @@
+item(id: :nested_in_value_instances, title: "A declaration nested in a polymorphic value's definition is made once per value instance", severity: :medium) {
+  idea(name: :share_independent_nested_declarations, claim: "Most funs and polymorphic vals nested in the definition of a polymorphic local val name none of the value's type variables in their types or captures, so making such a declaration once per instance of the declaration around the val, instead of once per value instance, removes duplicate code and the exponential growth below without changing behavior; a chain of 12 nested polymorphic vals, each used at two types, then compiles instead of being refused at the cap, and counting such declarations over examples/ and the Basis once they compile says whether real programs need it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    compiler/lib/lower/mono.ml makes every fun group and polymorphic val nested in a
+    polymorphic local val's definition inside each value instance (its key holds the number of
+    the value instance it is declared in), since its types and captures may name the value's
+    type variables. Where they do not, the copies are identical but for their names, and each
+    counts against the 4,096-instance cap. The growth is exponential in nesting depth: a chain
+    of k polymorphic vals, each declared in the previous one's fn and used at int and bool,
+    needs 2^k value instances, so a program of about 600 bytes at k = 12 is refused at the cap
+    (quickly and with the cap's diagnostic). Making the identity depend on what the nested
+    declaration names needs a check of every type in its body and captures, a second rule
+    beside the place it is declared in.
+    """).
+}

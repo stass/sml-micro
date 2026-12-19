@@ -761,21 +761,23 @@ let function_values () =
         "call h.2 (t.14, g.11)" ]
     [ "main.0 direct"; "f.1 direct"; "g.8 closure"; "h.2 direct" ];
   (* A polymorphic local [val] is lowered at each of its value instances,
-     each with its own code of [k], but the nested [g] is one function:
-     its two sites pass closures of two codes, so its capture of [k] is
-     not known and its call through it is a call through the value. *)
-  let two_codes = "call value k." in
+     each with its own code of [k] and its own instance of the nested [g]:
+     each [g] has one site, which passes a closure of one code, so its
+     capture of [k] is known and its call through it is direct. *)
   roles ~call:"f 1"
     "fun f (n : int) =\n\
     \  let val p = fn z => let val k = fn (x : int) => x + n\n\
     \                          fun g (y : int) = k y\n\
     \                      in (g 1; z) end\n\
     \  in (p 1; p true; 0) end\n"
-    ~forms:[ "fn k.10 (n.5)"; "fn k.20 (n.15)"; "call value k.27 (y.28)" ]
+    ~forms:
+      [
+        "fn k.11 (n.6)"; "fn k.21 (n.16)"; "call k.11 with k.28 (y.29)";
+        "call k.21 with k.31 (y.32)";
+      ]
     [
-      "main.0 direct"; "f.1 direct"; "k.10 closure"; "p.13 closure";
-      "k.20 closure";
-      "p.23 closure"; "g.2 direct";
+      "main.0 direct"; "f.1 direct"; "k.11 closure"; "p.14 closure";
+      "k.21 closure"; "p.24 closure"; "g.2 direct"; "g.3 direct";
     ];
   (* The same with [k] a partial application, a closure of the code of the
      [fn] of [add]'s missing argument, made at each value instance. *)
@@ -786,10 +788,11 @@ let function_values () =
     \                          fun g (y : int) = k y\n\
     \                      in (g 1; z) end\n\
     \  in (p 1; p true; 0) end\n"
-    ~forms:[ two_codes ]
+    ~forms:[]
     [
-      "main.0 direct"; "f.1 direct"; "add.11 closure"; "p.14 closure";
-      "add.21 closure"; "p.24 closure"; "add.2 direct"; "g.3 direct";
+      "main.0 direct"; "f.1 direct"; "add.12 closure"; "p.15 closure";
+      "add.22 closure"; "p.25 closure"; "add.2 direct"; "g.3 direct";
+      "g.4 direct";
     ];
   Alcotest.(check (list (list string)))
     "roles"
@@ -2408,7 +2411,9 @@ let written_by mono =
       let times (binding : Typed_tree.val_binding) =
         match binding.generalized with
         | [] -> 1
-        | _ :: _ -> List.length (Mono.value_instances mono instance binding)
+        | _ :: _ ->
+            List.length
+              (Mono.value_instances mono (Mono.function_place instance) binding)
       in
       List.fold_left
         (fun sum (clause : Typed_tree.clause Ast.node) ->
@@ -2449,6 +2454,35 @@ let value_constructions () =
   in
   Alcotest.(check int) "constructions" 3 (constructions program);
   Alcotest.(check int) "written" 3 (written_by mono)
+
+(* A use inside a polymorphic value's definition is lowered at that value
+   instance, as Mono settled it: a known function used there, alone or
+   through an alias, at the value's leaves (int, a tuple, real), and a
+   function or a value declared in the definition at the instance it is
+   nested in.  Each lowers to a program Core_check accepts. *)
+let uses_in_values () =
+  let accepted ~call text =
+    let _, program = lowered_exn ~call text in
+    match checked_listing program with
+    | Ok _ -> ()
+    | Error message -> Alcotest.fail message
+  in
+  accepted ~call:"t ()"
+    "fun id x = x\n\
+     fun t () =\n\
+    \  let val f = id val g = f val h = fn x => id x\n\
+    \  in (f 1, g (2, 3), h 2.5) end\n";
+  accepted ~call:"t ()"
+    "fun t () =\n\
+    \  let val f = fn x => let fun ret () = x in ret () end\n\
+    \  in (f 1, f true, f (1, 2.5)) end\n";
+  accepted ~call:"t ()"
+    "fun t () =\n\
+    \  let\n\
+    \    val f = fn x =>\n\
+    \      let val g = fn y => (x, y) fun pair y = (x, y)\n\
+    \      in (g 1, g 2.5, pair true) end\n\
+    \  in (f true, f 3, f (1, 2.5)) end\n"
 
 let deterministic () =
   let text =
@@ -2598,6 +2632,7 @@ let () =
         [
           Alcotest.test_case "no allocation added" `Quick no_allocation_added;
           Alcotest.test_case "value constructions" `Quick value_constructions;
+          Alcotest.test_case "uses in values" `Quick uses_in_values;
           Alcotest.test_case "deterministic" `Quick deterministic;
         ] );
       ( "generated",

@@ -316,14 +316,14 @@ module Instance_var_map = Map.Make (struct
     match Value_var.compare a b with 0 -> Int.compare i j | order -> order
 end)
 
-(* [instance]: the function instance being lowered; [place]: where its
-   types are spread, its body or a value instance's definition in it;
-   [env]: the operands of the leaves of each source variable in scope;
+(* [place]: where the code being lowered stands, the body of the function
+   instance being lowered or a value instance's definition in it, the one
+   input to every question asked of Mono about its types and uses; [env]:
+   the operands of the leaves of each source variable in scope;
    [instance_env]: those of each variable of a polymorphic local [val] in
    scope, at each of its value instances (by Mono.value_number). *)
 type cx = {
   state : state;
-  instance : Mono.instance;
   place : Mono.place;
   env : Core_ir.operand list Var_map.t;
   instance_env : Core_ir.operand list Instance_var_map.t;
@@ -1387,7 +1387,7 @@ and lower_convert_option ~name cx builder (exp : Typed_tree.exp) result ~from
    fewer, a use of it as a value. *)
 and lower_call ~name cx builder (exp : Typed_tree.exp)
     (head : Typed_tree.exp) var applied =
-  let callee = Mono.callee cx.state.mono cx.instance head.span var head.ty in
+  let callee = Mono.callee cx.state.mono cx.place head.span var head.ty in
   let arity = Mono.arity (Mono.binding callee) in
   let captured =
     match Var_map.find_opt var cx.state.scope.captures with
@@ -1584,7 +1584,7 @@ and lower_definition cx builder (binding : Typed_tree.val_binding) =
           ( binding.pattern,
             lower_exp ~name at builder binding.definition,
             Some value ))
-        (Mono.value_instances cx.state.mono cx.instance binding)
+        (Mono.value_instances cx.state.mono cx.place binding)
 
 (* Each pattern bound to its operands: a simple one in the environment, any
    other by a match of one rule whose block holds the rest of [whole].  A
@@ -1703,7 +1703,6 @@ let lower_function state instance : Core_ir.func =
   let cx =
     {
       state;
-      instance;
       place = Mono.function_place instance;
       env = Var_map.empty;
       instance_env = Instance_var_map.empty;

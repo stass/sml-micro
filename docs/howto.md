@@ -875,16 +875,26 @@ each test's comment names its seed).
   entry_error`, a walk's = `Walk walk_error`), then settles
   every instance reached from the entries before lowering (registry pass
   over all decs: funs, datatypes, vars of polymorphic local vals w/ the
-  `code` (function + innermost `while`) they stand in -> work list:
+  `code` (function + innermost `while`) they stand in, each fun group +
+  val w/ `nested_in` = innermost fun or polymorphic val around it
+  (`within`) -> work list:
   pending datatype instances (payloads spread), then pending value
   instances (definition walked), before next function instance (clauses
   walked, every exp/pat type spread)). Unreached code (Basis or program)
-  never walked, never refused. Function key = binder + enclosing
-  instance number + leaf sequence per group var; value key = val's first
-  var + function instance number + leaves per generalized var (same
-  leaves = one instance; var a use's type doesn't fix = unit). `place` =
-  assignment + function instance a type is spread at (function body or
-  value definition). Use of a polymorphic val from other `code` (nested
+  never walked, never refused. `place` = `Function_place` (function
+  body) | `Value_place` (value definition) = the one specialization
+  context: its assignment = its parent place's + its own vars; every
+  question (collect + Lower's `leaves`/`callee`/`value_instances`/
+  `value_used`/`constant`) takes it; Lower's `cx` has no function
+  instance (trap: asking at the enclosing function's place loses the
+  value's vars = "a type variable with no instance"). Function key =
+  binder + number of the place its group is declared in
+  (`declaration_place`: walk up from the use's place) + leaf sequence per
+  group var; value key = val's first var + number of the place its val
+  is declared in + leaves per generalized var (one numbering over all
+  kinds; same leaves = one instance; var a use's type doesn't fix =
+  unit), so a fun/val nested in a value's definition is made once per
+  value instance. Use of a polymorphic val from other `code` (nested
   fun, `while`) refused `Captured_polymorphic_value`. One funnel `spread`
   = `counted` (cut walk: 256 leaves per type + per datatype argument;
   4,096 nodes, a type var = one node per leaf) then spread; mode `Make`
@@ -1014,9 +1024,10 @@ each test's comment names its seed).
   every application of a value as `Call_value`; `Known_closures`
   (compiler/lib/core, run at the end of `Lower.program`) derives known
   captures as a fixpoint over the whole program and rewrites calls
-  through known closures to `Call_with_environment` (trap: a polymorphic
-  local `val` is lowered once per value instance, so one nested fun can
-  see closures of two codes). Before it, `Combinator_expansion`
+  through known closures to `Call_with_environment` (a polymorphic
+  local `val` is lowered once per value instance, each w/ its own
+  instances of the funs nested in its definition, so each sees closures
+  of one code). Before it, `Combinator_expansion`
   (compiler/lib/core; `Lower.program expansion mono`, `expansion` =
   `Combinator_expansion.of_checked switch checked`: every Basis fun the
   structures `Option` + `Result` bind in the env the program leaves; a
