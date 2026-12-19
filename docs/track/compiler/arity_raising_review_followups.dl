@@ -13,9 +13,12 @@ item(id: :arity_raising_review_followups, title: "Arity raising: review findings
     count; derive both from one helper.
     (4) No unit test places the one application of a removed closure inside a match rule, a
     guard or a join, where the rewrite walks nested blocks with the closures removed outside.
-    (5) The generated programs of the differential never make a function whose body is one
-    `fn`, so only the three hand-written programs exercise the pass off and on; the generator
-    could make curried functions.
+    (5) The generated programs reach the pass mostly through `main` calling a curried top-level
+    function with all its arguments: of 2000 differential programs at seed 4808, 19 change
+    code under `Keep_arity` (3 of them hand-written). The generator also makes `let`-bound
+    `fn` of `fn` values applied to both arguments, the known-closure calls of (1), which stay
+    unraised. More reruns would need full calls drawn more often (a curried function's range
+    reaching no object, so `main` can give it).
     (6) Lines over 80 columns in arity_raising.ml and its test; `rewrite`'s `remove_or_keep`
     with its `kept` thunk would read better as two named helpers, and `applied` beside
     `applied_once` as `clone_call`.

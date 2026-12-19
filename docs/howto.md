@@ -1024,7 +1024,18 @@ each test's comment names its seed).
   `fun` as value) + read back (`[]`/`::` covers, `!`, `sub`, `length`,
   application, `:=`/`Array.update` of a variable before an expression;
   lengths mostly 1..3, indices mostly 0/1, so some `sub`/`update` fault,
-  most read on);
+  most read on); curried non-fueled `fun`, signature `result` = the
+  arrow: `curried_fn_gen` `fun f p = fn l => e` (body one `fn`: what
+  `Arity_raising` raises when called fully), `curried_clause_gen`
+  `fun f p l` (lowered as one 2-arg function; exercises partial
+  application + value wrappers), called fully (`Full_call`), on its
+  first group, or as a value; `let` of a curried function value
+  (`Let_curried`: `fn` of `fn` = a known closure, which the pass leaves;
+  a curried `fun` as value; first group applied) applied
+  (`Value_application`); `main` takes such a function's range half the
+  time (else full calls are rare). Trap: QCheck2 `let*`/`and+` split the
+  random state even over `Gen.return`, so a draw added only w/ objects
+  must sit in a branch the no-objects path never enters;
   names the Basis -> type it after the Basis; top-level `val` +
   `main` result types reach no object (`allowed No_objects`), so results
   stay words; top-level `val` bodies build no object + call no top-level

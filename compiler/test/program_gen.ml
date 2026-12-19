@@ -33,8 +33,16 @@
    function declared without fuel named as a value) and read back
    ([case] over [[]] and [::], [!], [Array.sub], [Vector.sub], the
    lengths, application, and an assignment or [Array.update] of a ref or
-   array in scope before an expression).  The type of a top-level value
-   and of [main]'s result reaches no object, so a test reads every result
+   array in scope before an expression).  A function declared without
+   fuel may be curried, [fun f params last = e] or [fun f params = fn
+   last => e] (its body one [fn]); it is called with all its arguments
+   ([f params last]), with its first group only, or named as a value.  A
+   [let] may bind a function value taking its arguments curried (a [fn]
+   of a [fn], such a function, or its first group applied), which its
+   body applies.  When a function in scope gives a function, [main]
+   gives, half the time, that function's range, so that its body may
+   call it with all its arguments.  The type of a top-level value and of
+   [main]'s result reaches no object, so a test reads every result
    as scalars; the objects live inside the computation.  A top-level
    value's body builds no object and calls no top-level function, as the
    build-time evaluation refuses a ref or an array and a top-level
@@ -572,6 +580,39 @@ let parameter_pattern_gen parameters =
   in
   match pats with [ single ] -> single | _ -> node (Ast.Pat_tuple pats)
 
+(* The domain and range of a function type. *)
+let arrow = function
+  | Arrow { domain; range } -> Some (domain, range)
+  | Integer _ | Float _ | Bool | Tuple _ | Data _ | List _ | Ref _ | Array _
+  | Vector _ ->
+      None
+
+(* The type of a function named as a value, its parameters taken as one. *)
+let value_ty signature =
+  let domain =
+    match signature.params with [ single ] -> single | params -> Tuple params
+  in
+  Arrow { domain; range = signature.result }
+
+(* A [fun] declaration of one function of one clause, after a guarded
+   copy of it when [guarded] gives a guard and a body. *)
+let function_dec ~function_name ~params ~result_ty ~guarded clause_body =
+  let clause clause_guard clause_body =
+    node
+      { Ast.fun_name = function_name;
+        params;
+        result_ty = Some result_ty;
+        clause_guard;
+        clause_body }
+  in
+  let clauses =
+    match guarded with
+    | None -> [ clause None clause_body ]
+    | Some (guard, body) ->
+        [ clause (Some guard) body; clause None clause_body ]
+  in
+  node (Ast.Fun { annotations = []; tyvars = []; functions = [ clauses ] })
+
 (* The forms an expression can take, whatever its type or for its type.
    Choosing the form first builds only the generator of the form
    chosen. *)
@@ -599,6 +640,11 @@ type form =
   | Subscript  (** [Array.sub] or [Vector.sub] *)
   | Length  (** of a list, an array or a vector *)
   | Application  (** of a function value *)
+  | Full_call of { signature : signature; last : ty }
+      (** [f args last] of a function whose result is a function *)
+  | Value_application of { name : string; domains : ty list }
+      (** a variable of function type applied to one argument or, curried,
+          to two *)
   | Update  (** [:=] or [Array.update] of a variable, then an expression *)
 
 let shaped_forms = function
@@ -647,13 +693,44 @@ let forms cx ty =
         if signature.result = ty then Some (2, Call signature) else None)
       cx.functions
   in
+  let full_calls =
+    List.filter_map
+      (fun signature ->
+        match arrow signature.result with
+        | Some (last, range) when range = ty ->
+            Some (4, Full_call { signature; last })
+        | Some _ | None -> None)
+      cx.functions
+  in
+  let value_applications =
+    List.concat_map
+      (fun (name, value_ty) ->
+        match arrow value_ty with
+        | None -> []
+        | Some (first, range) ->
+            let once =
+              if range = ty then
+                [ (1, Value_application { name; domains = [ first ] }) ]
+              else []
+            in
+            let twice =
+              match arrow range with
+              | Some (second, range) when range = ty ->
+                  [ ( 2,
+                      Value_application { name; domains = [ first; second ] }
+                    ) ]
+              | Some _ | None -> []
+            in
+            once @ twice)
+      cx.values
+  in
   [ (2, Leaf); (2, If); (2, Let); (2, Case); (1, Constrained) ]
-  @ calls
+  @ calls @ full_calls @ value_applications
   @ shaped_forms ty
   @ object_forms cx ty
 
 (* What a [let] declares. *)
-type let_kind = Let_value | Let_tuple | Let_function
+type let_kind = Let_value | Let_tuple | Let_function | Let_curried
 
 let arithmetic_operators = [ Infix.Plus; Minus; Times; Div; Mod ]
 
@@ -673,25 +750,12 @@ let construct_gen argument_gen constructor =
    [ty]: a fueled one is never a value, as its fuel would come from
    outside the literals that bound its recursion. *)
 let function_values cx ty =
-  match ty with
-  | Arrow { domain; range } ->
-      List.filter_map
-        (fun signature ->
-          let parameter =
-            match signature.params with
-            | [ single ] -> single
-            | params -> Tuple params
-          in
-          if
-            (not signature.fueled)
-            && parameter = domain
-            && signature.result = range
-          then Some signature.function_name
-          else None)
-        cx.functions
-  | Integer _ | Float _ | Bool | Tuple _ | Data _ | List _ | Ref _ | Array _
-  | Vector _ ->
-      []
+  List.filter_map
+    (fun signature ->
+      if (not signature.fueled) && value_ty signature = ty then
+        Some signature.function_name
+      else None)
+    cx.functions
 
 (* A list written out of [elements]; an empty one carries a constraint
    naming its type unless its context fixes the type. *)
@@ -882,6 +946,17 @@ and form_gen cx depth ty form =
       let+ func = inner (Arrow { domain; range = ty })
       and+ arg = exp_gen (unfixed cx) (depth - 1) domain in
       node (Ast.Apply { func; arg })
+  | Full_call { signature; last } ->
+      let+ func = call_gen cx depth signature
+      and+ arg = exp_gen (fixed cx) (depth - 1) last in
+      node (Ast.Apply { func; arg })
+  | Value_application { name; domains } ->
+      let+ args =
+        Gen.flatten_list (List.map (exp_gen (fixed cx) (depth - 1)) domains)
+      in
+      List.fold_left
+        (fun func arg -> node (Ast.Apply { func; arg }))
+        (name_exp name) args
   | Update ->
       let* name, target = Gen.oneof_list (mutable_values cx) in
       let value = exp_gen (fixed cx) (depth - 1) in
@@ -900,16 +975,21 @@ and form_gen cx depth ty form =
       node (Ast.Sequence [ write; body ])
 
 and let_gen cx depth ty =
-  let* dec, body_cx = let_dec_gen cx depth in
+  let* dec, body_cx = let_dec_gen cx depth ty in
   let+ body = exp_gen body_cx (depth - 1) ty in
   node (Ast.Let { decs = [ dec ]; body })
 
-(* A declaration of a [let] and what is in scope after it: a value, a
-   tuple taken apart, or a local function. *)
-and let_dec_gen cx depth =
+(* A declaration of a [let] whose body is of type [body_ty], and what is in
+   scope after it: a value, a tuple taken apart, a local function, or,
+   with functions among the objects, a function value taking its
+   arguments curried, for the body to apply. *)
+and let_dec_gen cx depth body_ty =
+  let curried =
+    if cx.objects = With_functions then [ (1, Let_curried) ] else []
+  in
   let* kind =
     Gen.oneof_list_weighted
-      [ (3, Let_value); (1, Let_tuple); (1, Let_function) ]
+      ([ (3, Let_value); (1, Let_tuple); (1, Let_function) ] @ curried)
   in
   match kind with
   | Let_value ->
@@ -940,6 +1020,61 @@ and let_dec_gen cx depth =
           ~level:depth (depth - 1)
       in
       (dec, { cx with functions = signature :: cx.functions })
+  | Let_curried ->
+      let+ definition, ty = curried_value_gen cx depth body_ty in
+      let name = binder_name depth 0 in
+      (val_dec (name_pat name) definition, add_values cx [ (name, ty) ])
+
+(* A function value taking its arguments curried, and its type:
+   [fn a => fn b => e] giving [range], which a local [val] binding it
+   makes a known closure; a function in scope whose result is a function,
+   named as a value (two arguments); or such a function applied to its
+   first group (one argument left).  The [fn]s' parameters are named
+   after [depth], as the [val] that binds the value is. *)
+and curried_value_gen cx depth range =
+  let fresh =
+    let* first = cx_ty_gen cx 0 in
+    let* second = cx_ty_gen cx 0 in
+    let first_name = binder_name depth 1
+    and second_name = binder_name depth 2 in
+    let body_cx =
+      unfixed (add_values cx [ (first_name, first); (second_name, second) ])
+    in
+    let+ first_ty = ast_ty_gen first
+    and+ second_ty = ast_ty_gen second
+    and+ body = exp_gen body_cx (depth - 1) range in
+    let fn name ty body =
+      let pat = node (Ast.Pat_constraint { pat = name_pat name; ty }) in
+      node (Ast.Fn [ { pat; guard = None; body } ])
+    in
+    ( fn first_name first_ty (fn second_name second_ty body),
+      Arrow { domain = first; range = Arrow { domain = second; range } } )
+  in
+  let named =
+    List.filter_map
+      (fun signature ->
+        if signature.fueled || arrow signature.result = None then None
+        else
+          Some
+            (Gen.return (name_exp signature.function_name, value_ty signature)))
+      cx.functions
+  in
+  let applied =
+    List.filter_map
+      (fun signature ->
+        if arrow signature.result = None then None
+        else
+          Some
+            (Gen.map
+               (fun call -> (call, signature.result))
+               (call_gen cx depth signature)))
+      cx.functions
+  in
+  let weighted weight = function
+    | [] -> []
+    | gens -> [ (weight, Gen.oneof gens) ]
+  in
+  Gen.oneof_weighted ((2, fresh) :: weighted 1 named @ weighted 1 applied)
 
 and case_gen cx depth ty =
   let* subject_ty = cx_ty_gen cx 1 in
@@ -977,7 +1112,9 @@ and call_gen cx depth signature =
   apply signature.function_name (fuel_arguments @ arguments)
 
 (* A function declaration named [function_name], its binders named
-   [level], its body nested [depth] levels at most; and its signature. *)
+   [level], its body nested [depth] levels at most; and its signature.
+   With functions among the objects, one declared without fuel may be
+   curried instead. *)
 and function_gen cx ~function_name ~level depth =
   let* params =
     Gen.list_size
@@ -986,37 +1123,74 @@ and function_gen cx ~function_name ~level depth =
   in
   let* result = cx_ty_gen cx 1 in
   let* fueled = Gen.bool in
-  let signature = { function_name; params; result; fueled } in
   let named =
     List.mapi (fun index ty -> (binder_name level index, ty)) params
   in
-  let parameters =
-    if fueled then (fuel_name level, Integer I32) :: named else named
+  let uncurried =
+    let signature = { function_name; params; result; fueled } in
+    let parameters =
+      if fueled then (fuel_name level, Integer I32) :: named else named
+    in
+    let body_cx = fixed (add_values cx parameters) in
+    let+ clause_body =
+      if fueled then recursive_body_gen body_cx ~level depth signature
+      else exp_gen body_cx depth result
+    and+ guarded = Gen.option ~ratio:0.25 (guarded_gen body_cx depth result)
+    and+ param = parameter_pattern_gen parameters
+    and+ result_ty = ast_ty_gen result in
+    ( function_dec ~function_name ~params:[ param ] ~result_ty ~guarded
+        clause_body,
+      signature )
   in
-  let body_cx = fixed (add_values cx parameters) in
+  (* Drawn only when a curried shape may be, so that without objects the
+     draws stay those of an uncurried function. *)
+  if fueled || cx.objects <> With_functions then uncurried
+  else
+    let* last = cx_ty_gen cx 0 in
+    let signature =
+      { function_name;
+        params;
+        result = Arrow { domain = last; range = result };
+        fueled }
+    in
+    let body_cx = fixed (add_values cx named) in
+    Gen.oneof_weighted
+      [ (1, uncurried);
+        ( 1,
+          curried_clause_gen body_cx ~level depth signature ~named ~last
+            ~range:result );
+        (2, curried_fn_gen body_cx depth signature ~named ~last ~range:result)
+      ]
+
+(* [fun f params last = e], where [cx] holds the first group of
+   parameters [named].  It lowers to one function taking both groups, so
+   arity raising has nothing to do for it; it exercises the function
+   applied to its first group only or named as a value. *)
+and curried_clause_gen cx ~level depth signature ~named ~last ~range =
+  let last_parameter = (binder_name level (List.length named), last) in
+  let clause_cx = add_values cx [ last_parameter ] in
+  let+ clause_body = exp_gen clause_cx depth range
+  and+ guarded = Gen.option ~ratio:0.25 (guarded_gen clause_cx depth range)
+  and+ param = parameter_pattern_gen named
+  and+ last_param = parameter_pattern_gen [ last_parameter ]
+  and+ result_ty = ast_ty_gen range in
+  ( function_dec ~function_name:signature.function_name
+      ~params:[ param; last_param ] ~result_ty ~guarded clause_body,
+    signature )
+
+(* [fun f params = fn last => e], where [cx] holds the parameters
+   [named]: a function whose body is one [fn], which arity raising
+   rewrites where it is called with all its arguments.  At [depth] 0 the
+   [fn] is made all the same, its body a leaf.  No guarded copy of the
+   clause, which would make the body a match. *)
+and curried_fn_gen cx depth signature ~named ~last ~range =
   let+ clause_body =
-    if fueled then recursive_body_gen body_cx ~level depth signature
-    else exp_gen body_cx depth result
-  and+ guarded = Gen.option ~ratio:0.25 (guarded_gen body_cx depth result)
-  and+ param = parameter_pattern_gen parameters
-  and+ result_ty = ast_ty_gen result in
-  let clause clause_guard clause_body =
-    node
-      { Ast.fun_name = function_name;
-        params = [ param ];
-        result_ty = Some result_ty;
-        clause_guard;
-        clause_body }
-  in
-  let clauses =
-    match guarded with
-    | None -> [ clause None clause_body ]
-    | Some (guard, body) -> [ clause (Some guard) body; clause None clause_body ]
-  in
-  let dec =
-    node (Ast.Fun { annotations = []; tyvars = []; functions = [ clauses ] })
-  in
-  (dec, signature)
+    form_gen cx depth signature.result (Fn_form { domain = last; range })
+  and+ param = parameter_pattern_gen named
+  and+ result_ty = ast_ty_gen signature.result in
+  ( function_dec ~function_name:signature.function_name ~params:[ param ]
+      ~result_ty ~guarded:None clause_body,
+    signature )
 
 (* [if n <= 0 then base else let val r = f (n - 1, args) in step end],
    where [cx] holds the parameters but not the function itself. *)
@@ -1135,7 +1309,24 @@ let function_item_gen cx index =
    not at build time as a top-level value does (design 8, "Top-level
    values"). *)
 let main_item_gen cx =
-  let* ty = ty_gen ~floats:cx.floats ~objects:No_objects cx.datatypes 1 in
+  (* Half the time, when a function in scope gives a function whose range
+     reaches no object, [main] gives that range, so that its body may
+     call the function with all its arguments, which is what arity
+     raising rewrites; a type drawn as it comes seldom matches. *)
+  let ranges =
+    List.filter_map
+      (fun signature ->
+        match arrow signature.result with
+        | Some (_, range) when allowed No_objects range -> Some range
+        | Some _ | None -> None)
+      cx.functions
+  in
+  let drawn = ty_gen ~floats:cx.floats ~objects:No_objects cx.datatypes 1 in
+  let* ty =
+    match ranges with
+    | [] -> drawn
+    | _ :: _ -> Gen.oneof [ drawn; Gen.oneof_list ranges ]
+  in
   let* depth = Gen.int_range 0 4 in
   let+ clause_body = exp_gen (unfixed cx) depth ty
   and+ result_ty = ast_ty_gen ty in
