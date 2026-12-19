@@ -33,7 +33,6 @@ type role =
 (** A construct the typing of SMLMicro has but this typing does not yet
     handle; each is refused rather than typed wrongly. *)
 type unsupported =
-  | Explicit_type_variables
   | Effect_annotation of Annotation.t
       (** checked from M6.10 on, when effect summaries exist; accepted
           unchecked it would promise what the build does not keep *)
@@ -123,7 +122,9 @@ type problem =
       (** a type variable an annotation names, by its name without the
           quote, that the declaration binding it does not generalize: the
           type of a binding it makes still holds it *)
-  | Duplicate_type_parameter
+  | Duplicate_type_variable
+      (** a type variable twice in a datatype's parameters or the list
+          after [val] or [fun] *)
   | Duplicate_type_name  (** a type name bound twice in one declaration *)
   | Unbound_structure
       (** a structure path, or the qualifier of a name, names no

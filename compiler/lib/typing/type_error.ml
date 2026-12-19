@@ -25,7 +25,6 @@ type role =
   | Selected_record
 
 type unsupported =
-  | Explicit_type_variables
   | Effect_annotation of Annotation.t
 
 type float_name = Float_compare | Float_sign | Float_from_large
@@ -73,7 +72,7 @@ type problem =
   | Type_arity of { takes : int; given : int }
   | Unbound_type_variable
   | Type_variable_not_generalized of string
-  | Duplicate_type_parameter
+  | Duplicate_type_variable
   | Duplicate_type_name
   | Unbound_structure
   | Qualified_variable
@@ -119,7 +118,6 @@ let role_text = function
   | Selected_record -> "the record a field selector applies to"
 
 let unsupported_text = function
-  | Explicit_type_variables -> "explicit type variables after `val` or `fun`"
   | Effect_annotation annotation ->
       Printf.sprintf
         "the annotation `%s`, which is checked from M6.10 on"
@@ -470,8 +468,8 @@ let problem_text ~here = function
          fixed, or the type is also one of the scope around it; annotate \
          with the type itself, or write a function as `fun f x = ...`"
         (Types.printed_name name)
-  | Duplicate_type_parameter ->
-      "this declaration names a type parameter twice"
+  | Duplicate_type_variable ->
+      "this declaration lists a type variable twice"
   | Duplicate_type_name -> "this type name is bound twice in one declaration"
   | Unbound_structure -> "this structure name is not bound"
   | Qualified_variable ->

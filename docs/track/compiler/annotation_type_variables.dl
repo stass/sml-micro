@@ -10,4 +10,5 @@ item(id: :annotation_type_variables, title: "Explicit type variables after `val`
     SML/NJ 2026.3 accepts `fun 'a f (x : 'a) = let fun 'a g (y : 'a) = y in () end` with
     the inner `'a` a new variable.
     """).
+  closed(as: :done, note: "A listed type variable is bound by its declaration with an annotation variable's rules, also where no unguarded occurrence names it, and bound again when an enclosing declaration binds the name, as SML/NJ 2026.3 (the oracle) has it, where the Definition refuses the list; a list naming one variable twice is refused. Design 4 states the rule and the choice; test_typing has the accepted and refused cases.").
 }

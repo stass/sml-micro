@@ -282,9 +282,11 @@ each test's comment names its seed).
   type vars: `rigid cx name` = var nothing solves (an unbound var links to
   it; no overload, `=`, selection), generalized as any; `Unguarded` lists
   a dec's annotation tyvars outside nested `val`/`fun` (a `let`'s decs
-  guard theirs); Infer `with_type_variables` binds the new ones at the
-  dec's inner level (scope `cx.type_variables`), `check_type_variables`
-  refuses one its close left free (`free_in`); `Record` view =
+  guard theirs); Infer `with_type_variables` binds the new ones + the
+  ones listed after `val`/`fun` (a listed name rebinds an outer one, as
+  SML/NJ) at the dec's inner level (scope `cx.type_variables`),
+  `check_type_variables` refuses one its close left free in a bound
+  name's type, not a wildcard's (`free_in`); `Record` view =
   closed, label order, labels 1..n become
   `Tuple` (`record`); no abbreviation type: a scheme = a type name's
   definition, `apply` expands it), `Value_var` (binder identity + span),

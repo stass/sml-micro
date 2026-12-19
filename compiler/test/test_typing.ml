@@ -289,7 +289,39 @@ let type_cases =
     ( "val c = Vector.collate (fn (x : int, _) => EQUAL)",
       [ "int vector * int vector -> order" ] );
     ( "val c = Array.collate (fn (x : int, _) => EQUAL)",
-      [ "int array * int array -> order" ] ) ]
+      [ "int array * int array -> order" ] );
+    (* Each binding of a [val ... and ...] binds its own. *)
+    ( "fun h u = let val a = (fn (y : 'a) => 1) u and b = (fn (z : 'a) => \
+       z) in b 1 end",
+      [ "'a -> int" ] );
+    (* The close checks the bound names' types, not a wildcard's; typing
+       fixes the variable no binder reaches. *)
+    ("val (n, _) = (1, ref ([] : 'a list))", [ "int * unit list ref" ]);
+    ( "val 'a (n, _) = (1, ref ([] : 'a list))",
+      [ "int * unit list ref" ] );
+    (* Type variables listed after [val] or [fun]: the declaration binds
+       them, also where no unguarded occurrence names them, and also when
+       a declaration around binds the same name. *)
+    ("fun 'a f (x : 'a) = x", [ "'a -> 'a" ]);
+    ( "val ('a, 'b) swap = fn (x : 'a, y : 'b) => (y, x)",
+      [ "'a * 'b -> 'b * 'a" ] );
+    ("val 'a n = 1", [ "int" ]);
+    ("val 'a rec f = fn (x : 'a) => x", [ "'a -> 'a" ]);
+    ( "fun 'a f (x : 'a) = x and g (y : 'a) = y",
+      [ "'a -> 'a"; "'a -> 'a" ] );
+    ( "val 'a f = fn (x : 'a) => x and g = fn (y : 'a) => y",
+      [ "'a -> 'a"; "'a -> 'a" ] );
+    ("fun 'a f (x : 'a) = let val y : 'a = x in y end", [ "'a -> 'a" ]);
+    ( "fun 'a f x = let val r : 'a list ref = ref [] in r end",
+      [ "'a -> 'b list ref" ] );
+    ( "fun 'a f (x : 'a) = let fun 'a g (y : 'a) = y in (g 1, g true, x) \
+       end",
+      [ "'a -> int * bool * 'a" ] );
+    ( "fun f (x : 'a) = let val 'a g = fn (y : 'a) => y in (g 1, g true, \
+       x) end",
+      [ "'a -> int * bool * 'a" ] );
+    ( "fun f (x : 'a) = let val 'a g = fn (y : 'a) => x in g end",
+      [ "'a -> 'b -> 'a" ] ) ]
 
 let type_test (text, expected) =
   Alcotest.test_case text `Quick (fun () ->
@@ -694,7 +726,7 @@ let error_cases =
       "test.sml:1:13: this type variable is not a parameter of its \
        declaration" );
     ( "type ('a, 'a) t = int",
-      "test.sml:1:6: this declaration names a type parameter twice" );
+      "test.sml:1:6: this declaration lists a type variable twice" );
     ( "fun f {a = x, a = y} = x",
       "test.sml:1:19: this label appears twice in one record" );
     ( "val x : {a : int, a : int} = 1",
@@ -709,7 +741,7 @@ let error_cases =
       "test.sml:1:19: this type variable is not a parameter of its \
        declaration" );
     ( "datatype ('a, 'a) t = A",
-      "test.sml:1:10: this declaration names a type parameter twice" );
+      "test.sml:1:10: this declaration lists a type variable twice" );
     ( "datatype t = A withtype t = int",
       "test.sml:1:24: " ^ duplicate_type_name );
     ("type t = int and t = bool", "test.sml:1:17: " ^ duplicate_type_name);
@@ -794,6 +826,14 @@ let error_cases =
     ("val f : 'a -> 'a = (fn x => x) (fn y => y)", "test.sml:1:9: " ^ not_generalized);
     ("val r : 'a list ref = ref []", "test.sml:1:9: " ^ not_generalized);
     ("fun f x = let fun g (y : 'a) = if true then x else y in g x end", "test.sml:1:26: " ^ not_generalized);
+    ("fun f x = let val r : 'a list ref = ref [] in r end", "test.sml:1:23: " ^ not_generalized);
+    ("fun h (u, v) = let val a = (fn (y : 'a) => 1) u and b = (fn (z : 'a) => 2) v in if true then u else v end", "test.sml:1:101: type mismatch in the branches of `if`: expected 'a, found 'b");
+    (* A listed type variable follows the same rules. *)
+    ("val 'a r : 'a list ref = ref []", "test.sml:1:12: " ^ not_generalized);
+    ("val 'a n = let val y : 'a list = [] in y end", "test.sml:1:1: " ^ not_generalized);
+    ("fun f x = let val 'a g = fn (y : 'a) => if true then y else x in g end", "test.sml:1:34: " ^ not_generalized);
+    ("fun 'a f (x : 'a) = x + 1", "test.sml:1:21: `+` does not apply to 'a");
+    ("fun ('a, 'a) f (x : 'a) = x", "test.sml:1:1: this declaration lists a type variable twice");
     (* `=` on datatypes and records. *)
     ( "datatype t = A of int | B val b = A 1 = B",
       "test.sml:1:35: " ^ equality_on_datatype );
@@ -818,10 +858,7 @@ let error_cases =
        `@nosuspend`, which is checked from M6.10 on" );
     ( "@noheap @nosuspend fun f x = x",
       "test.sml:1:1: typing does not support the annotation `@noheap`, \
-       which is checked from M6.10 on" );
-    ( "fun 'a f x = x",
-      "test.sml:1:1: typing does not support explicit type variables \
-       after `val` or `fun`" ) ]
+       which is checked from M6.10 on" ) ]
 
 let error_test (text, expected) =
   Alcotest.test_case text `Quick (fun () ->

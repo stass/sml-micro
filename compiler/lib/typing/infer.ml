@@ -335,7 +335,7 @@ let parameter_scope parameters variables =
        Names.empty parameters variables)
 
 let type_definition span parameters build =
-  check_distinct Duplicate_type_parameter
+  check_distinct Duplicate_type_variable
     (List.map (fun parameter -> (parameter, span)) parameters);
   Types.generic_scheme ~arity:(List.length parameters) (fun variables ->
       build (parameter_scope parameters variables) variables)
@@ -751,19 +751,24 @@ let close cx span ~generalizable types =
   within span (Types.close cx.types ~generalizable types)
 
 (* Annotation type variables (SML '97, 4.6): a value declaration binds
-   each type variable an annotation in it names unguarded (Unguarded) that
-   no declaration around it binds.  Each is a rigid variable made at the
-   declaration's inner level, so its close quantifies it; [infer] types the
-   declaration with them in scope.  Returns them, by name and first span,
-   beside what [infer] returns. *)
-let with_type_variables cx (occurring : Unguarded.t) infer =
+   each type variable listed after its [val] or [fun], and each one an
+   annotation in it names unguarded (Unguarded) that no declaration around
+   it binds.  A listed name is bound again even when a declaration around
+   binds it, as SML/NJ has it, where the Definition refuses the list.  Each
+   is a rigid variable made at the declaration's inner level, so its close
+   quantifies it; [infer] types the declaration with them in scope.
+   Returns them, by name and first span (a listed name no unguarded
+   occurrence names gets the declaration's), beside what [infer] returns. *)
+let with_type_variables cx span ~listed (occurring : Unguarded.t) infer =
   let outer = cx.type_variables in
+  let binds name = List.mem name listed || not (Names.mem name outer) in
   let bound =
     List.filter_map
       (fun (name, span) ->
-        if Names.mem name outer then None
-        else Some (name, span, Types.rigid cx.types name))
-      occurring
+        if binds name then Some (name, span, Types.rigid cx.types name)
+        else None)
+      (Unguarded.union
+         [ occurring; List.map (fun name -> (name, span)) listed ])
   in
   cx.type_variables <-
     List.fold_left (fun scope (name, _, ty) -> Names.add name ty scope) outer
@@ -773,7 +778,8 @@ let with_type_variables cx (occurring : Unguarded.t) infer =
   (bound, result)
 
 (* A declaration's close must quantify each type variable it binds that
-   the types of its bindings hold (SML '97, rule 15): one the value
+   the types of the names it binds hold (SML '97, rule 15), so one only
+   under a wildcard is no error: one the value
    restriction kept, or that also stands for a type of the scope around,
    is refused at its first occurrence. *)
 let check_type_variables cx bound types =
@@ -782,6 +788,12 @@ let check_type_variables cx bound types =
       if within span (Types.free_in cx.types ty types) then
         fail span (Type_variable_not_generalized name))
     bound
+
+(* The type variables listed after a [val] or [fun], each once. *)
+let listed span tyvars =
+  check_distinct Duplicate_type_variable
+    (List.map (fun name -> (name, span)) tyvars);
+  tyvars
 
 (* The type variables the clauses of a recursive group name unguarded. *)
 let group_type_variables functions =
@@ -1256,22 +1268,20 @@ and infer_dec cx env (dec : Ast.dec) :
   let span = dec.span in
   let node (typed, bindings) = ([ typed ], bindings) in
   match dec.desc with
-  | Val { tyvars = _ :: _; _ } | Fun { tyvars = _ :: _; _ } ->
-      unsupported span Explicit_type_variables
-  | Val { tyvars = []; recursive = false; bindings } ->
-      node (infer_val cx env span bindings)
-  | Val { tyvars = []; recursive = true; bindings } ->
+  | Val { tyvars; recursive = false; bindings } ->
+      node (infer_val cx env span (listed span tyvars) bindings)
+  | Val { tyvars; recursive = true; bindings } ->
       let functions = List.map val_rec_function bindings in
-      node (infer_group cx env span functions)
-  | Fun { annotations = { desc; span } :: _; tyvars = []; _ } ->
+      node (infer_group cx env span (listed span tyvars) functions)
+  | Fun { annotations = { desc; span } :: _; _ } ->
       unsupported span (Effect_annotation desc)
-  | Fun { annotations = []; tyvars = []; functions } ->
+  | Fun { annotations = []; tyvars; functions } ->
       let functions =
         List.map
           (fun clauses -> fun_function span clauses)
           functions
       in
-      node (infer_group cx env span functions)
+      node (infer_group cx env span (listed span tyvars) functions)
   | Type bindings ->
       check_distinct Duplicate_type_name (type_names bindings);
       ([], List.map (abbreviation cx env) bindings)
@@ -1284,15 +1294,16 @@ and infer_dec cx env (dec : Ast.dec) :
 
 (* [val p1 = e1 and p2 = e2]: each definition sees the environment before
    the declaration, and no name is bound twice across the bindings. *)
-and infer_val cx env span bindings =
-  let results = List.map (infer_val_binding cx env) bindings in
+and infer_val cx env span listed bindings =
+  let results = List.map (infer_val_binding cx env span listed) bindings in
   let added = List.concat_map snd results in
   check_distinct_names span added;
   ({ desc = Val (List.map fst results); span }, added)
 
 (* One binding of a [val]: SML's rule for [valbind], with the value
    restriction deciding whether the pattern's variables generalize. *)
-and infer_val_binding cx env ({ pattern; definition } : Ast.val_binding) =
+and infer_val_binding cx env span listed
+    ({ pattern; definition } : Ast.val_binding) =
   let scope = new_scope () in
   let occurring =
     Unguarded.union [ Unguarded.pat pattern; Unguarded.exp definition ]
@@ -1302,7 +1313,7 @@ and infer_val_binding cx env ({ pattern; definition } : Ast.val_binding) =
      variables it binds. *)
   let bound, (pattern, definition) =
     Types.with_inner_level cx.types (fun () ->
-        with_type_variables cx occurring (fun () ->
+        with_type_variables cx span ~listed occurring (fun () ->
             let definition = infer_exp cx env definition in
             let pattern = infer_pat cx env scope pattern in
             unify cx pattern.span Val_pattern
@@ -1321,7 +1332,8 @@ and infer_val_binding cx env ({ pattern; definition } : Ast.val_binding) =
   let generalization =
     close cx definition.span ~generalizable [ pattern.ty ]
   in
-  check_type_variables cx bound [ pattern.ty ];
+  check_type_variables cx bound
+    (List.map (fun { var_ty; _ } -> var_ty) scope.bound);
   let typed : pending_val_binding =
     { pattern; definition; generalized = Types.generalized generalization }
   in
@@ -1330,11 +1342,12 @@ and infer_val_binding cx env ({ pattern; definition } : Ast.val_binding) =
 (* A recursive group: every function is bound, at its one monomorphic
    type, in the bodies of all of them; the group generalizes once all are
    typed. *)
-and infer_group cx env span functions =
+and infer_group cx env span listed functions =
   check_distinct_functions functions;
   let bound, (members, typed) =
     Types.with_inner_level cx.types (fun () ->
-        with_type_variables cx (group_type_variables functions) (fun () ->
+        with_type_variables cx span ~listed (group_type_variables functions)
+          (fun () ->
             let members = List.map (group_member cx env) functions in
             let group_env =
               Env.extend env
