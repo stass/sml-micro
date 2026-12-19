@@ -896,6 +896,15 @@ val pairs = Vector.fromList [(1, 0.5), (2, ~1.25)]
 fun main () =
   (Vector.sub (signed, 2), Vector.sub (Vector.sub (rows, 1), 2) + Vector.length (Vector.sub (rows, 0)),
    #1 (Vector.sub (pairs, 1)), #2 (Vector.sub (pairs, 1)))|} );
+    ( "a top-level vector a function computed, its row shared",
+      Tuple [ int; int; int ],
+      {|fun squares (0, acc) = acc
+  | squares (n, acc) = squares (n - 1, n * n :: acc)
+val table = Vector.fromList (squares (6, []))
+val rows = Vector.fromList [table, Vector.fromList [7], table]
+fun main () =
+  (Vector.sub (Vector.sub (rows, 2), 5), Vector.length (Vector.sub (rows, 0)) + Vector.length rows,
+   Vector.sub (table, 0) + Vector.sub (Vector.sub (rows, 1), 0))|} );
     ( "the length of a vector",
       int,
       {|fun main () = Vector.length (Vector.fromList [1.5, 2.5, 3.5, 4.5]) * 10|} );

@@ -8,4 +8,5 @@ item(id: :constant_sharing_untested, title: "No test counts the constant objects
     seeded fault (sharing dropped). Overlaps M5.3c5b's sharing test. Review of M5.3c5a, finding
     3.
     """).
+  closed(as: :done, note: "M5.3c5b: test_lower \"constant sharing\" counts program.objects: one object for a vector reached through an alias and a pair, a vector of vectors whose shared row is one object written before the outer one, and a chain of ten vectors each holding the previous twice as eleven objects. Seeded fault (the object table's lookup dropped in Lower.vector_object): the test fails with 5 objects for the first program.").
 }

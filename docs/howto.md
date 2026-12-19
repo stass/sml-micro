@@ -764,7 +764,9 @@ M0 in progress (repo + skeletons). Today:
   ids) its offset, or refuses `Too_large` / `Not_compiled` (an element
   holding a boxed constant); `reference` = image reference word;
   `Emit.constant_bytes` writes header + count word + packed bytes or run
-  words; test `the constant section` in `test_emit` states the words);
+  words; test `the constant section` in `test_emit` states the words;
+  objects Lower writes from evaluator vectors, w/ sharing: `test_lower`
+  `top-level table`, `constant sharing`, `i8 table`);
   `Emit.program search layout shapes constants checked` -> `Code_sections.func
   list` (function ID = place in the SSA program; a `Fault` terminator =
   `FAULT n`, n = `(Isa.fault_info f).number`) or a refusal

@@ -786,8 +786,8 @@ let element_refused words collection =
 
 (* [text] lowers, and Core_check and the verdict on the limits of a call
    and on elements accept it. *)
-let elements_accepted ~call text =
-  match lower (checked_exn (with_main call text)) with
+let elements_accepted ?basis ~call text =
+  match lower (checked_exn ?basis (with_main call text)) with
   | Error message -> Alcotest.fail message
   | Ok (mono, program) -> (
       match call_limits mono program with
@@ -822,7 +822,18 @@ let wide_elements () =
     ~line:1 ~column:1
     (element_refused 14 (seven ^ " vector"));
   (* Six reals are 12 words, at the bound: the verdict accepts them. *)
-  elements_accepted ~call:"f ()" (named_at ("(" ^ reals 6 ^ ") vector"))
+  elements_accepted ~call:"f ()" (named_at ("(" ^ reals 6 ^ ") vector"));
+  (* A top-level vector, written as a constant object: refused at the use
+     that reaches it, and accepted at six reals. *)
+  let table tuple =
+    "val table = Vector.fromList [" ^ tuple ^ "]\n\
+     fun f () = Vector.length table\n"
+  in
+  check_refusal ~basis:true ~call:"f ()"
+    (table "(1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0)")
+    ~line:2 ~column:26
+    (element_refused 14 (seven ^ " vector"));
+  elements_accepted ~basis:true ~call:"f ()" (table "(1.0, 2.0, 3.0, 4.0, 5.0, 6.0)")
 
 (* Layout.shapes refuses a ref whose cell exceeds the limit of a shape
    with a reference bitmap, 256 payload words: 128
@@ -1471,6 +1482,113 @@ let builder_in_top_level_value () =
   in
   Alcotest.(check int) "instances of the body" 0 (List.length (body_instances program))
 
+(* The ids of the constant objects [constants] reference, in order. *)
+let rec referenced_objects (constants : Core_ir.constant list) =
+  List.concat_map
+    (fun (constant : Core_ir.constant) ->
+      match constant with
+      | Object { object_id; object_type = _ } -> [ object_id ]
+      | Constructed { payload; constructor = _ } -> referenced_objects payload
+      | Integer _ | Float _ | Bool _ | Char _ -> [])
+    constants
+
+(* The integers of a constant object whose elements are each one integer. *)
+let object_integers (constant_object : Core_ir.constant_object) =
+  List.map
+    (fun (element : Core_ir.constant list) ->
+      match element with
+      | [ Integer { value; integer = _ } ] -> Exact.to_string value
+      | [ (Float _ | Bool _ | Char _ | Constructed _ | Object _) ] | [] | _ :: _ :: _ ->
+          Alcotest.fail "an element other than one integer")
+    constant_object.elements
+
+(* A top-level table a function reads is the vector the evaluator built,
+   written as one constant object, and the program holds no instance of
+   the body that built it.  It fails when a use of [table] is compiled as
+   its definition and not as its constant: the body then has an instance,
+   and the vector is built at run time. *)
+let top_level_table () =
+  let program =
+    lowered_exn ~basis:true ~call:"f 0"
+      "val table = Vector.fromList [1, 2, 3]\n\
+       fun f (i : int) = Vector.sub (table, i)\n"
+  in
+  Alcotest.(check int) "instances of the body" 0 (List.length (body_instances program));
+  match program.objects with
+  | [ table ] ->
+      Alcotest.(check (list string)) "elements" [ "1"; "2"; "3" ] (object_integers table)
+  | objects -> Alcotest.failf "%d constant objects" (List.length objects)
+
+(* Sharing in a top-level value is kept: a vector reached through an
+   alias and a pair is one object; a vector of vectors writes each inner
+   vector once, before the outer one that references it; and a chain of
+   ten vectors that each hold the previous one twice is eleven objects,
+   not the 2047 its paths number; two equal vectors built apart stay
+   two.  It fails when lowering writes an object at each path that
+   reaches it, or merges equal vectors. *)
+let constant_sharing () =
+  let objects call text =
+    (lowered_exn ~basis:true ~call text).objects
+  in
+  let shared =
+    objects "f ()"
+      "val shared = Vector.fromList [10, 20, 30]\n\
+       val alias = shared\n\
+       val both = (shared, alias)\n\
+       fun f () = (Vector.sub (#1 both, 0), Vector.sub (#2 both, 2), Vector.sub (alias, 1))\n"
+  in
+  Alcotest.(check int) "objects of a vector reached by several paths" 1
+    (List.length shared);
+  let rows =
+    objects "f ()"
+      "val row = Vector.fromList [1, 2]\n\
+       val rows = Vector.fromList [row, Vector.fromList [3, 4, 5], row]\n\
+       fun f () = Vector.sub (Vector.sub (rows, 2), 1)\n"
+  in
+  (match rows with
+  | [ first; second; outer ] ->
+      Alcotest.(check (list string)) "first row" [ "1"; "2" ] (object_integers first);
+      Alcotest.(check (list string)) "second row" [ "3"; "4"; "5" ]
+        (object_integers second);
+      Alcotest.(check (list int))
+        "rows referenced" [ first.object_id; second.object_id; first.object_id ]
+        (referenced_objects (List.concat outer.elements));
+      Alcotest.(check bool) "inner rows before the outer" true
+        (first.object_id < outer.object_id && second.object_id < outer.object_id)
+  | objects -> Alcotest.failf "%d objects of a vector of vectors" (List.length objects));
+  let chain =
+    "val v0 = Vector.fromList [1]\n"
+    ^ String.concat ""
+        (List.init 10 (fun i ->
+             Printf.sprintf "val v%d = Vector.fromList [v%d, v%d]\n" (i + 1) i i))
+    ^ "fun f () = Vector.length v10\n"
+  in
+  Alcotest.(check int) "objects of a chain" 11 (List.length (objects "f ()" chain));
+  (* Two equal vectors built apart stay two objects. *)
+  let apart =
+    objects "f ()"
+      "val a = Vector.fromList [1]\n\
+       val b = Vector.fromList [1]\n\
+       fun f () = Vector.sub (a, 0) + Vector.sub (b, 0)\n"
+  in
+  Alcotest.(check int) "objects of equal vectors built apart" 2 (List.length apart)
+
+(* An i8 table is a constant object of i8 elements, negative values
+   kept. *)
+let i8_table () =
+  let program =
+    lowered_exn ~basis:true ~call:"f 0"
+      "val signed = Vector.fromList [(1 : i8), ~2, ~128, 127]\n\
+       fun f (i : int) = Vector.sub (signed, i)\n"
+  in
+  match program.objects with
+  | [ signed ] ->
+      Alcotest.(check bool) "an i8 vector" true
+        (Core_type.equal signed.object_type (Vector [ Integer I8 ]));
+      Alcotest.(check (list string))
+        "elements" [ "1"; "~2"; "~128"; "127" ] (object_integers signed)
+  | objects -> Alcotest.failf "%d constant objects" (List.length objects)
+
 (* The written-back body of the top-level function [name] of [written],
    whose one clause it is. *)
 let clause_body written name =
@@ -2094,6 +2212,9 @@ let () =
             builder_written_as_primitive;
           Alcotest.test_case "builder in a top-level value" `Quick
             builder_in_top_level_value;
+          Alcotest.test_case "top-level table" `Quick top_level_table;
+          Alcotest.test_case "constant sharing" `Quick constant_sharing;
+          Alcotest.test_case "i8 table" `Quick i8_table;
           Alcotest.test_case "builder's name in an app" `Quick
             builder_name_of_an_app;
           Alcotest.test_case "builder's body hidden" `Quick builder_body_hidden;
