@@ -552,19 +552,33 @@ let unmerged_runs = ref 0
 
 let unmerged_duplicate_bytes = ref 0
 
-(* [again runner ty answer compiled options what]: the program [compiled]
-   is, built with [options], run again where its code differs. *)
-let again runner ty answer compiled options ~text ~what ~runs =
-  match Driver.program options ~path:"generated.sml" text with
-  | Error _ -> fail "%s refused a program the compiler's choices compiled" what
-  | Ok other ->
+(* The programs run again with the combinators kept as calls. *)
+let kept_runs = ref 0
+
+(* How a rerun reads a refusal of its build: as a failure, where the off
+   switch compiles every program the compiler's choices compile, or as
+   no verdict, where a call the off switch keeps can meet the limits of
+   a call (Call_limits) that the compiler's choices removed. *)
+type rerun_refusal = Refusal_fails | Refusal_no_verdict
+
+(* [again runner ty answer compiled options ~refusal ~text ~what ~runs]:
+   the program [compiled] is, built with [options], run again where its
+   code differs; [None] where that build is refused and [refusal] reads
+   the refusal as no verdict.  An internal error always fails. *)
+let again runner ty answer compiled options ~refusal ~text ~what ~runs =
+  match (Driver.program options ~path:"generated.sml" text, refusal) with
+  | Error (Internal why), _ -> fail "%s, internal error: %s" what why
+  | Error (Refused _), Refusal_fails ->
+      fail "%s refused a program the compiler's choices compiled" what
+  | Error (Refused _), Refusal_no_verdict -> None
+  | Ok other, _ ->
       if Driver.sections other <> Driver.sections compiled then begin
         incr runs;
         match compare_answers (layouts_of ty) ty answer (run_vm runner other) with
         | Agreed _ | No_verdict _ -> ()
         | exception Failed why -> fail "%s: %s" what why
       end;
-      other
+      Some other
 
 (* [check runner ~basis ty text]: the program [text], whose [main]
    gives a value of type [ty], on both sides. *)
@@ -580,21 +594,29 @@ let check runner ~basis ty text =
   | Answer answer, Ok compiled ->
       let verdict = compare_answers (layouts_of ty) ty answer (run_vm runner compiled) in
       (* The off switches: the same program with every switch a chain,
-         and with every function emitted. *)
+         with every function emitted, and with every combinator of
+         Option and Result called and every [fn] given to one built. *)
       ignore
         (again runner ty answer compiled
            { Driver.chosen with search = Compare_chain }
-           ~text ~what:"with every switch a chain" ~runs:chain_runs);
-      let unmerged =
-        again runner ty answer compiled
-          { Driver.chosen with merging = Emit_every }
-          ~text ~what:"with every function emitted" ~runs:unmerged_runs
-      in
+           ~refusal:Refusal_fails ~text ~what:"with every switch a chain" ~runs:chain_runs);
+      (match
+         again runner ty answer compiled
+           { Driver.chosen with merging = Emit_every }
+           ~refusal:Refusal_fails ~text ~what:"with every function emitted" ~runs:unmerged_runs
+       with
+      | Some unmerged ->
+          unmerged_duplicate_bytes :=
+            !unmerged_duplicate_bytes + Driver.duplicate_bytes unmerged
+      | None -> ());
       if Driver.duplicate_bytes compiled <> 0 then
         fail "the merged build holds %d duplicate function bytes"
           (Driver.duplicate_bytes compiled);
-      unmerged_duplicate_bytes :=
-        !unmerged_duplicate_bytes + Driver.duplicate_bytes unmerged;
+      ignore
+        (again runner ty answer compiled
+           { Driver.chosen with combinators = Keep_calls }
+           ~refusal:Refusal_no_verdict ~text ~what:"with the combinators kept as calls"
+           ~runs:kept_runs);
       verdict
 
 (* The run *)
@@ -1431,6 +1453,71 @@ fun main () = let val v = apply (Vector.fromList, [7, 8, 9]) in Vector.sub (v, 2
       {|fun ignore (f : int list -> int vector) = 5
 fun main () = ignore Vector.fromList|} ) ]
 
+(* Programs with chains of the combinators of Option and Result: [fn]s
+   that the expanded bodies only apply, a [fun] passed by name, a [fn]
+   bound to a name and passed twice, the default of [Option.withDefault]
+   a function, a partial application of a combinator, effects in the
+   order the source gives, and each [NONE] and [Err] path. *)
+let combinator_programs : (string * Program_gen.ty * string) list =
+  let tuple n ty = Program_gen.Tuple (List.init n (fun _ -> ty)) in
+  [ ( "an Option chain of bind, map and withDefault",
+      int,
+      {|fun half (x : int) = if x mod 2 = 0 then SOME (x div 2) else NONE
+fun main () =
+  let val k = 3 in
+    Option.withDefault 0
+      (Option.map (fn x => x * k)
+         (Option.bind half (Option.bind (fn x => SOME (x + k)) (SOME 5))))
+  end|} );
+    ( "Option.app and the NONE paths",
+      tuple 2 int,
+      {|fun main () =
+  let val r = ref 0
+      val k = 7
+  in Option.app (fn x => r := !r + x + k) (SOME 1);
+     Option.app (fn x => r := !r + 1000) NONE;
+     (!r + valOf (SOME 2) + getOpt (NONE, 3),
+      Option.withDefault (~1) (Option.map (fn x => x + k) NONE))
+  end|} );
+    ( "a Result chain through an Err",
+      tuple 3 int,
+      {|fun check (x : int) = if x < 0 then Err x else Ok (x * 2)
+fun main () =
+  let val k = 10
+      val a = Result.bind check (Result.map (fn x => x - k) (Ok 4 : (int, int) result))
+      val b = Result.mapErr (fn e => e * k) a
+      val c = Result.bind (fn x => Ok (x + k)) (Ok 1 : (int, int) result)
+  in (Result.withDefault 0 b + (case b of Err e => e | Ok _ => 0),
+      Result.withDefault 0 c,
+      if Result.isOk c then 1 else 0)
+  end|} );
+    ( "a default that is a function, and a fn passed twice",
+      int,
+      {|fun main () =
+  let val k = 5
+      val g = fn x => x + k
+  in (Option.withDefault (fn () => k) NONE) ()
+     + Option.withDefault 0 (Option.map g (SOME 1))
+     + Option.withDefault 0 (Option.map g NONE)
+  end|} );
+    ( "Result.app over fromOption, and toOption",
+      int,
+      {|fun main () =
+  let val r = ref 1
+      val k = 4
+  in Result.app (fn x => r := !r * x + k) (Result.fromOption 0 (SOME 3));
+     Result.app (fn x => r := 0) (Result.fromOption 9 NONE);
+     !r + Option.withDefault 100
+            (Result.toOption (Result.fromOption 2 NONE : (int, int) result))
+  end|} );
+    ( "a combinator partially applied",
+      int,
+      {|fun main () =
+  let val k = 2
+      val inc = Option.map (fn x => x + k)
+  in Option.withDefault 0 (inc (SOME 1)) + Option.withDefault 0 (inc NONE) end|} );
+  ]
+
 (* Each written program gives a value, equal on both sides. *)
 let written_programs_agree runner =
   List.iter
@@ -1443,7 +1530,7 @@ let written_programs_agree runner =
       | exception Failed why ->
           prerr_endline (Printf.sprintf "differential: %s: %s" name why);
           exit 1)
-    (written_programs @ function_value_programs);
+    (written_programs @ function_value_programs @ combinator_programs);
   List.iter
     (fun (name, text) ->
       match check runner ~basis:(Basis.declarations ()) (Integer I32) text with
@@ -1909,6 +1996,7 @@ let () =
       Printf.printf "%d run again with every function emitted\n" !unmerged_runs;
       Printf.printf "%d duplicate function bytes with merging off, 0 with it on\n"
         !unmerged_duplicate_bytes;
+      Printf.printf "%d run again with the combinators kept as calls\n" !kept_runs;
       if share > max_no_verdict_share then (
         prerr_endline "differential: too many programs without a verdict";
         exit 1)

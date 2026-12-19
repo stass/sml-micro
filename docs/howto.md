@@ -59,7 +59,7 @@ M0 in progress (repo + skeletons). Today:
   two of source (`stat`), outputs + partials (`lstat`) = one file (dev + inode;
   `named_twice`) refused, the source before anything is written; a
   stale partial named by role (`Cli.role`); a failed write = exit 1).
-  `lib/driver/` (lib `driver`, pure; M4.6c) = `Driver.program Driver.chosen ~path text` (`Driver.options` = `search` + `merging`, each w/ its off switch: `Compare_chain`, `Emit_every`)
+  `lib/driver/` (lib `driver`, pure; M4.6c) = `Driver.program Driver.chosen ~path text` (`Driver.options` = `search` + `merging` + `combinators`, each w/ its off switch: `Compare_chain`, `Emit_every`, `Keep_calls`)
   = source -> abstract `Driver.t` (`Driver.sections`; `Driver.listing`,
   made only on request, M4.9), every stage in order (Basis first, entry
   `main`, self tail call `Jump_to_entry`, `Heuristic` columns), each
@@ -123,7 +123,7 @@ each test's comment names its seed).
   subnormals; w/ Basis, each <= 12 result words = a call's limit, else
   refused): evaluator (`Eval.program ~entry:main`, `main` from the env: `main ()` at run time,
   `~basis:[]`; written: `Basis.declarations ()`) vs
-  `Driver.program`, both `Emit.switch_search`es and both `Emit.merging`s (each off switch run only where its code differs; merged build's duplicate bytes must be 0, unmerged sum printed) -> runner `FUNCTIONS CODE SHAPES 0` (main = function 0; SHAPES empty when none).
+  `Driver.program`, both `Emit.switch_search`es, both `Emit.merging`s + `Keep_calls` (each off switch run only where its code differs; merged build's duplicate bytes must be 0, unmerged sum printed; refusal under `Keep_calls` = no verdict, kept call meets `Call_limits`) -> runner `FUNCTIONS CODE SHAPES 0` (main = function 0; SHAPES empty when none).
   Words decoded by main's result type via a `Layout` the harness builds
   from the generator's datatypes (never lowering's constants); floats
   as bit patterns (`real` low word first), compared bit for bit;
@@ -898,7 +898,7 @@ each test's comment names its seed).
   one), so no tree + env of two elaborations (negative compile tests
   `test/negative/unwritten_tree.ml`, `mixed_elaboration.ml`). Other values stay `Var` (constants:
   stopgap below).
-  `Lower` (same lib; M4.3c) = design 8 "Lowering": `Lower.program mono`
+  `Lower` (same lib; M4.3c) = design 8 "Lowering": `Lower.program expansion mono`
   (names from `Mono.supply`, values from `Mono.values`) ->
   unchecked `Core_ir.program`; caller runs `Core_check` (failure =
   compiler bug).
@@ -933,7 +933,20 @@ each test's comment names its seed).
   captures as a fixpoint over the whole program and rewrites calls
   through known closures to `Call_with_environment` (trap: a polymorphic
   local `val` is lowered once per value instance, so one nested fun can
-  see closures of two codes). `Core_type.Ref`/`Array`/`Vector` carry the held leaves, `Function`
+  see closures of two codes). Before it, `Combinator_expansion`
+  (compiler/lib/core; `Lower.program expansion mono`, `expansion` =
+  `Combinator_expansion.of_checked switch checked`: every Basis fun the
+  structures `Option` + `Result` bind in the env the program leaves; a
+  program's own `structure Option` is not expanded)
+  replaces each plain `Call` of one by its body, renamed, recursively
+  (bind -> mapPartial; a callee already open stays a call); a copied
+  match drops subjects only named in every rule (clausal params); then a
+  `Fn` var used once, as a combinator arg, only applied after expansion,
+  its code named by no other `Fn` -> no `Fn`, each `Call_value` a plain
+  `Call code (args @ captures)`. Off switch `Keep_calls` = field
+  `combinators` of `Driver.options`; differential reruns it where code differs. Counting
+  test `test/test_combinator_expansion.ml` (closures + combinator calls
+  of `f`, on + off). `Core_type.Ref`/`Array`/`Vector` carry the held leaves, `Function`
   its parameter + result leaves; `Layout` =
   one `Reference` word; step 1 does not look through them. Tests: no
   object op compiles, so a test names the type at `make ()` of `fun make

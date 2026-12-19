@@ -31,6 +31,8 @@ let var_type var = var.leaf
 
 let var_span var = var.var_at
 
+let var_name var = var.var_name
+
 (* Identity is the value itself: numbers from two supplies can collide. *)
 let same_var (a : var) b = a == b
 

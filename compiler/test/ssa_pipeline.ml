@@ -27,7 +27,9 @@ let compiled self (closed : Match_check.checked) =
     Result.map_error Mono.describe_error
       (Mono.program names written [ { qualifiers = []; name = "main" } ])
   in
-  let* lowered = Result.map_error Lower.describe_error (Lower.program mono) in
+  let* lowered = Result.map_error Lower.describe_error (Lower.program
+          (Combinator_expansion.of_checked Expand closed)
+          mono) in
   let core_refused (failure : Core_check.failure) =
     "Core_check: "
     ^ Core_check.invariant_name failure.invariant

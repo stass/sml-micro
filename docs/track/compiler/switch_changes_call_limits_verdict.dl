@@ -1,0 +1,11 @@
+item(id: :switch_changes_call_limits_verdict, title: "An optimization switch changes which programs Call_limits refuses", severity: :medium) {
+  body(text: """
+    Call_limits takes its verdict on the core program after Combinator_expansion has run, and
+    checks only functions a call enters. An expanded combinator is reached by no call, so its
+    limits are not checked under Expand but are under the off switch Keep_calls: getOpt at a
+    pair of twelve words compiles with the combinators expanded and is refused with them kept
+    as calls. Which programs compile thus depends on a switch, and the differential reads a
+    refusal under Keep_calls as no verdict. The verdict should not depend on any switch.
+    """).
+  idea(name: :verdict_before_expansion, claim: "Taking the Call_limits verdict on the core program before Combinator_expansion runs (or, equivalently, checking every function including those no call reaches) makes Expand and Keep_calls refuse the same programs; settled when the differential's Keep_calls rerun can treat a refusal as a failure and the combinator programs still pass. Checking before expansion is the smaller change: no new rule, and the verdict stays on the program as written", verdict: :untested, evidence: "").
+}

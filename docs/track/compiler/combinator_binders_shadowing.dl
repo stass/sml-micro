@@ -1,0 +1,13 @@
+item(id: :combinator_binders_shadowing, title: "A program shadowing Option or Result turns off the expansion of the Basis combinators", severity: :medium) {
+  body(text: """
+    Combinator_expansion.of_checked finds the binders through Env.find_structure on the
+    environment the program leaves, kept to funs the Basis declares. A program that declares
+    its own structure Option or Result anywhere, even after its uses or behind an alias
+    (structure O = Option), hides the Basis structure, so every call of the Basis combinators
+    stays a call and each fn given to one builds its closure (reviewer probe: 1 closure and 1
+    call instead of 0 and 0). The verdict design 5 states then depends on an unrelated
+    declaration. Fix: take the binders from the environment the Basis leaves (Infer would
+    expose it with the closed program), matched by binder, which covers aliases. Found by the
+    M5.4d review.
+    """).
+}

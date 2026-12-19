@@ -1,0 +1,14 @@
+item(id: :combinator_bodies_guarded, title: "Nothing guards that each Basis combinator applies its function once and expands small", severity: :low) {
+  tag(name: :residual).
+  body(text: """
+    The expansion stays bounded and leaves the call-limits verdict alone because each Basis
+    combinator applies its function at most once (so the code made direct has one call site
+    and is built in place) and forwards at most one level (bind to mapPartial, withDefault to
+    getOpt). A future combinator applying f in two branches, or nesting forwards, would
+    change both quietly. Fix: a test over the Basis that bounds the expanded size of each
+    function of Option and Result and asserts each applies a function parameter at most once,
+    or a bound on expansion with a diagnostic. Also for when regions land: `(fn ...) at r`
+    given to a combinator is built (design 5), so the Fn elimination must exclude a Fn with a
+    region. Found by the M5.4d review.
+    """).
+}

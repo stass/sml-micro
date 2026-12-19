@@ -58,7 +58,9 @@ let lowered (closed : Match_check.checked) =
   match mono with
   | Error message -> Error message
   | Ok mono -> (
-      match Lower.program mono with
+      match Lower.program
+          (Combinator_expansion.of_checked Expand closed)
+          mono with
       | Error error -> Error ("lowering: " ^ Lower.describe_error error)
       | Ok program -> (
           match Core_check.check program with

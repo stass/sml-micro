@@ -33,6 +33,9 @@ val var_type : var -> Core_type.leaf
 
 val var_span : var -> Span.t
 
+(** The source name, as the program writes it. *)
+val var_name : var -> string
+
 (** [same_var a b]: [a] and [b] are one variable, made by one call of
     [var]. *)
 val same_var : var -> var -> bool

@@ -1,0 +1,13 @@
+item(id: :combinator_expansion_quadratic, title: "Combinator_expansion is quadratic in the fn arguments of one function", severity: :medium) {
+  body(text: """
+    only_applied scans every use of the function for each candidate Fn (uses_of over before
+    and after), and program counts every Fn of the program for each candidate (sole);
+    kept_subjects and rule use List.nth in a mapi. Reviewer measurement: one function with N
+    `Option.withDefault 0 (Option.map (fn x => x + k + I) (SOME I))` takes 3.54 s at N = 4000
+    and 13.0 s at N = 8000 with the expansion, 0.87 s and 1.93 s without. Source size is
+    unbounded, so large input costs minutes. Fix: one walk per function into a Var_map of
+    (use count, all applied) and a set of passed variables, one program-wide map of Fn count
+    per code, List.map2 or arrays for the columns; replaces the List.nth/List.combine that
+    raise instead of Internal_error on a lowering bug. Found by the M5.4d review.
+    """).
+}

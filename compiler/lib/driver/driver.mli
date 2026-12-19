@@ -30,18 +30,26 @@ type t
 (** The compiler's optional optimizations, each with its off switch,
     which the differential test also runs: [search] is how a switch that
     compares decides ([Search_tree], or its off switch [Compare_chain]),
-    and [merging] whether functions with equal keys are one function
-    ([Merge_equal], or its off switch [Emit_every]). *)
-type options = { search : Emit.switch_search; merging : Emit.merging }
+    [merging] whether functions with equal keys are one function
+    ([Merge_equal], or its off switch [Emit_every]), and [combinators]
+    whether the functions of [Option] and [Result] are expanded where
+    called ([Expand], see Combinator_expansion, or its off switch
+    [Keep_calls]). *)
+type options = {
+  search : Emit.switch_search;
+  merging : Emit.merging;
+  combinators : Combinator_expansion.switch;
+}
 
-(** The compiler's choice of each option: [Search_tree] and
-    [Merge_equal]. *)
+(** The compiler's choice of each option: [Search_tree], [Merge_equal]
+    and [Expand]. *)
 val chosen : options
 
 (** [program options ~path text] is the program [text] spells, compiled
-    after the Basis with [entry] as its one entry, or its refusal.  [path] names the file in every
-    diagnostic.  [text] and [path] are untrusted: any strings get an
-    answer.  The same arguments give the same bytes. *)
+    after the Basis with [entry] as its one entry, or its refusal.
+    [path] names the file in every diagnostic.  [text] and [path] are
+    untrusted: any strings get an answer.  The same arguments give the
+    same bytes. *)
 val program : options -> path:string -> string -> (t, refusal) result
 
 (** [sections t] is the function table and the code section of [t]. *)

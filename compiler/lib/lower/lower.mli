@@ -47,5 +47,9 @@ val describe_error : error -> string
     functions of its [while] loops and the codes of its [fn]s, in the
     order lowered, and the entries of [Mono.entries],
     its variables named from [Mono.supply].  A top-level value a function uses is read from
-    [Mono.values], the evaluator's values of the same program. *)
-val program : Mono.t -> (Core_ir.program, error) result
+    [Mono.values], the evaluator's values of the same program.  The
+    calls of the functions [expansion] names are expanded, under its
+    switch (Combinator_expansion), before the known closures are found
+    (Known_closures). *)
+val program :
+  Combinator_expansion.t -> Mono.t -> (Core_ir.program, error) result

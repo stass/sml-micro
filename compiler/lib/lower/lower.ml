@@ -1533,7 +1533,7 @@ let lower_function state instance : Core_ir.func =
     body;
   }
 
-let program mono =
+let program expansion mono =
   let state =
     {
       names = Mono.supply mono;
@@ -1559,14 +1559,23 @@ let program mono =
     let func = lower_function state instance in
     func :: List.rev state.inner_functions
   in
+  let combinators =
+    List.filter_map
+      (fun instance ->
+        if Combinator_expansion.expands expansion (Mono.binding instance).var
+        then Some (Mono.func instance)
+        else None)
+      (Mono.functions mono)
+  in
   match List.concat_map lower (Mono.functions mono) with
   | functions ->
       Ok
         (Known_closures.program
-           {
-             Core_ir.datatypes = Mono.datatypes mono;
-             functions;
-             entries = List.map Mono.func (Mono.entries mono);
-             objects = List.rev state.objects.written;
-           })
+           (Combinator_expansion.program expansion state.names combinators
+              {
+                Core_ir.datatypes = Mono.datatypes mono;
+                functions;
+                entries = List.map Mono.func (Mono.entries mono);
+                objects = List.rev state.objects.written;
+              }))
   | exception Refused error -> Error error

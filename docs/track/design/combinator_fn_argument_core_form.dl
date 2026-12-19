@@ -1,0 +1,16 @@
+item(id: :combinator_fn_argument_core_form, title: "The core program does not tell a fn argument from a name bound to a fn and passed once", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    Design 5 (What the rules are checked on) lets "an argument that is a fn expression" of a
+    combinator take its parameter's place. The rule is checked on the core program, where
+    `Option.map (fn x => x + k) a` and `let val g = fn x => x + k in Option.map g a end` are
+    the same bindings: a Fn whose variable is used once, as the argument. Combinator_expansion
+    therefore treats both alike: neither builds a closure. A name bound to a fn and passed
+    twice, or used otherwise, keeps its closure (test_combinator_expansion). Either the design
+    states the rule on the core program's form (a function value used once, as the argument),
+    which is what the compiler and any verdict on the core program see, or lowering keeps the
+    distinction for the verdict. Recommendation: state it on the core form; the difference
+    only removes a closure the source names once. A fun passed by name (`Option.map g a`,
+    through the value wrapper lowering builds) also builds no closure.
+    """).
+}

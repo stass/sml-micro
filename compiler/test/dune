@@ -201,6 +201,11 @@
  (libraries syntax typing core lower basis_testing alcotest))
 
 (test
+ (name test_combinator_expansion)
+ (modules test_combinator_expansion)
+ (libraries syntax typing core eval lower basis_testing alcotest))
+
+(test
  (name test_lower)
  (modules test_lower)
  (libraries

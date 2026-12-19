@@ -87,8 +87,8 @@ let validated_core program =
 
 (* The core program of design 5, validated, its verdict on the limits of a
    call, which no later stage changes, and the shapes of its objects. *)
-let lowered mono =
-  match Lower.program mono with
+let lowered expansion mono =
+  match Lower.program expansion mono with
   | Error error -> refuse (at error.span (Lower.describe_error error))
   | Ok lowered -> (
       let checked = validated_core lowered in
@@ -130,9 +130,13 @@ let assigned layout checked =
   | Ok slots -> validated_slots layout checked slots
   | Error refusal -> refuse (Slots.describe refusal)
 
-type options = { search : Emit.switch_search; merging : Emit.merging }
+type options = {
+  search : Emit.switch_search;
+  merging : Emit.merging;
+  combinators : Combinator_expansion.switch;
+}
 
-let chosen = { search = Search_tree; merging = Merge_equal }
+let chosen = { search = Search_tree; merging = Merge_equal; combinators = Expand }
 
 let emitted options layout shapes constants assigned =
   match Emit.program options.search options.merging layout shapes constants assigned with
@@ -180,9 +184,11 @@ type t = {
 
 let compiled options ~path text =
   let names = Core_name.supply () in
-  let mono = settled names (written (checked (typed (parsed ~path text)))) in
+  let elaborated = checked (typed (parsed ~path text)) in
+  let mono = settled names (written elaborated) in
   let layout = Mono.layout mono in
-  let checked, shapes = lowered mono in
+  let expansion = Combinator_expansion.of_checked options.combinators elaborated in
+  let checked, shapes = lowered expansion mono in
   let constants = placed_constants layout shapes checked in
   let decided = decided names checked in
   let assigned = assigned layout (ssa decided) in

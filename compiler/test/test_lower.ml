@@ -52,7 +52,11 @@ let lower (closed : Match_check.checked) =
   | Error (Walk _ as error) ->
       Error ("monomorphization: " ^ Mono.describe_error error)
   | Ok mono -> (
-      match Lower.program mono with
+      match
+        Lower.program
+          (Combinator_expansion.of_checked Expand closed)
+          mono
+      with
       | Error error -> Error ("lowering: " ^ Lower.describe_error error)
       | Ok program -> Ok (mono, program))
 
@@ -100,7 +104,9 @@ let refusal ?basis ~call text =
   match Mono.program names written [ { qualifiers = []; name = "main" } ] with
   | Error error -> Alcotest.fail (Mono.describe_error error)
   | Ok mono -> (
-      match Lower.program mono with
+      match Lower.program
+          (Combinator_expansion.of_checked Expand closed)
+          mono with
       | Error error -> (Lower.describe_error error, error.span)
       | Ok program -> (
           match call_limits mono program with
