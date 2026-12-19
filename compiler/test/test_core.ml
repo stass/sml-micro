@@ -97,6 +97,7 @@ let big_binding =
 let twice : Core_ir.func =
   {
     name = twice_name;
+    region = None;
     captured = [];
     parameters = [ x ];
     results = [ u32; Bool ];
@@ -160,7 +161,7 @@ let circle_rule_calling computation : Core_ir.rule =
   }
 
 let call_twice : Core_ir.computation =
-  Call { callee = twice_name; arguments = [ Var r ] }
+  Call { region = None; callee = twice_name; arguments = [ Var r ] }
 
 let square_rule : Core_ir.rule =
   {
@@ -203,6 +204,7 @@ let area_with ~circle_call ~result : Core_ir.func =
   in
   {
     name = area_name;
+    region = None;
     captured = [];
     parameters = [ s ];
     results = [ u32 ];
@@ -221,11 +223,12 @@ let unit_square_name = Core_name.func names "unit_square" (at 12)
 let e = var "e" (Datatype shape) 13
 
 let square_binding operands =
-  bind [ e ] (Construct { constructor = square; payload = operands }) 13
+  bind [ e ] (Construct { constructor = square; placement = Heap; payload = operands }) 13
 
 let unit_square : Core_ir.func =
   {
     name = unit_square_name;
+    region = None;
     captured = [];
     parameters = [];
     results = [ Datatype shape ];
@@ -266,6 +269,7 @@ let letter_rules : Core_ir.rule list =
 let first_letter : Core_ir.func =
   {
     name = letter_name;
+    region = None;
     captured = [];
     parameters = [ c; b ];
     results = [ Bool ];
@@ -308,6 +312,7 @@ let square_constant : Core_ir.constant =
 let is_red_with bindings : Core_ir.func =
   {
     name = is_red_name;
+    region = None;
     captured = [];
     parameters = [ k ];
     results = [ Bool; Datatype shape ];
@@ -482,6 +487,7 @@ let negative_index =
                 (Construct
                    {
                      constructor = { datatype = shape; index = -1 };
+                     placement = Heap;
                      payload = [];
                    })
                 13;
@@ -659,7 +665,7 @@ let refusals =
       (Declared, 17, "constructor 5 of datatype shape.0 is not declared");
     refused "a function of another supply with a declared number"
       (with_circle_call
-         (Call { callee = lookalike_func; arguments = [ Var r ] }))
+         (Call { region = None; callee = lookalike_func; arguments = [ Var r ] }))
       (Declared, 9, "function other.0 is not declared");
     refused "a datatype of another supply with a declared number"
       (replace_function
@@ -713,13 +719,13 @@ let refusals =
       (with_twice_bindings [ big_binding; d_binding ])
       (Scope, 4, "d.2 is used outside the scope of its definition");
     refused "a call of an undeclared function"
-      (with_circle_call (Call { callee = missing; arguments = [ Var r ] }))
+      (with_circle_call (Call { region = None; callee = missing; arguments = [ Var r ] }))
       ( Declared,
         9,
         "function " ^ Core_name.func_text missing ^ " is not declared" );
     refused "an argument of another type"
       (with_circle_call
-         (Call { callee = twice_name; arguments = [ integer U8 1 ] }))
+         (Call { region = None; callee = twice_name; arguments = [ integer U8 1 ] }))
       ( Operand_type,
         9,
         "the arguments: a leaf of type u8 where u32 is expected" );
@@ -791,7 +797,7 @@ let refusals =
         4,
         "the operands: a leaf of type u16 where u32 is expected" );
     refused "a call with an argument missing"
-      (with_circle_call (Call { callee = twice_name; arguments = [] }))
+      (with_circle_call (Call { region = None; callee = twice_name; arguments = [] }))
       (Exact_leaves, 9, "the arguments: 0 leaves where its place takes 1");
     refused "a constant its type does not hold"
       (with_twice_bindings
@@ -843,6 +849,7 @@ let pick : Core_ir.func =
   {
     name = pick_name;
     parameters = [ py; pk ];
+    region = None;
     captured = [ { variable = "k"; leaves = 1; known = None } ];
     results = [ u32 ];
     marks = Core_type.{ parameter_marks = [ Plain ]; result_marks = [ Plain ] };
@@ -870,6 +877,7 @@ let count_with environment : Core_ir.func =
   {
     name = count_name;
     parameters = [ n; pick_p ];
+    region = None;
     captured = [ { variable = "pick"; leaves = 1; known = Some pick_name } ];
     results = [ u32 ];
     marks = Core_type.{ parameter_marks = [ Plain ]; result_marks = [ Plain ] };
@@ -879,7 +887,7 @@ let count_with environment : Core_ir.func =
           [
             bind [ picked ]
               (Call_with_environment
-                 { callee = pick_name; environment; arguments = [ Var n ] })
+                 { callee = pick_name; region = None; environment; arguments = [ Var n ] })
               33;
           ];
         result = [ Var picked ];
@@ -901,6 +909,7 @@ let tally : Core_ir.func =
   {
     name = tally_name;
     parameters = [ tn; tally_p ];
+    region = None;
     captured = [ { variable = "pick"; leaves = 1; known = Some pick_name } ];
     results = [ u32 ];
     marks = Core_type.{ parameter_marks = [ Plain ]; result_marks = [ Plain ] };
@@ -910,7 +919,7 @@ let tally : Core_ir.func =
           [
             bind [ tallied ]
               (Call_with_environment
-                 { callee = pick_name; environment = Var tally_p; arguments = [ Var tn ] })
+                 { callee = pick_name; region = None; environment = Var tally_p; arguments = [ Var tn ] })
               44;
           ];
         result = [ Var tallied ];
@@ -966,21 +975,21 @@ let c2 = var "c2" closure_type 35
 
 let cc = var "cc" closure_type 35
 
-let closure_of captures = bind [ c ] (Fn { code = pick_name; captures }) 35
+let closure_of captures = bind [ c ] (Fn { placement = Heap; code = pick_name; captures }) 35
 
-let closure_of_pick2 = bind [ c2 ] (Fn { code = pick2_name; captures = [ Var hk ] }) 35
+let closure_of_pick2 = bind [ c2 ] (Fn { placement = Heap; code = pick2_name; captures = [ Var hk ] }) 35
 
 (* A closure of tally, whose capture is known to hold a closure of pick. *)
-let tally_closure captured = bind [ cc ] (Fn { code = tally_name; captures = [ captured ] }) 35
+let tally_closure captured = bind [ cc ] (Fn { placement = Heap; code = tally_name; captures = [ captured ] }) 35
 
 let call_value_of callee : Core_ir.computation =
-  Call_value { callee; arguments = [ integer U32 1 ] }
+  Call_value { callee; region = None; arguments = [ integer U32 1 ] }
 
 let call_count_with closure : Core_ir.computation =
-  Call { callee = count_name; arguments = [ integer U32 2; closure ] }
+  Call { region = None; callee = count_name; arguments = [ integer U32 2; closure ] }
 
 let call_direct_with environment : Core_ir.computation =
-  Call_with_environment { callee = pick_name; environment; arguments = [ integer U32 3 ] }
+  Call_with_environment { region = None; callee = pick_name; environment; arguments = [ integer U32 3 ] }
 
 (* [holder_with ?bindings ?call_value ?call_count ?call_direct ()] is
    holder with the bindings before its calls, its call through a value,
@@ -995,6 +1004,7 @@ let holder_with
   {
     name = holder_name;
     parameters = [ hk; hb ];
+    region = None;
     captured = [];
     results = [ u32; u32; u32 ];
     marks = Core_type.{ parameter_marks = [ Plain; Plain ]; result_marks = [ Plain; Plain; Plain ] };
@@ -1037,7 +1047,7 @@ let closures_accepted () =
 let joined_bindings =
   [
     closure_of [ Var hk ];
-    bind [ other ] (Fn { code = pick_name; captures = [ integer U32 5 ] }) 35;
+    bind [ other ] (Fn { placement = Heap; code = pick_name; captures = [ integer U32 5 ] }) 35;
     bind [ joined ]
       (Match
          {
@@ -1066,7 +1076,7 @@ let r0 = var "r0" u32 36
 
 (* A plain call of pick's code, passing its own leaf and its captured one. *)
 let plain_call_of_pick : Core_ir.computation =
-  Call { callee = pick_name; arguments = [ integer U32 3; Var hk ] }
+  Call { region = None; callee = pick_name; arguments = [ integer U32 3; Var hk ] }
 
 let closure_code_called_plainly func =
   Printf.sprintf
@@ -1080,6 +1090,7 @@ let count_capturing parameter code : Core_ir.func =
   {
     (count_with (Var parameter)) with
     parameters = [ n; parameter ];
+    region = None;
     captured = [ { variable = "pick"; leaves = 1; known = code } ];
   }
 
@@ -1093,7 +1104,7 @@ let marked_function_types () =
   let refs = Core_type.Ref [ u32 ] in
   let of_marks on_ref on_data : Core_type.leaf =
     Function
-      (Core_type.function_type
+      (Core_type.function_type ~passes_region:false
          ~parameters:[ (refs, on_ref); (u32, on_data) ]
          ~results:[ (refs, Plain) ])
   in
@@ -1125,6 +1136,7 @@ let keep_ref marks : Core_ir.func =
   {
     name = keep_ref_name;
     parameters = [ kept ];
+    region = None;
     captured = [];
     results = [ u32 ];
     marks;
@@ -1149,12 +1161,13 @@ let ref_closure_program parameter_marks : Core_ir.program =
         {
           name = holder_of_ref_name;
           parameters = [];
+          region = None;
           captured = [];
           results = [];
           marks = Core_type.unmarked ~parameters:[] ~results:[];
           body =
             {
-              bindings = [ bind [ ref_closure ] (Fn { code = keep_ref_name; captures = [] }) 53 ];
+              bindings = [ bind [ ref_closure ] (Fn { placement = Heap; code = keep_ref_name; captures = [] }) 53 ];
               result = [];
             };
         };
@@ -1202,7 +1215,7 @@ let function_refusals =
               [
                 closure_of [ Var hk ];
                 closure_of_pick2;
-                bind [ cc ] (Fn { code = count_name; captures = [ Var c ] }) 35;
+                bind [ cc ] (Fn { placement = Heap; code = count_name; captures = [ Var c ] }) 35;
               ]
             ()))
       (One_entry, 38, closure_code_called_plainly count_name);
@@ -1211,7 +1224,7 @@ let function_refusals =
          (holder_with
             ~bindings:
               [
-                bind [ r0 ] (Call { callee = pick2_name; arguments = [ integer U32 3; Var hk ] }) 36;
+                bind [ r0 ] (Call { region = None; callee = pick2_name; arguments = [ integer U32 3; Var hk ] }) 36;
                 closure_of [ Var hk ];
                 closure_of_pick2;
                 tally_closure (Var c);
@@ -1235,7 +1248,7 @@ let function_refusals =
                              patterns = [ Pat_wildcard ];
                              body =
                                {
-                                 bindings = [ bind [ other ] (Fn { code = pick2_name; captures = [ Var hk ] }) 35 ];
+                                 bindings = [ bind [ other ] (Fn { placement = Heap; code = pick2_name; captures = [ Var hk ] }) 35 ];
                                  result = [ Var other ];
                                };
                            };
@@ -1243,7 +1256,7 @@ let function_refusals =
                      })
                   35;
                 tally_closure (Var c);
-                bind [ r0 ] (Call { callee = pick2_name; arguments = [ integer U32 3; Var hk ] }) 36;
+                bind [ r0 ] (Call { region = None; callee = pick2_name; arguments = [ integer U32 3; Var hk ] }) 36;
               ]
             ()))
       (One_entry, 36, closure_code_called_plainly pick2_name);
@@ -1313,7 +1326,7 @@ let function_refusals =
     refused "a call through a value with an argument too many"
       (closures
          (holder_with
-            ~call_value:(Call_value { callee = Var c; arguments = [ integer U32 1; integer U32 1 ] })
+            ~call_value:(Call_value { region = None; callee = Var c; arguments = [ integer U32 1; integer U32 1 ] })
             ()))
       (Exact_leaves, 37, "the arguments: 2 leaves where its place takes 1");
     refused "a direct call with an environment and the captured leaves too"
@@ -1323,11 +1336,255 @@ let function_refusals =
               (Call_with_environment
                  {
                    callee = pick_name;
+                   region = None;
                    environment = Var c;
                    arguments = [ integer U32 3; integer U32 4 ];
                  })
             ()))
       (Exact_leaves, 39, "the arguments: 2 leaves where its place takes 1");
+  ]
+
+(* Regions: a program of its own, on lines 60 to 74.
+
+   fun fill r n = let c = Circle n at r; k = ref n at r in n
+   fun build n2 =
+     region q limit 64 in
+       let y = fill (q, n2); g = (fn (s, m) => step (s, m)) at q; z = g (q, y)
+       in z end
+   fun step s m = m        (closure code: a function value of it passes s)
+   fun plain p = p *)
+
+let region_r = Core_name.region names "r" (at 60)
+
+let fill_name = Core_name.func names "fill" (at 60)
+
+let fill_n = var "n" u32 60
+
+let fill_c = var "c" (Datatype shape) 61
+
+let fill_k = var "k" u32_ref 62
+
+let fill_placing placement : Core_ir.func =
+  {
+    name = fill_name;
+    region = Some region_r;
+    parameters = [ fill_n ];
+    captured = [];
+    results = [ u32 ];
+    marks = Core_type.unmarked ~parameters:[ () ] ~results:[ () ];
+    body =
+      {
+        bindings =
+          [
+            bind [ fill_c ]
+              (Construct { constructor = circle; placement; payload = [ Var fill_n ] })
+              61;
+            bind [ fill_k ] (New_ref { placement = In region_r; contents = [ Var fill_n ] }) 62;
+          ];
+        result = [ Var fill_n ];
+      };
+  }
+
+let region_s = Core_name.region names "s" (at 70)
+
+let step_name = Core_name.func names "step" (at 70)
+
+let step_m = var "m" u32 70
+
+let step : Core_ir.func =
+  {
+    name = step_name;
+    region = Some region_s;
+    parameters = [ step_m ];
+    captured = [];
+    results = [ u32 ];
+    marks = Core_type.unmarked ~parameters:[ () ] ~results:[ () ];
+    body = { bindings = []; result = [ Var step_m ] };
+  }
+
+let plain_name = Core_name.func names "plain" (at 71)
+
+let plain_p = var "p" u32 71
+
+let plain : Core_ir.func =
+  {
+    name = plain_name;
+    region = None;
+    parameters = [ plain_p ];
+    captured = [];
+    results = [ u32 ];
+    marks = Core_type.unmarked ~parameters:[ () ] ~results:[ () ];
+    body = { bindings = []; result = [ Var plain_p ] };
+  }
+
+let build_name = Core_name.func names "build" (at 63)
+
+let build_n = var "n2" u32 63
+
+let region_q = Core_name.region names "q" (at 64)
+
+let build_v = var "v" u32 64
+
+let build_y = var "y" u32 65
+
+let build_g =
+  var "g"
+    (Function
+       (Core_type.function_type ~passes_region:true ~parameters:[ (u32, Plain) ]
+          ~results:[ (u32, Plain) ]))
+    66
+
+let build_z = var "z" u32 67
+
+let call_fill region = bind [ build_y ] (Call { callee = fill_name; region; arguments = [ Var build_n ] }) 65
+
+let closure_of_step =
+  bind [ build_g ] (Fn { code = step_name; placement = In region_q; captures = [] }) 66
+
+let call_g region =
+  bind [ build_z ] (Call_value { callee = Var build_g; region; arguments = [ Var build_y ] }) 67
+
+(* [build_with ?limit bindings result]: [build], its body one region block
+   of [bindings] that gives [result]. *)
+let build_with ?(limit = 64L) bindings result : Core_ir.func =
+  {
+    name = build_name;
+    region = None;
+    parameters = [ build_n ];
+    captured = [];
+    results = [ u32 ];
+    marks = Core_type.unmarked ~parameters:[ () ] ~results:[ () ];
+    body =
+      {
+        bindings =
+          [
+            bind [ build_v ]
+              (Region_block { region = region_q; limit; body = { bindings; result = [ result ] } })
+              64;
+          ];
+        result = [ Var build_v ];
+      };
+  }
+
+let regions_program ?(fill = fill_placing (In region_r)) build : Core_ir.program =
+  {
+    datatypes = [ shape_declaration ];
+    functions = [ fill; build; step; plain ];
+    entries = [ build_name ];
+    objects = [];
+  }
+
+let regions_accepted_program =
+  regions_program
+    (build_with [ call_fill (Some region_q); closure_of_step; call_g (Some region_q) ] (Var build_z))
+
+let regions_text =
+  {|datatype shape.0 =
+  | Circle of u32
+  | Square of u32, u32
+  | Empty
+fun fill.62 region r.61 (n.63 : u32) : (u32) =
+  let c.64 : shape.0 = Circle (n.63) at r.61
+  let k.65 : u32 ref = ref (n.63) at r.61
+  in (n.63)
+fun build.71 (n2.72 : u32) : (u32) =
+  let v.74 : u32 = region q.73 limit 64
+    let y.75 : u32 = call fill.62 (n2.72) passing q.73
+    let g.76 : ((region * u32) -> u32) = fn step.67 () at q.73
+    let z.77 : u32 = call value g.76 (y.75) passing q.73
+    in (z.77)
+  in (v.74)
+fun step.67 region s.66 (m.68 : u32) : (u32) =
+  in (m.68)
+fun plain.69 (p.70 : u32) : (u32) =
+  in (p.70)
+|}
+
+let regions_accepted () =
+  (match Core_check.check regions_accepted_program with
+  | Ok _ -> ()
+  | Error failure -> Alcotest.fail failure.what);
+  Alcotest.(check string) "listing" regions_text (Core_print.program regions_accepted_program)
+
+(* A region nested in [build]'s, on lines 72 and 73, where [Circle n2] is
+   placed in the outer one. *)
+let region_q2 = Core_name.region names "q2" (at 72)
+
+let inner_v = var "inner" u32 72
+
+let inner_c = var "c2" (Datatype shape) 73
+
+let placed_in_outer_region =
+  bind [ inner_v ]
+    (Region_block
+       {
+         region = region_q2;
+         limit = 32L;
+         body =
+           {
+             bindings =
+               [
+                 bind [ inner_c ]
+                   (Construct
+                      { constructor = circle; placement = In region_q; payload = [ Var build_n ] })
+                   73;
+               ];
+             result = [ Var build_n ];
+           };
+       })
+    72
+
+let region_q_again =
+  bind [ inner_v ]
+    (Region_block { region = region_q; limit = 32L; body = { bindings = []; result = [ Var build_n ] } })
+    72
+
+let region_refusals =
+  let q = Core_name.region_text region_q in
+  [
+    refused "an allocation in a region of another function"
+      (regions_program ~fill:(fill_placing (In region_q))
+         (build_with [ call_fill (Some region_q) ] (Var build_y)))
+      ( Region_scope,
+        61,
+        Printf.sprintf "the constructor names %s, which is not a region of this function open here" q
+      );
+    refused "an allocation in a region open but not the innermost"
+      (regions_program (build_with [ placed_in_outer_region ] (Var inner_v)))
+      ( Innermost_region,
+        73,
+        Printf.sprintf "the constructor names %s, which is open but not the innermost open region, %s" q
+          (Core_name.region_text region_q2) );
+    refused "a call that passes a region to a function that takes none"
+      (regions_program
+         (build_with
+            [ bind [ build_y ] (Call { callee = plain_name; region = Some region_q; arguments = [ Var build_n ] }) 65 ]
+            (Var build_y)))
+      ( Region_passing,
+        65,
+        Printf.sprintf "the call passes %s to %s, which takes no region" q (Core_name.func_text plain_name) );
+    refused "a call that passes no region to a function that takes one"
+      (regions_program (build_with [ call_fill None ] (Var build_y)))
+      ( Region_passing,
+        65,
+        Printf.sprintf "the call passes no region to %s, which takes one" (Core_name.func_text fill_name) );
+    refused "a call through a function value whose type passes a region, passing none"
+      (regions_program
+         (build_with [ call_fill (Some region_q); closure_of_step; call_g None ] (Var build_z)))
+      (Region_passing, 67, "the call passes no region to the function value, which takes one");
+    refused "a region opened twice"
+      (regions_program (build_with [ region_q_again ] (Var inner_v)))
+      (One_definition, 64, Printf.sprintf "region %s is defined twice" q);
+    refused "an entry that takes a region"
+      { regions_accepted_program with entries = [ fill_name ] }
+      ( Region_passing,
+        60,
+        Printf.sprintf "entry %s takes a region, which nothing entering it passes"
+          (Core_name.func_text fill_name) );
+    refused "a region limit of 2^32 bytes"
+      (regions_program
+         (build_with ~limit:0x1_0000_0000L [ call_fill (Some region_q) ] (Var build_y)))
+      (Constant_range, 64, "a region limit of 4294967296 bytes, not a count below 2^32");
   ]
 
 let () =
@@ -1347,4 +1604,8 @@ let () =
         :: Alcotest.test_case "marks of function types" `Quick marked_function_types
         :: Alcotest.test_case "a closure over a borrowing parameter" `Quick ref_closure_accepted
         :: function_refusals );
+      ( "regions",
+        Alcotest.test_case "a region block, placements and calls that pass a region" `Quick
+          regions_accepted
+        :: region_refusals );
     ]

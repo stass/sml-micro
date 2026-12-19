@@ -180,8 +180,10 @@ let closure_type span (func : Ssa_ir.func) : Core_type.leaf =
            (Core_name.func_text func.name))
     else List.combine leaves marks
   in
+  (* A function of the SSA program takes no region: conversion to SSA
+     refuses one. *)
   Function
-    (Core_type.function_type
+    (Core_type.function_type ~passes_region:false
        ~parameters:
          (pair "own parameters" (parameter_types span func)
             func.marks.parameter_marks)
@@ -274,7 +276,7 @@ let scalar_operands (computation : Core_ir.computation) =
       [ left; right ]
   | Convert { operand; _ } -> [ operand ]
   | Fault _ | Call _ | Fn _ | Call_value _ | Call_with_environment _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _
-  | Decide _ ->
+  | Decide _ | Region_block _ ->
       []
 
 (* An operation, an integer operation or a conversion, judged by the one
@@ -366,21 +368,21 @@ let check_instruction cx scope (instruction : Ssa_ir.instruction) =
       check_leaf cx span at;
       check_scalar cx scope span instruction
   | Integer_operation _ | Convert _ -> check_scalar cx scope span instruction
-  | Call { callee; arguments } ->
+  | Call { callee; region = _; arguments } ->
       gives (direct_call cx scope span callee ~environment:None arguments)
-  | Call_with_environment { callee; environment; arguments } ->
+  | Call_with_environment { callee; region = _; environment; arguments } ->
       gives
         (direct_call cx scope span callee ~environment:(Some environment)
            arguments)
-  | Call_value { callee; arguments } -> gives (value_call cx scope span callee arguments)
-  | Fn { code; captures } -> gives [ closure cx scope span code captures ]
-  | Construct { constructor; payload } ->
+  | Call_value { callee; region = _; arguments } -> gives (value_call cx scope span callee arguments)
+  | Fn { code; placement = _; captures } -> gives [ closure cx scope span code captures ]
+  | Construct { constructor; placement = _; payload } ->
       leaves cx scope span ~what:"the payload"
         (constructor_payload cx span constructor)
         payload;
       check_gives span ~defined:instruction.defined
         [ Datatype constructor.datatype ]
-  | New_ref contents ->
+  | New_ref { placement = _; contents } ->
       check_gives span ~defined:instruction.defined
         [ Ref (List.map (operand_type cx scope span) contents) ]
   | Read_ref { ref; leaf } ->
@@ -410,9 +412,9 @@ let check_instruction cx scope (instruction : Ssa_ir.instruction) =
   | Length indexed ->
       ignore (elements cx scope span ~writable:false indexed);
       check_gives span ~defined:instruction.defined [ Core_check.index_type ]
-  | Match _ | Decide _ | Fault _ ->
+  | Match _ | Decide _ | Fault _ | Region_block _ ->
       fail Leaf_computation span
-        "a match, a decision or a fault is not an instruction");
+        "a match, a decision, a fault or a region block is not an instruction");
   List.fold_left (define cx span) scope instruction.defined
 
 (* Terminators *)

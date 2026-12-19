@@ -11,13 +11,15 @@
 
 (** How a nested block's result is used.  A guard gives one [bool] leaf,
     which decides whether its rule, or the [pass] path of its tree, is
-    taken.  A body gives the leaves of the computation that holds it. *)
-type role = Guard | Body
+    taken.  A body gives the leaves of the computation that holds it.  A
+    region body gives them too, but only once the region it runs in is
+    left, so nothing at its end is in tail position. *)
+type role = Guard | Body | Region_body
 
 (** The blocks [c] holds one level down, each with its role: for a match,
     the guard, if any, then the body of each rule in turn; for a decision,
-    the guards of its tree in tree order, then the body of each join.
-    Every other computation holds none. *)
+    the guards of its tree in tree order, then the body of each join; for
+    a region block, its body.  Every other computation holds none. *)
 val sub_blocks : Core_ir.computation -> (role * Core_ir.block) list
 
 (** [map_sub_blocks f c]: [c] with each block [sub_blocks c] lists
@@ -41,6 +43,10 @@ val uses : Core_ir.block -> (Core_ir.operand * bool) list
 (** Every binding of [block], those of its nested blocks included, each
     before the ones nested in it, nested ones in [sub_blocks] order. *)
 val bindings : Core_ir.block -> Core_ir.binding list
+
+(** [opens_region block]: [block], or a block nested in it, holds a
+    [Region_block]. *)
+val opens_region : Core_ir.block -> bool
 
 (** [rewrite ~keep f block]: [block] without the bindings [keep] refuses,
     at every depth, and with every operand it reads replaced by [f] of it,

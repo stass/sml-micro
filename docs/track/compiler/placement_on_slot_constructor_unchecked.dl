@@ -1,0 +1,10 @@
+item(id: :placement_on_slot_constructor_unchecked, title: "Core_check accepts a placement on a constructor that allocates nothing", severity: :low) {
+  body(text: """
+    Found by the M6.5b1 code review (finding L2). An `at` on a constructor that builds no object
+    (nullary, unit, flat or nullable-reference representation) is an error the source refuses on
+    each monomorphic instance; in the core program Core_check accepts placement In r on any
+    Construct, and only Select's internal error stops one after validation. Decide with M6.5b2
+    whether Core_check refuses it (it needs Layout's answer on what is boxed) or Mono's refusal
+    alone carries the rule.
+    """).
+}

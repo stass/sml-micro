@@ -101,11 +101,11 @@ let operands (computation : Core_ir.computation) =
       [ left; right ]
   | Convert { operand; _ } -> [ operand ]
   | Call { arguments; _ } -> arguments
-  | Call_value { callee; arguments } -> callee :: arguments
+  | Call_value { callee; arguments; _ } -> callee :: arguments
   | Call_with_environment { environment; arguments; _ } -> environment :: arguments
   | Fn { captures; _ } -> captures
   | Construct { payload; _ } -> payload
-  | New_ref contents -> contents
+  | New_ref { contents; _ } -> contents
   | Read_ref { ref; _ } -> [ ref ]
   | Write_ref { ref; value; _ } -> [ ref; value ]
   | New_array { length; initial } -> length :: initial
@@ -114,7 +114,7 @@ let operands (computation : Core_ir.computation) =
   | Read_element { indexed; index } -> [ indexed; index ]
   | Write_element { array; index; value } -> array :: index :: value
   | Length indexed -> [ indexed ]
-  | Fault _ | Match _ | Decide _ -> []
+  | Fault _ | Match _ | Decide _ | Region_block _ -> []
 
 let terminator_operands (terminator : Ssa_ir.terminator) =
   match terminator with

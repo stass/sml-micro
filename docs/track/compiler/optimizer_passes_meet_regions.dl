@@ -1,0 +1,22 @@
+item(id: :optimizer_passes_meet_regions, title: "Passes after validation refuse or skip regions instead of treating them", severity: :medium) {
+  body(text: """
+    The core IR carries regions (a Region_block, a placement on Construct, New_ref and Fn, the
+    region of a call, a function's region parameter), and every pass after validation carries
+    them through unchanged or refuses with an internal error. No program reaches those passes
+    with a region yet: the driver refuses a program that uses one before the core program is
+    built, and after M6.5b3 just after it is validated. Before M6.8b selects region
+    instructions, each of these must treat regions:
+    - Ssa_build refuses any region (refuse_regions, and a function that takes one): SSA needs a
+      region operand on allocations and calls, region entry and exit, tail calls that pass the
+      function's region parameter, and the stack of open regions per point.
+    - Arity_raising clones no code that takes a region or opens a Region_block and removes no
+      call that passes one: a clone needs fresh regions, with the callee's region parameter
+      replaced by the region the call passed.
+    - Combinator_expansion expands no combinator that opens a region and keeps a call that
+      passes one, for the same reason; a closure placed in a region stays built.
+    - Match_compile refuses a guard copy that holds a Region_block: the copy needs fresh
+      regions, as it makes fresh variables.
+    - Select refuses an allocation placed in a region.
+    What breaks without this: M6.8b's region programs stop at an internal error.
+    """).
+}

@@ -67,7 +67,7 @@ let counts (func : Core_ir.func) =
       | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
       | Call_with_environment _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _
       | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
-      | Length _ | Match _ | Decide _ ->
+      | Length _ | Match _ | Decide _ | Region_block _ ->
           (closures, value_calls))
     (0, 0) (computations func.body)
 
@@ -198,7 +198,7 @@ let wrapper_seeded_refused () =
           let wrapper : Core_ir.binding =
             {
               defined = [ built ];
-              computation = Fn { code; captures = [ Var x ] };
+              computation = Fn { code; placement = Heap; captures = [ Var x ] };
               span = Core_name.func_span code;
             }
           in

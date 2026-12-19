@@ -629,6 +629,9 @@ and copy_computation copying (computation : Core_ir.computation) :
       Match { subjects; rules = List.map (copy_rule copying) rules }
   | Decide _ ->
       Internal_error.at copying.cx.at "a guard compiled before its copy"
+  | Region_block _ ->
+      Internal_error.at copying.cx.at
+        "a copy of a guard's region block, which would define its region twice"
 
 and copy_rule copying (rule : Core_ir.rule) : Core_ir.rule =
   let patterns = List.map (copy_pattern copying) rule.patterns in
@@ -664,7 +667,7 @@ and binding env ~budget (binding : Core_ir.binding) : Core_ir.binding =
       }
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | New_ref _
   | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-  | Call_with_environment _ | Fn _ | Call_value _ | Decide _ ->
+  | Call_with_environment _ | Fn _ | Call_value _ | Decide _ | Region_block _ ->
       { binding with computation = Core_tree.map_sub_blocks (block env ~budget) binding.computation }
 
 (* [decision env ~budget span subjects rules]: the rules' blocks, their

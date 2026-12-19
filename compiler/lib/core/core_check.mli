@@ -8,7 +8,8 @@
 (** The invariants, each named by what it keeps true. *)
 type invariant =
   | One_definition
-      (** every variable, function and datatype instance is defined once *)
+      (** every variable, function, region and datatype instance is
+          defined once *)
   | Scope
       (** a use is the variable its definition made, after the definition,
           in the same function and inside the block the definition lies
@@ -27,7 +28,9 @@ type invariant =
           place takes, and a match has a rule to give them; a function
           captures no more leaves than it takes parameters; a [Fn] gives
           exactly its code's captured leaves (exact captures) *)
-  | Constant_range  (** every constant is a value of its type *)
+  | Constant_range
+      (** every constant is a value of its type, and a region's limit a
+          count of bytes below [2^32] *)
   | Total_switch
       (** a switch's cases are distinct, and it has a default unless they
           name every value of a [bool] or a datatype instance *)
@@ -42,6 +45,17 @@ type invariant =
   | One_entry
       (** every function is entered in one way, by its [role]: no plain
           call and no entry names closure code *)
+  | Region_scope
+      (** a region an allocation places in or a call passes is open where
+          it is named: the region parameter of the same function or a
+          [Region_block] around the place *)
+  | Innermost_region
+      (** that region is the innermost open there, the nearest enclosing
+          [Region_block] or, where none is open, the region parameter *)
+  | Region_passing
+      (** a call passes a region exactly when its callee takes one: a
+          direct call's function, or the function type it calls through;
+          an entry, which no call enters, takes none *)
 
 type failure = { invariant : invariant; span : Span.t; what : string }
 

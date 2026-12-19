@@ -1,0 +1,11 @@
+item(id: :ssa_check_admits_region_fields, title: "Ssa_check admits region fields that later passes drop", severity: :medium) {
+  body(text: """
+    Found by the M6.5b1 code review (finding M2). Ssa_check, whose verdict Slots takes, reads
+    region = _ and placement = _ on calls and allocations, so a hand-built Ssa_ir program with a
+    call passing a region, or an allocation placed in one, passes it; Select.call_window, Slots
+    and Emit then emit a plain call or a heap allocation. Only Ssa_build, the one producer,
+    refuses regions (refuse_regions). Fix: Ssa_check refuses region fields through the one
+    predicate Ssa_build uses, with a forbidden sample, until SSA represents regions, so
+    region-freedom follows from the type Slots takes rather than from who builds the program.
+    """).
+}

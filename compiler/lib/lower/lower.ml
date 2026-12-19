@@ -1032,7 +1032,7 @@ and lower_apply ~name cx builder (exp : Typed_tree.exp) =
 and construct ~name cx builder span ty con payload =
   let result = leaves cx span ty in
   match result with
-  | [ Ref _ ] -> define cx builder name span result (New_ref payload)
+  | [ Ref _ ] -> define cx builder name span result (New_ref { placement = Heap; contents = payload })
   | [] | [ (Integer _ | Float _ | Bool | Char | Datatype _ | Array _ | Vector _ | Function _) ]
   | _ :: _ :: _ ->
       construction ~name cx builder span result
@@ -1048,7 +1048,7 @@ and construction ~name cx builder span result
   match placement cx.state constructor with
   | Image_singleton -> [ Constant (singleton_object cx.state span constructor) ]
   | In_slots | Object_built ->
-      define cx builder name span result (Construct { constructor; payload })
+      define cx builder name span result (Construct { constructor; placement = Heap; payload })
 
 (* A top-level value's atoms at a use, as Mono's walk met them there
    (Mono.constant), as the constants of [leaves]: data at its leaves
@@ -1129,14 +1129,15 @@ and constant_closure cx span (leaf : Core_type.leaf)
     match (built.bindings, built.result) with
     | [ binding ], [ Var result ] -> (
         match (binding.computation, binding.defined) with
-        | Fn { code; captures = [] }, [ var ]
+        | Fn { code; placement = Heap; captures = [] }, [ var ]
           when Core_name.compare_var var result = 0 ->
             Closure code
-        | ( ( Fn _ | Operation _ | Integer_operation _ | Convert _ | Fault _
+        | ( ( Fn { placement = Heap | In _; code = _; captures = _ }
+            | Operation _ | Integer_operation _ | Convert _ | Fault _
             | Call _ | Call_with_environment _ | Call_value _ | Construct _
             | New_ref _ | Read_ref _ | Write_ref _ | New_array _
             | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
-            | Length _ | Match _ | Decide _ ),
+            | Length _ | Match _ | Decide _ | Region_block _ ),
             _ ) ->
             not_a_closure ())
     | [ _ ], ([] | Constant _ :: _ | Var _ :: _ :: _)
@@ -1182,6 +1183,7 @@ and push_code cx ~name ~wraps span ~own ~captured ~captures
   cx.state.inner_functions <-
     {
       name = code;
+      region = None;
       parameters = own @ captured;
       captured = captures;
       results = signature.results;
@@ -1193,7 +1195,7 @@ and push_code cx ~name ~wraps span ~own ~captured ~captures
 
 (* A closure of [code] over [passed], a value of [ty] built here. *)
 and closure_of ~name cx builder span ty code passed =
-  define cx builder name span (leaves cx span ty) (Fn { code; captures = passed })
+  define cx builder name span (leaves cx span ty) (Fn { code; placement = Heap; captures = passed })
 
 (* The function value [callee] applied to each of [applied] in turn, each
    argument evaluated after the value it is applied to: a call through the
@@ -1207,7 +1209,7 @@ and apply_values ~name cx builder callee applied =
       let computation : Core_ir.computation =
         match callee with
         | [ ((Var _ | Constant _) as callee) ] ->
-            Call_value { callee; arguments }
+            Call_value { callee; region = None; arguments }
         | [] | _ :: _ :: _ ->
             Internal_error.at node.span "a function value of other than one leaf"
       in
@@ -1435,7 +1437,7 @@ and lower_call ~name cx builder (exp : Typed_tree.exp)
     let result =
       define cx builder name call_node.span
         (leaves cx call_node.span call_node.ty)
-        (Call { callee = Mono.func callee; arguments = own @ passed })
+        (Call { callee = Mono.func callee; region = None; arguments = own @ passed })
     in
     apply_values ~name cx builder result further
 
@@ -1494,6 +1496,7 @@ and lower_function_value ~name cx builder (head : Typed_tree.exp) var callee
               (Call
                  {
                    callee = Mono.func callee;
+                   region = None;
                    arguments = operands (held @ own @ passed);
                  }))
     in
@@ -1685,7 +1688,7 @@ and lower_while cx builder (exp : Typed_tree.exp) ~condition ~body =
     emit builder
       {
         defined = [];
-        computation = Call { callee = loop; arguments = operands parameters };
+        computation = Call { callee = loop; region = None; arguments = operands parameters };
         span = exp.span;
       };
     []
@@ -1703,6 +1706,7 @@ and lower_while cx builder (exp : Typed_tree.exp) ~condition ~body =
   cx.state.inner_functions <-
     {
       name = loop;
+      region = None;
       parameters;
       captured = records;
       results = [];
@@ -1717,7 +1721,7 @@ and lower_while cx builder (exp : Typed_tree.exp) ~condition ~body =
   emit builder
     {
       defined = [];
-      computation = Call { callee = loop; arguments = passed };
+      computation = Call { callee = loop; region = None; arguments = passed };
       span = exp.span;
     };
   []
@@ -1801,6 +1805,7 @@ let lower_function state instance : Core_ir.func =
   in
   {
     name = Mono.func instance;
+    region = None;
     parameters = own @ List.concat_map snd captured;
     captured = records;
     results;
@@ -1819,7 +1824,7 @@ let constant_closures state (program : Core_ir.program) : Core_ir.program =
     List.fold_left
       (fun closures (binding : Core_ir.binding) ->
         match (binding.computation, binding.defined) with
-        | Fn { code; captures = [] }, [ var ] ->
+        | Fn { code; placement = Heap; captures = [] }, [ var ] ->
             let object_type = Core_name.var_type var in
             let object_id =
               object_for state binding.span object_type (Closure_code code)
@@ -1827,12 +1832,12 @@ let constant_closures state (program : Core_ir.program) : Core_ir.program =
             in
             Core_var_map.add var (Core_ir.Object { object_id; object_type })
               closures
-        | Fn _, _
-        | ( ( Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
+        | ( ( Fn { placement = Heap | In _; code = _; captures = _ }
+            | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
             | Call_with_environment _ | Call_value _ | Construct _ | New_ref _
             | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _
             | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _
-            | Decide _ ),
+            | Decide _ | Region_block _ ),
             _ ) ->
             closures)
       Core_var_map.empty
@@ -1886,13 +1891,13 @@ let unreachable_value_calls (state : state) (program : Core_ir.program) :
     { block with bindings = List.map binding block.bindings }
   and binding (binding : Core_ir.binding) =
     match binding.computation with
-    | Call_value { callee; arguments = _ }
+    | Call_value { callee; region = _; arguments = _ }
       when not (Call_limits.value_call_fits layout (callee_type callee)) ->
         { binding with computation = Fault Unreachable }
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
     | Call_with_environment _ | Call_value _ | Fn _ | Construct _ | New_ref _
     | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
-    | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ ->
+    | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ | Region_block _ ->
         { binding with computation = Core_tree.map_sub_blocks block binding.computation }
   in
   {

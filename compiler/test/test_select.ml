@@ -227,7 +227,7 @@ let conversions () =
    use. *)
 
 let construct (declaration : Core_ir.datatype_declaration) index payload : Core_ir.computation =
-  Construct { constructor = { datatype = declaration.declared; index }; payload }
+  Construct { constructor = { datatype = declaration.declared; index }; placement = Heap; payload }
 
 let constructions () =
   check_rows "constructor"

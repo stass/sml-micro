@@ -39,6 +39,7 @@ type leaf =
   | Function of function_type
 
 and function_type = {
+  passes_region : bool;
   parameters : leaf list;
   results : leaf list;
   marks : marks;
@@ -53,8 +54,9 @@ let borrows = function
    not borrow, so a mark there can make no two types differ. *)
 let position (leaf, mark) = if borrows leaf then mark else Plain
 
-let function_type ~parameters ~results =
+let function_type ~passes_region ~parameters ~results =
   {
+    passes_region;
     parameters = List.map fst parameters;
     results = List.map fst results;
     marks =
@@ -66,7 +68,7 @@ let function_type ~parameters ~results =
 
 let unmarked_function ~parameters ~results =
   let plain leaf = (leaf, Plain) in
-  function_type ~parameters:(List.map plain parameters)
+  function_type ~passes_region:false ~parameters:(List.map plain parameters)
     ~results:(List.map plain results)
 
 let unmarked ~parameters ~results =
@@ -84,7 +86,8 @@ let rec equal a b =
   | Ref x, Ref y | Array x, Array y | Vector x, Vector y ->
       List.equal equal x y
   | Function x, Function y ->
-      List.equal equal x.parameters y.parameters
+      Bool.equal x.passes_region y.passes_region
+      && List.equal equal x.parameters y.parameters
       && List.equal equal x.results y.results
       && x.marks = y.marks
   | ( ( Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _
@@ -104,9 +107,9 @@ let rec hash leaf =
   | Ref leaves -> Hashtbl.hash (5, List.map hash leaves)
   | Array leaves -> Hashtbl.hash (6, List.map hash leaves)
   | Vector leaves -> Hashtbl.hash (7, List.map hash leaves)
-  | Function { parameters; results; marks } ->
+  | Function { passes_region; parameters; results; marks } ->
       Hashtbl.hash
-        (8, List.map hash parameters, List.map hash results, marks)
+        (8, passes_region, List.map hash parameters, List.map hash results, marks)
 
 let integer_rank : Types.integer -> int = function
   | I8 -> 0
@@ -144,15 +147,15 @@ let rec compare a b =
       List.compare compare x y
   | Function x, Function y -> (
       let marks a b = List.compare (fun x y -> Int.compare (mark_rank x) (mark_rank y)) a b in
-      match List.compare compare x.parameters y.parameters with
-      | 0 -> (
-          match List.compare compare x.results y.results with
-          | 0 -> (
-              match marks x.marks.parameter_marks y.marks.parameter_marks with
-              | 0 -> marks x.marks.result_marks y.marks.result_marks
-              | order -> order)
-          | order -> order)
-      | order -> order)
+      let first_nonzero orders = Option.value ~default:0 (List.find_opt (( <> ) 0) orders) in
+      first_nonzero
+        [
+          Bool.compare x.passes_region y.passes_region;
+          List.compare compare x.parameters y.parameters;
+          List.compare compare x.results y.results;
+          marks x.marks.parameter_marks y.marks.parameter_marks;
+          marks x.marks.result_marks y.marks.result_marks;
+        ])
   | ( ( Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _
       | Vector _ | Function _ ),
       _ ) ->
@@ -168,9 +171,10 @@ let rec text = function
   | Ref held -> held_text held ^ " ref"
   | Array element -> held_text element ^ " array"
   | Vector element -> held_text element ^ " vector"
-  | Function { parameters; results; marks } ->
-      "(" ^ marked_text parameters marks.parameter_marks ^ " -> "
-      ^ marked_text results marks.result_marks ^ ")"
+  | Function { passes_region; parameters; results; marks } ->
+      let region = if passes_region then [ "region" ] else [] in
+      "(" ^ marked_text region parameters marks.parameter_marks ^ " -> "
+      ^ marked_text [] results marks.result_marks ^ ")"
 
 (* The leaves an object holds, written before [ref], [array] or
    [vector], or a function type's argument or result: [unit], one leaf,
@@ -181,10 +185,12 @@ and held_text = function
   | leaves -> "(" ^ String.concat " * " (List.map text leaves) ^ ")"
 
 (* A function type's argument or result, each leaf marked [local]
-   written so: [unit], one leaf, or a parenthesized product. *)
-and marked_text leaves marks =
+   written so, after the components [first] (the region a function type
+   passes, written first as the source writes it): [unit], one
+   component, or a parenthesized product. *)
+and marked_text first leaves marks =
   let one leaf = function Local -> "local " ^ text leaf | Plain -> text leaf in
-  match List.map2 one leaves marks with
+  match first @ List.map2 one leaves marks with
   | [] -> "unit"
   | [ one ] -> one
   | parts -> "(" ^ String.concat " * " parts ^ ")"

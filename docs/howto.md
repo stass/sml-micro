@@ -648,7 +648,8 @@ each test's comment names its seed).
   "Core IR", design 5's core program): `Core_type` (leaf types: integer,
   bool, char, datatype instance = abstract identity w/ span; no tuple,
   unit or type variable representable), `Core_name` (vars carry their
-  leaf type + binder span; funcs; one supply, numbers in creation order
+  leaf type + binder span; funcs; regions (`Core_name.region`, a name,
+  no value, no type); one supply, numbers in creation order
   -> listings deterministic; identity = the value (`same_var`), never
   the number: two supplies collide), `Core_ir` (type-only: constants =
   scalars + `Constructed` (a datatype value, e.g. a top-level value),
@@ -663,12 +664,28 @@ each test's comment names its seed).
   / `Decide` (after match compilation: `joins` = rule bodies w/ the
   pattern vars as parameters, `tree` = `Switch` on one leaf (value or
   constructor cases, fields `var option` = read only if used, default) or
-  `Jump` to a join by index),
-  blocks, flat list of closed functions, datatype declarations),
+  `Jump` to a join by index) / `Region_block {region; limit; body}`
+  (body = `Core_tree.Region_body`: gives the leaves, never in tail
+  position); `placement` (`Heap` | `In region`) on `Construct`,
+  `New_ref`, `Fn`; `region : Core_name.region option` on `Call`,
+  `Call_with_environment`, `Call_value`; `func.region` = at most one
+  region parameter; `Core_type.function_type.passes_region` (closure
+  type of code w/ a region passes one; printed `(region * ...)`),
+  blocks, flat list of closed functions, datatype declarations).
+  Passes after validation carry region fields unchanged or refuse w/
+  Internal_error: Arity_raising never clones code w/ a region nor
+  removes a call passing one; Combinator_expansion keeps such calls and
+  `fn ... at r`; a copy of a `Region_block` (clone, guard copy,
+  expansion) and `Ssa_build` (one funnel, `refuse_regions`) refuse
+  (tracker `optimizer_passes_meet_regions`),
   `Core_check` (the one checker = design 5 validation; named invariants
   `One_definition`, `Scope`, `Declared`, `Operand_type`,
   `Operation_type`, `Exact_leaves`, `Constant_range`, `Total_switch`,
-  `Known_closure`, `One_entry`; first failure w/
+  `Known_closure`, `One_entry`, `Region_scope` (region named = open
+  here: own region parameter or an enclosing `Region_block`),
+  `Innermost_region`, `Region_passing` (call passes a region iff callee /
+  function type takes one); scope = record of vars + open regions,
+  innermost first; tests: test_core suite `regions`; first failure w/
   span + reason; abstract `Core_check.t` = only way to a validated
   program, negative test `test/negative/unchecked_core_program.ml`),
   `Core_print` (listing text, prints refused programs too; not read

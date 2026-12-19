@@ -5,8 +5,10 @@
    guard that raises the module's one exception, [Violation], at the first
    failure; the entry point [check] catches it and answers a result.
 
-   Scope is a map passed down the walk, from a variable's number to the
-   variable defined with it: a function starts with its parameters, a
+   Scope is passed down the walk: a map from a variable's number to the
+   variable defined with it, and the regions open, innermost first.  A
+   function starts with its parameters and its region parameter, a
+   [Region_block] opens its region for its body only, a
    binding adds what it defines for the rest of its block, after its own
    computation is checked, a rule adds what its patterns bind for its body
    only, a join point its parameters for its block only, and a case of a
@@ -47,6 +49,12 @@ module Var_set = Set.Make (struct
   let compare = Core_name.compare_var
 end)
 
+module Region_set = Set.Make (struct
+  type t = Core_name.region
+
+  let compare = Core_name.compare_region
+end)
+
 type invariant =
   | One_definition
   | Scope
@@ -58,6 +66,9 @@ type invariant =
   | Total_switch
   | Known_closure
   | One_entry
+  | Region_scope
+  | Innermost_region
+  | Region_passing
 
 type failure = { invariant : invariant; span : Span.t; what : string }
 
@@ -75,6 +86,9 @@ let invariant_name = function
   | Total_switch -> "total switch"
   | Known_closure -> "known closure"
   | One_entry -> "one entry"
+  | Region_scope -> "region scope"
+  | Innermost_region -> "innermost region"
+  | Region_passing -> "region passing"
 
 let fail invariant span what = raise (Violation { invariant; span; what })
 
@@ -101,13 +115,13 @@ end)
 let roles (program : Core_ir.program) : Core_name.func -> role =
   let of_binding names (binding : Core_ir.binding) =
     match binding.computation with
-    | Fn { code; captures = _ } -> Func_set.add code names
-    | Call_with_environment { callee; environment = _; arguments = _ } ->
+    | Fn { code; placement = _; captures = _ } -> Func_set.add code names
+    | Call_with_environment { callee; region = _; environment = _; arguments = _ } ->
         Func_set.add callee names
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
     | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _
     | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _
-    | Write_element _ | Length _ | Match _ | Decide _ ->
+    | Write_element _ | Length _ | Match _ | Decide _ | Region_block _ ->
         names
   in
   let of_function names (func : Core_ir.func) =
@@ -137,8 +151,9 @@ let roles (program : Core_ir.program) : Core_name.func -> role =
 let why_closure_code =
   "a function value, a known capture or a call with an environment names it"
 
-(* The walk's state: the program's declarations, the variables it has
-   defined so far anywhere in the program, the constant objects declared
+(* The walk's state: the program's declarations, the variables and
+   regions it has defined so far anywhere in the program, the constant
+   objects declared
    so far, and, for each of them that is a
    closure of known code on every path, that code: a variable a [Fn]
    defines, and a captured parameter whose capture is [known]. *)
@@ -148,6 +163,7 @@ type cx = {
   role : Core_name.func -> role;
   mutable objects : Core_ir.constant_object Int_map.t;
   mutable defined : Var_set.t;
+  mutable defined_regions : Region_set.t;
   mutable known : Core_name.func Var_map.t;
 }
 
@@ -219,8 +235,61 @@ let define cx var =
   check_leaf cx span (Core_name.var_type var);
   cx.defined <- Var_set.add var cx.defined
 
+(* What a point of a function sees: its variables in scope, and the
+   regions open there, innermost first. *)
+type scope = { vars : Core_name.var Var_map.t; open_regions : Core_name.region list }
+
 let add_scope scope vars =
-  List.fold_left (fun scope var -> Var_map.add var var scope) scope vars
+  { scope with vars = List.fold_left (fun vars var -> Var_map.add var var vars) scope.vars vars }
+
+(* Regions *)
+
+let define_region cx region =
+  if Region_set.mem region cx.defined_regions then
+    fail One_definition (Core_name.region_span region)
+      (Printf.sprintf "region %s is defined twice" (Core_name.region_text region));
+  cx.defined_regions <- Region_set.add region cx.defined_regions
+
+(* [check_region scope span ~what region]: [region], which [what] names,
+   is open here, so it belongs to this function, and it is the innermost
+   open region, the top of the one bump stack an allocation may use. *)
+let check_region scope span ~what region =
+  match scope.open_regions with
+  | innermost :: _ when Core_name.same_region innermost region -> ()
+  | innermost :: _ when List.exists (Core_name.same_region region) scope.open_regions ->
+      fail Innermost_region span
+        (Printf.sprintf "%s names %s, which is open but not the innermost open region, %s"
+           what (Core_name.region_text region) (Core_name.region_text innermost))
+  | _ :: _ | [] ->
+      fail Region_scope span
+        (Printf.sprintf "%s names %s, which is not a region of this function open here"
+           what (Core_name.region_text region))
+
+let check_placement scope span ~what (placement : Core_ir.placement) =
+  match placement with
+  | Heap -> ()
+  | In region -> check_region scope span ~what region
+
+(* [check_passed_region scope span ~callee ~takes region]: a call passes
+   a region exactly when [callee], which [takes] one or not, does, and
+   the region it passes is its own innermost. *)
+let check_passed_region scope span ~callee ~takes (region : Core_name.region option) =
+  match (takes, region) with
+  | true, Some region -> check_region scope span ~what:"the call" region
+  | false, None -> ()
+  | true, None ->
+      fail Region_passing span
+        (Printf.sprintf "the call passes no region to %s, which takes one" callee)
+  | false, Some region ->
+      fail Region_passing span
+        (Printf.sprintf "the call passes %s to %s, which takes no region"
+           (Core_name.region_text region) callee)
+
+(* A region's ceiling is a count of bytes below 2^32. *)
+let check_limit span limit =
+  if Int64.compare limit 0L < 0 || Int64.compare limit 0x1_0000_0000L >= 0 then
+    fail Constant_range span
+      (Printf.sprintf "a region limit of %Ld bytes, not a count below 2^32" limit)
 
 (* [constant_type cx span constant] is the constant's type, once it is a
    value of that type. *)
@@ -263,7 +332,7 @@ let operand_type cx scope span (operand : Core_ir.operand) =
   match operand with
   | Constant constant -> constant_type cx span constant
   | Var var ->
-      (match Var_map.find_opt var scope with
+      (match Var_map.find_opt var scope.vars with
       | Some defined when Core_name.same_var defined var -> ()
       | Some _ | None ->
           fail Scope span
@@ -442,7 +511,7 @@ let scalar_signature ~nullary (computation : Core_ir.computation) =
   | Fault _ | Call _ | Call_with_environment _ | Fn _ | Call_value _
   | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
   | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
-  | Length _ | Match _ | Decide _ ->
+  | Length _ | Match _ | Decide _ | Region_block _ ->
       None
 
 let held_leaf (ref : Core_type.leaf) leaf =
@@ -559,10 +628,13 @@ let marked_positions span (func : Core_ir.func) =
   ( pair "own parameters" own func.marks.parameter_marks,
     pair "results" func.results func.marks.result_marks )
 
-(* The type of a closure of [func]: its own parameters to its results. *)
+(* The type of a closure of [func]: its own parameters to its results,
+   passing a region where [func] takes one. *)
 let closure_type span (func : Core_ir.func) : Core_type.leaf =
   let parameters, results = marked_positions span func in
-  Function (Core_type.function_type ~parameters ~results)
+  Function
+    (Core_type.function_type ~passes_region:(Option.is_some func.region) ~parameters
+       ~results)
 
 (* The code each captured parameter of [func] is known to hold a closure
    of, in the order of the captured parameters, [None] where it is not
@@ -575,12 +647,13 @@ let known_codes (func : Core_ir.func) =
 
 let closures_defined (binding : Core_ir.binding) =
   match binding.computation with
-  | Fn { code; captures = _ } ->
+  | Fn { code; placement = _; captures = _ } ->
       List.map (fun closure -> (closure, code)) binding.defined
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
   | Call_with_environment _ | Call_value _ | Construct _ | New_ref _
   | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
-  | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ ->
+  | Read_element _ | Write_element _ | Length _ | Match _ | Decide _
+  | Region_block _ ->
       []
 
 let closure_code ~known ~closure_object (operand : Core_ir.operand) =
@@ -663,8 +736,10 @@ and check_computation cx scope span ~result_types
       check_scalar cx scope span ~result_types computation [ operand ]
   (* It never gives its leaves, so they may be of any declared type. *)
   | Fault _ -> List.iter (check_leaf cx span) result_types
-  | Call { callee = func; arguments } ->
+  | Call { callee = func; region; arguments } ->
       let declaration = callee cx span func in
+      check_passed_region scope span ~callee:(Core_name.func_text func)
+        ~takes:(Option.is_some declaration.region) region;
       (match cx.role func with
       | Direct -> ()
       | Closure ->
@@ -677,8 +752,10 @@ and check_computation cx scope span ~result_types
       check_known_captures cx span declaration
         (List.filteri (fun i _ -> i >= own) arguments);
       check_gives span ~result_types declaration.results
-  | Call_with_environment { callee = func; environment; arguments } ->
+  | Call_with_environment { callee = func; region; environment; arguments } ->
       let declaration = callee cx span func in
+      check_passed_region scope span ~callee:(Core_name.func_text func)
+        ~takes:(Option.is_some declaration.region) region;
       let own, _ = split_parameters span declaration in
       check_operands cx scope span ~what:"the arguments" (leaf_types own)
         arguments;
@@ -687,16 +764,19 @@ and check_computation cx scope span ~result_types
         [ environment ];
       check_known cx span ~what:"the environment" func environment;
       check_gives span ~result_types declaration.results
-  | Fn { code; captures } ->
+  | Fn { code; placement; captures } ->
+      check_placement scope span ~what:"the closure" placement;
       let declaration = callee cx span code in
       let _, captured = split_parameters span declaration in
       check_operands cx scope span ~what:"the captures" (leaf_types captured)
         captures;
       check_known_captures cx span declaration captures;
       check_gives span ~result_types [ closure_type span declaration ]
-  | Call_value { callee; arguments } -> (
+  | Call_value { callee; region; arguments } -> (
       match operand_type cx scope span callee with
-      | Function { parameters; results; _ } ->
+      | Function { passes_region; parameters; results; _ } ->
+          check_passed_region scope span ~callee:"the function value"
+            ~takes:passes_region region;
           check_operands cx scope span ~what:"the arguments" parameters
             arguments;
           check_gives span ~result_types results
@@ -705,11 +785,13 @@ and check_computation cx scope span ~result_types
           fail Operand_type span
             (Printf.sprintf "a call through a leaf of type %s"
                (Core_type.text other)))
-  | Construct { constructor; payload } ->
+  | Construct { constructor; placement; payload } ->
+      check_placement scope span ~what:"the constructor" placement;
       let payload_types = constructor_payload cx span constructor in
       check_operands cx scope span ~what:"the payload" payload_types payload;
       check_gives span ~result_types [ Datatype constructor.datatype ]
-  | New_ref contents ->
+  | New_ref { placement; contents } ->
+      check_placement scope span ~what:"the ref" placement;
       check_gives span ~result_types
         [ Ref (List.map (operand_type cx scope span) contents) ]
   | Read_ref { ref; leaf } ->
@@ -749,6 +831,12 @@ and check_computation cx scope span ~result_types
   | Decide { joins; tree } ->
       List.iter (check_join cx scope span ~result_types) joins;
       check_tree cx scope span ~joins tree
+  | Region_block { region; limit; body } ->
+      define_region cx region;
+      check_limit span limit;
+      check_block cx
+        { scope with open_regions = region :: scope.open_regions }
+        span ~result_types body
 
 (* The type of the leaf at [leaf] of what the ref [ref] holds, once [ref]
    is a ref holding that leaf. *)
@@ -868,7 +956,7 @@ and check_pattern cx span scope subject (pattern : Core_ir.pattern) =
       expect_type span ~what:(Core_name.var_text var) ~expected:subject
         (Core_name.var_type var);
       define cx var;
-      check_pattern cx span (Var_map.add var var scope) subject pattern
+      check_pattern cx span (add_scope scope [ var ]) subject pattern
 
 (* [check_gives span ~result_types gives]: the binding defines exactly the
    leaves its computation gives. *)
@@ -898,7 +986,12 @@ let check_function cx (func : Core_ir.func) =
           cx.known <- Var_map.add parameter code cx.known)
         known)
     (known_codes func) captured;
-  let scope = add_scope Var_map.empty func.parameters in
+  Option.iter (define_region cx) func.region;
+  let scope =
+    add_scope
+      { vars = Var_map.empty; open_regions = Option.to_list func.region }
+      func.parameters
+  in
   check_block cx scope span ~result_types:func.results func.body
 
 (* Declarations: each instance and function once; then every type a
@@ -1000,6 +1093,7 @@ let check_program (program : Core_ir.program) =
       role = roles program;
       objects = Int_map.empty;
       defined = Var_set.empty;
+      defined_regions = Region_set.empty;
       known = Var_map.empty;
     }
   in
@@ -1020,6 +1114,10 @@ let check_program (program : Core_ir.program) =
       if List.exists Option.is_some (known_codes declaration) then
         fail Known_closure span
           (Printf.sprintf "entry %s has a capture known to hold a closure"
+             (Core_name.func_text entry));
+      if Option.is_some declaration.region then
+        fail Region_passing span
+          (Printf.sprintf "entry %s takes a region, which nothing entering it passes"
              (Core_name.func_text entry)))
     program.entries;
   List.iter (check_function cx) program.functions;

@@ -35,6 +35,7 @@ let code name : Core_ir.func =
   {
     name;
     parameters = [ n ];
+    region = None;
     captured = [];
     results = [ u32 ];
     marks = Core_type.{ parameter_marks = [ Plain ]; result_marks = [ Plain ] };
@@ -49,6 +50,7 @@ let holder name ~own bindings : Core_ir.func =
   {
     name;
     parameters = own @ [ c ];
+    region = None;
     captured = [ { variable = "c"; leaves = 1; known = None } ];
     results = [ u32 ];
     marks = Core_type.unmarked ~parameters:own ~results:[ u32 ];
@@ -56,14 +58,14 @@ let holder name ~own bindings : Core_ir.func =
       {
         bindings =
           bindings c
-          @ [ bind [ r ] (Call_value { callee = Var c; arguments = [ one ] }) ];
+          @ [ bind [ r ] (Call_value { region = None; callee = Var c; arguments = [ one ] }) ];
         result = [ Var r ];
       };
   }
 
 (* A binding calling [callee] with [arguments], its result unused. *)
 let call callee arguments =
-  bind [ var "s" u32 ] (Call { callee; arguments })
+  bind [ var "s" u32 ] (Call { callee; region = None; arguments })
 
 (* The entry: a closure of each of [codes], then [calls closures]. *)
 let main name codes calls : Core_ir.func =
@@ -71,6 +73,7 @@ let main name codes calls : Core_ir.func =
   {
     name;
     parameters = [];
+    region = None;
     captured = [];
     results = [ u32 ];
     marks = Core_type.{ parameter_marks = []; result_marks = [ Plain ] };
@@ -78,7 +81,7 @@ let main name codes calls : Core_ir.func =
       {
         bindings =
           List.map2
-            (fun closure code -> bind [ closure ] (Fn { code; captures = [] }))
+            (fun closure code -> bind [ closure ] (Fn { code; placement = Heap; captures = [] }))
             closures codes
           @ calls closures;
         result = [ one ];
@@ -112,13 +115,13 @@ let marks program name =
   let last = List.nth func.body.bindings (List.length func.body.bindings - 1) in
   let call =
     match last.computation with
-    | Call_with_environment { callee; environment = _; arguments = _ } ->
+    | Call_with_environment { callee; region = _; environment = _; arguments = _ } ->
         "direct call of " ^ Core_name.func_text callee
     | Call_value _ -> "call through a value"
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Fn _
     | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
     | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
-    | Length _ | Match _ | Decide _ ->
+    | Length _ | Match _ | Decide _ | Region_block _ ->
         "another computation"
   in
   known @ [ call ]

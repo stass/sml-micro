@@ -16,8 +16,13 @@
     used at its own type, are stated and checked by Core_check; nothing
     else may assume them of a program Core_check has not accepted.
 
-    A function type carries its marks, so types compare them; regions
-    join the IR with the feature that brings them.  Match compilation (Match_compile) replaces
+    A function type carries its marks, so types compare them.  A region
+    is a name (Core_name.region), never a value: a function takes at most
+    one, a [Region_block] opens one for its body, an allocation is placed
+    in one or on the heap, and a call names the region it passes apart
+    from its arguments.  The region an operation names is open where it
+    stands and is the innermost open there; a call passes a region exactly
+    when its callee takes one.  Match compilation (Match_compile) replaces
     each match by a decision, so a program after it holds none. *)
 
 (** The constructor at [index] (from 0, in declaration order) of a
@@ -70,6 +75,10 @@ type constant_object = {
 }
 
 type operand = Var of Core_name.var | Constant of constant
+
+(** Where an allocation places its object: the collected heap, or the
+    region [In] names. *)
+type placement = Heap | In of Core_name.region
 
 (** The integer operations of the Basis: [quot]
     truncates toward zero and faults [DivideByZero], and [Overflow] for
@@ -151,13 +160,19 @@ type computation =
   | Fault of fault
       (** ends the process with the language fault; it never gives the
           leaves it defines, which may be of any type *)
-  | Call of { callee : Core_name.func; arguments : operand list }
+  | Call of {
+      callee : Core_name.func;
+      region : Core_name.region option;
+      arguments : operand list;
+    }
       (** a plain direct call: the arguments are all the callee's
-          parameter leaves, its own and then its captured ones, and it
-          defines the callee's result leaves.  The callee is direct code,
-          never closure code: see [func] *)
+          parameter leaves, its own and then its captured ones, [region]
+          the region it passes where the callee takes one, and it defines
+          the callee's result leaves.  The callee is direct code, never
+          closure code: see [func] *)
   | Call_with_environment of {
       callee : Core_name.func;
+      region : Core_name.region option;
       environment : operand;
       arguments : operand list;
     }
@@ -167,23 +182,33 @@ type computation =
           it defines the callee's result leaves.  [environment] is a
           closure of [callee] on every path: a variable a [Fn] of
           [callee] defines, or a captured parameter whose capture is
-          [known] to be one (capture) *)
-  | Fn of { code : Core_name.func; captures : operand list }
+          [known] to be one (capture); [region] as for [Call] *)
+  | Fn of { code : Core_name.func; placement : placement; captures : operand list }
       (** a function value of [code]: [captures] are the leaves of
           [code]'s captured parameters, one for each in order, and the
           parameters before them are the value's own.  It defines one
           leaf, of type [Function] of those own parameters' types and
-          [code]'s results, and allocates the closure *)
-  | Call_value of { callee : operand; arguments : operand list }
+          [code]'s results, passing a region where [code] takes one, and
+          allocates the closure at [placement] *)
+  | Call_value of {
+      callee : operand;
+      region : Core_name.region option;
+      arguments : operand list;
+    }
       (** a call through the function value [callee]: the arguments are
-          the leaves of its type's parameters, and it defines the leaves
-          of its results *)
-  | Construct of { constructor : constructor; payload : operand list }
-      (** the constructor applied to its payload leaves; it defines one
-          leaf of the datatype instance *)
-  | New_ref of operand list
-      (** a new ref holding these leaves; it defines one leaf, of type
-          [Ref] of their types *)
+          the leaves of its type's parameters, [region] the region it
+          passes where the type passes one, and it defines the leaves of
+          its results *)
+  | Construct of {
+      constructor : constructor;
+      placement : placement;
+      payload : operand list;
+    }
+      (** the constructor applied to its payload leaves, placed at
+          [placement]; it defines one leaf of the datatype instance *)
+  | New_ref of { placement : placement; contents : operand list }
+      (** a new ref holding the leaves [contents], placed at [placement];
+          it defines one leaf, of type [Ref] of their types *)
   | Read_ref of { ref : operand; leaf : int }
       (** the leaf at [leaf] (from 0) of what the ref holds; it defines
           that one leaf *)
@@ -227,6 +252,11 @@ type computation =
   | Decide of { joins : join list; tree : tree }
       (** a match after match compilation: the tree runs, and the block of the
           join point it jumps to gives the leaves the decision defines. *)
+  | Region_block of { region : Core_name.region; limit : Int64.t; body : block }
+      (** opens [region], with a ceiling of [limit] bytes (below [2^32]),
+          runs [body], in which it is the innermost open region until a
+          nested block opens another, then leaves it, releasing every
+          object placed in it; it defines the leaves of [body]'s result *)
 
 (** A binding defines [defined] by [computation], which [span] locates in
     the source. *)
@@ -323,9 +353,13 @@ type capture = {
     its own parameters and its results, one each: closure code has the
     marks of the type of its closures, and a function declared with [n]
     arguments the marks of its declaration, each argument's from its
-    arrow and the results' from the last arrow's result. *)
+    arrow and the results' from the last arrow's result.  [region] is its
+    region parameter, at most one, which no leaf stands for: its body
+    begins with it as the innermost open region, and every call of it
+    passes one. *)
 type func = {
   name : Core_name.func;
+  region : Core_name.region option;
   parameters : Core_name.var list;
   captured : capture list;
   results : Core_type.leaf list;

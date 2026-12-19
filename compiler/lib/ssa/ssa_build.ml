@@ -186,6 +186,28 @@ let rec sure_joins (tree : Core_ir.tree) =
       @ Option.fold ~none:[] ~some:sure_joins default
   | Guard _ -> []
 
+(* Conversion to SSA meets no region: a region block, an allocation
+   placed in a region and a call that passes one are refused here, on the
+   one way into SSA, so no later pass reads a region's operation as the
+   heap's or drops the region a call passes. *)
+let refuse_regions span (computation : Core_ir.computation) =
+  let refuse what = Internal_error.at span (what ^ ", which conversion to SSA does not meet") in
+  match computation with
+  | Region_block _ -> refuse "a region block"
+  | Construct { placement = In _; _ } | New_ref { placement = In _; _ } | Fn { placement = In _; _ } ->
+      refuse "an allocation placed in a region"
+  | Call { region = Some _; _ }
+  | Call_with_environment { region = Some _; _ }
+  | Call_value { region = Some _; _ } ->
+      refuse "a call that passes a region"
+  | Construct { placement = Heap; _ } | New_ref { placement = Heap; _ } | Fn { placement = Heap; _ }
+  | Call { region = None; _ } | Call_with_environment { region = None; _ }
+  | Call_value { region = None; _ }
+  | Operation _ | Integer_operation _ | Convert _ | Fault _ | Read_ref _ | Write_ref _
+  | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
+  | Match _ | Decide _ ->
+      ()
+
 (* [bindings fx block span continuation bindings result] fills [block]
    with the rest of a core block: [bindings], then [result] given to
    [continuation].  [span] locates the construct the block ends with. *)
@@ -196,8 +218,9 @@ let rec bindings fx block span continuation (rest : Core_ir.binding list)
   | binding :: rest -> (
       let span = binding.span in
       let passes = One_continuation.passes_position ~rest binding ~result in
+      refuse_regions span binding.computation;
       match binding.computation with
-      | Call { callee; arguments } as computation -> (
+      | Call { callee; region = _; arguments } as computation -> (
           (match fx.role callee with
           | Direct -> ()
           | Closure ->
@@ -221,17 +244,18 @@ let rec bindings fx block span continuation (rest : Core_ir.binding list)
             (fun exit -> decision fx block span exit joins tree)
       | Fn _ as computation ->
           instruction fx block span continuation binding computation rest result
-      | Call_value { callee; arguments } as computation ->
+      | Call_value { callee; region = _; arguments } as computation ->
           if returning_tail continuation ~passes then
             finish fx block span (Tail_call_value { callee; arguments })
           else instruction fx block span continuation binding computation rest result
-      | Call_with_environment { callee; environment; arguments } as computation ->
+      | Call_with_environment { callee; region = _; environment; arguments } as computation ->
           if returning_tail continuation ~passes then
             finish fx block span
               (Tail_call_with_environment { callee; environment; arguments })
           else instruction fx block span continuation binding computation rest result
       | Match _ ->
-          invalid_arg "Ssa_build: a match is left after match compilation")
+          invalid_arg "Ssa_build: a match is left after match compilation"
+      | Region_block _ -> invalid_arg "Ssa_build: a region block is refused before")
 
 (* [instruction fx block span continuation binding computation rest
    result]: [binding] is an instruction of [block], and the rest of the
@@ -588,6 +612,12 @@ let func self role in_place (func : Core_ir.func) : Ssa_ir.func =
       blocks = Dynarray.create ();
     }
   in
+  if Option.is_some func.region then
+    Internal_error.at
+      (Core_name.func_span func.name)
+      "a function that takes a region, which conversion to SSA does not meet";
+  (* A function built in place never comes here; the call that enters it
+     passes its region, which [refuse_regions] refuses. *)
   let ssa_role, parameters = entry_role (role func.name) func in
   let entry = start (reserve fx) parameters in
   bindings fx entry

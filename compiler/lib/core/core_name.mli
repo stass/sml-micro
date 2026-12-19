@@ -1,13 +1,13 @@
-(** Core_name: the identities of the core IR's variables and functions.  A
-    variable is one leaf: it carries its leaf type, so a use cannot read it at
-    another type than its definition gave it.  Both carry their source name, a
-    lexed identifier kept for listings and the checker's messages, and the span
-    of their binder.
+(** Core_name: the identities of the core IR's variables, functions and
+    regions.  A variable is one leaf: it carries its leaf type, so a use
+    cannot read it at another type than its definition gave it.  All three
+    carry their source name, a lexed identifier kept for listings and the
+    checker's messages, and the span of their binder.
 
     A variable or function is the value [var] or [func] made: its number
     orders and names it, but two made by different supplies can share a
     number, so Core_check requires a use to be the very value its
-    definition holds ([same_var], [same_func]), and refuses a second
+    definition holds ([same_var], [same_func], [same_region]), and refuses a second
     definition with a number already defined as a definition twice: the
     values of one program come from one supply. *)
 
@@ -15,8 +15,10 @@ type var
 
 type func
 
-(** A source of variables and functions whose identities differ from each
-    other, numbered in the order they are made. *)
+type region
+
+(** A source of variables, functions and regions whose identities differ
+    from each other, numbered in the order they are made. *)
 type supply
 
 val supply : unit -> supply
@@ -28,6 +30,10 @@ val var : supply -> string -> Core_type.leaf -> Span.t -> var
 (** [func supply name span] is a new function for the source name [name],
     declared at [span]. *)
 val func : supply -> string -> Span.t -> func
+
+(** [region supply name span] is a new region for the source name [name],
+    bound at [span]. *)
+val region : supply -> string -> Span.t -> region
 
 (** [wrapper supply name span ~wraps] is a new function as [func] makes
     one, marked as the value wrapper of [wraps]: the last [fn] that lowering
@@ -69,3 +75,16 @@ val compare_func : func -> func -> int
 val var_text : var -> string
 
 val func_text : func -> string
+
+
+val region_span : region -> Span.t
+
+(** [same_region a b]: [a] and [b] are one region, made by one call of
+    [region]. *)
+val same_region : region -> region -> bool
+
+(** Orders regions by number. *)
+val compare_region : region -> region -> int
+
+(** The name in listings: the source name and the number, as [r.4]. *)
+val region_text : region -> string

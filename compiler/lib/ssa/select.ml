@@ -700,10 +700,12 @@ let computation layout (computation : Core_ir.computation) =
           let step = { opcode; a = Result_word 0; second = second scratch opcode operand 0 } in
           Selected { parts = []; scratch = loaded scratch; steps = [ step ]; shape = None; fields = [] }
       | Fault_overflow | Keep_low_bits -> Selected (conversion ~from ~into misfit operand))
-  | Construct { constructor; payload } -> construction layout constructor payload
-  | New_ref contents ->
+  | Construct { constructor; placement = Heap; payload } -> construction layout constructor payload
+  | New_ref { placement = Heap; contents } ->
       created layout (Object (Ref (List.map operand_leaf contents))) contents
-  | Fn { code; captures } -> created layout (Closure code) captures
+  | Fn { code; placement = Heap; captures } -> created layout (Closure code) captures
+  | Construct { placement = In _; _ } | New_ref { placement = In _; _ } | Fn { placement = In _; _ } ->
+      Internal_error.unlocated "selection met an allocation placed in a region"
   | Read_ref { ref; leaf } ->
       let fields = held_fields layout ref leaf (fun word -> Load { word }) in
       Selected { parts = []; scratch = []; steps = []; shape = None; fields }
@@ -805,7 +807,7 @@ let computation layout (computation : Core_ir.computation) =
           fields = [];
         }
   | Call _ | Call_value _ | Call_with_environment _ -> By_convention
-  | Fault _ | Match _ | Decide _ ->
+  | Fault _ | Match _ | Decide _ | Region_block _ ->
       Internal_error.unlocated "selection met a computation that is not a leaf"
 
 type window = { closure : Core_ir.operand option; arguments : Core_ir.operand list }
@@ -813,12 +815,12 @@ type window = { closure : Core_ir.operand option; arguments : Core_ir.operand li
 let call_window (computation : Core_ir.computation) =
   match computation with
   | Call { arguments; _ } -> Some { closure = None; arguments }
-  | Call_value { callee; arguments } -> Some { closure = Some callee; arguments }
+  | Call_value { callee; region = _; arguments } -> Some { closure = Some callee; arguments }
   | Call_with_environment { environment; arguments; _ } ->
       Some { closure = Some environment; arguments }
   | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _
   | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _
-  | Write_element _ | Length _ | Fn _ | Fault _ | Match _ | Decide _ ->
+  | Write_element _ | Length _ | Fn _ | Fault _ | Match _ | Decide _ | Region_block _ ->
       None
 
 let tail_call_window (terminator : Ssa_ir.terminator) =

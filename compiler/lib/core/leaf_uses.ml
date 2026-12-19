@@ -41,6 +41,7 @@ and computation visit span (c : Core_ir.computation) =
   | Decide { joins; tree = decision } ->
       List.iter (join visit) joins;
       tree visit decision
+  | Region_block { region = _; limit = _; body } -> block visit body
 
 and rule visit ({ patterns; guard; body } : Core_ir.rule) =
   List.iter (pattern visit) patterns;
@@ -79,7 +80,7 @@ let datatype visit
     constructors
 
 let func visit
-    ({ name; parameters; captured = _; results; marks = _; body } : Core_ir.func) =
+    ({ name; region = _; parameters; captured = _; results; marks = _; body } : Core_ir.func) =
   let span = Core_name.func_span name in
   List.iter (fun leaf -> visit leaf span) results;
   List.iter (var visit) parameters;

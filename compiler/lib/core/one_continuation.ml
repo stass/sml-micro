@@ -55,8 +55,8 @@ let rec calls_in graph nodes ~holder ~tail ~guarded (block : Core_ir.block) =
     | (binding : Core_ir.binding) :: rest ->
         let passes = tail && passes_position ~rest binding ~result:block.result in
         (match binding.computation with
-        | Call { callee; arguments = _ }
-        | Call_with_environment { callee; environment = _; arguments = _ } ->
+        | Call { callee; region = _; arguments = _ }
+        | Call_with_environment { callee; region = _; environment = _; arguments = _ } ->
             if guarded then add_edge graph root (node nodes callee)
             else if passes then add_edge graph holder (node nodes callee)
             else begin
@@ -67,14 +67,15 @@ let rec calls_in graph nodes ~holder ~tail ~guarded (block : Core_ir.block) =
             end
         | Fn _ | Operation _ | Integer_operation _ | Convert _ | Fault _ | Construct _ | New_ref _
         | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-        | Call_value _ | Match _ | Decide _ -> ());
+        | Call_value _ | Match _ | Decide _ | Region_block _ -> ());
         (* A body gives the binding's leaves, so it is in tail position
            where the binding passes it; a guard's leaf only decides. *)
         List.iter
           (fun ((role : Core_tree.role), nested) ->
             match role with
             | Guard -> calls_in graph nodes ~holder ~tail:false ~guarded:true nested
-            | Body -> calls_in graph nodes ~holder ~tail:passes ~guarded nested)
+            | Body -> calls_in graph nodes ~holder ~tail:passes ~guarded nested
+            | Region_body -> calls_in graph nodes ~holder ~tail:false ~guarded nested)
           (Core_tree.sub_blocks binding.computation);
         walk rest
   in

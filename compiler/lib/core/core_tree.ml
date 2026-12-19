@@ -5,7 +5,7 @@
    holding a block or an operand does not compile until it is listed
    here. *)
 
-type role = Guard | Body
+type role = Guard | Body | Region_body
 
 let rec tree_guards (tree : Core_ir.tree) =
   match tree with
@@ -74,6 +74,7 @@ let sub_blocks (c : Core_ir.computation) =
       @ List.map
           (fun ({ join_parameters = _; join_body } : Core_ir.join) -> (Body, join_body))
           joins
+  | Region_block { region = _; limit = _; body } -> [ (Region_body, body) ]
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
   | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
   | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
@@ -95,6 +96,7 @@ let map_sub_blocks f (c : Core_ir.computation) : Core_ir.computation =
         { join_parameters; join_body = f join_body }
       in
       Decide { joins = List.map join joins; tree }
+  | Region_block { region; limit; body } -> Region_block { region; limit; body = f body }
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
   | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
   | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
@@ -113,13 +115,13 @@ let own_uses (c : Core_ir.computation) =
       plain [ operand ]
   | Fault _ -> []
   | New_zeroed_array { length; element = _ } -> plain [ length ]
-  | Call { arguments; callee = _ } -> plain arguments
-  | Call_with_environment { environment; arguments; callee = _ } ->
+  | Call { arguments; callee = _; region = _ } -> plain arguments
+  | Call_with_environment { environment; arguments; callee = _; region = _ } ->
       plain (environment :: arguments)
-  | Fn { captures; code = _ } -> plain captures
-  | Call_value { callee; arguments } -> (callee, true) :: plain arguments
-  | Construct { payload; constructor = _ } -> plain payload
-  | New_ref leaves -> plain leaves
+  | Fn { captures; code = _; placement = _ } -> plain captures
+  | Call_value { callee; arguments; region = _ } -> (callee, true) :: plain arguments
+  | Construct { payload; constructor = _; placement = _ } -> plain payload
+  | New_ref { contents; placement = _ } -> plain contents
   | Read_ref { ref; leaf = _ } -> plain [ ref ]
   | Write_ref { ref; value; leaf = _ } -> plain [ ref; value ]
   | New_array { length; initial } -> plain (length :: initial)
@@ -127,6 +129,7 @@ let own_uses (c : Core_ir.computation) =
   | Write_element { array; index; value } -> plain (array :: index :: value)
   | Match { subjects; rules = _ } -> plain subjects
   | Decide { joins = _; tree } -> plain (tree_operands tree)
+  | Region_block { region = _; limit = _; body = _ } -> []
 
 let map_operands f (c : Core_ir.computation) : Core_ir.computation =
   let fs = List.map f in
@@ -137,13 +140,16 @@ let map_operands f (c : Core_ir.computation) : Core_ir.computation =
       Integer_operation { operation; at; left = f left; right = f right }
   | Convert { from; into; misfit; operand } -> Convert { from; into; misfit; operand = f operand }
   | Fault _ -> c
-  | Call { callee; arguments } -> Call { callee; arguments = fs arguments }
-  | Call_with_environment { callee; environment; arguments } ->
-      Call_with_environment { callee; environment = f environment; arguments = fs arguments }
-  | Fn { code; captures } -> Fn { code; captures = fs captures }
-  | Call_value { callee; arguments } -> Call_value { callee = f callee; arguments = fs arguments }
-  | Construct { constructor; payload } -> Construct { constructor; payload = fs payload }
-  | New_ref leaves -> New_ref (fs leaves)
+  | Call { callee; region; arguments } -> Call { callee; region; arguments = fs arguments }
+  | Call_with_environment { callee; region; environment; arguments } ->
+      Call_with_environment
+        { callee; region; environment = f environment; arguments = fs arguments }
+  | Fn { code; placement; captures } -> Fn { code; placement; captures = fs captures }
+  | Call_value { callee; region; arguments } ->
+      Call_value { callee = f callee; region; arguments = fs arguments }
+  | Construct { constructor; placement; payload } ->
+      Construct { constructor; placement; payload = fs payload }
+  | New_ref { placement; contents } -> New_ref { placement; contents = fs contents }
   | Read_ref { ref; leaf } -> Read_ref { ref = f ref; leaf }
   | Write_ref { ref; leaf; value } -> Write_ref { ref = f ref; leaf; value = f value }
   | New_array { length; initial } -> New_array { length = f length; initial = fs initial }
@@ -155,6 +161,7 @@ let map_operands f (c : Core_ir.computation) : Core_ir.computation =
   | Length o -> Length (f o)
   | Match { subjects; rules } -> Match { subjects = fs subjects; rules }
   | Decide { joins; tree } -> Decide { joins; tree = map_tree_operands f tree }
+  | Region_block { region = _; limit = _; body = _ } -> c
 
 let rec uses (block : Core_ir.block) =
   List.concat_map
@@ -169,6 +176,18 @@ let rec bindings (block : Core_ir.block) =
     (fun (b : Core_ir.binding) ->
       b :: List.concat_map (fun (_, nested) -> bindings nested) (sub_blocks b.computation))
     block.bindings
+
+let opens_region block =
+  List.exists
+    (fun (b : Core_ir.binding) ->
+      match b.computation with
+      | Region_block _ -> true
+      | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
+      | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
+      | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
+      | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ ->
+          false)
+    (bindings block)
 
 let rec rewrite ~keep f (block : Core_ir.block) : Core_ir.block =
   {

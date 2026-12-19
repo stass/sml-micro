@@ -86,12 +86,14 @@ let define_all cx substitution vars =
   List.fold_left_map (define cx) substitution vars
 
 (* The body that replaces a call of [callee]: none for a function that is
-   not a combinator or whose expansion is in progress. *)
+   not a combinator, whose expansion is in progress, or whose body opens a
+   region, which a copy would define twice. *)
 let expansion cx callee =
   if List.exists (Core_name.same_func callee) cx.open_calls then None
   else
     List.find_opt
-      (fun (func : Core_ir.func) -> Core_name.same_func func.name callee)
+      (fun (func : Core_ir.func) ->
+        Core_name.same_func func.name callee && not (Core_tree.opens_region func.body))
       cx.combinators
 
 let bind_all ~what substitution vars operands =
@@ -111,10 +113,12 @@ let rec block cx substitution (block : Core_ir.block) : Core_ir.block =
    before [reversed], and what the walk after it reads. *)
 and binding cx substitution reversed (b : Core_ir.binding) =
   match b.computation with
-  | Call { callee; arguments } -> (
+  | Call { callee; region; arguments } -> (
       let arguments = List.map (operand substitution) arguments in
-      match expansion cx callee with
-      | Some func ->
+      (* A call that passes a region is kept: its expansion would have to
+         stand the passed region for the callee's region parameter. *)
+      match (region, expansion cx callee) with
+      | None, Some func ->
           let inner =
             { cx with open_calls = func.name :: cx.open_calls; copying = true }
           in
@@ -127,13 +131,13 @@ and binding cx substitution reversed (b : Core_ir.binding) =
           ( bind_all ~what:"results and defined leaves" substitution b.defined
               body.result,
             List.rev_append body.bindings reversed )
-      | None ->
+      | Some _, (Some _ | None) | None, None ->
           let substitution, defined = define_all cx substitution b.defined in
-          (substitution, { b with defined; computation = Call { callee; arguments } } :: reversed))
+          (substitution, { b with defined; computation = Call { callee; region; arguments } } :: reversed))
   | Operation _ | Integer_operation _ | Convert _ | Fault _
   | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
   | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
-  | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ ->
+  | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ | Region_block _ ->
       let computation = computation cx substitution b.computation in
       let substitution, defined = define_all cx substitution b.defined in
       (substitution, { b with defined; computation } :: reversed)
@@ -156,6 +160,11 @@ and computation cx substitution (c : Core_ir.computation) : Core_ir.computation 
         }
   | Decide o ->
       Decide { joins = List.map (join cx substitution) o.joins; tree = tree cx substitution o.tree }
+  | Region_block { region; limit; body } ->
+      if cx.copying then
+        Internal_error.unlocated
+          "Combinator_expansion: a copy of a region block, which would define its region twice";
+      Region_block { region; limit; body = block cx substitution body }
 
 (* Which subjects of a copied match stay: a function of several clauses
    matches its parameters, so the parameter a combinator only applies
@@ -276,7 +285,7 @@ and direct_binding applied (b : Core_ir.binding) =
   match b.computation with
   | Fn _ when List.exists (fun var -> Option.is_some (find_applied applied var)) b.defined ->
       None
-  | Call_value { callee; arguments } -> (
+  | Call_value { callee; region; arguments } -> (
       let through =
         match callee with
         | Var var -> find_applied applied var
@@ -284,12 +293,17 @@ and direct_binding applied (b : Core_ir.binding) =
       in
       match through with
       | Some a ->
-          Some { b with computation = Call { callee = a.code; arguments = arguments @ a.captures } }
+          Some
+            {
+              b with
+              computation =
+                Call { callee = a.code; region; arguments = arguments @ a.captures };
+            }
       | None -> Some b)
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
   | Call_with_environment _ | Fn _ | Construct _ | New_ref _
   | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
-  | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ ->
+  | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ | Region_block _ ->
       Some { b with computation = Core_tree.map_sub_blocks (direct applied) b.computation }
 
 (* The variables [body] passes as an argument of a call of a combinator. *)
@@ -297,7 +311,7 @@ let combinator_arguments combinators body =
   List.concat_map
     (fun (b : Core_ir.binding) ->
       match b.computation with
-      | Call { callee; arguments }
+      | Call { callee; region = _; arguments }
         when List.exists
                (fun (func : Core_ir.func) -> Core_name.same_func func.name callee)
                combinators ->
@@ -308,29 +322,34 @@ let combinator_arguments combinators body =
       | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
       | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
       | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
-      | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ ->
+      | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ | Region_block _ ->
           [])
     (Core_tree.bindings body)
 
 (* The function values of [original], expanded into [expanded], that
-   could stay unbuilt: each built by a [Fn], used once in [original], as
-   an argument of a combinator, and only applied in [expanded]. *)
+   could stay unbuilt: each built on the heap by a [Fn], used once in
+   [original], as an argument of a combinator, and only applied in
+   [expanded]. *)
 let only_applied combinators (original : Core_ir.func) (expanded : Core_ir.func) =
   let passed = combinator_arguments combinators original.body in
   let before = Core_tree.uses original.body and after = Core_tree.uses expanded.body in
   List.filter_map
     (fun (b : Core_ir.binding) ->
       match (b.computation, b.defined) with
-      | Fn { code; captures }, [ value ]
+      (* A closure placed in a region stays built: leaving it unbuilt
+         would remove an allocation in that region. *)
+      | Fn { code; placement = Heap; captures }, [ value ]
         when List.exists (Core_name.same_var value) passed
              && List.length (uses_of value before) = 1
              && List.for_all Fun.id (uses_of value after) ->
           Some { value; code; captures }
       | ( ( Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
-          | Call_with_environment _ | Fn _ | Call_value _ | Construct _
+          | Call_with_environment _
+          | Fn { placement = Heap | In _; code = _; captures = _ }
+          | Call_value _ | Construct _
           | New_ref _ | Read_ref _ | Write_ref _ | New_array _
           | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
-          | Length _ | Match _ | Decide _ ),
+          | Length _ | Match _ | Decide _ | Region_block _ ),
           _ ) ->
           None)
     (Core_tree.bindings expanded.body)
@@ -362,12 +381,12 @@ let program t names combinators (p : Core_ir.program) =
             List.filter_map
               (fun (b : Core_ir.binding) ->
                 match b.computation with
-                | Fn { code; captures = _ } -> Some code
+                | Fn { code; placement = _; captures = _ } -> Some code
                 | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
                 | Call_with_environment _ | Call_value _ | Construct _ | New_ref _
                 | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _
                 | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _
-                | Decide _ ->
+                | Decide _ | Region_block _ ->
                     None)
               (Core_tree.bindings func.body))
           expanded

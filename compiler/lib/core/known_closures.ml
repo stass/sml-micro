@@ -84,13 +84,13 @@ let sites_of declarations bindings =
   List.concat_map
     (fun (binding : Core_ir.binding) ->
       match binding.computation with
-      | Call { callee; arguments } -> given callee arguments
-      | Fn { code; captures } -> given code captures
+      | Call { callee; region = _; arguments } -> given callee arguments
+      | Fn { code; placement = _; captures } -> given code captures
       | Operation _ | Integer_operation _ | Convert _ | Fault _
       | Call_with_environment _ | Call_value _ | Construct _ | New_ref _
       | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _
       | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _
-      | Decide _ ->
+      | Decide _ | Region_block _ ->
           [])
     bindings
 
@@ -143,16 +143,17 @@ let rec rewrite_block known (block : Core_ir.block) : Core_ir.block =
 (* A call through a known closure becomes a direct call of its code. *)
 and rewrite known (computation : Core_ir.computation) : Core_ir.computation =
   match computation with
-  | Call_value { callee = Var var as environment; arguments } -> (
+  | Call_value { callee = Var var as environment; region; arguments } -> (
       match Var_map.find_opt var known with
       | Some code ->
-          Call_with_environment { callee = code; environment; arguments }
+          Call_with_environment { callee = code; region; environment; arguments }
       | None -> computation)
-  | Call_value { callee = Constant _; arguments = _ }
+  | Call_value { callee = Constant _; region = _; arguments = _ }
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
   | Call_with_environment _ | Fn _ | Construct _ | New_ref _ | Read_ref _
   | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
-  | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ ->
+  | Read_element _ | Write_element _ | Length _ | Match _ | Decide _
+  | Region_block _ ->
       Core_tree.map_sub_blocks (rewrite_block known) computation
 
 let program (program : Core_ir.program) =

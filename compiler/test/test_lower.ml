@@ -1474,7 +1474,7 @@ let rec bindings (block : Core_ir.block) =
       | Fn _ | Call_value _ | Call_with_environment _ ->
           invalid_arg "Test_lower: a function value is not compiled yet"
       | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
-      | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ ->
+      | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Region_block _ ->
           [ binding ])
     block.bindings
 
@@ -1495,14 +1495,14 @@ let ref_operations () =
     List.filter_map
       (fun (computation : Core_ir.computation) ->
         match computation with
-        | New_ref contents -> Some (Printf.sprintf "new %d" (List.length contents))
+        | New_ref { contents; placement = _ } -> Some (Printf.sprintf "new %d" (List.length contents))
         | Read_ref { leaf; _ } -> Some (Printf.sprintf "read %d" leaf)
         | Write_ref { leaf; _ } -> Some (Printf.sprintf "write %d" leaf)
         | Operation _ -> Some "operation"
         | Fn _ | Call_value _ | Call_with_environment _ ->
             invalid_arg "Test_lower: a function value is not compiled yet"
         | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | Match _
-        | Decide _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ ->
+        | Decide _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Region_block _ ->
             None)
       (computations (core_function program "f").body)
   in
@@ -1533,7 +1533,7 @@ let array_operations () =
         | Fn _ | Call_value _ | Call_with_environment _ ->
             invalid_arg "Test_lower: a function value is not compiled yet"
         | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | Match _
-        | Decide _ | New_ref _ | Read_ref _ | Write_ref _ | New_zeroed_array _ | Freeze _ ->
+        | Decide _ | New_ref _ | Read_ref _ | Write_ref _ | New_zeroed_array _ | Freeze _ | Region_block _ ->
             None)
       (core_function program "f").body.bindings
   in
@@ -1564,7 +1564,7 @@ let is_call : Core_ir.computation -> bool = function
   | Fn _ | Call_value _ | Call_with_environment _ ->
       invalid_arg "Test_lower: a function value is not compiled yet"
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-  | Match _ | Decide _ ->
+  | Match _ | Decide _ | Region_block _ ->
       false
 
 let is_convert : Core_ir.computation -> bool = function
@@ -1572,7 +1572,7 @@ let is_convert : Core_ir.computation -> bool = function
   | Fn _ | Call_value _ | Call_with_environment _ ->
       invalid_arg "Test_lower: a function value is not compiled yet"
   | Operation _ | Integer_operation _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-  | Match _ | Decide _ ->
+  | Match _ | Decide _ | Region_block _ ->
       false
 
 let is_fault (wanted : Core_ir.fault) : Core_ir.computation -> bool =
@@ -1581,7 +1581,7 @@ let is_fault (wanted : Core_ir.fault) : Core_ir.computation -> bool =
   | Fn _ | Call_value _ | Call_with_environment _ ->
       invalid_arg "Test_lower: a function value is not compiled yet"
   | Operation _ | Integer_operation _ | Convert _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-  | Match _ | Decide _ ->
+  | Match _ | Decide _ | Region_block _ ->
       false
 
 (* [U8.toInt x] is the primitive applied, one
@@ -1611,7 +1611,7 @@ let callee_of : Core_ir.computation -> string option = function
   | Fn _ | Call_value _ | Call_with_environment _ ->
       invalid_arg "Test_lower: a function value is not compiled yet"
   | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _
-  | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ ->
+  | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ | Region_block _ ->
       None
 
 let body_instances (program : Core_ir.program) =
@@ -1903,7 +1903,7 @@ let rec function_value_computations (block : Core_ir.block) =
             count joins
       | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _
       | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
-      | Read_element _ | Write_element _ | Length _ ->
+      | Read_element _ | Write_element _ | Length _ | Region_block _ ->
           count)
     0 block.bindings
 
@@ -1931,7 +1931,7 @@ let top_level_fn_called_directly () =
         | Operation _ | Integer_operation _ | Convert _ | Fault _ | Construct _ | Fn _
         | Call_value _ | Call_with_environment _ | New_ref _ | Read_ref _ | Write_ref _
         | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
-        | Length _ | Match _ | Decide _ ->
+        | Length _ | Match _ | Decide _ | Region_block _ ->
             None)
       (computations (core_function program "main").body)
   in
@@ -1992,7 +1992,7 @@ let function_values_in_constants () =
                 | Construct _ | Call _ | Call_value _ | Call_with_environment _
                 | New_ref _ | Read_ref _ | Write_ref _ | New_array _
                 | New_zeroed_array _ | Freeze _ | Read_element _
-                | Write_element _ | Length _ | Match _ | Decide _ ->
+                | Write_element _ | Length _ | Match _ | Decide _ | Region_block _ ->
                     false)
               (Core_tree.bindings func.body))))
     program.functions
@@ -2024,7 +2024,7 @@ let builder_name_of_an_app () =
         | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _
         | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _
         | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ | Fn _
-        | Call_value _ | Call_with_environment _ ->
+        | Call_value _ | Call_with_environment _ | Region_block _ ->
             false)
       (computations func.body)
   in
@@ -2235,7 +2235,7 @@ let dead_value_call () =
             | Call_with_environment _ | Fn _ | Construct _ | New_ref _
             | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _
             | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _
-            | Decide _ ->
+            | Decide _ | Region_block _ ->
                 false)
           (bindings body)));
   (* A fn of that type given to [Option.map], whose expansion calls the
@@ -2293,7 +2293,7 @@ let is_some (computation : Core_ir.computation) =
   | Fn _ | Call_value _ | Call_with_environment _ ->
       invalid_arg "Test_lower: a function value is not compiled yet"
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Match _
-  | Decide _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ ->
+  | Decide _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Region_block _ ->
       false
 
 (* Whether the lowered option conversion [func] of [x] gives [SOME]: its
@@ -2313,7 +2313,7 @@ let gives_some (func : Core_ir.func) x =
     | Fn _ | Call_value _ | Call_with_environment _ ->
         invalid_arg "Test_lower: a function value is not compiled yet"
     | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-    | Match _ | Decide _ ->
+    | Match _ | Decide _ | Region_block _ ->
         Alcotest.fail "a test of another shape"
   in
   let shape () = Alcotest.fail "an option conversion of another shape" in
@@ -2342,7 +2342,7 @@ let gives_some (func : Core_ir.func) x =
           List.for_all test tests
       | ( ( Construct _ | Match _ | Operation _ | Integer_operation _
           | Convert _ | Fault _ | Call _ | Decide _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-          | Call_with_environment _ | Fn _ | Call_value _ ),
+          | Call_with_environment _ | Fn _ | Call_value _ | Region_block _ ),
           _ ) ->
           shape ())
 
@@ -2404,7 +2404,7 @@ let constructions (program : Core_ir.program) =
     | Fn _ | Call_value _ | Call_with_environment _ ->
         invalid_arg "Test_lower: a function value is not compiled yet"
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Read_ref _
-    | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ ->
+    | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Region_block _ ->
         0
   in
   List.fold_left

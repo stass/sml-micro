@@ -993,7 +993,7 @@ let rec spread_counted maker assignment span ty : leaves =
       let domain_marks, range_marks = function_marks span ty in
       [
         Function
-          (Core_type.function_type
+          (Core_type.function_type ~passes_region:false
              ~parameters:(spread_marked maker assignment span domain domain_marks)
              ~results:(spread_marked maker assignment span range range_marks));
       ]
@@ -1846,7 +1846,7 @@ let signature t place span ty ~arguments =
   if arguments < 1 then Internal_error.at span "a function of no argument"
   else
     let parameters, results = positions ty arguments in
-    Core_type.function_type ~parameters ~results
+    Core_type.function_type ~passes_region:false ~parameters ~results
 
 let constant t place span ty value =
   constant_atoms

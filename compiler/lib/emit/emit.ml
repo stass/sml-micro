@@ -379,7 +379,7 @@ let compute cx (instruction : Ssa_ir.instruction)
       | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _
       | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
       | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _
-      | Decide _ ->
+      | Decide _ | Region_block _ ->
           ());
       List.iter
         (fun step ->
@@ -416,7 +416,8 @@ let call cx (instruction : Ssa_ir.instruction) ~record placements roots =
   | Call { callee; _ } | Call_with_environment { callee; _ } -> written (direct callee)
   | Call_value _ -> written ~site:Closure_call through_value
   | Fn _ | Operation _ | Integer_operation _ | Convert _ | Fault _ | Construct _ | New_ref _
-  | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ ->
+  | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _ | Decide _
+  | Region_block _ ->
       Internal_error.at instruction.span "emission met a call slot of no call"
 
 let write_instruction cx (instruction : Ssa_ir.instruction)

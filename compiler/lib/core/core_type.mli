@@ -55,12 +55,15 @@ type leaf =
   | Function of function_type
       (** a function value, one reference to a closure *)
 
-(** A function type: a call through it passes the leaves [parameters]
-    and gives the leaves [results], with a mark on each.  Made only by
-    [function_type], so a leaf that does not borrow is always [Plain] and
-    two function types are equal exactly when their marks are equal at
-    every leaf that borrows. *)
+(** A function type: a call through it passes a region where
+    [passes_region], and the leaves [parameters], and gives the leaves
+    [results], with a mark on each.  The region is no leaf: a function
+    takes at most one, and a call names it apart from its arguments.  Made
+    only by [function_type], so a leaf that does not borrow is always
+    [Plain] and two function types are equal exactly when they agree on
+    the region and their marks are equal at every leaf that borrows. *)
 and function_type = private {
+  passes_region : bool;
   parameters : leaf list;
   results : leaf list;
   marks : marks;
@@ -72,13 +75,17 @@ and function_type = private {
     types it found equal are equal here. *)
 val borrows : leaf -> bool
 
-(** [function_type ~parameters ~results]: the function type of these
-    marked leaves, a mark on a leaf that does not borrow dropped. *)
+(** [function_type ~passes_region ~parameters ~results]: the function
+    type of these marked leaves, passing a region where [passes_region], a
+    mark on a leaf that does not borrow dropped. *)
 val function_type :
-  parameters:(leaf * mark) list -> results:(leaf * mark) list -> function_type
+  passes_region:bool ->
+  parameters:(leaf * mark) list ->
+  results:(leaf * mark) list ->
+  function_type
 
 (** [unmarked_function ~parameters ~results]: the function type with no
-    position marked. *)
+    position marked, passing no region. *)
 val unmarked_function :
   parameters:leaf list -> results:leaf list -> function_type
 
@@ -96,5 +103,5 @@ val compare : leaf -> leaf -> int
 
 (** The leaf type in listings: [u8], [bool], [char], a datatype's
     text, [real array], [(real * u8) vector], [unit ref],
-    [(int -> bool)]. *)
+    [(int -> bool)], [((region * int) -> bool)]. *)
 val text : leaf -> string

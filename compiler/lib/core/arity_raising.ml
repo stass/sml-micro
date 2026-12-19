@@ -71,6 +71,9 @@ and copy_computation names renaming (c : Core_ir.computation) : Core_ir.computat
           joins = List.map (copy_join names renaming) o.joins;
           tree = copy_tree names renaming o.tree;
         }
+  | Region_block _ ->
+      Internal_error.unlocated
+        "Arity_raising: a copy of a region block, which would define its region twice"
 
 and copy_rule names renaming (r : Core_ir.rule) : Core_ir.rule =
   let renaming, patterns = List.fold_left_map (copy_pattern names) renaming r.patterns in
@@ -132,9 +135,13 @@ and copy_case names renaming (c : Core_ir.case) : Core_ir.case =
 (* The clone of [code], named [name]: direct code of the same parameters,
    captures and results, its body a copy. *)
 let clone names (code : Core_ir.func) name : Core_ir.func =
+  if Option.is_some code.region then
+    Internal_error.unlocated
+      "Arity_raising: a clone of code that takes a region, which would define it twice";
   let renaming, parameters = List.fold_left_map (fresh names) Var_map.empty code.parameters in
   {
     name;
+    region = None;
     parameters;
     captured = code.captured;
     results = code.results;
@@ -169,17 +176,24 @@ let callees (block : Core_ir.block) =
   List.concat_map
     (fun (b : Core_ir.binding) ->
       match b.computation with
-      | Call { callee; arguments = _ } -> [ callee ]
-      | Call_with_environment { callee; environment = _; arguments = _ } ->
+      | Call { callee; region = _; arguments = _ } -> [ callee ]
+      | Call_with_environment { callee; region = _; environment = _; arguments = _ } ->
           [ callee ]
       | Operation _ | Integer_operation _ | Convert _ | Fault _ | Fn _
       | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _
       | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _
-      | Write_element _ | Length _ | Match _ | Decide _ ->
+      | Write_element _ | Length _ | Match _ | Decide _ | Region_block _ ->
           [])
     (Core_tree.bindings block)
 
-let clonable state code = not (Func_set.mem code state.declined)
+(* Code is cloned only where the walk does not decline it and it opens
+   no region: a clone of its region parameter or of a region block would
+   define that region twice. *)
+let clonable state code =
+  let func = find state code in
+  (not (Func_set.mem code state.declined))
+  && Option.is_none func.region
+  && not (Core_tree.opens_region func.body)
 
 (* The code and the captures of the closure that is the whole body of
    [func], where that code may be cloned: one [Fn], or no binding and a
@@ -198,16 +212,20 @@ let builds_closure state (func : Core_ir.func) =
   | _ :: _ :: _ -> None
   | [ binding ] -> (
       match binding.computation with
-      | Fn { code; captures } ->
+      | Fn { code; placement = Heap; captures } ->
           if
             One_continuation.gives_exactly binding.defined func.body.result
             && clonable state code
           then Some (code, captures)
           else None
+      (* Removing a closure placed in a region would remove an allocation
+         in that region. *)
+      | Fn { placement = In _; code = _; captures = _ }
       | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
       | Call_with_environment _ | Call_value _ | Construct _ | New_ref _
       | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
-      | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ ->
+      | Read_element _ | Write_element _ | Length _ | Match _ | Decide _
+      | Region_block _ ->
           None)
 
 (* The clone of [code], named here on its first call. *)
@@ -291,18 +309,24 @@ and rewrite state once removed reversed (b : Core_ir.binding) =
     | [] | [ _ ] | _ :: _ :: _ -> (removed, kept () :: reversed)
   in
   match b.computation with
-  | Call { callee; arguments } -> remove_or_keep (find state callee) arguments (fun () -> b)
-  | Call_value { callee; arguments } -> (
+  | Call { callee; region = None; arguments } ->
+      remove_or_keep (find state callee) arguments (fun () -> b)
+  | Call_value { callee; region = None; arguments } -> (
       match removed_at removed callee with
       | None -> (removed, b :: reversed)
       | Some closure ->
           let code, arguments = applied state closure arguments in
           remove_or_keep (find state code) arguments (fun () ->
-              { b with computation = Call { callee = clone_of state code; arguments } }))
+              { b with computation = Call { callee = clone_of state code; region = None; arguments } }))
+  (* A call that passes a region is kept: removing it would remove the
+     passing of a region, and a closure it applies is one of code that
+     takes a region, which is never cloned. *)
+  | Call { region = Some _; callee = _; arguments = _ }
+  | Call_value { region = Some _; callee = _; arguments = _ }
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call_with_environment _
   | Fn _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _
   | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
-  | Length _ | Match _ | Decide _ ->
+  | Length _ | Match _ | Decide _ | Region_block _ ->
       ( removed,
         { b with computation = Core_tree.map_sub_blocks (block state once removed) b.computation }
         :: reversed )

@@ -1,0 +1,13 @@
+item(id: :region_carry_through_untested, title: "No test runs a region program through the passes after validation", severity: :medium) {
+  body(text: """
+    Found by the M6.5b1 code review (finding M3). Only Core_check is tested on regions. Nothing
+    shows that Known_closures carries the region of a call it rewrites (call value g passing q
+    becomes call step with g passing q), that Core_tree.map_operands keeps placements, that
+    Arity_raising and Combinator_expansion keep calls passing a region and placed closures, or
+    that Ssa_build refuses a region with an internal error. A seeded drop of the region in
+    Known_closures.rewrite would pass every suite. Fix: one test feeding the test_core regions
+    program through Known_closures, Match_compile, Arity_raising and Combinator_expansion, each
+    output accepted by Core_check with the regions still in its listing, and one test that
+    Ssa_build refuses it; seed the Known_closures drop to show it bites.
+    """).
+}

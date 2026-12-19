@@ -1,0 +1,15 @@
+item(id: :region_review_leftovers_b1, title: "Leftovers of the M6.5b1 review: region samples and a placed fn kept built", severity: :low) {
+  body(text: """
+    Found by the M6.5b1 code review (findings L4, L6).
+    L4: samples without a test: Region_scope for a region of the same function after its block
+    has closed; Innermost_region through a call that passes an outer region; Region_passing
+    through Call_with_environment and through a function type that takes none; a Fn whose
+    defined type disagrees with its code's passes_region; the limit boundary (0xFFFFFFFF
+    accepted, -1 refused). Several samples also cut build's body to one binding besides the
+    rule's change; build each from the accepted program with one edit.
+    L6: Combinator_expansion keeps an applied-only `fn ... at r` argument built, while design 5
+    "What the rules are checked on" says such an argument becomes part of the calling function
+    and builds no closure. Both are sound (the verdict precedes optimization), but the stated
+    cost and the memory report differ: record the choice in design 5 or change the pass.
+    """).
+}

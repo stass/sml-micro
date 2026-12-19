@@ -73,6 +73,20 @@ let operand_text cx (operand : Core_ir.operand) =
 let operands_text cx operands =
   parenthesized (List.map (operand_text cx) operands)
 
+(* A placement written after what it places, as the source writes [at]:
+   nothing for the heap. *)
+let placed text (placement : Core_ir.placement) =
+  match placement with
+  | Heap -> text
+  | In region -> text ^ " at " ^ Core_name.region_text region
+
+(* A call's passed region written after its arguments: nothing where it
+   passes none. *)
+let passing text (region : Core_name.region option) =
+  match region with
+  | None -> text
+  | Some region -> text ^ " passing " ^ Core_name.region_text region
+
 let typed_var_text var =
   Printf.sprintf "%s : %s" (Core_name.var_text var)
     (Core_type.text (Core_name.var_type var))
@@ -126,8 +140,13 @@ let rec pattern_text cx (pattern : Core_ir.pattern) =
   | Pat_bind { var; pattern } ->
       Core_name.var_text var ^ " as " ^ pattern_text cx pattern
 
-(* [leaf_text cx computation] is a computation other than a match or a
-   decision as text: the operation and its type, then its operands. *)
+(* A region block's opening line: its region and its limit. *)
+let region_opening region limit =
+  Printf.sprintf "region %s limit %Ld" (Core_name.region_text region) limit
+
+(* [leaf_text cx computation] is a computation as text: the operation and
+   its type, then its operands; a match, a decision or a region block by
+   its first line alone. *)
 let leaf_text cx (computation : Core_ir.computation) =
   match computation with
   | Operation { operation; at; left; right } ->
@@ -148,24 +167,35 @@ let leaf_text cx (computation : Core_ir.computation) =
       Printf.sprintf "%s@%s>%s %s" name (Core_type.text from)
         (Core_type.text into) (operand_text cx operand)
   | Fault fault -> "fault " ^ fault_name fault
-  | Call { callee; arguments } ->
-      Printf.sprintf "call %s %s" (Core_name.func_text callee)
-        (operands_text cx arguments)
-  | Call_with_environment { callee; environment; arguments } ->
-      Printf.sprintf "call %s with %s %s" (Core_name.func_text callee)
-        (operand_text cx environment)
-        (operands_text cx arguments)
-  | Fn { code; captures } ->
-      Printf.sprintf "fn %s %s" (Core_name.func_text code)
-        (operands_text cx captures)
-  | Call_value { callee; arguments } ->
-      Printf.sprintf "call value %s %s" (operand_text cx callee)
-        (operands_text cx arguments)
-  | Construct { constructor; payload } ->
-      applied
-        (constructor_text cx constructor)
-        (List.map (operand_text cx) payload)
-  | New_ref contents -> applied "ref" (List.map (operand_text cx) contents)
+  | Call { callee; region; arguments } ->
+      passing
+        (Printf.sprintf "call %s %s" (Core_name.func_text callee)
+           (operands_text cx arguments))
+        region
+  | Call_with_environment { callee; region; environment; arguments } ->
+      passing
+        (Printf.sprintf "call %s with %s %s" (Core_name.func_text callee)
+           (operand_text cx environment)
+           (operands_text cx arguments))
+        region
+  | Fn { code; placement; captures } ->
+      placed
+        (Printf.sprintf "fn %s %s" (Core_name.func_text code)
+           (operands_text cx captures))
+        placement
+  | Call_value { callee; region; arguments } ->
+      passing
+        (Printf.sprintf "call value %s %s" (operand_text cx callee)
+           (operands_text cx arguments))
+        region
+  | Construct { constructor; placement; payload } ->
+      placed
+        (applied
+           (constructor_text cx constructor)
+           (List.map (operand_text cx) payload))
+        placement
+  | New_ref { placement; contents } ->
+      placed (applied "ref" (List.map (operand_text cx) contents)) placement
   | Read_ref { ref; leaf } -> Printf.sprintf "read %s.%d" (operand_text cx ref) leaf
   | Write_ref { ref; leaf; value } ->
       Printf.sprintf "write %s.%d %s" (operand_text cx ref) leaf (operand_text cx value)
@@ -182,6 +212,7 @@ let leaf_text cx (computation : Core_ir.computation) =
   | Length indexed -> Printf.sprintf "length %s" (operand_text cx indexed)
   | Match _ -> "match"
   | Decide _ -> "decide"
+  | Region_block { region; limit; body = _ } -> region_opening region limit
 
 (* Blocks.  A binding's computation is on its line; a match's rules
    follow it, one level deeper, each rule's block one level deeper still. *)
@@ -205,6 +236,9 @@ and binding cx depth (binding : Core_ir.binding) =
       line cx depth (start ^ "decide");
       tree cx (depth + 1) decision;
       List.iteri (join cx (depth + 1)) joins
+  | Region_block { region; limit; body } ->
+      line cx depth (start ^ region_opening region limit);
+      block cx (depth + 1) body
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
   | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
   | Call_with_environment _ | Fn _ | Call_value _ ->
@@ -282,9 +316,15 @@ let datatype_declaration cx (declaration : Core_ir.datatype_declaration) =
   List.iter (constructor_declaration cx) declaration.constructors
 
 let func cx (func : Core_ir.func) =
+  let region =
+    match func.region with
+    | None -> ""
+    | Some region -> " region " ^ Core_name.region_text region
+  in
   line cx 0
-    (Printf.sprintf "fun %s %s : %s ="
+    (Printf.sprintf "fun %s%s %s : %s ="
        (Core_name.func_text func.name)
+       region
        (parenthesized (List.map typed_var_text func.parameters))
        (parenthesized (List.map Core_type.text func.results)));
   block cx 1 func.body

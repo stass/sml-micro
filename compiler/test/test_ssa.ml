@@ -473,7 +473,7 @@ let self_jump () =
                 | Fn _ | Call_value _ | Call_with_environment _ ->
                     invalid_arg "Test_ssa: a function value is not compiled yet"
                 | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-                | Fault _ | Match _ | Decide _ ->
+                | Fault _ | Match _ | Decide _ | Region_block _ ->
                     false)
               block.instructions)
           main.blocks))
@@ -629,7 +629,7 @@ let calls (func : Ssa_ir.func) =
                | Fn _ | Call_value _ | Call_with_environment _ ->
                    invalid_arg "Test_ssa: a function value is not compiled yet"
                | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-               | Fault _ | Match _ | Decide _ ->
+               | Fault _ | Match _ | Decide _ | Region_block _ ->
                    false)
              block.instructions)
       in
@@ -704,12 +704,13 @@ let chain_against_label_order () =
     { defined = [ defined ]; computation; span = at line }
   in
   let call argument : Core_ir.computation =
-    Call { callee = loop; arguments = [ Var argument ] }
+    Call { callee = loop; region = None; arguments = [ Var argument ] }
   in
   let func name parameter binding result : Core_ir.func =
     {
       name;
       parameters = [ parameter ];
+      region = None;
       captured = [];
       results = [ Integer U32 ];
       marks = Core_type.{ parameter_marks = [ Plain ]; result_marks = [ Plain ] };
@@ -963,7 +964,7 @@ let instruction_calls (func : Ssa_ir.func) =
              | Fn _ | Call_value _ | Call_with_environment _ ->
                  invalid_arg "Test_ssa: a function value is not compiled yet"
              | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-             | Fault _ | Match _ | Decide _ ->
+             | Fault _ | Match _ | Decide _ | Region_block _ ->
                  false)
            block.instructions)
        func.blocks)
@@ -1074,7 +1075,7 @@ let rec leaf_bindings (block : Core_ir.block) =
       | Operation _ | Integer_operation _ | Convert _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ ->
           (count + 1, fault)
       | Fault _ -> (count, true)
-      | Decide _ ->
+      | Decide _ | Region_block _ ->
           List.fold_left
             (fun (count, fault) (_, inner) ->
               let inner, inner_fault = leaf_bindings inner in
@@ -1156,7 +1157,7 @@ let rec calls_in_place verdict (block : Core_ir.block) =
           match verdict callee with
           | One_continuation.In_place -> count + 1
           | Own | Unreached -> count)
-      | Decide _ ->
+      | Decide _ | Region_block _ ->
           List.fold_left
             (fun count (_, inner) -> count + calls_in_place verdict inner)
             count (Core_tree.sub_blocks binding.computation)
@@ -1273,7 +1274,7 @@ let instruction_form (i : Ssa_ir.instruction) =
   | Call_with_environment _ -> Some Environment_call
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _
   | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
-  | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ ->
+  | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ | Region_block _ ->
       None
 
 let terminator_form (t : Ssa_ir.terminator) =
@@ -1392,17 +1393,17 @@ type seed = Drop_capture | Closure_of_direct_code | Plain_call
    fault [seed] planted, where it applies. *)
 let seeded seed program (i : Ssa_ir.instruction) : Core_ir.computation option =
   match (seed, i.computation) with
-  | Drop_capture, Fn { code; captures = _ :: _ as captures } ->
-      Some (Fn { code; captures = List.rev (List.tl (List.rev captures)) })
-  | Closure_of_direct_code, Fn { code = _; captures } ->
-      Some (Fn { code = direct_code program; captures })
-  | Plain_call, Call_with_environment { callee; environment = _; arguments } ->
-      Some (Call { callee; arguments })
+  | Drop_capture, Fn { code; placement; captures = _ :: _ as captures } ->
+      Some (Fn { code; placement; captures = List.rev (List.tl (List.rev captures)) })
+  | Closure_of_direct_code, Fn { code = _; placement; captures } ->
+      Some (Fn { code = direct_code program; placement; captures })
+  | Plain_call, Call_with_environment { callee; region; environment = _; arguments } ->
+      Some (Call { callee; region; arguments })
   | ( (Drop_capture | Closure_of_direct_code | Plain_call),
       ( Fn _ | Call_with_environment _ | Call_value _ | Operation _ | Integer_operation _
       | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _
       | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
-      | Length _ | Match _ | Decide _ ) ) ->
+      | Length _ | Match _ | Decide _ | Region_block _ ) ) ->
       None
 
 let capture_dropped () =
