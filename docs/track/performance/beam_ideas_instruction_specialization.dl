@@ -1,0 +1,14 @@
+item(id: :beam_ideas_instruction_specialization, title: "Ideas borrowed from BEAM: compiler-selected instruction combinations and compact operands", severity: :low) {
+  body(text: """
+    An analysis of BEAM bytecode as SMLMicro's image and ISA (records:reviews/
+    2026-12-18-gpt-6.3-astra-analysis-beam-bytecode.md@769e3c7) recommends keeping our own format
+    and ISA and borrowing ideas. The ones not already in the design or tracker, each to be judged by
+    bench/ figures on the E8 against the engine text and charging complexity they add, and done in
+    the compiler before emission so code still runs from flash (no load-time rewriting):
+    frequent adjacent operations combined into one instruction; narrow-register forms; compact
+    encodings for small constants and short branches; specialized known-closure calls. BEAM's
+    validator (beam_validator) is prior art for the device-side typed verifier; its binary
+    match-context reuse is already cited as prior art for bit syntax.
+    """).
+  idea(name: :combined_instructions_pay, claim: "On the bench/ workloads, the five most frequent adjacent instruction pairs combined into single instructions cut E8 cycles by at least 10% for under 2 KiB of engine text.", verdict: :untested, evidence: "").
+}
