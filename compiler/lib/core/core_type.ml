@@ -3,16 +3,16 @@
    them, so the numbering is deterministic.  Callers: Core_name (a
    variable's type), Core_ir, Core_check, Core_print. *)
 
-type datatype = { id : int; name : string; at : Span.t }
+type datatype = { id : int; name : string; at : Span.t; enumeration : bool }
 
 type supply = { mutable next_id : int }
 
 let supply () = { next_id = 0 }
 
-let datatype supply name span =
+let datatype supply name span ~enumeration =
   let id = supply.next_id in
   supply.next_id <- id + 1;
-  { id; name; at = span }
+  { id; name; at = span; enumeration }
 
 (* Identity is the value itself: numbers from two supplies can collide. *)
 let same_datatype (a : datatype) b = a == b
@@ -23,6 +23,10 @@ let datatype_span datatype = datatype.at
 
 let datatype_text datatype = Printf.sprintf "%s.%d" datatype.name datatype.id
 
+type mark = Types.mark = Local | Plain
+
+type marks = { parameter_marks : mark list; result_marks : mark list }
+
 type leaf =
   | Integer of Types.integer
   | Float of Types.float_format
@@ -32,7 +36,44 @@ type leaf =
   | Ref of leaf list
   | Array of leaf list
   | Vector of leaf list
-  | Function of { parameters : leaf list; results : leaf list }
+  | Function of function_type
+
+and function_type = {
+  parameters : leaf list;
+  results : leaf list;
+  marks : marks;
+}
+
+let borrows = function
+  | Integer _ | Float _ | Bool | Char -> false
+  | Datatype datatype -> not datatype.enumeration
+  | Ref _ | Array _ | Vector _ | Function _ -> true
+
+(* The one place a leaf meets its mark: [Plain] wherever the leaf does
+   not borrow, so a mark there can make no two types differ. *)
+let position (leaf, mark) = if borrows leaf then mark else Plain
+
+let function_type ~parameters ~results =
+  {
+    parameters = List.map fst parameters;
+    results = List.map fst results;
+    marks =
+      {
+        parameter_marks = List.map position parameters;
+        result_marks = List.map position results;
+      };
+  }
+
+let unmarked_function ~parameters ~results =
+  let plain leaf = (leaf, Plain) in
+  function_type ~parameters:(List.map plain parameters)
+    ~results:(List.map plain results)
+
+let unmarked ~parameters ~results =
+  {
+    parameter_marks = List.map (Fun.const Plain) parameters;
+    result_marks = List.map (Fun.const Plain) results;
+  }
 
 let rec equal a b =
   match (a, b) with
@@ -45,6 +86,7 @@ let rec equal a b =
   | Function x, Function y ->
       List.equal equal x.parameters y.parameters
       && List.equal equal x.results y.results
+      && x.marks = y.marks
   | ( ( Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _
       | Vector _ | Function _ ),
       _ ) ->
@@ -62,8 +104,9 @@ let rec hash leaf =
   | Ref leaves -> Hashtbl.hash (5, List.map hash leaves)
   | Array leaves -> Hashtbl.hash (6, List.map hash leaves)
   | Vector leaves -> Hashtbl.hash (7, List.map hash leaves)
-  | Function { parameters; results } ->
-      Hashtbl.hash (8, List.map hash parameters, List.map hash results)
+  | Function { parameters; results; marks } ->
+      Hashtbl.hash
+        (8, List.map hash parameters, List.map hash results, marks)
 
 let integer_rank : Types.integer -> int = function
   | I8 -> 0
@@ -88,6 +131,8 @@ let rank = function
   | Vector _ -> 7
   | Function _ -> 8
 
+let mark_rank = function Plain -> 0 | Local -> 1
+
 (* Leaf types of one constructor compare by what they carry; any other
    pair by rank, which differs between different constructors. *)
 let rec compare a b =
@@ -98,8 +143,15 @@ let rec compare a b =
   | Ref x, Ref y | Array x, Array y | Vector x, Vector y ->
       List.compare compare x y
   | Function x, Function y -> (
+      let marks a b = List.compare (fun x y -> Int.compare (mark_rank x) (mark_rank y)) a b in
       match List.compare compare x.parameters y.parameters with
-      | 0 -> List.compare compare x.results y.results
+      | 0 -> (
+          match List.compare compare x.results y.results with
+          | 0 -> (
+              match marks x.marks.parameter_marks y.marks.parameter_marks with
+              | 0 -> marks x.marks.result_marks y.marks.result_marks
+              | order -> order)
+          | order -> order)
       | order -> order)
   | ( ( Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _
       | Vector _ | Function _ ),
@@ -116,8 +168,9 @@ let rec text = function
   | Ref held -> held_text held ^ " ref"
   | Array element -> held_text element ^ " array"
   | Vector element -> held_text element ^ " vector"
-  | Function { parameters; results } ->
-      "(" ^ held_text parameters ^ " -> " ^ held_text results ^ ")"
+  | Function { parameters; results; marks } ->
+      "(" ^ marked_text parameters marks.parameter_marks ^ " -> "
+      ^ marked_text results marks.result_marks ^ ")"
 
 (* The leaves an object holds, written before [ref], [array] or
    [vector], or a function type's argument or result: [unit], one leaf,
@@ -126,3 +179,12 @@ and held_text = function
   | [] -> "unit"
   | [ leaf ] -> text leaf
   | leaves -> "(" ^ String.concat " * " (List.map text leaves) ^ ")"
+
+(* A function type's argument or result, each leaf marked [local]
+   written so: [unit], one leaf, or a parenthesized product. *)
+and marked_text leaves marks =
+  let one leaf = function Local -> "local " ^ text leaf | Plain -> text leaf in
+  match List.map2 one leaves marks with
+  | [] -> "unit"
+  | [ one ] -> one
+  | parts -> "(" ^ String.concat " * " parts ^ ")"

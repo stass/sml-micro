@@ -1,0 +1,15 @@
+item(id: :core_marks_validation_sample, title: "No validation sample whose only difference is a mark", severity: :medium) {
+  body(text: """
+    The core program carries marks on function types and on each function's own positions, and
+    Core_check builds a closure's type from its code's marks, so a closure whose code marks a
+    borrowing parameter `local` while the variable it defines is of the unmarked type is refused
+    as `Operand_type`. No test plants that fault: test_core's closure samples take `u32`, a leaf
+    whose mark is always dropped. Add a sample with a closure over a ref or an array parameter,
+    marked on one side only, refused with exactly that reason; and the same for a mark count that
+    does not match the own parameters (`Exact_leaves`). The lowering test covers only a
+    one-argument `fun` used as a value; add listings for a curried `fun` of two arguments with a
+    marked second argument (partially applied, so the wrapper chain reads each arrow's marks), a
+    `val rec` member, and an enumeration position whose written mark is dropped, compared as a
+    listing golden rather than a substring. From the review of M6.5a.
+    """).
+}

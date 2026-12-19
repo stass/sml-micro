@@ -147,6 +147,21 @@ val component_marks : marks list -> marks
     label; they take the order [record] gives the fields. *)
 val record_marks : (label * marks) list -> marks
 
+(** What the marks of a position stand for once their declaration has
+    closed: one mark on the whole position, or one entry per component of
+    a tuple or record position, in label order. *)
+type marks_view = Whole of mark | Per_component of marks list
+
+(** [marks_view marks]: [marks] as [close_declaration] solved them, a
+    mark that nothing determined being [Plain] by then.  Marks not yet
+    solved are an internal error. *)
+val marks_view : marks -> marks_view
+
+(** [function_marks t]: the marks of the parameter and of the result of
+    the function type [t]; [None] when [t] is no function type.  The stages
+    after typing read marks only here, as [view] leaves them out. *)
+val function_marks : t -> (marks * marks) option
+
 (** [arrow ~domain ~range]: the function type with both positions
     unmarked, as one written without [local] is. *)
 val arrow : domain:t -> range:t -> t

@@ -184,7 +184,7 @@ let rec check_leaf cx span leaf =
   | Integer _ | Float _ | Bool | Char -> ()
   | Datatype datatype -> ignore (declaration cx span datatype)
   | Ref held | Array held | Vector held -> List.iter (check_leaf cx span) held
-  | Function { parameters; results } ->
+  | Function { parameters; results; _ } ->
       List.iter (check_leaf cx span) parameters;
       List.iter (check_leaf cx span) results
 
@@ -544,13 +544,25 @@ let split_parameters span (func : Core_ir.func) =
 (* The types of [vars], in order. *)
 let leaf_types vars = List.map Core_name.var_type vars
 
+(* The own parameters of [func] and its results, each with its mark:
+   one mark for each, or the function fails. *)
+let marked_positions span (func : Core_ir.func) =
+  let own = leaf_types (fst (split_parameters span func)) in
+  let pair what leaves marks =
+    if List.compare_lengths leaves marks <> 0 then
+      fail Exact_leaves span
+        (Printf.sprintf "%d marks for %d %s of %s" (List.length marks)
+           (List.length leaves) what
+           (Core_name.func_text func.name))
+    else List.combine leaves marks
+  in
+  ( pair "own parameters" own func.marks.parameter_marks,
+    pair "results" func.results func.marks.result_marks )
+
 (* The type of a closure of [func]: its own parameters to its results. *)
 let closure_type span (func : Core_ir.func) : Core_type.leaf =
-  Function
-    {
-      parameters = leaf_types (fst (split_parameters span func));
-      results = func.results;
-    }
+  let parameters, results = marked_positions span func in
+  Function (Core_type.function_type ~parameters ~results)
 
 (* The code each captured parameter of [func] is known to hold a closure
    of, in the order of the captured parameters, [None] where it is not
@@ -684,7 +696,7 @@ and check_computation cx scope span ~result_types
       check_gives span ~result_types [ closure_type span declaration ]
   | Call_value { callee; arguments } -> (
       match operand_type cx scope span callee with
-      | Function { parameters; results } ->
+      | Function { parameters; results; _ } ->
           check_operands cx scope span ~what:"the arguments" parameters
             arguments;
           check_gives span ~result_types results
@@ -872,6 +884,7 @@ and check_gives span ~result_types gives =
 let check_function cx (func : Core_ir.func) =
   let span = Core_name.func_span func.name in
   List.iter (check_leaf cx span) func.results;
+  ignore (marked_positions span func);
   let _, captured = split_parameters span func in
   List.iter (define cx) func.parameters;
   (* A known capture is one closure, of the type of its code's closures. *)

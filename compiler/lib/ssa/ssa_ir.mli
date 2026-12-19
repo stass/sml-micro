@@ -103,6 +103,9 @@ type func = {
   name : Core_name.func;
   role : role;
   results : Core_type.leaf list;
+  marks : Core_type.marks;
+      (** of its own parameters and its results, as the core program's
+          function has them *)
   blocks : block list;
 }
 

@@ -820,6 +820,20 @@ let rec solved_marks marks =
     ->
       marks
 
+type marks_view = Whole of mark | Per_component of marks list
+
+let marks_view marks =
+  match solved_marks marks with
+  | Uniform mark -> Whole mark
+  | Components parts -> Per_component parts
+  | Undetermined _ ->
+      Internal_error.unlocated "marks read before their declaration closed"
+
+let function_marks t =
+  match resolve t with
+  | Arrow { domain_marks; range_marks; _ } -> Some (domain_marks, range_marks)
+  | Var _ | Con _ | Product _ | Fields _ -> None
+
 (* Whether [marks] mark some component [local]. *)
 let rec has_local marks =
   match solved_marks marks with

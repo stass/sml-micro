@@ -16,7 +16,8 @@
     used at its own type, are stated and checked by Core_check; nothing
     else may assume them of a program Core_check has not accepted.
 
-    Regions and marks join it with the features that bring them.  Match compilation (Match_compile) replaces
+    A function type carries its marks, so types compare them; regions
+    join the IR with the feature that brings them.  Match compilation (Match_compile) replaces
     each match by a decision, so a program after it holds none. *)
 
 (** The constructor at [index] (from 0, in declaration order) of a
@@ -318,12 +319,17 @@ type capture = {
     or a direct call with a closure of it as its environment, which pass
     its own parameters while the closure gives the captured ones; any
     other function is direct code, entered by a plain [Call] passing all
-    of them.  A function used both ways is two functions. *)
+    of them.  A function used both ways is two functions.  [marks] mark
+    its own parameters and its results, one each: closure code has the
+    marks of the type of its closures, and a function declared with [n]
+    arguments the marks of its declaration, each argument's from its
+    arrow and the results' from the last arrow's result. *)
 type func = {
   name : Core_name.func;
   parameters : Core_name.var list;
   captured : capture list;
   results : Core_type.leaf list;
+  marks : Core_type.marks;
   body : block;
 }
 

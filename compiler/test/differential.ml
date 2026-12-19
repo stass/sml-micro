@@ -215,7 +215,13 @@ let layouts_of ty =
   let span = Span.of_lexing (Lexing.dummy_pos, Lexing.dummy_pos) in
   let instances =
     List.map
-      (fun (name, _) -> (name, Core_type.datatype supply name span))
+      (fun (name, (datatype : Program_gen.datatype)) ->
+        let enumeration =
+          List.for_all
+            (fun (c : Program_gen.constructor) -> Option.is_none c.argument)
+            datatype.constructors
+        in
+        (name, Core_type.datatype supply name span ~enumeration))
       datatypes
   in
   let declaration (_, (datatype : Program_gen.datatype)) : Core_ir.datatype_declaration =

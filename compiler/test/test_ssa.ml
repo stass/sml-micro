@@ -22,11 +22,14 @@ let u32 n = Core_ir.Constant (Integer { integer = U32; value = Exact.of_int n })
 
 (* The hand-built program *)
 
-let opt = Core_type.datatype datatypes "opt" (at 1)
+let opt = Core_type.datatype datatypes "opt" (at 1) ~enumeration:false
 let n = Core_name.var names "n" (Integer U32) (at 2)
 let x = Core_name.var names "x" Bool (at 3)
 let m = Core_name.var names "m" (Integer U32) (at 4)
 let o = Core_name.var names "o" (Datatype opt) (at 5)
+
+(* The marks of a function of one parameter leaf and one result leaf. *)
+let one_to_one = Core_type.{ parameter_marks = [ Plain ]; result_marks = [ Plain ] }
 let v = Core_name.var names "v" (Integer U32) (at 6)
 let f = Core_name.func names "f" (at 7)
 let g = Core_name.func names "g" (at 8)
@@ -139,8 +142,8 @@ let base ?(f_blocks = f_blocks) ?(g_blocks = g_blocks)
       ];
     functions =
       [
-        { name = f; role = Direct; results = [ Integer U32 ]; blocks = f_blocks };
-        { name = g; role = Direct; results = [ Integer U32 ]; blocks = g_blocks };
+        { name = f; role = Direct; results = [ Integer U32 ]; marks = one_to_one; blocks = f_blocks };
+        { name = g; role = Direct; results = [ Integer U32 ]; marks = one_to_one; blocks = g_blocks };
       ];
   }
 
@@ -709,6 +712,7 @@ let chain_against_label_order () =
       parameters = [ parameter ];
       captured = [];
       results = [ Integer U32 ];
+      marks = Core_type.{ parameter_marks = [ Plain ]; result_marks = [ Plain ] };
       body = { bindings = [ binding ]; result = [ Var result ] };
     }
   in

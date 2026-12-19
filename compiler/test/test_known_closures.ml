@@ -20,7 +20,7 @@ let one : Core_ir.operand =
 
 (* The type of a closure of [pick] or [other]. *)
 let closure : Core_type.leaf =
-  Function { parameters = [ u32 ]; results = [ u32 ] }
+  Function (Core_type.unmarked_function ~parameters:[ u32 ] ~results:[ u32 ])
 
 let var name leaf = Core_name.var names name leaf at
 
@@ -37,6 +37,7 @@ let code name : Core_ir.func =
     parameters = [ n ];
     captured = [];
     results = [ u32 ];
+    marks = Core_type.{ parameter_marks = [ Plain ]; result_marks = [ Plain ] };
     body = { bindings = []; result = [ Var n ] };
   }
 
@@ -50,6 +51,7 @@ let holder name ~own bindings : Core_ir.func =
     parameters = own @ [ c ];
     captured = [ { variable = "c"; leaves = 1; known = None } ];
     results = [ u32 ];
+    marks = Core_type.unmarked ~parameters:own ~results:[ u32 ];
     body =
       {
         bindings =
@@ -71,6 +73,7 @@ let main name codes calls : Core_ir.func =
     parameters = [];
     captured = [];
     results = [ u32 ];
+    marks = Core_type.{ parameter_marks = []; result_marks = [ Plain ] };
     body =
       {
         bindings =

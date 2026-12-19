@@ -36,9 +36,9 @@ let bind defined computation line : Core_ir.binding =
    datatype color = Red | Green
    fun is_red k = (k = Red, Square (2, 3)) *)
 
-let shape = Core_type.datatype datatypes "shape" (at 1)
+let shape = Core_type.datatype datatypes "shape" (at 1) ~enumeration:false
 
-let color = Core_type.datatype datatypes "color" (at 16)
+let color = Core_type.datatype datatypes "color" (at 16) ~enumeration:true
 
 let color_declaration : Core_ir.datatype_declaration =
   {
@@ -100,6 +100,7 @@ let twice : Core_ir.func =
     captured = [];
     parameters = [ x ];
     results = [ u32; Bool ];
+    marks = Core_type.{ parameter_marks = [ Plain ]; result_marks = [ Plain; Plain ] };
     body =
       { bindings = [ d_binding; big_binding ]; result = [ Var d; Var big ] };
   }
@@ -205,6 +206,7 @@ let area_with ~circle_call ~result : Core_ir.func =
     captured = [];
     parameters = [ s ];
     results = [ u32 ];
+    marks = Core_type.{ parameter_marks = [ Plain ]; result_marks = [ Plain ] };
     body =
       {
         bindings = [ bind [ a ] (Match { subjects = [ Var s ]; rules }) 6 ];
@@ -227,6 +229,7 @@ let unit_square : Core_ir.func =
     captured = [];
     parameters = [];
     results = [ Datatype shape ];
+    marks = Core_type.{ parameter_marks = []; result_marks = [ Plain ] };
     body =
       {
         bindings = [ square_binding [ integer U32 1; integer U32 1 ] ];
@@ -266,6 +269,7 @@ let first_letter : Core_ir.func =
     captured = [];
     parameters = [ c; b ];
     results = [ Bool ];
+    marks = Core_type.{ parameter_marks = [ Plain; Plain ]; result_marks = [ Plain ] };
     body =
       {
         bindings =
@@ -307,6 +311,7 @@ let is_red_with bindings : Core_ir.func =
     captured = [];
     parameters = [ k ];
     results = [ Bool; Datatype shape ];
+    marks = Core_type.{ parameter_marks = [ Plain ]; result_marks = [ Plain; Plain ] };
     body = { bindings; result = [ Var t; Constant square_constant ] };
   }
 
@@ -442,7 +447,7 @@ let stranger =
 let lookalike_func = Core_name.func (Core_name.supply ()) "other" (at 22)
 
 let lookalike_datatype =
-  Core_type.datatype (Core_type.supply ()) "ghost" (at 22)
+  Core_type.datatype (Core_type.supply ()) "ghost" (at 22) ~enumeration:false
 
 let integer_constant integer n : Core_ir.constant =
   Integer { integer; value = Exact.of_int n }
@@ -824,7 +829,7 @@ let refusals =
    twin) and a closure of tally capturing c, calls through c, calls count
    with it and calls pick's code directly with c as its environment. *)
 
-let closure_type : Core_type.leaf = Function { parameters = [ u32 ]; results = [ u32 ] }
+let closure_type : Core_type.leaf = Function (Core_type.unmarked_function ~parameters:[ u32 ] ~results:[ u32 ])
 
 let pick_name = Core_name.func names "pick" (at 30)
 
@@ -840,6 +845,7 @@ let pick : Core_ir.func =
     parameters = [ py; pk ];
     captured = [ { variable = "k"; leaves = 1; known = None } ];
     results = [ u32 ];
+    marks = Core_type.{ parameter_marks = [ Plain ]; result_marks = [ Plain ] };
     body =
       {
         bindings =
@@ -866,6 +872,7 @@ let count_with environment : Core_ir.func =
     parameters = [ n; pick_p ];
     captured = [ { variable = "pick"; leaves = 1; known = Some pick_name } ];
     results = [ u32 ];
+    marks = Core_type.{ parameter_marks = [ Plain ]; result_marks = [ Plain ] };
     body =
       {
         bindings =
@@ -896,6 +903,7 @@ let tally : Core_ir.func =
     parameters = [ tn; tally_p ];
     captured = [ { variable = "pick"; leaves = 1; known = Some pick_name } ];
     results = [ u32 ];
+    marks = Core_type.{ parameter_marks = [ Plain ]; result_marks = [ Plain ] };
     body =
       {
         bindings =
@@ -989,6 +997,7 @@ let holder_with
     parameters = [ hk; hb ];
     captured = [];
     results = [ u32; u32; u32 ];
+    marks = Core_type.{ parameter_marks = [ Plain; Plain ]; result_marks = [ Plain; Plain; Plain ] };
     body =
       {
         bindings =
@@ -1077,6 +1086,26 @@ let count_capturing parameter code : Core_ir.func =
 let pick_u32 = var "pick_p" u32 32
 
 let ghost_name = Core_name.func names "ghost" (at 42)
+
+(* A function type's marks: written in listings, dropped on a leaf that
+   holds no reference, and part of its equality everywhere else. *)
+let marked_function_types () =
+  let refs = Core_type.Ref [ u32 ] in
+  let of_marks on_ref on_data : Core_type.leaf =
+    Function
+      (Core_type.function_type
+         ~parameters:[ (refs, on_ref); (u32, on_data) ]
+         ~results:[ (refs, Plain) ])
+  in
+  Alcotest.(check string)
+    "listed" "((local u32 ref * u32) -> u32 ref)"
+    (Core_type.text (of_marks Local Local));
+  Alcotest.(check bool)
+    "a mark on data changes nothing" true
+    (Core_type.equal (of_marks Local Local) (of_marks Local Plain));
+  Alcotest.(check bool)
+    "a mark on a reference makes another type" false
+    (Core_type.equal (of_marks Local Plain) (of_marks Plain Plain))
 
 let function_refusals =
   [
@@ -1246,5 +1275,6 @@ let () =
       ("refused", refusals);
       ( "function values",
         Alcotest.test_case "closures, calls through them and direct calls of their code" `Quick closures_accepted
+        :: Alcotest.test_case "marks of function types" `Quick marked_function_types
         :: function_refusals );
     ]

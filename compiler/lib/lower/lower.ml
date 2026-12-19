@@ -344,6 +344,9 @@ let emit builder binding =
 
 let leaves cx span ty = Mono.leaves cx.state.mono cx.place span ty
 
+let signature cx span ty ~arguments =
+  Mono.signature cx.state.mono cx.place span ty ~arguments
+
 let fresh cx name span leaf = Core_name.var cx.state.names name leaf span
 
 let operands vars = List.map (fun var -> Core_ir.Var var) vars
@@ -1155,15 +1158,11 @@ and lower_one_argument_value ~name ~code_name cx builder
     (exp : Typed_tree.exp) ~domain apply =
   let own = List.map (fresh cx "arg" exp.span) (leaves cx exp.span domain) in
   let body = block (fun builder -> apply builder (operands own)) in
-  let results =
-    match leaves cx exp.span exp.ty with
-    | [ Function { results; _ } ] -> results
-    | [] | (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Function _) :: _ ->
-        Internal_error.at exp.span "a function value of other than one leaf"
-  in
   let code =
     push_code cx ~name:code_name ~wraps:None exp.span ~own ~captured:[]
-      ~captures:[] ~results body
+      ~captures:[]
+      ~signature:(signature cx exp.span exp.ty ~arguments:1)
+      body
   in
   closure_of ~name cx builder exp.span exp.ty code []
 
@@ -1171,15 +1170,24 @@ and lower_one_argument_value ~name ~code_name cx builder
    being lowered: [own] its own parameters, [captured] the parameters of
    each capture in order, [captures] their records; [wraps] the known
    function it passes them on to, where it is the last [fn] of that
-   function used as a value. *)
-and push_code cx ~name ~wraps span ~own ~captured ~captures ~results body =
+   function used as a value; [signature] the type of its closures, whose
+   results and marks it takes. *)
+and push_code cx ~name ~wraps span ~own ~captured ~captures
+    ~(signature : Core_type.function_type) body =
   let code =
     match wraps with
     | None -> Core_name.func cx.state.names name span
     | Some wraps -> Core_name.wrapper cx.state.names name span ~wraps
   in
   cx.state.inner_functions <-
-    { name = code; parameters = own @ captured; captured = captures; results; body }
+    {
+      name = code;
+      parameters = own @ captured;
+      captured = captures;
+      results = signature.results;
+      marks = signature.marks;
+      body;
+    }
     :: cx.state.inner_functions;
   code
 
@@ -1472,7 +1480,9 @@ and lower_function_value ~name cx builder (head : Typed_tree.exp) var callee
     let records = enclosing_captures enclosing @ captures held in
     let held = List.concat_map snd held in
     let passed = List.concat_map snd enclosing in
-    let results = leaves cx span range in
+    let arrow = if j = 0 then head.ty else snd steps.(j - 1) in
+    let signature = signature cx span arrow ~arguments:1 in
+    let results = signature.results in
     let body =
       block (fun builder ->
           if j + 1 < arity then
@@ -1489,7 +1499,7 @@ and lower_function_value ~name cx builder (head : Typed_tree.exp) var callee
     in
     push_code cx ~name:function_name ~wraps:(if j + 1 = arity then Some (Mono.func callee) else None) span ~own
       ~captured:(passed @ held)
-      ~captures:records ~results body
+      ~captures:records ~signature body
   in
   let given_count = List.length applied in
   let ty = if given_count = 0 then head.ty else snd steps.(given_count - 1) in
@@ -1510,9 +1520,9 @@ and lower_rule cx patterns guard body : Core_ir.rule =
    One rule of a simple pattern binds the argument directly; otherwise the
    body matches it against each rule in turn. *)
 and lower_fn ~name cx builder (exp : Typed_tree.exp) rules =
-  let domain, range =
+  let domain =
     match Types.view exp.ty with
-    | Function { domain; range } -> (domain, range)
+    | Function { domain; _ } -> domain
     | Variable _ | Tuple _ | Record _ | Constructed _ ->
         Internal_error.at exp.span "a fn not of a function type"
   in
@@ -1533,7 +1543,8 @@ and lower_fn ~name cx builder (exp : Typed_tree.exp) rules =
       instance_env = Instance_var_map.empty;
     }
   in
-  let results = leaves cx exp.span range in
+  let signature = signature cx exp.span exp.ty ~arguments:1 in
+  let results = signature.results in
   let own, body =
     match rules with
     | [ (rule : Typed_tree.rule) ] when simple rule.pat && Option.is_none rule.guard ->
@@ -1557,7 +1568,7 @@ and lower_fn ~name cx builder (exp : Typed_tree.exp) rules =
   let code =
     push_code cx ~name ~wraps:None exp.span ~own
       ~captured:(List.concat_map snd captured)
-      ~captures:records ~results body
+      ~captures:records ~signature body
   in
   let passed =
     List.concat_map (fun (var, _) -> lookup cx exp.span var) captured
@@ -1695,6 +1706,8 @@ and lower_while cx builder (exp : Typed_tree.exp) ~condition ~body =
       parameters;
       captured = records;
       results = [];
+      (* Every parameter of a loop is captured: it has no position to mark. *)
+      marks = Core_type.unmarked ~parameters:[] ~results:[];
       body = loop_body;
     }
     :: cx.state.inner_functions;
@@ -1746,7 +1759,11 @@ let lower_function state instance : Core_ir.func =
     | first :: _ -> first
     | [] -> Internal_error.at declared_at "a function with no clause"
   in
-  let results = leaves cx first.span first.desc.clause_body.ty in
+  let signature =
+    signature cx declared_at binding.function_ty
+      ~arguments:(Mono.arity binding)
+  in
+  let results = signature.results in
   let own, body =
     match binding.clauses with
     | [ clause ]
@@ -1787,6 +1804,7 @@ let lower_function state instance : Core_ir.func =
     parameters = own @ List.concat_map snd captured;
     captured = records;
     results;
+    marks = signature.marks;
     body;
   }
 

@@ -22,7 +22,7 @@ let at =
 
 let supply = Core_type.supply ()
 
-let instance name = Core_type.datatype supply name at
+let instance name = Core_type.datatype supply name at ~enumeration:false
 
 let declare ?(exempt = false) declared constructors :
     Core_ir.datatype_declaration =

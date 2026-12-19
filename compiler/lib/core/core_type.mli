@@ -17,9 +17,11 @@ type supply
 
 val supply : unit -> supply
 
-(** [datatype supply name span] is a new instance named [name] in
-    listings, of the datatype declared at [span]. *)
-val datatype : supply -> string -> Span.t -> datatype
+(** [datatype supply name span ~enumeration] is a new instance named
+    [name] in listings, of the datatype declared at [span]; [enumeration]
+    says that every constructor of the datatype takes no argument, so a
+    value of it holds no reference ([borrows]). *)
+val datatype : supply -> string -> Span.t -> enumeration:bool -> datatype
 
 (** [same_datatype a b]: [a] and [b] are one instance, made by one call of
     [datatype].  Two instances from different supplies can share a
@@ -34,6 +36,13 @@ val datatype_span : datatype -> Span.t
 (** The instance's name in listings: its source name and its number. *)
 val datatype_text : datatype -> string
 
+(** A [local] mark on a parameter or result position, or its absence. *)
+type mark = Types.mark = Local | Plain
+
+(** The marks of a function's positions: one for each parameter leaf and
+    one for each result leaf, in order. *)
+type marks = { parameter_marks : mark list; result_marks : mark list }
+
 type leaf =
   | Integer of Types.integer
   | Float of Types.float_format  (** [f32] or [real], held as its pattern *)
@@ -43,10 +52,39 @@ type leaf =
   | Ref of leaf list  (** a [ref] holding a value of these leaves *)
   | Array of leaf list  (** an [array] of elements of these leaves *)
   | Vector of leaf list  (** a [vector] of elements of these leaves *)
-  | Function of { parameters : leaf list; results : leaf list }
-      (** a function value, one reference to a closure: a call through it
-          passes the leaves [parameters] and gives the leaves [results].
-          Its marks join it with the feature that brings them. *)
+  | Function of function_type
+      (** a function value, one reference to a closure *)
+
+(** A function type: a call through it passes the leaves [parameters]
+    and gives the leaves [results], with a mark on each.  Made only by
+    [function_type], so a leaf that does not borrow is always [Plain] and
+    two function types are equal exactly when their marks are equal at
+    every leaf that borrows. *)
+and function_type = private {
+  parameters : leaf list;
+  results : leaf list;
+  marks : marks;
+}
+
+(** [borrows leaf]: a value of [leaf] can hold a reference: every leaf
+    but a scalar and a datatype whose constructors take no argument.  The
+    type checker compares marks at no fewer positions, so two function
+    types it found equal are equal here. *)
+val borrows : leaf -> bool
+
+(** [function_type ~parameters ~results]: the function type of these
+    marked leaves, a mark on a leaf that does not borrow dropped. *)
+val function_type :
+  parameters:(leaf * mark) list -> results:(leaf * mark) list -> function_type
+
+(** [unmarked_function ~parameters ~results]: the function type with no
+    position marked. *)
+val unmarked_function :
+  parameters:leaf list -> results:leaf list -> function_type
+
+(** [unmarked ~parameters ~results]: [Plain] for each element of the two
+    lists. *)
+val unmarked : parameters:'a list -> results:'b list -> marks
 
 val equal : leaf -> leaf -> bool
 

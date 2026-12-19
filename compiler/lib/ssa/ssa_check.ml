@@ -117,7 +117,7 @@ let rec check_leaf cx span (leaf : Core_type.leaf) =
   match leaf with
   | Integer _ | Float _ | Bool | Char -> ()
   | Datatype datatype -> ignore (declaration cx span datatype)
-  | Function { parameters; results } ->
+  | Function { parameters; results; _ } ->
       List.iter (check_leaf cx span) parameters;
       List.iter (check_leaf cx span) results
   | Ref held | Array held | Vector held -> List.iter (check_leaf cx span) held
@@ -170,9 +170,22 @@ let expect_role span ~closure (func : Ssa_ir.func) =
            (Core_name.func_text func.name))
 
 (* The type of a closure of [func]: a function value of its own
-   parameters' types and its results. *)
+   parameters' types and its results, with their marks. *)
 let closure_type span (func : Ssa_ir.func) : Core_type.leaf =
-  Function { parameters = parameter_types span func; results = func.results }
+  let pair what leaves marks =
+    if List.compare_lengths leaves marks <> 0 then
+      fail Operand_type span
+        (Printf.sprintf "%d marks for %d %s of %s" (List.length marks)
+           (List.length leaves) what
+           (Core_name.func_text func.name))
+    else List.combine leaves marks
+  in
+  Function
+    (Core_type.function_type
+       ~parameters:
+         (pair "own parameters" (parameter_types span func)
+            func.marks.parameter_marks)
+       ~results:(pair "results" func.results func.marks.result_marks))
 
 (* Definitions and uses *)
 
@@ -294,7 +307,7 @@ let elements cx scope span ~writable indexed =
 (* The parameter and result types of the function value [operand]. *)
 let value_type cx scope span operand =
   match operand_type cx scope span operand with
-  | Function { parameters; results } -> (parameters, results)
+  | Function { parameters; results; _ } -> (parameters, results)
   | (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _) as found
     ->
       fail Operand_type span

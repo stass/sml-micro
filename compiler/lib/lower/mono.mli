@@ -185,6 +185,15 @@ val value_place : value_instance -> place
     leaves; [span] is the construct whose type it is. *)
 val leaves : t -> place -> Span.t -> Types.t -> Core_type.leaf list
 
+(** [signature t place span ty ~arguments]: the positions of a function
+    of [arguments] arguments, one or more, whose type is [ty] at [place]:
+    the leaves of each argument in turn with the marks its arrow gives its
+    parameter, then the leaves of what the last arrow gives with the marks
+    of its result.  Every arrow of a curried function thus marks its own
+    argument. *)
+val signature :
+  t -> place -> Span.t -> Types.t -> arguments:int -> Core_type.function_type
+
 (** A function value that a top-level value holds, at the type of its
     position, closed: the use of the known function it is, with the
     instance [callee] that use calls, or of the constructor or primitive

@@ -1,0 +1,13 @@
+item(id: :constant_key_ignores_marks, title: "Mono's constant key compares function types without their marks", severity: :low) {
+  body(text: """
+    `Constant_key.same_type` in Mono compares a written function type by domain and range only,
+    while leaves under a type variable compare marks through `Core_type.equal`. Unreachable while
+    typing requires the marks of two function types to be equal (instances share their
+    declaration's mark variables); if that rule is relaxed, one evaluator object reached at two
+    types that differ only in marks would share one constant, giving a spurious validation failure
+    or wrong marks on one use. Fix: compare `Types.function_marks` through `marks_view`, or the
+    spread leaves. From the review of M6.5a. Also from it: test/differential.ml restates the
+    enumeration rule (no constructor takes an argument) without "at least one constructor", which
+    `Types.declare_datatype` requires; and the `Core_type.datatype` doc leaves that out too.
+    """).
+}

@@ -7,7 +7,7 @@ let max_result_words = max_argument_words
 
 let value_call_fits layout (callee : Core_type.leaf) =
   match callee with
-  | Function { parameters; results } ->
+  | Function { parameters; results; _ } ->
       Layout.count layout parameters <= max_argument_words
       && Layout.count layout results <= max_result_words
   | Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ ->
@@ -81,7 +81,7 @@ let rec check_elements layout span (leaf : Core_type.leaf) =
   match leaf with
   | Integer _ | Float _ | Bool | Char | Datatype _ -> ()
   | Ref held -> List.iter (check_elements layout span) held
-  | Function { parameters; results } ->
+  | Function { parameters; results; _ } ->
       List.iter (check_elements layout span) parameters;
       List.iter (check_elements layout span) results
   | Array element | Vector element ->

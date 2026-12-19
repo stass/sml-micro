@@ -20,7 +20,7 @@ let types = Core_type.supply ()
 
 let declare name constructors : Core_ir.datatype_declaration =
   {
-    declared = Core_type.datatype types name span;
+    declared = Core_type.datatype types name span ~enumeration:false;
     exempt = false;
     constructors =
       List.map
@@ -36,7 +36,7 @@ let declare name constructors : Core_ir.datatype_declaration =
    null, the second an image singleton); a flat datatype with a tag, one
    with a tag and a 64-bit payload, and one without a tag. *)
 let colour = declare "colour" [ ("R", []); ("G", []); ("B", []) ]
-let list_type = Core_type.datatype types "list" span
+let list_type = Core_type.datatype types "list" span ~enumeration:false
 
 let list : Core_ir.datatype_declaration =
   {

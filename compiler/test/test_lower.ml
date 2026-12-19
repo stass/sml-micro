@@ -78,6 +78,24 @@ let listing ?basis ~call text =
       | Ok listing -> listing
       | Error message -> Alcotest.fail message)
 
+(* Marks reach the core program: [keep] used as a value is a closure of
+   its marked type, the mark on its tuple spread over both leaves and
+   dropped on the [int]; its code carries the same marks, or validation
+   would refuse the closure. *)
+let marks_in_the_core_program () =
+  let text =
+    listing ~call:"f 1"
+      "fun keep (r : local (int ref * int)) = #2 r\n\
+       fun f (x : int) = let val k = keep in k (ref x, x) end\n"
+  in
+  let has needle =
+    let n = String.length needle and h = String.length text in
+    let rec from i = i + n <= h && (String.sub text i n = needle || from (i + 1)) in
+    from 0
+  in
+  if not (has "(local int ref * int) -> int") then
+    Alcotest.failf "no marked function type in:\n%s" text
+
 let check_listing ?basis ~call text expected =
   let actual = listing ?basis ~call text in
   (match Sys.getenv_opt "LISTINGS" with
@@ -2660,6 +2678,7 @@ let () =
       ( "constructs",
         [
           Alcotest.test_case "operations" `Quick operations;
+          Alcotest.test_case "marks in the core program" `Quick marks_in_the_core_program;
           Alcotest.test_case "float primitives" `Quick float_primitives;
           Alcotest.test_case "tuples and records" `Quick tuples_and_records;
           Alcotest.test_case "let and sequence" `Quick let_and_sequence;

@@ -604,6 +604,7 @@ let func self role in_place (func : Core_ir.func) : Ssa_ir.func =
     name = func.name;
     role = ssa_role;
     results = func.results;
+    marks = func.marks;
     blocks = without_trivial blocks;
   }
 

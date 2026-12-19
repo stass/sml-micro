@@ -1,0 +1,16 @@
+item(id: :func_marks_beside_results, title: "A function's marks are lists beside its results, tied by counts alone", severity: :medium) {
+  body(text: """
+    `Core_ir.func` and `Ssa_ir.func` carry `results : leaf list` and a public `marks` record of
+    two mark lists. That the counts agree is checked by Core_check (`Exact_leaves`) and by
+    Ssa_check only where a closure of the code is built; that a mark on a leaf that does not
+    borrow is `Plain` is held by every builder taking its marks from a `Core_type.function_type`
+    and checked nowhere, so a later reader of `func.marks` could see `local` on an `int`. Let
+    each function carry `signature : Core_type.function_type` (results = `signature.results`), so
+    a mismatch cannot be written and the own-parameter check is one type comparison. The same
+    change removes the two copies of the pairing helper (Core_check `marked_positions`,
+    Ssa_check `closure_type`, which also names the failure `Operand_type` where Core_check says
+    `Exact_leaves`), and lets `Core_type.unmarked` and `unmarked_function` go if only tests use
+    them. From the review of M6.5a.
+    """).
+  tag(name: :simplify).
+}

@@ -902,6 +902,7 @@ let named_fault () =
       name = Core_name.func names name (at line);
       role = Direct;
       results = [ Integer U32 ];
+      marks = Core_type.{ parameter_marks = [ Plain ]; result_marks = [ Plain ] };
       blocks =
         [ { parameters = [ n ]; instructions = []; terminator = Fault fault;
             span = at line } ];

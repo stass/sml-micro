@@ -938,6 +938,10 @@ let make_datatype state ~from span key =
   let declared =
     Core_type.datatype state.datatype_names name
       (declared_span state.registry span tycon)
+      ~enumeration:
+        (match tycon with
+        | Datatype datatype -> Types.nullary_enum datatype
+        | Builtin _ -> false)
   in
   let instance =
     {
@@ -972,6 +976,12 @@ let datatype_instance maker span tycon arguments =
 
 (* Spreading a type into leaves *)
 
+(* The marks of the parameter and the result of the function type [ty]. *)
+let function_marks span ty =
+  match Types.function_marks ty with
+  | Some marks -> marks
+  | None -> Internal_error.at span "marks of a type that is no function type"
+
 (* [ty], already counted, spread into leaves. *)
 let rec spread_counted maker assignment span ty : leaves =
   let parts = List.concat_map (spread_counted maker assignment span) in
@@ -980,15 +990,37 @@ let rec spread_counted maker assignment span ty : leaves =
   | Tuple components -> parts components
   | Record fields -> parts (field_types fields)
   | Function { domain; range } ->
+      let domain_marks, range_marks = function_marks span ty in
       [
         Function
-          {
-            parameters = spread_counted maker assignment span domain;
-            results = spread_counted maker assignment span range;
-          };
+          (Core_type.function_type
+             ~parameters:(spread_marked maker assignment span domain domain_marks)
+             ~results:(spread_marked maker assignment span range range_marks));
       ]
   | Constructed { tycon; args } ->
       spread_constructed maker assignment span tycon args
+
+(* [ty], a position of a function type marked [marks], spread into
+   leaves, each with its mark: a mark on the whole position marks every
+   leaf it expands to, a type parameter's included, and marks per
+   component go to the leaves of their components. *)
+and spread_marked maker assignment span ty marks =
+  match Types.marks_view marks with
+  | Whole mark ->
+      List.map (fun leaf -> (leaf, mark)) (spread_counted maker assignment span ty)
+  | Per_component parts ->
+      let components =
+        match Types.view ty with
+        | Tuple components -> components
+        | Record fields -> field_types fields
+        | Variable _ | Function _ | Constructed _ ->
+            Internal_error.at span "marks per component on a type of none"
+      in
+      if List.compare_lengths components parts <> 0 then
+        Internal_error.at span "marks for another number of components"
+      else
+        List.concat
+          (List.map2 (spread_marked maker assignment span) components parts)
 
 and spread_constructed maker assignment span tycon args : leaves =
   match (tycon : Types.tycon) with
@@ -1049,7 +1081,7 @@ let structure_nodes leaves =
     match leaf with
     | Integer _ | Float _ | Bool | Char | Datatype _ -> count
     | Ref held | Array held | Vector held -> over_leaves count held
-    | Function { parameters; results } ->
+    | Function { parameters; results; _ } ->
         over_leaves (over_leaves count parameters) results
   in
   Int.max 1 (Int.min (max_nodes + 1) (over_leaves 0 leaves))
@@ -1611,7 +1643,7 @@ let rec reached_by leaves =
       match leaf with
       | Datatype datatype -> [ datatype ]
       | Ref held | Array held | Vector held -> reached_by held
-      | Function { parameters; results } -> reached_by (parameters @ results)
+      | Function { parameters; results; _ } -> reached_by (parameters @ results)
       | Integer _ | Float _ | Bool | Char -> [])
     leaves
 
@@ -1793,6 +1825,28 @@ let supply t = t.supply
 let values (t : t) = Write_back.bindings t.written
 
 let leaves t place span ty = spread (Find t) (place_assignment place) span ty
+
+let signature t place span ty ~arguments =
+  let maker = Find t and assignment = place_assignment place in
+  counted maker assignment span ty;
+  let marked = spread_marked maker assignment span in
+  (* The parameters of [count] more arguments of [ty], then its results. *)
+  let rec positions ty count =
+    match Types.view ty with
+    | Function { domain; range } ->
+        let domain_marks, range_marks = function_marks span ty in
+        let parameters = marked domain domain_marks in
+        if count = 1 then (parameters, marked range range_marks)
+        else
+          let rest, results = positions range (count - 1) in
+          (parameters @ rest, results)
+    | Variable _ | Tuple _ | Record _ | Constructed _ ->
+        Internal_error.at span "a function of fewer arguments than it takes"
+  in
+  if arguments < 1 then Internal_error.at span "a function of no argument"
+  else
+    let parameters, results = positions ty arguments in
+    Core_type.function_type ~parameters ~results
 
 let constant t place span ty value =
   constant_atoms

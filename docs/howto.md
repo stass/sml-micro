@@ -364,7 +364,25 @@ each test's comment names its seed).
   (`Local_not_at_position`); arrows inference builds use `open_arrow`,
   written/built-in ones `Types.arrow` (unmarked): an unmarked arrow
   where open marks belong refuses marked callees; tests: test_typing
-  suite `marks`,
+  suite `marks`; marks past typing: `Types.view` drops them, stages
+  after typing read them only via `Types.function_marks` +
+  `Types.marks_view` (open = `Plain`); Mono `spread_marked` spreads a
+  position's marks over its leaves (whole mark -> every leaf, a type
+  parameter's too; per component -> components' leaves) inside the
+  one funnel `spread`, `Mono.signature ~arguments:n` = own positions
+  of a function of n args (each arrow marks its argument, last arrow's
+  result the results); core function type = `Core_type.function_type`
+  (private record; only constructor forces `Plain` on a leaf that does
+  not `Core_type.borrows` = scalars + enumeration datatypes, flag given
+  at `Core_type.datatype ~enumeration`; never coarser than
+  `Types.borrows`, else validation refuses what typing accepted), so
+  `Core_type.equal` compares marks; `Core_ir.func.marks` /
+  `Ssa_ir.func.marks` = own params + results (closure code: its type's
+  via Lower `push_code ~signature`; `fun`: `binding.function_ty`; a
+  `while` function: none); Core_check `marked_positions` (count
+  mismatch = `Exact_leaves`) builds a closure's type; listings write
+  `local`; tests: test_core `marks of function types`, test_lower
+  `marks in the core program`,
   `Alcotest` writes `_build/` in the cwd: run from a scratch dir,
   `Typed_tree` (type-only: every node `{desc; ty; span}`; `program` =
   every top-level dec in build-time evaluation order, Basis first; a
@@ -671,7 +689,7 @@ each test's comment names its seed).
   each invariant broken once), `test/test_match_compile.ml` (listings,
   checker samples for decisions, generator property both modes: first
   match vs tree on sampled values w/ a test-local oracle, counting
-  checks). Function values, captures, objects, floats, regions, marks +
+  checks). Function values, captures, objects, floats, marks, regions +
   the `option` marker each join w/ their feature + checker rule.
   Shared facts for later IRs: `Core_check.operand_and_result_types`
   (operand + result types of operation / integer operation / conversion:
