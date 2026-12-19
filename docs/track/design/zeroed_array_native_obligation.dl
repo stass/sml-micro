@@ -14,4 +14,5 @@ item(id: :zeroed_array_native_obligation, title: "Design 5's native obligation d
     element before writing it (a collection at every reservation while a builder fills an array
     of references, design 18).
     """).
+  closed(as: :done, note: "Settled in design 5 (Interfaces, Native functions): part (3), the typed value relation, admits the construction state of the new array whose every element is zero or null, on the terms of design 6 (Vectors, Filling): the builder writes each element before it reads any and before the array leaves it, the collector skips an element that is zero or null, and the Basis build confines the operation to builder bodies (design 8, A primitive compiled as Basis code); the test is design 18's collection at every reservation while a builder fills a vector of references. Part (4) admits the freeze's change of the shape in the header of the array it is given. Both hold only for the operations that a builder's body alone reaches. Astra's review, LOW: records:reviews/2026-12-18-gpt-6.3-astra-review-builder-bodies.md@53ba31b.").
 }

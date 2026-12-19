@@ -1,0 +1,16 @@
+item(id: :builder_in_aggregate_constant_untested, title: "No test of a builder primitive held in a computed aggregate constant", severity: :low) {
+  body(text: """
+    Design 8 (From value to constant) writes a function value with an empty environment back as
+    that function at the type of its position, and (A primitive compiled as Basis code) takes
+    every use of a builder primitive as a use of its body. A top-level
+    `val makers = [Vector.fromList]` therefore becomes a list constant that holds the builder as
+    a function value, a use that reaches the body with no application anywhere in source. The
+    tests of design 8 "Primitives" cover a builder applied, aliased and passed as an argument,
+    and none covers this route. Astra's review names it as worth testing once function values
+    in constants compile (records:reviews/2026-12-18-gpt-6.3-astra-review-builder-bodies.md@53ba31b,
+    reachability table). Add a differential program that takes the builder out of such a list
+    and applies it, with the seeded failure that the write-back leaves a primitive with no
+    computations in the constant; it can land with M5.4 or with the row that first writes a
+    function value into a constant.
+    """).
+}

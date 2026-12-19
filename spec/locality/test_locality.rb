@@ -170,6 +170,18 @@ class TestLocality < Minitest::Test
       v(:local_argument_retained, c: :c_smap, i: 2, a: :sxs, o: :sr),
       v(:local_argument_retained, c: :c_smap, i: 2, a: :sxs, o: :frame)
     ],
+    # Each finding is at the application of a builder, never at the element
+    # write of its body. `table`'s list lies in `r` though its element is
+    # global; `save`'s and `views`' also hold a local value; `keep`'s vector
+    # has the origin of the region passed. `ints` has no finding.
+    "reject_vector_from_list_checked_through_body" => [
+      v(:local_argument_retained, c: :c_table, i: 1, a: :txs, o: :r),
+      v(:local_argument_retained, c: :c_save, i: 1, a: :sxs, o: :sr),
+      v(:local_argument_retained, c: :c_save, i: 1, a: :sxs, o: :frame),
+      v(:block_result_borrows_block, b: :kr, v: :kv),
+      v(:local_argument_retained, c: :c_views, i: 2, a: :vxs, o: :vr),
+      v(:local_argument_retained, c: :c_views, i: 2, a: :vxs, o: :vframe)
+    ],
     # `A.later tmp` on the client's side, and the ascription of `C.second`.
     "reject_later_by_arity" => [
       v(:heap_closure_captures_local, c: :k, v: :tmp, o: :r),

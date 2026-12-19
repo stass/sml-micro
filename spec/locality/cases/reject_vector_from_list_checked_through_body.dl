@@ -1,0 +1,344 @@
+# D5 rule 8 and "Vectors need no rule of their own": "The functions of
+# `Vector` that make a vector are Basis code, checked through their bodies by
+# rule 8, and they build it as an array that they then freeze." A direct
+# application of `Vector.fromList` or `Vector.fromListIn` is a direct call of
+# its body, read by the body's summary and never by the marks of the
+# primitive.
+#
+#   fun length xs = case xs of [] => 0 | _ :: rest => 1 + length rest
+#
+#   fun fill (a, i, xs) =
+#     case xs of
+#       [] => ()
+#     | x :: rest => (Array.update (a, i, x); fill (a, i + 1, rest))
+#
+#   (* the body of Vector.fromList *)
+#   fun fromList xs =
+#     let val a = Primitive.zeroed (length xs)
+#     in fill (a, 0, xs); Primitive.freeze a end
+#
+#   (* the body of Vector.fromListIn *)
+#   fun fromListIn (rp, xs) =
+#     let val a = Primitive.zeroedIn (rp, length xs)
+#     in fill (a, 0, xs); Primitive.freeze a end
+#
+#   val hello : bytes = ...
+#
+#   fun table () =
+#     region r limit 256 in
+#       Vector.fromList ((hello :: []) at r)
+#     end
+#
+#   fun save (frame : local bytes) =
+#     region sr limit 128 in
+#       Vector.fromList ((frame :: []) at sr)
+#     end
+#
+#   fun ints () =
+#     region ir limit 64 in
+#       Vector.fromList ((1 :: []) at ir)
+#     end
+#
+#   fun keep (xs : bytes list) =
+#     region kr limit 256 in
+#       Vector.fromListIn (kr, xs)
+#     end
+#
+#   fun views (frame : local bytes) =
+#     region vr limit 256 in
+#       Vector.length (Vector.fromListIn (vr, (frame :: []) at vr))
+#     end
+#
+# `zeroed`, `zeroedIn` and `freeze` stand for the operations that only a
+# body names: the new array whose every element is zero or null, in the heap
+# and in the region passed, and the freeze.
+#
+# At the instance `bytes` the element write retains `x`, an element being a
+# field of the list and one value with it, so `fill` retains its list and so
+# does each body. Inside a body the list has an open origin and the write is
+# allowed; the caller's strict origin is what is refused, at the application.
+# `table` passes a list of `r` whose one element is global: refused all the
+# same, since the element taken from the list has the provenance of the
+# list. `save` passes a list of `sr` holding `frame`: once for each strict
+# origin. At the instance `int` the elements are data, the write has no
+# element position, and nothing is retained: `ints` is accepted, and its
+# heap vector leaves `ir`.
+#
+# The freeze marks its argument and its result, so the vector has the
+# provenance of the array: none from `zeroed`, the region passed from
+# `zeroedIn`. `keep` returns a vector of `kr` from the block of `kr`. `views`
+# keeps its vector inside `vr` and is refused only for its list of local
+# values.
+
+# Primitive.zeroed : int -> 'a array, at either instance.
+fntype(id: :zeroed_t) {
+  type_result(index: 1, mark: :plain).
+}
+fn(id: :zeroed) { native(type: :zeroed_t). }
+
+# Primitive.zeroedIn : region * int -> local bytes array
+fntype(id: :zeroedIn_t) {
+  type_region().
+  type_result(index: 1, mark: :local).
+}
+fn(id: :zeroedIn) { native(type: :zeroedIn_t). }
+
+# Primitive.freeze : local 'a array -> local 'a vector, at either instance.
+fntype(id: :freeze_t) {
+  type_param(index: 1, mark: :local).
+  type_result(index: 1, mark: :local).
+}
+fn(id: :freeze) { native(type: :freeze_t). }
+
+# Array.update : local bytes array * int * bytes -> unit
+fntype(id: :update_b_t) {
+  type_param(index: 1, mark: :local).
+  type_param(index: 3, mark: :plain).
+}
+fn(id: :update_b) { native(type: :update_b_t). }
+
+# Array.update : local int array * int * int -> unit. The element is a data
+# leaf, so position 3 has no row.
+fntype(id: :update_i_t) {
+  type_param(index: 1, mark: :local).
+}
+fn(id: :update_i) { native(type: :update_i_t). }
+
+# Vector.length : local bytes vector -> int
+fntype(id: :vlength_t) {
+  type_param(index: 1, mark: :local).
+}
+fn(id: :vlength) { native(type: :vlength_t). }
+
+# List.length at bytes and at int.
+fn(id: :length_b) {
+  value(id: :lxs) { param(index: 1, mark: :plain). }
+  value(id: :lrest) { flow(from: :lxs). }
+  call(id: :c_length_b) {
+    direct(callee: :length_b).
+    call_arg(index: 1, value: :lrest).
+  }
+}
+
+fn(id: :length_i) {
+  value(id: :nxs) { param(index: 1, mark: :plain). }
+  value(id: :nrest) { flow(from: :nxs). }
+  call(id: :c_length_i) {
+    direct(callee: :length_i).
+    call_arg(index: 1, value: :nrest).
+  }
+}
+
+# The filling loop at bytes: the write retains the element, and with it the
+# list.
+fn(id: :fill_b) {
+  value(id: :fa) { param(index: 1, mark: :plain). }
+  value(id: :fxs) { param(index: 3, mark: :plain). }
+  value(id: :fx) { flow(from: :fxs). }
+  value(id: :frest) { flow(from: :fxs). }
+  call(id: :c_put_b) {
+    direct(callee: :update_b).
+    call_arg(index: 1, value: :fa).
+    call_arg(index: 3, value: :fx).
+  }
+  call(id: :c_fill_b) {
+    direct(callee: :fill_b).
+    call_arg(index: 1, value: :fa).
+    call_arg(index: 3, value: :frest).
+    tail().
+  }
+}
+
+# The filling loop at int: the element is a data leaf.
+fn(id: :fill_i) {
+  value(id: :ga) { param(index: 1, mark: :plain). }
+  value(id: :gxs) { param(index: 3, mark: :plain). }
+  value(id: :grest) { flow(from: :gxs). }
+  call(id: :c_put_i) {
+    direct(callee: :update_i).
+    call_arg(index: 1, value: :ga).
+  }
+  call(id: :c_fill_i) {
+    direct(callee: :fill_i).
+    call_arg(index: 1, value: :ga).
+    call_arg(index: 3, value: :grest).
+    tail().
+  }
+}
+
+# The body of Vector.fromList at bytes.
+fn(id: :from_b) {
+  value(id: :bxs) { param(index: 1, mark: :plain). }
+  call(id: :c_count_b) {
+    direct(callee: :length_b).
+    call_arg(index: 1, value: :bxs).
+  }
+  call(id: :c_zeroed_b) {
+    direct(callee: :zeroed).
+    call_result(index: 1, value: :ba).
+  }
+  value(id: :ba).
+  call(id: :c_start_b) {
+    direct(callee: :fill_b).
+    call_arg(index: 1, value: :ba).
+    call_arg(index: 3, value: :bxs).
+  }
+  call(id: :c_freeze_b) {
+    direct(callee: :freeze).
+    call_arg(index: 1, value: :ba).
+    call_result(index: 1, value: :bv).
+    tail().
+  }
+  value(id: :bv) { return(index: 1). }
+}
+
+# The body of Vector.fromList at int.
+fn(id: :from_i) {
+  value(id: :ixs) { param(index: 1, mark: :plain). }
+  call(id: :c_count_i) {
+    direct(callee: :length_i).
+    call_arg(index: 1, value: :ixs).
+  }
+  call(id: :c_zeroed_i) {
+    direct(callee: :zeroed).
+    call_result(index: 1, value: :ia).
+  }
+  value(id: :ia).
+  call(id: :c_start_i) {
+    direct(callee: :fill_i).
+    call_arg(index: 1, value: :ia).
+    call_arg(index: 3, value: :ixs).
+  }
+  call(id: :c_freeze_i) {
+    direct(callee: :freeze).
+    call_arg(index: 1, value: :ia).
+    call_result(index: 1, value: :iv).
+    tail().
+  }
+  value(id: :iv) { return(index: 1). }
+}
+
+# The body of Vector.fromListIn at bytes. No block of it is open, so the
+# innermost region is `rp`.
+fn(id: :from_in_b) {
+  region_param(id: :rp).
+  value(id: :pxs) { param(index: 2, mark: :plain). }
+  call(id: :c_count_p) {
+    direct(callee: :length_b).
+    call_arg(index: 1, value: :pxs).
+  }
+  call(id: :c_zeroed_p) {
+    direct(callee: :zeroedIn).
+    call_region(region: :rp).
+    call_result(index: 1, value: :pa).
+  }
+  value(id: :pa).
+  call(id: :c_start_p) {
+    direct(callee: :fill_b).
+    call_arg(index: 1, value: :pa).
+    call_arg(index: 3, value: :pxs).
+  }
+  call(id: :c_freeze_p) {
+    direct(callee: :freeze).
+    call_arg(index: 1, value: :pa).
+    call_result(index: 1, value: :pv).
+    tail().
+  }
+  value(id: :pv) { return(index: 1). }
+}
+
+fn(id: :table) {
+  block(id: :r) {
+    tail().
+    block_result(index: 1, value: :tv, out: :tres).
+  }
+  # `hello`, a top-level constant.
+  value(id: :hello) { standalone(). within(block: :r). }
+  value(id: :nil1) { standalone(). within(block: :r). }
+  value(id: :txs) { region_alloc(region: :r). within(block: :r). part(part: :hello). part(part: :nil1). }
+  call(id: :c_table) {
+    direct(callee: :from_b).
+    call_arg(index: 1, value: :txs).
+    call_result(index: 1, value: :tv).
+    within(block: :r).
+    tail().
+  }
+  value(id: :tv).
+  value(id: :tres) { return(index: 1). }
+}
+
+fn(id: :save) {
+  value(id: :frame) { param(index: 1, mark: :local). }
+  block(id: :sr) {
+    tail().
+    block_result(index: 1, value: :sv, out: :sres).
+  }
+  value(id: :nil2) { standalone(). within(block: :sr). }
+  value(id: :sxs) { region_alloc(region: :sr). within(block: :sr). part(part: :frame). part(part: :nil2). }
+  call(id: :c_save) {
+    direct(callee: :from_b).
+    call_arg(index: 1, value: :sxs).
+    call_result(index: 1, value: :sv).
+    within(block: :sr).
+    tail().
+  }
+  value(id: :sv).
+  value(id: :sres) { return(index: 1). }
+}
+
+fn(id: :ints) {
+  block(id: :ir) {
+    tail().
+    block_result(index: 1, value: :nv, out: :nres).
+  }
+  value(id: :nil3) { standalone(). within(block: :ir). }
+  value(id: :ns) { region_alloc(region: :ir). within(block: :ir). part(part: :nil3). }
+  call(id: :c_ints) {
+    direct(callee: :from_i).
+    call_arg(index: 1, value: :ns).
+    call_result(index: 1, value: :nv).
+    within(block: :ir).
+    tail().
+  }
+  value(id: :nv).
+  value(id: :nres) { return(index: 1). }
+}
+
+fn(id: :keep) {
+  value(id: :kxs) { param(index: 1, mark: :plain). }
+  block(id: :kr) {
+    tail().
+    block_result(index: 1, value: :kv, out: :kres).
+  }
+  call(id: :c_keep) {
+    direct(callee: :from_in_b).
+    call_region(region: :kr).
+    call_arg(index: 2, value: :kxs).
+    call_result(index: 1, value: :kv).
+    within(block: :kr).
+    tail().
+  }
+  value(id: :kv).
+  value(id: :kres) { return(index: 1). }
+}
+
+fn(id: :views) {
+  value(id: :vframe) { param(index: 1, mark: :local). }
+  block(id: :vr) { tail(). }
+  value(id: :nil4) { standalone(). within(block: :vr). }
+  value(id: :vxs) { region_alloc(region: :vr). within(block: :vr). part(part: :vframe). part(part: :nil4). }
+  call(id: :c_views) {
+    direct(callee: :from_in_b).
+    call_region(region: :vr).
+    call_arg(index: 2, value: :vxs).
+    call_result(index: 1, value: :vv).
+    within(block: :vr).
+  }
+  value(id: :vv).
+  call(id: :c_vlength) {
+    direct(callee: :vlength).
+    call_arg(index: 1, value: :vv).
+    within(block: :vr).
+    tail().
+  }
+}
