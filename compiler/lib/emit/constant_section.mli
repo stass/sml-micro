@@ -29,7 +29,8 @@ val reference : t -> int -> int
 
 (** [construction t id] is the constructor and payload constants of the
     object numbered [id], which holds a constructor: what a switch on a
-    reference to it decides by and its case reads. *)
+    reference to it decides by and its case reads.  An image singleton's
+    payload has no word, so it has no constants to read: none. *)
 val construction : t -> int -> Core_ir.constructor * Core_ir.constant list
 
 (** [bytes t ~words] is the section: each object's header and payload,

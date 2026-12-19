@@ -1,0 +1,13 @@
+item(id: :wordless_slot_values_spelled_out, title: "A top-level value of no word held in slots is spelled out leaf by leaf and can be refused as too large", severity: :low) {
+  body(text: """
+    Image singletons stand for their payload's one value by the constructor alone, but a
+    constant held in slots (Lower `constructed_constant`, `In_slots`, reached from
+    `value_constant`) still writes every payload leaf. A top-level `val v20 = C20 (v19, v19)`
+    over `datatype ti = Ci of t(i-1) * t(i-1)` takes no word yet spells 2^20 leaves; the
+    constant budget (`max_constant_nodes`) stops it, so the compiler is not exhausted and
+    nothing is miscompiled, but a valid program is refused as too large. Fix direction: a
+    payload leaf of no word (`Layout.count` 0) is charged and spelled as nothing, the way a
+    singleton is. Found by the review of the fix for external review M5 finding H5.
+    """).
+  tag(name: :simplify).
+}

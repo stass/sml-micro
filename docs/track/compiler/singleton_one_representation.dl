@@ -1,0 +1,11 @@
+item(id: :singleton_one_representation, title: "Checkers accept a Construction of an image-singleton constructor beside its Singleton", severity: :low) {
+  body(text: """
+    `Core_ir.Singleton` is used exactly when layout places a constructor as an image
+    singleton, but only Lower, its one producer, keeps that: Core_check and Ssa_check accept
+    a `Construction` of such a constructor too (identical bytes), so the spelled-out form the
+    H5 fix removed stays representable. Constant_section.place_object refuses a `Singleton`
+    whose shape gives payload words; making it refuse a `Construction` whose shape gives none
+    would leave one representation. Check first that no built object can have a payload of
+    no word. Found by the review of the fix for external review M5 finding H5.
+    """).
+}

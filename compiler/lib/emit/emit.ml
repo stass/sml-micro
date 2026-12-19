@@ -495,17 +495,20 @@ let case_edge_of cx ~(subject : Core_ir.operand)
         snd (Constant_section.construction cx.constants object_id)
       in
       let move field parameter =
-        match List.nth_opt payload field with
-        | Some constant ->
-            let words =
-              Layout.count cx.layout [ Core_name.var_type parameter ]
-            in
-            List.init words (fun word ->
-                { Slots_ir.destination = first cx parameter + word;
-                  source = Constant_word { constant; word } })
-        | None ->
-            Internal_error.unlocated
-              "emission met a case reading past its payload"
+        match Layout.count cx.layout [ Core_name.var_type parameter ] with
+        | 0 -> []
+        | words -> (
+            match List.nth_opt payload field with
+            | Some constant ->
+                List.init words (fun word ->
+                    { Slots_ir.destination = first cx parameter + word;
+                      source = Constant_word { constant; word } })
+            | None ->
+                (* An image singleton has no payload constants: its
+                   payload has no word for a field to read. *)
+                Internal_error.unlocated
+                  "emission met a field with words read past a payload or \
+                   from an image singleton")
       in
       { target;
         moves = List.concat (List.map2 move fields parameters);

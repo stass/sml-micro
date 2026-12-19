@@ -161,7 +161,7 @@ let wrapper_seeded_refused () =
       (fun (o : Core_ir.constant_object) ->
         match o.contents with
         | Closure code when Int.equal o.object_id object_id -> Some code
-        | Closure _ | Elements _ | Construction _ -> None)
+        | Closure _ | Elements _ | Construction _ | Singleton _ -> None)
       program.objects
   in
   match (object_result f.body, f.parameters) with

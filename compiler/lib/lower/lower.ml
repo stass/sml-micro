@@ -454,6 +454,21 @@ let placement (state : state) (constructor : Core_ir.constructor) =
   Layout.placement (Mono.layout state.mono) constructor.datatype
     constructor.index
 
+(* The image singleton of [constructor], an object of its datatype for
+   which the constructor alone stands: its payload has no word, so the one
+   value of its payload's types is never spelled out, however deep those
+   types nest. *)
+let singleton_object state span (constructor : Core_ir.constructor) :
+    Core_ir.constant =
+  let object_type : Core_type.leaf = Datatype constructor.datatype in
+  Object
+    {
+      object_id =
+        object_for state span object_type (Singleton constructor.index)
+          (fun () -> Core_ir.Singleton constructor);
+      object_type;
+    }
+
 (* The constant of [constructor] applied to the constants [payload ()]
    standing for [value], a value of the evaluator, placed where layout
    places the constructor's values:
@@ -461,8 +476,9 @@ let placement (state : state) (constructor : Core_ir.constructor) =
    - an image singleton: that one object, however the program built it;
    - a built object: the constant object of [value], so that one value
      however many paths reach it is one object.
-   With [wordless_construction] the only maker of a constant
-   construction. *)
+   With [nullary_construction] the only maker of a constant
+   construction, and with [singleton_object] the only maker of a
+   singleton. *)
 let rec constructed_constant state span ~source
     (constructor : Core_ir.constructor) payload : Core_ir.constant =
   match placement state constructor with
@@ -478,50 +494,18 @@ let rec constructed_constant state span ~source
           object_type;
         }
 
-(* The constant of [constructor], whose payload has no word, applied to
-   the one value of its payload's types: its words or its image
-   singleton.  Layout builds an object only for a payload with words. *)
-and wordless_construction state span (constructor : Core_ir.constructor) :
+(* The constant of [constructor], which takes no payload: its words or its
+   image singleton.  Layout builds an object only for a payload with
+   words. *)
+and nullary_construction state span (constructor : Core_ir.constructor) :
     Core_ir.constant =
+  if not (List.is_empty (payload_types state span constructor)) then
+    Internal_error.at span "a constructor with a payload as a nullary constant";
   match placement state constructor with
-  | In_slots ->
-      Constructed
-        { constructor; payload = wordless_payload state span constructor }
+  | In_slots -> Constructed { constructor; payload = [] }
   | Image_singleton -> singleton_object state span constructor
   | Object_built ->
-      Internal_error.at span "an object for a payload of no word"
-
-(* The image singleton of [constructor], an object of its datatype whose
-   payload is the one value of its payload's types. *)
-and singleton_object state span (constructor : Core_ir.constructor) :
-    Core_ir.constant =
-  let object_type : Core_type.leaf = Datatype constructor.datatype in
-  Object
-    {
-      object_id =
-        object_for state span object_type (Singleton constructor.index)
-          (fun () ->
-            Construction
-              {
-                constructor;
-                payload = wordless_payload state span constructor;
-              });
-      object_type;
-    }
-
-(* The one value of each leaf of [constructor]'s payload, which has no
-   word: each a datatype of one constructor whose payload has no word
-   either. *)
-and wordless_payload state span (constructor : Core_ir.constructor) =
-  List.map
-    (fun (leaf : Core_type.leaf) ->
-      match leaf with
-      | Datatype datatype ->
-          wordless_construction state span { datatype; index = 0 }
-      | Integer _ | Float _ | Bool | Char | Ref _ | Array _ | Vector _
-      | Function _ ->
-          Internal_error.at span "a payload with words in an image singleton")
-    (payload_types state span constructor)
+      Internal_error.at span "an object for a constructor of no payload"
 
 (* The leaves of [constructor]'s payload. *)
 and payload_types state span (constructor : Core_ir.constructor) =
@@ -536,7 +520,7 @@ and payload_types state span (constructor : Core_ir.constructor) =
    scalars, any other a construction. *)
 let nullary_constant cx span ty (con : Constructor.t) : Core_ir.constant =
   if is_bool con then Bool (Constructor.equal con Constructor.bool_true)
-  else wordless_construction cx.state span (constructor_at cx span ty con)
+  else nullary_construction cx.state span (constructor_at cx span ty con)
 
 (* A value of the evaluator as the constants of its leaves: a tuple or a
    record is its fields in label order, which is the order of the leaves
@@ -998,7 +982,7 @@ and lower_list cx builder (exp : Typed_tree.exp) elements =
       (element @ tail)
   in
   List.fold_right cell lowered
-    [ Core_ir.Constant (wordless_construction cx.state exp.span nil) ]
+    [ Core_ir.Constant (nullary_construction cx.state exp.span nil) ]
 
 and lower_apply ~name cx builder (exp : Typed_tree.exp) =
   let head, applied = spine exp [] in
@@ -1390,7 +1374,7 @@ and lower_convert_option ~name cx builder (exp : Typed_tree.exp) result ~from
                        result =
                          [
                            Constant
-                             (wordless_construction cx.state exp.span none);
+                             (nullary_construction cx.state exp.span none);
                          ];
                      };
                  };

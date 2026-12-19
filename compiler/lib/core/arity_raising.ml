@@ -336,7 +336,7 @@ let program switch names layout (p : Core_ir.program) =
               (fun map (o : Core_ir.constant_object) ->
                 match o.contents with
                 | Closure code -> Int_map.add o.object_id code map
-                | Elements _ | Construction _ -> map)
+                | Elements _ | Construction _ | Singleton _ -> map)
               Int_map.empty p.objects;
           clones = Func_map.empty;
           clonable = Func_map.empty;

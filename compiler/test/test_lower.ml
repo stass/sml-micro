@@ -1323,7 +1323,7 @@ let captured_no_leaf () =
            (fun (constant : Core_ir.constant_object) ->
              match constant.contents with
              | Closure _ -> true
-             | Elements _ | Construction _ -> false)
+             | Elements _ | Construction _ | Singleton _ -> false)
            program.objects))
     [
       ( "a captured unit",
@@ -1553,7 +1553,8 @@ let object_integers (constant_object : Core_ir.constant_object) =
           Alcotest.fail "an element other than one integer")
     (match constant_object.contents with
     | Elements elements -> elements
-    | Construction _ | Closure _ -> Alcotest.fail "a constructor's object or a closure, no vector")
+    | Construction _ | Singleton _ | Closure _ ->
+        Alcotest.fail "a constructor's object or a closure, no vector")
 
 (* A top-level table a function reads is the vector the evaluator built,
    written as one constant object, and the program holds no instance of
@@ -1608,7 +1609,7 @@ let constant_sharing () =
         (referenced_objects
            (match outer.contents with
            | Elements elements -> List.concat elements
-           | Construction _ | Closure _ -> []));
+           | Construction _ | Singleton _ | Closure _ -> []));
       Alcotest.(check bool) "inner rows before the outer" true
         (first.object_id < outer.object_id && second.object_id < outer.object_id)
   | objects -> Alcotest.failf "%d objects of a vector of vectors" (List.length objects));
@@ -2216,6 +2217,9 @@ let objects_text (program : Core_ir.program) =
       | Construction { constructor; payload } ->
           Printf.sprintf "#%d: %d %s" constant_object.object_id
             constructor.index (constants_text payload)
+      | Singleton constructor ->
+          Printf.sprintf "#%d: %d singleton" constant_object.object_id
+            constructor.index
       | Elements _ -> Printf.sprintf "#%d: vector" constant_object.object_id
       | Closure code ->
           Printf.sprintf "#%d: closure of %s" constant_object.object_id
@@ -2254,7 +2258,7 @@ let boxed_constants () =
   in
   Alcotest.(check (list string))
     "one singleton"
-    [ "#0: 1 "; "#1: 2 1 #0"; "#2: 1 #0 (0 )"; "#3: 1 #0 #2" ]
+    [ "#0: 1 singleton"; "#1: 2 1 #0"; "#2: 1 #0 (0 )"; "#3: 1 #0 #2" ]
     (objects_text singleton);
   Alcotest.(check int) "constructions" 1 (constructions singleton)
 
@@ -2262,7 +2266,8 @@ let boxed_constants () =
    unit], [D of u] with [datatype u = U]) is its one object however the
    program builds it: a top-level value, a construction at run time, a
    constructor applied to a variable, its payload the one value of its
-   types.  Only [P] is built at run time.  It fails when lowering decides
+   types, never spelled out.  Only [P] is built at run time.  It fails
+   when lowering decides
    singleton-ness by the absence of a payload rather than by layout: the
    top-level values become objects of their own and the run-time ones
    constructions selection cannot make. *)
@@ -2277,8 +2282,59 @@ let wordless_singletons () =
        fun f () = (x, y, C (), D U, g (), h U, P (1, C ()))\n"
   in
   Alcotest.(check (list string))
-    "one object each" [ "#0: 1 "; "#1: 2 (0 )" ] (objects_text program);
+    "one object each"
+    [ "#0: 1 singleton"; "#1: 2 singleton" ]
+    (objects_text program);
   Alcotest.(check int) "constructions" 1 (constructions program)
+
+(* [nested_wordless levels]: [t0] has one value, of no word, and each
+   [ti] pairs the one below with itself, so its one value has 2^i leaves;
+   [S] of [tn] is an image singleton built at run time. *)
+let nested_wordless levels =
+  let text = Buffer.create 1024 in
+  Buffer.add_string text "datatype t0 = Z\n";
+  for i = 1 to levels do
+    Printf.bprintf text "datatype t%d = C%d of t%d * t%d\n" i i (i - 1) (i - 1)
+  done;
+  Printf.bprintf text "datatype node = N | S of t%d | C of node\n" levels;
+  Buffer.add_string text "fun f () =\n  let\n    val v0 = Z\n";
+  for i = 1 to levels do
+    Printf.bprintf text "    val v%d = C%d (v%d, v%d)\n" i i (i - 1) (i - 1)
+  done;
+  Printf.bprintf text "  in\n    S v%d\n  end\n" levels;
+  Buffer.contents text
+
+(* The nodes of the program's constant objects: each object, constant
+   and payload constant one. *)
+let object_nodes (program : Core_ir.program) =
+  let rec nodes (constant : Core_ir.constant) =
+    match constant with
+    | Constructed { payload; _ } -> 1 + all payload
+    | Integer _ | Float _ | Bool _ | Char _ | Object _ -> 1
+  and all constants = List.fold_left (fun sum c -> sum + nodes c) 0 constants in
+  List.fold_left
+    (fun sum (constant_object : Core_ir.constant_object) ->
+      sum + 1
+      +
+      match constant_object.contents with
+      | Elements elements ->
+          List.fold_left (fun sum e -> sum + all e) 0 elements
+      | Construction { payload; _ } -> all payload
+      | Singleton _ | Closure _ -> 0)
+    0 program.objects
+
+(* An image singleton whose payload's types nest deep is one node, its
+   constructor, at any depth: lowering's work stays proportional to the
+   declarations.  It fails when lowering spells the payload's one value
+   out: 2^12 leaves at 12 levels. *)
+let nested_wordless_singleton () =
+  List.iter
+    (fun levels ->
+      let program = lowered_exn ~call:"f ()" (nested_wordless levels) in
+      Alcotest.(check int)
+        (Printf.sprintf "object nodes at %d levels" levels)
+        1 (object_nodes program))
+    [ 12; 16 ]
 
 (* The constructions a function's text writes, outside the functions
    nested in it: each constructor applied and each cell of a list
@@ -2477,6 +2533,8 @@ let () =
           Alcotest.test_case "constant sharing" `Quick constant_sharing;
           Alcotest.test_case "boxed constants" `Quick boxed_constants;
           Alcotest.test_case "wordless singletons" `Quick wordless_singletons;
+          Alcotest.test_case "a nested wordless singleton" `Quick
+            nested_wordless_singleton;
           Alcotest.test_case "i8 table" `Quick i8_table;
           Alcotest.test_case "builder's name in an app" `Quick
             builder_name_of_an_app;

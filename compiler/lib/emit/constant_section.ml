@@ -81,6 +81,14 @@ let place_object shapes (constant : Core_ir.constant_object) =
         constructor_shape shapes constant constructor
       in
       (shape, Constructor_payload, payload_words)
+  | Singleton constructor ->
+      let shape, payload_words =
+        constructor_shape shapes constant constructor
+      in
+      if payload_words <> 0 then
+        Internal_error.at constant.span
+          "an image singleton whose shape gives its payload words";
+      (shape, No_payload, 0)
   | Closure code -> (
       let shape = Layout.shape_id shapes (Closure code) in
       match (Layout.shape_of_id shapes shape).description with
@@ -124,6 +132,7 @@ let reference t id =
 let construction t id =
   match t.(id).constant.contents with
   | Construction { constructor; payload } -> (constructor, payload)
+  | Singleton constructor -> (constructor, [])
   | Elements _ | Closure _ ->
       Internal_error.unlocated "a constructor read from a constant vector or closure"
   | exception Invalid_argument _ ->
@@ -191,9 +200,9 @@ let write_object buffer ~words placed =
         Internal_error.at constant.span
           "a constructor's payload of other words than its shape";
       List.iter (put_word buffer) written
-  | No_payload, Closure _ -> ()
+  | No_payload, (Singleton _ | Closure _) -> ()
   | (Vector_payload _ | Constructor_payload | No_payload),
-    (Elements _ | Construction _ | Closure _) ->
+    (Elements _ | Construction _ | Singleton _ | Closure _) ->
       Internal_error.at constant.span "an object placed as other than it holds"
 
 let bytes t ~words =

@@ -124,7 +124,7 @@ let roles (program : Core_ir.program) : Core_name.func -> role =
   let of_object names (constant : Core_ir.constant_object) =
     match constant.contents with
     | Closure code -> Func_set.add code names
-    | Elements _ | Construction _ -> names
+    | Elements _ | Construction _ | Singleton _ -> names
   in
   let closure_code =
     List.fold_left of_object
@@ -582,7 +582,8 @@ let closure_code ~known ~closure_object (operand : Core_ir.operand) =
 let closure_object objects object_id =
   match Int_map.find_opt object_id objects with
   | Some ({ contents = Closure code; _ } : Core_ir.constant_object) -> Some code
-  | Some { contents = Elements _ | Construction _; _ } | None -> None
+  | Some { contents = Elements _ | Construction _ | Singleton _; _ } | None ->
+      None
 
 (* [check_known cx span ~what code operand]: [operand] is a closure of
    [code] on every path, so a direct call of [code] may take its
@@ -917,9 +918,10 @@ let check_payload_types cx (declaration : Core_ir.datatype_declaration) =
 (* [declare_object cx position constant] declares the program's constant
    object at [position] once it is numbered by that position and holds a
    value of its type: elements each of exactly a vector's element leaves,
-   at their types, or a construction of its datatype.  Its contents are
-   checked while only the objects before it are declared, so an object
-   references only earlier ones and no reference runs in a cycle. *)
+   at their types, or a construction or singleton of its datatype.  Its
+   contents are checked while only the objects before it are declared, so
+   an object references only earlier ones and no reference runs in a
+   cycle. *)
 let declare_object cx position (constant : Core_ir.constant_object) =
   let span = constant.span in
   if constant.object_id <> position then
@@ -945,6 +947,14 @@ let declare_object cx position (constant : Core_ir.constant_object) =
       expect_type span ~what:"the constant object"
         ~expected:constant.object_type
         (constant_type cx span (Constructed { constructor; payload }))
+  | Datatype _, Singleton constructor ->
+      (* The constructor alone is its value, so only that its datatype
+         declares it is checked; that its payload has no word is layout's
+         to say, and emission refuses a shape that gives the payload
+         words. *)
+      ignore (constructor_payload cx span constructor);
+      expect_type span ~what:"the constant object"
+        ~expected:constant.object_type (Datatype constructor.datatype)
   | Function _, Closure code ->
       (* Closure code whose closure captures nothing: the header is the
          whole closure. *)
@@ -957,7 +967,7 @@ let declare_object cx position (constant : Core_ir.constant_object) =
         ~expected:(closure_type span declaration) constant.object_type
   | ( (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _
       | Vector _ | Function _) as other ),
-      (Elements _ | Construction _ | Closure _) ->
+      (Elements _ | Construction _ | Singleton _ | Closure _) ->
       fail Operand_type span
         (Printf.sprintf "constant object %d of type %s holds no value of it"
            constant.object_id (Core_type.text other)));

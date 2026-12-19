@@ -755,7 +755,10 @@ each test's comment names its seed).
   Select (`construction`, `payload_source`) and Emit (`tag_words`) read
   it, never decide it. Every constant construction goes through
   `Lower.constructed_constant`; a run-time construction of a singleton
-  (`C ()`, `map C`) = its constant object (`Lower.construct`).
+  (`C ()`, `map C`) = its constant object (`Lower.construction`). A
+  singleton object = `Core_ir.Singleton constructor`, header alone; its
+  payload's one value is never spelled out (it doubles per nesting level
+  of `C of t * t`); emission refuses a shape giving it payload words.
   Refs (core `New_ref` / `Read_ref` / `Write_ref`, one leaf each, lowered
   from `ref` / `!` / `:=` in `Lower`): `New_ref` = a boxed
   construction of the cell's shape (`ref ()` = ALLOC of B = 0);

@@ -42,16 +42,21 @@ type constant =
     datatype the image holds as an object, with the constants of its
     payload leaves.  Which constructors are objects is the program's
     layout's answer (Layout.placement), so no [Constructed] constant
-    names one.  Or a closure of closure code that captures nothing: its
-    header alone, its shape naming the code. *)
+    names one.  Or the image singleton of a constructor whose payload has
+    no word: its header alone, the constructor standing for its one value,
+    so that value is never spelled out, however deep its payload's types
+    nest.  Or a closure of closure code that captures nothing: its header
+    alone, its shape naming the code. *)
 type contents =
   | Elements of constant list list
   | Construction of { constructor : constructor; payload : constant list }
+  | Singleton of constructor
   | Closure of Core_name.func
 
 (** An object the image holds as a constant, of type [object_type]: a
     vector type for [Elements], the constructor's datatype for a
-    [Construction], the code's function type for a [Closure].
+    [Construction] or a [Singleton], the code's function type for a
+    [Closure].
     [object_id] numbers it among the program's objects,
     and every reference to it names that number, so an object that
     several constants reach is one object.  [span] is the use that reached
