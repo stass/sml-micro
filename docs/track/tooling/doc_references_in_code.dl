@@ -23,4 +23,5 @@ item(id: :doc_references_in_code, title: "Comments in code and specs cite design
     agents have landed; design_6_8_condensation carries the related cut of the design files
     themselves.
     """).
+  closed(as: :done, note: "Swept in four commits: compiler 487 references to 4, runtime, basis and tools 484 to 30, spec 459 to 1, then a review pass that fixed false rewrites and the Makefile; check-comments (tools/check/comment_references.rb, in make gate) finds 0, with the Definition of Standard ML citations, image-section sizes and two marked lines allowed.").
 }

@@ -1,5 +1,5 @@
-# The halt of an app of 20 slots, the app of the first finding of the third
-# external review of gate G2 (H1). Every tranche but the last visits the halt
+# The halt of an app of 20 slots, the app of an external review's finding.
+# Every tranche but the last visits the halt
 # batch of 8, the last what remains: 8, 8 and 4 slots, at 9, 9 and 5 fuel, 23
 # in all. The expectations pin every tranche, so any other division of the 20
 # visits (20 tranches of one slot, 40 fuel, say) has findings. The halt is not

@@ -2060,6 +2060,15 @@ Run from repo root.
 
 ## Traps
 
+* A comment edit in `basis/*.sml` must keep the file's line count:
+  tests pin source positions in Basis files. Reflow within a paragraph.
+* `make check-comments` (in `make gate`; tools/check/comment_references.rb)
+  fails on a design, section, plan, gate or `docs/` reference in a
+  comment of our sources. Fix: state the rule in the comment. Allowed: a
+  line naming the Definition of Standard ML, "section N units/bytes/words"
+  (an image section), and a line marked `doc-reference-ok` (an image's
+  numbered sections, an external manual). Its test builds fixtures from
+  split words so they are not findings themselves.
 * RT code: no `<string.h>` (`-nostdlibinc`): `__builtin_memset` etc.;
   casting `uint8_t *` arena bytes to a struct pointer trips
   `-Wcast-align`: go through `void *` (alignment = `SMLM_ARENA_ALIGN`,

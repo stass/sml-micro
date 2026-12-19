@@ -1,7 +1,6 @@
 # SMLMicro top-level build: the entry point for every check.
 #
-# The targets and when to run them are in docs/implementation-plan.md
-# section 2.  Each component adds its own check-<component> target and its
+# Each component adds its own check-<component> target and its
 # suites to GATE below.
 #
 # Build output goes out of tree, to $(BUILD).  Override it per command,
@@ -17,13 +16,12 @@ CTEST ?= ctest
 CBMC ?= cbmc
 
 # Suites that make gate runs: every suite that exists so far.
-GATE = spec check-gen check-compiler check-runtime check-cbmc \
+GATE = check-comments spec check-gen check-compiler check-runtime check-cbmc \
 	check-end-to-end check-differential check-smlnj check-smlnj-status \
 	check-qemu
 
-# A gate host whose platform has no SML/NJ release at plan 2's floor sets
-# SMLNJ_NOT_RUN to the reason on make's command line (design 18,
-# "Qualifying an installation"): check-smlnj then compares nothing and
+# A gate host whose platform has no SML/NJ release at the minimum version sets
+# SMLNJ_NOT_RUN to the reason on make's command line: check-smlnj then compares nothing and
 # prints "check-smlnj: not run:" and the reason, and make gate's summary
 # repeats it.  Unset, empty, blank or only in the environment, where a
 # leftover value would go unnoticed, check-smlnj runs, and a missing or
@@ -35,9 +33,9 @@ export SMLNJ_NOT_RUN
 RUNTIME_BUILDS = plain sanitize tsan
 RUNTIME_FLAGS_plain = -DCMAKE_BUILD_TYPE=RelWithDebInfo
 RUNTIME_FLAGS_sanitize = -DCMAKE_BUILD_TYPE=Debug -DSMLM_SANITIZE=ON
-# The POSIX port's suite alone, under ThreadSanitizer (design section 21).
+# The POSIX port's suite alone, under ThreadSanitizer.
 RUNTIME_FLAGS_tsan = -DCMAKE_BUILD_TYPE=Debug -DSMLM_TSAN=ON
-# The 32-bit host build (plan section 2): size_t, pointers and long as wide as
+# The 32-bit host build: size_t, pointers and long as wide as
 # on the 32-bit device, and floats computed with SSE2 under the x87 seeded
 # faults (runtime/CMakeLists.txt).  On x86-64 Linux and FreeBSD, whose
 # toolchains link -m32 programs; macOS runs no 32-bit program.
@@ -52,7 +50,7 @@ endif
 .PHONY: help check spec spec-deep check-gen gate soak board \
 	check-compiler check-runtime $(RUNTIME_BUILDS:%=check-runtime-%) \
 	check-end-to-end check-differential check-smlnj check-smlnj-status \
-	check-cbmc check-qemu
+	check-cbmc check-qemu check-comments
 
 help:
 	@echo 'make check C=<component>  unit tests of one component'
@@ -125,6 +123,12 @@ check-gen:
 	mkdir -p '$(BUILD)/tmp'
 	TMPDIR='$(BUILD)/tmp' $(RUBY) -I tools/strata/lib tools/gen/test_gen.rb
 
+# Comments cite no design document, plan item or docs/ path: the check's
+# own seeded-fault test, then the check over the tree.
+check-comments:
+	$(RUBY) tools/check/test_comment_references.rb
+	$(RUBY) tools/check/comment_references.rb .
+
 # The compiler (compiler/, in the dune project at the repository root, which
 # also reads spec/ and tools/ to generate its tables): builds everything and
 # runs its tests, with the build under $(BUILD)/compiler.
@@ -135,7 +139,7 @@ check-compiler:
 
 # The compiler and the runtime together: smlmc and the plain build's
 # smlm-verify staged side by side in $(BUILD)/bin, as a release lays them
-# out and as smlmc build looks for the verifier (design 21), then each
+# out and as smlmc build looks for the verifier, then each
 # program of compiler/test/end_to_end/ built twice to the same bytes, which
 # smlm-verify admits, and refuses once root_map_fault.exe has swapped two
 # entries of its root-map table; then the image of
@@ -163,12 +167,12 @@ check-end-to-end:
 	    '$(abspath $(BUILD))/bin/smlm-verify' compiler/test/layout_facts \
 	    '$(abspath $(BUILD))/shape-images'
 
-# The differential test (plan M4.8a): the generator's programs on the
+# The differential test: the generator's programs on the
 # evaluator and, compiled, on the differential test runner of the plain
 # runtime build (runtime/test/differential_runner.c), which is run where
 # the build leaves it and never staged in $(BUILD)/bin; the results
 # compared (compiler/test/differential.ml).  The float vectors of spec/isa
-# run there as programs too (plan M4.13c), and on a runner whose float
+# run there as programs too, and on a runner whose float
 # steps keep a NaN's pattern, which they must catch.
 check-differential:
 	mkdir -p '$(abspath $(BUILD))/differential'
@@ -186,8 +190,8 @@ check-differential:
 	    spec/isa/float_vectors.txt compiler/test/float_reference/math.txt \
 	    '$(abspath $(BUILD))/differential'
 
-# The Basis against SML/NJ's, level 1 of design 18 (plan M4.14b): every
-# paired binding on generated inputs, and design 18's seeded faults
+# The Basis against SML/NJ's, level 1: every
+# paired binding on generated inputs, and the seeded faults
 # (compiler/test/smlnj_level1.ml).  SML/NJ is sml in PATH or $(SML); a
 # missing SML/NJ fails the target, never passes it, unless SMLNJ_NOT_RUN
 # declares the host has none.  The executable runs outside dune, so a
@@ -232,7 +236,7 @@ check-cbmc:
 
 # The AN547 port (runtime/ports/an547): the runtime and the port built for the
 # Cortex-M55 by CC, linked by lld with the run-time library of Arm Toolchain
-# for Embedded at ARM_TOOLCHAIN (plan section 2, "Device"), each firmware run
+# for Embedded at ARM_TOOLCHAIN, each firmware run
 # under QEMU, and the link check on the archive as built for the core.  The
 # scripted mode's tests compare each trace with smlm's of the same schedule,
 # so smlm is built for this host first, in a build directory of its own.

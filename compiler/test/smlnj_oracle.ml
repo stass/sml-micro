@@ -236,7 +236,7 @@ type installation = {
   seconds : float;
 }
 
-(* Plan 2's floor: 2026.3, the first release whose PackReal64Big and
+(* The minimum SML/NJ release, 2026.3: the first release whose PackReal64Big and
    PackReal64Little keep their byte orders on a little-endian host.
    Releases compare number by number from the left, so every release of
    the 110 series, numbered before the year-numbered ones, is below it. *)

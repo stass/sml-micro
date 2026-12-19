@@ -582,7 +582,7 @@ static const smlm_unit_case_t once[] = {
 /*
  * Sets the precision control of the x87, bits 8 and 9 of its control word:
  * 10 rounds each result to a 53-bit significand, 11 to a 64-bit one (Intel
- * SDM volume 1, section 8.1.5.2, from memory, not checked against a pinned
+ * SDM volume 1, section 8.1.5.2 (doc-reference-ok), from memory, not checked against a pinned
  * copy; on Linux, whose default is 64 bits, the cast seed fails only if the
  * setting takes effect).  C has no way to set it.
  */

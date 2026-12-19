@@ -1,0 +1,9 @@
+item(id: :plan_item_in_type_diagnostic, title: "A typing diagnostic names a plan item", severity: :low) {
+  body(text: """
+    compiler/lib/typing/type_error.ml prints "the annotation `%s`, which is checked from
+    M6.10 on": a plan item in text a user reads, which the rewritten comment at
+    type_error.mli no longer matches. Say what is missing instead ("checked once effect
+    summaries exist") and update the tests that match the text.
+    """).
+  tag(name: :simplify).
+}

@@ -234,7 +234,7 @@ class TestImage < Minitest::Test
                    ["index: 1, kind: 2, flags: 0, offset: 128", "index: 1, kind: 2, flags: 0, offset: 116"]
   end
 
-  # Section 1 is 116..132 and section 2 starts at 128.
+  # Section 1 is 116..132 and section 2 starts at 128 (doc-reference-ok: image sections).
   def test_overlap
     assert_derived [[:violation, :sections_overlap, { i: :overlap, x: 0, o1: 116, b1: 16, y: 1, o2: 128 }]],
                    :overlap, ["offset: 116, bytes: 10", "offset: 116, bytes: 16"]

@@ -1,7 +1,7 @@
 # A worker chosen for a remainder keeps no place (a holder that was chosen and
 # did not run keeps no place: the cursor stays where it is, so a worker that
 # becomes ready between the cursor and that holder goes first). The
-# three-worker case of the third external review of gate G2 (M1), stated for
+# three-worker case of an external review, stated for
 # three processes A, B and C of one app, slots 0, 1 and 2. Cap 17, steps of 2
 # and 16. A's step of 16 leaves 1 of credit and waits, which puts the cursor
 # at B; B is not ready, so the remainder is offered to C, whose step of 2 does
