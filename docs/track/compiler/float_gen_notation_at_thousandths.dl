@@ -34,4 +34,6 @@ item(id: :float_gen_notation_at_thousandths, title: "GEN and toString: SML/NJ 20
     `asks` if the consult does not settle it. Blocks only GEN's choice of notation in M5.10c;
     the digits, the rounding and the other forms build without it.
     """).
+  idea(name: :probe_on_oracle, claim: "SML/NJ 2026.3 prints fixed-point notation for 0.0012, 0.00999 and GEN (SOME 3) of 0.00123, and the source reading is wrong.", verdict: :refuted, evidence: "Run on SML/NJ 2026.3 (Homebrew, the oracle) on 18 December 2026: Real.toString 0.0012 = 1.2E~3, Real.toString 0.00999 = 9.99E~3, Real.fmt (StringCvt.GEN (SOME 3)) 0.00123 = 1.23E~3, Real.toString 0.012 = 0.012, Real.toString 0.003 = 3E~3 (the shorter notation, where both rules agree). FIX (SOME 0) 3.5 = 3 and FIX (SOME 2) 0.375 = 0.37, as design 4 states.").
+  closed(as: :done, note: "Confirmed by the run above. Decided as option (a), the Basis being the standard SML behavior follows (no owner fork: SML/NJ departs from the Basis text): GEN follows the Basis's gcvt, design 4 states it, plan M5.10c carries it, and section 18's classification of the one difference lands with M5.10c. The defect goes to SML/NJ with the FreeBSD patch offer (smlnj_freebsd_patches_upstream).").
 }

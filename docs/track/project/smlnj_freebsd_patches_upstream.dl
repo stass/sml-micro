@@ -2,6 +2,9 @@ item(id: :smlnj_freebsd_patches_upstream, title: "Offer SML/NJ the five FreeBSD 
   tag(name: :tooling).
   tag(name: :portability).
   body(text: """
+    Also report with the offer: Real.toString and fmt (GEN _) write a value of two or more
+    digits with decimal exponent -3 in scientific notation (0.0012 as 1.2E~3), where the
+    Basis's gcvt writes fixed-point (float_gen_notation_at_thousandths).
     The FreeBSD gate host's SML/NJ 2026.3 carries five local patches to build files
     (config/_arch-n-opsys, build-llvm.sh, runtime/objs/mk.amd64-freebsd, the LLVM code
     generator's FreeBSD case, tools/asdl/build.sh), kept with the build record at
