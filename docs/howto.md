@@ -59,7 +59,7 @@ M0 in progress (repo + skeletons). Today:
   two of source (`stat`), outputs + partials (`lstat`) = one file (dev + inode;
   `named_twice`) refused, the source before anything is written; a
   stale partial named by role (`Cli.role`); a failed write = exit 1).
-  `lib/driver/` (lib `driver`, pure; M4.6c) = `Driver.program Driver.chosen ~path text` (`Driver.options` = `search` + `merging` + `combinators`, each w/ its off switch: `Compare_chain`, `Emit_every`, `Keep_calls`)
+  `lib/driver/` (lib `driver`, pure; M4.6c) = `Driver.program Driver.chosen ~path text` (`Driver.options` = `search` + `merging` + `combinators` + `arity`, each w/ its off switch: `Compare_chain`, `Emit_every`, `Keep_calls`, `Keep_arity`)
   = source -> abstract `Driver.t` (`Driver.sections`; `Driver.listing`,
   made only on request, M4.9), every stage in order (Basis first, entry
   `main`, self tail call `Jump_to_entry`, `Heuristic` columns), each
@@ -962,7 +962,20 @@ each test's comment names its seed).
   `Call code (args @ captures)`. Off switch `Keep_calls` = field
   `combinators` of `Driver.options`; differential reruns it where code differs. Counting
   test `test/test_combinator_expansion.ml` (closures + combinator calls
-  of `f`, on + off). `Core_type.Ref`/`Array`/`Vector` carry the held leaves, `Function`
+  of `f`, on + off). `Arity_raising` (compiler/lib/core; driver runs it
+  on the checked core program after `Call_limits`, then `Core_check`
+  again): a func whose whole body is one `Fn` of code `g` (= `fun f a =
+  fn b => ...`, `val f = fn a => fn b => ...`) + a `Call f` whose
+  answer's one use is a `Call_value` callee -> both become one plain
+  `Call g'` (value args @ the Fn's captures w/ f's params := call's
+  args); `g'` = clone of `g` as direct code (same params + `captured`
+  records, body copied w/ new vars), made once per code, only when a
+  rewritten call names it, only if `Call_limits.fits_direct`; chains
+  (`f a b c`) raise through. `f` + `g` stay (value uses). Off switch
+  `Keep_arity` = field `arity`; differential reruns it (a refusal there
+  fails). Counting test `test/test_arity_raising.ml`. `Core_tree.uses`
+  = operands a block reads (+ whether a `Call_value` callee).
+  `Core_type.Ref`/`Array`/`Vector` carry the held leaves, `Function`
   its parameter + result leaves; `Layout` =
   one `Reference` word; step 1 does not look through them. Tests: no
   object op compiles, so a test names the type at `make ()` of `fun make

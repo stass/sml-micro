@@ -1,0 +1,23 @@
+item(id: :arity_raising_review_followups, title: "Arity raising: review findings left for later", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    From the review of the arity raising landing (Arity_raising, compiler/lib/core).
+    (1) A local `val f = fn a => fn b => ...` that Known_closures makes a known closure is
+    applied as `Call_with_environment` then `Call_value`; the pass raises only plain `Call`s,
+    so `f a b` there still builds the inner closure. Raising those calls too would need the
+    clone to take the closure's captures from the environment's `Fn`.
+    (2) The pass removes a call of any function whose body is one `Fn`. The core program has no
+    region operand yet; once a call can pass a region, a builder taking one must stay a call,
+    since no pass removes a call that passes a region.
+    (3) `Call_limits.fits_direct` repeats the direct-code branch of `check_function`'s word
+    count; derive both from one helper.
+    (4) No unit test places the one application of a removed closure inside a match rule, a
+    guard or a join, where the rewrite walks nested blocks with the closures removed outside.
+    (5) The generated programs of the differential never make a function whose body is one
+    `fn`, so only the three hand-written programs exercise the pass off and on; the generator
+    could make curried functions.
+    (6) Lines over 80 columns in arity_raising.ml and its test; `rewrite`'s `remove_or_keep`
+    with its `kept` thunk would read better as two named helpers, and `applied` beside
+    `applied_once` as `clone_call`.
+    """).
+}

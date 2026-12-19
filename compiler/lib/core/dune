@@ -4,7 +4,8 @@
 ; every leaf type and the shapes of objects (Layout), the leaf types a
 ; program names (Leaf_uses), the verdict on the limits of a call and on
 ; elements (Call_limits), the known captures and direct calls through known
-; closures (Known_closures), and match compilation (Match_compile), the pass
+; closures (Known_closures), the calls of a clone that full applications make
+; (Arity_raising), and match compilation (Match_compile), the pass
 ; that replaces each match by a decision.  Pure: no I/O.
 
 (library

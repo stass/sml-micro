@@ -1,0 +1,216 @@
+(* Tests of Arity_raising through lowering.  The counting test: in [f],
+   which applies curried functions fully, the calls through a function
+   value, with the pass on and under its off switch [Keep_arity]; in each
+   clone, the closures it builds and the calls through a value it makes,
+   a recursive one included; and each curried function with its [fn]
+   still there, still building its closure, for the uses as values that
+   [v] makes.  Each program is one Core_check accepts before and after the
+   pass. *)
+
+let parse_exn text =
+  match Parse.program ~path:"test.sml" text with
+  | Ok program -> program
+  | Error error -> Alcotest.fail (Parse.describe error)
+
+let checked_exn program =
+  match Core_check.check program with
+  | Ok _ -> program
+  | Error failure ->
+      Alcotest.fail (Core_check.invariant_name failure.invariant ^ ": " ^ failure.what)
+
+(* The core program of [text] after the Basis, entered at [main], then
+   raised under [switch]. *)
+let raised switch text =
+  let closed =
+    match Basis_fixture.closed (parse_exn text) with
+    | Ok closed -> closed
+    | Error error -> Alcotest.fail (Type_error.describe error)
+  in
+  let checked =
+    match Match_check.closed closed with
+    | Ok checked -> checked
+    | Error errors ->
+        Alcotest.fail (String.concat "\n" (List.map Match_check.describe errors))
+  in
+  let written =
+    match Write_back.program checked with
+    | Ok written -> written
+    | Error stopped -> Alcotest.fail (Eval.describe_stop stopped)
+  in
+  let names = Core_name.supply () in
+  match Mono.program names written [ { qualifiers = []; name = "main" } ] with
+  | Error error -> Alcotest.fail (Mono.describe_error error)
+  | Ok mono -> (
+      let expansion = Combinator_expansion.of_checked Expand checked in
+      match Lower.program expansion mono with
+      | Error error -> Alcotest.fail (Lower.describe_error error)
+      | Ok program ->
+          checked_exn
+            (Arity_raising.program switch names (Mono.layout mono) (checked_exn program)))
+
+(* Every computation of [block], those of its nested blocks included. *)
+let rec computations (block : Core_ir.block) =
+  List.concat_map
+    (fun (binding : Core_ir.binding) ->
+      binding.computation
+      ::
+      (match binding.computation with
+      | Match { rules; subjects = _ } ->
+          List.concat_map
+            (fun (r : Core_ir.rule) -> List.concat_map computations (Core_tree.rule_blocks r))
+            rules
+      | Decide { joins; tree } ->
+          List.concat_map (fun (j : Core_ir.join) -> computations j.join_body) joins
+          @ List.concat_map computations (Core_tree.guards tree)
+      | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
+      | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
+      | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
+      | Read_element _ | Write_element _ | Length _ ->
+          []))
+    block.bindings
+
+(* The closures [func] builds and its calls through a function value. *)
+let counts (func : Core_ir.func) =
+  List.fold_left
+    (fun (closures, value_calls) (computation : Core_ir.computation) ->
+      match computation with
+      | Fn _ -> (closures + 1, value_calls)
+      | Call_value _ -> (closures, value_calls + 1)
+      | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
+      | Call_with_environment _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _
+      | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
+      | Length _ | Match _ | Decide _ ->
+          (closures, value_calls))
+    (0, 0) (computations func.body)
+
+let function_named (program : Core_ir.program) name =
+  match
+    List.find_opt
+      (fun (func : Core_ir.func) -> Core_name.func_name func.name = name)
+      program.functions
+  with
+  | Some func -> func
+  | None -> Alcotest.fail ("no function " ^ name)
+
+(* [f] applies each curried function fully: one of two arguments, one of
+   three, a top-level [val] of nested [fn]s and a recursive one; [v] uses
+   [add] as a value, partially applied and kept. *)
+let program =
+  {|fun add (a : int) = fn (b : int) => a + b
+fun add3 (a : int) = fn (b : int) => fn (c : int) => a + b + c
+val pick = fn (a : int) => fn (b : int) => a * b
+fun sum (n : int) = fn (acc : int) => if n = 0 then acc else sum (n - 1) (acc + n)
+fun f (k : int) = add k 1 + add3 k 2 3 + pick k 4 + sum k 0
+fun v (k : int) = let val h = add k in h 1 + h 2 end
+fun main () = f 3 + v 4
+|}
+
+let curried = [ "add"; "add3"; "pick"; "sum" ]
+
+let counted () =
+  let on = raised Raise program and off = raised Keep_arity program in
+  Alcotest.(check (pair int int)) "f, raised" (0, 0) (counts (function_named on "f"));
+  Alcotest.(check (pair int int)) "f, kept" (0, 5) (counts (function_named off "f"));
+  Alcotest.(check (pair int int)) "v, raised" (0, 2) (counts (function_named on "v"));
+  (* The clones: of [add]'s, [add3]'s inner, [pick]'s and [sum]'s [fn];
+     [add3]'s outer [fn] is applied only on the way to its inner one. *)
+  let clones = List.filteri (fun i _ -> i >= List.length off.functions) on.functions in
+  Alcotest.(check int) "clones" 4 (List.length clones);
+  Alcotest.(check int) "functions before the clones" (List.length off.functions)
+    (List.length on.functions - List.length clones);
+  List.iter
+    (fun (clone : Core_ir.func) ->
+      Alcotest.(check (pair int int))
+        ("clone of " ^ Core_name.func_name clone.name)
+        (0, 0) (counts clone))
+    clones;
+  List.iter
+    (fun name ->
+      Alcotest.(check (pair int int)) (name ^ ", still a closure") (1, 0)
+        (counts (function_named on name)))
+    curried
+
+(* A clone over the limits of a call is not made: [wide]'s [fn] captures
+   a tuple of twelve words beside its own argument, which a closure holds
+   but a call cannot pass, so its full application stays two calls. *)
+let over_the_limits_kept () =
+  let text =
+    {|fun wide (t : int * int * int * int * int * int * int * int * int * int * int * int) =
+  fn (b : int) => #1 t + #12 t + b
+fun f (k : int) = wide (k, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12) 1
+fun main () = f 3
+|}
+  in
+  let on = raised Raise text and off = raised Keep_arity text in
+  Alcotest.(check (pair int int)) "f" (0, 1) (counts (function_named on "f"));
+  Alcotest.(check int) "no clone" (List.length off.functions) (List.length on.functions)
+
+let fn_of (computation : Core_ir.computation) =
+  match computation with
+  | Fn { code; captures } -> Some (code, captures)
+  | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
+  | Call_with_environment _ | Call_value _ | Construct _ | New_ref _ | Read_ref _
+  | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _
+  | Write_element _ | Length _ | Match _ | Decide _ ->
+      None
+
+(* The wrapper case: [f]'s [fn] captures nothing, and the pass leaves it
+   so.  Seeded to build in its place the wrapper [fn y => f' (x, y)], a
+   closure that captures [x], the program is refused, since the [fn]'s
+   code lists no capture.  The parameter is an [int] where the case is
+   about a [local bytes], which waits on locality marks in the source. *)
+let wrapper_seeded_refused () =
+  let program =
+    raised Raise
+      "fun f (x : int) = fn (y : int) => y + 1\n\
+       fun main () = f 1 2 + (let val g = f 3 in g 4 end)\n"
+  in
+  let f = function_named program "f" in
+  match (f.body.bindings, f.parameters) with
+  | [ binding ], [ x ] -> (
+      match fn_of binding.computation with
+      | None -> Alcotest.fail "f's body is not one fn"
+      | Some (code, captures) -> (
+          Alcotest.(check int) "captures of f's fn" 0 (List.length captures);
+          let wrapper = Core_ir.Fn { code; captures = [ Var x ] } in
+          let seeded =
+            { f with body = { f.body with bindings = [ { binding with computation = wrapper } ] } }
+          in
+          let functions =
+            List.map
+              (fun (func : Core_ir.func) ->
+                if Core_name.same_func func.name f.name then seeded else func)
+              program.functions
+          in
+          match Core_check.check { program with functions } with
+          | Ok _ -> Alcotest.fail "the seeded wrapper was accepted"
+          | Error _ -> ()))
+  | _ -> Alcotest.fail "f is not a function of one parameter whose body is one fn"
+
+(* A callee over the limits of a call, built in place in [f]'s [fn] since
+   that is its one caller: cloning the [fn] would give [g] a second caller,
+   and make it a call no verdict judged.  So the [fn] is not cloned. *)
+let callee_over_the_limits_kept () =
+  let text =
+    {|fun g (t : int * int * int * int * int * int * int * int * int * int * int * int * int) =
+  #1 t + #13 t
+fun f (a : int) = fn (b : int) => g (a, b, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13) + 1
+fun main () = f 1 2
+|}
+  in
+  let on = raised Raise text and off = raised Keep_arity text in
+  Alcotest.(check (pair int int)) "main" (0, 1) (counts (function_named on "main"));
+  Alcotest.(check int) "no clone" (List.length off.functions) (List.length on.functions)
+
+let () =
+  Alcotest.run "arity_raising"
+    [
+      ( "full applications",
+        [
+          Alcotest.test_case "counted" `Quick counted;
+          Alcotest.test_case "over the limits kept" `Quick over_the_limits_kept;
+          Alcotest.test_case "callee over the limits kept" `Quick
+            callee_over_the_limits_kept;
+          Alcotest.test_case "wrapper seeded refused" `Quick wrapper_seeded_refused;
+        ] );
+    ]

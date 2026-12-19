@@ -31,6 +31,12 @@ val max_argument_words : int
     words. *)
 val max_result_words : int
 
+(** [fits_direct layout func]: [func], entered as direct code by a plain
+    call that passes all its parameters, is within both limits.  A pass
+    that makes new direct code after the verdict makes it only where this
+    holds, so the verdict stays the only refusal of a call's limits. *)
+val fits_direct : Layout.t -> Core_ir.func -> bool
+
 type reason =
   | Too_many_argument_words of {
       name : string;  (** the function, as the program names it *)

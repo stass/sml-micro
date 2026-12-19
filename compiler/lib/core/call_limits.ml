@@ -145,6 +145,11 @@ let check_function layout role (func : Core_ir.func) =
   if result_words > max_result_words then
     raise (Refused { reason = Too_many_result_words { name; words = result_words }; span })
 
+let fits_direct layout (func : Core_ir.func) =
+  Layout.count layout (List.map Core_name.var_type func.parameters)
+  <= max_argument_words
+  && Layout.count layout func.results <= max_result_words
+
 let check layout checked =
   let continuations = One_continuation.derive checked in
   let own (func : Core_ir.func) =

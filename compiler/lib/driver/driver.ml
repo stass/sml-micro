@@ -4,9 +4,9 @@
    The stages, in order: the Basis and the source are typed as one closed
    program (Parse, Basis, Infer); its matches are checked (Match_check),
    the one way to the evaluator's write-back of the top-level values
-   (Write_back); monomorphization from the entry (Mono); lowering (Lower)
-   and match compilation (Match_compile), each output validated
-   (Core_check); SSA construction (Ssa_build), validated (Ssa_check); slot
+   (Write_back); monomorphization from the entry (Mono); lowering (Lower),
+   arity raising (Arity_raising) and match compilation (Match_compile),
+   each output validated (Core_check); SSA construction (Ssa_build), validated (Ssa_check); slot
    assignment (Slots), validated (Slots_check); emission (Emit); and the
    sections (Code_sections).  A self tail call is built as a jump to the
    function's entry and a match compiled by the column heuristic, the
@@ -134,9 +134,18 @@ type options = {
   search : Emit.switch_search;
   merging : Emit.merging;
   combinators : Combinator_expansion.switch;
+  arity : Arity_raising.switch;
 }
 
-let chosen = { search = Search_tree; merging = Merge_equal; combinators = Expand }
+let chosen =
+  { search = Search_tree; merging = Merge_equal; combinators = Expand; arity = Raise }
+
+(* The core program with each full application of a function that only
+   builds a closure made a call of the closure's code (Arity_raising),
+   after the verdict on the limits of a call, validated again. *)
+let raised options names layout checked =
+  validated_core
+    (Arity_raising.program options.arity names layout (Core_check.program checked))
 
 let emitted options layout shapes constants assigned =
   match Emit.program options.search options.merging layout shapes constants assigned with
@@ -190,7 +199,7 @@ let compiled options ~path text =
   let expansion = Combinator_expansion.of_checked options.combinators elaborated in
   let checked, shapes = lowered expansion mono in
   let constants = placed_constants layout shapes checked in
-  let decided = decided names checked in
+  let decided = decided names (raised options names layout checked) in
   let assigned = assigned layout (ssa decided) in
   let emitted = emitted options layout shapes constants assigned in
   {

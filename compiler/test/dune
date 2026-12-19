@@ -206,6 +206,11 @@
  (libraries syntax typing core eval lower basis_testing alcotest))
 
 (test
+ (name test_arity_raising)
+ (modules test_arity_raising)
+ (libraries syntax typing core eval lower basis_testing alcotest))
+
+(test
  (name test_lower)
  (modules test_lower)
  (libraries

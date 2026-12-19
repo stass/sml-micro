@@ -567,6 +567,8 @@ let unmerged_duplicate_bytes = ref 0
 (* The programs run again with the combinators kept as calls. *)
 let kept_runs = ref 0
 
+let unraised_runs = ref 0
+
 (* How a rerun reads a refusal of its build: as a failure, where the off
    switch compiles every program the compiler's choices compile, or as
    no verdict, where a call the off switch keeps can meet the limits of
@@ -606,8 +608,9 @@ let check runner ~basis ty text =
   | Answer answer, Ok compiled ->
       let verdict = compare_answers (layouts_of ty) ty answer (run_vm runner compiled) in
       (* The off switches: the same program with every switch a chain,
-         with every function emitted, and with every combinator of
-         Option and Result called and every [fn] given to one built. *)
+         with every function emitted, with every combinator of Option and
+         Result called and every [fn] given to one built, and with every
+         full application of a function that builds a closure two calls. *)
       ignore
         (again runner ty answer compiled
            { Driver.chosen with search = Compare_chain }
@@ -629,6 +632,11 @@ let check runner ~basis ty text =
            { Driver.chosen with combinators = Keep_calls }
            ~refusal:Refusal_no_verdict ~text ~what:"with the combinators kept as calls"
            ~runs:kept_runs);
+      ignore
+        (again runner ty answer compiled
+           { Driver.chosen with arity = Keep_arity }
+           ~refusal:Refusal_fails ~text ~what:"with the arity of every function kept"
+           ~runs:unraised_runs);
       verdict
 
 (* The run *)
@@ -1489,6 +1497,33 @@ fun main () =
     r := (fn x => x * 100 + k);
     List.foldl (fn (f, acc) => acc * 10 + f 4) 0 fs + (!r) 2
   end|} );
+    (* Functions that only build a closure: a full application calls a
+       clone of the closure's code, a partial one or a use as a value
+       builds the closure; "applied fully at depth" recurses 5000 times
+       through one, in tail position. *)
+    ( "curried fns applied fully, partially and as values",
+      tuple 8 int,
+      {|fun sub (a : int) = fn (b : int) => a - b
+fun digits (a : int) = fn (b : int) => fn (c : int) => a * 100 + b * 10 + c
+val scale = fn (k : int) => fn (x : int) => k * x - 1
+fun app (f : int -> int) = f 2
+fun main () =
+  let val s = sub 10 val p = digits 1 2 in
+    (sub 10 3, digits 4 5 6, scale 3 7, app (sub 1), s 4 + s 5, p 7,
+     app (digits 8 9), app (scale 5))
+  end|} );
+    ( "a curried fn applied fully at depth",
+      int,
+      {|fun sum (n : int) = fn (acc : int) => if n = 0 then acc else sum (n - 1) (acc + n)
+fun main () = sum 5000 0|} );
+    ( "a nested curried fn over captures, a real and a known closure",
+      tuple 3 int,
+      {|fun main () =
+  let val k = 7
+      val f = fn (x : int) => x * 2 + k
+      fun mix (a : int) = fn (d : real) => fn (b : int) => a - b + k + Real.trunc d
+      fun twice (a : int) = fn (b : int) => f (f (a - b))
+  in (mix 1 2.5 30, let val m = mix 2 in m 1.5 4 + m 0.5 5 end, twice 1 2 + twice 9 4) end|} );
     (* A closure of no captures reads no slot: its creation's B, kept at
        zero, is no read.  Here slot 0 of the outer fn's frame holds that
        fn's own closure, dead and so outside the root map when the
@@ -2259,6 +2294,7 @@ let () =
       Printf.printf "%d duplicate function bytes with merging off, 0 with it on\n"
         !unmerged_duplicate_bytes;
       Printf.printf "%d run again with the combinators kept as calls\n" !kept_runs;
+      Printf.printf "%d run again with the arity of every function kept\n" !unraised_runs;
       if share > max_no_verdict_share then (
         prerr_endline "differential: too many programs without a verdict";
         exit 1)

@@ -34,15 +34,18 @@ type t
     ([Merge_equal], or its off switch [Emit_every]), and [combinators]
     whether the functions of [Option] and [Result] are expanded where
     called ([Expand], see Combinator_expansion, or its off switch
-    [Keep_calls]). *)
+    [Keep_calls]), and [arity] whether a full application of a function
+    that only builds a closure calls a clone of the closure's code
+    ([Raise], see Arity_raising, or its off switch [Keep_arity]). *)
 type options = {
   search : Emit.switch_search;
   merging : Emit.merging;
   combinators : Combinator_expansion.switch;
+  arity : Arity_raising.switch;
 }
 
-(** The compiler's choice of each option: [Search_tree], [Merge_equal]
-    and [Expand]. *)
+(** The compiler's choice of each option: [Search_tree], [Merge_equal],
+    [Expand] and [Raise]. *)
 val chosen : options
 
 (** [program options ~path text] is the program [text] spells, compiled
