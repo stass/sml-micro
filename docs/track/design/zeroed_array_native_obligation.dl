@@ -1,0 +1,17 @@
+item(id: :zeroed_array_native_obligation, title: "Design 5's native obligation does not admit the array of zeros that a builder's body fills", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    Design 5 (Interfaces, Native functions) requires of every native function, part (3), that
+    each value it returns is a value of the type declared for its position. The new array whose
+    every element is zero or null (design 8, Core IR) is a native function that returns an
+    `'a array` whose elements are not yet values of `'a`: a null stands where a ref or a boxed
+    value will be. Design 6 (Vectors, Filling) makes this safe, because only the builder holds
+    the array and it writes every element before reading any and before the array leaves it,
+    and design 8 (A primitive compiled as Basis code) limits the operation to the bodies of the
+    builder primitives. Design 5 states neither, so its obligation reads as broken by this one
+    operation. Fix: one sentence in design 5's Native functions that names the exception and
+    the invariant of design 6 that covers it, and names the test of each builder that reads no
+    element before writing it (a collection at every reservation while a builder fills an array
+    of references, design 18).
+    """).
+}
