@@ -9,7 +9,8 @@
     names what it does not compile ([not_compiled]): slot assignment
     refuses it with a diagnostic. *)
 
-(** What a step's B field gives it, by its opcode's B role. *)
+(** What a step's B field gives it, by its opcode's B role, or the slot a
+    field store reads its word from. *)
 type second =
   | Value of { var : Core_name.var; word : int }
       (** B reads a slot: [var]'s words from word [word], as many as the
@@ -30,6 +31,15 @@ type step = { opcode : Isa.opcode; word : int; second : second }
 (** The first [words] words of [operand], put at the result's place. *)
 type part = { operand : Core_ir.operand; words : int }
 
+(** How a field instruction moves one word of a ref's cell: [Load] (LDF)
+    writes it to the result's place at [word]; [Store] (STF) writes the
+    word [from] gives into the cell. *)
+type access = Load of { word : int } | Store of { from : second }
+
+(** One word of the cell of [ref], at payload word [index], under the
+    shape of [cell] (a ref type); B of the instruction is [ref]'s slot. *)
+type field = { cell : Layout.subject; ref : Core_name.var; index : int; access : access }
+
 (** A leaf computation in the two-address form of design 9: its [parts]
     are put at the result's place one after another from its first word,
     each copied from its operand's slots or loaded when it is a constant;
@@ -49,12 +59,20 @@ type part = { operand : Core_ir.operand; words : int }
     is that same word, so the reference replaces the payload's first word;
     ALLOC names the shape of [creates].  Room for the object, its payload
     and header words, is reserved before the parts are placed (a collection
-    point).  Every other computation creates nothing. *)
+    point).  Every other computation creates nothing.
+
+    A new ref creates its cell the same way, its parts the leaves it
+    holds.  A read of a leaf of a ref is a field load ([fields]) for each
+    of the leaf's words, at the result's place; a write is a field store
+    for each, from the value's own slots or from the scratch words its
+    constant is loaded into, and defines nothing.  Fields run after the
+    steps, in order. *)
 type t = {
   parts : part list;
   scratch : Core_ir.constant list;
   steps : step list;
   creates : Layout.subject option;
+  fields : field list;
 }
 
 (** What selection does not compile: a constant of a boxed datatype other
@@ -95,8 +113,8 @@ val reserved : t -> int option
 (** The scratch words [t] loads: the words of its [scratch] constants. *)
 val scratch_words : Layout.t -> t -> int
 
-(** The values [t]'s steps read from their own slots once its parts are
-    placed, so no load may write over them. *)
+(** The values [t]'s steps and fields read from their own slots once its
+    parts are placed, so no load may write over them. *)
 val step_values : t -> Core_name.var list
 
 (** How a switch compares its subject with its cases. *)

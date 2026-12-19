@@ -608,18 +608,16 @@ let ref_cell_too_large () =
   refused (ty 129);
   refused (ty 129 ^ " array")
 
-(* Lowering refuses each operation on an object and each top-level value
-   holding one, which the core program cannot express yet. *)
+(* Lowering refuses each operation on an array or a vector, a [ref]
+   pattern, and each top-level value holding an object, which the core
+   program cannot express yet. *)
 let object_operations () =
   let operation =
-    "an operation on a ref, an array or a vector, or the constructor ref, \
-     is not compiled yet"
+    "an operation on an array or a vector, or a ref pattern, is not \
+     compiled yet"
   in
   check_refusal ~basis:true ~call:"f 3" "fun f (n : int) = Array.array (n, 0)\n"
     ~line:1 ~column:19 operation;
-  (* [ref] is a constructor, applied or matched. *)
-  check_refusal ~call:"f 3" "fun f (n : int) = ref n\n" ~line:1 ~column:19
-    operation;
   check_refusal ~call:"f (make ())" (make ^ "fun f (ref (n : int)) = n\n")
     ~line:2 ~column:8 operation;
   check_refusal ~basis:true ~call:"f ()"
@@ -990,7 +988,7 @@ let rec bindings (block : Core_ir.block) =
                (fun (join : Core_ir.join) -> bindings join.join_body)
                joins
       | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
-      | Construct _ ->
+      | Construct _ | New_ref _ | Read_ref _ | Write_ref _ ->
           [ binding ])
     block.bindings
 
@@ -998,25 +996,52 @@ let computations block =
   List.map (fun (binding : Core_ir.binding) -> binding.computation)
     (bindings block)
 
+(* [ref] of two leaves is one new ref, [:=] one write of each leaf in
+   order and [!] one read of each, after the operands ran; nothing else
+   is computed but the addition. *)
+let ref_operations () =
+  let program =
+    lowered_exn ~basis:true ~call:"f 3"
+      "fun f (x : int) =\n\
+      \  let val r = ref (x, 2.5) in r := (x + 1, 3.5); #1 (!r) end\n"
+  in
+  let kinds =
+    List.filter_map
+      (fun (computation : Core_ir.computation) ->
+        match computation with
+        | New_ref contents -> Some (Printf.sprintf "new %d" (List.length contents))
+        | Read_ref { leaf; _ } -> Some (Printf.sprintf "read %d" leaf)
+        | Write_ref { leaf; _ } -> Some (Printf.sprintf "write %d" leaf)
+        | Operation _ -> Some "operation"
+        | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | Match _
+        | Decide _ ->
+            None)
+      (computations (core_function program "f").body)
+  in
+  Alcotest.(check (list string))
+    "computations"
+    [ "new 2"; "operation"; "write 0"; "write 1"; "read 0"; "read 1" ]
+    kinds
+
 let count predicate block =
   List.length (List.filter predicate (computations block))
 
 let is_call : Core_ir.computation -> bool = function
   | Call _ -> true
-  | Operation _ | Integer_operation _ | Convert _ | Fault _ | Construct _
+  | Operation _ | Integer_operation _ | Convert _ | Fault _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _
   | Match _ | Decide _ ->
       false
 
 let is_convert : Core_ir.computation -> bool = function
   | Convert _ -> true
-  | Operation _ | Integer_operation _ | Fault _ | Call _ | Construct _
+  | Operation _ | Integer_operation _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _
   | Match _ | Decide _ ->
       false
 
 let is_fault (wanted : Core_ir.fault) : Core_ir.computation -> bool =
   function
   | Fault fault -> fault = wanted
-  | Operation _ | Integer_operation _ | Convert _ | Call _ | Construct _
+  | Operation _ | Integer_operation _ | Convert _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _
   | Match _ | Decide _ ->
       false
 
@@ -1120,7 +1145,7 @@ let is_some (computation : Core_ir.computation) =
   match computation with
   | Construct { constructor; _ } -> constructor.index = Constructor.some.index
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Match _
-  | Decide _ ->
+  | Decide _ | New_ref _ | Read_ref _ | Write_ref _ ->
       false
 
 (* Whether the lowered option conversion [func] of [x] gives [SOME]: its
@@ -1137,7 +1162,7 @@ let gives_some (func : Core_ir.func) x =
     match binding.computation with
     | Operation { operation; right; _ } ->
         holds operation (Exact.compare x (bound right))
-    | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _
+    | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _
     | Match _ | Decide _ ->
         Alcotest.fail "a test of another shape"
   in
@@ -1166,7 +1191,7 @@ let gives_some (func : Core_ir.func) x =
           then shape ();
           List.for_all test tests
       | ( ( Construct _ | Match _ | Operation _ | Integer_operation _
-          | Convert _ | Fault _ | Call _ | Decide _ ),
+          | Convert _ | Fault _ | Call _ | Decide _ | New_ref _ | Read_ref _ | Write_ref _ ),
           _ ) ->
           shape ())
 
@@ -1216,7 +1241,7 @@ let constructions (program : Core_ir.program) =
       0 block.bindings
   and in_binding (binding : Core_ir.binding) =
     match binding.computation with
-    | Construct _ -> 1
+    | Construct _ | New_ref _ -> 1
     | Match { rules; _ } ->
         List.fold_left
           (fun sum (rule : Core_ir.rule) -> sum + in_block rule.body)
@@ -1225,7 +1250,9 @@ let constructions (program : Core_ir.program) =
         List.fold_left
           (fun sum (join : Core_ir.join) -> sum + in_block join.join_body)
           0 joins
-    | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ -> 0
+    | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Read_ref _
+    | Write_ref _ ->
+        0
   in
   List.fold_left
     (fun sum (func : Core_ir.func) -> sum + in_block func.body)
@@ -1431,6 +1458,7 @@ let () =
           Alcotest.test_case "wide elements" `Quick wide_elements;
           Alcotest.test_case "ref cell too large" `Quick ref_cell_too_large;
           Alcotest.test_case "object operations" `Quick object_operations;
+          Alcotest.test_case "ref operations" `Quick ref_operations;
         ] );
       ( "counting",
         [

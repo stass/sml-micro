@@ -57,3 +57,9 @@ val operand_and_result_types :
   Core_ir.datatype_declaration list ->
   Core_ir.computation ->
   (Core_type.leaf list * Core_type.leaf, string) result option
+
+(** [held_leaf ref leaf]: the type of the leaf at [leaf] of what a ref of
+    type [ref] holds, or what is wrong where [ref] is not a ref holding
+    that leaf.  The one statement of a ref operation's types, which this
+    checker and Ssa_check both judge by. *)
+val held_leaf : Core_type.leaf -> int -> (Core_type.leaf, string) result

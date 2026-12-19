@@ -221,7 +221,9 @@ let scalar_operands (computation : Core_ir.computation) =
   | Operation { left; right; _ } | Integer_operation { left; right; _ } ->
       [ left; right ]
   | Convert { operand; _ } -> [ operand ]
-  | Fault _ | Call _ | Construct _ | Match _ | Decide _ -> []
+  | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | Match _
+  | Decide _ ->
+      []
 
 (* An operation, an integer operation or a conversion, judged by the one
    statement of its types the core IR's checker judges it by. *)
@@ -235,6 +237,13 @@ let check_scalar cx scope span (instruction : Ssa_ir.instruction) =
       check_gives span ~defined:instruction.defined [ gives ]
   | Some (Error what) -> fail Operation_type span what
   | None -> fail Leaf_computation span "not a scalar computation"
+
+(* The type of the leaf at [leaf] of what the ref [ref] holds, judged by
+   the core IR checker's one statement of it. *)
+let held cx scope span ref leaf =
+  match Core_check.held_leaf (operand_type cx scope span ref) leaf with
+  | Ok held -> held
+  | Error what -> fail Operand_type span what
 
 let check_instruction cx scope (instruction : Ssa_ir.instruction) =
   let span = instruction.span in
@@ -256,6 +265,14 @@ let check_instruction cx scope (instruction : Ssa_ir.instruction) =
         payload;
       check_gives span ~defined:instruction.defined
         [ Datatype constructor.datatype ]
+  | New_ref contents ->
+      check_gives span ~defined:instruction.defined
+        [ Ref (List.map (operand_type cx scope span) contents) ]
+  | Read_ref { ref; leaf } ->
+      check_gives span ~defined:instruction.defined [ held cx scope span ref leaf ]
+  | Write_ref { ref; leaf; value } ->
+      leaves cx scope span ~what:"the written value" [ held cx scope span ref leaf ] [ value ];
+      check_gives span ~defined:instruction.defined []
   | Match _ | Decide _ | Fault _ ->
       fail Leaf_computation span
         "a match, a decision or a fault is not an instruction");

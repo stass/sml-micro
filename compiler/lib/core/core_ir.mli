@@ -15,8 +15,8 @@
     else may assume them of a program Core_check has not accepted.
 
     This is the IR of first-order code.  Function values with their
-    captures, object types, regions and marks join it with the
-    features that bring them.  Match compilation (Match_compile) replaces
+    captures, the operations on arrays and vectors, regions and marks
+    join it with the features that bring them.  Match compilation (Match_compile) replaces
     each match by a decision, so a program after it holds none. *)
 
 (** The constructor at [index] (from 0, in declaration order) of a
@@ -123,6 +123,16 @@ type computation =
   | Construct of { constructor : constructor; payload : operand list }
       (** the constructor applied to its payload leaves; it defines one
           leaf of the datatype instance *)
+  | New_ref of operand list
+      (** a new ref holding these leaves; it defines one leaf, of type
+          [Ref] of their types *)
+  | Read_ref of { ref : operand; leaf : int }
+      (** the leaf at [leaf] (from 0) of what the ref holds; it defines
+          that one leaf *)
+  | Write_ref of { ref : operand; leaf : int; value : operand }
+      (** stores [value] as the leaf at [leaf] of what the ref holds; it
+          defines no leaf.  Assigning a ref of several leaves is one write
+          of each, in leaf order. *)
   | Match of { subjects : operand list; rules : rule list }
       (** the first rule whose patterns match the subjects runs; it
           defines the leaves of that rule's block result.  There is at

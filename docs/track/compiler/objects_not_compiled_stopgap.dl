@@ -16,7 +16,13 @@ item(id: :objects_not_compiled_stopgap, title: "Refs, arrays and vectors reach t
     M5.3c5 adds vector constants, a constant subject of a match whose patterns are all
     wildcards would name a vector type nothing visits, so Leaf_uses must then visit
     constants (review of M5.3c1, M2).
-    Done when M5.3c4 lowers the operations (Object_operation goes, Objects_not_compiled is
-    deleted) and M5.3c5 writes vector constants back (Object_constant goes).
+    M5.3c4a compiles refs: ref, ! and := lower to New_ref, Read_ref and Write_ref, so
+    Object_operation now covers only the array and vector primitives and a ref pattern
+    (fun f (ref x) = x, still refused; no milestone compiles it: tracker
+    ref_pattern_not_compiled), and Objects_not_compiled only array and vector types, alone
+    or held by a ref.
+    Done when M5.3c4b lowers the array and vector operations (Object_operation refuses only
+    the ref pattern, Objects_not_compiled is deleted) and M5.3c5 writes vector constants
+    back (Object_constant goes).
     """).
 }

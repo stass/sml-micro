@@ -46,8 +46,8 @@ let describe_error error =
          are not compiled yet"
         max_constant_nodes
   | Object_operation ->
-      "an operation on a ref, an array or a vector, or the constructor ref, \
-       is not compiled yet"
+      "an operation on an array or a vector, or a ref pattern, is not \
+       compiled yet"
   | Object_constant ->
       "a top-level value holding a ref, an array or a vector is not compiled \
        yet"
@@ -333,7 +333,8 @@ let is_bool (con : Constructor.t) =
 let constructor_at cx span ty (con : Constructor.t) : Core_ir.constructor =
   match leaves cx span ty with
   | [ Datatype datatype ] -> { datatype; index = con.index }
-  (* [ref], applied or matched, is the one constructor of an object. *)
+  (* [ref] is the one constructor of an object: applied, it is a new ref
+     (lowered before this is asked); matched, it is not compiled yet. *)
   | [ Ref _ ] -> refuse Object_operation span
   | [] | [ (Integer _ | Float _ | Bool | Char | Array _ | Vector _) ]
   | _ :: _ :: _ ->
@@ -777,11 +778,15 @@ and lower_apply ~name cx builder (exp : Typed_tree.exp) =
   let result = leaves cx exp.span exp.ty in
   match (head.desc, applied) with
   | Var var, _ -> lower_call ~name cx builder exp head var applied
-  | Con con, [ (_, arg) ] ->
+  | Con con, [ (_, arg) ] -> (
       let payload = lower_exp cx builder arg in
-      define cx builder name exp.span result
-        (Construct
-           { constructor = constructor_at cx exp.span exp.ty con; payload })
+      match result with
+      | [ Ref _ ] -> define cx builder name exp.span result (New_ref payload)
+      | [] | [ (Integer _ | Float _ | Bool | Char | Datatype _ | Array _ | Vector _) ]
+      | _ :: _ :: _ ->
+          define cx builder name exp.span result
+            (Construct
+               { constructor = constructor_at cx exp.span exp.ty con; payload }))
   | Operation primitive, [ (_, arg) ] ->
       lower_primitive ~name cx builder exp result primitive arg
   | (Con _ | Operation _), _ ->
@@ -852,6 +857,18 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
   | Convert_option { from; into }, [ x ] ->
       lower_convert_option ~name cx builder exp result ~from ~into x
   | Fault fault, _ -> compute builder (Fault fault)
+  | Deref, ref :: [] ->
+      List.concat
+        (List.mapi
+           (fun leaf held ->
+             define cx builder name exp.span [ held ] (Read_ref { ref; leaf }))
+           result)
+  | Assign, ref :: values ->
+      List.iteri
+        (fun leaf value ->
+          ignore (define cx builder name exp.span [] (Write_ref { ref; leaf; value })))
+        values;
+      []
   | Object_operation, _ -> refuse Object_operation exp.span
   | Float_sign { format; operation; mask }, [ x ] ->
       let bits = Primitive.bits_type format in
@@ -873,7 +890,7 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
       compute builder (reinterpret ~from:(Integer bits) ~into:(Float format) masked)
   | ( ( Operation _ | Unit_equality _ | Constructor_equality _
       | Integer_operation _ | Negate _ | Absolute _ | Complement _ | Convert _
-      | Convert_option _ | Float_sign _ ),
+      | Convert_option _ | Float_sign _ | Deref | Assign ),
       _ ) ->
       Internal_error.at exp.span "a primitive's operand of another shape"
 

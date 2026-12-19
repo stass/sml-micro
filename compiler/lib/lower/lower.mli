@@ -33,13 +33,11 @@ type reason =
           [max_constant_nodes] (tracker
           [lowering_value_constants_stopgap]) *)
   | Object_operation
-      (** an application of a primitive on a ref, an array or a vector,
-          or the constructor [ref] applied or matched, which the core
-          program does not express yet (plan M5.3c4) *)
+      (** an application of a primitive on an array or a vector, or a
+          [ref] pattern, which the core program does not express yet *)
   | Object_constant
       (** a use of a top-level value that holds a ref, an array or a
-          vector, which the core program has no constant for yet (plan
-          M5.3c5) *)
+          vector, which the core program has no constant for yet *)
 
 (** A refusal at the construct [span] covers, the use.  What Mono
     refuses, a function value among them, never reaches lowering: a call that answers a function value,

@@ -1,0 +1,18 @@
+item(id: :ref_pattern_not_compiled, title: "A ref pattern is refused as not compiled yet", severity: :medium) {
+  tag(name: :stopgap).
+  body(text: """
+    M5.3c4a compiles ref, ! and := (core New_ref, Read_ref, Write_ref), but a pattern that
+    matches the constructor ref, such as fun f (ref x) = x or case r of ref (a, b) => a + b,
+    is still refused by Lower with Object_operation ("not compiled yet"): constructor_at in
+    compiler/lib/lower/lower.ml refuses a constructor whose leaf is a ref. No plan item
+    compiles it, and M5.3c4b (arrays and vectors) does not touch it.
+    The constructor ref always matches; the pattern reads every leaf the ref holds at the time of the match,
+    so lowering can bind it as one Read_ref per leaf of the held value, then match the
+    leaves against the inner pattern, as a tuple pattern over !r would. Design 8 "Core IR"
+    already gives the computations; the lowering of patterns and match compilation need a
+    case for it, and the evaluator a differential test (a ref pattern in a fun argument,
+    in a case rule, nested in a tuple pattern).
+    Done when a ref pattern compiles and agrees with the evaluator, and Object_operation's
+    remaining refusal goes.
+    """).
+}

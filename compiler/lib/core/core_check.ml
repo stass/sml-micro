@@ -354,7 +354,24 @@ let scalar_signature ~nullary (computation : Core_ir.computation) =
                 | Nearest_float -> " to the nearest float"
                 | Rounded rounding ->
                     " by " ^ Float_rounding.name rounding)))
-  | Fault _ | Call _ | Construct _ | Match _ | Decide _ -> None
+  | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | Match _
+  | Decide _ ->
+      None
+
+let held_leaf (ref : Core_type.leaf) leaf =
+  match ref with
+  | Ref held -> (
+      match if leaf < 0 then None else List.nth_opt held leaf with
+      | Some held -> Ok held
+      | None ->
+          Error
+            (Printf.sprintf "the ref holds no leaf %d: it holds %d" leaf
+               (List.length held)))
+  | (Integer _ | Float _ | Bool | Char | Datatype _ | Array _ | Vector _) as
+    other ->
+      Error
+        (Printf.sprintf "a ref's operation is applied to a %s"
+           (Core_type.text other))
 
 let operand_and_result_types datatypes computation =
   let nullary datatype =
@@ -404,6 +421,16 @@ and check_computation cx scope span ~result_types
       let payload_types = constructor_payload cx span constructor in
       check_operands cx scope span ~what:"the payload" payload_types payload;
       check_gives span ~result_types [ Datatype constructor.datatype ]
+  | New_ref contents ->
+      check_gives span ~result_types
+        [ Ref (List.map (operand_type cx scope span) contents) ]
+  | Read_ref { ref; leaf } ->
+      check_gives span ~result_types [ held_operand_leaf cx scope span ref leaf ]
+  | Write_ref { ref; leaf; value } ->
+      check_operands cx scope span ~what:"the written value"
+        [ held_operand_leaf cx scope span ref leaf ]
+        [ value ];
+      check_gives span ~result_types []
   | Match { subjects = _; rules = [] } ->
       fail Exact_leaves span "the match has no rule to give its leaves"
   | Match { subjects; rules } ->
@@ -412,6 +439,13 @@ and check_computation cx scope span ~result_types
   | Decide { joins; tree } ->
       List.iter (check_join cx scope span ~result_types) joins;
       check_tree cx scope span ~joins tree
+
+(* The type of the leaf at [leaf] of what the ref [ref] holds, once [ref]
+   is a ref holding that leaf. *)
+and held_operand_leaf cx scope span ref leaf =
+  match held_leaf (operand_type cx scope span ref) leaf with
+  | Ok held -> held
+  | Error what -> fail Operand_type span what
 
 (* An operation, an integer operation or a conversion, judged by the one
    statement of its types, [scalar_signature]. *)

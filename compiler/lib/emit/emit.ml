@@ -245,6 +245,37 @@ let moves cx ~at = List.iter (write_move cx ~at)
 
 let shape_id cx subject = Layout.shape_id cx.shapes subject
 
+(* The slot (or, for [Immediate], the number) a step's B or a field
+   store's word reads.  [result ()] gives the result's first slot; it is
+   a function because a ref's write has no result, and only a
+   [Result_word] asks for it. *)
+let second_slot cx ~result ~(scratch : Slots_ir.scratch option) (second : Select.second) =
+  match (second, scratch) with
+  | Value { var; word }, _ -> first cx var + word
+  | Scratch offset, Some scratch -> scratch.first + offset
+  | Scratch _, None ->
+      Internal_error.unlocated "emission met a step reading scratch words it has none of"
+  | Result_word word, _ -> result () + word
+  | Immediate number, _ -> number
+
+(* One field instruction of a selection (Select.field): LDF into the
+   result's place, or STF from the word its access names, B the ref's
+   slot, under the cell's shape at the payload word [index]. *)
+let write_field cx ~at ~result ~scratch (field : Select.field) =
+  let opcode, a =
+    match field.access with
+    | Load { word } -> (Isa_types.Opcode_ldf, result () + word)
+    | Store { from } -> (Isa_types.Opcode_stf, second_slot cx ~result ~scratch from)
+  in
+  let id = shape_id cx field.cell in
+  add cx ~at
+    (made opcode (function
+      | Slot_a -> a
+      | Slot_b -> first cx field.ref
+      | Shape -> id
+      | Word_index -> field.index
+      | (Immediate | Constant | Delta | Function) as operand -> operand_not_given operand))
+
 (* One step of a selection (Select.step), A at the result's word; an [LI]
    step's number is its trailing constant, and an [ALLOC] step's shape the
    one of the object its selection [creates]. *)
@@ -255,17 +286,8 @@ let write_step cx ~at ~result ~(scratch : Slots_ir.scratch option) ~creates
     | Some subject -> shape_id cx subject
     | None -> Internal_error.at at "emission met a step naming the shape of no object"
   in
-  let a = result + step.word in
-  let b =
-    match (step.second, scratch) with
-    | Value { var; word }, _ -> first cx var + word
-    | Scratch offset, Some scratch -> scratch.first + offset
-    | Scratch _, None ->
-        Internal_error.unlocated
-          "emission met a step reading scratch words it has none of"
-    | Result_word word, _ -> result + word
-    | Immediate number, _ -> number
-  in
+  let a = result () + step.word in
+  let b = second_slot cx ~result ~scratch step.second in
   add cx ~at
     (made step.opcode (function
       | Slot_a -> a
@@ -294,10 +316,11 @@ let compute cx (instruction : Ssa_ir.instruction)
     reservation;
   moves cx ~at placements;
   match Select.computation cx.layout instruction.computation with
-  | Selected { steps = []; _ } -> ()
-  | Selected { steps; creates; _ } ->
-      let result = result_slot cx instruction in
-      List.iter (write_step cx ~at ~result ~scratch ~creates) steps
+  | Selected { steps; creates; fields; _ } ->
+      (* A write of a ref defines no leaf, and reads no result's place. *)
+      let result () = result_slot cx instruction in
+      List.iter (write_step cx ~at ~result ~scratch ~creates) steps;
+      List.iter (write_field cx ~at ~result ~scratch) fields
   | By_convention | Not_compiled _ ->
       Internal_error.at instruction.span
         "emission met a computation slot assignment places no steps for"
@@ -322,8 +345,8 @@ let call cx (instruction : Ssa_ir.instruction) ~record placements =
           | (Slot_b | Immediate | Constant | Delta | Shape | Word_index) as
             operand ->
               operand_not_given operand))
-  | Operation _ | Integer_operation _ | Convert _ | Fault _ | Construct _
-  | Match _ | Decide _ ->
+  | Operation _ | Integer_operation _ | Convert _ | Fault _ | Construct _ | New_ref _
+  | Read_ref _ | Write_ref _ | Match _ | Decide _ ->
       Internal_error.at instruction.span "emission met a call slot of no call"
 
 let write_instruction cx (instruction : Ssa_ir.instruction)

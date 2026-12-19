@@ -635,6 +635,19 @@ M0 in progress (repo + skeletons). Today:
   `Result_word 0`), `t.creates` = its shape's `Layout.subject` (emission
   maps it to an ID via `Layout.shapes`, passed to `Emit.program`); a
   nullary one after null = image singleton = `Boxed_constant`.
+  Refs (core `New_ref` / `Read_ref` / `Write_ref`, one leaf each, lowered
+  from `ref` / `!` / `:=` in `Lower`): `New_ref` = a boxed
+  construction of the cell's shape (`ref ()` = ALLOC of B = 0);
+  `t.fields` = `Select.field` list, one per word, run after the steps:
+  `Load {word}` = LDF into the result's word, `Store {from}` = STF from
+  the value's slot or its constant's scratch word; B = the ref's slot.
+  `Write_ref` = the one computation defining no leaf: `Slots.compute` +
+  `Slots_check.compute_placement` place only its scratch (`placed` = 0).
+  A field result must avoid the ref's slot (`place_results` avoids
+  operands; `Operand_overlap`). Trap: `:=` is a Basis function, so a
+  test program using it is typed w/ the Basis (`Ssa_pipeline.typed
+  ~basis:true`, `test_slots` `forbidden_fields`). The `ref` pattern is
+  still refused (`Object_operation`).
   `Select.switch` (subject's type + representation only) =
   `Compare` (one scratch run: scalar, enum word, flat tag word), `Branch`
   (bool, nullable, boxed w/ null + one other), `Static` (one

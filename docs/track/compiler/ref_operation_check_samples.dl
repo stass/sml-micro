@@ -1,0 +1,17 @@
+item(id: :ref_operation_check_samples, title: "The core checks of a ref's operations have no refused sample, and a whole := rests on Lower alone", severity: :low) {
+  body(text: """
+    Review of M5.3c4a (LOW findings).
+    Core_check and Ssa_check type New_ref, Read_ref and Write_ref (held_leaf in
+    compiler/lib/core/core_check.ml), but no test feeds them a refused sample: an operand
+    that is not a ref, a leaf index out of range (negative included), a written value of the
+    wrong type. Each rule wants one sample derived from an accepted program, refused with
+    that rule's reason.
+    A := is one Write_ref per leaf, so a core program that writes only some leaves of a ref,
+    or writes them out of order, passes both checks; that an assignment writes every leaf in
+    order holds only because Lower walks the leaves of the assigned value's type. Either the
+    Core_ir documentation states that this rests on Lower, or a check derives it.
+    Readability left from the same review: Select.step_values now also returns the ref and
+    the stored value of each field access, so its name no longer says what it gives (a name
+    such as read_values, with its callers in Slots and Slots_check).
+    """).
+}

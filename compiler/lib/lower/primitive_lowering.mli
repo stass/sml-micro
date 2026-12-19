@@ -55,8 +55,10 @@ type form =
           [andb]) with [mask] at the unsigned integer of [format]'s width,
           then [fromBits], so every other bit of the pattern, a NaN's
           payload included, is kept *)
+  | Deref  (** [!]: one read of each leaf the ref holds *)
+  | Assign  (** [:=]: one write of each leaf the ref holds *)
   | Object_operation
-      (** an operation on a ref, an array or a vector, which Lower
-          refuses as not compiled yet (plan M5.3c4) *)
+      (** an operation on an array or a vector, which Lower refuses as
+          not compiled yet *)
 
 val form : Primitive.t -> form

@@ -732,7 +732,40 @@ fun main () =
    it should not have still returns a value to compare. *)
 let written_programs : (string * Program_gen.ty * string) list =
   let tuple n ty = Program_gen.Tuple (List.init n (fun _ -> ty)) in
-  [ ( "real arithmetic",
+  (* Refs, observed through the scalars the program computes from them:
+     a counter written and read in a loop; a ref of two leaves, one a
+     [real], assigned whole; a ref of a list, of a boxed datatype; a ref of
+     a ref; a ref of [unit], whose read and write move nothing; and an
+     assignment of constants, loaded into scratch words first. *)
+  [ ( "a counter ref",
+      int,
+      {|fun count (r : int ref, n : int) =
+  if n = 0 then !r else (r := !r + n; count (r, n - 1))
+fun main () = count (ref 0, 10) + count (ref 5, 3)|} );
+    ( "a ref of two leaves",
+      Tuple [ int; real; int ],
+      {|fun swap (r : (int * real) ref) =
+  let val (n, x) = !r in r := (n * 2, x + 0.5) end
+fun main () =
+  let val r = ref (3, 1.25) val start = #1 (!r)
+  in swap r; swap r; (start, #2 (!r), #1 (!r)) end|} );
+    ( "a ref of a list",
+      int,
+      {|datatype l = N | C of int * l
+fun sum (x : l) = case x of N => 0 | C (h, t) => h + sum t
+fun push (r : l ref, x : int) = r := C (x, !r)
+fun main () =
+  let val r = ref N in push (r, 4); push (r, 7); push (r, 9); sum (!r) end|} );
+    ( "a ref of a ref and of unit",
+      Tuple [ int; int ],
+      {|fun main () =
+  let val inner = ref 1 val outer = ref inner val u = ref ()
+  in (!outer) := 41; u := (); !u; (!inner + 1, !(!outer)) end|} );
+    ( "a ref assigned constants",
+      Tuple [ int; real; Program_gen.Bool ],
+      {|fun main () =
+  let val r = ref (0, 0.0, false) in r := (12, ~2.5, true); !r end|} );
+    ( "real arithmetic",
       tuple 6 real,
       real_operands
       ^ {|fun main () =
@@ -1163,16 +1196,22 @@ let float_programs_hold runner ~seeded_nan ~vectors_file =
     (List.length all) (List.length programs) (List.length overflowing)
     (String.concat " " left_out)
 
-(* A field load seeded with a wrong word index must show as a value that
-   differs: [P (a, b, _)] read as [P (b, b, _)], both words scalars, so
-   admission takes the seeded code and only the comparison can catch it. *)
+(* A field load or store seeded with a wrong word index must show as a
+   value that differs, both words scalars, so admission takes the seeded
+   code and only the comparison can catch it.  The load: [P (a, b, _)]
+   read as [P (b, b, _)].  The store: [(7, 3)] assigned as [3] over the
+   second word alone, leaving [(1, 3)]. *)
 let seeded_field_text =
   {|datatype p = Z | P of int * int * p
 fun mk (a : int, b : int) = P (a, b, Z)
 fun diff (x : p) = case x of Z => 0 | P (a, b, _) => a - b
 fun main () = diff (mk (7, 2)) + diff (mk (1, 9))|}
 
-let field_seed_caught runner =
+let seeded_store_text =
+  {|fun main () =
+  let val r = ref (1, 2) in r := (7, 3); let val (a, b) = !r in a * 10 + b end end|}
+
+let field_seed_caught runner ~(opcode : Isa.opcode) seeded_field_text =
   let basis = Basis.declarations () in
   let compiled =
     match Driver.program Search_tree ~path:"seeded.sml" seeded_field_text with
@@ -1191,7 +1230,7 @@ let field_seed_caught runner =
     | Some units -> units
     | None -> failwith "the seeded field program's code is not code units"
   in
-  (* The unit of the first LDF's word index, where it is 0. *)
+  (* The unit of the first [opcode]'s word index, where it is 0. *)
   let rec index_unit pc =
     if pc >= Code_units.count units then failwith "the seeded field program loads no word 0"
     else
@@ -1199,7 +1238,7 @@ let field_seed_caught runner =
       | Error _ -> failwith "the seeded field program's code does not decode"
       | Ok { instruction; length } ->
           let last = pc + length - 1 in
-          if instruction.opcode = Opcode_ldf && Code_units.get units last = 0 then last
+          if instruction.opcode = opcode && Code_units.get units last = 0 then last
           else index_unit (pc + length)
   in
   let at = 2 * index_unit 0 in
@@ -1254,8 +1293,13 @@ let () =
     prerr_endline "differential: the seeded runner's disagreeing modes were not caught";
     exit 1);
   written_programs_agree { path = runner; work_dir };
-  if not (field_seed_caught { path = runner; work_dir }) then (
+  if not (field_seed_caught { path = runner; work_dir } ~opcode:Opcode_ldf seeded_field_text)
+  then (
     prerr_endline "differential: a field load of the wrong word was not caught";
+    exit 1);
+  if not (field_seed_caught { path = runner; work_dir } ~opcode:Opcode_stf seeded_store_text)
+  then (
+    prerr_endline "differential: a field store of the wrong word was not caught";
     exit 1);
   float_programs_hold { path = runner; work_dir }
     ~seeded_nan:{ path = seeded_nan; work_dir } ~vectors_file;

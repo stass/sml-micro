@@ -21,6 +21,8 @@ type form =
       operation : Core_ir.integer_operation;
       mask : Exact.t;
     }
+  | Deref
+  | Assign
   | Object_operation
 
 let bitwise : Primitive.bitwise -> Core_ir.integer_operation = function
@@ -92,8 +94,10 @@ let form : Primitive.t -> form = function
       Convert { from = Integer U8; into = Char; misfit = Fault_overflow }
   | Named Bounds_fault -> Fault Bounds
   | Named Unreachable_fault -> Fault Unreachable
+  | Named Deref -> Deref
+  | Named Assign -> Assign
   | Named
-      ( Deref | Assign | Array_make | Array_sub | Array_update | Array_length
+      ( Array_make | Array_sub | Array_update | Array_length
       | Vector_from_list | Vector_tabulate | Vector_sub | Vector_length ) ->
       Object_operation
   | Named (Float_equal at) -> Operation { operation = Equality Equal_to; at = Float at }

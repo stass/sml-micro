@@ -138,6 +138,9 @@ let operands span (computation : Core_ir.computation) =
   | Convert { operand; _ } -> [ operand ]
   | Call { arguments; _ } -> arguments
   | Construct { payload; _ } -> payload
+  | New_ref contents -> contents
+  | Read_ref { ref; _ } -> [ ref ]
+  | Write_ref { ref; value; _ } -> [ ref; value ]
   | Fault _ | Match _ | Decide _ ->
       Internal_error.at span "slot assignment met an instruction that is not a leaf computation"
 
@@ -484,56 +487,65 @@ let written_words cx var written =
    that keeps what is live across it and what its steps still read.  An
    allocation reserves its object's words first, while only what is live
    on entry holds a reference: the values live across it and its
-   operands. *)
+   operands.  A computation that defines no leaf (a ref's write) places
+   nothing at a result: only its scratch constants. *)
 let compute cx (instruction : Ssa_ir.instruction) (selection : Select.t) ~live_after :
     Slots_ir.instruction =
   let span = instruction.span in
-  match instruction.defined with
-  | [ result ] ->
-      let across = Var_set.diff live_after (Var_set.singleton result) in
-      let result_words =
+  let result =
+    match instruction.defined with
+    | [ result ] -> Some result
+    | [] when Select.placed selection = 0 -> None
+    | [] | _ :: _ :: _ ->
+        Internal_error.at span
+          "a selected computation defines other than one leaf, or places parts and defines none"
+  in
+  let across = Var_set.diff live_after (Var_set.of_list instruction.defined) in
+  let result_words =
+    match result with
+    | Some result ->
         written_words cx result (written_width cx.layout (Selected selection) result)
-      in
-      let scratch =
-        place_scratch
-          ~avoid:
-            (Int_set.union result_words
-               (words cx
-                  (Var_set.union across (var_set (operands span instruction.computation)))))
-          (Select.scratch_words cx.layout selection)
-      in
-      let into first sources =
-        List.mapi (fun offset source -> { Slots_ir.destination = first + offset; source }) sources
-      in
-      let part_sources (part : Select.part) =
-        List.filteri (fun word _ -> word < part.words) (sources cx span part.operand)
-      in
-      let first_moves =
-        match slot cx result with
-        | Some first -> into first (List.concat_map part_sources selection.parts)
-        | None when Select.placed selection = 0 -> []
-        | None -> Internal_error.at span "slot assignment placed no result of a selected computation"
-      in
-      let scratch_moves =
-        match scratch with
-        | Some { first; _ } ->
-            into first
-              (List.concat_map (fun constant -> sources cx span (Constant constant)) selection.scratch)
-        | None -> []
-      in
-      let preserve = words cx (Var_set.union across (Var_set.of_list (Select.step_values selection))) in
-      let reservation =
-        Option.map
-          (fun words : Slots_ir.reservation ->
-            {
-              words;
-              roots =
-                reference_slots cx (Var_set.union across (var_set (operands span instruction.computation)));
-            })
-          (Select.reserved selection)
-      in
-      Compute { reservation; moves = placement ~preserve (first_moves @ scratch_moves); scratch }
-  | [] | _ :: _ :: _ -> Internal_error.at span "a selected computation defines other than one leaf"
+    | None -> Int_set.empty
+  in
+  let scratch =
+    place_scratch
+      ~avoid:
+        (Int_set.union result_words
+           (words cx
+              (Var_set.union across (var_set (operands span instruction.computation)))))
+      (Select.scratch_words cx.layout selection)
+  in
+  let into first sources =
+    List.mapi (fun offset source -> { Slots_ir.destination = first + offset; source }) sources
+  in
+  let part_sources (part : Select.part) =
+    List.filteri (fun word _ -> word < part.words) (sources cx span part.operand)
+  in
+  let first_moves =
+    match Option.bind result (slot cx) with
+    | Some first -> into first (List.concat_map part_sources selection.parts)
+    | None when Select.placed selection = 0 -> []
+    | None -> Internal_error.at span "slot assignment placed no result of a selected computation"
+  in
+  let scratch_moves =
+    match scratch with
+    | Some { first; _ } ->
+        into first
+          (List.concat_map (fun constant -> sources cx span (Constant constant)) selection.scratch)
+    | None -> []
+  in
+  let preserve = words cx (Var_set.union across (Var_set.of_list (Select.step_values selection))) in
+  let reservation =
+    Option.map
+      (fun words : Slots_ir.reservation ->
+        {
+          words;
+          roots =
+            reference_slots cx (Var_set.union across (var_set (operands span instruction.computation)));
+        })
+      (Select.reserved selection)
+  in
+  Compute { reservation; moves = placement ~preserve (first_moves @ scratch_moves); scratch }
 
 let over_limit span what words =
   if words > max_call_words then
@@ -581,8 +593,8 @@ let place_instruction cx label index (instruction : Ssa_ir.instruction) :
   let live_after = cx.live_after.(label).(index) in
   match instruction.computation with
   | Call { arguments; _ } -> place_call cx instruction ~live_after arguments
-  | Operation _ | Integer_operation _ | Convert _ | Construct _ | Fault _
-  | Match _ | Decide _ -> (
+  | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _
+  | Write_ref _ | Fault _ | Match _ | Decide _ -> (
       match Select.computation cx.layout instruction.computation with
       | Selected selection ->
           place_results cx instruction selection ~live_after;
@@ -756,8 +768,8 @@ let use_sites layout blocks order live_after =
             (Var_set.of_list instruction.defined)
         in
         add_words (fun offset -> Window { across; offset }) arguments
-    | Operation _ | Integer_operation _ | Convert _ | Construct _ | Fault _
-    | Match _ | Decide _ ->
+    | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _
+    | Write_ref _ | Fault _ | Match _ | Decide _ ->
         ()
   in
   let add_terminator (terminator : Ssa_ir.terminator) =

@@ -99,6 +99,9 @@ let operands (computation : Core_ir.computation) =
   | Convert { operand; _ } -> [ operand ]
   | Call { arguments; _ } -> arguments
   | Construct { payload; _ } -> payload
+  | New_ref contents -> contents
+  | Read_ref { ref; _ } -> [ ref ]
+  | Write_ref { ref; value; _ } -> [ ref; value ]
   | Fault _ | Match _ | Decide _ -> []
 
 let terminator_operands (terminator : Ssa_ir.terminator) =
@@ -321,8 +324,8 @@ let scratch_slots (scratch : Slots_ir.scratch option) =
 let call_parts (computation : Core_ir.computation) =
   match computation with
   | Call { arguments; _ } -> Some arguments
-  | Operation _ | Integer_operation _ | Convert _ | Construct _ | Fault _
-  | Match _ | Decide _ ->
+  | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _
+  | Write_ref _ | Fault _ | Match _ | Decide _ ->
       None
 
 (* Shape *)
@@ -700,13 +703,20 @@ let compute_placement fx label index (instruction : Ssa_ir.instruction) moves sc
     | Selected selection -> Select.scratch_words fx.layout selection
     | By_convention | Not_compiled _ -> 0);
   let wanted, read =
-    match (selection, instruction.defined) with
-    | Selected selection, [ result ] ->
+    match selection with
+    | Selected selection ->
         let part_contents (part : Select.part) =
           List.filteri (fun word _ -> word < part.words) (expected fx part.operand)
         in
+        (* The checked SSA program gives a selected computation one leaf,
+           except a ref's write, which defines none and places no part. *)
+        let result_first =
+          match instruction.defined with
+          | [ result ] -> Var_map.find_opt result fx.first
+          | [] | _ :: _ :: _ -> None
+        in
         let first_wanted =
-          match Var_map.find_opt result fx.first with
+          match result_first with
           | Some first ->
               List.mapi
                 (fun offset content -> (first + offset, content))
@@ -721,7 +731,7 @@ let compute_placement fx label index (instruction : Ssa_ir.instruction) moves sc
           | None -> []
         in
         (first_wanted @ scratch_wanted, Var_set.of_list (Select.step_values selection))
-    | Selected _, ([] | _ :: _ :: _) | (By_convention | Not_compiled _), _ -> ([], Var_set.empty)
+    | By_convention | Not_compiled _ -> ([], Var_set.empty)
   in
   let defined = Var_set.of_list instruction.defined in
   placement fx ("the moves of " ^ what)

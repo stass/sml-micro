@@ -153,6 +153,10 @@ let leaf_text cx (computation : Core_ir.computation) =
       applied
         (constructor_text cx constructor)
         (List.map (operand_text cx) payload)
+  | New_ref contents -> applied "ref" (List.map (operand_text cx) contents)
+  | Read_ref { ref; leaf } -> Printf.sprintf "read %s.%d" (operand_text cx ref) leaf
+  | Write_ref { ref; leaf; value } ->
+      Printf.sprintf "write %s.%d %s" (operand_text cx ref) leaf (operand_text cx value)
   | Match _ -> "match"
   | Decide _ -> "decide"
 
@@ -179,7 +183,7 @@ and binding cx depth (binding : Core_ir.binding) =
       tree cx (depth + 1) decision;
       List.iteri (join cx (depth + 1)) joins
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
-  | Construct _ ->
+  | Construct _ | New_ref _ | Read_ref _ | Write_ref _ ->
       line cx depth (start ^ leaf_text cx binding.computation)
 
 and rule cx depth (rule : Core_ir.rule) =

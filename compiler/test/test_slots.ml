@@ -17,8 +17,10 @@ let parse_exn text =
 let typed = Ssa_pipeline.typed
 let compiled = Ssa_pipeline.compiled
 
-let compiled_exn text =
-  match typed (parse_exn text) with
+(* [basis] puts the Basis around [text], for the functions it provides,
+   such as [:=]. *)
+let compiled_exn ?basis text =
+  match typed ?basis (parse_exn text) with
   | Error message -> Alcotest.fail message
   | Ok closed -> (
       match compiled Ssa_build.Jump_to_entry closed with
@@ -32,8 +34,8 @@ let describe_failure (failure : Slots_check.failure) =
     failure.what
 
 (* The slots of [text], checked. *)
-let assigned_exn text =
-  let layout, checked = compiled_exn text in
+let assigned_exn ?basis text =
+  let layout, checked = compiled_exn ?basis text in
   match Slots.program layout checked with
   | Error refusal -> Alcotest.fail (Slots.describe refusal)
   | Ok slots -> (
@@ -533,8 +535,8 @@ let move_value var_name first (func : Slots_ir.func) =
         func.values;
   }
 
-let refused_by invariant text name change () =
-  let layout, checked, slots = assigned_exn text in
+let refused_by ?basis invariant text name change () =
+  let layout, checked, slots = assigned_exn ?basis text in
   match Slots_check.check layout checked (map_function name change slots) with
   | Ok _ -> Alcotest.fail "the changed assignment is accepted"
   | Error failure ->
@@ -551,27 +553,44 @@ let compare64_text =
   \  let val c = a < b in if c then k else (if a = b then k + 1 else 2) end\n\
    fun main () = f (1, 2, 3, 4) + f (5, 6, 7, 8)\n"
 
-(* Puts [var_name] in the slot below [below_name]'s. *)
-let move_below var_name below_name (func : Slots_ir.func) =
-  let first_of name =
+let first_of (func : Slots_ir.func) name =
+  match
     List.find_map
       (fun (value : Slots_ir.value) ->
         if String.starts_with ~prefix:(name ^ ".") (Core_name.var_text value.var)
         then Some value.first
         else None)
       func.values
-  in
-  match first_of below_name with
-  | Some first -> move_value var_name (first - 1) func
-  | None -> Alcotest.fail ("no value " ^ below_name)
+  with
+  | Some first -> first
+  | None -> Alcotest.fail ("no value " ^ name)
+
+(* Puts [var_name] in the slot below [below_name]'s. *)
+let move_below var_name below_name func = move_value var_name (first_of func below_name - 1) func
+
+(* Puts [var_name] in [onto_name]'s first slot. *)
+let move_onto var_name onto_name func = move_value var_name (first_of func onto_name) func
 
 let jump_swap_text =
   "fun loop (a : int, b : int, n : int) = if n = 0 then a else loop (b, a, n - 1)\n\
    fun main () = loop (1, 2, 3) + loop (4, 5, 6)\n"
 
-(* Changes the moves and scratch words of the computation of [f] in
-   subtract_text that has scratch words, x - 1. *)
-let change_subtraction change =
+(* A read of a ref: the field load reads the ref's slot, so its result
+   must not be there, though the ref is dead after it. *)
+let load_text =
+  "fun f (r : int ref, k : int) = let val x = !r in x + k end\n\
+   fun main () = f (ref 1, 2) + f (ref 3, 4)\n"
+
+(* An assignment of a constant: the field store reads the scratch word
+   the constant is loaded into. *)
+let store_text =
+  "fun f (r : int ref, k : int) = (r := 5; k)\n\
+   fun main () = f (ref 1, 2) + f (ref 3, 4)\n"
+
+(* Changes the moves and scratch words of every computation that has
+   scratch words: in subtract_text's [f] that is x - 1, in store_text's
+   [f] the store of the constant. *)
+let change_scratch change =
   map_instructions (fun (instruction : Slots_ir.instruction) ->
       match instruction with
       | Compute { reservation; moves; scratch = Some scratch } ->
@@ -584,7 +603,7 @@ let is_load (move : Slots_ir.move) =
 
 (* Puts the scratch words, and the load into them, at [first]. *)
 let scratch_at first =
-  change_subtraction (fun moves (scratch : Slots_ir.scratch) ->
+  change_scratch (fun moves (scratch : Slots_ir.scratch) ->
       ( List.map
           (fun (move : Slots_ir.move) -> if is_load move then { move with destination = first } else move)
           moves,
@@ -596,7 +615,7 @@ let forbidden_constants =
       Slots_check.Simultaneous,
       subtract_text,
       "f",
-      change_subtraction (fun moves scratch ->
+      change_scratch (fun moves scratch ->
           (List.filter (fun move -> not (is_load move)) moves, scratch)) );
     ("a load over a live value", No_clobber, subtract_text, "f", scratch_at 0);
     ("a load outside the frame", Frame_bound, subtract_text, "f", scratch_at 3);
@@ -604,12 +623,25 @@ let forbidden_constants =
       Simultaneous,
       subtract_text,
       "f",
-      change_subtraction (fun moves (scratch : Slots_ir.scratch) ->
+      change_scratch (fun moves (scratch : Slots_ir.scratch) ->
           ( List.map
               (fun (move : Slots_ir.move) ->
                 if is_load move then move else { move with destination = scratch.first })
               moves,
             scratch )) );
+  ]
+
+(* Field loads and stores, typed with the Basis around them. *)
+let forbidden_fields =
+  [
+    ("a loaded leaf over its ref", Slots_check.Operand_overlap, load_text, "f", move_onto "x" "r");
+    ( "a stored constant not loaded",
+      Simultaneous,
+      store_text,
+      "f",
+      change_scratch (fun moves scratch ->
+          (List.filter (fun move -> not (is_load move)) moves, scratch)) );
+    ("a stored constant's scratch word over the ref", No_clobber, store_text, "f", scratch_at 0);
   ]
 
 let forbidden =
@@ -766,7 +798,7 @@ let constructors (ssa : Ssa_ir.program) =
           List.fold_left
             (fun count (instruction : Ssa_ir.instruction) ->
               match instruction.computation with
-              | Construct _ -> count + 1
+              | Construct _ | New_ref _ | Read_ref _ | Write_ref _ -> count + 1
               | Operation _ | Integer_operation _ | Convert _ | Call _ | Fault _ | Match _
               | Decide _ ->
                   count)
@@ -865,7 +897,11 @@ let () =
         List.map
           (fun (name, invariant, text, func, change) ->
             Alcotest.test_case name `Quick (refused_by invariant text func change))
-          forbidden );
+          forbidden
+        @ List.map
+            (fun (name, invariant, text, func, change) ->
+              Alcotest.test_case name `Quick (refused_by ~basis:true invariant text func change))
+            forbidden_fields );
       ( "generator",
         [
           generated "jump to entry" Ssa_build.Jump_to_entry;
