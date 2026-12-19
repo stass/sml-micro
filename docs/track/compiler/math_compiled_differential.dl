@@ -1,0 +1,19 @@
+item(id: :math_compiled_differential, title: "Math is checked by the evaluator only: the compiled build refuses the values of basis/math.sml's hidden local", severity: :high) {
+  body(text: """
+    Problem: basis/math.sml keeps its constants and tables (scalar reals and two vectors, the
+    digits of 2/pi and the parts of pi/2) as values in the hidden part of a top-level local, apart
+    from the code. compiler/test/test_math.ml runs every real vector of
+    compiler/test/float_reference/math.txt through the evaluator and all lie within the bound, but
+    smlmc build of any program naming Math stops with "a value of the hidden part of a top-level
+    local is not compiled yet" (basis/math.sml, the structure Math's first binding). So the
+    differential suite cannot yet hold the build's top-level values and the VM's calls to the
+    evaluator's bits, which the Math row requires.
+    Fix: once top-level values in a hidden local compile (with the vector constants of M5.3c5b),
+    add the real and f32 vectors of math.txt to the differential suite: the evaluator's result, checked
+    against the vector's bounds, is the expected bits for the build's top-level value and the VM's
+    call in main. No other representation of the tables is to be introduced meanwhile.
+    """).
+  serves(criterion: "gates before M5").
+  tag(name: :residual).
+  closed(as: :done, note: "compiler/test/differential.ml (math_programs_hold) runs all 516 real and 508 f32 vectors of float_reference/math.txt as 257 float programs: each vector's evaluator result is checked against its bound and is the expected bits of the build's top-level value and of the VM's call in main, through a parameter so the call is not a build-time constant. All 1024 agree bit for bit with the evaluator on both sides. The vector reading, bound and evaluator run are shared with test_math (compiler/test/math_vectors.ml).").
+}

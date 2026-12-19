@@ -142,14 +142,93 @@ let float_types =
   floats "Real" "real" "u64" [ "toLarge : real -> real" ]
   @ floats "F32" "f32" "u32"
       [ "toLarge : f32 -> real"; "fromReal : real -> f32" ]
+  @ [ "F32.Math.sin : f32 -> f32";
+      "F32.Math.cos : f32 -> f32";
+      "F32.Math.atan2 : f32 * f32 -> f32";
+      "F32.Math.exp : f32 -> f32";
+      "F32.Math.ln : f32 -> f32";
+      "F32.Math.pow : f32 * f32 -> f32" ]
   @ [ "top.real : int -> real";
       "top.floor : real -> int";
       "top.ceil : real -> int";
       "top.trunc : real -> int";
       "top.round : real -> int" ]
 
+(* Math: the members of Real its code uses, its constants and tables,
+   each a [real] but the two tables, then its code, then the structure.
+   Real's Math is this structure, which gives no binder of its own. *)
+let math_types =
+  [ "fromBits : u64 -> real";
+    "toBits : real -> u64";
+    "posInf : real";
+    "negInf : real";
+    "nan : real";
+    "== : real * real -> bool";
+    "isNan : real -> bool";
+    "signBit : real -> bool";
+    "floor : real -> int";
+    "trunc : real -> int";
+    "real : int -> real" ]
+  @ List.map (fun name -> name ^ " : real")
+    [ "sinS1"; "sinS2"; "sinS3"; "sinS4"; "sinS5"; "sinS6"; "cosC1";
+      "cosC2"; "cosC3"; "cosC4"; "cosC5"; "cosC6"; "invPio2";
+      "pio2Part1"; "pio2Tail1"; "pio2Part2"; "pio2Tail2"; "pio2Part3";
+      "pio2Tail3"; "roundingShift" ]
+  @ [ "twoOverPiDigits : int vector";
+      "pio2Parts : real vector" ]
+  @ List.map (fun name -> name ^ " : real")
+    [ "twoToMinus24"; "atanHead0"; "atanHead1"; "atanHead2";
+      "atanHead3"; "atanTail0"; "atanTail1"; "atanTail2"; "atanTail3";
+      "atanT0"; "atanT1"; "atanT2"; "atanT3"; "atanT4"; "atanT5";
+      "atanT6"; "atanT7"; "atanT8"; "atanT9"; "atanT10"; "piOver4";
+      "piOver2"; "pi"; "piTail"; "expOverflow"; "expUnderflow";
+      "ln2Head"; "ln2Tail"; "invLn2"; "expP1"; "expP2"; "expP3";
+      "expP4"; "expP5"; "twoToMinus1000"; "twoTo54"; "lnLg1"; "lnLg2";
+      "lnLg3"; "lnLg4"; "lnLg5"; "lnLg6"; "lnLg7"; "third";
+      "log2Of1p5Head"; "log2Of1p5Tail"; "twoTo53"; "powL1"; "powL2";
+      "powL3"; "powL4"; "powL5"; "powL6"; "lg2"; "lg2Head"; "lg2Tail";
+      "cp"; "cpHead"; "cpTail"; "invLn2Head"; "invLn2Tail";
+      "overflowMargin" ]
+  @ [ "highWord : real -> int";
+      "clearLowWord : real -> real";
+      "fromHighWord : int -> real";
+      "withExponent : real * int -> real";
+      "twoTo : int -> real";
+      "scaleByTwo : real * int -> real";
+      "kernelSin : real * real * bool -> real";
+      "kernelCos : real * real -> real";
+      "sinOfReduced : int * real * real -> real";
+      "cosOfReduced : int * real * real -> real";
+      "reduceMedium : real -> int * real * real";
+      "reduceNear : real * int -> int * real * real";
+      "reduceShort : real -> int * real * real";
+      "reduceLarge : real -> int * real * real";
+      "reduce : real -> int * real * real";
+      "sin : real -> real";
+      "cos : real -> real";
+      "atanSeries : real -> real";
+      "atan : real -> real";
+      "atan2 : real * real -> real";
+      "expReduced : int * real * real -> real";
+      "exp : real -> real";
+      "lnNormal : real * int -> real";
+      "ln : real -> real";
+      "integerKind : real -> int";
+      "log2NearOne : real -> real * real";
+      "log2 : real -> real * real";
+      "exp2 : real * real * real -> real";
+      "powGeneral : real * real * real -> real";
+      "pow : real * real -> real";
+      "Math.sin : real -> real";
+      "Math.cos : real -> real";
+      "Math.atan2 : real * real -> real";
+      "Math.exp : real -> real";
+      "Math.ln : real -> real";
+      "Math.pow : real * real -> real" ]
+
 (* The structure of each binder is written beside it here; the typed tree
-   names binders only, so the check compares the part after the dot. *)
+   names binders only, so the check compares the part after the name's
+   last dot. *)
 let expected_types =
   [ "General.compose : ('a -> 'b) * ('c -> 'a) -> 'c -> 'b";
     "General.first : 'a * unit -> 'a";
@@ -268,7 +347,6 @@ let expected_types =
   @ unsigned "U8" "u8" @ unsigned "U16" "u16"
   @ unsigned "U32" "u32" @ unsigned "U64" "u64" @ char_types
   @ [ "top.ord : char -> int"; "top.chr : int -> char" ]
-  @ float_types
   @ [ "fillFrom : 'a array * int * 'a list -> unit";
       "vectorFromList : 'a list -> 'a vector";
       "fillWith : 'a array * int * (int -> 'a) -> unit";
@@ -315,9 +393,11 @@ let expected_types =
       "Array.find : ('a -> bool) -> 'a array -> 'a option";
       "Array.exists : ('a -> bool) -> 'a array -> bool";
       "Array.all : ('a -> bool) -> 'a array -> bool" ]
+  @ math_types @ float_types
 
 let after_dot line =
-  match String.index_opt line '.' with
+  let name_end = Option.value (String.index_opt line ' ') ~default:(String.length line) in
+  match String.rindex_from_opt line (name_end - 1) '.' with
   | Some dot -> String.sub line (dot + 1) (String.length line - dot - 1)
   | None -> line
 
@@ -1123,6 +1203,16 @@ let float_constants =
         "d = F32.fromBits 0wx7F7FFFFF";
         "e = F32.fromBits 0wx00000001";
         "f = F32.fromBits 0wx00800000" ] );
+    (* F32's Math at F32's own type. *)
+    ( "val a : F32.real = 1.5 val b = F32.Math.pow (a, 2.0) val c = \
+       F32.toBits b",
+      [ "a = F32.fromBits 0wx3FC00000";
+        "b = F32.fromBits 0wx40100000";
+        "c = 1074790400" ] );
+    (* Real's Math is the top-level Math. *)
+    ( "val a = Real.Math.pow (2.0, 10.0) val b = F64.Math.ln 1.0",
+      [ "a = Real.fromBits 0wx4090000000000000";
+        "b = Real.fromBits 0wx0000000000000000" ] );
     ( "val a = Real.toBits (1.0 / 0.0) = Real.toBits Real.posInf val b = \
        Real.toBits (0.0 / 0.0) = Real.toBits Real.nan val c = Real.== \
        (Real.maxFinite, 1.7976931348623157E308) val d = Real.== \

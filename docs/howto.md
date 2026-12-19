@@ -150,7 +150,7 @@ each test's comment names its seed).
   `_seeded_nan` (`SMLM_STEPS_SEED_NAN_TEST`, steps.h) and a Basis w/
   `F32.~` as `0.0 - x` (evaluator only), each caught by exactly its one
   expected failure line. Ad hoc: `differential.exe RUNNER SEEDED
-  NAN_SEEDED VECTORS DIR [COUNT]`.
+  NAN_SEEDED VECTORS MATH_VECTORS DIR [COUNT]`.
   SML/NJ oracle, level 1 (M4.14a-b, design 18): `test/smlnj_oracle.ml`
   (public bindings from `Infer.program`'s env minus `Initial`'s;
   classification check; `Primitive` structure written from
@@ -1055,6 +1055,33 @@ each test's comment names its seed).
   `Too_deep`/exception), same answer twice (seed 38, 2000 each, over
   `~floats:true`, once w/o objects + once w/), and floats drawn in a
   fixed sample.
+  `basis/math.sml` = `Math` at `real` (msun by redesign): constants +
+  tables first, as bit patterns, code after; `sin`/`cos` past 2^20 pi/2
+  reduce in `reduceLarge` (integer columns of 2/pi digits; the one
+  allocating path). Basis order: `vector.sml`, `array.sml`, `math.sml`
+  (its tables are `Vector`s), `real.sml`; `math.sml` before `real.sml` (SML's
+  `Real` contains `Math`, as SML/NJ + MLton build Math on primitives):
+  math's hidden local defines the few `Real` members it uses from
+  `Primitive`; `Real` holds `structure Math = Math`, `F32` its own
+  `Math` (each f32 function = real one on widened args, rounded once,
+  `fromReal`); each structure declared once. Trap: a Basis file before
+  `real.sml` has no `Real`, `real`, `floor`. `test/math_vectors.ml`
+  (lib `math_testing`) = `math.txt` read as calls + bound + evaluator's
+  bits; `test/test_math.ml` = every `real` line, then every `f32` line,
+  through the evaluator, one program of top-level vals per type, each
+  within its bound; differential.exe (arg MATH_VECTORS) = same vectors as
+  float programs whose expected bits are the evaluator's (build's
+  top-level value + VM's call in main), then VM fuel per Math call
+  (`math_calls`, call less identity step; typical calls bounded =
+  counting test; figures: tracker `math_call_fuel`). Runner fuel:
+  `run_vm_spending`. test_math reads `float_reference/math.txt` from cwd
+  (dune runtest copies it; a bare `test_math.exe` needs the file beside
+  it). Seed check: change a
+  `twoOverPiDigits` entry -> large `sin`/`cos` lines fail. Cost of a
+  call in evaluator steps = `outcome.steps` of `val v = CALL` less that
+  of `val v = 0` (figures: tracker `math_call_fuel`). Trap: test_basis's
+  binder list names nested binders by full path (`F32.Math.sin`); the
+  check compares the part after the name's last dot.
   Float reference vectors (M5.10a, `test/float_reference/`):
   `math.txt` (sin cos atan2 exp ln pow, real + f32: `ARGS RESULT LOW
   HIGH`; RESULT correctly rounded; accept = same sign bit as LOW/HIGH +

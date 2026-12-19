@@ -491,6 +491,16 @@ module FloatReference
                 [0x3f800008, 0xcd000001]]
     }.freeze
 
+    # Real pairs whose base lies within 2^-20 of one, on either side, with
+    # an exponent above 2^31 and a finite power: they reach the series of
+    # log2 near one, whose head times the base's distance from one must be
+    # exact, since the exponent multiplies that product's error.
+    NEAR_ONE_PAIRS = {
+      "real" => [[0x3ff000002c73d56d, 0x41ea681ded904360], [0x3ff000002c73d56d, 0xc1ea681ded904360],
+                 [0x3fefffffa71854a5, 0x41ea681ded904360], [0x3fefffffa71854a5, 0xc1ea681ded904360]],
+      "f32" => []
+    }.freeze
+
     def values(format, list) = list.map { format.round(Rational(_1)) }
 
     def log_uniform(format, rng, count, low, high, signed: true)
@@ -542,7 +552,8 @@ module FloatReference
       one = format.round(Rational(1))
       two = format.round(Rational(2))
       payload_pairs = payload_nans(format).flat_map { [[_1, one], [one, _1], [two, _1], [_1, 0]] }
-      pairs + payload_pairs + HUGE_EXPONENT_PAIRS.fetch(format.name) + Array.new(40) do
+      pairs + payload_pairs + HUGE_EXPONENT_PAIRS.fetch(format.name) +
+        NEAR_ONE_PAIRS.fetch(format.name) + Array.new(40) do
         x = format.round(Rational(2.0**(-20 + rng.rand * 40)))
         y = format.round(Rational(-50 + rng.rand * 100))
         [x, y]

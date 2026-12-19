@@ -1,0 +1,10 @@
+item(id: :math_appendix_f32_sources, title: "Appendix B's msun entry lists and hashes ten f32 files the port does not draw on", severity: :low) {
+  body(text: """
+    From the deep review of Math. The msun entry of the prior-art appendix names the f32 files
+    among its sources, with their listing's SHA-256, then says the port draws on none of them.
+    Fix: drop them from the source list and recompute the listing hash, or say they were read
+    only for e_powf.c's defect.
+    """).
+  serves(criterion: "release targets hold").
+  tag(name: :residual).
+}

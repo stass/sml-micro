@@ -440,18 +440,23 @@ let word_of_hex text =
   if String.length text <> 8 then None
   else int_of_string_opt ("0x" ^ text)
 
-(* Its one line: "returned W... fuel F" or "faulted NAME fuel F". *)
+(* Its one line, "returned W... fuel F" or "faulted NAME fuel F": what the
+   runner says and F, the fuel the run spent. *)
 let parse_line line =
   match String.split_on_char ' ' line with
   | "returned" :: rest -> (
       match List.rev rest with
-      | _ :: "fuel" :: words ->
+      | spent :: "fuel" :: words -> (
           let decoded = List.rev (List.filter_map word_of_hex words) in
-          if List.compare_lengths decoded words <> 0 then None
-          else Some (Returned decoded)
+          match int_of_string_opt spent with
+          | Some spent when List.compare_lengths decoded words = 0 ->
+              Some (Returned decoded, spent)
+          | Some _ | None -> None)
       | _ -> None)
-  | [ "faulted"; name; "fuel"; _ ] ->
-      Option.map (fun fault -> Faulted fault) (fault_named name)
+  | [ "faulted"; name; "fuel"; spent ] -> (
+      match (fault_named name, int_of_string_opt spent) with
+      | Some fault, Some spent -> Some (Faulted fault, spent)
+      | (Some _ | None), _ -> None)
   | _ -> None
 
 exception Failed of string
@@ -460,17 +465,12 @@ let fail fmt = Printf.ksprintf (fun s -> raise (Failed s)) fmt
 
 type runner = { path : string; work_dir : string }
 
-(* [run_sections runner ~function_table ~code ~shapes ~constants ~root_maps]: the
-   image's sections given as bytes, so a seeded fault can change them.
-   Given [counts], the runner writes there the instructions the run
-   started at each PC. *)
-let rec run_vm ?counts runner compiled =
-  let sections = Driver.sections compiled in
-  run_sections ?counts runner ~function_table:sections.function_table ~code:sections.code_section
-    ~shapes:(Driver.shapes compiled :> string) ~constants:(Driver.constants compiled)
-    ~root_maps:sections.root_map_table
-
-and run_sections ?counts runner ~function_table ~code ~shapes ~constants ~root_maps =
+(* [run_spending runner ~function_table ~code ~shapes ~constants ~root_maps]:
+   what the runner says of the image's sections, given as bytes so a seeded
+   fault can change them, and the fuel the run spent, which a run without
+   a verdict does not report. Given [counts], the runner writes there the
+   instructions the run started at each PC. *)
+let run_spending ?counts runner ~function_table ~code ~shapes ~constants ~root_maps =
   let written name bytes =
     let path = Filename.concat runner.work_dir name in
     Out_channel.with_open_bin path (fun out -> Out_channel.output_string out bytes);
@@ -494,9 +494,9 @@ and run_sections ?counts runner ~function_table ~code ~shapes ~constants ~root_m
       match ending with
       | Exited status when status = runner_ended -> (
           match parse_line line with
-          | Some vm -> vm
+          | Some (vm, spent) -> (vm, Some spent)
           | None -> fail "the runner's line is unreadable: %S" line)
-      | Exited status when status = runner_no_verdict -> Vm_no_verdict line
+      | Exited status when status = runner_no_verdict -> (Vm_no_verdict line, None)
       | Exited status when status = runner_disagree ->
           fail "the VM's modes disagree: %s" line
       | Exited status when status = runner_refused ->
@@ -504,6 +504,18 @@ and run_sections ?counts runner ~function_table ~code ~shapes ~constants ~root_m
       | Exited status -> fail "the runner exited %d: %s" status line
       | Signaled signal -> fail "the runner was killed by signal %d: %s" signal line
       | Timed_out -> fail "the runner timed out")
+
+let run_sections ?counts runner ~function_table ~code ~shapes ~constants ~root_maps =
+  fst (run_spending ?counts runner ~function_table ~code ~shapes ~constants ~root_maps)
+
+(* [run_vm_spending runner compiled]: run_spending of a compiled program. *)
+let run_vm_spending ?counts runner compiled =
+  let sections = Driver.sections compiled in
+  run_spending ?counts runner ~function_table:sections.function_table
+    ~code:sections.code_section ~shapes:(Driver.shapes compiled :> string)
+    ~constants:(Driver.constants compiled) ~root_maps:sections.root_map_table
+
+let run_vm ?counts runner compiled = fst (run_vm_spending ?counts runner compiled)
 
 (* The comparison *)
 
@@ -2009,6 +2021,144 @@ let float_programs_hold runner ~seeded_nan ~vectors_file =
     (List.length all) (List.length programs) (List.length overflowing)
     (String.concat " " left_out)
 
+(* The Math vectors (Math_vectors): every vector of float_reference/math.txt
+   as a float program whose expected result is the evaluator's, which must
+   lie within the vector's bound, so the build's top-level value (which the
+   build computes with the evaluator: this checks the constant it writes) and the
+   VM's call in main must give the evaluator's bits.  The parameter keeps
+   main's call from being a constant the build could evaluate. *)
+let math_float_vectors (format : Math_vectors.format) text =
+  let vectors = Math_vectors.vectors format text in
+  let results = Math_vectors.evaluate format vectors in
+  let pairs = List.combine vectors results in
+  let outside =
+    List.filter_map
+      (fun ((vector : Math_vectors.vector), got) ->
+        if Math_vectors.accepted format vector got then None
+        else Some (Printf.sprintf "the evaluator's %s gives %Lx, outside the bound" vector.line got))
+      pairs
+  in
+  let float_vector ((vector : Math_vectors.vector), bits) : Float_programs.vector =
+    let ty = format.type_name in
+    let parameters, body =
+      match vector.arguments with
+      | [ _ ] -> (Printf.sprintf "(x : %s)" ty, Printf.sprintf "%s.%s x" format.math vector.name)
+      | _ ->
+          ( Printf.sprintf "(a : %s, b : %s)" ty ty,
+            Printf.sprintf "%s.%s (a, b)" format.math vector.name )
+    in
+    { name = vector.line;
+      parameters;
+      body;
+      argument =
+        "(" ^ String.concat ", " (List.map (Math_vectors.operand format) vector.arguments) ^ ")";
+      result_ty = Float format.pattern_format;
+      outcome = Gives (Pattern (Float_pattern.of_bits format.pattern_format bits)) }
+  in
+  (List.map float_vector pairs, outside)
+
+(* The fuel of one Math call through the runner: [fun step (a :
+   PARAMETER_TY) = CALL] applied to [argument] in main, less the same
+   program whose step is [identity], which returns a scalar of the call's
+   type as the call does, so only the call's own cost is left.  [bound] is
+   the most it may spend, for the calls the counting test holds. *)
+type math_call = {
+  call : string;
+  identity : string;
+  parameter_ty : string;
+  argument : string;
+  bound : int option;
+}
+
+let math_calls =
+  let one ?bound math ty name argument =
+    { call = math ^ "." ^ name ^ " a"; identity = "a"; parameter_ty = ty; argument; bound }
+  in
+  let two math ty name argument =
+    { call = math ^ "." ^ name ^ " a";
+      identity = "#1 a";
+      parameter_ty = ty ^ " * " ^ ty;
+      argument;
+      bound = None }
+  in
+  [ one ~bound:103 "Math" "real" "sin" "0.5";
+    one "Math" "real" "sin" "1.0E~9";
+    one "Math" "real" "sin" "100.0";
+    one "Math" "real" "sin" "1.0E6";
+    one "Math" "real" "sin" "1.0E300";
+    one "Math" "real" "sin" "Real.maxFinite";
+    one ~bound:122 "Math" "real" "cos" "0.5";
+    one "Math" "real" "cos" "100.0";
+    one "Math" "real" "cos" "1.0E300";
+    one ~bound:173 "Math" "real" "exp" "1.0";
+    one "Math" "real" "exp" "~745.0";
+    one ~bound:141 "Math" "real" "ln" "2.0";
+    one "Math" "real" "ln" "1.0E~310";
+    two "Math" "real" "atan2" "(1.0, 2.0)";
+    two "Math" "real" "atan2" "(1.0, ~3.0)";
+    two "Math" "real" "pow" "(1.5, 2.5)";
+    two "Math" "real" "pow" "(~2.0, 3.0)";
+    two "Math" "real" "pow" "(1.0E~310, 0.5)";
+    one "F32.Math" "f32" "sin" "0.5";
+    one "F32.Math" "f32" "sin" "F32.maxFinite";
+    two "F32.Math" "f32" "pow" "(1.5, 2.5)" ]
+
+let math_call_fuel runner { call; identity; parameter_ty; argument; bound = _ } =
+  let spent body =
+    let text =
+      Printf.sprintf "fun step (a : %s) = %s\nfun main () = step %s" parameter_ty body argument
+    in
+    match Driver.program Driver.chosen ~path:"math_fuel.sml" text with
+    | Error (Internal why) -> fail "%s: internal error of the compiler: %s" call why
+    | Error (Refused why) -> fail "%s: the build refuses: %s" call (String.concat "; " why)
+    | Ok compiled -> (
+        match run_vm_spending runner compiled with
+        | Returned _, Some fuel -> fuel
+        | (Returned _ | Faulted _ | Vm_no_verdict _), _ -> fail "%s at %s does not return" call argument)
+  in
+  spent call - spent identity
+
+(* Every Math vector's result on the build and the VM is the evaluator's;
+   then the fuel of each of math_calls, and those with a bound within it. *)
+let math_programs_hold runner ~math_file =
+  let text = In_channel.with_open_bin math_file In_channel.input_all in
+  let real_vectors, real_outside = math_float_vectors Math_vectors.real text in
+  let f32_vectors, f32_outside = math_float_vectors Math_vectors.f32 text in
+  let programs = Float_programs.programs (real_vectors @ f32_vectors) in
+  let basis = Basis.declarations () in
+  let measured =
+    List.map
+      (fun call ->
+        (call, match math_call_fuel runner call with fuel -> Ok fuel | exception Failed why -> Error why))
+      math_calls
+  in
+  let over =
+    List.filter_map
+      (fun (call, fuel) ->
+        match (call.bound, fuel) with
+        | _, Error why -> Some why
+        | Some bound, Ok fuel when fuel > bound ->
+            Some (Printf.sprintf "%s at %s spends %d fuel, above %d" call.call call.argument fuel bound)
+        | (Some _ | None), Ok _ -> None)
+      measured
+  in
+  let failures =
+    real_outside @ f32_outside
+    @ List.concat_map (float_program_failures runner ~basis) programs
+    @ over
+  in
+  List.iter (fun failure -> prerr_endline ("differential: Math: " ^ failure)) failures;
+  if failures <> [] then exit 1;
+  Printf.printf
+    "differential: %d real and %d f32 Math vectors as %d programs give the evaluator's bits\n"
+    (List.length real_vectors) (List.length f32_vectors) (List.length programs);
+  List.iter
+    (fun (call, fuel) ->
+      Result.iter
+        (Printf.printf "differential: Math fuel: %s at %s: %d\n" call.call call.argument)
+        fuel)
+    measured
+
 (* A field load or store seeded with a wrong word index must show as a
    value that differs, both words scalars, so admission takes the seeded
    code and only the comparison can catch it.  The load: [P (a, b, _)]
@@ -2291,18 +2441,18 @@ let closure_counts_hold runner =
 let () =
   let usage () =
     prerr_endline
-      "usage: differential.exe RUNNER SEEDED_RUNNER NAN_SEEDED_RUNNER VECTORS WORK_DIR \
-       [COUNT]";
+      "usage: differential.exe RUNNER SEEDED_RUNNER NAN_SEEDED_RUNNER VECTORS MATH_VECTORS \
+       WORK_DIR [COUNT]";
     exit 2
   in
-  let runner, seeded, seeded_nan, vectors_file, work_dir, count =
+  let runner, seeded, seeded_nan, vectors_file, math_file, work_dir, count =
     match Array.to_list Sys.argv with
-    | [ _; runner; seeded; seeded_nan; vectors_file; work_dir ] ->
-        (runner, seeded, seeded_nan, vectors_file, work_dir, default_count)
-    | [ _; runner; seeded; seeded_nan; vectors_file; work_dir; count ] -> (
+    | [ _; runner; seeded; seeded_nan; vectors_file; math_file; work_dir ] ->
+        (runner, seeded, seeded_nan, vectors_file, math_file, work_dir, default_count)
+    | [ _; runner; seeded; seeded_nan; vectors_file; math_file; work_dir; count ] -> (
         match int_of_string_opt count with
         | Some count when count > 0 ->
-            (runner, seeded, seeded_nan, vectors_file, work_dir, count)
+            (runner, seeded, seeded_nan, vectors_file, math_file, work_dir, count)
         | _ -> usage ())
     | _ -> usage ()
   in
@@ -2344,6 +2494,7 @@ let () =
   closure_counts_hold { path = runner; work_dir };
   float_programs_hold { path = runner; work_dir }
     ~seeded_nan:{ path = seeded_nan; work_dir } ~vectors_file;
+  math_programs_hold { path = runner; work_dir } ~math_file;
   let test =
     QCheck2.Test.make ~count ~name:"the VM agrees with the evaluator"
       ~print:(fun (generated : Program_gen.t) -> Pretty.program generated.program)

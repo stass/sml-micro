@@ -28,9 +28,10 @@
    %{workspace_root}/basis/list_pair.sml
    %{workspace_root}/basis/integer.sml
    %{workspace_root}/basis/char.sml
-   %{workspace_root}/basis/real.sml
    %{workspace_root}/basis/vector.sml
-   %{workspace_root}/basis/array.sml))
+   %{workspace_root}/basis/array.sml
+   %{workspace_root}/basis/math.sml
+   %{workspace_root}/basis/real.sml))
  (action
   (with-stdout-to
    %{target}

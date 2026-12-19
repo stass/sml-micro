@@ -74,6 +74,12 @@ F32.fromLargeInt outside its type holds i8, i16, u16 or f32, which SML/NJ lacks:
 F32.fromReal outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 F32.isFinite outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 F32.isNan outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
+F32.Math.atan2 unspecified SML fixes no bits for the functions of Math, whose oracle is reference values computed in exact and high-precision arithmetic
+F32.Math.cos unspecified SML fixes no bits for the functions of Math, whose oracle is reference values computed in exact and high-precision arithmetic
+F32.Math.exp unspecified SML fixes no bits for the functions of Math, whose oracle is reference values computed in exact and high-precision arithmetic
+F32.Math.ln unspecified SML fixes no bits for the functions of Math, whose oracle is reference values computed in exact and high-precision arithmetic
+F32.Math.pow unspecified SML fixes no bits for the functions of Math, whose oracle is reference values computed in exact and high-precision arithmetic
+F32.Math.sin unspecified SML fixes no bits for the functions of Math, whose oracle is reference values computed in exact and high-precision arithmetic
 F32.max outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 F32.maxFinite outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 F32.min outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
@@ -101,6 +107,12 @@ F64.fromInt same Real.fromInt
 F64.fromLargeInt same Real.fromLargeInt
 F64.isFinite same Real.isFinite
 F64.isNan same Real.isNan
+F64.Math.atan2 same Math.atan2
+F64.Math.cos same Math.cos
+F64.Math.exp same Math.exp
+F64.Math.ln same Math.ln
+F64.Math.pow same Math.pow
+F64.Math.sin same Math.sin
 F64.max same Real.max
 F64.maxFinite same Real.maxFinite
 F64.min same Real.min
@@ -303,6 +315,12 @@ ListPair.unzip pair NJ.ListPair.unzip
 ListPair.zip pair NJ.ListPair.zip
 ListPair.zipEq pair NJ.ListPair.zipEq
 map pair NJ.List.map
+Math.atan2 unspecified SML fixes no bits for the functions of Math, whose oracle is reference values computed in exact and high-precision arithmetic
+Math.cos unspecified SML fixes no bits for the functions of Math, whose oracle is reference values computed in exact and high-precision arithmetic
+Math.exp unspecified SML fixes no bits for the functions of Math, whose oracle is reference values computed in exact and high-precision arithmetic
+Math.ln unspecified SML fixes no bits for the functions of Math, whose oracle is reference values computed in exact and high-precision arithmetic
+Math.pow unspecified SML fixes no bits for the functions of Math, whose oracle is reference values computed in exact and high-precision arithmetic
+Math.sin unspecified SML fixes no bits for the functions of Math, whose oracle is reference values computed in exact and high-precision arithmetic
 not pair NJ.Bool.not
 null pair NJ.List.null
 Option.app pair NJ.Option.app
@@ -331,6 +349,12 @@ Real.fromInt pair NJ.Real.fromInt
 Real.fromLargeInt pair fn n => NJ.Real.fromLargeInt (NJ.Int64.toLarge n)
 Real.isFinite pair NJ.Real.isFinite
 Real.isNan pair NJ.Real.isNan
+Real.Math.atan2 same Math.atan2
+Real.Math.cos same Math.cos
+Real.Math.exp same Math.exp
+Real.Math.ln same Math.ln
+Real.Math.pow same Math.pow
+Real.Math.sin same Math.sin
 Real.max unspecified which of two opposite signed zeros it returns: SML/NJ returns the second, SMLMicro the first
 Real.maxFinite pair NJ.Real.maxFinite
 Real.min unspecified which of two opposite signed zeros it returns: SML/NJ returns the second, SMLMicro the first

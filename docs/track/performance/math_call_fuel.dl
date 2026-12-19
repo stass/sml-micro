@@ -1,0 +1,26 @@
+item(id: :math_call_fuel, title: "The fuel of one Math call, ordinary and worst, is measured by the evaluator's steps only", severity: :medium) {
+  body(text: """
+    Each Math function costs fuel as any Basis code does. Until Math compiles
+    (math_compiled_differential) its cost per call is known only in the evaluator's steps, which
+    count each expression evaluated, pattern matched and declaration, not VM fuel. Figures
+    (steps of one top-level call less those of `val v = 0`, the argument's own expression
+    included; compiler/test/test_math.ml's evaluator over the Basis as built):
+    sin 0.5: 134; sin 1.0E~9: 42; sin 100.0: 373; sin 1.0E6: 457; sin 1.0E300: 11745;
+    sin Real.maxFinite: 11843; cos 0.5: 161; cos 100.0: 384; cos 1.0E300: 11732;
+    exp 1.0: 222; exp ~745.0: 251; ln 2.0: 232; ln 1.0E~310: 340;
+    atan2 (1.0, 2.0): 466; atan2 (1.0, ~3.0): 412; pow (1.5, 2.5): 1254;
+    pow (~2.0, 3.0): 1351; pow (1.0E~310, 0.5): 1258; the F32.Math functions add 10 to 20
+    to the real call (sin (0.5 : f32): 145; sin F32.maxFinite: 11740; pow (1.5 : f32, 2.5): 1271).
+    The worst is the large reduction of sin and cos (2^20 * pi/2 and above), 25 to 90 times
+    the short path, then pow at about 1300.
+    Settling measurement: VM fuel per call of each function on the same arguments through the
+    runner once Math compiles, with a counting test that fails above the stated figure; then the
+    worst call against MAXSTEP and the scheduler's slice, to state whether a large sin or cos is
+    a latency hazard for its process.
+    """).
+  idea(name: :large_reduction_dominates_math_fuel, claim: "The large reduction of sin and cos costs one to two orders of magnitude more fuel than any other Math call; settled by VM fuel per call through the runner", verdict: :confirmed, evidence: "VM fuel through the differential runner (Mac, plain runtime build): sin 1.0E300 9032 and sin Real.maxFinite 9056 against sin 0.5 103, about 88 times; pow at most 925, every other call at most 403.").
+  needs(on: :math_compiled_differential).
+  serves(criterion: "release targets hold").
+  tag(name: :hypothesis).
+  closed(as: :done, note: "VM fuel per call (compiler/test/differential.ml math_calls: fun step (a) = CALL applied in main, less the same step returning a, or #1 a for a pair, so both return a scalar of the call's type; plain runtime build on the Mac): sin 0.5: 103; sin 1.0E~9: 24; sin 100.0: 263; sin 1.0E6: 326; sin 1.0E300: 9032; sin Real.maxFinite: 9056; cos 0.5: 122; cos 100.0: 270; cos 1.0E300: 9019; exp 1.0: 173; exp ~745.0: 197; ln 2.0: 141; ln 1.0E~310: 244; atan2 (1.0, 2.0): 403; atan2 (1.0, ~3.0): 356; pow (1.5, 2.5): 881; pow (~2.0, 3.0): 925; pow (1.0E~310, 0.5): 877; F32.Math sin 0.5: 104; sin F32.maxFinite: 9015; pow (1.5, 2.5): 859 (below the real call's 881; each figure subtracts its own type's identity step, and the 22 left are not explained). VM fuel is 0.6 to 0.8 of the evaluator's steps. Counting test: differential.exe fails when sin 0.5, cos 0.5, exp 1.0 or ln 2.0 spends more than 103, 122, 173 or 141 fuel. Latency: a Math call is Basis code, a sequence of ordinary steps each priced within MAXSTEP and preemptible between them, so the large reduction costs its process about 9000 fuel and holds no other process past one step; it is no latency hazard.").
+}

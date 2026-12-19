@@ -172,6 +172,21 @@
  (modules test_basis)
  (libraries syntax typing eval basis_testing alcotest))
 
+(test
+ (name test_math)
+ (modules test_math)
+ (deps float_reference/math.txt)
+ (libraries math_testing alcotest))
+
+; The vectors of float_reference/math.txt as calls of Math and F32.Math,
+; for test_math and the differential test (Math_vectors).
+
+(library
+ (name math_testing)
+ (wrapped false)
+ (modules math_vectors)
+ (libraries syntax typing eval exact basis_testing))
+
 ; Well-typed programs (Program_gen), for the front end's tests here and
 ; the differential tests of the evaluator and the VM.
 
@@ -339,4 +354,5 @@
   tables
   program_testing
   basis_testing
+  math_testing
   qcheck-core))

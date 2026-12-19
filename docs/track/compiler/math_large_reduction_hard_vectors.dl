@@ -1,0 +1,15 @@
+item(id: :math_large_reduction_hard_vectors, title: "No Math vector pins the precision of the large reduction of sin and cos", severity: :medium) {
+  body(text: """
+    From the deep review of Math. math.txt's large sin and cos arguments have remainders of
+    order 1, which need about 110 bits of 2/pi's fraction; a fault keeping 120 bits instead of
+    240 would likely pass every vector. Missing: the classic hardest case 0x7506AC5B262CA1FF
+    (remainder near 2^-61), both sides of the boundary 0x413921fb54442d18 between the medium
+    and the large reduction, and one argument whose fraction is complemented and tiny. The
+    reviewer's exact emulation of reduceLarge against a 600-digit reference gave the right
+    quadrant and y0 + y1 within about 1e-16 of 2^-53 on all of them, so the code is right;
+    the test is missing. Fix: add them as sin and cos vectors in generate.rb, regenerate
+    math.txt, and plant the 120-bit fault to show the hard case catches it.
+    """).
+  serves(criterion: "release targets hold").
+  tag(name: :residual).
+}

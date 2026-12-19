@@ -1,0 +1,14 @@
+item(id: :math_real_members_twice, title: "basis/math.sml defines the Real members it uses a second time, kept in step only by a comment", severity: :medium) {
+  body(text: """
+    From the deep review of Math. Because SML's Real contains Math, math.sml comes before
+    real.sml in the Basis, and its hidden local defines fromBits, toBits, posInf, negInf, nan,
+    ==, isNan, signBit, floor, trunc and real from Primitive as real.sml's Real does. A change
+    to one of Real's (nan as a pattern constant, signBit) would leave Math's unchanged and no
+    test would fail: a second copy of one fact. Options: one Basis file before both that holds
+    these definitions where both can take them (needs a way for a Basis file to share hidden
+    bindings with a later one, or a named structure the design admits), or Real declared in
+    the same local as Math. Settle with the Basis order decision.
+    """).
+  serves(criterion: "release targets hold").
+  tag(name: :simplify).
+}

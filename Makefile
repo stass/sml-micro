@@ -183,7 +183,7 @@ check-differential:
 	    '$(abspath $(BUILD))/runtime/plain/test/differential_runner' \
 	    '$(abspath $(BUILD))/runtime/plain/test/differential_runner_seeded' \
 	    '$(abspath $(BUILD))/runtime/plain/test/differential_runner_seeded_nan' \
-	    spec/isa/float_vectors.txt \
+	    spec/isa/float_vectors.txt compiler/test/float_reference/math.txt \
 	    '$(abspath $(BUILD))/differential'
 
 # The Basis against SML/NJ's, level 1 of design 18 (plan M4.14b): every

@@ -1,0 +1,11 @@
+item(id: :math_large_reduction_allocates, title: "Math's large reduction allocates on every call, so a large sin or cos can fault at the heap limit", severity: :low) {
+  body(text: """
+    From the deep review of Math. reduceLarge builds about 30 list cells and a 10-element real
+    vector per call; every other Math path allocates nothing. A process near its heap quota can
+    fault with Heap_limit on sin 1.0E300 where sin 0.5 cannot. Fix: carry the ten digits as
+    scalars or recompute each digit from its column (see math_thresholds_inline (5) on
+    computing the terms once), then state Math as allocation-free.
+    """).
+  serves(criterion: "release targets hold").
+  tag(name: :residual).
+}

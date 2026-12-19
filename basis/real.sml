@@ -1,8 +1,10 @@
 (* The float structures of design 4 ("Floating point", "Basis"): `Real`
    (also `F64`) after SML's REAL signature, `F32` with the same members
    at `f32`, and `IEEEReal`, which holds the result type of `compareReal`
-   alone.  The arithmetic and ordering are the overloaded operators,
-   which no structure names again; `~` and `abs` are bound at the
+   alone.  `Real.Math` is the top-level `Math` (math.sml, which comes
+   first), as SML's `Real` contains `Math`; `F32.Math` is its six
+   functions at `f32`.  The arithmetic and ordering are the overloaded
+   operators, which no structure names again; `~` and `abs` are bound at the
    structure's type, as in the integer structures.  Each structure
    declares its type last, so `real` in its body is still `f64`.
 
@@ -69,6 +71,7 @@ structure Real = struct
   val round = Primitive.f64ToI32Round
   val abs : real -> real = abs
   val ~ : real -> real = ~
+  structure Math = Math
   type real = real
 end
 
@@ -109,6 +112,26 @@ structure F32 = struct
   val round = Primitive.f32ToI32Round
   val abs : f32 -> f32 = abs
   val ~ : f32 -> f32 = ~
+  (* SML's MATH at `f32`: each function is `Math`'s at its arguments
+     widened, which is exact, with the result rounded once to `f32`.  A
+     `real` result within one `real` unit of the exact value rounds to
+     within half an `f32` unit and 2^-29 more, so each meets the same
+     bound as its `real` function; a NaN, an infinity, a zero and an
+     exact `pow` stay exact through the rounding.  An infinity comes only
+     from a `real` result past the largest `f32`, so an exact value
+     within a `real` unit of that threshold may round to either side of
+     it.  msun's own `f32` files are left out: its `powf` returns 0 or an
+     infinity for some finite results of an exponent above 2^27.  The
+     `Math` the bodies name is the top-level one: the inner structure is
+     not bound until its `end`. *)
+  structure Math = struct
+    fun sin x = fromReal (Math.sin (toLarge x))
+    fun cos x = fromReal (Math.cos (toLarge x))
+    fun atan2 (y, x) = fromReal (Math.atan2 (toLarge y, toLarge x))
+    fun exp x = fromReal (Math.exp (toLarge x))
+    fun ln x = fromReal (Math.ln (toLarge x))
+    fun pow (x, y) = fromReal (Math.pow (toLarge x, toLarge y))
+  end
   type real = f32
 end
 

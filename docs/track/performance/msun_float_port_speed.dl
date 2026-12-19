@@ -1,0 +1,25 @@
+item(id: :msun_float_port_speed, title: "F32.Math computes in real: whether a port of msun's float routines is worth its accuracy proof", severity: :low) {
+  body(text: """
+    Each F32.Math function is the real function at the widened arguments, rounded once
+    (basis/math.sml; decision recorded in math_bound_unverified_for_f32). That costs the real
+    function's work plus two conversions: by the evaluator's steps, 145 for sin (0.5 : f32)
+    against 134 for the real call, 1271 for pow (1.5, 2.5) against 1254. On a core whose FPU
+    has no double precision every real operation is software, which a port of msun's float
+    routines (e_expf.c, e_logf.c, k_sinf.c, k_cosf.c, s_sinf.c, s_cosf.c, e_atan2f.c, without
+    e_powf.c's shortcut) would avoid at the price of ten more files and an accuracy proof
+    msun does not give.
+    Settling measurements: (1) the probe: FreeBSD's libm on p620 (the same msun), expf, logf,
+    sinf, cosf exhaustively over every f32 and powf and atan2f sampled, against the exact value
+    with the Math bound's unit, recorded in the records repo; (2) VM fuel per call of each
+    F32.Math function in both forms, on ordinary arguments and the worst (large sin and cos
+    reduction), once Math compiles (math_compiled_differential); (3) cycles per call on the E8
+    in both forms, with its FPU configuration read (e8_documents_unread). Port only where (1)
+    shows the bound held and (2) or (3) shows a gain worth the files; results stay
+    deterministic either way.
+    """).
+  idea(name: :msun_float_routines_faster, claim: "A port of msun's float routines meets the Math bound and costs materially less fuel and E8 time than F32.Math through real; settled by the p620 exhaustive probe and the fuel and E8 counts of both forms", verdict: :untested, evidence: "Not yet measured.").
+  needs(on: :math_compiled_differential).
+  serves(criterion: "release targets hold").
+  tag(name: :hypothesis).
+  tag(name: :portability).
+}

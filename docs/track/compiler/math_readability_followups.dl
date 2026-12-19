@@ -1,0 +1,13 @@
+item(id: :math_readability_followups, title: "Readability of basis/math.sml: the large reduction's exact terms, pow's integer kinds, overflow names", severity: :low) {
+  body(text: """
+    From the deep review of Math (readability standard). (1) reduceLarge, headFrom and
+    tailFrom: nothing says why y1 = (term 1 - y0) + term 2 + ... is a valid tail; the reason is
+    that each term is exact (24-bit parts times 24-bit digits on a common grid, under 53
+    bits). (2) integerKind returns 0, 1 and 2 (msun's yisint); a nullary datatype (not an
+    integer, odd, even) would make pow's tests self-describing. (3) powGeneral's huge and tiny
+    are the signed results (infinity, zero), while msun's are finite constants whose square
+    overflows; names such as overflowed and underflowed would not mislead.
+    """).
+  serves(criterion: "release targets hold").
+  tag(name: :simplify).
+}
