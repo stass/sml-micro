@@ -1,6 +1,7 @@
 item(id: :fn_parameter_annotation_marks, title: "Does a type written on a `fn` parameter without `local` fix it as unmarked", severity: :medium) {
   tag(name: :question).
   tag(name: :design).
+  closed(as: :done, note: "Decided (b) below, which the consult names (a): a type written on a `fn` or `fun` parameter, or on a `fun` result, states the value's type, not its marks, so a part written without `local` takes its mark from the type expected of the function; a written arrow type without `local` stays unmarked. Astra and Opus-max agree that it follows from design 5 rule 4 and is no scope fork (records:reviews/2026-12-19-local-mark-consult.md@76a8c60, Q2). Rule 4 and docs/language/locality.md state it; the marks group of test_typing accepts `app (fn (s : string) => 0)` and clauses that agree on the one `local` written, and still refuses a written arrow against a marked one. The refusal of such a `fn` whose body retains its parameter waits on the retention check: annotated_fn_retention_case.").
   body(text: """
     Design 5 rule 4 says a `fn` takes its marks from the type expected of it, and that a
     written arrow with no `local` is unmarked. It does not say what a type written on a
@@ -16,5 +17,4 @@ item(id: :fn_parameter_annotation_marks, title: "Does a type written on a `fn` p
     marks from the type expected of it" promises; it changes no verdict of a direct call,
     which reads the summary.
     """).
-  asks(question: "Should a type written on a `fn` or `fun` parameter without `local` leave the parameter's mark to the expected type, rather than fixing it as unmarked?").
 }

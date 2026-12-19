@@ -349,31 +349,45 @@ let rec elaborate cx env tyvars (ty : Ast.ty) =
              (label, elaborate cx env tyvars value))
            fields)
   | Ty_arrow { domain; range } ->
-      let domain = position cx env tyvars domain in
-      Types.marked_arrow ~domain ~range:(position cx env tyvars range)
+      let stated () = Types.unmarked in
+      let domain = position cx env tyvars ~unwritten:stated domain in
+      Types.marked_arrow ~domain
+        ~range:(position cx env tyvars ~unwritten:stated range)
 
 (* A parameter or result type with its marks: [local] on the whole, or
-   on components of a tuple or record, each written mark determined. *)
-and position cx env tyvars (ty : Ast.ty) =
+   on components of a tuple or record, each written mark determined.  A
+   part without [local] has the marks [unwritten ()] makes: none in a
+   written arrow, which states its marks. *)
+and position cx env tyvars ~unwritten (ty : Ast.ty) =
   match ty.desc with
   | Ty_local marked ->
-      (fst (position cx env tyvars marked), Types.written_marks Local)
+      ( fst (position cx env tyvars ~unwritten marked),
+        Types.written_marks Local )
   | Ty_tuple tys ->
-      let parts = List.map (position cx env tyvars) tys in
+      let parts = List.map (position cx env tyvars ~unwritten) tys in
       (Types.tuple (List.map fst parts), Types.component_marks (List.map snd parts))
   | Ty_record fields ->
       check_distinct_labels fields;
       let labeled =
         List.map
           (fun ({ label; value } : Ast.ty Ast.field) ->
-            (label, position cx env tyvars value))
+            (label, position cx env tyvars ~unwritten value))
           fields
       in
       ( Types.record (List.map (fun (label, (ty, _)) -> (label, ty)) labeled),
         Types.record_marks
           (List.map (fun (label, (_, marks)) -> (label, marks)) labeled) )
   | Ty_var _ | Ty_con _ | Ty_arrow _ ->
-      (elaborate cx env tyvars ty, Types.unmarked)
+      (elaborate cx env tyvars ty, unwritten ())
+
+(* A type written on a parameter or a result, with its marks.  It states
+   the value's type, not its marks: a part without [local] has open
+   marks, so the function takes them from the type expected of it, as
+   it does where no type is written. *)
+let annotated_position cx env ty =
+  position cx env (In_annotation cx.type_variables)
+    ~unwritten:(fun () -> Types.open_marks cx.types)
+    ty
 
 (* An annotation: what it annotates has its type. *)
 let annotate cx env span ty found =
@@ -723,9 +737,7 @@ and infer_param cx env scope (pat : Ast.pat) =
   match pat.desc with
   | Pat_constraint { pat = inner; ty } ->
       let (inner : pending_pat), inner_marks = infer_param cx env scope inner in
-      let written, marks =
-        position cx env (In_annotation cx.type_variables) ty
-      in
+      let written, marks = annotated_position cx env ty in
       unify_position cx inner.span Annotation ~expected:(written, marks)
         ~found:(inner.ty, inner_marks);
       (inner, marks)
@@ -1679,9 +1691,7 @@ and infer_clause cx env member (clause : source_clause Ast.node) =
   let body = infer_exp cx body_env clause.desc.source_body in
   Option.iter
     (fun result_ty ->
-      let written, marks =
-        position cx env (In_annotation cx.type_variables) result_ty
-      in
+      let written, marks = annotated_position cx env result_ty in
       unify cx body.span Annotation ~expected:written ~found:body.ty;
       unify_position cx body.span Clause_result
         ~expected:(member.result_ty, member.result_marks)

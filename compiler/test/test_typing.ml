@@ -1034,8 +1034,10 @@ let region_error_cases =
 (* Programs with [local] marks that typing accepts, and the types of
    their binders: a mark written on a parameter, a component, a result
    and a function type; a [fn] that takes its marks from the type it
-   meets; marks compared component by component; a mark at a position
-   of data not compared. *)
+   meets, a type written on its parameter without [local] included;
+   clauses whose annotations agree on the one mark written; marks
+   compared component by component; a mark at a position of data not
+   compared. *)
 let mark_cases =
   [ ("fun len (s : local string) = 0", [ "local string -> int" ]);
     ("fun len (s : local string list) = 0", [ "local string list -> int" ]);
@@ -1058,21 +1060,29 @@ let mark_cases =
     ( "datatype color = Red | Green \
        fun app (f : local color -> int) = f Red \
        val r = app (fn (c : color) => 0)",
-      [ "(local color -> int) -> int"; "int" ] ) ]
+      [ "(local color -> int) -> int"; "int" ] );
+    ( "fun app (f : local string -> int) = f \"a\" \
+       val r = app (fn (s : string) => 0)",
+      [ "(local string -> int) -> int"; "int" ] );
+    ( "fun app (f : local (string * string) -> int) = f (\"a\", \"b\") \
+       val r = app (fn ((a, b) : string * string) => 0)",
+      [ "(local (string * string) -> int) -> int"; "int" ] );
+    ( "fun f (s : local string) \"a\" = 0 | f (t : string) _ = 1",
+      [ "local string -> string -> int" ] );
+    ( "fun f 0 : local string = \"a\" | f _ : string = \"b\"",
+      [ "int -> local string" ] ) ]
 
 (* Each refusal of a mark, with its diagnostic: two function types whose
    marks differ where the position can hold a reference, a type variable
-   counting as one; a mark nothing determined, unmarked once its
-   declaration ends; [local] where it marks no position. *)
+   counting as one, a written arrow stating its marks; a mark nothing
+   determined, unmarked once its declaration ends; [local] where it marks
+   no position. *)
 let mark_error_cases =
   [ ( "fun app (f : local string -> int) = f \"a\" \
-       val r = app (fn (s : string) => 0)",
-      "test.sml:1:56: two function types differ in a `local` mark: one has local string where the other has string, and marks must be equal wherever a type can hold a reference: write the same marks on both" );
-    ( "fun app (f : local string -> int) = f \"a\" \
        val r = app ((fn s => 0) : string -> int)",
       "test.sml:1:57: two function types differ in a `local` mark: one has local string where the other has string, and marks must be equal wherever a type can hold a reference: write the same marks on both" );
-    ( "fun f (s : local string) \"a\" = 0 | f (t : string) _ = 1",
-      "test.sml:1:39: two function types differ in a `local` mark: one has local string where the other has string, and marks must be equal wherever a type can hold a reference: write the same marks on both" );
+    ( "fun f (g : local string -> int) = 0 | f (g : string -> int) = 1",
+      "test.sml:1:42: two function types differ in a `local` mark: one has local string where the other has string, and marks must be equal wherever a type can hold a reference: write the same marks on both" );
     ( "fun h (f : 'a -> int) (k : local 'a -> int) = [f, k]",
       "test.sml:1:51: two function types differ in a `local` mark: one has 'a where the other has local 'a, and marks must be equal wherever a type can hold a reference: write the same marks on both" );
     ( "fun app f = f \"a\" fun len (s : local string) = 0 val r = app len",

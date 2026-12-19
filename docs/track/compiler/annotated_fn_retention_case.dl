@@ -1,0 +1,15 @@
+item(id: :annotated_fn_retention_case, title: "A `fn` with an annotated parameter that retains it, passed where the parameter is `local`", severity: :medium) {
+  body(text: """
+    A type written on a parameter without `local` takes its mark from the type expected of
+    the `fn`, so `fun app (f : local string -> int) = f "a"` with
+    `val cell = ref "" val r = app (fn (x : string) => (cell := x; 0))` passes typing: the
+    parameter's mark is `local`, from `app`. The retention check that compares the `fn`'s
+    summary with that mark where the `fn` builds its value refuses it, naming the store into
+    `cell`; that check is not built yet, so there is no test of the refusal. When it lands,
+    add this program as a refused case, beside the same `fn` with no type on `x`, and an
+    accepted case whose body only reads `x`. The same holds for a `fun` of a group used as a
+    value within its declaration, `fun k (s : string) = (cell := s; 0) and m (h : local
+    string -> int) = h "a" and n () = m k`, and for a result written `: string` that context
+    makes `local`: add one refused case of each.
+    """).
+}

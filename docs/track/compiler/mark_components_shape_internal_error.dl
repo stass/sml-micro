@@ -1,0 +1,17 @@
+item(id: :mark_components_shape_internal_error, title: "Per-component marks met at a type of another shape raise an internal error", severity: :high) {
+  needs(on: :mark_verdict_order_dependent).
+  body(text: """
+    Marks are not generalized, so the uses of a `let`-bound polymorphic `fn` share one mark
+    variable. A first use at a tuple type can solve it to per-component marks; a later use at
+    a type that is not a tuple or record, or at a tuple of another arity, then reaches the
+    internal error in `component_types` or `unify_components` instead of a verdict:
+    `val r = let val g = fn p => 0 in ((g : local int * string -> int), (g : int -> int)) end`
+    gives "marks of components at a type that has none", and the same with
+    `(g : int * int * int -> int)` second gives "marks of another shape than their type".
+    A type written on the parameter, `fn (p : 'a) => 0`, reaches it too, since such a type
+    leaves the mark open. Both programs are valid. Fix: solve marks by the equations
+    mark_verdict_order_dependent describes, or at least compare a component list with the
+    other side position by position and record a clash, never an internal error; the three
+    programs above as regression cases first. From the review of annotated parameter marks.
+    """).
+}
