@@ -375,29 +375,6 @@ end)
 
 module Label_set = Set.Make (Int)
 
-let rec same_constant (a : Core_ir.constant) (b : Core_ir.constant) =
-  match (a, b) with
-  | Integer a, Integer b ->
-      Core_type.equal (Core_type.Integer a.integer) (Core_type.Integer b.integer)
-      && Exact.equal a.value b.value
-  | Float a, Float b ->
-      Float_pattern.format a = Float_pattern.format b
-      && Int64.equal (Float_pattern.bits a) (Float_pattern.bits b)
-  | Bool a, Bool b -> Bool.equal a b
-  | Char a, Char b -> Source_text.compare_character a b = 0
-  | Constructed a, Constructed b ->
-      Core_type.same_datatype a.constructor.datatype b.constructor.datatype
-      && Int.equal a.constructor.index b.constructor.index
-      && List.equal same_constant a.payload b.payload
-  | Object a, Object b -> Int.equal a.object_id b.object_id
-  | (Integer _ | Float _ | Bool _ | Char _ | Constructed _ | Object _), _ -> false
-
-let same_operand (a : Core_ir.operand) (b : Core_ir.operand) =
-  match (a, b) with
-  | Var a, Var b -> Core_name.same_var a b
-  | Constant a, Constant b -> same_constant a b
-  | (Var _ | Constant _), _ -> false
-
 (* [resolve removed operand] is the operand [operand] names once every
    removed parameter is replaced by the operand it stood for.  A parameter
    is removed in favor of an operand that is not removed at that moment,
@@ -415,12 +392,12 @@ let rec resolve removed (operand : Core_ir.operand) =
 type sources = One_source of Core_ir.operand | Not_one_source
 
 let not_one_or first rest =
-  if List.for_all (same_operand first) rest then One_source first else Not_one_source
+  if List.for_all (Core_tree.same_operand first) rest then One_source first else Not_one_source
 
 let sources removed parameter operands =
   let others =
     List.filter
-      (fun operand -> not (same_operand operand (Var parameter)))
+      (fun operand -> not (Core_tree.same_operand operand (Var parameter)))
       (List.map (resolve removed) operands)
   in
   match others with

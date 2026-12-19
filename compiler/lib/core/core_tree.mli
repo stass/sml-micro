@@ -1,6 +1,6 @@
 (** Core_tree: the guard blocks a decision tree holds, and the bindings
     and operands a block holds, for the passes that look into every block
-    of a function. *)
+    of a function, and whether two operands are the same. *)
 
 (** Every guard of the tree, in tree order. *)
 val guards : Core_ir.tree -> Core_ir.block list
@@ -27,3 +27,12 @@ val rewrite :
   (Core_ir.operand -> Core_ir.operand) ->
   Core_ir.block ->
   Core_ir.block
+
+(** [same_constant a b]: [a] and [b] are the same value: equal scalars
+    of one type, or the constructor of one datatype at one index applied
+    to the same constants, or the same constant object.  A constructor's
+    name does not decide it: two datatypes can name constructors alike. *)
+val same_constant : Core_ir.constant -> Core_ir.constant -> bool
+
+(** [same_operand a b]: the same variable, or the same constant. *)
+val same_operand : Core_ir.operand -> Core_ir.operand -> bool

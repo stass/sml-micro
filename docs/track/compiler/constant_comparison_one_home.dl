@@ -1,0 +1,15 @@
+item(id: :constant_comparison_one_home, title: "Constant and operand equality has no home of its own, and two test helpers compare otherwise", severity: :low) {
+  body(text: """
+    Found by the review of the slot checker's structural constant comparison. Core_tree holds
+    same_constant and same_operand, shared by Ssa_build and Slots_check, though its job is
+    walks of guard blocks and the operands a block reads; Core_name (same_var) and Core_type
+    (same_datatype) hold the neighboring equalities. compiler/test/test_match_compile.ml keeps
+    its own equal_constant, which ignores the datatype, and compiler/test/test_ssa.ml counts
+    distinct incoming operands by Core_print text, the non-injective comparison the slot
+    checker dropped (a false pass, never a false failure). same_datatype is physical equality,
+    so a pass that copied a datatype record would make the checker refuse a valid placement
+    (fails closed). Fix: one module for constant and operand equality beside the core IR's
+    types; both test helpers call it.
+    """).
+  tag(name: :simplify).
+}

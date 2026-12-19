@@ -625,8 +625,60 @@ let scratch_at first =
           moves,
         { scratch with first } ))
 
+(* Two datatypes whose constructors share their names, a constant of each
+   passed to [f]: the constants print alike, but S.B is word 1 and T.B
+   word 0. *)
+let alike_constructors_text =
+  "structure S = struct datatype t = A | B end\n\
+   structure T = struct datatype t = B | A end\n\
+   fun f (x : S.t, y : T.t, k : int) =\n\
+  \  (case x of S.A => 0 | S.B => k) + (case y of T.A => 1 | T.B => k)\n\
+   fun main () = f (S.B, T.B, 2) + f (S.A, T.A, 3)\n"
+
+let constructed : Core_ir.constant -> bool = function
+  | Constructed _ -> true
+  | Integer _ | Float _ | Bool _ | Char _ | Object _ -> false
+
+(* Exchanges the constants of the first two constructor loads of every
+   call, each load keeping its word. *)
+let swap_constructor_loads =
+  map_instructions (fun (instruction : Slots_ir.instruction) ->
+      match instruction with
+      | Call { record; moves; roots } ->
+          let loaded =
+            List.filter_map
+              (fun (move : Slots_ir.move) ->
+                match move.source with
+                | Constant_word { constant; _ } when constructed constant -> Some constant
+                | Constant_word _ | Slot _ -> None)
+              moves
+          in
+          let swapped =
+            ref
+              (match loaded with
+              | first :: second :: rest -> second :: first :: rest
+              | _ -> Alcotest.fail "a call without two constructor loads")
+          in
+          let moves =
+            List.map
+              (fun (move : Slots_ir.move) ->
+                match (move.source, !swapped) with
+                | Constant_word { constant = old; word }, constant :: rest when constructed old ->
+                    swapped := rest;
+                    { move with source = Constant_word { constant; word } }
+                | (Constant_word _ | Slot _), _ -> move)
+              moves
+          in
+          Call { record; moves; roots }
+      | Compute _ -> instruction)
+
 let forbidden_constants =
   [
+    ( "alike-named constructors of two datatypes exchanged",
+      Slots_check.Simultaneous,
+      alike_constructors_text,
+      "main",
+      swap_constructor_loads );
     ( "a constant operand not loaded",
       Slots_check.Simultaneous,
       subtract_text,

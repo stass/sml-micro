@@ -243,18 +243,20 @@ let text_of_words words =
   String.concat ", " (List.map string_of_int (Int_set.elements words))
 
 (* What a slot holds while a placement runs: the word it held before, or
-   a word of a constant, by its spelling. *)
-type content = Original of int | Loaded of { constant : string; word : int }
+   a word of a constant.  Constants compare as values, never by their
+   printed form, which alike-named constructors of two datatypes share. *)
+type content = Original of int | Loaded of { constant : Core_ir.constant; word : int }
 
 let same_content a b =
   match (a, b) with
   | Original a, Original b -> a = b
-  | Loaded a, Loaded b -> String.equal a.constant b.constant && a.word = b.word
+  | Loaded a, Loaded b -> Core_tree.same_constant a.constant b.constant && a.word = b.word
   | Original _, Loaded _ | Loaded _, Original _ -> false
 
-let text_of_content = function
+let text_of_content fx = function
   | Original slot -> Printf.sprintf "slot %d" slot
-  | Loaded { constant; word } -> Printf.sprintf "word %d of %s" word constant
+  | Loaded { constant; word } ->
+      Printf.sprintf "word %d of %s" word (Core_print.constant fx.names constant)
 
 (* The contents an operand's words must have after a placement. *)
 let expected fx (operand : Core_ir.operand) =
@@ -264,9 +266,7 @@ let expected fx (operand : Core_ir.operand) =
       | None -> []
       | Some first -> List.init (width fx var) (fun offset -> Original (first + offset)))
   | Constant constant ->
-      let spelling = Core_print.constant fx.names constant in
-      List.init (operand_width fx operand) (fun word ->
-          Loaded { constant = spelling; word })
+      List.init (operand_width fx operand) (fun word -> Loaded { constant; word })
 
 (* Runs [moves] one after another and checks that each destination of
    [wanted] then holds its content, and that no slot of [preserve] was
@@ -284,8 +284,7 @@ let placement fx what ~preserve ~wanted (moves : Slots_ir.move list) =
         let value =
           match move.source with
           | Slot slot -> content state slot
-          | Constant_word { constant; word } ->
-              Loaded { constant = Core_print.constant fx.names constant; word }
+          | Constant_word { constant; word } -> Loaded { constant; word }
         in
         Int_map.add move.destination value state)
       Int_map.empty moves
@@ -295,7 +294,7 @@ let placement fx what ~preserve ~wanted (moves : Slots_ir.move list) =
       let found = content state slot in
       if not (same_content found wanted) then
         failf fx Simultaneous "after %s, slot %d holds %s, not %s" what slot
-          (text_of_content found) (text_of_content wanted))
+          (text_of_content fx found) (text_of_content fx wanted))
     wanted
 
 (* The walks *)
