@@ -193,6 +193,8 @@ static inline void count_check(smlm_hot_t *r);
 static inline void count_run(smlm_hot_t *r);
 static inline smlm_function_t callee(const smlm_hot_t *r,
     const smlm_operands_t *o);
+static inline bool closure_callee(const smlm_hot_t *r, uint32_t word,
+    smlm_function_t *f);
 static inline smlm_step_next_t fault(smlm_hot_t *r, smlm_isa_fault_t f);
 static inline uint32_t field_index(const smlm_hot_t *r,
     const smlm_operands_t *o);
@@ -467,6 +469,51 @@ meaning_tailcall(smlm_hot_t *r, const smlm_operands_t *o,
 	smlm_function_t f;
 
 	f = callee(r, o);
+	if (f.last_slot.raw + 1 > room(r))
+		return (fault(r, SMLM_ISA_FAULT_STACK_LIMIT));
+	move_down(r->slots, o->a, o->b);
+	r->pc = f.entry.raw;
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
+ * CALLC A: CALL A,k with k the function of the closure in slot A + 1,
+ * which becomes slot 0 of the callee's frame.  A word that names no
+ * closure faults with Bounds, and a frame that does not fit the stack with
+ * StackLimit, each before a word is written.  Admission keeps A + 1 in the
+ * caller's frame, so the read of slot A + 1 stays inside the stack; the
+ * sum A + 2 + last_slot does not wrap for the reason meaning_call states.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_callc(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+{
+	smlm_function_t f;
+
+	if (!closure_callee(r, r->slots[o->a + 1], &f))
+		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
+	if (o->a + 2 + f.last_slot.raw > room(r))
+		return (fault(r, SMLM_ISA_FAULT_STACK_LIMIT));
+	r->slots[o->a] = ((uint32_t)o->a << SMLM_ISA_RECORD_PC_BITS) | end;
+	r->slots += o->a + 1;
+	r->pc = f.entry.raw;
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
+ * TAILCALLC A,B: TAILCALL A,B,k with k the function of the closure in
+ * slot A, the first of the B words, which lands in slot 0.  Admission
+ * keeps B at least 1 and the B slots from A in the caller's frame, so the
+ * read of slot A stays inside the stack.  It faults as CALLC does, before
+ * a word moves.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_tailcallc(smlm_hot_t *r, const smlm_operands_t *o,
+    uint32_t end SMLM_UNUSED)
+{
+	smlm_function_t f;
+
+	if (!closure_callee(r, r->slots[o->a], &f))
+		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
 	if (f.last_slot.raw + 1 > room(r))
 		return (fault(r, SMLM_ISA_FAULT_STACK_LIMIT));
 	move_down(r->slots, o->a, o->b);
@@ -2467,6 +2514,31 @@ callee(const smlm_hot_t *r, const smlm_operands_t *o)
 	    smlm_function_id(trailing(r, o)), &f))
 		__builtin_trap();
 	return (f);
+}
+
+/*
+ * The function of the closure that word names: fills *f and returns true
+ * when the resolver gives an object of a closure shape for a closure call,
+ * and returns false for every other word (null, an interior word, another
+ * shape, a process with no object memory).  Admission of the shape table
+ * keeps every closure shape's function below the count of functions, so
+ * the lookups find them; only a broken loan of the code reaches the trap.
+ */
+static inline bool
+closure_callee(const smlm_hot_t *r, uint32_t word, smlm_function_t *f)
+{
+	const smlm_objects_t *objects = r->process->objects;
+	smlm_access_t access = { .kind = SMLM_ACCESS_CALL };
+	smlm_object_t object;
+	smlm_shape_t shape;
+
+	if (objects == NULL || !smlm_resolve(objects, word, &access, &object))
+		return (false);
+	if (!smlm_code_shape(r->process->code, object.shape, &shape) ||
+	    !smlm_code_function(r->process->code,
+	    smlm_function_id(shape.link), f))
+		__builtin_trap();
+	return (true);
 }
 
 /*

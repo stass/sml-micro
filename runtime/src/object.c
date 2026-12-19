@@ -749,7 +749,12 @@ accepts(const smlm_objects_t *objects, const smlm_access_t *access,
 		return (table && d.writable &&
 		    object->shape.raw == access->shape.raw);
 	case SMLM_ACCESS_CALL:
+#ifdef SMLM_OBJECT_SEED_CALL_ANY_OBJECT
+		/* A seeded fault: any table object. */
+		return (table);
+#else
 		return (table && d.shape.kind == SMLM_IMAGE_SHAPE_KIND_CLOSURE);
+#endif
 	case SMLM_ACCESS_FREEZE:
 #ifdef SMLM_OBJECT_SEED_FREEZE_ANY_OBJECT
 		/* The seeded fault of test/CMakeLists.txt: any table object. */

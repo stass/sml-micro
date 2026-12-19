@@ -400,8 +400,9 @@ endforeach()
 # store and a freeze naming a constant, an element row without the index
 # test reads past an
 # array's count, a freeze that accepts any object of the table changes an
-# array of another shape, a region allocation whose room ends at the end
-# of the scratch passes its region's ceiling, and a verifier that carries
+# array of another shape, a closure call that accepts any object of the
+# table calls an array and a constructor, a region allocation whose room
+# ends at the end of the scratch passes its region's ceiling, and a verifier that carries
 # the balance past every edge target passes the allocation at a
 # conditional branch's target, a verifier that takes any image word in the
 # constant section for a start passes a reference into the middle of a
@@ -424,6 +425,7 @@ foreach(seed_case IN ITEMS
     "object|write_image|test_object|test_step_constant_writes_fault|test_object\.c:[0-9]+"
     "object|no_element_bound|test_object|test_step_element_faults|test_object\\.c:[0-9]+"
     "object|freeze_any_object|test_object|test_step_freeze_faults|test_object\.c:[0-9]+"
+    "object|call_any_object|test_object|test_step_closure_call_faults|test_object\.c:[0-9]+"
     "object|scratch_end|test_object|test_step_region_ceiling|test_object\.c:[0-9]+")
 	string(REPLACE "|" ";" seed_case "${seed_case}")
 	list(GET seed_case 0 module)

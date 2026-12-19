@@ -12,7 +12,7 @@
  *
  * Every case runs over one fixture: admitted code (the golden program with
  * the shape table of shape_section() below), a process block laid out as
- * LAYOUT says, and a constant section of three objects.
+ * LAYOUT says, and a constant section of four objects.
  */
 
 #include <stdbool.h>
@@ -56,7 +56,7 @@ enum {
 #define	SCRATCH_MAP_AT	(SCRATCH_AT + SCRATCH_WORDS)
 #define	STACK_AT	(SCRATCH_MAP_AT + 1)
 #define	BLOCK_WORDS	(STACK_AT + 16)
-#define	CONSTANT_WORDS	9
+#define	CONSTANT_WORDS	11
 
 /*
  * The owner of a creation that a test begins through the allocation
@@ -160,14 +160,14 @@ header(uint32_t shape, uint32_t size)
 /*
  * The constant section, admitted with the code: a PAIR at word 0, a byte
  * string of three bytes at word 3, a FROZEN vector of one element at word
- * 6.  Admission derives the start map.
+ * 6, a CLOSURE capturing 5 at word 9.  Admission derives the start map.
  */
 static void
 constant_section(fixture_t *f)
 {
 	const uint32_t words[CONSTANT_WORDS] = { header(PAIR, 2), 7, 0,
 	    header(SMLM_IMAGE_BUILTIN_SHAPE_BYTE_STRING, 2), 3, 0x00636261,
-	    header(FROZEN, 2), 5, 0 };
+	    header(FROZEN, 2), 5, 0, header(CLOSURE, 1), 5 };
 
 	for (int i = 0; i < CONSTANT_WORDS; i++)
 		put_le(f->constants + 4 * i, words[i]);
@@ -783,18 +783,18 @@ step_fixture(smlm_unit_t *unit, program_t *p)
 }
 
 /*
- * Runs function 0 of the fixture's code with the object memory objects
+ * Runs function entry of the fixture's code with the object memory objects
  * (NULL for none) on stack, until it ends.  Its scratch is the object
  * memory's, all of it, and none without one.
  */
 static smlm_call_t
-run_steps(smlm_unit_t *unit, fixture_t *f, smlm_objects_t *objects,
-    uint32_t stack[STEP_SLOTS])
+run_function(smlm_unit_t *unit, fixture_t *f, smlm_objects_t *objects,
+    uint32_t stack[STEP_SLOTS], uint32_t entry)
 {
 	smlm_process_t *process;
 	smlm_start_t request = {
 		.code = f->code, .objects = objects, .stack = stack,
-		.entry = smlm_function_id(0),
+		.entry = smlm_function_id(entry),
 		.stack_words = smlm_words(STEP_SLOTS),
 		.scratch_bytes = UINT32_MAX,
 	};
@@ -802,6 +802,14 @@ run_steps(smlm_unit_t *unit, fixture_t *f, smlm_objects_t *objects,
 	if (!smlm_process_start(&request, &f->process, &process).started)
 		smlm_unit_fail(unit, __FILE__, __LINE__, "not started"), exit(1);
 	return (smlm_interpret(process, smlm_fuel(1000)));
+}
+
+/* Runs function 0, as run_function does. */
+static smlm_call_t
+run_steps(smlm_unit_t *unit, fixture_t *f, smlm_objects_t *objects,
+    uint32_t stack[STEP_SLOTS])
+{
+	return (run_function(unit, f, objects, stack, 0));
 }
 
 static bool
@@ -2189,7 +2197,238 @@ test_step_constant_writes_fault(smlm_unit_t *unit)
 	}
 }
 
+/*
+ * The closure call tests run code of two functions.  Function 0, the one
+ * CLOSURE's shape names, is the callee: it returns in its slot 0 the word
+ * its closure captured plus its slot 1, the argument.  Function 1, the
+ * caller, is the test's code, which runs in a frame of STEP_SLOTS slots
+ * and calls through the closure in slot CALL_CLOSURE with the argument in
+ * the slot above it: CALLC writes its record into the slot below the
+ * closure, and TAILCALLC moves the closure and the argument.
+ */
+#define	CALLEE_UNITS	5
+#define	CALL_CLOSURE	2
+#define	CALL_ARGUMENT	(CALL_CLOSURE + 1)
+
+/* Begins the code with the callee, function 0, of CALLEE_UNITS units. */
+static void
+begin_calls(program_t *p)
+{
+	emit_field(p, SMLM_ISA_OPCODE_LDF, 2, 0, CLOSURE, 0);
+	emit_word(p, SMLM_ISA_OPCODE_ADD, 2, 1);
+	emit_word(p, SMLM_ISA_OPCODE_RET, 2, 1);
+}
+
+/*
+ * Ends the code begin_calls began with HALT r0, fills table with the two
+ * function words (the callee at entry 0 with last slot callee_last, the
+ * caller at entry CALLEE_UNITS with STEP_SLOTS slots) and returns the
+ * object memory of the code.
+ */
+static fixture_t *
+calls_fixture(smlm_unit_t *unit, program_t *p, uint8_t table[8],
+    uint32_t callee_last)
+{
+	emit_word(p, SMLM_ISA_OPCODE_HALT, 0, 0);
+	put_le(table, field(SMLM_IMAGE_WORD_FIELD_ENTRY, 0) |
+	    field(SMLM_IMAGE_WORD_FIELD_LAST_SLOT, callee_last));
+	put_le(table + 4, field(SMLM_IMAGE_WORD_FIELD_ENTRY, CALLEE_UNITS) |
+	    field(SMLM_IMAGE_WORD_FIELD_LAST_SLOT, STEP_SLOTS - 1));
+	return (fixture_of(unit, SMLM_ISA_ROLE_TEST, table, 8, p->code,
+	    p->units * SMLM_ISA_CODE_UNIT_BYTES));
+}
+
+/*
+ * Puts ref in slot a: a word of the heap by LI, an image word through
+ * emit_image_ref, which uses slot a + 1 too.
+ */
+static void
+emit_ref(program_t *p, uint32_t a, uint32_t ref)
+{
+	if (ref >> 31 != 0)
+		emit_image_ref(p, a, (ref & ~(UINT32_C(1) << 31)) / 4);
+	else
+		emit_li(p, a, ref);
+}
+
+/*
+ * The closure call of the tests: CALLC with its record below the closure
+ * when tail is false, else TAILCALLC of the closure and the argument.
+ */
+static void
+emit_closure_call(program_t *p, bool tail)
+{
+	if (tail)
+		emit_word(p, SMLM_ISA_OPCODE_TAILCALLC, CALL_CLOSURE, 2);
+	else
+		emit_word(p, SMLM_ISA_OPCODE_CALLC, CALL_CLOSURE - 1, 0);
+}
+
+/*
+ * The caller's code before its closure call: 77 in slots 0 and 1, which a
+ * call that faults leaves there, the closure word ref and the argument 2.
+ */
+static void
+emit_call_setup(program_t *p, uint32_t ref)
+{
+	emit_li(p, 0, 77);
+	emit_li(p, 1, 77);
+	emit_ref(p, CALL_CLOSURE, ref);
+	emit_li(p, CALL_ARGUMENT, 2);
+}
+
+/*
+ * CALLC calls the closure with the argument 2, and the callee's result
+ * comes back in the closure's slot.  TAILCALLC moves the closure and the
+ * argument to slots 0 and 1, and the callee returns from the entry frame
+ * with its result in stack word 0.  Each calls a closure that ALLOC makes
+ * under CLOSURE, capturing 40, and the closure of the constant section,
+ * which captures 5.  CALLC is priced by its row; the price of TAILCALLC
+ * adds its count B.
+ */
+static void
+test_step_closure_calls(smlm_unit_t *unit)
+{
+	uint8_t table[8];
+	uint32_t stack[STEP_SLOTS];
+	smlm_operands_t o;
+	smlm_call_t call;
+	fixture_t *f;
+
+	for (int i = 0; i < 4; i++) {
+		program_t p = { .units = 0 };
+		bool tail = i & 1, constant = i & 2;
+		uint32_t at, want = (constant ? 5 : 40) + 2;
+		smlm_isa_opcode_t op = tail ? SMLM_ISA_OPCODE_TAILCALLC :
+		    SMLM_ISA_OPCODE_CALLC;
+
+		begin_calls(&p);
+		if (constant)
+			emit_image_ref(&p, CALL_CLOSURE, 9);
+		else {
+			emit_li(&p, 4, 40);
+			emit_reserve(&p, 2);
+			emit_alloc(&p, CALL_CLOSURE, 4, CLOSURE);
+		}
+		emit_li(&p, CALL_ARGUMENT, 2);
+		at = p.units;
+		emit_closure_call(&p, tail);
+		emit_word(&p, SMLM_ISA_OPCODE_HALT, CALL_CLOSURE, 0);
+		f = calls_fixture(unit, &p, table, 2);
+		call = run_function(unit, f, f->objects, stack, 1);
+		SMLM_CHECK(unit, tail ?
+		    call.result == SMLM_ISA_RESULT_RETURNED && stack[0] == want :
+		    call.result == SMLM_ISA_RESULT_HALTED && call.value == want);
+		smlm_operands_at(smlm_code_bytes(f->code), at, &o);
+		SMLM_CHECK(unit, smlm_price(f->code, op, &o) ==
+		    row_cost(op) + (tail ? 2 : 0));
+		release(f);
+	}
+}
+
+/*
+ * A closure call faults with Bounds, writing no slot and no object, where
+ * the resolver refuses its word for a closure call: null, a word inside an
+ * object, an array of the heap, the pair of the constant section and
+ * storage at the heap's frontier; and in a process with no object memory,
+ * the closure of the constant section.  Slots 0 and 1 keep 77: CALLC's
+ * record and TAILCALLC's moved words are not written.  The seeded fault
+ * SMLM_OBJECT_SEED_CALL_ANY_OBJECT accepts any object of the table: the
+ * array and the pair are then called, and the record is written.
+ */
+static void
+test_step_closure_call_faults(smlm_unit_t *unit)
+{
+	static const struct {
+		uint32_t	ref;
+		bool		objects;
+	} cases[] = {
+		{ 0, true }, { FIRST_REF + 4, true }, { FIRST_REF, true },
+		{ IMAGE(0), true }, { 4 * (HEAP_AT + 14), true },
+		{ IMAGE(9), false },
+	};
+	uint8_t table[8];
+	uint32_t stack[STEP_SLOTS], before[HEAP_WORDS];
+	smlm_call_t call;
+	fixture_t *f;
+
+	for (size_t i = 0; i < 2 * sizeof(cases) / sizeof(cases[0]); i++) {
+		program_t p = { .units = 0 };
+		bool tail = i & 1;
+		uint32_t ref = cases[i / 2].ref;
+
+		begin_calls(&p);
+		emit_call_setup(&p, ref);
+		emit_closure_call(&p, tail);
+		f = calls_fixture(unit, &p, table, 2);
+		SMLM_CHECK(unit, fault_objects(f));
+		memcpy(before, &f->block[HEAP_AT], sizeof(before));
+		call = run_function(unit, f,
+		    cases[i / 2].objects ? f->objects : NULL, stack, 1);
+		SMLM_CHECK(unit, faulted_bounds(call) && stack[0] == 77 &&
+		    stack[1] == 77 && stack[CALL_CLOSURE] == ref &&
+		    memcmp(before, &f->block[HEAP_AT], sizeof(before)) == 0);
+		release(f);
+	}
+}
+
+/*
+ * A closure call runs when its callee's frame ends exactly at the end of
+ * the stack and faults with StackLimit, writing nothing, when the frame
+ * is one slot larger: STEP_SLOTS - 3 is the last slot of a callee that
+ * fits above CALLC's record (its frame starts at the closure's slot), and
+ * STEP_SLOTS - 1 that of one in TAILCALLC's entry frame.  The word is
+ * resolved first: null faults with Bounds even where the frame would not
+ * fit.
+ */
+static void
+test_step_closure_call_stack_limit(smlm_unit_t *unit)
+{
+	static const struct {
+		bool		tail;
+		uint32_t	ref, callee_last;
+		smlm_isa_result_t result;
+		smlm_isa_fault_t fault;
+	} cases[] = {
+		{ false, IMAGE(9), STEP_SLOTS - 3, SMLM_ISA_RESULT_HALTED, 0 },
+		{ false, IMAGE(9), STEP_SLOTS - 2, SMLM_ISA_RESULT_FAULTED,
+		    SMLM_ISA_FAULT_STACK_LIMIT },
+		{ false, 0, STEP_SLOTS, SMLM_ISA_RESULT_FAULTED,
+		    SMLM_ISA_FAULT_BOUNDS },
+		{ true, IMAGE(9), STEP_SLOTS - 1, SMLM_ISA_RESULT_RETURNED, 0 },
+		{ true, IMAGE(9), STEP_SLOTS, SMLM_ISA_RESULT_FAULTED,
+		    SMLM_ISA_FAULT_STACK_LIMIT },
+		{ true, 0, STEP_SLOTS, SMLM_ISA_RESULT_FAULTED,
+		    SMLM_ISA_FAULT_BOUNDS },
+	};
+	uint8_t table[8];
+	uint32_t stack[STEP_SLOTS];
+	smlm_call_t call;
+	fixture_t *f;
+
+	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		program_t p = { .units = 0 };
+
+		begin_calls(&p);
+		emit_call_setup(&p, cases[i].ref);
+		emit_closure_call(&p, cases[i].tail);
+		emit_word(&p, SMLM_ISA_OPCODE_HALT, CALL_CLOSURE, 0);
+		f = calls_fixture(unit, &p, table, cases[i].callee_last);
+		call = run_function(unit, f, f->objects, stack, 1);
+		if (cases[i].result == SMLM_ISA_RESULT_FAULTED)
+			SMLM_CHECK(unit, faulted(call, cases[i].fault) &&
+			    stack[0] == 77 && stack[1] == 77);
+		else
+			SMLM_CHECK(unit, call.result == cases[i].result &&
+			    (cases[i].tail ? stack[0] : call.value) == 5 + 2);
+		release(f);
+	}
+}
+
 static const smlm_unit_case_t cases[] = {
+	SMLM_UNIT_CASE(test_step_closure_calls),
+	SMLM_UNIT_CASE(test_step_closure_call_faults),
+	SMLM_UNIT_CASE(test_step_closure_call_stack_limit),
 	SMLM_UNIT_CASE(test_step_region_allocation),
 	SMLM_UNIT_CASE(test_step_region_ceiling),
 	SMLM_UNIT_CASE(test_step_region_nested),

@@ -1,0 +1,23 @@
+# The closure calls: CALLC A names the record slot A and the closure in
+# slot A + 1; TAILCALLC A,B moves B words from slot A, the closure first,
+# with B from 1 to 13. Neither has a trailing unit. Function 0 calls the
+# closure in its slot 2, its last; function 1 tail-calls with the closure
+# and one argument in its slots 1 and 2, its last; function 2, under the
+# prefix, calls the closure in slot 17, its last, then tail-calls with
+# thirteen words from slot 4. The closure shape completes the table; the
+# admission of a program does not run it.
+program(id: :closure_calls, role: :test) {
+  shape(id: 4, kind: :closure, words: 1).
+  function(id: 0, last_slot: 2) {
+    code(at: 0, value: 0x2310).  # CALLC r1
+    code(at: 1, value: 0x0700).  # HALT r0
+  }
+  function(id: 1, last_slot: 2) {
+    code(at: 0, value: 0x2412).  # TAILCALLC r1,2
+  }
+  function(id: 2, last_slot: 17) {
+    code(at: 0, value: 0xFF10).  # WIDE: A from 16
+    code(at: 1, value: 0x2300).  # CALLC r16
+    code(at: 2, value: 0x244D).  # TAILCALLC r4,13
+  }
+}

@@ -172,6 +172,12 @@ let wide_programs () =
     ~units:
       [ 0x2020; 0x0001; 0x2122; 0x0000; 0xFF10; 0x210D; 0x0007; 0x2100; 0xFFFF;
         0x2200 ];
+  (* Closure calls: one unit each, no trailing unit; a CALLC naming its
+     record slot, the closure in the slot above it, under a prefix too; a
+     TAILCALLC of two words and of thirteen. *)
+  check_program ~name:"closure calls"
+    ~text:"CALLC r1\nTAILCALLC r1,2\nCALLC r16\nTAILCALLC r4,13\n"
+    ~units:[ 0x2310; 0x2412; 0xFF10; 0x2300; 0x244D ];
   (* Named language faults (spec/isa's faults case): the number in B, A
      unused, the ends of the range and Bounds. *)
   check_program ~name:"faults" ~text:"FAULT 1\nFAULT 10\nFAULT 3\n"

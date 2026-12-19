@@ -1,9 +1,9 @@
 item(id: :fuzz_admission_object_memory, title: "The admission fuzzer starts processes with no object memory, so the object family only faults there", severity: :medium) {
   body(text: """
     runtime/test/fuzz_admission.c starts each admitted process with no object memory
-    (smlm_start_t.objects NULL), so every TAG, LDF, STF and LEN it runs faults with Bounds at
-    once and the resolver, the field bound and the length's count word are never reached from
-    fuzzed code. Give the fuzzed process an object memory made for its code, with a few objects
+    (smlm_start_t.objects NULL), so every TAG, LDF, STF, LEN, CALLC and TAILCALLC it runs
+    faults with Bounds at once and the resolver, the field bound, the length's count word and
+    a closure call's shape and function lookups are never reached from fuzzed code. Give the fuzzed process an object memory made for its code, with a few objects
     of the fuzzed shape table created through the allocation interface and a constant section,
     so the steps' successful paths and the image-constant bounds run under ASan and UBSan.
     """).

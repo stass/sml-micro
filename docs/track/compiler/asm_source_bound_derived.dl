@@ -1,0 +1,14 @@
+item(id: :asm_source_bound_derived, title: "Asm's bound on source bytes per code unit is a written figure, checked by a test", severity: :low) {
+  tag(name: :simplify).
+  idea(name: :derive_from_dis, claim: "Asm.source_bytes_per_unit computed from Dis.line over each opcode at the ends of its operand ranges (the walk test_code.ml's source_bound_admits_any_listing makes), in place of the written 17, removes the figure that a longer mnemonic or operand spelling has to raise by hand; settled when the derived value equals the figure and the test becomes a check of the derivation or is deleted",
+       verdict: :untested, evidence: "").
+  body(text: """
+    compiler/lib/code/asm.ml writes source_bytes_per_unit (17) by hand: the most bytes a line
+    of Dis's listing takes per code unit, newline included, which bounds the assembler's input
+    (max_source_bytes). TAILCALLC r15,13 raised it from 16, found only by the test that
+    walks every opcode. The value follows from Dis's spelling and the opcode table, both
+    OCaml-side, so the derivation is plain OCaml at module initialization, not a generator
+    output. Left as a figure in M5.4a: the derivation moves the test's walk over operand
+    ranges into the library, more than the instruction's change needed.
+    """).
+}

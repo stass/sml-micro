@@ -108,6 +108,11 @@ operand(name: :update_pair,  reads: 2, writes: 2, immediate: 0, counted: 0).  # 
 operand(name: :compare_pair, reads: 2, writes: 1, immediate: 0, counted: 0).  # read; its first slot written
 operand(name: :write_pair,   reads: 0, writes: 2, immediate: 0, counted: 0).  # a 64-bit value written
 operand(name: :moved,        reads: 0, writes: 0, immediate: 0, counted: 1).  # B words read, moved to slot 0
+# A closure call's A: the record slot, written and not read, and the
+# closure in the slot above it, read. Its reads count sets the span, the
+# two slots; the run's slot reads (read_slot, signed, pair_read) do not fit
+# the role, and the run does not execute the one row that has it.
+operand(name: :record_closure, reads: 2, writes: 1, immediate: 0, counted: 0).
 # A creation's inputs from B (9 "Shape operands"), the one role of every
 # allocation row: for an allocation of fixed payload, the payload words of
 # the bitmap shape its row names; for an allocation of computed length, the
@@ -255,6 +260,20 @@ opcode(number: 0x1F, mnemonic: "SARV",  trailing: :none, a: :update, b: :read, l
 opcode(number: 0x20, mnemonic: "CALL",  trailing: :fn, a: :write, b: :none, low: 0, high: 0, flow: :call, faults: 1, cost: 3, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0x21, mnemonic: "TAILCALL", trailing: :fn, a: :moved, b: :immediate, low: 0, high: 0, flow: :tail, faults: 1, cost: 3, pricing: :table_plus_count, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0x22, mnemonic: "RET",   trailing: :none, a: :moved, b: :immediate, low: 0, high: 0, flow: :return, faults: 0, cost: 3, pricing: :table_plus_count, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
+# The closure calls are CALL and TAILCALL with the function found through a
+# closure. CALLC A writes the frame record into slot A and continues at the
+# entry of the function of the closure in slot A + 1, which becomes slot 0
+# of the callee's frame. TAILCALLC A,B moves B words from slot A to slot 0,
+# the first of them the closure, and continues at the entry of its function
+# in the same frame; B runs from 1, the closure alone, to 13. Each resolves
+# the closure word for a closure call, which accepts only the start of an
+# object of a closure shape, and takes the function from the shape; any
+# other word faults with Bounds, and a frame that does not fit with
+# StackLimit, each before a word is written. Neither names a function in
+# its code, so neither has a trailing unit, and the runs below, which hold
+# no objects, do not run them.
+opcode(number: 0x23, mnemonic: "CALLC", trailing: :none, a: :record_closure, b: :none, low: 0, high: 0, flow: :call, faults: 1, cost: 3, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x24, mnemonic: "TAILCALLC", trailing: :none, a: :moved, b: :immediate, low: 1, high: 0, flow: :tail, faults: 1, cost: 3, pricing: :table_plus_count, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
 # 30-3F, the first rows of the object family (9 "Instruction families",
 # "Shape operands", "Naming a field"; 6 "Every access names its shape",
 # "One resolver"). Every reference is followed through the resolver, and a
@@ -1413,11 +1432,12 @@ ex_next(proc: x, spent: sp, pc: pc + n) if
   ex(proc: x, spent: sp, pc: pc, mnemonic: name, a: a, units: n),
   opcode(mnemonic: name, flow: :cond),
   slot(proc: x, spent: sp, slot: a, value: v), v = 0.
-# 9 "Call and return": a call and a tail call continue at the entry of
-# function k; a RET below the entry frame resumes at the continuation PC
-# of the record below its frame, the word under the base.
+# A call and a tail call continue at the entry of function k, the one their
+# trailing unit names (a closure call names none and is not run here); a
+# RET below the entry frame resumes at the continuation PC of the record
+# below its frame, the word under the base.
 ex_next(proc: x, spent: sp, pc: lo) if
-  ex(proc: x, spent: sp, mnemonic: name, imm: k), opcode(mnemonic: name, flow: fl),
+  ex(proc: x, spent: sp, mnemonic: name, imm: k), opcode(mnemonic: name, flow: fl, trailing: :fn),
   callee_flow(flow: fl), process(id: x, prog: p), span(prog: p, fn: k, lo: lo).
 ex_next(proc: x, spent: sp, pc: band(r, shl(1, w) - 1)) if
   ex(proc: x, spent: sp, mnemonic: name), opcode(mnemonic: name, flow: :return),
@@ -1556,11 +1576,11 @@ ex_write(proc: x, spent: sp, slot: i, value: v) if
 relation callee_frame(proc: process, spent: integer, lo: integer, hi: integer)
   lone per (proc, spent).
 callee_frame(proc: x, spent: sp, lo: b + a + 1, hi: b + a + 2 + l) if
-  ex(proc: x, spent: sp, mnemonic: name, a: a, imm: k), opcode(mnemonic: name, flow: :call),
+  ex(proc: x, spent: sp, mnemonic: name, a: a, imm: k), opcode(mnemonic: name, flow: :call, trailing: :fn),
   base(proc: x, spent: sp, base: b), process(id: x, prog: p),
   function(prog: p, id: k, last_slot: l).
 callee_frame(proc: x, spent: sp, lo: b, hi: b + l + 1) if
-  ex(proc: x, spent: sp, mnemonic: name, imm: k), opcode(mnemonic: name, flow: :tail),
+  ex(proc: x, spent: sp, mnemonic: name, imm: k), opcode(mnemonic: name, flow: :tail, trailing: :fn),
   base(proc: x, spent: sp, base: b), process(id: x, prog: p),
   function(prog: p, id: k, last_slot: l).
 fault_of(proc: x, spent: sp, fault: :stack_limit) if

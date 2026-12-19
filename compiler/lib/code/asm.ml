@@ -62,7 +62,7 @@ type written_operands = {
 
 (* The text of a code section in the spelling of Dis takes at most this many
    bytes per unit, newlines included; a test checks every instruction. *)
-let source_bytes_per_unit = 16
+let source_bytes_per_unit = 17
 
 let max_source_bytes = source_bytes_per_unit * Image.max_code_units
 

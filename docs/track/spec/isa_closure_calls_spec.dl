@@ -1,6 +1,7 @@
 item(id: :isa_closure_calls_spec, title: "spec/isa gains CALLC and TAILCALLC with closures (M5)", severity: :medium) {
   needs(on: :isa_call_family_spec).
   tag(name: :spec).
+  closed(as: :done, note: "M5.4a: the CALLC and TAILCALLC rows (operand role record_closure; TAILCALLC's B from 1 to 13), case closure_calls with eight refused samples (the B 0, A nonzero sample reported by unused_field_nonzero first) and a seeded range, the byte fixture of test_code.ml, the vectors of the C decoder's check and the admission corpus; the interpreter's steps resolve the closure word with the resolver's call access and fault with Bounds or StackLimit before writing, tested by test_object.c over closures made by ALLOC and of the constant section, with the seeded fault call_any_object.").
   body(text: """
     The rest of the call family, which waits for M5's objects: the rows of CALLC and TAILCALLC
     (design 9 "Call and return"), the A of CALLC naming two slots, the count in B of TAILCALLC

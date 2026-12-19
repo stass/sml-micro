@@ -115,7 +115,7 @@ class TestIsa < Minitest::Test
 
   def test_table_shape
     m = model
-    assert_equal [*0x00..0x22, *0x30..0x3A, 0x70, *0x80..0xAF, *0xC0..0xDD], m.rows(:opcode).map(&:number).sort
+    assert_equal [*0x00..0x24, *0x30..0x3A, 0x70, *0x80..0xAF, *0xC0..0xDD], m.rows(:opcode).map(&:number).sort
     assert_equal({ maxstep: 16, poll: 32, turn_size: 128, code_unit_bytes: 2, slot_bits: 32,
                    region_marks: 16, wide_prefix: 0xFF, call_words: 13, creation_chunk: 12, record_pc_bits: 24,
                    a_values: 256, b_values: 256, canonical_nan_f32: 0x7FC00000,
@@ -124,7 +124,7 @@ class TestIsa < Minitest::Test
     assert_equal ["HALT"], m.rows(:opcode, test_only: 1).map(&:mnemonic)
     assert_equal %w[ALLOCN RESERVE], m.rows(:opcode, collection_point: 1).map(&:mnemonic).sort
     assert_equal %w[ALLOC ALLOCN ALLOCRN], m.rows(:opcode, resumes: 1).map(&:mnemonic).sort
-    assert_equal %w[RET TAILCALL], m.rows(:opcode, pricing: :table_plus_count).map(&:mnemonic).sort
+    assert_equal %w[RET TAILCALL TAILCALLC], m.rows(:opcode, pricing: :table_plus_count).map(&:mnemonic).sort
     assert_equal [], m.rows(:opcode, intake: 1).to_a
     assert_equal [0x09, 0x0A, 0x0B, *0x14..0x19, *0x30..0x34, 0x38, 0x39, 0x3A, 0x83, 0x84, *0x88..0x8A, *0x94..0x97, *0xA0..0xA7, *0xAC..0xAF, 0xC9, 0xCC], m.rows(:opcode).select { _1.cost == 2 }.map(&:number).sort
     assert_equal [0x35, 0x36, 0x37, 0x8B, 0x8C, *0xCD..0xD2], m.rows(:opcode).select { _1.cost == 4 }.map(&:number).sort
@@ -148,16 +148,16 @@ class TestIsa < Minitest::Test
                    view: [3, 0, 0, 0], immediate: [0, 0, 1, 0], read_pair: [2, 0, 0, 0],
                    update_pair: [2, 2, 0, 0], compare_pair: [2, 1, 0, 0], write_pair: [0, 2, 0, 0],
                    moved: [0, 0, 0, 1], payload: [1, 0, 0, 0], element_in: [1, 0, 0, 0],
-                   element_out: [0, 1, 0, 0], indexed: [2, 0, 0, 0] },
+                   element_out: [0, 1, 0, 0], indexed: [2, 0, 0, 0], record_closure: [2, 1, 0, 0] },
                  m.rows(:operand).to_h { [_1.name, [_1.reads, _1.writes, _1.immediate, _1.counted]] })
     assert_equal({ none: 0, k: 1, s: 1, fn: 1, shape: 1, field: 2 }, m.rows(:trailing).to_h { [_1.name, _1.unit] })
     get8 = m.fetch(:opcode, mnemonic: "GET8")
     assert_equal [:k, :write, :view], [get8.trailing, get8.a, get8.b]
     shr = m.fetch(:opcode, mnemonic: "SHR")
     assert_equal [:none, :update, :immediate, 0, 31], [shr.trailing, shr.a, shr.b, shr.low, shr.high]
-    assert_equal %w[ADDO ADDO64 ALLOC ALLOCN ALLOCRN CALL D2IM D2IN D2IP D2IZ D2LM D2LN D2LP D2LZ DIV DIV64 DIVU DIVU64 ENTER F2IM F2IN
+    assert_equal %w[ADDO ADDO64 ALLOC ALLOCN ALLOCRN CALL CALLC D2IM D2IN D2IP D2IZ D2LM D2LN D2LP D2LZ DIV DIV64 DIVU DIVU64 ENTER F2IM F2IN
                     F2IP F2IZ F2LM F2LN F2LP F2LZ FAULT FITS FITS64 FITU FITU64 FREEZE GET8 LDE LDF LEAVE LEN MOD MOD64 MULO
-                    MULO64 QUOT QUOT64 REM REM64 REMU REMU64 RESERVE STE STF SUBO SUBO64 TAG TAILCALL],
+                    MULO64 QUOT QUOT64 REM REM64 REMU REMU64 RESERVE STE STF SUBO SUBO64 TAG TAILCALL TAILCALLC],
                  m.rows(:opcode, faults: 1).map(&:mnemonic).sort
     # Every immediate and its range: shift counts below the width of A,
     # extensions from 1 to 31 bits, fits to 0 bits and up to below the width,
@@ -167,7 +167,7 @@ class TestIsa < Minitest::Test
     assert_equal({ "SHR" => [0, 31], "SHL" => [0, 31], "SAR" => [0, 31], "SEXT" => [1, 31],
                    "ZEXT" => [1, 31], "FITS" => [0, 31], "FITU" => [0, 31], "FAULT" => [1, 10], "SHL64" => [0, 63],
                    "SHR64" => [0, 63], "SAR64" => [0, 63], "FITS64" => [0, 63], "FITU64" => [0, 63],
-                   "RET" => [0, 13], "TAILCALL" => [0, 13] },
+                   "RET" => [0, 13], "TAILCALL" => [0, 13], "TAILCALLC" => [1, 13] },
                  m.rows(:range).select { immediates.include?(_1.mnemonic) }
                   .to_h { [_1.mnemonic, [_1.low, _1.high]] })
     ret = m.fetch(:opcode, mnemonic: "RET")
@@ -187,13 +187,13 @@ class TestIsa < Minitest::Test
     assert_equal [:k, :update, :none], [lih.trailing, lih.a, lih.b]
   end
 
-  # Only JMP, HALT, RET and TAILCALL cannot fall through; only HALT and
-  # YIELD end a call whatever the frame. CALL falls through: its
-  # continuation is the next instruction.
+  # Only JMP, HALT, RET, TAILCALL and TAILCALLC cannot fall through; only
+  # HALT and YIELD end a call whatever the frame. CALL and CALLC fall
+  # through: the continuation is the next instruction.
   def test_flows
     m = model
     flow = ->(op) { m.fetch(:flow, name: op.flow) }
-    assert_equal %w[FAULT HALT JMP RET TAILCALL], m.rows(:opcode).reject { flow.(_1).falls_through == 1 }.map(&:mnemonic).sort
+    assert_equal %w[FAULT HALT JMP RET TAILCALL TAILCALLC], m.rows(:opcode).reject { flow.(_1).falls_through == 1 }.map(&:mnemonic).sort
     assert_equal %w[FAULT HALT YIELD], m.rows(:opcode).reject { flow.(_1).continues == 1 }.map(&:mnemonic).sort
   end
 
@@ -965,6 +965,44 @@ class TestIsa < Minitest::Test
     freeze = 'accepts(mnemonic: "FREEZE", kind: :vector).'
     assert_equal [%i[violation freeze_of_unnamed_array]],
                  kinds(db(rules: patched(freeze => "#{freeze} accepts(mnemonic: \"FREEZE\", kind: :array).")))
+  end
+
+  # The closure calls: CALLC names the record slot and the closure above
+  # it, TAILCALLC moves 1 to 13 words, the closure first, with and without
+  # the prefix; neither has a trailing unit, both fault, and each ends the
+  # reservation. Refused: a closure slot past the frame, with and without
+  # the prefix; a nonzero B; a CALLC that ends its function; a TAILCALLC
+  # count of 0, of 14, a span past the frame, and a count of 0 with A
+  # nonzero, which unused_field_nonzero reports first.
+  # Seeded failure: TAILCALLC's range from 0 admits a closure call that
+  # passes no closure.
+  def test_closure_calls
+    m = model("closure_calls")
+    assert_equal [], refusals(m, :closure_calls)
+    assert_equal [], verifier_breaches(m, :closure_calls)
+    callc = m.fetch(:opcode, mnemonic: "CALLC")
+    tail = m.fetch(:opcode, mnemonic: "TAILCALLC")
+    assert_equal [0x23, :table, 3, 1, :call, :none], [callc.number, callc.pricing, callc.cost, callc.faults, callc.flow, callc.trailing]
+    assert_equal [0x24, :table_plus_count, 3, 1, :tail, :none], [tail.number, tail.pricing, tail.cost, tail.faults, tail.flow, tail.trailing]
+    assert_equal [1, 13], [m.fetch(:range, mnemonic: "TAILCALLC").low, m.fetch(:range, mnemonic: "TAILCALLC").high]
+    assert_equal %i[ends ends], %w[CALLC TAILCALLC].map { m.fetch(:balance_effect, mnemonic: _1).effect }
+    {
+      closure_calls_call_past_frame: [0, 1, 0, :slot_out_of_frame],
+      closure_calls_call_b_nonzero: [0, 1, 0, :unused_field_nonzero],
+      closure_calls_call_last: [0, 2, 0, :runs_off_end],
+      closure_calls_tail_count_0: [1, 1, 2, :immediate_out_of_range],
+      closure_calls_tail_count_14: [1, 1, 2, :immediate_out_of_range],
+      closure_calls_tail_past_frame: [1, 1, 2, :slot_out_of_frame],
+      closure_calls_wide_call_past_frame: [2, 1, 3, :slot_out_of_frame]
+    }.each do |name, (fn, pass, pc, reason)|
+      assert_refused(sample(name), :closure_calls, [[fn, pass, pc, reason]], [fn, pc, reason])
+    end
+    assert_refused(sample(:closure_calls_tail_count_0_a), :closure_calls,
+                   [[1, 1, 2, :unused_field_nonzero], [1, 1, 2, :immediate_out_of_range]],
+                   [1, 2, :unused_field_nonzero])
+    row = 'mnemonic: "TAILCALLC", trailing: :none, a: :moved, b: :immediate, low: 1'
+    seeded = IsaSamples.sample(:closure_calls_tail_count_0, rules: patched(row => row.sub("low: 1", "low: 0"))).first
+    assert_equal [], refusals(seeded.check!, :closure_calls)
   end
 
   # The creation price (design 9 "Prices"): the three allocations are priced by it.

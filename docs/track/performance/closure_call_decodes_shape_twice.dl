@@ -1,0 +1,13 @@
+item(id: :closure_call_decodes_shape_twice, title: "A closure call decodes its closure's shape twice", severity: :low) {
+  tag(name: :simplify).
+  idea(name: :resolver_reports_link, claim: "The resolver's call access reporting the closure shape's link (or the description accepts() already decoded) lets closure_callee drop its second smlm_code_shape lookup and that half of its trap; settled by a bench/ before/after of a closure-call loop and the trap's removal",
+       verdict: :untested, evidence: "").
+  body(text: """
+    closure_callee (runtime/src/steps.h) resolves the closure word with the call access, whose
+    accepts() in object.c decodes the object's shape entry through smlm_code_describe, then
+    decodes the same entry again with smlm_code_shape to read its link. The second decode is
+    work done twice on every closure call, and its failure branch is a trap that holds only
+    because a process's object memory is bound to the process's own code at start. Review of
+    M5.4a, LOW.
+    """).
+}

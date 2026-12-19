@@ -1026,6 +1026,14 @@ M0 in progress (repo + skeletons). Today:
   admission only the generic allow-list (`accepts` vector; spec/isa rule
   `freeze_of_unnamed_array`). Frozen object in step tests: test_object.c
   `fault_objects`.
+  CALLC A / TAILCALLC A,B (23/24; closure in A + 1 / A, no trailing unit):
+  `meaning_callc` / `meaning_tailcallc` -> `closure_callee` (steps.h),
+  resolver access `SMLM_ACCESS_CALL` = any closure shape, image included
+  (seed `call_any_object`); function = closure shape's link. Operand role
+  `:record_closure` (record slot + closure slot). Two-function step tests
+  (callee = function 0, CLOSURE's link): test_object.c `begin_calls` +
+  `calls_fixture` + `run_function(.., entry 1)`; constant closure at
+  constant word 9.
   Balance = spec/isa `balance_effect` (enum
   `balance_action`, generated as opcode column `balance_effect` by
   tables.rb's `JoinColumn`) + verifier rule `allocation_exceeds_reservation`

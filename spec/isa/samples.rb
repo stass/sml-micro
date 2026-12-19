@@ -20,7 +20,7 @@ module IsaSamples
   # float_vectors, which FloatVectors lays out (database). The other cases
   # add rows to the opcode table.
   PROGRAM_CASES = %w[
-    allocation alu calls checked classes division division_edges edges elements enter_first faults fields freeze get8 golden
+    allocation alu calls checked classes closure_calls division division_edges edges elements enter_first faults fields freeze get8 golden
     jump_forward_after_jmp leave_unopened
     float_frame float_vectors immediates pair_edges pair_frame pairs refusals region_marks_full regions ret shifts two wide_frame wide_ok
     widths yield zero_view
@@ -211,7 +211,20 @@ module IsaSamples
     freeze_bit_string: ["freeze", :freeze, [[:recode, 1, 0x0001]]],
     freeze_past_frame: ["freeze", :freeze, [[:recode, 0, 0x3A30]]],
     freeze_wide_past_frame: ["freeze", :freeze, [[:recode, 1, 0x3A20, 1]]],
-    freeze_b_nonzero: ["freeze", :freeze, [[:recode, 0, 0x3A22]]]
+    freeze_b_nonzero: ["freeze", :freeze, [[:recode, 0, 0x3A22]]],
+    # The closure calls: a CALLC whose closure slot is past the frame, and
+    # with a nonzero B; a CALLC that ends its function; a TAILCALLC with
+    # B 0, and with B 0 and A nonzero, which breaks two rules and is reported
+    # by unused_field_nonzero; B 14; a span past the frame; under the
+    # prefix, a CALLC whose closure slot is 18.
+    closure_calls_call_past_frame: ["closure_calls", :closure_calls, [[:recode, 0, 0x2320]]],
+    closure_calls_call_b_nonzero: ["closure_calls", :closure_calls, [[:recode, 0, 0x2311]]],
+    closure_calls_call_last: ["closure_calls", :closure_calls, [[:cut, 1]]],
+    closure_calls_tail_count_0: ["closure_calls", :closure_calls, [[:recode, 0, 0x2400, 1]]],
+    closure_calls_tail_count_0_a: ["closure_calls", :closure_calls, [[:recode, 0, 0x2410, 1]]],
+    closure_calls_tail_count_14: ["closure_calls", :closure_calls, [[:recode, 0, 0x241E, 1]]],
+    closure_calls_tail_past_frame: ["closure_calls", :closure_calls, [[:recode, 0, 0x2422, 1]]],
+    closure_calls_wide_call_past_frame: ["closure_calls", :closure_calls, [[:recode, 1, 0x2310, 2]]]
   }.freeze
 
   module_function
