@@ -1,5 +1,6 @@
 item(id: :effect_order_rule_by_property, title: "Design 8 lists the computations that keep their order, and the list leaves out a ref's read and write", severity: :medium) {
   tag(name: :design).
+  closed(as: :done, note: "Design 8 Core IR, the A body is a block bullet: a computation with an effect (a fault, an allocation, the passing of a region, a read or a write of an object) keeps its order with every other such computation and with every call; only one with none may move. A ref of several leaves is read or assigned one leaf at a time in leaf order after both operands ran, with no call and no other access to an object between them; the remark about another process is replaced by the fact that processes share no heap.").
   body(text: """
     Review of M5.3c4a (deep review of the design and implementation commits, MEDIUM).
     Design 8 "Core IR", the "A body is a block" bullet, says "a computation that can fault,
