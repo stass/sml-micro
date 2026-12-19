@@ -1,5 +1,4 @@
-(** Ssa_check: the one checker of the SSA form's invariants (design 8,
-    "SSA and slots").  Its verdict is the only way to a validated SSA
+(** Ssa_check: the one checker of the SSA form's invariants.  Its verdict is the only way to a validated SSA
     program ([t]), which slot assignment takes.  A failure is a compiler
     error, never a diagnostic about the source program: it names the
     invariant the program breaks and where.  The types of an operation,
@@ -19,8 +18,9 @@ type invariant =
       (** every function, datatype instance, constructor and block named
           is one the program declares, and every function has an entry *)
   | Leaf_computation
-      (** an instruction is an operation, an integer operation, a
-          conversion, a call or a constructor *)
+      (** an instruction is a leaf computation: an operation, an integer
+          operation, a conversion, a call, a closure allocation, a
+          constructor or an operation on an object *)
   | Exact_edges
       (** every edge passes exactly its target's parameters, each at its
           type: a jump its arguments, a constructor case the payload
@@ -29,6 +29,18 @@ type invariant =
       (** a call, a constructor, a constant, a return and a tail call give
           and take exactly as many leaves as their place takes, and a tail
           call's callee returns exactly its caller's result types *)
+  | One_entry
+      (** every function is entered only as its role allows: a call that
+          names its callee passes a closure exactly where the callee is
+          closure code ([Ssa_ir.Closure]), and no edge enters the entry
+          block of closure code, which reads its captures from its closure
+          on entry and so is entered only by a call.  The closure passed is
+          checked by its type alone, not as a closure of the callee *)
+  | Contents
+      (** a closure allocation ([Fn]) names closure code and gives one
+          operand for each of its captures, at the capture's type, as a
+          constructor gives its payload, so no pass adds, drops or retypes
+          a capture *)
   | Operand_type
       (** every operand, subject, case and defined leaf is at the leaf
           type its place takes *)

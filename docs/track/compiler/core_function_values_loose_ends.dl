@@ -28,9 +28,6 @@ item(id: :core_function_values_loose_ends, title: "Loose ends of function values
       IR names a function (computations, constants, captures, entries, later a process start)
       that the role derivation, the checker's plain-role sites and One_continuation all read,
       so a new reference form must be classified before the code compiles.
-    - The SSA conversion must refuse a plain call of closure code as an internal error, reading
-      Core_check.role; it is the only check of the rule in production builds after step 3.
-      Lands with the M5.4b2 step that converts function values to SSA.
     - Seeded samples still missing: a plain call whose code only a known capture names, one
       whose code only a call with an environment names, and a Fn inside a Decide join body.
     - The One_entry refusal lists all three kinds of closure reference; naming the span of

@@ -1,4 +1,4 @@
-(* The checker of the SSA form (design 8, "SSA and slots").  It first
+(* The checker of the SSA form.  It first
    reads the program's declarations, then checks each function: that its
    labels name its blocks and every block is reachable from the entry,
    then, walking the dominator tree from the entry, each block with the
@@ -36,6 +36,8 @@ type invariant =
   | Leaf_computation
   | Exact_edges
   | Exact_leaves
+  | One_entry
+  | Contents
   | Operand_type
   | Operation_type
   | Constant_range
@@ -57,6 +59,8 @@ let invariant_name = function
   | Leaf_computation -> "leaf computation"
   | Exact_edges -> "exact edges"
   | Exact_leaves -> "exact leaves"
+  | One_entry -> "one entry"
+  | Contents -> "contents"
   | Operand_type -> "operand type"
   | Operation_type -> "operation type"
   | Constant_range -> "constant range"
@@ -109,8 +113,9 @@ let rec check_leaf cx span (leaf : Core_type.leaf) =
   match leaf with
   | Integer _ | Float _ | Bool | Char -> ()
   | Datatype datatype -> ignore (declaration cx span datatype)
-  | Function _ ->
-      Internal_error.unlocated "Ssa_check: a function type is not compiled yet"
+  | Function { parameters; results } ->
+      List.iter (check_leaf cx span) parameters;
+      List.iter (check_leaf cx span) results
   | Ref held | Array held | Vector held -> List.iter (check_leaf cx span) held
 
 let constructor_payload cx span ({ datatype; index } : Core_ir.constructor) =
@@ -145,6 +150,25 @@ let callee cx span func =
 
 let parameter_types span func =
   List.map Core_name.var_type (entry span func).parameters
+
+(* [expect_role span ~closure func]: a call that names [func] passes a
+   closure of it ([closure]) exactly where [func] is closure code. *)
+let expect_role span ~closure (func : Ssa_ir.func) =
+  match (func.role, closure) with
+  | Direct, false | Closure _, true -> ()
+  | Direct, true ->
+      fail One_entry span
+        (Printf.sprintf "a call passes a closure to %s, which is direct code"
+           (Core_name.func_text func.name))
+  | Closure _, false ->
+      fail One_entry span
+        (Printf.sprintf "a plain call of %s, which is closure code, passes no closure"
+           (Core_name.func_text func.name))
+
+(* The type of a closure of [func]: a function value of its own
+   parameters' types and its results. *)
+let closure_type span (func : Ssa_ir.func) : Core_type.leaf =
+  Function { parameters = parameter_types span func; results = func.results }
 
 (* Definitions and uses *)
 
@@ -223,9 +247,7 @@ let scalar_operands (computation : Core_ir.computation) =
   | Operation { left; right; _ } | Integer_operation { left; right; _ } ->
       [ left; right ]
   | Convert { operand; _ } -> [ operand ]
-  | Fn _ | Call_value _ | Call_with_environment _ ->
-      Internal_error.unlocated "Ssa_check: a function value is not compiled yet"
-  | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _
+  | Fault _ | Call _ | Fn _ | Call_value _ | Call_with_environment _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _
   | Decide _ ->
       []
 
@@ -256,20 +278,76 @@ let elements cx scope span ~writable indexed =
   | Ok element -> element
   | Error what -> fail Operand_type span what
 
+(* The parameter and result types of the function value [operand]. *)
+let value_type cx scope span operand =
+  match operand_type cx scope span operand with
+  | Function { parameters; results } -> (parameters, results)
+  | (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _) as found
+    ->
+      fail Operand_type span
+        (Printf.sprintf "a call through a leaf of type %s, which is no function"
+           (Core_type.text found))
+
+(* [direct_call cx scope span func ~environment arguments]: a call that
+   names [func], passing the closure [environment] where it has one, and
+   [arguments]; its results are [func]'s. *)
+let direct_call cx scope span func ~environment arguments =
+  let declaration = callee cx span func in
+  expect_role span ~closure:(Option.is_some environment) declaration;
+  Option.iter
+    (fun environment ->
+      expect_type Operand_type span ~what:"the environment"
+        ~expected:(closure_type span declaration)
+        (operand_type cx scope span environment))
+    environment;
+  check_operands ~count:Exact_leaves ~types:Operand_type cx scope span
+    ~what:"the arguments"
+    (parameter_types span declaration)
+    arguments;
+  declaration.results
+
+(* A call through the function value [callee], passing [arguments]; its
+   results are the value's. *)
+let value_call cx scope span callee arguments =
+  let parameters, results = value_type cx scope span callee in
+  check_operands ~count:Exact_leaves ~types:Operand_type cx scope span
+    ~what:"the arguments" parameters arguments;
+  results
+
+(* [closure cx scope span code captures]: a closure allocation of [code]
+   gives one operand for each capture of it, at the capture's type
+   ([Contents]); its value is a closure of [code]. *)
+let closure cx scope span code captures : Core_type.leaf =
+  let declaration = callee cx span code in
+  match declaration.role with
+  | Direct ->
+      fail Contents span
+        (Printf.sprintf "a closure of %s, which is direct code"
+           (Core_name.func_text code))
+  | Closure { captures = expected } ->
+      check_operands ~count:Contents ~types:Contents cx scope span
+        ~what:("the captures of " ^ Core_name.func_text code)
+        (List.map Core_name.var_type expected)
+        captures;
+      closure_type span declaration
+
 let check_instruction cx scope (instruction : Ssa_ir.instruction) =
   let span = instruction.span in
   let leaves = check_operands ~count:Exact_leaves ~types:Operand_type in
+  let gives = check_gives span ~defined:instruction.defined in
   (match instruction.computation with
   | Operation { at; _ } ->
       check_leaf cx span at;
       check_scalar cx scope span instruction
   | Integer_operation _ | Convert _ -> check_scalar cx scope span instruction
-  | Call { callee = func; arguments } ->
-      let declaration = callee cx span func in
-      leaves cx scope span ~what:"the arguments"
-        (parameter_types span declaration)
-        arguments;
-      check_gives span ~defined:instruction.defined declaration.results
+  | Call { callee; arguments } ->
+      gives (direct_call cx scope span callee ~environment:None arguments)
+  | Call_with_environment { callee; environment; arguments } ->
+      gives
+        (direct_call cx scope span callee ~environment:(Some environment)
+           arguments)
+  | Call_value { callee; arguments } -> gives (value_call cx scope span callee arguments)
+  | Fn { code; captures } -> gives [ closure cx scope span code captures ]
   | Construct { constructor; payload } ->
       leaves cx scope span ~what:"the payload"
         (constructor_payload cx span constructor)
@@ -306,8 +384,6 @@ let check_instruction cx scope (instruction : Ssa_ir.instruction) =
   | Length indexed ->
       ignore (elements cx scope span ~writable:false indexed);
       check_gives span ~defined:instruction.defined [ Core_check.index_type ]
-  | Fn _ | Call_value _ | Call_with_environment _ ->
-      Internal_error.unlocated "Ssa_check: a function value is not compiled yet"
   | Match _ | Decide _ | Fault _ ->
       fail Leaf_computation span
         "a match, a decision or a fault is not an instruction");
@@ -331,7 +407,9 @@ let successors (terminator : Ssa_ir.terminator) =
               target)
         cases
       @ Option.to_list default
-  | Return _ | Tail_call _ | Fault _ -> []
+  | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _
+  | Fault _ ->
+      []
 
 (* [check_edge span ~what passed target]: the edge passes exactly the
    target's parameters, [passed] giving the type of each. *)
@@ -411,6 +489,25 @@ let check_terminator cx scope blocks (func : Ssa_ir.func) (block : Ssa_ir.block)
     =
   let span = block.span in
   let leaves = check_operands ~count:Exact_leaves ~types:Operand_type in
+  (* a tail call's callee returns exactly the function's result types *)
+  let tail_results results =
+    expect_count Exact_leaves span ~what:"the tail call's results"
+      ~expected:(List.length func.results)
+      (List.length results);
+    List.iter2
+      (fun expected found ->
+        expect_type Exact_leaves span ~what:"the tail call's results"
+          ~expected found)
+      func.results results
+  in
+  (* an edge into closure code's entry block would skip the reads of its
+     captures *)
+  (match func.role with
+  | Closure _ when List.mem 0 (successors block.terminator) ->
+      fail One_entry span
+        (Printf.sprintf "an edge into the entry block of %s, which is closure code"
+           (Core_name.func_text func.name))
+  | Closure _ | Direct -> ());
   match block.terminator with
   | Jump { target; arguments } ->
       let passed = List.map (operand_type cx scope span) arguments in
@@ -425,19 +522,14 @@ let check_terminator cx scope blocks (func : Ssa_ir.func) (block : Ssa_ir.block)
         default;
       check_total cx span ~subject cases default
   | Return results -> leaves cx scope span ~what:"the result" func.results results
-  | Tail_call { callee = name; arguments } ->
-      let declaration = callee cx span name in
-      leaves cx scope span ~what:"the arguments"
-        (parameter_types span declaration)
-        arguments;
-      expect_count Exact_leaves span ~what:"the tail call's results"
-        ~expected:(List.length func.results)
-        (List.length declaration.results);
-      List.iter2
-        (fun expected found ->
-          expect_type Exact_leaves span ~what:"the tail call's results"
-            ~expected found)
-        func.results declaration.results
+  | Tail_call { callee; arguments } ->
+      tail_results (direct_call cx scope span callee ~environment:None arguments)
+  | Tail_call_with_environment { callee; environment; arguments } ->
+      tail_results
+        (direct_call cx scope span callee ~environment:(Some environment)
+           arguments)
+  | Tail_call_value { callee; arguments } ->
+      tail_results (value_call cx scope span callee arguments)
   | Fault _ -> ()
 
 (* The graph *)
@@ -481,7 +573,13 @@ let check_function cx (func : Ssa_ir.func) =
     check_terminator cx scope blocks func block;
     List.iter (walk scope) children.(label)
   in
-  walk Var_map.empty 0
+  (* closure code's captures are read from its closure on entry, before its
+     entry block, which only a call enters (One_entry); so they are defined
+     in every block *)
+  let captures =
+    match func.role with Direct -> [] | Closure { captures } -> captures
+  in
+  walk (List.fold_left (define cx span) Var_map.empty captures) 0
 
 (* The program *)
 

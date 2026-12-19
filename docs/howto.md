@@ -599,7 +599,12 @@ M0 in progress (repo + skeletons). Today:
   `lib/ssa/` (lib `ssa`, unwrapped, pure; M4.5a) = design 8 "SSA and
   slots": `Ssa_ir` (type-only: blocks w/ parameters, block 0 = entry,
   instructions = core leaf computations, terminators jump / switch /
-  return / tail call / fault), `Ssa_check` (only way to a validated SSA
+  return / tail call (direct, w/ environment, through a value) / fault;
+  `func.role` = `Direct` | `Closure {captures}`: captures read from the
+  closure on entry, before block 0, so no jump may target block 0 of
+  closure code, `One_entry`; `Fn` / `Call_value` /
+  `Call_with_environment` = instructions; `Ssa_build` raises an internal
+  error on a plain call of closure code), `Ssa_check` (only way to a validated SSA
   program; dominators by Cooper-Harvey-Kennedy; reachability first),
   `Ssa_print`, `Ssa_build` (decision-form `Core_check.t` -> SSA; tail
   calls selected while walking; `Jump_to_entry` / `Tail_call` = off

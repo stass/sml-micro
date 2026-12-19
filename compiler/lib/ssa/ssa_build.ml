@@ -45,12 +45,14 @@ type continuation =
   | Continue of Ssa_ir.label Lazy.t
   | Leave of continuation
 
-(* The function being built: its name, the self-tail-call switch, the
+(* The function being built: its name, the role of every function of the
+   program (Core_check.role), the self-tail-call switch, the
    program's functions with one continuation, the entry block of each
    one built in this function so far, and its blocks by label, each
    filled once. *)
 type fx = {
   name : Core_name.func;
+  role : Core_name.func -> Core_check.role;
   self : self_tail_call;
   in_place : Core_ir.func Func_map.t;
   mutable entries : Ssa_ir.label Func_map.t;
@@ -115,6 +117,15 @@ type call_kind =
              function as written, which returns from the host *)
   | Instruction  (* any other call *)
 
+(* [returning_tail continuation ~passes]: a call of a function built on its
+   own is a tail call, in tail position in the function as written and
+   returning from the host.  A call of closure code, through a function
+   value or with an environment, is always such a call: closure code is
+   entered from the root of One_continuation's graph, so it is never
+   built in place. *)
+let returning_tail continuation ~passes =
+  passes && written_tail continuation && returns continuation
+
 (* [call_kind fx continuation ~passes span callee] classifies a call of
    [callee] in a block whose result goes to [continuation]; [passes]
    says the call passes on its block's position
@@ -126,7 +137,7 @@ type call_kind =
 let call_kind fx continuation ~passes span callee =
   let tail = passes && written_tail continuation in
   match (Func_map.find_opt callee fx.in_place, Func_map.find_opt callee fx.entries) with
-  | None, _ -> if tail && returns continuation then Tail else Instruction
+  | None, _ -> if returning_tail continuation ~passes then Tail else Instruction
   | Some func, None -> Build_here func
   | Some _, Some entry ->
       if tail then Enter entry
@@ -155,6 +166,12 @@ let rec bindings fx block span continuation (rest : Core_ir.binding list)
       let passes = One_continuation.passes_position ~rest binding ~result in
       match binding.computation with
       | Call { callee; arguments } as computation -> (
+          (match fx.role callee with
+          | Direct -> ()
+          | Closure ->
+              Internal_error.at span
+                ("a plain call of " ^ Core_name.func_text callee
+               ^ ", which is closure code"));
           match call_kind fx continuation ~passes span callee with
           | Enter entry -> finish fx block span (Jump { target = entry; arguments })
           | Build_here func ->
@@ -170,8 +187,17 @@ let rec bindings fx block span continuation (rest : Core_ir.binding list)
       | Decide { joins; tree } ->
           end_with fx span continuation binding ~passes rest result
             (fun exit -> decision fx block span exit joins tree)
-      | Fn _ | Call_value _ | Call_with_environment _ ->
-          Internal_error.unlocated "Ssa_build: a function value is not compiled yet"
+      | Fn _ as computation ->
+          instruction fx block span continuation binding computation rest result
+      | Call_value { callee; arguments } as computation ->
+          if returning_tail continuation ~passes then
+            finish fx block span (Tail_call_value { callee; arguments })
+          else instruction fx block span continuation binding computation rest result
+      | Call_with_environment { callee; environment; arguments } as computation ->
+          if returning_tail continuation ~passes then
+            finish fx block span
+              (Tail_call_with_environment { callee; environment; arguments })
+          else instruction fx block span continuation binding computation rest result
       | Match _ ->
           invalid_arg "Ssa_build: a match is left after match compilation")
 
@@ -368,7 +394,9 @@ let switch_targets (blocks : Ssa_ir.block array) =
       | Switch { cases; default; _ } ->
           Label_set.union targets
             (Label_set.of_list (Option.to_list default @ List.map case_target cases))
-      | Jump _ | Return _ | Tail_call _ | Fault _ -> targets)
+      | Jump _ | Return _ | Tail_call _ | Tail_call_with_environment _
+      | Tail_call_value _ | Fault _ ->
+          targets)
     Label_set.empty blocks
 
 (* [passed_to blocks span target arguments] pairs the parameters of the
@@ -410,7 +438,9 @@ let edges (blocks : Ssa_ir.block array) =
     match block.terminator with
     | Jump { target; arguments } when not (Label_set.mem target excluded) ->
         List.fold_left add_edge edges (passed_to blocks block.span target arguments)
-    | Jump _ | Switch _ | Return _ | Tail_call _ | Fault _ -> edges
+    | Jump _ | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _
+    | Tail_call_value _ | Fault _ ->
+        edges
   in
   Array.fold_left add_jump
     { incoming = Var_map.empty; receivers = Var_map.empty; candidates }
@@ -468,8 +498,16 @@ let computation_operands f (computation : Core_ir.computation) : Core_ir.computa
   | Write_element { array; index; value } ->
       Write_element { array = f array; index = f index; value = List.map f value }
   | Length indexed -> Length (f indexed)
-  | Fn _ | Call_value _ | Call_with_environment _ ->
-      Internal_error.unlocated "Ssa_build: a function value is not compiled yet"
+  | Fn fn -> Fn { fn with captures = List.map f fn.captures }
+  | Call_value { callee; arguments } ->
+      Call_value { callee = f callee; arguments = List.map f arguments }
+  | Call_with_environment call ->
+      Call_with_environment
+        {
+          call with
+          environment = f call.environment;
+          arguments = List.map f call.arguments;
+        }
   | Fault _ | Match _ | Decide _ ->
       (* never an instruction construction makes *)
       computation
@@ -498,6 +536,15 @@ let rewritten (blocks : Ssa_ir.block array) removed =
     | Switch switch -> Switch { switch with subject = operand switch.subject }
     | Return results -> Return (List.map operand results)
     | Tail_call call -> Tail_call { call with arguments = List.map operand call.arguments }
+    | Tail_call_with_environment call ->
+        Tail_call_with_environment
+          {
+            call with
+            environment = operand call.environment;
+            arguments = List.map operand call.arguments;
+          }
+    | Tail_call_value { callee; arguments } ->
+        Tail_call_value { callee = operand callee; arguments = List.map operand arguments }
     | Fault _ -> terminator
   in
   let instruction (instruction : Ssa_ir.instruction) =
@@ -519,17 +566,34 @@ let without_trivial blocks =
   let blocks = Array.of_list blocks in
   rewritten blocks (removals (edges blocks))
 
-let func self in_place (func : Core_ir.func) : Ssa_ir.func =
+(* [entry_role role func]: [func]'s role in the SSA program and its entry
+   block's parameters.  Closure code takes its own parameters there and
+   reads its captured ones from its closure. *)
+let entry_role (role : Core_check.role) (func : Core_ir.func) =
+  match role with
+  | Direct -> (Ssa_ir.Direct, func.parameters)
+  | Closure -> (
+      match Core_check.split_by_capture func func.parameters with
+      | Some (own, captured) ->
+          (Ssa_ir.Closure { captures = List.concat captured }, own)
+      | None ->
+          Internal_error.at
+            (Core_name.func_span func.name)
+            "a function with fewer parameters than its captures' leaves")
+
+let func self role in_place (func : Core_ir.func) : Ssa_ir.func =
   let fx =
     {
       name = func.name;
+      role;
       self;
       in_place;
       entries = Func_map.empty;
       blocks = Dynarray.create ();
     }
   in
-  let entry = start (reserve fx) func.parameters in
+  let ssa_role, parameters = entry_role (role func.name) func in
+  let entry = start (reserve fx) parameters in
   bindings fx entry
     (Core_name.func_span func.name)
     Return_result func.body.bindings func.body.result;
@@ -540,7 +604,12 @@ let func self in_place (func : Core_ir.func) : Ssa_ir.func =
         | None -> invalid_arg "Ssa_build: a reserved block is never built")
       (Dynarray.to_list fx.blocks)
   in
-  { name = func.name; results = func.results; blocks = without_trivial blocks }
+  {
+    name = func.name;
+    role = ssa_role;
+    results = func.results;
+    blocks = without_trivial blocks;
+  }
 
 let program self checked : Ssa_ir.program =
   let program = Core_check.program checked in
@@ -561,5 +630,8 @@ let program self checked : Ssa_ir.program =
   in
   {
     datatypes = program.datatypes;
-    functions = List.map (func self in_place) (List.filter own program.functions);
+    functions =
+      List.map
+        (func self (Core_check.role checked) in_place)
+        (List.filter own program.functions);
   }

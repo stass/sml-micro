@@ -57,6 +57,17 @@ let terminator names out (terminator : Ssa_ir.terminator) =
         (Printf.sprintf "tailcall %s %s"
            (Core_name.func_text callee)
            (operands names arguments))
+  | Tail_call_with_environment { callee; environment; arguments } ->
+      line out 2
+        (Printf.sprintf "tailcall %s with %s %s"
+           (Core_name.func_text callee)
+           (Core_print.operand names environment)
+           (operands names arguments))
+  | Tail_call_value { callee; arguments } ->
+      line out 2
+        (Printf.sprintf "tailcall value %s %s"
+           (Core_print.operand names callee)
+           (operands names arguments))
   | Fault fault -> line out 2 ("fault " ^ Core_print.fault_name fault)
 
 let block names out label (block : Ssa_ir.block) =
@@ -71,6 +82,11 @@ let func names out (func : Ssa_ir.func) =
     (Printf.sprintf "fun %s : %s"
        (Core_name.func_text func.name)
        (parenthesized (List.map Core_type.text func.results)));
+  (match func.role with
+  | Direct -> ()
+  | Closure { captures } ->
+      line out 1
+        ("closure " ^ parenthesized (List.map Core_print.typed_var captures)));
   List.iteri (block names out) func.blocks
 
 let program (program : Ssa_ir.program) =

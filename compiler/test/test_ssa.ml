@@ -112,8 +112,8 @@ let base ?(f_blocks = f_blocks) ?(g_blocks = g_blocks) () : Ssa_ir.program =
       ];
     functions =
       [
-        { name = f; results = [ Integer U32 ]; blocks = f_blocks };
-        { name = g; results = [ Integer U32 ]; blocks = g_blocks };
+        { name = f; role = Direct; results = [ Integer U32 ]; blocks = f_blocks };
+        { name = g; role = Direct; results = [ Integer U32 ]; blocks = g_blocks };
       ];
   }
 
@@ -416,7 +416,7 @@ let self_jump () =
       (fun (jumps, calls) (terminator : Ssa_ir.terminator) ->
         match terminator with
         | Jump { target = 0; _ } -> (jumps + 1, calls)
-        | Tail_call _ -> (jumps, calls + 1)
+        | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ -> (jumps, calls + 1)
         | Jump _ | Switch _ | Return _ | Fault _ -> (jumps, calls))
       (0, 0) (terminators sum)
   in
@@ -448,7 +448,7 @@ let self_tail_call_off () =
        (fun (terminator : Ssa_ir.terminator) ->
          match terminator with
          | Jump { target = 0; _ } -> true
-         | Jump _ | Switch _ | Return _ | Tail_call _ | Fault _ -> false)
+         | Jump _ | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> false)
        (terminators sum));
   Alcotest.(check bool)
     "a tail call of itself" true
@@ -456,7 +456,7 @@ let self_tail_call_off () =
        (fun (terminator : Ssa_ir.terminator) ->
          match terminator with
          | Tail_call { callee; _ } -> Core_name.same_func callee sum.name
-         | Jump _ | Switch _ | Return _ | Fault _ -> false)
+         | Jump _ | Switch _ | Return _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> false)
        (terminators sum))
 
 (* A decision that is not the last binding continues in a block of one
@@ -473,7 +473,7 @@ let continuation () =
          (fun (terminator : Ssa_ir.terminator) ->
            match terminator with
            | Jump { target; _ } -> target = label
-           | Switch _ | Return _ | Tail_call _ | Fault _ -> false)
+           | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> false)
          (terminators f))
   in
   let continuations =
@@ -506,7 +506,7 @@ let payload_case () =
       Alcotest.(check (list (option (list int))))
         "fields read" [ Some [ 0 ]; Some [] ] (List.map fields cases);
       Alcotest.(check int) "blocks" 3 (List.length g.blocks)
-  | Switch _ | Jump _ | Return _ | Tail_call _ | Fault _ ->
+  | Switch _ | Jump _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ ->
       Alcotest.failf "not a switch on t:\n%s" (Ssa_print.program ssa)
 
 (* While loops, built as blocks of the function they stand in *)
@@ -517,7 +517,7 @@ let jumps (func : Ssa_ir.func) =
     (fun (terminator : Ssa_ir.terminator) ->
       match terminator with
       | Jump { target; arguments } -> Some (target, arguments)
-      | Switch _ | Return _ | Tail_call _ | Fault _ -> None)
+      | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> None)
     (terminators func)
 
 (* [loop_entries func] are the labels other than the entry that a jump
@@ -532,7 +532,7 @@ let loop_entries (func : Ssa_ir.func) =
           (fun label (block : Ssa_ir.block) ->
             match block.terminator with
             | Jump { target; _ } when target > 0 && target <= label -> [ target ]
-            | Jump _ | Switch _ | Return _ | Tail_call _ | Fault _ -> [])
+            | Jump _ | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> [])
           func.blocks))
 
 (* [parameters_after_entry func] are the parameters of [func]'s blocks
@@ -564,7 +564,7 @@ let calls (func : Ssa_ir.func) =
       +
       match block.terminator with
       | Tail_call _ -> 1
-      | Jump _ | Switch _ | Return _ | Fault _ -> 0)
+      | Jump _ | Switch _ | Return _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> 0)
     0 func.blocks
 
 let function_names (program : Ssa_ir.program) =
@@ -1019,7 +1019,7 @@ let built (func : Ssa_ir.func) =
       +
       match block.terminator with
       | Tail_call _ | Jump { target = 0; _ } -> 1
-      | Jump _ | Switch _ | Return _ | Fault _ -> 0)
+      | Jump _ | Switch _ | Return _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> 0)
     0 func.blocks
 
 (* [case_targets func] are the labels a constructor case of [func] jumps
@@ -1035,7 +1035,7 @@ let case_targets (func : Ssa_ir.func) =
               | Constructor_case { target; _ } -> Some target
               | Value_case _ -> None)
             cases
-      | Jump _ | Return _ | Tail_call _ | Fault _ -> [])
+      | Jump _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> [])
     func.blocks
 
 (* [trivial_parameters names func] are the parameters of [func], other
@@ -1173,6 +1173,212 @@ let generator_reaches () =
     "functions built from the generator's programs" true
     (!functions_built > 1_000)
 
+(* Function values *)
+
+let all_instructions (program : Ssa_ir.program) =
+  List.concat_map
+    (fun (func : Ssa_ir.func) ->
+      List.concat_map (fun (block : Ssa_ir.block) -> block.instructions) func.blocks)
+    program.functions
+
+let all_terminators (program : Ssa_ir.program) =
+  List.concat_map
+    (fun (func : Ssa_ir.func) ->
+      List.map (fun (block : Ssa_ir.block) -> block.terminator) func.blocks)
+    program.functions
+
+(* The forms of function values a program's SSA form holds, each counted:
+   closure allocations, calls through a value, direct calls with an
+   environment, the two tail calls of closure code, and closure code. *)
+type form = Allocation | Value_call | Environment_call | Value_tail | Environment_tail
+
+let instruction_form (i : Ssa_ir.instruction) =
+  match i.computation with
+  | Fn _ -> Some Allocation
+  | Call_value _ -> Some Value_call
+  | Call_with_environment _ -> Some Environment_call
+  | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _
+  | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
+  | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ ->
+      None
+
+let terminator_form (t : Ssa_ir.terminator) =
+  match t with
+  | Tail_call_value _ -> Some Value_tail
+  | Tail_call_with_environment _ -> Some Environment_tail
+  | Jump _ | Switch _ | Return _ | Tail_call _ | Fault _ -> None
+
+let function_value_counts program =
+  let forms =
+    List.filter_map instruction_form (all_instructions program)
+    @ List.filter_map terminator_form (all_terminators program)
+  in
+  let count form = List.length (List.filter (( = ) form) forms) in
+  List.map count [ Allocation; Value_call; Environment_call; Value_tail; Environment_tail ]
+  @ [
+      List.length
+        (List.filter
+           (fun (func : Ssa_ir.func) ->
+             match func.role with Closure _ -> true | Direct -> false)
+           program.functions);
+    ]
+
+(* Each program reaches a validated SSA form (compiled_exn fails on any
+   refusal), with the forms counted as [function_value_counts] lists
+   them: fns, value calls, calls with an environment, value tail calls,
+   tail calls with an environment, closure code. *)
+let function_value_forms () =
+  let forms name expected text =
+    let _, ssa = compiled_exn text in
+    Alcotest.(check (list int))
+      (name ^ "\n" ^ Ssa_print.program ssa)
+      expected (function_value_counts ssa)
+  in
+  forms "a fn applied where it stands" [ 1; 0; 1; 0; 0; 1 ]
+    "fun main () = (fn (x : int) => x + 1) 2 + 0\n";
+  forms "a fn passed and called through, in tail position" [ 1; 0; 0; 1; 0; 1 ]
+    "fun app (f : int -> int, x : int) = f x\n\
+     fun main () = let val k = 3 in app (fn x => x + k, 4) end\n";
+  forms "a known closure called directly" [ 1; 0; 2; 0; 0; 1 ]
+    "fun main () =\n\
+    \  let val k = 5 val f = fn (x : int) => x + k in f 1 + f 2 end\n";
+  forms "a partial application" [ 1; 0; 0; 1; 0; 1 ]
+    "fun add (a : int) (b : int) = a + b\n\
+     fun app (f : int -> int) = f 2\n\
+     fun main () = app (add 1)\n";
+  forms "a fun used both ways" [ 1; 1; 0; 0; 0; 1 ]
+    "fun inc (x : int) = x + 1\n\
+     fun app (f : int -> int) = f 1\n\
+     fun main () = inc 2 + app inc\n";
+  forms "a member of a recursive group used as a value" [ 1; 1; 0; 0; 0; 1 ]
+    "fun app (f : int -> bool) = f 4\n\
+     fun main () =\n\
+    \  let\n\
+    \    fun even 0 = true | even n = odd (n - 1)\n\
+    \    and odd 0 = false | odd n = even (n - 1)\n\
+    \  in if app even then 1 else 0 end\n";
+  forms "a value call not in tail position" [ 1; 1; 0; 0; 0; 1 ]
+    "fun app (f : int -> int) = f 1 + 1\n\
+     fun main () = app (fn x => x * 2)\n"
+
+(* [with_functions f program]: [program] with each function replaced by
+   [f] of it. *)
+let with_functions f (program : Ssa_ir.program) =
+  { program with functions = List.map f program.functions }
+
+(* [mutated f text]: the validated SSA form [program] of [text] with each
+   instruction [i] replaced by [f program i], which must change one. *)
+let mutated f text =
+  let _, ssa = compiled_exn text in
+  let changed = ref 0 in
+  let instruction (i : Ssa_ir.instruction) =
+    match f ssa i with
+    | Some computation ->
+        incr changed;
+        { i with computation }
+    | None -> i
+  in
+  let mutated =
+    with_functions
+      (fun (func : Ssa_ir.func) ->
+        {
+          func with
+          blocks =
+            List.map
+              (fun (block : Ssa_ir.block) ->
+                { block with instructions = List.map instruction block.instructions })
+              func.blocks;
+        })
+      ssa
+  in
+  Alcotest.(check int) "instructions changed" 1 !changed;
+  mutated
+
+let known_closure =
+  "fun main () =\n\
+  \  let val k = 5 val j = 7 val f = fn (x : int) => x + k + j in f 1 + 0 end\n"
+
+(* The name of a function of [program] that is direct code. *)
+let direct_code (program : Ssa_ir.program) =
+  match
+    List.find_opt
+      (fun (func : Ssa_ir.func) ->
+        match func.role with Direct -> true | Closure _ -> false)
+      program.functions
+  with
+  | Some func -> func.name
+  | None -> Alcotest.fail "no function of direct code"
+
+(* The faults planted in one instruction: a closure allocation with its
+   last capture dropped, a closure allocation that names direct code, and
+   a direct call with an environment made a plain call. *)
+type seed = Drop_capture | Closure_of_direct_code | Plain_call
+
+(* [seeded seed program instruction]: [instruction]'s computation with the
+   fault [seed] planted, where it applies. *)
+let seeded seed program (i : Ssa_ir.instruction) : Core_ir.computation option =
+  match (seed, i.computation) with
+  | Drop_capture, Fn { code; captures = _ :: _ as captures } ->
+      Some (Fn { code; captures = List.rev (List.tl (List.rev captures)) })
+  | Closure_of_direct_code, Fn { code = _; captures } ->
+      Some (Fn { code = direct_code program; captures })
+  | Plain_call, Call_with_environment { callee; environment = _; arguments } ->
+      Some (Call { callee; arguments })
+  | ( (Drop_capture | Closure_of_direct_code | Plain_call),
+      ( Fn _ | Call_with_environment _ | Call_value _ | Operation _ | Integer_operation _
+      | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _
+      | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
+      | Length _ | Match _ | Decide _ ) ) ->
+      None
+
+let capture_dropped () =
+  refused_by Contents (mutated (seeded Drop_capture) known_closure) ()
+
+(* A closure allocation names closure code: one that names direct code
+   is refused. *)
+let closure_of_direct_code () =
+  refused_by Contents (mutated (seeded Closure_of_direct_code) known_closure) ()
+
+(* A call that names closure code passes a closure of it: the direct call
+   with an environment made a plain call is refused. *)
+let plain_call_of_closure_code () =
+  refused_by One_entry (mutated (seeded Plain_call) known_closure) ()
+
+(* No jump enters closure code's entry block, which would skip the reads
+   of its captures: closure code whose return is a jump to its entry,
+   passing exactly its entry block's parameters, is refused. *)
+let closure_entry_jumped_to () =
+  let _, ssa = compiled_exn known_closure in
+  let jumped = ref 0 in
+  let reentered (func : Ssa_ir.func) =
+    match (func.role, func.blocks) with
+    | Direct, _ | Closure _, [] -> func
+    | Closure _, (entry :: _ as blocks) ->
+        let terminator : Ssa_ir.terminator -> Ssa_ir.terminator = function
+          | Return _ ->
+              incr jumped;
+              Jump
+                {
+                  target = 0;
+                  arguments = List.map (fun var -> Core_ir.Var var) entry.parameters;
+                }
+          | (Jump _ | Switch _ | Tail_call _ | Tail_call_with_environment _
+            | Tail_call_value _ | Fault _) as kept ->
+              kept
+        in
+        {
+          func with
+          blocks =
+            List.map
+              (fun (block : Ssa_ir.block) ->
+                { block with terminator = terminator block.terminator })
+              blocks;
+        }
+  in
+  let program = with_functions reentered ssa in
+  Alcotest.(check int) "returns made jumps" 1 !jumped;
+  refused_by One_entry program ()
+
 let () =
   Alcotest.run "ssa"
     [
@@ -1217,6 +1423,19 @@ let () =
             `Quick other_call_in_place;
           Alcotest.test_case "tail position through case and if" `Quick
             tail_through_case_and_if;
+        ] );
+      ( "function values",
+        [
+          Alcotest.test_case "the forms of function values" `Quick
+            function_value_forms;
+          Alcotest.test_case "a closure with a capture dropped" `Quick
+            capture_dropped;
+          Alcotest.test_case "a closure of direct code" `Quick
+            closure_of_direct_code;
+          Alcotest.test_case "a plain call of closure code" `Quick
+            plain_call_of_closure_code;
+          Alcotest.test_case "a jump to closure code's entry" `Quick
+            closure_entry_jumped_to;
         ] );
       ( "generator",
         [

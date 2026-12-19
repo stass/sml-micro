@@ -1,0 +1,29 @@
+item(id: :ssa_function_values_followups, title: "Function values in the SSA form: what M5.4c2 must settle", severity: :medium) {
+  body(text: """
+    From the review of M5.4c1 (function values in the SSA form and its checker):
+    - Slots pins no closure: closure code's own parameters would sit in slot 0, where CALLC and
+      TAILCALLC put the closure. Slots.assign_function refuses closure code as an internal error
+      until M5.4c2 places it; that refusal has no negative test yet (Slots needs a Layout).
+    - The tail-call span bound counts the closure word: slots.ml span_moves over
+      terminator_operands, then over_limit against max_call_words = 12, so a closure tail call
+      passing 12 argument words is an internal error though TAILCALLC takes the closure plus 12.
+      Bound the argument words alone, from the ISA's TAILCALLC range.
+    - Ssa_check checks a call's environment by its type alone: Ssa_ir.Closure drops
+      Core_ir.capture.known, so the core IR's Known_closure cannot be checked again after the
+      conversion, and a pass that swapped the environment for a closure of other code of the
+      same type would pass. Carry known into the SSA form and check it, or keep the documented
+      "a closure of its type".
+    - The terminator list is spelled in many places: terminator_operands in slots.ml and
+      slots_check.ml, successors in four modules; slots_check.ml has lines near 125 columns.
+      One operands/successors function beside Ssa_ir, or one tail-call terminator whose callee
+      is named, named with an environment or a value, would collapse the three arms.
+    - No test puts a value call or a call with an environment in tail position of a function
+      built in place whose continuation does not return from the host; it must stay an
+      instruction followed by a jump.
+    - Ssa_build's internal error for a plain call of closure code has no test: Core_check.t is
+      had only from Core_check.check, whose One_entry refuses such a program first
+      (test_core's closure_code_called_plainly samples), so no hand-built program reaches it.
+    """).
+  idea(name: :closure_as_entry_parameter, claim: "Making the closure an explicit entry parameter of closure code, read by field-load instructions, removes the captures defined before block 0, the One_entry edge rule and Slots' special pinning; settled by M5.4c2's slot assignment diff with and without it", verdict: :untested, evidence: "").
+  tag(name: :design).
+}

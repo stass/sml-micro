@@ -49,7 +49,12 @@ item(id: :objects_not_compiled_stopgap, title: "Vector.tabulate, vector constant
     refuses an application of a primitive whose lowering form is Applies_function (today only
     Vector.tabulate) as "Vector.tabulate is not compiled yet" (Mono reason Tabulate), since
     lowering does not make its loop over the function it takes.
-    Done when M5.4c compiles function values past the conversion to SSA, so
+    M5.4c1 converts function values to SSA: Fn, Call_value and Call_with_environment are
+    instructions (tail calls of closure code are terminators), each function keeps its role,
+    and Ssa_check holds them to Contents and One_entry. Selection, slot assignment's instruction
+    arms and emission are still internal errors, so Function_values_not_compiled still refuses
+    every function type before the conversion; only test_ssa reaches the SSA form of one.
+    Done when M5.4c2 compiles function values through emission, so
     Function_values_not_compiled is deleted; when lowering makes Vector.tabulate's loop, so
     Mono's Tabulate refusal and the Applies_function form go; and when M5.3c5 writes vector
     constants back (Object_constant goes).

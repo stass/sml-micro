@@ -57,7 +57,15 @@ type self_tail_call = Jump_to_entry | Tail_call
 
 (** [program self checked] is the SSA form of [checked].  [checked] must
     hold no match, as match compilation leaves it: a match is a compiler
-    error, raised as [Invalid_argument].  [checked] must hold no function
-    value, which is not compiled yet and is refused before this: one is an
-    internal error. *)
+    error, raised as [Invalid_argument].
+
+    Each function keeps its role in [checked] (Core_check.role).  Closure
+    code takes its own parameters in its entry block and its captured ones
+    from its closure ([Ssa_ir.Closure]); a [Fn] is an instruction, and so
+    are a call through a function value and a direct call with an
+    environment, except in tail position, where each is a tail call
+    ([Tail_call_value], [Tail_call_with_environment]) as a call of a
+    function of its own is.  A plain call of closure code breaks the
+    core checker's one-entry rule: a compiler error, raised as
+    [Internal_error.Stop] at the call and never repaired. *)
 val program : self_tail_call -> Core_check.t -> Ssa_ir.program

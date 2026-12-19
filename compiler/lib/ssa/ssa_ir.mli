@@ -20,8 +20,10 @@
 type label = int
 
 (** An instruction defines [defined] by one leaf computation of the core
-    IR: an operation, an integer operation, a conversion, a direct call or
-    a constructor (Ssa_check refuses a match, a decision or a fault here:
+    IR: an operation, an integer operation, a conversion, a direct call
+    (with an environment where its callee is closure code), a closure
+    allocation ([Fn]), a call through a function value, a constructor or
+    an operation on an object (Ssa_check refuses a match, a decision or a fault here:
     a fault is a terminator).  [span] locates it in the source. *)
 type instruction = {
   defined : Core_name.var list;
@@ -53,8 +55,21 @@ type terminator =
           they name every value of a [bool] or a datatype instance. *)
   | Return of Core_ir.operand list  (** the function's result leaves *)
   | Tail_call of { callee : Core_name.func; arguments : Core_ir.operand list }
-      (** the callee continues in place of the function, and its results
-          are the function's *)
+      (** the callee, direct code, continues in place of the function, and
+          its results are the function's *)
+  | Tail_call_with_environment of {
+      callee : Core_name.func;
+      environment : Core_ir.operand;
+      arguments : Core_ir.operand list;
+    }
+      (** the callee, closure code, continues in place of the function
+          with the closure [environment], a closure of [callee] as the
+          core IR's [Call_with_environment] has it, and its own
+          parameters [arguments]; its results are the function's *)
+  | Tail_call_value of { callee : Core_ir.operand; arguments : Core_ir.operand list }
+      (** the code of the function value [callee] continues in place of
+          the function, with the closure and the leaves of the value's
+          parameter types; the value's results are the function's *)
   | Fault of Core_ir.fault  (** ends the process with the language fault *)
 
 (** A block: its parameters, its instructions in the order they run, then
@@ -66,10 +81,28 @@ type block = {
   span : Span.t;
 }
 
-(** A function: its blocks, the first of which is the entry, whose
-    parameters are the function's; and the types of its result leaves. *)
+(** How a function is entered: its role in the core program
+    (Core_check.role). *)
+type role =
+  | Direct
+      (** by a call that names it and passes all its parameters, which are
+          its entry block's *)
+  | Closure of { captures : Core_name.var list }
+      (** only with a closure of itself: by a call through a function
+          value, or by a call that names it and passes a closure of it as
+          its environment.  Its entry block's parameters are its own
+          parameters; [captures] are its captured ones, which it reads
+          from the closure's fields on entry, in order, before its entry
+          block runs, so they are defined in every block.  No edge enters
+          its entry block, which would skip those reads (Ssa_check's
+          [One_entry]). *)
+
+(** A function: its role, its blocks, the first of which is the entry,
+    whose parameters are the function's own; and the types of its result
+    leaves. *)
 type func = {
   name : Core_name.func;
+  role : role;
   results : Core_type.leaf list;
   blocks : block list;
 }

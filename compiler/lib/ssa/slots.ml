@@ -165,6 +165,8 @@ let written_width layout (selection : Select.selection) result =
 let terminator_operands (terminator : Ssa_ir.terminator) =
   match terminator with
   | Jump { arguments; _ } | Tail_call { arguments; _ } -> arguments
+  | Tail_call_with_environment { environment; arguments; _ } -> environment :: arguments
+  | Tail_call_value { callee; arguments } -> callee :: arguments
   | Switch { subject; _ } -> [ subject ]
   | Return operands -> operands
   | Fault _ -> []
@@ -178,7 +180,7 @@ let successors (terminator : Ssa_ir.terminator) =
   | Jump { target; _ } -> [ target ]
   | Switch { cases; default; _ } ->
       List.map case_target cases @ Option.to_list default
-  | Return _ | Tail_call _ | Fault _ -> []
+  | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> []
 
 (* Blocks in reverse postorder from the entry, so a block follows its
    dominator. *)
@@ -735,9 +737,10 @@ let terminator_slots cx label : Slots_ir.terminator =
   | Return operands ->
       let first, words, moves = span_moves cx block.span "a return" operands in
       Return { first; words; moves }
-  | Tail_call { arguments; _ } ->
+  | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ ->
       let first, words, moves =
-        span_moves cx block.span "a tail call" arguments
+        span_moves cx block.span "a tail call"
+          (terminator_operands block.terminator)
       in
       Tail_call { first; words; moves }
   | Fault _ -> Fault
@@ -832,8 +835,8 @@ let use_sites layout blocks order live_after =
             | Constant _ -> ())
           arguments
     | Return operands -> add_words (fun offset -> Span_word offset) operands
-    | Tail_call { arguments; _ } ->
-        add_words (fun offset -> Span_word offset) arguments
+    | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ ->
+        add_words (fun offset -> Span_word offset) (terminator_operands terminator)
     | Switch _ | Fault _ -> ()
   in
   List.iter
@@ -862,11 +865,20 @@ let edges (blocks : Ssa_ir.block array) =
       | Jump { target; arguments } ->
           incoming.(target) <- arguments :: incoming.(target)
       | Switch { subject; cases; _ } -> List.iter (add_case subject) cases
-      | Return _ | Tail_call _ | Fault _ -> ())
+      | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> ())
     blocks;
   (Array.map List.rev incoming, Array.map List.rev subjects)
 
 let assign_function layout (func : Ssa_ir.func) : Slots_ir.func =
+  (* closure code takes its closure in slot 0, before its own parameters,
+     which the entry's pinning below does not place yet: refused rather
+     than given its parameters from slot 0 *)
+  (match func.role with
+  | Direct -> ()
+  | Closure _ ->
+      Internal_error.at
+        (Core_name.func_span func.name)
+        ("Slots: closure code is not compiled yet: " ^ Core_name.func_text func.name));
   let blocks = Array.of_list func.blocks in
   let order = reverse_postorder blocks in
   let entry_live, live_out = liveness blocks order in

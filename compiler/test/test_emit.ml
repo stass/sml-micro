@@ -819,6 +819,7 @@ let named_fault () =
     let n = Core_name.var names "n" (Integer U32) (at line) in
     {
       name = Core_name.func names name (at line);
+      role = Direct;
       results = [ Integer U32 ];
       blocks =
         [ { parameters = [ n ]; instructions = []; terminator = Fault fault;

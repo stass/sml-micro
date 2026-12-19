@@ -759,6 +759,8 @@ let terminator cx ~label ~parameters (block : Ssa_ir.block)
           | (Slot_a | Slot_b | Constant | Delta | Function | Shape | Word_index)
             as operand ->
               operand_not_given operand))
+  | (Tail_call_with_environment _ | Tail_call_value _), _ ->
+      Internal_error.at block.span "Emit: a function value is not compiled yet"
   | ( (Jump _ | Switch _ | Return _ | Tail_call _ | Fault _),
       (Jump _ | Switch _ | Return _ | Tail_call _ | Fault) ) ->
       Internal_error.at block.span "emission met slots of another terminator"

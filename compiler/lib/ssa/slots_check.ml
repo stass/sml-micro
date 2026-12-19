@@ -117,6 +117,8 @@ let operands (computation : Core_ir.computation) =
 let terminator_operands (terminator : Ssa_ir.terminator) =
   match terminator with
   | Jump { arguments; _ } | Tail_call { arguments; _ } -> arguments
+  | Tail_call_with_environment { environment; arguments; _ } -> environment :: arguments
+  | Tail_call_value { callee; arguments } -> callee :: arguments
   | Switch { subject; _ } -> [ subject ]
   | Return operands -> operands
   | Fault _ -> []
@@ -131,7 +133,7 @@ let successors (terminator : Ssa_ir.terminator) =
           | Value_case { target; _ } | Constructor_case { target; _ } -> target)
         cases
       @ Option.to_list default
-  | Return _ | Tail_call _ | Fault _ -> []
+  | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> []
 
 (* Liveness, by walking up from each use *)
 
@@ -366,7 +368,7 @@ let terminator_kind (terminator : Ssa_ir.terminator) =
   | Jump _ -> "a jump"
   | Switch _ -> "a switch"
   | Return _ -> "a return"
-  | Tail_call _ -> "a tail call"
+  | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ -> "a tail call"
   | Fault _ -> "a fault"
 
 let assigned_terminator_kind (terminator : Slots_ir.terminator) =
@@ -392,7 +394,7 @@ let refuse_not_compiled fx label (block : Ssa_ir.block) =
       match Select.switch fx.layout subject with
       | Unswitched _ -> failf fx Shape "the switch of block %d is one selection does not compile" label
       | Static | Branch | Compare _ | Tag _ -> ())
-  | Jump _ | Return _ | Tail_call _ | Fault _ -> ()
+  | Jump _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> ()
 
 let shape_of_block fx label (block : Ssa_ir.block) =
   refuse_not_compiled fx label block;
@@ -628,8 +630,8 @@ let operand_overlap fx =
                     fx.blocks.(target).parameters
               | Value_case _ -> ())
             cases
-      | Switch { subject = Constant _; _ } | Jump _ | Return _ | Tail_call _ | Fault _
-        ->
+      | Switch { subject = Constant _; _ } | Jump _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _
+      | Fault _ ->
           ())
     fx.blocks
 
@@ -797,14 +799,15 @@ let simultaneous fx =
             moves
       | Return operands, Return { first; words; moves } ->
           span fx label "the return" operands first words moves
-      | Tail_call { arguments; _ }, Tail_call { first; words; moves } ->
-          span fx label "the tail call" arguments first words moves
+      | (Tail_call _ | Tail_call_with_environment _ | Tail_call_value _), Tail_call { first; words; moves } ->
+          span fx label "the tail call" (terminator_operands block.terminator) first
+            words moves
       | Switch { subject; _ }, Switch { scratch } ->
           scratch_count fx
             (Printf.sprintf "the switch of block %d" label)
             scratch
             (Select.switch_words (Select.switch fx.layout subject))
-      | ( (Jump _ | Switch _ | Return _ | Tail_call _ | Fault _),
+      | ( (Jump _ | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _),
           (Jump _ | Switch _ | Return _ | Tail_call _ | Fault) ) ->
           ())
 
