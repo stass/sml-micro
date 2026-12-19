@@ -509,42 +509,6 @@ let removals edges =
   done;
   Var_map.map (resolve !removed) !removed
 
-(* [computation_operands f computation] is [computation] with each operand
-   replaced by [f] of it. *)
-let computation_operands f (computation : Core_ir.computation) : Core_ir.computation =
-  match computation with
-  | Operation operation ->
-      Operation { operation with left = f operation.left; right = f operation.right }
-  | Integer_operation operation ->
-      Integer_operation
-        { operation with left = f operation.left; right = f operation.right }
-  | Convert convert -> Convert { convert with operand = f convert.operand }
-  | Call call -> Call { call with arguments = List.map f call.arguments }
-  | Construct construct -> Construct { construct with payload = List.map f construct.payload }
-  | New_ref contents -> New_ref (List.map f contents)
-  | Read_ref read -> Read_ref { read with ref = f read.ref }
-  | Write_ref write -> Write_ref { write with ref = f write.ref; value = f write.value }
-  | New_array { length; initial } -> New_array { length = f length; initial = List.map f initial }
-  | New_zeroed_array zeroed -> New_zeroed_array { zeroed with length = f zeroed.length }
-  | Freeze array -> Freeze (f array)
-  | Read_element { indexed; index } -> Read_element { indexed = f indexed; index = f index }
-  | Write_element { array; index; value } ->
-      Write_element { array = f array; index = f index; value = List.map f value }
-  | Length indexed -> Length (f indexed)
-  | Fn fn -> Fn { fn with captures = List.map f fn.captures }
-  | Call_value { callee; arguments } ->
-      Call_value { callee = f callee; arguments = List.map f arguments }
-  | Call_with_environment call ->
-      Call_with_environment
-        {
-          call with
-          environment = f call.environment;
-          arguments = List.map f call.arguments;
-        }
-  | Fault _ | Match _ | Decide _ ->
-      (* never an instruction construction makes *)
-      computation
-
 (* [rewritten blocks removed] are [blocks] without the parameters
    [removed] maps, each use naming the operand it stood for. *)
 let rewritten (blocks : Ssa_ir.block array) removed =
@@ -581,7 +545,7 @@ let rewritten (blocks : Ssa_ir.block array) removed =
     | Fault _ -> terminator
   in
   let instruction (instruction : Ssa_ir.instruction) =
-    { instruction with computation = computation_operands operand instruction.computation }
+    { instruction with computation = Core_tree.map_operands operand instruction.computation }
   in
   List.map
     (fun (block : Ssa_ir.block) ->

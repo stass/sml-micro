@@ -1,0 +1,18 @@
+item(id: :walk_order_names_clones, title: "Fresh names a walk draws follow an accidental order: a rule's body before its guard", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Core_tree.map_sub_blocks applies its function to a rule's body before the rule's guard, unlike
+    the order Core_tree.sub_blocks lists them (guard, then body). It keeps the order the walks it
+    replaced had by accident: they built the rule as a record, and OCaml evaluates record fields
+    right to left. The order is output: Arity_raising draws a fresh name and queues a clone for
+    each closure it removes, and the queue fixes the clones' function numbers in the image
+    (found by the deep review of core_ir_child_functions' core IR part; a rule whose guard and
+    body each apply a different closure-building function's result once, for example
+    "case 5 of m if (let val g = adder 1 in g m end) > 3 => (let val h = muler 2 in h m end) | _ => 0",
+    swaps the clones). The renaming copies of Arity_raising and Combinator_expansion copy a
+    rule's body before its guard the same way. Change: apply map_sub_blocks in program order
+    (guard first, its contract then one sentence), or name clones in a pass after the rewrite so
+    no walk order reaches the output; land as its own commit, the program above as a listing
+    golden. Best done with core_copy_one_renaming, whose fresh_body sets the copies' order.
+    """).
+}

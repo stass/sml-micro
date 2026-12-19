@@ -1,53 +1,116 @@
-(* Core_tree: walks of a decision tree's guard blocks, and of the operands
-   a block reads, and the comparison of operands. *)
+(* Core_tree: the nested blocks and the own operands of a computation,
+   the walks over every block built on them, and the comparison of
+   operands.  Every record is destructured with each field named and
+   every variant matched with each constructor named, so a new place
+   holding a block or an operand does not compile until it is listed
+   here. *)
 
-let case_tree (case : Core_ir.case) =
-  match case with Value_case { tree; _ } | Constructor_case { tree; _ } -> tree
+type role = Guard | Body
 
-let rec guards (tree : Core_ir.tree) =
+let rec tree_guards (tree : Core_ir.tree) =
   match tree with
-  | Jump _ -> []
+  | Jump { join = _; arguments = _ } -> []
   | Switch { subject = _; cases; default } ->
-      List.concat_map (fun case -> guards (case_tree case)) cases
-      @ Option.fold ~none:[] ~some:guards default
-  | Guard { guard; pass; fail } -> (guard :: guards pass) @ guards fail
+      List.concat_map (fun case -> tree_guards (case_tree case)) cases
+      @ Option.fold ~none:[] ~some:tree_guards default
+  | Guard { guard; pass; fail } -> (guard :: tree_guards pass) @ tree_guards fail
 
-let rec map_guards f (tree : Core_ir.tree) : Core_ir.tree =
+and case_tree (case : Core_ir.case) =
+  match case with
+  | Value_case { value = _; tree } | Constructor_case { constructor = _; fields = _; tree } ->
+      tree
+
+let map_case_tree f (case : Core_ir.case) : Core_ir.case =
+  match case with
+  | Value_case { value; tree } -> Value_case { value; tree = f tree }
+  | Constructor_case { constructor; fields; tree } ->
+      Constructor_case { constructor; fields; tree = f tree }
+
+(* Each step is let-bound so [f] runs on the guards in tree order. *)
+let rec map_tree_guards f (tree : Core_ir.tree) : Core_ir.tree =
   match tree with
-  | Jump _ -> tree
+  | Jump { join = _; arguments = _ } -> tree
   | Switch { subject; cases; default } ->
-      let case (case : Core_ir.case) : Core_ir.case =
-        match case with
-        | Value_case { value; tree } ->
-            Value_case { value; tree = map_guards f tree }
-        | Constructor_case { constructor; fields; tree } ->
-            Constructor_case { constructor; fields; tree = map_guards f tree }
-      in
-      Switch
-        {
-          subject;
-          cases = List.map case cases;
-          default = Option.map (map_guards f) default;
-        }
+      let cases = List.map (map_case_tree (map_tree_guards f)) cases in
+      let default = Option.map (map_tree_guards f) default in
+      Switch { subject; cases; default }
   | Guard { guard; pass; fail } ->
-      Guard
-        { guard = f guard; pass = map_guards f pass; fail = map_guards f fail }
+      let guard = f guard in
+      let pass = map_tree_guards f pass in
+      let fail = map_tree_guards f fail in
+      Guard { guard; pass; fail }
 
-let rule_blocks (r : Core_ir.rule) = Option.to_list r.guard @ [ r.body ]
+let rec tree_operands (tree : Core_ir.tree) =
+  match tree with
+  | Jump { join = _; arguments } -> arguments
+  | Switch { subject; cases; default } ->
+      (subject :: List.concat_map (fun case -> tree_operands (case_tree case)) cases)
+      @ Option.fold ~none:[] ~some:tree_operands default
+  | Guard { guard = _; pass; fail } -> tree_operands pass @ tree_operands fail
 
-let rec uses (block : Core_ir.block) =
-  List.concat_map
-    (fun (b : Core_ir.binding) -> computation_uses b.computation)
-    block.bindings
-  @ plain block.result
+let rec map_tree_operands f (tree : Core_ir.tree) : Core_ir.tree =
+  match tree with
+  | Jump { join; arguments } -> Jump { join; arguments = List.map f arguments }
+  | Switch { subject; cases; default } ->
+      let subject = f subject in
+      let cases = List.map (map_case_tree (map_tree_operands f)) cases in
+      let default = Option.map (map_tree_operands f) default in
+      Switch { subject; cases; default }
+  | Guard { guard; pass; fail } ->
+      let pass = map_tree_operands f pass in
+      let fail = map_tree_operands f fail in
+      Guard { guard; pass; fail }
 
-and plain operands = List.map (fun o -> (o, false)) operands
-
-and computation_uses (c : Core_ir.computation) =
+let sub_blocks (c : Core_ir.computation) =
   match c with
-  | Operation { left; right; _ } | Integer_operation { left; right; _ } ->
+  | Match { subjects = _; rules } ->
+      List.concat_map
+        (fun ({ patterns = _; guard; body } : Core_ir.rule) ->
+          Option.fold ~none:[] ~some:(fun guard -> [ (Guard, guard) ]) guard
+          @ [ (Body, body) ])
+        rules
+  | Decide { joins; tree } ->
+      List.map (fun guard -> (Guard, guard)) (tree_guards tree)
+      @ List.map
+          (fun ({ join_parameters = _; join_body } : Core_ir.join) -> (Body, join_body))
+          joins
+  | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
+  | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
+  | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
+  | Read_element _ | Write_element _ | Length _ ->
+      []
+
+let map_sub_blocks f (c : Core_ir.computation) : Core_ir.computation =
+  match c with
+  | Match { subjects; rules } ->
+      let rule ({ patterns; guard; body } : Core_ir.rule) : Core_ir.rule =
+        let body = f body in
+        let guard = Option.map f guard in
+        { patterns; guard; body }
+      in
+      Match { subjects; rules = List.map rule rules }
+  | Decide { joins; tree } ->
+      let tree = map_tree_guards f tree in
+      let join ({ join_parameters; join_body } : Core_ir.join) : Core_ir.join =
+        { join_parameters; join_body = f join_body }
+      in
+      Decide { joins = List.map join joins; tree }
+  | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
+  | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
+  | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
+  | Read_element _ | Write_element _ | Length _ ->
+      c
+
+(* The operands [c] reads itself, each with whether it is the callee of a
+   [Call_value]. *)
+let own_uses (c : Core_ir.computation) =
+  let plain operands = List.map (fun o -> (o, false)) operands in
+  match c with
+  | Operation { operation = _; at = _; left; right }
+  | Integer_operation { operation = _; at = _; left; right } ->
       plain [ left; right ]
-  | Convert { operand; _ } | Freeze operand | Length operand -> plain [ operand ]
+  | Convert { from = _; into = _; misfit = _; operand } | Freeze operand | Length operand ->
+      plain [ operand ]
   | Fault _ -> []
   | New_zeroed_array { length; element = _ } -> plain [ length ]
   | Call { arguments; callee = _ } -> plain arguments
@@ -62,37 +125,50 @@ and computation_uses (c : Core_ir.computation) =
   | New_array { length; initial } -> plain (length :: initial)
   | Read_element { indexed; index } -> plain [ indexed; index ]
   | Write_element { array; index; value } -> plain (array :: index :: value)
-  | Match { subjects; rules } ->
-      plain subjects @ List.concat_map uses (List.concat_map rule_blocks rules)
-  | Decide { joins; tree } ->
-      List.concat_map (fun (j : Core_ir.join) -> uses j.join_body) joins
-      @ tree_uses tree
+  | Match { subjects; rules = _ } -> plain subjects
+  | Decide { joins = _; tree } -> plain (tree_operands tree)
 
-and tree_uses (t : Core_ir.tree) =
-  match t with
-  | Jump { arguments; join = _ } -> plain arguments
-  | Switch { subject; cases; default } ->
-      ((subject, false) :: List.concat_map (fun c -> tree_uses (case_tree c)) cases)
-      @ Option.fold ~none:[] ~some:tree_uses default
-  | Guard { guard; pass; fail } -> uses guard @ tree_uses pass @ tree_uses fail
+let map_operands f (c : Core_ir.computation) : Core_ir.computation =
+  let fs = List.map f in
+  match c with
+  | Operation { operation; at; left; right } ->
+      Operation { operation; at; left = f left; right = f right }
+  | Integer_operation { operation; at; left; right } ->
+      Integer_operation { operation; at; left = f left; right = f right }
+  | Convert { from; into; misfit; operand } -> Convert { from; into; misfit; operand = f operand }
+  | Fault _ -> c
+  | Call { callee; arguments } -> Call { callee; arguments = fs arguments }
+  | Call_with_environment { callee; environment; arguments } ->
+      Call_with_environment { callee; environment = f environment; arguments = fs arguments }
+  | Fn { code; captures } -> Fn { code; captures = fs captures }
+  | Call_value { callee; arguments } -> Call_value { callee = f callee; arguments = fs arguments }
+  | Construct { constructor; payload } -> Construct { constructor; payload = fs payload }
+  | New_ref leaves -> New_ref (fs leaves)
+  | Read_ref { ref; leaf } -> Read_ref { ref = f ref; leaf }
+  | Write_ref { ref; leaf; value } -> Write_ref { ref = f ref; leaf; value = f value }
+  | New_array { length; initial } -> New_array { length = f length; initial = fs initial }
+  | New_zeroed_array { length; element } -> New_zeroed_array { length = f length; element }
+  | Freeze o -> Freeze (f o)
+  | Read_element { indexed; index } -> Read_element { indexed = f indexed; index = f index }
+  | Write_element { array; index; value } ->
+      Write_element { array = f array; index = f index; value = fs value }
+  | Length o -> Length (f o)
+  | Match { subjects; rules } -> Match { subjects = fs subjects; rules }
+  | Decide { joins; tree } -> Decide { joins; tree = map_tree_operands f tree }
+
+let rec uses (block : Core_ir.block) =
+  List.concat_map
+    (fun (b : Core_ir.binding) ->
+      own_uses b.computation
+      @ List.concat_map (fun (_, nested) -> uses nested) (sub_blocks b.computation))
+    block.bindings
+  @ List.map (fun o -> (o, false)) block.result
 
 let rec bindings (block : Core_ir.block) =
   List.concat_map
-    (fun (b : Core_ir.binding) -> b :: computation_bindings b.computation)
+    (fun (b : Core_ir.binding) ->
+      b :: List.concat_map (fun (_, nested) -> bindings nested) (sub_blocks b.computation))
     block.bindings
-
-and computation_bindings (c : Core_ir.computation) =
-  match c with
-  | Match { rules; subjects = _ } ->
-      List.concat_map bindings (List.concat_map rule_blocks rules)
-  | Decide { joins; tree } ->
-      List.concat_map bindings (guards tree)
-      @ List.concat_map (fun (j : Core_ir.join) -> bindings j.join_body) joins
-  | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
-  | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
-  | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
-  | Read_element _ | Write_element _ | Length _ ->
-      []
 
 let rec rewrite ~keep f (block : Core_ir.block) : Core_ir.block =
   {
@@ -100,84 +176,16 @@ let rec rewrite ~keep f (block : Core_ir.block) : Core_ir.block =
       List.filter_map
         (fun (b : Core_ir.binding) ->
           if keep b then
-            Some { b with computation = rewrite_computation ~keep f b.computation }
+            Some
+              {
+                b with
+                computation =
+                  map_sub_blocks (rewrite ~keep f) (map_operands f b.computation);
+              }
           else None)
         block.bindings;
     result = List.map f block.result;
   }
-
-and rewrite_computation ~keep f (c : Core_ir.computation) : Core_ir.computation =
-  let fs = List.map f in
-  match c with
-  | Operation o -> Operation { o with left = f o.left; right = f o.right }
-  | Integer_operation o ->
-      Integer_operation { o with left = f o.left; right = f o.right }
-  | Convert o -> Convert { o with operand = f o.operand }
-  | Fault _ -> c
-  | Call o -> Call { o with arguments = fs o.arguments }
-  | Call_with_environment o ->
-      Call_with_environment
-        { o with environment = f o.environment; arguments = fs o.arguments }
-  | Fn o -> Fn { o with captures = fs o.captures }
-  | Call_value o -> Call_value { callee = f o.callee; arguments = fs o.arguments }
-  | Construct o -> Construct { o with payload = fs o.payload }
-  | New_ref leaves -> New_ref (fs leaves)
-  | Read_ref o -> Read_ref { o with ref = f o.ref }
-  | Write_ref o -> Write_ref { o with ref = f o.ref; value = f o.value }
-  | New_array o -> New_array { length = f o.length; initial = fs o.initial }
-  | New_zeroed_array o -> New_zeroed_array { o with length = f o.length }
-  | Freeze o -> Freeze (f o)
-  | Read_element o -> Read_element { indexed = f o.indexed; index = f o.index }
-  | Write_element o ->
-      Write_element { array = f o.array; index = f o.index; value = fs o.value }
-  | Length o -> Length (f o)
-  | Match o ->
-      Match
-        {
-          subjects = fs o.subjects;
-          rules =
-            List.map
-              (fun (r : Core_ir.rule) ->
-                {
-                  r with
-                  guard = Option.map (rewrite ~keep f) r.guard;
-                  body = rewrite ~keep f r.body;
-                })
-              o.rules;
-        }
-  | Decide o ->
-      Decide
-        {
-          joins =
-            List.map
-              (fun (j : Core_ir.join) ->
-                { j with join_body = rewrite ~keep f j.join_body })
-              o.joins;
-          tree = rewrite_tree ~keep f o.tree;
-        }
-
-and rewrite_tree ~keep f (t : Core_ir.tree) : Core_ir.tree =
-  match t with
-  | Jump o -> Jump { o with arguments = List.map f o.arguments }
-  | Switch { subject; cases; default } ->
-      let case (case : Core_ir.case) : Core_ir.case =
-        match case with
-        | Value_case o -> Value_case { o with tree = rewrite_tree ~keep f o.tree }
-        | Constructor_case o -> Constructor_case { o with tree = rewrite_tree ~keep f o.tree }
-      in
-      Switch
-        {
-          subject = f subject;
-          cases = List.map case cases;
-          default = Option.map (rewrite_tree ~keep f) default;
-        }
-  | Guard { guard; pass; fail } ->
-      Guard
-        {
-          guard = rewrite ~keep f guard;
-          pass = rewrite_tree ~keep f pass;
-          fail = rewrite_tree ~keep f fail;
-        }
 
 let rec same_constant (a : Core_ir.constant) (b : Core_ir.constant) =
   match (a, b) with

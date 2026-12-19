@@ -99,32 +99,15 @@ end)
    plain call and an entry are not such references; the checker refuses them where they name
    closure code. *)
 let roles (program : Core_ir.program) : Core_name.func -> role =
-  let rec of_block names (block : Core_ir.block) =
-    List.fold_left
-      (fun names (binding : Core_ir.binding) ->
-        of_computation names binding.computation)
-      names block.bindings
-  and of_computation names (computation : Core_ir.computation) =
-    match computation with
+  let of_binding names (binding : Core_ir.binding) =
+    match binding.computation with
     | Fn { code; captures = _ } -> Func_set.add code names
     | Call_with_environment { callee; environment = _; arguments = _ } ->
         Func_set.add callee names
-    | Match { rules; subjects = _ } ->
-        List.fold_left
-          (fun names (rule : Core_ir.rule) ->
-            List.fold_left of_block names
-              (Option.to_list rule.guard @ [ rule.body ]))
-          names rules
-    | Decide { joins; tree } ->
-        List.fold_left of_block
-          (List.fold_left
-             (fun names (join : Core_ir.join) -> of_block names join.join_body)
-             names joins)
-          (Core_tree.guards tree)
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
     | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _
     | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _
-    | Write_element _ | Length _ ->
+    | Write_element _ | Length _ | Match _ | Decide _ ->
         names
   in
   let of_function names (func : Core_ir.func) =
@@ -136,7 +119,7 @@ let roles (program : Core_ir.program) : Core_name.func -> role =
           | None -> names)
         names func.captured
     in
-    of_block names func.body
+    List.fold_left of_binding names (Core_tree.bindings func.body)
   in
   let of_object names (constant : Core_ir.constant_object) =
     match constant.contents with

@@ -65,25 +65,17 @@ let rec calls_in graph nodes ~holder ~tail ~guarded (block : Core_ir.block) =
               add_edge graph root site;
               add_edge graph site (node nodes callee)
             end
-        | Match { rules; subjects = _ } ->
-            List.iter
-              (fun (rule : Core_ir.rule) ->
-                Option.iter
-                  (calls_in graph nodes ~holder ~tail:false ~guarded:true)
-                  rule.guard;
-                calls_in graph nodes ~holder ~tail:passes ~guarded rule.body)
-              rules
-        | Decide { joins; tree } ->
-            List.iter
-              (calls_in graph nodes ~holder ~tail:false ~guarded:true)
-              (Core_tree.guards tree);
-            List.iter
-              (fun (join : Core_ir.join) ->
-                calls_in graph nodes ~holder ~tail:passes ~guarded join.join_body)
-              joins
         | Fn _ | Operation _ | Integer_operation _ | Convert _ | Fault _ | Construct _ | New_ref _
         | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-        | Call_value _ -> ());
+        | Call_value _ | Match _ | Decide _ -> ());
+        (* A body gives the binding's leaves, so it is in tail position
+           where the binding passes it; a guard's leaf only decides. *)
+        List.iter
+          (fun ((role : Core_tree.role), nested) ->
+            match role with
+            | Guard -> calls_in graph nodes ~holder ~tail:false ~guarded:true nested
+            | Body -> calls_in graph nodes ~holder ~tail:passes ~guarded nested)
+          (Core_tree.sub_blocks binding.computation);
         walk rest
   in
   walk block.bindings

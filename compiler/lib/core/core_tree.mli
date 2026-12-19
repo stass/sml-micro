@@ -1,22 +1,45 @@
-(** Core_tree: the guard blocks a decision tree holds, and the bindings
-    and operands a block holds, for the passes that look into every block
-    of a function, and whether two operands are the same. *)
+(** Core_tree: where a computation holds nested blocks and which operands
+    it reads, the walks over every block of a function built on them, and
+    whether two operands are the same.
 
-(** Every guard of the tree, in tree order. *)
-val guards : Core_ir.tree -> Core_ir.block list
+    [sub_blocks] and [map_sub_blocks] are the one place that knows where
+    nested code lives; a walk that must look into every block of a
+    function recurses through them, so a new place holding a block is
+    handled once, here.  A walk that needs more than the blocks (the
+    variables a pattern or a join binds, a scope, an order of its own)
+    still matches the computations it treats itself and says why. *)
 
-(** The tree with each guard block replaced by [f] of it. *)
-val map_guards : (Core_ir.block -> Core_ir.block) -> Core_ir.tree -> Core_ir.tree
+(** How a nested block's result is used.  A guard gives one [bool] leaf,
+    which decides whether its rule, or the [pass] path of its tree, is
+    taken.  A body gives the leaves of the computation that holds it. *)
+type role = Guard | Body
 
-(** The blocks a rule runs: its guard, if any, then its body. *)
-val rule_blocks : Core_ir.rule -> Core_ir.block list
+(** The blocks [c] holds one level down, each with its role: for a match,
+    the guard, if any, then the body of each rule in turn; for a decision,
+    the guards of its tree in tree order, then the body of each join.
+    Every other computation holds none. *)
+val sub_blocks : Core_ir.computation -> (role * Core_ir.block) list
+
+(** [map_sub_blocks f c]: [c] with each block [sub_blocks c] lists
+    replaced by [f] of it; everything else of [c], operands included,
+    unchanged.  [f] is applied in the order [sub_blocks] lists the blocks
+    but for a rule, whose body it is applied to before its guard: an [f]
+    that draws fresh names names them in this order. *)
+val map_sub_blocks :
+  (Core_ir.block -> Core_ir.block) -> Core_ir.computation -> Core_ir.computation
+
+(** [map_operands f c]: [c] with each operand it reads itself replaced by
+    [f] of it, the switch subjects and jump arguments of a decision's
+    tree included; the operands of its nested blocks unchanged. *)
+val map_operands :
+  (Core_ir.operand -> Core_ir.operand) -> Core_ir.computation -> Core_ir.computation
 
 (** Every operand [block] reads, nested blocks and trees included, each
     with whether it is the callee of a [Call_value]. *)
 val uses : Core_ir.block -> (Core_ir.operand * bool) list
 
-(** Every binding of [block], those of its nested blocks and trees
-    included, each before the ones nested in it. *)
+(** Every binding of [block], those of its nested blocks included, each
+    before the ones nested in it, nested ones in [sub_blocks] order. *)
 val bindings : Core_ir.block -> Core_ir.binding list
 
 (** [rewrite ~keep f block]: [block] without the bindings [keep] refuses,

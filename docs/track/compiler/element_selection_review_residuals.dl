@@ -21,5 +21,7 @@ item(id: :element_selection_review_residuals, title: "Review residuals of array 
     Done: L2 (select.mli states that LDE's A is the immediate 0 for an element of no word) and L5
     (New_array's doc names ObjectTooLarge and HeapLimit). L3: comments at Read_element and
     Write_element state the order LDE and STE need; the one helper remains.
+    M2 in part: Ssa_build's operand map is Core_tree.map_operands; Slots.operands and
+    Slots_check.operands remain.
     """).
 }

@@ -44,7 +44,25 @@ item(id: :core_ir_child_functions, title: "One child function per tree: every wa
 
     Supersedes core_nested_blocks_walk, guard_walkers_one_traversal and core_operand_walkers
     (closed as superseded). core_copy_one_renaming builds on it.
+
+    Core IR part: Core_tree.sub_blocks (each nested block with its role, Guard or Body)
+    and map_sub_blocks are the one exhaustive listing of nested blocks, map_operands that of a
+    computation's own operands. Core_tree.uses, bindings and rewrite, Core_check.roles,
+    One_continuation.calls_in, Known_closures.rewrite, Arity_raising.callees and its rewrite,
+    Combinator_expansion.direct (its private bindings deleted), Match_compile.binding and the
+    SSA builder's operand map derive from them; the operand cases of the three renaming copies
+    go through map_operands. No pass before Match_compile handles a decision tree itself: the
+    distinction lives in Core_tree alone. Still matching Match
+    and Decide by kind, each for a stated reason: Core_check's scope and typing, Core_print,
+    Ssa_build's translation, the three renaming copies (binder scoping; core_copy_one_renaming),
+    and Leaf_uses, whose program order (binders and blocks interleaved) fixes Layout's
+    object-type numbering; numbering object types independently of walk order would let
+    Leaf_uses fold over sub_blocks too. Test walkers in test_match_compile (count_decisions,
+    decisions_of) still read join bodies only. Remaining here: the typed tree
+    (Typed_tree_walk.children and map_children and the walkers listed above).
     """).
   idea(name: :child_function_walker_count, claim: "After the change at most two functions (one per tree) list the nested blocks or child expressions of a form, and no other walker matches Match, Decide or a rule guard by hand; counting the walkers that still do before and after settles it",
        verdict: :untested, evidence: "").
+  idea(name: :core_ir_walker_count, claim: "On the core IR, the walks that look into every block stop listing where nested blocks live; counting the core IR walkers that match Match or Decide to reach nested blocks before and after settles it",
+       verdict: :implemented, evidence: "Before: 12 walks in lib listed nested positions themselves (Core_tree uses, bindings and rewrite with guards and map_guards; Core_check.roles; One_continuation.calls_in; Known_closures.rewrite; Arity_raising.callees and rewrite; Combinator_expansion.bindings and direct; Match_compile.binding; Leaf_uses), beside 6 per-kind translations (Core_check typing, Core_print, Ssa_build, three renaming copies). After: only Core_tree.sub_blocks and map_sub_blocks list them; of the 12 walks, Leaf_uses keeps its own for the object-type numbering order; the 6 per-kind translations stay, the copies for core_copy_one_renaming").
 }

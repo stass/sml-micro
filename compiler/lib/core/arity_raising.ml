@@ -54,32 +54,14 @@ let rec copy names renaming (block : Core_ir.block) : Core_ir.block =
 
 and copy_computation names renaming (c : Core_ir.computation) : Core_ir.computation =
   let op = copied_operand renaming in
-  let ops = List.map op in
   match c with
-  | Operation o -> Operation { o with left = op o.left; right = op o.right }
-  | Integer_operation o ->
-      Integer_operation { o with left = op o.left; right = op o.right }
-  | Convert o -> Convert { o with operand = op o.operand }
-  | Fault _ -> c
-  | Call o -> Call { o with arguments = ops o.arguments }
-  | Call_with_environment o ->
-      Call_with_environment
-        { o with environment = op o.environment; arguments = ops o.arguments }
-  | Fn o -> Fn { o with captures = ops o.captures }
-  | Call_value o -> Call_value { callee = op o.callee; arguments = ops o.arguments }
-  | Construct o -> Construct { o with payload = ops o.payload }
-  | New_ref leaves -> New_ref (ops leaves)
-  | Read_ref o -> Read_ref { o with ref = op o.ref }
-  | Write_ref o -> Write_ref { o with ref = op o.ref; value = op o.value }
-  | New_array o -> New_array { length = op o.length; initial = ops o.initial }
-  | New_zeroed_array o -> New_zeroed_array { o with length = op o.length }
-  | Freeze o -> Freeze (op o)
-  | Read_element o -> Read_element { indexed = op o.indexed; index = op o.index }
-  | Write_element o ->
-      Write_element { array = op o.array; index = op o.index; value = ops o.value }
-  | Length o -> Length (op o)
+  | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
+  | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
+  | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
+  | Read_element _ | Write_element _ | Length _ ->
+      Core_tree.map_operands op c
   | Match o ->
-      Match { subjects = ops o.subjects; rules = List.map (copy_rule names renaming) o.rules }
+      Match { subjects = List.map op o.subjects; rules = List.map (copy_rule names renaming) o.rules }
   | Decide o ->
       Decide
         {
@@ -179,24 +161,19 @@ let find state name =
   | None -> Internal_error.unlocated "Arity_raising: a call of an undeclared function"
 
 (* Every function [block] calls directly, nested blocks included. *)
-let rec callees (block : Core_ir.block) =
+let callees (block : Core_ir.block) =
   List.concat_map
     (fun (b : Core_ir.binding) ->
       match b.computation with
       | Call { callee; arguments = _ } -> [ callee ]
       | Call_with_environment { callee; environment = _; arguments = _ } ->
           [ callee ]
-      | Match { rules; subjects = _ } ->
-          List.concat_map callees (List.concat_map Core_tree.rule_blocks rules)
-      | Decide { joins; tree } ->
-          List.concat_map (fun (j : Core_ir.join) -> callees j.join_body) joins
-          @ List.concat_map callees (Core_tree.guards tree)
       | Operation _ | Integer_operation _ | Convert _ | Fault _ | Fn _
       | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _
       | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _
-      | Write_element _ | Length _ ->
+      | Write_element _ | Length _ | Match _ | Decide _ ->
           [])
-    block.bindings
+    (Core_tree.bindings block)
 
 (* Whether [code] may be cloned: the clone fits the limits of a call, and
    so does each function its body calls.  A callee called from one place
@@ -331,33 +308,13 @@ and rewrite state once removed reversed (b : Core_ir.binding) =
           let code, arguments = applied state closure arguments in
           remove_or_keep (find state code) arguments (fun () ->
               { b with computation = Call { callee = clone_of state code; arguments } }))
-  | Match m ->
-      let rule (r : Core_ir.rule) : Core_ir.rule =
-        {
-          r with
-          guard = Option.map (block state once removed) r.guard;
-          body = block state once removed r.body;
-        }
-      in
-      (removed, { b with computation = Match { m with rules = List.map rule m.rules } } :: reversed)
-  | Decide d ->
-      let join (j : Core_ir.join) = { j with join_body = block state once removed j.join_body } in
-      ( removed,
-        {
-          b with
-          computation =
-            Decide
-              {
-                joins = List.map join d.joins;
-                tree = Core_tree.map_guards (block state once removed) d.tree;
-              };
-        }
-        :: reversed )
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call_with_environment _
   | Fn _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _
   | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
-  | Length _ ->
-      (removed, b :: reversed)
+  | Length _ | Match _ | Decide _ ->
+      ( removed,
+        { b with computation = Core_tree.map_sub_blocks (block state once removed) b.computation }
+        :: reversed )
 
 let rewritten state (func : Core_ir.func) =
   { func with body = block state (applied_once func.body) Var_map.empty func.body }

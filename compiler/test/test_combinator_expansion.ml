@@ -49,26 +49,8 @@ let lowered switch text =
                 (Core_check.invariant_name failure.invariant ^ ": " ^ failure.what)))
 
 (* Every computation of [block], those of its nested blocks included. *)
-let rec computations (block : Core_ir.block) =
-  List.concat_map
-    (fun (binding : Core_ir.binding) ->
-      binding.computation
-      ::
-      (match binding.computation with
-      | Match { rules; subjects = _ } ->
-          List.concat_map
-            (fun (r : Core_ir.rule) ->
-              List.concat_map computations (Option.to_list r.guard @ [ r.body ]))
-            rules
-      | Decide { joins; tree } ->
-          List.concat_map (fun (j : Core_ir.join) -> computations j.join_body) joins
-          @ List.concat_map computations (Core_tree.guards tree)
-      | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
-      | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
-      | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
-      | Read_element _ | Write_element _ | Length _ ->
-          []))
-    block.bindings
+let computations (block : Core_ir.block) =
+  List.map (fun (binding : Core_ir.binding) -> binding.computation) (Core_tree.bindings block)
 
 let function_named (program : Core_ir.program) name =
   match

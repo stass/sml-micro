@@ -612,34 +612,14 @@ and copy_binding copying (binding : Core_ir.binding) : Core_ir.binding =
 
 and copy_computation copying (computation : Core_ir.computation) :
     Core_ir.computation =
-  let o = copy_operand copying in
-  let os = List.map o in
   match computation with
-  | Operation r -> Operation { r with left = o r.left; right = o r.right }
-  | Integer_operation r ->
-      Integer_operation { r with left = o r.left; right = o r.right }
-  | Convert r -> Convert { r with operand = o r.operand }
-  | Fault _ -> computation
-  | Call r -> Call { r with arguments = os r.arguments }
-  | Call_with_environment r ->
-      Call_with_environment
-        { r with environment = o r.environment; arguments = os r.arguments }
-  | Fn r -> Fn { r with captures = os r.captures }
-  | Call_value r -> Call_value { callee = o r.callee; arguments = os r.arguments }
-  | Construct r -> Construct { r with payload = os r.payload }
-  | New_ref operands -> New_ref (os operands)
-  | Read_ref r -> Read_ref { r with ref = o r.ref }
-  | Write_ref r -> Write_ref { r with ref = o r.ref; value = o r.value }
-  | New_array r -> New_array { length = o r.length; initial = os r.initial }
-  | New_zeroed_array r -> New_zeroed_array { r with length = o r.length }
-  | Freeze operand -> Freeze (o operand)
-  | Read_element r -> Read_element { indexed = o r.indexed; index = o r.index }
-  | Write_element r ->
-      Write_element
-        { array = o r.array; index = o r.index; value = os r.value }
-  | Length operand -> Length (o operand)
+  | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
+  | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
+  | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
+  | Read_element _ | Write_element _ | Length _ ->
+      Core_tree.map_operands (copy_operand copying) computation
   | Match { subjects; rules } ->
-      let subjects = os subjects in
+      let subjects = List.map (copy_operand copying) subjects in
       Match { subjects; rules = List.map (copy_rule copying) rules }
   | Decide _ ->
       Internal_error.at copying.cx.at "a guard compiled before its copy"
@@ -676,16 +656,10 @@ and binding env ~budget (binding : Core_ir.binding) : Core_ir.binding =
         binding with
         computation = decision env ~budget binding.span subjects rules;
       }
-  | Decide { joins; tree } ->
-      let joins = List.map (join env ~budget) joins in
-      { binding with computation = Decide { joins; tree } }
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | New_ref _
   | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-  | Call_with_environment _ | Fn _ | Call_value _ ->
-      binding
-
-and join env ~budget (join : Core_ir.join) : Core_ir.join =
-  { join with join_body = block env ~budget join.join_body }
+  | Call_with_environment _ | Fn _ | Call_value _ | Decide _ ->
+      { binding with computation = Core_tree.map_sub_blocks (block env ~budget) binding.computation }
 
 (* [decision env ~budget span subjects rules]: the rules' blocks, their
    own matches compiled first, become join points, and the tree compiles

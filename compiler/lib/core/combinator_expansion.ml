@@ -140,32 +140,14 @@ and binding cx substitution reversed (b : Core_ir.binding) =
 
 and computation cx substitution (c : Core_ir.computation) : Core_ir.computation =
   let op = operand substitution in
-  let ops = List.map op in
   match c with
-  | Operation o -> Operation { o with left = op o.left; right = op o.right }
-  | Integer_operation o ->
-      Integer_operation { o with left = op o.left; right = op o.right }
-  | Convert o -> Convert { o with operand = op o.operand }
-  | Fault _ -> c
-  | Call o -> Call { o with arguments = ops o.arguments }
-  | Call_with_environment o ->
-      Call_with_environment
-        { o with environment = op o.environment; arguments = ops o.arguments }
-  | Fn o -> Fn { o with captures = ops o.captures }
-  | Call_value o -> Call_value { callee = op o.callee; arguments = ops o.arguments }
-  | Construct o -> Construct { o with payload = ops o.payload }
-  | New_ref leaves -> New_ref (ops leaves)
-  | Read_ref o -> Read_ref { o with ref = op o.ref }
-  | Write_ref o -> Write_ref { o with ref = op o.ref; value = op o.value }
-  | New_array o -> New_array { length = op o.length; initial = ops o.initial }
-  | New_zeroed_array o -> New_zeroed_array { o with length = op o.length }
-  | Freeze o -> Freeze (op o)
-  | Read_element o -> Read_element { indexed = op o.indexed; index = op o.index }
-  | Write_element o ->
-      Write_element { array = op o.array; index = op o.index; value = ops o.value }
-  | Length o -> Length (op o)
+  | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
+  | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
+  | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
+  | Read_element _ | Write_element _ | Length _ ->
+      Core_tree.map_operands op c
   | Match o ->
-      let subjects = ops o.subjects in
+      let subjects = List.map op o.subjects in
       let kept = kept_subjects cx o.subjects o.rules in
       Match
         {
@@ -267,29 +249,6 @@ and case cx substitution (c : Core_ir.case) : Core_ir.case =
 
 (* What a walk of a block meets *)
 
-let rule_blocks = Core_tree.rule_blocks
-
-(* Every binding of [block], those of its nested blocks included. *)
-let rec bindings (block : Core_ir.block) =
-  List.concat_map
-    (fun (b : Core_ir.binding) ->
-      b
-      ::
-      (match b.computation with
-      | Match { rules; subjects = _ } ->
-          List.concat_map bindings (List.concat_map rule_blocks rules)
-      | Decide { joins; tree } ->
-          List.concat_map (fun (j : Core_ir.join) -> bindings j.join_body) joins
-          @ List.concat_map bindings (Core_tree.guards tree)
-      | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
-      | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
-      | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
-      | Read_element _ | Write_element _ | Length _ ->
-          []))
-    block.bindings
-
-let uses = Core_tree.uses
-
 (* For each use of [var] in [uses], whether it is an application. *)
 let uses_of var uses =
   List.filter_map
@@ -327,45 +286,11 @@ and direct_binding applied (b : Core_ir.binding) =
       | Some a ->
           Some { b with computation = Call { callee = a.code; arguments = arguments @ a.captures } }
       | None -> Some b)
-  | Match o ->
-      Some
-        {
-          b with
-          computation =
-            Match
-              {
-                o with
-                rules =
-                  List.map
-                    (fun (r : Core_ir.rule) ->
-                      {
-                        r with
-                        guard = Option.map (direct applied) r.guard;
-                        body = direct applied r.body;
-                      })
-                    o.rules;
-              };
-        }
-  | Decide o ->
-      Some
-        {
-          b with
-          computation =
-            Decide
-              {
-                joins =
-                  List.map
-                    (fun (j : Core_ir.join) ->
-                      { j with join_body = direct applied j.join_body })
-                    o.joins;
-                tree = Core_tree.map_guards (direct applied) o.tree;
-              };
-        }
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
   | Call_with_environment _ | Fn _ | Construct _ | New_ref _
   | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
-  | Read_element _ | Write_element _ | Length _ ->
-      Some b
+  | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ ->
+      Some { b with computation = Core_tree.map_sub_blocks (direct applied) b.computation }
 
 (* The variables [body] passes as an argument of a call of a combinator. *)
 let combinator_arguments combinators body =
@@ -385,14 +310,14 @@ let combinator_arguments combinators body =
       | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
       | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ ->
           [])
-    (bindings body)
+    (Core_tree.bindings body)
 
 (* The function values of [original], expanded into [expanded], that
    could stay unbuilt: each built by a [Fn], used once in [original], as
    an argument of a combinator, and only applied in [expanded]. *)
 let only_applied combinators (original : Core_ir.func) (expanded : Core_ir.func) =
   let passed = combinator_arguments combinators original.body in
-  let before = uses original.body and after = uses expanded.body in
+  let before = Core_tree.uses original.body and after = Core_tree.uses expanded.body in
   List.filter_map
     (fun (b : Core_ir.binding) ->
       match (b.computation, b.defined) with
@@ -408,7 +333,7 @@ let only_applied combinators (original : Core_ir.func) (expanded : Core_ir.func)
           | Length _ | Match _ | Decide _ ),
           _ ) ->
           None)
-    (bindings expanded.body)
+    (Core_tree.bindings expanded.body)
 
 let program t names combinators (p : Core_ir.program) =
   match t.switch with
@@ -444,7 +369,7 @@ let program t names combinators (p : Core_ir.program) =
                 | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _
                 | Decide _ ->
                     None)
-              (bindings func.body))
+              (Core_tree.bindings func.body))
           expanded
       in
       let sole code = List.length (List.filter (Core_name.same_func code) built) = 1 in

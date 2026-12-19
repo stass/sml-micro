@@ -587,7 +587,7 @@ each test's comment names its seed).
   of the rows after it, nothing retested; the guard block copied w/
   fresh variables on each path (`guard_copy`; copies outside the work
   count, tracker `guard_copies_code_size`); passes looking into every
-  block of a function reach guards via `Core_tree.guards`/`map_guards`;
+  block of a function reach guards via `Core_tree.sub_blocks`/`map_sub_blocks`;
   Maranget clause matrix; `Heuristic` / `Leftmost` = off switch; refuses
   a match whose design-8 count (row cells built + jump arguments) passes
   `~limit` (`max_work` in a build; tests pass another to read a match's
@@ -2118,6 +2118,19 @@ Run from repo root.
   + program cases become RT admission vectors automatically. Test asserts the complete findings list. Trap: Strata
   skips relations downstream of a finding (R50), so expected findings
   stop at the first unclean node.
+* **Add a core IR place holding a block** (a computation, rule, join or
+  tree field with nested code). List it in `Core_tree.sub_blocks` +
+  `map_sub_blocks` (role `Guard` or `Body`); operands it reads in
+  `own_uses` + `map_operands` there. Every walk into nested blocks
+  (`bindings`, `uses`, `rewrite`, `Core_check.roles`, `One_continuation`,
+  `Known_closures`, `Arity_raising`, `Combinator_expansion.direct`,
+  `Match_compile`) follows. Still per kind, by design, so check each
+  by hand (a new constructor fails to compile there; a new field only
+  where the record is built whole): `Core_check`'s scope + typing,
+  `Core_print`, `Ssa_build`'s translation, the renaming copies
+  (`Arity_raising.copy`, `Combinator_expansion.block`,
+  `Match_compile.guard_copy`), `Leaf_uses` (program order fixes
+  Layout's object-type numbering).
 * **Add a constraint.** `forbid` + a case/variant that fires only it +
   README row; state-machine spec: a `variant_*.dl` rules file.
 * **Add a model.** `<Module>.tla` + `<Module>.cfg` (PASS) +

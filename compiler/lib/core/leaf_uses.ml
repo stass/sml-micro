@@ -1,7 +1,13 @@
 (* Leaf_uses: one walk over every place a core program names a leaf
    type.  Every variant is matched with each constructor named and every
    record destructured with each field named, so a new place, a
-   constructor or a field, does not compile until this walk names it. *)
+   constructor or a field, does not compile until this walk names it.
+   It lists the nested blocks of a match and a decision itself, beside
+   the variables their patterns, joins and cases bind, rather than through
+   Core_tree.sub_blocks: Layout numbers the object types in the order
+   this walk first names them, and Call_limits reports the first leaf it
+   refuses, so the order (binders and blocks interleaved, a decision's
+   joins before its tree) is part of the output. *)
 
 let var visit v = visit (Core_name.var_type v) (Core_name.var_span v)
 

@@ -148,36 +148,12 @@ and rewrite known (computation : Core_ir.computation) : Core_ir.computation =
       | Some code ->
           Call_with_environment { callee = code; environment; arguments }
       | None -> computation)
-  | Match { subjects; rules } ->
-      Match
-        {
-          subjects;
-          rules =
-            List.map
-              (fun (rule : Core_ir.rule) ->
-                {
-                  rule with
-                  guard = Option.map (rewrite_block known) rule.guard;
-                  body = rewrite_block known rule.body;
-                })
-              rules;
-        }
-  | Decide { joins; tree } ->
-      Decide
-        {
-          joins =
-            List.map
-              (fun (join : Core_ir.join) ->
-                { join with join_body = rewrite_block known join.join_body })
-              joins;
-          tree = Core_tree.map_guards (rewrite_block known) tree;
-        }
   | Call_value { callee = Constant _; arguments = _ }
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
   | Call_with_environment _ | Fn _ | Construct _ | New_ref _ | Read_ref _
   | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
-  | Read_element _ | Write_element _ | Length _ ->
-      computation
+  | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ ->
+      Core_tree.map_sub_blocks (rewrite_block known) computation
 
 let program (program : Core_ir.program) =
   let declarations =
