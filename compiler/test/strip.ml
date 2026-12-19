@@ -85,8 +85,8 @@ let rec exp (e : Ast.exp) : Ast.exp =
      | Fn rules -> Fn (List.map rule rules)
       : Ast.exp_desc)
 
-and rule ({ pat = p; body } : Ast.rule) : Ast.rule =
-  { pat = pat p; body = exp body }
+and rule ({ pat = p; guard; body } : Ast.rule) : Ast.rule =
+  { pat = pat p; guard = Option.map exp guard; body = exp body }
 
 and dec (d : Ast.dec) : Ast.dec =
   node
@@ -125,11 +125,14 @@ and val_binding ({ pattern; definition } : Ast.val_binding) : Ast.val_binding
   { pattern = pat pattern; definition = exp definition }
 
 and clause (c : Ast.clause Ast.node) =
-  let { Ast.fun_name; params; result_ty; clause_body } = c.desc in
+  let { Ast.fun_name; params; result_ty; clause_guard; clause_body } =
+    c.desc
+  in
   node
     { Ast.fun_name;
       params = List.map pat params;
       result_ty = Option.map ty result_ty;
+      clause_guard = Option.map exp clause_guard;
       clause_body = exp clause_body }
 
 let program declarations = List.map dec declarations

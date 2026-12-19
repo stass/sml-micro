@@ -149,6 +149,9 @@ and written_case =
 
 and ('operation, 'literal, 'label) rule_of = {
   pat : ('literal, 'label) pat_of;
+  guard : ('operation, 'literal, 'label) exp_of option;
+      (** a [bool], which sees the variables of [pat]: the rule matches
+          where [pat] does and the guard is then true *)
   body : ('operation, 'literal, 'label) exp_of;
 }
 
@@ -193,6 +196,8 @@ and ('operation, 'literal, 'label) function_binding_of = {
 
 and ('operation, 'literal, 'label) clause_of = {
   params : ('literal, 'label) pat_of list;
+  clause_guard : ('operation, 'literal, 'label) exp_of option;
+      (** a guard, as a rule's [guard] is *)
   clause_body : ('operation, 'literal, 'label) exp_of;
 }
 

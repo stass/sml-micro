@@ -222,8 +222,11 @@ and binding = {
 (** Bindings in order, then the leaves the block results in. *)
 and block = { bindings : binding list; result : operand list }
 
-(** One pattern for each subject leaf, and the block the rule runs. *)
-and rule = { patterns : pattern list; body : block }
+(** One pattern for each subject leaf, the guard, and the block the rule
+    runs.  A guard is a block that sees the variables the patterns bind
+    and results in one [bool] leaf: the rule matches only where the
+    patterns match and the guard then gives [true]. *)
+and rule = { patterns : pattern list; guard : block option; body : block }
 
 and pattern =
   | Pat_wildcard
@@ -249,6 +252,13 @@ and tree =
       (** the case naming the subject's value, or [default] when none
           does.  The cases are distinct; [default] is absent only when
           they name every value of a [bool] or a datatype instance. *)
+  | Guard of { guard : block; pass : tree; fail : tree }
+      (** runs [guard], whose result is one [bool] leaf, then [pass] where
+          it is [true] and [fail] where it is [false].  [guard] sees what a
+          switch's subtree at its place sees, and the variables it defines
+          are in scope in it alone.  Each [Guard] holds a copy of its
+          rule's guard of its own, every variable it defines new, so a
+          guard reached on two paths of the tree defines nothing twice. *)
 
 and case =
   | Value_case of { value : constant; tree : tree }

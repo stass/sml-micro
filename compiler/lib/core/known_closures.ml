@@ -63,12 +63,15 @@ let rec bindings_of (block : Core_ir.block) =
       ::
       (match binding.computation with
       | Match { rules; subjects = _ } ->
-          List.concat_map (fun (rule : Core_ir.rule) -> bindings_of rule.body)
-            rules
-      | Decide { joins; tree = _ } ->
           List.concat_map
-            (fun (join : Core_ir.join) -> bindings_of join.join_body)
-            joins
+            (fun (rule : Core_ir.rule) ->
+              List.concat_map bindings_of (Option.to_list rule.guard @ [ rule.body ]))
+            rules
+      | Decide { joins; tree } ->
+          List.concat_map bindings_of (Core_tree.guards tree)
+          @ List.concat_map
+              (fun (join : Core_ir.join) -> bindings_of join.join_body)
+              joins
       | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
       | Call_with_environment _ | Fn _ | Call_value _ | Construct _
       | New_ref _ | Read_ref _ | Write_ref _ | New_array _
@@ -174,7 +177,11 @@ and rewrite known (computation : Core_ir.computation) : Core_ir.computation =
           rules =
             List.map
               (fun (rule : Core_ir.rule) ->
-                { rule with body = rewrite_block known rule.body })
+                {
+                  rule with
+                  guard = Option.map (rewrite_block known) rule.guard;
+                  body = rewrite_block known rule.body;
+                })
               rules;
         }
   | Decide { joins; tree } ->
@@ -185,7 +192,7 @@ and rewrite known (computation : Core_ir.computation) : Core_ir.computation =
               (fun (join : Core_ir.join) ->
                 { join with join_body = rewrite_block known join.join_body })
               joins;
-          tree;
+          tree = Core_tree.map_guards (rewrite_block known) tree;
         }
   | Call_value { callee = Constant _; arguments = _ }
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _

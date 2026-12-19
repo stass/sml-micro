@@ -1,0 +1,11 @@
+item(id: :guard_copies_code_size, title: "A guard's code is emitted once for each path of the decision tree that reaches its rule", severity: :low) {
+  body(text: """
+    compiler/lib/core/match_compile.ml copies a guarded rule's guard block onto every path of
+    the decision tree that reaches the rule (guard_copy), each copy with fresh variables, since
+    each path knows its own operands for the pattern's variables. The match compiler's work
+    count charges each copy's bindings and operands and the work of the matches inside it, so
+    the copies stay under the limit that bounds every match. Code size still grows with the
+    number of paths times the guard's size, where one shared copy would do.
+    """).
+  idea(name: :guard_as_join_point, claim: "Compiling each guard once as a join point that the tree's paths jump to, its pattern variables as parameters, keeps every match's code linear in its source; a test counting the bindings of a match whose guard is reached on 16 paths settles it", verdict: :untested, evidence: "").
+}

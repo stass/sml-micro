@@ -1019,6 +1019,12 @@ let tail_through_case_and_if () =
 
 (* The generator *)
 
+(* The blocks inside a decision: its join points' bodies and its guard
+   copies, each copy built where the tree tries it. *)
+let decision_blocks joins tree =
+  List.map (fun (join : Core_ir.join) -> join.join_body) joins
+  @ Core_tree.guards tree
+
 (* [leaf_bindings block] counts the operation, conversion, call and
    constructor bindings of a core block and the blocks inside it, and
    whether it holds a fault, after which nothing is built. *)
@@ -1029,12 +1035,12 @@ let rec leaf_bindings (block : Core_ir.block) =
       | Operation _ | Integer_operation _ | Convert _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ ->
           (count + 1, fault)
       | Fault _ -> (count, true)
-      | Decide { joins; _ } ->
+      | Decide { joins; tree } ->
           List.fold_left
-            (fun (count, fault) (join : Core_ir.join) ->
-              let inner, inner_fault = leaf_bindings join.join_body in
+            (fun (count, fault) inner ->
+              let inner, inner_fault = leaf_bindings inner in
               (count + inner, fault || inner_fault))
-            (count, fault) joins
+            (count, fault) (decision_blocks joins tree)
       | Fn _ | Call_value _ | Call_with_environment _ ->
           invalid_arg "Test_ssa: a function value is not compiled yet"
       | Match _ -> (count, fault))
@@ -1111,11 +1117,10 @@ let rec calls_in_place verdict (block : Core_ir.block) =
           match verdict callee with
           | One_continuation.In_place -> count + 1
           | Own | Unreached -> count)
-      | Decide { joins; _ } ->
+      | Decide { joins; tree } ->
           List.fold_left
-            (fun count (join : Core_ir.join) ->
-              count + calls_in_place verdict join.join_body)
-            count joins
+            (fun count inner -> count + calls_in_place verdict inner)
+            count (decision_blocks joins tree)
       | Fn _ | Call_value _ | Call_with_environment _ ->
           invalid_arg "Test_ssa: a function value is not compiled yet"
       | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Fault _

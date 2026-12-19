@@ -178,6 +178,48 @@ let refusals =
     ("match check",
      "fun f (x : int option) = case x of SOME y => y\nfun main () = f NONE\n",
      "p.sml:1:26: this match is not exhaustive: no rule matches NONE");
+    ("guard not bool",
+     "fun f (x : int) = case x of y if y => 1 | _ => 2\nfun main () = f 3\n",
+     "p.sml:1:34: type mismatch in a guard: expected bool, found int");
+    ("exhaustive only with a guard",
+     "fun f (b : bool) = case b of true if b => 0 | false => 1\n\
+      fun main () = f true\n",
+     "p.sml:1:20: this match is not exhaustive: no rule matches true");
+    ("guard after a covering rule",
+     "fun g (b : bool) = case b of _ => 0 | true if b => 1\n\
+      fun main () = g true\n",
+     "p.sml:1:39: this rule is redundant: the rules before it match every \
+      value it matches");
+    ("clause guard ending at =",
+     "fun f x if x = 0 = 1\n  | f _ = 2\nfun main () = f 3\n",
+     "p.sml:1:9: the guard of a `fun` clause ends at its first `=` outside \
+      parentheses, and another `=` follows it: parenthesize a guard that \
+      compares with `=`, as in `fun f x if (x = 0) = ...`, or a body that \
+      does");
+    (* g is called once in the source, inside a guard, which match
+       compilation copies onto each path that reaches its rule: two here
+       under either column choice, one in the next under the heuristic
+       (it tests y first) and two under leftmost.  Either way g is
+       refused, whatever the copies come to. *)
+    ("call limit in a copied guard",
+     "fun g (a : int, b : int, c : int, d : int, e : int, f : int, h : int, \
+      i : int, j : int, k : int, l : int, m : int, n : int) = \
+      a + b + c + d + e + f + h + i + j + k + l + m + n > 0\n\
+      fun f (x : bool, y : bool) = case (x, y) of (true, true) => 0 \
+      | (_, _) if g (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13) => 1 | _ => 2\n\
+      fun main () = f (true, false)\n",
+     "p.sml:1:5: g takes 13 argument words, more than the 12 a call passes; \
+      pass some of them in a datatype");
+    ("call limit in a guard copied once",
+     "fun g (a : int, b : int, c : int, d : int, e : int, f : int, h : int, \
+      i : int, j : int, k : int, l : int, m : int, n : int) = \
+      a + b + c + d + e + f + h + i + j + k + l + m + n > 0\n\
+      fun f (x : bool, y : bool) = case (x, y) of (true, true) => 0 \
+      | (_, true) => 1 \
+      | (_, _) if g (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13) => 2 | _ => 3\n\
+      fun main () = f (true, false)\n",
+     "p.sml:1:5: g takes 13 argument words, more than the 12 a call passes; \
+      pass some of them in a datatype");
     ("evaluator", "val x = 1 div 0\nfun main () = x\n",
      "fault DivideByZero at p.sml:1:9, in the declaration at p.sml:1:1");
     ("free type variable", "val f = (fn x => x) (fn y => y)\nfun main () = 0\n",

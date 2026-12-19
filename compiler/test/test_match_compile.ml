@@ -3,14 +3,18 @@
    pattern, listed exactly as Core_print writes them and accepted by
    Core_check, each worked out by hand; the column heuristic and its off
    switch; the work count of hand-worked matches, ordinary matches far
-   below the limit and the refusal over it; a forbidden sample for each
+   below the limit and the refusal over it, guard copies and their own
+   matches counted in it; a forbidden sample for each
    rule Core_check gives decisions; and, over the programs of the
    generator of M3.8, with the heuristic on and off: every program
    compiles to one Core_check accepts, the same each time, with no match
    left, no rule body copied, no column tested twice on a path, no
    payload leaf read that its subtree does not use, and a tree that
    selects for every sampled subject value the rule first-match
-   selection on the source patterns selects, with the same leaves bound.
+   selection on the source patterns selects, with the same leaves bound,
+   each guard's result drawn at random per rule; and a match whose guard
+   the tree reaches on several paths, a copy of it on each, counted
+   exactly for a small one.
    Design 8 names no oracle of rule selection over the core IR, so the
    first-match selection and the tree's run are small functions here. *)
 
@@ -309,7 +313,7 @@ let every_value ~ty ~literal ~call () =
   match decisions with
   | [ Switch { cases; default = Some (Jump { join = 255; _ }); _ } ] ->
       Alcotest.(check int) "cases" 255 (List.length cases)
-  | [] | (Jump _ | Switch _) :: _ -> Alcotest.fail "the default is not the last value's rule"
+  | [] | (Jump _ | Switch _ | Guard _) :: _ -> Alcotest.fail "the default is not the last value's rule"
 
 let every_u8 = every_value ~ty:"u8" ~literal:(Printf.sprintf "%d") ~call:"f 0"
 
@@ -428,6 +432,67 @@ let work_count () =
   check_work 121 ~text:(list_pattern 7);
   check_work 101 ~text:(cons_prefix 7)
 
+(* Guard copies count toward the limit.  [guarded_pairs ~depth ~size]:
+   [pairs 8]'s rules, then a guarded wildcard row the tree reaches on
+   each of the 256 paths that fail every pair, then a wildcard.  The
+   guard is a chain of [size] comparisons, wrapped [depth] times in a
+   match of the same shape whose own guard is the one inside, so the
+   copies multiply by 256 with each level of depth. *)
+let guarded_pairs ~depth ~size =
+  let column c = Printf.sprintf "x%d" c in
+  let subject = String.concat ", " (List.init 16 column) in
+  let rules guard yes no =
+    let pair i =
+      List.init 16 (fun c -> if c / 2 = i then "true" else "_")
+      |> String.concat ", "
+      |> fun cells -> Printf.sprintf "(%s) => %s" cells no
+    in
+    String.concat " | "
+      (List.init 8 pair
+      @ [ Printf.sprintf "_ if (%s) => %s" guard yes; "_ => " ^ no ])
+  in
+  let chain =
+    String.concat " andalso "
+      (List.init size (fun i -> Printf.sprintf "z <> %d" (i + 1)))
+  in
+  let rec wrap depth guard =
+    if depth = 0 then guard
+    else
+      wrap (depth - 1)
+        (Printf.sprintf "case (%s) of %s" subject (rules guard "true" "false"))
+  in
+  Printf.sprintf
+    "fun f (b : bool, z : int) = let %s in case (%s) of %s end\n\
+     fun main () = f (false, 0)\n"
+    (String.concat " "
+       (List.init 16 (fun c -> "val " ^ column c ^ " = b = true")))
+    subject
+    (rules (wrap depth chain) "1" "0")
+
+(* A match whose guard copies, its own and its nested matches', pass the
+   limit is refused, and in bounded time: at depth 4 the copies, were
+   they not counted, would number 256 to the fifth.  The same shape with
+   a small guard and no nesting compiles. *)
+let guard_work choice () =
+  ignore
+    (compiled_exn ~choice (guarded_pairs ~depth:0 ~size:1));
+  List.iter
+    (fun depth ->
+      let started = Sys.time () in
+      (match compiled choice (checked_exn (guarded_pairs ~depth ~size:20)) with
+      | Error message ->
+          let prefix =
+            Printf.sprintf "the match takes more than %d cells"
+              Match_compile.max_work
+          in
+          Alcotest.(check bool) message true (String.starts_with ~prefix message)
+      | Ok _ -> Alcotest.fail "guard copies over the work limit were compiled");
+      let seconds = Sys.time () -. started in
+      Alcotest.(check bool)
+        (Printf.sprintf "refused at depth %d in %.1f s" depth seconds)
+        true (seconds < 10.))
+    [ 2; 4 ]
+
 (* Values, first-match selection and the tree's run *)
 
 let rec equal_constant (a : Core_ir.constant) (b : Core_ir.constant) =
@@ -460,14 +525,24 @@ and matches_all bound patterns values =
       Option.bind bound (fun bound -> matches bound pattern value))
     (Some bound) patterns values
 
-(* [first_match rules values] is the index of the first rule [values]
-   match, and the values of its variables in the order they are written. *)
-let first_match (rules : Core_ir.rule list) values =
+(* [first_match ~passes rules values] is the index of the first rule
+   [values] match whose guard, if it has one, [passes] (of the rule's
+   index), and the values of its variables in the order they are
+   written. *)
+let first_match ~passes (rules : Core_ir.rule list) values =
   List.find_mapi
     (fun index (rule : Core_ir.rule) ->
-      matches_all [] rule.patterns values
-      |> Option.map (fun bound -> (index, List.rev_map snd bound)))
+      match matches_all [] rule.patterns values with
+      | Some bound when Option.is_none rule.guard || passes index ->
+          Some (index, List.rev_map snd bound)
+      | Some _ | None -> None)
     rules
+
+(* The rule a guard belongs to: the one its [pass] jumps to. *)
+let guarded_rule (pass : Core_ir.tree) =
+  match pass with
+  | Jump { join; _ } -> join
+  | Switch _ | Guard _ -> Alcotest.fail "a guard that passes selects no rule"
 
 let lookup env var =
   match List.find_opt (fun (v, _) -> Core_name.same_var v var) env with
@@ -477,16 +552,18 @@ let lookup env var =
 let value env (operand : Core_ir.operand) =
   match operand with Var var -> lookup env var | Constant c -> c
 
-(* [run env tree] is the join point the tree jumps to and the values it
-   passes. *)
-let rec run env (tree : Core_ir.tree) =
+(* [run ~passes env tree] is the join point the tree jumps to and the
+   values it passes, a guard of rule [i] giving [passes i]. *)
+let rec run ~passes env (tree : Core_ir.tree) =
   match tree with
+  | Guard { pass; fail; _ } ->
+      run ~passes env (if passes (guarded_rule pass) then pass else fail)
   | Jump { join; arguments } -> (join, List.map (value env) arguments)
   | Switch { subject; cases; default } -> (
       let subject = value env subject in
       match (List.find_map (selects env subject) cases, default) with
-      | Some (env, tree), _ -> run env tree
-      | None, Some tree -> run env tree
+      | Some (env, tree), _ -> run ~passes env tree
+      | None, Some tree -> run ~passes env tree
       | None, None -> Alcotest.fail "no case of a total switch selected")
 
 and selects env subject (case : Core_ir.case) =
@@ -614,8 +691,10 @@ let differs program subjects (rules : Core_ir.rule list) tree =
   let attempt _ =
     let env, values = List.fold_left2 draw ([], []) subjects candidates in
     let values = List.rev values in
-    let join, passed = run env tree in
-    match first_match rules values with
+    let outcomes = Array.init (List.length rules) (fun _ -> Random.State.bool random) in
+    let passes index = outcomes.(index) in
+    let join, passed = run ~passes env tree in
+    match first_match ~passes rules values with
     | Some (rule, bound)
       when Int.equal rule join && List.equal equal_constant bound passed ->
         false
@@ -628,6 +707,7 @@ let differs program subjects (rules : Core_ir.rule list) tree =
    leaves its subtree uses; the tree jumps to every join point. *)
 let rec tested_twice path (tree : Core_ir.tree) =
   match tree with
+  | Guard { pass; fail; _ } -> tested_twice path pass || tested_twice path fail
   | Jump _ -> false
   | Switch { subject; cases; default } ->
       let path, again =
@@ -648,6 +728,10 @@ let rec uses var (tree : Core_ir.tree) =
     | Constant _ -> false
   in
   match tree with
+  | Guard _ ->
+      (* What a guard block reads is lowering's code, which this test
+         does not walk: it is taken to use every leaf. *)
+      true
   | Jump { arguments; _ } -> List.exists is_var arguments
   | Switch { subject; cases; default } ->
       is_var subject
@@ -665,6 +749,7 @@ let rec reads_unused (tree : Core_ir.tree) =
         || reads_unused tree
   in
   match tree with
+  | Guard { pass; fail; _ } -> reads_unused pass || reads_unused fail
   | Jump _ -> false
   | Switch { cases; default; _ } ->
       List.exists case_reads_unused cases
@@ -672,12 +757,25 @@ let rec reads_unused (tree : Core_ir.tree) =
 
 let rec jumps acc (tree : Core_ir.tree) =
   match tree with
+  | Guard { pass; fail; _ } -> jumps (jumps acc pass) fail
   | Jump { join; _ } -> join :: acc
   | Switch { cases; default; _ } ->
       let acc =
         List.fold_left (fun acc case -> jumps acc (case_tree case)) acc cases
       in
       Option.fold ~none:acc ~some:(jumps acc) default
+
+(* The guard copies of a tree, each with the rule it belongs to. *)
+let rec guard_copies acc (tree : Core_ir.tree) =
+  match tree with
+  | Guard { guard; pass; fail } ->
+      guard_copies (guard_copies ((guarded_rule pass, guard) :: acc) pass) fail
+  | Jump _ -> acc
+  | Switch { cases; default; _ } ->
+      let acc =
+        List.fold_left (fun acc case -> guard_copies acc (case_tree case)) acc cases
+      in
+      Option.fold ~none:acc ~some:(guard_copies acc) default
 
 let aliased subjects =
   let vars =
@@ -694,36 +792,45 @@ let aliased subjects =
 let compare_programs (source : Core_ir.program) (compiled : Core_ir.program) =
   let problem = ref None in
   let report text = if Option.is_none !problem then problem := Some text in
-  let rec block (a : Core_ir.block) (b : Core_ir.block) =
+  (* [~renamed]: [b] is a guard's copy, whose variables are new, so
+     first-match selection over [a]'s names cannot be run on its trees. *)
+  let rec block ~renamed (a : Core_ir.block) (b : Core_ir.block) =
     if List.compare_lengths a.bindings b.bindings <> 0 then
       report "a block's bindings changed"
-    else List.iter2 binding a.bindings b.bindings
-  and binding (a : Core_ir.binding) (b : Core_ir.binding) =
+    else List.iter2 (binding ~renamed) a.bindings b.bindings
+  and binding ~renamed (a : Core_ir.binding) (b : Core_ir.binding) =
     match (a.computation, b.computation) with
     | Match { subjects; rules }, Decide { joins; tree } ->
-        decision subjects rules joins tree
+        decision ~renamed subjects rules joins tree
     | _, Match _ -> report "a match is left"
     | Match _, (Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Fn _ | Call_value _ | Call_with_environment _) ->
         report "a match became another computation"
     | (Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Fn _ | Call_value _ | Call_with_environment _ | Decide _), _ -> ()
-  and decision subjects rules joins tree =
+  and decision ~renamed subjects rules joins tree =
     if List.compare_lengths rules joins <> 0 then report "a rule lost or copied"
     else (
       List.iter2
         (fun (rule : Core_ir.rule) (join : Core_ir.join) ->
-          block rule.body join.join_body)
+          block ~renamed rule.body join.join_body)
         rules joins;
+      List.iter
+        (fun (index, copy) ->
+          match (List.nth rules index : Core_ir.rule).guard with
+          | Some guard -> block ~renamed:true guard copy
+          | None -> report "a guard of a rule that has none")
+        (guard_copies [] tree);
       if (not (aliased subjects)) && tested_twice [] tree then
         report "a path tests a variable twice";
       if reads_unused tree then report "a case reads a leaf it does not use";
       if List.length (List.sort_uniq Int.compare (jumps [] tree))
          <> List.length joins
       then report "a join point no jump reaches";
-      if differs source subjects rules tree then
+      if (not renamed) && differs source subjects rules tree then
         report "the tree selects another rule than first match")
   in
   List.iter2
-    (fun (a : Core_ir.func) (b : Core_ir.func) -> block a.body b.body)
+    (fun (a : Core_ir.func) (b : Core_ir.func) ->
+      block ~renamed:false a.body b.body)
     source.functions compiled.functions;
   !problem
 
@@ -780,6 +887,67 @@ let compiles_and_selects choice generated =
             QCheck2.Test.fail_reportf "%s:\n%s" problem
               (Core_print.program program))
 
+(* A guarded rule whose first column is a wildcard, after a rule that
+   tests that column: the guard is on several paths of the tree, one copy
+   on each.  A guard calls a function that holds a match, and a guard
+   reads a constructor's payload and holds a match of its own. *)
+let guarded_text =
+  {|datatype t = A of int | B of bool | C
+fun pos (x : t) = case x of A n => n > 0 | B b => b | C => false
+fun f (x : t, y : bool) =
+  case (x, y) of
+    (A 0, true) => 0
+  | (_, true) if pos x => 1
+  | (A n, _) => n
+  | (B b, false) if b orelse y => 2
+  | _ => 3
+fun main () = f (A 1, true) + f (B true, false) + f (C, true)|}
+
+let rec decisions_of acc (block : Core_ir.block) =
+  List.fold_left
+    (fun acc (binding : Core_ir.binding) ->
+      match binding.computation with
+      | Decide { joins; tree } ->
+          List.fold_left
+            (fun acc (join : Core_ir.join) -> decisions_of acc join.join_body)
+            (tree :: acc) joins
+      | Match _ | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Fn _ | Call_value _ | Call_with_environment _ -> acc)
+    acc block.bindings
+
+let copies_in (program : Core_ir.program) =
+  List.concat_map
+    (fun (func : Core_ir.func) ->
+      List.concat_map (guard_copies []) (decisions_of [] func.body))
+    program.functions
+
+(* The guard's code appears once on each path that reaches its rule:
+   whichever column the tree tests first, two paths fail [(true, true)],
+   one on each column's [false], so the guard has exactly two copies. *)
+let guard_copy_count choice () =
+  let text =
+    "fun f (x : bool, y : bool, z : int) =\n\
+    \  case (x, y) of (true, true) => 0 | _ if z > 0 => 1 | _ => 2\n\
+     fun main () = f (true, false, 1)\n"
+  in
+  match compiled choice (checked_exn text) with
+  | Error message -> Alcotest.fail message
+  | Ok (_, program) ->
+      Alcotest.(check int) "copies of the guard" 2 (List.length (copies_in program))
+
+let guarded choice () =
+  match compiled choice (checked_exn guarded_text) with
+  | Error message -> Alcotest.fail message
+  | Ok (source, program) ->
+      Option.iter (fun problem -> Alcotest.fail problem)
+        (compare_programs source program);
+      let copies = copies_in program in
+      let of_rule index =
+        List.length (List.filter (fun (rule, _) -> Int.equal rule index) copies)
+      in
+      Alcotest.(check bool)
+        "the second rule's guard on several paths" true
+        (of_rule 1 >= 2 && of_rule 3 >= 1)
+
 let generated name choice =
   QCheck_alcotest.to_alcotest
     ~rand:(Random.State.make [| 44 |])
@@ -831,7 +999,7 @@ let refused_by expected change =
 let first_switch change (tree : Core_ir.tree) : Core_ir.tree =
   match tree with
   | Switch { subject; cases; default } -> change subject cases default
-  | Jump _ -> tree
+  | Jump _ | Guard _ -> tree
 
 let no_default () =
   refused_by Total_switch (fun joins tree ->
@@ -880,7 +1048,7 @@ let field_out_of_scope () =
           ( { join with join_body = { join.join_body with result = arguments } }
             :: rest,
             tree )
-      | (Jump _ | Switch _), _ ->
+      | (Jump _ | Switch _ | Guard _), _ ->
           Alcotest.fail "the sample's first case reads no field")
 
 let () =
@@ -897,6 +1065,10 @@ let () =
           Alcotest.test_case "leftmost" `Quick leftmost;
           Alcotest.test_case "every u8" `Quick every_u8;
           Alcotest.test_case "every char" `Quick every_char;
+          Alcotest.test_case "guards, leftmost" `Quick
+            (guarded Match_compile.Leftmost);
+          Alcotest.test_case "guards, heuristic" `Quick
+            (guarded Match_compile.Heuristic);
         ] );
       ( "work",
         [
@@ -909,6 +1081,14 @@ let () =
             (work_limit Match_compile.Heuristic);
           Alcotest.test_case "work limit, leftmost" `Quick
             (work_limit Match_compile.Leftmost);
+          Alcotest.test_case "guard copies, heuristic" `Quick
+            (guard_work Match_compile.Heuristic);
+          Alcotest.test_case "guard copies, leftmost" `Quick
+            (guard_work Match_compile.Leftmost);
+          Alcotest.test_case "guard copy count, heuristic" `Quick
+            (guard_copy_count Match_compile.Heuristic);
+          Alcotest.test_case "guard copy count, leftmost" `Quick
+            (guard_copy_count Match_compile.Leftmost);
         ] );
       ( "checker",
         [

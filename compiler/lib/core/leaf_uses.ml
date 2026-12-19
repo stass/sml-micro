@@ -36,8 +36,9 @@ and computation visit span (c : Core_ir.computation) =
       List.iter (join visit) joins;
       tree visit decision
 
-and rule visit ({ patterns; body } : Core_ir.rule) =
+and rule visit ({ patterns; guard; body } : Core_ir.rule) =
   List.iter (pattern visit) patterns;
+  Option.iter (block visit) guard;
   block visit body
 
 and join visit ({ join_parameters; join_body } : Core_ir.join) =
@@ -50,6 +51,10 @@ and tree visit (t : Core_ir.tree) =
   | Switch { subject = _; cases; default } ->
       List.iter (case visit) cases;
       Option.iter (tree visit) default
+  | Guard { guard; pass; fail } ->
+      block visit guard;
+      tree visit pass;
+      tree visit fail
 
 and case visit (c : Core_ir.case) =
   match c with

@@ -1,0 +1,9 @@
+item(id: :guarded_rules_in_missing_value_message, title: "A non-exhaustive match's diagnostic does not say that guarded rules were left out", severity: :low) {
+  body(text: """
+    compiler/lib/typing/match_check.ml judges exhaustiveness on the unguarded rules alone, so
+    `case b of true if b => 0 | false => 1` is refused with "no rule matches true" although a
+    rule's pattern is `true`. When a guarded rule's pattern matches the missing value, the
+    diagnostic should add that guarded rules do not count, as a guard may be false, and
+    suggest an unguarded rule for the value.
+    """).
+}

@@ -606,34 +606,51 @@ let example_text cx example =
 
 (* A match is exhaustive when a vector of wildcards, one for each column,
    is not useful for its rows. *)
-let check_exhaustive cx construct rows =
-  let width =
-    match rows with
-    | row :: _ -> List.length row
-    | [] -> Internal_error.at cx.span "a match without rules"
-  in
+let check_exhaustive cx construct ~width rows =
   match useful cx ~depth:0 rows (wildcards width) with
   | None -> ()
   | Some example ->
       let example = example_text cx example in
       report cx cx.span (Not_exhaustive { construct; example })
 
-(* A row is redundant when it is not useful for the rows before it.  [rows]
-   pairs each row with the span of its rule or clause and the rule or
-   clause, which [inside] checks after the row, in source order.  A
-   redundant row stays out of the rows the next ones are checked against:
-   it matches only values the rows before it match, so leaving it out
-   changes no answer and saves steps. *)
+(* One rule or clause of a match: its row of patterns, its span, whether
+   it has a guard, and the rule or clause itself. *)
+type 'item row = {
+  patterns : pattern list;
+  row_span : Span.t;
+  guarded : bool;
+  item : 'item;
+}
+
+(* A guarded row may fail on any value its patterns match, as its guard
+   may be false there, so only the unguarded rows cover: the match is
+   exhaustive when they are, and a row is redundant when it is not useful
+   for the unguarded rows before it. *)
+let covering rows =
+  List.filter_map
+    (fun row -> if row.guarded then None else Some row.patterns)
+    rows
+
+let check_rows_exhaustive cx construct ~width rows =
+  check_exhaustive cx construct ~width (covering rows)
+
+(* A row is redundant when it is not useful for the covering rows before
+   it.  [inside] checks each rule or clause after its row, in source
+   order.  A redundant row stays out of the rows the next ones are
+   checked against: it matches only values the rows before it match, so
+   leaving it out changes no answer and saves steps; so does a guarded
+   row, which covers nothing. *)
 let check_redundancy cx problem ~inside rows =
-  let check earlier (row, span, item) =
+  let check earlier row =
     let earlier =
-      match useful cx ~depth:0 earlier row with
+      match useful cx ~depth:0 earlier row.patterns with
       | None ->
-          report cx span problem;
+          report cx row.row_span problem;
           earlier
-      | Some _ -> row :: earlier
+      | Some _ when row.guarded -> earlier
+      | Some _ -> row.patterns :: earlier
     in
-    inside item;
+    inside row.item;
     earlier
   in
   ignore (List.fold_left check [] rows : pattern list list)
@@ -683,13 +700,20 @@ and case_construct span (written : Typed_tree.written_case) rules =
 and check_rules state (span, construct) ~subject rules =
   let cx = { state; span } in
   let row (rule : Typed_tree.rule) =
-    ([ simplify cx rule.pat ], rule.pat.span, rule)
+    {
+      patterns = [ simplify cx rule.pat ];
+      row_span = rule.pat.span;
+      guarded = Option.is_some rule.guard;
+      item = rule;
+    }
   in
   let rows = List.map row rules in
-  check_exhaustive cx construct (List.map (fun (row, _, _) -> row) rows);
+  check_rows_exhaustive cx construct ~width:1 rows;
   Option.iter (check_exp state) subject;
   check_redundancy cx Redundant_rule rows
-    ~inside:(fun (rule : Typed_tree.rule) -> check_exp state rule.body)
+    ~inside:(fun (rule : Typed_tree.rule) ->
+      Option.iter (check_exp state) rule.guard;
+      check_exp state rule.body)
 
 and check_dec state (dec : Typed_tree.dec) =
   match dec.desc with
@@ -701,28 +725,33 @@ and check_dec state (dec : Typed_tree.dec) =
 (* A [val] pattern must match every value of its definition. *)
 and check_val_binding state (binding : Typed_tree.val_binding) =
   let cx = { state; span = binding.pattern.span } in
-  check_exhaustive cx Val_pattern [ [ simplify cx binding.pattern ] ];
+  check_exhaustive cx Val_pattern ~width:1 [ [ simplify cx binding.pattern ] ];
   check_exp state binding.definition
 
 (* The clauses of one function, a row of its parameters each, then each
    clause and the matches in its body. *)
 and check_function state (binding : Typed_tree.function_binding) =
-  let span =
+  let first =
     match binding.clauses with
-    | first :: _ -> first.span
+    | first :: _ -> first
     | [] -> Internal_error.unlocated "a function without clauses"
   in
-  let cx = { state; span } in
+  let cx = { state; span = first.span } in
   let row (clause : Typed_tree.clause Ast.node) =
-    (List.map (simplify cx) clause.desc.params, clause.span, clause)
+    {
+      patterns = List.map (simplify cx) clause.desc.params;
+      row_span = clause.span;
+      guarded = Option.is_some clause.desc.clause_guard;
+      item = clause;
+    }
   in
   let rows = List.map row binding.clauses in
-  check_exhaustive cx Clauses (List.map (fun (row, _, _) -> row) rows);
+  check_rows_exhaustive cx Clauses ~width:(List.length first.desc.params) rows;
   check_redundancy cx Redundant_clause rows
     ~inside:(check_clause_body state)
 
 and check_clause_body state (clause : Typed_tree.clause Ast.node) =
-  check_exp state clause.desc.clause_body
+  List.iter (check_exp state) (Typed_tree_walk.clause_exps clause.desc)
 
 (* The refusals in the order the walk found them, which is source order,
    and a bound's last. *)

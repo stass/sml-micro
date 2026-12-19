@@ -79,6 +79,32 @@ let binder loc = function
   | Identifier name -> name
   | Op operator -> refuse loc (Grammar_refusal.Rebound_infix operator)
 
+(* [leading_equality start exp]: [exp], whose text starts at [start], opens
+   with an operand of `=` outside parentheses, as the body `0 = r` of
+   `fun f x if x = 0 = r` does once the guard has ended at the first `=`.
+   The node of a parenthesized expression starts after its `(`, so the
+   walk down the left operands stops at one. *)
+let rec leading_equality (start : Span.position) (exp : Ast.exp) =
+  Int.equal exp.span.start.line start.line
+  && Int.equal exp.span.start.column start.column
+  &&
+  match exp.desc with
+  | Infix { operator; left; _ } -> (
+      match operator with
+      | Equal -> true
+      | Times | Divide | Div | Mod | Plus | Minus | Concat | Cons | Append
+      | Not_equal | Less | Greater | Less_equal | Greater_equal | Assign
+      | Compose | Before ->
+          leading_equality start left)
+  | Andalso { left; _ }
+  | Orelse { left; _ }
+  | Constraint { exp = left; _ } ->
+      leading_equality start left
+  | Literal _ | Name _ | Operator _ | Selector _ | Tuple _ | Sequence _
+  | List _ | Record _ | Let _ | Val_star _ | Apply _ | If _ | While _
+  | Case _ | Fn _ ->
+      false
+
 (* A declaration of a `let`: an ordinary one, or a `val*`. *)
 type let_dec = Dec of Ast.dec | Star of Ast.val_binding Ast.node
 
@@ -314,37 +340,63 @@ pat_field:
 
 (* Expressions *)
 
+(* An expression is [exp_over(infix_exp)].  A guard of a `fun` clause is
+   [exp_over(guard_infix_exp)], the same grammar whose infix chains have
+   no `=`: it ends at the first `=` that no bracketing form (parentheses,
+   `let` ... `end`, `if` ... `then`, `case` ... `of`) encloses, the
+   clause's own.  The two are distinct nonterminals, so their automaton
+   states stay apart and `=` after an expression ends one only in a
+   guard.  Only the parts that extend to the right take the parameter;
+   the parts a keyword closes are whole expressions. *)
 exp:
-  | e = infix_exp { e }
-  | exp = exp COLON ty = ty { node $loc (Ast.Constraint { exp; ty }) }
-  | left = exp ANDALSO right = exp { node $loc (Ast.Andalso { left; right }) }
-  | left = exp ORELSE right = exp { node $loc (Ast.Orelse { left; right }) }
-  | IF condition = exp THEN consequent = exp ELSE alternative = exp
+  | e = exp_over(infix_exp) { e }
+
+guard_exp:
+  | e = exp_over(guard_infix_exp) { e }
+
+exp_over(operand):
+  | e = operand { e }
+  | exp = exp_over(operand) COLON ty = ty
+      { node $loc (Ast.Constraint { exp; ty }) }
+  | left = exp_over(operand) ANDALSO right = exp_over(operand)
+      { node $loc (Ast.Andalso { left; right }) }
+  | left = exp_over(operand) ORELSE right = exp_over(operand)
+      { node $loc (Ast.Orelse { left; right }) }
+  | IF condition = exp THEN consequent = exp ELSE
+    alternative = exp_over(operand)
       { node $loc (Ast.If { condition; consequent; alternative }) }
-  | WHILE condition = exp DO body = exp
+  | WHILE condition = exp DO body = exp_over(operand)
       { node $loc (Ast.While { condition; body }) }
-  | CASE subject = exp OF rules = rules
+  | CASE subject = exp OF rules = rules(exp_over(operand))
       { node $loc (Ast.Case { subject; rules }) }
-  | FN rules = rules { node $loc (Ast.Fn rules) }
+  | FN rules = rules(exp_over(operand)) { node $loc (Ast.Fn rules) }
 
-rules:
-  | r = rule %prec below_BAR { [ r ] }
-  | r = rule BAR rs = rules { r :: rs }
+rules(body):
+  | r = rule(body) %prec below_BAR { [ r ] }
+  | r = rule(body) BAR rs = rules(body) { r :: rs }
 
-rule:
-  | pat = pat DARROW body = exp { { Ast.pat; body } }
+rule(body):
+  | pat = pat guard = option(preceded(IF, exp)) DARROW body = body
+      { { Ast.pat; guard; body } }
 
 infix_exp:
-  | e = app_exp { e }
-  | l = infix_exp o = INFIX7 r = infix_exp { infix $loc o l r }
-  | l = infix_exp STAR r = infix_exp { infix $loc Infix.Times l r }
-  | l = infix_exp o = INFIX6 r = infix_exp { infix $loc o l r }
-  | l = infix_exp o = INFIXR5 r = infix_exp { infix $loc o l r }
-  | l = infix_exp CONS r = infix_exp { infix $loc Infix.Cons l r }
-  | l = infix_exp o = INFIX4 r = infix_exp { infix $loc o l r }
+  | e = infix_over(infix_exp) { e }
   | l = infix_exp EQUALS r = infix_exp { infix $loc Infix.Equal l r }
-  | l = infix_exp o = INFIX3 r = infix_exp { infix $loc o l r }
-  | l = infix_exp o = INFIX0 r = infix_exp { infix $loc o l r }
+
+guard_infix_exp:
+  | e = infix_over(guard_infix_exp) { e }
+
+(* The infix chain over [operand], with every operator but `=`. *)
+infix_over(operand):
+  | e = app_exp { e }
+  | l = operand o = INFIX7 r = operand { infix $loc o l r }
+  | l = operand STAR r = operand { infix $loc Infix.Times l r }
+  | l = operand o = INFIX6 r = operand { infix $loc o l r }
+  | l = operand o = INFIXR5 r = operand { infix $loc o l r }
+  | l = operand CONS r = operand { infix $loc Infix.Cons l r }
+  | l = operand o = INFIX4 r = operand { infix $loc o l r }
+  | l = operand o = INFIX3 r = operand { infix $loc o l r }
+  | l = operand o = INFIX0 r = operand { infix $loc o l r }
 
 app_exp:
   | e = atomic_exp { e }
@@ -468,9 +520,17 @@ clauses:
    error at the `=`, the missing parameter it most likely is. *)
 clause:
   | fun_name = vid params = nonempty_list(atomic_pat)
-    result_ty = option(preceded(COLON, ty)) EQUALS clause_body = exp
+    result_ty = option(preceded(COLON, ty))
+    clause_guard = option(preceded(IF, guard_exp)) EQUALS clause_body = exp
       { let fun_name = binder $loc(fun_name) fun_name in
-        node $loc { Ast.fun_name; params; result_ty; clause_body } }
+        (match clause_guard with
+        | Some _
+          when leading_equality (Span.of_lexing $loc(clause_body)).start
+                 clause_body ->
+            refuse $loc(clause_guard) Grammar_refusal.Guard_equality
+        | Some _ | None -> ());
+        node $loc
+          { Ast.fun_name; params; result_ty; clause_guard; clause_body } }
   | atomic_pat o = clause_operator
       { refuse $loc(o) (Grammar_refusal.Infix_clause o) }
   | LPAREN atomic_pat o = clause_operator

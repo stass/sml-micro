@@ -1,34 +1,39 @@
 (* Match_compile: each match of a validated program becomes a decision,
-   built by Maranget's compilation of a clause matrix (design 8, "Match
-   compilation").
+   built by Maranget's compilation of a clause matrix.
 
    The matrix of one match: [columns] are the operands still to test, the
    subjects at first and then payload leaves, and [rows] the rules that
    can still match, in rule order, each with one cell for each column and
    the variables its patterns have bound so far, each to the operand of
    its column.  [compile] jumps to the first row's rule when that row
-   tests nothing more, and otherwise switches on a column the first row
-   tests: each case compiles the rows that agree with it, the column
-   replaced by the case's payload leaves, and the default the rows that
-   do not test the column, the column removed.  Rows keep their order
-   through every step, so the jump is to the first rule that matches.
+   tests nothing more and has no guard; when it has one, a copy of the
+   guard is tested there, its pass jumping to the rule and its fail
+   compiling the rows after it on the same columns.  Otherwise it
+   switches on a column the first row tests: each case compiles the rows
+   that agree with it, the column replaced by the case's payload leaves,
+   and the default the rows that do not test the column, the column
+   removed.  Rows keep their order through every step, so the jump is to
+   the first rule that matches and whose guard passes.
 
    A cell never holds a [Pat_bind]: making a row moves each binding to
    [bound], so the binding pattern's variable is bound to the column it
    stands in and the cell keeps what the pattern tests.
 
-   The work of one match is counted as design 8 states it: the cells of
-   every row built and the arguments of every jump, against [limit], the
-   module's one refusal, raised as [Too_large] and caught by [program].
-   The rest of the work is bounded by that count up to logarithmic
-   factors (sorts, map lookups, set unions): cells are arrays, so
-   weighing a column walks the rows of a matrix whose cells were counted
-   when it was built; a switch sorts its
+   The work of one match is the count the limit is stated in: the cells
+   of every row built, the arguments of every jump and the bindings,
+   operands and pattern nodes of every guard copy, with the work of the
+   matches inside
+   those copies, against [limit], the module's one refusal, raised as
+   [Too_large] and caught by [program].  The rest of the work is bounded
+   by that count up to logarithmic factors (sorts, map lookups, set
+   unions): cells are arrays, so weighing a column walks the rows of a
+   matrix whose cells were counted when it was built; a switch sorts its
    rows by the value they name once and hands each case its rows, and a
-   case of no columns takes only its first row, the one its jump reads;
-   a row carries its join point's parameters; and [compile] returns the
-   variables its tree reads, so a case learns which payload fields to
-   read from its subtree, not by a search of it.
+   case of no columns takes only its rows through the first unguarded
+   one, the last a guard's failure can reach; a row carries its join
+   point's parameters; and [compile] returns the variables its tree
+   reads, so a case learns which payload fields to read from its
+   subtree, not by a search of it.
    Entry point: [program], at the end. *)
 
 type column_choice = Heuristic | Leftmost
@@ -41,8 +46,10 @@ exception Too_large of Span.t
 
 let describe_error error =
   Printf.sprintf
-    "the match takes more than %d cells to compile to a decision tree; \
-     split it into nested matches"
+    "the match takes more than %d cells to compile to a decision tree, \
+     counting the code of each guard once for each path that reaches its \
+     rule; split it into nested matches, or move a large guard into a \
+     function so that each copy is one call"
     error.limit
 
 module Datatype_map = Map.Make (struct
@@ -73,9 +80,14 @@ type env = {
   datatypes : Core_ir.constructor_declaration array Datatype_map.t;
 }
 
-(* One match being compiled: [at] locates it, and [work] counts the cells
-   and jump arguments made so far. *)
-type cx = { env : env; at : Span.t; mutable work : int }
+(* The work of one match: [owner] locates the match, and [spent] counts
+   the cells, jump arguments and guard copies made so far, the copies'
+   own matches included. *)
+type budget = { owner : Span.t; mutable spent : int }
+
+(* One match being compiled: [at] locates it, and [budget] is the work it
+   counts toward, its own or, inside a guard copy, the copying match's. *)
+type cx = { env : env; at : Span.t; budget : budget }
 
 (* What a row tests at one column. *)
 type cell =
@@ -87,13 +99,14 @@ type cell =
     }
 
 (* A row: its cells, one for each column of its matrix, never changed
-   once made; its rule, the index of the rule's join point; and the
-   join point's parameters, which its jump passes. *)
+   once made; its rule, the index of the rule's join point; the join
+   point's parameters, which its jump passes; and its rule's guard. *)
 type row = {
   cells : cell array;
   bound : Core_ir.operand Var_map.t;
   rule : int;
   parameters : Core_name.var list;
+  guard : Core_ir.block option;
 }
 
 (* The value a case names. *)
@@ -117,9 +130,20 @@ type built = { tree : Core_ir.tree; reads : Var_set.t }
 
 type built_case = { case : Core_ir.case; case_reads : Var_set.t }
 
+(* A copy of a guard being made: [from_tree] maps each variable of the rule
+   to the operand the tree bound it to; [renamed] maps those and each
+   variable the guard defines to its new one; [copy_reads] collects the
+   variables the tree bound that the copy reads. *)
+type copying = {
+  cx : cx;
+  from_tree : Core_ir.operand Var_map.t;
+  mutable renamed : Core_ir.operand Var_map.t;
+  mutable copy_reads : Var_set.t;
+}
+
 let spend cx amount =
-  cx.work <- cx.work + amount;
-  if cx.work > cx.env.limit then raise (Too_large cx.at)
+  cx.budget.spent <- cx.budget.spent + amount;
+  if cx.budget.spent > cx.env.limit then raise (Too_large cx.budget.owner)
 
 (* Types and declarations *)
 
@@ -214,10 +238,10 @@ let cells_of cx bound columns patterns =
 (* [make_row cx ~rule ~parameters columns patterns] is the row of
    [rule], whose join point takes [parameters] and whose [patterns] test
    [columns]. *)
-let make_row cx ~rule ~parameters columns patterns =
+let make_row cx ~rule ~parameters ~guard columns patterns =
   let bound, cells = cells_of cx Var_map.empty columns patterns in
   spend cx (Array.length cells);
-  { cells; bound; rule; parameters }
+  { cells; bound; rule; parameters; guard }
 
 let tests = function Any -> false | Scalar _ | Built _ -> true
 
@@ -298,11 +322,20 @@ let by_head cx index rows =
 
 let heads groups = List.map (fun group -> group.head) groups
 
+(* [through_unguarded rows] is [rows] up to the first without a guard,
+   that one included: a matrix of no columns reads no row after it. *)
+let rec through_unguarded = function
+  | [] -> []
+  | ({ row = { guard = None; _ }; _ } as first) :: _ -> [ first ]
+  | ({ row = { guard = Some _; _ }; _ } as first) :: rest ->
+      first :: through_unguarded rest
+
 (* [case_rows columns named untested] is the rows a case or a default
    takes into its matrix of [columns]: those that name its value and
    those that do not test its column, in row order.  A matrix of no
-   columns jumps to its first row and reads no other, so only that one
-   is taken; its other rows would have no cells to count. *)
+   columns tries its guarded rows in order and jumps to its first
+   unguarded row, so only the rows through that one are taken; the
+   others would have no cells to count. *)
 let case_rows columns named untested =
   let width = Array.length columns in
   let rec merge merged named untested =
@@ -312,14 +345,8 @@ let case_rows columns named untested =
         if a.position < b.position then merge (a :: merged) named' untested
         else merge (b :: merged) named untested'
   in
-  let placed =
-    if width > 0 then merge [] named untested
-    else
-      match (named, untested) with
-      | a :: _, b :: _ -> [ (if a.position < b.position then a else b) ]
-      | first :: _, [] | [], first :: _ -> [ first ]
-      | [], [] -> []
-  in
+  let placed = merge [] named untested in
+  let placed = if width > 0 then placed else through_unguarded placed in
   List.map (fun placed -> placed.row) placed
 
 (* The column *)
@@ -398,6 +425,17 @@ let drop cx index row =
 
 (* The tree *)
 
+(* [bound_by patterns] is the variables [patterns] bind, in the order they
+   are written: the parameters of the rule's join point. *)
+let bound_by patterns =
+  let rec walk bound (pattern : Core_ir.pattern) =
+    match pattern with
+    | Pat_wildcard | Pat_constant _ -> bound
+    | Pat_constructor { payload; _ } -> List.fold_left walk bound payload
+    | Pat_bind { var; pattern } -> walk (var :: bound) pattern
+  in
+  List.rev (List.fold_left walk [] patterns)
+
 let case_tree (case : Core_ir.case) =
   match case with Value_case { tree; _ } | Constructor_case { tree; _ } -> tree
 
@@ -406,8 +444,23 @@ let case_tree (case : Core_ir.case) =
 let rec compile cx columns rows : built =
   match rows with
   | [] -> Internal_error.at cx.at "a match whose rules miss a value"
-  | first :: _ when not (Array.exists tests first.cells) -> jump cx first
+  | first :: rest when not (Array.exists tests first.cells) -> (
+      match first.guard with
+      | None -> jump cx first
+      | Some guard -> guarded cx columns first guard rest)
   | first :: _ -> switch cx columns rows (choose cx columns rows first)
+
+(* [guarded cx columns first guard rest]: [first] matches unless its
+   [guard] is false, and then the rows after it are tried on what the
+   tree knows here, testing nothing again. *)
+and guarded cx columns first guard rest : built =
+  let guard, guard_reads = guard_copy cx first.bound guard in
+  let pass = jump cx first in
+  let fail = compile cx columns rest in
+  {
+    tree = Guard { guard; pass = pass.tree; fail = fail.tree };
+    reads = Var_set.union guard_reads (Var_set.union pass.reads fail.reads);
+  }
 
 (* [jump cx row] passes the join point of [row]'s rule the operands its
    variables were bound to. *)
@@ -513,64 +566,162 @@ and case cx columns index head named untested : built_case =
         case_reads = List.fold_right Var_set.remove fields subtree.reads;
       }
 
+(* Guard copies *)
+
+(* [guard_copy cx bound guard] is a copy of [guard], a block lowering made
+   and match compilation has not, with the variables its rule binds
+   replaced by the operands [bound] gives them and every variable it
+   defines new, and the variables the copy reads of what the tree
+   binds.  Each binding, operand and pattern node copied counts one
+   toward the match's work, and the copy's own matches are compiled
+   against that work too, so the copies on every path, nested ones
+   included, stay under one limit. *)
+and guard_copy cx bound guard =
+  let copying = { cx; from_tree = bound; renamed = bound; copy_reads = Var_set.empty } in
+  let copied = copy_block copying guard in
+  (block cx.env ~budget:(Some cx.budget) copied, copying.copy_reads)
+
+and copy_block copying (b : Core_ir.block) : Core_ir.block =
+  let bindings = List.map (copy_binding copying) b.bindings in
+  { bindings; result = List.map (copy_operand copying) b.result }
+
+and copy_operand copying (operand : Core_ir.operand) : Core_ir.operand =
+  spend copying.cx 1;
+  match operand with
+  | Constant _ -> operand
+  | Var var -> (
+      match Var_map.find_opt var copying.renamed with
+      | Some operand ->
+          if Var_map.mem var copying.from_tree then
+            copying.copy_reads <- operand_reads operand copying.copy_reads;
+          operand
+      | None -> operand)
+
+and copy_var copying var =
+  let copy =
+    Core_name.var copying.cx.env.names (Core_name.var_name var)
+      (Core_name.var_type var) (Core_name.var_span var)
+  in
+  copying.renamed <- Var_map.add var (Core_ir.Var copy) copying.renamed;
+  copy
+
+and copy_binding copying (binding : Core_ir.binding) : Core_ir.binding =
+  spend copying.cx 1;
+  let computation = copy_computation copying binding.computation in
+  { binding with computation; defined = List.map (copy_var copying) binding.defined }
+
+and copy_computation copying (computation : Core_ir.computation) :
+    Core_ir.computation =
+  let o = copy_operand copying in
+  let os = List.map o in
+  match computation with
+  | Operation r -> Operation { r with left = o r.left; right = o r.right }
+  | Integer_operation r ->
+      Integer_operation { r with left = o r.left; right = o r.right }
+  | Convert r -> Convert { r with operand = o r.operand }
+  | Fault _ -> computation
+  | Call r -> Call { r with arguments = os r.arguments }
+  | Call_with_environment r ->
+      Call_with_environment
+        { r with environment = o r.environment; arguments = os r.arguments }
+  | Fn r -> Fn { r with captures = os r.captures }
+  | Call_value r -> Call_value { callee = o r.callee; arguments = os r.arguments }
+  | Construct r -> Construct { r with payload = os r.payload }
+  | New_ref operands -> New_ref (os operands)
+  | Read_ref r -> Read_ref { r with ref = o r.ref }
+  | Write_ref r -> Write_ref { r with ref = o r.ref; value = o r.value }
+  | New_array r -> New_array { length = o r.length; initial = os r.initial }
+  | New_zeroed_array r -> New_zeroed_array { r with length = o r.length }
+  | Freeze operand -> Freeze (o operand)
+  | Read_element r -> Read_element { indexed = o r.indexed; index = o r.index }
+  | Write_element r ->
+      Write_element
+        { array = o r.array; index = o r.index; value = os r.value }
+  | Length operand -> Length (o operand)
+  | Match { subjects; rules } ->
+      let subjects = os subjects in
+      Match { subjects; rules = List.map (copy_rule copying) rules }
+  | Decide _ ->
+      Internal_error.at copying.cx.at "a guard compiled before its copy"
+
+and copy_rule copying (rule : Core_ir.rule) : Core_ir.rule =
+  let patterns = List.map (copy_pattern copying) rule.patterns in
+  let guard = Option.map (copy_block copying) rule.guard in
+  { patterns; guard; body = copy_block copying rule.body }
+
+and copy_pattern copying (pattern : Core_ir.pattern) : Core_ir.pattern =
+  spend copying.cx 1;
+  match pattern with
+  | Pat_wildcard | Pat_constant _ -> pattern
+  | Pat_constructor r ->
+      Pat_constructor
+        { r with payload = List.map (copy_pattern copying) r.payload }
+  | Pat_bind { var; pattern } ->
+      let var = copy_var copying var in
+      Pat_bind { var; pattern = copy_pattern copying pattern }
+
 (* The program *)
 
-(* [bound_by patterns] is the variables [patterns] bind, in the order they
-   are written: the parameters of the rule's join point. *)
-let bound_by patterns =
-  let rec walk bound (pattern : Core_ir.pattern) =
-    match pattern with
-    | Pat_wildcard | Pat_constant _ -> bound
-    | Pat_constructor { payload; _ } -> List.fold_left walk bound payload
-    | Pat_bind { var; pattern } -> walk (var :: bound) pattern
-  in
-  List.rev (List.fold_left walk [] patterns)
+(* [block env ~budget body] is [body] with each of its matches compiled,
+   against [budget] when it is given (a guard copy's matches count toward
+   the match that copies it), and otherwise each against work of its
+   own. *)
+and block env ~budget (body : Core_ir.block) : Core_ir.block =
+  { body with bindings = List.map (binding env ~budget) body.bindings }
 
-let rec block env (body : Core_ir.block) : Core_ir.block =
-  { body with bindings = List.map (binding env) body.bindings }
-
-and binding env (binding : Core_ir.binding) : Core_ir.binding =
+and binding env ~budget (binding : Core_ir.binding) : Core_ir.binding =
   match binding.computation with
   | Match { subjects; rules } ->
-      { binding with computation = decision env binding.span subjects rules }
+      {
+        binding with
+        computation = decision env ~budget binding.span subjects rules;
+      }
   | Decide { joins; tree } ->
-      let joins = List.map (join env) joins in
+      let joins = List.map (join env ~budget) joins in
       { binding with computation = Decide { joins; tree } }
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | New_ref _
   | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
   | Call_with_environment _ | Fn _ | Call_value _ ->
       binding
 
-and join env (join : Core_ir.join) : Core_ir.join =
-  { join with join_body = block env join.join_body }
+and join env ~budget (join : Core_ir.join) : Core_ir.join =
+  { join with join_body = block env ~budget join.join_body }
 
-(* [decision env span subjects rules]: the rules' blocks, their own
-   matches compiled first, become join points, and the tree compiles the
-   matrix of the rules' patterns. *)
-and decision env span subjects rules : Core_ir.computation =
+(* [decision env ~budget span subjects rules]: the rules' blocks, their
+   own matches compiled first, become join points, and the tree compiles
+   the matrix of the rules' patterns, each guard copied where the tree
+   tries it, all against [budget] when it is given. *)
+and decision env ~budget span subjects rules : Core_ir.computation =
   let joined =
     List.map
       (fun (rule : Core_ir.rule) ->
         let join : Core_ir.join =
           {
             join_parameters = bound_by rule.patterns;
-            join_body = block env rule.body;
+            join_body = block env ~budget rule.body;
           }
         in
-        (rule.patterns, join))
+        (rule, join))
       rules
   in
-  let cx = { env; at = span; work = 0 } in
+  let budget =
+    match budget with
+    | Some budget -> budget
+    | None -> { owner = span; spent = 0 }
+  in
+  let cx = { env; at = span; budget } in
   let rows =
     List.mapi
-      (fun rule (patterns, (join : Core_ir.join)) ->
-        make_row cx ~rule ~parameters:join.join_parameters subjects patterns)
+      (fun index ((rule : Core_ir.rule), (join : Core_ir.join)) ->
+        make_row cx ~rule:index ~parameters:join.join_parameters
+          ~guard:rule.guard subjects rule.patterns)
       joined
   in
   let joins = List.map snd joined in
   Decide { joins; tree = (compile cx (Array.of_list subjects) rows).tree }
 
-let func env (func : Core_ir.func) = { func with body = block env func.body }
+let func env (func : Core_ir.func) =
+  { func with body = block env ~budget:None func.body }
 
 let program names choice ~limit checked =
   let program = Core_check.program checked in

@@ -325,7 +325,10 @@ let int_and_bool_errors =
    fun second a = if a > 0 then Ok a else Err false "
 
 let error_cases =
-  [ (* `val*` is checked as written (design 4, "Passing an error on"). *)
+  [ (* A guard of a rule of `fn` is a `bool`. *)
+    ( "val f = fn (x : int) if x => 1 | _ => 2",
+      "test.sml:1:25: type mismatch in a guard: expected bool, found int" );
+    (* `val*` is checked as written (design 4, "Passing an error on"). *)
     ( "val r = let val* a = SOME 1 in Ok a end",
       "test.sml:1:22: `val*` takes a `result`, and this is int option: \
        write `Result.fromOption err e`, which turns `NONE` into `Err err`" );
@@ -1090,8 +1093,10 @@ and exp_part_types : Typed_tree.exp_desc -> Types.t list = function
       exp_types subject @ List.concat_map rule_types rules
   | Fn rules -> List.concat_map rule_types rules
 
-and rule_types ({ pat; body } : Typed_tree.rule) =
-  pat_types pat @ exp_types body
+and rule_types ({ pat; guard; body } : Typed_tree.rule) =
+  pat_types pat
+  @ List.concat_map exp_types (Option.to_list guard)
+  @ exp_types body
 
 and pat_types (pat : Typed_tree.pat) =
   pat.ty

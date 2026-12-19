@@ -162,7 +162,9 @@ let rec pat_gen depth : Ast.pat Gen.t =
             inner ])
 
 let rule_gen pat exp =
-  Gen.map2 (fun pat body -> { Ast.pat; body }) pat exp
+  Gen.map3
+    (fun pat guard body -> { Ast.pat; guard; body })
+    pat (Gen.option exp) exp
 
 let type_binding_gen =
   Gen.map3
@@ -255,11 +257,11 @@ and dec_gen depth : Ast.dec Gen.t =
   in
   let clause =
     Gen.map4
-      (fun fun_name params result_ty clause_body ->
-        node { Ast.fun_name; params; result_ty; clause_body })
+      (fun fun_name params (result_ty, clause_guard) clause_body ->
+        node { Ast.fun_name; params; result_ty; clause_guard; clause_body })
       name_gen
       (list_gen ~least:1 ~most:3 (pat_gen 1))
-      (Gen.option (ty_gen 1))
+      (Gen.pair (Gen.option (ty_gen 1)) (Gen.option exp))
       exp
   in
   let leaves =

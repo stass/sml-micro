@@ -215,7 +215,13 @@ each test's comment names its seed).
   refused one each, text naming the replacement),
   `Parser` (`parser.mly`, Menhir
   `--table --strict`: a new unresolved conflict fails the build; header
-  lists each precedence resolution; reads design 4's refused core forms
+  lists each precedence resolution; a `fun` clause guard =
+  `exp_over(guard_infix_exp)`, the expression grammar w/o `=` in its
+  infix chains, a distinct nonterminal so LALR keeps its states apart
+  (trap: a `%prec` on `exp` instead leaks the reduce into every
+  expression, and only `--canonical` hides it, at twice the tables);
+  a guarded clause whose body opens w/ an operand of `=` refused
+  (`Guard_equality`); `Pretty` parenthesizes guards + guarded bodies; reads design 4's refused core forms
   (rebound infix, infix-form clause, constructor `op`, `val ... and rec`,
   top-level expression; `val*` outside a `let`, w/ `and`, w/ `rec`) only
   to refuse them: action raises
@@ -369,7 +375,10 @@ each test's comment names its seed).
   separate pass the elaboration stage runs after Infer: exhaustiveness +
   redundancy of every `case`, `fn`, `fun` clause set, `val rec`, `val`
   pattern; Maranget usefulness over simplified patterns, example value in
-  the diagnostic; literal domains: char 256 values, int 2^32, string
+  the diagnostic; a guarded row may fail, so it stays out of the cover
+  (exhaustive w/o it) and out of the rows later ones are checked
+  against; passes visiting each expression of a rule or clause take
+  `Typed_tree_walk.rule_exps`/`clause_exps` (guard, then body); literal domains: char 256 values, int 2^32, string
   unbounded;
   redundant rule + refutable `val` = errors (tracker
   `match_refusal_readings`; open review items `match_check_followups`:
@@ -545,6 +554,11 @@ each test's comment names its seed).
   `Core_print` (listing text, prints refused programs too; not read
   back), `Match_compile` (M4.4, design 8 "Match compilation": validated
   program + the program's `Core_name.supply` -> every `Match` a `Decide`;
+  a guarded rule -> tree node `Guard {guard; pass; fail}`, `fail` = tree
+  of the rows after it, nothing retested; the guard block copied w/
+  fresh variables on each path (`guard_copy`; copies outside the work
+  count, tracker `guard_copies_code_size`); passes looking into every
+  block of a function reach guards via `Core_tree.guards`/`map_guards`;
   Maranget clause matrix; `Heuristic` / `Leftmost` = off switch; refuses
   a match whose design-8 count (row cells built + jump arguments) passes
   `~limit` (`max_work` in a build; tests pass another to read a match's

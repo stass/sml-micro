@@ -450,7 +450,8 @@ and register_clauses registry (binding : Typed_tree.function_binding) =
   let code = Some { in_function = binding.var; inner = None } in
   List.fold_left
     (fun registry (clause : Typed_tree.clause Ast.node) ->
-      register_exp code registry clause.desc.clause_body)
+      List.fold_left (register_exp code) registry
+        (Typed_tree_walk.clause_exps clause.desc))
     registry binding.clauses
 
 and register_exp code registry (exp : Typed_tree.exp) =
@@ -480,8 +481,7 @@ and register_exp code registry (exp : Typed_tree.exp) =
 and register_exps code registry exps =
   List.fold_left (register_exp code) registry exps
 
-and rule_bodies rules =
-  List.map (fun (rule : Typed_tree.rule) -> rule.body) rules
+and rule_bodies rules = List.concat_map Typed_tree_walk.rule_exps rules
 
 let register (program : Typed_tree.program) =
   let empty =
@@ -1198,6 +1198,7 @@ and refuse_applying cx (exp : Typed_tree.exp) primitive =
 
 and walk_rule cx (rule : Typed_tree.rule) =
   walk_pat cx rule.pat;
+  Option.iter (walk_exp cx) rule.guard;
   walk_exp cx rule.body
 
 and walk_dec cx (dec : Typed_tree.dec) =
@@ -1238,6 +1239,7 @@ let walk_instance state instance =
   List.iter
     (fun (clause : Typed_tree.clause Ast.node) ->
       List.iter (walk_pat cx) clause.desc.params;
+      Option.iter (walk_exp cx) clause.desc.clause_guard;
       walk_exp cx clause.desc.clause_body)
     instance.info.binding.clauses
 

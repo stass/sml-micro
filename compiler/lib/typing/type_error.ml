@@ -8,6 +8,7 @@ type role =
   | If_condition
   | If_branches
   | While_condition
+  | Guard
   | Andalso_operand
   | Orelse_operand
   | Match_patterns
@@ -99,6 +100,7 @@ let role_text = function
   | If_condition -> "the condition of `if`"
   | If_branches -> "the branches of `if`"
   | While_condition -> "the condition of `while`"
+  | Guard -> "a guard"
   | Andalso_operand -> "an operand of `andalso`"
   | Orelse_operand -> "an operand of `orelse`"
   | Match_patterns -> "the patterns of a match"

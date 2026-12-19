@@ -29,6 +29,10 @@ let option = "datatype 'a option = NONE | SOME of 'a\n"
 
 let accepted_cases =
   [ "fun f b = case b of true => 1 | false => 0";
+    (* A guarded rule covers nothing, so the rule after it with the same
+       pattern is not redundant. *)
+    "fun f b = case b of true if b => 1 | true => 2 | false => 0";
+    "fun f x if x > 0 = 1 | f _ = 0";
     "fun f b = case b of false => 0 | _ => 1";
     "val (a, b) = (1, true)";
     "val {x = a, y = b} = {y = 2, x = 1}";
@@ -90,6 +94,11 @@ let redundant_clause =
 let refused_cases =
   [ ( "fun f b = case b of true => 1",
       "test.sml:1:11: " ^ missing "false" );
+    (* A guarded rule may fail on every value its pattern matches. *)
+    ( "fun f b = case b of true if b => 1 | false => 0",
+      "test.sml:1:11: " ^ missing "true" );
+    ( "fun f b = case b of _ => 0 | true if b => 1",
+      "test.sml:1:30: " ^ redundant_rule );
     ( option ^ "fun f x = case x of SOME y => y",
       "test.sml:2:11: " ^ missing "NONE" );
     (* The initial basis's own `option` and `result`. *)

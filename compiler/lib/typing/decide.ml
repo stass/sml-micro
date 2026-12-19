@@ -143,11 +143,11 @@ let rec exp (node : pending_exp) : Typed_tree.exp =
   { node with desc }
 
 and rule
-    ({ pat = written; body } :
+    ({ pat = written; guard; body } :
       (Primitive.reference, Ast.literal, Ast.label) rule_of) : Typed_tree.rule
     =
   let pat = pat written in
-  { pat; body = exp body }
+  { pat; guard = Option.map exp guard; body = exp body }
 
 and dec (node : (Primitive.reference, Ast.literal, Ast.label) dec_of) :
     Typed_tree.dec =
@@ -179,9 +179,17 @@ and function_binding
 and clause
     (node : (Primitive.reference, Ast.literal, Ast.label) clause_of Ast.node) :
     Typed_tree.clause Ast.node =
-  let { params; clause_body } = node.desc in
+  let { params; clause_guard; clause_body } = node.desc in
   let params = List.map pat params in
-  { node with desc = { params; clause_body = exp clause_body } }
+  {
+    node with
+    desc =
+      {
+        params;
+        clause_guard = Option.map exp clause_guard;
+        clause_body = exp clause_body;
+      };
+  }
 
 let dec typed =
   match dec typed with

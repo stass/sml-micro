@@ -219,6 +219,11 @@ let refused_form_text : Grammar_refusal.t -> string = function
   | Val_star_rec ->
       "`rec` does not follow `val*`: write consecutive `val*` \
        declarations, and a recursive function with `fun` before them"
+  | Guard_equality ->
+      "the guard of a `fun` clause ends at its first `=` outside \
+       parentheses, and another `=` follows it: parenthesize a guard that \
+       compares with `=`, as in `fun f x if (x = 0) = ...`, or a body that \
+       does"
 
 let unsupported_text : Lexer.unsupported -> string = function
   | Signatures ->

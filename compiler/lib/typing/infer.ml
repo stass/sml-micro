@@ -153,6 +153,7 @@ type source_function = {
 and source_clause = {
   source_params : Ast.pat list;
   source_result_ty : Ast.ty option;
+  source_guard : Ast.exp option;
   source_body : Ast.exp;
 }
 
@@ -774,6 +775,7 @@ let fun_function span (clauses : Ast.clause Ast.node list) =
             {
               source_params = clause.desc.params;
               source_result_ty = clause.desc.result_ty;
+              source_guard = clause.desc.clause_guard;
               source_body = clause.desc.clause_body;
             };
           span = clause.span;
@@ -805,12 +807,13 @@ let val_rec_function ({ pattern; definition } : Ast.val_binding) =
     | Constraint _ | Andalso _ | Orelse _ | If _ | While _ | Case _ ->
         fail definition.span Val_rec_not_fn
   in
-  let source_clause ({ pat; body } : Ast.rule) =
+  let source_clause ({ pat; guard; body } : Ast.rule) =
     {
       Ast.desc =
         {
           source_params = [ pat ];
           source_result_ty = None;
+          source_guard = guard;
           source_body = body;
         };
       span = { pat.span with stop = body.span.stop };
@@ -992,6 +995,7 @@ and infer_selector cx span label =
   let rule : pending_rule =
     {
       pat = pat_node (Pat_bind var) record_ty span;
+      guard = None;
       body = exp_node (Select { label; record }) field_ty span;
     }
   in
@@ -1055,6 +1059,7 @@ and infer_val_star cx env span pattern definition rest =
           (Pat_con { con = Constructor.ok; arg = Some pattern })
           definition.ty
           pattern.span;
+      guard = None;
       body = rest;
     }
   in
@@ -1069,6 +1074,7 @@ and infer_val_star cx env span pattern definition rest =
              })
           definition.ty
           span;
+      guard = None;
       body =
         exp_node
           (Apply
@@ -1153,18 +1159,26 @@ and infer_fn cx env span rules =
   let rules = infer_rules cx env ~param ~result rules in
   exp_node (Fn rules) (Types.arrow ~domain:param ~range:result) span
 
-(* A match: every pattern has the type [param] and every body [result]. *)
+(* A match: every pattern has the type [param] and every body [result];
+   a guard sees the variables of its pattern, as the body does. *)
 and infer_rules cx env ~param ~result rules =
   List.map
-    (fun ({ pat; body } : Ast.rule) ->
+    (fun ({ pat; guard; body } : Ast.rule) ->
       let scope = new_scope () in
       let pat = infer_pat cx env scope pat in
       unify cx pat.span Match_patterns ~expected:param ~found:pat.ty;
       let body_env = Env.extend env (monomorphic_bindings scope) in
+      let guard = Option.map (infer_guard cx body_env) guard in
       let body = infer_exp cx body_env body in
       unify cx body.span Match_bodies ~expected:result ~found:body.ty;
-      { Typed_tree.pat; body })
+      { Typed_tree.pat; guard; body })
     rules
+
+(* A guard is a [bool]. *)
+and infer_guard cx env guard =
+  let guard = infer_exp cx env guard in
+  unify cx guard.span Guard ~expected:Initial.bool ~found:guard.ty;
+  guard
 
 and infer_decs cx env decs =
   let typed, bindings = sequence (infer_dec cx) env decs in
@@ -1320,12 +1334,18 @@ and infer_clause cx env member (clause : source_clause Ast.node) =
       member.param_tys
   in
   let body_env = Env.extend env (monomorphic_bindings scope) in
+  let clause_guard =
+    Option.map (infer_guard cx body_env) clause.desc.source_guard
+  in
   let body = infer_exp cx body_env clause.desc.source_body in
   Option.iter
     (fun result_ty -> annotate cx env body.span result_ty body.ty)
     clause.desc.source_result_ty;
   unify cx body.span Clause_result ~expected:member.result_ty ~found:body.ty;
-  { Ast.desc = { Typed_tree.params; clause_body = body }; span = clause.span }
+  {
+    Ast.desc = { Typed_tree.params; clause_guard; clause_body = body };
+    span = clause.span;
+  }
 
 (* Top-level declarations *)
 

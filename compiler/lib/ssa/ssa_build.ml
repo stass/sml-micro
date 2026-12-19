@@ -44,6 +44,8 @@ type continuation =
   | Return_result
   | Continue of Ssa_ir.label Lazy.t
   | Leave of continuation
+  | Branch of { pass : Ssa_ir.label; fail : Ssa_ir.label }
+      (* a guard's: its one [bool] leaf picks [pass] or [fail] *)
 
 (* The function being built: its name, the role of every function of the
    program (Core_check.role), the self-tail-call switch, the
@@ -92,17 +94,27 @@ let rec end_block fx block span continuation result =
   | Continue label ->
       finish fx block span (Jump { target = Lazy.force label; arguments = result })
   | Leave exit -> end_block fx block span exit result
+  | Branch { pass; fail } -> (
+      match result with
+      | [ subject ] ->
+          let case value target : Ssa_ir.case =
+            Value_case { value = Bool value; target }
+          in
+          finish fx block span
+            (Switch
+               { subject; cases = [ case true pass; case false fail ]; default = None })
+      | _ -> Internal_error.at span "a guard of other than one leaf")
 
 (* [written_tail continuation]: a block ending there is in tail position
    in the function as written. *)
 let written_tail = function
   | Return_result | Leave _ -> true
-  | Continue _ -> false
+  | Continue _ | Branch _ -> false
 
 (* [returns continuation]: a block ending there returns from the host. *)
 let rec returns = function
   | Return_result -> true
-  | Continue _ -> false
+  | Continue _ | Branch _ -> false
   | Leave exit -> returns exit
 
 (* What a call is where it stands. *)
@@ -244,7 +256,7 @@ and in_place fx block span exit (func : Core_ir.func) arguments =
 and decision fx block span continuation joins tree =
   let labels = List.map (fun (_ : Core_ir.join) -> reserve fx) joins in
   let labels = Array.of_list labels in
-  finish fx block span (tree_terminator fx span labels tree);
+  end_with_tree fx block span labels tree;
   List.iteri
     (fun index (join : Core_ir.join) ->
       bindings fx
@@ -252,10 +264,21 @@ and decision fx block span continuation joins tree =
         span continuation join.join_body.bindings join.join_body.result)
     joins
 
-and tree_terminator fx span labels (tree : Core_ir.tree) : Ssa_ir.terminator =
+(* [end_with_tree fx block span labels tree]: [block] ends with [tree]; a
+   guard's instructions go in [block], and its result picks the block of
+   its pass or of its fail tree. *)
+and end_with_tree fx block span labels (tree : Core_ir.tree) =
   match tree with
-  | Jump { join; arguments } -> Jump { target = labels.(join); arguments }
+  | Jump { join; arguments } ->
+      finish fx block span (Jump { target = labels.(join); arguments })
   | Switch { subject; cases; default } ->
+      finish fx block span (switch fx span labels subject cases default)
+  | Guard { guard; pass; fail } ->
+      let pass = subtree fx span labels [] pass in
+      let fail = subtree fx span labels [] fail in
+      bindings fx block span (Branch { pass; fail }) guard.bindings guard.result
+
+and switch fx span labels subject cases default : Ssa_ir.terminator =
       let case (case : Core_ir.case) : Ssa_ir.case =
         match case with
         | Value_case { value; tree } ->
@@ -293,9 +316,9 @@ and subtree fx span labels parameters (tree : Core_ir.tree) =
   | Jump { join; arguments }
     when One_continuation.gives_exactly parameters arguments ->
       labels.(join)
-  | Jump _ | Switch _ ->
+  | Jump _ | Switch _ | Guard _ ->
       let label = reserve fx in
-      finish fx (start label parameters) span (tree_terminator fx span labels tree);
+      end_with_tree fx (start label parameters) span labels tree;
       label
 
 (* Trivial parameters (design 8, "Construction").  A block parameter

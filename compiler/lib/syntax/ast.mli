@@ -121,7 +121,14 @@ and exp_desc =
   | Case of { subject : exp; rules : rule list }
   | Fn of rule list
 
-and rule = { pat : pat; body : exp }
+and rule = {
+  pat : pat;
+  guard : exp option;
+      (** [p if e => body]: [e], which sees the variables of [p], is
+          evaluated once [p] has matched, and the rule matches only where
+          it is true *)
+  body : exp;
+}
 
 and dec = dec_desc node
 
@@ -173,6 +180,8 @@ and clause = {
   fun_name : string;
   params : pat list;  (** atomic patterns, one or more *)
   result_ty : ty option;
+  clause_guard : exp option;
+      (** [fun f p if e = body]: a guard, as a rule's [guard] is *)
   clause_body : exp;
 }
 

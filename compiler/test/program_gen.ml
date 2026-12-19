@@ -33,7 +33,11 @@
      constraint is left out at random, so unification types it.
    - The rules of a [case] are a cover of the subject's type
      ([cover_gen]): every value matches a rule, and every rule matches a
-     value no earlier rule matches, so the match check accepts them.
+     value no earlier rule matches, so the match check accepts them.  A
+     rule, and a function's one clause, may follow a guarded copy of
+     itself with a body of its own: the match check reads a guarded rule
+     as able to fail, so the cover stays exhaustive and nothing in it
+     becomes redundant.
    - A function recurses only in one shape, [if n <= 0 then base else
      let val r = f (n - 1, args) in step end], where [base], [args] and
      [step] cannot call [f], and every other call passes a fuel literal
@@ -637,13 +641,25 @@ and case_gen cx depth ty =
   let* subject_ty = ty_gen ~floats:cx.floats cx.datatypes 1 in
   let* subject = exp_gen (unfixed cx) (depth - 1) subject_ty in
   let* patterns = cover_gen 2 subject_ty in
-  let+ rules = Gen.flatten_list (List.map (rule_gen cx depth ty) patterns) in
-  node (Ast.Case { subject; rules })
+  let+ rules = Gen.flatten_list (List.map (rules_gen cx depth ty) patterns) in
+  node (Ast.Case { subject; rules = List.concat rules })
 
-and rule_gen cx depth ty pattern =
+(* The rule of [pattern], at random after a guarded copy of it whose guard
+   and body see the pattern's variables. *)
+and rules_gen cx depth ty pattern =
   let pat, bindings = ast_pattern depth [] pattern in
-  let+ body = exp_gen (add_values cx bindings) (depth - 1) ty in
-  { Ast.pat; body }
+  let rule_cx = add_values cx bindings in
+  let+ guarded = Gen.option ~ratio:0.25 (guarded_gen rule_cx (depth - 1) ty)
+  and+ body = exp_gen rule_cx (depth - 1) ty in
+  let rule = { Ast.pat; guard = None; body } in
+  match guarded with
+  | None -> [ rule ]
+  | Some (guard, body) -> [ { Ast.pat; guard = Some guard; body }; rule ]
+
+(* A guard and a body of type [ty], for a guarded copy of a rule or a
+   clause. *)
+and guarded_gen cx depth ty =
+  Gen.pair (exp_gen cx depth Bool) (exp_gen cx depth ty)
 
 and call_gen cx depth signature =
   let+ fuel_arguments =
@@ -677,17 +693,24 @@ and function_gen cx ~function_name ~level depth =
   let+ clause_body =
     if fueled then recursive_body_gen body_cx ~level depth signature
     else exp_gen body_cx depth result
+  and+ guarded = Gen.option ~ratio:0.25 (guarded_gen body_cx depth result)
   and+ param = parameter_pattern_gen parameters
   and+ result_ty = ast_ty_gen result in
-  let clause =
+  let clause clause_guard clause_body =
     node
       { Ast.fun_name = function_name;
         params = [ param ];
         result_ty = Some result_ty;
+        clause_guard;
         clause_body }
   in
+  let clauses =
+    match guarded with
+    | None -> [ clause None clause_body ]
+    | Some (guard, body) -> [ clause (Some guard) body; clause None clause_body ]
+  in
   let dec =
-    node (Ast.Fun { annotations = []; tyvars = []; functions = [ [ clause ] ] })
+    node (Ast.Fun { annotations = []; tyvars = []; functions = [ clauses ] })
   in
   (dec, signature)
 
@@ -806,6 +829,7 @@ let main_item_gen cx =
       { Ast.fun_name = "main";
         params = [ node (Ast.Pat_tuple []) ];
         result_ty = Some result_ty;
+        clause_guard = None;
         clause_body }
   in
   { dec =

@@ -822,22 +822,30 @@ and apply_recursive run depth span ~group ~env ~name ~supplied arg =
       binding.clauses
       arguments
 
-(* The first rule whose pattern matches wins. *)
+(* The first rule whose pattern matches, and then whose guard holds, wins:
+   a guard runs only once its pattern has matched. *)
 and choose_rule run depth env span (rules : Typed_tree.rule list) value =
   match rules with
   | [] -> Internal_error.at span "Eval: a value no rule matches"
   | rule :: rest -> (
       match matches run rule.pat value env with
-      | Some scope -> evaluate run depth scope rule.body
-      | None -> choose_rule run depth env span rest value)
+      | Some scope when guard_holds run depth scope rule.guard ->
+          evaluate run depth scope rule.body
+      | Some _ | None -> choose_rule run depth env span rest value)
+
+and guard_holds run depth scope (guard : Typed_tree.exp option) =
+  match guard with
+  | None -> true
+  | Some guard -> truth guard.span (evaluate run (depth + 1) scope guard)
 
 and choose_clause run depth env span clauses arguments =
   match clauses with
   | [] -> Internal_error.at span "Eval: arguments no clause matches"
   | (clause : Typed_tree.clause Ast.node) :: rest -> (
       match params_match run clause.span clause.desc.params arguments env with
-      | Some scope -> evaluate run depth scope clause.desc.clause_body
-      | None -> choose_clause run depth env span rest arguments)
+      | Some scope when guard_holds run depth scope clause.desc.clause_guard ->
+          evaluate run depth scope clause.desc.clause_body
+      | Some _ | None -> choose_clause run depth env span rest arguments)
 
 and declarations run depth env decs =
   List.fold_left (declaration run depth) env decs

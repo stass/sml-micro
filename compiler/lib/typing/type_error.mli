@@ -11,6 +11,7 @@ type role =
   | If_condition
   | If_branches
   | While_condition
+  | Guard  (** the guard of a rule or a clause *)
   | Andalso_operand
   | Orelse_operand
   | Match_patterns  (** the patterns of a [case] or [fn] *)

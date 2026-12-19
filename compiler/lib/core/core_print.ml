@@ -212,7 +212,14 @@ and binding cx depth (binding : Core_ir.binding) =
 
 and rule cx depth (rule : Core_ir.rule) =
   line cx depth
-    ("| " ^ commas (List.map (pattern_text cx) rule.patterns) ^ " =>");
+    ("| "
+    ^ commas (List.map (pattern_text cx) rule.patterns)
+    ^ if Option.is_some rule.guard then " if" else " =>");
+  Option.iter
+    (fun guard ->
+      block cx (depth + 2) guard;
+      line cx (depth + 1) "=>")
+    rule.guard;
   block cx (depth + 1) rule.body
 
 (* Decisions.  A switch's cases follow it one level deeper, the default
@@ -227,6 +234,11 @@ and tree cx depth (decision : Core_ir.tree) =
       line cx depth ("switch " ^ operand_text cx subject);
       List.iter (case cx (depth + 1)) cases;
       Option.iter (arm cx (depth + 1) "_") default
+  | Guard { guard; pass; fail } ->
+      line cx depth "guard";
+      block cx (depth + 1) guard;
+      arm cx depth "true" pass;
+      arm cx depth "false" fail
 
 and case cx depth (case : Core_ir.case) =
   match case with
@@ -242,7 +254,7 @@ and arm cx depth label (decision : Core_ir.tree) =
   | Jump { join; arguments } ->
       line cx depth
         (Printf.sprintf "| %s => %s" label (jump_text cx join arguments))
-  | Switch _ ->
+  | Switch _ | Guard _ ->
       line cx depth ("| " ^ label ^ " =>");
       tree cx (depth + 1) decision
 

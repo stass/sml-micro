@@ -66,6 +66,7 @@ let rec visit walk path var =
     | Some (Function binding) ->
         List.iter
           (fun (clause : Typed_tree.clause Ast.node) ->
+            Option.iter (walk_exp walk path) clause.desc.clause_guard;
             walk_exp walk path clause.desc.clause_body)
           binding.clauses)
 
@@ -88,8 +89,8 @@ and walk_exp walk path (exp : Typed_tree.exp) =
       each [ condition; consequent; alternative ]
   | While { condition; body } -> each [ condition; body ]
   | Case { subject; rules; written = _ } ->
-      each (subject :: List.map (fun (rule : Typed_tree.rule) -> rule.body) rules)
-  | Fn rules -> each (List.map (fun (rule : Typed_tree.rule) -> rule.body) rules)
+      each (subject :: List.concat_map Typed_tree_walk.rule_exps rules)
+  | Fn rules -> each (List.concat_map Typed_tree_walk.rule_exps rules)
 
 (* A declaration nested in an expression is part of it. *)
 and walk_dec walk path (dec : Typed_tree.dec) =
@@ -104,6 +105,7 @@ and walk_dec walk path (dec : Typed_tree.dec) =
         (fun (binding : Typed_tree.function_binding) ->
           List.iter
             (fun (clause : Typed_tree.clause Ast.node) ->
+              Option.iter (walk_exp walk path) clause.desc.clause_guard;
               walk_exp walk path clause.desc.clause_body)
             binding.clauses)
         functions

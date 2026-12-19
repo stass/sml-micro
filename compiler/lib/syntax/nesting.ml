@@ -71,6 +71,7 @@ let rec exp cx depth (e : Ast.exp) =
   let inner = exp cx (depth + 1) in
   let rule (r : Ast.rule) =
     pat cx (depth + 1) r.pat;
+    Option.iter inner r.guard;
     inner r.body
   in
   match e.desc with
@@ -138,9 +139,12 @@ and val_binding cx depth ({ pattern; definition } : Ast.val_binding) =
 
 and clause cx depth (c : Ast.clause Ast.node) =
   enter cx depth c;
-  let { Ast.fun_name = _; params; result_ty; clause_body } = c.desc in
+  let { Ast.fun_name = _; params; result_ty; clause_guard; clause_body } =
+    c.desc
+  in
   List.iter (pat cx (depth + 1)) params;
   option_iter (ty cx (depth + 1)) result_ty;
+  option_iter (exp cx (depth + 1)) clause_guard;
   exp cx (depth + 1) clause_body
 
 let beyond ~limit program =

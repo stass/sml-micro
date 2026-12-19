@@ -106,6 +106,7 @@ let rec tally_exp tally (exp : Typed_tree.exp) =
 
 and tally_rule tally (rule : Typed_tree.rule) =
   tally_pat tally rule.pat;
+  Option.iter (tally_exp tally) rule.guard;
   tally_exp tally rule.body
 
 and tally_pat tally (pat : Typed_tree.pat) =
@@ -144,7 +145,7 @@ and tally_clauses tally (binding : Typed_tree.function_binding) =
   List.iter
     (fun (clause : Typed_tree.clause Ast.node) ->
       List.iter (tally_pat tally) clause.desc.params;
-      tally_exp tally clause.desc.clause_body)
+      List.iter (tally_exp tally) (Typed_tree_walk.clause_exps clause.desc))
     binding.clauses
 
 let new_tally mono binder_types =
@@ -672,8 +673,8 @@ let negation integer x : Core_ir.computation =
 
 let bool_rules ~on_true ~on_false : Core_ir.rule list =
   [
-    { patterns = [ Pat_constant (Bool true) ]; body = block on_true };
-    { patterns = [ Pat_constant (Bool false) ]; body = block on_false };
+    { guard = None; patterns = [ Pat_constant (Bool true) ]; body = block on_true };
+    { guard = None; patterns = [ Pat_constant (Bool false) ]; body = block on_false };
   ]
 
 (* The application [exp] taken apart: its head and, in application order, each
@@ -787,12 +788,7 @@ let rec lower_exp ?(name = "t") cx builder (exp : Typed_tree.exp) :
       let subjects = lower_exp cx builder subject in
       let rule (rule : Typed_tree.rule) : Core_ir.rule =
         let patterns, env = lower_pat cx cx.env rule.pat in
-        {
-          patterns;
-          body =
-            block (fun builder ->
-                lower_exp { cx with env } builder rule.body);
-        }
+        lower_rule { cx with env } patterns rule.guard rule.body
       in
       define cx builder name exp.span (leaves cx exp.span exp.ty)
         (Match { subjects; rules = List.map rule rules })
@@ -1118,12 +1114,13 @@ and lower_convert_option ~name cx builder (exp : Typed_tree.exp) result ~from
              rules =
                [
                  {
+                   guard = None;
                    patterns =
                      List.map (fun _ -> Core_ir.Pat_constant (Bool true)) tests;
                    body = block converted;
                  };
                  {
-                   patterns = List.map (fun _ -> Core_ir.Pat_wildcard) tests;
+                   guard = None; patterns = List.map (fun _ -> Core_ir.Pat_wildcard) tests;
                    body =
                      {
                        bindings = [];
@@ -1240,6 +1237,12 @@ and lower_function_value ~name cx builder (head : Typed_tree.exp) var callee
   closure_of ~name cx builder span ty first
     (pass_captures cx span captured @ given)
 
+(* A rule of a match whose [patterns] bound the variables of [cx]: its
+   guard and its body, each a block of its own. *)
+and lower_rule cx patterns guard body : Core_ir.rule =
+  let lowered exp = block (fun builder -> lower_exp cx builder exp) in
+  { patterns; guard = Option.map lowered guard; body = lowered body }
+
 (* [fn rules] as a function value: its code is a function of its own, closure
    code, whose own parameters are the leaves of the argument and whose
    captured ones are those of the variables of enclosing code it uses, in
@@ -1273,7 +1276,7 @@ and lower_fn ~name cx builder (exp : Typed_tree.exp) rules =
   let results = leaves cx exp.span range in
   let own, body =
     match rules with
-    | [ (rule : Typed_tree.rule) ] when simple rule.pat ->
+    | [ (rule : Typed_tree.rule) ] when simple rule.pat && Option.is_none rule.guard ->
         let own = pattern_vars inside rule.pat in
         let env = bind_simple inside inside.env rule.pat (operands own) in
         (own, block (fun builder -> lower_exp { inside with env } builder rule.body))
@@ -1283,12 +1286,7 @@ and lower_fn ~name cx builder (exp : Typed_tree.exp) rules =
         in
         let rule (rule : Typed_tree.rule) : Core_ir.rule =
           let patterns, env = lower_pat inside inside.env rule.pat in
-          {
-            patterns;
-            body =
-              block (fun builder ->
-                  lower_exp { inside with env } builder rule.body);
-          }
+          lower_rule { inside with env } patterns rule.guard rule.body
         in
         ( own,
           block (fun builder ->
@@ -1386,7 +1384,7 @@ and bind_patterns cx builder ~whole bound continue =
         in
         define cx builder "t" pat.span
           (leaves cx (whole : Typed_tree.exp).span whole.ty)
-          (Match { subjects = found; rules = [ { patterns; body } ] })
+          (Match { subjects = found; rules = [ { patterns; guard = None; body } ] })
 
 (* [while condition do body] as a loop function that takes the variables
    of the function it stands in, as a nested function does, tests
@@ -1492,7 +1490,9 @@ let lower_function state instance : Core_ir.func =
   let results = leaves cx first.span first.desc.clause_body.ty in
   let own, body =
     match binding.clauses with
-    | [ clause ] when List.for_all simple clause.desc.params ->
+    | [ clause ]
+      when List.for_all simple clause.desc.params
+           && Option.is_none clause.desc.clause_guard ->
         let own = List.map (pattern_vars cx) clause.desc.params in
         let env =
           List.fold_left2
@@ -1511,12 +1511,8 @@ let lower_function state instance : Core_ir.func =
         in
         let rule (clause : Typed_tree.clause Ast.node) : Core_ir.rule =
           let patterns, env = lower_pats cx cx.env clause.desc.params in
-          {
-            patterns;
-            body =
-              block (fun builder ->
-                  lower_exp { cx with env } builder clause.desc.clause_body);
-          }
+          lower_rule { cx with env } patterns clause.desc.clause_guard
+            clause.desc.clause_body
         in
         ( own,
           block (fun builder ->

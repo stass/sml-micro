@@ -1,0 +1,11 @@
+item(id: :pipeline_order_one_source, title: "The order of the core stages is written in three places", severity: :low) {
+  body(text: """
+    compiler/lib/driver/driver.ml, compiler/test/ssa_pipeline.ml and compiler/test/test_ssa.ml
+    (its own pipeline before the generator properties) each list lowering, Core_check,
+    Call_limits, Layout.shapes and match compilation in order by hand. A change of order in
+    one, as moving the call-limit verdict would be, leaves the tests checking a pipeline the
+    compiler does not run. The tests could call one staged function the driver also uses,
+    returning each stage's result.
+    """).
+  tag(name: :simplify).
+}

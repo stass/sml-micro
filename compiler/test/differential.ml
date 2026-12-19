@@ -766,7 +766,55 @@ let written_programs : (string * Program_gen.ty * string) list =
      [real], assigned whole; a ref of a list, of a boxed datatype; a ref of
      a ref; a ref of [unit], whose read and write move nothing; and an
      assignment of constants, loaded into scratch words first. *)
-  [ ( "a counter ref",
+  [ (* Guards: their order observed through a counter each guard
+       increments, in [fun] clauses and in [case] rules, a guard reached
+       only once its pattern has matched; guards in nested matches, one
+       inside another's guard and one reached on several paths of the
+       decision tree; and [fun] clauses whose guard or body compares with
+       [=] in parentheses, one with a result type before its guard. *)
+    ( "guards in order",
+      int,
+      {|fun tick (c : int ref, b : bool) = (c := !c + 1; b)
+fun f (c, x : int) if tick (c, x > 10) = 1
+  | f (c, x) if tick (c, x > 5) = 2
+  | f _ = 3
+fun g (c, a : int option, b : bool) =
+  case (a, b) of
+    (SOME x, _) if tick (c, x = 0) => 10
+  | (_, true) if tick (c, b) => 20
+  | (SOME _, _) => 30
+  | (NONE, _) => 40
+fun main () =
+  let val c = ref 0
+  in f (c, 20) + f (c, 7) + f (c, 1) + g (c, SOME 0, false)
+     + g (c, SOME 1, true) + g (c, SOME 1, false) + g (c, NONE, true)
+     + 1000 * !c
+  end|} );
+    ( "guards in nested matches",
+      tuple 6 int,
+      {|datatype t = A of int | B of int * int | C
+fun classify (x : t, y : t) =
+  case (x, y) of
+    (A n, _) if n > 0 andalso (case y of B (p, q) if p = q => true | _ => false) => 1
+  | (_, B (p, _)) if (case x of C => p > 2 | A m if m < 0 => true | _ => false) => 2
+  | (A n, C) => n
+  | _ => (case x of B (a, b) if a < b => 3 | B _ => 4 | _ => 5)
+fun main () =
+  (classify (A 1, B (2, 2)), classify (C, B (3, 0)), classify (A ~1, B (1, 0)),
+   classify (A 7, C), classify (B (1, 2), C), classify (B (2, 1), A 1))|} );
+    ( "guards on fun clauses",
+      tuple 5 int,
+      {|fun sign (x : int) if x < 0 = ~1
+  | sign 0 = 0
+  | sign x : int if (x = 1) = 100
+  | sign _ = 1
+fun same (a : int, b : int) if a > b = (a = b + 1)
+  | same (a, b) = a = b
+fun count (s : bool) = if s then 1 else 0
+fun main () =
+  (sign ~5, sign 0, sign 1, sign 7,
+   count (same (3, 2)) + 2 * count (same (4, 4)) + 4 * count (same (5, 3)))|} );
+    ( "a counter ref",
       int,
       {|fun count (r : int ref, n : int) =
   if n = 0 then !r else (r := !r + n; count (r, n - 1))
@@ -1288,6 +1336,11 @@ fun main () =
     (total s, count s, total (Array.sub (cells, 3)), count (!r), total (!r), g + h,
      List.foldl (fn (f, acc) => acc + f 1) 0 fs)
   end|} );
+    ( "a top-level fn with guarded rules, called and passed",
+      tuple 3 int,
+      {|val sign = fn (x : int) if x > 0 => 1 | x if x < 0 => ~1 | _ => 0
+fun app (h : int -> int, x : int) = h x
+fun main () = (sign 5, sign (~3), app (sign, 0))|} );
     ( "a top-level fn called, aliased and passed",
       tuple 3 int,
       {|val f = fn (x : int) => x + 1

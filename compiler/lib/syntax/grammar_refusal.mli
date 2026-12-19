@@ -20,6 +20,9 @@ type t =
           [local]: it stands only among the declarations of a [let] *)
   | Val_star_and  (** [and] after the binding of a [val*] *)
   | Val_star_rec  (** [rec] after [val*] *)
+  | Guard_equality
+      (** a [fun] clause whose guard ends at an [=] outside parentheses
+          that is followed by another: [fun f x if x = 0 = ...] *)
 
 (** Raised by a semantic action of the grammar at the span of the form;
     Parse turns it into its error. *)

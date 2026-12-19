@@ -1,0 +1,15 @@
+item(id: :guard_walkers_one_traversal, title: "Every tree walker must visit a rule's guard by hand", severity: :low) {
+  body(text: """
+    About twenty walkers over the typed tree, the written-back tree and the core IR each had to
+    learn to visit a rule's or clause's guard, and a walker that forgets it misses the guard's
+    expressions silently. Several write the visit inline instead of going through a shared
+    traversal: compiler/lib/lower/mono.ml (walk_rule, and the clause guard in walk_instance),
+    compiler/lib/lower/lower.ml (tally_rule), compiler/lib/typing/body_only_check.ml (two clause
+    guards), compiler/lib/typing/match_check.ml (check_exp of a rule), compiler/lib/syntax/
+    nesting.ml and compiler/lib/core/leaf_uses.ml. Typed_tree_walk and Core_tree already hold
+    traversals; walkers that only collect or check could fold over the subexpressions of a node
+    from one function per tree, so a new child of a node is added in one place.
+    """).
+  idea(name: :subexpressions_per_tree, claim: "One subexpressions function per tree (typed, core), used by every walker that treats children alike, removes the per-walker guard visits; counting the walkers that still match rules by hand before and after settles it", verdict: :untested, evidence: "").
+  tag(name: :simplify).
+}

@@ -33,7 +33,12 @@ let rec top_level_functions found (dec : Typed_tree.dec) =
 let fn_function (binding : Typed_tree.val_binding) =
   let clause (rule : Typed_tree.rule) : Typed_tree.clause Ast.node =
     {
-      desc = { params = [ rule.pat ]; clause_body = rule.body };
+      desc =
+        {
+          params = [ rule.pat ];
+          clause_guard = rule.guard;
+          clause_body = rule.body;
+        };
       span = { rule.pat.span with stop = rule.body.span.stop };
     }
   in
@@ -189,7 +194,7 @@ let rec exp ({ bodies; uses } as cx) (node : Typed_tree.exp) : Typed_tree.exp =
   { node with desc }
 
 and rule cx (rule : Typed_tree.rule) : Typed_tree.rule =
-  { rule with body = exp cx rule.body }
+  { rule with guard = Option.map (exp cx) rule.guard; body = exp cx rule.body }
 
 and dec cx (node : Typed_tree.dec) : Typed_tree.dec =
   let desc : Typed_tree.dec_desc =
@@ -227,6 +232,7 @@ and function_binding cx (binding : Typed_tree.function_binding) =
             desc =
               {
                 clause.desc with
+                clause_guard = Option.map (exp cx) clause.desc.clause_guard;
                 clause_body = exp cx clause.desc.clause_body;
               };
           })

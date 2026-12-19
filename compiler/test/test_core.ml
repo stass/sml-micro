@@ -128,6 +128,7 @@ let bound var : Core_ir.pattern = Pat_bind { var; pattern = Pat_wildcard }
 
 let zero_rule : Core_ir.rule =
   {
+    guard = None;
     patterns =
       [
         Pat_constructor
@@ -150,6 +151,7 @@ let zero_rule : Core_ir.rule =
 
 let circle_rule_calling computation : Core_ir.rule =
   {
+    guard = None;
     patterns =
       [ Pat_constructor { constructor = circle; payload = [ bound r ] } ];
     body =
@@ -161,6 +163,7 @@ let call_twice : Core_ir.computation =
 
 let square_rule : Core_ir.rule =
   {
+    guard = None;
     patterns =
       [
         Pat_constructor
@@ -186,6 +189,7 @@ let square_rule : Core_ir.rule =
 
 let empty_rule : Core_ir.rule =
   {
+    guard = None;
     patterns = [ Pat_constructor { constructor = empty; payload = [] } ];
     body = { bindings = []; result = [ integer U32 0 ] };
   }
@@ -241,6 +245,7 @@ let l = var "l" Bool 15
 let letter_rules : Core_ir.rule list =
   [
     {
+      guard = None;
       patterns =
         [
           Pat_constant (Bool true);
@@ -249,6 +254,7 @@ let letter_rules : Core_ir.rule list =
       body = { bindings = []; result = [ Constant (Bool true) ] };
     };
     {
+      guard = None;
       patterns = [ Pat_wildcard; Pat_wildcard ];
       body = { bindings = []; result = [ Var b ] };
     };
@@ -414,10 +420,12 @@ let twice_bound = var "y" Bool 19
 let twice_bound_rules : Core_ir.rule list =
   [
     {
+      guard = None;
       patterns = [ bound twice_bound; Pat_wildcard ];
       body = { bindings = []; result = [ Var b ] };
     };
     {
+      guard = None;
       patterns = [ bound twice_bound; Pat_wildcard ];
       body = { bindings = []; result = [ Var b ] };
     };
@@ -1015,10 +1023,11 @@ let joined_bindings =
            rules =
              [
                {
+                 guard = None;
                  patterns = [ Pat_constant (Bool true) ];
                  body = { bindings = []; result = [ Var c ] };
                };
-               { patterns = [ Pat_wildcard ]; body = { bindings = []; result = [ Var other ] } };
+               { guard = None; patterns = [ Pat_wildcard ]; body = { bindings = []; result = [ Var other ] } };
              ];
          })
       36;
@@ -1111,6 +1120,7 @@ let function_refusals =
                        rules =
                          [
                            {
+                             guard = None;
                              patterns = [ Pat_wildcard ];
                              body =
                                {

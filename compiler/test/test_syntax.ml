@@ -183,7 +183,7 @@ let operator_nodes_test () =
   let fold = apply (apply (apply (name "foldl") plus) zero) (name "xs") in
   let p = bare (Ast.Pat_name (unqualified "p")) in
   let pat = bare (Ast.Pat_op_con { operator = Cons; arg = p }) in
-  let fn = bare (Ast.Fn [ { pat; body = name "p" } ]) in
+  let fn = bare (Ast.Fn [ { pat; guard = None; body = name "p" } ]) in
   let expected = Strip.program [ val_dec "x" fold; val_dec "y" fn ] in
   let parsed = Strip.program (parse_exn source) in
   Alcotest.(check bool) "operator nodes" true (parsed = expected)

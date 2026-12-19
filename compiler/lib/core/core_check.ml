@@ -111,12 +111,16 @@ let roles (program : Core_ir.program) : Core_name.func -> role =
         Func_set.add callee names
     | Match { rules; subjects = _ } ->
         List.fold_left
-          (fun names (rule : Core_ir.rule) -> of_block names rule.body)
+          (fun names (rule : Core_ir.rule) ->
+            List.fold_left of_block names
+              (Option.to_list rule.guard @ [ rule.body ]))
           names rules
-    | Decide { joins; tree = _ } ->
-        List.fold_left
-          (fun names (join : Core_ir.join) -> of_block names join.join_body)
-          names joins
+    | Decide { joins; tree } ->
+        List.fold_left of_block
+          (List.fold_left
+             (fun names (join : Core_ir.join) -> of_block names join.join_body)
+             names joins)
+          (Core_tree.guards tree)
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
     | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _
     | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _
@@ -766,6 +770,10 @@ and check_tree cx scope span ~joins (tree : Core_ir.tree) =
       List.iter (check_case cx scope span ~joins ~subject) cases;
       check_total cx span ~subject cases default;
       Option.iter (check_tree cx scope span ~joins) default
+  | Guard { guard; pass; fail } ->
+      check_block cx scope span ~result_types:[ Core_type.Bool ] guard;
+      check_tree cx scope span ~joins pass;
+      check_tree cx scope span ~joins fail
 
 and check_case cx scope span ~joins ~subject (case : Core_ir.case) =
   match case with
@@ -809,6 +817,9 @@ and check_rule cx scope span ~subjects ~result_types (rule : Core_ir.rule) =
   let scope =
     List.fold_left2 (check_pattern cx span) scope subjects rule.patterns
   in
+  Option.iter
+    (check_block cx scope span ~result_types:[ Core_type.Bool ])
+    rule.guard;
   check_block cx scope span ~result_types rule.body
 
 and check_pattern cx span scope subject (pattern : Core_ir.pattern) =

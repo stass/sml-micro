@@ -220,7 +220,11 @@ and let_exp decs body =
   String.concat " " ([ "let" ] @ decs @ [ "in"; body_text; "end" ])
 
 and rule (r : Ast.rule) ~body_limit =
-  pat_at Any r.pat ^ " => " ^ exp_at body_limit r.body
+  pat_at Any r.pat ^ guard r.guard ^ " => " ^ exp_at body_limit r.body
+
+(* A guard, parenthesized unless atomic: it then ends where the rule's
+   `=>` or the clause's `=` stands, whatever its outermost operator. *)
+and guard = function None -> "" | Some e -> " if " ^ exp_at Atomic e
 
 and dec (d : Ast.dec) =
   match d.desc with
@@ -271,7 +275,9 @@ and val_binding (binding : Ast.val_binding) =
   pat_at Any binding.pattern ^ " = " ^ exp_at Any binding.definition
 
 and clause (c : Ast.clause Ast.node) ~body_limit =
-  let { Ast.fun_name; params; result_ty; clause_body } = c.desc in
+  let { Ast.fun_name; params; result_ty; clause_guard; clause_body } =
+    c.desc
+  in
   let result =
     match result_ty with None -> "" | Some t -> " : " ^ ty_at Any t
   in
@@ -279,8 +285,15 @@ and clause (c : Ast.clause Ast.node) ~body_limit =
   ^ " "
   ^ String.concat " " (List.map (pat_at Atomic) params)
   ^ result
+  ^ guard clause_guard
   ^ " = "
-  ^ exp_at body_limit clause_body
+  ^ exp_at (clause_body_limit clause_guard ~body_limit) clause_body
+
+(* The body of a guarded clause is parenthesized unless atomic: one that
+   opens with an operand of `=` is refused there, as the trace of a guard
+   that ended too early. *)
+and clause_body_limit clause_guard ~body_limit =
+  match clause_guard with None -> body_limit | Some _ -> Atomic
 
 and datatype datatypes withtypes =
   let withtype_text =

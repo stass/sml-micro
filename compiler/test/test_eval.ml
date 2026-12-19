@@ -53,6 +53,13 @@ let at ~line ~column ~declaration why =
 
 let constructs =
   [ ("val x = 1 + 2", [ "x = 3" ]);
+    (* A guard on a rule of `fn` sees the pattern's variable, and a false
+       one goes on with the next rule; a guard that faults stops the
+       program, so the fault marks which guards ran. *)
+    ( "val f = fn (SOME x) if 10 div x > 1 => x | _ => 0 \
+       val r = (f NONE, f (SOME 20), f (SOME 2)) val s = f (SOME 0)",
+      [ "f = fn"; "r = (0, 0, 2)";
+        at ~line:1 ~column:24 ~declaration:93 "fault DivideByZero" ] );
     (* A structure's body runs where it stands; qualified names, an alias
        and `open` name the same binders. *)
     ( "structure A = struct val x = 1 structure B = struct val y = x + 1 end \
