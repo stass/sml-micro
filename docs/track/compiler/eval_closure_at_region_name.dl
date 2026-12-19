@@ -1,0 +1,13 @@
+item(id: :eval_closure_at_region_name, title: "The evaluator leaves the region of an at out of a closure's origin", severity: :high) {
+  body(text: """
+    Eval.exp_names drops the region of an At expression (region = _), so a closure whose code
+    places an object at r does not take r into its origin. Such a closure leaves the region block
+    with origin Global, and a later call places into the ended region, which placed_object does
+    not check. Found by review, not run; reported to answer 1 and run on:
+    fun main () = size ((region r limit 64 in fn () => Node (Leaf, 1, Leaf) at r end) ())
+    The same holds through a called nested fun:
+    fn () => let fun h () = Leaf at r in h () end.
+    Fix: At adds its region variable to the names, with a dangling test_eval regions case for
+    each form; confirm first that the region value bound to r has the region as its origin.
+    """).
+}

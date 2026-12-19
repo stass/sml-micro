@@ -854,6 +854,35 @@ let regions =
       ^ "fun main () = (region r limit 64 in let val t = Node (Leaf, 1, Leaf) \
          at r fun f () = let val k = g in 7 end and g () = size t in f end end) \
          ()");
+    (* A [fun] declared inside a closure's code adds to it only what the
+       members that code calls or uses reach. *)
+    ( tree ^ size
+      ^ "fun main () = (region r limit 64 in let val t = Node (Leaf, 1, Leaf) \
+         at r in fn () => let fun h () = size t in 7 end end end) ()",
+      "7" );
+    dangling ~name:"r"
+      (tree ^ size
+      ^ "fun main () = (region r limit 64 in let val t = Node (Leaf, 1, Leaf) \
+         at r in fn () => let fun h () = size t in h () end end end) ()");
+    dangling ~name:"r"
+      (tree ^ size
+      ^ "fun main () = (region r limit 64 in let val t = Node (Leaf, 1, Leaf) \
+         at r in fn () => let fun g () = size t fun h () = g () in h end end \
+         end) ()");
+    ( tree ^ size
+      ^ "fun main () = (region r limit 64 in let val t = Node (Leaf, 1, Leaf) \
+         at r in fn () => let fun g () = size t fun h () = 7 in h () end end \
+         end) ()",
+      "7" );
+    dangling ~name:"r"
+      (tree ^ size
+      ^ "fun main () = (region r limit 64 in let val t = Node (Leaf, 1, Leaf) \
+         at r in fn () => let fun h () = size t val k = h in 7 end end end) ()");
+    dangling ~name:"r"
+      (tree ^ size
+      ^ "fun main () = (region r limit 64 in let val t = Node (Leaf, 1, Leaf) \
+         at r in fn () => let fun g () = size t in let local fun l () = g () \
+         in fun h () = l () end in h () end end end end) ()");
     (* A region passed to a function that places its result there. *)
     ( tree ^ size
       ^ "fun leaf (x, r) = Node (Leaf, x, Leaf) at r fun main () = region r \

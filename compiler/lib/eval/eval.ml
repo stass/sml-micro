@@ -79,8 +79,7 @@ end)
    [at_build_time] does not let run, or the program running, which refuses
    nothing.  [open_regions] counts the region blocks entered and not yet
    left; [code_names] holds, for each function code the run has built a
-   closure of while a region was open, the variables it names, and for a
-   member of a [fun] group, those of the members it reaches as well; a
+   closure of while a region was open, the variables it reaches; a [fun]
    group's members enter it together. *)
 type run = {
   bound : int;
@@ -168,9 +167,44 @@ let stored span into value =
   | Ok global -> global
   | Error region -> stop_at span (Region_stored { region = region.name; into })
 
-(* The variables [exp] names, added to [names].  Binders are unique, so a
-   variable a closure's code names is one the closure captures exactly
-   when the closure's scope binds it. *)
+let union first second = Binder_map.union (fun _ () () -> Some ()) first second
+
+(* [reached functions names] is [names] plus, for each function of
+   [functions] that [names] names, the variables it reaches: its own and,
+   transitively, those of the functions it names.  [functions] holds, by
+   name, what each function's own clauses name.  A function is reached
+   only by naming it, in a call or as a value, so the variables of one
+   that is never named are not. *)
+let reached functions names =
+  let named_functions names pending =
+    Binder_map.fold
+      (fun var () pending ->
+        match Binder_map.find_opt var functions with
+        | Some named -> (var, named) :: pending
+        | None -> pending)
+      names
+      pending
+  in
+  (* [pending] holds functions still to visit, each with its own names. *)
+  let rec reach seen names pending =
+    match pending with
+    | [] -> names
+    | (func, _) :: pending when Binder_map.mem func seen -> reach seen names pending
+    | (func, func_names) :: pending ->
+        reach
+          (Binder_map.add func () seen)
+          (union names func_names)
+          (named_functions func_names pending)
+  in
+  reach Binder_map.empty names (named_functions names [])
+
+(* The variables [exp] reaches, added to [names]: those it names outside
+   the [fun]s it declares, and what each declared function it names
+   reaches ([reached]).  Compiled, a nested [fun] builds no closure; its
+   variables are passed at its calls, so code that never calls or uses it
+   reaches none of them.
+   Binders are unique, so a variable a closure's code reaches is one the
+   closure captures exactly when the closure's scope binds it. *)
 let rec exp_names names (exp : Typed_tree.exp) =
   match exp.desc with
   | Literal _ | Con _ | Operation _ -> names
@@ -185,7 +219,11 @@ let rec exp_names names (exp : Typed_tree.exp) =
           exp_names names value)
         names
         fields
-  | Let { decs; body } -> exp_names (List.fold_left dec_names names decs) body
+  | Let { decs; body } ->
+      let named, functions =
+        List.fold_left dec_names (Binder_map.empty, Binder_map.empty) decs
+      in
+      union names (reached functions (exp_names named body))
   | Apply { func = first; arg = second }
   | Andalso { left = first; right = second }
   | Orelse { left = first; right = second }
@@ -207,67 +245,48 @@ and rules_names names rules =
     names
     rules
 
-and binding_names names (binding : Typed_tree.function_binding) =
+(* [functions] with each function of [group] added, by its name, with the
+   variables its own clauses reach. *)
+and add_functions functions (group : Typed_tree.function_binding list) =
   List.fold_left
-    (fun names (clause : Typed_tree.clause Ast.node) ->
-      guarded_names names clause.desc.clause_guard clause.desc.clause_body)
-    names
-    binding.clauses
+    (fun functions (binding : Typed_tree.function_binding) ->
+      let own =
+        List.fold_left
+          (fun names (clause : Typed_tree.clause Ast.node) ->
+            guarded_names names clause.desc.clause_guard clause.desc.clause_body)
+          Binder_map.empty
+          binding.clauses
+      in
+      Binder_map.add binding.var own functions)
+    functions
+    group
 
-and dec_names names (dec : Typed_tree.dec) =
+(* [dec_names (names, functions) dec] adds what [dec]'s values name to
+   [names], and the functions it declares to [functions], which a [let]
+   resolves against what its scope names. *)
+and dec_names ((names, functions) as declared) (dec : Typed_tree.dec) =
   match dec.desc with
   | Val bindings ->
-      List.fold_left
-        (fun names (binding : Typed_tree.val_binding) ->
-          exp_names names binding.definition)
-        names
-        bindings
-  | Fun { functions; generalized = _ } ->
-      List.fold_left binding_names names functions
-  | Datatype _ -> names
+      ( List.fold_left
+          (fun names (binding : Typed_tree.val_binding) ->
+            exp_names names binding.definition)
+          names
+          bindings,
+        functions )
+  | Fun { functions = group; generalized = _ } ->
+      (names, add_functions functions group)
+  | Datatype _ -> declared
   | Local { hidden; visible } ->
-      List.fold_left dec_names (List.fold_left dec_names names hidden) visible
+      List.fold_left dec_names (List.fold_left dec_names declared hidden) visible
 
-(* For each function of [group], by its name, the variables it reaches:
-   those its own clauses name, and those of each member it names, and of
-   each member those name, and so on.  A member reaches a sibling only by
-   naming it, in a call or as a value, so it does not reach what a
+(* For each function of [group], by its name, the variables it reaches: a
+   member reaches a sibling only by naming it, so it does not reach what a
    sibling it never names does. *)
-let group_reaches (group : Typed_tree.function_binding list) =
-  let own =
-    List.fold_left
-      (fun own (binding : Typed_tree.function_binding) ->
-        Binder_map.add binding.var (binding_names Binder_map.empty binding) own)
-      Binder_map.empty
-      group
-  in
-  (* [pending] holds members still to visit, each with its own names. *)
-  let rec reach seen names pending =
-    match pending with
-    | [] -> names
-    | (member, _) :: pending when Binder_map.mem member seen ->
-        reach seen names pending
-    | (member, member_names) :: pending ->
-        let pending =
-          Binder_map.fold
-            (fun var () pending ->
-              match Binder_map.find_opt var own with
-              | Some named -> (var, named) :: pending
-              | None -> pending)
-            member_names
-            pending
-        in
-        reach
-          (Binder_map.add member () seen)
-          (Binder_map.union (fun _ () () -> Some ()) names member_names)
-          pending
-  in
-  Binder_map.mapi
-    (fun member member_names ->
-      reach Binder_map.empty Binder_map.empty [ (member, member_names) ])
-    own
+let group_reaches group =
+  let own = add_functions Binder_map.empty group in
+  Binder_map.map (reached own) own
 
-(* The variables [code] names, walked once per code and run: a [fn]'s
+(* The variables [code] reaches, walked once per code and run: a [fn]'s
    rules on their own, and the members of a [fun] group all at once, at
    the first closure built of any of them. *)
 let code_names run code =
@@ -296,7 +315,7 @@ let code_names run code =
                 "Eval: a function missing from its group"))
 
 (* The origin of a closure of [code] over [env], placed at [placed]: the
-   youngest of what [env] binds to the variables [code] names.  Each
+   youngest of what [env] binds to the variables [code] reaches.  Each
    closure built while a region is open looks up each name. *)
 let closure_origin run (placed : Value.origin) code env =
   if run.open_regions = 0 then placed

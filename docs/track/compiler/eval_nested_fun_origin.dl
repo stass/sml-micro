@@ -11,4 +11,5 @@ item(id: :eval_nested_fun_origin, title: "The evaluator gives a closure the name
     declaration names, what Eval.group_reaches gives that member; that program as a positive
     test_eval case.
     """).
+  closed(as: :done, note: "Eval.exp_names resolves the functions a let declares against what its scope names, by the one reach rule a fun group's members use (Eval.reached): a nested fun adds to a closure's origin only through the members the closure's code calls or uses as values. test_eval regions: the program above returns 7; its twin that calls h, and one that returns a nested fun reaching t through a sibling, stop with Region_ended.").
 }
