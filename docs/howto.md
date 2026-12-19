@@ -1551,7 +1551,7 @@ each test's comment names its seed).
   arguments, the rest in `*home`); build compiles the one CMake option
   `SMLM_DISPATCH` (switch|goto|tail; `cmake/dispatch.cmake`: probes
   `dispatch_<s>_probe.c`, refuses an unoffered one, default switch
-  everywhere until B1.6) names as `smlm_interpret`; archives made by
+  everywhere until B1.6a and B1.6b) names as `smlm_interpret`; archives made by
   `smlm_runtime_archive()`: `smlmicro` = what ships (one strategy, no
   counters; firmware, `smlm-verify`, tests naming no strategy),
   test-only `smlmicro_counting` (`SMLM_EVERY_DISPATCH`: all three +
@@ -2231,3 +2231,26 @@ Run from repo root.
   of the paths `ORIGIN.md` lists, replace dir, rerun all specs +
   `tools/track`, rewrite both `ORIGIN.md` (revision, archive SHA-256,
   per-file SHA-256), one commit.
+* **Benchmark baselines.** Tools live outside the tree in
+  `/Volumes/Optaine/smlmicro-tools/bench/` (`T` below); `T/VERSIONS.txt` =
+  versions, sources, SHA-256 (plan 2, speed-baseline rows). Homebrew:
+  `brew install wasm3 luajit quickjs lua@5.4 wasi-libc` (Lua: keg-only
+  `/usr/local/opt/lua@5.4/bin/lua`). WAMR 2.4.6: unpack the pinned release
+  source to `T/wamr/src` (SHA in the plan), then per variant
+  `cmake -S T/wamr/src/product-mini/platforms/darwin -B T/wamr/build-fast -G Ninja
+  -DCMAKE_C_COMPILER=/usr/local/opt/llvm/bin/clang -DCMAKE_BUILD_TYPE=Release
+  -DWAMR_BUILD_FAST_INTERP=1 -DWAMR_BUILD_AOT=1 -DWAMR_BUILD_JIT=0
+  -DWAMR_BUILD_FAST_JIT=0` and `ninja -C T/wamr/build-fast`; the classic
+  variant is `build-classic` with `-DWAMR_BUILD_FAST_INTERP=0`; copies are
+  `T/bin/iwasm-fast`, `T/bin/iwasm-classic`, `T/bin/wamrc` (release asset,
+  SHA in the plan; a source build needs LLVM 18). Per program `fib.c`:
+  native `clang -O2 -o fib fib.c` (llvm 23 clang); wasm `clang
+  --target=wasm32-wasip1 --sysroot=/usr/local/opt/wasi-libc/share/wasi-sysroot
+  -O2 -fuse-ld=/usr/local/bin/wasm-ld -o fib.wasm fib.c`; runs `wasm3
+  fib.wasm`, `T/bin/iwasm-fast fib.wasm`, `T/bin/iwasm-classic fib.wasm`;
+  AOT `T/bin/wamrc --size-level=0 -o fib.aot fib.wasm` then `T/bin/iwasm-fast
+  fib.aot` (the default size level fails to load on macOS x86-64:
+  relocation truncated). Context: `lua fib.lua`, `luajit -joff fib.lua`,
+  `qjs fib.js`, `ocamlc -o fib.byte fib.ml && ocamlrun fib.byte`. A result
+  records each tool's revision (design 16); no fetched source enters the
+  tree. On p620 the same pins are built there.

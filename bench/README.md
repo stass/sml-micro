@@ -37,16 +37,14 @@ revisions, except one marked *unverified*.
 The status of a benchmark is the earliest milestone of the implementation
 plan whose features it needs, or what it waits on:
 
-- **M4**: first-order integer code.
+- **M4**: first-order integer code and floating point (`f32` and 64-bit
+  `real`, plan M4.11 to M4.13). Every float benchmark here is double
+  precision, so 64-bit `real` reproduces the suite's check values.
 - **M5**: heap data, closures and collection.
 - **M6**: arrays above the heap object cap of 256 payload words (design
   section 6), which a port places in a region.
 - **M7**: bit syntax.
 - **M8**: processes and messages.
-- **float**: needs floating point. Floating point is in 0.1, with `f32` and
-  64-bit `real`; its design revision is in progress, and the milestone that
-  brings it is not yet planned. Every float benchmark here is double
-  precision, so 64-bit `real` reproduces the suite's check values.
 - **license**: waits on the owner's decision about its source.
 
 ## Tier 1: Are We Fast Yet
@@ -60,11 +58,11 @@ language, so a result compares across languages and implementations.
 | DeltaBlue | AWFY [P1] | Refers to Wolczko's terms (see below) | Records, mutable fields, object identity, growable vectors | M5 | Written from AWFY's ports |
 | Havlak | AWFY [P1] | MIT, Apache-2.0 | Growable vectors, sets and identity dictionaries grown past 256 elements | M6 | Written from AWFY's Java and C++ ports |
 | Json | AWFY [P1] | MIT | A 29 KB byte-string constant, byte access, parse errors as a result | M5 | Written from AWFY's ports |
-| CD | AWFY [P1] | MIT for `CD.java`; `cd/*.java` carry no notice (origin CDjs, *unverified*) | Doubles, red-black tree, vectors | float | Written from AWFY's ports |
+| CD | AWFY [P1] | MIT for `CD.java`; `cd/*.java` carry no notice (origin CDjs, *unverified*) | Doubles, red-black tree, vectors | M5 | Written from AWFY's ports |
 | Bounce | AWFY [P1] | MIT | Records, closures over arrays, AWFY's integer random generator | M5 | Written from AWFY's ports |
 | List | AWFY [P1] | MIT | Recursive lists | M5 | Written from AWFY's ports |
-| Mandelbrot | AWFY [P1], from the Benchmarks Game | BSD-3-Clause | Doubles, bit operations | float | Written from AWFY's ports |
-| NBody | AWFY [P1], from the Benchmarks Game | BSD-3-Clause | Doubles, records | float | Written from AWFY's ports |
+| Mandelbrot | AWFY [P1], from the Benchmarks Game | BSD-3-Clause | Doubles, bit operations | M4 | Written from AWFY's ports |
+| NBody | AWFY [P1], from the Benchmarks Game | BSD-3-Clause | Doubles, records | M5 | Written from AWFY's ports |
 | Permute | AWFY [P1] | MIT | Small arrays, recursion | M5 | Written from AWFY's ports |
 | Queens | AWFY [P1] | MIT | Small arrays of booleans | M5 | Written from AWFY's ports |
 | Sieve | AWFY [P1] | MIT | An array of 5,000 flags | M6 | Written from AWFY's ports |
@@ -100,7 +98,7 @@ patterns the AWFY micro benchmarks do not reach.
 | Benchmark | Source | License | Needs | Status | C version |
 |---|---|---|---|---|---|
 | binary-trees | Benchmarks Game [P5]; SML/NJ's `binary-trees` [P3] | BSD-3-Clause | Datatypes, deep recursion, a long-lived tree beside short-lived ones | M5 | The Benchmarks Game's C program `binarytrees.gcc-1` (Kevin Carson): one `malloc` and `free` per node, single-threaded, as the game's rules require |
-| Splay | Octane `splay.js` [P2] | BSD-3-Clause (V8 authors) | Doubles as keys, a large retained tree changed in place, payload trees | float | Written from `splay.js` |
+| Splay | Octane `splay.js` [P2] | BSD-3-Clause (V8 authors) | Doubles as keys, a large retained tree changed in place, payload trees | M5 | Written from `splay.js` |
 
 Splay's payload tag is the text of a double key; nothing checks that text,
 so each port formats it its own way. At Octane's size the live tree takes
@@ -119,7 +117,7 @@ core language, built around objects, leaves out.
 | Knuth-Bendix | SML/NJ `knuth-bendix` [P3], after Huet's CAML program | BSD-3-Clause | Term datatypes, matching; exceptions used for backtracking become `option` | M5 | Written from the SML |
 | Life | SML/NJ `life` [P3], from Reade's book | BSD-3-Clause | Lists of pairs, higher-order list functions; pair equality written out | M5 | Written from the SML |
 | stream-sieve | SML/NJ `stream-sieve` [P3], from Racket's gradual typing benchmarks | BSD-3-Clause | Lazy streams as closures | M5 | Written from the SML, with closures as function pointer and environment |
-| twenty-four | SML/NJ `twenty-four` [P3], from the 3CPS project | BSD-3-Clause | Continuation-passing style, closures, `real` division that yields infinity on a zero divisor | float | Written from the SML |
+| twenty-four | SML/NJ `twenty-four` [P3], from the 3CPS project | BSD-3-Clause | Continuation-passing style, closures, `real` division that yields infinity on a zero divisor | M5 | Written from the SML |
 | fannkuch | SML/NJ `fannkuch` [P3], from the Benchmarks Game | BSD-3-Clause | Small integer arrays | M5 | Written from the SML; the Benchmarks Game's C programs are a cross-check (*unverified*: not read) |
 
 ## Tier 4: application workloads
@@ -130,9 +128,9 @@ microcontroller user interface written in the language under test.
 
 | Benchmark | Source | License | Needs | Status | C version |
 |---|---|---|---|---|---|
-| Crypto | Octane `crypto.js` [P2] (Tom Wu's `jsbn`, RSA) | MIT-style, with the condition that redistributions keep the notice intact | Arrays of 28-bit digits; a double-precision quotient estimate in division | float | Written from `crypto.js`, same digit size |
-| RayTrace | Octane `raytrace.js` [P2] (Adam Burmister) | Octane's BSD-3-Clause; the ray tracer's own terms are not stated (*unverified*, tracker `raytrace_original_terms`) | Doubles, dispatch over shapes and materials | float | Written from `raytrace.js` |
-| NavierStokes | Octane `navier-stokes.js` [P2] (Oliver Hunt) | MIT | Doubles in grids larger than the heap object cap | float, M6 | Written from `navier-stokes.js` |
+| Crypto | Octane `crypto.js` [P2] (Tom Wu's `jsbn`, RSA) | MIT-style, with the condition that redistributions keep the notice intact | Arrays of 28-bit digits; a double-precision quotient estimate in division | M5 | Written from `crypto.js`, same digit size |
+| RayTrace | Octane `raytrace.js` [P2] (Adam Burmister) | Octane's BSD-3-Clause; the ray tracer's own terms are not stated (*unverified*, tracker `raytrace_original_terms`) | Doubles, dispatch over shapes and materials | M5 | Written from `raytrace.js` |
+| NavierStokes | Octane `navier-stokes.js` [P2] (Oliver Hunt) | MIT | Doubles in grids larger than the heap object cap | M6 | Written from `navier-stokes.js` |
 | ui | Ours | BSD-2-Clause | A widget tree, event dispatch, layout, rendering into a byte framebuffer | M6 | Written with the SMLMicro program |
 
 The `ui` benchmark is specified when it is written: it delivers a recorded
