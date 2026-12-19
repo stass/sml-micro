@@ -22,8 +22,9 @@
 # says where the exact value lies: `=` it is RESULT (special values and
 # exact results, an overflow to infinity included), `<` below RESULT, `>`
 # above it.  A function promising an error below K units in the last place
-# meets it on a line when its result is RESULT, or up to K floats from
-# RESULT towards the exact value, or up to K - 1 floats away from it.
+# meets it on a `<` or `>` line when its result is RESULT, or up to K floats
+# from RESULT toward the exact value, or up to K - 1 floats away from it,
+# counting floats as steps; a `=` line is met only by RESULT itself.
 #
 # A shortest line is `TYPE BITS DIGITS EXPONENT` for a positive finite
 # float: the fewest significant decimal digits whose value reads back to
@@ -319,20 +320,20 @@ module FloatReference
     def decide(format, coarse, fine, low)
       bits = format.round(fine)
       return nil unless format.round(coarse) == bits
-    
+
       magnitude = bits & ~format.sign_bit
       if magnitude == format.infinity_bits
         return past_overflow?(format, fine) ? [bits, "="] : nil
       end
-    
+
       tolerance = fine.abs * Rational(1, 10**(low - 10))
       rounded = format.magnitude_value(magnitude)
       above = fine.abs > rounded
       return nil if (fine.abs - rounded).abs <= tolerance
-    
-      neighbour = format.magnitude_value(above ? magnitude + 1 : magnitude - 1)
-      return nil if (fine.abs - (rounded + neighbour) / 2).abs <= tolerance
-    
+
+      neighbor = format.magnitude_value(above ? magnitude + 1 : magnitude - 1)
+      return nil if (fine.abs - (rounded + neighbor) / 2).abs <= tolerance
+
       [bits, above == fine.positive? ? ">" : "<"]
     end
   end

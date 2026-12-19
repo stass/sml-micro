@@ -1,0 +1,16 @@
+item(id: :float_reference_generator_polish, title: "Smaller review findings of the float reference generator", severity: :low) {
+  body(text: """
+    From the deep review of M5.10a, in compiler/test/float_reference/generate.rb:
+    inputs drawn through Float#** depend on the host libm being correctly rounded (macOS is,
+    on all 528 draws): build them from integer draws with Math.ldexp or Rational arithmetic;
+    no minimum bigdecimal version is stated or checked (4.0.1 measured accurate);
+    Rounding.decide does not require the coarse value on the same side of RESULT, and its
+    margins (340 digits, low - 10) are unnamed; an exactly representable result reached by
+    the Approx path (pow(4, 0.5), pow(+-1, y) with |y| > 1100) stops with a misleading
+    message; methods with more than two positional parameters and module_function's public
+    helpers against docs/ruby-style.md; largest_magnitude is format.bias; per-format input
+    constants as data. Design 4's Real/F32 paragraph is long: Math and formatting deserve
+    their own paragraph.
+    """).
+  tag(name: :simplify).
+}

@@ -845,7 +845,7 @@ M0 in progress (repo + skeletons). Today:
   Float reference vectors (M5.10a, `test/float_reference/`):
   `math.txt` (sin cos atan2 exp ln pow, real + f32: args, correctly
   rounded result, side of exact value; bound K ulps met = result, or <= K
-  floats toward exact, <= K-1 away) + `shortest.txt` (shortest digits,
+  floats toward exact, <= K-1 away, steps; `=` lines bit-exact) + `shortest.txt` (shortest digits,
   SML toDecimal form) = committed fixtures, spec-independent; regenerate
   `ruby compiler/test/float_reference/generate.rb math|shortest > FILE`
   (needs bundled gem `bigdecimal`; seconds; deterministic). Oracle =

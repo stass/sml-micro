@@ -1,0 +1,22 @@
+item(id: :math_bound_unverified_for_f32, title: "Design 4's Math bound for f32 and atan2 is not a claim of the ported source", severity: :medium) {
+  body(text: """
+    Problem: design 4 promises every Math function within 1 ulp (atan2 2) for real and f32,
+    special values and pow of two integers exact. msun states accuracy only for the real
+    files (e_exp.c:59-61, e_log.c:53-55, s_sin.c:39-40, e_pow.c:43-47, pow exact only for
+    integer results); no f32 file and neither atan file states any. A port of e_powf.c,
+    e_expf.c or e_atan2f.c may miss the bound, and M5.10b would stall on the contract.
+    Options: (A) each f32 function = the real function, rounded once to f32: within
+    0.5 + 2^-29 f32 ulps by derivation, special values and integer pow exact, ten files fewer;
+    cost: double arithmetic, which the M55 may lack in hardware (fuel and time per call).
+    (B) probe FreeBSD's libm on p620 (this same msun): expf, logf, sinf, cosf exhaustively,
+    powf and atan2f sampled, against the double result rounded to f32; state the bound found.
+    Also from the same review: the acceptance rule counts floats as steps, so K = 2 at a
+    binade edge admits up to about 2.5 ulps; design 4 should say the bound is in float steps
+    or the test should count at the exact value's spacing.
+    Recommendation: (B) first, since it is cheap and decides whether (A)'s cost is needed;
+    settle before M5.10b. Record: the deep review of M5.10a (commits 4dc615a4..8d5545c1).
+    """).
+  idea(name: :f32_through_real, claim: "Computing each f32 Math function in real and rounding once meets 1 ulp at an acceptable fuel cost; settled by the p620 probe of msun's float functions and a fuel count of both forms", verdict: :untested, evidence: "").
+  tag(name: :design).
+}
+
