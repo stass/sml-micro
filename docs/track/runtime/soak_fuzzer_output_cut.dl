@@ -1,0 +1,17 @@
+item(id: :soak_fuzzer_output_cut, title: "make soak lost the end of a libFuzzer run that exited 0, and reported no verdict", severity: :medium) {
+  tag(name: :tooling).
+  body(text: """
+    Soak of stack29 (f1818c43, 18 December 2026, Mac, about 50 load average from parallel
+    builds): fuzz admission ran its 60 s (805,082 inputs at 13,645 a second), then its output
+    stopped mid-line ("exec/s: 13645") with no DONE, final stats or "Done N runs" line, and
+    runtime/test/soak.rb's run saw a successful exit status, so fuzz_verdict reported "libFuzzer
+    ended without its summary line; no verdict" (exit 2). No finding was written. The same run
+    alone (seed 1, same build and arguments) printed its summary and exited 0. A program that
+    exits 0 cannot lose bytes already written to a pipe, so either the reader stopped before
+    end of file, or the fuzzer's last writes never happened while its status still read as
+    success (an exit path that skips libFuzzer's final printing under load, or a child that held
+    the pipe). The soak's verdict rule is right to refuse a run without a summary; what is wrong
+    is that the cause is unknown. Settle by reproducing under load (several soaks at once) with
+    the run's exact bytes captured to a file beside the pipe, then fix the reader or the cause.
+    """).
+}
