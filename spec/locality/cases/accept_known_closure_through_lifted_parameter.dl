@@ -1,7 +1,7 @@
-# D5 "What the rules are checked on": "A direct call of closure code takes
-# its environment from the known binding it calls, and every parameter
-# added by lifting and every capture that stands for that binding preserves
-# the identity of its code on every incoming edge."
+# "What the rules are checked on": "A direct call of closure code takes its
+# environment from the known binding it calls, and every parameter added by
+# lifting and every capture that stands for that binding preserves the
+# identity of its code on every incoming edge."
 #
 #   fun f (input : bytes) =
 #     region r limit 64 in
@@ -16,15 +16,15 @@
 #       end
 #     end
 #
-# `pick` is a known function, a region closure over `tmp`. The nested
-# `count` uses it, so lifting adds it as the parameter `pick_p` at position
-# 2, after `n` (design section 8, "Nested code is closed"), and `pick ()` in
-# `count` is a direct call of `pick_code` with `pick_p` as its environment.
-# `count` forwards `pick_p` to itself, and the placed closure `show`
-# captures `pick` and hands its slot `pick_e` to `count`: each stands for
-# `pick`, and every edge into them hands on a value that holds `pick_code`.
-# The result of `pick ()` borrows from the environment and is read by
-# `Bytes.length`, which marks its parameter; nothing is retained: accepted.
+# `pick` is a known function, a region closure over `tmp`. The nested `count`
+# uses it, so lifting adds it as the parameter `pick_p` at position 2, after
+# `n`, and `pick ()` in `count` is a direct call of `pick_code` with `pick_p`
+# as its environment. `count` forwards `pick_p` to itself, and the placed
+# closure `show` captures `pick` and hands its slot `pick_e` to `count`: each
+# stands for `pick`, and every edge into them hands on a value that holds
+# `pick_code`. The result of `pick ()` borrows from the environment and is
+# read by `Bytes.length`, which marks its parameter; nothing is retained:
+# accepted.
 
 fntype(id: :copyIn_t) {
   type_region().

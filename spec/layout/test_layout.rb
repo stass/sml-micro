@@ -805,13 +805,12 @@ class TestLayout < Minitest::Test
     assert_equal labels, fired
   end
 
-  # The rows of the table of representations, in the
-  # table's order. A row is [case, datatype, shape, null, rest]: `null` is
-  # the null constructor the row names, or nil; for a flat datatype `rest`
-  # is the tag slot and the payload kinds, for a boxed one the reasons it is
-  # boxed. The row `Shelf of u32 vector option` is the
-  # `shelf` of reference_wrappers, whose payload is a ref: both are one
-  # reference here.
+  # The rows of the table of representations, in the table's order. A row is
+  # [case, datatype, shape, null, rest]: `null` is the null constructor the
+  # row names, or nil; for a flat datatype `rest` is the tag slot and the
+  # payload kinds, for a boxed one the reasons it is boxed. The row `Shelf of
+  # u32 vector option` is the `shelf` of reference_wrappers, whose payload is
+  # a ref: both are one reference here.
   DESIGN_TABLE = [
     ["u32_option", :u32_option, :flat, nil, 1, "s"],
     ["real_option", :real_option, :flat, nil, 1, "ss"],

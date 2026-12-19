@@ -1,9 +1,9 @@
-# D5 rule 4: "if its result can borrow from a parameter that the type marks
-# `local` ... the type marks the result `local`." Rule 8 applies the same
-# test when a signature is ascribed. Rejected: the result of `same` borrows
-# from a parameter that the specification marks `local`, and the
-# specification's result is unmarked, so a client would take a view of a
-# local value for a global one.
+# Rule 4: "if its result can borrow from a parameter that the type marks
+# `local` ... the type marks the result `local`." Rule 8 applies the same test
+# when a signature is ascribed. Rejected: the result of `same` borrows from a
+# parameter that the specification marks `local`, and the specification's
+# result is unmarked, so a client would take a view of a local value for a
+# global one.
 #
 #   signature SAME = sig
 #     val same : local bytes -> bytes

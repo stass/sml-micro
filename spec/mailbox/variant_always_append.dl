@@ -1,6 +1,5 @@
 # Broken variant: a firing always appends a marker, even when a canceled
-# registration of its slot left one in the ring (design 12, Verification:
-# "a reply that always appends a marker").
+# registration of its slot left one in the ring.
 #
 # Loaded after mailbox.dl. It replaces `placed` (Arrival order: a firing
 # "appends one only when the slot has none").

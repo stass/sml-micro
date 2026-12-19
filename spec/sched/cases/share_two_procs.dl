@@ -1,8 +1,7 @@
-# The same share whatever the number of processes (section 11, "Scheduling
-# across apps": "The scheduler holds one ready entry per app however many
-# processes it runs"): 128 and 256 fuel per round on unit-cost steps. Here
-# the first app has two processes, which take turns.
-# The design's own constants.
+# The same share whatever the number of processes (the scheduler holds one
+# ready entry per app however many processes it runs): 128 and 256 fuel per
+# round on unit-cost steps. Here the first app has two processes, which take
+# turns. The design's own constants.
 
 quantum(fuel: 128).
 maxstep(fuel: 16).

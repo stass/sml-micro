@@ -1,7 +1,7 @@
-# D5 "After the verdict": "The rules are not run again on the lowered
-# program, because a correct transformation can make them stricter: a call
-# through an unmarked type makes its caller retain the argument, and the
-# same call made direct by inlining retains nothing."
+# "After the verdict": "The rules are not run again on the lowered program,
+# because a correct transformation can make them stricter: a call through an
+# unmarked type makes its caller retain the argument, and the same call made
+# direct by inlining retains nothing."
 #
 #   fun use (f : bytes -> bytes, x : bytes) =
 #     region r limit 64 in

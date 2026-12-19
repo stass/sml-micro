@@ -1,11 +1,10 @@
-# Design 9 "Integers", 64-bit values: carries and borrows across the words,
-# products and quotients that need both words, divisors with a zero low
-# word, comparisons that the high words decide (functions 0 and 1); shifts
-# of 0x8000000180000001 by an immediate and by a count in a slot (2 to 5);
-# fits that pass (6); operands that overlap, A = B, B = A + 1 and A = B + 1,
-# for an addition, a comparison and a shift (7); one fault each in
-# functions 8 to 35; and the minimum by -1 where it does not fault (36).
-# test_isa.rb states every result.
+# 64-bit values: carries and borrows across the words, products and quotients
+# that need both words, divisors with a zero low word, comparisons that the
+# high words decide (functions 0 and 1); shifts of 0x8000000180000001 by an
+# immediate and by a count in a slot (2 to 5); fits that pass (6); operands
+# that overlap, A = B, B = A + 1 and A = B + 1, for an addition, a comparison
+# and a shift (7); one fault each in functions 8 to 35; and the minimum by -1
+# where it does not fault (36). test_isa.rb states every result.
 program(id: :pairs, role: :test) {
   function(id: 0, last_slot: 21) {
     code(at: 0,  value: 0x0100).  # LI r0,0xFFFF

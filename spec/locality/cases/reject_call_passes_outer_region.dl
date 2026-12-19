@@ -1,6 +1,6 @@
-# D5 "Placing an allocation": "A region passed in a call must be the
-# caller's innermost region by the same rule." Rejected: the region
-# parameter is passed while a block is open.
+# "Placing an allocation": "A region passed in a call must be the caller's
+# innermost region by the same rule." Rejected: the region parameter is passed
+# while a block is open.
 #
 #   fun mk (rp : region, n : int) = Array.newIn (rp, n, 0)
 #

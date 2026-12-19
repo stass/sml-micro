@@ -1,9 +1,9 @@
-# Design 9 "Integers": sign and zero extensions at both edges of w bits and
-# a load of a high half that keeps the low half (function 0), fits that
-# pass, at 0 bits and at both edges of 8 and 31 bits, and the u32 2^32 - 1
-# read signed as -1 by the signed fit to 8 bits (function 1), and one
-# Overflow each from function 2 on: the u32 2^32 - 1 to i8 is the unsigned
-# fit to 7 bits, and the int -1 to u32 the unsigned fit to 31 bits.
+# Sign and zero extensions at both edges of w bits and a load of a high half
+# that keeps the low half (function 0), fits that pass, at 0 bits and at both
+# edges of 8 and 31 bits, and the u32 2^32 - 1 read signed as -1 by the signed
+# fit to 8 bits (function 1), and one Overflow each from function 2 on: the
+# u32 2^32 - 1 to i8 is the unsigned fit to 7 bits, and the int -1 to u32 the
+# unsigned fit to 31 bits.
 program(id: :widths, role: :test) {
   function(id: 0, last_slot: 9) {
     code(at: 0,  value: 0x0100).  # LI r0,0x7F      r0 = 127

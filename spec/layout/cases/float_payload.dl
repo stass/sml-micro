@@ -11,9 +11,9 @@ product(id: :gain_offset) {
   field(ord: 1, type: :real).   # offset
 }
 
-# datatype setting = Muted | Level of {gain : f32, offset : real}
-# Three payload slots: flat, with the f32 at slot 1 and the real at slots
-# 2 and 3. Scalar-only, so it is received without allocation (section 12).
+# datatype setting = Muted | Level of {gain : f32, offset : real} Three
+# payload slots: flat, with the f32 at slot 1 and the real at slots 2 and 3.
+# Scalar-only, so it is received without allocation.
 
 datatype(id: :setting) {
   constructor(id: :Muted, ord: 0).

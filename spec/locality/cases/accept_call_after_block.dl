@@ -1,6 +1,6 @@
-# D5 "Tail calls and loops": the rewrite the compiler prints for the build
-# error, "end the block, then call". The recursive call is a proper tail
-# call outside the block.
+# "Tail calls and loops": the rewrite the compiler prints for the build error,
+# "end the block, then call". The recursive call is a proper tail call outside
+# the block.
 #
 #   fun loop (n, acc) =
 #     if n = 0 then acc

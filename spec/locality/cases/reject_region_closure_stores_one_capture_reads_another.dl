@@ -1,6 +1,6 @@
-# D5 rule 2: "The environment is one origin", and D5 "Risks and open
-# questions": "a region closure that stores one capture and reads another
-# is rejected", a precision loss accepted for 0.1.
+# Rule 2: "The environment is one origin", and "Risks and open questions": "a
+# region closure that stores one capture and reads another is rejected", a
+# precision loss accepted for 0.1.
 #
 #   fun f (saved : bytes ref, banner : bytes, input) =
 #     region r limit 128 in

@@ -1,8 +1,8 @@
-# D5 rule 4 and rule 2. A heap closure returns a captured unmarked
-# parameter and is used at `unit -> bytes`. Capture by a heap closure needs
-# a global value, `x` has an open origin only, so `const` retains `x` and
-# every caller passes a global value: the environment holds global values
-# only and the result is global. Accepted.
+# Rule 4 and rule 2. A heap closure returns a captured unmarked parameter and
+# is used at `unit -> bytes`. Capture by a heap closure needs a global value,
+# `x` has an open origin only, so `const` retains `x` and every caller passes
+# a global value: the environment holds global values only and the result is
+# global. Accepted.
 #
 # Rule 4 read word for word rejects it, because the environment "holds a
 # value with an open origin" (README, open point N1).

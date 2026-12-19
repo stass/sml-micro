@@ -1,12 +1,11 @@
 # spec/layout/object.dl: the facts of an object that spec/layout and
 # spec/image both rest on: the words of an object, its header, the limit of
 # each kind of shape, the range of a count, the kinds of shape an image's
-# table holds and the built-in shapes that no table holds. Design 6 "Object
-# layout", "Vectors", "Records of a scope". Each of the two programs loads
-# this file before its own, so neither states any of these facts again:
-# spec/layout bounds a boxed datatype's payload and indexes its bitmap by
-# them, and spec/image lays out and admits the shape section by them.
-# The ASCII-only rule of spec/README.md applies to this file.
+# table holds and the built-in shapes that no table holds. Each of the two
+# programs loads this file before its own, so neither states any of these
+# facts again: spec/layout bounds a boxed datatype's payload and indexes its
+# bitmap by them, and spec/image lays out and admits the shape section by
+# them. The ASCII-only rule of spec/README.md applies to this file.
 
 relation bound(id: symbol, n: integer) lone per id.
 
@@ -16,11 +15,9 @@ bound(id: :word_bytes, n: 4).               # Slots: 32-bit slots; Object layout
 bound(id: :object_header_words, n: 1).      # Object layout: one header word
 bound(id: :bitmap_word_bits, n: 32).        # payload word i is bit i mod 32 of bitmap word i div 32
 
-# The header: the payload size in words in its low
-# `object_header_size_bits` bits, the shape ID in the
-# `object_header_shape_bits` bits above them, and the top bit clear. Only
-# the allocation interface writes a header (design 6 "Headers below a
-# frontier are the runtime's").
+# The header: the payload size in words in its low `object_header_size_bits`
+# bits, the shape ID in the `object_header_shape_bits` bits above them, and
+# the top bit clear. Only the allocation interface writes a header.
 bound(id: :object_header_size_bits, n: 16).
 bound(id: :object_header_shape_bits, n: 15).
 # Where each part sits: the size from bit 0, the shape above it, and the
@@ -51,11 +48,10 @@ bound(id: :element_payload_bytes, n: (w - 1) * z) if
   bound(id: :element_payload_words, n: w), bound(id: :word_bytes, n: z).
 bound(id: :element_payload_bits, n: 8 * b) if bound(id: :element_payload_bytes, n: b).
 
-# The element bound (9 "Shape operands", "Bounds that follow"): an array's
-# element is at most 12 words, the most that a call returns, so every
-# element row moves at most this many words in one step. A figure of its
-# own, not MAXSTEP less a row's cost, so a change of price never changes
-# the layout of data.
+# The element bound: an array's element is at most 12 words, the most that a
+# call returns, so every element row moves at most this many words in one
+# step. A figure of its own, not MAXSTEP less a row's cost, so a change of
+# price never changes the layout of data.
 bound(id: :element_words, n: 12).
 
 # Object layout, "Structural words": every count is a non-negative int, a
@@ -104,10 +100,10 @@ forbid packed_widths_not_from_zero if
   packed_width(bytes: k), k > 0, j = k - 1, not packed_width(bytes: j).
 
 # Object layout: the four built-in shapes, the same in every image and in no
-# image's table, numbered from 0; the shapes of a table follow them. The
-# byte and bit string shapes are immutable and packed a byte wide, their
-# counts in bytes and in bits; the loan descriptor and the writer record are
-# the records of a scope (design 6 "Records of a scope").
+# image's table, numbered from 0; the shapes of a table follow them. The byte
+# and bit string shapes are immutable and packed a byte wide, their counts in
+# bytes and in bits; the loan descriptor and the writer record are the records
+# of a scope.
 relation builtin_shape(name: symbol, id: 0..255) lone per name, lone per id.
 builtin_shape(name: :byte_string,     id: 0).
 builtin_shape(name: :bit_string,      id: 1).
@@ -120,8 +116,7 @@ forbid builtins_not_from_zero if
   builtin_shape(id: k), k > 0, j = k - 1, not builtin_shape(id: j).
 
 # ------------------------------------------------------------ values in the image
-# The facts the constant section of spec/image reads (design 6 "References
-# and views", "Object layout", "Structural words"; 10 "Constants").
+# The facts the constant section of spec/image reads.
 
 # References and views: a reference word with this bit set is an image
 # reference, whose other bits are a byte offset in the constant section;

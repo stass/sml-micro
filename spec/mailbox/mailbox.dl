@@ -1,10 +1,8 @@
 # SMLMicro mailbox: one receiving process, its ring of records and its
 # registration slots, explored exhaustively over small bounds.
 #
-# Design: docs/design/12-applications-and-processes.md, subsections
-# "Messages", "Arrival order", "Events are messages", the invariants table
-# and "Failure and supervision". README.md in this directory gives the state
-# encoding, the abstractions and the findings.
+# README.md in this directory gives the state encoding, the abstractions and
+# the findings.
 #
 # The file has four parts: bounds, the mechanism (the steps the design
 # states), the accounting (what every path owes, kept apart from the

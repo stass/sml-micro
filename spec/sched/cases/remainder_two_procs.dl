@@ -1,13 +1,13 @@
-# A process behind a remainder (section 11, "Scheduling across apps": "only
-# a unit moves" a cursor, stated for two processes of one app). Cap 17,
-# steps of 2 and 16. A process whose step of 16 leaves 1 of credit and waits
-# puts the cursor past itself, at the other process; that process's step of
-# 2 does not fit the remainder, so the turn ends with the cursor still at
-# it, and it is dispatched in the app's next turn, even when the first one
-# is ready again by then. variant_cursor_at_turn_end.dl moves the cursor
-# back to the first one. remainder_three_procs.dl is the case in which the
-# worker chosen is not the one at the cursor. App :b has no process. Q is scaled to 32
-# (README.md, "Scaling"); MAXSTEP and POLL are the design's.
+# A process behind a remainder (only a unit moves a cursor, stated for two
+# processes of one app). Cap 17, steps of 2 and 16. A process whose step of 16
+# leaves 1 of credit and waits puts the cursor past itself, at the other
+# process; that process's step of 2 does not fit the remainder, so the turn
+# ends with the cursor still at it, and it is dispatched in the app's next
+# turn, even when the first one is ready again by then.
+# variant_cursor_at_turn_end.dl moves the cursor back to the first one.
+# remainder_three_procs.dl is the case in which the worker chosen is not the
+# one at the cursor. App :b has no process. Q is scaled to 32 (README.md,
+# "Scaling"); MAXSTEP and POLL are the design's.
 
 quantum(fuel: 32).
 maxstep(fuel: 16).

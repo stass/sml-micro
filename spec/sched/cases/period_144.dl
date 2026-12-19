@@ -1,17 +1,17 @@
-# Worked example of the period accounting (section 11: "A turn is charged to
-# the period in which it was dispatched, cut off or not; ... so the
-# accounting does not depend on where the host cut"). One app of weight 1 with a cap of 144 on 2-unit steps (app :b has
-# no process). A period boundary becomes visible at fuel count 100, inside
-# the first turn of 128. Uncut, the turn ends at 128 on the old period and
-# the observation at its end sees the boundary: the allowance is 144, the next turns
-# are 128 and 16, and the app sleeps at fuel count 272. Cut at 110 with 18
-# left and resumed after the boundary, the turn is still charged to the old
-# period: the same turns and the same sleep. variant_period_charge.dl takes
-# the 18 out of the new allowance; the next turn is then 126 and the app
-# sleeps at 254. The model has no fuel count: a boundary may be observed at
-# the end of any turn and at any entry, and the test checks that the books
-# reach the values of the same case without cutoffs. The design's own
-# constants.
+# Worked example of the period accounting (a turn is charged to the period in
+# which it was dispatched, cut off or not, so the accounting does not depend
+# on where the host cut). One app of weight 1 with a cap of 144 on 2-unit
+# steps (app :b has no process). A period boundary becomes visible at fuel
+# count 100, inside the first turn of 128. Uncut, the turn ends at 128 on the
+# old period and the observation at its end sees the boundary: the allowance
+# is 144, the next turns are 128 and 16, and the app sleeps at fuel count 272.
+# Cut at 110 with 18 left and resumed after the boundary, the turn is still
+# charged to the old period: the same turns and the same sleep.
+# variant_period_charge.dl takes the 18 out of the new allowance; the next
+# turn is then 126 and the app sleeps at 254. The model has no fuel count: a
+# boundary may be observed at the end of any turn and at any entry, and the
+# test checks that the books reach the values of the same case without
+# cutoffs. The design's own constants.
 
 quantum(fuel: 128).
 maxstep(fuel: 16).

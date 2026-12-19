@@ -1,6 +1,6 @@
-# D5 "Leaves": "Provenance is tracked per component of a tuple or record";
-# "where control-flow paths join, provenances are united per leaf".
-# Rule 3 gives each result position its own borrow set.
+# "Leaves": "Provenance is tracked per component of a tuple or record"; "where
+# control-flow paths join, provenances are united per leaf". Rule 3 gives each
+# result position its own borrow set.
 #
 #   fun swap (x, y) = (y, x)
 #

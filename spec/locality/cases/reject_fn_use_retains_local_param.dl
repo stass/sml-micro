@@ -1,8 +1,7 @@
-# D5 rule 4: "A function may be used at a function type only when ... it
-# retains no parameter that the type marks local." Rule 8 applies the same
-# test when a signature is ascribed. Rejected: the implementation of
-# `stash` stores its second parameter, which the specification marks
-# `local`.
+# Rule 4: "A function may be used at a function type only when ... it retains
+# no parameter that the type marks local." Rule 8 applies the same test when a
+# signature is ascribed. Rejected: the implementation of `stash` stores its
+# second parameter, which the specification marks `local`.
 #
 #   signature STASH = sig
 #     val stash : bytes ref * local bytes -> unit

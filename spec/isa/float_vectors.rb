@@ -1,26 +1,24 @@
 # frozen_string_literal: true
 
-# The vectors of
-# float_vectors.txt, read here, and the case that runs them through spec/isa,
-# laid out here and never written to a file: IsaSamples.database gives the
-# case float_vectors this text. Each function of the case loads the
-# distinct operand patterns of its vectors into slots from slot 0, then
-# computes each vector into slots of its own, as many as A spans: an f32
-# result in one slot, a real result in two, a real comparison's 0 or 1 in
-# the first of two slots whose second keeps the high word of A. A binary
+# The vectors of float_vectors.txt, read here, and the case that runs them
+# through spec/isa, laid out here and never written to a file:
+# IsaSamples.database gives the case float_vectors this text. Each function of
+# the case loads the distinct operand patterns of its vectors into slots from
+# slot 0, then computes each vector into slots of its own, as many as A spans:
+# an f32 result in one slot, a real result in two, a real comparison's 0 or 1
+# in the first of two slots whose second keeps the high word of A. A binary
 # step's A is first a copy of its first operand; a step of one operand (a
 # square root, a conversion) reads B alone. Each operand takes the slots of
 # its role's span, so a conversion reads B at its source's width. A vector
-# that faults (a conversion to an integer whose result is "overflow") is
-# the last step of a function of its own, whose process ends in the fault
-# with A's slots as they started, zero. The case
-# also states the result of each arithmetic vector as a float_result fact,
-# by which spec/isa runs the step (isa.dl says why); a comparison or a
-# conversion is computed by the rules and gets none. The functions are
-# filled in file order while their fuel stays within FUEL, and grouped
-# PROGRAM_FUNCTIONS to a program: process i runs function i mod 16 of
-# program i / 16. test_isa.rb
-# checks that spec/isa's run of the case ends with the expected slots.
+# that faults (a conversion to an integer whose result is "overflow") is the
+# last step of a function of its own, whose process ends in the fault with A's
+# slots as they started, zero. The case also states the result of each
+# arithmetic vector as a float_result fact, by which spec/isa runs the step
+# (isa.dl says why); a comparison or a conversion is computed by the rules and
+# gets none. The functions are filled in file order while their fuel stays
+# within FUEL, and grouped PROGRAM_FUNCTIONS to a program: process i runs
+# function i mod 16 of program i / 16. test_isa.rb checks that spec/isa's run
+# of the case ends with the expected slots.
 module FloatVectors
   module_function
 
@@ -48,9 +46,9 @@ module FloatVectors
   # (runtime/test/fuzz_admission.h: its function table and code bounds).
   PROGRAM_FUNCTIONS = 16
 
-  # The vectors, each with its spans and kind from model, the checked model
-  # of spec/isa's rules: an operand's span is the larger of the words its
-  # role reads and writes (9 "Operand forms").
+  # The vectors, each with its spans and kind from model, the checked model of
+  # spec/isa's rules: an operand's span is the larger of the words its role
+  # reads and writes.
   def vectors(model)
     role = model.rows(:operand).to_h { [_1.name, [_1.reads, _1.writes].max] }
     rows = model.rows(:opcode).to_h { [_1.mnemonic, _1] }
@@ -123,8 +121,8 @@ module FloatVectors
     number = model.rows(:opcode).to_h { [_1.mnemonic, _1.number] }
     prefix = model.rows(:constant).find { _1.name == :wide_prefix }.value
     head = <<~DL
-      # Design 9 "Floating point", the float vectors (spec/isa/float_vectors.txt),
-      # laid out by spec/isa/float_vectors.rb, whose header says how.
+      # The float vectors (spec/isa/float_vectors.txt), laid out by
+      # spec/isa/float_vectors.rb, whose header says how.
     DL
     programs = functions(model).each_slice(PROGRAM_FUNCTIONS).each_with_index.map do |fs, k|
       fns = fs.each_with_index.map { |f, i| function_text(f, i, number, prefix) }
@@ -171,8 +169,8 @@ module FloatVectors
 
   # The units of one instruction in the instruction layout (opcode byte, then
   # A's and B's low four bits), each [value, note]: the prefix first when an
-  # operand is above 15 (its byte, then A's and B's high four bits), and k after
-  # it when the instruction has a trailing unit (k not nil; B unused).
+  # operand is above 15 (its byte, then A's and B's high four bits), and k
+  # after it when the instruction has a trailing unit (k not nil; B unused).
   def instr(op, prefix, a, b, k, name)
     note = k ? format("%s r%d,0x%X", name, a, k) : "#{name} r#{a},r#{b}"
     out = []

@@ -3,10 +3,9 @@
 # Expected: use_after_release (and not_one_owner: the pool and the record
 # both claim the block).
 #
-# Replaces the rule "timeout" of ownership.dl
-# (13 "Requests and transfers": a request can time out "without touching the
-# transfer"; the record "stays allocated until the hardware is known to be
-# quiet").
+# Replaces the rule "timeout" of ownership.dl (a request can time out "without
+# touching the transfer"; the record "stays allocated until the hardware is
+# known to be quiet").
 
 replaced(rule: :timeout).
 

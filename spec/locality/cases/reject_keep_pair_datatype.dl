@@ -1,6 +1,6 @@
-# D5 "Leaves": "A datatype value, flat or boxed, is one value with the
-# union of the provenances of its fields, and a field taken from it has the
-# provenance of the whole." The documented limit of `keep` with `swap`
+# "Leaves": "A datatype value, flat or boxed, is one value with the union of
+# the provenances of its fields, and a field taken from it has the provenance
+# of the whole." The documented limit of `keep` with `swap`
 # (accept_results_by_position): the pair as a datatype.
 #
 #   datatype pair = P of u32 array * u32 array
@@ -17,10 +17,10 @@
 #       end
 #     end
 #
-# `pair` is flat: one constructor, two reference slots (design section 6).
-# `P (outer, tmp)` is a value with both in its fields, the result of
-# `swapP` borrows from its one parameter, and `a` has the provenance of the
-# whole, `r` among it. Rejected by rule 5.
+# `pair` is flat: one constructor, two reference slots. `P (outer, tmp)` is a
+# value with both in its fields, the result of `swapP` borrows from its one
+# parameter, and `a` has the provenance of the whole, `r` among it. Rejected
+# by rule 5.
 
 # Array.newIn : region * int * u32 -> local u32 array. The count and the
 # initial element are data leaves at positions 2 and 3.

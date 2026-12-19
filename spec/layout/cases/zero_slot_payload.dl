@@ -1,7 +1,7 @@
 # datatype z = Z
 # datatype held = Empty of z | Present of u32 vector
 # datatype held_r = PresentR of u32 vector | EmptyR of z
-# Design section 6, table row "Empty of z or Present of u32 vector". z has
+# Table row "Empty of z or Present of u32 vector". z has
 # no slot, so Empty's payload has none and Empty counts as nullary (step
 # 2): step 5 makes held a nullable reference with Empty null, in either
 # order of the two constructors.

@@ -1,6 +1,6 @@
-# D5 "Placing an allocation" and rule 3: a function allocates in its region
-# parameter and returns the result. Its borrow set is the region parameter,
-# so at the call the result has the origin of the region passed.
+# "Placing an allocation" and rule 3: a function allocates in its region
+# parameter and returns the result. Its borrow set is the region parameter, so
+# at the call the result has the origin of the region passed.
 #
 #   fun mk (rp : region, n) = Array.newIn (rp, n, 0)
 #

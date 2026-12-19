@@ -1,16 +1,15 @@
-# Worked example of a host cutoff (section 11, "A host interrupt is not a
-# new turn": "a new grant only raises what the next run may spend"): a
-# 128-unit turn interrupted after 50 units resumes with at most 78, even if
-# the host now offers 512.
-# One app on steps of 5 units (app :b has no process); the host cuts the turn
-# after ten steps, when 78 of credit are left, or not at all. The saved turn
-# has 78 of credit whatever the next grant; a grant of 8 or 16 only limits
-# how much of the turn runs before the next return. The app has weight
-# 2, so that a second turn's worth of deficit is left while the first turn is
-# saved: a scheduler that treated the resumption as a new turn would have 128
-# to offer. The round count is on: the test removes the cut_at fact, so that
-# the host cuts at every step boundary, and checks that the rounds are those
-# of the same case without cutoffs. The design's own constants.
+# Worked example of a host cutoff (a new grant only raises what the next run
+# may spend): a 128-unit turn interrupted after 50 units resumes with at most
+# 78, even if the host now offers 512. One app on steps of 5 units (app :b has
+# no process); the host cuts the turn after ten steps, when 78 of credit are
+# left, or not at all. The saved turn has 78 of credit whatever the next
+# grant; a grant of 8 or 16 only limits how much of the turn runs before the
+# next return. The app has weight 2, so that a second turn's worth of deficit
+# is left while the first turn is saved: a scheduler that treated the
+# resumption as a new turn would have 128 to offer. The round count is on: the
+# test removes the cut_at fact, so that the host cuts at every step boundary,
+# and checks that the rounds are those of the same case without cutoffs. The
+# design's own constants.
 
 quantum(fuel: 128).
 maxstep(fuel: 16).

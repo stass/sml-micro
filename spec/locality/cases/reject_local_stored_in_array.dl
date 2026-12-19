@@ -1,6 +1,6 @@
-# D5 rule 6 and the matrix: "A local value is stored into an array, in
-# any region. Rejected." One store is into an array in the same region as
-# the value, the other into a heap array ("including through arrays").
+# Rule 6 and the matrix: "A local value is stored into an array, in any
+# region. Rejected." One store is into an array in the same region as the
+# value, the other into a heap array ("including through arrays").
 #
 #   fun f (table : bytes array, input : local bytes) =
 #     region r limit 256 in

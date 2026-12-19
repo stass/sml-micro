@@ -1,4 +1,4 @@
-# D5 rule 8: "A mark written on a tuple, a record, a type parameter or an
+# Rule 8: "A mark written on a tuple, a record, a type parameter or an
 # abstract type applies to every leaf it expands to." The program of
 # reject_pack_ascribed_unmarked with the result of `pack` marked.
 #

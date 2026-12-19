@@ -1,6 +1,5 @@
 # Seventeen ENTER 1, then HALT r0: the seventeenth ENTER finds all sixteen
-# region marks in use and faults with RegionLimit (design 9 "Regions and
-# views").
+# region marks in use and faults with RegionLimit.
 program(id: :full, role: :test) {
   function(id: 0, last_slot: 0) {
     code(at: 0,  value: 0x0900). code(at: 1,  value: 0x0001).  # ENTER 1

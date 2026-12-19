@@ -1,10 +1,9 @@
-# 9 "Call and return": RET A,B in the entry frame moves B words from slot A
-# to slot 0 upward and ends the process with the result returned. Its price
-# is 3 plus B, wherever A lies.
-# Function 0: three words from slot 1 move down by one, overlapping (price 6).
-# Function 1: a RET of no word (price 3). Function 2: one word already in
-# place still pays for it (price 4). Function 3: thirteen words from slot 16,
-# under WIDE, the most a move reaches (price 16, MAXSTEP).
+# RET A,B in the entry frame moves B words from slot A to slot 0 upward and
+# ends the process with the result returned. Its price is 3 plus B, wherever A
+# lies. Function 0: three words from slot 1 move down by one, overlapping
+# (price 6). Function 1: a RET of no word (price 3). Function 2: one word
+# already in place still pays for it (price 4). Function 3: thirteen words
+# from slot 16, under WIDE, the most a move reaches (price 16, MAXSTEP).
 program(id: :ret, role: :test) {
   function(id: 0, last_slot: 31) {
     code(at: 0, value: 0x0110). code(at: 1, value: 5).        # LI r1,5

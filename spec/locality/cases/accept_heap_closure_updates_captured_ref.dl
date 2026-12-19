@@ -1,8 +1,8 @@
-# D5 rule 2: "The summary of a closure's body says whether a call may retain
+# Rule 2: "The summary of a closure's body says whether a call may retain
 # something from the environment. If it may, every capture must be global
 # wherever the closure is built." A heap closure stores one captured value
-# into another captured ref. Accepted: the code retains its environment, and
-# a heap closure captures global values only, so `remember` retains both
+# into another captured ref. Accepted: the code retains its environment, and a
+# heap closure captures global values only, so `remember` retains both
 # parameters. The environment is an open origin: the store is allowed and
 # recorded in the summary.
 #

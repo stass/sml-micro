@@ -1,10 +1,9 @@
-# Design 9 "Integers": shifts of 0x80000001 by an immediate 0, 1 and 31,
-# and of 0x40000000 by 30 (function 0; SHR by 31 shows bit 31 shifted to bit 0), by a count in a
-# slot of 0, 31, 32 and 2^32 - 1, and of the maximum by 32 (functions 1 to
-# 3, SHLV, SHRV, SARV; r1 holds the count 0), and a narrow right shift
-# after the extension that it reads (function 4: the u8 0x80 shifted
-# arithmetically by one is 0xC0, the i8 -128 shifted logically by one is
-# 64).
+# Shifts of 0x80000001 by an immediate 0, 1 and 31, and of 0x40000000 by 30
+# (function 0; SHR by 31 shows bit 31 shifted to bit 0), by a count in a slot
+# of 0, 31, 32 and 2^32 - 1, and of the maximum by 32 (functions 1 to 3, SHLV,
+# SHRV, SARV; r1 holds the count 0), and a narrow right shift after the
+# extension that it reads (function 4: the u8 0x80 shifted arithmetically by
+# one is 0xC0, the i8 -128 shifted logically by one is 64).
 program(id: :shifts, role: :test) {
   function(id: 0, last_slot: 7) {
     code(at: 0,  value: 0x0100).  # LI r0,0x1

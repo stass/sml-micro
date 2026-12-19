@@ -1,7 +1,7 @@
-# D5 "Every scoped operation is confined the same way": "no callback
-# result position is marked `local`". A callback that returns its writer
-# inside an error borrows from its marked parameter through an unmarked
-# result. Rejected by rule 4 where the callback is built.
+# "Every scoped operation is confined the same way": "no callback result
+# position is marked `local`". A callback that returns its writer inside an
+# error borrows from its marked parameter through an unmarked result. Rejected
+# by rule 4 where the callback is built.
 #
 #   fun leak (tx, done) = Tx.send (tx, done, fn w => Err w)
 #

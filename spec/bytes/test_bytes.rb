@@ -67,8 +67,7 @@ class TestBytes < Minitest::Test
 
   # ---- telemetry.txt ------------------------------------------------------
 
-  # The parse form of a prefix, field by field
-  # in wire order:
+  # The parse form of a prefix, field by field in wire order:
   #   <<0xA7:u8, 1:u3, flags:u5, n:u16be, t:i16le, body:bytes(n max 512)>>
   # A field has a width in bits, or takes its size in bytes from an earlier
   # field (`bytes_from`). `le` fields are read little-endian, `signed` ones
@@ -124,13 +123,13 @@ class TestBytes < Minitest::Test
 
   # ---- trace_base.hex -----------------------------------------------------
 
-  # The decoder of a trace, written here from the trace format's description and
-  # not from the generators: each record is a header of the kind (u8), a
-  # zero byte, the payload's length (u16), the sequence number (u32) and the
-  # fuel count (u64), little-endian, then the payload. Of spec/trace it reads
-  # only the facts it states (the kind codes, and each field's type, whose
-  # offsets it sums here); the fixture must give back every record of the
-  # base case and every value the case states.
+  # The decoder of a trace, written here from the trace's description and not
+  # from the generators: each record is a header of the kind (u8), a zero
+  # byte, the payload's length (u16), the sequence number (u32) and the fuel
+  # count (u64), little-endian, then the payload. Of spec/trace it reads only
+  # the facts it states (the kind codes, and each field's type, whose offsets
+  # it sums here); the fixture must give back every record of the base case
+  # and every value the case states.
   def test_trace_base
     rules = Strata.program(files: [File.join(DIR, "..", "trace", "trace.dl")])
     model = rules.database(files: [File.join(DIR, "..", "trace", "cases", "base.dl")]).check!

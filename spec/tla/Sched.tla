@@ -1,9 +1,8 @@
 ------------------------------- MODULE Sched -------------------------------
 (***************************************************************************)
-(* The scheduler model: the engine loop of design section 11 ("Engine      *)
-(* loop", "Scheduling across apps", "Service work") as a transition        *)
-(* system, with the host, the clock, the alarm and the producers as its    *)
-(* environment.                                                            *)
+(* The scheduler model: the engine loop, scheduling across apps and        *)
+(* service work as a transition system, with the host, the clock, the      *)
+(* alarm and the producers as its environment.                             *)
 (*                                                                         *)
 (* Layout of the module:                                                   *)
 (*   1. Constants and the conditions the design puts on them.              *)
@@ -44,7 +43,7 @@ EXTENDS Integers, Sequences, FiniteSets, TLC
 CONSTANTS
     NA, NP, NS,        \* apps 1..NA, process slots 1..NP, sources 1..NS
     Owner,             \* [1..NP -> 1..NA]: the app of each process slot
-    MAXSTEP, POLL, Q,  \* section 11; spec/isa holds the design's values
+    MAXSTEP, POLL, Q,  \* spec/isa holds the design's values
     Weight,            \* [Apps -> Nat \ {0}]
     Cap,               \* [Apps -> Nat]: fuel cap per period, 0 = no cap
     SvcCap,            \* service cap per period, 0 = no cap
@@ -58,11 +57,11 @@ CONSTANTS
     TrEffs,            \* SUBSET {"tmore", "tlast"}
     SrcWakes,          \* processes a released record may wake
     ExpireCost, RemoveCost, HaltCost,   \* mandatory tranches (spec/sched)
-    Durs,              \* scope durations in ticks (section 13: at least 1)
+    Durs,              \* scope durations in ticks (at least 1)
     Grants,            \* grants the host passes to smlm_run
     RunDls,            \* run deadlines, in ticks from the call; -1 = never
     RingCap,           \* records a ring holds
-    StepMode,          \* single-step mode (section 11, "Single-step mode")
+    StepMode,          \* single-step mode
     Stoppable,         \* apps the host may stop with smlm_stop
     Changeable,        \* processes whose pending unit a host call may change
     Busy,              \* processes that never wait and never end (EnvBusy)
@@ -93,8 +92,7 @@ Max(x, y) == IF x < y THEN y ELSE x
 MinS(S)   == CHOOSE x \in S : \A y \in S : x <= y
 MaxS(S)   == CHOOSE x \in S : \A y \in S : x >= y
 
-\* The rules' conditions on the constants (section 11, "POLL and the cost
-\* floor", "Scheduling across apps" 1, "Time and overload").
+\* The rules' conditions on the constants.
 ASSUME /\ NA >= 1 /\ NP >= 1 /\ NS >= 0
        /\ Owner \in [Procs -> Apps]
        /\ MAXSTEP >= 1 /\ POLL >= MAXSTEP
@@ -149,7 +147,7 @@ VARIABLES
                            \* distance (its reason is in `act`)
     need,                  \* the fuel needed the last GRANT return reported;
                            \* 0 after any other return
-    owed,                  \* the host owes a call (section 11)
+    owed,                  \* the host owes a call
     \* Ghosts, for the properties only.
     sinceUnit,             \* a unit has committed since the last observation
     lastPoll, stopAt,      \* spent at the last poll; at an unconsumed request
@@ -212,17 +210,16 @@ ReadyProcs(a) == {p \in AppProcs(a) : Ready(p)}
 ReadySrcs     == {s \in Srcs : Ready(s)}
 HasReady(a)   == ReadyProcs(a) # {}
 
-\* Books (section 11, "Scheduling across apps" 1).  An app with no cap has
-\* an allowance no offer can reach below Q.
+\* Books (rule 1). An app with no cap has an allowance no offer can reach
+\* below Q.
 Alw(a)      == IF Cap[a] > 0 THEN alw[a] ELSE Q
 OfferOf(d, a) == Min(Q, Min(d, Alw(a)))
 Eligible(a) == HasReady(a) /\ OfferOf(def[a], a) >= MAXSTEP
 SvcOffer    == Min(Q, IF SvcCap > 0 THEN salw ELSE Q)
 
-\* Mandatory work (section 11, "Service work").  MandWorkTrue is what the
-\* design calls "the mandatory queue has work"; MandWork is what the engine
-\* acts on, which differs only under the faults halt_lazy, expire_lazy and
-\* remove_lazy.
+\* Mandatory work. MandWorkTrue is what the design calls "the mandatory queue
+\* has work"; MandWork is what the engine acts on, which differs only under
+\* the faults halt_lazy, expire_lazy and remove_lazy.
 Due(p)       == inset[p] /\ srel[p] <= 0
 HaltWorkTrue == \E a \in Apps : hvisit[a] # {}
 HaltWork     == IF Fault = "halt_lazy" THEN FALSE ELSE HaltWorkTrue
@@ -240,7 +237,7 @@ MandNext ==
               c |-> HaltCost]
     ELSE [k |-> "RemoveMark", a |-> 0, p |-> Head(mq), c |-> RemoveCost]
 
-\* Dispatch (section 11, "Dispatch" and rules 2 and 4).
+\* Dispatch (rules 2 and 4).
 AppCan   == (\E a \in Apps : Eligible(a))
             \/ (\E a \in Apps : HasReady(a) /\ Alw(a) >= MAXSTEP)
 SvcCan   == ReadySrcs # {} /\ SvcOffer >= MAXSTEP
@@ -264,9 +261,9 @@ DPlan ==
               offer |-> OfferOf(d1[a], a), round |-> rnd]
     ELSE [kind |-> "none", own |-> 0, w |-> NoW, offer |-> 0, round |-> FALSE]
 
-\* The rule (section 11, "The rule"): the next unit, from the saved state
-\* alone.  It reads no grant, quantum or mode.  Where a turn is in flight it
-\* assumes the turn has been judged in this pass (Settled checks that).
+\* The rule: the next unit, from the saved state alone. It reads no grant,
+\* quantum or mode. Where a turn is in flight it assumes the turn has been
+\* judged in this pass (Settled checks that).
 PendC(w) == IF w = NoW THEN 0 ELSE pend[w].c
 Pending ==
     IF Fault = "turn_first" /\ turn.kind # "none" /\ Ready(turn.w)
@@ -276,11 +273,10 @@ Pending ==
     ELSE IF DPlan.kind # "none" THEN [w |-> DPlan.w, c |-> PendC(DPlan.w)]
     ELSE [w |-> NoW, c |-> 0]
 
-\* Runnable as section 11 defines it ("Results").
+\* Runnable as the scheduler defines it.
 Runnable == MandWork \/ turn.kind # "none" \/ DPlan.kind # "none"
 
-\* Judging the turn in flight (section 11, "The turn is judged when it is
-\* next", its table).
+\* Judging the turn in flight.
 OwnerReady == IF turn.kind = "app" THEN ReadyProcs(turn.own) ELSE ReadySrcs
 NextHolder ==
     IF turn.kind = "app"
@@ -293,30 +289,29 @@ Verdict ==
     ELSE IF OwnerReady = {} THEN "noready"
     ELSE IF pend[NextHolder].c <= turn.credit THEN "pass" ELSE "nofit"
 
-\* The alarm (design 14, "The alarm"): the earlier of the run's deadline and
-\* the first scope deadline, or the run's deadline alone while a scope is due.
+\* The alarm: the earlier of the run's deadline and the first scope deadline,
+\* or the run's deadline alone while a scope is due.
 MinD(S) == IF S \ {NEVER} = {} THEN NEVER ELSE MinS(S \ {NEVER})
 ArmT(ins, sr, rr) ==
     IF \E p \in Procs : ins[p] /\ sr[p] <= 0 THEN rr
     ELSE MinD({rr} \cup {sr[p] : p \in {q \in Procs : ins[q]}})
 
-\* The wake time when nothing is runnable (design 14, "Sleep"): the earliest
-\* scope deadline, and the next period boundary for an owner that has work
-\* and waits on its cap.
+\* The wake time when nothing is runnable: the earliest scope deadline, and
+\* the next period boundary for an owner that has work and waits on its cap.
 CapWait == \/ \E a \in Apps : HasReady(a) /\ Cap[a] > 0 /\ alw[a] < MAXSTEP
            \/ ReadySrcs # {} /\ SvcCap > 0 /\ salw < MAXSTEP
 WakeTime == MinD({srel[p] : p \in {q \in Procs : inset[q]}}
                  \cup (IF CapWait /\ Fault # "wake_no_period"
                        THEN {prel} ELSE {}))
 
-\* The observation (section 11, "Observation").
+\* The observation.
 Crossed == lag >= prel
 Shift(x) == IF x = NEVER THEN NEVER ELSE Max(0, x - lag)
 Past == [p \in Procs |-> clockPast[p] \/ (inset[p] /\ lag >= srel[p])]
 
-\* An entry observation that "takes nothing new" (section 11, "Progress"):
-\* no period boundary and no scope deadline reached since the last return.
-\* Records published since then are tracked by `quiet`.
+\* An entry observation that "takes nothing new": no period boundary and no
+\* scope deadline reached since the last return. Records published since then
+\* are tracked by `quiet`.
 NothingNew == ~Crossed /\ \A p \in Procs : (inset[p] /\ srel[p] > 0) => lag < srel[p]
 
 (***************************************************************************)
@@ -345,10 +340,10 @@ Observe ==
 
 ObsVars == <<lag, prel, srel, sadm, spub, pend, pspent, carry, sinceUnit>>
 
-\* The end of a turn (section 11, "When a turn ends"): an observation first
-\* if a unit has committed since the last one; the unspent credit returns,
-\* to the allowance only if the turn was dispatched in the current period;
-\* after an app's turn its books are settled.
+\* The end of a turn: an observation first if a unit has committed since the
+\* last one; the unspent credit returns, to the allowance only if the turn was
+\* dispatched in the current period; after an app's turn its books are
+\* settled.
 TurnEnd(nm) ==
     LET obs   == sinceUnit \/ Fault = "observe_every_end"
         cr    == obs /\ Crossed
@@ -397,7 +392,7 @@ Return(r) ==
     /\ left' = IF Fault = "keep_fragment" THEN left ELSE 0
     /\ callW' = NoW /\ qleft' = 0 /\ callSt' = "stop"
     /\ arel' = NEVER /\ alive' = FALSE
-    \* Every return consumes the request (section 11, "Stop").
+    \* Every return consumes the request.
     /\ stop' = IF Fault = "keep_stop" /\ r # "STOP" THEN stop ELSE FALSE
     /\ stopAt' = -1 /\ lastPoll' = -1
     /\ committed' = FALSE /\ oppEntry' = FALSE /\ oppPend' = FALSE
@@ -513,9 +508,8 @@ Select ==
                 THEN Return("GRANT")
            ELSE HandOut(P)
 
-\* The call goes on while the rule would select the same worker's next
-\* unit and it fits the quantum (section 11, "A call ends where the
-\* sequence turns").
+\* The call goes on while the rule would select the same worker's next unit
+\* and it fits the quantum.
 GoOn ==
     /\ callSt = "go"
     /\ IF callW = MW
@@ -548,9 +542,8 @@ ArmAfter(ins, sr) ==
          IN  /\ arel'  = tgt
              /\ alive' = IF tgt # arel THEN tgt # NEVER ELSE alive
 
-\* A unit of a process slot moves the app's cursor just past the slot and
-\* the ring cursor just past the app (section 11, "Every rotation is a
-\* cursor").
+\* A unit of a process slot moves the app's cursor just past the slot and the
+\* ring cursor just past the app.
 SlotUnitBooks(p) ==
     LET a == Owner[p] IN
     /\ pcur' = IF Fault = "pcur_stuck" THEN pcur
@@ -648,10 +641,10 @@ StepUnit ==
                    sadm, spub, lag, prel, rrel, stop, hostV, lastPoll, stopAt,
                    oppEntry, oppPend, lastSrc>>
 
-\* A unit of the cleanup of an ended process, or of the clearing that starts
-\* a spawned one: a unit of its slot, in its app's turns (section 11,
-\* "Service work").  The last cleanup unit frees the slot; the last clearing
-\* unit makes the process live with its first step pending.
+\* A unit of the cleanup of an ended process, or of the clearing that starts a
+\* spawned one: a unit of its slot, in its app's turns. The last cleanup unit
+\* frees the slot; the last clearing unit makes the process live with its
+\* first step pending.
 CleanUnit ==
     LET p == callW
         u == pend[p]
@@ -871,9 +864,9 @@ StopApp(a) ==
                    timeV, wrel, need, ghostV, needW, needArm, wakeArm,
                    stopPre, reqd>>
 
-\* A host call between runs (a post or a take) that changes what a process
-\* has pending, or makes a waiting process ready.  It never makes a ready
-\* worker unready (section 11: a slot stops being ready only by its own unit).
+\* A host call between runs (a post or a take) that changes what a process has
+\* pending, or makes a waiting process ready. It never makes a ready worker
+\* unready (a slot stops being ready only by its own unit).
 Change(p) ==
     /\ ~running /\ p \in Changeable /\ st[p] \in {"live", "wait"}
     /\ ~halted[Owner[p]]
@@ -911,12 +904,11 @@ Env == \/ \E g \in Grants \cup (IF need > 0 THEN {need} ELSE {}),
 (* 6. Environment assumptions                                              *)
 (***************************************************************************)
 
-\* EnvOpportunity (section 11, "What the host owes"): whenever the host
-\* owes a call, an opportunity follows: a run with at least MAXSTEP, a
-\* deadline later than the clock, and no stop at its first poll.  `owed` is
-\* set while the last wake time is zero, once the clock reaches it, after
-\* smlm_stop, a post, a take and a producer's post; only the first poll of
-\* an opportunity clears it.
+\* EnvOpportunity: whenever the host owes a call, an opportunity follows: a
+\* run with at least MAXSTEP, a deadline later than the clock, and no stop at
+\* its first poll. `owed` is set while the last wake time is zero, once the
+\* clock reaches it, after smlm_stop, a post, a take and a producer's post;
+\* only the first poll of an opportunity clears it.
 EnvOpportunity == []<>(~owed)
 
 \* EnvTime: the clock keeps advancing: `lag` grows again and again, or stays
@@ -945,7 +937,7 @@ UnitActs == {"Step", "Cleanup", "Clear", "Tranche", "Release", "Expire",
 MandActs == {"Expire", "EndHalted", "RemoveMark"}
 ReturnActs == {"ReturnSTOP", "ReturnDEADLINE", "ReturnIDLE", "ReturnGRANT"}
 
-\* The books of an app that holds no turn (section 11, rule 3).
+\* The books of an app that holds no turn (rule 3).
 Books ==
     /\ \A a \in Apps :
           \/ (turn.kind = "app" /\ turn.own = a)
@@ -975,7 +967,7 @@ StepOK(n) ==
  [] n = "MandatoryFirst" ->
       act' \in {"Step", "Cleanup", "Clear", "Tranche", "Release", "Settle",
                 "Pass", "TurnEnd", "TurnEndObs"} => ~MandWorkTrue
-    \* Section 11, "Stop": a stop request is consumed by the return of its
+    \* A stop request is consumed by the return of its
     \* run, so a STOP return answers a request made since the last return.
  [] n = "StopAnswers" ->
       act' = "ReturnSTOP" => reqd
@@ -1025,11 +1017,11 @@ StepOK(n) ==
     \* "An observation follows units, not bookkeeping."
  [] n = "ObserveAfterUnit" ->
       act' \in {"TurnEndObs", "YieldEndObs"} => sinceUnit
-    \* Design 14, "Sleep": a wake time other than zero is "the earliest time
-    \* at which something can become runnable": a run entered before it, with
-    \* no host call or publication since the return, finds nothing runnable
-    \* at its first poll.  Section 11, "Results": the wake time is zero
-    \* exactly when something is runnable.
+    \* A wake time other than zero is "the earliest time at which something
+    \* can become runnable": a run entered before it, with no host call or
+    \* publication since the return, finds nothing runnable at its first poll.
+    \* The wake time is zero exactly when something is
+    \* runnable.
  [] n = "WakeAhead" ->
       /\ (wakeArm /\ lastPoll = -1 /\ act' \in {"Poll", "ReturnSTOP"})
             => ~Runnable
@@ -1096,9 +1088,9 @@ StopWithinPoll ==
 \* "The engine spends at most POLL fuel between two polls on every path."
 PollDistance == (running /\ lastPoll # -1) => spent - lastPoll <= POLL
 
-\* Design 14, "The alarm": inside a turn's hand-out the armed value is the
-\* earlier of the run's deadline and the first scope deadline (no scope is
-\* due there, since mandatory work comes first).
+\* Inside a turn's hand-out the armed value is the
+\* earlier of the run's deadline and the first scope deadline (no scope is due
+\* there, since mandatory work comes first).
 AlarmEarliest ==
     (running /\ pc = "call" /\ callW # MW) => arel = ArmT(inset, srel, rrel)
 
@@ -1164,12 +1156,11 @@ LiveExpiryReclaimed == (EnvOpportunity /\ EnvTime) => ExpiryReclaimed
 LiveAppProgress     == (EnvOpportunity /\ EnvTime) => AppProgress
 LiveSourceProgress  == (EnvOpportunity /\ EnvTime) => SourceProgress
 
-\* Witnesses (section 11, "Verification": "a witness that each liveness
-\* property's assumptions are satisfiable").  Each is the negation of "the
-\* assumptions hold and the progress in question happens again and again";
-\* its row expects it to fail, and the counterexample is such a behavior.
-\* So no Live... property passes because its assumptions exclude every
-\* behavior or because its premise never occurs.
+\* Witnesses that each liveness property's assumptions are satisfiable. Each
+\* is the negation of "the assumptions hold and the progress in question
+\* happens again and again"; its row expects it to fail, and the
+\* counterexample is such a behavior. So no Live... property passes because
+\* its assumptions exclude every behavior or because its premise never occurs.
 WitnessMarksRemoved ==
     ~(EnvOpportunity /\ []<>(act = "RemoveMark"))
 WitnessExpiryReclaimed ==
@@ -1396,11 +1387,10 @@ NeverDls == {NEVER}
 \* constants.
 SlCosts16 == <<{16}, {16}>>
 
-\* Sched_churn.cfg, Sched_churn_mark.cfg (design section 12, G6's churn
-\* case): app 1's parent spawns into slot 2 again and again; the child
-\* returns at once, or first opens a scope (one mark a life).  Its clearing
-\* and cleanup are units of its slot in app 1's turns.  App 2's process is
-\* busy.
+\* Sched_churn.cfg, Sched_churn_mark.cfg (the churn case): app 1's parent
+\* spawns into slot 2 again and again; the child returns at once, or first
+\* opens a scope (one mark a life). Its clearing and cleanup are units of its
+\* slot in app 1's turns. App 2's process is busy.
 ChOwner   == <<1, 1, 2>>
 ChW       == <<1, 1>>
 ChCap     == <<0, 0>>

@@ -1,7 +1,7 @@
-# Design 9 "Integers": checked addition, subtraction and multiplication at
-# the edges of the signed range, the modular product, and signed and
-# unsigned less-than and exclusive or (function 8). Functions 1 to 7 each
-# end in one Overflow; test_isa.rb states every result.
+# Checked addition, subtraction and multiplication at the edges of the signed
+# range, the modular product, and signed and unsigned less-than and exclusive
+# or (function 8). Functions 1 to 7 each end in one Overflow; test_isa.rb
+# states every result.
 program(id: :checked, role: :test) {
   function(id: 0, last_slot: 11) {
     code(at: 0,  value: 0x0100).  # LI r0,0xFFFF

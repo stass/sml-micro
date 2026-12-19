@@ -591,8 +591,7 @@ class TestImage < Minitest::Test
     assert_refused_at(:closure_function_missing, 4, :closure_function_missing)
   end
 
-  # A vector names a mutable array shape of the
-  # table and nothing else.
+  # A vector names a mutable array shape of the table and nothing else.
   def test_vector_names_no_array
     assert_refused_at(:vector_names_no_array, 4, :vector_of_byte_string)
     assert_refused_at(:vector_names_no_array, 6, :vector_of_vector)
@@ -720,8 +719,8 @@ class TestImage < Minitest::Test
                  m.rows(:reference_word).map { [_1.holder, _1.offset] }.sort
   end
 
-  # Several references may name one object, and
-  # nothing needs the objects to form a tree.
+  # Several references may name one object, and nothing needs the objects to
+  # form a tree.
   def test_shared_and_cyclic_constants
     assert_constants_admitted(:shared)
     assert_equal [0, 0, 0, 0], constant_model(:shared).rows(:reference_word).map { _1.value - ImageSamples.ref(0) }
@@ -792,8 +791,8 @@ class TestImage < Minitest::Test
                  constant_verdict(:two_rules)
   end
 
-  # Two phases: the admission rule at 12 is
-  # reported, though the verifier's own rule breaks at 0.
+  # Two phases: the admission rule at 12 is reported, though the verifier's
+  # own rule breaks at 0.
   def test_verifier_rules_after_admission_rules
     assert_equal [[:constant_count_out_of_range, 12], %i[constant_count_out_of_range constant_reference_not_start],
                   [[:constant_count_out_of_range, 12], [:constant_reference_not_start, 0]], false, false],

@@ -1,12 +1,11 @@
 # spec/layout: the representation of datatypes and the layout of objects.
 #
-# Normative form of the algorithm in design section 6, "Representation of
-# datatypes" (called "steps 1 to 7" below), with the parts of "Slots",
-# "References and views" and "Object layout" it needs; and of the shapes of
-# section 6, "Object layout", "Vectors", "Closures and recursive groups" and
-# "Records of a scope": the header word, the reference bitmap, the element
-# description, the count word and the limit of each kind of shape, which
-# section 6 leaves to this specification ("The encodings are spec/layout's").
+# Normative form of the algorithm that represents datatypes (called "steps 1
+# to 7" below), with the parts of slots, references and views, and object
+# layout it needs; and of the shapes of objects, vectors, closures and
+# recursive groups, and records of a scope: the header word, the reference
+# bitmap, the element description, the count word and the limit of each kind
+# of shape, which the design leaves to this specification.
 #
 # A slot sequence is written as a string with one letter for each slot:
 #
@@ -14,10 +13,10 @@
 #   r   a reference slot that its type makes non-nullable
 #   n   a reference slot that its type makes nullable
 #
-# Null appears only in nullable slots in every value code can observe
-# (design 6, "References and views"). An array the Basis is still filling
-# holds null in its unwritten elements, `r` ones included, which no code
-# reads; the letter states the type, not every word's contents.
+# Null appears only in nullable slots in every value code can observe. An
+# array the Basis is still filling holds null in its unwritten elements, `r`
+# ones included, which no code reads; the letter states the type, not every
+# word's contents.
 #
 # The weak form of a sequence is the sequence with every r replaced by n.
 # It is what the slots become inside a datatype with a tag, where step 4
@@ -102,12 +101,12 @@ object_kind(id: :cell).     # a ref
 object_kind(id: :array).
 object_kind(id: :vector).
 
-# Object layout: "The description is a packed width of one or two bytes".
-# The scalar types packed at those widths: the integers of 8 and 16 bits
-# and `char`, an 8-bit type represented as a `u8` (section 4). Every other
-# element is a run of its slots (README, Open 6): object.dl's packed width
-# 0, which `run` states here, so a packing is one or two bytes. A product
-# whose only leaf packs packs as that leaf (`packing` below).
+# Object layout: "The description is a packed width of one or two bytes". The
+# scalar types packed at those widths: the integers of 8 and 16 bits and
+# `char`, an 8-bit type represented as a `u8`. Every other element is a run of
+# its slots (README, Open 6): object.dl's packed width 0, which `run` states
+# here, so a packing is one or two bytes. A product whose only leaf packs
+# packs as that leaf (`packing` below).
 relation packed_scalar(type: type, bytes: 1..2) lone per type.
 
 packed_scalar(type: :char, bytes: 1).
@@ -117,12 +116,12 @@ packed_scalar(type: :u16, bytes: 2).
 packed_scalar(type: :i16, bytes: 2).
 
 # An element's packing follows its leaves: a tuple or record is spread into
-# its leaves (section 8, "Lower"), so a product with one leaf is represented
-# as that leaf and packs as it does. A leaf is any type but a product, and
-# `unit` is a product without a component, so `(u8 * unit)` and `{a : u8}`
-# pack as `u8` (README, Open 6). A datatype is a leaf even when it occupies
-# no slot, so `(u8 * token)` of a payloadless one-constructor `token` has two
-# leaves and is a run; and a datatype does not pack, whatever its payload.
+# its leaves, so a product with one leaf is represented as that leaf and packs
+# as it does. A leaf is any type but a product, and `unit` is a product
+# without a component, so `(u8 * unit)` and `{a : u8}` pack as `u8` (README,
+# Open 6). A datatype is a leaf even when it occupies no slot, so `(u8 *
+# token)` of a payloadless one-constructor `token` has two leaves and is a
+# run; and a datatype does not pack, whatever its payload.
 relation packing(type: type, bytes: 1..2) lone per type.
 relation has_leaf(type: type).
 relation other_leaf(product: symbol, ord: integer).
@@ -151,7 +150,7 @@ builtin(id: :u32, form: :scalar).
 builtin(id: :i8, form: :scalar).
 builtin(id: :i16, form: :scalar).
 builtin(id: :i32, form: :scalar).
-builtin(id: :char, form: :scalar).  # section 4: an 8-bit character, represented as a u8
+builtin(id: :char, form: :scalar).  # an 8-bit character, represented as a u8
 builtin(id: :f32, form: :scalar).   # Slots: "An `f32` is one scalar slot"
 builtin(id: :u64, form: :wide).
 builtin(id: :i64, form: :wide).
@@ -634,15 +633,14 @@ shape(id: t, kind: k) if object_type(id: t, kind: k).
 shape(id: c, kind: :closure) if closure(id: c).
 shape(id: b, kind: :builtin) if builtin_shape(name: b).
 
-# The payload of a shape whose kind object.dl describes by a reference
-# bitmap. A constructor shape's is its constructor's expanded slots, the tag being in
-# the shape (step 7), and a closure's its captures in order: each the
-# sequence of its owner. An object type's (a ref's) holds one value of its
-# element. The loan descriptor holds "the block index, its generation and its
-# length" (References and views), a word each (a generation is 32 bits,
-# section 13), so three scalar words; Records of a scope: it is
-# pointer-free. The writer record is pointer-free too; its words are
-# section 7's, not yet stated (README, "What is abstracted away").
+# The payload of a shape whose kind object.dl describes by a reference bitmap.
+# A constructor shape's is its constructor's expanded slots, the tag being in
+# the shape (step 7), and a closure's its captures in order: each the sequence
+# of its owner. An object type's (a ref's) holds one value of its element. The
+# loan descriptor holds "the block index, its generation and its length", a
+# word each (a generation is 32 bits), so three scalar words; Records of a
+# scope: it is pointer-free. The writer record is pointer-free too; its words
+# are not yet stated (README, "What is abstracted away").
 relation payload(shape: shape, slots: string) lone per shape.
 
 payload(shape: x, slots: s) if
@@ -833,11 +831,10 @@ created(request: r, words: n, bytes: (h + n) * z) if
   elements(request: r, words: n), not refused(request: r),
   bound(id: :object_header_words, n: h), bound(id: :word_bytes, n: z).
 
-# Section 12, "Costs": a message whose representation holds no reference
-# (section 6) is received without allocation. A type is
-# scalar-only when its representation has no reference slot. A boxed
-# datatype is a reference, so it is not scalar-only whatever its payload
-# holds.
+# A message whose representation holds no reference is received without
+# allocation. A type is scalar-only when its representation has no reference
+# slot. A boxed datatype is a reference, so it is not scalar-only whatever its
+# payload holds.
 relation scalar_only(type: type).
 
 scalar_only(type: t) if expand(type: t, slots: s), index(s, "r") = 0, index(s, "n") = 0.

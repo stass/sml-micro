@@ -1,6 +1,6 @@
-# D5 rule 8: "Ascription checks the implementation's summary against the
-# marks by rule 4, leaf by leaf of the implementation's types, an abstract
-# type standing for its definition"; an unmarked result is taken as global.
+# Rule 8: "Ascription checks the implementation's summary against the marks by
+# rule 4, leaf by leaf of the implementation's types, an abstract type
+# standing for its definition"; an unmarked result is taken as global.
 #
 #   structure M :> sig
 #     type t

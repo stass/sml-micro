@@ -1,5 +1,5 @@
 # datatype packet = Data of bytes | Retry of bytes
-# Design section 6, table row "Data of bytes or Retry of bytes".
+# Table row "Data of bytes or Retry of bytes".
 
 datatype(id: :packet) {
   constructor(id: :Data, ord: 0) { arg(ord: 0, type: :bytes). }

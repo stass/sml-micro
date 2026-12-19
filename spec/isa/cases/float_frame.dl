@@ -1,12 +1,11 @@
-# Design 9 "Floating point", "Operand forms": real operands from slot 252
-# in a frame of 256 slots, as A and B of a sum, of a comparison, of a
-# square root and of conversions into a float from and to a word and to
-# an integer from and to a word, a real rounded to an integral value, and
-# an f32 in the last slot, rounded there too. samples.rb
-# moves an operand to 255, where its pair leaves the frame. The slots start
-# at 0, +0.0, and the float_result facts give each arithmetic step on it
-# its result, +0.0; a conversion of 0 is +0.0, and of +0.0 to an integer 0;
-# +0.0 rounded to an integral value is +0.0.
+# Real operands from slot 252 in a frame of 256 slots, as A and B of a sum, of
+# a comparison, of a square root and of conversions into a float from and to a
+# word and to an integer from and to a word, a real rounded to an integral
+# value, and an f32 in the last slot, rounded there too. samples.rb moves an
+# operand to 255, where its pair leaves the frame. The slots start at 0, +0.0,
+# and the float_result facts give each arithmetic step on it its result, +0.0;
+# a conversion of 0 is +0.0, and of +0.0 to an integer 0; +0.0 rounded to an
+# integral value is +0.0.
 program(id: :float_frame, role: :test) {
   function(id: 0, last_slot: 255) {
     code(at: 0, value: 0xFFFF).  # FADD64 r254,r252

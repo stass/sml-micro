@@ -1,8 +1,8 @@
-# D5 "Tail calls and loops", the build error, with two blocks: "the block is
-# the last thing the function does, directly or through further blocks that
-# are each last". The recursive call is the last thing `inner` does, `inner`
-# is the last thing `outer` does and `outer` is the last thing the function
-# does. Neither block is ever left.
+# "Tail calls and loops", the build error, with two blocks: "the block is the
+# last thing the function does, directly or through further blocks that are
+# each last". The recursive call is the last thing `inner` does, `inner` is
+# the last thing `outer` does and `outer` is the last thing the function does.
+# Neither block is ever left.
 #
 #   fun drain n =
 #     region outer limit 256 in

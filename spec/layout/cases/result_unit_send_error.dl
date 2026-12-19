@@ -1,6 +1,6 @@
 # datatype sendError = Full | Closed | TooLarge
 # (unit, sendError) result = Ok of unit | Err of sendError
-# Design section 6, table row "(unit, sendError) result".
+# Table row "(unit, sendError) result".
 
 datatype(id: :sendError) {
   constructor(id: :Full, ord: 0).

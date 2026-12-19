@@ -1,9 +1,9 @@
-# D5 rule 6 with an unmarked parameter: "A mutable field ... holds global
-# values only, wherever the object lives." `put` stores `x` into an array
-# that may live in a region. "Storing into the heap or into any mutable
-# field" needs a global value, `x` has an open origin only, so the store is
-# allowed and `put` retains `x`. Rejected at the call: it would leave an
-# element of `slots` dangling when `inner` exits.
+# Rule 6 with an unmarked parameter: "A mutable field ... holds global values
+# only, wherever the object lives." `put` stores `x` into an array that may
+# live in a region. "Storing into the heap or into any mutable field" needs a
+# global value, `x` has an open origin only, so the store is allowed and `put`
+# retains `x`. Rejected at the call: it would leave an element of `slots`
+# dangling when `inner` exits.
 #
 #   fun put (slots : local bytes array, x) = Array.update (slots, 0, x)
 #

@@ -1,17 +1,17 @@
-# The float
-# arithmetic, comparisons, conversions and roundings to an integral value at their hard cases, one vector per line:
-# mnemonic, the pattern of A, the pattern of B, the expected result, in
-# hex. A square root, a conversion or a rounding reads B alone and writes A, so its A is "-". A
-# comparison's result is 0 or 1. A conversion to an integer that faults has
-# the result "overflow": the step faults with Overflow and writes nothing. Each expected pattern is worked by hand
-# from IEEE 754's definition (rounding to nearest, ties to even, subnormals
-# kept, every NaN result the canonical NaN 7fc00000 or 7ff8000000000000),
-# never computed by the evaluator, the runtime or spec/isa. spec/isa's
-# test (test_isa.rb, through float_vectors.rb) and the evaluator's test
-# (compiler/test/test_float_arithmetic.ml) read this file; the case
-# float_vectors, which float_vectors.rb lays out from it, runs every vector
-# through spec/isa's run, and from that case the runtime's process vectors
-# run them through the C steps.
+# The float arithmetic, comparisons, conversions and roundings to an integral
+# value at their hard cases, one vector per line: mnemonic, the pattern of A,
+# the pattern of B, the expected result, in hex. A square root, a conversion
+# or a rounding reads B alone and writes A, so its A is "-". A comparison's
+# result is 0 or 1. A conversion to an integer that faults has the result
+# "overflow": the step faults with Overflow and writes nothing. Each expected
+# pattern is worked by hand from IEEE 754's definition (rounding to nearest,
+# ties to even, subnormals kept, every NaN result the canonical NaN 7fc00000
+# or 7ff8000000000000), never computed by the evaluator, the runtime or
+# spec/isa. spec/isa's test (test_isa.rb, through float_vectors.rb) and the
+# evaluator's test (compiler/test/test_float_arithmetic.ml) read this file;
+# the case float_vectors, which float_vectors.rb lays out from it, runs every
+# vector through spec/isa's run, and from that case the runtime's process
+# vectors run them through the C steps.
 #
 # f32: 1 3f800000, 2 40000000, 3 40400000, 0.5 3f000000, 10 41200000,
 # 2^-24 33800000, 3*2^-25 33c00000, 2^-25 33000000, 2^102 72800000,
@@ -133,9 +133,9 @@ FLT 00000001 00000000 0
 # finite 7fefffffffffffff), smallest subnormal 0000000000000001, smallest
 # normal 0010000000000000.
 
-# real addition, as f32's, with the second-rounding case (1 +
-# (2^-53 + 2^-65) is above the tie) and the widest exponent gap (the
-# largest finite plus the smallest subnormal).
+# real addition, as f32's, with the second-rounding case (1 + (2^-53 + 2^-65)
+# is above the tie) and the widest exponent gap (the largest finite plus the
+# smallest subnormal).
 FADD64 3ff0000000000000 4000000000000000 4008000000000000
 FADD64 3ff0000000000000 3ca0000000000000 3ff0000000000000
 FADD64 3ff0000000000001 3ca0000000000000 3ff0000000000002
@@ -207,8 +207,8 @@ FLT64 bff0000000000000 c000000000000000 0
 FLE64 fff0000000000000 7ff0000000000000 1
 FLT64 0000000000000000 0000000000000001 1
 
-# Conversions into a float: B the source, at its width (an f32 or an i32
-# a word, a real, an i64 or a u64 a pair), the result A's format.
+# Conversions into a float: B the source, at its width (an f32 or an i32 a
+# word, a real, an i64 or a u64 a pair), the result A's format.
 #
 # f32 to real is exact: zeros, 1, 0.1f, the least and the largest
 # subnormal (2^-149, (2^23 - 1) * 2^-149) become normal reals, the largest
@@ -228,14 +228,13 @@ F2D - ffc00042 7ff8000000000000
 
 # real to f32 rounds once: 0.1 (above the tie), 1 + 2^-24 (a tie, down to
 # even), 1 + 3 * 2^-24 (a tie, up to even), 1 + 2^-24 + 2^-52 (just above);
-# the overflow boundary (0x1.fffffe8p+127 stays 7f7fffff,
-# 0x1.ffffffp+127 is a tie that rounds to the infinity), the largest reals;
-# the subnormals: 2^-149, 2^-150 (a tie, down to zero), 2^-150 (1 + 2^-52)
-# (up), 3 * 2^-150 (a tie, up to even 2), 2^-126 - 2^-150 (a tie whose
-# carry gives the least normal), -2^-160 and the real subnormals (to zeros
-# of their sign); infinities; NaNs recognized from the whole pattern (a
-# payload in the low word alone) and canonical (a payload that a
-# truncating narrowing would keep).
+# the overflow boundary (0x1.fffffe8p+127 stays 7f7fffff, 0x1.ffffffp+127 is a
+# tie that rounds to the infinity), the largest reals; the subnormals: 2^-149,
+# 2^-150 (a tie, down to zero), 2^-150 (1 + 2^-52) (up), 3 * 2^-150 (a tie, up
+# to even 2), 2^-126 - 2^-150 (a tie whose carry gives the least normal),
+# -2^-160 and the real subnormals (to zeros of their sign); infinities; NaNs
+# recognized from the whole pattern (a payload in the low word alone) and
+# canonical (a payload that a truncating narrowing would keep).
 D2F - 3ff0000000000000 3f800000
 D2F - 8000000000000000 80000000
 D2F - 3fb999999999999a 3dcccccd
@@ -303,10 +302,9 @@ L2D - 0020000000000003 4340000000000002
 L2D - 7ffffffffffffdff 43dfffffffffffff
 L2D - 7ffffffffffffe00 43e0000000000000
 
-# u64 to f32: 0, the maximum (to 2^64), 2^63,
-# 0x8000008000000001 (just above a tie: 5f000001, where a 53-bit
-# intermediate gives 5f000000), the tie below it (down to even) and a tie
-# from an odd last bit (up).
+# u64 to f32: 0, the maximum (to 2^64), 2^63, 0x8000008000000001 (just above a
+# tie: 5f000001, where a 53-bit intermediate gives 5f000000), the tie below it
+# (down to even) and a tie from an odd last bit (up).
 UL2F - 0000000000000000 00000000
 UL2F - ffffffffffffffff 5f800000
 UL2F - 8000000000000000 5f000000
@@ -327,10 +325,10 @@ UL2D - 8000000000000401 43e0000000000001
 UL2D - fffffffffffff800 43efffffffffffff
 UL2D - fffffffffffffc00 43f0000000000000
 
-# Conversions to an integer: B the float at its format's width, the
-# result A's i32 or i64 in two's complement, or "overflow" where the step
-# faults with Overflow and writes nothing. The roundings M (floor), P
-# (ceiling), Z (truncation), N (to nearest, ties to even).
+# Conversions to an integer: B the float at its format's width, the result A's
+# i32 or i64 in two's complement, or "overflow" where the step faults with
+# Overflow and writes nothing. The roundings M (floor), P (ceiling), Z
+# (truncation), N (to nearest, ties to even).
 #
 # f32 to i32: 1.5 and -2.5 in each rounding (ties to even 2 and -2), 2.5,
 # 0.5 and -1.5 to nearest (2, 0, -2), -0.75 and the least subnormals of

@@ -1,10 +1,10 @@
-# D5 rule 8: "A signature hides types and not the number of arguments a
-# function is declared with: a function declared with `n` arguments is
-# called with `n` in one direct call by every client, its specification is
-# read as one contract for that call, whose parameter positions are the
-# leaves of its first `n` argument types and whose result positions are the
-# leaves of what remains, and a use with fewer arguments builds its closure
-# on the client's side."
+# Rule 8: "A signature hides types and not the number of arguments a function
+# is declared with: a function declared with `n` arguments is called with `n`
+# in one direct call by every client, its specification is read as one
+# contract for that call, whose parameter positions are the leaves of its
+# first `n` argument types and whose result positions are the leaves of what
+# remains, and a use with fewer arguments builds its closure on the client's
+# side."
 #
 #   structure A :> sig val later : local bytes -> unit -> int end = struct
 #     fun later b () = Bytes.length b

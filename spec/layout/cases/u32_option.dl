@@ -1,5 +1,5 @@
 # u32 option
-# Design section 6, table row "u32 option".
+# Table row "u32 option".
 
 datatype(id: :u32_option) {
   exempt().

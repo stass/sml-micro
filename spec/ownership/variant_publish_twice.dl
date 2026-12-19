@@ -4,9 +4,8 @@
 # released, so the late completion is published as a second result.
 # Expected: double_delivery.
 #
-# Replaces the rule "matched" of ownership.dl
-# (13 "Requests and transfers": "It publishes a result only if three things
-# hold together"; 13 "Races": "the first one publishes the single result").
+# Replaces the rule "matched" of ownership.dl ("It publishes a result only if
+# three things hold together"; "the first one publishes the single result").
 
 replaced(rule: :match).
 

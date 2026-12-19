@@ -140,8 +140,8 @@ class TestIsa < Minitest::Test
                  model.rows(:word_field).to_h { [_1.name, [_1.shift, _1.width]] })
   end
 
-  # The roles of an operand field, the units
-  # each trailing kind adds, and the roles and range of two rows.
+  # The roles of an operand field, the units each trailing kind adds, and the
+  # roles and range of two rows.
   def test_operands
     m = model
     assert_equal({ none: [0, 0, 0, 0], read: [1, 0, 0, 0], write: [0, 1, 0, 0], update: [1, 1, 0, 0],
@@ -199,8 +199,7 @@ class TestIsa < Minitest::Test
 
   # Broken variants: a row that leaves out a fact the runtime derives
   # plainness, the end of a run or an advance from does not build, so no later
-  # row can be summed into an advance
-  # for want of one.
+  # row can be summed into an advance for want of one.
   def test_a_row_must_state_every_fact_of_its_step
     %w[trailing: a: b: low: high: flow: faults: cost: pricing: intake: collection_point: resumes:].each do |column|
       row = 'opcode(number: 0x00, mnemonic: "NOP",   trailing: :none, a: :none, b: :none, low: 0, ' \
@@ -473,10 +472,9 @@ class TestIsa < Minitest::Test
                    [[0, 1, 11, :unused_field_nonzero]], [0, 11, :unused_field_nonzero])
   end
 
-  # SHR r1,32 in place of SHR r1,31 is above
-  # the top of its range. With A also past the frame the instruction breaks
-  # two rules, and the immediate's ranks first, so a count is judged before
-  # a span is derived.
+  # SHR r1,32 in place of SHR r1,31 is above the top of its range. With A also
+  # past the frame the instruction breaks two rules, and the immediate's ranks
+  # first, so a count is judged before a span is derived.
   def test_immediate_out_of_range
     assert_refused(sample(:immediates_shr_32), :immediates,
                    [[0, 1, 4, :immediate_out_of_range]], [0, 4, :immediate_out_of_range])
@@ -517,9 +515,9 @@ class TestIsa < Minitest::Test
     assert_equal [[:returned, 47, 0, 17]], calls(m, :ret_thirteen, "whole")
   end
 
-  # The counts and spans of RET: a count
-  # above its top is refused before a span is derived from it, under WIDE
-  # too; a span past the frame; an A that names no slot.
+  # The counts and spans of RET: a count above its top is refused before a
+  # span is derived from it, under WIDE too; a span past the frame; an A that
+  # names no slot.
   def test_ret_refusals
     assert_refused(sample(:ret_count_14), :ret, [[2, 1, 10, :immediate_out_of_range]],
                    [2, 10, :immediate_out_of_range])
@@ -781,8 +779,7 @@ class TestIsa < Minitest::Test
                    [0, 1, :truncated_instruction])
   end
 
-  # ---- static allocation and the reservation balance
-  # ---------------------------------------------
+  # ---- static allocation and the reservation balance ---------------------
 
   def balances(m, prog) = m.rows(:balance, prog: prog).map { [_1.pc, _1.words] }.sort
 
@@ -834,8 +831,8 @@ class TestIsa < Minitest::Test
 
   # The heap allocation of computed length: admitted with its inputs' span
   # ending in the frame's last slot, with and without the prefix, and with an
-  # element of no slot; it ends a reservation and takes none. Refused: naming a
-  # bitmap shape, and a span one slot past the frame, with and without the
+  # element of no slot; it ends a reservation and takes none. Refused: naming
+  # a bitmap shape, and a span one slot past the frame, with and without the
   # prefix. Seeded failures of the row's rules: ALLOCN also accepting a cell
   # (both forms), or a vector (no inputs of that kind).
   def test_computed_allocation
@@ -860,13 +857,13 @@ class TestIsa < Minitest::Test
                  kinds(db(rules: patched(both => "#{both} accepts(mnemonic: \"ALLOCN\", kind: :vector).")))
   end
 
-  # The region allocation of computed length: ALLOCN's inputs, admitted with the
-  # span ending in the frame's last slot, with and without the prefix, and with
-  # an element of no slot. It is no collection point and passes the reservation
-  # on, so the ALLOC after it takes from the RESERVE before it. Refused: naming
-  # a bitmap shape, and a span one slot past the frame, with and without the
-  # prefix. Seeded failure: the passing clause excluding every creation, as it
-  # did before this row, leaves the row no balance_effect.
+  # The region allocation of computed length: ALLOCN's inputs, admitted with
+  # the span ending in the frame's last slot, with and without the prefix, and
+  # with an element of no slot. It is no collection point and passes the
+  # reservation on, so the ALLOC after it takes from the RESERVE before it.
+  # Refused: naming a bitmap shape, and a span one slot past the frame, with
+  # and without the prefix. Seeded failure: the passing clause excluding every
+  # creation, as it did before this row, leaves the row no balance_effect.
   def test_region_allocation
     m = model("allocation")
     assert_equal [], refusals(m, :region_allocation)
@@ -886,13 +883,12 @@ class TestIsa < Minitest::Test
                  kinds(db(rules: patched(clause => "collection_point: 0), not opcode(mnemonic: m, b: :payload),")))
   end
 
-  # Element loads and stores: admitted with the
-  # value ending in the frame's last slot and overlapping the reference and
-  # index, through a vector, a packed element and one of no slot, with and
-  # without the prefix; they take no reservation. Refused: the bit string
-  # shape and a cell named, a store naming the vector, the value or the
-  # index one slot past the frame (with and without the prefix), and a
-  # nonzero A for an element of no slot.
+  # Element loads and stores: admitted with the value ending in the frame's
+  # last slot and overlapping the reference and index, through a vector, a
+  # packed element and one of no slot, with and without the prefix; they take
+  # no reservation. Refused: the bit string shape and a cell named, a store
+  # naming the vector, the value or the index one slot past the frame (with
+  # and without the prefix), and a nonzero A for an element of no slot.
   def test_elements
     m = model("elements")
     assert_equal [], refusals(m, :elements)
@@ -911,12 +907,11 @@ class TestIsa < Minitest::Test
     end
   end
 
-  # The element price and the element bound:
-  # LDE and STE are priced by the element kind. Seeded failures: a cost of 5,
-  # so the widest element costs MAXSTEP plus one; LDE priced by the table;
-  # LEN priced by the element; LDE's index in a plain read; STE accepting
-  # the cell; LDE naming no shape; LEN's B an element value; a packed shape
-  # that is not an array of one slot.
+  # The element price and the element bound: LDE and STE are priced by the
+  # element kind. Seeded failures: a cost of 5, so the widest element costs
+  # MAXSTEP plus one; LDE priced by the table; LEN priced by the element;
+  # LDE's index in a plain read; STE accepting the cell; LDE naming no shape;
+  # LEN's B an element value; a packed shape that is not an array of one slot.
   def test_element_rules
     assert_equal %w[LDE STE], model.rows(:opcode, pricing: :element).map(&:mnemonic).sort
     lde = 'mnemonic: "LDE", trailing: :shape, a: :element_out, b: :indexed, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :element,'
@@ -1007,10 +1002,10 @@ class TestIsa < Minitest::Test
     assert_equal [], refusals(seeded.check!, :closure_calls)
   end
 
-  # The creation price: the three allocations are priced by it.
-  # Seeded failures: a chunk one word larger, so a full step costs MAXSTEP
-  # plus one; ALLOC priced by the table alone; TAG priced as a creation;
-  # ALLOC not resuming.
+  # The creation price: the three allocations are priced by it. Seeded
+  # failures: a chunk one word larger, so a full step costs MAXSTEP plus one;
+  # ALLOC priced by the table alone; TAG priced as a creation; ALLOC not
+  # resuming.
   def test_creation_price_rules
     assert_equal %w[ALLOC ALLOCN ALLOCRN], model.rows(:opcode, pricing: :creation).map(&:mnemonic).sort
     chunk = "constant(name: :creation_chunk, value: 12)."
@@ -1085,7 +1080,7 @@ class TestIsa < Minitest::Test
     assert_equal [%i[missing outcome]], kinds(db("faults", rules:))
   end
 
-  # ---- The class rules ----------------------------
+  # ---- the class rules ----------------------------
 
   def class_refusals(m) = m.rows(:class_refusal).to_h { [_1.proc, _1.rule] }
   def class_breaches(m, proc) = m.rows(:class_breach, proc: proc).map(&:rule).sort
@@ -1146,7 +1141,7 @@ class TestIsa < Minitest::Test
     assert_equal [%i[dangling stack_word], %i[dangling start_word]], kinds(db("classes", rules:))
   end
 
-  # ---- Vectors ----------------------------------------
+  # ---- vectors ----------------------------------------
   # Each expected result is written here from the language's definitions, as
   # an integer of either sign; a slot holds its u32 word.
 
@@ -1243,10 +1238,10 @@ class TestIsa < Minitest::Test
     end
   end
 
-  # The top of every immediate's range is
-  # admitted (the cases above), and one step above it, or SEXT and ZEXT from
-  # 0 bits, is refused by immediate_out_of_range alone. A PC counts from the
-  # start of the code section, and function 0 of widths is 45 units.
+  # The top of every immediate's range is admitted (the cases above), and one
+  # step above it, or SEXT and ZEXT from 0 bits, is refused by
+  # immediate_out_of_range alone. A PC counts from the start of the code
+  # section, and function 0 of widths is 45 units.
   def test_immediates_of_the_integers
     { shifts_shl_32: [:shifts, 0, 7], shifts_sar_32: [:shifts, 0, 13], widths_sext_32: [:widths, 0, 10],
       widths_zext_32: [:widths, 0, 33], widths_fits_32: [:widths, 1, 45 + 17], widths_fitu_32: [:widths, 1, 45 + 29],
@@ -1268,10 +1263,9 @@ class TestIsa < Minitest::Test
 
   # ---- 0, 1, -1, the minimum and the maximum ---------
 
-  # The float vectors (float_vectors.txt), run by
-  # spec/isa's rules from the case that float_vectors.rb lays out, end with
-  # each expected pattern; a process whose last vector faults ends in
-  # Overflow, every other one halts.
+  # The float vectors (float_vectors.txt), run by spec/isa's rules from the
+  # case that float_vectors.rb lays out, end with each expected pattern; a
+  # process whose last vector faults ends in Overflow, every other one halts.
   def test_float_vectors
     m = model("float_vectors")
     FloatVectors.functions(model).each_with_index do |f, i|
@@ -1359,11 +1353,11 @@ class TestIsa < Minitest::Test
     assert_equal [%i[violation float_nan_not_canonical]], kinds(db.with(text: payload))
   end
 
-  # Real operands at 252 and 254 in a frame of
-  # 256 slots are admitted and run; a pair moved to 255, as A of a sum, a
-  # comparison, a square root, a conversion to a real or one to an i64, or
-  # as B of a sum, of a conversion from an i64 or of one from a real to an
-  # i32, is refused by slot_out_of_frame alone.
+  # Real operands at 252 and 254 in a frame of 256 slots are admitted and run;
+  # a pair moved to 255, as A of a sum, a comparison, a square root, a
+  # conversion to a real or one to an i64, or as B of a sum, of a conversion
+  # from an i64 or of one from a real to an i32, is refused by
+  # slot_out_of_frame alone.
   def test_float_frame
     m = model("float_frame")
     assert_equal 0, m.fetch(:halt_value, proc: :float_frame).value
@@ -1476,13 +1470,12 @@ class TestIsa < Minitest::Test
                  last_slots(model("pairs"), :pair_overlap)
   end
 
-  # Pairs that start at 254 in a frame of
-  # 256 slots are admitted and run (0xFFFFFFFF + 1, 1 <u 2^32, the fit of
-  # 2^32 to 33 bits, 2^32 shifted by 1); a pair that starts at 255, a
-  # comparison whose A is the last slot, B's pair or a fit's pair past the
-  # frame, and a pair in the last slot of a smaller frame, are each refused
-  # by slot_out_of_frame alone. A 64-bit immediate of 64 is refused by
-  # immediate_out_of_range.
+  # Pairs that start at 254 in a frame of 256 slots are admitted and run
+  # (0xFFFFFFFF + 1, 1 <u 2^32, the fit of 2^32 to 33 bits, 2^32 shifted by
+  # 1); a pair that starts at 255, a comparison whose A is the last slot, B's
+  # pair or a fit's pair past the frame, and a pair in the last slot of a
+  # smaller frame, are each refused by slot_out_of_frame alone. A 64-bit
+  # immediate of 64 is refused by immediate_out_of_range.
   def test_pair_frame
     m = model("pair_frame")
     assert_equal [1, 0, 0, 2], last_slots(m, :pair_frame)[252, 4]
@@ -1649,8 +1642,8 @@ class TestIsa < Minitest::Test
     assert_equal 6, m.fetch(:halt_value, proc: :golden).value
   end
 
-  # Quanta of four stop with the next PC at 7, 8 and 10, each out
-  # of fuel with one needed, and a last quantum of one completes it.
+  # Quanta of four stop with the next PC at 7, 8 and 10, each out of fuel with
+  # one needed, and a last quantum of one completes it.
   def test_golden_quanta_of_four
     m = model("golden")
     assert_equal [[:out_of_fuel, 0, 1, 4], [:out_of_fuel, 0, 1, 8], [:out_of_fuel, 0, 1, 12], [:halted, 0, 0, 13]],
@@ -1887,8 +1880,8 @@ class TestIsa < Minitest::Test
     assert_equal [[:left, -1]], misfits.map { [_1.column, _1.row.left] }.uniq
   end
 
-  # An immediate in A, and a B that writes,
-  # are refused by the table's constraints.
+  # An immediate in A, and a B that writes, are refused by the table's
+  # constraints.
   def test_immediate_in_a_and_b_written
     rules = patched('mnemonic: "SHR",   trailing: :none, a: :update, b: :immediate' =>
                     'mnemonic: "SHR",   trailing: :none, a: :immediate, b: :immediate')

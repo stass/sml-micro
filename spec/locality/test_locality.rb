@@ -47,7 +47,7 @@ class TestLocality < Minitest::Test
     # --- rejected: the matrix programs --------------------------
     # `tmp` is `Bytes.copyIn (r, input)` with `input` marked `local`: by rule
     # 8 it borrows from the region and from the view, so each sink reports
-    # both strict origins (D5: "a diagnostic may name both").
+    # both strict origins ("a diagnostic may name both").
     "reject_heap_object_holds_region_value" => [
       v(:local_in_heap_object, w: :boxed, p: :tmp, o: :r),
       v(:local_in_heap_object, w: :boxed, p: :tmp, o: :input)
@@ -345,11 +345,11 @@ class TestLocality < Minitest::Test
     db.replace(old, old.with(value: :younger))
   end
 
-  # The identity of a known closure (D5 "What the rules are checked on"):
-  # only the closure row and a lifted parameter or slot that stands for it
-  # hold it, and every edge into one of those must hand on a value that does.
-  # `other` is a closure of other code at the same type over the same capture,
-  # so only identity tells the two apart.
+  # The identity of a known closure ("What the rules are checked on"): only
+  # the closure row and a lifted parameter or slot that stands for it hold it,
+  # and every edge into one of those must hand on a value that does. `other`
+  # is a closure of other code at the same type over the same capture, so only
+  # identity tells the two apart.
   OTHER_PICK = <<~FACTS
     fn(id: :other_code) { value(id: :other_e) { env(index: 1). return(index: 1). } }
     value(id: :other, fn: :f).
@@ -534,9 +534,9 @@ class TestLocality < Minitest::Test
   end
 
   # The placed closure over `skip` made to capture itself, the form that
-  # lifting leaves no program (D5 rule 2). The slot now holds a function
-  # value where the code reads a byte string, and the escape stays: `w`
-  # belongs to `r`.
+  # lifting leaves no program (rule 2). The slot now holds a function value
+  # where the code reads a byte string, and the escape stays: `w` belongs to
+  # `r`.
   integrity("closure_captures_itself", "reject_region_closure_over_recursive_function_escapes",
             [v(:value_defined_by_itself, v: :w),
              v(:function_type_differs, a: :w, b: :tmp_e, t: :w_t),
@@ -667,9 +667,9 @@ class TestLocality < Minitest::Test
     FACTS
   end
 
-  # D5: integrity is not agreement with the source. Each edit gives the
-  # facts of another program, which the rules judge on their own terms and
-  # no integrity constraint refuses.
+  # Integrity is not agreement with the source. Each edit gives the facts
+  # of another program, which the rules judge on their own terms and no
+  # integrity constraint refuses.
   INTEGRITY_LABELS = %i[
     value_undefined value_defined_twice value_defined_by_itself operand_of_another_function
     blocks_nest_in_a_cycle operand_outside_its_block call_target call_args call_env_operand
@@ -698,7 +698,7 @@ class TestLocality < Minitest::Test
   end
 
   def test_integrity_labels_are_the_constraints_of_the_integrity_section
-    section = File.read(RULES)[/^# Integrity of the facts\..*?^# D5 "Placing an allocation"/m]
+    section = File.read(RULES)[/^# Integrity of the facts\..*?^# "Placing an allocation"/m]
     labels = section.scan(/^forbid ([a-z_]+)/).flatten.map(&:to_sym).uniq
     assert_equal labels.sort, (INTEGRITY_LABELS - %i[dangling duplicate]).sort
   end

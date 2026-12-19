@@ -1,6 +1,6 @@
-# D5 rule 3: a function retains a parameter when it stores it in the heap
-# "or pass[es] it to something that retains it". `relay` retains `y` only
-# through `stash`. Rejected: a region object is passed to `relay`.
+# Rule 3: a function retains a parameter when it stores it in the heap "or
+# pass[es] it to something that retains it". `relay` retains `y` only through
+# `stash`. Rejected: a region object is passed to `relay`.
 #
 #   fun stash (last : bytes ref, x : bytes) = last := x
 #   fun relay (last : bytes ref, y : bytes) = stash (last, y)

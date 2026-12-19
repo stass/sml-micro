@@ -1,6 +1,6 @@
-# D5 rule 8: "A Basis function written in SMLMicro is checked through its
-# body like any other, so `List.map` retains its list when the function
-# given may retain its argument."
+# Rule 8: "A Basis function written in SMLMicro is checked through its body
+# like any other, so `List.map` retains its list when the function given may
+# retain its argument."
 #
 #   fun map f xs = case xs of [] => [] | x :: rest => f x :: map f rest
 #

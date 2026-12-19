@@ -1,5 +1,4 @@
-# The freeze (design 6 "Vectors", 9 "Element loads and stores and the
-# freeze"): A the reference to the array, the trailing unit the vector shape
+# The freeze: A the reference to the array, the trailing unit the vector shape
 # that names it, B unused. Function 0 freezes the array in its last slot;
 # function 1, under the prefix, freezes the one in slot 17, its last. A
 # closure shape completes the table for the refusals. None takes a

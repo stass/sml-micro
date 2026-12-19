@@ -5,9 +5,8 @@
 # holds more blocks than its quota.
 # Expected: over_quota.
 #
-# Replaces the rule of `charged` in ownership.dl (13 "Requests and
-# transfers": "The block counts against the app's quota from submission until
-# then").
+# Replaces the rule of `charged` in ownership.dl ("The block counts against
+# the app's quota from submission until then").
 
 replaced(rule: :charge).
 

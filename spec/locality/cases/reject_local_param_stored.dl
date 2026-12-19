@@ -1,7 +1,7 @@
-# D5 rule 6 with the origin "a local parameter of the function": a
-# parameter marked `local` is local in the body, so the store is a violation
-# there. Without the mark the same body is accepted and its summary says
-# that it retains the parameter (reject_region_value_to_inferred_retainer).
+# Rule 6 with the origin "a local parameter of the function": a parameter
+# marked `local` is local in the body, so the store is a violation there.
+# Without the mark the same body is accepted and its summary says that it
+# retains the parameter (reject_region_value_to_inferred_retainer).
 #
 #   fun note (last : bytes ref, x : local bytes) = last := x
 

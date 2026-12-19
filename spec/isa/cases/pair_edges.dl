@@ -1,8 +1,8 @@
-# Design 9 "Integers", the integer vectors on 64-bit values: each second
-# form on 0, 1, -1, the minimum and the maximum of 64 bits
-# (spec/isa/integer_vectors.rb). The five values are pairs in slots 0 to 9;
-# each result follows from slot 10, a copy of A's pair and the operation
-# with B (a shift by a slot reads the low word of the pair B names).
+# The integer vectors on 64-bit values: each second form on 0, 1, -1, the
+# minimum and the maximum of 64 bits (spec/isa/integer_vectors.rb). The five
+# values are pairs in slots 0 to 9; each result follows from slot 10, a copy
+# of A's pair and the operation with B (a shift by a slot reads the low word
+# of the pair B names).
 program(id: :pair_edges, role: :test) {
   function(id: 0, last_slot: 39) {
     code(at: 0,  value: 0x0120).  # LI r2,0x1

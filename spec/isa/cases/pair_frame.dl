@@ -1,6 +1,6 @@
-# Design 9 "Operands and prices": pairs that start at 254 in a frame of 256
-# slots, for an addition, a comparison, a fit and a shift by a slot.
-# samples.rb moves an operand to 255, where its pair leaves the frame.
+# Pairs that start at 254 in a frame of 256 slots, for an addition, a
+# comparison, a fit and a shift by a slot. samples.rb moves an operand to 255,
+# where its pair leaves the frame.
 program(id: :pair_frame, role: :test) {
   function(id: 0, last_slot: 255) {
     code(at: 0,  value: 0xFFF0).  # LI r252,0x1

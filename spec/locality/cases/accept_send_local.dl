@@ -1,5 +1,5 @@
-# D5 rule 7 and the matrix: "A local value is sent in a message. Allowed.
-# The message is a copy."
+# Rule 7 and the matrix: "A local value is sent in a message. Allowed. The
+# message is a copy."
 #
 #   fun report (peer : bytes mailbox, input : local bytes) =
 #     region r limit 128 in

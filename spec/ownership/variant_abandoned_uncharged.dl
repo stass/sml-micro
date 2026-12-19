@@ -6,9 +6,9 @@
 # with a quota of one.
 # Expected: over_quota.
 #
-# Replaces the rule of `xcharged` in ownership.dl (13 "Requests and
-# transfers": a block counts "until it is back in the pool ... and through
-# the abandoned state if the request goes away").
+# Replaces the rule of `xcharged` in ownership.dl (a block counts "until it is
+# back in the pool ... and through the abandoned state if the request goes
+# away").
 
 replaced(rule: :outstanding).
 

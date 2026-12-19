@@ -1,7 +1,7 @@
-# D5 rule 4: "`fn x => x` fits `bytes -> bytes`." The `fn` expression takes
-# its marks from the type expected of it, so `x` is unmarked. Its result
-# borrows from `x`, the type leaves that parameter unmarked, and the result
-# of the call through the type is global: `keep` may store it.
+# Rule 4: "`fn x => x` fits `bytes -> bytes`." The `fn` expression takes its
+# marks from the type expected of it, so `x` is unmarked. Its result borrows
+# from `x`, the type leaves that parameter unmarked, and the result of the
+# call through the type is global: `keep` may store it.
 #
 #   fun through (f : bytes -> bytes, x : bytes) = f x
 #

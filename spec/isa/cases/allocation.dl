@@ -23,9 +23,9 @@ program(id: :allocation, role: :test) {
   }
 }
 
-# The loop of design 6 "The balance": RESERVE 8 before a loop that
-# allocates 4 words on each pass. The back edge reaches the allocation, so
-# its balance is zero: admitted, and refused by the verifier at PC 2.
+# The loop of the balance rule: RESERVE 8 before a loop that allocates 4 words
+# on each pass. The back edge reaches the allocation, so its balance is zero:
+# admitted, and refused by the verifier at PC 2.
 program(id: :reservation_loop, role: :test) {
   shape(id: 4, kind: :constructor, words: 3).
   function(id: 0, last_slot: 3) {
@@ -57,14 +57,14 @@ program(id: :reservation_branch, role: :test) {
   }
 }
 
-# The heap allocation of computed length (design 9 "Shape operands"):
-# ALLOCN's inputs are the length in slot B and one element from B + 1, a
-# span of one more than the element's slots. Function 0 names an array of
-# a three-slot element whose span, slots 0 to 3, ends in its last slot,
-# an array of an element of no slot, whose span is its length slot
-# alone, and a packed array, whose element is one slot, a span of slots 2
-# and 3; function 1, under the prefix, a span of slots 17 to 20, its last.
-# ALLOCN takes no reservation, so the verifier finds nothing to refuse.
+# The heap allocation of computed length: ALLOCN's inputs are the length in
+# slot B and one element from B + 1, a span of one more than the element's
+# slots. Function 0 names an array of a three-slot element whose span, slots 0
+# to 3, ends in its last slot, an array of an element of no slot, whose span
+# is its length slot alone, and a packed array, whose element is one slot, a
+# span of slots 2 and 3; function 1, under the prefix, a span of slots 17 to
+# 20, its last. ALLOCN takes no reservation, so the verifier finds nothing to
+# refuse.
 program(id: :computed_allocation, role: :test) {
   shape(id: 4, kind: :array, words: 3).
   shape(id: 5, kind: :cell, words: 1).
@@ -88,13 +88,12 @@ program(id: :computed_allocation, role: :test) {
   }
 }
 
-# The region allocation of computed length (design 9 "Shape operands", 6
-# "Reservations"): ALLOCRN's inputs are ALLOCN's. Function 0 names an
-# array of a three-slot element whose span, slots 0 to 3, ends in its last
-# slot, and an array of an element of no slot; function 1, under the
-# prefix, a span of slots 17 to 20, its last. ALLOCRN passes the
-# reservation on: the ALLOC after it takes the two words of its cell from
-# the RESERVE before it, so the verifier finds nothing to refuse.
+# The region allocation of computed length: ALLOCRN's inputs are ALLOCN's.
+# Function 0 names an array of a three-slot element whose span, slots 0 to 3,
+# ends in its last slot, and an array of an element of no slot; function 1,
+# under the prefix, a span of slots 17 to 20, its last. ALLOCRN passes the
+# reservation on: the ALLOC after it takes the two words of its cell from the
+# RESERVE before it, so the verifier finds nothing to refuse.
 program(id: :region_allocation, role: :test) {
   shape(id: 4, kind: :array, words: 3).
   shape(id: 5, kind: :cell, words: 1).

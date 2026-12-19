@@ -1,9 +1,8 @@
 ------------------------------ MODULE SchedPair ------------------------------
 (***************************************************************************)
-(* The pair module: the two statements of design section 11 that compare  *)
-(* two executions and so are not invariants of one ("Determinism",         *)
-(* property 2, common prefix; the invariant "Decisions do not depend on    *)
-(* the division of fuel, hand-out boundaries or mode").                    *)
+(* The pair module: the two statements that compare two executions and     *)
+(* so are not invariants of one (common prefix; decisions do not depend    *)
+(* on the division of fuel, hand-out boundaries or mode).                  *)
 (*                                                                         *)
 (*   SameSequence     The units and decisions of one copy are a prefix of  *)
 (*                    those of the other.                                  *)

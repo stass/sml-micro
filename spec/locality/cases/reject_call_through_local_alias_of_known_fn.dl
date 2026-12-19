@@ -1,5 +1,5 @@
-# D5 rule 4: "an alias bound inside a function is an ordinary function
-# value, called through its type".
+# Rule 4: "an alias bound inside a function is an ordinary function value,
+# called through its type".
 #
 #   val id : bytes -> bytes = fn x => x
 #

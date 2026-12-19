@@ -2,10 +2,8 @@
 # restart rule and the halt traversal, explored exhaustively over small
 # bounds.
 #
-# Design: docs/design/ section 12, "Failure and supervision", "The restart
-# rule" and "A stop overrides a restart"; section 11, "Service work" and "A
-# halt is one bounded change". README.md in this directory gives the state
-# encoding, the abstractions and the findings.
+# README.md in this directory gives the state encoding, the abstractions and
+# the findings.
 #
 # The file has four parts: bounds and configuration, tables, the mechanism
 # (the steps the design states) and the constraints. The ghost columns (hn,
@@ -16,17 +14,16 @@
 # Configuration and bounds. Facts, stated in cases/base.dl.
 # ---------------------------------------------------------------------------
 
-# What a slot's class asks for after an end of each kind (section 12,
-# "Failure and supervision": `on_fault` restarts the process, restarts the
-# app, or stops; `on_exit` stops or restarts). Only a started class has a
-# row: a spawned class asks for no restart of either kind, which
-# spec/budget's `spawned_class_restarts` refuses in a manifest, so the
-# column's domain leaves the spawned slot out and its decision is `stop`.
+# What a slot's class asks for after an end of each kind (`on_fault` restarts
+# the process, restarts the app, or stops; `on_exit` stops or restarts). Only
+# a started class has a row: a spawned class asks for no restart of either
+# kind, which spec/budget's `spawned_class_restarts` refuses in a manifest, so
+# the column's domain leaves the spawned slot out and its decision is `stop`.
 # A missing row is `stop`, the manifest default (spec/budget).
 relation on(slot: started_slot, how: ending_how, does: policy)
   lone per (slot, how).
 
-# `restart_limit` of a started slot's class (section 12, "The restart rule").
+# `restart_limit` of a started slot's class.
 relation restart_limit(slot: started_slot, n: 1..3) lone per slot.
 
 # The most halts on one path. A bound of the exploration, not of the design:
@@ -75,7 +72,6 @@ slot(name: :p,  pos: 3, started: 0).
 relation started_slot(name: slot).
 started_slot(name: z) if slot(name: z, started: 1).
 
-# Section 12, "Failure and supervision".
 relation slot_state(name: symbol).
 slot_state(name: :empty).
 slot_state(name: :live).
@@ -130,43 +126,38 @@ kind(name: :cleanup,  own: 1).
 kind(name: :spawn,    own: 1).
 
 # The end kinds of a process's own last step: `end` by a return or a fault;
-# `expire` ends a holder with `LoanExpired`, a fault (section 11, "Service
-# work").
+# `expire` ends a holder with `LoanExpired`, a fault.
 relation running_end(kind: kind, how: ending_how).
 running_end(kind: :end,    how: :return).
 running_end(kind: :end,    how: :fault).
 running_end(kind: :expire, how: :fault).
 
 # A slot the scheduler may dispatch: a live process, or an ended one whose
-# cleanup is pending, whatever its app's state (section 12, "Failure and
-# supervision"; section 11, "an ended slot stays ready").
+# cleanup is pending, whatever its app's state.
 relation ready_state(name: slot_state).
 ready_state(name: :live).
 ready_state(name: :ending).
 
-# A slot waiting to restart, which a halt tranche empties (section 11, "A
-# halt is one bounded change").
+# A slot waiting to restart, which a halt tranche empties.
 relation waiting(name: slot_state).
 waiting(name: :backoff).
 
 # What the start condition admits for the spawned slot: empty, or retired,
-# since a retired slot is an empty slot that nothing makes live (section 12,
-# "Failure and supervision": "every slot of the app is empty, ... a spawned
-# slot's and a retired slot's included").
+# since a retired slot is an empty slot that nothing makes live (every slot of
+# the app is empty, a spawned slot's and a retired slot's included).
 relation start_finds(name: slot_state).
 start_finds(name: :empty).
 start_finds(name: :retired) if not replaced(rule: :retired_is_empty).
 
-# What the one start change does to a started slot (section 12: it "makes
-# every started slot live and ready together"), and whether the slot then
-# holds a registration: a live process does (below, "a process's own
-# steps").
+# What the one start change does to a started slot (it makes every started
+# slot live and ready together), and whether the slot then holds a
+# registration: a live process does (below, "a process's own steps").
 relation start_map(k: slot_state, becomes: slot_state, r: 0..1).
 start_map(k: :empty, becomes: :live, r: 1) if not replaced(rule: :one_start).
 
-# The app states from which the start change is made, and whether the wait
-# of the restart rule must have passed: the first start, and an app restart
-# once its wait has passed (section 12, "Failure and supervision").
+# The app states from which the start change is made, and whether the wait of
+# the restart rule must have passed: the first start, and an app restart once
+# its wait has passed.
 relation may_start(app: app_state, w: 0..1).
 may_start(app: :admitted, w: 0).
 may_start(app: :restarting, w: 1).
@@ -188,30 +179,28 @@ asks(slot: z, how: hw, does: d) if on(slot: z, how: hw, does: d).
 asks(slot: z, how: hw, does: :stop) if
   slot(name: z), ending_how(name: hw), not on(slot: z, how: hw).
 
-# The restart rule (section 12): a slot with h restarts already in its window
-# has one left while h is below its limit. Every life is shorter than the
-# window (README, "What is abstracted"), so h is every restart charged.
+# The restart rule: a slot with h restarts already in its window has one left
+# while h is below its limit. Every life is shorter than the window (README,
+# "What is abstracted"), so h is every restart charged.
 relation allowed(slot: started_slot, h: 0..3).
 allowed(slot: z, h: j) if restart_limit(slot: z, n: m), count_num(i: j), j < m.
 
 relation spent(slot: started_slot, h: 0..3).
 spent(slot: z, h: j) if restart_limit(slot: z, n: m), count_num(i: j), j >= m.
 
-# Section 12, "Failure and supervision": "A restart that would need a retired
-# started slot is not made. A process restart needs its own slot and an app
-# restart every started slot". A process restart's own slot is retired only
-# by the detachment that asks for it; the app's record of a retirement
-# (`lost`) says whether every started slot is there, the detaching slot's own
-# retirement included.
+# A restart that would need a retired started slot is not made: a process
+# restart needs its own slot and an app restart every started slot. A process
+# restart's own slot is retired only by the detachment that asks for it; the
+# app's record of a retirement (`lost`) says whether every started slot is
+# there, the detaching slot's own retirement included.
 relation needs_retired(does: restart_policy, retires: 0..1, lost: 0..1).
 needs_retired(does: :restart, retires: 1, lost: l) if
   bit(i: l), not replaced(rule: :retired_escalates).
 needs_retired(does: :restart_app, retires: t, lost: l) if
   bit(i: t), bit(i: l), t + l > 0, not replaced(rule: :retired_escalates).
 
-# Section 12, "The restart rule": "A restart past the allowance stops the app
-# and is reported as an escalation"; "Failure and supervision": a restart
-# that would need a retired started slot stops the app instead.
+# A restart past the allowance stops the app and is reported as an escalation;
+# a restart that would need a retired started slot stops the app instead.
 relation escalates(slot: started_slot, does: restart_policy, h: 0..3,
                    retires: 0..1, lost: 0..1).
 escalates(slot: z, does: d, h: j, retires: t, lost: l) if
@@ -220,11 +209,10 @@ escalates(slot: z, does: d, h: j, retires: t, lost: l) if
   restart_limit(slot: z), count_num(i: j), needs_retired(does: d, retires: t, lost: l).
 
 # The app state after a detachment while halted, a tranche's or an expiry's,
-# from the app's record of a retirement: a halted app waiting to restart
-# whose started slot is retired stops instead (section 12, "Failure and
-# supervision": the rule "is applied after every detachment, whatever ended
-# the process: when ... one already pending would need a retired started
-# slot, the app stops instead").
+# from the app's record of a retirement: a halted app waiting to restart whose
+# started slot is retired stops instead (the rule is applied after every
+# detachment, whatever ended the process: when a restart already pending would
+# need a retired started slot, the app stops instead).
 relation settle(app: app_state, lost: 0..1, becomes: app_state).
 settle(app: :restarting, lost: 0, becomes: :restarting).
 settle(app: :restarting, lost: 1, becomes: :stopped) if
@@ -233,14 +221,12 @@ settle(app: :restarting, lost: 1, becomes: :restarting) if
   replaced(rule: :retired_escalates).
 settle(app: :stopped, lost: l, becomes: :stopped) if bit(i: l).
 
-# What the end of a cleanup leaves (section 12, "Failure and supervision"): a
-# retired slot when the detachment exhausted it (section 13; "Security", the
-# reply serial), waiting to restart when its process restart is pending and
-# its app runs, and otherwise empty, prepared for the app's start change: a
-# halt cancels the pending process restart, which stays charged (section 12,
-# "A stop overrides a restart": "a slot whose restart was decided before the
-# halt is left empty by its cleanup, which finishes while the app is
-# halted").
+# What the end of a cleanup leaves: a retired slot when the detachment
+# exhausted it (its generation or its reply serial), waiting to restart when
+# its process restart is pending and its app runs, and otherwise empty,
+# prepared for the app's start change: a halt cancels the pending process
+# restart, which stays charged (a slot whose restart was decided before the
+# halt is left empty by its cleanup, which finishes while the app is halted).
 relation cleanup_ends(app: app_state, p: 0..1, x: 0..1, becomes: slot_state).
 cleanup_ends(app: a, p: pp, x: 1, becomes: :retired) if
   app_state(name: a), bit(i: pp), not replaced(rule: :retirement).
@@ -250,8 +236,8 @@ cleanup_ends(app: a, p: 1, x: 0, becomes: :empty) if
 cleanup_ends(app: a, p: 0, x: 0, becomes: :empty) if app_state(name: a).
 
 # What a halt tranche leaves in a slot it visits that holds no live process
-# (section 11, "A halt is one bounded change": it empties a slot waiting to
-# restart and leaves one in its cleanup as it is; section 12).
+# (it empties a slot waiting to restart and leaves one in its cleanup as it
+# is).
 relation tranche_leaves(k: slot_state, becomes: slot_state).
 tranche_leaves(k: k, becomes: :empty) if waiting(name: k).
 tranche_leaves(k: k, becomes: k) if
@@ -393,9 +379,9 @@ next(from: s, kind:, slot: z, how:, retires:, n: n2, app:, cur:, w:, lost:, hn:,
   go(n:, kind:, slot: z, how:, retires:, next: n2).
 
 # --- admission ----------------------------------------------------------------
-# Section 12, "Failure and supervision": admission leaves every slot
-# prepared, its ring empty and its heap reset. The initial state is the
-# target of a step from "", so that one rule names every state.
+# Admission leaves every slot prepared, its ring empty and its heap reset. The
+# initial state is the target of a step from "", so that one rule names every
+# state.
 next(from: "", kind: :admit, slot: :app, how: :none, retires: 0, n: 0,
      app: :admitted, cur: 0, w: 0, lost: 0, hn: 0, hs: 0,
      k1: :empty, r1: 0, p1: 0, x1: 0, h1: 0, q1: 0, v1: 0, g1: 0,
@@ -404,13 +390,12 @@ next(from: "", kind: :admit, slot: :app, how: :none, retires: 0, n: 0,
   halt_bound(n: b), b > 0.
 
 # --- the start change -----------------------------------------------------------
-# Section 12, "Failure and supervision": the app "starts in one change ...
-# [which] makes every started slot live and ready together"; "One condition
-# governs every start, the first and each restart alike: every slot of the
-# app is empty, each cleanup done, a spawned slot's included"; "An app
-# restart makes the change once that holds and the wait of the restart rule
-# has passed". It does no work per slot beyond the change, and starts no
-# traversal, so the visit marks of the last one are cleared.
+# The app starts in one change that makes every started slot live and ready
+# together. One condition governs every start, the first and each restart
+# alike: every slot of the app is empty, each cleanup done, a spawned slot's
+# included. An app restart makes the change once that holds and the wait of
+# the restart rule has passed. It does no work per slot beyond the change, and
+# starts no traversal, so the visit marks of the last one are cleared.
 #
 # The condition, apart from the script, so that a constraint can ask whether
 # a state may start.
@@ -435,8 +420,8 @@ next(from: s, kind: :start, slot: :app, how: :none, retires: 0, n: n2,
   go(n:, kind: :start, slot: :app, how: :none, retires: 0, next: n2).
 
 # --- the host stop ----------------------------------------------------------------
-# Section 11, "A halt is one bounded change": `smlm_stop` halts a running
-# app at the call, in one change of its state and nothing per process.
+# `smlm_stop` halts a running app at the call, in one change of its state and
+# nothing per process.
 next(from: s, kind: :stop, slot: :app, how: :none, retires: 0, n: n2,
      app: :stopped, cur: 1, w: 0, lost:, hn: hn + 1, hs: 1,
      k1:, r1:, p1:, x1:, h1:, q1:, v1:, g1:,
@@ -449,10 +434,9 @@ next(from: s, kind: :stop, slot: :app, how: :none, retires: 0, n: n2,
   w = 0, halt_bound(n: b), hn < b,
   go(n:, kind: :stop, slot: :app, how: :none, retires: 0, next: n2).
 
-# Section 12, "A stop overrides a restart": "A host stop in that time cancels
-# it for good ... the halt traversal under way continues where it is and is
-# never begun again". A stop of a stopped app changes nothing, so it is no
-# step.
+# A host stop while an app waits to restart cancels the restart for good; the
+# halt traversal under way continues where it is and is never begun again. A
+# stop of a stopped app changes nothing, so it is no step.
 next(from: s, kind: :stop, slot: :app, how: :none, retires: 0, n: n2,
      app: :stopped, cur:, w:, lost:, hn:, hs: 1,
      k1:, r1:, p1:, x1:, h1:, q1:, v1:, g1:,
@@ -465,10 +449,9 @@ next(from: s, kind: :stop, slot: :app, how: :none, retires: 0, n: n2,
   not replaced(rule: :stop_cancels),
   go(n:, kind: :stop, slot: :app, how: :none, retires: 0, next: n2).
 
-# --- the wait of an app restart ---------------------------------------------------
-# Section 12, "The restart rule": the wait before a restart. A timer, so
-# ordinary work, which waits while a traversal is under way (section 11,
-# "Mandatory work is never skipped, never overtaken").
+# --- the wait of an app restart ---------------------------------------------
+# The wait before a restart. A timer, so ordinary work, which waits
+# while a traversal is under way.
 next(from: s, kind: :app_wait, slot: :app, how: :none, retires: 0, n: n2,
      app: :restarting, cur: c, w: 1, lost:, hn:, hs:,
      k1:, r1:, p1:, x1:, h1:, q1:, v1:, g1:,
@@ -481,13 +464,13 @@ next(from: s, kind: :app_wait, slot: :app, how: :none, retires: 0, n: n2,
   idle_cur(c:),
   go(n:, kind: :app_wait, slot: :app, how: :none, retires: 0, next: n2).
 
-# --- a process's own steps ------------------------------------------------------
-# A process made live holds registrations from its first step on: the
-# model gives every live process one, the case in which its cleanup has
-# something to clear (section 12, "Events are messages").
+# --- a process's own steps ------------------------------------------------
+# A process made live holds registrations from its first step on: the model
+# gives every live process one, the case in which its cleanup has something to
+# clear.
 
-# Section 12, "Processes": `spawn`, by a live process of a running app, makes
-# an empty slot of a spawned class live.
+# `spawn`, by a live process of a running app, makes an empty slot of a
+# spawned class live.
 move(from: s, kind: :spawn, label: z, pos: i, how: :none, retires: 0,
      app: :running, cur: c, w:, lost:, hn:,
      k: :live, r: 1, p:, x:, h:, q:, v:, g:) if
@@ -497,9 +480,8 @@ move(from: s, kind: :spawn, label: z, pos: i, how: :none, retires: 0,
   view(id: s, pos: j, k: :live), slot(pos: j, started: 1).
 
 # The probe: a send, a firing, a host post or a service resolution that
-# reaches the slot. Section 12, "Failure and supervision": "Every path that
-# could reach or run an incarnation tests that its slot is live and its app
-# running". It changes nothing.
+# reaches the slot. Every path that could reach or run an incarnation tests
+# that its slot is live and its app running. It changes nothing.
 relation reaches(id: string, pos: 1..3).
 reaches(id: s, pos: i) if
   view(id: s, pos: i, k: :live), app_view(id: s, app: :running),
@@ -520,13 +502,12 @@ may_retire(id: s, retires: 0) if st(id: s).
 may_retire(id: s, retires: 1) if st(id: s, g1: 0, g2: 0, g3: 0).
 
 # --- the detachment and the policy decision -----------------------------------
-# Section 12, "Failure and supervision": a process ends by returning, by a
-# fault or by the expiry of a scope it holds, in one transition, the
-# detachment: the slot becomes ending and what follows is decided. `retires`
-# says whether the detachment exhausts the slot (its generation, or its
-# reply serial by the `Quota` fault): the counters are abstracted, so any
-# detachment may be that one. The app records a retirement of a started slot
-# (`lost`).
+# A process ends by returning, by a fault or by the expiry of a scope it
+# holds, in one transition, the detachment: the slot becomes ending and what
+# follows is decided. `retires` says whether the detachment exhausts the slot
+# (its generation, or its reply serial by the `Quota` fault): the counters are
+# abstracted, so any detachment may be that one. The app records a retirement
+# of a started slot (`lost`).
 #
 # The policy asks to stop.
 move(from: s, kind: kd, label: z, pos: i, how: hw, retires: t,
@@ -537,8 +518,8 @@ move(from: s, kind: kd, label: z, pos: i, how: hw, retires: t,
   running_end(kind: kd, how: hw), may_retire(id: s, retires: t),
   slot(name: z, pos: i, started: sd), asks(slot: z, how: hw, does: :stop).
 
-# A process restart within the allowance (section 12, "The restart rule":
-# "Every restart that the slot's own policy asks for counts").
+# A process restart within the allowance (every restart that the slot's own
+# policy asks for counts).
 move(from: s, kind: kd, label: z, pos: i, how: hw, retires: t,
      app: :running, cur: c, w:, lost: max(l, t * sd), hn:,
      k: :ending, r:, p: 1, x: t, h: h + 1, q: q + 1, v:, g: max(g, t)) if
@@ -548,10 +529,9 @@ move(from: s, kind: kd, label: z, pos: i, how: hw, retires: t,
   slot(name: z, pos: i, started: sd), asks(slot: z, how: hw, does: :restart),
   allowed(slot: z, h:), not needs_retired(does: :restart, retires: t, lost: l).
 
-# An app restart within the allowance: the halt, one change of the app's
-# state that begins the traversal (section 11, "A halt is one bounded
-# change"), and the restart "is charged once, to the started slot whose
-# `on_fault` asked for it, and to no other" (section 12, "The restart rule").
+# An app restart within the allowance: the halt, one change of the app's state
+# that begins the traversal, and the restart "is charged once, to the started
+# slot whose `on_fault` asked for it, and to no other".
 move(from: s, kind: kd, label: z, pos: i, how: hw, retires: t,
      app: :restarting, cur: 1, w: 0, lost: max(l, t * sd), hn: hn + 1,
      k: :ending, r:, p: 0, x: t, h: h + 1, q: q + 1, v:, g: max(g, t)) if
@@ -562,9 +542,8 @@ move(from: s, kind: kd, label: z, pos: i, how: hw, retires: t,
   allowed(slot: z, h:), not needs_retired(does: :restart_app, retires: t, lost: l),
   halt_bound(n: b), hn < b, w = 0, not replaced(rule: :app_restart).
 
-# An escalation: the app halts and stays stopped (section 12, "The restart
-# rule"; "A stop overrides a restart": "an escalation leaves nothing
-# pending").
+# An escalation: the app halts and stays stopped (an escalation leaves nothing
+# pending).
 move(from: s, kind: kd, label: z, pos: i, how: hw, retires: t,
      app: :stopped, cur: 1, w: 0, lost: max(l, t * sd), hn: hn + 1,
      k: :ending, r:, p: 0, x: t, h:, q:, v:, g: max(g, t)) if
@@ -577,8 +556,8 @@ move(from: s, kind: kd, label: z, pos: i, how: hw, retires: t,
 
 # The expiry of a scope held by a process of a halted app, which takes
 # precedence as every expiry does: a detachment while halted "asks for no
-# restart and is charged to no history" (section 12, "A stop overrides a
-# restart"). Mandatory work, so it may come during the traversal.
+# restart and is charged to no history". Mandatory work, so it may come during
+# the traversal.
 move(from: s, kind: :expire, label: z, pos: i, how: :fault, retires: t,
      app: a2, cur: c, w:, lost: l2, hn:,
      k: :ending, r:, p: 0, x: t, h:, q:, v:, g: max(g, t)) if
@@ -589,11 +568,11 @@ move(from: s, kind: :expire, label: z, pos: i, how: :fault, retires: t,
   not replaced(rule: :halted_expiry).
 
 # --- the halt traversal ---------------------------------------------------------
-# Section 11, "A halt is one bounded change": the processes of a halted app
-# "are then ended by mandatory tranches in slot order, each visiting one slot
-# at one price, ending a live process or emptying a slot waiting to restart";
-# "the next slot to visit is part of the halted app's state". A process the
-# tranche ends is detached while halted: no decision, no charge.
+# The processes of a halted app are then ended by mandatory tranches in slot
+# order, each visiting one slot at one price, ending a live process or
+# emptying a slot waiting to restart; the next slot to visit is part of the
+# halted app's state. A process the tranche ends is detached while halted: no
+# decision, no charge.
 move(from: s, kind: :tranche, label: :app, pos: c, how: :none, retires: t,
      app: a2, cur: c + 1, w:, lost: l2, hn:,
      k: :ending, r:, p: 0, x: t, h:, q:, v: 1, g: max(g, t)) if
@@ -609,12 +588,11 @@ move(from: s, kind: :tranche, label: :app, pos: c, how: :none, retires: 0,
   app_view(id: s, app: a, cur: c, w:, lost: l, hn:), halted(name: a),
   tranche_leaves(k:, becomes: k2).
 
-# --- cleanup and restart of a process -----------------------------------------
-# Section 12, "Failure and supervision": the cleanup clears the slot's
-# registrations and empties it; "an ended slot stays ready with its cleanup
-# pending whatever its app's state, so a halted app is dispatched for its
-# cleanups and for nothing else". A unit of its app's turns, so it waits
-# while a traversal is under way (section 11).
+# --- cleanup and restart of a process ---------------------------------------
+# The cleanup clears the slot's registrations and empties it;
+# "an ended slot stays ready with its cleanup pending whatever its app's
+# state, so a halted app is dispatched for its cleanups and for nothing else".
+# A unit of its app's turns, so it waits while a traversal is under way.
 move(from: s, kind: :cleanup, label: z, pos: i, how: :none, retires: 0,
      app: a, cur: c, w:, lost: l, hn:,
      k: k2, r: 0, p: 0, x: 0, h:, q:, v:, g:) if
@@ -653,27 +631,25 @@ reusable(name: :empty).
 reusable(name: :live).
 reusable(name: :backoff).
 
-# Section 12, "Invariants", "Nothing reaches an ended process or a process of
-# a halted app"; "Failure and supervision".
+# Nothing reaches an ended process or a process of a halted app.
 forbid reached_after_end if
   step(from: s, kind: :reach, slot: z), slot(name: z, pos: i),
   view(id: s, pos: i, k:), k != :live.
 forbid reached_after_end if
   step(from: s, kind: :reach), app_view(id: s, app: a), a != :running.
 
-# Section 12, "Failure and supervision": the cleanup clears its registrations,
-# and a slot is empty again only when its cleanup is done.
+# The cleanup clears its registrations, and a slot is empty again only when
+# its cleanup is done.
 forbid registration_outlives_cleanup if
   view(id: s, pos: i, k:, r: 1), at_rest(name: k).
 
-# Section 12, "A stop overrides a restart": "nothing the host stopped runs
-# again on its own". The model has no host start (README), so every start
-# after a host stop is one on its own.
+# Nothing the host stopped runs again on its own. The model has no host start
+# (README), so every start after a host stop is one on its own.
 forbid stopped_app_starts if
   step(from: s, kind: :start), st(id: s, hs: 1).
 
-# Section 12, "A stop overrides a restart": a detachment while halted "asks
-# for no restart and is charged to no history".
+# A detachment while halted "asks for no restart and is charged to no
+# history".
 relation detaches(kind: kind).
 detaches(kind: :end).
 detaches(kind: :expire).
@@ -686,56 +662,50 @@ forbid halted_end_decides if
   step(from: s, kind: kd, to: t), detaches(kind: kd), app_view(id: s, app: a), halted(name: a),
   view(id: s, pos: i, p: 0), view(id: t, pos: i, p: 1).
 
-# Section 11, "A halt is one bounded change": a halt visits each slot once,
-# and "a traversal is never begun again".
+# A halt visits each slot once, and "a traversal is never begun again".
 forbid slot_visited_twice if
   step(from: s, kind: :tranche), app_view(id: s, cur: c), view(id: s, pos: c, v: 1).
 
-# Section 11, "A halt is one bounded change": "the halt of an app of S slots
-# takes S tranches", so when its cursor is past the last slot every slot has
-# been visited; with "no process of a halted app will run an instruction
-# again" ("Mandatory work is never skipped").
+# The halt of an app of S slots takes S tranches, so when its cursor is past
+# the last slot every slot has been visited; and no process of a halted app
+# will run an instruction again (mandatory work is never skipped).
 forbid traversal_incomplete if
   app_view(id: s, app: a, cur: c), halted(name: a), past_last(c:),
   view(id: s, pos: i, v: 0).
 
-# Section 11, "A halt is one bounded change": the halted app "starts again only
-# by the one start change"; section 12, "A stop overrides a restart": nothing
-# the host stopped runs again on its own. No slot of a halted app becomes live.
+# The halted app starts again only by the one start change: nothing the host
+# stopped runs again on its own. No slot of a halted app becomes live.
 forbid halted_slot_made_live if
   step(from: s, to: t), app_view(id: t, app: a), halted(name: a),
   view(id: s, pos: i, k: k0), k0 != :live, view(id: t, pos: i, k: :live).
 
-# Section 12, "Failure and supervision": "One condition governs every start
-# ...: every slot of the app is empty, each cleanup done, a spawned slot's
-# included".
+# One condition governs every start: every slot of the app is empty, each
+# cleanup done, a spawned slot's included.
 forbid start_before_empty if
   step(from: s, kind: :start), view(id: s, pos: i, k:), busy(name: k).
 
-# Section 12, "Failure and supervision": "An app restart makes the change once
-# [every slot of the app is empty] and the wait of the restart rule has
-# passed"; "A stop overrides a restart": a halt cancels every pending process
+# An app restart makes the change once every slot of the app is empty and the
+# wait of the restart rule has passed; a halt cancels every pending process
 # restart. So an app waiting to restart, its traversal done, no slot in its
-# cleanup and its wait passed, may make the start change: nothing else can
-# end the wait.
+# cleanup and its wait passed, may make the start change: nothing else can end
+# the wait.
 forbid lifecycle_restart_liveness if
   st(id: s, app: :restarting, cur: c, w: 1), past_last(c:),
   not view(id: s, k: :ending), not may_start_now(id: s).
 
-# Section 12, "Failure and supervision": "A restart that would need a retired
-# started slot is not made. A process restart needs its own slot and an app
-# restart every started slot, and the rule is applied after every
-# detachment, whatever ended the process". So no app waits to restart with a
-# started slot retired, and no process restart is pending on a slot its
-# detachment exhausted.
+# A restart that would need a retired started slot is not made. A process
+# restart needs its own slot and an app restart every started slot, and the
+# rule is applied after every detachment, whatever ended the process. So no
+# app waits to restart with a started slot retired, and no process restart is
+# pending on a slot its detachment exhausted.
 forbid restart_waits_on_retired if
   st(id: s, app: :restarting), view(id: s, pos: i, g: 1), slot(pos: i, started: 1).
 forbid restart_waits_on_retired if
   view(id: s, k: :ending, p: 1, x: 1).
 
-# Section 12, "The restart rule", and section 11: the halts an app causes are
-# bounded by the histories of its started slots whose policy restarts the
-# app, plus the one escalation that stops it, plus one per host stop.
+# The halts an app causes are bounded by the histories of its started slots
+# whose policy restarts the app, plus the one escalation that stops it, plus
+# one per host stop.
 relation allowance(n: integer).
 allowance(n: m + 1) if
   m = sum(j) { on(slot: z, how: :fault, does: :restart_app), restart_limit(slot: z, n: j) }.
@@ -743,13 +713,13 @@ allowance(n: m + 1) if
 forbid halts_over_allowance if
   st(id: s, hn:, hs:), allowance(n: m), hn > m + hs.
 
-# Section 12, "The restart rule": an app restart "is charged once, to the
-# started slot whose `on_fault` asked for it, and to no other".
+# An app restart "is charged once, to the started slot whose `on_fault` asked
+# for it, and to no other".
 forbid charged_for_sibling if
   view(id: s, pos: i, h:, q:), h > q.
 
-# Section 12, "Failure and supervision": "an app loses its last ready slot
-# only in its own turn, as section 11's settling of the books requires".
+# An app loses its last ready slot only in its own turn, as the settling of
+# the books requires.
 relation ready_count(id: string, c: integer).
 ready_count(id: s, c: m) if
   st(id: s), m = count { view(id: s, k:), ready_state(name: k) }.
@@ -758,15 +728,13 @@ forbid ready_lost if
   step(from: s, kind: kd, to: t), kind(name: kd, own: 0),
   ready_count(id: s, c: m), m > 0, ready_count(id: t, c: 0).
 
-# Section 12, "Failure and supervision": "A slot whose generation is exhausted
-# is retired until the app is admitted again"; "Security": exhaustion of the
-# reply serial retires the slot.
+# A slot whose generation is exhausted is retired until the app is admitted
+# again; exhaustion of the reply serial retires the slot too.
 forbid retired_slot_used if
   view(id: s, pos: i, k:, g: 1), reusable(name: k).
 
-# Section 12, "Failure and supervision": "an ended slot stays ready with its
-# cleanup pending whatever its app's state, so a halted app is dispatched
-# for its cleanups".
+# An ended slot stays ready with its cleanup pending whatever its app's state,
+# so a halted app is dispatched for its cleanups.
 relation cleans(id: string, pos: 1..3).
 cleans(id: s, pos: i) if move(from: s, kind: :cleanup, pos: i).
 

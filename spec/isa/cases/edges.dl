@@ -1,9 +1,8 @@
-# Design 9 "Integers", the integer vectors on words: each operation on 0,
-# 1, -1, the minimum and the maximum (spec/isa/integer_vectors.rb, whose
-# FUNCTIONS name one function each, in order). Slots 0 to 4 hold the five
-# values; each result follows from slot 5, a copy of A and the operation
-# with B. test_isa.rb compares the last slots with the results of
-# section 4's definitions.
+# The integer vectors on words: each operation on 0, 1, -1, the minimum and
+# the maximum (spec/isa/integer_vectors.rb, whose FUNCTIONS name one function
+# each, in order). Slots 0 to 4 hold the five values; each result follows from
+# slot 5, a copy of A and the operation with B. test_isa.rb compares the last
+# slots with the results of the language's definitions.
 program(id: :edges, role: :test) {
   function(id: 0, last_slot: 29) {
     code(at: 0,  value: 0x0110).  # LI r1,0x1

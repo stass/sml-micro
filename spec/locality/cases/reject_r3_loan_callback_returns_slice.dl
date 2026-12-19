@@ -1,9 +1,8 @@
-# Review counterexample R3, and the matrix: "A loan callback returns a
-# slice of the loaned frame. Rejected: every loan interface gives its
-# callback a global result." (D5 "Every scoped operation is confined the
-# same way"; section 13 "Scoped resources".) The callback is built at the
-# scoped callback type, whose result is unmarked, so its body may not let
-# the result borrow from the marked parameter (rule 4).
+# Review counterexample R3, and the matrix: "A loan callback returns a slice
+# of the loaned frame. Rejected: every loan interface gives its callback a
+# global result." ("Every scoped operation is confined the same way".) The
+# callback is built at the scoped callback type, whose result is unmarked, so
+# its body may not let the result borrow from the marked parameter (rule 4).
 #
 #   val withFrame : rx * (local bytes -> bytes) -> bytes     (* Rx.withFrame, native *)
 #

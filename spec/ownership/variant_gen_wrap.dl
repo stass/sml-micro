@@ -3,9 +3,8 @@
 # earlier occupant of the slot then has the identity of the newest one.
 # Expected: identity_not_unique and misdelivery.
 #
-# Replaces the rules of `gstep` in ownership.dl (13 "Identity": "When it
-# advances it skips every value still named by an outstanding transfer record
-# of that slot").
+# Replaces the rules of `gstep` in ownership.dl ("When it advances it skips
+# every value still named by an outstanding transfer record of that slot").
 
 replaced(rule: :skip).
 

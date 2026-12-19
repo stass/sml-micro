@@ -1,11 +1,11 @@
-# Worked example of cut-invariance (section 11, "Common prefix": "every
-# division of fuel into grants commits a prefix of it, in either mode"). One
-# app on unit-cost steps (app :b has no process). The host cuts the 128-unit
-# turn after 88 units, when 40 of credit are left, or not at all. Either way
-# the turn spends 128: resumed, it runs a quantum of 32 and then the last 8.
-# Under the previous loop (variant_old_loop.dl) the resumed turn stopped
-# after its first quantum, with 8 left and below MAXSTEP: 120 spent and 8
-# carried. The design's own constants.
+# Worked example of cut-invariance (every division of fuel into grants commits
+# a prefix of it, in either mode). One app on unit-cost steps (app :b has no
+# process). The host cuts the 128-unit turn after 88 units, when 40 of credit
+# are left, or not at all. Either way the turn spends 128: resumed, it runs a
+# quantum of 32 and then the last 8. Under the previous loop
+# (variant_old_loop.dl) the resumed turn stopped after its first quantum, with
+# 8 left and below MAXSTEP: 120 spent and 8 carried. The design's own
+# constants.
 
 quantum(fuel: 128).
 maxstep(fuel: 16).

@@ -1,7 +1,6 @@
-# Design 9 "Integers": the signed minimum by -1, whose rem and mod are 0
-# and whose quot and div are Overflow, and a zero divisor under the
-# minimum, DivideByZero for each of the six divisions. A faulting step
-# leaves every slot as it was.
+# The signed minimum by -1, whose rem and mod are 0 and whose quot and div are
+# Overflow, and a zero divisor under the minimum, DivideByZero for each of the
+# six divisions. A faulting step leaves every slot as it was.
 program(id: :division_edges, role: :test) {
   function(id: 0, last_slot: 5) {
     code(at: 0,  value: 0x0100).  # LI r0,0x0

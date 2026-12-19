@@ -1,8 +1,8 @@
-# D5 rule 3: the summaries of a recursive pair are a fixpoint (see
+# Rule 3: the summaries of a recursive pair are a fixpoint (see
 # accept_mutual_recursion for the functions). `pong` retains its `keep`
 # parameter and borrows its `pick` parameter only through `ping`. Rejected
-# twice: a region object is passed to the retained parameter, and the
-# result, which borrows from the `pick` argument, leaves the region.
+# twice: a region object is passed to the retained parameter, and the result,
+# which borrows from the `pick` argument, leaves the region.
 #
 #   fun ping (log : bytes ref, keep, pick, n) =
 #     if n = 0 then (log := keep; pick) else pong (log, keep, pick, n - 1)

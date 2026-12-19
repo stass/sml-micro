@@ -1,10 +1,9 @@
-# The base of the sweep over all small caps and remainders (section 11,
-# rule 1 and "Time and overload").
-# The test runs this case once for every cap from MAXSTEP to MAXSTEP + 16,
-# stating that cap in place of the cap fact below, and checks that every remaining allowance
-# from 0 to 15 is reached with a deficit of at least MAXSTEP and is put to
-# sleep. One app drawing every step cost; app :b has no process; the host may
-# cut a turn at every step boundary. The design's own constants.
+# The base of the sweep over all small caps and remainders (rule 1). The test
+# runs this case once for every cap from MAXSTEP to MAXSTEP + 16, stating that
+# cap in place of the cap fact below, and checks that every remaining
+# allowance from 0 to 15 is reached with a deficit of at least MAXSTEP and is
+# put to sleep. One app drawing every step cost; app :b has no process; the
+# host may cut a turn at every step boundary. The design's own constants.
 
 quantum(fuel: 128).
 maxstep(fuel: 16).

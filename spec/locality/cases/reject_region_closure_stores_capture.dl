@@ -1,10 +1,10 @@
-# D5 rule 2: "If it may, every capture must be global wherever the closure
-# is built. Otherwise `(fn () => cell := tmp) at r` could be passed to a
-# parameter that promises not to retain it, and would still store `tmp` in
-# the heap when called." A region closure stores a captured region object
-# into a captured heap ref. `run` does not retain `f`, the closure is built
-# at a type its parameters and result satisfy, and without the rule `cell`
-# would point into freed scratch after `r` exits.
+# Rule 2: "If it may, every capture must be global wherever the closure is
+# built. Otherwise `(fn () => cell := tmp) at r` could be passed to a
+# parameter that promises not to retain it, and would still store `tmp` in the
+# heap when called." A region closure stores a captured region object into a
+# captured heap ref. `run` does not retain `f`, the closure is built at a type
+# its parameters and result satisfy, and without the rule `cell` would point
+# into freed scratch after `r` exits.
 #
 #   fun run (f : local (unit -> unit)) = f ()
 #

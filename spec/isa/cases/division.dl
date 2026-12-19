@@ -1,6 +1,6 @@
-# Design 9 "Integers": each division of 7 and -7 by 2 and -2. Function i
-# applies one opcode, QUOT, REM, DIV, MOD, DIVU, REMU, and leaves 7 op 2,
-# -7 op 2, 7 op -2 and -7 op -2 in r4 to r7 (test_isa.rb states them).
+# Each division of 7 and -7 by 2 and -2. Function i applies one opcode, QUOT,
+# REM, DIV, MOD, DIVU, REMU, and leaves 7 op 2, -7 op 2, 7 op -2 and -7 op -2
+# in r4 to r7 (test_isa.rb states them).
 program(id: :division, role: :test) {
   function(id: 0, last_slot: 7) {
     code(at: 0,  value: 0x0100).  # LI r0,0x7       r0 = 7

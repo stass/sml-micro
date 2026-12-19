@@ -1,7 +1,7 @@
-# D5 rule 4: "A parameter that the type leaves unmarked receives global
-# values only, so a result that borrows from it is still global." The
-# identity function, here a `fun`, is used at an unmarked function type.
-# Accepted. accept_fn_identity_at_plain_type is the `fn` form.
+# Rule 4: "A parameter that the type leaves unmarked receives global values
+# only, so a result that borrows from it is still global." The identity
+# function, here a `fun`, is used at an unmarked function type. Accepted.
+# accept_fn_identity_at_plain_type is the `fn` form.
 #
 #   fun ident x = x
 #

@@ -278,8 +278,8 @@ module ImageSamples
       # Null in every reference slot.
       nulls: with_constants(object(4, [0, 0]), object(5, [0]), object(9, [0, 0, 0, 0])),
       # Nonzero padding, which no step reads and neither checker checks: "abc"
-      # with a fourth byte, 33 bits with
-      # every bit of the last word set, and three u16 with a fourth.
+      # with a fourth byte, 33 bits with every bit of the last word set, and
+      # three u16 with a fourth.
       nonzero_padding: with_constants(object(bytes, [3, 0xff636261]), object(bits, [33, 0, 0xffffffff]),
                                       object(15, [3, 0x00020001, 0xffff0003])),
       no_constant: with_constants,

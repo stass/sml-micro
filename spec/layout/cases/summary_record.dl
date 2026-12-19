@@ -1,8 +1,7 @@
-# datatype summary = Summary of {flags : u8, t : i16, peak : u32}
-# One constructor: no tag. Three scalars: flat and scalar-only, so a
-# summary is received as a message without allocation (section 12).
-# Record fields are in label order (Slots), names by byte comparison:
-# flags, peak, t.
+# datatype summary = Summary of {flags : u8, t : i16, peak : u32} One
+# constructor: no tag. Three scalars: flat and scalar-only, so a summary is
+# received as a message without allocation. Record fields are in label order
+# (Slots), names by byte comparison: flags, peak, t.
 
 product(id: :summary_fields) {
   field(ord: 0, type: :u8). label(ord: 0, name: "flags").

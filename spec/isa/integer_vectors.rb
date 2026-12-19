@@ -1,12 +1,11 @@
 # frozen_string_literal: true
 
-# Every operation of the
-# family at both widths on 0, 1, -1, the minimum and the maximum, and the
-# result each gives by the language's definitions, written here in Ruby's own
-# integers and independent of spec/isa's rules. The cases edges.dl and
-# pair_edges.dl hold one function for each entry of FUNCTIONS, laid out as
-# described there; test_isa.rb compares each process's last slots with
-# slots() below.
+# Every operation of the family at both widths on 0, 1, -1, the minimum and
+# the maximum, and the result each gives by the language's definitions of the
+# operations, written here in Ruby's own integers and independent of
+# spec/isa's rules. The cases edges.dl and pair_edges.dl hold one function for
+# each entry of FUNCTIONS, laid out as described there; test_isa.rb compares
+# each process's last slots with slots() below.
 module IntegerVectors
   module_function
 
@@ -66,9 +65,10 @@ module IntegerVectors
   # signs differ.
   def quot(s, t) = ((s.abs / t.abs) * ((s.negative? ^ t.negative?) ? -1 : 1))
 
-  # The result of op on x and y (or x and the count n) at width, by section
-  # 4: an integer of either sign, before it is taken as width bits.
-  # Ruby's / and % round toward negative infinity, as div and mod do.
+  # The result of op on x and y (or x and the count n) at width, by the
+  # language's definition: an integer of either sign, before it is taken as
+  # width bits. Ruby's / and % round toward negative infinity, as div and mod
+  # do.
   def result(op, x, y, width)
     u = wrap(x, width)
     w = wrap(y, width)

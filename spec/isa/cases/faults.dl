@@ -1,11 +1,10 @@
-# Design 9 "A named language fault": FAULT n ends the process with the
-# language fault numbered n, paid before it faults, and writes nothing. An
-# app's code may hold it. Function 0 loads r0 and faults with Bounds (3);
-# the RET after it is never reached, since FAULT does not fall through.
-# Functions 1 and 2 fault at the ends of the range: Overflow (1) and
-# Unreachable (10). Each FAULT is the first step of its process in
-# functions 1 and 2, so a quantum of 0 runs nothing and a quantum of 1 pays
-# for it and faults.
+# FAULT n ends the process with the language fault numbered n, paid before it
+# faults, and writes nothing. An app's code may hold it. Function 0 loads r0
+# and faults with Bounds (3); the RET after it is never reached, since FAULT
+# does not fall through. Functions 1 and 2 fault at the ends of the range:
+# Overflow (1) and Unreachable (10). Each FAULT is the first step of its
+# process in functions 1 and 2, so a quantum of 0 runs nothing and a quantum
+# of 1 pays for it and faults.
 program(id: :faults, role: :app) {
   function(id: 0, last_slot: 0) {
     code(at: 0, value: 0x0100).  # LI r0,7

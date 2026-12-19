@@ -1,4 +1,4 @@
-# D5 rule 4: a call through a function type treats an unmarked parameter as
+# Rule 4: a call through a function type treats an unmarked parameter as
 # retained. Rejected: a region object is passed to `k : bytes -> unit`.
 #
 #   fun feed (k : bytes -> unit, input : local bytes) =

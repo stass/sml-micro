@@ -1,11 +1,10 @@
-# A period overshoot of exactly Q (section 11, "A host interrupt is not a new
-# turn": "Within one period an app can therefore spend its cap plus the rest
-# of one turn dispatched before it, and over all apps and sources that
-# addition is at most Q"). Cap 128, steps of 16. The host cuts the first turn
-# right after its dispatch, with all 128 of credit left, a period boundary
-# passes, and the turn spends its whole 128 in the new period on the account
-# of the old one; the new period's own cap of 128 is then dispatched too.
-# App :b has no process. The design's own constants.
+# A period overshoot of exactly Q (within one period an app can spend its cap
+# plus the rest of one turn dispatched before it, and over all apps and
+# sources that addition is at most Q). Cap 128, steps of 16. The host cuts the
+# first turn right after its dispatch, with all 128 of credit left, a period
+# boundary passes, and the turn spends its whole 128 in the new period on the
+# account of the old one; the new period's own cap of 128 is then dispatched
+# too. App :b has no process. The design's own constants.
 
 quantum(fuel: 128).
 maxstep(fuel: 16).

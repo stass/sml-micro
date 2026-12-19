@@ -53,9 +53,9 @@ module IsaSamples
     alu_nop_a: ["alu", :alu, [[:recode, 11, 0x0010]]],
     # SHR r1,32 in place of SHR r1,31: the prefix's B nibble 2.
     immediates_shr_32: ["immediates", :immediates, [[:recode, 4, 0xFF02], [:recode, 5, 0x0E10]]],
-    # Each immediate one above the top of its
-    # range (31 becomes 32: the prefix nibble 2 and the field 0), and SEXT and
-    # ZEXT from 0 bits, below the bottom of theirs.
+    # Each immediate one above the top of its range (31 becomes 32: the prefix
+    # nibble 2 and the field 0), and SEXT and ZEXT from 0 bits, below the
+    # bottom of theirs.
     shifts_shl_32: ["shifts", :shifts, [[:recode, 7, 0xFF02], [:recode, 8, 0x1B20]]],
     shifts_sar_32: ["shifts", :shifts, [[:recode, 13, 0xFF02], [:recode, 14, 0x1C40]]],
     widths_sext_32: ["widths", :widths, [[:recode, 10, 0xFF02], [:recode, 11, 0xC220]]],
@@ -64,10 +64,9 @@ module IsaSamples
     widths_fitu_32: ["widths", :widths, [[:recode, 29, 0xFF02, 1], [:recode, 30, 0xC560, 1]]],
     widths_sext_0: ["widths", :widths, [[:recode, 2, 0xC200]]],
     widths_zext_0: ["widths", :widths, [[:recode, 28, 0xC360]]],
-    # FAULT 0 and FAULT 11 name no
-    # language fault, below and above the numbers 1 to 10 of spec/isa's
-    # faults, and FAULT 19 under WIDE in place of the FAULT 3 and the RET;
-    # FAULT with a nonzero A, which it does not use.
+    # FAULT 0 and FAULT 11 name no language fault, below and above the numbers
+    # 1 to 10 of spec/isa's faults, and FAULT 19 under WIDE in place of the
+    # FAULT 3 and the RET; FAULT with a nonzero A, which it does not use.
     faults_fault_0: ["faults", :faults, [[:recode, 2, 0x7000]]],
     faults_fault_11: ["faults", :faults, [[:recode, 2, 0x700B]]],
     faults_fault_wide_19: ["faults", :faults, [[:recode, 2, 0xFF01], [:recode, 3, 0x7003]]],
@@ -76,12 +75,12 @@ module IsaSamples
     # in pair_shift_cross and FITU64 r12,64 in pair_fits.
     pairs_shl64_64: ["pairs", :pairs, [[:recode, 21, 0xFF04, 2], [:recode, 22, 0xD3A0, 2]]],
     pairs_fitu64_64: ["pairs", :pairs, [[:recode, 40, 0xFF04, 6], [:recode, 41, 0xDDC0, 6]]],
-    # A pair leaves the frame. In pair_frame,
-    # whose last slot is 255, ADD64 r255,r252 (a pair that starts at 255),
-    # LTU64 r255,r254 (a comparison whose A is the last slot: it writes one
-    # slot and reads two), LTU64 r252,r255 (B's pair) and FITU64 r255,33 (a
-    # fit's pair). In pairs, ADDO64 r0,r2 in a frame whose last slot is 2,
-    # and FITS64 r0,32 in one whose last slot is 0.
+    # A pair leaves the frame. In pair_frame, whose last slot is 255, ADD64
+    # r255,r252 (a pair that starts at 255), LTU64 r255,r254 (a comparison
+    # whose A is the last slot: it writes one slot and reads two), LTU64
+    # r252,r255 (B's pair) and FITU64 r255,33 (a fit's pair). In pairs, ADDO64
+    # r0,r2 in a frame whose last slot is 2, and FITS64 r0,32 in one whose
+    # last slot is 0.
     pair_frame_add_255: ["pair_frame", :pair_frame, [[:recode, 10, 0xC7FC]]],
     pair_frame_compare_255: ["pair_frame", :pair_frame, [[:recode, 12, 0xDBFE]]],
     pair_frame_b_255: ["pair_frame", :pair_frame, [[:recode, 12, 0xDBCF]]],
@@ -98,29 +97,28 @@ module IsaSamples
     float_frame_from_pair_255: ["float_frame", :float_frame, [[:recode, 15, 0x9EFF]]],
     float_frame_integral_255: ["float_frame", :float_frame, [[:recode, 17, 0xAFFC]]],
     float_frame_integral_b_255: ["float_frame", :float_frame, [[:recode, 17, 0xAFEF]]],
-    # On the program ret:
-    # RET r15,14 in function 2, whose last slot is 15, a count one above its
-    # top whose span from A would also leave the frame (only the count is
-    # judged); RET r16,16 under WIDE in function 3; RET r4,13 in function 2,
-    # whose thirteenth word is slot 16; RET r1,0, whose A names no slot.
+    # On the program ret: RET r15,14 in function 2, whose last slot is 15, a
+    # count one above its top whose span from A would also leave the frame
+    # (only the count is judged); RET r16,16 under WIDE in function 3; RET
+    # r4,13 in function 2, whose thirteenth word is slot 16; RET r1,0, whose A
+    # names no slot.
     ret_count_14: ["ret", :ret, [[:recode, 2, 0x22FE, 2]]],
     ret_count_16_wide: ["ret", :ret, [[:recode, 3, 0xFF11, 3], [:recode, 4, 0x2200, 3]]],
     ret_span_past_frame: ["ret", :ret, [[:recode, 2, 0x224D, 2]]],
     ret_a_without_count: ["ret", :ret, [[:recode, 0, 0x2210, 1]]],
-    # A CALL and a TAILCALL whose function ID
-    # names no function (9 and 0xFFFF; calls has nine); a CALL whose record
-    # slot is past the frame and whose ID is past the functions, refused by
-    # slot_out_of_frame first; function 0 cut after its CALL, which then
-    # falls off the end; TAILCALL r2,14 (its count above 13) and TAILCALL
-    # r2,0 (A names no slot).
+    # A CALL and a TAILCALL whose function ID names no function (9 and 0xFFFF;
+    # calls has nine); a CALL whose record slot is past the frame and whose ID
+    # is past the functions, refused by slot_out_of_frame first; function 0
+    # cut after its CALL, which then falls off the end; TAILCALL r2,14 (its
+    # count above 13) and TAILCALL r2,0 (A names no slot).
     calls_call_id_9: ["calls", :calls, [[:recode, 5, 9]]],
     calls_tail_id_ffff: ["calls", :calls, [[:recode, 5, 0xFFFF, 3]]],
     calls_slot_and_id: ["calls", :calls, [[:recode, 4, 0x2080], [:recode, 5, 9]]],
     calls_call_last: ["calls", :calls, [[:cut, 6]]],
     calls_tail_count_14: ["calls", :calls, [[:recode, 4, 0x212E, 3]]],
     calls_tail_a_without_count: ["calls", :calls, [[:recode, 4, 0x2120, 3]]],
-    # 9 "A slot machine": every refusal of a function comes before every
-    # refusal of a class. RET 1,0 in function 0 of classes.
+    # Every refusal of a function comes before every refusal of a class. RET
+    # 1,0 in function 0 of classes.
     classes_code_refused: ["classes", :classes, [[:recode, 0, 0x2210]]],
     # SHR r2,32 in a frame whose last slot is 1.
     immediates_shr_32_slot_2: ["immediates", :immediates, [[:recode, 4, 0xFF02], [:recode, 5, 0x0E20]]],
@@ -158,8 +156,8 @@ module IsaSamples
     # The golden program without its HALT and with the JNZ delta -5: at PC 8
     # branch_target_not_start and runs_off_end.
     golden_cut_9_into_li: ["golden", :golden, [[:cut, 10], [:recode, 9, 0xFFFB]]],
-    # The object family.
-    # STF names the constructor shape 4: a kind no store accepts.
+    # The object family. STF names the constructor shape 4: a kind no store
+    # accepts.
     fields_store_constructor: ["fields", :fields, [[:recode, 5, 0x0004]]],
     # LDF and STF name the loan descriptor, a built-in shape of no kind.
     fields_load_loan_descriptor: ["fields", :fields, [[:recode, 2, 0x0002]]],

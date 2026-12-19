@@ -1,7 +1,6 @@
-# D5 "Every scoped operation is confined the same way": a writer is a
-# capability handed to a callback at a parameter marked `local`, a strict
-# origin. Used inside its callback, through a parameter marked `local`, it
-# is accepted.
+# "Every scoped operation is confined the same way": a writer is a capability
+# handed to a callback at a parameter marked `local`, a strict origin. Used
+# inside its callback, through a parameter marked `local`, it is accepted.
 #
 #   fun hello (tx, done) =
 #     Tx.send (tx, done, fn w => Buffer.buildInto (w, <<"hi">>))

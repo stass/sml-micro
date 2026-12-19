@@ -1,7 +1,7 @@
-# D5 rule 4: a function value is called through its type, and "a marked
-# result [borrows] from every marked argument, the closure and the region
-# argument". A function value handed out by another call keeps the type
-# that the type of that call states for its position.
+# Rule 4: a function value is called through its type, and "a marked result
+# [borrows] from every marked argument, the closure and the region argument".
+# A function value handed out by another call keeps the type that the type of
+# that call states for its position.
 #
 #   val id : local bytes -> local bytes = fn x => x
 #   val pass : (local bytes -> local bytes) -> (local bytes -> local bytes) =
@@ -20,15 +20,15 @@
 #       end
 #     end
 #
-# `through` is an alias bound inside a function, a function value (D5 rule
-# 4), so `through id` is a call through its type; its one result position
-# holds a function value, unmarked, of type `local bytes -> local bytes`.
-# `f tmp` borrows from `tmp`, and the block's result borrows from the block:
-# rejected by rule 5. Read as a direct call of `pass`, `f` would borrow from
-# `id`, a global image constant, and the verdict is the same. `other` gives
-# the type `local bytes -> bytes` its rows, for the integrity case that
-# changes the type of `f` to it. The top-level `fn`s capture nothing; each
-# use is a value of `escape` that is an image constant.
+# `through` is an alias bound inside a function, a function value (rule 4), so
+# `through id` is a call through its type; its one result position holds a
+# function value, unmarked, of type `local bytes -> local bytes`. `f tmp`
+# borrows from `tmp`, and the block's result borrows from the block: rejected
+# by rule 5. Read as a direct call of `pass`, `f` would borrow from `id`, a
+# global image constant, and the verdict is the same. `other` gives the type
+# `local bytes -> bytes` its rows, for the integrity case that changes the
+# type of `f` to it. The top-level `fn`s capture nothing; each use is a value
+# of `escape` that is an image constant.
 
 fntype(id: :copyIn_t) {
   type_region().

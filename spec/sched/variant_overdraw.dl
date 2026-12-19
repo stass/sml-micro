@@ -1,9 +1,9 @@
 # @replaces loop
 #
-# Broken variant: a hand-out is POLL, not the smaller of POLL and the
-# credit, so a unit runs when it fits the hand-out though not the credit.
-# Section 11, "The funding rules": "A unit runs only if its whole cost fits
-# what the run has left and, in a turn, the credit".
+# Broken variant: a hand-out is POLL, not the smaller of POLL and the credit,
+# so a unit runs when it fits the hand-out though not the credit. The funding
+# rule: a unit runs only if its whole cost fits what the run has left and, in
+# a turn, the credit.
 #
 # Fires: negative_credit, negative_allowance (the overdraft returned), and
 # the expectation of the worked example. The turn ends once the credit

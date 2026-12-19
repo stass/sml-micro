@@ -1,8 +1,8 @@
-# D5 "What the rules are checked on": "`fun f p1 ... pn = e` defines known
-# code of `n` arguments, and `f a1 ... an` is one direct call that builds
-# nothing"; any other use "stands for the `fn` expressions that Standard ML
-# defines it to be, one for each missing argument, each a heap closure",
-# taking its marks from the type expected of it (rule 4).
+# "What the rules are checked on": "`fun f p1 ... pn = e` defines known code
+# of `n` arguments, and `f a1 ... an` is one direct call that builds nothing";
+# any other use "stands for the `fn` expressions that Standard ML defines it
+# to be, one for each missing argument, each a heap closure", taking its marks
+# from the type expected of it (rule 4).
 #
 #   fun lengthLater x () = Bytes.length x
 #

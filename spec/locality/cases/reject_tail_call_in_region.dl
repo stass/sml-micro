@@ -1,8 +1,8 @@
-# D5 "Tail calls and loops", the build error: "A recursive cycle in which
-# the recursive call is the last thing a region block does, and the block is
-# the last thing the function does, never leaves its regions." The cycle
-# here has two functions. The call in `pump` closes it from inside a block;
-# the call in `again` is a proper tail call and is not reported.
+# "Tail calls and loops", the build error: "A recursive cycle in which the
+# recursive call is the last thing a region block does, and the block is the
+# last thing the function does, never leaves its regions." The cycle here has
+# two functions. The call in `pump` closes it from inside a block; the call in
+# `again` is a proper tail call and is not reported.
 #
 #   fun pump (q, n) =
 #     region r limit 64 in

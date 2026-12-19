@@ -1,10 +1,9 @@
-# Element loads and stores (design 9 "Shape operands", "Element loads and
-# stores and the freeze"): A the element's slots, B the reference and B + 1
-# the index. Function 0 loads and stores an element of three slots whose
-# span ends in the frame's last slot, loads it through the vector of that
-# array, loads and stores a packed element (one slot) and an element of no
-# slot, whose A is zero; function 1, under the prefix, loads into slots 17
-# to 19, its last. None takes a reservation.
+# Element loads and stores: A the element's slots, B the reference and B + 1
+# the index. Function 0 loads and stores an element of three slots whose span
+# ends in the frame's last slot, loads it through the vector of that array,
+# loads and stores a packed element (one slot) and an element of no slot,
+# whose A is zero; function 1, under the prefix, loads into slots 17 to 19,
+# its last. None takes a reservation.
 program(id: :elements, role: :test) {
   shape(id: 4, kind: :array, words: 3).
   shape(id: 5, kind: :vector, words: 3).

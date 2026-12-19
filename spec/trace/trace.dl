@@ -1,14 +1,9 @@
-# spec/trace: the replay trace, format version 1.
-# Design section 17, "The recorder and the replay trace" (the record, the
-# kinds and what each holds), "Reading a trace" (the reader's limits,
-# refusals and readings) and "Replaying" (the schedule); section 11 for the
-# meaning of the scheduling records; section 14, "Types", for the members of
-# the configuration and the port's tick_hz.
-# Part 1 is the format: the header, the kinds, the fields of each payload at
-# their widths, the codes of the enumerated fields, and the offsets and
-# lengths derived from them. Part 2 reads one trace or schedule, given as
-# its decoded records: the grammar, the reader's limits, the refusals in the
-# order the reader checks them, and the reading.
+# spec/trace: the replay trace, format version 1. Part 1 is the format: the
+# header, the kinds, the fields of each payload at their widths, the codes of
+# the enumerated fields, and the offsets and lengths derived from them. Part 2
+# reads one trace or schedule, given as its decoded records: the grammar, the
+# reader's limits, the refusals in the order the reader checks them, and the
+# reading.
 
 # ---------------------------------------------------------------------------
 # Part 1: the format
@@ -62,8 +57,8 @@ role(name: :input).    # an intake: what a replay makes or answers
 role(name: :output).   # a decision or a result: what a replay compares
 role(name: :end).      # overflow
 
-# The kinds of section 17's table, coded from 1 in its order. A kind is
-# named by its payload's layout.
+# The kinds, coded from 1 in the order listed. A kind is named by its
+# payload's layout.
 relation kind(name: layout, code: 1..255, role: role) lone per name, lone per code.
 kind(name: :init, code: 1, role: :input).
 kind(name: :load, code: 2, role: :input).

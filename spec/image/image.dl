@@ -1,14 +1,11 @@
-# spec/image: the SMLMicro image container, version 1.
-# Design section 10 "Container version 1". Part 1 is the format (header
-# fields, directory record, section kinds); part 2 describes one concrete
-# image as a list of directory records and checks the rules of the text;
-# part 3 is the form of the code section and the function table (the
-# function word, their bounds, and the three rules on their form); part 4
-# is the shape section and the rules on it; part 5 is the constant section
-# and the rules on it. Gate
-# note: docs/gates/g3-memory-abi-calls.md, "Functions and the code section";
-# design 9, "Execution contract", for the place a refusal names.
-# The program is spec/isa/code_unit.dl, spec/layout/object.dl, then this file.
+# spec/image: the SMLMicro image container, version 1. Part 1 is the format
+# (header fields, directory record, section kinds); part 2 describes one
+# concrete image as a list of directory records and checks the rules of the
+# text; part 3 is the form of the code section and the function table (the
+# function word, their bounds, and the three rules on their form); part 4 is
+# the shape section and the rules on it; part 5 is the constant section and
+# the rules on it. The program is spec/isa/code_unit.dl,
+# spec/layout/object.dl, then this file.
 
 # ---------------------------------------------------------------------------
 # Part 1: the format
@@ -18,14 +15,14 @@ relation constant(name: symbol, value: integer) lone per name.
 constant(name: :alignment, value: 4).       # sections are four-byte aligned
 constant(name: :max_sections, value: 32).   # at most 32 sections
 
-# The values of a version 1 header (10 "Container version 1"). The magic is
-# the ASCII bytes SMLM, stated as the little-endian u32 they are: 0x53 S,
-# 0x4D M, 0x4C L, 0x4D M from the lowest byte up, since every multibyte
-# integer of the format is little-endian. Version 1 defines no feature bit.
+# The values of a version 1 header. The magic is the ASCII bytes SMLM, stated
+# as the little-endian u32 they are: 0x53 S, 0x4D M, 0x4C L, 0x4D M from the
+# lowest byte up, since every multibyte integer of the format is
+# little-endian. Version 1 defines no feature bit.
 constant(name: :magic, value: 0x4D4C4D53).
 constant(name: :major_version, value: 1).
 constant(name: :minor_version, value: 0).
-constant(name: :cost_profile, value: 1).   # 11 "Cost profile 1", the only one
+constant(name: :cost_profile, value: 1).   # cost profile 1, the only one
 constant(name: :import_abi, value: 1).     # the only one
 
 # A fixed-size record layout: the header and the directory record.
@@ -181,10 +178,9 @@ forbid trailing_data if
   image_header(image: i, total_bytes: t), expected_total(image: i, bytes: e), t > e.
 
 # ---------------------------------------------------------------------------
-# Part 3: the code section and the function table (design 10 "Container
-# version 1"; G3 "Functions and the code section"; design 9 "Execution
-# contract"). Both sections are runs of bytes. Neither has a count field: the
-# count is the size of the section divided by the size of an entry.
+# Part 3: the code section and the function table. Both sections are runs of
+# bytes. Neither has a count field: the count is the size of the section
+# divided by the size of an entry.
 # ---------------------------------------------------------------------------
 
 # A word: an unsigned little-endian integer of `bytes` bytes whose bits are
@@ -226,17 +222,16 @@ constant(name: :max_code_units, value: shl(1, n)) if pc(bits: n).
 forbid entry_cannot_hold_pc if
   word_field(word: :function, name: :entry, width: w), pc(bits: n), w < n.
 constant(name: :max_functions, value: shl(1, 8 * u)) if code_unit(bytes: u).
-# 9 "Frames": a frame has at most as many slots as the last_slot field
-# numbers, so slot assignment refuses any frame the function word cannot hold.
+# A frame has at most as many slots as the last_slot field numbers, so slot
+# assignment refuses any frame the function word cannot hold.
 constant(name: :max_frame_slots, value: shl(1, n)) if
   word_field(word: :function, name: :last_slot, width: n).
 
-# Design 9 "Execution contract": the place a refusal names is fixed by its rule.
-# :section is the section the rule itself names; :function is a function,
-# or none where there is none (code and no function); :shape is a shape ID
-# of the table (part 4); :constant is the byte offset of a constant in the
-# constant section (part 5); :map is the index of an entry of the root-map
-# table (part 6).
+# The place a refusal names is fixed by its rule. :section is the section the
+# rule itself names; :function is a function, or none where there is none
+# (code and no function); :shape is a shape ID of the table (part 4);
+# :constant is the byte offset of a constant in the constant section (part 5);
+# :map is the index of an entry of the root-map table (part 6).
 relation place(name: symbol).
 place(name: :section). place(name: :function). place(name: :shape). place(name: :constant).
 place(name: :map).
@@ -347,17 +342,16 @@ relation well_formed(image: image).
 well_formed(image: i) if image(id: i), not breach(image: i).
 
 # ---------------------------------------------------------------------------
-# Part 4: the shape section (design 6 "Object layout", "Vectors", "What
-# admission binds"; 10). The program loads spec/layout/object.dl before this
-# file: the kinds of shape, the built-in shapes, the header and the limits
-# are its, and this part states how the table holds them.
-# A section of no bytes holds no shape. Any other is a head holding the
-# count of shapes, one entry for each shape, and then the bitmap words, to
-# the end of the section. The entry at index x describes shape ID x plus the
-# count of built-in shapes, which no table holds. A reference bitmap, of a
-# bitmap shape or of an array's run of slots, is the bitmap words from the
-# entry's `bitmap` index on, one bit per slot as object.dl numbers them, so
-# shapes may share bitmap words and no rule reads a bit beyond the slots.
+# Part 4: the shape section. The program loads spec/layout/object.dl before
+# this file: the kinds of shape, the built-in shapes, the header and the
+# limits are its, and this part states how the table holds them. A section of
+# no bytes holds no shape. Any other is a head holding the count of shapes,
+# one entry for each shape, and then the bitmap words, to the end of the
+# section. The entry at index x describes shape ID x plus the count of
+# built-in shapes, which no table holds. A reference bitmap, of a bitmap shape
+# or of an array's run of slots, is the bitmap words from the entry's `bitmap`
+# index on, one bit per slot as object.dl numbers them, so shapes may share
+# bitmap words and no rule reads a bit beyond the slots.
 # ---------------------------------------------------------------------------
 
 layout(name: :shape_head, bytes: 4) {
@@ -432,8 +426,8 @@ constant(name: :max_table_shapes, value: m - b) if
 constant(name: x, value: v) if bound(id: x, n: v).
 
 # 10: the shape rules, tried in the order of `rank` once the form rules of
-# part 3 admit the image and before any function is admitted, since the
-# rules of a function read the shapes (design 6 "What admission binds").
+# part 3 admit the image and before any function is admitted, since the rules
+# of a function read the shapes.
 relation shape_rule(name: symbol, rank: 1..8, place: place)
   lone per name, lone per rank.
 shape_rule(name: :shape_section_size,       rank: 1, place: :section).
@@ -533,9 +527,9 @@ shape_breach_at(image: i, rule: :shape_field_unused, shape: x) if
   shape_is(image: i, shape: x),
   shape_field(image: i, shape: x, field: :slots, value: 0),
   shape_field(image: i, shape: x, field: :bitmap_index, value: p), p != 0.
-# Above the limit of a bitmap shape's payload, or an array's element run
-# above the element bound (design 9 "Shape operands"), which keeps every
-# admitted element row's price within MAXSTEP.
+# Above the limit of a bitmap shape's payload, or an array's element run above
+# the element bound, which keeps every admitted element row's price within
+# MAXSTEP.
 shape_breach_at(image: i, rule: :shape_too_large, shape: x) if
   shape_is(image: i, shape: x, kind: k), shape_kind(name: k, described: :bitmap),
   shape_field(image: i, shape: x, field: :slots, value: n),
@@ -585,27 +579,24 @@ relation shapes_admitted(image: image).
 shapes_admitted(image: i) if well_formed(image: i), not shape_breach(image: i).
 
 # ---------------------------------------------------------------------------
-# Part 5: the constant section (design 10 "Constants"; 6 "References and
-# views", "Object layout", "Structural words", "What admission binds"). The
-# section is a run of objects from its start to its end, each a header and
-# the payload words its size states, as object.dl lays them out; a reference
-# to a constant is an image reference, whose offset is the byte offset of
-# the constant's header in the section. Admission walks the run from offset
-# 0, each object's size giving the start of the next, and the starts of that
-# walk are the section's start map once every rule has passed.
+# Part 5: the constant section. The section is a run of objects from its start
+# to its end, each a header and the payload words its size states, as
+# object.dl lays them out; a reference to a constant is an image reference,
+# whose offset is the byte offset of the constant's header in the section.
+# Admission walks the run from offset 0, each object's size giving the start
+# of the next, and the starts of that walk are the section's start map once
+# every rule has passed.
 # ---------------------------------------------------------------------------
 
 # Who runs a rule: admission at every load, on a device too, or only the
-# verifier, for a rule of the compiler's output that no step relies on
-# (design 6 "What admission binds").
+# verifier, for a rule of the compiler's output that no step relies on.
 relation checker(name: symbol).
 checker(name: :admission). checker(name: :verifier).
 
-# 10 "Constants": the constant rules. Admission tries its rules in the
-# order of `rank` once the shapes are admitted, since they read the shapes,
-# and before any function; the verifier tries its own after every rule of
-# admission, on the admitted code, also in the order of `rank` (design 10
-# "Verification").
+# The constant rules. Admission tries its rules in the order of `rank` once
+# the shapes are admitted, since they read the shapes, and before any
+# function; the verifier tries its own after every rule of admission, on the
+# admitted code, also in the order of `rank`.
 relation constant_rule(name: symbol, rank: 1..7, place: place, checked_by: checker)
   lone per name, lone per rank.
 constant_rule(name: :constant_section_size,        rank: 1, place: :section,  checked_by: :admission).
@@ -786,13 +777,13 @@ relation constant_breach_by(image: image, checked_by: checker).
 constant_breach_by(image: i, checked_by: c) if
   constant_breach(image: i, rule: n), constant_rule(name: n, checked_by: c).
 
-# The verifier's verdict, in two phases (design 10 "Verification"). Once
-# the shapes are admitted, the first admission rule broken, by rank, which
-# is admission's refusal too. On an image that admission admits, the first
-# verifier rule broken, by rank: it comes after every rule of admission,
-# the root maps' included; the functions and the process classes, which
-# this spec does not model, are taken as admitted. For a rule whose place
-# is a constant, the least offset that breaks it.
+# The verifier's verdict, in two phases. Once the shapes are admitted, the
+# first admission rule broken, by rank, which is admission's refusal too. On
+# an image that admission admits, the first verifier rule broken, by rank: it
+# comes after every rule of admission, the root maps' included; the functions
+# and the process classes, which this spec does not model, are taken as
+# admitted. For a rule whose place is a constant, the least offset that breaks
+# it.
 relation first_constant_refusal(image: image, rule: constant_rule) lone per image.
 first_constant_refusal(image: i, rule: n) if
   shapes_admitted(image: i),

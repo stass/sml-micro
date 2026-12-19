@@ -1,5 +1,5 @@
 # real option
-# Design section 6, table row "real option": Flat: tag, scalar, scalar.
+# Table row "real option": Flat: tag, scalar, scalar.
 # A real is two scalar slots, as a u64 is (Slots, "Floats are never
 # boxed"), so the option is flat and scalar-only.
 

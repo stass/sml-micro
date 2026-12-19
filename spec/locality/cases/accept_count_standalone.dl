@@ -1,6 +1,6 @@
-# D5 "Borrowing types" and "Every value has exactly one definition": a
-# flat datatype that borrows has values built from data alone, and such a
-# value is made from nothing of a borrowing type.
+# "Borrowing types" and "Every value has exactly one definition": a flat
+# datatype that borrows has values built from data alone, and such a value is
+# made from nothing of a borrowing type.
 #
 #   datatype t = Count of int | Both of int * int ref
 #

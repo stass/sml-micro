@@ -1,7 +1,7 @@
-# D5 "Placing an allocation", the innermost rule: "an object placed in an
-# outer region while an inner region is open would sit above the inner mark
-# and be freed with it." This is also how the matrix row's "the reverse
-# cannot be constructed" is enforced.
+# "Placing an allocation", the innermost rule: "an object placed in an outer
+# region while an inner region is open would sit above the inner mark and be
+# freed with it." This is also how the matrix row's "the reverse cannot be
+# constructed" is enforced.
 #
 #   datatype quad = Quad of int * int * int * int  (* boxed: four slots *)
 #

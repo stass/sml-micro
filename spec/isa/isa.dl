@@ -2,14 +2,11 @@
 # instruction word, admission of a program function by function, and the
 # execution contract: the run of a process, derived once, and the calls of
 # the interpreter under a schedule of quanta.
-# Design sections: 9 "A slot machine", "Execution contract", "Bring-up
-# instruction slice", "Golden test", "Instruction families"; 11 "Engine
-# loop", "Cost profile 1", "Scheduling across apps".
 # The program is code_unit.dl, then this file.
 # The ASCII-only rule of spec/README.md applies to this file.
 
 # ---------------------------------------------------------------------------
-# Constants (design 9 and 11). Exploration bounds are in `explore`.
+# Constants. Exploration bounds are in `explore`.
 # ---------------------------------------------------------------------------
 
 relation constant(name: symbol, value: integer) lone per name.
@@ -22,7 +19,7 @@ constant(name: :slot_bits, value: 32).      # 9: a slot is a 32-bit word
 constant(name: :region_marks, value: 16).   # 9: the region marks of a process
 constant(name: :wide_prefix, value: 0xFF).  # 9: the opcode byte of the prefix
 constant(name: :call_words, value: 13).     # 9: the words a call's move must reach
-constant(name: :creation_chunk, value: 12). # 9 "Prices": the most words a creation step writes
+constant(name: :creation_chunk, value: 12). # the most words a creation step writes
 constant(name: :record_pc_bits, value: n) if pc(bits: n). # 9: a frame record's PC; code_unit.dl
 
 # Exploration bounds of the run (spec/README.md rule): no run spends more
@@ -38,12 +35,11 @@ forbid turn_below_maxstep if
   constant(name: :turn_size, value: t), constant(name: :maxstep, value: m), t < m.
 
 # ---------------------------------------------------------------------------
-# The instruction word (design 9 "Bring-up instruction slice": the first word
-# is (op << 8) | (A << 4) | B; the prefix is the unit FF AB). A field is
-# `width` bits of a code unit starting at bit `shift`. The decoder below and
-# the generators read these rows, so no tool restates a position or a width.
-# An operand with a prefix is its prefix nibble shifted left by the field's
-# width, plus the field: 16a + A.
+# The instruction word (the first word is (op << 8) | (A << 4) | B; the prefix
+# is the unit FF AB). A field is `width` bits of a code unit starting at bit
+# `shift`. The decoder below and the generators read these rows, so no tool
+# restates a position or a width. An operand with a prefix is its prefix
+# nibble shifted left by the field's width, plus the field: 16a + A.
 # ---------------------------------------------------------------------------
 
 relation word_field(name: symbol, shift: 0..15, width: 1..16) lone per name.
@@ -65,34 +61,32 @@ forbid word_fields_overlap if
 constant(name: :a_values, value: shl(1, 2 * n)) if word_field(name: :a, width: n).
 constant(name: :b_values, value: shl(1, 2 * n)) if word_field(name: :b, width: n).
 
-# 9 "Call and return": a frame record is one slot holding the continuation
-# PC in its low record_pc_bits bits and the record slot A above them, so
-# every A must fit in the bits left. Otherwise a return reads back a smaller
-# A, restores a base above its caller's, and the caller's frame runs past
-# the stack.
+# A frame record is one slot holding the continuation PC in its low
+# record_pc_bits bits and the record slot A above them, so every A must fit in
+# the bits left. Otherwise a return reads back a smaller A, restores a base
+# above its caller's, and the caller's frame runs past the stack.
 forbid record_slot_does_not_fit if
   constant(name: :a_values, value: v), constant(name: :slot_bits, value: s),
   constant(name: :record_pc_bits, value: r), v > shl(1, s - r).
 
 # ---------------------------------------------------------------------------
-# Operands (design 9 "Operands and prices"). An instruction word has the
-# operand fields A and B; the opcode's row gives each one an operand role.
-# A slot operand names the first slot of a value: the step reads `reads`
-# consecutive slots from there and writes `writes`, so its span is the longer
-# of the two. An immediate is the number in the field itself, judged against
-# the range the opcode's row states. A counted operand names the first of the
-# B slots, B being the count in its row's B field, that a return or a tail
-# call moves to slot 0; with a count of 0 it names none, and its field is
-# unused. A field whose role reads, writes, counts and carries nothing is
-# unused and must be zero. The trailing kind is :none, :k
-# (zero-extended u16), :s (the same unit read signed, a branch delta in
-# code units from the end of the instruction), :fn (a function ID,
-# zero-extended, which must name a function of the program), :shape (a
-# shape ID, zero-extended) or :field (a shape ID, then the word index of the
-# field's first word in that shape's payload, both zero-extended); `unit` is
-# the count of units after the instruction word, the kind's and never an
-# operand's (9 "Operands"). `operand` and `trailing` are stated here
-# only, so both are closed domains: a rule naming another does not build.
+# Operands. An instruction word has the operand fields A and B; the opcode's
+# row gives each one an operand role. A slot operand names the first slot of a
+# value: the step reads `reads` consecutive slots from there and writes
+# `writes`, so its span is the longer of the two. An immediate is the number
+# in the field itself, judged against the range the opcode's row states. A
+# counted operand names the first of the B slots, B being the count in its
+# row's B field, that a return or a tail call moves to slot 0; with a count of
+# 0 it names none, and its field is unused. A field whose role reads, writes,
+# counts and carries nothing is unused and must be zero. The trailing kind is
+# :none, :k (zero-extended u16), :s (the same unit read signed, a branch delta
+# in code units from the end of the instruction), :fn (a function ID,
+# zero-extended, which must name a function of the program), :shape (a shape
+# ID, zero-extended) or :field (a shape ID, then the word index of the field's
+# first word in that shape's payload, both zero-extended); `unit` is the count
+# of units after the instruction word, the kind's and never an operand's.
+# `operand` and `trailing` are stated here only, so both are closed domains: a
+# rule naming another does not build.
 # ---------------------------------------------------------------------------
 
 relation operand(name: symbol, reads: 0..3, writes: 0..3, immediate: 0..1, counted: 0..1)
@@ -113,18 +107,18 @@ operand(name: :moved,        reads: 0, writes: 0, immediate: 0, counted: 1).  # 
 # two slots; the run's slot reads (read_slot, signed, pair_read) do not fit
 # the role, and the run does not execute the one row that has it.
 operand(name: :record_closure, reads: 2, writes: 1, immediate: 0, counted: 0).
-# A creation's inputs from B (9 "Shape operands"), the one role of every
-# allocation row: for an allocation of fixed payload, the payload words of
-# the bitmap shape its row names; for an allocation of computed length, the
-# length in slot B and one complete initial value in the array's element
-# slots from B + 1. Its span is derived from the shape (the inputs clause of
-# slot_out_of_frame below); it reads at least its first slot.
+# A creation's inputs from B, the one role of every allocation row: for an
+# allocation of fixed payload, the payload words of the bitmap shape its row
+# names; for an allocation of computed length, the length in slot B and one
+# complete initial value in the array's element slots from B + 1. Its span is
+# derived from the shape (the inputs clause of slot_out_of_frame below); it
+# reads at least its first slot.
 operand(name: :payload,      reads: 1, writes: 0, immediate: 0, counted: 0).
-# An element row's value A (9 "Shape operands"): the element's slots, which
-# a store reads and a load writes, a packed element one slot. Its span is
-# derived from the shape (the element clause of slot_out_of_frame below);
-# each judges at least its first slot, and an element of no slot names
-# none, so its A is zero. Its B is :indexed: the reference, then the index.
+# An element row's value A: the element's slots, which a store reads and a
+# load writes, a packed element one slot. Its span is derived from the shape
+# (the element clause of slot_out_of_frame below); each judges at least its
+# first slot, and an element of no slot names none, so its A is zero. Its B is
+# :indexed: the reference, then the index.
 operand(name: :element_in,   reads: 1, writes: 0, immediate: 0, counted: 0).
 operand(name: :element_out,  reads: 0, writes: 1, immediate: 0, counted: 0).
 operand(name: :indexed,      reads: 2, writes: 0, immediate: 0, counted: 0).
@@ -134,20 +128,19 @@ trailing(name: :none, unit: 0). trailing(name: :k, unit: 1). trailing(name: :s, 
 trailing(name: :fn, unit: 1). trailing(name: :shape, unit: 1). trailing(name: :field, unit: 2).
 
 # ---------------------------------------------------------------------------
-# What each instruction does to control (design 9 "Execution contract").
-# A flow's falls_through: the next instruction in the code can follow it, so
-# it cannot be the last of a function. continues: the call of the
-# interpreter goes on after it commits. :seq advances, :cond is JNZ, :jump is
-# JMP, :end ends the process (HALT when it commits, FAULT, which never
-# commits, with its fault), :pause advances and ends the call
-# (YIELD), :return resumes the caller after its call, or ends the process in
-# the entry frame (RET, 9 "Call and return"), so the call of the interpreter
-# goes on unless the step ended the process. :call (CALL) continues at the
-# entry of its callee; its continuation, the next instruction, must be an
-# instruction of the same function, as the successor of a step that falls
-# through must. :tail (TAILCALL) continues at the entry of its callee in the
-# same frame and does not fall through. Neither is :seq, so each ends its
-# run of block charging.
+# What each instruction does to control. A flow's falls_through: the next
+# instruction in the code can follow it, so it cannot be the last of a
+# function. continues: the call of the interpreter goes on after it commits.
+# :seq advances, :cond is JNZ, :jump is JMP, :end ends the process (HALT when
+# it commits, FAULT, which never commits, with its fault), :pause advances and
+# ends the call (YIELD), :return resumes the caller after its call, or ends
+# the process in the entry frame (RET), so the call of the interpreter goes on
+# unless the step ended the process. :call (CALL) continues at the entry of
+# its callee; its continuation, the next instruction, must be an instruction
+# of the same function, as the successor of a step that falls through must.
+# :tail (TAILCALL) continues at the entry of its callee in the same frame and
+# does not fall through. Neither is :seq, so each ends its run of block
+# charging.
 # ---------------------------------------------------------------------------
 
 relation flow(name: symbol, falls_through: 0..1, continues: 0..1) lone per name.
@@ -161,20 +154,18 @@ flow(name: :call,  falls_through: 1, continues: 1).
 flow(name: :tail,  falls_through: 0, continues: 1).
 
 # ---------------------------------------------------------------------------
-# How the price of a step is set (design 9 "Operands and prices"). :table:
-# the opcode's cost is the price of every step of it. :table_plus_count: the
-# cost plus the count in B, for an instruction that moves B words, with no
-# case on A. :creation: for an allocation of fixed payload, the cost plus
-# the words of the object its shape names, header included, up to the
-# creation chunk; for an allocation of computed length, the cost plus the
-# whole chunk, whatever the length; every step of the creation pays it.
-# :element: the cost plus the words of one element of the shape the row
-# names, at most the element bound. All four are fixed: the opcode, the operands and the admitted shape
-# table they name give the price, and one function of them prices a step
-# for the advances,
-# the per-step charge and the give-back of a fault. A family whose price the
-# state of the process sets adds its kind here; a step of it belongs to no
-# run.
+# How the price of a step is set. :table: the opcode's cost is the price of
+# every step of it. :table_plus_count: the cost plus the count in B, for an
+# instruction that moves B words, with no case on A. :creation: for an
+# allocation of fixed payload, the cost plus the words of the object its shape
+# names, header included, up to the creation chunk; for an allocation of
+# computed length, the cost plus the whole chunk, whatever the length; every
+# step of the creation pays it. :element: the cost plus the words of one
+# element of the shape the row names, at most the element bound. All four are
+# fixed: the opcode, the operands and the admitted shape table they name give
+# the price, and one function of them prices a step for the advances, the
+# per-step charge and the give-back of a fault. A family whose price the state
+# of the process sets adds its kind here; a step of it belongs to no run.
 # ---------------------------------------------------------------------------
 
 relation pricing(name: symbol).
@@ -184,29 +175,26 @@ pricing(name: :creation).
 pricing(name: :element).
 
 # ---------------------------------------------------------------------------
-# Opcode table (design 9 "Bring-up instruction slice", "Operands and
-# prices", "Runs and advances"). trailing: the unit after the word. a, b:
-# the role of each operand field. low, high: the range of an immediate, 0 and
-# 0 for an opcode without one. flow: what a step does to control.
-# faults: 1 if a step can fault, in which case the run below states the
-# condition under which it commits ("Writes and commits"); every step of an
-# opcode with 0 commits.
+# Opcode table. trailing: the unit after the word. a, b: the role of each
+# operand field. low, high: the range of an immediate, 0 and 0 for an opcode
+# without one. flow: what a step does to control. faults: 1 if a step can
+# fault, in which case the run below states the condition under which it
+# commits ("Writes and commits"); every step of an opcode with 0 commits.
 # cost: the price of a step, as pricing says. intake: 1 if any step of the
-# opcode can take an intake (11 "One intake"), as the crossing of a native
-# import does. collection_point: 1 for an instruction whose step can begin
-# a collection of the heap, as RESERVE's can. resumes: 1 if a step can leave
-# a pending operation and the next step continue at the same PC, so the
-# instruction ends its run and moves its own PC; a collection a collection
-# point begins is such an operation, so every collection point resumes
+# opcode can take an intake, as the crossing of a native import does.
+# collection_point: 1 for an instruction whose step can begin a collection of
+# the heap, as RESERVE's can. resumes: 1 if a step can leave a pending
+# operation and the next step continue at the same PC, so the instruction ends
+# its run and moves its own PC; a collection a collection point begins is such
+# an operation, so every collection point resumes
 # (collection_point_not_resumable). test_only: 1 if code admitted for an app
-# may not hold it.
-# The runtime derives plainness and the end of a run from flow, pricing,
-# intake and resumes; every row states each column, so a row that leaves one
-# out does not build.
-# mnemonic is the first column, so `opcode` is the closed domain of the
-# mnemonics stated here: a column typed `opcode` holds a mnemonic, and a rule
-# naming a mnemonic this table lacks does not build. The facts keep the
-# design table's column order: number, mnemonic, contract, fuel.
+# may not hold it. The runtime derives plainness and the end of a run from
+# flow, pricing, intake and resumes; every row states each column, so a row
+# that leaves one out does not build. mnemonic is the first column, so
+# `opcode` is the closed domain of the mnemonics stated here: a column typed
+# `opcode` holds a mnemonic, and a rule naming a mnemonic this table lacks
+# does not build. The facts keep the design table's column order: number,
+# mnemonic, contract, fuel.
 # ---------------------------------------------------------------------------
 
 relation opcode(mnemonic: string, number: 0x00..0xFF, trailing: trailing,
@@ -231,9 +219,8 @@ opcode(number: 0x0C, mnemonic: "EQ",    trailing: :none, a: :update, b: :read, l
 opcode(number: 0x0D, mnemonic: "AND",   trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0x0E, mnemonic: "SHR",   trailing: :none, a: :update, b: :immediate, low: 0, high: 31, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0x0F, mnemonic: "OR",    trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-# 9 "Integers": the operations on words beyond the slice, in 10-1F and
-# C0-DF. The prices are provisional until a board measurement sets them
-# (11 "POLL and the cost floor").
+# The operations on words beyond the slice, in 10-1F and C0-DF. The prices are
+# provisional until a board measurement sets them.
 opcode(number: 0x10, mnemonic: "MUL",   trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0x11, mnemonic: "ADDO",  trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0x12, mnemonic: "SUBO",  trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
@@ -250,15 +237,14 @@ opcode(number: 0x1C, mnemonic: "SAR",   trailing: :none, a: :update, b: :immedia
 opcode(number: 0x1D, mnemonic: "SHLV",  trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0x1E, mnemonic: "SHRV",  trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0x1F, mnemonic: "SARV",  trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-# 9 "Call and return": CALL A,k writes the frame record into slot A and
-# continues at the entry of function k, whose frame begins at slot A + 1.
-# TAILCALL A,B,k moves B words from slot A to slot 0 and continues at the
-# entry of function k in the same frame. Each faults with StackLimit when
-# the frame of function k would not fit the stack. RET A,B moves B words
-# from slot A to slot 0, then resumes the caller, or ends the process in the
-# entry frame. The price of TAILCALL and RET is their cost plus B, and the
-# top of B's range is derived from that price (`range` below), so the row
-# states 0 for it.
+# CALL A,k writes the frame record into slot A and continues at the entry of
+# function k, whose frame begins at slot A + 1. TAILCALL A,B,k moves B words
+# from slot A to slot 0 and continues at the entry of function k in the same
+# frame. Each faults with StackLimit when the frame of function k would not
+# fit the stack. RET A,B moves B words from slot A to slot 0, then resumes the
+# caller, or ends the process in the entry frame. The price of TAILCALL and
+# RET is their cost plus B, and the top of B's range is derived from that
+# price (`range` below), so the row states 0 for it.
 opcode(number: 0x20, mnemonic: "CALL",  trailing: :fn, a: :write, b: :none, low: 0, high: 0, flow: :call, faults: 1, cost: 3, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0x21, mnemonic: "TAILCALL", trailing: :fn, a: :moved, b: :immediate, low: 0, high: 0, flow: :tail, faults: 1, cost: 3, pricing: :table_plus_count, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0x22, mnemonic: "RET",   trailing: :none, a: :moved, b: :immediate, low: 0, high: 0, flow: :return, faults: 0, cost: 3, pricing: :table_plus_count, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
@@ -276,52 +262,46 @@ opcode(number: 0x22, mnemonic: "RET",   trailing: :none, a: :moved, b: :immediat
 # no objects, do not run them.
 opcode(number: 0x23, mnemonic: "CALLC", trailing: :none, a: :record_closure, b: :none, low: 0, high: 0, flow: :call, faults: 1, cost: 3, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0x24, mnemonic: "TAILCALLC", trailing: :none, a: :moved, b: :immediate, low: 1, high: 0, flow: :tail, faults: 1, cost: 3, pricing: :table_plus_count, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-# 30-3F, the first rows of the object family (9 "Instruction families",
-# "Shape operands", "Naming a field"; 6 "Every access names its shape",
-# "One resolver"). Every reference is followed through the resolver, and a
-# step faults with Bounds, writing nothing, when it gives no object for the
-# access. TAG A,B writes to slot A the tag of the constructor object that
-# the reference in slot B names; it names no shape, and an object of any
-# other shape gives nothing. LDF A,B,s,i writes to slot A word i of the
-# payload of the object of exactly shape s that slot B names; STF A,B,s,i
-# writes slot A to that word of a cell of shape s, one word, so a value of
-# several words takes one store for each. LEN A,B,s writes to slot A the
-# count of elements of the array or vector of shape s that slot B names.
+# 30-3F, the first rows of the object family. Every reference is followed
+# through the resolver, and a step faults with Bounds, writing nothing, when
+# it gives no object for the access. TAG A,B writes to slot A the tag of the
+# constructor object that the reference in slot B names; it names no shape,
+# and an object of any other shape gives nothing. LDF A,B,s,i writes to slot A
+# word i of the payload of the object of exactly shape s that slot B names;
+# STF A,B,s,i writes slot A to that word of a cell of shape s, one word, so a
+# value of several words takes one store for each. LEN A,B,s writes to slot A
+# the count of elements of the array or vector of shape s that slot B names.
 # The value operand is A, and the words a field row moves are its span
-# (`moves`). The run below does not model objects: these rows are judged
-# here by admission only, and the runtime's tests run their steps.
+# (`moves`). The run below does not model objects: these rows are judged here
+# by admission only, and the runtime's tests run their steps.
 opcode(number: 0x30, mnemonic: "TAG",   trailing: :none, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0x31, mnemonic: "LDF",   trailing: :field, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0x32, mnemonic: "STF",   trailing: :field, a: :read, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0x33, mnemonic: "LEN",   trailing: :shape, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-# Static allocation (6 "Reservations", "Objects come into existence at the
-# frontier", "One pending operation"). RESERVE k makes sure that k words
-# are free beyond the heap's frontier; it is a collection point, and faults
-# with HeapLimit where they are not (before the collector it collects
-# nothing: tracker reserve_before_collector_stopgap). ALLOC A,B,s creates in
-# the heap an object of shape s, a shape of fixed payload, its payload the
-# shape's words read from the slots from B (a span of `payload`), and
-# writes its reference to slot A. It tests its room before it writes and
-# faults with HeapLimit where there is none. It writes at most the creation
-# chunk (`creation_chunk`) in each step, the header first, and an object larger
-# than a chunk takes several steps at the same PC, the construction its
-# pending operation; the PC moves past it, and slot A is written, in the
-# step that writes its last word. Every step of it costs the creation
-# price: 4 and the object's words up to the chunk (a cons cell 7, every
-# step of a larger object 16), the cost provisional until the E8's cycles.
-# The heap allocation of computed length (6 "Reservations", 9 "An
-# allocation of computed length"). ALLOCN A,B,s creates in the heap an
-# array of shape s, of the length in slot B, each element the initial value
-# in the element's slots from B + 1 (a packed element one slot, of which
-# only the element's low bits enter the object), and writes its reference
-# to slot A in the step that writes its last word. It faults with Bounds on
-# a negative length, with ObjectTooLarge above the shape's limit and with
-# HeapLimit where its room is short; it is a collection point, and before
-# the collector collects nothing (tracker reserve_before_collector_stopgap).
-# Every step of it, each fault included, costs 4 and a whole chunk, 16.
-# The region allocation of computed length (5 "Placing an allocation", 6
-# "Reservations", "The scratch's frontier is its bump offset"). ALLOCRN
-# A,B,s is ALLOCN in the innermost region: the same inputs, steps and
+# Static allocation. RESERVE k makes sure that k words are free beyond the
+# heap's frontier; it is a collection point, and faults with HeapLimit where
+# they are not (before the collector it collects nothing: tracker
+# reserve_before_collector_stopgap). ALLOC A,B,s creates in the heap an object
+# of shape s, a shape of fixed payload, its payload the shape's words read
+# from the slots from B (a span of `payload`), and writes its reference to
+# slot A. It tests its room before it writes and faults with HeapLimit where
+# there is none. It writes at most the creation chunk (`creation_chunk`) in
+# each step, the header first, and an object larger than a chunk takes several
+# steps at the same PC, the construction its pending operation; the PC moves
+# past it, and slot A is written, in the step that writes its last word. Every
+# step of it costs the creation price: 4 and the object's words up to the
+# chunk (a cons cell 7, every step of a larger object 16), the cost
+# provisional until the E8's cycles. The heap allocation of computed length.
+# ALLOCN A,B,s creates in the heap an array of shape s, of the length in slot
+# B, each element the initial value in the element's slots from B + 1 (a
+# packed element one slot, of which only the element's low bits enter the
+# object), and writes its reference to slot A in the step that writes its last
+# word. It faults with Bounds on a negative length, with ObjectTooLarge above
+# the shape's limit and with HeapLimit where its room is short; it is a
+# collection point, and before the collector collects nothing (tracker
+# reserve_before_collector_stopgap). Every step of it, each fault included,
+# costs 4 and a whole chunk, 16. The region allocation of computed length.
+# ALLOCRN A,B,s is ALLOCN in the innermost region: the same inputs, steps and
 # price, Bounds and ObjectTooLarge as ALLOCN's, and RegionLimit where the
 # array would pass the region's ceiling, each before it writes. It is no
 # collection point and takes nothing from the heap's reservation, which it
@@ -332,32 +312,30 @@ opcode(number: 0x34, mnemonic: "RESERVE", trailing: :k, a: :none, b: :none, low:
 opcode(number: 0x35, mnemonic: "ALLOC", trailing: :shape, a: :write, b: :payload, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :creation, intake: 0, collection_point: 0, resumes: 1, test_only: 0).
 opcode(number: 0x36, mnemonic: "ALLOCN", trailing: :shape, a: :write, b: :payload, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :creation, intake: 0, collection_point: 1, resumes: 1, test_only: 0).
 opcode(number: 0x37, mnemonic: "ALLOCRN", trailing: :shape, a: :write, b: :payload, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :creation, intake: 0, collection_point: 0, resumes: 1, test_only: 0).
-# Element loads and stores (9 "Shape operands", "Element loads and stores
-# and the freeze"). LDE A,B,s writes to the slots from A the element at the
-# index in slot B + 1 of the array or vector of exactly shape s that slot B
-# names, after it has read B and B + 1, so A may overlap them; STE A,B,s
-# writes the element in the slots from A to that index of the array of
+# Element loads and stores. LDE A,B,s writes to the slots from A the element
+# at the index in slot B + 1 of the array or vector of exactly shape s that
+# slot B names, after it has read B and B + 1, so A may overlap them; STE
+# A,B,s writes the element in the slots from A to that index of the array of
 # exactly shape s. Each faults with Bounds, writing nothing, where the
 # resolver gives no object or the index, read unsigned, is not below the
-# count. A packed element is one slot: a load writes its bits
-# zero-extended, a store writes only its low bits. Each costs 2 and the
-# element's words: 3 for a one-word element, 14 at the element bound.
+# count. A packed element is one slot: a load writes its bits zero-extended, a
+# store writes only its low bits. Each costs 2 and the element's words: 3 for
+# a one-word element, 14 at the element bound.
 opcode(number: 0x38, mnemonic: "LDE", trailing: :shape, a: :element_out, b: :indexed, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :element, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0x39, mnemonic: "STE", trailing: :shape, a: :element_in, b: :indexed, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :element, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-# The freeze (6 "Vectors", 9 "Element loads and stores and the freeze").
-# FREEZE A,s changes the shape in the header of the array that slot A names
-# to the vector shape s, in place: the object keeps its words, its size and
-# its reference. It resolves A under exactly the array shape that s names,
-# in the heap or the scratch, never the image, and faults with Bounds,
-# changing nothing, where the resolver gives no object: null, an object of
-# any other shape, a vector already frozen, an object still being created.
-# It writes one header after one resolution at any size, so it is of the
-# table kind, and it allocates nothing.
+# The freeze. FREEZE A,s changes the shape in the header of the array that
+# slot A names to the vector shape s, in place: the object keeps its words,
+# its size and its reference. It resolves A under exactly the array shape that
+# s names, in the heap or the scratch, never the image, and faults with
+# Bounds, changing nothing, where the resolver gives no object: null, an
+# object of any other shape, a vector already frozen, an object still being
+# created. It writes one header after one resolution at any size, so it is of
+# the table kind, and it allocates nothing.
 opcode(number: 0x3A, mnemonic: "FREEZE", trailing: :shape, a: :read, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
 
-# 9 "Shape operands": the kinds of shape that each row naming a shape
-# accepts, an allow-list (spec/layout's kinds). The built-in shapes have no
-# kind, so no row accepts one, and no store can name the loan descriptor.
+# The kinds of shape that each row naming a shape accepts, an allow-list
+# (spec/layout's kinds). The built-in shapes have no kind, so no row accepts
+# one, and no store can name the loan descriptor.
 relation accepts(mnemonic: opcode, kind: shape_kind).
 accepts(mnemonic: "LDF", kind: :constructor). accepts(mnemonic: "LDF", kind: :cell).
 accepts(mnemonic: "LDF", kind: :closure).
@@ -379,8 +357,8 @@ forbid shape_row_accepts_nothing if
   opcode(mnemonic: m, trailing: t), names_shape(trailing: t), not accepts(mnemonic: m).
 forbid accepts_without_shape_operand if
   accepts(mnemonic: m), opcode(mnemonic: m, trailing: t), not names_shape(trailing: t).
-# 6 "Every access names its shape": a field lies in a fixed payload, so a
-# field row accepts only kinds described by a reference bitmap.
+# A field lies in a fixed payload, so a field row accepts only kinds described
+# by a reference bitmap.
 forbid field_of_unsized_kind if
   accepts(mnemonic: m, kind: k), opcode(mnemonic: m, trailing: :field),
   shape_kind(name: k, described: d), d != :bitmap.
@@ -389,9 +367,9 @@ relation stores(mnemonic: opcode).
 stores(mnemonic: "STF"). stores(mnemonic: "STE").
 forbid store_accepts_unwritable if
   stores(mnemonic: m), accepts(mnemonic: m, kind: k), shape_kind(name: k, writable: 0).
-# 6 "Vectors": the freeze resolves its object under the array shape that its
-# operand names, so it accepts only a kind that names an array; any other
-# would leave it no shape to resolve under.
+# The freeze resolves its object under the array shape that its operand names,
+# so it accepts only a kind that names an array; any other would leave it no
+# shape to resolve under.
 forbid freeze_of_unnamed_array if
   accepts(mnemonic: "FREEZE", kind: k), shape_kind(name: k, described: d), d != :named_array.
 
@@ -428,15 +406,15 @@ forbid element_of_unsized_kind if
 forbid element_value_in_b if opcode(number: n, b: o), element_value(name: o).
 forbid element_without_index if element_row(mnemonic: m), opcode(mnemonic: m, b: b), b != :indexed.
 
-# 6 "Reservations", "The balance": what each instruction does to the
-# balance of reserved words, the verifier's at build. RESERVE sets it to its
-# count; an allocation of static size takes its figure, the words of its
-# object with the header; a call of any kind, a collection point other than
-# RESERVE (a heap allocation of computed size) and an instruction that does
-# not fall through end the reservation, leaving zero; every other passes it
-# on, a region allocation of computed size among them, which tests its own
-# room against the ceiling. The effect is a column of each opcode's row in the generated tables,
-# which the verifier's pass reads (runtime/src/verifier.c).
+# What each instruction does to the balance of reserved words, the verifier's
+# at build. RESERVE sets it to its count; an allocation of static size takes
+# its figure, the words of its object with the header; a call of any kind, a
+# collection point other than RESERVE (a heap allocation of computed size) and
+# an instruction that does not fall through end the reservation, leaving zero;
+# every other passes it on, a region allocation of computed size among them,
+# which tests its own room against the ceiling. The effect is a column of each
+# opcode's row in the generated tables, which the verifier's pass reads
+# (runtime/src/verifier.c).
 relation balance_action(name: symbol).
 balance_action(name: :sets). balance_action(name: :takes).
 balance_action(name: :ends). balance_action(name: :passes).
@@ -454,12 +432,11 @@ balance_effect(mnemonic: m, effect: :passes) if
   opcode(mnemonic: m, flow: fl, collection_point: 0), not fixed_payload(mnemonic: m),
   flow(name: fl, falls_through: 1), fl != :call.
 
-# 9 "A named language fault": FAULT n ends the process with the language
-# fault whose number is n (`fault` below) and writes nothing. It is a
-# slow-path operation of 70-7F, admitted in an app, since Basis code ends a
-# process with it. Its range is the numbers of the faults
-# (fault_range_not_the_faults), so admission's immediate_out_of_range
-# refuses an n that names no language fault.
+# FAULT n ends the process with the language fault whose number is n (`fault`
+# below) and writes nothing. It is a slow-path operation of 70-7F, admitted in
+# an app, since Basis code ends a process with it. Its range is the numbers of
+# the faults (fault_range_not_the_faults), so admission's
+# immediate_out_of_range refuses an n that names no language fault.
 opcode(number: 0x70, mnemonic: "FAULT", trailing: :none, a: :none, b: :immediate, low: 1, high: 10, flow: :end, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0xC0, mnemonic: "LT",  trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0xC1, mnemonic: "LTU",   trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
@@ -468,12 +445,11 @@ opcode(number: 0xC3, mnemonic: "ZEXT",  trailing: :none, a: :update, b: :immedia
 opcode(number: 0xC4, mnemonic: "FITS",  trailing: :none, a: :read, b: :immediate, low: 0, high: 31, flow: :seq, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0xC5, mnemonic: "FITU",  trailing: :none, a: :read, b: :immediate, low: 0, high: 31, flow: :seq, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0xC6, mnemonic: "LIH",   trailing: :k, a: :update, b: :none, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-# The second forms (9 "Integers"), on 64-bit values in two slots, low word
-# first: a 64-bit operand is a pair, the count of a shift by a slot is one
-# slot and a comparison writes its result in the first slot of A. The
-# prices of the multiplications and divisions, which a 32-bit core computes
-# with routines, are provisional as the others are (tracker
-# int64_step_fits_maxstep).
+# The second forms, on 64-bit values in two slots, low word first: a 64-bit
+# operand is a pair, the count of a shift by a slot is one slot and a
+# comparison writes its result in the first slot of A. The prices of the
+# multiplications and divisions, which a 32-bit core computes with routines,
+# are provisional as the others are (tracker int64_step_fits_maxstep).
 opcode(number: 0xC7, mnemonic: "ADD64",  trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0xC8, mnemonic: "SUB64",  trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0xC9, mnemonic: "MUL64",  trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
@@ -497,12 +473,12 @@ opcode(number: 0xDA, mnemonic: "LT64",   trailing: :none, a: :compare_pair, b: :
 opcode(number: 0xDB, mnemonic: "LTU64",  trailing: :none, a: :compare_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0xDC, mnemonic: "FITS64", trailing: :none, a: :read_pair, b: :immediate, low: 0, high: 63, flow: :seq, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0xDD, mnemonic: "FITU64", trailing: :none, a: :read_pair, b: :immediate, low: 0, high: 63, flow: :seq, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-# 9 "Floating point": the arithmetic and comparisons, each operation in each
-# format an opcode of its own, in the forms of the integers: an f32 in one
-# slot, a real in the pair from its slot. A square root is A <- op B; a real
-# comparison writes 0 or 1 into the first slot of A. Every step commits. The
-# prices are provisional until a board measurement sets them (11 "POLL and
-# the cost floor"; tracker float_step_prices).
+# The arithmetic and comparisons, each operation in each format an opcode of
+# its own, in the forms of the integers: an f32 in one slot, a real in the
+# pair from its slot. A square root is A <- op B; a real comparison writes 0
+# or 1 into the first slot of A. Every step commits. The prices are
+# provisional until a board measurement sets them (tracker
+# float_step_prices).
 opcode(number: 0x80, mnemonic: "FADD",    trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0x81, mnemonic: "FSUB",    trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0x82, mnemonic: "FMUL",    trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
@@ -566,16 +542,16 @@ opcode(number: 0xAD, mnemonic: "FRIP64",  trailing: :none, a: :write_pair, b: :r
 opcode(number: 0xAE, mnemonic: "FRIZ64",  trailing: :none, a: :write_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0xAF, mnemonic: "FRIN64",  trailing: :none, a: :write_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
 
-# 9 "Operands and prices": an immediate is a number written in B, and the
-# destinations of the table are A's slots (the run below keeps every slot
-# outside them; asm and disasm place an immediate in B).
+# An immediate is a number written in B, and the destinations of the table are
+# A's slots (the run below keeps every slot outside them; asm and disasm place
+# an immediate in B).
 forbid immediate_in_a if opcode(number: n, a: r), operand(name: r, immediate: 1).
 forbid b_written if opcode(number: n, b: r), operand(name: r, writes: w), w > 0.
 
-# 9 "Integers": an immediate is a shift count or a width in bits, below the
-# width of the value in A, a word or a pair (A's span in slots), so no step
-# shifts a value by its width (which C leaves undefined). A row whose A
-# names no slot keeps the bound of a word.
+# An immediate is a shift count or a width in bits, below the width of the
+# value in A, a word or a pair (A's span in slots), so no step shifts a value
+# by its width (which C leaves undefined). A row whose A names no slot keeps
+# the bound of a word.
 forbid immediate_reaches_width if
   opcode(number: n, a: ra, b: r, high: hi), operand(name: r, immediate: 1),
   operand(name: ra, reads: x, writes: y),
@@ -586,10 +562,10 @@ forbid cost_above_maxstep if
   opcode(number: n, cost: c), constant(name: :maxstep, value: m), c > m.
 forbid cost_below_one if opcode(number: n, cost: c), c < 1.
 
-# 9 "Operands and prices": a step that moves B words names them by a counted
-# A whose count is the immediate B, and pays for them: its pricing kind is
-# the cost plus the count. Each half without the other would move words
-# that no price covers, or price a step by a B that counts nothing.
+# A step that moves B words names them by a counted A whose count is the
+# immediate B, and pays for them: its pricing kind is the cost plus the count.
+# Each half without the other would move words that no price covers, or price
+# a step by a B that counts nothing.
 forbid count_not_in_b if
   opcode(number: n, a: r, b: rb), operand(name: r, counted: 1), operand(name: rb, immediate: 0).
 forbid count_without_its_price if
@@ -599,36 +575,35 @@ forbid price_without_its_count if
 # Only A counts: the rules of admission and the run read a count's span from A.
 forbid counted_in_b if opcode(number: n, b: r), operand(name: r, counted: 1).
 
-# 9 "Prices": a row that creates from a payload is priced by the creation
-# kind, and only such a row is: each half without the other would write
-# words that no price covers, or price a step by the creation's inputs where
-# it reads none.
+# A row that creates from a payload is priced by the creation kind, and only
+# such a row is: each half without the other would write words that no price
+# covers, or price a step by the creation's inputs where it reads none.
 forbid payload_without_its_price if opcode(number: n, b: :payload, pricing: k), k != :creation.
 forbid creation_without_payload if opcode(number: n, pricing: :creation, b: r), r != :payload.
-# 6 "One pending operation": a creation larger than a chunk stays pending at
-# its PC, so a creation row resumes; else a plain step would move past it
-# with its object unfinished and A unwritten.
+# A creation larger than a chunk stays pending at its PC, so a creation row
+# resumes; else a plain step would move past it with its object unfinished and
+# A unwritten.
 forbid creation_without_resumes if opcode(number: n, pricing: :creation, resumes: 0).
-# 9 "Prices", 11: a full step of a creation, the row's cost and a whole
+# A full step of a creation, the row's cost and a whole
 # chunk, costs at most MAXSTEP, so a creation preempts as any step does.
 forbid creation_above_maxstep if
   opcode(number: n, pricing: :creation, cost: c), constant(name: :maxstep, value: m),
   constant(name: :creation_chunk, value: k), c + k > m.
-# 9 "Prices": an element row is priced by the element kind, and only such a
-# row is: else it would move words that no price covers.
+# An element row is priced by the element kind, and only such a row is: else
+# it would move words that no price covers.
 forbid element_without_its_price if element_row(mnemonic: m), opcode(mnemonic: m, pricing: k), k != :element.
 forbid price_without_its_element if opcode(mnemonic: m, pricing: :element), not element_row(mnemonic: m).
-# 9 "Bounds that follow": an element row moves at most the element bound
-# (spec/layout), which spec/image keeps every admitted array's element
-# within, so its price at the widest element is at most MAXSTEP.
+# An element row moves at most the element bound (spec/layout), which
+# spec/image keeps every admitted array's element within, so its price at the
+# widest element is at most MAXSTEP.
 forbid element_above_maxstep if
   opcode(number: n, pricing: :element, cost: c), constant(name: :maxstep, value: m),
   bound(id: :element_words, n: e), c + e > m.
 
-# 9 "Bounds that follow": the range of each row's immediate. Every price lies
-# between 1 and MAXSTEP, so the top of a count that the price includes is
-# MAXSTEP less the row's cost: derived, and stated nowhere, so its row
-# states 0 there. Every other range is the row's.
+# The range of each row's immediate. Every price lies between 1 and MAXSTEP,
+# so the top of a count that the price includes is MAXSTEP less the row's
+# cost: derived, and stated nowhere, so its row states 0 there. Every other
+# range is the row's.
 relation range(mnemonic: opcode, low: integer, high: integer)
   one per mnemonic, in opcode(mnemonic).
 range(mnemonic: name, low: lo, high: hi) if opcode(mnemonic: name, low: lo, high: hi, pricing: :table).
@@ -639,9 +614,9 @@ range(mnemonic: name, low: lo, high: m - c) if
   constant(name: :maxstep, value: m).
 forbid count_top_stated if opcode(number: n, pricing: :table_plus_count, high: h), h != 0.
 
-# 9 "Call and return": the moves of the call family reach the words the
-# language needs, 12 arguments or results and the closure of a callee that
-# has one. A cost profile under which they do not is refused.
+# The moves of the call family reach the words the language needs, 12
+# arguments or results and the closure of a callee that has one. A cost
+# profile under which they do not is refused.
 forbid moves_below_call_words if
   opcode(number: n, pricing: :table_plus_count, cost: c),
   constant(name: :maxstep, value: m), constant(name: :call_words, value: w), m - c < w.
@@ -661,9 +636,9 @@ forbid wide_prefix_is_opcode if
   opcode(number: n), constant(name: :wide_prefix, value: n).
 
 # ---------------------------------------------------------------------------
-# Instruction families (design 9 "Instruction families"; the bring-up range
-# 00-0F is the slice above). A family holds one range of opcodes or more;
-# the integers hold two. All other opcodes are refused.
+# Instruction families (the bring-up range 00-0F is the slice above). A family
+# holds one range of opcodes or more; the integers hold two. All other opcodes
+# are refused.
 # ---------------------------------------------------------------------------
 
 relation family(name: symbol, behavior: string) lone per name.
@@ -711,12 +686,12 @@ forbid test_only_outside_70_7f if
 # enumeration, so each name is stated once.
 # ---------------------------------------------------------------------------
 
-# 9 "Admission": the twelve instruction rules, each with its pass and its
-# place in the order at one PC (`rank`). A refusal is reported for the least
-# by function, then pass, then PC, then rank. The call family adds
-# function_id_out_of_range directly after slot_out_of_frame, and the object
-# family the two rules of a shape operand after it, the field's place judged
-# only once its shape has passed (9 "Shape operands").
+# The twelve instruction rules, each with its pass and its place in the order
+# at one PC (`rank`). A refusal is reported for the least by function, then
+# pass, then PC, then rank. The call family adds function_id_out_of_range
+# directly after slot_out_of_frame, and the object family the two rules of a
+# shape operand after it, the field's place judged only once its shape has
+# passed.
 relation reason(name: symbol, pass: 1..2, rank: 1..12) lone per name, lone per rank.
 reason(name: :undefined_opcode,          pass: 1, rank: 1).
 reason(name: :truncated_instruction,     pass: 1, rank: 2).
@@ -731,22 +706,22 @@ reason(name: :test_only_in_app,          pass: 1, rank: 10).
 reason(name: :branch_target_not_start,   pass: 2, rank: 11).
 reason(name: :runs_off_end,              pass: 2, rank: 12).
 
-# 9 "A slot machine": the three rules of a process class, tried in this
-# order (`rank`) once its code is admitted. They are a closed set of their
-# own, apart from the instruction rules, and name no place: the class is
-# the place. The entry must be a function before its frame can be read,
-# and the frame is compared with the stack before the argument words.
+# The three rules of a process class, tried in this order (`rank`) once its
+# code is admitted. They are a closed set of their own, apart from the
+# instruction rules, and name no place: the class is the place. The entry must
+# be a function before its frame can be read, and the frame is compared with
+# the stack before the argument words.
 relation class_rule(name: symbol, rank: 1..3) lone per name, lone per rank.
 class_rule(name: :entry_function_missing,       rank: 1).
 class_rule(name: :entry_frame_exceeds_stack,    rank: 2).
 class_rule(name: :entry_arguments_exceed_frame, rank: 3).
 
-# 4 "Failure model": the language faults, in the order of
-# section 4's table, each with the number that names it in FAULT's
-# immediate (9 "A named language fault") and in the generated enumerations
-# of the runtime and the compiler. Every step that faults faults with one of
-# them. The numbers run from 1 with no gap, so a zero field names none, and
-# stay below 16, so FAULT names each in its B field with no WIDE prefix.
+# The language faults, in the order of the language's table of faults, each
+# with the number that names it in FAULT's immediate and in the generated
+# enumerations of the runtime and the compiler. Every step that faults faults
+# with one of them. The numbers run from 1 with no gap, so a zero field names
+# none, and stay below 16, so FAULT names each in its B field with no WIDE
+# prefix.
 relation fault(name: symbol, number: 1..15) lone per name, lone per number.
 fault(name: :overflow,         number: 1).
 fault(name: :divide_by_zero,   number: 2).
@@ -765,8 +740,8 @@ forbid fault_range_not_the_faults if opcode(mnemonic: "FAULT", low: lo), lo != 1
 forbid fault_range_not_the_faults if
   opcode(mnemonic: "FAULT", high: hi), c = count { fault() }, hi != c.
 
-# 9 "Execution contract": the four results of a call, each with whether the
-# process is ready afterwards.
+# The four results of a call, each with whether the process is ready
+# afterwards.
 relation result(name: symbol, ready: 0..1) lone per name.
 result(name: :out_of_fuel, ready: 1).
 result(name: :yielded,     ready: 1).
@@ -783,12 +758,11 @@ status(name: :faulted,  ready: 0).
 status(name: :returned, ready: 0).
 
 # ---------------------------------------------------------------------------
-# Programs (design 9 "Admission", G3's function table). A program is its
-# functions, each with its last slot and its own code units numbered from
-# zero, so no case can state a function table that does not tile, and a
-# function with no unit is a Missing finding. The code section is the
-# functions' units in order; a PC counts from its start. role :test may hold
-# test-only instructions, role :app may not.
+# Programs. A program is its functions, each with its last slot and its own
+# code units numbered from zero, so no case can state a function table that
+# does not tile, and a function with no unit is a Missing finding. The code
+# section is the functions' units in order; a PC counts from its start. role
+# :test may hold test-only instructions, role :app may not.
 # ---------------------------------------------------------------------------
 
 relation role(name: symbol).
@@ -839,7 +813,7 @@ relation unit(prog: program, pc: integer, value: 0..65535).
 unit(prog: p, pc: lo + a, value: v) if
   code(prog: p, fn: f, at: a, value: v), span(prog: p, fn: f, lo: lo).
 
-# 9 "Golden test": little-endian bytes of the code units.
+# Little-endian bytes of the code units.
 relation code_byte(prog: program, offset: integer, value: 0..255).
 code_byte(prog: p, offset: pc * n, value: band(u, 255)) if
   unit(prog: p, pc: pc, value: u), constant(name: :code_unit_bytes, value: n).
@@ -847,11 +821,11 @@ code_byte(prog: p, offset: pc * n + 1, value: shr(u, 8)) if
   unit(prog: p, pc: pc, value: u), constant(name: :code_unit_bytes, value: n).
 
 # ---------------------------------------------------------------------------
-# The decoder, function by function (design 9 "Admission", "Encoding").
-# Starts come from one pass over a function's units: the next start is the
-# current start plus its length, for every instruction, regardless of
-# control flow. The instruction at a start is keyed by that PC, which is its
-# prefix when it has one. The end of the code is the end of the function.
+# The decoder, function by function. Starts come from one pass over a
+# function's units: the next start is the current start plus its length, for
+# every instruction, regardless of control flow. The instruction at a start is
+# keyed by that PC, which is its prefix when it has one. The end of the code
+# is the end of the function.
 # ---------------------------------------------------------------------------
 
 # Every field of every code unit, with the field's width. The rules below
@@ -944,17 +918,16 @@ field_index(prog: p, fn: f, pc: pc, index: i) if
   head(prog: p, fn: f, pc: pc, at: at, trailing: :field),
   q = at + 2, span(prog: p, fn: f, hi: hi), q < hi, unit(prog: p, pc: q, value: i).
 
-# 9 "Encoding": a branch delta counts from the end of the instruction.
+# A branch delta counts from the end of the instruction.
 relation branch(prog: program, fn: integer, pc: integer, target: integer).
 branch(prog: p, fn: f, pc: pc, target: pc + n + imm) if
   instr(prog: p, fn: f, pc: pc, op: op, units: n, imm: imm),
   opcode(number: op, trailing: :s).
 
 # ---------------------------------------------------------------------------
-# Admission (design 9 "Admission"). A breach is one rule broken at one
-# instruction. Breaches are data, not findings: a refused program is a
-# database with no finding and rows here, and a finding always means a
-# defect of the specification or of a case.
+# Admission. A breach is one rule broken at one instruction. Breaches are
+# data, not findings: a refused program is a database with no finding and rows
+# here, and a finding always means a defect of the specification or of a case.
 # ---------------------------------------------------------------------------
 
 relation breach(prog: program, fn: integer, pc: integer, reason: reason).
@@ -1011,14 +984,14 @@ breach(prog: p, fn: f, pc: pc, reason: :slot_out_of_frame) if
   head(prog: p, fn: f, pc: pc, mnemonic: name), range(mnemonic: name, low: lo, high: hi),
   n >= lo, n <= hi,
   n > 0, function(prog: p, id: f, last_slot: l), v + n - 1 > l.
-# 9 "Call and return": a function ID names no function of the program.
+# A function ID names no function of the program.
 breach(prog: p, fn: f, pc: pc, reason: :function_id_out_of_range) if
   instr(prog: p, fn: f, pc: pc, op: op, imm: k), opcode(number: op, trailing: :fn),
   not function(prog: p, id: k).
-# 9 "Shape operands": the shape an instruction names is a shape of the
-# table of a kind its row accepts; a built-in shape and an ID past the table
-# are of none. Then the words a field row moves, from the field's word
-# index, lie inside that shape's payload, summed without a bound.
+# The shape an instruction names is a shape of the table of a kind its row
+# accepts; a built-in shape and an ID past the table are of none. Then the
+# words a field row moves, from the field's word index, lie inside that
+# shape's payload, summed without a bound.
 relation shape_operand(prog: program, fn: integer, pc: integer, mnemonic: opcode,
                        shape: integer).
 shape_operand(prog: p, fn: f, pc: pc, mnemonic: m, shape: k) if
@@ -1048,8 +1021,8 @@ breach(prog: p, fn: f, pc: pc, reason: :slot_out_of_frame) if
   operand_at(prog: p, fn: f, pc: pc, field: :b, value: v, operand: :payload),
   inputs(prog: p, fn: f, pc: pc, span: w), w > 0,
   function(prog: p, id: f, last_slot: l), v + w - 1 > l.
-# 9 "Shape operands": inputs of no words name no slot, so B is not used and
-# must be zero, as a counted A of count 0.
+# Inputs of no words name no slot, so B is not used and must be zero, as a
+# counted A of count 0.
 breach(prog: p, fn: f, pc: pc, reason: :unused_field_nonzero) if
   operand_at(prog: p, fn: f, pc: pc, field: :b, value: v, operand: :payload), v != 0,
   inputs(prog: p, fn: f, pc: pc, span: 0).
@@ -1096,13 +1069,12 @@ relation admitted(prog: program).
 admitted(prog: p) if program(id: p), not refusal(prog: p).
 
 # ---------------------------------------------------------------------------
-# The reservation balance (6 "Reservations", "The balance"; 10
-# "Verification"): a check of the verifier at build, tried on a program that
-# admission has admitted, which admission does not run and no step relies
-# on, since every allocation tests its room before it writes. In one pass in
-# code order the balance is zero at a function's start, at every target of
-# an edge and after an instruction that does not fall through; otherwise it
-# is what the instruction before leaves (`balance_effect`). Every
+# The reservation balance: a check of the verifier at build, tried on a
+# program that admission has admitted, which admission does not run and no
+# step relies on, since every allocation tests its room before it writes. In
+# one pass in code order the balance is zero at a function's start, at every
+# target of an edge and after an instruction that does not fall through;
+# otherwise it is what the instruction before leaves (`balance_effect`). Every
 # instruction of the function has one, so none is merged.
 # allocation_exceeds_reservation refuses an instruction whose figure exceeds
 # its balance; past it the pass carries zero.
@@ -1150,10 +1122,9 @@ relation verified(prog: program).
 verified(prog: p) if admitted(prog: p), not verifier_breach(prog: p).
 
 # ---------------------------------------------------------------------------
-# Processes (design 9 "Execution contract", "A slot machine"): what a run
-# starts with and never changes. Its class: its program, its entry
-# function, its stack and its argument words; then its scratch size, and
-# at most one byte object, under a nonzero owner word, with its bytes by
+# Processes: what a run starts with and never changes. Its class: its program,
+# its entry function, its stack and its argument words; then its scratch size,
+# and at most one byte object, under a nonzero owner word, with its bytes by
 # index. A process runs only if the class rules admit its class.
 # ---------------------------------------------------------------------------
 
@@ -1207,11 +1178,11 @@ forbid byte_gap if
   object_byte(proc: x, index: i), i > 0, j = i - 1, not object_byte(proc: x, index: j).
 
 # ---------------------------------------------------------------------------
-# Schedules (design 9 "Execution contract"). A schedule is a finite sequence of
-# quanta numbered from 1 with no gap, of at most `calls` quanta whose sum is
-# at most `fuel`, so no run passes either bound. The stated ones are those
-# of the cases; "whole" is one quantum of the fuel bound; "u<g>" is
-# as many quanta of g as fit both bounds, for g from 1 to MAXSTEP.
+# Schedules. A schedule is a finite sequence of quanta numbered from 1 with no
+# gap, of at most `calls` quanta whose sum is at most `fuel`, so no run passes
+# either bound. The stated ones are those of the cases; "whole" is one quantum
+# of the fuel bound; "u<g>" is as many quanta of g as fit both bounds, for g
+# from 1 to MAXSTEP.
 # ---------------------------------------------------------------------------
 
 relation sched(name: string).
@@ -1234,9 +1205,8 @@ sched(name: "zero_twos_one") {
   quantum(index: 3, size: 2). quantum(index: 4, size: 1).
 }
 sched(name: "one_two") { quantum(index: 1, size: 1). quantum(index: 2, size: 2). }
-# The vector of a run of two plain steps that ends in a call of price 16
-# (9 "Operands and prices", Tests): the plain steps' prices plus 15 and
-# plus 16.
+# The vector of a run of two plain steps that ends in a call of price 16:
+# the plain steps' prices plus 15 and plus 16.
 sched(name: "seventeen") { quantum(index: 1, size: 17). }
 sched(name: "eighteen") { quantum(index: 1, size: 18). }
 sched(name: "four_then_one") {
@@ -1267,12 +1237,11 @@ forbid quantum_gap if
   quantum(sched: s, index: i), i > 1, j = i - 1, not quantum(sched: s, index: j).
 
 # ---------------------------------------------------------------------------
-# The run of a process that is never interrupted (design 9 "Execution
-# contract"), derived once, with no schedule in it, so no state can depend
-# on a schedule. A point is a fuel count at which the process has a state:
-# zero, and the count after every paid step, a faulting one included. Only
-# a process of an admitted program whose class no class rule refuses runs.
-# The run stops at the fuel bound.
+# The run of a process that is never interrupted, derived once, with no
+# schedule in it, so no state can depend on a schedule. A point is a fuel
+# count at which the process has a state: zero, and the count after every paid
+# step, a faulting one included. Only a process of an admitted program whose
+# class no class rule refuses runs. The run stops at the fuel bound.
 # ---------------------------------------------------------------------------
 
 relation started(proc: process).
@@ -1309,13 +1278,13 @@ relation fault_of(proc: process, spent: integer, fault: fault).
 relation ex_next(proc: process, spent: integer, pc: integer).
 relation ex_write(proc: process, spent: integer, slot: integer, value: integer).
 
-# 9 "Call and return": the frame stack is an array of words, and the
-# running frame a window on it. At every point: the frame base, every word
-# of the stack, the function whose code holds the PC, and every slot of its
-# frame, slot i being the word at the base plus i. The function and the
-# base are all that describe the running frame. The frame invariant, that
-# the running frame ends inside the stack, is the coverage of `slot`: a
-# slot of the frame with no word of the stack under it is Missing.
+# The frame stack is an array of words, and the running frame a window on it.
+# At every point: the frame base, every word of the stack, the function whose
+# code holds the PC, and every slot of its frame, slot i being the word at the
+# base plus i. The function and the base are all that describe the running
+# frame. The frame invariant, that the running frame ends inside the stack, is
+# the coverage of `slot`: a slot of the frame with no word of the stack under
+# it is Missing.
 relation base(proc: process, spent: integer, base: integer)
   one per (proc, spent), in point(proc, spent).
 relation word_index(i: integer).
@@ -1350,8 +1319,8 @@ running(proc: x, spent: sp, fn: f) if
   point(proc: x, spent: sp, pc: pc), process(id: x, prog: p),
   span(prog: p, fn: f, lo: lo, hi: hi), pc >= lo, pc < hi.
 
-# 9 "Prices": the price of a step is its row's cost, plus the count in B
-# for the pricing kind that includes it.
+# The price of a step is its row's cost, plus the count in B for the pricing
+# kind that includes it.
 step(proc: x, spent: sp, pc: pc, mnemonic: name, a: a, b: b, imm: imm, units: n, cost: k) if
   point(proc: x, spent: sp, pc: pc, status: :ready), process(id: x, prog: p),
   instr(prog: p, pc: pc, op: op, a: a, b: b, imm: imm, units: n),
@@ -1364,8 +1333,7 @@ ex(proc: x, spent: sp, pc: pc, mnemonic: name, a: a, b: b, imm: imm, units: n, c
   step(proc: x, spent: sp, pc: pc, mnemonic: name, a: a, b: b, imm: imm, units: n, cost: k),
   explore(name: :fuel, value: m), sp + k <= m.
 
-# 9 "Regions and views": ENTER with every mark in use, and LEAVE with none,
-# fault with RegionLimit.
+# ENTER with every mark in use, and LEAVE with none, fault with RegionLimit.
 fault_of(proc: x, spent: sp, fault: :region_limit) if
   ex(proc: x, spent: sp, mnemonic: "ENTER"),
   region(proc: x, spent: sp, depth: d),
@@ -1386,9 +1354,9 @@ view(proc: x, spent: sp, owner: ow, offset: off, length: len, k: k) if
 relation readable(proc: process, owner: integer, index: integer, value: integer).
 readable(proc: x, owner: ow, index: i, value: v) if
   object(proc: x, owner: ow), object_byte(proc: x, index: i, value: v).
-# 9 "Regions and views": the view has a byte k when the bit offset is a
-# multiple of eight, 8k + 8 is at most the bit length, and the owner holds a
-# byte at index offset / 8 + k. Otherwise Bounds.
+# The view has a byte k when the bit offset is a multiple of eight, 8k + 8 is
+# at most the bit length, and the owner holds a byte at index offset / 8 + k.
+# Otherwise Bounds.
 fault_of(proc: x, spent: sp, fault: :bounds) if
   view(proc: x, spent: sp, offset: off), off mod 8 != 0.
 fault_of(proc: x, spent: sp, fault: :bounds) if
@@ -1397,18 +1365,18 @@ fault_of(proc: x, spent: sp, fault: :bounds) if
   view(proc: x, spent: sp, owner: ow, offset: off, k: k),
   i = off / 8 + k, not readable(proc: x, owner: ow, index: i).
 
-# 9 "A named language fault": FAULT n faults with the fault numbered n,
-# which admission's range guarantees, and never commits.
+# FAULT n faults with the fault numbered n, which admission's range
+# guarantees, and never commits.
 fault_of(proc: x, spent: sp, fault: f) if
   ex(proc: x, spent: sp, mnemonic: "FAULT", b: n), fault(name: f, number: n).
 
 outcome(proc: x, spent: sp, effect: :fault) if
   fault_of(proc: x, spent: sp).
-# 9 "Writes and commits": a step of an opcode that cannot fault commits;
-# an opcode that can states its own condition. An opcode whose A writes
-# commits exactly when its step has a value to write (GET8, the integer
-# operations that fault, ex_write below); ENTER, LEAVE and the fits, which
-# write no slot, state theirs here and under "Integers".
+# A step of an opcode that cannot fault commits; an opcode that can states its
+# own condition. An opcode whose A writes commits exactly when its step has a
+# value to write (GET8, the integer operations that fault, ex_write below);
+# ENTER, LEAVE and the fits, which write no slot, state theirs here and under
+# "Integers".
 outcome(proc: x, spent: sp, effect: :commit) if
   ex(proc: x, spent: sp, mnemonic: name), opcode(mnemonic: name, faults: 0).
 outcome(proc: x, spent: sp, effect: :commit) if
@@ -1473,9 +1441,9 @@ point(proc: x, spent: sp + k, pc: npc, status: :ready) if
 point(proc: x, spent: sp + k, pc: pc, status: :halted) if
   ex(proc: x, spent: sp, pc: pc, mnemonic: name, cost: k),
   outcome(proc: x, spent: sp, effect: :commit), opcode(mnemonic: name, flow: :end).
-# 9 "Call and return": a RET in the entry frame, whose base is 0, ends the
-# process with the result returned, its B words moved to the first words of
-# the stack; the PC stays at the RET.
+# A RET in the entry frame, whose base is 0, ends the process with the result
+# returned, its B words moved to the first words of the stack; the PC stays at
+# the RET.
 point(proc: x, spent: sp + k, pc: pc, status: :returned) if
   ex(proc: x, spent: sp, pc: pc, mnemonic: name, cost: k),
   outcome(proc: x, spent: sp, effect: :commit), opcode(mnemonic: name, flow: :return),
@@ -1506,11 +1474,10 @@ relation fault_name(proc: process, fault: fault) one per proc, in faults(proc).
 fault_name(proc: x, fault: f) if
   outcome(proc: x, spent: sp, effect: :fault), fault_of(proc: x, spent: sp, fault: f).
 
-# The stack (9 "A slot machine"). The start writes the argument words from
-# slot 0 of the entry frame, whose base is 0, upward, and zero in every
-# other word. Each argument word is a slot of the entry frame, which the
-# class rules guarantee (n <= F <= W). The slots of the running frame are
-# words of the stack.
+# The stack. The start writes the argument words from slot 0 of the entry
+# frame, whose base is 0, upward, and zero in every other word. Each argument
+# word is a slot of the entry frame, which the class rules guarantee (n <= F
+# <= W). The slots of the running frame are words of the stack.
 relation start_word(proc: process, spent: integer, slot: integer, value: integer)
   in cell(proc, spent, slot).
 start_word(proc: x, spent: 0, slot: i, value: v) if
@@ -1529,9 +1496,8 @@ slot(proc: x, spent: sp, slot: i, value: v) if
   cell(proc: x, spent: sp, slot: i), base(proc: x, spent: sp, base: b),
   j = b + i, stack_word(proc: x, spent: sp, index: j, value: v).
 
-# Destination writes (9 "Bring-up instruction slice"). Every source is read
-# from the point before the step. A slot is slot_bits wide, so ADD and SUB
-# are modulo 2^slot_bits.
+# Destination writes. Every source is read from the point before the step. A
+# slot is slot_bits wide, so ADD and SUB are modulo 2^slot_bits.
 ex_write(proc: x, spent: sp, slot: a, value: imm) if
   ex(proc: x, spent: sp, mnemonic: "LI", a: a, imm: imm).
 ex_write(proc: x, spent: sp, slot: a, value: v) if
@@ -1569,19 +1535,18 @@ ex_write(proc: x, spent: sp, slot: a, value: bor(v, y)) if
 ex_write(proc: x, spent: sp, slot: a, value: shr(v, n)) if
   ex(proc: x, spent: sp, mnemonic: "SHR", a: a, b: n),
   slot(proc: x, spent: sp, slot: a, value: v).
-# 9 "Call and return": the B words that a counted A names move to slots 0
-# upward, each read before any is written.
+# The B words that a counted A names move to slots 0 upward, each read before
+# any is written.
 ex_write(proc: x, spent: sp, slot: i, value: v) if
   ex(proc: x, spent: sp, mnemonic: name, a: a, b: b), opcode(mnemonic: name, a: r),
   operand(name: r, counted: 1), slot_index(i: i), i < b,
   j = a + i, slot(proc: x, spent: sp, slot: j, value: v).
-# 9 "Call and return": the frame that a call or a tail call makes, from its
-# first word `lo` to just before `hi`: a call's begins at slot A + 1, a tail
-# call's at the base, and each holds the frame of function k. The step
-# commits only if that frame ends inside the stack, and otherwise faults
-# with StackLimit and writes nothing. A call writes the frame record into
-# slot A: the continuation PC, the PC after the call, in the low
-# record_pc_bits bits, and A above them.
+# The frame that a call or a tail call makes, from its first word `lo` to just
+# before `hi`: a call's begins at slot A + 1, a tail call's at the base, and
+# each holds the frame of function k. The step commits only if that frame ends
+# inside the stack, and otherwise faults with StackLimit and writes nothing. A
+# call writes the frame record into slot A: the continuation PC, the PC after
+# the call, in the low record_pc_bits bits, and A above them.
 relation callee_frame(proc: process, spent: integer, lo: integer, hi: integer)
   lone per (proc, spent).
 callee_frame(proc: x, spent: sp, lo: b + a + 1, hi: b + a + 2 + l) if
@@ -1609,13 +1574,13 @@ ex_write(proc: x, spent: sp, slot: a, value: v) if
   readable(proc: x, owner: ow, index: i, value: v).
 
 # ---------------------------------------------------------------------------
-# Integers (design 9 "Integers", section 4). A slot holds a word, u32 here;
-# `signed` reads each slot that a step's role reads as two's complement of
-# slot_bits bits, so a product of two signed words stays well inside the
-# integers of the engine. A step whose result is exact (`checked`) writes
-# it only inside the signed range and faults with Overflow outside it; a
-# modular one (`wraps`) writes its result modulo 2^slot_bits. A step that
-# faults writes no slot (the rule after these keeps every slot).
+# Integers. A slot holds a word, u32 here; `signed` reads each slot that a
+# step's role reads as two's complement of slot_bits bits, so a product of two
+# signed words stays well inside the integers of the engine. A step whose
+# result is exact (`checked`) writes it only inside the signed range and
+# faults with Overflow outside it; a modular one (`wraps`) writes its result
+# modulo 2^slot_bits. A step that faults writes no slot (the rule after these
+# keeps every slot).
 # ---------------------------------------------------------------------------
 
 relation word_bits(bits: integer, modulus: integer, half: integer).
@@ -1727,10 +1692,10 @@ ex_write(proc: x, spent: sp, slot: a, value: 1) if
 ex_write(proc: x, spent: sp, slot: a, value: 0) if
   word_operands(proc: x, spent: sp, mnemonic: "LTU", a: a, a_word: u, b_word: y), u >= y.
 
-# Shifts by n: the immediate B, which admission keeps below the width, or
-# the u32 word B, of which a count at or above the width shifts as the width
-# does: every bit out, leaving 0, or copies of the sign bit for an
-# arithmetic shift (section 4). A left shift drops the bits above the word.
+# Shifts by n: the immediate B, which admission keeps below the width, or the
+# u32 word B, of which a count at or above the width shifts as the width does:
+# every bit out, leaving 0, or copies of the sign bit for an arithmetic shift.
+# A left shift drops the bits above the word.
 ex_write(proc: x, spent: sp, slot: a, value: band(shl(u, n), m - 1)) if
   ex(proc: x, spent: sp, mnemonic: "SHL", a: a, b: n),
   slot(proc: x, spent: sp, slot: a, value: u), word_bits(modulus: m).
@@ -1792,18 +1757,18 @@ ex_write(proc: x, spent: sp, slot: a, value: shl(k, n) + band(u, shl(1, n) - 1))
   ex(proc: x, spent: sp, mnemonic: "LIH", a: a, imm: k),
   slot(proc: x, spent: sp, slot: a, value: u), unit_bits(bits: n).
 
-# 64-bit values (9 "Integers"): a pair of slots, low word first. Strata
-# holds an integer of magnitude below 2^64, so a 64-bit value read unsigned
-# (value, below 2^64) or signed (signed, -2^63 to 2^63 - 1) fits, but a sum
-# of two of them, 2^64 itself and a product do not. So no rule computes a
-# value of 2^64 or more: each result is stated as a low word and a high
-# digit (pair_result), the result being high * 2^32 + low with low a word,
-# and high taken modulo 2^32 for a modular result (checked: 0) or tested
-# against the signed range of a word for an exact one (checked: 1), which
-# is the test of the result against the signed range of 64 bits. A sum
-# carries from the low words into the high digit; a product is taken in
-# digits of 2^32 (product below); a quotient, a remainder and a shift give
-# a value below 2^64 in magnitude, split by pair_value.
+# 64-bit values: a pair of slots, low word first. Strata holds an integer of
+# magnitude below 2^64, so a 64-bit value read unsigned (value, below 2^64) or
+# signed (signed, -2^63 to 2^63 - 1) fits, but a sum of two of them, 2^64
+# itself and a product do not. So no rule computes a value of 2^64 or more:
+# each result is stated as a low word and a high digit (pair_result), the
+# result being high * 2^32 + low with low a word, and high taken modulo 2^32
+# for a modular result (checked: 0) or tested against the signed range of a
+# word for an exact one (checked: 1), which is the test of the result against
+# the signed range of 64 bits. A sum carries from the low words into the high
+# digit; a product is taken in digits of 2^32 (product below); a quotient, a
+# remainder and a shift give a value below 2^64 in magnitude, split by
+# pair_value.
 relation pair_bits(bits: integer, max: integer).
 pair_bits(bits: 2 * w, max: (m - 1) * m + (m - 1)) if word_bits(bits: w, modulus: m).
 
@@ -1987,14 +1952,13 @@ fit(proc: x, spent: sp, mnemonic: "FITU64", value: u, lo: 0, hi: shl(1, n) - 1) 
   pair(proc: x, spent: sp, slot: a, value: u).
 
 # ---------------------------------------------------------------------------
-# Floating point (design 9 "Floating point"; section 4). A float is its IEEE
-# 754 binary pattern, an f32 in one slot and a real in the pair from its
-# slot. A format is its width, its precision p (the significand's bits, the
-# implicit one included) and emax, its bias; its exponent field is the bits
-# that remain. A comparison is computed here: by value, a NaN operand
-# unordered. An arithmetic step's result is IEEE 754's, rounded once to
-# nearest with ties to even, subnormals kept, every NaN result the
-# canonical NaN of its format. A conversion into a float is computed here
+# Floating point. A float is its IEEE 754 binary pattern, an f32 in one slot
+# and a real in the pair from its slot. A format is its width, its precision p
+# (the significand's bits, the implicit one included) and emax, its bias; its
+# exponent field is the bits that remain. A comparison is computed here: by
+# value, a NaN operand unordered. An arithmetic step's result is IEEE 754's,
+# rounded once to nearest with ties to even, subnormals kept, every NaN result
+# the canonical NaN of its format. A conversion into a float is computed here
 # too, by one rounding (float_rounded, below). Strata's integers stay below
 # 2^64, short of a real product, quotient or root (106 bits and more), and
 # this specification computes no result of add, sub, mul, div or sqrt, not
@@ -2053,11 +2017,10 @@ float_op(mnemonic: "FEQ64",   format: :f64, operation: :eq).
 float_op(mnemonic: "FLT64",   format: :f64, operation: :lt).
 float_op(mnemonic: "FLE64",   format: :f64, operation: :le).
 
-# 9 "Operand forms": each row of the family states an operation, and its
-# roles are those of the operation's format and kind: an f32 a word, a real
-# a pair, a square root reading B alone, a comparison writing A's first
-# slot. A row the run would read at the wrong span, or of no operation, is
-# refused.
+# Each row of the family states an operation, and its roles are those of the
+# operation's format and kind: an f32 a word, a real a pair, a square root
+# reading B alone, a comparison writing A's first slot. A row the run would
+# read at the wrong span, or of no operation, is refused.
 relation float_roles(format: float_format, unary: 0..1, compares: 0..1, a: operand, b: operand)
   lone per (format, unary, compares).
 float_roles(format: :f32, unary: 0, compares: 0, a: :update, b: :read).
@@ -2180,14 +2143,12 @@ ex_write(proc: p, spent: sp, slot: a + 1, value: v / m) if
   float_step(proc: p, spent: sp, a: a, format: :f64, operation: o), float_operation(name: o, compares: 0),
   float_out(proc: p, spent: sp, value: v), word_bits(modulus: m).
 
-# Conversions into a float (design 9 "Floating point"; section 4
-# "Conversions are explicit"): A <- B, B a float of the other format or an
-# integer, A the float it rounds to once, to nearest with ties to even. A
-# NaN becomes the canonical NaN of A's format and an infinity stays one;
-# nothing faults. These results are computed here: every operand and every
-# pattern fits Strata's integers, and one rounding serves them all.
-# The integer types a conversion reads or writes: their words and
-# signedness.
+# Conversions into a float: A <- B, B a float of the other format or an
+# integer, A the float it rounds to once, to nearest with ties to even. A NaN
+# becomes the canonical NaN of A's format and an infinity stays one; nothing
+# faults. These results are computed here: every operand and every pattern
+# fits Strata's integers, and one rounding serves them all. The integer types
+# a conversion reads or writes: their words and signedness.
 relation integer_type(name: symbol, words: 1..2, signed: 0..1) lone per name.
 integer_type(name: :i32, words: 1, signed: 1).
 integer_type(name: :i64, words: 2, signed: 1).
@@ -2315,12 +2276,11 @@ ex_write(proc: p, spent: sp, slot: a, value: v mod m) if
 ex_write(proc: p, spent: sp, slot: a + 1, value: v / m) if
   conversion_out(proc: p, spent: sp, a: a, into: :f64, value: v), word_bits(modulus: m).
 
-# Conversions to an integer (design 9 "Floating point"; section 4
-# "Conversions are explicit"): A <- B, B a float, A the signed integer that
-# B rounds to under the opcode's rounding. A NaN, an infinity or a rounded
-# value outside A's type faults with Overflow and writes nothing; a value
-# inside it commits. These results are computed here, as the conversions
-# into a float are.
+# Conversions to an integer: A <- B, B a float, A the signed integer that B
+# rounds to under the opcode's rounding. A NaN, an infinity or a rounded value
+# outside A's type faults with Overflow and writes nothing; a value inside it
+# commits. These results are computed here, as the conversions into a float
+# are.
 relation rounding(name: symbol).
 rounding(name: :floor). rounding(name: :ceiling). rounding(name: :truncate). rounding(name: :nearest).
 relation integer_conversion(mnemonic: opcode, from: float_format, into: integer_type,
@@ -2446,16 +2406,15 @@ ex_write(proc: p, spent: sp, slot: a, value: v mod m) if
 ex_write(proc: p, spent: sp, slot: a + 1, value: v / m) if
   integer_out(proc: p, spent: sp, a: a, words: 2, value: v), word_bits(modulus: m).
 
-# Rounding to an integral value (design 9 "Floating point"): A <- B in B's
-# format, an arithmetic step. A finite B of exponent e < 0, which may have
-# a fraction, rounds to the integer a conversion to an integer gives it
-# (integer_part, integer_up), written back as a float: such a B is below
-# 2^(p-1), so that integer is at most 2^(p-1) and exact in the format, and
-# a zero keeps B's sign (float_rounded at n = 0), so -0.5 gives -0 under
-# every rounding but floor. A finite B with e >= 0, which has no fraction,
-# and an infinity are written as they are; a NaN becomes the canonical
-# NaN. Nothing faults. These results are computed here, as the
-# conversions' are.
+# Rounding to an integral value: A <- B in B's format, an arithmetic step. A
+# finite B of exponent e < 0, which may have a fraction, rounds to the integer
+# a conversion to an integer gives it (integer_part, integer_up), written back
+# as a float: such a B is below 2^(p-1), so that integer is at most 2^(p-1)
+# and exact in the format, and a zero keeps B's sign (float_rounded at n = 0),
+# so -0.5 gives -0 under every rounding but floor. A finite B with e >= 0,
+# which has no fraction, and an infinity are written as they are; a NaN
+# becomes the canonical NaN. Nothing faults. These results are computed here,
+# as the conversions' are.
 relation integral_rounding(mnemonic: opcode, format: float_format, rounding: rounding) lone per mnemonic.
 integral_rounding(mnemonic: "FRIM",   format: :f32, rounding: :floor).
 integral_rounding(mnemonic: "FRIP",   format: :f32, rounding: :ceiling).
@@ -2553,11 +2512,11 @@ stack_word(proc: x, spent: sp + k, index: j, value: v) if
   outcome(proc: x, spent: sp, effect: :fault),
   stack_word(proc: x, spent: sp, index: j, value: v).
 
-# The frame base after a paid step (9 "Call and return"): a call or a tail
-# call that commits moves it to the frame it made; a RET below the entry
-# frame restores the caller's, the base less 1 and less the record slot A
-# that the record holds above its PC; every other step, a RET that ends the
-# process and a step that faults leave it as it was.
+# The frame base after a paid step: a call or a tail call that commits moves
+# it to the frame it made; a RET below the entry frame restores the caller's,
+# the base less 1 and less the record slot A that the record holds above its
+# PC; every other step, a RET that ends the process and a step that faults
+# leave it as it was.
 base(proc: x, spent: sp + k, base: lo) if
   ex(proc: x, spent: sp, cost: k), outcome(proc: x, spent: sp, effect: :commit),
   callee_frame(proc: x, spent: sp, lo: lo).
@@ -2576,11 +2535,10 @@ base(proc: x, spent: sp + k, base: b) if
   ex(proc: x, spent: sp, cost: k), outcome(proc: x, spent: sp, effect: :fault),
   base(proc: x, spent: sp, base: b).
 
-# 9 "Call and return": a RET below the entry frame resumes its caller just
-# after the CALL that made its frame, in the frame that CALL ran in: the
-# continuation is the end of a CALL whose record slot A lies between the
-# caller's base and the callee's. A record packed or read in other ways, or
-# holding another PC, breaks it.
+# A RET below the entry frame resumes its caller just after the CALL that made
+# its frame, in the frame that CALL ran in: the continuation is the end of a
+# CALL whose record slot A lies between the caller's base and the callee's. A
+# record packed or read in other ways, or holding another PC, breaks it.
 relation call_site(prog: program, end: integer, a: integer).
 call_site(prog: p, end: pc + n, a: a) if
   instr(prog: p, pc: pc, op: op, a: a, units: n), opcode(number: op, flow: :call).
@@ -2590,10 +2548,9 @@ forbid return_not_to_its_call if
   q = sp + k, point(proc: x, spent: q, pc: npc), base(proc: x, spent: q, base: nb),
   process(id: x, prog: p), d = b - nb - 1, not call_site(prog: p, end: npc, a: d).
 
-# Region state (9 "Regions and views"): no region open and a ceiling equal
-# to the scratch size at the start. ENTER k saves the ceiling in a new mark
-# and lowers the ceiling to at most k; LEAVE restores it from the innermost
-# mark.
+# Region state: no region open and a ceiling equal to the scratch size at the
+# start. ENTER k saves the ceiling in a new mark and lowers the ceiling to at
+# most k; LEAVE restores it from the innermost mark.
 region(proc: x, spent: 0, depth: 0, ceiling: n) if
   point(proc: x, spent: 0), process(id: x, scratch: n).
 region(proc: x, spent: sp + k, depth: d + 1, ceiling: min(ce, e)) if
@@ -2635,13 +2592,12 @@ trace(proc: x, n: n, pc: pc, mnemonic: name, fuel: f) if
   n = count { ex(proc: x, spent: g), g < f }.
 
 # ---------------------------------------------------------------------------
-# A schedule applied to the run (design 9 "Execution contract", the listing
-# of interpret). A call holds no state of its own beside the fuel left: it
-# begins with exactly its quantum at the point where the call before it
-# stopped, returns an end at an ended point, returns out of fuel when the
-# pending step costs more than what is left, and otherwise pays for the step
-# and moves to the next point, where it ends if the step faulted, halted or
-# yielded.
+# A schedule applied to the run. A call holds no state of its own beside the
+# fuel left: it begins with exactly its quantum at the point where the call
+# before it stopped, returns an end at an ended point, returns out of fuel
+# when the pending step costs more than what is left, and otherwise pays for
+# the step and moves to the next point, where it ends if the step faulted,
+# halted or yielded.
 # ---------------------------------------------------------------------------
 
 relation run(proc: process, sched: sched).
@@ -2719,10 +2675,10 @@ forbid result_contradicts_status if
   call(proc: x, sched: s, index: c, result: r, spent: sp), result(name: r, ready: y),
   point(proc: x, spent: sp, status: st), status(name: st, ready: z), y != z.
 
-# 9 "Execution contract": the fuel a process has spent is what its calls were
-# given and did not return, and nothing else. This forbids keeping fuel
-# between calls, paying a step with less than its cost, and starting a call
-# anywhere but where the last one stopped.
+# The fuel a process has spent is what its calls were given and did not
+# return, and nothing else. This forbids keeping fuel between calls, paying a
+# step with less than its cost, and starting a call anywhere but where the
+# last one stopped.
 forbid spent_is_not_fuel_paid if
   call(proc: x, sched: s, index: c, spent: sp),
   q = sum(z) { quantum(sched: s, index: j, size: z), j <= c },

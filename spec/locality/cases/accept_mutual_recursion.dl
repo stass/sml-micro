@@ -1,8 +1,8 @@
-# D5 rule 3: "The compiler infers a summary for every function, as a
-# fixpoint over the whole program." `pong` has no store and no result of its
-# own: it retains `keep` and borrows `pick` only because `ping` does, and
-# `ping` returns what `pong` returns. One pass over either function gives
-# the wrong summary.
+# Rule 3: "The compiler infers a summary for every function, as a fixpoint
+# over the whole program." `pong` has no store and no result of its own: it
+# retains `keep` and borrows `pick` only because `ping` does, and `ping`
+# returns what `pong` returns. One pass over either function gives the wrong
+# summary.
 #
 #   fun ping (keep, pick, n, log : bytes ref) =
 #     if n = 0 then (log := keep; pick) else pong (keep, pick, n - 1, log)

@@ -1,9 +1,8 @@
-# The collector's part of the share (section 11, "Scheduling across apps":
-# collector steps are "units of the slot, lent from its app's deficit and
-# allowance"): if a process of the second app spends 90 of its 256 units
-# collecting, 166 remain for the app's code. The collector runs
-# steps of 2 units, which leave no fragment
-# at a poll boundary. The design's own constants.
+# The collector's part of the share (collector steps are units of the slot,
+# lent from its app's deficit and allowance): if a process of the second app
+# spends 90 of its 256 units collecting, 166 remain for the app's code. The
+# collector runs steps of 2 units, which leave no fragment at a poll boundary.
+# The design's own constants.
 
 quantum(fuel: 128).
 maxstep(fuel: 16).

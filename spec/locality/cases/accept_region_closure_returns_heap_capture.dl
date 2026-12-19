@@ -1,8 +1,8 @@
-# D5 rule 4: the type must mark the result `local` when the result can
-# borrow "from an environment that holds a local value". The environment of
-# `get` holds a heap value only, so `get` fits `unit -> bytes` although it
-# is built in a region. Accepted. (reject_region_closure_result_at_plain_type
-# is the same closure over a region value.)
+# Rule 4: the type must mark the result `local` when the result can borrow
+# "from an environment that holds a local value". The environment of `get`
+# holds a heap value only, so `get` fits `unit -> bytes` although it is built
+# in a region. Accepted. (reject_region_closure_result_at_plain_type is the
+# same closure over a region value.)
 #
 #   val later : local (unit -> bytes) -> unit         (* Sched.later *)
 #

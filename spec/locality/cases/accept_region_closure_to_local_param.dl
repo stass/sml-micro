@@ -1,6 +1,6 @@
-# D5 rule 2 and rule 4: a closure allocated `at r` that captures a region
-# value is passed to a function parameter marked `local` and called there.
-# Accepted: `apply` does not retain `f`, and the result is a scalar.
+# Rule 2 and rule 4: a closure allocated `at r` that captures a region value
+# is passed to a function parameter marked `local` and called there. Accepted:
+# `apply` does not retain `f`, and the result is a scalar.
 #
 #   fun apply (f : local (int -> int), x) = f x
 #

@@ -127,10 +127,10 @@ class TestSched < Minitest::Test
     end
   end
 
-  # A saved turn holds a unit that fits its credit, and "a cost
-  # holds for the state it was asked in", so a resumed turn runs a unit.
-  # Only a host call that changes the pending unit (:kill) can make the next
-  # run end the turn without one; the explorations that allow it reach that.
+  # A saved turn holds a unit that fits its credit, and "a cost holds for the
+  # state it was asked in", so a resumed turn runs a unit. Only a host call
+  # that changes the pending unit (:kill) can make the next run end the turn
+  # without one; the explorations that allow it reach that.
   def test_idle_resume_only_after_a_host_call
     (CUT - %w[explore_procs explore_procs_cap]).each do |name|
       assert_empty model(name).rows(:idle_resume).to_a, name
@@ -154,8 +154,8 @@ class TestSched < Minitest::Test
     assert_equal [*(0..22).step(2), 26], passed.map(&:cr).uniq.sort
   end
 
-  # Weights 1 and 2 spend 128 and 256 per round on unit-cost
-  # steps, whether the first app has one process or two.
+  # Weights 1 and 2 spend 128 and 256 per round on unit-cost steps, whether
+  # the first app has one process or two.
   def test_share_example
     %w[share_128_256 share_two_procs].each do |name|
       assert_equal [[:a, 128, 0], [:b, 256, 0]],
@@ -163,8 +163,8 @@ class TestSched < Minitest::Test
     end
   end
 
-  # 90 units of collection leave 166 for the code; with steps of
-  # other costs the figures hold to within a fragment.
+  # 90 units of collection leave 166 for the code; with steps of other costs
+  # the figures hold to within a fragment.
   def test_collection_example
     m = model("share_collect")
     assert_equal [[:b, 166]], m.rows(:round_code).map { [_1.app, _1.fuel] }
@@ -175,10 +175,10 @@ class TestSched < Minitest::Test
     assert_equal [[:b, 160]], m.rows(:round_code).map { [_1.app, _1.fuel] }
   end
 
-  # The price of the next step comes from its phase: `collecting`
-  # stands for the steps of every phase at one cost, which holds while every
-  # phase's price fits MAXSTEP. Each price has a case that collects at it
-  # and checks clean.
+  # The price of the next step comes from its phase: `collecting` stands for
+  # the steps of every phase at one cost, which holds while every phase's
+  # price fits MAXSTEP. Each price has a case that collects at it and checks
+  # clean.
   def test_collector_step_prices_have_cases
     prices = model("collect_phase_price").rows(:collector_step).to_h { [_1.phase, _1.fuel] }
     assert_equal({ mark: 16, compute: 16, update: 16, slide: 16 }, prices)
@@ -193,9 +193,8 @@ class TestSched < Minitest::Test
     assert_equal [56, 72], rounds.select { _1.app == :b }.map(&:spent).minmax
   end
 
-  # A 128-unit turn interrupted after 50 units resumes with 78,
-  # whatever the host offers. Wherever the host cuts, the rounds are the
-  # same.
+  # A 128-unit turn interrupted after 50 units resumes with 78, whatever the
+  # host offers. Wherever the host cuts, the rounds are the same.
   def test_cutoff_example
     m = model("cutoff_78")
     rows = m.rows(:resume_credit, saved: 78).map { [_1.grant, _1.credit] }
@@ -233,10 +232,10 @@ class TestSched < Minitest::Test
     assert_equal 28, pairs.count { _1 != _2 }
   end
 
-  # Every hand-out is the cost of the pending
-  # unit, and the turns commit the units of the ordinary mode. Under the
-  # twin, which runs in the ordinary mode, the cut-invariance constraints
-  # find nothing, and the worked example spends what it spends uncut.
+  # Every hand-out is the cost of the pending unit, and the turns commit the
+  # units of the ordinary mode. Under the twin, which runs in the ordinary
+  # mode, the cut-invariance constraints find nothing, and the worked example
+  # spends what it spends uncut.
   def test_single_step_mode
     m = checked(database(program, "explore_cut").with(text: SINGLE), "explore_cut single")
     assert_equal [0], m.rows(:reach, ph: :run).map(&:lf).uniq
@@ -259,9 +258,9 @@ class TestSched < Minitest::Test
     assert_equal [0, 1, 2, 3, 4, 5, 6, 11, 16, 21], m.rows(:book, app: :a).map(&:al).uniq.sort
   end
 
-  # "the accounting does not depend on where the host cut". The
-  # worked example: a turn cut with 18 left and resumed after a period
-  # boundary leaves the books what they are without cutoffs.
+  # The accounting does not depend on where the host cut. The worked example:
+  # a turn cut with 18 left and resumed after a period boundary leaves the
+  # books what they are without cutoffs.
   def test_period_accounting_example
     books = ->(m) { m.rows(:verdict, app: :a).map { [_1.d, _1.al, _1.st, _1.offer] }.uniq.sort }
     m = model("period_144")
@@ -301,8 +300,8 @@ class TestSched < Minitest::Test
     assert_empty ended.map { 111 + _1 } - kept
   end
 
-  # A boundary that falls after a turn is dispatched and before
-  # its first unit leaves the whole turn, Q, to be spent in the new period.
+  # A boundary that falls after a turn is dispatched and before its first unit
+  # leaves the whole turn, Q, to be spent in the new period.
   def test_period_overshoot_of_exactly_q
     m = model("period_overshoot_q")
     assert_equal 128, m.rows(:reach).map(&:ex).max
@@ -339,9 +338,9 @@ class TestSched < Minitest::Test
     assert_equal [1], dispatched
   end
 
-  # An app of 20 slots halts in
-  # tranches of 8, 8 and 4 slots, 23 fuel in all. A case that leaves out a
-  # tranche it reaches, or expects one it does not, has exactly that finding.
+  # An app of 20 slots halts in tranches of 8, 8 and 4 slots, 23 fuel in all.
+  # A case that leaves out a tranche it reaches, or expects one it does not,
+  # has exactly that finding.
   def test_halt_example
     m = model("halt_20_slots")
     tranches = m.rows(:halt_tranche, slots: 20).to_a

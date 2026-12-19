@@ -1,5 +1,5 @@
-# Design 9 slice: NOP, MOV, AND, OR, EQ (both outcomes) and SHR. State before
-# HALT: r0 = 7, r1 = 1, r2 = 0.
+# The bring-up slice: NOP, MOV, AND, OR, EQ (both outcomes) and SHR. State
+# before HALT: r0 = 7, r1 = 1, r2 = 0.
 program(id: :alu, role: :test) {
   function(id: 0, last_slot: 2) {
     code(at: 0,  value: 0x0100).  # LI r0,12

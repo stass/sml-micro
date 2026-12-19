@@ -1,10 +1,9 @@
-# A turn that ends at a yield (section 11, the table of "The turn is judged
-# when it is next": "Yielded: The turn ends, with whatever credit is left").
-# Every step costs 16 and the process may yield after any of them. A turn
-# lent 128 that yields after its first step ends with 112, which returns to
-# the deficit, and the round still spends 128 whatever steps yield.
-# variant_yield_keeps_credit.dl drops what a yielding turn has left.
-# App :b has no process. The design's own constants.
+# A turn that ends at a yield (a yielded turn ends, with whatever credit is
+# left). Every step costs 16 and the process may yield after any of them. A
+# turn lent 128 that yields after its first step ends with 112, which returns
+# to the deficit, and the round still spends 128 whatever steps yield.
+# variant_yield_keeps_credit.dl drops what a yielding turn has left. App :b
+# has no process. The design's own constants.
 
 quantum(fuel: 128).
 maxstep(fuel: 16).

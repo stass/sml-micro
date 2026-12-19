@@ -1,10 +1,10 @@
-# D5 rule 5: "The result of a `region` block must not have that block in
-# its provenance. An escape is reported once, at the innermost block that
-# the value would outlive." `b` lives in `inner` and holds `a`, which lives
-# in `outer`, and is the result of both blocks. The specification counts
-# one escape for each block the value borrows from: `inner` is reported at
-# `inner` and removed, and what leaves `outer` still borrows from `outer`
-# (README, open point N3).
+# Rule 5: "The result of a `region` block must not have that block in its
+# provenance. An escape is reported once, at the innermost block that the
+# value would outlive." `b` lives in `inner` and holds `a`, which lives in
+# `outer`, and is the result of both blocks. The specification counts one
+# escape for each block the value borrows from: `inner` is reported at `inner`
+# and removed, and what leaves `outer` still borrows from `outer` (README,
+# open point N3).
 #
 #   datatype pair = Pair of bytes * bytes * int * int  (* boxed: four slots *)
 #

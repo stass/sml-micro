@@ -3,8 +3,7 @@
 # Expected: use_after_release (and not_one_owner: the pool and the loan both
 # claim the block).
 #
-# Replaces the loan-expiry rule of `may_end` in ownership.dl
-# (13 "Loan expiry does not depend on the borrower running": "The engine ends
+# Replaces the loan-expiry rule of `may_end` in ownership.dl ("The engine ends
 # the process there ... No resumable state survives that could touch the
 # block").
 

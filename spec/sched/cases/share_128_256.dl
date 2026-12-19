@@ -1,6 +1,6 @@
-# Worked example of the fuel share (section 11, "What is guaranteed", "Fuel
-# share"): two continuously running apps with weights 1 and 2 spend 128 and
-# 256 fuel per round on unit-cost steps. The design's own constants.
+# Worked example of the fuel share: two continuously running apps with weights
+# 1 and 2 spend 128 and 256 fuel per round on unit-cost steps. The design's
+# own constants.
 
 quantum(fuel: 128).
 maxstep(fuel: 16).

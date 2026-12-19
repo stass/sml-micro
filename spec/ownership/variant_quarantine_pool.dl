@@ -4,8 +4,7 @@
 # reserved.
 # Expected: capacity_not_reserved.
 #
-# Replaces the rule of `quarantine_capacity` in ownership.dl
-# (13 "Quarantine is not a separate pool").
+# Replaces the rule of `quarantine_capacity` in ownership.dl.
 
 replaced(rule: :quarantine).
 

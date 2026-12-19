@@ -1,4 +1,4 @@
-# LEAVE with no region open: RegionLimit (design 9 "Regions and views").
+# LEAVE with no region open: RegionLimit.
 program(id: :leave_unopened, role: :test) {
   function(id: 0, last_slot: 0) {
     code(at: 0, value: 0x0A00).  # LEAVE

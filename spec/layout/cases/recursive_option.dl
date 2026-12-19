@@ -1,5 +1,5 @@
 # datatype node = Node of u32 * node option
-# Design section 6, table row "Node of u32 * node option". The cycle is
+# Table row "Node of u32 * node option". The cycle is
 # node, node option, node. Step 1 boxes node and not the exempt `node
 # option`. node has no nullary constructor, so it is one non-nullable
 # reference, and `node option` a nullable reference (step 5).

@@ -1,4 +1,4 @@
-# D5 rule 5 and the matrix: "A region block returns a slice of its own
+# Rule 5 and the matrix: "A region block returns a slice of its own
 # allocation. Rejected. Copy first."
 #
 #   fun head (input : local bytes) =

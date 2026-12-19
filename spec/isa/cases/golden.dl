@@ -1,5 +1,5 @@
-# Design 9 "Golden test: sum down from three". One function of eleven units,
-# 22 bytes, whose last slot is 2.
+# The golden test, sum down from three: one function of eleven units, 22
+# bytes, whose last slot is 2.
 program(id: :golden, role: :test) {
   function(id: 0, last_slot: 2) {
     code(at: 0,  value: 0x0100).  # LI r0,3

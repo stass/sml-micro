@@ -5,9 +5,8 @@
 # released and reused, and the interrupt of the old transfer then completes
 # the new request).
 #
-# Replaces the rule "matched" of ownership.dl (13 "Requests and transfers":
-# "the identity in the record equals the current identity of the request
-# slot").
+# Replaces the rule "matched" of ownership.dl ("the identity in the record
+# equals the current identity of the request slot").
 
 replaced(rule: :match).
 

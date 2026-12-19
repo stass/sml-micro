@@ -1,9 +1,8 @@
-# D5 rule 8 and "Vectors need no rule of their own": "The functions of
-# `Vector` that make a vector are Basis code, checked through their bodies by
-# rule 8, and they build it as an array that they then freeze." A direct
-# application of `Vector.fromList` or `Vector.fromListIn` is a direct call of
-# its body, read by the body's summary and never by the marks of the
-# primitive.
+# Rule 8 and "Vectors need no rule of their own": "The functions of `Vector`
+# that make a vector are Basis code, checked through their bodies by rule 8,
+# and they build it as an array that they then freeze." A direct application
+# of `Vector.fromList` or `Vector.fromListIn` is a direct call of its body,
+# read by the body's summary and never by the marks of the primitive.
 #
 #   fun length xs = case xs of [] => 0 | _ :: rest => 1 + length rest
 #

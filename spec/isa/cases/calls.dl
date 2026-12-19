@@ -1,5 +1,5 @@
-# 9 "Call and return" below the entry frame: CALL, a RET that resumes its
-# caller, TAILCALL, and the StackLimit fault of each. A call's arguments
+# Below the entry frame: CALL, a RET that resumes its caller, TAILCALL, and
+# the StackLimit fault of each. A call's arguments
 # lie above its record slot A, and its callee's frame begins at A + 1.
 # Function 0 calls function 1 (ADD r0,r1; RET r0,1) with 5 and 6 in its
 # slots 3 and 4, and returns the sum it finds in slot 3 (fuel 14). Function

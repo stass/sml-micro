@@ -209,13 +209,12 @@ class TestOwnership < Minitest::Test
     DL
   end
 
-  # The block of an abandoned transfer counts against the quota (13 "Requests
-  # and transfers": "through the abandoned state if the request goes away").
-  # With a quota of one: submit with block 0, time out while the transfer
-  # stays active, observe and release the slot. The request slot, a transfer
-  # record and block 1 are then all free, and the next submission is refused
-  # for the quota alone: in no state are two transfer records in use or two
-  # blocks out of the pool.
+  # The block of an abandoned transfer counts against the quota ("through the
+  # abandoned state if the request goes away"). With a quota of one: submit
+  # with block 0, time out while the transfer stays active, observe and
+  # release the slot. The request slot, a transfer record and block 1 are then
+  # all free, and the next submission is refused for the quota alone: in no
+  # state are two transfer records in use or two blocks out of the pool.
   def test_abandoned_transfer_fills_the_quota
     assert reached?("quota.dl", <<~DL)
       reach(p: :live, pg: 0, r0: "free g1", x0: "abandoned p0 s0 g0 b0", x1: "free", bf: "device,free")

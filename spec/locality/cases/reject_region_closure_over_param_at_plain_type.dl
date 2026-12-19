@@ -1,9 +1,9 @@
-# D5 rule 4: "if its result can borrow ... from an environment that holds a
-# local value or a value with an open origin ... the type marks the result
-# `local`." `get` returns what it captured and is built at `unit -> bytes`.
-# The capture `msg` is an unmarked parameter of `show`: a caller may pass a
-# local value for it, and whoever calls `get` through the type would take
-# that value for a global one. Rejected in `show`, whatever its callers do.
+# Rule 4: "if its result can borrow ... from an environment that holds a local
+# value or a value with an open origin ... the type marks the result `local`."
+# `get` returns what it captured and is built at `unit -> bytes`. The capture
+# `msg` is an unmarked parameter of `show`: a caller may pass a local value
+# for it, and whoever calls `get` through the type would take that value for a
+# global one. Rejected in `show`, whatever its callers do.
 #
 #   val later : local (unit -> bytes) -> unit         (* Sched.later *)
 #

@@ -1,9 +1,9 @@
-# D5 rule 4: "A name bound by `fun`, or by `val` directly to a `fn`, is a
-# known function: each call of it is direct under rule 3 whatever type is
-# written for it", and "a top-level `val g = f` whose value is a known
-# function bound at top level is that function there, whether `f` is bound
-# by `fun` or by `val` directly to a `fn`, so a call of `g` is a direct call
-# of `f` and the two names have one verdict".
+# Rule 4: "A name bound by `fun`, or by `val` directly to a `fn`, is a known
+# function: each call of it is direct under rule 3 whatever type is written
+# for it", and "a top-level `val g = f` whose value is a known function bound
+# at top level is that function there, whether `f` is bound by `fun` or by
+# `val` directly to a `fn`, so a call of `g` is a direct call of `f` and the
+# two names have one verdict".
 #
 #   val id : bytes -> bytes = fn x => x
 #   val g = id
@@ -21,12 +21,11 @@
 #
 # `id tmp` is a direct call of known code, checked with its summary, which
 # retains nothing: accepted. `h` is a top-level alias of a `fun`, so `h tmp`
-# is a direct call of `idf`, and `g`, a top-level alias of a `val`-bound
-# `fn`, makes `g tmp` a direct call of the code of `id`: both accepted as
-# `id tmp` is (README A3). The closure of `id` captures nothing and is an
-# image constant; each use of it, through `id` or through `g`, is a value
-# of `f` that is that closure (design section 8, "From value to
-# constant"), and the environment of the direct call.
+# is a direct call of `idf`, and `g`, a top-level alias of a `val`-bound `fn`,
+# makes `g tmp` a direct call of the code of `id`: both accepted as `id tmp`
+# is (README A3). The closure of `id` captures nothing and is an image
+# constant; each use of it, through `id` or through `g`, is a value of `f`
+# that is that closure, and the environment of the direct call.
 
 fntype(id: :copyIn_t) {
   type_region().

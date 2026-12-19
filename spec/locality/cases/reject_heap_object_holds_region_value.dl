@@ -1,5 +1,5 @@
-# D5 rule 1: "An object allocated in the heap may contain global values
-# only." Rejected: a heap object of a boxed datatype holds a region object.
+# Rule 1: "An object allocated in the heap may contain global values only."
+# Rejected: a heap object of a boxed datatype holds a region object.
 #
 #   datatype box = Box of bytes * int * int * int  (* boxed: four slots *)
 #

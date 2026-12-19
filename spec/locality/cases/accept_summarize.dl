@@ -1,4 +1,4 @@
-# D5, the opening example. Accepted: the result is a scalar and `tmp` dies
+# The opening example. Accepted: the result is a scalar and `tmp` dies
 # with the region. `input` is unmarked and not retained, so a caller may pass
 # a local value.
 #

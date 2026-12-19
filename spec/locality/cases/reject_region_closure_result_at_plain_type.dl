@@ -1,8 +1,8 @@
-# D5 rule 4: the result of a region closure borrows from its environment,
-# and the function type it is built at leaves the result unmarked. Rejected:
-# whoever calls `get` through `unit -> bytes` would take a region object for
-# a global value. (The same closure built in the heap may not capture `tmp`
-# at all, by rule 2.)
+# Rule 4: the result of a region closure borrows from its environment, and the
+# function type it is built at leaves the result unmarked. Rejected: whoever
+# calls `get` through `unit -> bytes` would take a region object for a global
+# value. (The same closure built in the heap may not capture `tmp` at all, by
+# rule 2.)
 #
 #   val later : local (unit -> bytes) -> unit         (* Sched.later *)
 #
