@@ -1,10 +1,10 @@
 item(id: :basis_review_leftovers, title: "Review findings of M3.7's Basis left for later", severity: :low) {
   body(text: """
-    From the deep review of M3.7. (1) `List.collate` states SML's type with an annotation
-    (`compare : 'a * 'a -> order`); written plainly its inferred type would be `('a * 'b ->
-    order) -> 'a list * 'b list -> order`, under which `val f = List.collate (fn (x : int, _) =>
-    EQUAL)` is refused. `Vector.collate` and `Array.collate` are still to write, the same way,
-    in basis/vector.sml and basis/array.sml, each with its classification row. (2) Operator lookup trusts the Basis
+    From the deep review of M3.7. (1) vector.sml and array.sml write each
+    index walk twice (`appi`, `foldli`, `foldri`, `findi`, `collate`), since each file's
+    helpers are local to it; one `local ... in structure Vector ... structure Array ... end`
+    over walks taking the length and the element read could share them without a name
+    programs see, if the extra call per element proves free once inlined (simplify). (2) Operator lookup trusts the Basis
     never to rebind `List` or `General` after declaring them; a test that each operator's binder
     is the one the final Basis environment names would pin it. (3) `Basis_fixture.basis_binder`
     finds `append` by bare name; it fails loudly once another Basis `append` (`String.append`)
@@ -15,9 +15,6 @@ item(id: :basis_review_leftovers, title: "Review findings of M3.7's Basis left f
     order list and refuse a file in one but not the other. (6) `test_mono` runs without the
     Basis (its listings show the program's own code), so no test monomorphizes Basis code, as
     `@` calling `List.append` at `int`; M4.3c's lowering tests should run with the Basis.
-    With collate: the diagnostic of `=` on a vector names `Vector.collate` again, as design 4
-    states; until collate exists it says "compare them with a function that walks both"
-    (Type_error.refused_text, test_typing "errors").
     From the review of the Array and Vector Basis: (7) vector.sml and array.sml fill their
     builder arrays in two shapes (vector.sml's fillFrom and fillWith, array.sml's nested
     fill closures), so the obligation that the array stays private until full is checked

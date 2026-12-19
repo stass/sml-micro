@@ -1,5 +1,5 @@
-(* Array: SML's mutable arrays, SML's ARRAY signature without `maxLen`
-   and `collate`.  An index outside the array, a destination range of
+(* Array: SML's mutable arrays, SML's ARRAY signature without
+   `maxLen`.  An index outside the array, a destination range of
    `copy` or `copyVec` outside it and a negative length fault with
    `Bounds`, where SML raises `Subscript` and `Size`.  Build-time
    evaluation refuses every operation on an array.
@@ -160,5 +160,22 @@ structure Array = struct
     | SOME _ => true
 
   fun all p a = not (exists (fn x => not (p x)) a)
+
+  (* `collate compare (a, b)`: `Vector.collate`'s order, each pair of
+     elements read when the walk reaches its index, so an update
+     `compare` makes at a later index is seen.  The annotation gives
+     SML's type: both arrays hold one element type. *)
+  fun collate (compare : 'a * 'a -> order) (a, b) =
+    let
+      fun loop i =
+        if i = length a orelse i = length b then
+          Int.compare (length a, length b)
+        else
+          case compare (sub (a, i), sub (b, i)) of
+            EQUAL => loop (i + 1)
+          | unequal => unequal
+    in
+      loop 0
+    end
 end
 end

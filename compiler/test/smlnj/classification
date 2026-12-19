@@ -17,6 +17,7 @@ Array.all pair NJ.Array.all
 Array.app pair NJ.Array.app
 Array.appi pair NJ.Array.appi
 Array.array pair_small_ints NJ.Array.array
+Array.collate pair fn cmp => fn p => (case NJ.Array.collate (fn q => case cmp q of LESS => NJ.General.LESS | EQUAL => NJ.General.EQUAL | GREATER => NJ.General.GREATER) p of NJ.General.LESS => LESS | NJ.General.EQUAL => EQUAL | NJ.General.GREATER => GREATER)
 Array.copy pair NJ.Array.copy
 Array.copyVec pair NJ.Array.copyVec
 Array.exists pair NJ.Array.exists
@@ -479,6 +480,7 @@ vector pair NJ.Vector.fromList
 Vector.all pair NJ.Vector.all
 Vector.app pair NJ.Vector.app
 Vector.appi pair NJ.Vector.appi
+Vector.collate pair fn cmp => fn p => (case NJ.Vector.collate (fn q => case cmp q of LESS => NJ.General.LESS | EQUAL => NJ.General.EQUAL | GREATER => NJ.General.GREATER) p of NJ.General.LESS => LESS | NJ.General.EQUAL => EQUAL | NJ.General.GREATER => GREATER)
 Vector.concat pair NJ.Vector.concat
 Vector.exists pair NJ.Vector.exists
 Vector.find pair NJ.Vector.find

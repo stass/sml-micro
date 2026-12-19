@@ -7,10 +7,12 @@
 type refused =
   | On_float  (** [real], [f32]: [Real.==], [F32.==], [toBits] *)
   | On_text  (** [string]: [String.compare] *)
-  | On_list  (** a list: a function that walks both *)
+  | On_list  (** a list: [List.collate] *)
   | On_ref  (** a ref cell: compare what it holds *)
-  | On_array  (** an array: none, where SML's [=] compares identity *)
-  | On_vector  (** a vector: a function that walks both *)
+  | On_array
+      (** an array: [Array.collate] on its elements; SML's [=] compares
+          identity, which is not offered *)
+  | On_vector  (** a vector: [Vector.collate] *)
   | On_function  (** no comparison exists *)
   | On_tuple  (** compare the components *)
   | On_record  (** compare the fields *)

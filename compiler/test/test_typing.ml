@@ -285,7 +285,11 @@ let type_cases =
     ("val n = (fn (g : 'a -> int) => 1) (fn _ => 2)", [ "int" ]);
     ("fun f x = let val n = (fn (y : 'a) => 1) x in n end", [ "'a -> int" ]);
     ( "val c = List.collate (fn (x : int, _) => EQUAL)",
-      [ "int list * int list -> order" ] ) ]
+      [ "int list * int list -> order" ] );
+    ( "val c = Vector.collate (fn (x : int, _) => EQUAL)",
+      [ "int vector * int vector -> order" ] );
+    ( "val c = Array.collate (fn (x : int, _) => EQUAL)",
+      [ "int array * int array -> order" ] ) ]
 
 let type_test (text, expected) =
   Alcotest.test_case text `Quick (fun () ->
@@ -500,11 +504,11 @@ let error_cases =
     ( "val x : u64 = ~1",
       "test.sml:1:15: " ^ out_of_range "u64" "0 to 18446744073709551615" );
     ( "val b = [1] = [2]",
-      "test.sml:1:9: `=` does not apply to lists; compare them with a \
-       function that walks both" );
+      "test.sml:1:9: `=` does not apply to lists; compare them with \
+       `List.collate`" );
     ( "val b = vector [1] = vector [1]",
-      "test.sml:1:9: `=` does not apply to vectors; compare them with a \
-       function that walks both" );
+      "test.sml:1:9: `=` does not apply to vectors; compare them with \
+       `Vector.collate`" );
     ( "val n = Vector.maxLen",
       Printf.sprintf
         "test.sml:1:9: this name is not bound; `Vector.maxLen` is not \
@@ -514,7 +518,7 @@ let error_cases =
         Image.element_payload_words );
     ( "fun same (a : int array, b) = a = b",
       "test.sml:1:31: `=` does not apply to arrays, which have no \
-       comparison" );
+       identity comparison; compare their elements with `Array.collate`" );
     ( "val b = \"a\" <> \"b\"",
       "test.sml:1:9: `<>` does not apply to strings; compare them with \
        `String.compare`" );

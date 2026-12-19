@@ -503,8 +503,11 @@ each test's comment names its seed).
   `fromList tabulate` w/ bodies; rest of ARRAY in SM), `vector.sml`
   (`Vector.fromList tabulate sub length` = primitives, top-level
   `vector`; rest of VECTOR in SM; neither has `maxLen` (typing refuses
-  `Vector.maxLen`: `Unbound_vector_max_len`) or `collate` (tracker
-  `basis_review_leftovers`); trap: `vector.sml` loads before `array.sml`
+  `Vector.maxLen`: `Unbound_vector_max_len`); `collate` of each states
+  SML's type by an annotation (`compare : 'a * 'a -> order`), as
+  `List.collate` does; Array tests = differential program (compiled vs
+  eval) + SML/NJ classification row (expected values), since build-time
+  eval refuses arrays); trap: `vector.sml` loads before `array.sml`
   (order in `compiler/lib/basis/dune`), since `Array.vector` + `copyVec`
   use `Vector`). **Builder bodies**: a primitive whose
   `Primitive_lowering.form` is `Body NAME` is compiled as the Basis `fun`

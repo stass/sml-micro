@@ -369,6 +369,8 @@ let expected_types =
       "Vector.find : ('a -> bool) -> 'a vector -> 'a option";
       "Vector.exists : ('a -> bool) -> 'a vector -> bool";
       "Vector.all : ('a -> bool) -> 'a vector -> bool";
+      "Vector.collate : ('a * 'a -> order) -> 'a vector * 'a vector -> \
+       order";
       "top.vector : 'a list -> 'a vector";
       "arrayTabulate : int * (int -> 'a) -> 'a array";
       "arrayFromList : 'a list -> 'a array";
@@ -392,7 +394,9 @@ let expected_types =
       "Array.findi : (int * 'a -> bool) -> 'a array -> (int * 'a) option";
       "Array.find : ('a -> bool) -> 'a array -> 'a option";
       "Array.exists : ('a -> bool) -> 'a array -> bool";
-      "Array.all : ('a -> bool) -> 'a array -> bool" ]
+      "Array.all : ('a -> bool) -> 'a array -> bool";
+      "Array.collate : ('a * 'a -> order) -> 'a array * 'a array -> \
+       order" ]
   @ math_types @ float_types
 
 let after_dot line =
@@ -620,6 +624,26 @@ let list =
     ( "val a = List.sort (fn ((x, _), (y, _)) => if x > y then GREATER else \
        LESS) [(2, 0), (1, 1), (2, 2), (1, 3), (0, 4), (2, 5), (1, 6)]",
       [ "a = [(0, 4), (1, 1), (1, 3), (1, 6), (2, 0), (2, 2), (2, 5)]" ] ) ]
+
+(* [Vector.collate] compares at each index from 0 up and stops at the
+   first comparison that is not [EQUAL]: in [f] the one at the third
+   elements would divide by zero.  A prefix is less, and a comparison
+   built by [collate] compares vectors of vectors.  Arrays have no
+   build-time evaluation: [Array.collate] is compiled against the
+   evaluator by a differential program, and its results are checked
+   against SML/NJ's by its classification row. *)
+let vector =
+  [ ( "val a = Vector.collate Int.compare (vector [1, 2], vector [1, 3]) val \
+       b = Vector.collate Int.compare (vector [2], vector [1, 5]) val c = \
+       Vector.collate Int.compare (vector [1], vector [1, 0]) val d = \
+       Vector.collate Int.compare (vector [1, 0], vector [1]) val e = \
+       Vector.collate Int.compare (vector [], vector []) val f = \
+       Vector.collate (fn (x, y) => Int.compare (x div y, 1)) (vector [1, 1, \
+       1], vector [1, 2, 0]) val g = Vector.collate (Vector.collate \
+       Int.compare) (vector [vector [1], vector [2, 3]], vector [vector [1], \
+       vector [2]])",
+      [ "a = LESS"; "b = GREATER"; "c = LESS"; "d = GREATER"; "e = EQUAL";
+        "f = LESS"; "g = GREATER" ] ) ]
 
 (* ListPair (design 4, "Basis"): the plain forms stop at the shorter
    list's end, whichever it is; the [Eq] forms' faults are in
@@ -1168,7 +1192,14 @@ let long_lists =
         "false" );
       (* The plain forms but [all] share their loop with the [Eq] forms. *)
       ( Printf.sprintf "ListPair.all (fn (x, y) => x = y) (%s, %s)" big big,
-        "true" ) ]
+        "true" );
+      ( Printf.sprintf "List.collate Int.compare (%s, %s)" big big, "EQUAL" );
+      (* A vector as long, whose [collate] loops by a tail call too. *)
+      ( Printf.sprintf
+          "let val v = Vector.tabulate (%d, fn i => i) in Vector.collate \
+           Int.compare (v, v) end"
+          long,
+        "EQUAL" ) ]
 
 let long_case (text, expected) =
   Alcotest.test_case text `Quick (fun () ->
@@ -1579,6 +1610,7 @@ let () =
       ("Result", List.map case result);
       ("List", List.map case list);
       ("ListPair", List.map case list_pair);
+      ("Vector", List.map case vector);
       ("List.sort against insertion", List.map sort_case sort_against_insertion);
       ("integers", List.map case integer);
       ("conversions", List.map case conversions_and_division);

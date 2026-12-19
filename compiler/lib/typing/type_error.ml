@@ -152,10 +152,12 @@ let refused_text : Equality.refused -> string = function
       "floats; compare them with `Real.==` and `Real.!=` (`F32.==` and \
        `F32.!=` for f32), or their bit patterns with `toBits`"
   | On_text -> "strings; compare them with `String.compare`"
-  | On_list -> "lists; compare them with a function that walks both"
+  | On_list -> "lists; compare them with `List.collate`"
   | On_ref -> "ref cells; compare what they hold"
-  | On_array -> "arrays, which have no comparison"
-  | On_vector -> "vectors; compare them with a function that walks both"
+  | On_array ->
+      "arrays, which have no identity comparison; compare their elements \
+       with `Array.collate`"
+  | On_vector -> "vectors; compare them with `Vector.collate`"
   | On_function -> "functions, which have no comparison"
   | On_tuple -> "tuples; compare their components"
   | On_record -> "records; compare their fields"

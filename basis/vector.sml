@@ -1,6 +1,6 @@
 (* Vector: SML's immutable vectors, SML's VECTOR signature without
-   `maxLen` and `collate`, and SML's top-level `vector`.  An index outside
-   the vector and a negative length fault with `Bounds`, where SML raises
+   `maxLen`, and SML's top-level `vector`.  An index outside the vector
+   and a negative length fault with `Bounds`, where SML raises
    `Subscript` and `Size`.
 
    The two constructors, `sub` and `length` are primitives, which the
@@ -145,6 +145,25 @@ in
       | SOME _ => true
 
     fun all p v = not (exists (fn x => not (p x)) v)
+
+    (* `collate compare (v, w)`: compares the elements at each index
+       from 0 up by `compare` and returns the first result that is not
+       `EQUAL`, calling `compare` no further; when one vector runs out
+       first it is less, and when both run out together the result is
+       `EQUAL`.  The annotation gives SML's type: both vectors hold one
+       element type. *)
+    fun collate (compare : 'a * 'a -> order) (v, w) =
+      let
+        fun loop i =
+          if i = length v orelse i = length w then
+            Int.compare (length v, length w)
+          else
+            case compare (sub (v, i), sub (w, i)) of
+              EQUAL => loop (i + 1)
+            | unequal => unequal
+      in
+        loop 0
+      end
   end
 end
 

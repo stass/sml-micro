@@ -1445,6 +1445,39 @@ fun main () =
    rank (List.collate Int.compare ([1, 2, 3], [1, 2])),
    rank (List.collate Int.compare ([], [0])),
    rank (List.collate (List.collate Int.compare) ([[1], [2, 3]], [[1], [2]])))|}
+    );
+    (* [Vector.collate] and [Array.collate]: the first element that
+       differs decides and no comparison follows it (the one after would
+       divide by zero), a prefix is less, two empty ones are equal, and
+       boxed elements (pairs, vectors, arrays) compare through their own
+       comparison. *)
+    ( "Vector.collate",
+      tuple 6 int,
+      {|fun rank (x : order) = case x of LESS => ~1 | EQUAL => 0 | GREATER => 1
+fun pairs ((a, b), (c, d)) = case Int.compare (a, c) of EQUAL => Int.compare (b, d) | unequal => unequal
+fun main () =
+  let val v = Vector.fromList [1, 2, 3]
+  in (rank (Vector.collate Int.compare (v, Vector.fromList [1, 2, 4])),
+      rank (Vector.collate Int.compare (v, Vector.fromList [1, 2])),
+      rank (Vector.collate Int.compare (Vector.fromList [], Vector.fromList [])),
+      rank (Vector.collate (fn (x, y) => Int.compare (x div y, 1)) (Vector.fromList [1, 1, 1], Vector.fromList [1, 2, 0])),
+      rank (Vector.collate pairs (Vector.fromList [(1, 2), (3, 4)], Vector.fromList [(1, 2), (3, 5)])),
+      rank (Vector.collate (Vector.collate Int.compare) (Vector.fromList [v, Vector.fromList [5]], Vector.fromList [v]))) end|}
+    );
+    ( "Array.collate",
+      tuple 6 int,
+      {|fun rank (x : order) = case x of LESS => ~1 | EQUAL => 0 | GREATER => 1
+fun pairs ((a, b), (c, d)) = case Int.compare (a, c) of EQUAL => Int.compare (b, d) | unequal => unequal
+fun main () =
+  let val a = Array.fromList [1, 2, 3]
+      val r = ref 0
+      fun counted (x, y) = (r := !r + 1; Int.compare (x div y, 1))
+  in (rank (Array.collate Int.compare (a, Array.fromList [1, 2, 3])),
+      rank (Array.collate Int.compare (Array.fromList [], a)),
+      rank (Array.collate Int.compare (a, Array.fromList [])),
+      rank (Array.collate counted (Array.fromList [1, 1, 1], Array.fromList [1, 2, 0])) * 10 + !r,
+      rank (Array.collate pairs (Array.fromList [(2, 0)], Array.fromList [(1, 9), (0, 0)])),
+      rank (Array.collate (Array.collate Int.compare) (Array.fromList [a], Array.fromList [Array.fromList [1, 2, 4]]))) end|}
     ) ]
 
 (* Programs whose [main] must fault: a conversion to an integer of a NaN,
