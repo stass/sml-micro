@@ -1,4 +1,4 @@
-# The illustration of design section 16 "RAM": four resident apps of two
+# The RAM illustration of the design: four resident apps of two
 # processes each in a 128 KiB envelope. Every process has the numbers of the
 # first ledger table and every app those of the second, and every process
 # also its start maps, which the design gives apart from the tables (160
@@ -13,7 +13,7 @@
 
 engine_abi(version: 1).
 
-# "That total is the sum over the arenas of section 14." The three
+# "That total is the sum over the arenas." The three
 # capacities sum to 131,072. The fast and dma capacities are what their
 # lines need, so the 27,392 bytes the design leaves unassigned ("26.75 KiB")
 # are in normal.
@@ -30,6 +30,7 @@ reservation(kind: :loader_scratch, bytes: 2048).
 
 engine_config(name: :region_marks, value: 16).
 engine_config(name: :guard_reserve, value: 384).
+engine_config(name: :period_ms, value: 10).
 engine_config(name: :mark_stack_entries, value: 32).
 
 # "16 x 256 bytes plus 4 x 768 bytes plus 1,024 bytes of metadata". The

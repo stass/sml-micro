@@ -6,9 +6,9 @@
 #
 # Every case is checked against its complete list of findings: the three
 # valid configurations under cases/, and the broken ones, which this file
-# derives from cases/manifest_example.dl by the edits in BROKEN. The two
-# cases taken from design section 16 "RAM" are also checked against the
-# ledger rows the design prints.
+# derives from the manifest example case by the edits in BROKEN. The two
+# cases taken from the design's RAM illustration are also checked against
+# the ledger rows the design prints.
 
 require "minitest/autorun"
 require "strata"
@@ -23,7 +23,7 @@ class BudgetTest < Minitest::Test
   # The cases that must pass with no findings.
   CLEAN = %w[demo_four_apps single_process manifest_example].freeze
 
-  # The broken cases. Each is manifest_example.dl with the edit given here,
+  # The broken cases. Each is the manifest example with the edit given here,
   # and nothing else of it is written anywhere. An edit is a list of steps:
   #
   #   [:set, relation, key, changes]   the one row with that key, changed
@@ -32,8 +32,8 @@ class BudgetTest < Minitest::Test
   #
   # A step that selects no row, or changes nothing, raises, so a case cannot
   # pass by missing its row. `findings` is the complete list the check
-  # reports, in its order. Five cases take two steps, where one alone would
-  # bring an unrelated finding or cannot make the point.
+  # reports, in its order. Six cases take more than one step, where one
+  # alone would bring an unrelated finding or cannot make the point.
   BROKEN = {
     # --- Declaration checks: `one per`, `some per`, intervals, references ---
 
@@ -128,7 +128,7 @@ class BudgetTest < Minitest::Test
              [:set, :app, { id: :sensor }, { required: :false }]],
       findings: [[:arena_overcommitted, { m: :normal, c: 20_480, n: 22_848 }]]
     },
-    # An error (design section 16 "RAM"): the parser block of the required
+    # An error: the parser block of the required
     # app sensor is 8,608 bytes: a heap of 4,096 with a bitmap and a table of
     # 128 bytes each, a mark stack of 256 and start maps of 128 + 32, and the
     # stack, scratch, mailbox, registrations and control of 3,840.
@@ -219,22 +219,80 @@ class BudgetTest < Minitest::Test
       edit: [[:set, :schema, { id: :sample_in_logger }, { digest: "5d41a0c3" }]],
       findings: [[:route_schema_mismatch, { r: :sensor_samples, f: :digest }]]
     },
-    # The route sends up to 24 bytes.
-    "route_message_exceeds_limit" => {
-      edit: [[:set, :app, { id: :logger }, { max_message_bytes: 16 }]],
-      findings: [[:route_message_exceeds_limit, { r: :sensor_samples, n: 24, m: 16 }]]
+    # The receiving side states another type name.
+    "route_schema_mismatch_name" => {
+      edit: [[:set, :schema, { id: :sample_in_logger }, { type_name: "Logger.reading" }]],
+      findings: [[:route_schema_mismatch, { r: :sensor_samples, f: :type_name }]]
     },
-    # 24 bytes and 8 of framing in a mailbox of 24 with no registrations.
-    # The message is within the receiver's limit of 64 bytes.
-    "route_message_exceeds_mailbox" => {
+    # The sending side's largest encoding is 200 bytes. The logger's ring is
+    # sized for its own type only, so this leg is what keeps a routed record
+    # within it.
+    "route_schema_mismatch_size" => {
+      edit: [[:set, :schema, { id: :sample_in_sensor }, { max_encoded_bytes: 200 }]],
+      findings: [[:route_schema_mismatch, { r: :sensor_samples, f: :max_encoded_bytes }]]
+    },
+    # The largest record of the logger's mailbox type, 12 bytes of framing
+    # and 24 of message, in a ring of 24 with no registrations. The message
+    # is within the limit of 64 bytes.
+    "record_exceeds_mailbox" => {
       edit: [[:set, :process, { id: :logger_main }, { mailbox_bytes: 24, registrations: 0 }]],
-      findings: [[:route_message_exceeds_mailbox, { r: :sensor_samples, n: 32, b: 24 }]]
+      findings: [[:record_exceeds_mailbox, { p: :logger_main, k: :message, n: 36, u: 24 }]]
     },
-    # 24 bytes and 8 of framing in a mailbox of 40 less three 4-byte
-    # markers. Without the markers the 40 bytes would hold it.
-    "route_message_exceeds_mailbox_markers" => {
+    # The same record in a ring of 40 less three 4-byte markers. Without the
+    # markers the 40 bytes would hold it.
+    "record_exceeds_mailbox_markers" => {
       edit: [[:set, :process, { id: :logger_main }, { mailbox_bytes: 40, registrations: 3 }]],
-      findings: [[:route_message_exceeds_mailbox, { r: :sensor_samples, n: 32, b: 28 }]]
+      findings: [[:record_exceeds_mailbox, { p: :logger_main, k: :message, n: 36, u: 28 }]]
+    },
+    # The worker's ring of 56 holds the largest record of its message type
+    # (28 bytes) and not the argument record spawn writes first (12 + 48).
+    "record_exceeds_mailbox_argument" => {
+      edit: [[:set, :process, { id: :sensor_worker }, { mailbox_bytes: 56 }]],
+      findings: [[:record_exceeds_mailbox, { p: :sensor_worker, k: :argument, n: 60, u: 56 }]]
+    },
+    # Two declaration checks of spawn_argument, beside the record checks
+    # they feed. A spawned class whose image gives no argument type.
+    "spawn_argument_missing" => {
+      edit: [[:drop, :spawn_argument, { process: :sensor_worker }]],
+      findings: [[:missing, :spawn_argument, { process: :sensor_worker }]]
+    },
+    # A started class starts with unit and has no argument record.
+    "spawn_argument_of_started_class" => {
+      edit: [[:add, "spawn_argument(process: :logger_main, schema: :worker_order)."]],
+      findings: [[:dangling, :spawn_argument, :process, :logger_main, :logger_main]]
+    },
+    # restart_limit is 1 to 16: past the upper end, and below the lower.
+    "restart_limit_out_of_range" => {
+      edit: [[:set, :restart_bound, { process: :logger_main }, { limit: 17 }]],
+      findings: [[:restart_limit_out_of_range, { p: :logger_main, n: 17, m: 16 }]]
+    },
+    "restart_limit_out_of_range_zero" => {
+      edit: [[:set, :restart_bound, { process: :logger_main }, { limit: 0 }]],
+      findings: [[:restart_limit_out_of_range, { p: :logger_main, n: 0, l: 1 }]]
+    },
+    "restart_window_too_short" => {
+      edit: [[:set, :restart_bound, { process: :logger_main }, { window_ms: 0 }]],
+      findings: [[:restart_window_too_short, { p: :logger_main, w: 0, l: 1 }]]
+    },
+    # App sensor gets 65,538 process slots (the parser, 65,535 workers and
+    # two helpers) and a class of 65,535 registration slots: 65,538 x
+    # 65,535 identities, 65,534 more than a word holds. The parser's ring
+    # keeps room for its markers and the arenas are widened, so that only
+    # the word fires.
+    "slot_identities_exceed_word" => {
+      edit: [[:set, :process, { id: :sensor_worker }, { slots: 65_535 }],
+             [:set, :process, { id: :sensor_parser }, { registrations: 65_535, mailbox_bytes: 262_656 }],
+             [:add, <<~FACTS],
+               process(id: :sensor_helper, app: :sensor, name: :helper, entry: "Helper.main",
+                       start: 0, slots: 2, memory: :normal, heap_space_bytes: 1024,
+                       stack_bytes: 512, scratch_bytes: 256, mailbox_bytes: 128,
+                       registrations: 0, on_fault: :stop, on_exit: :stop).
+               mailbox_message(process: :sensor_helper, schema: :worker_job).
+               spawn_argument(process: :sensor_helper, schema: :worker_order).
+             FACTS
+             [:set, :arena, { memory: :fast }, { bytes: 4_294_967_295 }],
+             [:set, :arena, { memory: :normal }, { bytes: 4_294_967_295 }]],
+      findings: [[:slot_identities_exceed_word, { a: :sensor, n: 65_538 * 65_535, v: 2**32 }]]
     }
   }.freeze
 
@@ -242,7 +300,7 @@ class BudgetTest < Minitest::Test
     PROGRAM.database(files: [File.join(DIR, "cases", "#{name}.dl")])
   end
 
-  # manifest_example.dl with the edit of one broken case.
+  # The manifest example with the edit of one broken case.
   def broken(name)
     BROKEN.fetch(name).fetch(:edit).reduce(database("manifest_example")) do |db, step|
       case step
@@ -299,16 +357,20 @@ class BudgetTest < Minitest::Test
     assert_equal CLEAN.sort, files.sort
   end
 
-  # A constraint that has never fired proves nothing (spec/README.md). Every
+  # A constraint that has never fired proves nothing. Every
   # label has a case named after it in which it is the only finding, so no
-  # constraint holds only in the company of another. Two constraints share
-  # the label spawned_class_restarts and bind different variables, so a
+  # constraint holds only in the company of another. The labels
+  # spawned_class_restarts and restart_limit_out_of_range each name two
+  # constraints that bind different variables, so a
   # label needs as many cases, told apart by the variables bound, as it has
   # constraints.
   def test_every_constraint_fires_alone
     constraints = File.read(RULES).scan(/^forbid ([a-z0-9_]+)/).flatten.map(&:to_sym).tally
-    assert_equal 16, constraints.size
-    assert_equal({ spawned_class_restarts: 2 }, constraints.reject { |_, count| count == 1 })
+    assert_equal 18, constraints.size
+    assert_equal(
+      { spawned_class_restarts: 2, restart_limit_out_of_range: 2 },
+      constraints.reject { |_, count| count == 1 }
+    )
     alone = BROKEN.values.map { _1.fetch(:findings) }.select { _1.size == 1 }.map(&:first)
     constraints.each do |label, count|
       assert BROKEN.key?(label.to_s), "no case named after #{label}"
@@ -318,7 +380,7 @@ class BudgetTest < Minitest::Test
     end
   end
 
-  # --- Design section 16 "RAM": the illustration ----------------------------
+  # --- The RAM illustration -------------------------------------------------
 
   # The lines of the first table, "Heap and collector" split into its four
   # parts, and the start maps the design gives apart from the table.
@@ -392,7 +454,7 @@ class BudgetTest < Minitest::Test
       },
       model.rows(:arena_ledger).to_h { [_1.memory, [_1.capacity, _1.apps, _1.engine, _1.reserved]] }
     )
-    # "That total is the sum over the arenas of section 14."
+    # "That total is the sum over the arenas."
     # "for 100 KiB in total", and with the start maps "26.75 KiB of the
     # envelope unassigned".
     total = model.fetch(:ledger_total)
@@ -404,7 +466,7 @@ class BudgetTest < Minitest::Test
       model.rows(:arena_base).to_h { [_1.memory, [_1.engine, _1.required]] }
     )
     assert_equal %i[console control sensor telemetry], model.rows(:fitting).map(&:app)
-    # Per app and memory class (section 16 "Planning report").
+    # Per app and memory class, as the planning report prints it.
     assert_equal(
       {
         %i[console normal] => 19_776, %i[control fast] => 17_344,
@@ -430,21 +492,38 @@ class BudgetTest < Minitest::Test
       { large: [2, 2, 4], small: [8, 8, 16] },
       model.rows(:pool_ledger).to_h { [_1.pool_class, [_1.quotas, _1.receive_queues, _1.blocks]] }
     )
-    # Encoded size, the same with 8 bytes of framing, the receiver's limit
-    # and the receiver's usable ring.
+    # The largest encoding and both limits of every route.
     assert_equal(
       {
-        console_commands: [32, 40, 64, 496], control_log: [64, 72, 64, 496],
-        control_status: [48, 56, 64, 496], sensor_samples: [24, 32, 64, 496],
-        telemetry_commands: [32, 40, 64, 496]
+        console_commands: [32, 64, 64], control_log: [64, 64, 64],
+        control_status: [48, 64, 64], sensor_samples: [24, 64, 64],
+        telemetry_commands: [32, 64, 64]
       },
       model.rows(:route_ledger).to_h do
-        [_1.route, [_1.encoded_bytes, _1.framed_bytes, _1.receiver_limit, _1.receiver_mailbox]]
+        [_1.route, [_1.encoded_bytes, _1.sender_limit, _1.receiver_limit]]
       end
+    )
+    # "16 bytes are set aside for the markers of the four registrations":
+    # every ring of 512 has 496 usable bytes.
+    assert_equal [496], model.rows(:mailbox_capacity).map(&:usable).uniq
+  end
+
+  # The halt figure of every demo app, two slots each. The started slot of
+  # control's class that restarts the app may ask for three restarts in a
+  # period of 10 ms (a window of a minute): three traversals, one
+  # escalation and one carried from an earlier period, two tranches each.
+  def test_demo_halt_figures
+    plain = { restart_halts: 0, escalation: 1, traversals: 2, tranches: 4, tranches_per_host_stop: 2 }
+    assert_equal(
+      {
+        console: plain, sensor: plain, telemetry: plain,
+        control: { restart_halts: 3, escalation: 1, traversals: 5, tranches: 10, tranches_per_host_stop: 2 }
+      },
+      halts(database("demo_four_apps"))
     )
   end
 
-  # --- Design section 16 "RAM", Sensitivity ---------------------------------
+  # --- The RAM illustration, Sensitivity -----------------------------------
 
   def test_single_process_variant
     model = database("single_process").check!
@@ -462,8 +541,7 @@ class BudgetTest < Minitest::Test
     )
     # "uses 15,232 bytes of the same envelope, 14.9 KiB, a little less than
     # the sum of the lines because app control loses one process entry":
-    # the lines of the second table less one entry, without the start maps
-    # (README.md, Open).
+    # the lines of the second table less one entry, without the start maps.
     total = model.fetch(:app_total, app: :sensor).bytes
     assert_equal 15_520, total
     assert_equal 15_232, total - 288
@@ -471,7 +549,7 @@ class BudgetTest < Minitest::Test
     assert_equal 14.9, ((total - 288).to_f / KIB).round(1)
   end
 
-  # Section 6 "Collection": the bitmap and the table count "a partial last
+  # The bitmap and the table count "a partial last
   # block ... whole". A heap of 4,104 bytes is 1,026 words, 33 blocks, the
   # last of two words: 132 bytes each, where 4,104 / 32 would give 128, and
   # 132 more of start map for the heap.
@@ -520,5 +598,80 @@ class BudgetTest < Minitest::Test
       %w[clock.monotonic irq.read irq.write led.read led.update led.write sensor.rx],
       model.rows(:offered).map(&:import)
     )
+  end
+
+  # The largest record of each kind against each ring: message bytes,
+  # record bytes, usable capacity. The parser's ring of 512 less four
+  # markers; the logger's of 256 less two; the worker's argument type is
+  # wider than its message type.
+  def test_manifest_example_records
+    assert_equal(
+      {
+        %i[sensor_parser message] => [40, 52, 496], %i[sensor_worker message] => [16, 28, 128],
+        %i[sensor_worker argument] => [48, 60, 128], %i[logger_main message] => [24, 36, 248]
+      },
+      records(database("manifest_example"))
+    )
+  end
+
+  # A type whose largest encoding exceeds the limit is admitted, and its
+  # record is sized at the limit of 64; an argument of 41 bytes is padded to
+  # 44 behind its 12 bytes of framing.
+  def test_record_at_limit_and_padded
+    db = database("manifest_example")
+    job = db.fetch(:schema, id: :worker_job)
+    order = db.fetch(:schema, id: :worker_order)
+    db = db.replace(job, job.with(max_encoded_bytes: 100_000))
+    db = db.replace(order, order.with(max_encoded_bytes: 41))
+    assert_equal(
+      { %i[sensor_worker message] => [64, 76, 128], %i[sensor_worker argument] => [41, 56, 128] },
+      records(db).select { |(process, _), _| process == :sensor_worker }
+    )
+  end
+
+  def records(db)
+    db.check!.rows(:class_record).to_h { [[_1.process, _1.kind], [_1.message_bytes, _1.record_bytes, _1.usable]] }
+  end
+
+  # Halt figures: restart halts, escalation, traversals, tranches, tranches
+  # per host stop. In the example no class restarts its app; sensor has
+  # three slots and logger one.
+  def test_manifest_example_halt_figures
+    assert_equal(
+      {
+        sensor: { restart_halts: 0, escalation: 1, traversals: 2, tranches: 6, tranches_per_host_stop: 3 },
+        logger: { restart_halts: 0, escalation: 1, traversals: 2, tranches: 2, tranches_per_host_stop: 1 }
+      },
+      halts(database("manifest_example"))
+    )
+  end
+
+  # Two parsers restart their app, each five times in any 3 ms of its time
+  # alive: a period of 10 ms holds four such stretches, so 20 restarts a
+  # slot and 40 for the class, and with the escalation and the carried
+  # traversal 42 traversals of four slots. A logger that restarts nothing
+  # has no escalation.
+  def test_halt_figures_short_window_and_no_restart
+    db = database("manifest_example")
+    parser = db.fetch(:process, id: :sensor_parser)
+    bound = db.fetch(:restart_bound, process: :sensor_parser)
+    logger = db.fetch(:process, id: :logger_main)
+    db = db.replace(parser, parser.with(on_fault: :restart_app, start: 2, slots: 2))
+    db = db.replace(bound, bound.with(window_ms: 3))
+    db = db.replace(logger, logger.with(on_fault: :stop))
+    fast = db.fetch(:arena, memory: :fast)
+    db = db.replace(fast, fast.with(bytes: 32_768)) # room for the second parser
+    assert_equal(
+      {
+        sensor: { restart_halts: 40, escalation: 1, traversals: 42, tranches: 168, tranches_per_host_stop: 4 },
+        logger: { restart_halts: 0, escalation: 0, traversals: 1, tranches: 1, tranches_per_host_stop: 1 }
+      },
+      halts(db)
+    )
+  end
+
+  # Each app's halt figure by column name.
+  def halts(db)
+    db.check!.rows(:halt_ledger).to_h { [_1.app, _1.to_h.except(:app)] }
   end
 end

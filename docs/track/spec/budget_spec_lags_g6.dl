@@ -2,34 +2,42 @@ item(id: :budget_spec_lags_g6, title: "spec/budget lags the G6 note", severity: 
   tag(name: :spec).
   tag(name: :security).
   body(text: """
-    spec/budget still uses 8-byte message framing and digest-based schema comparison. Per
-    the retired G6 note (669bcae:docs/gates/g6-messaging.md): framing of 12 bytes with rounding to words, at most 256
-    registrations per class, the mailbox-against-type and spawn-argument admission checks, the
-    restart history line, schema equality by canonical form. Closes two of the three cases of
-    budget_accepts_inconsistent_limits.
-    Revised: smallest encoding against the limit, admission asks min(L, e), window at least 1,
-    per-process restart history, cleanup and clearing cost, a 96-byte registration (the
-    illustration's cases already state it: registration_header 32 + 64, with the guard reserve
-    of 384, so their process and app lines are design 16's; the framing is still 8 here).
-    Third G6 revision: restart_limit 1 to 16 (restart_bound today allows 65,535), window at least
-    1, halts per period, halt fuel S + ceil(S/8), the price per descriptor.
+    spec/budget follows design 12 for the usable mailbox capacity (markers excluded), the
+    largest ordinary record and the spawn argument record checked against it at min(limit,
+    largest encoding), 12-byte framing with the message padded to words, restart_limit 1 to 16,
+    a window of at least 1, the halt figure in one-slot tranches (H x S per period, S per host
+    stop) and an app's process slots with a class's registration slots fitting one word.
+    The sendable slot limit of nine is spec/codec's bound and is checked there.
 
-    Simplicity review (records:reviews/2026-12-18-gpt-6.3-astra-g6-simplicity.md@223e7be, finding 6, high): admission cannot yet establish the promised
-    mailbox and spawn capacities. The model frames records in 8 bytes and the design's RAM
-    illustration in 12 (a 16-byte ring takes an 8-byte payload under the first, needs 20 bytes under
-    the second), and a spawned class can have a small message type and a wider argument type. One
-    derived usable capacity with marker space excluded; admission checks the largest ordinary
-    record and the argument record against it. From this revision: a sendable type of at most nine
-    slots; an app's process slots and a class's registration slots both fit one word together (the
-    sum of an app's slots is unbounded today; registrations allow 65,535); the halt figure H times
-    S tranches at the price of one slot (halt_tranche_one_slot replaces S + ceil(S/8)); H from the
-    restart histories of started slots whose policy restarts the app, plus one escalation.
+    What lags, security first:
+    - Schema equality by canonical form. The model compares only schema names, digests and
+      sizes (route_schema_conflict in spec/budget/budget.dl), which establishes neither the
+      recursive exclusion of pid, service and replyTo from a route's message type at any depth
+      nor the agreement of a route's two descriptors (records:reviews/2026-12-18-gpt-6.3-astra-g6-revision4.md@4701d05).
+      Needs cases where a nested replyTo is refused. The size leg of route_schema_conflict is
+      what keeps a routed record within the receiver's ring; canonical equality must keep that.
+    - The packing of a reply address's two slot numbers is a choice stated in a comment of
+      spec/budget (product packing, slots x registrations at most 2^32). An engine that packs
+      fixed bit fields would wrap a slot number the check admits. State the packing once, in
+      the spec that owns the replyTo word, and derive this bound from it.
+    - An empty ring takes a record of exactly its usable capacity only if the C ring resets its
+      head when empty or splits a record across the wrap; skip-to-start padding breaks the
+      promise of delivery into an empty mailbox. Name the obligation in spec/mailbox.
+    - The smallest encoding against the limit: a type none of whose values fits a limit is
+      admitted (route_message_exceeds_limit is gone, being contrary to TooLarge).
+    - schema.max_encoded_bytes starts at 1, so a unit type, which encodes in 0 bytes, is a
+      Misfit; a type with a bytes field has no finite largest encoding the column can state.
+    - engine_config period_ms accepts 0, for which the halt figure means nothing.
+    - The restart history line, one time per allowed restart of each slot of a class that
+      restarts, which design 16 places in the engine tables, a single board reservation here.
+    - The halt figure's fuel: the price of a one-slot tranche waits for halt_tranche_one_slot;
+      the rest of the mandatory figure (expiries, mark removals, the marks an app can hold and
+      make) is not derived.
+    - Cleanup and clearing cost; the price per descriptor.
+    - The configured period is engine_config period_ms while the cap key is fuel_per_10ms.
 
-    Review of the simplicity revision (records:reviews/2026-12-18-gpt-6.3-astra-g6-revision4.md@4701d05): H also keeps a traversal begun in an earlier
-    period and carried into it, and a figure per host stop (section 11). Security remainder: the
-    recursive exclusion of pid, service and replyTo from a route's message type at any depth, and
-    the agreement of a route's two descriptors, need executable enforcement; the model compares
-    only schema names, digests and sizes (spec/budget/budget.dl:642-657), which establishes
-    neither. Schema equality by canonical form, with cases where a nested replyTo is refused.
+    Superseded: at most 256 registrations per class (the G6 note) gave way to the one-word rule.
+    Simplicity review finding 6 (records:reviews/2026-12-18-gpt-6.3-astra-g6-simplicity.md@223e7be)
+    is met by the capacity and argument checks.
     """).
 }

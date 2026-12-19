@@ -1,10 +1,11 @@
-# The reference manifest example (section 12 "Manifest"): app sensor with a
+# The reference manifest example of the design: app sensor with a
 # parser started at admission, a spawned worker class of two slots and the
 # route samples. A key the example leaves out has the default this
 # specification states (worker: memory normal, registrations 0, on_exit stop; parser:
 # slots 1). The worker does not restart and has no heartbeat, so it has no
 # restart_bound and no heartbeat row. A second app, logger, receives the
-# route. Every broken case of test_budget.rb is this file with one edit.
+# route. Every broken case of the test is this configuration with one edit.
+# The worker's argument type is wider than its message type.
 # Expected: no findings.
 
 # --- Board ---------------------------------------------------------------
@@ -21,6 +22,7 @@ reservation(kind: :loader_scratch, bytes: 1024).
 
 engine_config(name: :region_marks, value: 16).
 engine_config(name: :guard_reserve, value: 512).
+engine_config(name: :period_ms, value: 10).
 engine_config(name: :mark_stack_entries, value: 32).
 
 pool_class(id: :small, block_bytes: 256, blocks: 8).
@@ -111,9 +113,13 @@ schema(id: :parser_event, type_name: "Parser.event", digest: "b05e1d72",
        max_encoded_bytes: 40).
 schema(id: :worker_job, type_name: "Worker.job", digest: "19c4f7a3",
        max_encoded_bytes: 16).
+schema(id: :worker_order, type_name: "Worker.order", digest: "7e02b9d4",
+       max_encoded_bytes: 48).
 
 route_message(route: :sensor_samples, schema: :sample_in_sensor).
 
 mailbox_message(process: :sensor_parser, schema: :parser_event).
 mailbox_message(process: :sensor_worker, schema: :worker_job).
 mailbox_message(process: :logger_main, schema: :sample_in_logger).
+
+spawn_argument(process: :sensor_worker, schema: :worker_order).

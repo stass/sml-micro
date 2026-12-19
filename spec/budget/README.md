@@ -1,6 +1,6 @@
 # Budget
 
-The memory ledger and the configuration checks of one firmware build, from the [design](../../docs/design/README.md): section 12 ("Messages", "Arrival order", "Routes between apps", "Manifest", "Failure and supervision"), which names this specification as the owner of the manifest format, the framing and the admission checks of a class,, section 13 ("Imports", "Scoped resources", "Requests and transfers"), section 14 ("C interface", paragraph "Memory classes", and "Boot and update") and section 16 ("RAM", "Planning report"). The facts are a board description, the engine configuration, the structure sizes of the C build, the app manifests, the host policy and the message schemas of the images. The rules derive every line of the ledger, and the declarations and constraints reject a configuration that cannot work. `smlmc plan` and build-time admission are meant to run it.
+The memory ledger and the configuration checks of one firmware build, from the [design](../../docs/design/README.md): section 11 ("Service work": the mandatory figure of a halt), section 12 ("Processes", "Messages", "Arrival order", "Replies", "Routes between apps", "Manifest", "Failure and supervision", "Interfaces"), which names this specification as the owner of the manifest format, the record framing and padding, ring sizing and the admission checks of a class against its message and argument types, section 13 ("Imports", "Scoped resources", "Requests and transfers"), section 14 ("C interface", paragraph "Memory classes", and "Boot and update") and section 16 ("RAM", "Planning report"). The facts are a board description, the engine configuration, the structure sizes of the C build, the app manifests, the host policy and the message schemas of the images. The rules derive every line of the ledger, and the declarations and constraints reject a configuration that cannot work. `smlmc plan` and build-time admission are meant to run it.
 
 ```sh
 ruby -I tools/strata/lib spec/budget/test_budget.rb
@@ -14,7 +14,7 @@ ruby -I tools/strata/lib spec/budget/test_budget.rb
 | `cases/demo_four_apps.dl` | The illustration of section 16 "RAM": four apps of two processes in 128 KiB. |
 | `cases/single_process.dl` | The one-process app with an 8 KiB heap of section 16, "Sensitivity". |
 | `cases/manifest_example.dl` | The reference manifest example, with its defaults applied, and a second app that receives its route. |
-| `test_budget.rb` | The table `BROKEN`: 32 broken configurations, each `manifest_example.dl` with one edit (two steps in five cases, where one alone would bring an unrelated finding or cannot make the point). The edit and the expected findings of a case stand side by side there and nowhere else. The file asserts the complete findings of all 35 cases, the ledger rows of the three clean ones and of a heap whose last block is partial, and that every constraint has a case in which its finding is the only one, named after its label. |
+| `test_budget.rb` | The table `BROKEN`: 40 broken configurations, each `manifest_example.dl` with one edit (more than one step in six cases, where one alone would bring an unrelated finding or cannot make the point). The edit and the expected findings of a case stand side by side there and nowhere else. The file asserts the complete findings of all 43 cases; the ledger rows of the three clean ones, of a heap whose last block is partial, of a record sized at the limit and padded to words, and of the halt figures with a window shorter than the period; and that every constraint has a case in which its finding is the only one, named after its label. |
 
 ## Fact schema
 
@@ -27,7 +27,7 @@ A facts file states the relations below and nothing else. The rows of one app ar
 | `engine_abi` | `version` | The import ABI of the engine (section 14 "Boot and update", Compatibility). Exactly one row. |
 | `arena` | `memory` (`fast`, `normal`, `dma`), `bytes` | One arena per memory class (section 14, Memory classes). One row per class; a class the board lacks has 0 bytes. |
 | `reservation` | `kind` (`engine_tables`, `diagnostics`, `loader_scratch`), `bytes` | The engine-wide lines of section 16 "RAM". One row per kind. |
-| `engine_config` | `name` (`region_marks`, `guard_reserve`, `mark_stack_entries`), `value` | Engine configuration (section 16 "RAM"): the region marks of every process, the alignment and guard reserve of one app in bytes, and the entries of every process's mark stack (section 6 "Collection"). One row per name. |
+| `engine_config` | `name` (`region_marks`, `guard_reserve`, `mark_stack_entries`, `period_ms`), `value` | Engine configuration (section 16 "RAM"): the region marks of every process, the alignment and guard reserve of one app in bytes, the entries of every process's mark stack (section 6 "Collection"), and the configured period in milliseconds (section 11 "Observation"), which the halt figure counts restarts in. One row per name; the cases state 10, the period `fuel_per_10ms` assumes (Open 18). |
 | `pool_class` | `id`, `block_bytes`, `blocks` | One pool class of the board (section 16 "RAM", the example pool). |
 | `driver` | `id`, `transfer_records`, `receive_queue`, `doorbell_slots`, `pool_class` | One driver: its transfer records, its receive queue depth in blocks and the pool class it draws from (section 13 "Requests and transfers"), and the capacity of its event ring (Open 10). |
 | `board_import` | `id`, `shared` | One native operation of the board manifest and whether its device is shared between apps (section 13 "Imports"). |
@@ -49,7 +49,9 @@ A facts file states the relations below and nothing else. The rows of one app ar
 | `transfer_record`, `doorbell_record` | One transfer record, and one record of a driver's event ring. |
 | `pool_class_header`, `pool_block_meta` | Pool metadata per pool class and per block. |
 
-The framing of a message in a mailbox ring is not a structure size. `budget.dl` states it as the `design_constant` `message_framing`, beside `MAXSTEP` (16), `word_bytes` (4, the unit of the heap, of the collector's bitmap and table and of a start map), `process_block_limit` (2^31, section 6 "References and views"), `marker_bytes` (4, the ring space set aside per registration) and `max_object_words` (256).
+The framing of a record in a mailbox ring is not a structure size. `budget.dl` states it as the `design_constant` `message_framing` (12, section 16 "RAM": "Encoded messages, each padded to four bytes and with 12 bytes of framing"), beside `MAXSTEP` (16), `word_bytes` (4, the unit of the heap, of the collector's bitmap and table, of a start map and of a record's padding, and the word a reply address packs its slot numbers in), `process_block_limit` (2^31, section 6 "References and views"), `marker_bytes` (4, the ring space set aside per registration), `max_object_words` (256), `restart_limit_least` and `restart_limit_most` (1 and 16) and `restart_window_least_ms` (1) (section 12 "Failure and supervision"). The values of a word, 2^32, are derived from `word_bytes`.
+
+The slot limit of a sendable type (nine) and the other limits of a type are `spec/codec`'s bounds and are checked there, on the descriptor; this specification takes from a type only its largest encoding.
 
 ### Manifests (section 12 "Manifest")
 
@@ -75,7 +77,7 @@ A column holds the value in force. For a key that has a default the tool that re
 | | `registrations` | `registrations` |
 | | `on_fault` | `on_fault`: `:restart`, `:restart_app` (for "restart-app") or `:stop` |
 | | `on_exit` | `on_exit`: `:stop` or `:restart` |
-| `restart_bound` | `process`, `limit`, `window_ms` | `restart_limit` and `restart_window_ms` of the class, when the manifest writes both. At most one row per class. A manifest that writes one of the two does not load. |
+| `restart_bound` | `process`, `limit`, `window_ms` | `restart_limit` (1 to 16) and `restart_window_ms` (at least 1) of the class, when the manifest writes both. At most one row per class. A manifest that writes one of the two does not load. The columns take any value a manifest can write, and two constraints hold them to the range. |
 | `heartbeat` | `process`, `ms` | `heartbeat_ms` of the class, when the manifest writes it. At most one row per class; no row means no health deadline. |
 | `route` | `id` | Assigned by the tool, for example `sensor_samples` |
 | | `app`, `name` | The `[app] id`, from the head of the block, and `[[route]] name` |
@@ -87,9 +89,10 @@ A column holds the value in force. For a key that has a default the tool that re
 | `grant` | `app`, `import` | Host policy: an import the app receives. Exactly one row per row of `app_import`. |
 | `binding` | `route`, `service` | Host policy: the service a route is bound to. One row per route. A service is the `process` id of a class with `start = 1` (section 12 "Services and addresses"). |
 | `host_reachable` | `service` | Host policy: a service the host itself may send to. |
-| `schema` | `id`, `type_name`, `digest`, `max_encoded_bytes` | One message type as the schema section of one image carries it: the qualified name, a digest of the structure and the maximum encoded size (section 12 "Routes between apps", "Manifest"). |
+| `schema` | `id`, `type_name`, `digest`, `max_encoded_bytes` | One message type as the schema section of one image carries it: the qualified name, a digest of the structure and the largest encoding (section 12 "Routes between apps", "Manifest"). The largest encoding may exceed every limit: a value above the limit is refused at the send. |
 | `route_message` | `route`, `schema` | The type a route sends, from the sender's image. One row per route. |
 | `mailbox_message` | `process`, `schema` | The type the mailbox of a class takes, from its own image. One row per class. |
+| `spawn_argument` | `process`, `schema` | The argument type of a spawned class (`start = 0`), from its own image (section 12 "Processes"). One row per spawned class; a row for a started class dangles, since a started class starts with `unit` and writes no argument record. |
 
 ## Derivations
 
@@ -108,7 +111,13 @@ A column holds the value in force. For a key that has a default the tool that re
 | `driver_ledger` | Per driver: the sum of `pending_io` of every app that holds a grant for one of its imports, and its transfer records. |
 | `pool_ledger` | Per pool class: the quotas of all apps, the receive queues of the drivers that draw from it, and its blocks. |
 | `restarts` | The classes with `on_fault` other than `stop` or `on_exit = restart`. |
-| `service`, `route_link`, `route_ledger` | The services of the build; each bound route with both schemas; and its encoded size, that size with the framing, the receiver's limit and the receiver's usable ring (`mailbox_bytes` less 4 bytes per registration). |
+| `spawned` | The classes with `start = 0`. |
+| `mailbox_capacity` | Per class, the usable capacity of its ring: `mailbox_bytes` less `marker_bytes` per registration (section 12 "Arrival order": marker space is set aside per configured slot). The one capacity every record check reads. |
+| `class_record` | Per class and kind (`message`, and `argument` for a spawned class), the largest record that can enter its empty ring: the message is the lesser of the app's `max_message_bytes` and the type's largest encoding (a send or spawn refuses a larger value), and the record is `message_framing` plus the message padded to whole words; beside it the usable capacity. |
+| `slot_identity_ledger` | Per app, its process slots, the most registrations of any of its classes, their product with the registrations at least one (the identities a reply address word must tell apart), and the values of a word. |
+| `restart_allowance` | Per started class with a restart bound, the restarts one slot can ask for in one period: `limit` x (`period_ms` / `window_ms` + 1), integer division (Open 17). |
+| `app_restart_halts`, `halt_ledger` | Per class whose `on_fault` is `restart_app`, its slots times its allowance; per app, H, the halt traversals that can do work in one period: those restart halts, one escalation if a class of the app restarts, and one traversal carried from an earlier period; H x the app's slots in tranches, one slot a tranche; and the tranches of each host stop, the app's slots (section 11 "Service work"). |
+| `service`, `route_link`, `route_ledger` | The services of the build; each bound route with both schemas; and the type's largest encoding with the sender's and the receiver's limits, the line of the build report. |
 | `heap_object_ledger` | Per process class, the largest object its heap space can hold: the space less `heap_reserve`, at most `object_header` + `max_object` (1,028). The planning report prints it. |
 | `offered` | The native imports and the imports generated for each register. |
 
@@ -130,8 +139,9 @@ By declarations. A finding of this kind makes the check skip everything that rea
 | Policy grants nothing the manifest does not list (section 12 "Routes between apps"; Open 3) | `grant` has the parent `app_import(app, import)` | `Dangling` |
 | An app whose route is not bound is not admitted (section 12 "Manifest") | `binding` is `one per route` | `Missing` |
 | A route is bound to a service that exists | `binding.service` is typed by `service` | `Dangling` |
+| A spawned class has an argument type, and only a spawned class has one (section 12 "Processes") | `spawn_argument` is `one per process` over `spawned` | `Missing`, `Dangling` |
 
-By constraints. Each label has a case named after it in which it is the only finding. `spawned_class_restarts` is the label of two constraints, and each has such a case.
+By constraints. Each label has a case named after it in which it is the only finding. `spawned_class_restarts` and `restart_limit_out_of_range` are each the label of two constraints, and each constraint has such a case.
 
 | Label | Holds when | Design |
 |---|---|---|
@@ -145,12 +155,14 @@ By constraints. Each label has a case named after it in which it is the only fin
 | `class_started_and_spawned` | A class with `start` above 0 has `slots` other than `start`. | 12 "Manifest" |
 | `spawned_class_restarts` | A class with `start = 0` has `on_fault` other than stop (a finding that names the value), or `on_exit = restart`. | 12 "Failure and supervision" |
 | `restart_bound_missing` | A class that restarts has no restart limit and window. | 12 "Manifest" |
+| `restart_limit_out_of_range` | `restart_limit` is below 1 (a finding that binds `l`) or above 16 (one that binds `m`). The upper end also bounds the restart history a slot keeps. | 12 "Alternatives considered" and 16 "RAM" (at most 16, the restart history); the lower end is this specification's (Open 22) |
+| `restart_window_too_short` | `restart_window_ms` is below 1, which would let a slot restart without bound. | 12 "Failure and supervision" (the allowance per window); the bound is this specification's (Open 22) |
 | `heap_space_misaligned` | `heap_space_bytes` is not a whole number of words (four bytes). | 16 "RAM" |
 | `process_block_too_large` | A process block is 2^31 bytes or more, so an offset in it would not be a reference word. | 6 "References and views" |
+| `slot_identities_exceed_word` | An app's process slots times the most registrations of any of its classes (at least one) exceed the values of a word, so a reply address could not name its process slot and registration slot in one word. | 12 "Replies" ("keep both slot numbers within one word") |
+| `record_exceeds_mailbox` | The largest record of a class's mailbox type (`k` = `message`), or of a spawned class's argument type (`k` = `argument`), exceeds the usable capacity of its ring. A message over a route is of the receiver's type and within both limits, so this check covers it. | 12 "Routes between apps" ("Admission sizes every mailbox for the largest message its type and limit allow"), "Processes" (spawn writes the argument as the first record), "Arrival order" (marker space) |
 | `route_bound_within_app` | A route is bound to a service of its own app. | 12 "Routes between apps" |
-| `route_schema_mismatch` | The two schemas of a bound route differ in type name, digest or maximum encoded size; one finding per field. | 12 "Routes between apps" |
-| `route_message_exceeds_limit` | The sender's maximum encoded size exceeds the receiver's `max_message_bytes`. | 12 "Routes between apps" |
-| `route_message_exceeds_mailbox` | The sender's maximum encoded size plus 8 bytes of framing exceeds the receiver's usable ring, `mailbox_bytes` less 4 bytes per `registrations` of the class. | 12 "Routes between apps" |
+| `route_schema_mismatch` | The two schemas of a bound route differ in type name, digest or largest encoding; one finding per field. | 12 "Routes between apps" |
 
 Strata has one kind of constraint and no severities. `optional_app_left_out` is the only label that is a report; the tool that runs the specification treats every other finding as an error. `check!` raises on a report as on any finding, so the ledger of a build without the app is read from a build that does not list it.
 
@@ -164,6 +176,8 @@ Constraints of the earlier version that are gone, and why:
 | `import_not_granted`, `grant_not_requested` | Replaced by the declaration of `grant`: `some per (app, import)` and the parent `app_import(app, import)`. |
 | `spawned_class_restarts_on_exit` | Merged into `spawned_class_restarts`. |
 | `driver_blocks_short`, `pool_guarantee_exceeds_blocks` | Removed with the `guaranteed` column. The design now checks blocks per pool class against quotas and receive queues: `pool_blocks_short`. |
+| `route_message_exceeds_mailbox` | Replaced by `record_exceeds_mailbox`, which holds every class's ring, routed to or not, against the largest record of its message type and of its argument type. A routed message is of the receiver's type and within both limits, so it is never larger. |
+| `route_message_exceeds_limit` | Removed. A send refuses a message above the sender's or the receiver's limit with `TooLarge` (section 12 "Messages"), so a type whose largest encoding exceeds a limit is admitted and its record sized at the limit. Whether a type whose smallest encoding exceeds the limit is refused is not yet checked (tracker `budget_spec_lags_g6`). |
 
 ## Strata features used
 
@@ -178,9 +192,9 @@ Constraints of the earlier version that are gone, and why:
 
 - `heartbeat_ms` on a class that has no way to run periodically. Whether a class can meet a deadline depends on its code and its timers, not on this configuration.
 - Fuel and timing: weights against the CPU window, import durations, event rates (section 16 "Planning report", the timing part).
-- Messages inside one app: whether a class's own message type fits the app's `max_message_bytes` or the class's mailbox.
 - What the host sends to a `host_reachable` service. Only the existence of the service is checked.
-- The values of restart limits, restart windows and heartbeats, register offsets and masks, entry points: carried and not constrained.
+- The values of heartbeats, register offsets and masks, entry points: carried and not constrained.
+- The fuel of the halt figure. The figure is stated in tranches, one slot each; its fuel needs the price of a one-slot tranche, which `spec/sched` does not state yet (tracker `halt_tranche_one_slot`). The rest of the mandatory figure (expiries and mark removals) is not derived yet (tracker `budget_spec_lags_g6`).
 - Spare transfer records for abandoned transfers. "It does not make every submission succeed": the check covers the request slots and no margin.
 - Alignment padding inside an arena, beyond the per-app guard reserve.
 - Flash.
@@ -219,9 +233,9 @@ Places where the design is still ambiguous or silent, or where the new text rais
 1. **Optional apps that fit one by one and not together** (16 "RAM"; from [18]). The design gives no order in which optional apps are admitted, so it does not say which one is left out. Choice: each optional app is tested alone beside the engine-wide lines and the required apps; if those that pass still exceed an arena, the finding is `arena_overcommitted`, an error that names no app.
 2. **What a left-out app still counts for** (16 "RAM"; 12 "Manifest"; new). An optional app that is left out holds no request slot, quota or exclusive device, and a route bound to one of its services has no receiver. The design says none of this. Choice: the driver, pool, import and route checks count every app of the build. Nor does the design say whether a missing grant or binding of an optional app is an error or a report. Choice: a finding either way, without regard to `required`.
 3. **A grant the manifest does not request** (12 "Manifest", "Routes between apps"; from [15]). "Host policy decides what each app receives" does not forbid it, but "the rights of an app are exactly its routes and imports". Choice: a finding. `grant` has the parent `app_import`, so such a grant dangles.
-4. **A mailbox smaller than the app's message limit** (12 "Messages"; from [10]). The design does not require a ring to hold a maximum message of its own app, and `TooLarge` exists for a message that "can never fit this destination". Choice: not checked; `mailbox_too_small` is removed and only a routed message is held against the receiver's mailbox. Also unstated: whether a byte ring can be filled to its last byte. Choice: yes, "fits" is at most the usable ring, `mailbox_bytes` less one 4-byte marker per registration.
+4. **A mailbox smaller than the app's message limit** (12 "Messages", "Routes between apps"; from [10]). The check is decision 15: "Admission sizes every mailbox for the largest message its type and limit allow". Every class's ring, routed to or not, is held against the record of the lesser of its app's limit and its type's largest encoding (`record_exceeds_mailbox`), and a spawned class's ring also against its argument record. Still unstated: whether a byte ring can be filled to its last byte. Choice: yes, a record fits when it is at most the usable capacity.
 5. **`slots` of a spawned class** (12 "Manifest"; new). `slots` defaults to `start`, which is 0 for a spawned class, so a spawned class without `slots` could never hold a process. Choice: `slots` is at least 1, and a row with 0 is a `Misfit`.
-6. **Which classes restart** (12 "Manifest", "Failure and supervision"; new). "Any class that restarts" does not say whether `on_fault = "restart-app"` counts. Choice: it does, as `on_exit = "restart"` does. Bounds written for a class that never restarts are accepted, and no value of a limit or window is rejected.
+6. **Which classes restart** (12 "Manifest", "Failure and supervision"; new). "Any class that restarts" does not say whether `on_fault = "restart-app"` counts. Choice: it does, as `on_exit = "restart"` does. Bounds written for a class that never restarts are accepted; their values are held to the range like any other.
 7. **Receive queues and transfer records** (13 "Requests and transfers"; from [7]). The design does not say whether a queued receive holds one of the driver's transfer records, or whether the queue of a driver none of whose imports is granted still takes blocks. Choice: transfer records are held against request slots only, and every driver's queue counts against its pool class.
 8. **Pool metadata** (16 "RAM"; [9]). 1,024 bytes for 20 blocks is 51.2 bytes a block, so it is not a per-block size. Choice: a header per class plus a record per block. Stand-ins: 2 x 32 + 20 x 48.
 9. **Maximum object** (16 "RAM"; [11]). Settled by the second review (X26): see below. The structure size `max_object` is 1,024 and no rule relates a heap space to it.
@@ -231,6 +245,21 @@ Places where the design is still ambiguous or silent, or where the new text rais
 ### Second review
 
 12. **X26, maximum heap object.** The cases set `max_object` to 1,016 so that the 1,024-byte worker heap space passed a check that a heap space holds the largest object. The largest object has 256 payload words: 1,024 bytes, 1,028 with its header. Section 6 "Object layout" and section 16 "RAM" now say that a heap space may be smaller than the largest object and that an allocation that does not fit is a `HeapLimit` fault. Decision: `max_object` is 1,024 everywhere; `heap_space_too_small` and its case are removed; `heap_space_misaligned` stays; `heap_object_ledger` derives per class the largest object its space holds (4,096-byte space: 1,028; 1,024-byte space: 1,020).
-13. **Message framing (F08, in part).** Section 12 "Messages" now gives 8 bytes of framing, and section 12 "Arrival order" sets aside 4 bytes of ring per registration. Decision: `message_framing` is 8; the usable ring of a class is `mailbox_bytes` less 4 x `registrations`; `route_ledger` and `route_message_exceeds_mailbox` use it. The case `route_message_exceeds_mailbox_markers` has a ring that holds the message until the markers are taken out.
+13. **Message framing (F08, in part).** Section 12 "Messages" now gives 8 bytes of framing, and section 12 "Arrival order" sets aside 4 bytes of ring per registration. Decision: `message_framing` is 8; the usable ring of a class is `mailbox_bytes` less 4 x `registrations`. Decisions 14 and 15 below replace the framing figure and the check: `record_exceeds_mailbox` reads the usable capacity, and its case `record_exceeds_mailbox_markers` has a ring that holds the record until the markers are taken out.
 
 The rest of F08 (loans column, host routes, canonical schema, device identity) waits for real structure sizes.
+
+### Messaging and lifecycle revision (gate G6)
+
+14. **Framing** (16 "RAM"; supersedes 13 for the framing). Section 16 gives "Encoded messages, each padded to four bytes and with 12 bytes of framing", and section 12 says each record carries the sender's identity and its arrival time. Decision: `message_framing` is 12 and a record is the framing plus the message padded to whole words. Section 12 "Interfaces" names this specification as the owner of framing and padding; section 12 itself states no figure.
+15. **One usable capacity and the argument record** (12 "Processes", "Routes between apps", "Arrival order"; simplicity review finding 6). A spawned class can have a small message type and a wider argument type, and spawn writes the argument into the empty ring as its first record. Decision: `mailbox_capacity` is the one usable capacity, markers excluded, and `record_exceeds_mailbox` holds the largest ordinary record and the argument record against it. The case `record_exceeds_mailbox_argument` has a ring that holds every message of its type and not its argument.
+16. **The lesser of limit and largest encoding** (12 "Messages", "Routes between apps"). "`TooLarge` when the message exceeds the sender's or the receiver's limit", so a type's largest encoding may exceed a limit. Decision: the record is sized at min(limit, largest encoding); `schema.max_encoded_bytes` has no cap of its own; `route_message_exceeds_limit` is removed.
+
+### Open (continued)
+
+17. **Halts with a window shorter than the period** (12 "Failure and supervision"; 11 "Service work"). Section 12 says the halts an app can cause in a period "are bounded by the histories of its started slots whose policy restarts the app, plus the one escalation". A history holds `restart_limit` times, but the allowance is per window of time alive, and time alive in one period can span several windows when `restart_window_ms` is shorter than the period, so a slot can ask for more restarts in a period than its history holds. Choice: the allowance per period is `limit` x (`period_ms` / `window_ms` + 1), which equals the history when the window exceeds the period. Settled for any window: a slot's time alive in one period is at most the period, since its incarnations do not overlap. The design should state the bound it means, or require a window of at least the period.
+18. **The period and `fuel_per_10ms`** (11 "Observation"; 12 "Manifest"). Section 11 has a configured period, and this specification owns it; the manifest key `fuel_per_10ms` assumes a period of 10 ms. Choice: `engine_config period_ms`, 10 in every case; the cap key is not renamed here (tracker `budget_spec_lags_g6`).
+19. **How a reply address packs its two slot numbers** (12 "Replies", "Alternatives considered"). "Its process slot and registration slot in one word" does not say how the word is divided. Choice: one number, the process slot times the registrations plus the registration slot, so the check is the product of the app's slots and its largest class's registrations (at least one) against 2^32. A division into fixed bit fields would be stricter, and an engine that packed the word that way would wrap a slot number this check admits: the packing is a fact the engine and this check must share, and it is not yet stated as one (tracker `budget_spec_lags_g6`).
+20. **What counts towards H** (11 "Service work"). Choice: the escalation counts once for an app of which any class restarts, by `on_fault` or `on_exit`, since a restart past any allowance stops the app; the carried traversal counts once for every app, since a host stop in an earlier period can leave one under way; a traversal is counted at every slot of the app, a whole traversal for the carried one too.
+21. **The restart history in the engine tables** (16 "RAM"). "The restart history is one time for each allowed restart, at most 16, of each process of a class that restarts, in the engine tables", but the engine tables are one reservation in bytes from the board (Open 10). Not derived here yet (tracker `budget_spec_lags_g6`).
+22. **The lower ends of the restart keys** (12 "Failure and supervision", "Interfaces"). The design states at most 16 restarts and no lower end; this specification owns the keys' ranges. Choice: `restart_window_ms` at least 1, since a window of 0 bounds nothing; `restart_limit` at least 1, the range of gate G6's revision, since a class that restarts with a limit of 0 escalates at its first restart, which `on_fault = "stop"` says plainly.
