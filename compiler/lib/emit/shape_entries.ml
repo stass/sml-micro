@@ -9,13 +9,21 @@ let payload words : Shape_section.payload =
 let tag (subject : Layout.subject) =
   match subject with
   | Constructor (_, number) -> number
-  | Object _ -> Internal_error.unlocated "a constructor shape of an object type"
+  | Object _ | Closure _ -> Internal_error.unlocated "a constructor shape of no constructor"
 
-let entry (shape : Layout.shape) : Shape_section.entry =
+(* A closure shape names the function its closures' calls enter. *)
+let code (subject : Layout.subject) =
+  match subject with
+  | Closure code -> code
+  | Constructor _ | Object _ -> Internal_error.unlocated "a closure shape of no closure code"
+
+let entry ~function_id (shape : Layout.shape) : Shape_section.entry =
   match (shape.kind, shape.description) with
   | Shape_kind_constructor, Bitmap words ->
       Constructor { tag = tag shape.subject; payload = payload words }
   | Shape_kind_cell, Bitmap words -> Cell (payload words)
+  | Shape_kind_closure, Bitmap words ->
+      Closure { function_id = function_id (code shape.subject); payload = payload words }
   | Shape_kind_array, Element (Packed One_byte) -> Packed_array One_byte
   | Shape_kind_array, Element (Packed Two_bytes) -> Packed_array Two_bytes
   | Shape_kind_array, Element (Run words) -> Run_array (payload words)
@@ -26,4 +34,4 @@ let entry (shape : Layout.shape) : Shape_section.entry =
       Internal_error.unlocated
         "a shape whose description its kind does not read"
 
-let entries shapes = List.map entry (Layout.shape_list shapes)
+let entries ~function_id shapes = List.map (entry ~function_id) (Layout.shape_list shapes)

@@ -841,7 +841,7 @@ let constant_section_bytes () =
   in
   let program : Core_ir.program = { datatypes = []; functions = []; entries = []; objects } in
   let layout = Result.get_ok (Layout.program []) in
-  let shapes = Result.get_ok (Layout.shapes layout program) in
+  let shapes = Result.get_ok (Layout.shapes layout (Result.get_ok (Core_check.check program))) in
   let placed =
     match Constant_section.place layout shapes objects with
     | Ok placed -> placed
@@ -909,7 +909,10 @@ let named_fault () =
   in
   let emitted =
     let shapes =
-      Result.get_ok (Layout.shapes layout { datatypes = []; functions = []; entries = []; objects = [] })
+      Result.get_ok
+        (Layout.shapes layout
+           (Result.get_ok
+              (Core_check.check { datatypes = []; functions = []; entries = []; objects = [] })))
     in
     match slotted layout shapes checked with
     | Error message -> Alcotest.fail message
@@ -1225,9 +1228,80 @@ let generator_reaches () =
     "functions emitted from the generator's programs" true
     (!functions_emitted > 1_000)
 
+(* Function values through emission.  Each program, one of each form of
+   function value, is assigned slots, checked and emitted; the instructions
+   of all its functions are counted by mnemonic: ALLOC for each closure
+   allocation, CALLC for a call through a value, TAILCALLC for one in tail
+   position, CALL and TAILCALL for the direct calls (with an environment
+   or not), and an LDF from the closure for each captured word closure
+   code loads on entry. *)
+let mnemonics text =
+  List.filter_map
+    (fun line ->
+      match String.split_on_char ' ' (String.trim line) with
+      | "" :: _ | [] -> None
+      | mnemonic :: _ -> Some mnemonic)
+    (String.split_on_char '\n' text)
+
+let function_value_listing () =
+  let expected = ref [] and received = ref [] in
+  let counted name counts text =
+    let _, functions = emitted_exn text in
+    let all = List.concat_map (fun func -> mnemonics (text_of func)) functions in
+    let count mnemonic = List.length (List.filter (String.equal mnemonic) all) in
+    expected := (name, counts) :: !expected;
+    received :=
+      (name, List.map count [ "ALLOC"; "CALLC"; "TAILCALLC"; "CALL"; "TAILCALL"; "LDF" ])
+      :: !received
+  in
+  let compared () =
+    Alcotest.(check (list (pair string (list int))))
+      "ALLOC, CALLC, TAILCALLC, CALL, TAILCALL, LDF of each program" (List.rev !expected)
+      (List.rev !received)
+  in
+  counted "a fn applied where it stands" [ 1; 0; 0; 1; 0; 0 ]
+    "fun main () = (fn (x : int) => x + 1) 2 + 0\n";
+  counted "a fn passed and called through, in tail position" [ 1; 0; 1; 0; 0; 1 ]
+    "fun app (f : int -> int, x : int) = f x\n\
+     fun main () = let val k = 3 in app (fn x => x + k, 4) end\n";
+  counted "a known closure called directly" [ 1; 0; 0; 2; 0; 1 ]
+    "fun main () =\n\
+    \  let val k = 5 val f = fn (x : int) => x + k in f 1 + f 2 end\n";
+  counted "a partial application" [ 1; 0; 1; 0; 0; 1 ]
+    "fun add (a : int) (b : int) = a + b\n\
+     fun app (f : int -> int) = f 2\n\
+     fun main () = app (add 1)\n";
+  counted "a fun used both ways" [ 1; 1; 0; 1; 1; 0 ]
+    "fun inc (x : int) = x + 1\n\
+     fun app (f : int -> int) = f 1\n\
+     fun main () = inc 2 + app inc\n";
+  counted "a member of a recursive group used as a value" [ 1; 1; 0; 0; 0; 0 ]
+    "fun app (f : int -> bool) = f 4\n\
+     fun main () =\n\
+    \  let\n\
+    \    fun even 0 = true | even n = odd (n - 1)\n\
+    \    and odd 0 = false | odd n = even (n - 1)\n\
+    \  in if app even then 1 else 0 end\n";
+  counted "nested closures capturing closures" [ 2; 0; 1; 2; 0; 2 ]
+    "fun main () =\n\
+    \  let val k = 2\n\
+    \      val f = fn (x : int) => x * k\n\
+    \      val g = fn (y : int) => f y + f (y + 1)\n\
+    \      fun app (h : int -> int) = h 3\n\
+    \  in app g end\n";
+  counted "a value call not in tail position" [ 1; 1; 0; 0; 0; 0 ]
+    "fun app (f : int -> int) = f 1 + 1\n\
+     fun main () = app (fn x => x * 2)\n";
+  counted "a tail call through a value in a function called twice" [ 2; 0; 1; 2; 0; 0 ]
+    "fun app (f : int -> int, x : int) = f x\n\
+     fun main () = app (fn x => x + 1, 1) + app (fn x => x + 2, 2)\n";
+  compared ()
+
 let () =
   Alcotest.run "emit"
     [
+      ( "function values",
+        [ Alcotest.test_case "the forms of function values" `Quick function_value_listing ] );
       ( "listing",
         [
           Alcotest.test_case "a loop" `Quick loop_listing;

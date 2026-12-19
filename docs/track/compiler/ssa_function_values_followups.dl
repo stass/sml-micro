@@ -1,6 +1,12 @@
 item(id: :ssa_function_values_followups, title: "Function values in the SSA form: what M5.4c2a must settle", severity: :medium) {
   body(text: """
-    From the review of M5.4c1 (function values in the SSA form and its checker):
+    From the review of M5.4c1 (function values in the SSA form and its checker). M5.4c2a
+    settles the first two: Slots pins closure code's closure in slot 0, its own parameters
+    from slot 1 and its captures clear of both (Slots_check Entry_parameters, seeded in
+    test_slots), and a call's or tail call's bound counts its argument words alone
+    (Select.window keeps the closure apart; Call_limits derives the bound from Isa.call_words).
+    What a call or tail call places closure first has one source, Select.call_window and
+    Select.tail_call_window, which Slots and Slots_check both read.
     - Slots pins no closure: closure code's own parameters would sit in slot 0, where CALLC and
       TAILCALLC put the closure. Slots.assign_function refuses closure code as an internal error
       until M5.4c2a places it; that refusal has no negative test yet (Slots needs a Layout).
@@ -15,6 +21,7 @@ item(id: :ssa_function_values_followups, title: "Function values in the SSA form
       "a closure of its type".
     - The terminator list is spelled in many places: terminator_operands in slots.ml and
       slots_check.ml, successors in four modules; slots_check.ml has lines near 125 columns.
+      The tail-call arms of terminator_operands now read Select.tail_call_window.
       One operands/successors function beside Ssa_ir, or one tail-call terminator whose callee
       is named, named with an environment or a value, would collapse the three arms.
     - No test puts a value call or a call with an environment in tail position of a function
@@ -23,7 +30,35 @@ item(id: :ssa_function_values_followups, title: "Function values in the SSA form
     - Ssa_build's internal error for a plain call of closure code has no test: Core_check.t is
       had only from Core_check.check, whose One_entry refuses such a program first
       (test_core's closure_code_called_plainly samples), so no hand-built program reaches it.
+    - Layout_facts stops on a closure shape ("the layout programs make no closure") and on a
+      function type, though spec/layout has closure and capture relations. No program reaching
+      Layout_facts holds a function value while Function_values_not_compiled refuses them; with
+      M5.4c2b, write closure(id:, function:) and capture(closure:, ord:, type:) rows and a layout
+      program with a closure, so the specification checks closure shapes too.
+    From the review of M5.4c2a (closures through emission; no critical or high):
+    - test_emit's function-value programs count mnemonics only: an LDF word index off by one
+      inside the payload, or a closure shape's link naming another function in range, is
+      admitted and runs wrong. Assert each LDF's A, B = 0, shape and index against
+      Layout.shape_list for a closure over an int and a ref (and a two-word capture), CALLC's
+      closure at A + 1, and each closure shape's function_id equal to its code's place in
+      Emit.program's output.
+    - A closure's payload is computed twice: Layout.closure_shape from the program before
+      Match_compile, Emit.capture_loads and Select.created from Ssa_ir.Closure.captures of the
+      decided program. They agree because Match_compile keeps parameters and captures; nothing
+      checks it. Take the LDF indices from the closure's Layout shape (internal error when the
+      widths differ), or one validated Core_check.captured_parameters for Layout, Ssa_build
+      and Call_limits.
+    - "Closure in slot 0, own parameters from slot 1" is written three times:
+      Slots.pin_entry_parameters, Slots_check.entry_parameters and Emit.capture_loads
+      (Slot_b -> 0). One first_own_slot of a role beside Ssa_ir or Slots_ir.
+    - Readability: pin_entry_parameters and entry_parameters name the first own slot
+      [closure]; rename first_own. Emit.call's local [written] wants a name saying it emits the
+      moves, the call and its root map.
+    - test_slots seeds only a capture on slot 0; seed a capture over an own parameter and two
+      captures over each other, so each part of the Entry_parameters capture rule is shown to
+      bite.
     """).
   idea(name: :closure_as_entry_parameter, claim: "Making the closure an explicit entry parameter of closure code, read by field-load instructions, removes the captures defined before block 0, the One_entry edge rule and Slots' special pinning; settled by M5.4c2's slot assignment diff with and without it", verdict: :untested, evidence: "").
+  idea(name: :load_live_captures_only, claim: "Closure code places and loads every capture, dead ones too, costing an LDF of fuel and a frame slot each; placing and loading only the captures live into block 0 (recorded in Slots_ir, read by Emit and Slots_check) removes them; settled by a counting test of LDFs for a fn with an unused capture", verdict: :untested, evidence: "").
   tag(name: :design).
 }

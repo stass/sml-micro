@@ -6,6 +6,12 @@ let fail path message =
   prerr_endline (path ^ ": " ^ message);
   exit 1
 
+(* The program validated, as the driver has it before laying out shapes. *)
+let validated core =
+  match Core_check.check core with
+  | Ok checked -> checked
+  | Error failure -> failwith ("Core_check: " ^ failure.what)
+
 let of_file path =
   let text = In_channel.with_open_bin path In_channel.input_all in
   let ( let* ) = Result.bind in
@@ -33,7 +39,7 @@ let of_file path =
     let layout = Mono.layout mono in
     Result.map
       (fun shapes -> (layout, shapes))
-      (Result.map_error Layout.describe_too_large_cell (Layout.shapes layout core))
+      (Result.map_error Layout.describe_too_large_cell (Layout.shapes layout (validated core)))
   in
   match result with
   | Ok laid_out -> laid_out

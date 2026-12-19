@@ -95,7 +95,7 @@ let lowered mono =
       match Call_limits.check (Mono.layout mono) checked with
       | Error error -> refuse (at error.span (Call_limits.describe_error error))
       | Ok () -> (
-          match Layout.shapes (Mono.layout mono) (Core_check.program checked) with
+          match Layout.shapes (Mono.layout mono) checked with
           | Error cell ->
               refuse (at cell.span (Layout.describe_too_large_cell cell))
           | Ok shapes -> (
@@ -150,8 +150,11 @@ let sections (functions : Emit.func list) =
 
 (* Every field of Layout's shapes fits once the count does, so an argument
    error of the writer is the compiler's. *)
-let shape_section shapes =
-  match Shape_section.write (Shape_entries.entries shapes) with
+let shape_section assigned shapes =
+  match
+    Shape_section.write
+      (Shape_entries.entries ~function_id:(Emit.function_ids assigned) shapes)
+  with
   | exception Invalid_argument what -> Internal_error.unlocated what
   | Ok section -> section
   | Error rule ->
@@ -186,7 +189,7 @@ let compiled search ~path text =
     assigned;
     functions;
     sections = sections functions;
-    shapes = shape_section shapes;
+    shapes = shape_section assigned shapes;
     constants = Emit.constant_bytes layout constants;
   }
 

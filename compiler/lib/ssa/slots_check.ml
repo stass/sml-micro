@@ -62,6 +62,7 @@ type fx = {
   layout : Layout.t;
   names : Core_print.names;
   name : Core_name.func;
+  role : Ssa_ir.role;
   frame : int;
   blocks : Ssa_ir.block array;
   assigned : Slots_ir.block array;
@@ -100,6 +101,9 @@ let operands (computation : Core_ir.computation) =
       [ left; right ]
   | Convert { operand; _ } -> [ operand ]
   | Call { arguments; _ } -> arguments
+  | Call_value { callee; arguments } -> callee :: arguments
+  | Call_with_environment { environment; arguments; _ } -> environment :: arguments
+  | Fn { captures; _ } -> captures
   | Construct { payload; _ } -> payload
   | New_ref contents -> contents
   | Read_ref { ref; _ } -> [ ref ]
@@ -110,15 +114,13 @@ let operands (computation : Core_ir.computation) =
   | Read_element { indexed; index } -> [ indexed; index ]
   | Write_element { array; index; value } -> array :: index :: value
   | Length indexed -> [ indexed ]
-  | Fn _ | Call_value _ | Call_with_environment _ ->
-      Internal_error.unlocated "Slots_check: a function value is not compiled yet"
   | Fault _ | Match _ | Decide _ -> []
 
 let terminator_operands (terminator : Ssa_ir.terminator) =
   match terminator with
-  | Jump { arguments; _ } | Tail_call { arguments; _ } -> arguments
-  | Tail_call_with_environment { environment; arguments; _ } -> environment :: arguments
-  | Tail_call_value { callee; arguments } -> callee :: arguments
+  | Jump { arguments; _ } -> arguments
+  | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ ->
+      Select.window_operands (Option.get (Select.tail_call_window terminator))
   | Switch { subject; _ } -> [ subject ]
   | Return operands -> operands
   | Fault _ -> []
@@ -333,14 +335,7 @@ let scratch_slots (scratch : Slots_ir.scratch option) =
   | Some { first; words } -> Int_set.of_list (List.init words (fun offset -> first + offset))
   | None -> Int_set.empty
 
-let call_parts (computation : Core_ir.computation) =
-  match computation with
-  | Call { arguments; _ } -> Some arguments
-  | Fn _ | Call_value _ | Call_with_environment _ ->
-      Internal_error.unlocated "Slots_check: a function value is not compiled yet"
-  | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _
-  | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Fault _ | Match _ | Decide _ ->
-      None
+let call_parts computation = Option.map Select.window_operands (Select.call_window computation)
 
 (* Shape *)
 
@@ -418,6 +413,7 @@ let shape_of_block fx label (block : Ssa_ir.block) =
 (* Value slots *)
 
 let defined_vars fx =
+  let captures = match fx.role with Direct -> [] | Closure { captures } -> captures in
   Array.fold_left
     (fun defined (block : Ssa_ir.block) ->
       let defined = List.rev_append block.parameters defined in
@@ -425,7 +421,7 @@ let defined_vars fx =
         (fun defined (instruction : Ssa_ir.instruction) ->
           List.rev_append instruction.defined defined)
         defined block.instructions)
-    [] fx.blocks
+    captures fx.blocks
 
 (* The first slot of each value, checked to be one for each value of at
    least one word and none for any other. *)
@@ -492,17 +488,38 @@ let frame_bound fx (values : Slots_ir.value list) =
 
 (* Entry parameters *)
 
+(* Closure code's closure is slot 0, so its own parameters start at 1,
+   and each capture it loads from the closure on entry takes no word of
+   the closure, the entry's parameters or a capture loaded before it. *)
 let entry_parameters fx =
-  ignore
-    (List.fold_left
-       (fun expected parameter ->
-         (match Var_map.find_opt parameter fx.first with
-         | Some first when first <> expected ->
-             failf fx Entry_parameters "%s is at slot %d, not %d"
-               (Core_name.var_text parameter) first expected
-         | Some _ | None -> ());
-         expected + width fx parameter)
-       0 fx.blocks.(0).parameters)
+  let closure = match fx.role with Direct -> 0 | Closure _ -> 1 in
+  let top =
+    List.fold_left
+      (fun expected parameter ->
+        (match Var_map.find_opt parameter fx.first with
+        | Some first when first <> expected ->
+            failf fx Entry_parameters "%s is at slot %d, not %d"
+              (Core_name.var_text parameter) first expected
+        | Some _ | None -> ());
+        expected + width fx parameter)
+      closure fx.blocks.(0).parameters
+  in
+  match fx.role with
+  | Direct -> ()
+  | Closure { captures } ->
+      ignore
+        (List.fold_left
+           (fun taken capture ->
+             let slots = words fx capture in
+             let clash = Int_set.inter taken slots in
+             if not (Int_set.is_empty clash) then
+               failf fx Entry_parameters
+                 "the capture %s is loaded into slots %s, which the closure, the entry's \
+                  parameters or an earlier capture hold"
+                 (Core_name.var_text capture) (text_of_words clash);
+             Int_set.union taken slots)
+           (Int_set.of_list (List.init top Fun.id))
+           captures)
 
 (* No clobber: each definition against what is live across it *)
 
@@ -900,6 +917,7 @@ let check_function layout names (func : Ssa_ir.func) (slots : Slots_ir.func) =
       layout;
       names;
       name = func.name;
+      role = func.role;
       frame = slots.frame;
       blocks;
       assigned;

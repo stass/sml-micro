@@ -1,9 +1,9 @@
 (* Call_limits: each function's argument and result words, counted only
    for the functions that stay functions of their own. *)
 
-let max_argument_words = 12
+let max_argument_words = Isa.call_words - 1
 
-let max_result_words = 12
+let max_result_words = max_argument_words
 
 type reason =
   | Too_many_argument_words of {

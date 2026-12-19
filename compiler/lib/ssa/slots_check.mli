@@ -19,7 +19,11 @@ type invariant =
   | Frame_bound
       (** the frame has 1 to 256 slots, and every slot a value, a move, a
           record, a window or a span names lies in it *)
-  | Entry_parameters  (** the entry's parameter words are in slots 0 upward *)
+  | Entry_parameters
+      (** the entry's parameter words are in slots 0 upward, closure
+          code's in slots 1 upward above its closure in slot 0; each capture
+          closure code loads from its closure on entry takes no word of the
+          closure, the entry's parameters or an earlier capture *)
   | No_clobber
       (** a definition, a block's parameters and an unused result
           included, takes no word of a value live across it; an operation

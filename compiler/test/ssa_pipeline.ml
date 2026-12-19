@@ -40,7 +40,7 @@ let compiled self (closed : Match_check.checked) =
   in
   let* shapes =
     Result.map_error Layout.describe_too_large_cell
-      (Layout.shapes (Mono.layout mono) (Core_check.program checked))
+      (Layout.shapes (Mono.layout mono) checked)
   in
   let* decided =
     Result.map_error Match_compile.describe_error

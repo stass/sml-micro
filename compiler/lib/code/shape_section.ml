@@ -23,6 +23,7 @@ type entry =
   | Packed_array of packed_width
   | Run_array of payload
   | Vector of { array : int }
+  | Closure of { function_id : int; payload : payload }
 
 type t = string
 
@@ -39,7 +40,8 @@ let placed (field : Image.word_field) value =
   value lsl info.shift
 
 let payload_of = function
-  | Constructor { payload; _ } | Cell payload | Run_array payload -> Some payload
+  | Constructor { payload; _ } | Closure { payload; _ } | Cell payload | Run_array payload ->
+      Some payload
   | Packed_array _ | Vector _ -> None
 
 module Bitmap_map = Map.Make (struct
@@ -87,6 +89,9 @@ let words indices entry =
   | Constructor { tag; payload } ->
       let form, names = bitmap_payload Shape_kind_constructor payload in
       (form, names lor placed Link tag)
+  | Closure { function_id; payload } ->
+      let form, names = bitmap_payload Shape_kind_closure payload in
+      (form, names lor placed Link function_id)
   | Cell payload -> bitmap_payload Shape_kind_cell payload
   | Run_array payload -> bitmap_payload Shape_kind_array payload
   | Packed_array width ->

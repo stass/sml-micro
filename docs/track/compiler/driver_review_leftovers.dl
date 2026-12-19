@@ -6,9 +6,8 @@ item(id: :driver_review_leftovers, title: "Driver: internal-error detail, the ch
     the design. (3) The driver threads one name supply to Mono and Match_compile by hand while
     Lower takes it from Mono.supply; a second supply collides silently until Core_check: carry
     it in Core_check.t. (4) Exported but unused: Mono.max_leaves, Mono.max_nodes,
-    Mono.enclosing, Call_limits.max_argument_words, Call_limits.max_result_words (the limits
-    moved from Lower; the number 12 is still written by hand as max_call_words in slots.ml:29,
-    so derive it from Call_limits or one image fact: drift review 3,
+    Mono.enclosing (Call_limits.max_argument_words and max_result_words are derived from
+    Isa.call_words and read by Slots: drift review 3,
     records:reviews/2026-12-17-opus-drift-review-3-compiler.md@d49fb11, finding 7),
     Lower.max_constant_nodes, Driver.entry, Verifier.tool. (5) Emit and Code_sections both check the code-size and
     function-count bounds; the total-size refusal names no function and has no span: state each

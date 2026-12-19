@@ -26,7 +26,6 @@ type refusal = { func : Core_name.func; reason : reason }
 exception Refused of reason
 
 let max_frame = Image.max_frame_slots
-let max_call_words = 12
 
 module Var_map = Map.Make (struct
   type t = Core_name.var
@@ -86,6 +85,7 @@ let sequential ~(temporary : unit -> int) moves =
    slots placed so far. *)
 type cx = {
   layout : Layout.t;
+  role : Ssa_ir.role;
   blocks : Ssa_ir.block array;
   parameters : Core_name.var array array;
   entry_live : Var_set.t array;
@@ -136,7 +136,9 @@ let operands span (computation : Core_ir.computation) =
   | Operation { left; right; _ } | Integer_operation { left; right; _ } ->
       [ left; right ]
   | Convert { operand; _ } -> [ operand ]
-  | Call { arguments; _ } -> arguments
+  | Call _ | Call_value _ | Call_with_environment _ ->
+      Select.window_operands (Option.get (Select.call_window computation))
+  | Fn { captures; _ } -> captures
   | Construct { payload; _ } -> payload
   | New_ref contents -> contents
   | Read_ref { ref; _ } -> [ ref ]
@@ -147,8 +149,6 @@ let operands span (computation : Core_ir.computation) =
   | Read_element { indexed; index } -> [ indexed; index ]
   | Write_element { array; index; value } -> array :: index :: value
   | Length indexed -> [ indexed ]
-  | Fn _ | Call_value _ | Call_with_environment _ ->
-      Internal_error.unlocated "Slots: a function value is not compiled yet"
   | Fault _ | Match _ | Decide _ ->
       Internal_error.at span "slot assignment met an instruction that is not a leaf computation"
 
@@ -164,9 +164,9 @@ let written_width layout (selection : Select.selection) result =
 
 let terminator_operands (terminator : Ssa_ir.terminator) =
   match terminator with
-  | Jump { arguments; _ } | Tail_call { arguments; _ } -> arguments
-  | Tail_call_with_environment { environment; arguments; _ } -> environment :: arguments
-  | Tail_call_value { callee; arguments } -> callee :: arguments
+  | Jump { arguments; _ } -> arguments
+  | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ ->
+      Select.window_operands (Option.get (Select.tail_call_window terminator))
   | Switch { subject; _ } -> [ subject ]
   | Return operands -> operands
   | Fault _ -> []
@@ -402,15 +402,33 @@ let place_scratch ~avoid words : Slots_ir.scratch option =
 
 (* Block parameters *)
 
-(* The entry's parameter words are in slots 0 upward, in order. *)
+(* The entry's parameter words are in slots 0 upward, in order; closure
+   code's from slot 1, above the closure in slot 0 that every call of it
+   passes first.  Closure code's captures, which it loads from that
+   closure before its entry block runs, then take places clear of the
+   closure, the entry's parameters and each other, so no load writes over
+   what a later one reads or the entry block takes. *)
 let pin_entry_parameters cx =
-  ignore
-    (Array.fold_left
-       (fun first parameter ->
-         let width = width cx.layout parameter in
-         if width > 0 then pin cx parameter first;
-         first + width)
-       0 cx.parameters.(0))
+  let closure = match cx.role with Direct -> 0 | Closure _ -> 1 in
+  let top =
+    Array.fold_left
+      (fun first parameter ->
+        let width = width cx.layout parameter in
+        if width > 0 then pin cx parameter first;
+        first + width)
+      closure cx.parameters.(0)
+  in
+  match cx.role with
+  | Direct -> ()
+  | Closure { captures } ->
+      ignore
+        (List.fold_left
+           (fun avoid capture ->
+             place cx ~avoid ~shared:None ~preferred:(preferred_by_uses cx capture)
+               ~written:(width cx.layout capture) capture;
+             Int_set.union avoid (words cx (Var_set.singleton capture)))
+           (Int_set.of_list (List.init top Fun.id))
+           captures)
 
 (* A parameter avoids what is live into its block, the block's other
    parameters, and the subject of a switch whose constructor case reads
@@ -595,21 +613,28 @@ let compute cx (instruction : Ssa_ir.instruction) (selection : Select.t) ~live_a
   Compute
     { reservation; moves = placement ~preserve (first_moves @ scratch_moves); scratch; step_roots }
 
-let over_limit span what words =
-  if words > max_call_words then
+(* Call_limits refuses a function over a call's argument or result words
+   before slot assignment, so a call over [limit] here is the compiler's
+   error. *)
+let over_limit span what ~limit words =
+  if words > limit then
     Internal_error.at span
-      (Printf.sprintf "%s of %d words reached slot assignment, over the %d of a call"
-         what words max_call_words)
+      (Printf.sprintf "%s of %d words reached slot assignment, over the %d of a call" what
+         words limit)
 
-(* A call (design 9, "Call and return"): its record slot is above every
+let over_argument_limit cx span what (window : Select.window) =
+  over_limit span what ~limit:Call_limits.max_argument_words
+    (total_width cx.layout window.arguments)
+(* A call: its record slot is above every
    value live across it, its results are defined from the slot above the
    record upward, and its arguments are placed there. *)
-let place_call cx (instruction : Ssa_ir.instruction) ~live_after arguments :
+let place_call cx (instruction : Ssa_ir.instruction) ~live_after window :
     Slots_ir.instruction =
   let span = instruction.span in
-  over_limit span "a call's arguments" (total_width cx.layout arguments);
-  over_limit span "a call's results"
+  over_argument_limit cx span "a call's arguments" window;
+  over_limit span "a call's results" ~limit:Call_limits.max_result_words
     (Layout.count cx.layout (List.map Core_name.var_type instruction.defined));
+  let arguments = Select.window_operands window in
   let across = Var_set.diff live_after (Var_set.of_list instruction.defined) in
   let record = record_slot cx across in
   let window =
@@ -640,10 +665,10 @@ let place_instruction cx label index (instruction : Ssa_ir.instruction) :
     Slots_ir.instruction =
   let live_after = cx.live_after.(label).(index) in
   match instruction.computation with
-  | Call { arguments; _ } -> place_call cx instruction ~live_after arguments
-  | Fn _ | Call_value _ | Call_with_environment _ ->
-      Internal_error.unlocated "Slots: a function value is not compiled yet"
-  | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _
+  | Call _ | Call_value _ | Call_with_environment _ ->
+      place_call cx instruction ~live_after
+        (Option.get (Select.call_window instruction.computation))
+  | Fn _ | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _
   | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Fault _ | Match _ | Decide _ -> (
       match Select.computation cx.layout instruction.computation with
       | Selected selection ->
@@ -690,9 +715,8 @@ let jump_moves cx span target arguments =
    places where one of its words already is, the one whose placement
    takes the fewest moves, the lowest of those.  Nothing is live after
    it, so any span serves. *)
-let span_moves cx span what operands =
+let span_moves cx span operands =
   let words = total_width cx.layout operands in
-  over_limit span what words;
   let sources = List.concat_map (sources cx span) operands in
   (* A word already in place is a move of a slot onto itself, which
      [placement] leaves out but keeps its temporary off. *)
@@ -735,13 +759,14 @@ let terminator_slots cx label : Slots_ir.terminator =
       | (Static | Branch | Compare _ | Tag _) as switch ->
           Switch { scratch = place_scratch ~avoid (Select.switch_words switch) })
   | Return operands ->
-      let first, words, moves = span_moves cx block.span "a return" operands in
+      over_limit block.span "a return's results" ~limit:Call_limits.max_result_words
+        (total_width cx.layout operands);
+      let first, words, moves = span_moves cx block.span operands in
       Return { first; words; moves }
   | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ ->
-      let first, words, moves =
-        span_moves cx block.span "a tail call"
-          (terminator_operands block.terminator)
-      in
+      let window = Option.get (Select.tail_call_window block.terminator) in
+      over_argument_limit cx block.span "a tail call's arguments" window;
+      let first, words, moves = span_moves cx block.span (Select.window_operands window) in
       Tail_call { first; words; moves }
   | Fault _ -> Fault
 
@@ -813,15 +838,14 @@ let use_sites layout blocks order live_after =
   in
   let add_instruction label index (instruction : Ssa_ir.instruction) =
     match instruction.computation with
-    | Call { arguments; _ } ->
+    | Call _ | Call_value _ | Call_with_environment _ ->
         let across =
           Var_set.diff live_after.(label).(index)
             (Var_set.of_list instruction.defined)
         in
-        add_words (fun offset -> Window { across; offset }) arguments
-    | Fn _ | Call_value _ | Call_with_environment _ ->
-        Internal_error.unlocated "Slots: a function value is not compiled yet"
-    | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _
+        add_words (fun offset -> Window { across; offset })
+          (Select.window_operands (Option.get (Select.call_window instruction.computation)))
+    | Fn _ | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _
     | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Fault _ | Match _ | Decide _ ->
         ()
   in
@@ -870,15 +894,6 @@ let edges (blocks : Ssa_ir.block array) =
   (Array.map List.rev incoming, Array.map List.rev subjects)
 
 let assign_function layout (func : Ssa_ir.func) : Slots_ir.func =
-  (* closure code takes its closure in slot 0, before its own parameters,
-     which the entry's pinning below does not place yet: refused rather
-     than given its parameters from slot 0 *)
-  (match func.role with
-  | Direct -> ()
-  | Closure _ ->
-      Internal_error.at
-        (Core_name.func_span func.name)
-        ("Slots: closure code is not compiled yet: " ^ Core_name.func_text func.name));
   let blocks = Array.of_list func.blocks in
   let order = reverse_postorder blocks in
   let entry_live, live_out = liveness blocks order in
@@ -891,6 +906,7 @@ let assign_function layout (func : Ssa_ir.func) : Slots_ir.func =
   let cx =
     {
       layout;
+      role = func.role;
       blocks;
       parameters =
         Array.map

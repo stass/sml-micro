@@ -826,9 +826,23 @@ let forbidden_elements =
             scratch )) );
   ]
 
+(* Closure code [g], entered with its closure in slot 0, loads its
+   capture [k] from that closure on entry. *)
+let closure_text =
+  "fun main () =\n\
+  \  let val k = 5\n\
+  \      fun g (x : int) = x + k\n\
+  \      fun app (h : int -> int) = h 1 + h 2\n\
+  \  in app g end\n"
+
 let forbidden =
   forbidden_constants
   @ [
+    ( "a capture loaded over its closure",
+      Slots_check.Entry_parameters,
+      closure_text,
+      "g",
+      move_value "k" 0 );
     ( "overlapping live values",
       Slots_check.No_clobber,
       loop_text,

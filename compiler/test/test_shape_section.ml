@@ -5,8 +5,8 @@
    the form with the kind in bits 0 to 2, the packed width in bits 3 and 4
    and the first bitmap word's index from bit 5, the names with the slots
    in bits 0 to 15 and the link from bit 16; then the bitmap words) and
-   the kinds as spec/layout numbers them (constructor 0, cell 1, array 3,
-   vector 4), independently of the writer's field table.  The runtime's
+   the kinds as spec/layout numbers them (constructor 0, cell 1, closure 2,
+   array 3, vector 4), independently of the writer's field table.  The runtime's
    admission reads the sections Shape_entries makes of real programs
    (compiler/test/layout_facts/admitted.rb, through smlm-verify).
 
@@ -15,6 +15,8 @@
      specification puts it, every field a kind does not use zero, equal
      bitmaps sharing their words, a payload of no slot at bitmap index 0,
      a payload past 32 slots reading two bitmap words.
+   - A closure: its function ID in the link, its captured words in the
+     slots and bitmap; one of no capture has no bitmap.
    - More shapes than a table holds is refused with shape_section_size.
    - A bitmap that is not one word for each 32 slots is an argument
      error. *)
@@ -66,6 +68,27 @@ let every_kind () =
     ]
     (words section)
 
+let closure () =
+  let section =
+    written
+      [
+        Closure { function_id = 5; payload = { slots = 3; bitmap = [ 0b101 ] } };
+        Closure { function_id = 0; payload = { slots = 0; bitmap = [] } };
+      ]
+  in
+  Alcotest.(check (list int))
+    "words"
+    [
+      2;
+      (* closure: kind 2, bitmap 0; slots 3, function 5 *)
+      2; 3 lor (5 lsl 16);
+      (* closure of no capture: kind 2, no bitmap; function 0 *)
+      2; 0;
+      (* the bitmap word *)
+      0b101;
+    ]
+    (words section)
+
 let too_many () =
   let entries =
     List.init (Image.max_table_shapes + 1) (fun _ -> Shape_section.Packed_array One_byte)
@@ -91,6 +114,7 @@ let () =
         [
           Alcotest.test_case "no shape" `Quick no_shape;
           Alcotest.test_case "every kind" `Quick every_kind;
+          Alcotest.test_case "closure" `Quick closure;
           Alcotest.test_case "too many shapes" `Quick too_many;
           Alcotest.test_case "bitmap not matching slots" `Quick bitmap_not_matching;
         ] );

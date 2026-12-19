@@ -17,11 +17,13 @@
     element of at most [Image.element_words] words, the element bound,
     counted in the words of layout. *)
 
-(** The argument words a call passes at most (design 9, "Call and
-    return"). *)
+(** The argument words a call passes at most: the words a call's move
+    reaches ([Isa.call_words]) but one, the closure of a callee that has
+    one. *)
 val max_argument_words : int
 
-(** The result words a call returns at most (design 9). *)
+(** The result words a call returns at most, as many as the argument
+    words. *)
 val max_result_words : int
 
 type reason =

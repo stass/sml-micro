@@ -15,6 +15,10 @@
    OUTPUT/NAME.faulted.expected states as smlm-verify's line.  A program that does not compile stops the
    run with its diagnostic. *)
 
+(* The layout programs make no closure, so no shape names a function. *)
+let no_closure func =
+  failwith ("a closure shape of " ^ Core_name.func_text func ^ " in a layout program")
+
 (* One function, which admission requires of an image: it returns at
    once. *)
 let functions : Code_sections.func list =
@@ -39,8 +43,8 @@ let faulted shapes =
         | Vector _ ->
             seeded := true;
             Shape_section.Vector { array = Layout.shape_id shapes shape.subject }
-        | Constructor _ | Cell _ | Packed_array _ | Run_array _ -> entry)
-      (Layout.shape_list shapes) (Shape_entries.entries shapes)
+        | Constructor _ | Cell _ | Packed_array _ | Run_array _ | Closure _ -> entry)
+      (Layout.shape_list shapes) (Shape_entries.entries ~function_id:no_closure shapes)
   in
   if !seeded then Some entries else None
 
@@ -62,7 +66,7 @@ let () =
           let name =
             Filename.concat output (Filename.remove_extension (Filename.basename path))
           in
-          write (name ^ ".img") (image path (Shape_entries.entries shapes));
+          write (name ^ ".img") (image path (Shape_entries.entries ~function_id:no_closure shapes));
           Option.iter
             (fun entries ->
               write (name ^ ".faulted.img") (image path entries);

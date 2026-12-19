@@ -363,25 +363,36 @@ let function_id cx callee =
       Internal_error.at (Core_name.func_span callee)
         "emission met a call of no function of the program"
 
-(* A call: its argument moves, the [CALL], then its root map, which lands
-   at the continuation, the PC the frame is suspended at. *)
+(* A call: its argument moves, the [CALL] of a callee it names (with its
+   closure first where it passes an environment) or the [CALLC] of a
+   function value (the closure in the record's next slot), then its root
+   map, which lands at the continuation, the PC the frame is suspended
+   at. *)
 let call cx (instruction : Ssa_ir.instruction) ~record placements roots =
+  let at = instruction.span in
+  let direct callee =
+    let id = function_id cx callee in
+    made Opcode_call (function
+      | Slot_a -> record
+      | Function -> id
+      | (Slot_b | Immediate | Constant | Delta | Shape | Word_index) as operand ->
+          operand_not_given operand)
+  in
+  let through_value =
+    made Opcode_callc (function
+      | Slot_a -> record
+      | (Slot_b | Immediate | Constant | Delta | Function | Shape | Word_index) as operand ->
+          operand_not_given operand)
+  in
+  let written instruction =
+    moves cx ~at placements;
+    add cx ~at instruction;
+    put cx ~at (Root_map { slots = roots; record = Some record })
+  in
   match instruction.computation with
-  | Call { callee; _ } ->
-      let at = instruction.span in
-      moves cx ~at placements;
-      let id = function_id cx callee in
-      add cx ~at
-        (made Opcode_call (function
-          | Slot_a -> record
-          | Function -> id
-          | (Slot_b | Immediate | Constant | Delta | Shape | Word_index) as
-            operand ->
-              operand_not_given operand));
-      put cx ~at (Root_map { slots = roots; record = Some record })
-  | Fn _ | Call_value _ | Call_with_environment _ ->
-      Internal_error.unlocated "Emit: a function value is not compiled yet"
-  | Operation _ | Integer_operation _ | Convert _ | Fault _ | Construct _ | New_ref _
+  | Call { callee; _ } | Call_with_environment { callee; _ } -> written (direct callee)
+  | Call_value _ -> written through_value
+  | Fn _ | Operation _ | Integer_operation _ | Convert _ | Fault _ | Construct _ | New_ref _
   | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ ->
       Internal_error.at instruction.span "emission met a call slot of no call"
 
@@ -747,7 +758,8 @@ let terminator cx ~label ~parameters (block : Ssa_ir.block)
           | (Slot_b | Constant | Delta | Function | Shape | Word_index) as
             operand ->
               operand_not_given operand))
-  | Tail_call { callee; _ }, Tail_call { first; words; moves = placements } ->
+  | ( (Tail_call { callee; _ } | Tail_call_with_environment { callee; _ }),
+      Tail_call { first; words; moves = placements } ) ->
       moves cx ~at placements;
       let id = function_id cx callee in
       add cx ~at
@@ -764,9 +776,16 @@ let terminator cx ~label ~parameters (block : Ssa_ir.block)
           | (Slot_a | Slot_b | Constant | Delta | Function | Shape | Word_index)
             as operand ->
               operand_not_given operand))
-  | (Tail_call_with_environment _ | Tail_call_value _), _ ->
-      Internal_error.at block.span "Emit: a function value is not compiled yet"
-  | ( (Jump _ | Switch _ | Return _ | Tail_call _ | Fault _),
+  | Tail_call_value _, Tail_call { first; words; moves = placements } ->
+      moves cx ~at placements;
+      add cx ~at
+        (made Opcode_tailcallc (function
+          | Slot_a -> first
+          | Immediate -> words
+          | (Slot_b | Constant | Delta | Function | Shape | Word_index) as operand ->
+              operand_not_given operand))
+  | ( ( Jump _ | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _
+      | Tail_call_value _ | Fault _ ),
       (Jump _ | Switch _ | Return _ | Tail_call _ | Fault) ) ->
       Internal_error.at block.span "emission met slots of another terminator"
 
@@ -919,6 +938,32 @@ let rec zip what ~span visit xs ys =
   | [], _ :: _ | _ :: _, [] ->
       Internal_error.at span ("emission met slots of another count of " ^ what)
 
+(* Closure code's entry: an LDF of each word of each capture from the
+   closure in slot 0, under the shape of the code's closures, whose payload
+   is the captures' words in order.  Slot assignment keeps every capture
+   clear of slot 0 and of the others, so the loads run in any order. *)
+let capture_loads cx ~at code captures =
+  let id = shape_id cx (Closure code) in
+  ignore
+    (List.fold_left
+       (fun index capture ->
+         let words = Layout.count cx.layout [ Core_name.var_type capture ] in
+         if words > 0 then begin
+           let first = first cx capture in
+           for word = 0 to words - 1 do
+             add cx ~at
+               (made Opcode_ldf (function
+                 | Slot_a -> first + word
+                 | Slot_b -> 0
+                 | Shape -> id
+                 | Word_index -> index + word
+                 | (Immediate | Constant | Delta | Function) as operand ->
+                     operand_not_given operand))
+           done
+         end;
+         index + words)
+       0 captures)
+
 let emit_function ~search ~layout ~shapes ~constants ~payloads ~ids (func : Ssa_ir.func)
     (slots : Slots_ir.func) =
   let span = Core_name.func_span func.name in
@@ -948,6 +993,9 @@ let emit_function ~search ~layout ~shapes ~constants ~payloads ~ids (func : Ssa_
       uppers = 0;
     }
   in
+  (match func.role with
+  | Direct -> ()
+  | Closure { captures } -> capture_loads cx ~at:span func.name captures);
   let label = ref 0 in
   zip "blocks" ~span
     (fun (block : Ssa_ir.block) (block_slots : Slots_ir.block) ->
@@ -966,16 +1014,23 @@ let emit_function ~search ~layout ~shapes ~constants ~payloads ~ids (func : Ssa_
   let units, origins, root_maps = code span (List.rev cx.items) in
   { code = { Code_sections.code = units; last_slot = slots.frame - 1; root_maps }; origins }
 
+let ids (program : Ssa_ir.program) =
+  List.fold_left
+    (fun (ids, id) (func : Ssa_ir.func) -> (Func_map.add func.name id ids, id + 1))
+    (Func_map.empty, 0) program.functions
+  |> fst
+
+let function_ids checked =
+  let ids = ids (Slots_check.program checked) in
+  fun func ->
+    match Func_map.find_opt func ids with
+    | Some id -> id
+    | None -> Internal_error.at (Core_name.func_span func) "a function ID asked of no function of the program"
+
 let program search layout shapes constants checked =
   let ssa = Slots_check.program checked in
   let slots = Slots_check.slots checked in
-  let ids =
-    List.fold_left
-      (fun (ids, id) (func : Ssa_ir.func) ->
-        (Func_map.add func.name id ids, id + 1))
-      (Func_map.empty, 0) ssa.functions
-    |> fst
-  in
+  let ids = ids ssa in
   let rec emit emitted functions slot_functions =
     match (functions, slot_functions) with
     | [], [] -> Ok (List.rev emitted)

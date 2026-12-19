@@ -4,6 +4,8 @@
     their IDs: a constructor's tag is its number, a bitmap shape's payload
     its slots and reference bitmap, a packed array's width its bytes per
     element, and a vector names the array it freezes by that array's
-    shape ID. *)
+    shape ID, and a closure names the function its calls enter by
+    [function_id]. *)
 
-val entries : Layout.shapes -> Shape_section.entry list
+val entries :
+  function_id:(Core_name.func -> int) -> Layout.shapes -> Shape_section.entry list

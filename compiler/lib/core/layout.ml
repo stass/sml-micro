@@ -344,7 +344,10 @@ let expansion t datatype number =
 
 (* ---------------------------------------------------------------- shapes *)
 
-type subject = Constructor of Core_type.datatype * int | Object of Core_type.leaf
+type subject =
+  | Constructor of Core_type.datatype * int
+  | Object of Core_type.leaf
+  | Closure of Core_name.func
 type packed_width = One_byte | Two_bytes
 type element = Packed of packed_width | Run of word list
 
@@ -499,8 +502,9 @@ module Subject_map = Map.Make (struct
         let order = Core_type.compare_datatype d e in
         if order <> 0 then order else Int.compare n m
     | Object a, Object b -> Core_type.compare a b
-    | Constructor _, Object _ -> -1
-    | Object _, Constructor _ -> 1
+    | Closure a, Closure b -> Core_name.compare_func a b
+    | Constructor _, (Object _ | Closure _) | Object _, Closure _ -> -1
+    | Object _, Constructor _ | Closure _, (Constructor _ | Object _) -> 1
 end)
 
 module Leaf_set = Set.Make (struct
@@ -562,7 +566,23 @@ let object_types roots =
    maps its subject back to i: the one numbering of the program's shapes. *)
 type shapes = { by_index : shape array; ids : int Subject_map.t }
 
-let shapes t program =
+(* The shape of the closures of closure code [func]: its payload is the
+   words of its captured parameters, in order, which its code reads from
+   the closure on entry. *)
+let closure_shape t (func : Core_ir.func) =
+  let captured =
+    match Core_check.split_by_capture func func.parameters with
+    | Some (_, captures) -> List.concat captures
+    | None -> Internal_error.unlocated "closure code with fewer parameters than captured leaves"
+  in
+  let words = List.concat_map (fun var -> words t (Core_name.var_type var)) captured in
+  if List.length words > max_object_payload_words then
+    Internal_error.at (Core_name.func_span func.name)
+      "a closure of more captured words than an object holds is not compiled yet";
+  { subject = Closure func.name; kind = Shape_kind_closure; description = Bitmap words }
+
+let shapes t checked =
+  let program = Core_check.program checked in
   let constructors =
     List.concat_map
       (fun (declaration : Core_ir.datatype_declaration) ->
@@ -574,15 +594,24 @@ let shapes t program =
   let named = ref [] in
   Leaf_uses.iter program (fun leaf span -> named := (leaf, span) :: !named);
   let objects = object_types (List.rev !named) in
-  (* The one numbering: the constructors, then the object types, from the
-     first ID after the built-in shapes. *)
+  let closure_shapes =
+    List.filter_map
+      (fun (func : Core_ir.func) ->
+        match Core_check.role checked func.name with
+        | Closure -> Some (closure_shape t func)
+        | Direct -> None)
+      program.functions
+  in
+  (* The one numbering: the constructors, the object types, then the
+     closures, from the first ID after the built-in shapes. *)
   let ids =
     Subject_map.of_seq
       (List.to_seq
          (List.mapi
             (fun index subject -> (subject, Image.builtin_shapes + index))
             (List.map (fun shape -> shape.subject) constructors
-            @ List.map (fun (leaf, _) -> Object leaf) objects)))
+            @ List.map (fun (leaf, _) -> Object leaf) objects
+            @ List.map (fun shape -> shape.subject) closure_shapes)))
   in
   let object_shapes =
     List.map
@@ -597,12 +626,13 @@ let shapes t program =
         | Object cell, Bitmap words
           when List.length words > max_object_payload_words ->
             Some { cell; words = List.length words; span }
-        | (Object _ | Constructor _), (Bitmap _ | Element _ | Named_array _) ->
+        | (Object _ | Constructor _ | Closure _), (Bitmap _ | Element _ | Named_array _) ->
             None)
       (List.combine objects object_shapes)
   with
   | Some too_large -> Error too_large
-  | None -> Ok { by_index = Array.of_list (constructors @ object_shapes); ids }
+  | None ->
+      Ok { by_index = Array.of_list (constructors @ object_shapes @ closure_shapes); ids }
 
 let shape_list shapes = Array.to_list shapes.by_index
 

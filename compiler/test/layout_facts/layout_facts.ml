@@ -54,7 +54,7 @@ let objects_of shapes =
     (fun (shape : Layout.shape) ->
       match shape.subject with
       | Object leaf -> Some leaf
-      | Constructor _ -> None)
+      | Constructor _ | Closure _ -> None)
     shapes
 
 let elements : Core_type.leaf -> Core_type.leaf list = function
@@ -106,6 +106,8 @@ let shape_name naming (shape : Layout.shape) =
   | Constructor (datatype, number) ->
       constructor_name (Datatype_map.find datatype naming.datatypes) number
   | Object leaf -> Leaf_map.find leaf naming.objects
+  | Closure code ->
+      failwith ("the layout programs make no closure, yet " ^ Core_name.func_text code ^ " is one")
 
 let kind_name kind = (Image.shape_kind_info kind).name
 
@@ -150,7 +152,7 @@ let declarations layout table =
           Printf.bprintf buffer "object_type(id: :%s, kind: :%s, element: :%s).\n"
             (shape_name naming shape) (kind_name shape.kind)
             (element_name naming (elements leaf))
-      | Constructor _ -> ())
+      | Constructor _ | Closure _ -> ())
     shapes;
   Buffer.contents buffer
 

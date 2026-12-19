@@ -1,0 +1,14 @@
+item(id: :closure_payload_limit, title: "A closure capturing more words than an object holds stops as an internal error", severity: :low) {
+  body(text: """
+    Layout.shapes gives each closure code a shape whose payload is the words of its captured
+    parameters. Call_limits bounds only closure code's own parameters, so a fn capturing more
+    than Image.object_payload_words words (256) reaches Layout, which stops with an internal
+    error rather than a diagnostic at the fn. Refuse it as a ref cell that is too large is
+    refused (a Layout error naming the fn), with a negative test, or bound captured words in
+    Call_limits with the other limits of a closure.
+    Reachable from source while Function_values_not_compiled stands: the driver runs
+    Layout.shapes before that refusal, so such a fn stops as this internal error instead of the
+    stopgap's refusal. Running the stopgap check first, or the refusal above, removes it.
+    """).
+  tag(name: :residual).
+}

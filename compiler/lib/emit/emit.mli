@@ -6,10 +6,13 @@
     and constant loads ([LI], and the load of the high half for a word of
     2^16 or more), every step of the one selection (Select) an
     instruction, a constructor case's edge a [MOV] for each payload word
-    its target's parameters read, and every terminator a branch, [CALL],
-    [TAILCALL], [RET] or [FAULT] (the language fault by its number in
-    spec/isa), each made and encoded by the generated encoder
-    (Instruction).  A function's ID is its place in the program.
+    its target's parameters read, every call a [CALL] (a direct call,
+    with its closure first where it passes an environment) or a [CALLC]
+    (a call through a function value), and every terminator a branch,
+    [CALL], [TAILCALL], [TAILCALLC], [RET] or [FAULT] (the language fault
+    by its number in spec/isa); closure code starts with an [LDF] of each
+    word of its captures from its closure in slot 0.  Each is made and
+    encoded by the generated encoder (Instruction).  A function's ID is its place in the program.
 
     Every root map slot assignment gives becomes the map at the PC of its
     point: a reservation's at its [RESERVE], a collecting step's at that
@@ -70,3 +73,9 @@ val constant_bytes : Layout.t -> Constant_section.t -> string
 (** [describe refusal] is the diagnostic, naming the function and the
     place. *)
 val describe : refusal -> string
+
+(** [function_ids checked] gives the function ID of each function of
+    [checked], its place in the program, as [program] numbers them: the
+    function a closure shape names.  A function not in [checked] stops as an internal
+    error. *)
+val function_ids : Slots_check.t -> Core_name.func -> int

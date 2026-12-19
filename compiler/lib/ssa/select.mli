@@ -67,7 +67,8 @@ type shape = Allocated of Layout.subject | Named of Layout.subject
     is ALLOC, whose B reads them from the result's first word and whose A
     is that same word, so the reference replaces the payload's first word.
     A new ref creates its cell the same way, its parts the leaves it
-    holds.  A read of a leaf of a ref is a field load ([fields]) for each
+    holds, and a closure allocation ([Fn]) its closure, its parts the
+    capture leaves, under the shape of its code's closures.  A read of a leaf of a ref is a field load ([fields]) for each
     of the leaf's words, at the result's place; a write is a field store
     for each, from the value's own slots or from the scratch words its
     constant is loaded into, and defines nothing.  Fields run after the
@@ -106,8 +107,30 @@ type selection =
 (** [computation layout computation] is the selection of an operation, an
     integer operation, a conversion (a fit, an
     extension, a widening into the result's high word, or nothing) or a
-    constructor. *)
+    constructor, or a closure allocation; [By_convention] for a call of
+    any kind. *)
 val computation : Layout.t -> Core_ir.computation -> selection
+
+(** What a call places in its window, from the slot above its record
+    upward, and a tail call in the span it moves to slot 0: [closure], one
+    word, for a call through a function value (the value, as CALLC and
+    TAILCALLC take it) or a direct call with an environment (the
+    environment, as closure code finds its closure in slot 0), none for a
+    direct call; then [arguments].  The bound on a call's argument words
+    counts [arguments] alone. *)
+type window = { closure : Core_ir.operand option; arguments : Core_ir.operand list }
+
+(** [call_window computation] is the window of a call of any kind; none
+    for a computation that is no call. *)
+val call_window : Core_ir.computation -> window option
+
+(** [tail_call_window terminator] is the span of a tail call of any kind;
+    none for a terminator that is no tail call. *)
+val tail_call_window : Ssa_ir.terminator -> window option
+
+(** [window_operands window] is what the window holds in order from its
+    first slot: the closure first, then the arguments. *)
+val window_operands : window -> Core_ir.operand list
 
 (** [constant_not_compiled layout constant]: the boxed datatype of
     [constant] or of a constant inside it, if any.  Every word of a

@@ -54,10 +54,12 @@ type instruction =
           element), ascending; [None] for an instruction whose steps do
           not collect *)
   | Call of { record : int; moves : move list; roots : int list }
-      (** a direct call whose frame record is in slot [record]: [moves],
-          in the order they run, place its argument words in the slots
-          from [record] + 1 upward, where its results come back; [roots]
-          is the reference slots live at its continuation, ascending *)
+      (** a call, direct or through a function value, whose frame record
+          is in slot [record]: [moves], in the order they run, place its
+          argument words in the slots from [record] + 1 upward, a closure
+          first where the call passes one (Select.window_operands); its
+          results come back in those slots; [roots] is the reference slots
+          live at its continuation, ascending *)
 
 (** The terminator of a block. *)
 type terminator =

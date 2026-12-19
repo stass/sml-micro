@@ -8,4 +8,5 @@ item(id: :call_words_one_source, title: "The 12-word call limit is written by ha
     (records:reviews/2026-12-17-opus-drift-review-2.md).
     """).
   tag(name: :simplify).
+  closed(as: :done, note: "Call_limits derives max_argument_words as Isa.call_words less the closure word, and max_result_words as the same; Slots reads both, so no 12 is written by hand.").
 }

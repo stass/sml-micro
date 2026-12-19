@@ -837,7 +837,8 @@ let ref_cell_too_large () =
   let shapes ty =
     match lower (checked_exn (with_main "f ()" (named_at ty))) with
     | Error message -> Alcotest.fail message
-    | Ok (mono, program) -> Layout.shapes (Mono.layout mono) program
+    | Ok (mono, program) ->
+        Layout.shapes (Mono.layout mono) (Result.get_ok (Core_check.check program))
   in
   (match shapes (ty 128) with
   | Ok _ -> ()

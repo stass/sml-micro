@@ -113,8 +113,12 @@ val number_role : t -> Core_type.datatype -> int -> number_role option
 val singleton : t -> Core_type.datatype -> int -> bool
 
 (** What a shape describes: a constructor of a [Boxed] datatype other than
-    its null constructor, by number, or a ref, array or vector type. *)
-type subject = Constructor of Core_type.datatype * int | Object of Core_type.leaf
+    its null constructor, by number; a ref, array or vector type; or the
+    closures of one closure code (Core_check.role). *)
+type subject =
+  | Constructor of Core_type.datatype * int
+  | Object of Core_type.leaf
+  | Closure of Core_name.func
 
 (** The width of a packed element ("Object layout"): an 8-bit integer or a
     [char] takes one byte, a 16-bit integer two. *)
@@ -158,17 +162,20 @@ val describe_too_large_cell : too_large_cell -> string
     and every instruction naming a shape read. *)
 type shapes
 
-(** [shapes t program] is every shape of [program], whose datatype
+(** [shapes t checked] is every shape of the program [checked], whose datatype
     instances [t] lays out: the constructors of boxed datatypes in the
     order of [declarations], each other than its null constructor, then
     each ref, array and vector type the program names (every leaf
     [Leaf_uses] visits), every object type inside one, and the array type
     of each vector's element, each once, in the order first reached, a
-    type before the types inside it.  The shapes take the IDs after the
+    type before the types inside it; then each closure code's closure, in
+    the order of the program's functions, its payload the words of the
+    code's captured parameters in order.  The shapes take the IDs after the
     built-in shapes ([Image.builtin_shapes]) in that order.  A ref whose
     cell exceeds the limit of a shape with a reference bitmap gives the
-    first such. *)
-val shapes : t -> Core_ir.program -> (shapes, too_large_cell) result
+    first such; a closure of more captured words than that limit stops as
+    an internal error. *)
+val shapes : t -> Core_check.t -> (shapes, too_large_cell) result
 
 (** [shape_list shapes] is the shapes in the order of their IDs, the first
     of ID [Image.builtin_shapes]. *)

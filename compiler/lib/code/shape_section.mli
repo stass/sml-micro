@@ -17,13 +17,16 @@ type packed_width = One_byte | Two_bytes
 (** One shape of the table, in the vocabulary of the image: each kind
     carries the fields spec/image's [kind_uses] gives it and no other, so
     every field a kind does not use is zero by construction.  [tag] is a
-    constructor's number and [array] the shape ID of the array type a vector freezes. *)
+    constructor's number, [array] the shape ID of the array type a vector
+    freezes, and [function_id] the function a closure's call enters, its
+    payload the closure's captured words. *)
 type entry =
   | Constructor of { tag : int; payload : payload }
   | Cell of payload
   | Packed_array of packed_width
   | Run_array of payload
   | Vector of { array : int }
+  | Closure of { function_id : int; payload : payload }
 
 (** The section's bytes, made only by [write]. *)
 type t = private string

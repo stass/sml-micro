@@ -272,7 +272,7 @@ let operation scratch (operation : Infix.operation) (at : Core_type.leaf) ~left 
   | Arithmetic _, (Bool | Char | Datatype _ | Ref _ | Array _ | Vector _) ->
       Internal_error.unlocated "selection met arithmetic on no integer"
   | _, Function _ ->
-      Internal_error.unlocated "Select: a function type is not compiled yet"
+      Internal_error.unlocated "selection met an operation on a function value, which typing refuses"
   | Equality equality, _ -> (
       let equal = match equality with Equal_to -> true | Not_equal_to -> false in
       let after = if equal then no_after else negation in
@@ -668,6 +668,22 @@ let packed_extension layout indexed =
           | Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Function _ -> [])
         leaves
 
+(* An object of a fixed payload, a ref's cell or a closure, created from
+   [contents] placed at the result's place, as a boxed constructor's is.
+   An object of no payload word: ALLOC reads none, and admission wants
+   the B it does not use to be 0. *)
+let created layout subject contents =
+  let parts = List.map (whole layout) contents in
+  let payload = if placed_words parts = 0 then Immediate 0 else Result_word 0 in
+  Selected
+    {
+      parts;
+      scratch = [];
+      steps = [ { opcode = Opcode_alloc; a = Result_word 0; second = payload } ];
+      shape = Some (Allocated subject);
+      fields = [];
+    }
+
 let computation layout (computation : Core_ir.computation) =
   let scratch = { layout; loaded = []; words = 0 } in
   match computation with
@@ -688,20 +704,8 @@ let computation layout (computation : Core_ir.computation) =
       | Fault_overflow | Keep_low_bits -> Selected (conversion ~from ~into misfit operand))
   | Construct { constructor; payload } -> construction layout constructor payload
   | New_ref contents ->
-      let parts = List.map (whole layout) contents in
-      (* A cell of no word: ALLOC reads no payload, and admission wants
-         the B it does not use to be 0. *)
-      let payload =
-        if placed_words parts = 0 then Immediate 0 else Result_word 0
-      in
-      Selected
-        {
-          parts;
-          scratch = [];
-          steps = [ { opcode = Opcode_alloc; a = Result_word 0; second = payload } ];
-          shape = Some (Allocated (Object (Ref (List.map operand_leaf contents))));
-          fields = [];
-        }
+      created layout (Object (Ref (List.map operand_leaf contents))) contents
+  | Fn { code; captures } -> created layout (Closure code) captures
   | Read_ref { ref; leaf } ->
       let fields = held_fields layout ref leaf (fun word -> Load { word }) in
       Selected { parts = []; scratch = []; steps = []; shape = None; fields }
@@ -802,11 +806,32 @@ let computation layout (computation : Core_ir.computation) =
           shape = Some (Named (Object (operand_leaf indexed)));
           fields = [];
         }
-  | Call _ -> By_convention
-  | Fn _ | Call_value _ | Call_with_environment _ ->
-      Internal_error.unlocated "Select: a function value is not compiled yet"
+  | Call _ | Call_value _ | Call_with_environment _ -> By_convention
   | Fault _ | Match _ | Decide _ ->
       Internal_error.unlocated "selection met a computation that is not a leaf"
+
+type window = { closure : Core_ir.operand option; arguments : Core_ir.operand list }
+
+let call_window (computation : Core_ir.computation) =
+  match computation with
+  | Call { arguments; _ } -> Some { closure = None; arguments }
+  | Call_value { callee; arguments } -> Some { closure = Some callee; arguments }
+  | Call_with_environment { environment; arguments; _ } ->
+      Some { closure = Some environment; arguments }
+  | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _
+  | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _
+  | Write_element _ | Length _ | Fn _ | Fault _ | Match _ | Decide _ ->
+      None
+
+let tail_call_window (terminator : Ssa_ir.terminator) =
+  match terminator with
+  | Tail_call { arguments; _ } -> Some { closure = None; arguments }
+  | Tail_call_value { callee; arguments } -> Some { closure = Some callee; arguments }
+  | Tail_call_with_environment { environment; arguments; _ } ->
+      Some { closure = Some environment; arguments }
+  | Jump _ | Switch _ | Return _ | Fault _ -> None
+
+let window_operands window = Option.to_list window.closure @ window.arguments
 
 (* A constant of a boxed datatype other than null, or holding one, is a
    reference to an object of the image, which no instruction loads. *)
