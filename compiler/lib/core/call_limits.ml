@@ -12,6 +12,8 @@ type reason =
       captured : (string * int) list;
     }
   | Too_many_result_words of { name : string; words : int }
+  | Value_call_argument_words of int
+  | Value_call_result_words of int
   | Element_too_wide of { collection : string; words : int }
 
 type error = { reason : reason; span : Span.t }
@@ -56,6 +58,16 @@ let describe_error error =
         "%s returns %d result words, more than the %d a call returns; return \
          some of them in a datatype"
         name words max_result_words
+  | Value_call_argument_words words ->
+      Printf.sprintf
+        "a call through a function value passes %d argument words, more \
+         than the %d a call passes; pass some of them in a datatype"
+        words max_argument_words
+  | Value_call_result_words words ->
+      Printf.sprintf
+        "a call through a function value returns %d result words, more than \
+         the %d a call returns; return some of them in a datatype"
+        words max_result_words
   | Element_too_wide { collection; words } ->
       Printf.sprintf
         "the element of %s is %d words, more than the %d an element holds; \
@@ -145,6 +157,36 @@ let check_function layout role (func : Core_ir.func) =
   if result_words > max_result_words then
     raise (Refused { reason = Too_many_result_words { name; words = result_words }; span })
 
+(* [check_value_call layout binding]: a call through a function value,
+   whatever function it reaches, passes the parameters of the value's
+   type and returns its results, so their words are the call's.  Core_check
+   keeps the callee a function value. *)
+let check_value_call layout (binding : Core_ir.binding) =
+  match binding.computation with
+  | Call_value { callee; arguments = _ } -> (
+      let callee_type =
+        match callee with
+        | Var var -> Core_name.var_type var
+        | Constant (Object { object_id = _; object_type }) -> object_type
+        | Constant (Integer _ | Float _ | Bool _ | Char _ | Constructed _) ->
+            Internal_error.unlocated "Call_limits: a call through a scalar"
+      in
+      match callee_type with
+      | Function { parameters; results } ->
+          let words = Layout.count layout parameters in
+          if words > max_argument_words then
+            raise (Refused { reason = Value_call_argument_words words; span = binding.span });
+          let words = Layout.count layout results in
+          if words > max_result_words then
+            raise (Refused { reason = Value_call_result_words words; span = binding.span })
+      | Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ ->
+          Internal_error.unlocated "Call_limits: a call through a leaf not a function")
+  | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
+  | Call_with_environment _ | Fn _ | Construct _ | New_ref _ | Read_ref _
+  | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _
+  | Write_element _ | Length _ | Match _ | Decide _ ->
+      ()
+
 (* The functions of [checked] that are built, in its order, each with
    whether it is built as a function of its own. *)
 let built_functions checked =
@@ -174,7 +216,11 @@ let check layout checked =
         check_elements layout span leaf);
     List.iter
       (check_function layout (Core_check.role checked))
-      (own built)
+      (own built);
+    List.iter
+      (fun ((func : Core_ir.func), _) ->
+        List.iter (check_value_call layout) (Core_tree.bindings func.body))
+      built
   with
   | () -> Ok ()
   | exception Refused error -> Error error

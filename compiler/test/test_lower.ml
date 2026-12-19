@@ -508,6 +508,29 @@ let own_words
     "f returns 13 result words, more than the 12 a call returns; return some \
      of them in a datatype"
 
+(* A call through a function value passes and returns the words of the
+   value's type, whatever function is called, so it is held to the limits
+   of a call even where no function of that type is built and the call
+   never runs. *)
+let value_call_words () =
+  let thirteen = "int * int * int * int * int * int * int * int * int * int * int * int * int"
+  and twelve = "int * int * int * int * int * int * int * int * int * int * int * int" in
+  check_refusal ~call:"f NONE"
+    ("fun f (opt : (" ^ thirteen ^ " -> int) option) =\n\
+     \  case opt of NONE => 0 | SOME g => g (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12)\n")
+    ~line:2 ~column:37
+    "a call through a function value passes 13 argument words, more than the \
+     12 a call passes; pass some of them in a datatype";
+  check_refusal ~call:"f NONE"
+    ("fun f (opt : (unit -> " ^ thirteen ^ ") option) =\n\
+     \  case opt of NONE => 0 | SOME g => #1 (g ())\n")
+    ~line:2 ~column:41
+    "a call through a function value returns 13 result words, more than the \
+     12 a call returns; return some of them in a datatype";
+  accepted ~call:"f NONE"
+    ("fun f (opt : (" ^ twelve ^ " -> " ^ twelve ^ ") option) =\n\
+     \  case opt of NONE => 0 | SOME g => #1 (g (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11))\n")
+
 (* A function with one continuation is never refused for its words: step
    4 builds it as blocks of the function its calls return to.  A [while]
    is one, and so is a nested function called once; the second refused
@@ -2553,6 +2576,7 @@ let () =
           Alcotest.test_case "captured words" `Quick capture_words;
           Alcotest.test_case "option words" `Quick option_words;
           Alcotest.test_case "own words" `Quick own_words;
+          Alcotest.test_case "value call words" `Quick value_call_words;
           Alcotest.test_case "while words" `Quick while_words;
           Alcotest.test_case "one continuation, no limits" `Quick
             one_continuation_words;

@@ -14,7 +14,11 @@
     (design 9), counted in the words of layout (design 6).  A function
     with one continuation (One_continuation) is built as blocks of the
     function its calls return to, so it is no call and has no limits; one
-    that never runs is never built either.
+    that never runs is never built either.  A call through a function
+    value passes the parameters of the value's type and returns its
+    results, whatever function it reaches, so each one in a function that
+    is built is held to the same limits, even where no function of that
+    type is built and the call never runs.
 
     The same check, first, takes the verdict on elements (design 8, "Lowering";
     design 9, "Elements wider than the bound"): every array or vector type
@@ -47,6 +51,12 @@ type reason =
               words, in the order of their binders; none of no words *)
     }
   | Too_many_result_words of { name : string; words : int }
+  | Value_call_argument_words of int
+      (** a call through a function value whose type takes this many
+          argument words *)
+  | Value_call_result_words of int
+      (** a call through a function value whose type gives this many
+          result words *)
   | Element_too_wide of { collection : string; words : int }
       (** [collection], an array or a vector type as listings write it,
           has an element of [words] words *)
@@ -62,6 +72,8 @@ val describe_error : error -> string
     [checked], in the order of Leaf_uses, whose element is over the
     bound; then the first function, in its order, that is built as a
     function of its own and is over a limit, its arguments checked before
-    its results.  [checked] is the core program of design 5 and [layout]
+    its results; then the first call through a function value over a
+    limit, at the call, in the order of the functions that are built and
+    of their bindings (Core_tree.bindings).  [checked] is the core program of design 5 and [layout]
     the layout of its datatype instances. *)
 val check : Layout.t -> Core_check.t -> (unit, error) result
