@@ -29,10 +29,6 @@ item(id: :collector_review_followups, title: "Findings of the review of the coll
     when the update moves the frontier back. The step contract (nothing changes the object
     memory between steps) is the only guard. Refuse them while collection.stage is not
     STAGE_NONE, with a test that steps into the slide and then tries a creation.
-    M3 (design): design 6 says the update resolves each heap word again by the collector's
-    access and that both visits give the same answer; destination() maps a word marking
-    accepted without resolving it, so the update has nothing to refuse. Revise design 6 to
-    state that, and why (no fault after words changed), in a design commit.
     L3 (simplify): next_stage and updating() route the shared walks by the stages' positions
     in stage_t; pin the adjacent runs with static_asserts, use next_stage in STAGE_CLEAR too,
     and bound updating() to the update's stages or rename it.
