@@ -258,7 +258,8 @@ smlm_ring_has_space(const smlm_ring_t *ring, size_t record_bytes)
   memory the host passes in. Ports may hold statics (an interrupt handler
   has no argument to carry a pointer).
 * RT uses scalar FP only in the arithmetic float steps (design 9
-  "Floating point"): each op in its declared type, rounded once; a NaN
+  "Floating point") + the arithmetic inside reference kernels (design
+  22); every rule here binds both: each op in its declared type, rounded once; a NaN
   result -> canonical NaN by an integer test of the result pattern. Bit
   ops (sign ops, moves) = integer ops on the words, never a float type
   (an x87 load quiets a signaling NaN). `-ffp-contract=off`; no

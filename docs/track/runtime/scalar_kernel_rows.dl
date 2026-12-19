@@ -1,13 +1,16 @@
 item(id: :scalar_kernel_rows, title: "Scalar kernel rows: Math and the shortest digits run as native, bit-identical rows of the kernel family", severity: :medium) {
   tag(name: :design).
-  idea(name: :scalar_row_speedup, claim: "sin of a real and the shortest digits of a real, as scalar rows, each run at least 5 times faster than their compiled bodies on the E8, and each row's worst path fits MAXSTEP x R (16 x R); settled by E8 cycles of the body compiled against the C, on ordinary arguments and on those of the longest path, with QEMU instruction counts first (plan M9b.11)",
+  idea(name: :scalar_row_speedup, claim: "sin of a real and the shortest digits of a real, as scalar rows, each run at least 5 times faster than their compiled bodies on the E8, and each row's worst path fits MAXSTEP x R (16 x R); settled by E8 cycles of the body compiled against the C, on ordinary arguments and on the operands of each row's identified worst work, with QEMU instruction counts first (plan M9b.11)",
        verdict: :untested, evidence: "").
   body(text: """
     Decided by consultation, Opus-max and Astra agreeing, on 18 December 2026
     (records:reviews/2026-12-18-opus-max-consult-math-kernels.md@ddf4573,
     records:reviews/2026-12-18-gpt-6.3-astra-consult-math-kernels.md@ddf4573), and written into
     design 22 ("Scalar rows"), with edits to designs 4, 9, 16 and 20, the README and the plan
-    (M5.10b, M5.10c, M9b.11 to M9b.14, M10.3).
+    (M5.10b, M5.10c, M9b.11 to M9b.14, M10.3). Reviewed by Astra
+    (records:reviews/2026-12-18-gpt-6.3-astra-review-design22-scalar-rows.md@93d5fe2): one
+    high, four medium and two low findings, each answered in the design text, the plan and
+    the list below.
 
     The decision: design 4's rejection of native math joined two decisions, what defines a
     function and how the virtual machine runs it. The SMLMicro body stays the definition (the
@@ -20,19 +23,35 @@ item(id: :scalar_kernel_rows, title: "Scalar kernel rows: Math and the shortest 
     is not raised for a row; every bit pattern is handled with no undefined behavior, table
     indices computed from operand bits being the risk; shared constants and tables come from
     one generator. Candidates: the shortest digits of real and of f32, and sin, cos, exp, ln,
-    atan2 and pow of real. Each lands only with an E8 measurement that shows its gain, in the
-    order of the gains; a row that waits changes no result. Hand-written C beside a long body
+    atan2 and pow of real. By the owner's decision of 18 December 2026 their gain is not
+    in doubt and they are planned to land in 0.1, no gain measurement deciding whether; the
+    E8 measurement stays for each row's price from its worst work, the flash line of the
+    size report and the before and after numbers. A row that waits changes no result. Hand-written C beside a long body
     is accepted for these rows on five conditions (exhaustive comparison over all 2^32 f32
-    patterns in soak; a gate check that the vectors reach every branch of each row's C; the C
-    keeps the body's sequence of rounded operations; constants from the one generator; per
-    row, a value computed at build time equals the one computed at run time) and for no
+    patterns in soak; vectors that reach every branch of each row's C, checked in the gate,
+    and stand around every binary64 decision boundary and operand interaction; the C takes
+    the body's decisions and keeps its sequence of rounded operations, reviewed decision by
+    decision; constants from the one generator; per row, a value computed at build time
+    equals the one computed at run time), which are evidence and not proof, and for no
     further function (scalar_kernel_from_body). A port speeds a row up only by a bit-identical
     override; the Basis has no function whose result depends on the port, and a vendor's
     routine is a native import under the board's name (deterministic_fast_math holds the
-    deterministic alternatives).
+    deterministic alternatives); the owner confirmed this rule on 18 December 2026.
 
     Remains, the amendment's follow-through:
-    - review of the amended design 22 before the first scalar row;
+    - runtime: plainness derived from the decoded instruction, opcode and selected kernel
+      row together, by one function that admission and execution both use. smlm_plain takes
+      only an opcode, which is right while no kernel row exists and wrong from the first
+      scalar row: admission and execution would disagree, or both would treat a scalar row
+      as ending its run;
+    - compiler: what the image carries follows kernel replacement (a row-only use carries
+      none of the body's private helpers or tables, a shared use keeps them), with its
+      counting test;
+    - each row's worst-work argument, written and reviewed with the row: expensive paths
+      combined, loop maxima, slowest operands, patterns outside the Basis function's domain,
+      every pattern of a split row's intermediate parameters. Branch coverage prices
+      nothing; a row whose worst work cannot be bounded by argument stays Basis code;
+    - each row's vectors on the E8 firmware as linked, against the evaluator's bits;
     - spec/isa: a row of scalar parameters and results only, its plain step derived from its
       roles by the generator (with plan M9b.12; the kernel table itself is M9b.9's);
     - the one generator of the constants and tables that a body and its row's C share, and
@@ -42,13 +61,25 @@ item(id: :scalar_kernel_rows, title: "Scalar kernel rows: Math and the shortest 
     - whether a row's C enters as a kept-mode import of the msun and Ryu files pinned in
       design appendix B (ORIGIN.md, marked edits) or is written from the body; appendix B is
       updated by the commit that adds it;
-    - the gain that earns a row: design 22 recommends 5 times on the common path and no row
-      under 3 times, and leaves the figure open until the first measurement;
     - the flash of the rows, estimated at 10 to 25 KiB for the eight candidates against the
       64 KiB engine target of design 16, measured by the size report of the build that lands
       each (may bring forward linking only the rows used, design 22 "Alternatives considered").
 
-    Every cycle, size and time figure in the design text is an estimate from the consultation.
+    Estimates and leanings from the consultation, none measured, kept here and not in the
+    design: 100 to 150 dispatched steps for a sin and several hundred for the digits of a
+    real, where C runs a few hundred cycles; the C of the candidates at 150 to 700 cycles on
+    a core with a double-precision unit; a call as Basis code at ten to twenty times the
+    time and fuel of a row; the reduction of a very large argument at about ten times the
+    path of an ordinary one; at design 16's illustrative 2,000-cycle stop target MAXSTEP x R
+    is under 2,000 cycles, and under 1,000 with POLL at twice MAXSTEP; pow and the digits of
+    a real are the likeliest to need a split, a small measured R multiplies the splits, and
+    the consultation proposed that a function that does not fit after one split stays Basis
+    code; QEMU instruction counts come first and settle nothing alone (plan M9b.11); no
+    override of a scalar row is expected on the M55, whose vector unit has no double
+    precision and gains nothing on one value; the consultation leans to f32 Math as the
+    real function rounded once (math_bound_unverified_for_f32, idea f32_through_real), which
+    rows make cheap on a core with a double-precision unit and which halves the bodies and
+    the C. The flash figures in the design text are estimates too.
     Unverified facts it leans on: the E8 cores' floating-point configuration
     (e8_documents_unread); that the M55 has no transcendental instructions.
     Related: bulk_numeric_kernels, math_bound_unverified_for_f32, float_fused_multiply_add,
