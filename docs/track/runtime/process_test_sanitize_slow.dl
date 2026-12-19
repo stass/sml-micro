@@ -1,0 +1,13 @@
+item(id: :process_test_sanitize_slow, title: "test_process takes 26 s under the sanitizers and times out under load", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    In the sanitize runtime build test_process takes about 26 s alone (plain build: 0.85 s),
+    a 30-fold slowdown against the usual 2-5 for ASan and UBSan. In one make gate under a load
+    average of about 55 it hit the 120 s ctest timeout and failed the gate; the rerun of the
+    sanitize suite passed (26.0 s). A gate that fails by load alone reads as a process fault.
+    The scheduler's seed tests had the same shape and were fixed by running only what each
+    seed needs (sched_seed_sanitize_timeout). Settle by finding what dominates test_process
+    under the sanitizers (a loop to a bound, a large arena cleared per case) and shrinking it.
+    """).
+  idea(name: :find_the_dominant_case, claim: "One case or loop accounts for most of the 26 s; per-case timing under the sanitize build shows it, and shrinking it brings the test under 3 s.", verdict: :untested, evidence: "").
+}
