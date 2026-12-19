@@ -1,0 +1,25 @@
+item(id: :bench_runner_stopgap, title: "Host interpreter timings run on a private bench runner, not on smlm", severity: :medium) {
+  tag(name: :stopgap).
+  needs(on: :g8a_admission_activation).
+  body(text: """
+    smlm starts no process from an image, heap-free ones included, and does not report main's
+    result, so B1.6a's interpreter numbers come from runtime/test/bench_runner.c
+    (records:reviews/2026-12-19-bench-runner-consult.md@b0dc4f2, Astra and Opus-max
+    converging; design 16, "Host performance"). Its boundary: host test build only, never
+    installed or staged in $(BUILD)/bin; one runner per dispatch strategy, each linking an
+    archive with smlmicro's own definitions but the strategy (no test counters, no watchdog);
+    fixed argv IMAGE, no option and no mode; the image read by the tools' bounded reader and
+    the container reader, admitted in the app role with block charging, verified, and one
+    process started at function 0 on the fixed stack and object memory it shares with the
+    differential runner (runtime/test/runner_start.c); the engine's turn quantum per call,
+    collection on, fuel counted in 64 bits with no cap, the deadline the harness's
+    (gtimeout); no clock read; one line: the result, the fuel, the heap size, the collections
+    and objects_allocated uncounted (tracker process_allocation_count).
+    What it leaves out, so its numbers are labeled interim, interpreter only: the scheduler's
+    per-turn work, the trace recorder, the port and the loader's reservation.
+
+    Replace with smlm IMAGE once an image can start a process with an object memory and smlm
+    reports main's result (G8a's activation part): a parity run over the bench set with the
+    same checks, the time difference recorded as smlm's own cost; then the runner is deleted.
+    """).
+}

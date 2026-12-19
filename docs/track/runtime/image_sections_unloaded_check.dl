@@ -1,0 +1,13 @@
+item(id: :image_sections_unloaded_check, title: "Only the loader refuses an image with a section the runtime does not load", severity: :medium) {
+  tag(name: :simplify).
+  body(text: """
+    smlm_image_sections (runtime/src/admission.h) gives admission the five sections it reads
+    from an accepted image; the loader alone also refuses an image whose other sections
+    (message schemas, imports, quotas and process classes) are not empty, by its own list
+    (loads_section in runtime/src/loader.c). smlm-verify and the bench runner skip that check,
+    so the bench runner times an image the runtime would refuse with SMLM_ERR_UNSUPPORTED, and
+    the two lists must agree by hand. Fix by making the one funnel refuse: the mapping returns
+    a verdict that fails on a non-empty section outside the loaded set, and the loader,
+    smlm-verify and the bench runner all take it. Found by the bench runner's review.
+    """).
+}

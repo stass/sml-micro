@@ -24,9 +24,10 @@ Under AWFY's rules (`docs/core-language.md`, `docs/guidelines.md`):
   `bounced` is four `let`-bound booleans joined by `orelse`, no cell. A
   ball's four `ref`s are four objects where the original has one (tracker
   `bench_mutable_object_shape`).
-- `bounce.c`: written from the Java: a struct per ball from `malloc`, an
-  array of pointers to them, `for` loops (C's idiom for the iteration),
-  everything freed at the end of each run (the C++ port's no-leak rule).
+- `bounce.c`: written from the Java: a struct per ball, `for` loops (C's
+  idiom for the iteration). The balls are a local array of structs, as
+  AWFY's C++ port keeps them (`Ball balls[100]` in `bounce.h`): the set's
+  C memory rule is that port's ownership, so a run allocates nothing.
 - Both: `innerBenchmarkLoop` returns 1331 when every run verifies and -1
   when one does not.
 

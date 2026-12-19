@@ -192,7 +192,6 @@ image_verdict_t
 image_judge(smlm_isa_role_t role, const uint8_t *bytes, size_t size)
 {
 	image_verdict_t v = { .kind = IMAGE_REFUSED };
-	smlm_container_section_t code, constants, root_maps, shapes, table;
 	smlm_container_t image;
 	smlm_code_storage_t storage;
 	const smlm_code_t *admitted;
@@ -206,22 +205,10 @@ image_judge(smlm_isa_role_t role, const uint8_t *bytes, size_t size)
 	if (v.container != SMLM_CONTAINER_ACCEPTED)
 		return (v);
 
-	table = smlm_container_section(&image,
-	    SMLM_IMAGE_SECTION_KIND_FUNCTIONS);
-	code = smlm_container_section(&image, SMLM_IMAGE_SECTION_KIND_CODE);
-	shapes = smlm_container_section(&image, SMLM_IMAGE_SECTION_KIND_SHAPES);
-	constants = smlm_container_section(&image,
-	    SMLM_IMAGE_SECTION_KIND_CONSTANTS);
-	root_maps = smlm_container_section(&image,
-	    SMLM_IMAGE_SECTION_KIND_ROOT_MAPS);
-	sections = (smlm_sections_t){ .table = table.bytes,
-	    .code = code.bytes, .shapes = shapes.bytes,
-	    .constants = constants.bytes, .root_maps = root_maps.bytes,
-	    .table_bytes = table.size, .code_bytes = code.size,
-	    .shapes_bytes = shapes.size, .constants_bytes = constants.size,
-	    .root_maps_bytes = root_maps.size,
-	    .start_words = smlm_admission_start_words(constants.size) };
-	scratch_bytes = smlm_admission_scratch_bytes(code.size);
+	sections = smlm_image_sections(&image);
+	sections.start_words =
+	    smlm_admission_start_words(sections.constants_bytes);
+	scratch_bytes = smlm_admission_scratch_bytes(sections.code_bytes);
 	/* malloc(0) may return NULL; one byte more costs nothing. */
 	scratch = malloc(scratch_bytes + 1);
 	starts = calloc(sections.start_words + 1, sizeof(*starts));
@@ -236,7 +223,8 @@ image_judge(smlm_isa_role_t role, const uint8_t *bytes, size_t size)
 	    &storage, &admitted, &v.refusal)) {
 	case SMLM_ADMITTED:
 		free(scratch);
-		v = verified(admitted, code.size, constants.size);
+		v = verified(admitted, sections.code_bytes,
+		    sections.constants_bytes);
 		free(starts);
 		return (v);
 	case SMLM_REFUSED:

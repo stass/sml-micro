@@ -1,0 +1,19 @@
+item(id: :bench_runner_review_residuals, title: "Bench runner: residual review findings", severity: :low) {
+  needs(on: :bench_runner_stopgap).
+  body(text: """
+    From the bench runner's review, not fixed with it:
+    - A faulted or halted run exits 0 like a returned one; a harness must read the line and
+      take a time only from a run that returned with the check value (design 16: a run that
+      faults gives no time). A status of its own would let the exit status say it.
+    - Its tests cover a run that yields and returns, and a container refusal; not the
+      out-of-fuel resume past one turn (the raise to the fuel a pending step needs), the
+      admission, verifier and start refusal lines, or a run that collects.
+    - runtime/test/bench_runner_images.c edits the yield vector into RET r0,1 with the same
+      hand-packed unit as runtime/test/test_run.c: one helper beside the vectors should build
+      that app image for both.
+    - smlm_image_sections leaves the start map to each caller (smlm_admission_start_words and
+      an allocation), a step the caller must remember.
+    - Each C version in bench/ carries its own count_argument, since each is one standalone
+      file; bench/README.md should say so once.
+    """).
+}

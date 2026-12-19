@@ -1,0 +1,13 @@
+item(id: :process_allocation_count, title: "The runtime does not count the objects a process allocates", severity: :medium) {
+  serves(criterion: "release targets hold").
+  body(text: """
+    Design 16 asks each benchmark result to report the objects the program allocated, so the
+    cost of a representation the language forces (one ref cell per mutable field) is seen and
+    not blamed on dispatch. The object memory counts finished collections and live words
+    (smlm_objects_collections) but no allocations, so the bench runner prints
+    objects_allocated uncounted. Needed: a count of objects (and words) allocated per object
+    memory, kept where the allocation interface already writes its frontier, read like the
+    collection counts, with a counting test (a program that allocates a known number of
+    objects). Cost to measure: one increment on the allocation path of every build.
+    """).
+}

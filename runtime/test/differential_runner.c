@@ -26,9 +26,12 @@
  * admitted with its shapes, constants and root maps in the app role and
  * verified, as smlmc build verifies every image it keeps, and one process
  * starts at
- * ENTRY with STACK_WORDS words of stack, SCRATCH_BYTES of scratch, no test
- * object and a fresh object memory of HEAP_WORDS heap words, made for the
- * admitted code at every start.  It runs in every test mode of the
+ * ENTRY on the fixed stack, scratch and object memory of
+ * runner_start.h, with no test object, the object memory made fresh for
+ * the admitted code at every start.  The stack and the heap are far
+ * above what the generator's programs use, so only the checked run below
+ * collects; a run that passes the heap or the scratch faults HeapLimit or
+ * RegionLimit, a resource fault the harness counts as no verdict.  It runs in every test mode of the
  * interpreter (each dispatch strategy, block fuel charging off and
  * on) under every schedule of quanta below, each from a fresh start; a
  * YIELD is resumed by the next call.  Every run must end the same way,
@@ -80,6 +83,7 @@
 
 #include "admission.h"
 #include "interp.h"
+#include "runner_start.h"
 #include "section_file.h"
 #include "shadow.h"
 #include "smlm_image.h"
@@ -96,56 +100,8 @@ enum {
 	STATUS_DISAGREE = 1,
 	STATUS_REFUSED = 2,
 	STATUS_NO_VERDICT = 3,
-	STATUS_USAGE = 4,
+	STATUS_USAGE = RUNNER_STATUS_USAGE,
 };
-
-/*
- * The fixed process: a stack of 64 KiB, far above the frames of the
- * generator's programs, whose recursion is bounded by a fuel argument of
- * at most 3; and a scratch of 4 KiB, the object memory's, where region
- * allocations go (a run that passes it faults RegionLimit, a resource
- * fault the harness counts as no verdict).
- */
-#define	STACK_WORDS	16384u
-#define	SCRATCH_BYTES	4096u
-
-/*
- * The object memory of the process: a heap of 4 MiB, far above what the
- * generator's programs allocate, so only the checked run collects (a run
- * that fills it faults HeapLimit, a resource fault the harness counts as
- * no verdict), and the scratch of SCRATCH_BYTES.  The block starts with the null word,
- * then the heap, the scratch, the start map of each, one bit per word of
- * its space, and the collector's mark bitmap, block table and mark stack;
- * the assertion below keeps every size a whole number of words.
- */
-#define	HEAP_WORDS	(UINT32_C(1) << 20)
-#define	SCRATCH_WORDS	((uint32_t)(SCRATCH_BYTES / sizeof(uint32_t)))
-#define	HEAP_AT		UINT32_C(1)
-#define	SCRATCH_AT	(HEAP_AT + HEAP_WORDS)
-#define	HEAP_MAP_AT	(SCRATCH_AT + SCRATCH_WORDS)
-#define	SCRATCH_MAP_AT	(HEAP_MAP_AT + HEAP_WORDS / 32)
-#define	MARK_AT		(SCRATCH_MAP_AT + SCRATCH_WORDS / 32)
-#define	BLOCKS_AT	(MARK_AT + HEAP_WORDS / 32)
-#define	MARK_STACK_AT	(BLOCKS_AT + HEAP_WORDS / 32)
-#define	MARK_ENTRIES	UINT32_C(32)
-#define	BLOCK_WORDS	(MARK_STACK_AT + 2 * MARK_ENTRIES)
-
-static const smlm_block_layout_t block_layout = {
-	.heap_at = HEAP_AT,
-	.heap_words = HEAP_WORDS,
-	.heap_map_at = HEAP_MAP_AT,
-	.scratch_at = SCRATCH_AT,
-	.scratch_words = SCRATCH_WORDS,
-	.scratch_map_at = SCRATCH_MAP_AT,
-	.mark_at = MARK_AT,
-	.blocks_at = BLOCKS_AT,
-	.mark_stack_at = MARK_STACK_AT,
-	.mark_stack_entries = MARK_ENTRIES,
-};
-
-static_assert(HEAP_WORDS % 32 == 0 && SCRATCH_WORDS % 32 == 0 &&
-    SCRATCH_BYTES % sizeof(uint32_t) == 0,
-    "each space and start map is a whole number of words");
 
 /*
  * The most fuel one run may spend: far above the generator's common
@@ -223,18 +179,10 @@ typedef struct program {
 	size_t		 start_words;
 } program_t;
 
-/*
- * The admitted code and its process, in one mode: the stack and the block
- * of its object memory, lent once per mode; each start clears the stack
- * and makes a fresh, empty object memory in the block.
- */
+/* The admitted code and its process's memory, in one mode. */
 typedef struct lent {
-	smlm_code_storage_t	 code_storage;
-	const smlm_code_t	*code;
-	smlm_advance_t		*advances;
-	uint32_t		*stack;
-	uint32_t		*block;
-	smlm_mode_t		 mode;
+	runner_lent_t	 held;
+	smlm_mode_t	 mode;
 } lent_t;
 
 static bool		 admit(const program_t *program, smlm_mode_t mode,
@@ -246,19 +194,11 @@ static int		 checked(const program_t *program,
 			    uint32_t units);
 static uint32_t		 first_difference(const uint64_t *a,
 			    const uint64_t *b);
-static const char	*class_rule_name(smlm_isa_class_rule_t rule);
-static const char	*constant_rule_name(smlm_image_constant_rule_t rule);
-static const char	*fault_name(smlm_isa_fault_t fault);
-static const char	*form_rule_name(smlm_image_form_rule_t rule);
-static const char	*shape_rule_name(smlm_image_shape_rule_t rule);
 static uint32_t		 next_derived(derived_t *derived);
-static const char	*reason_name(smlm_isa_reason_t reason);
 static uint32_t		 input_hash(const program_t *program,
 			    uint32_t entry);
 static void		 print_end(const char *prefix, const end_t *end,
 			    const uint32_t *words);
-static void		 print_refusal(const smlm_refusal_t *refusal);
-static const char	*root_map_rule_name(smlm_image_root_map_rule_t rule);
 static int		 run(const lent_t *lent, smlm_function_id_t entry,
 			    size_t schedule, uint32_t hash, end_t *end,
 			    uint64_t *counts);
@@ -268,86 +208,7 @@ static bool		 same_end(const end_t *a, const uint32_t *words_a,
 			    const end_t *b, const uint32_t *words_b);
 static int		 runner(const program_t *program, uint32_t entry,
 			    const char *counts_path);
-static bool		 start(const lent_t *lent, smlm_function_id_t entry,
-    smlm_objects_storage_t *objects_storage, smlm_process_storage_t *storage,
-    smlm_objects_t **objects, smlm_process_t **process);
 static void		 usage(void);
-static bool		 verified(const smlm_code_t *code);
-static const char	*verifier_rule_name(smlm_isa_verifier_rule_t rule);
-
-#define	NAME_CASE(enumerator, name)	case enumerator: return (#name);
-
-static const char *
-fault_name(smlm_isa_fault_t fault)
-{
-	switch (fault) {
-	SMLM_ISA_FAULT_LIST(NAME_CASE)
-	}
-	return ("unknown_fault");
-}
-
-static const char *
-constant_rule_name(smlm_image_constant_rule_t rule)
-{
-	switch (rule) {
-	SMLM_IMAGE_CONSTANT_RULE_LIST(NAME_CASE)
-	}
-	return ("unknown_constant_rule");
-}
-
-static const char *
-root_map_rule_name(smlm_image_root_map_rule_t rule)
-{
-	switch (rule) {
-	SMLM_IMAGE_ROOT_MAP_RULE_LIST(NAME_CASE)
-	}
-	return ("unknown_root_map_rule");
-}
-
-static const char *
-verifier_rule_name(smlm_isa_verifier_rule_t rule)
-{
-	switch (rule) {
-	SMLM_ISA_VERIFIER_RULE_LIST(NAME_CASE)
-	}
-	return ("unknown_verifier_rule");
-}
-
-static const char *
-form_rule_name(smlm_image_form_rule_t rule)
-{
-	switch (rule) {
-	SMLM_IMAGE_FORM_RULE_LIST(NAME_CASE)
-	}
-	return ("unknown_form_rule");
-}
-
-static const char *
-shape_rule_name(smlm_image_shape_rule_t rule)
-{
-	switch (rule) {
-	SMLM_IMAGE_SHAPE_RULE_LIST(NAME_CASE)
-	}
-	return ("unknown_shape_rule");
-}
-
-static const char *
-reason_name(smlm_isa_reason_t reason)
-{
-	switch (reason) {
-	SMLM_ISA_REASON_LIST(NAME_CASE)
-	}
-	return ("unknown_reason");
-}
-
-static const char *
-class_rule_name(smlm_isa_class_rule_t rule)
-{
-	switch (rule) {
-	SMLM_ISA_CLASS_RULE_LIST(NAME_CASE)
-	}
-	return ("unknown_class_rule");
-}
 
 static void
 usage(void)
@@ -395,10 +256,8 @@ next_derived(derived_t *derived)
 }
 
 /*
- * Admits the sections in the app role, with advances when the mode has
- * block charging, and lends a stack and the block of an object memory;
- * returns false, with the refusal printed, when admission refuses the
- * code.  Exits on no memory.
+ * Admits the sections and lends their process's memory in mode
+ * (runner_admit).
  */
 static bool
 admit(const program_t *program, smlm_mode_t mode, lent_t *lent)
@@ -417,136 +276,10 @@ admit(const program_t *program, smlm_mode_t mode, lent_t *lent)
 		.starts = program->starts,
 		.start_words = program->start_words,
 	};
-	smlm_refusal_t refusal;
-	smlm_admission_outcome_t outcome;
-	size_t scratch_bytes, count;
-	void *scratch;
 
 	lent->mode = mode;
-	scratch_bytes = smlm_admission_scratch_bytes(program->code.size);
-	count = smlm_admission_advance_count(program->code.size);
-	/* malloc(0) may return NULL; one more costs nothing. */
-	scratch = malloc(scratch_bytes + 1);
-	lent->advances = mode.block_charging ?
-	    calloc(count + 1, sizeof(*lent->advances)) : NULL;
-	lent->stack = calloc(STACK_WORDS, sizeof(*lent->stack));
-	lent->block = calloc(BLOCK_WORDS, sizeof(*lent->block));
-	if (scratch == NULL || lent->stack == NULL || lent->block == NULL ||
-	    (mode.block_charging && lent->advances == NULL)) {
-		fputs(TOOL ": out of memory\n", stderr);
-		exit(STATUS_USAGE);
-	}
-	outcome = smlm_admit(SMLM_ISA_ROLE_APP, &sections, scratch,
-	    scratch_bytes, lent->advances, lent->advances == NULL ? 0 : count,
-	    &lent->code_storage, &lent->code, &refusal);
-	free(scratch);
-	if (outcome == SMLM_ADMITTED)
-		return (verified(lent->code));
-	if (outcome != SMLM_REFUSED) {
-		/* The memory lent is what admission asked for: a runner bug. */
-		fprintf(stderr, TOOL ": admission gave no verdict (outcome "
-		    "%d)\n", (int)outcome);
-		exit(STATUS_USAGE);
-	}
-	print_refusal(&refusal);
-	return (false);
-}
-
-/*
- * Prints admission's refusal as one line, the rule by its name and what it
- * names: each kind reads only its own member of the refusal.
- */
-static void
-print_refusal(const smlm_refusal_t *refusal)
-{
-	switch (refusal->kind) {
-	case SMLM_REFUSAL_FORM:
-		if (refusal->form.names_function)
-			printf("refused at admission: %s, function %lu\n",
-			    form_rule_name(refusal->form.rule),
-			    (unsigned long)refusal->form.function.raw);
-		else
-			printf("refused at admission: %s\n",
-			    form_rule_name(refusal->form.rule));
-		return;
-	case SMLM_REFUSAL_INSTRUCTION:
-		printf("refused at admission: %s, function %lu, pc %lu\n",
-		    reason_name(refusal->instruction.rule),
-		    (unsigned long)refusal->instruction.function.raw,
-		    (unsigned long)refusal->instruction.pc.raw);
-		return;
-	case SMLM_REFUSAL_SHAPE:
-		if (refusal->shape.names_shape)
-			printf("refused at admission: %s, shape %lu\n",
-			    shape_rule_name(refusal->shape.rule),
-			    (unsigned long)refusal->shape.shape.raw);
-		else
-			printf("refused at admission: %s\n",
-			    shape_rule_name(refusal->shape.rule));
-		return;
-	case SMLM_REFUSAL_CONSTANT:
-		if (refusal->constant.names_constant)
-			printf("refused at admission: %s, constant at byte "
-			    "%lu\n", constant_rule_name(refusal->constant.rule),
-			    (unsigned long)refusal->constant.offset);
-		else
-			printf("refused at admission: %s\n",
-			    constant_rule_name(refusal->constant.rule));
-		return;
-	case SMLM_REFUSAL_ROOT_MAP:
-		if (refusal->root_map.names_entry)
-			printf("refused at admission: %s, map entry %lu\n",
-			    root_map_rule_name(refusal->root_map.rule),
-			    (unsigned long)refusal->root_map.entry);
-		else
-			printf("refused at admission: %s\n",
-			    root_map_rule_name(refusal->root_map.rule));
-		return;
-	}
-	/* A kind admission does not give: say so, never a rule it did not. */
-	printf("refused at admission: unknown refusal kind %d\n",
-	    (int)refusal->kind);
-}
-
-/*
- * Starts a process of lent at entry in a fresh object memory made in
- * *objects_storage, since an object memory binds to one start, with its
- * state in *storage.  False, with the refusal printed, when the start
- * refuses.
- */
-static bool
-start(const lent_t *lent, smlm_function_id_t entry,
-    smlm_objects_storage_t *objects_storage, smlm_process_storage_t *storage,
-    smlm_objects_t **objects, smlm_process_t **process)
-{
-	smlm_start_t request = {
-		.code = lent->code,
-		.object = NULL,
-		.stack = lent->stack,
-		.entry = entry,
-		.stack_words = smlm_words(STACK_WORDS),
-		.scratch_bytes = SCRATCH_BYTES,
-	};
-	smlm_start_outcome_t started;
-
-	if (!smlm_objects_init(objects_storage, lent->block, BLOCK_WORDS,
-	    &block_layout, lent->code, &request.objects)) {
-		fputs(TOOL ": the object memory's layout was refused\n",
-		    stderr);
-		exit(STATUS_USAGE);
-	}
-	*objects = request.objects;
-	started = smlm_process_start(&request, storage, process);
-	if (!started.started && started.objects_of_other_code) {
-		/* Both name lent->code: a runner bug. */
-		fputs(TOOL ": the start took the object memory for other "
-		    "code\n", stderr);
-		exit(STATUS_USAGE);
-	}
-	if (!started.started)
-		printf("refused at start: %s\n",
-		    class_rule_name(started.refused));
-	return (started.started);
+	return (runner_admit(TOOL, &sections, mode.block_charging,
+	    &lent->held));
 }
 
 /*
@@ -573,11 +306,11 @@ run(const lent_t *lent, smlm_function_id_t entry, size_t schedule,
 	uint64_t spent;
 	uint32_t quantum, needed;
 
-	if (!start(lent, entry, &objects_storage, &storage, &objects,
-	    &process))
+	if (!runner_start(TOOL, &lent->held, entry, &objects_storage,
+	    &storage, &objects, &process))
 		return (STATUS_REFUSED);
 	pc_counts = (smlm_pc_counts_t){ .counts = counts,
-	    .units = smlm_code_length(lent->code).raw };
+	    .units = smlm_code_length(lent->held.code).raw };
 	memset(counts, 0, (size_t)pc_counts.units * sizeof(*counts));
 	spent = 0;
 	needed = 0;
@@ -656,13 +389,13 @@ checked(const program_t *program, smlm_function_id_t entry,
 
 	if (!admit(program, (smlm_mode_t){ .strategy = SMLM_DISPATCH_SWITCH,
 	    .block_charging = false }, &lent) ||
-	    !start(&lent, entry, &objects_storage, &storage, &objects,
-	    &process)) {
+	    !runner_start(TOOL, &lent.held, entry, &objects_storage,
+	    &storage, &objects, &process)) {
 		/* Admitted and started in every mode already: a runner bug. */
 		fputs(TOOL ": the checked run was refused\n", stderr);
 		exit(STATUS_USAGE);
 	}
-	words = calloc(STACK_WORDS, sizeof(*words));
+	words = calloc(RUNNER_STACK_WORDS, sizeof(*words));
 	if (words == NULL) {
 		fputs(TOOL ": out of memory\n", stderr);
 		exit(STATUS_USAGE);
@@ -670,8 +403,9 @@ checked(const program_t *program, smlm_function_id_t entry,
 	smlm_objects_collect_always(objects);
 	memset(counts, 0, (size_t)units * sizeof(*counts));
 	got = smlm_shadow_check(&(smlm_shadow_run_t){
-	    .process = process, .objects = objects, .code = lent.code,
-	    .stack = lent.stack, .words = words, .stack_words = STACK_WORDS,
+	    .process = process, .objects = objects, .code = lent.held.code,
+	    .stack = lent.held.stack, .words = words,
+	    .stack_words = RUNNER_STACK_WORDS,
 	    .fuel_cap = CHECKED_FUEL_CAP, .pc_counts = &pc_counts }, &spent,
 	    &report);
 	status = STATUS_ENDED;
@@ -682,9 +416,10 @@ checked(const program_t *program, smlm_function_id_t entry,
 	 */
 	end = (end_t){ ENDING_CAPPED, 0, first->fuel };
 	if (got.result == SMLM_ISA_RESULT_RETURNED)
-		for (uint32_t i = 0; i < got.words && i < STACK_WORDS; i++)
+		for (uint32_t i = 0; i < got.words && i < RUNNER_STACK_WORDS;
+		    i++)
 			if (words[i].kind == SMLM_SHADOW_REFERENCE)
-				lent.stack[i] = first_words[i];
+				lent.held.stack[i] = first_words[i];
 	if (got.result == SMLM_ISA_RESULT_RETURNED)
 		end = (end_t){ ENDING_RETURNED, got.words, first->fuel };
 	else if (got.result == SMLM_ISA_RESULT_FAULTED)
@@ -700,9 +435,9 @@ checked(const program_t *program, smlm_function_id_t entry,
 	} else if (end.ending == ENDING_CAPPED) {
 		puts("no verdict: fuel cap of the checked run");
 		status = STATUS_NO_VERDICT;
-	} else if (!same_end(first, first_words, &end, lent.stack)) {
+	} else if (!same_end(first, first_words, &end, lent.held.stack)) {
 		fputs("disagree: collecting at every reservation: ", stdout);
-		print_end("", &end, lent.stack);
+		print_end("", &end, lent.held.stack);
 		print_end("; first: ", first, first_words);
 		putchar('\n');
 		status = STATUS_DISAGREE;
@@ -716,9 +451,7 @@ checked(const program_t *program, smlm_function_id_t entry,
 		status = STATUS_DISAGREE;
 	}
 	free(words);
-	free(lent.advances);
-	free(lent.stack);
-	free(lent.block);
+	runner_release(&lent.held);
 	return (status);
 }
 
@@ -760,7 +493,7 @@ print_end(const char *prefix, const end_t *end, const uint32_t *words)
 		break;
 	case ENDING_FAULTED:
 		printf("faulted %s",
-		    fault_name((smlm_isa_fault_t)end->payload));
+		    runner_fault_name((smlm_isa_fault_t)end->payload));
 		break;
 	case ENDING_HALTED:
 		printf("halted %08lx", (unsigned long)end->payload);
@@ -791,7 +524,7 @@ runner(const program_t *program, uint32_t entry, const char *counts_path)
 	int status;
 
 	hash = input_hash(program, entry);
-	first_words = calloc(STACK_WORDS, sizeof(*first_words));
+	first_words = calloc(RUNNER_STACK_WORDS, sizeof(*first_words));
 	if (first_words == NULL) {
 		fputs(TOOL ": out of memory\n", stderr);
 		return (STATUS_USAGE);
@@ -802,7 +535,7 @@ runner(const program_t *program, uint32_t entry, const char *counts_path)
 		if (!admit(program, smlm_mode_number(m), &lent))
 			status = STATUS_REFUSED;
 		else if (m == 0) {
-			units = smlm_code_length(lent.code).raw;
+			units = smlm_code_length(lent.held.code).raw;
 			/* calloc(0, ...) may return NULL; one more costs nothing. */
 			first_counts = calloc((size_t)units + 1,
 			    sizeof(*first_counts));
@@ -826,7 +559,7 @@ runner(const program_t *program, uint32_t entry, const char *counts_path)
 				first = end;
 				capped = end.ending == ENDING_CAPPED;
 				if (end.ending == ENDING_RETURNED)
-					memcpy(first_words, lent.stack,
+					memcpy(first_words, lent.held.stack,
 					    (size_t)end.payload *
 					    sizeof(*first_words));
 			} else if (capped) {
@@ -839,13 +572,13 @@ runner(const program_t *program, uint32_t entry, const char *counts_path)
 				 */
 				capped = true;
 			} else if (!same_end(&first, first_words, &end,
-			    lent.stack)) {
+			    lent.held.stack)) {
 				printf("disagree: %s, block charging %s, "
 				    "schedule %zu: ",
 				    smlm_strategy_name(lent.mode.strategy),
 				    lent.mode.block_charging ? "on" : "off",
 				    s);
-				print_end("", &end, lent.stack);
+				print_end("", &end, lent.held.stack);
 				print_end("; first: ", &first, first_words);
 				putchar('\n');
 				status = STATUS_DISAGREE;
@@ -863,9 +596,7 @@ runner(const program_t *program, uint32_t entry, const char *counts_path)
 				status = STATUS_DISAGREE;
 			}
 		}
-		free(lent.advances);
-		free(lent.stack);
-		free(lent.block);
+		runner_release(&lent.held);
 	}
 	if (status == STATUS_ENDED && !capped)
 		status = checked(program, smlm_function_id(entry), &first,
@@ -960,49 +691,6 @@ main(int argc, char *argv[])
 		return (STATUS_USAGE);
 	}
 	return (status);
-}
-
-/*
- * Whether the verifier passes the admitted code: its checks of the whole
- * image, the balance of reserved words among them, which smlmc build runs
- * on every image it keeps.  A refusal is printed; code smlmc wrote that
- * the verifier refuses is a compiler bug.
- */
-static bool
-verified(const smlm_code_t *code)
-{
-	smlm_breach_t breach;
-	smlm_verifier_outcome_t outcome;
-	size_t scratch_bytes;
-	void *scratch;
-
-	scratch_bytes = smlm_verifier_scratch_bytes(code);
-	/* malloc(0) may return NULL; one more costs nothing. */
-	scratch = malloc(scratch_bytes + 1);
-	if (scratch == NULL) {
-		fputs(TOOL ": out of memory\n", stderr);
-		exit(STATUS_USAGE);
-	}
-	outcome = smlm_verify_code(code, scratch, scratch_bytes, &breach);
-	free(scratch);
-	if (outcome == SMLM_VERIFIED)
-		return (true);
-	if (outcome != SMLM_BREACHED) {
-		/* The scratch lent is what the verifier asked for: a runner bug. */
-		fprintf(stderr, TOOL ": the verifier gave no verdict (outcome "
-		    "%d)\n", (int)outcome);
-		exit(STATUS_USAGE);
-	}
-	if (breach.kind == SMLM_BREACH_CONSTANT)
-		printf("refused at verification: %s, constant at byte %lu\n",
-		    constant_rule_name(breach.constant.rule),
-		    (unsigned long)breach.constant.offset);
-	else
-		printf("refused at verification: %s, function %lu, pc %lu\n",
-		    verifier_rule_name(breach.instruction.rule),
-		    (unsigned long)breach.instruction.function.raw,
-		    (unsigned long)breach.instruction.pc.raw);
-	return (false);
 }
 
 /*

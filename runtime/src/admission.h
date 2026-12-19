@@ -36,6 +36,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "container.h"
 #include "load.h"
 #include "smlm_image.h"
 #include "smlm_isa.h"
@@ -108,6 +109,33 @@ struct smlm_sections {
 	uint32_t	*starts;
 	size_t		 start_words;
 };
+
+/*
+ * The sections admission reads, taken from an accepted image: every
+ * reader of an image hands admission the same five.  The start map is
+ * the caller's to lend: starts is NULL and start_words zero.
+ */
+static inline smlm_sections_t
+smlm_image_sections(const smlm_container_t *image)
+{
+	const smlm_container_section_t table = smlm_container_section(image,
+	    SMLM_IMAGE_SECTION_KIND_FUNCTIONS);
+	const smlm_container_section_t code = smlm_container_section(image,
+	    SMLM_IMAGE_SECTION_KIND_CODE);
+	const smlm_container_section_t shapes = smlm_container_section(image,
+	    SMLM_IMAGE_SECTION_KIND_SHAPES);
+	const smlm_container_section_t constants =
+	    smlm_container_section(image, SMLM_IMAGE_SECTION_KIND_CONSTANTS);
+	const smlm_container_section_t root_maps =
+	    smlm_container_section(image, SMLM_IMAGE_SECTION_KIND_ROOT_MAPS);
+
+	return ((smlm_sections_t){ .table = table.bytes, .code = code.bytes,
+	    .shapes = shapes.bytes, .constants = constants.bytes,
+	    .root_maps = root_maps.bytes, .table_bytes = table.size,
+	    .code_bytes = code.size, .shapes_bytes = shapes.size,
+	    .constants_bytes = constants.size,
+	    .root_maps_bytes = root_maps.size });
+}
 
 /*
  * The constant section of admitted code: its bytes, a whole number of

@@ -26,9 +26,12 @@
  * Usage: bounce [INNER_ITERATIONS]. Runs the benchmark INNER_ITERATIONS
  * times (default 1), prints 1331, the number of bounces, when every run
  * verifies, or -1 when one does not, and exits 0 only in the first case.
- * Each run allocates its balls, as the original does, and frees them.
+ * Each run keeps its balls in an array of its own, as AWFY's C++ port
+ * does: no allocation.
  */
 
+#include <errno.h>
+#include <limits.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -48,18 +51,13 @@ typedef struct ball {
 	int	y_vel;
 } ball_t;
 
-static ball_t *
-new_ball(int *random)
+static void
+init_ball(ball_t *b, int *random)
 {
-	ball_t *b = malloc(sizeof(*b));
-
-	if (b == NULL)
-		abort();
 	b->x = next(random) % 500;
 	b->y = next(random) % 500;
 	b->x_vel = (next(random) % 300) - 150;
 	b->y_vel = (next(random) % 300) - 150;
-	return b;
 }
 
 static bool
@@ -100,21 +98,16 @@ benchmark(void)
 	enum { BALL_COUNT = 100 };
 	int random = 74755;
 	int bounces = 0;
-	ball_t **balls = malloc(BALL_COUNT * sizeof(*balls));
+	ball_t balls[BALL_COUNT];
 
-	if (balls == NULL)
-		abort();
 	for (int i = 0; i < BALL_COUNT; i++)
-		balls[i] = new_ball(&random);
+		init_ball(&balls[i], &random);
 	for (int i = 0; i < 50; i++) {
 		for (int j = 0; j < BALL_COUNT; j++) {
-			if (bounce(balls[j]))
+			if (bounce(&balls[j]))
 				bounces += 1;
 		}
 	}
-	for (int i = 0; i < BALL_COUNT; i++)
-		free(balls[i]);
-	free(balls);
 	return bounces;
 }
 
@@ -128,10 +121,39 @@ inner_benchmark_loop(int n)
 	return 1331;
 }
 
+/*
+ * The iteration count: the one argument, a decimal from 1 to INT_MAX, or
+ * 1 without one; 0 for anything else, which main refuses.
+ */
+static int
+count_argument(int argc, char *argv[])
+{
+	char *end;
+	long n;
+
+	if (argc == 1)
+		return 1;
+	if (argc != 2)
+		return 0;
+	errno = 0;
+	n = strtol(argv[1], &end, 10);
+	if (end == argv[1] || *end != '\0' || errno != 0 || n < 1 ||
+	    n > INT_MAX)
+		return 0;
+	return (int)n;
+}
+
 int
 main(int argc, char *argv[])
 {
-	int result = inner_benchmark_loop(argc > 1 ? atoi(argv[1]) : 1);
+	int n = count_argument(argc, argv);
+	int result;
+
+	if (n == 0) {
+		fputs("usage: bounce [ITERATIONS], a count from 1\n", stderr);
+		return 2;
+	}
+	result = inner_benchmark_loop(n);
 
 	printf("%d\n", result);
 	return result == 1331 ? 0 : 1;

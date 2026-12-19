@@ -10,4 +10,5 @@ item(id: :bench_mutable_object_shape, title: "Benchmark ports: an object of muta
     keep the rule and report the extra objects beside the result. A change to a stated porting
     rule: technical, consult before deciding (CLAUDE.md "Consult before asking").
     """).
+  closed(as: :done, note: "Decided by the bench-runner consult (records:reviews/2026-12-19-bench-runner-consult.md@b0dc4f2, Astra and Opus-max converging): one ref per mutable field, as MLton's and SML/NJ's own ports write it; the C version keeps the source's objects; each result reports objects allocated (design 16; the count is tracker process_allocation_count). The cost is the compiler's to remove: tracker ref_flattening.").
 }

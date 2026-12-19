@@ -1989,8 +1989,8 @@ each test's comment names its seed).
   1 `refused: RULE[, function F][, pc P]` (spec names), 2 diagnostic on
   stderr, no verdict. Files read by
   `tools/smlm-verify/section_file.{h,c}` (lib `smlm_section_file`), the
-  host tools' one file reader, shared w/ the differential runner (which
-  still reads section files). Paths reach stderr only via
+  host tools' one file reader, shared w/ the differential runner (section
+  files) and the bench runner (images). Paths reach stderr only via
   `put_untrusted()` (escapes all but printable ASCII). Parses no image
   bytes itself, so no fuzz target of its own: `fuzz_container` +
   `fuzz_admission` cover what it reads. Test
@@ -2256,6 +2256,29 @@ Run from repo root.
   needed, specs aligned once, one external review, owner accepts, tracker
   item closed w/ note. `docs/gates/` notes are legacy: each is folded into
   its subsystem file, then deleted.
+* **Run a benchmark on the bench runner** (stopgap `bench_runner_stopgap`,
+  until `smlm` starts a process w/ an object memory; design 16 "Host
+  performance"). `runtime/test/bench_runner.c`, one binary per strategy
+  `$BUILD/runtime/plain/test/bench_runner_{switch,goto,tail}` (archives
+  `smlmicro_bench_<s>` = smlmicro's definitions, that strategy; never staged
+  in `$BUILD/bin`). Start code (admission + verifier + fixed stack, scratch,
+  4 MiB heap + refusal lines) shared w/ the differential runner:
+  `runtime/test/runner_start.{h,c}`; image -> admission's sections:
+  `smlm_image_sections()` (`src/admission.h`), also loader + smlm-verify.
+  Steps: `make check-end-to-end BUILD=...` (or its first lines) stages
+  `$BUILD/bin/smlmc` beside `smlm-verify`; trap: `smlmc build` refuses
+  ("cannot run smlm-verify from smlmc's directory") when run from dune's
+  build dir. Then `smlmc build bench/tak/tak.sml tak.img`;
+  `gtimeout -k 10 900 $BUILD/runtime/plain/test/bench_runner_goto tak.img`
+  -> one line `returned 00000016 fuel F heap_bytes 4194304 collections C
+  objects_allocated uncounted` (exit 0, also for `faulted NAME`/`halted W`
+  in place of `returned`: trap, a time counts only from `returned` w/ the
+  check value; 2 refused: `refused at container: rule N` or runner_start's
+  lines; 4 usage). Entry = function 0 (main). Block charging, collection on,
+  `TURN_SIZE` per call, 64-bit fuel, no cap, no clock: the harness times the
+  process + compares the value w/ the C version's (`bench/<b>/<b>.c`, count
+  as its one argument, exit 2 on a bad count). Numbers = interim,
+  interpreter only.
 * **Update imported Strata/strata-track.** Both together: `git archive`
   of the paths `ORIGIN.md` lists, replace dir, rerun all specs +
   `tools/track`, rewrite both `ORIGIN.md` (revision, archive SHA-256,

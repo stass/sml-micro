@@ -1,0 +1,12 @@
+item(id: :ref_flattening, title: "Store a record's ref field inline in the record", severity: :medium) {
+  serves(criterion: "release targets hold").
+  body(text: """
+    An object with mutable fields is ported as a record of ref cells (tracker
+    bench_mutable_object_shape, design 16), so a Bounce ball holds four ref
+    objects where the source has one object. MLton removes that cost in its compiler
+    (mlton/ssa/ref-flatten.fun), not in the programs: a ref that is created with its record and
+    never escapes it on its own is stored as a mutable field of the record. Locality rule 6
+    already treats a mutable field like a ref's contents (design 05).
+    """).
+  idea(name: :flatten_record_refs, claim: "The compiler can store a ref created with its record and never escaping it alone as a mutable field of the record, so a Bounce ball allocates no ref objects instead of four; settled by a counting test on Bounce's allocations", verdict: :untested, evidence: "").
+}

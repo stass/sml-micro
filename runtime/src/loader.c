@@ -198,7 +198,6 @@ load_image(smlm_engine_t *e, const smlm_image_t *image,
     const smlm_policy_t *policy, const smlm_body_t *body)
 {
 	smlm_container_t container;
-	smlm_container_section_t code, constants, root_maps, shapes, table;
 	smlm_demand_t demand;
 	smlm_image_t bytes;
 	smlm_body_t copy;
@@ -224,23 +223,10 @@ load_image(smlm_engine_t *e, const smlm_image_t *image,
 		    (smlm_image_section_kind_t)kind).size != 0)
 			return (SMLM_ERR_UNSUPPORTED);
 
-	code = smlm_container_section(&container, SMLM_IMAGE_SECTION_KIND_CODE);
-	table = smlm_container_section(&container,
-	    SMLM_IMAGE_SECTION_KIND_FUNCTIONS);
-	shapes = smlm_container_section(&container,
-	    SMLM_IMAGE_SECTION_KIND_SHAPES);
-	constants = smlm_container_section(&container,
-	    SMLM_IMAGE_SECTION_KIND_CONSTANTS);
-	root_maps = smlm_container_section(&container,
-	    SMLM_IMAGE_SECTION_KIND_ROOT_MAPS);
-	load.sections = (smlm_sections_t){ .table = table.bytes,
-	    .code = code.bytes, .shapes = shapes.bytes,
-	    .constants = constants.bytes, .root_maps = root_maps.bytes,
-	    .table_bytes = table.size, .code_bytes = code.size,
-	    .shapes_bytes = shapes.size, .constants_bytes = constants.size,
-	    .root_maps_bytes = root_maps.size };
+	load.sections = smlm_image_sections(&container);
 	load.advances = smlm_engine_charges_blocks(e);
-	demand = smlm_load_demand(code.size, constants.size, load.advances);
+	demand = smlm_load_demand(load.sections.code_bytes,
+	    load.sections.constants_bytes, load.advances);
 	load.body = NULL;
 	if (body != NULL) {
 		/* Read once: the size reserved is the size started. */

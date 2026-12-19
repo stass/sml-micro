@@ -8,9 +8,13 @@ item(id: :differential_runner_stopgap, title: "The differential harness runs pro
     isolation and grows only by one process's own inputs, never by anything that crosses a
     process boundary (records:reviews/2026-12-18-opus-max-differential-runner-objects.md, "The
     boundary", and 2026-12-18-gpt-6.3-astra-differential-runner-objects.md, both converging):
-    a fixed argv FUNCTIONS CODE SHAPES ENTRY (SHAPES always given, empty when the program has
-    no shape; no optional argument, no mode); files read through smlm-verify's bounded
-    reader; the shape section passed to admission with the code; a fresh object memory of
+    a fixed argv FUNCTIONS CODE SHAPES CONSTANTS ROOT_MAPS ENTRY [COUNTS] (each section file
+    always given, empty when the program has none; no mode); COUNTS, the one optional
+    argument, names a file for the instructions the first run started at each PC, the output
+    the harness's closure counting test (closure_counts_hold) reads, and changes no run;
+    files read through smlm-verify's bounded reader; the sections passed to admission with
+    the code; the start code shared with the bench runner (runtime/test/runner_start.c,
+    tracker bench_runner_stopgap); a fresh object memory of
     fixed size made at every start, nothing sized from the program; a fixed stack and scratch
     and no test object; a fixed quantum sweep, single steps and a schedule derived from its
     input, YIELD resumed, a cap on total fuel; checks the VM against itself; prints one line,

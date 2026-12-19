@@ -30,6 +30,8 @@
  * node's point to its four children. Each run frees its tree at its end.
  */
 
+#include <errno.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -104,10 +106,39 @@ inner_benchmark_loop(int n)
 	return 22420;
 }
 
+/*
+ * The iteration count: the one argument, a decimal from 1 to INT_MAX, or
+ * 1 without one; 0 for anything else, which main refuses.
+ */
+static int
+count_argument(int argc, char *argv[])
+{
+	char *end;
+	long n;
+
+	if (argc == 1)
+		return 1;
+	if (argc != 2)
+		return 0;
+	errno = 0;
+	n = strtol(argv[1], &end, 10);
+	if (end == argv[1] || *end != '\0' || errno != 0 || n < 1 ||
+	    n > INT_MAX)
+		return 0;
+	return (int)n;
+}
+
 int
 main(int argc, char *argv[])
 {
-	int result = inner_benchmark_loop(argc > 1 ? atoi(argv[1]) : 1);
+	int n = count_argument(argc, argv);
+	int result;
+
+	if (n == 0) {
+		fputs("usage: storage [ITERATIONS], a count from 1\n", stderr);
+		return 2;
+	}
+	result = inner_benchmark_loop(n);
 
 	printf("%d\n", result);
 	return result == 22420 ? 0 : 1;

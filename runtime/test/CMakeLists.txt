@@ -591,7 +591,7 @@ endif()
 # makes one mode spend one more fuel, so the harness sees the runner catch
 # modes that disagree.
 foreach(runner IN ITEMS differential_runner differential_runner_seeded)
-	add_executable(${runner} differential_runner.c shadow.c)
+	add_executable(${runner} differential_runner.c runner_start.c shadow.c)
 	target_include_directories(${runner} PRIVATE ${PROJECT_SOURCE_DIR}/src)
 	target_link_libraries(${runner} PRIVATE smlm_section_file smlm_support
 	    smlm_unit smlmicro_counting smlm_tables)
@@ -607,13 +607,60 @@ target_compile_definitions(differential_runner_seeded PRIVATE
 smlm_runtime_archive(smlmicro_seed_nan_test ${SMLM_DISPATCH_DEFINITION}
     SMLM_EVERY_DISPATCH SMLM_STEPS_SEED_NAN_TEST)
 add_executable(differential_runner_seeded_nan differential_runner.c
-    shadow.c support.c modes.c)
+    runner_start.c shadow.c support.c modes.c)
 target_include_directories(differential_runner_seeded_nan PRIVATE
     ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(differential_runner_seeded_nan PRIVATE
     smlm_section_file smlm_unit smlmicro_seed_nan_test smlm_tables)
 target_compile_definitions(differential_runner_seeded_nan PRIVATE
     SMLM_EVERY_DISPATCH)
+
+# The bench runner (bench_runner.c), which times nothing itself: a harness
+# times it running a benchmark's image.  A program of the host test build,
+# never installed or staged beside the tools, built once for each dispatch
+# strategy against an archive with the definitions of smlmicro, the archive
+# that ships, but that strategy.  Its tests run, under each strategy, an
+# image that returns 42 and a malformed image the container reader refuses,
+# both written by bench_runner_images.c.
+add_executable(bench_runner_images bench_runner_images.c)
+target_include_directories(bench_runner_images PRIVATE
+    ${PROJECT_SOURCE_DIR}/src)
+target_link_libraries(bench_runner_images PRIVATE smlm_unit smlm_vectors
+    smlm_container_samples smlmicro smlm_tables)
+set(bench_images ${CMAKE_CURRENT_BINARY_DIR}/bench_images)
+add_test(NAME bench_runner_images COMMAND ${CMAKE_COMMAND} -E make_directory
+    ${bench_images})
+add_test(NAME bench_runner_images_written COMMAND bench_runner_images
+    ${bench_images})
+set_tests_properties(bench_runner_images PROPERTIES
+    FIXTURES_SETUP bench_images_dir)
+set_tests_properties(bench_runner_images_written PROPERTIES
+    FIXTURES_REQUIRED bench_images_dir FIXTURES_SETUP bench_images)
+foreach(strategy IN LISTS SMLM_DISPATCH_STRATEGIES)
+	string(TOUPPER ${strategy} strategy_upper)
+	smlm_runtime_archive(smlmicro_bench_${strategy}
+	    SMLM_DISPATCH_IS_${strategy_upper})
+	set(name bench_runner_${strategy})
+	add_executable(${name} bench_runner.c runner_start.c)
+	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
+	target_link_libraries(${name} PRIVATE smlm_section_file
+	    smlmicro_bench_${strategy} smlm_tables)
+	add_test(NAME ${name}_returns COMMAND ${name}
+	    ${bench_images}/returns.img)
+	set_tests_properties(${name}_returns PROPERTIES
+	    FIXTURES_REQUIRED bench_images PASS_REGULAR_EXPRESSION
+	    "^returned 0000002a fuel [1-9][0-9]* heap_bytes 4194304 collections 0 objects_allocated uncounted\n$")
+	add_test(NAME ${name}_refuses_malformed COMMAND ${name}
+	    ${bench_images}/malformed.img)
+	set_tests_properties(${name}_refuses_malformed PROPERTIES
+	    FIXTURES_REQUIRED bench_images PASS_REGULAR_EXPRESSION
+	    "^refused at container: rule [1-9][0-9]*\n$")
+	if(SMLM_SANITIZE)
+		set_tests_properties(${name}_returns
+		    ${name}_refuses_malformed PROPERTIES
+		    ENVIRONMENT "${sanitizer_env}")
+	endif()
+endforeach()
 
 # The fuzz target of admission (fuzz_admission.h) and its seed corpus
 # (fuzz_seeds.h), for test_fuzz_admission, which runs the corpus and the

@@ -6,4 +6,5 @@ item(id: :bench_c_count_parsing, title: "Benchmark C ports accept a bad iteratio
     below 1 with exit status 2. Best done with the timing harness, which fixes how the count
     reaches both the C and the SMLMicro programs.
     """).
+  closed(as: :done, note: "Each C version parses its count with strtol and refuses anything but a decimal from 1 to INT_MAX, or a second argument, with exit status 2.").
 }
