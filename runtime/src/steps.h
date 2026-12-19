@@ -862,19 +862,35 @@ signed_word(uint32_t w)
 }
 
 /*
- * A creation that found no room: the fault limit, or, for a checked one
- * (TRYALLOCRN's), the answer instead: null, the NONE of the array option,
- * in A and the PC at end, the creation never begun.
+ * The step of a creation that the allocation interface did not begin, its
+ * outcome any but SMLM_CREATE_STARTED.  COLLECTING goes on with the
+ * collection begun in its place.  NO_ROOM faults with limit, or, for a
+ * checked creation (TRYALLOCRN's), answers instead: null, the NONE of the
+ * array option, in A and the PC at end.  TOO_LARGE faults with
+ * ObjectTooLarge; every other outcome with Bounds.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-no_room(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end,
-    smlm_isa_fault_t limit, bool checked)
+not_begun(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end,
+    smlm_isa_fault_t limit, bool checked, smlm_create_outcome_t outcome)
 {
-	if (!checked)
-		return (fault(r, limit));
-	r->slots[o->a] = 0;
-	r->pc = end;
-	return (SMLM_STEP_GO_ON);
+	switch (outcome) {
+	case SMLM_CREATE_COLLECTING:
+		return (SMLM_STEP_GO_ON);
+	case SMLM_CREATE_NO_ROOM:
+		if (!checked)
+			return (fault(r, limit));
+		r->slots[o->a] = 0;
+		r->pc = end;
+		return (SMLM_STEP_GO_ON);
+	case SMLM_CREATE_TOO_LARGE:
+		return (fault(r, SMLM_ISA_FAULT_OBJECT_TOO_LARGE));
+	case SMLM_CREATE_STARTED:
+	case SMLM_CREATE_BUSY:
+	case SMLM_CREATE_REFUSED:
+	case SMLM_CREATE_NEGATIVE:
+		break;
+	}
+	return (fault(r, SMLM_ISA_FAULT_BOUNDS));
 }
 
 /*
@@ -909,7 +925,10 @@ no_room(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end,
  * other than room, a negative length and too large an object cannot arise
  * for an admitted program; each still ends the process with the fault the
  * allocation interface names; a checked creation answers a lack of room
- * instead (no_room()).
+ * instead (not_begun()).  A process without object memory has no room in
+ * any space, yet its creation meets the same refusals first, in the same
+ * order (smlm_create_without_objects()), so a negative length faults with
+ * Bounds and too large an object with ObjectTooLarge in every process.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
 create_in(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end,
@@ -922,11 +941,14 @@ create_in(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end,
 	smlm_isa_fault_t limit = space == SMLM_SPACE_HEAP ?
 	    SMLM_ISA_FAULT_HEAP_LIMIT : SMLM_ISA_FAULT_REGION_LIMIT;
 	smlm_isa_fault_t refused;
+	smlm_create_outcome_t begun;
 	smlm_frames_t frames = point_frames(r);
 	smlm_shape_id_t shape = smlm_shape_id(trailing(r, o));
 
 	if (objects == NULL)
-		return (no_room(r, o, end, limit, checked));
+		return (not_begun(r, o, end, limit, checked,
+		    smlm_create_without_objects(r->process->code, space, shape,
+		    count, source_words)));
 	/*
 	 * The collection that this collection point began, which hands the
 	 * creation over as it ends: its first chunk is the step after.
@@ -945,22 +967,11 @@ create_in(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end,
 		 * hands the creation over; a creation that the allocation
 		 * interface refuses before testing room collects nothing.
 		 */
-		switch (collects ? smlm_create_at_point(objects, owner, &frames,
+		begun = collects ? smlm_create_at_point(objects, owner, &frames,
 		    shape, count, source_words) : smlm_create_begin(objects, owner,
-		    space, shape, count, source_words)) {
-		case SMLM_CREATE_STARTED:
-			break;
-		case SMLM_CREATE_COLLECTING:
-			return (SMLM_STEP_GO_ON);
-		case SMLM_CREATE_NO_ROOM:
-			return (no_room(r, o, end, limit, checked));
-		case SMLM_CREATE_TOO_LARGE:
-			return (fault(r, SMLM_ISA_FAULT_OBJECT_TOO_LARGE));
-		case SMLM_CREATE_BUSY:
-		case SMLM_CREATE_REFUSED:
-		case SMLM_CREATE_NEGATIVE:
-			return (fault(r, SMLM_ISA_FAULT_BOUNDS));
-		}
+		    space, shape, count, source_words);
+		if (begun != SMLM_CREATE_STARTED)
+			return (not_begun(r, o, end, limit, checked, begun));
 	}
 	switch (smlm_create_step(objects, owner, source, &object)) {
 	case SMLM_CREATE_MORE:

@@ -359,7 +359,7 @@ static bool	placed(const smlm_objects_t *objects, creation_t *c);
 static smlm_sched_collector_step_t phase_of(stage_t stage);
 static bool	writable_of(smlm_objects_t *objects, uint32_t word,
     const smlm_access_t *access, writable_t *object);
-static smlm_create_outcome_t measure(const smlm_objects_t *objects,
+static smlm_create_outcome_t measure(const smlm_code_t *code,
     smlm_space_kind_t space, smlm_shape_id_t shape, int32_t count,
     uint32_t source_words, smlm_description_t *d, uint32_t *size);
 static void	count_collection(smlm_objects_t *objects, uint32_t live);
@@ -669,6 +669,20 @@ smlm_create_at_point(smlm_objects_t *objects, smlm_owner_t owner,
 	return (SMLM_CREATE_STARTED);
 }
 
+smlm_create_outcome_t
+smlm_create_without_objects(const smlm_code_t *code,
+    smlm_space_kind_t space, smlm_shape_id_t shape, int32_t count,
+    uint32_t source_words)
+{
+	smlm_create_outcome_t measured;
+	smlm_description_t d;
+	uint32_t size;
+
+	measured = measure(code, space, shape, count, source_words, &d, &size);
+	return (measured != SMLM_CREATE_STARTED ? measured :
+	    SMLM_CREATE_NO_ROOM);
+}
+
 /*
  * The figures of a creation of shape in space, of count elements and its
  * source of source_words words, validated before anything is written, in
@@ -685,8 +699,8 @@ validate(const smlm_objects_t *objects, smlm_space_kind_t space,
 	smlm_header_t header;
 	uint32_t size;
 
-	measured = measure(objects, space, shape, count, source_words, &d,
-	    &size);
+	measured = measure(objects->code, space, shape, count, source_words,
+	    &d, &size);
 	if (measured != SMLM_CREATE_STARTED)
 		return (measured);
 	/* Both fields fit (the assertions above): never refused here. */
@@ -726,19 +740,20 @@ placed(const smlm_objects_t *objects, creation_t *c)
 }
 
 /*
- * The description and payload size of the object a creation of shape in
- * space would make, for smlm_create_begin(): SMLM_CREATE_STARTED with both
- * filled, or the refusal that comes before any room is tested.
+ * The description and payload size of the object a creation of shape of
+ * code in space would make, for smlm_create_begin() and
+ * smlm_create_without_objects(): SMLM_CREATE_STARTED with both filled, or
+ * the refusal that comes before any room is tested.
  */
 static smlm_create_outcome_t
-measure(const smlm_objects_t *objects, smlm_space_kind_t space,
+measure(const smlm_code_t *code, smlm_space_kind_t space,
     smlm_shape_id_t shape, int32_t count, uint32_t source_words,
     smlm_description_t *d, uint32_t *size)
 {
 	uint32_t unit;
 
 	if ((space != SMLM_SPACE_HEAP && space != SMLM_SPACE_SCRATCH) ||
-	    !smlm_code_describe(objects->code, shape, d))
+	    !smlm_code_describe(code, shape, d))
 		return (SMLM_CREATE_REFUSED);
 	/* What one read of the source gives: an element, or the payload. */
 	unit = d->element && d->element_bits > 0 ? 1 : d->slots;

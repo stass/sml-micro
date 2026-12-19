@@ -392,6 +392,16 @@ smlm_create_outcome_t smlm_create_at_point(smlm_objects_t *objects,
     smlm_owner_t owner, const smlm_frames_t *frames, smlm_shape_id_t shape,
     int32_t count, uint32_t source_words);
 
+/*
+ * The outcome of smlm_create_begin() for a process without object memory,
+ * which has no room in any space; shape is a shape of code: the refusals
+ * that come before any room, in the same order, else SMLM_CREATE_NO_ROOM.  It
+ * begins nothing, so it never answers STARTED, BUSY or COLLECTING.
+ */
+smlm_create_outcome_t smlm_create_without_objects(const smlm_code_t *code,
+    smlm_space_kind_t space, smlm_shape_id_t shape, int32_t count,
+    uint32_t source_words);
+
 typedef enum smlm_step_outcome {
 	/* The step wrote its chunk; the object does not exist yet. */
 	SMLM_CREATE_MORE = 1,

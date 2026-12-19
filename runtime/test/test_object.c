@@ -1757,8 +1757,7 @@ test_step_region_allocation(smlm_unit_t *unit)
  * the bump offset unchanged and no word written, though the scratch has
  * room.  Under ENTER 65535 an array larger than the scratch faults with
  * RegionLimit and leaves the scratch's start map alone: the ceiling never
- * passes the scratch.  A negative length faults with Bounds first, and a process without
- * object memory has no scratch: RegionLimit.
+ * passes the scratch.  A negative length faults with Bounds first.
  */
 static void
 test_step_region_ceiling(smlm_unit_t *unit)
@@ -1806,18 +1805,6 @@ test_step_region_ceiling(smlm_unit_t *unit)
 			    SCRATCH_AT &&
 			    f->block[SCRATCH_AT] == 0xA5A5A5A5 &&
 			    f->block[SCRATCH_MAP_AT] == 0);
-		release(f);
-	}
-
-	{
-		program_t p = { .units = 0 };
-
-		emit_li(&p, 1, 1);
-		emit_allocrn(&p, 0, 1, RUN);
-		emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);
-		f = step_fixture(unit, &p);
-		call = run_steps(unit, f, NULL, stack);
-		SMLM_CHECK(unit, faulted(call, SMLM_ISA_FAULT_REGION_LIMIT));
 		release(f);
 	}
 }
@@ -1886,8 +1873,7 @@ test_step_region_fixed(smlm_unit_t *unit)
  * elements, 7 words, is created; under ENTER 27 its slot A becomes null,
  * the NONE, and the process goes on, the frontier unchanged and no word or
  * start bit written; a negative length faults with Bounds even under
- * ENTER 0, where there is no room either; with no object memory it
- * answers null.
+ * ENTER 0, where there is no room either.
  */
 static void
 test_step_region_checked(smlm_unit_t *unit)
@@ -1934,18 +1920,84 @@ test_step_region_checked(smlm_unit_t *unit)
 			    SCRATCH_AT);
 		release(f);
 	}
+}
 
-	{
+/*
+ * A process without object memory has no heap and no scratch, yet ALLOCN,
+ * ALLOCRN and TRYALLOCRN validate the length before any room, as with
+ * object memory: a negative length faults with Bounds and one far above
+ * the element payload limit with ObjectTooLarge, for each; a length of 1
+ * finds no room, so ALLOCN faults with HeapLimit, ALLOCRN with RegionLimit
+ * and TRYALLOCRN answers null.
+ */
+static void
+test_step_create_without_objects(smlm_unit_t *unit)
+{
+	enum op { ALLOCN, ALLOCRN, TRYALLOCRN };
+	enum length { ONE, MINUS_ONE, HUGE };
+	static const struct {
+		enum op		op;
+		enum length	length;
+		/* Halts with null in A, else faults with fault. */
+		bool		none;
+		smlm_isa_fault_t fault;
+	} cases[] = {
+		{ ALLOCN, ONE, .fault = SMLM_ISA_FAULT_HEAP_LIMIT },
+		{ ALLOCN, MINUS_ONE, .fault = SMLM_ISA_FAULT_BOUNDS },
+		{ ALLOCN, HUGE, .fault = SMLM_ISA_FAULT_OBJECT_TOO_LARGE },
+		{ ALLOCRN, ONE, .fault = SMLM_ISA_FAULT_REGION_LIMIT },
+		{ ALLOCRN, MINUS_ONE, .fault = SMLM_ISA_FAULT_BOUNDS },
+		{ ALLOCRN, HUGE, .fault = SMLM_ISA_FAULT_OBJECT_TOO_LARGE },
+		{ TRYALLOCRN, ONE, .none = true },
+		{ TRYALLOCRN, MINUS_ONE, .fault = SMLM_ISA_FAULT_BOUNDS },
+		{ TRYALLOCRN, HUGE, .fault = SMLM_ISA_FAULT_OBJECT_TOO_LARGE },
+	};
+	uint32_t stack[STEP_SLOTS];
+	smlm_call_t call;
+	fixture_t *f;
+
+	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
 		program_t p = { .units = 0 };
 
 		emit_li(&p, 0, 0x1234);
-		emit_li(&p, 1, 1);
-		emit_tryallocrn(&p, 0, 1, RUN);
+		switch (cases[i].length) {
+		case ONE:
+			emit_li(&p, 1, 1);
+			break;
+		case MINUS_ONE:
+			emit_li(&p, 1, 1);
+			emit_li(&p, 2, 2);
+			emit_word(&p, SMLM_ISA_OPCODE_SUB, 1, 2);
+			break;
+		case HUGE:
+			/*
+			 * 0x7FFF0000, positive: shifted by 16 in two steps,
+			 * since the B field holds at most 15.
+			 */
+			emit_li(&p, 1, 0x7FFF);
+			emit_word(&p, SMLM_ISA_OPCODE_SHL, 1, 15);
+			emit_word(&p, SMLM_ISA_OPCODE_SHL, 1, 1);
+			break;
+		}
+		switch (cases[i].op) {
+		case ALLOCN:
+			emit_allocn(&p, 0, 1, RUN);
+			break;
+		case ALLOCRN:
+			emit_allocrn(&p, 0, 1, RUN);
+			break;
+		case TRYALLOCRN:
+			emit_tryallocrn(&p, 0, 1, RUN);
+			break;
+		}
 		emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);
 		f = step_fixture(unit, &p);
 		call = run_steps(unit, f, NULL, stack);
-		SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
-		    call.value == 0);
+		if (cases[i].none)
+			SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
+			    call.value == 0);
+		else
+			SMLM_CHECK(unit, faulted(call, cases[i].fault));
 		release(f);
 	}
 }
@@ -3911,6 +3963,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_step_region_nested),
 	SMLM_UNIT_CASE(test_step_region_fixed),
 	SMLM_UNIT_CASE(test_step_region_checked),
+	SMLM_UNIT_CASE(test_step_create_without_objects),
 	SMLM_UNIT_CASE(test_step_region_poisoning),
 	SMLM_UNIT_CASE(test_step_freeze),
 	SMLM_UNIT_CASE(test_step_freeze_faults),
