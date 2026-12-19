@@ -760,10 +760,18 @@ let function_values () =
     (List.rev_map snd !seen)
 
 let hidden_value () =
-  check_refusal ~call:"f 1"
+  (* A value of a [local]'s hidden part is a constant as a visible one
+     is. *)
+  check_listing ~call:"f 1"
     "local val h = 5 in fun f (x : int) = x + h end\n"
-    ~line:1 ~column:42
-    "a value of the hidden part of a top-level local is not compiled yet";
+    [
+      "fun main.0 () : (int) =";
+      "  let t.2 : int = call f.1 (1:int)";
+      "  in (t.2)";
+      "fun f.1 (x.3 : int) : (int) =";
+      "  let t.4 : int = add@int x.3 5:int";
+      "  in (t.4)";
+    ];
   check_refusal ~call:"f 1"
     "fun add x y = x + y\nval p = (add 1, 1)\nfun f (y : int) = #2 p + y\n"
     ~line:3 ~column:22

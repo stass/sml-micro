@@ -17,7 +17,6 @@ item(id: :lowering_value_constants_stopgap, title: "Lowering reads the evaluator
     large value that shares nothing (a long computed list) is refused the same way. Core_ir's
     constants are trees, so the real fix needs constant declarations the IR names (a DAG,
     one per object of the value) when M4.10 writes values back; then remove this path, the
-    bound and the refusal. The use of a hidden `local` value is the other refusal of this
-    path (eval_hidden_local_values).
+    bound and the refusal.
     """).
 }

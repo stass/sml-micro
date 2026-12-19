@@ -1,0 +1,17 @@
+item(id: :eval_bindings_list_of_map, title: "Eval answers its top-level scope as a list every consumer turns back into a map", severity: :low) {
+  body(text: """
+    Review of the change closing eval_hidden_local_values. Eval_types.outcome.bindings is the
+    final top-level scope (a Binder_map) flattened to a list: Write_back.uses_of folds it into a
+    Binder_map, Lower.program into a Var_map, Eval.program scans it for the entry. Only test
+    printing needs an order, and Basis_fixture.program_bindings drops as many bindings as a
+    Basis-only run gives, which holds because Infer numbers the Basis's binders first from the
+    program's supply. Fix: answer the scope as a map (or a lookup), print tests in
+    Value_var.compare order, and have the fixture drop the Basis's binder set rather than a
+    count (basis_review_leftovers (3) and (4) cover the fixture's own visible-binder walk and
+    its count of declarations). The same review: compiler/test/differential.ml (oracle) and
+    compiler/test/test_eval.ml (with_main) each resolve `main` through Env.find, a simplified
+    copy of Mono.entry; one Env function returning the value binder of a long name, used by
+    Mono.entry and both tests, removes the copies.
+    """).
+  tag(name: :simplify).
+}

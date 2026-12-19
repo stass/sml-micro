@@ -26,7 +26,6 @@
    stops with Internal_error. *)
 
 type reason =
-  | Hidden_value
   | Constant_too_large
   | Ref_pattern
   | Function_constant
@@ -41,8 +40,6 @@ let refuse reason span = raise (Refused { reason; span })
 
 let describe_error error =
   match error.reason with
-  | Hidden_value ->
-      "a value of the hidden part of a top-level local is not compiled yet"
   | Constant_too_large ->
       Printf.sprintf
         "the uses of top-level values up to this one unfold into more than \
@@ -831,7 +828,12 @@ and lower_var cx (exp : Typed_tree.exp) var =
                    cx.state.constant_nodes
                    (leaves cx exp.span exp.ty)
                    (atoms value))
-          | None -> refuse Hidden_value exp.span))
+          | None ->
+              (* Write_back refuses a program whose evaluation stopped, so
+                 every top-level binder, hidden ones included, has a value;
+                 every other binder lowering meets is in scope. *)
+              Internal_error.at exp.span
+                "a top-level value the evaluator did not bind"))
 
 (* The elements in order, then the cells from the last: [[a, b]] is
    [a :: (b :: nil)], two constructions, as the source wrote two cells. *)

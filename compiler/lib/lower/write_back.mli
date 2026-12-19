@@ -46,5 +46,6 @@ val typed : t -> Typed_tree.program
     up ([Mono.program]). *)
 val environment : t -> Env.t
 
-(** The evaluator's values of the tree's top-level binders, in order. *)
+(** The evaluator's values of the tree's top-level binders, in order, the
+    hidden parts of [local]s included. *)
 val bindings : t -> Eval.binding list

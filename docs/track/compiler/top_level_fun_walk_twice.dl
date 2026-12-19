@@ -2,8 +2,8 @@ item(id: :top_level_fun_walk_twice, title: "Which binders are top-level funs is 
   body(text: """
     Write_back.top_level_functions (compiler/lib/lower/write_back.ml) and
     Mono.top_level_function (compiler/lib/lower/mono.ml, used by entry) both walk the
-    top-level decs through Fun and Local (hidden and visible) to define "a top-level fun";
-    Eval.visible_binders is a close relative. Both matches are exhaustive, so a new dec
+    top-level decs through Fun and Local (hidden and visible) to define "a top-level fun".
+    Both matches are exhaustive, so a new dec
     form fails loudly, but the definition lives in two places. Fix: one walk, for example
     Write_back keeps the top-level fun bindings (binding and generalized) and Mono.entry
     looks the entry up there. Found by the review of basis_not_function_value.

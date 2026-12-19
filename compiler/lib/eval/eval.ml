@@ -626,21 +626,6 @@ let rec params_match run span (params : Typed_tree.pat list) arguments scope =
   | [], _ :: _ | _ :: _, [] ->
       Internal_error.at span "Eval: a clause with another number of parameters"
 
-(* The binders of a pattern, left to right. *)
-let rec pattern_binders (pat : Typed_tree.pat) =
-  match pat.desc with
-  | Pat_wildcard | Pat_literal _ -> []
-  | Pat_bind var -> [ var ]
-  | Pat_as { var; pat = inner } -> var :: pattern_binders inner
-  | Pat_con { arg = None; _ } -> []
-  | Pat_con { arg = Some inner; _ } -> pattern_binders inner
-  | Pat_tuple pats | Pat_list pats -> List.concat_map pattern_binders pats
-  | Pat_record fields ->
-      List.concat_map
-        (fun (field : (_, Typed_tree.pat) Typed_tree.field) ->
-          pattern_binders field.value)
-        fields
-
 let lookup span var scope =
   match Binder_map.find_opt var scope with
   | Some value -> value
@@ -875,49 +860,27 @@ and bind_value run depth env scope (binding : Typed_tree.val_binding) =
 
 (* The entry. *)
 
-(* The binders a top-level declaration makes visible, in source order. *)
-let rec visible_binders (dec : Typed_tree.dec) =
-  match dec.desc with
-  | Val bindings ->
-      List.concat_map
-        (fun (binding : Typed_tree.val_binding) ->
-          pattern_binders binding.pattern)
-        bindings
-  | Fun { functions; _ } ->
-      List.map (fun (f : Typed_tree.function_binding) -> f.var) functions
-  | Datatype _ -> []
-  | Local { visible; _ } -> List.concat_map visible_binders visible
-
-let visible_bindings scope dec =
+(* What the top-level declarations bound: the scope they leave, which
+   holds every binder of the top level and nothing else (a [let]'s
+   binders and a function's parameters live in scopes of their own),
+   hidden parts of [local]s included, in the map's order. *)
+let bound scope =
   List.map
-    (fun var : binding -> { var; value = lookup dec.Ast.span var scope })
-    (visible_binders dec)
+    (fun (var, value) : binding -> { var; value })
+    (Binder_map.bindings scope)
 
-let rec top_level run env decs (earlier : binding list) : outcome =
+let rec top_level run env decs : outcome =
   match decs with
   | [] ->
-      { bindings = List.rev earlier; stopped = None; steps = steps run;
-        entry = None }
+      { bindings = bound env; stopped = None; steps = steps run; entry = None }
   | (dec : Typed_tree.dec) :: rest -> (
       match declaration run 0 env dec with
       | exception Stop_at { stop; at } ->
-          { bindings = List.rev earlier;
+          { bindings = bound env;
             stopped = Some { stop; at; declaration = dec.span };
             steps = steps run;
             entry = None }
-      | scope ->
-          top_level
-            run
-            scope
-            rest
-            (List.rev_append (visible_bindings scope dec) earlier))
-
-(* The last binding of [name] among [bindings], which the program makes
-   visible in order. *)
-let last_named name (bindings : binding list) =
-  List.find_opt
-    (fun (binding : binding) -> Value_var.name binding.var = name)
-    (List.rev bindings)
+      | scope -> top_level run scope rest)
 
 (* [entry ()] as the program runs it, on its own budget of [step_bound]
    steps, stopping at the binder's span when what it names is not a
@@ -937,15 +900,22 @@ let run_entry step_bound ({ var; value } : binding) =
 
 let program ?(step_bound = step_bound) ?entry typed =
   let outcome =
-    top_level (start ~build_time:true step_bound) Binder_map.empty typed []
+    top_level (start ~build_time:true step_bound) Binder_map.empty typed
   in
   match (entry, outcome.stopped) with
   | None, _ | Some _, Some _ -> outcome
-  | Some name, None -> (
-      match last_named name outcome.bindings with
+  | Some var, None -> (
+      match
+        List.find_opt
+          (fun (binding : binding) -> Value_var.equal binding.var var)
+          outcome.bindings
+      with
       | Some binding ->
           { outcome with entry = Some (run_entry step_bound binding) }
-      | None -> invalid_arg ("Eval.program: no top-level binder " ^ name))
+      | None ->
+          invalid_arg
+            ("Eval.program: the entry " ^ Value_var.name var
+           ^ " is not a top-level binder"))
 
 (* Text. *)
 

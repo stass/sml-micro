@@ -12,17 +12,27 @@ let parse_exn text =
   | Error error -> Alcotest.fail (Parse.describe error)
 
 (* A program as the elaboration stage leaves it: typed and match-checked. *)
-let checked_exn text =
-  let typed =
-    match Basis_fixture.infer (parse_exn text) with
-    | Ok typed -> typed
+let closed_exn text =
+  let closed =
+    match Basis_fixture.closed (parse_exn text) with
+    | Ok closed -> closed
     | Error error -> Alcotest.fail (Type_error.describe error)
   in
-  match Match_check.program typed with
-  | Ok () -> typed
+  match Match_check.program closed.typed with
+  | Ok () -> closed
   | Error errors ->
       Alcotest.fail
         (String.concat "\n" (List.map Match_check.describe errors))
+
+let checked_exn text = (closed_exn text).typed
+
+(* A program, and the binder its environment gives [main], the entry. *)
+let with_main text =
+  let closed = closed_exn text in
+  match Env.find closed.environment "main" with
+  | Some (Value { var; scheme = _ }) -> (closed.typed, var)
+  | Some (Constructor _ | Primitive _) | None ->
+      Alcotest.fail "no value named main"
 
 (* Each binder of the program as "name = value", then the stop, if
    any. *)
@@ -67,10 +77,14 @@ let constructs =
        end",
       [ "x = 1"; "y = 2"; "z = 3"; "w = SOME 1" ] );
     (* Structures in a [local] run where they stand, hidden or visible;
-       only the visible part's bindings are listed. *)
+       the hidden part's bindings are listed with the visible part's. *)
     ( "local val one = 1 structure H = struct val k = one + 2 end in \
        structure A = struct val a = H.k + one end val b = H.k end",
-      [ "a = 4"; "b = 3" ] );
+      [ "one = 1"; "k = 3"; "a = 4"; "b = 3" ] );
+    (* A structure in the hidden part, opened in the visible part: its
+       binder is listed once, and the visible part reads it. *)
+    ( "local structure A = struct val x = 1 end in open A end val y = x + 1",
+      [ "x = 1"; "y = 2" ] );
     ("val u = ()", [ "u = ()" ]);
     ( "val p = (1, true, #\"c\", \"s\")",
       [ "p = (1, true, #\"c\", \"s\")" ] );
@@ -79,7 +93,9 @@ let constructs =
     ("val t = #2 (1, 2)", [ "t = 2" ]);
     ("val {a, b} = {b = 2, a = 1}", [ "a = 1"; "b = 2" ]);
     ("val (a, (b, c)) = (1, (2, 3))", [ "a = 1"; "b = 2"; "c = 3" ]);
-    ("val p as (a, _) = (1, 2)", [ "p = (1, 2)"; "a = 1" ]);
+    (* Binders are listed in the order elaboration met them: a layered
+       pattern's inner pattern before its name. *)
+    ("val p as (a, _) = (1, 2)", [ "a = 1"; "p = (1, 2)" ]);
     ( "datatype color = Red | Green | Blue val c = Green val same = c = Green \
        val other = c <> Blue",
       [ "c = Green"; "same = true"; "other = true" ] );
@@ -112,7 +128,7 @@ let constructs =
     ("val w = true orelse 1 div 0 = 0", [ "w = true" ]);
     ("val f = fn x => x + 1 val y = f 2", [ "f = fn"; "y = 3" ]);
     ( "local val h = 2 in val v = h * 3 end",
-      [ "v = 6" ] );
+      [ "h = 2"; "v = 6" ] );
     ( "val rec fact = fn 0 => 1 | n => n * fact (n - 1) val f5 = fact 5",
       [ "fact = fn"; "f5 = 120" ] );
     ( "fun even 0 = true | even n = odd (n - 1) \
@@ -250,7 +266,8 @@ let functions_in_data =
 (* What [main ()] gives when the program runs, after its top-level
    values (Eval.program's entry): its value, or why it stopped. *)
 let run_main text =
-  match (Eval.program ~entry:"main" (checked_exn text)).entry with
+  let typed, main = with_main text in
+  match (Eval.program ~entry:main typed).entry with
   | Some (Ok value) -> Value_text.describe value
   | Some (Error stopped) -> Eval.describe_stop stopped
   | None -> Alcotest.fail "the top-level declarations stopped"
@@ -283,6 +300,11 @@ let refs_at_run_time =
        (), b ()) end",
       "(1, 2, 1)" );
     ("fun main () = let val r = ref 1 val s = r in s := 5; !r end", "5");
+    (* The entry is the binder the program's environment names: a later
+       [main] in a [local]'s hidden part, or in a structure, is not it. *)
+    ( "fun main () = 1 local fun main () = 2 in val two = main () end",
+      "1" );
+    ("fun main () = 1 structure S = struct fun main () = 2 end", "1");
     ( "fun main () = let val r = ref 1 val s = ref 1 in s := 5; (!r, !s) end",
       "(1, 5)" );
     ("fun main () = let val r = ref 0 in r := (r := 1; 2); !r end", "2");
@@ -601,10 +623,10 @@ let huge_lengths () =
     (program_values
        (Eval.program ~step_bound:bound
           (checked_exn "val v = Vector.tabulate (2000000000, fn i => i)")));
-  match
-    (Eval.program ~step_bound:bound ~entry:"main"
-       (checked_exn "fun main () = Array.length (Array.array (2000000000, 0))"))
-      .entry
+  let typed, main =
+    with_main "fun main () = Array.length (Array.array (2000000000, 0))"
+  in
+  match (Eval.program ~step_bound:bound ~entry:main typed).entry
   with
   | Some (Error stopped) -> (
       match stopped.stop with

@@ -35,9 +35,13 @@ type binding = { var : Value_var.t; value : Value.t }
 
 type outcome = {
   bindings : binding list;
-      (** in order, every binder that the top-level declarations before
-          the stop make visible; the hidden part of a [local] is evaluated
-          and not listed *)
+      (** by binder number (Value_var.compare: the order elaboration met
+          them, declaration by declaration), every binder that the
+          top-level declarations
+          before the stop bind, the hidden part of a [local] included:
+          code that uses a hidden value needs it as code that uses a
+          visible one does.  Which binder a name means at the top level
+          is the environment's answer (Env), not this list's *)
   stopped : stopped option;  (** the first stop, if any *)
   steps : int;
       (** the steps the evaluation of the top-level declarations took, up

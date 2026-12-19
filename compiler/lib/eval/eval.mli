@@ -51,14 +51,14 @@ type outcome = Eval_types.outcome
     steps of all declarations together may not exceed [step_bound]; a
     test gives a smaller bound to reach it in few steps.
 
-    With [entry], when no declaration stops, it then applies the last
-    top-level binder of that name to [()] as the program does when it
-    runs, on a budget of its own of [step_bound] steps: what only
-    build-time evaluation refuses runs there, refs included (design 8,
-    "Reference evaluator").  [Invalid_argument] when no top-level binder
-    has that name. *)
+    [entry] is a top-level binder, which the caller resolves through the
+    program's environment.  When no declaration stops, its value is
+    applied to [()] as the program does when it runs, on a budget of its
+    own of [step_bound] steps: what only build-time evaluation refuses
+    runs there, refs included.  [Invalid_argument] when [entry] is not a
+    binder of the top level of [typed]. *)
 val program :
-  ?step_bound:int -> ?entry:string -> Typed_tree.program -> outcome
+  ?step_bound:int -> ?entry:Value_var.t -> Typed_tree.program -> outcome
 
 (** [describe_stop stopped] is one line that says why and where evaluation
     stopped: printable ASCII, without a newline. *)

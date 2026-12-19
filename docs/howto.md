@@ -121,7 +121,7 @@ each test's comment names its seed).
   2000 `Program_gen.generate ~floats:true` programs (seed 4808, ~25 s)
   + `written_programs` (floats at NaN payloads, zeros, infinities,
   subnormals; w/ Basis, each <= 12 result words = a call's limit, else
-  refused): evaluator (`Eval.program ~entry:"main"`: `main ()` at run time,
+  refused): evaluator (`Eval.program ~entry:main`, `main` from the env: `main ()` at run time,
   `~basis:[]`; written: `Basis.declarations ()`) vs
   `Driver.program`, both `Emit.switch_search`es and both `Emit.merging`s (each off switch run only where its code differs; merged build's duplicate bytes must be 0, unmerged sum printed) -> runner `FUNCTIONS CODE SHAPES 0` (main = function 0; SHAPES empty when none).
   Words decoded by main's result type via a `Layout` the harness builds
@@ -440,8 +440,10 @@ each test's comment names its seed).
   `fromList`/`tabulate` primitives, never through an array), `Binder_map`
   (scopes by `Value_var`), `Value_text` (SML notation, explicit work
   list), `Eval_types` (answers), `Eval` (entry `program`: top-level decs
-  in order at build time -> visible bindings + first stop w/ span +
-  declaration span; `?entry:"main"` then applies that binder to `()` at
+  in order at build time -> every top-level binding, `local` hidden parts
+  included (the final scope, binder order) + first stop w/ span +
+  declaration span; `?entry:VAR` (the binder `Env.find environment
+  "main"` gives: visibility is Env's answer, never Eval's) then applies it to `()` at
   run time (`run.build_time = false`: refs + arrays run), result in
   `outcome.entry`; one exception `Stop_at` caught per top-level dec;
   stops: `Fault`,
@@ -880,9 +882,8 @@ each test's comment names its seed).
   ("a top-level value holding a function value"): a fn capturing a
   binder of its definition's `let`, a partial application, a function
   inside a tuple/list/vector constant (constant section has no closure
-  object yet). Aliases
-  in a `local`'s hidden part: not listed by Eval, not written back
-  (tracker `eval_hidden_local_values`).
+  object yet). A
+  `local`'s hidden part is listed and written back as a visible one is.
   The one way in: `Mono.program names
   written entries` takes only a `Write_back.t` and entry names, so no
   caller can skip the write-back, pair values w/ another tree, or pass an
@@ -931,8 +932,7 @@ each test's comment names its seed).
   one `Reference` word; step 1 does not look through them. Tests: no
   object op compiles, so a test names the type at `make ()` of `fun make
   () = make ()` (test_lower `wide_elements`). Refusals (`Refused` ->
-  Error): `Hidden_value` (tracker
-  `eval_hidden_local_values`), `Constant_too_large` (a use unfolds a
+  Error): `Constant_too_large` (a use unfolds a
   shared top-level value past 65,536 constants: tracker
   `lowering_value_constants_stopgap`), `Ref_pattern` (a `ref` pattern;
   `Vector.tabulate` never reaches Lower: Mono refuses it (reason `Tabulate`), applied or as a value,

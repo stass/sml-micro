@@ -23,10 +23,6 @@
 val max_constant_nodes : int
 
 type reason =
-  | Hidden_value
-      (** a use of a value declared in the hidden part of a top-level
-          [local], which the evaluator does not list (tracker
-          [eval_hidden_local_values]) *)
   | Constant_too_large
       (** a use of a top-level value after which the constants of all
           such uses, their shared parts unfolded, number more than

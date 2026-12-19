@@ -691,12 +691,11 @@ let alias_of_function () =
   (* A closure the evaluator computed is a value Mono spreads; lowering
      refuses its constant. *)
   ignore (settled_exn "fun add x y = x + y\nval f = add 1\nfun main () = f 2\n");
-  (* The evaluator lists no binder of a [local]'s hidden part, so an alias
-     there is not written back and stays refused (tracker
-     eval_hidden_local_values). *)
-  ignore
-    (settled_exn
-       "fun inc x = x + 1\nlocal val h = inc in fun main () = h 1 end\n")
+  (* An alias in a [local]'s hidden part is written back as a visible one
+     is. *)
+  check_listing
+    "fun inc x = x + 1\nlocal val h = inc in fun main () = h 1 end\n"
+    [ "function main.0 = main"; "function inc.1 = inc" ]
 
 (* Lowering's questions *)
 

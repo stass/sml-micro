@@ -392,7 +392,12 @@ let oracle ~basis ty text =
                   (String.concat "\n" (List.map Match_check.describe errors))
             | Ok checked -> Match_check.closed_program checked))
   in
-  let outcome = Eval.program ~entry:"main" closed.typed in
+  let main =
+    match Env.find closed.environment "main" with
+    | Some (Value { var; scheme = _ }) -> var
+    | Some (Constructor _ | Primitive _) | None -> failwith "no value main"
+  in
+  let outcome = Eval.program ~entry:main closed.typed in
   match (outcome.stopped, outcome.entry) with
   | Some ({ stop = Fault _; _ } as stopped), _ ->
       Build_fault (Eval.describe_stop stopped)
@@ -996,6 +1001,39 @@ fun main () = let val v = make [10, 20, 30] in Vector.sub (v, 1) + Vector.length
       int,
       {|val n = Vector.length (Vector.fromList [1, 2, 3])
 fun main () = n * 2|} );
+    (* The hidden part of a top-level [local], read by the functions of
+       its visible part: an int, a table, a function and an alias of it,
+       an alias of a primitive; a
+       structure declared there and opened; and a structure that keeps
+       its table and helpers hidden, as the Basis's Math does. *)
+    ( "values of a local's hidden part",
+      Tuple [ int; int; int ],
+      {|local
+  val base = 7
+  val table = Vector.fromList [1, 4, 9, 16]
+  fun scale x = x * base
+  val twice = scale
+  val len = Vector.length
+in
+  fun at i = Vector.sub (table, i) + base
+  fun main () = (at 3, scale 2, twice (len table))
+end|} );
+    ( "a structure opened from a local's hidden part",
+      int,
+      {|local structure A = struct val x = 5 val v = Vector.fromList [x, x + 1] end in open A end
+fun main () = x + Vector.sub (v, 1)|} );
+    ( "a structure whose table and helpers are hidden",
+      Tuple [ real; real ],
+      {|structure M = struct
+  local
+    val coefficients = Vector.fromList [1.0, ~0.5, 0.25]
+    fun horner (x : real, i : int) =
+      if i < 0 then 0.0 else Vector.sub (coefficients, i) + x * horner (x, i - 1)
+  in
+    fun poly x = horner (x, Vector.length coefficients - 1)
+  end
+end
+fun main () = (M.poly 2.0, M.poly 0.5)|} );
     ( "real arithmetic",
       tuple 6 real,
       real_operands
