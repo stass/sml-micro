@@ -806,6 +806,32 @@ let regions =
       ^ "fun main () = (region r limit 64 in let val t = Node (Leaf, 1, Leaf) \
          at r fun g () = 7 in g end end) ()",
       "7" );
+    (* A member of a group reaches what the members its calls reach name,
+       directly or through another member, and not what a sibling it never
+       calls names. *)
+    ( tree ^ size
+      ^ "fun main () = (region r limit 64 in let val t = Node (Leaf, 1, Leaf) \
+         at r fun f () = 7 and g () = size t + f () in f end end) ()",
+      "7" );
+    dangling ~name:"r"
+      (tree ^ size
+      ^ "fun main () = (region r limit 64 in let val t = Node (Leaf, 1, Leaf) \
+         at r fun f () = g () and g () = size t in f end end) ()");
+    dangling ~name:"r"
+      (tree ^ size
+      ^ "fun main () = (region r limit 64 in let val t = Node (Leaf, 1, Leaf) \
+         at r fun f () = h () and h () = g () and g () = size t in f end end) \
+         ()");
+    dangling ~name:"r"
+      (tree ^ size
+      ^ "fun main () = (region r limit 64 in let val t = Node (Leaf, 1, Leaf) \
+         at r fun f () = g () and g () = if size t > 0 then 1 else f () in f \
+         end end) ()");
+    dangling ~name:"r"
+      (tree ^ size
+      ^ "fun main () = (region r limit 64 in let val t = Node (Leaf, 1, Leaf) \
+         at r fun f () = let val k = g in 7 end and g () = size t in f end end) \
+         ()");
     (* A region passed to a function that places its result there. *)
     ( tree ^ size
       ^ "fun leaf (x, r) = Node (Leaf, x, Leaf) at r fun main () = region r \

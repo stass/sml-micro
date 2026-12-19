@@ -52,9 +52,12 @@ let stop_at at stop = raise (Stop_at { stop; at })
    "steps" cases hold the allocation of a step at 400 bytes. *)
 let step_bound = 10_000_000
 
-(* The code of a closure: a [fn]'s rules, or a [fun] group, each known by
-   the tree node itself, never by an equal copy. *)
-type code = Rules of Typed_tree.rule list | Group of Typed_tree.function_binding list
+(* The code of a closure: a [fn]'s rules, or the function [name] of a
+   [fun] group, the rules and the group each known by the tree node
+   itself, never by an equal copy. *)
+type code =
+  | Rules of Typed_tree.rule list
+  | Member of { group : Typed_tree.function_binding list; name : Value_var.t }
 
 module Code_table = Hashtbl.Make (struct
   type t = code
@@ -62,13 +65,13 @@ module Code_table = Hashtbl.Make (struct
   let equal a b =
     match (a, b) with
     | Rules a, Rules b -> a == b
-    | Group a, Group b -> a == b
-    | Rules _, Group _ | Group _, Rules _ -> false
+    | Member a, Member b -> a.group == b.group && Value_var.equal a.name b.name
+    | Rules _, Member _ | Member _, Rules _ -> false
 
   let hash = function
-    | Rules [] | Group [] -> 0
+    | Rules [] -> 0
     | Rules (rule :: _) -> Hashtbl.hash rule.pat.span
-    | Group (binding :: _) -> Hashtbl.hash (Value_var.span binding.var)
+    | Member { name; group = _ } -> Hashtbl.hash (Value_var.span name)
 end)
 
 (* One evaluation's state: its bound, the steps it may still take, and whether
@@ -76,7 +79,9 @@ end)
    [at_build_time] does not let run, or the program running, which refuses
    nothing.  [open_regions] counts the region blocks entered and not yet
    left; [code_names] holds, for each function code the run has built a
-   closure of while a region was open, the variables it names. *)
+   closure of while a region was open, the variables it names, and for a
+   member of a [fun] group, those of the members it reaches as well; a
+   group's members enter it together. *)
 type run = {
   bound : int;
   mutable steps_left : int;
@@ -212,16 +217,12 @@ and rules_names names rules =
     names
     rules
 
-and group_names names (group : Typed_tree.function_binding list) =
+and binding_names names (binding : Typed_tree.function_binding) =
   List.fold_left
-    (fun names (binding : Typed_tree.function_binding) ->
-      List.fold_left
-        (fun names (clause : Typed_tree.clause Ast.node) ->
-          guarded_names names clause.desc.clause_guard clause.desc.clause_body)
-        names
-        binding.clauses)
+    (fun names (clause : Typed_tree.clause Ast.node) ->
+      guarded_names names clause.desc.clause_guard clause.desc.clause_body)
     names
-    group
+    binding.clauses
 
 and dec_names names (dec : Typed_tree.dec) =
   match dec.desc with
@@ -231,30 +232,86 @@ and dec_names names (dec : Typed_tree.dec) =
           exp_names names binding.definition)
         names
         bindings
-  | Fun { functions; generalized = _ } -> group_names names functions
+  | Fun { functions; generalized = _ } ->
+      List.fold_left binding_names names functions
   | Datatype _ -> names
   | Local { hidden; visible } ->
       List.fold_left dec_names (List.fold_left dec_names names hidden) visible
 
+(* For each function of [group], by its name, the variables it reaches:
+   those its own clauses name, and those of each member it names, and of
+   each member those name, and so on.  A member reaches a sibling only by
+   naming it, in a call or as a value, so it does not reach what a
+   sibling it never names does. *)
+let group_reaches (group : Typed_tree.function_binding list) =
+  let own =
+    List.fold_left
+      (fun own (binding : Typed_tree.function_binding) ->
+        Binder_map.add binding.var (binding_names Binder_map.empty binding) own)
+      Binder_map.empty
+      group
+  in
+  (* [pending] holds members still to visit, each with its own names. *)
+  let rec reach seen names pending =
+    match pending with
+    | [] -> names
+    | (member, _) :: pending when Binder_map.mem member seen ->
+        reach seen names pending
+    | (member, member_names) :: pending ->
+        let pending =
+          Binder_map.fold
+            (fun var () pending ->
+              match Binder_map.find_opt var own with
+              | Some named -> (var, named) :: pending
+              | None -> pending)
+            member_names
+            pending
+        in
+        reach
+          (Binder_map.add member () seen)
+          (Binder_map.union (fun _ () () -> Some ()) names member_names)
+          pending
+  in
+  Binder_map.mapi
+    (fun member member_names ->
+      reach Binder_map.empty Binder_map.empty [ (member, member_names) ])
+    own
+
+(* The variables [code] names, walked once per code and run: a [fn]'s
+   rules on their own, and the members of a [fun] group all at once, at
+   the first closure built of any of them. *)
+let code_names run code =
+  match Code_table.find_opt run.code_names code with
+  | Some names -> names
+  | None -> (
+      match code with
+      | Rules rules ->
+          let names = rules_names Binder_map.empty rules in
+          Code_table.add run.code_names code names;
+          names
+      | Member { group; name } -> (
+          let reaches = group_reaches group in
+          Binder_map.iter
+            (fun member names ->
+              Code_table.add
+                run.code_names
+                (Member { group; name = member })
+                names)
+            reaches;
+          match Binder_map.find_opt name reaches with
+          | Some names -> names
+          | None ->
+              Internal_error.at
+                (Value_var.span name)
+                "Eval: a function missing from its group"))
+
 (* The origin of a closure of [code] over [env], placed at [placed]: the
-   youngest of what [env] binds to the variables [code] names.  The walk
-   over the code is made once per code and run; each closure built while
-   a region is open then looks up each name. *)
+   youngest of what [env] binds to the variables [code] names.  Each
+   closure built while a region is open looks up each name. *)
 let closure_origin run (placed : Value.origin) code env =
   if run.open_regions = 0 then placed
   else
-    let names =
-      match Code_table.find_opt run.code_names code with
-      | Some names -> names
-      | None ->
-          let names =
-            match code with
-            | Rules rules -> rules_names Binder_map.empty rules
-            | Group group -> group_names Binder_map.empty group
-          in
-          Code_table.add run.code_names code names;
-          names
-    in
+    let names = code_names run code in
     Binder_map.fold
       (fun var () origin ->
         match Binder_map.find_opt var env with
@@ -854,10 +911,10 @@ let arity span (binding : Typed_tree.function_binding) =
 
 (* A [fun] group's functions bound in the scope around it; each, when
    applied, binds the group again, which makes them recursive.  It counts
-   one step for each function it binds. *)
+   one step for each function it binds.  Each function's origin is what
+   the members it reaches name. *)
 let group_scope run span (group : Typed_tree.function_binding list) env =
   charge run span (List.length group);
-  let origin = closure_origin run Value.Global (Group group) env in
   List.fold_left
     (fun scope (f : Typed_tree.function_binding) ->
       Binder_map.add
@@ -865,7 +922,12 @@ let group_scope run span (group : Typed_tree.function_binding list) env =
         (Value.Function
            { func = Recursive { group; env; name = f.var; supplied = [] };
              stamp = stamp run;
-             origin })
+             origin =
+               closure_origin
+                 run
+                 Value.Global
+                 (Member { group; name = f.var })
+                 env })
         scope)
     env
     group
@@ -1083,7 +1145,7 @@ and apply_recursive run depth span ~group ~env ~name ~supplied arg =
         origin =
           object_origin
             run
-            (closure_origin run Value.Global (Group group) env)
+            (closure_origin run Value.Global (Member { group; name }) env)
             arguments }
   else
     choose_clause

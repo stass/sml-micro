@@ -1,4 +1,5 @@
 item(id: :eval_group_member_origin, title: "The evaluator gives each member of a fun group the origin of the whole group", severity: :medium) {
+  closed(as: :done, note: "Eval.group_reaches gives each member of a group the variables its own clauses name and those of the members it names, closed over the group, walked once per group and run and kept in run.code_names per member; test_eval's regions suite holds the program above (7) and a direct and a transitive call to the member that names the region value, each stopping. The nested fun inside a fn is eval_nested_fun_origin.").
   body(text: """
     Eval.group_scope computes one origin for a fun group from the variables every clause of
     every member names, so a member used as a value reaches what a sibling names even when it

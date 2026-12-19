@@ -1,0 +1,14 @@
+item(id: :eval_nested_fun_origin, title: "The evaluator gives a closure the names of a nested fun it never calls or uses", severity: :medium) {
+  body(text: """
+    Eval.exp_names descends into the body of every fun declared inside a closure's code, so a
+    fn (or a group member) whose code declares a fun it never calls or uses reaches what that
+    nested fun names. In the core program a nested fun's free variables become parameters passed
+    at its calls, so a closure that never calls or uses it captures none of them. False positive
+    on a sound program, stopping with Region_ended:
+    fun main () = (region r limit 64 in let val t = Node (Leaf, 1, Leaf) at r
+    in fn () => let fun h () = size t in 7 end end end) ()
+    Fix: a nested fun group contributes, for each of its members that the code after the
+    declaration names, what Eval.group_reaches gives that member; that program as a positive
+    test_eval case.
+    """).
+}
