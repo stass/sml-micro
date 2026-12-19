@@ -114,7 +114,7 @@ Fuel preemption may interrupt any scope; the regions stay with the paused proces
 
 ### Placement report
 
-Every build lists each allocation site with its destination, static size where known, provenance and the reason for the choice. This is the "explain why" of section 1.
+Every build lists each allocation site with its destination, static size where known, provenance and the reason for the choice. This is the "explain why" of section 1. It also lists each closure site with its PC and its kind, which is one of three: the creation of a closure, with the count of leaves it captures; a closure call; or a wrapper's bounce, the direct tail call by which the last `fn` that lowering makes of a member used as a value passes its argument on to the member (section 6), where that call survives. A `fn` the program writes is never a wrapper, whatever its body.
 
 ## Invariants
 
@@ -198,6 +198,8 @@ One rule gives every closure count: **a `fn` expression allocates one closure ea
 | `Bytes.copyHeap`, `Bytes.copyIn` | One copy into the named destination |
 | The check | One count of the leaves and nodes of each type; one validation pass; one fixpoint over the definitions of the core program; after tail calls are selected, one run of the SSA checker of section 8, which carries the region stack and compares each closure allocation with its `fn`'s list, with no walk of their own |
 | The rewrites | At most one `fn` per declared argument of a function at each use; nothing generated between a client and a structure |
+
+**Closure counters.** Four counts measure closures in a run: closures built, closures built by the number of leaves each captures, closure calls and wrapper bounces. The placement report gives each closure site's kind and capture count by PC, and the host test build counts the instructions run at each PC (section 9). A test joins the two, so every count is exact for the run it measures. The counting test of the rule above runs programs and checks the counts: a loop that calls a known closure builds no closure in the loop; a partial application of a closed function whose first argument has one leaf builds one closure of one capture each time it is evaluated; closures of environments of different sizes count under their sizes; a member used as a value costs one closure call per call through it, and one wrapper bounce more only where the member has another caller, since a member reached through its wrapper alone is built in the wrapper's place (section 8); a `fn` the program writes as one tail call bounces nowhere. A seeded fault that leaves calls through a capture known to hold a closure as closure calls must fail the test.
 
 ## Alternatives considered
 
