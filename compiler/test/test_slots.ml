@@ -58,7 +58,10 @@ let function_named (slots : Slots_ir.program) name =
       slots.functions
   with
   | Some func -> func
-  | None -> Alcotest.fail ("no function " ^ name)
+  | None ->
+      Alcotest.failf "no function %s among %s" name
+        (String.concat ", "
+           (List.map (fun (func : Slots_ir.func) -> Core_name.func_text func.name) slots.functions))
 
 let moves_of_block (block : Slots_ir.block) =
   let instruction_moves =
@@ -736,6 +739,25 @@ let new_array_pair_roots () =
     [ [ first_of f "a" + 2 ] ]
     (step_roots_of f)
 
+(* A builder's array of zeros, made by the body of Vector.fromList at an
+   element of refs: its ALLOCN collects once the length and the zero
+   element are placed at the result's place, so its step's root map holds
+   xs, the list the body still walks after it, and none of the zeros at
+   a's second word, which are no reference.  Two calls of each keep the
+   body and f functions of their own. *)
+let zeroed_array_text =
+  "fun f (xs : int ref list, ys : int ref list) =\n\
+  \  Vector.length (Vector.fromList xs) + Vector.length (Vector.fromList ys)\n\
+   fun main () = f ([ref 1, ref 2], []) + f ([ref 3], [ref 4])\n"
+
+let zeroed_array_roots () =
+  let _, _, slots = assigned_exn ~basis:true zeroed_array_text in
+  let body = function_named slots "vectorFromList" in
+  Alcotest.(check (list (list int)))
+    "step root maps of the body"
+    [ [ first_of body "xs" ] ]
+    (step_roots_of body)
+
 (* Changes the root map of each step that collects by [change], given the
    function. *)
 let change_step_roots change func =
@@ -773,6 +795,17 @@ let forbidden_elements =
       "f",
       change_step_roots (fun func roots ->
           Option.map (fun roots -> List.sort Int.compare (first_of func "a" :: roots)) roots) );
+    ( "an array of zeros' root map missing the list live across it",
+      Root_maps,
+      zeroed_array_text,
+      "vectorFromList",
+      change_step_roots (fun func -> without_slot (first_of func "xs")) );
+    ( "an array of zeros' root map holding its zero element",
+      Root_maps,
+      zeroed_array_text,
+      "vectorFromList",
+      change_step_roots (fun func roots ->
+          Option.map (fun roots -> List.sort Int.compare ((first_of func "a" + 1) :: roots)) roots) );
     ("an element read's leaves apart", Slots_check.Result_run, element_read_text, "f", move_to_top "t.10");
     ( "an element write's scratch words over a live value",
       No_clobber,
@@ -1016,6 +1049,7 @@ let () =
           Alcotest.test_case "reservations" `Quick reservations;
           Alcotest.test_case "a new array's step root map" `Quick new_array_roots;
           Alcotest.test_case "a new array of pairs' step root map" `Quick new_array_pair_roots;
+          Alcotest.test_case "an array of zeros' step root map" `Quick zeroed_array_roots;
           Alcotest.test_case "a constant of a boxed datatype is refused" `Quick boxed_constant;
           Alcotest.test_case "a switch on a boxed constant is refused" `Quick
             boxed_constant_subject;

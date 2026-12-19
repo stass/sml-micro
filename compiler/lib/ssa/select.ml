@@ -716,10 +716,42 @@ let computation layout (computation : Core_ir.computation) =
           shape = Some (Named (Object (Array (List.map operand_leaf initial))));
           fields = [];
         }
-  | New_zeroed_array _ | Freeze _ ->
-      (* A builder's body is compiled only into a program that names a
-         vector type, which the compiler refuses before selection. *)
-      Internal_error.unlocated "selection met a builder's array before vectors compile"
+  | New_zeroed_array { length; element } ->
+      (* ALLOCN as for a new array, its initial element a zero in each of
+         the element's words: every element starts as zero, or null in a
+         reference word.  The zeros are scalar constants, so ALLOCN's root
+         map lists none of their slots. *)
+      let zeros =
+        List.init (Layout.count layout element) (fun _ -> word_constant Exact.zero)
+      in
+      Selected
+        {
+          parts = whole layout length :: zeros;
+          scratch = [];
+          steps =
+            [ { opcode = Opcode_allocn; a = Result_word 0;
+                second = Result_word 0 } ];
+          shape = Some (Named (Object (Array element)));
+          fields = [];
+        }
+  | Freeze array ->
+      (* FREEZE changes the shape of the array its slot A names to the
+         vector's, in place, and writes no slot: the array's reference,
+         copied to the result's place, is the vector's.  It is safe: a later
+         access through the array's slot names the array shape, which the
+         frozen object no longer has, so it faults with Bounds.  It costs
+         the FREEZE alone: the result shares the array's slot when the
+         array dies there, so the copy is no move. *)
+      Selected
+        {
+          parts = [ whole layout array ];
+          scratch = [];
+          steps =
+            [ { opcode = Opcode_freeze; a = Result_word 0;
+                second = Immediate 0 } ];
+          shape = Some (Named (Object (Vector (element_leaves array))));
+          fields = [];
+        }
   | Read_element { indexed; index } ->
       (* LDE reads the reference at B and the index at B + 1, so the
          index is loaded right after the one word of the reference. *)

@@ -1,0 +1,12 @@
+item(id: :vector_differential_programs, title: "No differential program builds a vector of int refs, of i8 or of vectors", severity: :low) {
+  tag(name: :residual).
+  body(text: """
+    The differential vector programs (compiler/test/differential.ml) build vectors of int, of
+    (int * real) pairs, of u8 and of datatype references through Vector.fromList. Three element
+    kinds the builder handles differently are not run against the evaluator: an int ref vector
+    (each element a reference to a mutable cell, read back after a write through one of them), an
+    i8 vector (a signed narrow element, whose negative values must come back sign-extended), and a
+    vector of vectors (an element that is itself a frozen object, read with two Vector.sub). Add
+    one program each, read back through scalars so the runner's one result line can compare it.
+    """).
+}

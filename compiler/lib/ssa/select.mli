@@ -1,11 +1,11 @@
-(** Instruction selection (design 9, "Integers"; design 8, "SSA and
-    slots"): the steps a leaf computation runs as, and how a switch
-    compares.  It is the one place that decides which operands an
-    instruction reads from a slot, by the B role (spec/isa) of each opcode
-    it picks: slot assignment places the words that need, Slots_check
-    checks them, and emission writes the steps.  A constant that a step
-    reads from a slot is loaded into the instruction's scratch words first;
-    one that an opcode's B holds as an immediate takes no word.  It also
+(** Instruction selection: the steps a leaf computation runs as, and how
+    a switch compares.  It is the one place that decides which operands an
+    instruction reads from a slot, by the B role the instruction set gives
+    each opcode it picks: slot assignment places the words that need,
+    Slots_check checks them, and emission writes the steps.  A constant
+    that a step reads from a slot is loaded into the instruction's scratch
+    words first; one that an opcode's B holds as an immediate takes no
+    word.  It also
     names what it does not compile ([not_compiled]): slot assignment
     refuses it with a diagnostic. *)
 
@@ -45,20 +45,21 @@ type field = { cell : Layout.subject; ref : Core_name.var; index : int; access :
     creates an object of a fixed payload whose room is reserved before the
     parts are placed (a collection point); [Named] for a step that names
     the shape of an object it creates of a computed length (ALLOCN, which
-    tests its own room) or reads or writes (LDE, STE, LEN). *)
+    tests its own room), reads or writes (LDE, STE, LEN) or freezes
+    (FREEZE). *)
 type shape = Allocated of Layout.subject | Named of Layout.subject
 
-(** A leaf computation in the two-address form of design 9: its [parts]
+(** A leaf computation in two-address form: its [parts]
     are put at the result's place one after another from its first word,
     each copied from its operand's slots or loaded when it is a constant;
     the words of the [scratch] operands are loaded or copied, in order,
     into the scratch words; then [steps] run in order.  An operation's or
     a conversion's one part is its first operand; a constant first operand
     takes no scratch word, and neither does the constant of a commutative
-    operation, which selection makes the first, except the bitwise
-    operations design 8 gives their other operand first ("A constant
-    operand is loaded where its instruction reads it").  A constructor that
-    allocates nothing (design 8) is its parts alone: its tag, its payload
+    operation, which selection makes the first, except a bitwise
+    operation's: selection makes its other operand the first, and its
+    constant is loaded where its instruction reads it.  A constructor that
+    allocates nothing is its parts alone: its tag, its payload
     and the zero words its constructor does not use.
 
     A constructor of a boxed datatype with a payload creates an object:
@@ -74,11 +75,16 @@ type shape = Allocated of Layout.subject | Named of Layout.subject
 
     A new array's parts are its length and then its initial element, and
     its one step is ALLOCN, reading them from the result's first word and
-    writing the reference there.  An element read copies the object and
-    the index into two scratch words, which LDE reads as B and B + 1, and
-    writes the element at the result's place, the defined leaves one run
-    in leaf order (an element of no word is written nowhere: LDE's A is
-    the immediate 0).  An element write copies the
+    writing the reference there.  A builder's array of zeros is the same
+    ALLOCN, its parts its length and then a zero constant in each word of
+    the element, so no element starts as a reference.  A freeze's one part
+    is the array's reference, and its one step is FREEZE on the result's
+    first word under the vector's shape, which changes the object's shape
+    in place: the reference is the vector's.  An element read copies the
+    object and the index into two scratch words, which LDE reads as B and
+    B + 1, and writes the element at the result's place, the defined
+    leaves one run in leaf order (an element of no word is written
+    nowhere: LDE's A is the immediate 0).  An element write copies the
     array, the index and the element into the scratch words, which STE
     reads, and defines nothing.  A length is LEN from the object's own
     slot into the result. *)
@@ -98,7 +104,7 @@ type selection =
   | Not_compiled of not_compiled
 
 (** [computation layout computation] is the selection of an operation, an
-    integer operation, a conversion (design 9, "Conversions": a fit, an
+    integer operation, a conversion (a fit, an
     extension, a widening into the result's high word, or nothing) or a
     constructor. *)
 val computation : Layout.t -> Core_ir.computation -> selection
@@ -155,8 +161,8 @@ type switch =
           tests the key equal to the subject in B, or of [below], which
           tests it below the subject in the order of the subject's type
           (signed for a signed integer, unsigned otherwise): a scalar's
-          words, an enumeration's word or a flat datatype's tag word
-          (design 8, "A switch by comparisons searches its keys") *)
+          words, an enumeration's word or a flat datatype's tag word; the
+          switch searches its keys by these comparisons *)
   | Tag of { null : bool }
       (** a boxed datatype with more than one constructor other than its
           null one: TAG reads the constructor number of the subject's
@@ -194,7 +200,7 @@ val switch : Layout.t -> Core_ir.operand -> switch
 val switch_words : switch -> int
 
 (** [integer_words layout integer value]: the words of an integer constant as
-    its value occupies them in slots (design 6), the low word first. *)
+    its value occupies them in slots, the low word first. *)
 val integer_words : Layout.t -> Types.integer -> Exact.t -> int list
 
 (** The leaf type of an operand. *)

@@ -1055,6 +1055,36 @@ let root_maps_at_points () =
     [ `Collects; `Continues; `Collects; `Continues ] (points "f");
   Alcotest.(check (list point)) "the maps of main" [] (points "main")
 
+(* Vector.fromList's cost: over the whole program, one ALLOCN (the array
+   of zeros), one STE (the write in the loop over the list, run once per
+   element), one FREEZE (which makes the array the vector in place) and no
+   LDE: no element is read, so none is copied to a second object. *)
+let vector_from_list_counts () =
+  let _, functions =
+    emitted_exn ~basis:true
+      "fun f (x : int) = Vector.length (Vector.fromList [x, x + 1, 2])\n\
+       fun main () = f 1 + f 2\n"
+  in
+  let opcodes =
+    List.concat_map
+      (fun (func : Code_sections.func) ->
+        match decoded func.code with
+        | Ok instructions ->
+            List.map
+              (fun (_, (decoded : Instruction.decoded)) -> decoded.instruction.opcode)
+              instructions
+        | Error problem -> Alcotest.fail problem)
+      functions
+  in
+  let count opcode = List.length (List.filter (( = ) opcode) opcodes) in
+  Alcotest.(check (list (pair string int)))
+    "ALLOCN, STE, FREEZE, LDE"
+    [ ("ALLOCN", 1); ("STE", 1); ("FREEZE", 1); ("LDE", 0) ]
+    [ ("ALLOCN", count Isa_types.Opcode_allocn);
+      ("STE", count Isa_types.Opcode_ste);
+      ("FREEZE", count Isa_types.Opcode_freeze);
+      ("LDE", count Isa_types.Opcode_lde) ]
+
 (* A call's continuation that is a collection point: the else branch
    calls h (called from main too, and with an effect, so it is neither
    inlined nor dropped) and jumps, with no move, to the join block, whose first
@@ -1158,6 +1188,8 @@ let () =
           Alcotest.test_case "the listing needs every origin" `Quick
             listing_needs_every_origin;
           Alcotest.test_case "root maps at their points" `Quick root_maps_at_points;
+          Alcotest.test_case "Vector.fromList's instructions" `Quick
+            vector_from_list_counts;
           Alcotest.test_case "a continuation at a collection point" `Quick
             continuation_at_collection_point;
         ] );

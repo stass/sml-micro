@@ -58,9 +58,10 @@ type form =
   | Deref  (** [!]: one read of each leaf the ref holds *)
   | Assign  (** [:=]: one write of each leaf the ref holds *)
   | New_array  (** [Array.array]: one new array of its length and initial element *)
-  | Element_read  (** [Array.sub]: one read of the element at the index *)
+  | Element_read
+      (** [Array.sub], [Vector.sub]: one read of the element at the index *)
   | Element_write  (** [Array.update]: one write of the element at the index *)
-  | Object_length  (** [Array.length]: one length *)
+  | Object_length  (** [Array.length], [Vector.length]: one length *)
   | New_zeroed_array
       (** the array of zeros a builder's body makes: one new array of its
           length, every element zero or null *)
@@ -72,8 +73,9 @@ type form =
           resolved once, among the functions the Basis's source declares
           (Basis_bodies), never at a use, so a program's function of the
           same name is ordinary code *)
-  | Object_operation
-      (** an operation on a vector, which Lower refuses as not compiled
-          yet *)
+  | Applies_function
+      (** [Vector.tabulate], which applies the function value it takes.
+          Monomorphization refuses that value, so lowering never meets
+          an application of it; meeting one is an internal error *)
 
 val form : Primitive.t -> form

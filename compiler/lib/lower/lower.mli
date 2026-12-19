@@ -32,9 +32,8 @@ type reason =
           such uses, their shared parts unfolded, number more than
           [max_constant_nodes] (tracker
           [lowering_value_constants_stopgap]) *)
-  | Object_operation
-      (** an application of a primitive on an array or a vector, or a
-          [ref] pattern, which the core program does not express yet *)
+  | Ref_pattern
+      (** a [ref] pattern, which the core program does not express yet *)
   | Object_constant
       (** a use of a top-level value that holds a ref, an array or a
           vector, which the core program has no constant for yet *)

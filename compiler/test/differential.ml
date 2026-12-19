@@ -838,6 +838,54 @@ fun main () =
     ( "a negative length",
       int,
       {|fun main () = Array.length (Array.array (~1, 0.5))|} );
+    (* Vectors, built by the body of Vector.fromList and observed through
+       scalars: ints read back at each index and summed in a loop; elements
+       of two leaves, one a [real]; packed bytes; elements that are
+       references, from a 400-element list (the runner's heap holds it
+       with no collection); the length; an index at the length,
+       faulting with Bounds; the empty list; an app's alias of the
+       builder; a top-level scalar computed through the builder, which the
+       evaluator settles at build time. *)
+    ( "a vector built from a list and read",
+      Tuple [ int; int; int; int ],
+      {|fun sum (v : int vector, i : int) =
+  if i = Vector.length v then 0 else Vector.sub (v, i) + sum (v, i + 1)
+fun main () =
+  let val v = Vector.fromList [3, 1, 4, 1, 5]
+  in (Vector.sub (v, 0), Vector.sub (v, 2), Vector.sub (v, 4), sum (v, 0)) end|} );
+    ( "vectors of pairs and of bytes",
+      Tuple [ int; real; Program_gen.Integer U8; int ],
+      {|fun main () =
+  let val p = Vector.fromList [(1, 0.5), (2, ~1.25), (3, 8.0)]
+      val b = Vector.fromList [(0w7 : u8), 0w250, 0w255]
+      val (n, x) = Vector.sub (p, 1)
+  in (n + #1 (Vector.sub (p, 2)), x, Vector.sub (b, 1), Vector.length b) end|} );
+    ( "a vector of references from a long list",
+      Tuple [ int; int ],
+      {|datatype l = N | C of int * l
+fun build (n : int, acc : l list) = if n = 0 then acc else build (n - 1, C (n, C (n, N)) :: acc)
+fun total (v : l vector, i : int) =
+  if i = Vector.length v then 0
+  else (case Vector.sub (v, i) of C (a, C (b, _)) => a + b | C (a, N) => a | N => 0) + total (v, i + 1)
+fun main () =
+  let val v = Vector.fromList (build (400, [])) in (total (v, 0), Vector.length v) end|} );
+    ( "the length of a vector",
+      int,
+      {|fun main () = Vector.length (Vector.fromList [1.5, 2.5, 3.5, 4.5]) * 10|} );
+    ( "an index outside a vector",
+      int,
+      {|fun main () = let val v = Vector.fromList [1, 2, 3] in Vector.sub (v, 3) end|} );
+    ( "a vector of the empty list",
+      int,
+      {|fun main () = Vector.length (Vector.fromList ([] : int list)) + 7|} );
+    ( "an app's alias of Vector.fromList",
+      int,
+      {|val make = Vector.fromList
+fun main () = let val v = make [10, 20, 30] in Vector.sub (v, 1) + Vector.length v end|} );
+    ( "a top-level scalar computed through Vector.fromList",
+      int,
+      {|val n = Vector.length (Vector.fromList [1, 2, 3])
+fun main () = n * 2|} );
     ( "real arithmetic",
       tuple 6 real,
       real_operands

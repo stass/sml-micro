@@ -1,0 +1,14 @@
+item(id: :compiled_instruction_counter, title: "No run-time instruction count of compiled code, so a counting test cannot measure work done per element", severity: :medium) {
+  tag(name: :tooling).
+  body(text: """
+    The counting tests of compiled code count what the image holds: computations in the core
+    program, instructions in a function's code. A cost stated per run, such as Vector.fromList of
+    n elements making one array of zeros and n element writes and no copy, can then be checked
+    only by reading the body's code, not by running it. A counter of the instructions the
+    interpreter executes, by opcode, readable by the differential runner and the end-to-end suite
+    after a run, would let a counting test run the builder at two lengths and check that the
+    difference in STE and ALLOCN counts is n and 0. The counter lives in the runtime's test build
+    or its trace hook, not in the interpreter loop of a release build.
+    """).
+  idea(name: :count_by_opcode_in_runner, claim: "a per-opcode execution count read after a differential run shows Vector.fromList of n elements doing n STE and one ALLOCN; a test running lengths 5 and 10 settles it", verdict: :untested, evidence: "").
+}

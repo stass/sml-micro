@@ -8,4 +8,10 @@ item(id: :builder_body_tests_missing, title: "Tests the review of M5.3c4b2a foun
     naming vectorFromList or fillFrom gets the unbound-name diagnostic. (2) and (3) can land
     with M5.3c4b2b.
   """).
+  closed(as: :done, note: """
+    M5.3c4b2b deletes Objects_not_compiled and compiles New_zeroed_array and Freeze, so (1)
+    has no order left to pin. (2) test_lower builder_name_of_an_app: g's Vector.fromList calls
+    the body, which freezes, and f's own vectorFromList calls another function. (3)
+    test_lower builder_body_hidden: vectorFromList and fillFrom are unbound names to an app.
+  """).
 }

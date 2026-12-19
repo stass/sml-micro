@@ -11,4 +11,10 @@ item(id: :collector_before_compiled_root_maps, title: "A compiled image collects
     fill. Closes when M5.5b emits the maps; until then neither collect_always_suites nor a
     smaller differential heap is enabled.
     """).
+  closed(as: :done, note: """
+    The compiler emits a root map at every collection point and continuation (plan M5.5b), so a
+    compiled image no longer collects with an empty table. runtime/test/differential_runner.c's
+    heap comment still cites this item; collected differential runs, and the rewrite of that
+    comment, are array_collection_differential.
+    """).
 }

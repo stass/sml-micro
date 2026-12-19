@@ -1,4 +1,4 @@
-item(id: :objects_not_compiled_stopgap, title: "Vectors reach the core program but nothing past the element check compiles them", severity: :medium) {
+item(id: :objects_not_compiled_stopgap, title: "Vector.tabulate and vector constants are refused as not compiled", severity: :medium) {
   tag(name: :stopgap).
   body(text: """
     M5.3c1 brings ref, array and vector types into the core program (Core_type.Ref, Array,
@@ -30,8 +30,13 @@ item(id: :objects_not_compiled_stopgap, title: "Vectors reach the core program b
     vector type before any later stage meets them (selection of either is an internal error
     until M5.3c4b2b). Object_operation covers Vector.tabulate, Vector.sub, Vector.length and
     the ref pattern.
-    Done when M5.3c4b2b lowers the vector operations (Object_operation refuses only the ref
-    pattern, Objects_not_compiled is deleted) and M5.3c5 writes vector constants back
-    (Object_constant goes).
+    M5.3c4b2b compiles vectors: New_zeroed_array is ALLOCN with a zero element, Freeze is
+    FREEZE, Vector.sub and Vector.length lower to Read_element and Length, and
+    Objects_not_compiled is deleted. Object_operation becomes Ref_pattern, the one refusal left
+    of it; Vector.tabulate never reaches Lower, since Mono refuses the function value it takes,
+    so its lowering form (Applies_function) is an internal error there, and test_lower checks
+    Mono's refusal for a fn and a named function.
+    Done when Vector.tabulate compiles with function values (M5.4) and M5.3c5 writes vector
+    constants back (Object_constant goes).
     """).
 }

@@ -24,7 +24,7 @@
 type reason =
   | Hidden_value
   | Constant_too_large
-  | Object_operation
+  | Ref_pattern
   | Object_constant
 
 type error = { reason : reason; span : Span.t }
@@ -45,8 +45,7 @@ let describe_error error =
          %d constants; values that large, or ones that share their parts, \
          are not compiled yet"
         max_constant_nodes
-  | Object_operation ->
-      "an operation on a vector, or a ref pattern, is not compiled yet"
+  | Ref_pattern -> "a ref pattern is not compiled yet"
   | Object_constant ->
       "a top-level value holding a ref, an array or a vector is not compiled \
        yet"
@@ -334,7 +333,7 @@ let constructor_at cx span ty (con : Constructor.t) : Core_ir.constructor =
   | [ Datatype datatype ] -> { datatype; index = con.index }
   (* [ref] is the one constructor of an object: applied, it is a new ref
      (lowered before this is asked); matched, it is not compiled yet. *)
-  | [ Ref _ ] -> refuse Object_operation span
+  | [ Ref _ ] -> refuse Ref_pattern span
   | [] | [ (Integer _ | Float _ | Bool | Char | Array _ | Vector _) ]
   | _ :: _ :: _ ->
       Internal_error.at span "a constructor not of a datatype instance"
@@ -887,7 +886,9 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
   | Body _, _ ->
       Internal_error.at exp.span
         "a primitive with a body, which Write_back writes back as its body"
-  | Object_operation, _ -> refuse Object_operation exp.span
+  | Applies_function, _ ->
+      Internal_error.at exp.span
+        "Vector.tabulate applied, though monomorphization refuses the function value it takes"
   | Float_sign { format; operation; mask }, [ x ] ->
       let bits = Primitive.bits_type format in
       let reinterpret ~from ~into operand =

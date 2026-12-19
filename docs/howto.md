@@ -467,7 +467,15 @@ M0 in progress (repo + skeletons). Today:
   `New_zeroed_array`, `Freeze`) have no eval value (`No_value` -> internal
   error), shim `Shim.bodyOnly`; `Body_only_check` (typing/, run in
   `Infer.infer_program` after the Basis) fails the build when a visible
-  name reaches one. Seeded tests: `test_lower.ml` builder tests. Refused Basis
+  name reaches one. Selection: `New_zeroed_array` = ALLOCN w/ a zero
+  constant per element word (no zero in the root map), `Freeze` = the
+  array's reference copied to the result + FREEZE A = result, vector
+  shape; `Vector.sub`/`length` = `Read_element`/`Length` (LDE/LEN).
+  Trap: the pipeline inlines a function called once with one
+  continuation (the image gets the same), so a test_slots body test
+  calls the builder twice (`zeroed_array_text`). Seeded tests: `test_lower.ml`
+  builder tests; differential vector programs (seed: body writing from
+  the last index down disagrees). Refused Basis
   name = binding left out + its own `Type_error` problem raised in
   `Infer.infer_name` on the unbound name, keyed on spelling (tracker
   `refused_basis_name_by_spelling`): `U8.fromLarge` ->
@@ -559,7 +567,7 @@ M0 in progress (repo + skeletons). Today:
   `Image.builtin_shapes`, `shape_id`, `shape_of_id`); never rebuild it.
   `Error too_large_cell` (span = where the program names it; text
   `describe_too_large_cell`) for a ref past 256 words; the driver
-  refuses it right after Call_limits, before Objects_not_compiled.
+  refuses it right after Call_limits.
   Answers per shape:
   `description` (`Bitmap` words / `Element` (`Packed` `One_byte` |
   `Two_bytes` | `Run` words) / `Named_array` (array's shape ID)), `bitmap`, `object_bytes`, `count_word`,
@@ -668,7 +676,7 @@ M0 in progress (repo + skeletons). Today:
   operands; `Operand_overlap`). Trap: `:=` is a Basis function, so a
   test program using it is typed w/ the Basis (`Ssa_pipeline.typed
   ~basis:true`, `test_slots` `forbidden_fields`). The `ref` pattern is
-  still refused (`Object_operation`).
+  still refused (`Ref_pattern`).
   Arrays (core `New_array` / `Read_element` / `Write_element` /
   `Length`, from `Array.array` / `sub` / `update` / `length` in
   `Lower`; leaves checked by `Core_check.element_leaves`): `New_array` =
@@ -823,8 +831,7 @@ M0 in progress (repo + skeletons). Today:
   type anywhere (`Leaf_uses`, `lib/core`: payloads at the datatype,
   results at the function, each var at its definition) has element
   words <= `Image.element_words`, nested ones through refs/arrays/
-  vectors. Then `Objects_not_compiled` (driver, stopgap: tracker
-  `objects_not_compiled_stopgap`) refuses any ref/array/vector leaf left.
+  vectors.
   `Core_type.Ref`/`Array`/`Vector` carry the held leaves; `Layout` =
   one `Reference` word; step 1 does not look through them. Tests: no
   object op compiles, so a test names the type at `make ()` of `fun make
@@ -832,8 +839,11 @@ M0 in progress (repo + skeletons). Today:
   Error): `Hidden_value` (tracker
   `eval_hidden_local_values`), `Constant_too_large` (a use unfolds a
   shared top-level value past 65,536 constants: tracker
-  `lowering_value_constants_stopgap`), `Object_operation` (a ref/array/
-  vector primitive), `Object_constant` (a top-level value holding one);
+  `lowering_value_constants_stopgap`), `Ref_pattern` (a `ref` pattern;
+  `Vector.tabulate` never reaches Lower: Mono refuses its function value,
+  so its form `Applies_function` is an `Internal_error` there;
+  tracker `objects_not_compiled_stopgap`), `Object_constant` (a top-level
+  value holding a ref/array/vector);
   anything Mono refused = `Internal_error`. Diagnostic names via `Types.printed_name`.
   Tests: `test/test_lower.ml` (each program + `with_main call` = entry
   `fun main () = call` appended (line numbers kept); goldens per

@@ -527,10 +527,9 @@ let element_refused words collection =
      store its values, so each element is a one-word reference to an object"
     collection words
 
-(* [text] lowers, Core_check accepts it and so does the verdict on the
-   limits of a call and on elements; Objects_not_compiled then refuses
-   the object type it names at line [line], column [column]. *)
-let objects_refused ~call text ~line ~column =
+(* [text] lowers, and Core_check and the verdict on the limits of a call
+   and on elements accept it. *)
+let elements_accepted ~call text =
   match lower (checked_exn (with_main call text)) with
   | Error message -> Alcotest.fail message
   | Ok (mono, program) -> (
@@ -539,13 +538,7 @@ let objects_refused ~call text ~line ~column =
       | Ok () -> (
           match Core_check.check program with
           | Error failure -> Alcotest.fail failure.what
-          | Ok checked -> (
-              match Objects_not_compiled.check checked with
-              | Ok () -> Alcotest.fail "no object type refused"
-              | Error (span : Span.t) ->
-                  Alcotest.(check (pair int int))
-                    "start" (line, column)
-                    (span.start.line, span.start.column))))
+          | Ok _ -> ()))
 
 (* Line 2 of [named_at ty] binds a value of [ty]; the call of [make]
    that defines it is the position a refusal names. *)
@@ -571,10 +564,8 @@ let wide_elements () =
     ("datatype t = T of " ^ seven ^ " vector\n" ^ named_at "t")
     ~line:1 ~column:1
     (element_refused 14 (seven ^ " vector"));
-  (* Six reals are 12 words, at the bound: the verdict accepts them, and
-     only Objects_not_compiled refuses the array type. *)
-  let six = "(" ^ reals 6 ^ ") vector" in
-  objects_refused ~call:"f ()" (named_at six) ~line:2 ~column:(make_column six)
+  (* Six reals are 12 words, at the bound: the verdict accepts them. *)
+  elements_accepted ~call:"f ()" (named_at ("(" ^ reals 6 ^ ") vector"))
 
 (* Layout.shapes refuses a ref whose cell exceeds the limit of a shape
    with a reference bitmap, 256 payload words (design 6, "Limits"): 128
@@ -608,18 +599,30 @@ let ref_cell_too_large () =
   refused (ty 129);
   refused (ty 129 ^ " array")
 
-(* Lowering refuses each operation on an array or a vector, a [ref]
-   pattern, and each top-level value holding an object, which the core
-   program cannot express yet. *)
+(* Lowering refuses a [ref] pattern and each top-level value holding an
+   object, which the core program cannot express yet.  An application of
+   [Vector.tabulate] never reaches lowering: monomorphization refuses the
+   function value it takes, a [fn] or a named function alike. *)
 let object_operations () =
-  let operation =
-    "an operation on a vector, or a ref pattern, is not compiled yet"
-  in
-  check_refusal ~basis:true ~call:"f ()"
-    "fun f () = let val v : int vector = Vector.fromList [1] in Vector.length v end\n"
-    ~line:1 ~column:60 operation;
   check_refusal ~call:"f (make ())" (make ^ "fun f (ref (n : int)) = n\n")
-    ~line:2 ~column:8 operation;
+    ~line:2 ~column:8 "a ref pattern is not compiled yet";
+  let mono_refusal text =
+    let closed = checked_exn ~basis:true (with_main "f ()" text) in
+    match
+      Mono.program (Core_name.supply ()) (written_back closed)
+        [ { qualifiers = []; name = "main" } ]
+    with
+    | Error error -> Mono.describe_error error
+    | Ok _ -> Alcotest.fail "Vector.tabulate's function value reached lowering"
+  in
+  List.iter
+    (fun text ->
+      let message = mono_refusal text in
+      if not (String.starts_with ~prefix:"a function value is not compiled yet" message)
+      then Alcotest.fail ("refused otherwise: " ^ message))
+    [ "fun f () = Vector.length (Vector.tabulate (3, fn (i : int) => i))\n";
+      "fun g (i : int) = i\n\
+       fun f () = Vector.length (Vector.tabulate (3, g))\n" ];
   check_refusal ~basis:true ~call:"f ()"
     "val v = Vector.fromList [1, 2]\nfun f () = v\n" ~line:2 ~column:12
     "a top-level value holding a ref, an array or a vector is not compiled \
@@ -1233,6 +1236,60 @@ let builder_as_value () =
            message)
   | Ok _ -> Alcotest.fail "a function value lowered"
 
+(* An app's own [vectorFromList] is ordinary code: its application calls
+   the app's function, and [Vector.fromList] beside it calls the body's
+   one instance, a different callee.  It fails when the body's name is
+   resolved where it is used rather than among the Basis's functions. *)
+let builder_name_of_an_app () =
+  let program =
+    lowered_exn ~basis:true ~call:"(f [1]; g [2]; ())"
+      "fun vectorFromList (xs : int list) = 7\n\
+       fun f (xs : int list) = vectorFromList xs\n\
+       fun g (xs : int list) = Vector.fromList xs\n"
+  in
+  let callees name =
+    List.filter_map callee_of (computations (core_function program name).body)
+  in
+  let freezes callee =
+    let func =
+      List.find
+        (fun (func : Core_ir.func) -> String.equal (Core_name.func_text func.name) callee)
+        program.functions
+    in
+    List.exists
+      (fun (computation : Core_ir.computation) ->
+        match computation with
+        | Freeze _ -> true
+        | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _
+        | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _
+        | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ ->
+            false)
+      (computations func.body)
+  in
+  match (callees "f", callees "g") with
+  | [ own ], [ builder ] ->
+      Alcotest.(check bool) "f calls another function than g" false (String.equal own builder);
+      Alcotest.(check bool) "g calls the body" true (freezes builder);
+      Alcotest.(check bool) "f calls the app's function" false (freezes own)
+  | f, g -> Alcotest.failf "f calls %d functions, g calls %d" (List.length f) (List.length g)
+
+(* The body and its helper are local to the Basis: an app naming either
+   gets the diagnostic for an unbound name.  It fails when the
+   environment the Basis leaves keeps them. *)
+let builder_body_hidden () =
+  List.iter
+    (fun name ->
+      match
+        Infer.program ~basis:(Basis.declarations ())
+          (parse_exn ("fun main () = " ^ name ^ "\n"))
+      with
+      | Ok _ -> Alcotest.failf "%s is visible to an app" name
+      | Error error ->
+          let message = Type_error.describe error in
+          Alcotest.(check bool) message true
+            (String.ends_with ~suffix:": this name is not bound" message))
+    [ "vectorFromList"; "fillFrom" ]
+
 (* The texts of the Basis's files, [vector.sml]'s through [change]. *)
 let basis_with change =
   List.concat_map
@@ -1283,9 +1340,9 @@ let builder_written_as_primitive () =
       | bodies -> Alcotest.failf "%d instances of the body" (List.length bodies))
 
 (* A body whose type scheme is not its primitive's fails the Basis build,
-   naming the primitive.  With the check removed, the build goes on until
-   Core_check reports a call that does not pass the leaves its function
-   takes. *)
+   naming the primitive.  With the check removed, monomorphization stops
+   at the body's use with its own internal error, a use whose type is no
+   instance of its binder's. *)
 let builder_scheme_checked () =
   let sound = "fun vectorFromList xs =" in
   let seeded = "fun vectorFromList (xs, _ : int) =" in
@@ -1723,6 +1780,9 @@ let () =
             builder_written_as_primitive;
           Alcotest.test_case "builder in a top-level value" `Quick
             builder_in_top_level_value;
+          Alcotest.test_case "builder's name in an app" `Quick
+            builder_name_of_an_app;
+          Alcotest.test_case "builder's body hidden" `Quick builder_body_hidden;
           Alcotest.test_case "builder's scheme checked" `Quick
             builder_scheme_checked;
           Alcotest.test_case "body-only reachability" `Quick
