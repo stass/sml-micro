@@ -1,10 +1,11 @@
 (** Call_limits: the verdict on the limits of a call, taken once on the
-    validated core program, before any lowering pass, so no optimization changes
-    which programs are refused.  One off switch does: that core program holds
-    the functions of [Option] and [Result] already expanded where called
-    (Combinator_expansion), and an expanded one is reached by no call, so its
-    limits are checked only under the off switch [Keep_calls], which can refuse
-    a call that the expansion compiles, as [getOpt] at a pair of twelve words.
+    validated core program, before match compilation or any later pass, so no
+    optimization changes which programs are refused.  One off switch does:
+    that core program holds the functions of [Option] and [Result] already
+    expanded where called (Combinator_expansion), and an expanded one is
+    reached by no call, so its limits are checked only under the off switch
+    [Keep_calls], which can refuse a call that the expansion compiles, as
+    [getOpt] at a pair of twelve words.
 
     A function that a call enters must take at most [max_argument_words]
     argument words, its own and those of the variables of enclosing

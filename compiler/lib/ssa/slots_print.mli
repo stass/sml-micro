@@ -1,8 +1,7 @@
 (** Slots_print: an SSA program with its slots as text, for listings and
-    tests.  The text is not an interface:
-    nothing reads it back.  It prints an assignment Slots_check refused
-    too, so a failure can be shown with what broke it; where the two
-    disagree in shape it prints the part they share.
+    tests.  The text is not an interface: nothing reads it back.  It prints an
+    assignment Slots_check refused too, so a failure can be shown with what
+    broke it; where the two disagree in shape it prints the part they share.
 
     The form, one line for each function, block, move, instruction and
     terminator; a value is written with its first slot as [n.3@0], one of

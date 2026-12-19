@@ -353,19 +353,18 @@ and subtree fx span labels parameters (tree : Core_ir.tree) =
       end_with_tree fx (start label parameters) span labels tree;
       label
 
-(* Trivial parameters.  A block parameter
-   whose incoming operands, other than itself, are one operand is a
-   second name of that operand: a loop's variable passed back unchanged,
-   a join point passed the operand its variable is bound to, a
-   continuation reached by one join body.  Once a function's blocks are
-   built, [without_trivial] collects each candidate parameter's incoming
-   operands, finds the trivial ones with a work list that rechecks a
+(* Trivial parameters.  A block parameter whose incoming operands, other than
+   itself, are one operand is a second name of that operand: a loop's variable
+   passed back unchanged, a join point passed the operand its variable is
+   bound to, a continuation reached by one join body.  Once a function's
+   blocks are built, [without_trivial] collects each candidate parameter's
+   incoming operands, finds the trivial ones with a work list that rechecks a
    parameter when one it receives is removed, so a chain of nested loops
    resolves to its first operand, and rewrites the blocks once: a removed
-   parameter leaves its block's parameters and every jump's arguments,
-   and each use names the operand it stood for.  The entry's parameters
-   are the function's and a switch's target is passed nothing or the
-   payload reads, so neither is a candidate. *)
+   parameter leaves its block's parameters and every jump's arguments, and
+   each use names the operand it stood for.  The entry's parameters are the
+   function's and a switch's target is passed nothing or the payload reads, so
+   neither is a candidate. *)
 
 module Var_map = Map.Make (struct
   type t = Core_name.var

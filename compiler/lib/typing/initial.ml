@@ -107,10 +107,10 @@ let integer integer = Types.constructed (Builtin (Integer integer)) []
 
 let float format = Types.constructed (Builtin (Float format)) []
 
-(* A named primitive's type.  Every one is
-   monomorphic but [boundsFault] and [unreachableFault], whose result is
-   any type, as SML's [raise] is, and those over refs, arrays and
-   vectors, at any contents or element type, as SML's are. *)
+(* A named primitive's type.  Every one is monomorphic but [boundsFault] and
+   [unreachableFault], whose result is any type, as SML's [raise] is, and
+   those over refs, arrays and vectors, at any contents or element type, as
+   SML's are. *)
 let primitive_scheme : Primitive.named -> Types.scheme = function
   | Quotient at | Remainder at | Bitwise { at; _ } ->
       Types.monomorphic (arrow (pair (integer at) (integer at)) (integer at))

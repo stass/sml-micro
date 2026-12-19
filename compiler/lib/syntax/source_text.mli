@@ -23,9 +23,9 @@ val of_utf_8 : string -> t option
     becomes a decimal escape [\ddd].  The result is printable ASCII. *)
 val escaped : t -> string
 
-(** The character of a character literal: one 8-bit character, ordinal 0
-    to 255.  It is abstract as [t] is: on its own
-    the byte can be a control character, or a byte that is not UTF-8. *)
+(** The character of a character literal: one 8-bit character, ordinal 0 to
+    255.  It is abstract as [t] is: on its own the byte can be a control
+    character, or a byte that is not UTF-8. *)
 type character
 
 val character : char -> character

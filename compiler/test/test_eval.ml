@@ -357,8 +357,8 @@ let vectors =
       [ "fault Bounds at basis/vector.sml:73:42, in the declaration at \
          test.sml:1:1" ] ) ]
 
-(* Arrays at build time: creating one is refused with SMLMicro's
-   diagnostic and replacement; a function that would is a value. *)
+(* Arrays at build time: creating one is refused with a diagnostic that names
+   its replacement; a function that would is a value. *)
 let arrays_at_build_time =
   [ ( "val a = Array.array (3, 0)",
       [ at ~line:1 ~column:9 ~declaration:1

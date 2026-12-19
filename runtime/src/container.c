@@ -14,9 +14,10 @@
  * directory's records, each checked against the record before it, with the
  * padding before each section; then one CRC pass over the whole image.
  * Each field is decoded once into a local; the reader relies on the bytes
- * not changing during the call, which the engine contract promises (an image's
- * bytes do not change from smlm_load on), and does not guard against a writer
- * racing it.  Nothing is written to *out until every rule has passed.
+ * not changing during the call, since the host leaves an image's bytes
+ * unchanged until the engine ends (smlm_image_t), and does not guard
+ * against a writer racing it.  Nothing is written to *out until every rule
+ * has passed.
  */
 
 #include <stdbool.h>

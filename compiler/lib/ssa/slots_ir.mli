@@ -1,7 +1,7 @@
-(** The slots of an SSA program: for
-    each function of a validated SSA program, the first slot of each value,
-    the frame size, the moves of each edge, call, return and tail call, and
-    the root map of each reservation and call continuation.
+(** The slots of an SSA program: for each function of a validated SSA program,
+    the first slot of each value, the frame size, the moves of each edge,
+    call, return and tail call, and the root map of each reservation and call
+    continuation.
 
     It mirrors the SSA program it was assigned for: its functions, blocks
     and instructions are those of the SSA program, in the same order, so

@@ -1,6 +1,6 @@
-(* Option: SML's OPTION signature, with `bind` and `withDefault`.
-   `valOf NONE` faults with `Bounds`, where SML raises `Option`.
-   *)
+(* Option: SML's OPTION signature, with `bind` and `withDefault`.  Each
+   operation has SML's type; `valOf NONE` faults with `Bounds`, where SML
+   raises `Option`. *)
 
 structure Option = struct
   fun getOpt (SOME x, _) = x

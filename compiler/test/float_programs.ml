@@ -1,5 +1,5 @@
-(* Float_programs: the VM's float vectors and bit-operation vectors as
-   SMLMicro programs over the Basis, each with its expected result.
+(* Float_programs: the instruction set's float vectors and bit-operation
+   vectors as SMLMicro programs over the Basis, each with its expected result.
 
    A vector is a function, [fun step PARAMETERS = BODY], and the argument
    it is applied to.  A program applies each of its vectors twice, by a
@@ -180,9 +180,9 @@ let f32 text = Pattern (pattern F32 text)
 
 let real text = Pattern (pattern F64 text)
 
-(* Bit operations on NaNs, and the same rule at signaling NaNs and zeros.
-   Copying a sign waits for its Basis name (tracker
-   float_integral_and_copy_sign). *)
+(* Bit operations on NaNs: a sign operation keeps every bit it does not set, a
+   NaN's payload included, at quiet and signaling NaNs and zeros.  Copying a
+   sign waits for its Basis name (tracker float_integral_and_copy_sign). *)
 let bit_operations =
   [ written "F32.~ 7fc00042" "(x : f32)" "F32.~ x" (operand F32 "7fc00042") f32_ty
       (f32 "ffc00042");

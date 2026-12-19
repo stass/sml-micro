@@ -79,8 +79,8 @@ let ref_pieces shown (cell : Value.cell) =
     [ Text "ref "; Argument cell.contents ]
   end
 
-(* An array as SML spells its making from a list; a vector as SMLMicro
-   writes one, [vector [e1, ..., en]]. *)
+(* An array as SML spells its making from a list; a vector as a program writes
+   one, [vector [e1, ..., en]]. *)
 let elements_pieces elements =
   (Text "[" :: separated (fun v -> [ Whole v ]) elements) @ [ Text "]" ]
 

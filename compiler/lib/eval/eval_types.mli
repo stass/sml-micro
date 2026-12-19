@@ -3,9 +3,9 @@
 (** What build-time evaluation refuses. *)
 type unsupported =
   | State_at_build_time of string
-      (** an operation that creates, reads or updates state, which
-          build-time evaluation may not run, as
-          SMLMicro's diagnostic names it: "creating an array" *)
+      (** an operation that creates, reads or updates state, which build-time
+          evaluation may not run, as SMLMicro's diagnostic names it: "creating
+          an array" *)
 
 (** A language fault of SMLMicro: spec/isa's list, the type a compiled
     program's fault has (Core_ir.fault), so the two compare without a

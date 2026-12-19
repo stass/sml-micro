@@ -1,6 +1,6 @@
-(* Slot assignment: a validated SSA program
-   and its Layout in, the slots of each function (Slots_ir) out, or the
-   first function whose frame exceeds 256 slots.
+(* Slot assignment: a validated SSA program and its Layout in, the slots of
+   each function (Slots_ir) out, or the first function whose frame exceeds 256
+   slots.
 
    For each function: liveness by backward dataflow over the blocks to a
    fixed point, then the live set after each instruction; then one walk of
@@ -151,10 +151,9 @@ let operands span (computation : Core_ir.computation) =
   | Fault _ | Match _ | Decide _ ->
       Internal_error.at span "slot assignment met an instruction that is not a leaf computation"
 
-(* The words an instruction writes from its result's first slot: the
-   result's own, or the words of its selection's parts placed
-   there when more (a comparison of two 64-bit values
-   writes two). *)
+(* The words an instruction writes from its result's first slot: the result's
+   own, or the words of its selection's parts placed there when more (a
+   comparison of two 64-bit values writes two). *)
 let written_width layout (selection : Select.selection) result =
   let own = width layout result in
   match selection with

@@ -1,6 +1,5 @@
-(** Ssa_build: construction of the SSA form
-    from a validated core program that match compilation left, with tail
-    calls selected as it walks.
+(** Ssa_build: construction of the SSA form from a validated core program that
+    match compilation left, with tail calls selected as it walks.
 
     A binding of an operation, an integer operation, a conversion, a call
     or a constructor is one instruction; a fault ends its block, and
@@ -16,26 +15,23 @@
     only if a join body reaches it.
 
     How each function is built is One_continuation's verdict, derived on
-    [checked].  A function the root alone
-    dominates ([Own]) is a function of the SSA program.  A function with
-    one continuation ([In_place]) is not: it is built as blocks of its
-    host, the function its calls return to, where the walk of
-    the host's body first reaches a call of it (contification), and
-    every call of it, from the host, from itself or from its group, is a
-    jump to its entry block, its result going to its continuation, the
-    block after the call or the host's return.  So a [while] or a local
-    loop makes no call and runs in its host's frame.  A function that
-    never runs ([Unreached]) is not built.  Contification has no off
-    switch, and the switch below does not touch it: it is part of the
-    language, which accepts such a function over the limits of a call
-    because it is no call.  Any other call is a tail
-    call only when it is in tail position in the function as written and
-    its block's result returns from the host; otherwise it returns to the
-    point after it.  A tail call of the function itself is a jump to its
-    entry unless the switch below is off.  A call of an [In_place]
+    [checked].  A function the root alone dominates ([Own]) is a function of
+    the SSA program.  A function with one continuation ([In_place]) is not: it
+    is built as blocks of its host, the function its calls return to, where
+    the walk of the host's body first reaches a call of it (contification),
+    and every call of it, from the host, from itself or from its group, is a
+    jump to its entry block, its result going to its continuation, the block
+    after the call or the host's return.  So a [while] or a local loop makes
+    no call and runs in its host's frame.  A function that never runs
+    ([Unreached]) is not built.  Contification has no off switch, and the
+    switch below does not touch it: it is part of the language, which accepts
+    such a function over the limits of a call because it is no call.  Any
+    other call is a tail call only when it is in tail position in the function
+    as written and its block's result returns from the host; otherwise it
+    returns to the point after it.  A tail call of the function itself is a
+    jump to its entry unless the switch below is off.  A call of an [In_place]
     function that does not return to its one continuation contradicts the
-    verdict: a compiler error, raised as [Internal_error.Stop] at the
-    call.
+    verdict: a compiler error, raised as [Internal_error.Stop] at the call.
 
     No block parameter of the result is trivial: one whose incoming
     operands, other than itself, are one operand, such as a loop's

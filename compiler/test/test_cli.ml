@@ -1,19 +1,18 @@
 (* Tests of Cli, the answer smlmc gives an argument list.
 
-   Files are a list of (path, contents) that a fake [read] serves, so no
-   test touches the file system.  A stub names the item that provides
-   it and fails.  build answers with the image to write, the same bytes
-   for the same source, and refuses a program with the diagnostic of the
-   stage that refused it (parse, type, match check, evaluator, entry, the
-   frame and branch limits); the answers to the verifier's refusal and to
-   no verdict are pinned.  asm answers with the file to write, dis with
-   the text to print, and each refuses an unreadable, oversized or
-   malformed input with status 1 and a message that quotes nothing from
-   it.  As a property over random argument lists, the answer to an unknown
-   command does not depend on its words and reads no file.  The property's
-   random state has
-   a fixed seed.  The executable's output and exit statuses are pinned by
-   the cram test smlmc.t. *)
+   Files are a list of (path, contents) that a fake [read] serves, so no test
+   touches the file system.  A stub names the plan item that provides it and
+   fails. build answers with the image to write, the same bytes for the same
+   source, and refuses a program with the diagnostic of the stage that refused
+   it (parse, type, match check, evaluator, entry, the frame and branch
+   limits); the answers to the verifier's refusal and to no verdict are
+   pinned. asm answers with the file to write, dis with the text to print, and
+   each refuses an unreadable, oversized or malformed input with status 1 and
+   a message that quotes nothing from it.  As a property over random argument
+   lists, the answer to an unknown command does not depend on its words and
+   reads no file.  The property's random state has a fixed seed.  The
+   executable's output and exit statuses are pinned by the cram test smlmc.t.
+   *)
 
 let command_names = [ "build"; "asm"; "dis"; "plan" ]
 

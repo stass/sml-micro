@@ -20,17 +20,17 @@
      stop earlier the contract allows, but the runner's limits are far
      above the generator's needs, so it counts as no verdict, under the
      share below;
-   - a fault of the evaluator in a top-level value, which the build
-     refuses: [Driver.program] refuses.
+   - a fault of the evaluator in a top-level value: the build refuses such
+     a program, so [Driver.program] must refuse it.
 
    Each program is compiled both ways a switch can search its keys
    (Emit.switch_search) and run the second way too where its code
    differs; that run must agree with the evaluator as the first must,
    and may give no verdict, as when it stops earlier on a limit.
 
-   The float programs (Float_programs) are judged otherwise:
-   the VM's float vectors and bit-operation vectors, each computed by a
-   top-level value and at run time, every result compared bit for bit
+   The float programs (Float_programs) are judged otherwise: the
+   instruction set's float vectors and bit-operation vectors, each computed
+   by a top-level value and at run time, every result compared bit for bit
    with the pattern the vector writes down, on the evaluator and on the
    build and the VM alike; and each of their seeded faults must show as
    the one failure it causes.
@@ -2235,9 +2235,9 @@ let seeded_basis () =
      operands the C compiler cannot fold, so the call in main gives
      7fc00042 where the build's constant is 7fc00000;
    - the evaluator's negation computed as an arithmetic step (the seeded
-     Basis): the evaluator gives 7fc00000 for both of the VM's negated
-     NaN computed twice, and the build and the VM, over the sound Basis,
-     still agree with the vector. *)
+     Basis): the evaluator gives 7fc00000 for both computations of the
+     negated NaN of [Float_programs.computed_twice], and the build and the
+     VM, over the sound Basis, still agree with the vector. *)
 let float_seeds_caught runner ~seeded_nan ~vectors =
   let control = "FADD 7fc00042 3f800000 7fc00000" in
   let nan_test =

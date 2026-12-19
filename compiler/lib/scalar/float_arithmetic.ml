@@ -1,27 +1,26 @@
 (* Float_arithmetic: the float operations on bit patterns.
 
-   An arithmetic step computes in OCaml's binary64 arithmetic, as the
-   reference evaluator's rule says.  The operands are read into OCaml floats
-   exactly: binary64 holds every binary32 number.  A [real] result is the
-   binary64 operation's own, correctly rounded once.  An [f32] result is
-   the binary64 result rounded once more, to binary32; that gives the
-   correctly rounded binary32 result of an addition, subtraction,
-   multiplication or division of binary32 operands, because binary64 has
-   at least 2p + 2 bits for binary32's precision p = 24 [L5].  The rounding
-   to binary32 is [Int32.bits_of_float], which is C's conversion from
-   double to float [L15]; widening back is [Int32.float_of_bits], exact.
-   So every result rests on the host's floating-point unit in the
-   environment a process starts with: rounding to nearest with ties to
-   even, subnormals kept.  No part of the compiler changes that
-   environment, and the tests check it on each host that runs them: ties
-   and subnormal results among the vectors worked out by hand, and both
-   formats against an exact-rational oracle.  Each step is one OCaml float
-   operation whose result is read back to a pattern, so no multiplication
-   feeds an addition that a native code generator could fuse.  A
-   conversion between the formats is the same reading and rounding with
-   no operation between: exact to binary64, rounded once to binary32,
-   where C's conversion gives the infinity IEEE 754 does when the rounded
-   value overflows [L15].
+   An arithmetic step computes in OCaml's binary64 arithmetic, gives
+   [canonical_nan] for any NaN result, and rounds once into its format.  The
+   operands are read into OCaml floats exactly: binary64 holds every binary32
+   number.  A [real] result is the binary64 operation's own, correctly rounded
+   once.  An [f32] result is the binary64 result rounded once more, to
+   binary32; that gives the correctly rounded binary32 result of an addition,
+   subtraction, multiplication or division of binary32 operands, because
+   binary64 has at least 2p + 2 bits for binary32's precision p = 24 [L5].
+   The rounding to binary32 is [Int32.bits_of_float], which is C's conversion
+   from double to float [L15]; widening back is [Int32.float_of_bits], exact.
+   So every result rests on the host's floating-point unit in the environment
+   a process starts with: rounding to nearest with ties to even, subnormals
+   kept.  No part of the compiler changes that environment, and the tests
+   check it on each host that runs them: ties and subnormal results among the
+   vectors worked out by hand, and both formats against an exact-rational
+   oracle.  Each step is one OCaml float operation whose result is read back
+   to a pattern, so no multiplication feeds an addition that a native code
+   generator could fuse.  A conversion between the formats is the same reading
+   and rounding with no operation between: exact to binary64, rounded once to
+   binary32, where C's conversion gives the infinity IEEE 754 does when the
+   rounded value overflows [L15].
 
    A NaN result, from a NaN operand or an invalid operation, becomes the
    canonical NaN before its pattern is read, so the host's choice of NaN

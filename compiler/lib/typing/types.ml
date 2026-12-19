@@ -54,12 +54,11 @@
    top-level declaration closes.
 
    Naming what fixed a type.  A variable whose uses include an [=], or a
-   pending record variable, once bound to a type that is no variable,
-   keeps that [=] or selection on its link ([fixed_by]), and [compress]
-   keeps it on every link of the chain; so when a later unification
-   clashes on that type, the mismatch names it (a helper used at two
-   types).  [close_declaration] forgets these, as each
-   declaration's [=] and selections are settled.
+   pending record variable, once bound to a type that is no variable, keeps
+   that [=] or selection on its link ([fixed_by]), and [compress] keeps it on
+   every link of the chain; so when a later unification clashes on that type,
+   the mismatch names it (a helper used at two types).  [close_declaration]
+   forgets these, as each declaration's [=] and selections are settled.
 
    Entry points: [view] for readers; [start], [fresh], [overloaded],
    [pending_record], [declare_datatype], [unify], [close], [instantiate],
@@ -1267,9 +1266,9 @@ let name_of printer variable =
       printer.names <- (variable, name) :: printer.names;
       name
 
-(* An overloaded variable reads as the type it defaults to, as the
-   reader of SMLMicro expects of a literal; one only [=] uses, which has
-   no default, as a variable. *)
+(* An overloaded variable reads as the type it defaults to, as a programmer
+   expects of a literal; one only [=] uses, which has no default, as a
+   variable. *)
 let print_variable printer variable =
   let name =
     match variable.state with

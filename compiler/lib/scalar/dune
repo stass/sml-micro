@@ -1,8 +1,7 @@
-; The arithmetic of the scalar types:
-; the integer operations of SMLMicro, "Numbers", on exact integers
-; (Integer_arithmetic, over the exact library), and the float operations
-; of SMLMicro, "Floating point", on bit patterns (Float_arithmetic, the
-; one module that computes with OCaml floats).  The evaluator computes
+; The arithmetic of the scalar types: the integer operations of
+; SMLMicro on exact integers (Integer_arithmetic, over the exact
+; library), and its float operations on bit patterns (Float_arithmetic,
+; the one module that computes with OCaml floats).  The evaluator computes
 ; with it, and constant folding is to share it, so the two never hold two
 ; definitions of one operation.  Pure: no I/O.
 

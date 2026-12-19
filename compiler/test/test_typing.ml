@@ -862,8 +862,7 @@ let error_cases =
     ( "val s = \"a\" ^ \"b\"",
       "test.sml:1:9: `^` names the Basis function `String.append`, \
        which the Basis does not provide" );
-    (* Effect annotations parse but are not checked until effect summaries
-       exist. *)
+    (* Effect annotations parse but are typing does not check them. *)
     ( "@noheap fun f x = x",
       "test.sml:1:1: typing does not support the annotation `@noheap`, \
        which is checked from M6.10 on" );

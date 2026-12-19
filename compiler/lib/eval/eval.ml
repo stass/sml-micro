@@ -52,9 +52,9 @@ let stop_at at stop = raise (Stop_at { stop; at })
    "steps" cases hold the allocation of a step at 400 bytes. *)
 let step_bound = 10_000_000
 
-(* One evaluation's state: its bound, the steps it may still take, and
-   whether it is build-time evaluation, which refuses what the compiler's
-   "What may run" leaves out, or the program running, which refuses
+(* One evaluation's state: its bound, the steps it may still take, and whether
+   it is build-time evaluation, which refuses refs, arrays and every primitive
+   [at_build_time] does not let run, or the program running, which refuses
    nothing. *)
 type run = {
   bound : int;
@@ -270,9 +270,9 @@ let checked_index span ~length index =
   let index = int_of span index in
   if index < 0 || index >= length then stop_at span (Fault Bounds) else index
 
-(* A new object of [length] elements, which first takes a step per
-   element, so the step bound limits what is allocated before it is; [Bounds]
-   for a negative length, where SML raises [Size]. *)
+(* A new object of [length] elements, which first takes a step per element, so
+   the step bound limits an allocation before it is made; [Bounds] for a
+   negative length, where SML raises [Size]. *)
 let checked_length run span length =
   let length = int_of span length in
   if length < 0 then stop_at span (Fault Bounds);
@@ -373,9 +373,8 @@ let operator_result span (operator : Primitive.operator) arg =
   | Equality { equality = Equal_to; at } -> bool (equal span at a b)
   | Equality { equality = Not_equal_to; at } -> bool (not (equal span at a b))
 
-(* Primitives: the value of each, and whether
-   build-time evaluation may run it, by total matches over the closed
-   set. *)
+(* Primitives: the value of each, and whether build-time evaluation may run
+   it, by total matches over the closed set. *)
 
 (* Whether build-time evaluation may run a primitive: it [Runs], or it
    creates, reads or updates [State], the operation named for SMLMicro's
@@ -963,8 +962,8 @@ let program ?(step_bound = step_bound) ?entry typed =
 
 (* Text. *)
 
-(* SMLMicro's replacement for an operation on state, "What a top-level
-   value may not do". *)
+(* What the diagnostic tells a program to write instead of creating state in a
+   top-level value. *)
 let state_replacement =
   " (create the state in the process that uses it; for a table, a vector \
    built by Vector.tabulate or Vector.fromList)"

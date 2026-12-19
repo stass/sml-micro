@@ -1,21 +1,21 @@
-(* The float structures: `Real`
-   (also `F64`) after SML's REAL signature, `F32` with the same members
-   at `f32`, and `IEEEReal`, which holds the result type of `compareReal`
-   alone.  `Real.Math` is the top-level `Math` (math.sml, which comes
-   first), as SML's `Real` contains `Math`; `F32.Math` is its six
-   functions at `f32`.  The arithmetic and ordering are the overloaded
-   operators, which no structure names again; `~` and `abs` are bound at the
-   structure's type, as in the integer structures.  Each structure
-   declares its type last, so `real` in its body is still `f64`.
+(* The float structures: `Real` (also `F64`) after SML's REAL signature,
+   `F32` with the same members at `f32`, and `IEEEReal`, which holds the
+   result type of `compareReal` alone.  `Real.Math` is the top-level `Math`
+   (math.sml, which comes first), as SML's `Real` contains `Math`;
+   `F32.Math` is its six functions at `f32`.  The arithmetic and ordering
+   are the overloaded operators, which no structure names again; `~` and
+   `abs` are bound at the structure's type, as in the integer structures.
+   Each structure declares its type last, so `real` in its body is still
+   `f64`.
 
-   The native operations are primitives: `==`,
-   which compares as IEEE 754 does; `toBits` and `fromBits`, which keep
-   the whole pattern; and the conversions, each rounding once to nearest
-   with ties to even into a float, or by its named rounding into an
-   integer, faulting with `Overflow` on a NaN, an infinity or a value
-   outside `int`.  The rest is SMLMicro code built on them.  The constants are
-   written as their patterns, but
-   the NaN, which is the canonical one any arithmetic step gives.
+   The native operations are primitives: `==`, which compares as IEEE 754
+   does; `toBits` and `fromBits`, which keep the whole pattern; and the
+   conversions, each rounding once to nearest with ties to even into a
+   float, or by its named rounding into an integer, faulting with
+   `Overflow` on a NaN, an infinity or a value outside `int`.  The rest is
+   SMLMicro code built on them.  The constants are written as their
+   patterns, but the NaN, which is the canonical one any arithmetic step
+   gives.
 
    `min` and `max` compare first and test for a NaN only when neither
    comparison holds, as MLton does: they return the other argument when
@@ -24,14 +24,14 @@
 
    `compare` and `sign` are left out: each fails only on a NaN, and
    typing refuses a use with a diagnostic that names `compareReal`.
-   `F32.fromReal` rounds a `real` into
-   `f32`, which SML's `fromLarge` does under a rounding mode.  Left out
-   until their names are settled (tracker float_conversion_names): the
-   conversions that take a rounding mode, return `option` or meet the
-   other integer types.  Left out until a program needs them: SML's
-   `realFloor` and its siblings, `class`, `isNormal`, `sameSign`,
-   `copySign`, `nextAfter`, `split` and the conversions to and from
-   text. *)
+   `F32.fromReal` rounds a `real` into `f32`, which SML's
+   `fromLarge` does under a rounding mode.  Left out until their
+   names are settled (tracker float_conversion_names): the
+   conversions that take a rounding mode, return `option` or meet
+   the other integer types.  Left out until a program needs them:
+   SML's `realFloor` and its siblings, `class`, `isNormal`,
+   `sameSign`, `copySign`, `nextAfter`, `split` and the conversions
+   to and from text. *)
 
 structure IEEEReal = struct
   datatype real_order = LESS | EQUAL | GREATER | UNORDERED

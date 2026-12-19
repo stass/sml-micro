@@ -11,13 +11,12 @@
    know. *)
 
 structure Oracle = struct
-  (* Where SML raises: the one fault mapping, from an
-     exception that escapes to the fault it stands for.  Shim.Fault is
-     the Basis's own fault, raised by a primitive; Narrowed is an int
-     outside 32 bits (below).  `Size` maps to `Bounds`: the inputs reach
-     it only through a negative length.  `Domain` is a fault only from a
-     conversion, which [conversion] marks.  Any other exception is no fault, and
-     its case is a disagreement. *)
+  (* The one fault mapping, where SML raises: from an exception that escapes
+     to the fault it stands for.  Shim.Fault is the Basis's own fault, raised
+     by a primitive; Narrowed is an int outside 32 bits (below).  `Size` maps
+     to `Bounds`: the inputs reach it only through a negative length.
+     `Domain` is a fault only from a conversion, which [conversion] marks.
+     Any other exception is no fault, and its case is a disagreement. *)
   exception Narrowed
 
   fun fault (Shim.Fault name) = SOME name

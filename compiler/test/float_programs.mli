@@ -1,11 +1,10 @@
-(** Float_programs: the float vectors and the bit-operation vectors of
-    the VM as SMLMicro programs over the
-    Basis structures [Real] and [F32], each with its expected result
-    written down, never computed: the vectors of
-    spec/isa/float_vectors.txt whose operation the Basis names, the
-    bit-operation vectors, one value computed twice, and a use of every
-    other member of [Real] and [F32], so that the build compiles each
-    structure whole.  The differential test runs them (differential.ml). *)
+(** Float_programs: the float vectors and the bit-operation vectors of the
+    instruction set as SMLMicro programs over the Basis structures [Real] and
+    [F32], each with its expected result written down, never computed: the
+    vectors of spec/isa/float_vectors.txt whose operation the Basis names, the
+    bit-operation vectors, one value computed twice, and a use of every other
+    member of [Real] and [F32], so that the build compiles each structure
+    whole.  The differential test runs them (differential.ml). *)
 
 (** What a vector gives: a float by its pattern, a truth value or an
     integer. *)
@@ -43,8 +42,8 @@ val isa_vectors : string -> vector list * string list
     set, a signaling NaN's payload included. *)
 val bit_operations : vector list
 
-(** the VM's one value computed twice: a negated NaN with a payload, a
-    subnormal sum and a tie. *)
+(** One value computed twice, by a top-level [val] and at run time: a negated
+    NaN with a payload, a subnormal sum and a tie. *)
 val computed_twice : vector list
 
 (** Every member of [Real] and [F32] that the vectors above leave out,

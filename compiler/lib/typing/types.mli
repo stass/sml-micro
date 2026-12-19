@@ -8,20 +8,18 @@
     declaration at the top level ([close_declaration]), no operation here
     changes any type of it: every variable left in it is generic.
 
-    Overloads.  An operator the
-    compiler types, or an integer literal, gives its type a variable that
-    carries the [use]: the variable stands for one type the use admits,
-    and is never generalized.  Unification refuses to solve it with a type
-    a use does not admit, or to join it with a variable whose uses no one
-    type admits; when the top-level declaration closes, a variable still
-    unsolved takes its default ([settle_pending]).
+    Overloads.  An operator the compiler types, or an integer literal, gives
+    its type a variable that carries the [use]: the variable stands for one
+    type the use admits, and is never generalized.  Unification refuses to
+    solve it with a type a use does not admit, or to join it with a variable
+    whose uses no one type admits; when the top-level declaration closes, a
+    variable still unsolved takes its default ([settle_pending]).
 
-    Selections.  A field
-    selector or a record pattern with [...] gives the record type it
-    applies to a variable known only to have the fields named so far
-    ([pending_record]): unification with a record or tuple type requires
-    each of them there and unifies its type, and two such variables become
-    one with the fields of both.  Neither it nor the variables in its
+    Selections.  A field selector or a record pattern with [...] gives the
+    record type it applies to a variable known only to have the fields named
+    so far ([pending_record]): unification with a record or tuple type
+    requires each of them there and unifies its type, and two such variables
+    become one with the fields of both.  Neither it nor the variables in its
     fields is generalized; still pending when the top-level declaration
     closes, it is refused ([settle_pending]).
 

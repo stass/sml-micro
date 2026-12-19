@@ -378,9 +378,9 @@ let work_limit choice () =
       Alcotest.(check bool) message true (String.starts_with ~prefix message)
   | Ok _ -> Alcotest.fail "a tree over the work limit was compiled"
 
-(* Matches an ordinary program writes, far below the limit by the count
-   the work limit states: a list of seven elements, a list of at least seven,
-   and two rules over 36 booleans. *)
+(* Matches an ordinary program writes, far below the limit in Match_compile's
+   work count: a list of seven elements, a list of at least seven, and two
+   rules over 36 booleans. *)
 let numbered prefix n =
   List.init n (fun i -> Printf.sprintf "%s%d" prefix (i + 1))
 

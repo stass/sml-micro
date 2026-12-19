@@ -3,13 +3,13 @@
     evaluator uses and constant folding is to share.  The result of each depends
     on the operands' patterns alone.
 
-    the VM's two kinds of operation are kept apart here.  An arithmetic
-    step ([arithmetic]) rounds once, to nearest with ties to even, into
-    its format, and every NaN it gives is [canonical_nan].  A sign
-    operation ([negate], [absolute]) acts on the sign bit of the pattern
-    alone, so it keeps a NaN's payload, a signaling NaN's included.  An
-    ordering ([holds], [equal]) produces no float.  A conversion between
-    the formats ([convert]) is an arithmetic step.
+    The VM's two kinds of operation are kept apart here.  An arithmetic step
+    ([arithmetic]) rounds once, to nearest with ties to even, into its format,
+    and every NaN it gives is [canonical_nan].  A sign operation ([negate],
+    [absolute]) acts on the sign bit of the pattern alone, so it keeps a NaN's
+    payload, a signaling NaN's included.  An ordering ([holds], [equal])
+    produces no float.  A conversion between the formats ([convert]) is an
+    arithmetic step.
 
     Each operation takes the format typing gave it; an operand of the
     other format, which typing never admits, is an internal error. *)

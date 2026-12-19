@@ -61,9 +61,9 @@ let operator (operator : Primitive.operator) =
   | Ordering { at = Ordered_number (Float_number at); _ } ->
       Operation { operation; at = Float at }
 
-(* A float's sign operation on its pattern:
-   negation flips the sign bit, the highest of the format's bits; the
-   absolute value clears it and keeps every other. *)
+(* A float's sign operation on its pattern: negation flips the sign bit, the
+   highest of the format's bits; the absolute value clears it and keeps every
+   other. *)
 let float_sign (format : Types.float_format) ~negate =
   let sign_position = match format with F32 -> 31 | F64 -> 63 in
   let sign = Exact.shift_left (Exact.of_int 1) sign_position in

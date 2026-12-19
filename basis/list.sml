@@ -1,20 +1,20 @@
 (* List: SML's LIST signature over the initial `list` datatype, each
-   function with SML's meaning.  `@` names `append`, so this structure writes
-   `append` by name.  Where
-   SML raises `Subscript` (`nth`, `take`, `drop`), the function faults
-   with `Bounds`, by the primitive `boundsFault`, and so does
-   `tabulate` for a negative count, where SML raises `Size`; `hd`, `tl`
-   and `last` fault the same way on `[]`, where SML raises `Empty`.
-   `tryNth` returns `NONE` where `nth` faults, and `foldlResult` is
-   `foldl` with a step that can fail, and `sort` a stable merge sort by a
-   comparison that returns `order`.
+   function with SML's meaning.  `@` names `append`, so this structure
+   writes `append` by name.  Where SML raises `Subscript` (`nth`,
+   `take`, `drop`), the function faults with `Bounds`, by the
+   primitive `boundsFault`, and so does `tabulate` for a negative
+   count, where SML raises `Size`; `hd`, `tl` and `last` fault the
+   same way on `[]`, where SML raises `Empty`.  `tryNth` returns
+   `NONE` where `nth` faults, and `foldlResult` is `foldl` with a step
+   that can fail, and `sort` a stable merge sort by a comparison that
+   returns `order`.
 
-   Every function runs in constant stack apart from its callbacks: a loop over
-   a list is a tail call.  A function
-   that builds a list conses what it keeps onto a reversed accumulator
-   and reverses it at the end, so it allocates two cells per element kept
-   and calls its callback on the elements left to right, as SML's Basis
-   has it.  `foldr` folds left over a reversed copy: one cell per element,
+   Every function runs in constant stack apart from its callbacks: a
+   loop over a list is a tail call.  A function that builds a list
+   conses what it keeps onto a reversed accumulator and reverses it at
+   the end, so it allocates two cells per element kept and calls its
+   callback on the elements left to right, as SML's Basis has it.
+   `foldr` folds left over a reversed copy: one cell per element,
    callback right to left. *)
 
 structure List = struct
@@ -180,22 +180,22 @@ structure List = struct
       if n < 0 then Primitive.boundsFault () else build (0, [])
     end
 
-  (* `sort` is a stable bottom-up merge sort: each
-     pass of `mergeRuns` merges neighboring runs, each run sorted, until
-     one is left.  A merge conses onto an accumulator, so its result runs
-     the other way, and a pass conses its results onto `merged`, so it
-     reverses the order of the runs; the passes alternate direction
-     instead of reversing back.  With `up`, each run ascends and the list
-     of runs holds them first to last; otherwise each run descends and the
-     list holds them last to first, so `first` is the earlier run of a
-     pair with `up` and the later one without.
+  (* `sort` is a stable bottom-up merge sort: each pass of `mergeRuns`
+     merges neighboring runs, each run sorted, until one is left.  A merge
+     conses onto an accumulator, so its result runs the other way, and a
+     pass conses its results onto `merged`, so it reverses the order of the
+     runs; the passes alternate direction instead of reversing back.  With
+     `up`, each run ascends and the list of runs holds them first to last;
+     otherwise each run descends and the list holds them last to first, so
+     `first` is the earlier run of a pair with `up` and the later one
+     without.
 
-     `mergeOnto` always asks `compare (earlier, later)` and moves the
-     later run's element ahead only on `GREATER`, as OCaml's
-     `stable_sort` does, so equal elements keep their order even under a
-     comparison that never answers `EQUAL`.  Ascending, it takes the
-     smaller head; descending, the larger, and a tie takes the later
-     run's, which consing then puts after the earlier run's.
+     `mergeOnto` always asks `compare (earlier, later)` and moves the later
+     run's element ahead only on `GREATER`, as OCaml's `stable_sort` does, so
+     equal elements keep their order even under a comparison that never answers
+     `EQUAL`.  Ascending, it takes the smaller head; descending, the larger,
+     and a tie takes the later run's, which consing then puts after the earlier
+     run's.
 
      The singleton runs take two cells per element; a pass conses one
      cell per element, reversing a last run left without a partner to the

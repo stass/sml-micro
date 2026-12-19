@@ -27,15 +27,15 @@
  * read and written.
  *
  * This build is a stopgap behind the scheduler's and the engine's
- * interfaces: an app has at most one process, from a test
- * descriptor (engine.h), with weight 1 and no cap, since an image does not yet
- * say what its processes and an app's policy are; an ended process has no
- * cleanup, so its end is its slot's last unit; nothing makes mandatory work and
- * no service source exists, because no scope or halt does and a queue has no
- * source.  Each queue has its ring (ring.h), into which smlm_post_isr() posts
- * and whose published records every observation admits, in queue order; nothing
- * in this build takes them, so a ring takes queue_records posts and then counts
- * losses.
+ * interfaces: an app has at most one process, from a test descriptor
+ * (engine.h), with weight 1 and no cap, since this build reads no process
+ * or app policy from an image; an ended process has no cleanup, so its end
+ * is its slot's last unit; nothing makes mandatory work and no service
+ * source exists, because no scope, halt or queue service does.  Each queue
+ * has its ring (ring.h), into which smlm_post_isr() posts and whose
+ * published records every observation admits, in queue order; nothing in
+ * this build takes them, so a ring takes queue_records posts and then
+ * counts losses.
  *
  * The engine writes the replay trace through its one
  * writer (trace_writer.h) to the port's sink: each host call it records

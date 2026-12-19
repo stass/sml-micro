@@ -1,8 +1,8 @@
-(* Result: the combinators of the initial `result`
-   datatype, curried as Option's are.  `fromOption` brings an option into
-   a chain of `val*`, naming the error its absence means; `toOption` goes the
-   other way and drops the
-   error. *)
+(* Result: the combinators of the initial `result` datatype, curried as
+   Option's are.  `fromOption` brings an option into a chain of `val*`, naming
+   the error its absence means; `toOption` goes the other way and drops the
+   error.
+   *)
 
 structure Result = struct
   fun map f (Ok x) = Ok (f x)

@@ -104,11 +104,11 @@ and exp_desc =
       (** A body [e1; e2] is a [Sequence]. *)
   | Val_star of { pattern : pat; definition : exp; rest : exp }
       (** [val* pattern = definition] among the declarations of a [let], with
-          [rest] what it scopes over: the declarations after it and the [let]'s
-          body, as a [Let], or the body alone when no declaration follows.  So
-          [let D1 val* p = e D2 in b end] is [Let D1] around [Val_star p e (Let
-          D2 b)]; the grammar has no other place for one, so no [Val_star]
-          stands outside a [let]. *)
+          [rest] what it scopes over: the declarations after it and the
+          [let]'s body, as a [Let], or the body alone when no declaration
+          follows.  So [let D1 val* p = e D2 in b end] is [Let D1] around
+          [Val_star p e (Let D2 b)]; the grammar has no other place for one,
+          so no [Val_star] stands outside a [let]. *)
   | Apply of { func : exp; arg : exp }
   | Infix of { operator : Infix.t; left : exp; right : exp }
   | Constraint of { exp : exp; ty : ty }

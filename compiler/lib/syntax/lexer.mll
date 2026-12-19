@@ -189,9 +189,9 @@ let is_one_character text =
   && Uchar.utf_decode_length (String.get_utf_8_uchar text 0)
      = String.length text
 
-(* A character is 8 bits: its literal holds one
-   byte after escapes.  A character outside ASCII, written as itself or as
-   an escape, is several bytes, and is refused as such. *)
+(* A character is 8 bits: its literal holds one byte after escapes.  A
+   character outside ASCII, written as itself or as an escape, is several
+   bytes, and is refused as such. *)
 let char_literal text : outcome =
   if String.length text = 1 then
     Token (LITERAL (Ast.Char (Source_text.character text.[0])))
@@ -255,17 +255,15 @@ let give_back (lexbuf : Lexing.lexbuf) ~kept token : outcome =
   lexbuf.lex_curr_p <- { start with pos_cnum = start.pos_cnum + kept };
   Token token
 
-(* `@` directly before a word is an annotation only when the word names
-   one; before any other word it is list
-   append, so `xs @ys` appends.  The rule that read `@` and the word then
-   gives the word back. *)
+(* `@` directly before a word is an annotation only when the word names one;
+   before any other word it is list append, so `xs @ys` appends.  The rule
+   that read `@` and the word then gives the word back. *)
 let append_before_word lexbuf = give_back lexbuf ~kept:1 (infix_token Append)
 
-(* `val*` is one token only when no other symbolic character follows the
-   `*`; otherwise the text keeps SML's
-   reading, `val` before a symbolic identifier, so `val*?` binds `*?`.
-   The rule that read `val*` and the next symbolic character gives back
-   all but `val`. *)
+(* `val*` is one token only when no other symbolic character follows the `*`;
+   otherwise the text keeps SML's reading, `val` before a symbolic identifier,
+   so `val*?` binds `*?`.  The rule that read `val*` and the next symbolic
+   character gives back all but `val`. *)
 let val_before_symbol lexbuf = give_back lexbuf ~kept:3 Parser.VAL
 
 let quoted spelling = "`" ^ spelling ^ "`"

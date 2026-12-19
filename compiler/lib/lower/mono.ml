@@ -1,19 +1,17 @@
-(* Mono: monomorphization.  [program]
-   first checks each entry ([entry]) against the environment the program
-   leaves.  Then it registers every function, datatype and
-   polymorphic local value declaration of the typed tree (the functions
-   with the group's quantified variables and the function they are
-   nested in; the values with the variables they generalize and the code
-   they stand in).  Then a work list settles the instances from the
-   entries: it takes a pending datatype instance, whose constructors'
-   payloads it spreads, then a pending value instance, whose definition
-   it walks, before the next function instance, whose clauses it walks; a
-   type a walk spreads names datatype instances, a use of a known
-   function names a function instance and a use of a polymorphic local
-   value names a value instance, each made the first time and queued.
-   Every type is counted against the call and element bounds before it is spread
-   ([counted]), and every instance made is counted against the cap
-   ([check_cap]).
+(* Mono: monomorphization.  [program] first checks each entry ([entry])
+   against the environment the program leaves.  Then it registers every
+   function, datatype and polymorphic local value declaration of the typed
+   tree (the functions with the group's quantified variables and the function
+   they are nested in; the values with the variables they generalize and the
+   code they stand in).  Then a work list settles the instances from the
+   entries: it takes a pending datatype instance, whose constructors' payloads
+   it spreads, then a pending value instance, whose definition it walks,
+   before the next function instance, whose clauses it walks; a type a walk
+   spreads names datatype instances, a use of a known function names a
+   function instance and a use of a polymorphic local value names a value
+   instance, each made the first time and queued.  Every type is counted
+   against [max_leaves] and [max_nodes] before it is spread ([counted]), and
+   every instance made is counted against the cap ([check_cap]).
 
    One spreading funnel ([spread]) serves both stages: while collecting
    ([Make]) it makes instances and refuses with [Refused]; for lowering
@@ -1079,13 +1077,13 @@ let payload maker instance span
   in
   { Core_ir.constructor_name = con.name; payload_types }
 
-(* Whether a declaration is exempt from the regularity check, read from its
-   constructors' generic types before any instance is made, so every
-   instance of it shares the answer: its payloads, through tuples and
-   records, reach a datatype only through one of its own type parameters
-   (abbreviations are already expanded, Types).  A function type, [ref]
-   and [string] are references and lead nowhere; any other named type
-   with constructors, the declaration's own included, is a datatype. *)
+(* Whether a declaration is exempt from boxing on a cycle, read from its
+   constructors' generic types before any instance is made, so every instance
+   of it shares the answer: its payloads, through tuples and records, reach a
+   datatype only through one of its own type parameters (abbreviations are
+   already expanded, Types).  A function type, [ref] and [string] are
+   references and lead nowhere; any other named type with constructors, the
+   declaration's own included, is a datatype. *)
 let exempt span constructors =
   let rec through_parameters ty =
     match Types.view ty with
@@ -1696,9 +1694,8 @@ let by_binding values =
         map)
     Binding_map.empty (List.rev values)
 
-(* The layout of the settled instances, or the refusal of a datatype
-   whose object exceeds the limit, at its
-   declaration. *)
+(* The layout of the settled instances, or the refusal of a datatype whose
+   object exceeds the limit, at its declaration. *)
 let laid_out declarations =
   match Layout.program declarations with
   | Ok layout -> layout

@@ -16,8 +16,8 @@
 (** [andb], [orb], [xorb]: on the two's-complement pattern of the type. *)
 type bitwise = And | Or | Xor
 
-(** The shifts of SMLMicro, "Numbers": total, so a count at or past the
-    width gives 0, or the sign fill for [Right_arithmetic]. *)
+(** SMLMicro's shifts: total, so a count at or past the width gives 0, or the
+    sign fill for [Right_arithmetic]. *)
 type shift = Left | Right_logical | Right_arithmetic
 
 (** What a conversion gives when the value does not fit the target type:

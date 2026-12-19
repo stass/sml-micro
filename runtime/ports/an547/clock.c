@@ -24,16 +24,17 @@
  * engine's next hand-out of fuel comes after the arming it relies on.
  *
  * The handler preempts the engine thread anywhere, arming included.  It
- * acts only on a timer that is enabled and whose condition holds (ISTATUS): it disables the timer, which lowers the line, and
- * requests the stop.  So at every point of an arming the handler either
- * sees the previous setting fire and answers it, or sees the timer
- * disabled and does nothing, or sees the new setting: it never disables a
- * setting it did not see fire, so no firing is lost, and an entry left
- * pending by a replaced setting requests no stop.  The one stale firing is
- * the previous setting's when it fires just as the engine replaces it,
- * which costs that run its remaining hand-outs, a loss the engine's
- * contract allows.  The handler writes nothing but the timer's control and the
- * engine's stop flag.
+ * acts only on a timer that is enabled and whose condition holds
+ * (ISTATUS): it disables the timer, which lowers the line, and requests the
+ * stop.  So at every point of an arming the handler either sees the
+ * previous setting fire and answers it, or sees the timer disabled and
+ * does nothing, or sees the new setting: it never disables a setting it
+ * did not see fire, so no firing is lost, and an entry left pending by a
+ * replaced setting requests no stop.  The one stale firing is the previous
+ * setting's when it fires just as the engine replaces it; a firing only
+ * sets the stop flag and the engine reads the clock on its next entry, so
+ * it costs at most one run that returns at once.  The handler writes
+ * nothing but the timer's control and the engine's stop flag.
  *
  * The engine pointer here is the only one the port hands to a handler: the
  * alarm's handler stops that engine and smlm_an547_post() posts to it, so

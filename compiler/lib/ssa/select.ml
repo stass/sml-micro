@@ -190,8 +190,8 @@ let negation scratch =
 
 let zero integer : Core_ir.operand = Constant (Integer { integer; value = Exact.zero })
 
-(* Arithmetic: checked on a signed type, modular on
-   an unsigned one, then the width step of a narrow type. *)
+(* Arithmetic: checked on a signed type, modular on an unsigned one, then the
+   width step of a narrow type. *)
 let arithmetic_opcode (arithmetic : Infix.arithmetic) integer : Isa.opcode =
   match (arithmetic, signed integer, wide integer) with
   | Add, true, false -> Opcode_addo
@@ -228,12 +228,11 @@ let comparison_opcode (leaf : Core_type.leaf) : Isa.opcode =
   | Float _ | Bool | Datatype _ | Ref _ | Array _ | Vector _ | Function _ ->
       Internal_error.unlocated "selection met an ordering of no integer"
 
-(* A float operation: each operation in each
-   format is an opcode of its own.  An ordering never negates another,
-   which a NaN operand would make wrong: a greater-than is a less-than and
-   a greater-or-equal a less-or-equal, with the operands exchanged, and
-   an inequality, which only Basis code makes from [==], never reaches
-   selection. *)
+(* A float operation: each operation in each format is an opcode of its own.
+   An ordering never negates another, which a NaN operand would make wrong: a
+   greater-than is a less-than and a greater-or-equal a less-or-equal, with
+   the operands exchanged, and an inequality, which only Basis code makes from
+   [==], never reaches selection. *)
 let float_opcode (operation : Infix.operation) (format : Types.float_format) : Isa.opcode =
   match (operation, format) with
   | Arithmetic Add, F32 -> Opcode_fadd
@@ -251,7 +250,7 @@ let float_opcode (operation : Infix.operation) (format : Types.float_format) : I
   | Ordering (Less_or_equal | Greater_or_equal), F32 -> Opcode_fle
   | Ordering (Less_or_equal | Greater_or_equal), F64 -> Opcode_fle64
   | Arithmetic (Floor_divide | Floor_modulo), _ | Equality Not_equal_to, _ ->
-      Internal_error.unlocated "selection met a float operation design 4 does not define"
+      Internal_error.unlocated "selection met a float operation that typing refuses"
 
 let float_operation scratch (operation : Infix.operation) format ~left ~right =
   let left, right =
@@ -292,12 +291,12 @@ let operation scratch (operation : Infix.operation) (at : Core_type.leaf) ~left 
       in
       binary scratch opcode ~left ~right ~after
 
-(* A shift: by an immediate when the count is
-   a constant below the type's width, by a slot otherwise; a constant
-   count at or above the width gives 0, or the arithmetic shift by the
-   width less 1.  On a narrow type a left shift is followed by the type's
-   extension, and a right shift that does not match the type's extension
-   is preceded by the other extension and followed by the type's. *)
+(* A shift: by an immediate when the count is a constant below the type's
+   width, by a slot otherwise; a constant count at or above the width gives 0,
+   or the arithmetic shift by the width less 1.  On a narrow type a left shift
+   is followed by the type's extension, and a right shift that does not match
+   the type's extension is preceded by the other extension and followed by the
+   type's. *)
 type shift = Left | Right_logical | Right_arithmetic
 
 let shift scratch kind integer ~left ~(count : Core_ir.operand) =
@@ -374,13 +373,13 @@ let word_step (opcode : Isa.opcode) word =
   else if opcode = Opcode_and && low_bits then Low_bits (Exact.bit_length (Exact.of_int word))
   else Operation word
 
-(* A bitwise operation, one step on each word.  A
-   constant operand none of whose words is cheaper than the operation is
-   A, as for any commutative opcode.  Otherwise the other operand is A and
-   each word costs its [word_step]: an identity word none, a zero or
-   low-bits word one load or extension in place, any other the operation
-   with the constant's word loaded alone into a scratch word, so a real's
-   sign operation is one step on the word that holds the sign. *)
+(* A bitwise operation, one step on each word.  A constant operand none of
+   whose words is cheaper than the operation is A, as for any commutative
+   opcode.  Otherwise the other operand is A and each word costs its
+   [word_step]: an identity word none, a zero or low-bits word one load or
+   extension in place, any other the operation with the constant's word loaded
+   alone into a scratch word, so a real's sign operation is one step on the
+   word that holds the sign. *)
 let bitwise scratch opcode integer ~(left : Core_ir.operand) ~(right : Core_ir.operand) =
   let integer_value (operand : Core_ir.operand) =
     match operand with
@@ -430,11 +429,10 @@ let integer_operation scratch (operation : Core_ir.integer_operation) integer ~l
   | Shift_right_logical, _, _ -> shift scratch Right_logical integer ~left ~count:right
   | Shift_right_arithmetic, _, _ -> shift scratch Right_arithmetic integer ~left ~count:right
 
-(* Conversions.  A char is a u8.  A conversion
-   that every value survives is nothing, or a widening into the result's
-   high word; any other is a fit, which tests the whole source in the
-   result's place, or for [Keep_low_bits] the low word and the target's
-   extension. *)
+(* Conversions.  A char is a u8.  A conversion that every value survives is
+   nothing, or a widening into the result's high word; any other is a fit,
+   which tests the whole source in the result's place, or for [Keep_low_bits]
+   the low word and the target's extension. *)
 
 let integer_of (leaf : Core_type.leaf) : Types.integer =
   match leaf with

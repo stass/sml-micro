@@ -1,6 +1,6 @@
-(** The core IR: the program from lowering to the
-    conversion to SSA, and, before any lowering pass, the
-    core program.  It names no slot, tag or instruction.
+(** The core IR: the program from lowering to the conversion to SSA, and,
+    before match compilation or any later pass, the core program.  It names no
+    slot, tag or instruction.
 
     Every value is a leaf (Core_type); a tuple, a record or [unit] is a
     sequence of leaves in component order.  Every variable has exactly one
@@ -92,15 +92,14 @@ type integer_operation =
 type fault = Isa.fault
 
 (** What a conversion gives for a value the target type does not hold.
-    Between two integer types (SMLMicro's naming rule): [fromInt] faults
-    with [Overflow], and [truncate] keeps the low bits of its
-    two's-complement pattern, read with the target's signedness.  A
-    float's [toBits] and [fromBits] keep every bit ([Same_bits]).  A
-    conversion into a float gives the nearest float of the target format,
-    ties to even ([Nearest_float]); one from a float to an integer gives
-    the integer its rounding names, and faults with [Overflow] for a NaN,
-    an infinity or a rounded value the target does not hold ([Rounded];
-    the VM's float conversion). *)
+    Between two integer types (SMLMicro's naming rule): [fromInt] faults with
+    [Overflow], and [truncate] keeps the low bits of its two's-complement
+    pattern, read with the target's signedness.  A float's [toBits] and
+    [fromBits] keep every bit ([Same_bits]).  A conversion into a float gives
+    the nearest float of the target format, ties to even ([Nearest_float]);
+    one from a float to an integer gives the integer its rounding names, and
+    faults with [Overflow] for a NaN, an infinity or a rounded value the
+    target does not hold ([Rounded]). *)
 type misfit =
   | Fault_overflow
   | Keep_low_bits
@@ -333,11 +332,11 @@ type constructor_declaration = {
   payload_types : Core_type.leaf list;
 }
 
-(** A datatype instance with its constructors in declaration order.
-    [exempt] says its source declaration is exempt from the regularity
-    check: its payloads reach a datatype only through its own type
-    parameters, which the leaves no longer show.  All instances of a
-    declaration share it. *)
+(** A datatype instance with its constructors in declaration order.  [exempt]
+    says its source declaration is exempt from boxing on a cycle: its payloads
+    reach a datatype only through its own type parameters, which the leaves no
+    longer show, so Layout never boxes it to break a cycle.  All instances of
+    a declaration share it. *)
 type datatype_declaration = {
   declared : Core_type.datatype;
   exempt : bool;

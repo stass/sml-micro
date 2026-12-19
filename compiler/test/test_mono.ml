@@ -266,12 +266,12 @@ let float_instances () =
       "function main.0 = main";
     ]
 
-(* Each instance carries its declaration's exemption from the
-   regularity check, read before specialization: payloads that reach a datatype
-   only through the declaration's own type parameters, through tuples
-   and records, are exempt (option, result, w, a record wrapper); one
-   naming a datatype is not, whatever its type arguments (list, nat,
-   tagged around int, which names option). *)
+(* Each instance carries its declaration's exemption from boxing on a cycle,
+   read before specialization: payloads that reach a datatype only through the
+   declaration's own type parameters, through tuples and records, are exempt
+   (option, result, w, a record wrapper); one naming a datatype is not,
+   whatever its type arguments (list, nat, tagged around int, which names
+   option). *)
 let exemption () =
   let t =
     settled_exn

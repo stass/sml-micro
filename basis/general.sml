@@ -1,9 +1,9 @@
-(* General: SML's `order`, the functions that `o`, `before` and `:=` name,
-   SML's `ignore` and `!`, also
-   bound at the top level, and the deliberate fault.  `!` and `assign` are the
-   primitives over refs,
-   bound directly so that each use is the primitive applied where it is
-   written. *)
+(* General: SML's `order`, the functions that `o`, `before` and `:=`
+   name, SML's `ignore` and `!`, also bound at the top level, and the
+   deliberate fault.
+
+   `!` and `assign` are the primitives over refs, bound directly so that
+   each use is the primitive applied where it is written. *)
 
 datatype order = LESS | EQUAL | GREATER
 

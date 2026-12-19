@@ -1,12 +1,11 @@
-(** Mono: monomorphization, the first part
-    of the lowering stage.  It settles every instance of a typed program
-    reached from the app's entries before lowering starts: the datatype
-    instances, in dependency order, the function instances, in the order
-    of a work list, and the value instances of the polymorphic local
-    values the walks use.  Code no entry reaches, in the Basis or the
-    program, is neither walked nor refused.  Every type it meets is
-    counted against the call and element bounds before it is spread into leaves,
-    and the instances together are capped per app.
+(** Mono: monomorphization, the first part of the lowering stage.  It settles
+    every instance of a typed program reached from the app's entries before
+    lowering starts: the datatype instances, in dependency order, the function
+    instances, in the order of a work list, and the value instances of the
+    polymorphic local values the walks use.  Code no entry reaches, in the
+    Basis or the program, is neither walked nor refused.  Every type it meets
+    is counted against the leaf and node bounds of one type before it is
+    spread into leaves, and the instances together are capped per app.
 
     The interface to lowering.  Lowering takes [functions] in order and
     lowers each instance's [binding] at that instance, building each
@@ -82,10 +81,10 @@ type walk_error = { reason : reason; span : Span.t; path : step list }
     refusal a walk met. *)
 type error = Entry of entry_error | Walk of walk_error
 
-(** The leaves of one type: the slots of a frame. *)
+(** The most leaves one type may have: one per slot of a frame. *)
 val max_leaves : int
 
-(** The nodes of one type. *)
+(** The most nodes one type may have; it bounds types with few leaves. *)
 val max_nodes : int
 
 (** The instances of one app, datatype, function and value instances

@@ -45,8 +45,8 @@ if(SMLM_SANITIZE)
 	add_link_options(-fsanitize=address,undefined)
 endif()
 
-# The suites that run threads, the POSIX port's, also
-# run under ThreadSanitizer, which no other sanitizer accompanies.
+# The suites that run threads, the POSIX port's, also run under
+# ThreadSanitizer, which no other sanitizer accompanies.
 if(SMLM_TSAN)
 	if(SMLM_SANITIZE OR SMLM_FUZZER)
 		message(FATAL_ERROR "SMLM_TSAN excludes SMLM_SANITIZE and "
@@ -107,7 +107,8 @@ set(SMLM_FREESTANDING -ffreestanding -nostdlibinc -fno-strict-aliasing)
 # The float steps round each operation once in its declared type: no contraction
 # into a fused multiply-add, and no errno, so on a core with the format in
 # hardware a square root is the core's instruction, not a call into a math
-# library (a build without it links helpers that its float vectors qualify).
+# library.  A build for a core without that hardware links only the float
+# helpers whose results pass the float vectors on its firmware as linked.
 # steps.h asserts the evaluation method.
 list(APPEND SMLM_FREESTANDING -ffp-contract=off -fno-math-errno)
 # A 32-bit x86 host build (the Makefile's host32, -m32 on an x86-64 host)
@@ -203,8 +204,8 @@ smlm_runtime_archive(smlmicro ${SMLM_DISPATCH_DEFINITION})
 
 # The trace's readers, of its binary form (src/trace_reader.h) and its text
 # form (src/trace_text.h, with the printer): a library of their own, since
-# only a replay reads a trace (smlm in logical time, and
-# a bare-metal port's scripted mode), so the archive a device's
+# only a replay reads a trace (smlm in logical time, and a bare-metal port's
+# scripted mode), so the archive a device's
 # firmware links keeps only the writer.  Freestanding like the runtime, so
 # the fuzz targets and tests reach the code a replay runs.
 add_library(smlm_trace_readers STATIC
@@ -246,8 +247,8 @@ if(NOT CMAKE_CROSSCOMPILING)
 	    smlm_verdict smlmicro smlm_tables)
 
 	# smlm, which runs images on this host over the runtime and the POSIX
-	# port (tools/smlm/smlm.c).  Its host loop is a
-	# library of its own, which the loop's tests link.
+	# port (tools/smlm/smlm.c).  Its host loop is a library of its own, which
+	# the loop's tests link.
 	add_library(smlm_host_loop STATIC ${smlm_root}/tools/smlm/host_loop.c)
 	target_include_directories(smlm_host_loop PUBLIC ${smlm_root}/tools/smlm)
 	target_link_libraries(smlm_host_loop PUBLIC smlm_posix smlmicro)

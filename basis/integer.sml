@@ -1,15 +1,15 @@
-(* The integer structures: `Int` (also `I32`),
-   `I8`, `I16` and `I64` after SML's INTEGER signature, `U8` to `U64`
-   after its WORD signature.  The arithmetic and ordering themselves are
-   the overloaded operators, which no structure names again.  Each structure
-   declares its type last, so
-   `int` in its body is still the initial `int`.
+(* The integer structures: `Int` (also `I32`), `I8`, `I16` and `I64`
+   after SML's INTEGER signature, `U8` to `U64` after its WORD
+   signature.  The arithmetic and ordering themselves are the
+   overloaded operators, which no structure names again.  Each
+   structure declares its type last, so `int` in its body is still the
+   initial `int`.
 
-   The native operations are primitives, bound
-   by name: by the conversion naming rule, `toInt` and `fromInt`
-   fault with `Overflow` when the value does not fit, and `toU16` and its
-   siblings return `option`.  `quot` and `rem` are the signed structures',
-   the bit operations and the named shifts (`shiftLeft`, `shiftRight`,
+   The native operations are primitives, bound by name: by the
+   conversion naming rule, `toInt` and `fromInt` fault with `Overflow`
+   when the value does not fit, and `toU16` and its siblings return
+   `option`.  `quot` and `rem` are the signed structures', the bit
+   operations and the named shifts (`shiftLeft`, `shiftRight`,
    `shiftRightArithmetic`, by a `word` count, total) the unsigned ones',
    as in SML.  `~` and `abs` are the overloaded initial names, each
    bound at the structure's type, so the binding is the primitive

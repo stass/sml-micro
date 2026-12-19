@@ -15,13 +15,13 @@
    group is generalized only once all its functions are typed
    ([infer_group]).
 
-   Overloads.  Operators take their fixed meanings
-   (Infix.meaning).  Each use of an overloaded primitive (Overload: an
-   operator's operation, [~], [abs]), and each integer or word literal,
-   gives its type an overloaded variable (Types.overloaded) that carries
-   the use ([overload_type], [literal_type]); unification refuses a
-   type the use does not admit, and generalization skips the variable, so every overload stays open
-   until its top-level declaration closes.
+   Overloads.  Operators take their fixed meanings (Infix.meaning).  Each use
+   of an overloaded primitive (Overload: an operator's operation, [~], [abs]),
+   and each integer or word literal, gives its type an overloaded variable
+   (Types.overloaded) that carries the use ([overload_type], [literal_type]);
+   unification refuses a type the use does not admit, and generalization skips
+   the variable, so every overload stays open until its top-level declaration
+   closes.
 
    Closing a top-level declaration ([close_top_dec]), in order: each
    overload still open takes its default, and an [=] whose operand type
@@ -54,13 +54,13 @@
    scoped.
 
    Records are closed: a record expression or pattern without [...] has
-   exactly the fields it lists.  A field selector [#lab] and a record
-   pattern with [...] give the record type they apply to a pending record
-   variable with the fields they name (Types.pending_record), which the
-   rest of the declaration must fix; a selector not applied is the function [fn
-   r => #lab r] ([infer_selector]).  So every selection reaches the typed tree
-   at a record or tuple type, and a pattern with [...] lists only some of its
-   type's fields.
+   exactly the fields it lists.  A field selector [#lab] and a record pattern
+   with [...] give the record type they apply to a pending record variable
+   with the fields they name (Types.pending_record), which the rest of the
+   declaration must fix; a selector not applied is the function
+   [fn r => #lab r] ([infer_selector]).  So every selection reaches the typed
+   tree at a record or tuple type, and a pattern with [...] lists only some of
+   its type's fields.
 
    Structures, without signatures.  A structure means the environment
    its body made (Env), and a qualified name is looked up in the
@@ -454,10 +454,10 @@ let constructor_site declared typed (constructor : Constructor.t) =
   | Some (_, In_annotation _) | None ->
       Internal_error.unlocated "a constructor of no declared datatype"
 
-(* The datatypes of a declaration are regular: else
-   it is refused at the constructor whose argument holds the first use
-   that grows a parameter on a chain back to it, or at the declaration
-   when the check would pass the typing budget. *)
+(* The datatypes of a declaration are regular: else it is refused at the
+   constructor whose argument holds the first use that grows a parameter on a
+   chain back to it, or at the declaration when the check would pass the
+   typing budget. *)
 let check_regular cx span declared typed =
   match (within span (Regular.check cx.types typed)).growth with
   | None -> ()
@@ -1117,11 +1117,12 @@ and value_span (exp : pending_exp) =
       exp.span
 
 (* [val* p = e] and what it scopes over, [rest], checked as written, so each
-   refusal names [val*]: [e] is a [(t, err) result], [p] a pattern of [t] whose
-   variables are monomorphic, as a [case] rule's are, and [rest] a [(t', err)
-   result], the same [err]. The tree is the [case] the declaration means
-   (Typed_tree.written_case), with the initial [result]'s constructors whatever
-   the program binds under their names, so no later stage meets a [val*]. *)
+   refusal names [val*]: [e] is a [(t, err) result], [p] a pattern of [t]
+   whose variables are monomorphic, as a [case] rule's are, and [rest] a
+   [(t', err) result], the same [err].  The tree is the [case] the declaration
+   means (Typed_tree.written_case), with the initial [result]'s constructors
+   whatever the program binds under their names, so no later stage meets a
+   [val*]. *)
 and infer_val_star cx env span pattern definition rest =
   let definition = infer_exp cx env definition in
   let ok = fresh cx in

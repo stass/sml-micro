@@ -33,14 +33,14 @@ type representation =
           when [tagged]; without a tag, exactly the one constructor's
           payload words, none for a nullary one *)
   | Boxed of { null : int option; constructor_count : int }
-      (** one reference to an object for each value of a constructor with
-          a payload: reaching itself and not exempt (step 1), a payload
-          wider than three words, or a position that is a scalar under one
-          constructor and a reference under another.  [null] numbers its
-          first nullary constructor, if it has one, which is null, so the
-          reference is nullable exactly when [null] is given; every
-          further nullary constructor is an image singleton.
-          [constructor_count] is how many it has. *)
+      (** one reference to an object for each value of a constructor with a
+          payload: reaching itself and not exempt, a payload wider than three
+          words, or a position that is a scalar under one constructor and a
+          reference under another.  [null] numbers its first nullary
+          constructor, if it has one, which is null, so the reference is
+          nullable exactly when [null] is given; every further nullary
+          constructor is an image singleton.  [constructor_count] is how many
+          it has. *)
 
 (** The layouts of one program's datatype instances. *)
 type t

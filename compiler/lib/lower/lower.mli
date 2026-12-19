@@ -1,11 +1,10 @@
-(** Lower: lowering of first-order code, the second
-    part of the lowering stage.  It turns each function instance that
-    monomorphization settled (Mono) into a function of the core IR, from
-    the typed tree of the instance's binding at that instance, and makes
-    the core program: tuples and records spread into leaves,
-    every decision a match over leaves, every function closed, each
-    recording the variables of enclosing functions it takes for the
-    verdict on the limits of a call (Call_limits).
+(** Lower: lowering of first-order code, the second part of the lowering
+    stage.  It turns each function instance that monomorphization settled
+    (Mono) into a function of the core IR, from the typed tree of the
+    instance's binding at that instance, and makes the core program: tuples
+    and records spread into leaves, every decision a match over leaves, every
+    function closed, each recording the variables of enclosing functions it
+    takes for the verdict on the limits of a call (Call_limits).
 
     It asks Mono only for the settled instances and the evaluator's
     values ([Mono.values]), so it makes no instance and

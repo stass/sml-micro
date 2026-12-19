@@ -1,6 +1,5 @@
-(** Regular: the check that the datatypes of one [datatype] declaration
-    are regular, so that
-    monomorphization makes finitely many instances of them.
+(** Regular: the check that the datatypes of one [datatype] declaration are
+    regular, so that monomorphization makes finitely many instances of them.
 
     A use of one of the declaration's datatypes in a constructor's
     argument passes each of its type arguments on to a parameter of the

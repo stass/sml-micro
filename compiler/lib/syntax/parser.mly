@@ -17,11 +17,11 @@
    `op` or an infix identifier as a constructor in a `datatype`, `rec`
    after `and` in a `val`, and a bare expression at the top level.
 
-   `val*` stands only among the
-   declarations of a `let` ([let_decs]); the other lists of declarations,
-   at the top level, in a structure and in a `local`, read one only to
-   refuse it ([misplaced_val_star]).  A `let` with a `val*` becomes the
-   [Ast.Val_star] that scopes over what follows it ([let_scope]).
+   `val*` stands only among the declarations of a `let` ([let_decs]); the
+   other lists of declarations, at the top level, in a structure and in a
+   `local`, read one only to refuse it ([misplaced_val_star]).  A `let` with a
+   `val*` becomes the [Ast.Val_star] that scopes over what follows it
+   ([let_scope]).
 
    The grammar is SML's, stratified where SML stratifies (types: arrow,
    tuple, application, atom; patterns: constraint and layering, `::`,

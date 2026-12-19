@@ -80,11 +80,10 @@ and ('operation, 'literal, 'label) exp_desc_of =
   | Con of Constructor.t
       (** as a value: a function when the constructor takes an argument *)
   | Operation of 'operation
-      (** a primitive as a function value at the
-          node's type: an operator's operation is a function of a pair,
-          [int * int -> bool] for [<] at [int]; [~] at [u8] is
-          [u8 -> u8]; a named one has its one type, or for
-          [boundsFault] or [unreachableFault] an instance of it *)
+      (** a primitive as a function value at the node's type: an operator's
+          operation is a function of a pair, [int * int -> bool] for [<] at
+          [int]; [~] at [u8] is [u8 -> u8]; a named one has its one type, or
+          for [boundsFault] or [unreachableFault] an instance of it *)
   | Tuple of ('operation, 'literal, 'label) exp_of list
       (** none, or two or more *)
   | Select of {
@@ -140,11 +139,11 @@ and ('operation, 'literal, 'label) exp_desc_of =
 and written_case =
   | Case_expression  (** a [case] *)
   | Val_star_declaration
-      (** [val* p = e] in a [let], which
-          typing gives as the [case] it means: [e] the subject, then the
-          rules [Ok p => rest] and [Err x => Err x], where [rest] is what
-          the [val*] scopes over, [x] a binder no source names, and [Ok]
-          and [Err] the constructors of the initial [result] *)
+      (** [val* p = e] in a [let], which typing gives as the [case] it means:
+          [e] the subject, then the rules [Ok p => rest] and [Err x => Err x],
+          where [rest] is what the [val*] scopes over, [x] a binder no source
+          names, and [Ok] and [Err] the constructors of the initial [result]
+          *)
 
 and ('operation, 'literal, 'label) rule_of = {
   pat : ('literal, 'label) pat_of;
@@ -237,14 +236,13 @@ type function_binding = (Primitive.t, literal, position) function_binding_of
 
 type clause = (Primitive.t, literal, position) clause_of
 
-(** Every top-level declaration of the closed program, in the
-    order build-time evaluation runs them: the
-    Basis's, then the program's, each in source order.  A structure
-    leaves no node: typing resolved every name it declares to its binder,
-    constructor or type, so its body's declarations stand where it stood,
-    and a structure that names another, [structure L = List], adds none.
-    A [local] is one top-level declaration, its hidden part run before its
-    visible part; among the declarations of a program or a structure its
+(** Every top-level declaration of the closed program, in the order build-time
+    evaluation runs them: the Basis's, then the program's, each in source
+    order.  A structure leaves no node: typing resolved every name it declares
+    to its binder, constructor or type, so its body's declarations stand where
+    it stood, and a structure that names another, [structure L = List], adds
+    none.  A [local] is one top-level declaration, its hidden part run before
+    its visible part; among the declarations of a program or a structure its
     parts may hold the bodies of structures it declares, with their own
     [local]s and [open]s. *)
 type program = dec list

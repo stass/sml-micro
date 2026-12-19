@@ -233,7 +233,7 @@ let unsupported_text : Lexer.unsupported -> string = function
       "`<<` and `>>` delimit bit syntax, which this compiler does not read; \
        shifts are named functions"
 
-(* What SMLMicro writes instead of a qualified operator name: the operator
+(* What a program writes instead of a qualified operator name: the operator
    with `op`, or the Basis function it names. *)
 let qualified_operator_replacement operator =
   let written = Infix.spelling operator in

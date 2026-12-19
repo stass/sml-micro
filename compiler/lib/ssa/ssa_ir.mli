@@ -1,5 +1,4 @@
-(** The SSA form: the program of
-    SSA construction, a graph of basic blocks built from the core program that
+(** The SSA form: a graph of basic blocks built from the core program that
     match compilation leaves.  It names no slot, instruction or encoding.
 
     Its values are the core IR's variables (Core_name) and its operands

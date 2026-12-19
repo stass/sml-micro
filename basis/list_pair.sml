@@ -1,9 +1,9 @@
-(* ListPair: SML's LIST_PAIR signature, each function with SML's meaning.  The
-   plain forms stop at the end of the shorter
-   list and leave the rest of the longer one unread.  Where SML raises
-   `UnequalLengths`, the `Eq` forms fault with `Bounds`, by the primitive
-   `boundsFault`; `allEq` gives `false`
-   for lists of unequal length, as SML has it.
+(* ListPair: SML's LIST_PAIR signature, each function with SML's
+   meaning.  The plain forms stop at the end of the shorter list and
+   leave the rest of the longer one unread.  Where SML raises
+   `UnequalLengths`, the `Eq` forms fault with `Bounds`, by the
+   primitive `boundsFault`; `allEq` gives `false` for lists of unequal
+   length, as SML has it.
 
    Every function runs in constant stack apart from its callbacks and
    calls them on the pairs from left to right, `foldr` and `foldrEq` from
