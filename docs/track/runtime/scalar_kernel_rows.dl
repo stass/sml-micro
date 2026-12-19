@@ -1,0 +1,57 @@
+item(id: :scalar_kernel_rows, title: "Scalar kernel rows: Math and the shortest digits run as native, bit-identical rows of the kernel family", severity: :medium) {
+  tag(name: :design).
+  idea(name: :scalar_row_speedup, claim: "sin of a real and the shortest digits of a real, as scalar rows, each run at least 5 times faster than their compiled bodies on the E8, and each row's worst path fits MAXSTEP x R (16 x R); settled by E8 cycles of the body compiled against the C, on ordinary arguments and on those of the longest path, with QEMU instruction counts first (plan M9b.11)",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Decided by consultation, Opus-max and Astra agreeing, on 18 December 2026
+    (records:reviews/2026-12-18-opus-max-consult-math-kernels.md@ddf4573,
+    records:reviews/2026-12-18-gpt-6.3-astra-consult-math-kernels.md@ddf4573), and written into
+    design 22 ("Scalar rows"), with edits to designs 4, 9, 16 and 20, the README and the plan
+    (M5.10b, M5.10c, M9b.11 to M9b.14, M10.3).
+
+    The decision: design 4's rejection of native math joined two decisions, what defines a
+    function and how the virtual machine runs it. The SMLMicro body stays the definition (the
+    evaluator runs it; same bits everywhere). Design 22's family widens from a loop over arrays
+    to a loop over arrays or a bounded function of scalars. A scalar row has scalar parameters
+    and results only, so it is one item, one chunk and one plain step at its row's price, with
+    no pending operation; its price is at most MAXSTEP and its worst path at most MAXSTEP x R; a
+    function that does not fit is split by its Basis function into rows or keeps its rare path
+    as Basis code (the reduction of a very large argument of sin and cos stays Basis code); R
+    is not raised for a row; every bit pattern is handled with no undefined behavior, table
+    indices computed from operand bits being the risk; shared constants and tables come from
+    one generator. Candidates: the shortest digits of real and of f32, and sin, cos, exp, ln,
+    atan2 and pow of real. Each lands only with an E8 measurement that shows its gain, in the
+    order of the gains; a row that waits changes no result. Hand-written C beside a long body
+    is accepted for these rows on five conditions (exhaustive comparison over all 2^32 f32
+    patterns in soak; a gate check that the vectors reach every branch of each row's C; the C
+    keeps the body's sequence of rounded operations; constants from the one generator; per
+    row, a value computed at build time equals the one computed at run time) and for no
+    further function (scalar_kernel_from_body). A port speeds a row up only by a bit-identical
+    override; the Basis has no function whose result depends on the port, and a vendor's
+    routine is a native import under the board's name (deterministic_fast_math holds the
+    deterministic alternatives).
+
+    Remains, the amendment's follow-through:
+    - review of the amended design 22 before the first scalar row;
+    - spec/isa: a row of scalar parameters and results only, its plain step derived from its
+      roles by the generator (with plan M9b.12; the kernel table itself is M9b.9's);
+    - the one generator of the constants and tables that a body and its row's C share, and
+      where its source is kept;
+    - the gate's coverage check of the vectors over each row's C, and the exhaustive f32
+      comparison in make soak;
+    - whether a row's C enters as a kept-mode import of the msun and Ryu files pinned in
+      design appendix B (ORIGIN.md, marked edits) or is written from the body; appendix B is
+      updated by the commit that adds it;
+    - the gain that earns a row: design 22 recommends 5 times on the common path and no row
+      under 3 times, and leaves the figure open until the first measurement;
+    - the flash of the rows, estimated at 10 to 25 KiB for the eight candidates against the
+      64 KiB engine target of design 16, measured by the size report of the build that lands
+      each (may bring forward linking only the rows used, design 22 "Alternatives considered").
+
+    Every cycle, size and time figure in the design text is an estimate from the consultation.
+    Unverified facts it leans on: the E8 cores' floating-point configuration
+    (e8_documents_unread); that the M55 has no transcendental instructions.
+    Related: bulk_numeric_kernels, math_bound_unverified_for_f32, float_fused_multiply_add,
+    native_kernel_interface_timing, fp_step_fits_maxstep.
+    """).
+}

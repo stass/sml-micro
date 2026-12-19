@@ -1,0 +1,21 @@
+item(id: :correctly_rounded_f32_math, title: "A correctly rounded contract for f32 Math, under which every correct implementation gives the same bits", severity: :low) {
+  idea(name: :correctly_rounded_f32_math, claim: "Correctly rounded f32 Math functions cost about what the msun port costs in size and speed, so design 4's contract for f32 could be the correctly rounded result; settled by porting one function from a published correctly rounded implementation and measuring its size, its fuel and its E8 cycles against the msun port of the same function",
+       verdict: :untested, evidence: "").
+  body(text: """
+    From the consultation of 18 December 2026
+    (records:reviews/2026-12-18-opus-max-consult-math-kernels.md@ddf4573, Q2 "What would change
+    my mind"). Design 4's Math contract is a bound (1 unit in the last place, 2 for atan2), so
+    two implementations can both meet it and differ in the last bit; that is why a scalar row
+    is held to its body bit for bit (design 22). Under a contract of correct rounding the
+    result is a mathematical fact, as a square root's is: a row, a port's routine and the
+    evaluator could each be admitted on proof and reference vectors, with no body to match, and
+    the reference vectors would give one permitted result per input.
+    After 0.1. Unverified, from memory, to be read at the source before any use: that the
+    CORE-MATH project publishes correctly rounded binary32 functions under the MIT license at
+    about msun's size, and that glibc and LLVM's libc are adopting such functions. Correctly
+    rounded binary64 functions are reported much larger and slow on their rare paths, so the
+    idea is for f32 only. It buys accuracy and a simpler oracle, not a vendor's speed.
+    Changing design 4's contract is the owner's.
+    Related: math_bound_unverified_for_f32, scalar_kernel_rows, scalar_kernel_from_body.
+    """).
+}

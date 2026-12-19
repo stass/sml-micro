@@ -1,0 +1,25 @@
+item(id: :deterministic_fast_math, title: "Faster math with the same bits on every port: named approximations, f32 math rows over arrays, fused multiply-add", severity: :low) {
+  idea(name: :deterministic_fast_math, claim: "A faster function of lower accuracy with its own body, name, stated bound and domain, run as a scalar row, serves the uses that ask for a vendor's math routine while keeping the same bits on every port; settled by the first use case: its required accuracy and domain, and E8 cycles of such a row against the vendor routine of the same accuracy",
+       verdict: :untested, evidence: "").
+  body(text: """
+    From the consultation of 18 December 2026
+    (records:reviews/2026-12-18-opus-max-consult-math-kernels.md@ddf4573, Q2;
+    records:reviews/2026-12-18-gpt-6.3-astra-consult-math-kernels.md@ddf4573, section 2).
+    Design 22 rejects a set of functions whose results may differ by port ("Alternatives
+    considered": determinism, the oracle, an honest contract, input checking) and gives a
+    vendor's routine the native import under the board's name. What a platform's math speed
+    comes from can be had with the same bits everywhere, after 0.1, each on a use case or a
+    measurement:
+    - an approximation as a function of its own: its own body, a name that states the
+      numerical promise or the application (not "fast"), a stated bound and domain, for some
+      signal uses an absolute error; a scalar row like any other;
+    - f32 math over arrays as bulk rows whose bodies use only f32 operations in an order an
+      MVE kernel can follow lane by lane, with bit-identical overrides once
+      mve_float_fpscr_semantics is settled; a function computed through real cannot be
+      vectorized this way, since MVE has no double precision (design 15);
+    - fused multiply-add as a correctly rounded operation (float_fused_multiply_add), which
+      makes bodies written with it faster in C and in MVE overrides.
+    Each new function is a language surface, so adding one goes to the owner with its use case.
+    Related: scalar_kernel_rows, bulk_numeric_kernels, cmsis_dsp_fit.
+    """).
+}

@@ -1,0 +1,21 @@
+item(id: :scalar_kernel_from_body, title: "Generate a scalar row's C from its Basis body, so the C is a build output of the one source", severity: :low) {
+  idea(name: :scalar_kernel_from_body, claim: "Emitting a scalar row's C from its body's SSA, each operation through the interpreter's own operation functions, gives the hand-written row's bits at comparable cycles and size, so a further Math function needs no second hand-written copy; settled by generating the C of one landed row and comparing bits over the row's vectors, E8 cycles and flash with the hand-written one",
+       verdict: :untested, evidence: "").
+  body(text: """
+    From the consultation of 18 December 2026
+    (records:reviews/2026-12-18-opus-max-consult-math-kernels.md@ddf4573, "One source for every
+    fact"; records:reviews/2026-12-18-gpt-6.3-astra-consult-math-kernels.md@ddf4573, same
+    heading). Design 22 accepts hand-written C beside a long body for the candidate scalar rows
+    only (the shortest digits of real and f32; sin, cos, exp, ln, atan2 and pow of real), on
+    five conditions, and says a function beyond them gets a row only with C generated from its
+    body. Each further function (tan, asin, hypot, log10, ...) written by hand adds some hundreds
+    of lines twice, and a difference on an unsampled real input stays possible.
+    The generator's costs: a C emitter in the compiler; a build edge from the compiler to the
+    runtime, which otherwise meet only at the image format (plan principle: two tracks); overlap
+    with the open choice of a native back end (plan, After 0.1 item 18).
+    This is the owner's decision, to be put when a function beyond the candidates asks for a
+    row, or when a difference between a row's C and its body escapes the tests. Recommended
+    until then: no generator.
+    Related: scalar_kernel_rows.
+    """).
+}
