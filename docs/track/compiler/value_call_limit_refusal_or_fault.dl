@@ -1,0 +1,18 @@
+item(id: :value_call_limit_refusal_or_fault, title: "Refuse an oversized call through a function value, or compile it as unreachable", severity: :medium) {
+  body(text: """
+    Call_limits refuses a call through a function value whose type takes more than 12
+    argument words or gives more than 12 result words, at the call, even where the call never
+    runs: `case NONE of NONE => 0 | SOME f => f (0,1,2,3,4,5,6,7,8,9,10,11,12)` is refused while
+    the evaluator gives 0. No value of such a type can exist in an accepted program: closure
+    code is always a function of its own and takes the type's parameters, so every closure of
+    that type is refused at its declaration. So the call could instead be compiled as an
+    unreachable fault, which agrees with the evaluator and keeps slot assignment's assertion.
+    Refusing is the current rule (design 8, limits bullet); a refusal at a value call inside a
+    Basis body instantiated at such a type points into the Basis source.
+    Options: (a) keep the refusal (simplest; the limit is a property of every call);
+    (b) compile such a call as an unreachable fault (no new refusal, one more lowering case).
+    Recommendation: (a) unless a source of function values outside the program (entry
+    arguments, imports) appears, where (b) would be wrong anyway.
+    """).
+  asks(question: "Keep refusing a call through a function value over the call limits (a), or compile it as an unreachable fault since no such value can exist (b)? Recommendation (a).").
+}

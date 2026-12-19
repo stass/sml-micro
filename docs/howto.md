@@ -966,7 +966,11 @@ each test's comment names its seed).
   type anywhere (`Leaf_uses`, `lib/core`: payloads at the datatype,
   results at the function, each var at its definition) has element
   words <= `Image.element_words`, nested ones through refs/arrays/
-  vectors. Then `Layout.shapes` (driver): a ref cell or a closure over
+  vectors; last, every `Call_value` in a built (`Own`/`In_place`)
+  function: its callee type's parameter + result words <= 12 each,
+  refused at the call (even if it never runs). `over_limits` = the
+  functions the check refuses (Arity_raising judges its output by it).
+  Then `Layout.shapes` (driver): a ref cell or a closure over
   256 payload words -> `Layout.too_large_object` refusal (closure at
   its code's span; test `end_to_end/refused/closure_too_large.sml`).
   Function values compile through emission. Function values in

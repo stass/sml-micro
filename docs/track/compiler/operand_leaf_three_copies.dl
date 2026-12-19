@@ -1,0 +1,10 @@
+item(id: :operand_leaf_three_copies, title: "Three copies of the type of a core operand", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    `Match_compile.operand_leaf`, `Select.operand_leaf` and the callee type in
+    `Call_limits.check_value_call` each derive a core operand's leaf (a variable's type, a
+    constant object's `object_type`). One `operand_leaf` beside the core IR would serve all
+    three. The two impossible cases in `check_value_call` raise `Internal_error.unlocated`
+    though the binding's span is at hand; they should report it.
+    """).
+}

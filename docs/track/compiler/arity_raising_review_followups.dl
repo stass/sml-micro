@@ -9,8 +9,14 @@ item(id: :arity_raising_review_followups, title: "Arity raising: review findings
     (2) The pass removes a call of any function whose body is one `Fn`. The core program has no
     region operand yet; once a call can pass a region, a builder taking one must stay a call,
     since no pass removes a call that passes a region.
-    (3) `Call_limits.fits_direct` repeats the direct-code branch of `check_function`'s word
-    count; derive both from one helper.
+    (3) Done: `Call_limits.fits_direct` is gone; the pass judges its whole output with
+    `Call_limits.over_limits`, the same `check_function`.
+    (7) The pass judges an attempt by `over_limits` alone, which suffices because a clone adds
+    no new value-call type or element type; deciding pass or fail by the full
+    `Call_limits.check` (with `over_limits` only choosing what to decline) would make that
+    hold by construction. Each compile also validates the output twice (here and in the
+    driver), and `reaching` walks once per clone; one backward walk over callers from the
+    functions over the limits would do it in one.
     (4) No unit test places the one application of a removed closure inside a match rule, a
     guard or a join, where the rewrite walks nested blocks with the closures removed outside.
     (5) The generated programs reach the pass mostly through `main` calling a curried top-level
