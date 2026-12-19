@@ -24,24 +24,14 @@ item(id: :ssa_function_values_followups, title: "Function values in the SSA form
       The tail-call arms of terminator_operands now read Select.tail_call_window.
       One operands/successors function beside Ssa_ir, or one tail-call terminator whose callee
       is named, named with an environment or a value, would collapse the three arms.
-    - No test puts a value call or a call with an environment in tail position of a function
-      built in place whose continuation does not return from the host; it must stay an
-      instruction followed by a jump.
     - Ssa_build's internal error for a plain call of closure code has no test: Core_check.t is
       had only from Core_check.check, whose One_entry refuses such a program first
       (test_core's closure_code_called_plainly samples), so no hand-built program reaches it.
-    - Layout_facts stops on a closure shape ("the layout programs make no closure") and on a
-      function type, though spec/layout has closure and capture relations. No program reaching
-      Layout_facts holds a function value while Function_values_not_compiled refuses them; with
-      M5.4c2b, write closure(id:, function:) and capture(closure:, ord:, type:) rows and a layout
-      program with a closure, so the specification checks closure shapes too.
     From the review of M5.4c2a (closures through emission; no critical or high):
-    - test_emit's function-value programs count mnemonics only: an LDF word index off by one
-      inside the payload, or a closure shape's link naming another function in range, is
-      admitted and runs wrong. Assert each LDF's A, B = 0, shape and index against
-      Layout.shape_list for a closure over an int and a ref (and a two-word capture), CALLC's
-      closure at A + 1, and each closure shape's function_id equal to its code's place in
-      Emit.program's output.
+    - CALLC's closure at A + 1 is asserted by no emission test (test_emit's closure_operands
+      checks each closure shape's link and the LDFs of its code: slot 0, word indices in order,
+      a slot of its own each); the differential programs catch a misplaced closure only by
+      its wrong result.
     - A closure's payload is computed twice: Layout.closure_shape from the program before
       Match_compile, Emit.capture_loads and Select.created from Ssa_ir.Closure.captures of the
       decided program. They agree because Match_compile keeps parameters and captures; nothing

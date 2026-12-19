@@ -5,7 +5,8 @@ item(id: :constructor_alias_not_written_back, title: "A top-level value whose va
     (compiler/lib/lower/write_back.ml, uses_of) writes a use of a top-level alias of a
     primitive or of a top-level fun as that primitive or fun, but leaves an evaluated
     Constructor_function alone, so `val some = SOME` then `some 1` is refused with "a
-    function value is not compiled yet" (safe, not a miscompile). Fix: map
+    top-level value holding a function value is not compiled yet" (at the value's
+    definition; safe, not a miscompile). Fix: map
     Constructor_function c to Typed_tree.Con c in uses_of (Mono's walk_head already takes
     Con in call position), after checking that a constructor of a datatype or exception
     declared inside a let in the value's definition cannot reach a use outside its scope

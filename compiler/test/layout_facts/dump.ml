@@ -20,12 +20,14 @@ let () =
       let programs = Program_shapes.programs directory in
       List.iter
         (fun path ->
-          let layout, shapes = Program_shapes.of_file path in
+          let layout, shapes, checked = Program_shapes.of_file path in
           let name =
             Filename.concat output
               (Filename.remove_extension (Filename.basename path))
           in
-          write (name ^ ".declarations.dl") (Layout_facts.declarations layout shapes);
+          write
+            (name ^ ".declarations.dl")
+            (Layout_facts.declarations layout shapes checked);
           write (name ^ ".results.dl") (Layout_facts.results layout shapes))
         programs
   | _ -> Program_shapes.fail "dump" "usage: dump.exe OUTPUT DIRECTORY"

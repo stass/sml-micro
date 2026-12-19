@@ -8,10 +8,6 @@ item(id: :core_function_values_loose_ends, title: "Loose ends of function values
     - Core_check's "a constant case on a function leaf" (a Decide case) has no seeded sample.
     - Core_print prints neither a function's captures nor their known marks, so a listing
       cannot show the mark a Call_with_environment is accepted on.
-    - The refusal of function values before the conversion to SSA rests on the driver's call
-      order (Function_values_not_compiled before Match_compile and Ssa_build). A witness type
-      from Function_values_not_compiled.check that Ssa_build.program requires would make it
-      hold by construction while the stopgap stands.
     Design 8's "Not yet compiled" list is aligned with Mono (M5.4b2a): it names a fun, a
     constructor or a primitive used as a value, not a leaf of a function type. Still lagging:
     "A value is a leaf" says "a function type with its marks" while Core_type.Function has no

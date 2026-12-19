@@ -96,12 +96,10 @@ let lowered mono =
       | Error error -> refuse (at error.span (Call_limits.describe_error error))
       | Ok () -> (
           match Layout.shapes (Mono.layout mono) checked with
-          | Error cell ->
-              refuse (at cell.span (Layout.describe_too_large_cell cell))
-          | Ok shapes -> (
-              match Function_values_not_compiled.check checked with
-              | Ok () -> (checked, shapes)
-              | Error span -> refuse (at span Function_values_not_compiled.message))))
+          | Error too_large ->
+              refuse
+                (at too_large.span (Layout.describe_too_large_object too_large))
+          | Ok shapes -> (checked, shapes)))
 
 let decided names checked =
   match

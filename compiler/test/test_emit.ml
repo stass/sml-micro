@@ -1352,16 +1352,180 @@ let function_value_listing () =
   counted "a value call not in tail position" [ 1; 1; 0; 0; 0; 0 ]
     "fun app (f : int -> int) = f 1 + 1\n\
      fun main () = app (fn x => x * 2)\n";
-  counted "a tail call through a value in a function called twice" [ 2; 0; 1; 2; 0; 0 ]
+  counted "a tail call through a value in a function called twice"
+    [ 2; 0; 1; 2; 0; 0 ]
     "fun app (f : int -> int, x : int) = f x\n\
      fun main () = app (fn x => x + 1, 1) + app (fn x => x + 2, 2)\n";
   compared ()
+
+(* The instructions of each function of [functions], in order. *)
+let instructions_of functions =
+  List.map
+    (fun (func : Code_sections.func) ->
+      match decoded func.code with
+      | Ok found ->
+          List.map (fun (_, (d : Instruction.decoded)) -> d.instruction) found
+      | Error problem -> Alcotest.fail problem)
+    functions
+
+(* A closure's shape and its code agree: for each closure shape entry the
+   compiler writes, the function its link names is the one function that
+   loads under that shape, and it loads every payload word once, each
+   from slot 0 (the closure) into its own slot, word i to the word index
+   i, in order.  An LDF index off by one or a link naming another
+   function in range is admitted by the verifier and runs wrong, so it is
+   asserted here. *)
+let closure_operands () =
+  let checked name text =
+    let layout, shapes, slotted = assigned_exn ~basis:true text in
+    let functions =
+      match
+        Emit.program Search_tree layout shapes Constant_section.empty slotted
+      with
+      | Ok functions -> instructions_of (codes functions)
+      | Error refusal -> Alcotest.fail (Emit.describe refusal)
+    in
+    let entries =
+      Shape_entries.entries ~function_id:(Emit.function_ids slotted) shapes
+    in
+    let closures =
+      List.concat
+        (List.mapi
+           (fun index (entry : Shape_section.entry) ->
+             match entry with
+             | Closure { function_id; payload } ->
+                 [ (Image.builtin_shapes + index, function_id, payload.slots) ]
+             | Constructor _ | Cell _ | Packed_array _ | Run_array _
+             | Vector _ ->
+                 [])
+           entries)
+    in
+    if closures = [] then Alcotest.fail (name ^ ": no closure shape");
+    List.iter
+      (fun (shape, function_id, slots) ->
+        let loads_of code =
+          List.filter
+            (fun (i : Instruction.t) ->
+              i.opcode = Isa_types.Opcode_ldf && i.imm = shape)
+            code
+        in
+        List.iteri
+          (fun id code ->
+            let loads = loads_of code in
+            if id = function_id then begin
+              Alcotest.(check (list int))
+                (name ^ ": word indices") (List.init slots Fun.id)
+                (List.map (fun (i : Instruction.t) -> i.index) loads);
+              Alcotest.(check (list int))
+                (name ^ ": loaded from slot 0") (List.map (fun _ -> 0) loads)
+                (List.map (fun (i : Instruction.t) -> i.b) loads);
+              let targets = List.map (fun (i : Instruction.t) -> i.a) loads in
+              Alcotest.(check int)
+                (name ^ ": each word to its own slot, none to slot 0") slots
+                (List.length
+                   (List.sort_uniq compare (List.filter (( <> ) 0) targets)))
+            end
+            else
+              Alcotest.(check int)
+                (Printf.sprintf "%s: loads under shape %d in function %d" name
+                   shape id)
+                0 (List.length loads))
+          functions)
+      closures
+  in
+  checked "a closure over an int and a ref"
+    "fun app (f : int -> int) = f 1\n\
+     fun main () =\n\
+    \  let val k = 4 val r = ref 2 in app (fn x => x + k + !r) end\n";
+  checked "a closure over a two-word value and an int"
+    "fun app (f : int -> real) = f 1\n\
+     fun main () =\n\
+    \  let val d = 2.5 val k = 3\n\
+    \  in Real.trunc (app (fn x => d * Real.fromInt (x + k))) end\n";
+  checked "two closures of different captures"
+    "fun app (f : int -> int) = f 1\n\
+     fun main () =\n\
+    \  let val a = 1 val b = 2 val c = ref 3\n\
+    \  in app (fn x => x + a) + app (fn x => x + b + !c) end\n"
+
+(* The closures a program allocates, counted per function: a loop calling
+   a known closure allocates none in the loop, the closure made once
+   before it; a partial application in a loop allocates one closure each
+   time round, in the loop's code, and nothing else does.  Each loop is
+   called twice, so it is a function of its own, not a loop in place in
+   its caller.  Only ALLOCs under a closure's shape count, so a ref or a
+   constructor allocated beside them never does. *)
+let closure_allocations () =
+  (* The program's emitted functions and the count of closure ALLOCs in
+     any list of them. *)
+  let emitted text =
+    let layout, shapes, checked = assigned_exn text in
+    let closure_shapes =
+      List.concat
+        (List.mapi
+           (fun index (shape : Layout.shape) ->
+             match shape.subject with
+             | Closure _ -> [ Image.builtin_shapes + index ]
+             | Constructor _ | Object _ -> [])
+           (Layout.shape_list shapes))
+    in
+    let functions =
+      match
+        Emit.program Search_tree layout shapes Constant_section.empty checked
+      with
+      | Ok functions -> codes functions
+      | Error refusal -> Alcotest.fail (Emit.describe refusal)
+    in
+    let allocs functions =
+      List.length
+        (List.filter
+           (fun (i : Instruction.t) ->
+             i.opcode = Isa_types.Opcode_alloc && List.mem i.imm closure_shapes)
+           (List.concat (instructions_of functions)))
+    in
+    (checked, functions, allocs)
+  in
+  let allocations text name =
+    let checked, functions, allocs = emitted text in
+    allocs [ function_named (checked, functions) name ]
+  in
+  let all_allocations text =
+    let _, functions, allocs = emitted text in
+    allocs functions
+  in
+  let known =
+    "fun main () =\n\
+    \  let val k = 3\n\
+    \      val f = fn (x : int) => x + k\n\
+    \      fun loop (i : int, acc : int) =\n\
+    \        if i = 0 then acc else loop (i - 1, f acc)\n\
+    \  in loop (10, 0) + loop (5, 1) end\n"
+  in
+  Alcotest.(check (pair int int))
+    "a known closure: made once in main, none in the loop" (1, 0)
+    (allocations known "main", allocations known "loop");
+  let partial =
+    "fun add (a : int) (b : int) = a + b\n\
+     fun app (f : int -> int) = f 2\n\
+     fun loop (i : int, acc : int) =\n\
+    \  if i = 0 then acc else loop (i - 1, acc + app (add i))\n\
+     fun main () = loop (10, 0) + loop (5, 1)\n"
+  in
+  Alcotest.(check (pair int int))
+    "a partial application: one in the loop, one in the whole program" (1, 1)
+    (allocations partial "loop", all_allocations partial)
 
 let () =
   Alcotest.run "emit"
     [
       ( "function values",
-        [ Alcotest.test_case "the forms of function values" `Quick function_value_listing ] );
+        [
+          Alcotest.test_case "the forms of function values" `Quick
+            function_value_listing;
+          Alcotest.test_case "a closure's shape and its loads" `Quick
+            closure_operands;
+          Alcotest.test_case "closure allocations" `Quick closure_allocations;
+        ] );
       ( "listing",
         [
           Alcotest.test_case "a loop" `Quick loop_listing;

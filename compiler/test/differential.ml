@@ -1104,6 +1104,122 @@ let faulting_programs : (string * string) list =
       "fun main () = let val _ = Real.trunc (Real.fromBits 0wx7FF0000000000000) in 1 end" );
     ("floor of a negative fraction to u32", "fun main () = (U32.fromInt (Real.floor ~0.75); 1)") ]
 
+(* Programs with function values: each form of making one (a fn, a fun,
+   a constructor or an operator used as a value, a partial application)
+   and of calling one (where it stands, through a value, directly as a
+   known closure, in tail position), with closures capturing scalars,
+   refs, two-word values and other closures, and closures kept in a ref
+   and a list.  The two "built in place" programs call a value in tail
+   position of a let-bound fun whose result the caller then adds to, so
+   the call must stay a call followed by a jump, not a return from the
+   host.  "a tail call through a
+   value at depth" runs 20000 tail calls through a value, each after a
+   direct one; were they not tail calls, their 40000 frames would exceed
+   the runner's stack and the VM would stop with no verdict, which fails
+   the run.  Its depth stays below what the runner's fuel cap lets one
+   program spend. *)
+let function_value_programs : (string * Program_gen.ty * string) list =
+  let tuple n ty = Program_gen.Tuple (List.init n (fun _ -> ty)) in
+  [ ( "a fn applied where it stands",
+      int,
+      "fun main () = (fn (x : int) => x * 3) 7\n" );
+    ( "a fn passed and called through",
+      tuple 2 int,
+      {|fun app (f : int -> int, x : int) = f x
+fun main () =
+  let val k = 3 in (app (fn x => x + k, 4), app (fn x => x * k, 5)) end|} );
+    ( "a partial application of a two-argument fun",
+      tuple 2 int,
+      {|fun sub (a : int) (b : int) = a - b
+fun app (f : int -> int) = f 2
+fun main () = (app (sub 10), app (sub 1))|} );
+    ( "a partial application of a three-argument fun",
+      tuple 3 int,
+      {|fun digits (a : int) (b : int) (c : int) = a * 100 + b * 10 + c
+fun main () =
+  let val g = digits 1 val h = g 2 in (h 3, g 4 5, digits 6 7 8) end|} );
+    ( "a member of a recursive group as a value",
+      tuple 2 int,
+      {|fun app (f : int -> bool, x : int) = if f x then 1 else 0
+fun main () =
+  let
+    fun even 0 = true | even n = odd (n - 1)
+    and odd 0 = false | odd n = even (n - 1)
+  in (app (even, 10), app (odd, 10)) end|} );
+    ( "a fun used both ways",
+      int,
+      {|fun inc (x : int) = x + 1
+fun app (f : int -> int) = f 1
+fun main () = inc 2 + app inc * 10|} );
+    ( "a known closure called directly in a loop",
+      int,
+      {|fun main () =
+  let val k = 3
+      val f = fn (x : int) => x * 2 + k
+      fun loop (i : int, acc : int) =
+        if i = 0 then acc else loop (i - 1, f acc mod 1000)
+  in loop (1000, 0) + loop (7, 1) end|} );
+    ( "a tail call through a value at depth",
+      int,
+      {|fun down (n : int) : int = if n = 0 then 7 else apply (down, n - 1)
+and apply (f : int -> int, x : int) = f x
+fun main () = down 20000|} );
+    ( "nested closures capturing closures",
+      tuple 2 int,
+      {|fun main () =
+  let val k = 2
+      val f = fn (x : int) => x * k
+      val g = fn (y : int) => f y + f (y + 1)
+      val h = fn (z : int) => g z * 100 + f z
+      fun app (h : int -> int) = h 3
+  in (app g, app h) end|} );
+    ( "a constructor and op + as values",
+      tuple 2 int,
+      {|fun app (f : int -> int option, x : int) = f x
+fun combine (f : int * int -> int, a : int, b : int) = f (a, b)
+fun main () =
+  ( (case app (SOME, 3) of SOME n => n | NONE => 0),
+    combine (op +, 2, 5) + combine (op *, 3, 4) )|} );
+    ( "List.map and List.foldl over a fn",
+      int,
+      {|fun main () =
+  let val k = 1
+  in List.foldl (fn (x, acc) => acc * 10 + x) 0
+       (List.map (fn x => x + k) [1, 2, 3]) end|} );
+    ( "closures over a ref, a two-word value and an int",
+      tuple 3 int,
+      {|fun twice (f : unit -> unit) = (f (); f ())
+fun app (f : int -> real) = f 2
+fun main () =
+  let val r = ref 5
+      val d = 2.5
+      val k = 4
+      val bump = fn () => r := !r + k
+  in twice bump;
+     (!r, Real.trunc (app (fn x => d * Real.fromInt (x + k))), k) end|} );
+    ( "a value call in tail position of a function built in place",
+      int,
+      {|fun main () =
+  let fun go (i, f) = if i = 0 then f i else go (i - 1, f)
+  in go (3, fn x => x + 5) + 1 end|} );
+    ( "a known closure called in tail position of a function built in place",
+      int,
+      {|fun main () =
+  let val k = 5
+      val f = fn (x : int) => x + k
+      fun go (i : int) = if i = 0 then f i else go (i - 1)
+  in go 3 + 1 end|} );
+    ( "closures kept in a ref and in a list, called later",
+      int,
+      {|fun main () =
+  let val k = 3
+      val r = ref (fn (x : int) => x + k)
+      val fs = [fn (x : int) => x * k, fn x => x - k, !r]
+  in
+    r := (fn x => x * 100 + k);
+    List.foldl (fn (f, acc) => acc * 10 + f 4) 0 fs + (!r) 2
+  end|} ) ]
+
 (* Each written program gives a value, equal on both sides. *)
 let written_programs_agree runner =
   List.iter
@@ -1116,7 +1232,7 @@ let written_programs_agree runner =
       | exception Failed why ->
           prerr_endline (Printf.sprintf "differential: %s: %s" name why);
           exit 1)
-    written_programs;
+    (written_programs @ function_value_programs);
   List.iter
     (fun (name, text) ->
       match check runner ~basis:(Basis.declarations ()) (Integer I32) text with
@@ -1359,6 +1475,15 @@ let seeded_store_text =
   {|fun main () =
   let val r = ref (1, 2) in r := (7, 3); let val (a, b) = !r in a * 10 + b end end|}
 
+(* A closure of two scalar captures, [a] and [b], each read once, and no
+   other field: its code's first LDF of word 0 loads [a], so the field
+   seed above reads [b] in its place. *)
+let seeded_closure_text =
+  {|fun app (f : int -> int, x : int) = f x + 1
+fun main () =
+  let val a = 7 val b = 2 val f = fn x => x + a * 10 - b
+  in app (f, 1) + app (f, 3) end|}
+
 let field_seed_caught runner ~(opcode : Isa.opcode) seeded_field_text =
   let basis = Basis.declarations () in
   let compiled =
@@ -1404,6 +1529,52 @@ let field_seed_caught runner ~(opcode : Isa.opcode) seeded_field_text =
   | Agreed _ | No_verdict _ -> false
   | exception Failed why -> String.starts_with ~prefix:"the VM returned" why
 
+(* A closure shape with a field dropped must be refused by admission: the
+   program's shape section is the closure shape of [seeded_closure_text]'s
+   fn, two scalar words, and is written again with one, so the field of
+   word 1, filled where the closure is made and loaded by its code, lies
+   past the payload, which admission refuses as field_outside_shape.  The
+   section is found by writing that shape under each function ID the
+   program could give its fn and comparing, so the seed asserts the shape
+   the compiler writes too. *)
+let closure_shape_seed_caught runner =
+  let compiled =
+    match Driver.program Search_tree ~path:"seeded.sml" seeded_closure_text with
+    | Ok compiled -> compiled
+    | Error _ -> failwith "the seeded closure program does not compile"
+  in
+  let closure ~slots function_id =
+    match
+      Shape_section.write
+        [ Closure { function_id; payload = { slots; bitmap = [ 0 ] } } ]
+    with
+    | Ok section -> (section :> string)
+    | Error _ -> failwith "a closure shape of the seed is not written"
+  in
+  let shapes = (Driver.shapes compiled :> string) in
+  (* The seeded program has three functions (main, app and the fn), so
+     its fn's ID is far below 64; a search past the IDs it has fails. *)
+  let function_ids = List.init 64 Fun.id in
+  match List.find_opt (fun id -> closure ~slots:2 id = shapes) function_ids with
+  | None ->
+      failwith
+        "the seeded closure program's shapes are not one closure of two words"
+  | Some id -> (
+      let sections = Driver.sections compiled in
+      match
+        run_sections runner ~function_table:sections.function_table
+          ~code:sections.code_section ~shapes:(closure ~slots:1 id)
+          ~constants:(Driver.constants compiled)
+          ~root_maps:sections.root_map_table
+      with
+      | _ -> false
+      | exception Failed why ->
+          String.starts_with
+            ~prefix:
+              "the runtime refuses the compiled code: refused at admission: \
+               field_outside_shape,"
+            why)
+
 (* The runner's seeded build makes one mode spend one more fuel: on a
    program that ends, it must report modes that disagree. *)
 let seeded_runner_bites seeded =
@@ -1446,9 +1617,24 @@ let () =
   then (
     prerr_endline "differential: a field load of the wrong word was not caught";
     exit 1);
-  if not (field_seed_caught { path = runner; work_dir } ~opcode:Opcode_stf seeded_store_text)
+  if
+    not
+      (field_seed_caught { path = runner; work_dir } ~opcode:Opcode_stf
+         seeded_store_text)
   then (
     prerr_endline "differential: a field store of the wrong word was not caught";
+    exit 1);
+  if
+    not
+      (field_seed_caught { path = runner; work_dir } ~opcode:Opcode_ldf
+         seeded_closure_text)
+  then (
+    prerr_endline
+      "differential: a capture loaded from the wrong word was not caught";
+    exit 1);
+  if not (closure_shape_seed_caught { path = runner; work_dir }) then (
+    prerr_endline
+      "differential: a closure shape with a field dropped was not refused";
     exit 1);
   float_programs_hold { path = runner; work_dir }
     ~seeded_nan:{ path = seeded_nan; work_dir } ~vectors_file;

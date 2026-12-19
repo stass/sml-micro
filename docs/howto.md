@@ -574,9 +574,11 @@ M0 in progress (repo + skeletons). Today:
   each vector's array), numbered: `Layout.shapes` is abstract, the one
   subject -> shape ID map (`shape_list` in ID order from
   `Image.builtin_shapes`, `shape_id`, `shape_of_id`); never rebuild it.
-  `Error too_large_cell` (span = where the program names it; text
-  `describe_too_large_cell`) for a ref past 256 words; the driver
-  refuses it right after Call_limits.
+  `Error too_large_object` (`Ref_cell` at where the program names the
+  ref type, `Closure_captures` at the closure code's span; text
+  `describe_too_large_object`) for a ref cell or closure past 256
+  payload words (`first_too_large`); the driver refuses it right after
+  Call_limits.
   Answers per shape:
   `description` (`Bitmap` words / `Element` (`Packed` `One_byte` |
   `Two_bytes` | `Run` words) / `Named_array` (array's shape ID)), `bitmap`, `object_bytes`, `count_word`,
@@ -585,7 +587,9 @@ M0 in progress (repo + skeletons). Today:
   `Image.*`). Tests: `test/layout_facts/` (dune runtest: `dump.exe`
   lowers each `*.sml` there w/ Basis to core, `Layout_facts` (beside
   it, test-only; instances `d<i>`, constructors `d<i>_<k>`, objects
-  `o<i>`, elements of 2+ leaves products `p<i>`, no labels) prints
+  `o<i>`, elements of 2+ leaves products `p<i>`, no labels, closures
+  `c<i>` w/ `capture` rows read from the code's captured parameters
+  (not Layout's words), every function type the one `reference` `fn`) prints
   Layout's answers, `check.rb` runs spec/layout (object.dl, then
   layout.dl) over the dumped declarations, results must equal derived
   rows minus the built-in shapes' (`builtin_shape`); add a program there
@@ -593,7 +597,7 @@ M0 in progress (repo + skeletons). Today:
   (`fun u (x : u8 array) = 1` called on `any ()`); `obj` = 4-word boxed
   datatype). Same programs = shape-section admission test: `shape_image.exe`
   (beside, shares `Program_shapes` w/ the dump) writes each one's image
-  (shapes + one `RET` function) + a `.faulted.img` (vectors name
+  (shapes + one `RET` function, every closure linked to it) + a `.faulted.img` (vectors name
   themselves); `admitted.rb` (in `make check-end-to-end`) writes twice,
   compares bytes, needs smlm-verify `admitted` / `refused:
   vector_names_no_array`. `Shape_entries` (lib/emit) = Layout shapes ->
@@ -733,6 +737,19 @@ M0 in progress (repo + skeletons). Today:
   constant switch subject; only null passes (plan M5.3c6). Differential
   written programs: lists, a tree, boxed w/o null; a seeded LDF word
   index must be caught (`field_seed_caught`).
+  Function values: `function_value_programs` (each form of
+  making/calling one; value calls in tail position of a let-bound fun;
+  closures kept in a ref + a list; a 20000-deep tail call through a value, which
+  would overflow the runner's stack if not a tail call and
+  stays under its fuel cap); seeds: `field_seed_caught` on
+  `seeded_closure_text` (a capture read from the other word) and
+  `closure_shape_seed_caught` (shape section rewritten w/ the closure's
+  payload one word short: admission must refuse w/
+  `field_outside_shape`). `test_emit`
+  `closure_operands` (each closure shape's link = the one function
+  loading under it, LDFs from slot 0, indices in order) +
+  `closure_allocations` (static ALLOC counts per function; a loop must
+  be called twice or it is a loop in place in its caller).
   Constant-operand counting tests (loads, copies, scratch words) +
   forbidden samples for loads; the 256 sample is `x - i` (each value +
   one scratch word). `test/test_select.ml` = Select's hand table (every
@@ -857,14 +874,11 @@ M0 in progress (repo + skeletons). Today:
   type anywhere (`Leaf_uses`, `lib/core`: payloads at the datatype,
   results at the function, each var at its definition) has element
   words <= `Image.element_words`, nested ones through refs/arrays/
-  vectors. Then `Function_values_not_compiled` (`lib/core`, driver,
-  right after `Call_limits`; stopgap: tracker
-  `objects_not_compiled_stopgap`) refuses any function-type leaf left,
-  alone or held by a ref/array/vector, as "a function value is not
-  compiled yet" (SSA arms for `Fn`/`Call_value`/`Call_with_environment`
-  = internal errors). Every program with a `fn`, a `fun`/constructor/
-  primitive used as a value or a function-typed leaf reaches it; M5.4c
-  deletes it. Lowering: a use as a value = closure of the `fn` of the
+  vectors. Then `Layout.shapes` (driver): a ref cell or a closure over
+  256 payload words -> `Layout.too_large_object` refusal (closure at
+  its code's span; test `end_to_end/refused/closure_too_large.sml`).
+  Function values compile through emission; a top-level value holding
+  one is still Lower's `Function_constant`. Lowering: a use as a value = closure of the `fn` of the
   first missing arg (`lower_function_value`), constructor/primitive =
   `lower_one_argument_value`; lowering marks no capture known and emits
   every application of a value as `Call_value`; `Known_closures`

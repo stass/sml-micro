@@ -37,9 +37,11 @@ let of_file path =
     in
     let* core = Result.map_error Lower.describe_error (Lower.program mono) in
     let layout = Mono.layout mono in
+    let checked = validated core in
     Result.map
-      (fun shapes -> (layout, shapes))
-      (Result.map_error Layout.describe_too_large_cell (Layout.shapes layout (validated core)))
+      (fun shapes -> (layout, shapes, checked))
+      (Result.map_error Layout.describe_too_large_object
+         (Layout.shapes layout checked))
   in
   match result with
   | Ok laid_out -> laid_out

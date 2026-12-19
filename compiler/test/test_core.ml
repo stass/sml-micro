@@ -1209,16 +1209,6 @@ let function_refusals =
       (Exact_leaves, 39, "the arguments: 2 leaves where its place takes 1");
   ]
 
-(* The program reaches the core validator, and the stage before the
-   conversion to SSA refuses it: no function value is compiled yet. *)
-let not_compiled_yet () =
-  match Core_check.check (closures holder) with
-  | Error failure -> Alcotest.fail failure.what
-  | Ok checked -> (
-      match Function_values_not_compiled.check checked with
-      | Ok () -> Alcotest.fail "no function value refused"
-      | Error _ -> ())
-
 let () =
   Alcotest.run "core"
     [
@@ -1233,6 +1223,5 @@ let () =
       ("refused", refusals);
       ( "function values",
         Alcotest.test_case "closures, calls through them and direct calls of their code" `Quick closures_accepted
-        :: Alcotest.test_case "refused as not compiled yet before SSA" `Quick not_compiled_yet
         :: function_refusals );
     ]

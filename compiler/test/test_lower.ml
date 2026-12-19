@@ -559,10 +559,7 @@ let function_values () =
               (fun form ->
                 if not (contains listing form) then
                   Alcotest.failf "no %S in:\n%s" form listing)
-              forms;
-            match Function_values_not_compiled.check checked with
-            | Ok () -> Alcotest.fail "a function value passed the refusal"
-            | Error _ -> ()))
+              forms))
   in
   (* A [fn] applied where it stands is called directly, with the closure it
      builds as its environment. *)
@@ -828,7 +825,7 @@ let wide_elements () =
   elements_accepted ~call:"f ()" (named_at ("(" ^ reals 6 ^ ") vector"))
 
 (* Layout.shapes refuses a ref whose cell exceeds the limit of a shape
-   with a reference bitmap, 256 payload words (design 6, "Limits"): 128
+   with a reference bitmap, 256 payload words: 128
    reals are 256 words and accepted, 129 are 258.  The refusal names the
    ref type where the program names it, there or in an object type
    holding it. *)
@@ -845,20 +842,55 @@ let ref_cell_too_large () =
   | Error _ -> Alcotest.fail "a ref of 256 words refused");
   let refused named =
     match shapes named with
-    | Error cell ->
+    | Error too_large ->
         Alcotest.(check string)
           "message"
           ("the type " ^ ty 129
          ^ " needs a cell of 258 payload words, more than the 256 a ref's \
             cell may hold")
-          (Layout.describe_too_large_cell cell);
+          (Layout.describe_too_large_object too_large);
         Alcotest.(check (pair int int))
           "start" (2, make_column named)
-          (cell.span.start.line, cell.span.start.column)
+          (too_large.span.start.line, too_large.span.start.column)
     | Ok _ -> Alcotest.fail "a ref of 258 words accepted"
   in
   refused (ty 129);
   refused (ty 129 ^ " array")
+
+(* Layout.shapes refuses a closure whose captures exceed the same 256
+   payload words: a fn capturing 256 ints is accepted, one capturing 257
+   is refused at the fn, line 4 column 8 of [captured_by_fn]'s text (the
+   span starts at the [fn] keyword). *)
+let closure_too_large () =
+  let captured_by_fn count =
+    let names = List.init count (Printf.sprintf "a%d") in
+    let vals = List.map (fun n -> "val " ^ n ^ " = x + 1") names in
+    "fun app (f : unit -> int) = f ()\n\
+     fun f (x : int) =\n\
+    \  let " ^ String.concat " " vals
+    ^ " in\n  app (fn () => " ^ String.concat " + " names ^ ")\n  end\n"
+  in
+  let shapes count =
+    match lower (checked_exn (with_main "f 1" (captured_by_fn count))) with
+    | Error message -> Alcotest.fail message
+    | Ok (mono, program) ->
+        Layout.shapes (Mono.layout mono)
+          (Result.get_ok (Core_check.check program))
+  in
+  (match shapes 256 with
+  | Ok _ -> ()
+  | Error _ -> Alcotest.fail "a closure of 256 words refused");
+  match shapes 257 with
+  | Error too_large ->
+      Alcotest.(check string)
+        "message"
+        "this function value captures 257 words, more than the 256 a \
+         closure may hold"
+        (Layout.describe_too_large_object too_large);
+      Alcotest.(check (pair int int))
+        "start" (4, 8)
+        (too_large.span.start.line, too_large.span.start.column)
+  | Ok _ -> Alcotest.fail "a closure of 257 words accepted"
 
 (* Lowering refuses a [ref] pattern and each top-level value holding an
    object, which the core program cannot express yet.  An application of
@@ -1483,8 +1515,7 @@ let binder_name (exp : Typed_tree.exp) =
 (* A builder used as a value, by its public name in [h] and through an
    alias in [k], is a use of the body's binder at the type of the use in
    the tree monomorphization reads, as an application is, and lowers to a
-   core program Core_check accepts, which the refusal of function values
-   before the conversion to SSA then refuses.  It fails when the
+   core program Core_check accepts.  It fails when the
    write-back rewrites only applied uses: the argument of [ignore] is then
    the primitive. *)
 let builder_as_value () =
@@ -1509,10 +1540,7 @@ let builder_as_value () =
   | Ok (_, program) -> (
       match Core_check.check program with
       | Error failure -> Alcotest.fail failure.what
-      | Ok checked -> (
-          match Function_values_not_compiled.check checked with
-          | Ok () -> Alcotest.fail "a function value passed the refusal"
-          | Error _ -> ()))
+      | Ok _ -> ())
 
 (* An app's own [vectorFromList] is ordinary code: its application calls
    the app's function, and [Vector.fromList] beside it calls the body's
@@ -2092,6 +2120,7 @@ let () =
           Alcotest.test_case "function values" `Quick function_values;
           Alcotest.test_case "wide elements" `Quick wide_elements;
           Alcotest.test_case "ref cell too large" `Quick ref_cell_too_large;
+          Alcotest.test_case "closure too large" `Quick closure_too_large;
           Alcotest.test_case "object operations" `Quick object_operations;
           Alcotest.test_case "ref operations" `Quick ref_operations;
           Alcotest.test_case "array operations" `Quick array_operations;

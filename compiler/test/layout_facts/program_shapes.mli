@@ -9,6 +9,7 @@ val fail : string -> string -> 'a
     in name order. *)
 val programs : string -> string list
 
-(** [of_file path] is the layout and the shapes of the program at [path];
-    a program that does not compile stops the run with its diagnostic. *)
-val of_file : string -> Layout.t * Layout.shapes
+(** [of_file path] is the layout and the shapes of the program at [path],
+    and the program validated; a program that does not compile stops the
+    run with its diagnostic. *)
+val of_file : string -> Layout.t * Layout.shapes * Core_check.t

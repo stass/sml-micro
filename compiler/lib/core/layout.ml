@@ -357,7 +357,8 @@ type description =
   | Named_array of { array : int }
 
 type shape = { subject : subject; kind : Image.shape_kind; description : description }
-type too_large_cell = { cell : Core_type.leaf; words : int; span : Span.t }
+type oversized = Ref_cell of Core_type.leaf | Closure_captures
+type too_large_object = { oversized : oversized; words : int; span : Span.t }
 type number_role = Tag | Value | Shape
 
 let packed_bytes = function One_byte -> 1 | Two_bytes -> 2
@@ -576,10 +577,26 @@ let closure_shape t (func : Core_ir.func) =
     | None -> Internal_error.unlocated "closure code with fewer parameters than captured leaves"
   in
   let words = List.concat_map (fun var -> words t (Core_name.var_type var)) captured in
-  if List.length words > max_object_payload_words then
-    Internal_error.at (Core_name.func_span func.name)
-      "a closure of more captured words than an object holds is not compiled yet";
   { subject = Closure func.name; kind = Shape_kind_closure; description = Bitmap words }
+
+(* The first of [spanned], shapes each with the span a refusal of it
+   points at, whose reference bitmap would need more payload words than
+   an object holds: a ref cell's span is where the program first names
+   its type, a closure's where its code is written. *)
+let first_too_large spanned =
+  List.find_map
+    (fun (shape, span) ->
+      match (shape.subject, shape.description) with
+      | Object cell, Bitmap words
+        when List.length words > max_object_payload_words ->
+          Some { oversized = Ref_cell cell; words = List.length words; span }
+      | Closure _, Bitmap words
+        when List.length words > max_object_payload_words ->
+          Some { oversized = Closure_captures; words = List.length words; span }
+      | ( (Object _ | Constructor _ | Closure _),
+          (Bitmap _ | Element _ | Named_array _) ) ->
+          None)
+    spanned
 
 let shapes t checked =
   let program = Core_check.program checked in
@@ -594,14 +611,17 @@ let shapes t checked =
   let named = ref [] in
   Leaf_uses.iter program (fun leaf span -> named := (leaf, span) :: !named);
   let objects = object_types (List.rev !named) in
-  let closure_shapes =
+  (* Each closure's shape, with its code's span, where a refusal of it
+     points. *)
+  let closures =
     List.filter_map
       (fun (func : Core_ir.func) ->
         match Core_check.role checked func.name with
-        | Closure -> Some (closure_shape t func)
+        | Closure -> Some (closure_shape t func, Core_name.func_span func.name)
         | Direct -> None)
       program.functions
   in
+  let closure_shapes = List.map fst closures in
   (* The one numbering: the constructors, the object types, then the
      closures, from the first ID after the built-in shapes. *)
   let ids =
@@ -620,15 +640,9 @@ let shapes t checked =
       objects
   in
   match
-    List.find_map
-      (fun ((_, span), shape) ->
-        match (shape.subject, shape.description) with
-        | Object cell, Bitmap words
-          when List.length words > max_object_payload_words ->
-            Some { cell; words = List.length words; span }
-        | (Object _ | Constructor _ | Closure _), (Bitmap _ | Element _ | Named_array _) ->
-            None)
-      (List.combine objects object_shapes)
+    first_too_large
+      (List.map2 (fun shape (_, span) -> (shape, span)) object_shapes objects
+      @ closures)
   with
   | Some too_large -> Error too_large
   | None ->
@@ -647,11 +661,18 @@ let shape_of_id shapes id =
     Internal_error.unlocated "a shape asked of an ID the table does not hold";
   shapes.by_index.(index)
 
-let describe_too_large_cell { cell; words; _ } =
-  Printf.sprintf
-    "the type %s needs a cell of %d payload words, more than the %d a ref's \
-     cell may hold"
-    (Core_type.text cell) words max_object_payload_words
+let describe_too_large_object { oversized; words; _ } =
+  match oversized with
+  | Ref_cell cell ->
+      Printf.sprintf
+        "the type %s needs a cell of %d payload words, more than the %d a \
+         ref's cell may hold"
+        (Core_type.text cell) words max_object_payload_words
+  | Closure_captures ->
+      Printf.sprintf
+        "this function value captures %d words, more than the %d a closure \
+         may hold"
+        words max_object_payload_words
 
 (* "Object layout": bit i mod 32 of bitmap word i div 32 is set where
    payload word i holds a reference; one bitmap word for each 32 payload

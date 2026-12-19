@@ -148,14 +148,19 @@ type description =
 
 type shape = { subject : subject; kind : Image.shape_kind; description : description }
 
-(** A ref whose cell would need [words] payload words, more than
-    [max_object_payload_words], and a position that names it: where the
-    program names the ref type or an object type holding it. *)
-type too_large_cell = { cell : Core_type.leaf; words : int; span : Span.t }
+(** An object of a reference bitmap that would need [words] payload words,
+    more than [max_object_payload_words]: the cell of a ref type, at a
+    position where the program names the ref type or an object type
+    holding it; or the closure of closure code, at the code's position
+    (its [fn], or the function used as a value), which names it. *)
+type oversized = Ref_cell of Core_type.leaf | Closure_captures
 
-(** [describe_too_large_cell cell] is the refusal as one line, without its
-    span, naming the ref type. *)
-val describe_too_large_cell : too_large_cell -> string
+type too_large_object = { oversized : oversized; words : int; span : Span.t }
+
+(** [describe_too_large_object too_large] is the refusal as one line,
+    without its span: it names the ref type; a closure is named by the
+    span alone. *)
+val describe_too_large_object : too_large_object -> string
 
 (** The shapes of one program, numbered: the one map between a shape's
     subject and its shape ID (spec/image part 4), which the shape section
@@ -171,11 +176,10 @@ type shapes
     type before the types inside it; then each closure code's closure, in
     the order of the program's functions, its payload the words of the
     code's captured parameters in order.  The shapes take the IDs after the
-    built-in shapes ([Image.builtin_shapes]) in that order.  A ref whose
-    cell exceeds the limit of a shape with a reference bitmap gives the
-    first such; a closure of more captured words than that limit stops as
-    an internal error. *)
-val shapes : t -> Core_check.t -> (shapes, too_large_cell) result
+    built-in shapes ([Image.builtin_shapes]) in that order.  A ref cell
+    or a closure that exceeds the limit of a shape with a reference bitmap
+    gives the first such, ref cells first. *)
+val shapes : t -> Core_check.t -> (shapes, too_large_object) result
 
 (** [shape_list shapes] is the shapes in the order of their IDs, the first
     of ID [Image.builtin_shapes]. *)

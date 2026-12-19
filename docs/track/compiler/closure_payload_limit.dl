@@ -11,4 +11,5 @@ item(id: :closure_payload_limit, title: "A closure capturing more words than an 
     stopgap's refusal. Running the stopgap check first, or the refusal above, removes it.
     """).
   tag(name: :residual).
+  closed(as: :done, note: "Layout.shapes refuses a closure over the limit as it does a ref cell (Layout.too_large_object, Closure_of), at the code's span: 'this function value captures N words, more than the 256 a closure may hold'; end_to_end/refused/closure_too_large.sml, a fn capturing 257 words.").
 }

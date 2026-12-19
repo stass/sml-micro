@@ -4,12 +4,18 @@
    Data flow.  [naming] gives each datatype instance its symbol from its
    position in Layout.declarations, each object type its symbol from its
    position among the shapes, and each element of two or more leaves a
-   product symbol; every row is then read from Layout's answers (an
-   instance's representation, each constructor's expansion, number role
-   and singleton, each shape's description and what follows from it) and
-   written in the specification's letters: [s] a scalar word, [r] a
-   reference never null, [n] a nullable one.  Nothing here decides a
-   layout or a shape. *)
+   product symbol, and each closure shape [c<i>]; every row is then read
+   from Layout's answers (an instance's representation, each
+   constructor's expansion, number role and singleton, each shape's
+   description and what follows from it) and written in the
+   specification's letters: [s] a scalar word, [r] a reference never
+   null, [n] a nullable one.  Nothing here decides a
+   layout or a shape.  A closure's captures are read from its code's
+   captured parameters in the program, the specification's input, not
+   from the shape Layout gives it; which parameters are captured comes
+   from Core_check.split_by_capture, the one rule Layout reads too, so
+   the rows check the words Layout gives those parameters, not that
+   choice. *)
 
 module Datatype_map = Map.Make (struct
   type t = Core_type.datatype
@@ -47,6 +53,7 @@ type naming = {
   objects : string Leaf_map.t;
   products : string Leaves_map.t;
   product_order : Core_type.leaf list list;
+  closures : (Core_name.func * string) list;
 }
 
 let objects_of shapes =
@@ -85,13 +92,26 @@ let naming layout shapes =
         | _ -> (products, order))
       (Leaves_map.empty, []) (objects_of shapes)
   in
-  { datatypes; objects; products; product_order = List.rev order }
+  let closures =
+    List.mapi (fun index code -> (code, Printf.sprintf "c%d" index))
+      (List.filter_map
+         (fun (shape : Layout.shape) ->
+           match shape.subject with
+           | Closure code -> Some code
+           | Constructor _ | Object _ -> None)
+         shapes)
+  in
+  { datatypes; objects; products; product_order = List.rev order; closures }
+
+(* Every function type is one reference slot whatever its argument and
+   result, so one symbol stands for them all. *)
+let function_type = "fn"
 
 let leaf_name naming (leaf : Core_type.leaf) =
   match leaf with
   | Datatype datatype -> Datatype_map.find datatype naming.datatypes
   | Integer _ | Float _ | Bool | Char -> Core_type.text leaf
-  | Function _ -> invalid_arg "Layout_facts: a function type is not compiled yet"
+  | Function _ -> function_type
   | Ref _ | Array _ | Vector _ -> Leaf_map.find leaf naming.objects
 
 (* An element as the specification states it: no leaf is [unit], one leaf
@@ -101,21 +121,47 @@ let element_name naming = function
   | [ leaf ] -> leaf_name naming leaf
   | leaves -> Leaves_map.find leaves naming.products
 
+let closure_name naming code =
+  snd
+    (List.find
+       (fun (named, _) -> Core_name.compare_func named code = 0)
+       naming.closures)
+
+(* The leaves of the captured parameters of closure code [code], in order:
+   the captures of its closures. *)
+let captured checked code =
+  let program = Core_check.program checked in
+  match
+    List.find_opt
+      (fun (func : Core_ir.func) -> Core_name.compare_func func.name code = 0)
+      program.functions
+  with
+  | None ->
+      failwith
+        ("no function " ^ Core_name.func_text code ^ " for a closure shape")
+  | Some func -> (
+      match Core_check.split_by_capture func func.parameters with
+      | Some (_, captures) -> List.map Core_name.var_type (List.concat captures)
+      | None ->
+          failwith
+            ("closure code " ^ Core_name.func_text code
+           ^ " has fewer parameters than its captures' leaves"))
+
 let shape_name naming (shape : Layout.shape) =
   match shape.subject with
   | Constructor (datatype, number) ->
       constructor_name (Datatype_map.find datatype naming.datatypes) number
   | Object leaf -> Leaf_map.find leaf naming.objects
-  | Closure code ->
-      failwith ("the layout programs make no closure, yet " ^ Core_name.func_text code ^ " is one")
+  | Closure code -> closure_name naming code
 
 let kind_name kind = (Image.shape_kind_info kind).name
 
-let declarations layout table =
+let declarations layout table checked =
   let shapes = Layout.shape_list table in
   let naming = naming layout shapes in
   let buffer = Buffer.create 1024 in
   Buffer.add_string buffer "scalar(id: :bool).\n";
+  Printf.bprintf buffer "reference(id: :%s).\n" function_type;
   List.iter
     (fun (declaration : Core_ir.datatype_declaration) ->
       let name = Datatype_map.find declaration.declared naming.datatypes in
@@ -154,6 +200,16 @@ let declarations layout table =
             (element_name naming (elements leaf))
       | Constructor _ | Closure _ -> ())
     shapes;
+  List.iter
+    (fun (code, name) ->
+      Printf.bprintf buffer "closure(id: :%s, function: :%s_code) {" name name;
+      List.iteri
+        (fun ord leaf ->
+          Printf.bprintf buffer " capture(ord: %d, type: :%s)." ord
+            (leaf_name naming leaf))
+        (captured checked code);
+      Buffer.add_string buffer " }\n")
+    naming.closures;
   Buffer.contents buffer
 
 let repr_and_layout : Layout.representation -> string * (int * string) option =

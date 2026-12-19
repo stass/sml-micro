@@ -1,4 +1,4 @@
-item(id: :objects_not_compiled_stopgap, title: "Vector.tabulate, vector constants and function values are refused as not compiled", severity: :medium) {
+item(id: :objects_not_compiled_stopgap, title: "Vector.tabulate is refused as not compiled", severity: :medium) {
   tag(name: :stopgap).
   body(text: """
     M5.3c1 brings ref, array and vector types into the core program (Core_type.Ref, Array,
@@ -64,8 +64,11 @@ item(id: :objects_not_compiled_stopgap, title: "Vector.tabulate, vector constant
     M5.4c2a compiles function values through emission (closure shapes, ALLOC, CALLC,
     TAILCALLC, calls with an environment, capture loads), tested through the stages before
     the driver; Function_values_not_compiled still refuses them in the driver.
-    Done when M5.4c2b compiles function values through emission, so
-    Function_values_not_compiled is deleted, and when lowering makes Vector.tabulate's loop,
-    so Mono's Tabulate refusal and the Applies_function form go.
+    M5.4c2b deletes Function_values_not_compiled: programs with function values compile and
+    run, checked against the evaluator by the differential test's function-value programs.
+    Design 8's "Not yet compiled" still says Vector.tabulate joins with the conversion of
+    function values to SSA, which exists now; it waits on lowering making its loop.
+    Done when lowering makes Vector.tabulate's loop, so Mono's Tabulate refusal and the
+    Applies_function form go, and design 8's list drops it.
     """).
 }
