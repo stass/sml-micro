@@ -18,13 +18,13 @@ module CommentReferences
   REFERENCE = /
     \b[Dd]esign(?:\s+section)?\s+\d |
     \b[Ss]ections?\s+\d+(?![\d.]*\s+(?:units|bytes|words)\b) |
-    § |
+    \u00A7 |
     \b[Pp]lan\s+(?:item\s+|section\s+)?(?:M\d|\d) |
     \bdocs\/(?:design|implementation-plan|track) |
     \bgate\s+G\d
   /x
   ALLOWED = [/\bDefinition\b/, /doc-reference-ok/].freeze
-  ROOTS = %w[compiler runtime basis spec tools examples bench Makefile].freeze
+  ROOTS = %w[compiler runtime basis spec tools examples bench Makefile dune dune-project].freeze
   SKIP_DIRS = %w[_build .git].freeze
 
   # The comment syntax of a file, or nil for a file this check does not
@@ -115,8 +115,8 @@ module CommentReferences
     end
   end
 
-  def self.files(root)
-    ROOTS.flat_map do |top|
+  def self.files(root, roots = ROOTS)
+    roots.flat_map do |top|
       start = File.join(root, top)
       next [start] if File.file?(start)
       next [] unless File.directory?(start)

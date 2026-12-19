@@ -2080,6 +2080,10 @@ Run from repo root.
   (an image section), and a line marked `doc-reference-ok` (an image's
   numbered sections, an external manual). Its test builds fixtures from
   split words so they are not findings themselves.
+* `make check-ascii` (in `make gate`; tools/check/ascii_sources.rb) fails
+  on a byte above 0x7f in our sources, printing FILE:LINE:COLUMN and the
+  byte. Fix: write ASCII (an escape like `\u00A7` where a character is
+  needed). Not scanned: Markdown, ORIGIN.md dirs, files under a `fuzz` dir.
 * RT code: no `<string.h>` (`-nostdlibinc`): `__builtin_memset` etc.;
   casting `uint8_t *` arena bytes to a struct pointer trips
   `-Wcast-align`: go through `void *` (alignment = `SMLM_ARENA_ALIGN`,

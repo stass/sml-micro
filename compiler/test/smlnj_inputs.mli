@@ -1,6 +1,6 @@
 (** Smlnj_inputs: the cases of level 1, generated from each
     paired binding's type with a fixed seed: each type's edges (ints at
-    0, ±1 and their extremes, words at 0 and their maximum, chars, lists
+    0, plus or minus 1 and their extremes, words at 0 and their maximum, chars, lists
     empty, of one element and longer, reals at signed zeros, subnormals,
     infinities and NaN payloads), then drawn values; function arguments
     are callbacks that record their arguments.  Type variables stand at

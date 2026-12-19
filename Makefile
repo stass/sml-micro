@@ -16,7 +16,7 @@ CTEST ?= ctest
 CBMC ?= cbmc
 
 # Suites that make gate runs: every suite that exists so far.
-GATE = check-comments spec check-gen check-compiler check-runtime check-cbmc \
+GATE = check-comments check-ascii spec check-gen check-compiler check-runtime check-cbmc \
 	check-end-to-end check-differential check-smlnj check-smlnj-status \
 	check-qemu
 
@@ -50,7 +50,7 @@ endif
 .PHONY: help check spec spec-deep check-gen gate soak board \
 	check-compiler check-runtime $(RUNTIME_BUILDS:%=check-runtime-%) \
 	check-end-to-end check-differential check-smlnj check-smlnj-status \
-	check-cbmc check-qemu check-comments
+	check-cbmc check-qemu check-comments check-ascii
 
 help:
 	@echo 'make check C=<component>  unit tests of one component'
@@ -128,6 +128,12 @@ check-gen:
 check-comments:
 	$(RUBY) tools/check/test_comment_references.rb
 	$(RUBY) tools/check/comment_references.rb .
+
+# Sources we wrote hold no byte above 0x7f: the check's own seeded-fault
+# test, then the check over the tree.
+check-ascii:
+	$(RUBY) tools/check/test_ascii_sources.rb
+	$(RUBY) tools/check/ascii_sources.rb .
 
 # The compiler (compiler/, in the dune project at the repository root, which
 # also reads spec/ and tools/ to generate its tables): builds everything and
