@@ -13,4 +13,5 @@ item(id: :constraint_application_boundary, title: "A type constraint does not en
     to say a constraint does not end an application. Settle it before locality and effect
     annotations depend on the rule.
     """).
+  closed(as: :done, note: "Typing gives a type-constrained application that is not a constructor's the form of a let with no declarations (Infer.constrained), which every spine walk reads as ending the application, so (f 1 : int -> int) 2 builds the closure of f 1 and applies it, as SML does; the design rule stands. The test_lower roles case and the test_typing region error case fail without the change; the differential cases on constrained applications check the closure path end to end, which gives the same values either way. A constraint on a bare function name is constrained_function_name_application.").
 }

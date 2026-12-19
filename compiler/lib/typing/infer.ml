@@ -740,9 +740,12 @@ let is_value_constructor (exp : pending_exp) =
 
 (* SML '97's non-expansive expressions (Definition, section 4.7), those
    whose evaluation allocates no cell and runs no code: a binding is
-   generalized only if its definition is one.  An annotation left no node,
-   so an annotated expression is non-expansive when what it annotates
-   is.  [#lab e] is SML's application of a [fn], so it is expansive. *)
+   generalized only if its definition is one.  A constraint leaves no
+   node, except that a constrained application of anything but a
+   constructor is wrapped in a [let] ([constrained]); that application
+   was expansive already, so a constrained expression is non-expansive
+   exactly when the expression it constrains is.
+   [#lab e] is SML's application of a [fn], so it is expansive. *)
 let rec nonexpansive (exp : pending_exp) =
   match exp.desc with
   | Literal _ | Var _ | Con _ | Operation _ | Fn _ -> true
@@ -975,6 +978,33 @@ let refused_float_name (long_name : Ast.long_name) =
       Some (Type_error.Unbound_float_name { structure; name })
   | _, _ -> None
 
+(* Whether [exp] applies a constructor, [ref] included: an object built
+   where it is written, which [at] can place, and a value that is never
+   a function. *)
+let is_construction (exp : pending_exp) =
+  match exp.desc with
+  | Apply { func = { desc = Con _; _ }; _ } -> true
+  | Literal _ | Var _ | Con _ | Operation _ | Tuple _ | Select _ | Record _
+  | Sequence _ | List _ | Let _ | Apply _ | Andalso _ | Orelse _ | If _
+  | While _ | Case _ | Fn _ | Region_block _ | At _ ->
+      false
+
+(* [exp] under a type constraint, which leaves no node of its own but
+   ends an application, as parentheses do not: [(f x : t) y] applies the
+   value of [f x] to [y], where [(f x) y] is the one call [f x y].  So a
+   constrained application is given the form [let in f x end], which no
+   pass reads as part of an enclosing application.  A construction is
+   never applied further, so it stays as written: non-expansive, and
+   placeable by [at]. *)
+let constrained span (exp : pending_exp) =
+  match exp.desc with
+  | Apply _ when not (is_construction exp) ->
+      exp_node (Let { decs = []; body = exp }) exp.ty span
+  | Literal _ | Var _ | Con _ | Operation _ | Tuple _ | Select _ | Record _
+  | Sequence _ | List _ | Let _ | Apply _ | Andalso _ | Orelse _ | If _
+  | While _ | Case _ | Fn _ | Region_block _ | At _ ->
+      exp
+
 let rec infer_exp cx env (exp : Ast.exp) : pending_exp =
   let span = exp.span in
   match exp.desc with
@@ -987,7 +1017,7 @@ let rec infer_exp cx env (exp : Ast.exp) : pending_exp =
   | Constraint { exp; ty } ->
       let exp = infer_exp cx env exp in
       annotate cx env exp.span ty exp.ty;
-      exp
+      constrained span exp
   | Tuple exps ->
       let exps = List.map (infer_exp cx env) exps in
       exp_node
@@ -1306,7 +1336,8 @@ and infer_limit cx env (limit : Ast.exp) : Typed_tree.region_limit =
 and infer_at cx env span exp region =
   let placed = infer_exp cx env exp in
   (match placed.desc with
-  | Fn _ | Apply { func = { desc = Con _; _ }; _ } -> ()
+  | Fn _ -> ()
+  | Apply _ when is_construction placed -> ()
   | Literal _ | Var _ | Con _ | Operation _ | Tuple _ | Select _ | Record _
   | Sequence _ | List _ | Let _ | Apply _ | Andalso _ | Orelse _ | If _
   | While _ | Case _ | Region_block _ | At _ ->

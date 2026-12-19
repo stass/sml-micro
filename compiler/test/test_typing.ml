@@ -272,6 +272,11 @@ let type_cases =
       [ "int -> int" ] );
     ( "val x : 'a list = [] and y : 'a option = NONE",
       [ "'a list"; "'a option" ] );
+    (* A constrained construction stays non-expansive, so it is
+       generalized. *)
+    ( "val x = (SOME [] : 'a list option) \
+       val a = (x : int list option, x : bool list option)",
+      [ "'a list option"; "int list option * bool list option" ] );
     (* A guard is walked as a body is: its occurrence binds the variable
        at [f], so the inner [val] does not bind it again. *)
     ( "fun f x = case x of y if (fn (z : 'a) => true) y => let val w : 'a = \
@@ -890,6 +895,14 @@ let region_cases =
   [ ( box ^ "fun f () = region r limit 64 in case Box (1, 2) at r of Box (a, _) => a end",
       [ "unit -> int" ] );
     ( box
+      ^ "fun f () = region r limit 64 in case (Box (1, 2) : box) at r of \
+         Box (a, _) => a end",
+      [ "unit -> int" ] );
+    ( box
+      ^ "fun copy x r = Box (x, x) at r \
+         fun use () = region r limit 64 in (copy 1 r : box) end",
+      [ "int -> region -> box"; "unit -> box" ] );
+    ( box
       ^ "fun mk (r : region, n) = Box (n, n) at r \
          fun use () = region r limit 64 in mk (r, 1) end",
       [ "region * int -> box"; "unit -> box" ] );
@@ -975,6 +988,15 @@ let region_error_cases =
       ^ "fun copy r x = Box (x, x) at r \
          fun f () = region r limit 64 in let val g = copy r in g 1 end end",
       "test.sml:1:108: `copy` takes its region before its last \
+       parameter, so a use of it without all its arguments builds a \
+       closure that could hold the region: pass every argument in one \
+       call, or write a `fn` that takes the region as its parameter" );
+    (* A type constraint ends an application: [copy r] is given one
+       argument, and its closure is applied to [1]. *)
+    ( box
+      ^ "fun copy r x = Box (x, x) at r \
+         fun f () = region r limit 64 in (copy r : int -> box) 1 end",
+      "test.sml:1:97: `copy` takes its region before its last \
        parameter, so a use of it without all its arguments builds a \
        closure that could hold the region: pass every argument in one \
        call, or write a `fn` that takes the region as its parameter" );

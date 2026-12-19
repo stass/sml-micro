@@ -305,7 +305,12 @@ each test's comment names its seed).
   `Region_check` (typing/) holds the rules on region names + types:
   Infer records each polymorphic use's type args (`cx.instances`) and,
   at a top-level dec's close after Decide, runs `Region_check.instance`
-  on them and `Region_check.dec` on the decided dec. Region limit
+  on them and `Region_check.dec` on the decided dec. A type constraint
+  ends an application: Infer (`constrained`) gives a constrained
+  non-constructor application the form `Let { decs = []; body }`, so the
+  spine walks (Lower `spine`, Mono `walk_head`, Region_check
+  `application`) stop there + `(f x : t) y` applies the closure of
+  `f x`; constraints elsewhere leave no node. Region limit
   (`Typed_tree.region_limit`): Infer takes an integer literal 0..2^32-1
   (`Bytes`) or a value's name (`Named` binder), refusing anything else
   (`Limit_not_count`); Write_back (`written_limit`) turns `Named` into

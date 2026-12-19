@@ -11,4 +11,5 @@ item(id: :region_partial_application_through_alias, title: "A type constraint do
     with fewer arguments than it declares, aliases and bare uses included.
     """).
   tag(name: :design).
+  closed(as: :done, note: "Closed with constraint_application_boundary: a constrained application ends the spine Region_check reads, so (copy r : int -> box) 1 is refused as a partial application of copy (a test_typing region error case); a constrained full application such as (copy 1 r : box) and a constrained constructor application under at stay accepted.").
 }

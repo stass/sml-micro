@@ -649,6 +649,15 @@ let function_values () =
       [ "fn add.8 (x.4)"; "call add.8 with g.9 (2:int)";
         "call add.2 (arg.6, arg.5)" ]
     [ "main.0 direct"; "f.1 direct"; "add.8 closure"; "add.2 direct" ];
+  (* A type constraint ends an application: [add x] builds the closure,
+     which is applied to [2]. *)
+  roles ~call:"f 1"
+    "fun add (x : int) (y : int) = x + y\n\
+     fun f (x : int) = (add x : int -> int) 2\n"
+    ~forms:
+      [ "fn add.8 (x.4)"; "call add.8 with t.9 (2:int)";
+        "call add.2 (arg.6, arg.5)" ]
+    [ "main.0 direct"; "f.1 direct"; "add.8 closure"; "add.2 direct" ];
   (* Of three arguments, one given: the code of the second argument's [fn]
      builds the closure of the third's over both, which calls the
      function. *)

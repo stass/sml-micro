@@ -1,0 +1,22 @@
+item(id: :constrained_function_name_application, title: "Design 5 does not say whether a constraint on a function's bare name ends its application", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    Found by the code review of the change that made a type constraint end an application.
+    Design 5, "What the rules are checked on", says f a1 ... an is one direct call, that a
+    type constraint ends an application, and that every other use of the name stands for the
+    fn expressions SML defines, each a heap closure. Typing wraps only a constrained
+    application (Infer.constrained); a constraint on the name alone leaves it the head, so
+    (copy : region -> int -> box) r 1 with fun copy r x is one direct call, builds nothing and
+    is accepted, and (add : int -> int -> int) 1 2 is a direct call of add. Read literally, the
+    design could call the head (copy : t) another use of the name, which would build closures
+    and refuse the region case. Sound either way: no closure holds a region, and SML's meaning
+    is the same since a partial application of a curried fun has no effect. The two readings
+    will differ in what @noheap reports.
+
+    Recommendation: one sentence in design 5, "a constraint on the name alone leaves it the
+    head of the application", then pin it with a test_typing region case accepting
+    (copy : region -> int -> box) r 1 and a test_lower roles case showing
+    (add : int -> int -> int) 1 2 builds no closure. The other choice, wrapping a constrained
+    known name too, costs closures for no benefit.
+    """).
+}

@@ -117,6 +117,10 @@ and ('operation, 'literal, 'label) exp_desc_of =
       decs : ('operation, 'literal, 'label) dec_of list;
       body : ('operation, 'literal, 'label) exp_of;
     }
+      (** [decs] may be empty: a type constraint on an application that
+          is not a constructor's leaves this form, so that it ends the
+          application, and [(f x : t) y] applies the value of [f x].
+          No pass may replace such a [let] by its body. *)
   | Apply of {
       func : ('operation, 'literal, 'label) exp_of;
       arg : ('operation, 'literal, 'label) exp_of;

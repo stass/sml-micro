@@ -1780,6 +1780,19 @@ fun main () =
       {|fun sub (a : int) (b : int) = a - b
 fun app (f : int -> int) = f 2
 fun main () = (app (sub 10), app (sub 1))|} );
+    ( "a type constraint ends an application",
+      tuple 3 int,
+      {|fun sub (a : int) (b : int) = a - b
+fun digits (a : int) (b : int) (c : int) = a * 100 + b * 10 + c
+fun main () =
+  ((sub 10 : int -> int) 2, (digits 1 2 : int -> int) 3,
+   ((digits 4 : int -> int -> int) 5 : int -> int) 6)|} );
+    ( "a type constraint ends an application of a polymorphic fun",
+      tuple 2 int,
+      {|fun pair x y = (x, y)
+fun main () =
+  let val (a, b) = (pair 1 : bool -> int * bool) true
+  in (a, if b then 2 else 3) end|} );
     ( "a partial application of a three-argument fun",
       tuple 3 int,
       {|fun digits (a : int) (b : int) (c : int) = a * 100 + b * 10 + c
