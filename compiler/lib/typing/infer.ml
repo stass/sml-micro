@@ -1264,20 +1264,40 @@ and infer_while cx env span condition body =
    value is the block's.  Where the name may then stand is Region_check's,
    once the declaration's types are known. *)
 and infer_region cx env span region limit body =
-  let limit =
-    match (limit : Ast.literal) with
-    | Int { negative = false; magnitude }
-      when Int64.unsigned_compare magnitude 0x1_0000_0000L < 0 ->
-        magnitude
-    | Int _ | Word _ | Real _ | Char _ | String _ ->
-        fail span (Region Limit_not_count)
-  in
+  let limit = infer_limit cx env limit in
   let var = Value_var.fresh cx.vars region span in
   let body_env =
     Env.extend env [ value_binding region var (Types.monomorphic Types.region) ]
   in
   let body = infer_exp cx body_env body in
   exp_node (Region_block { region = var; limit; body }) body.ty span
+
+(* The limit of a region block: an integer literal that is a count of
+   bytes, or a value's name, which write-back reads once top-level values
+   are known (Typed_tree.Named).  Any other expression is refused here,
+   since only top-level values are evaluated at build time.  A name's
+   type is not constrained: write-back reads its value, and refuses one
+   that is no integer in range, of whatever type. *)
+and infer_limit cx env (limit : Ast.exp) : Typed_tree.region_limit =
+  let not_count () = fail limit.span (Region Limit_not_count) in
+  match limit.desc with
+  | Literal literal -> (
+      match literal with
+      | Int { negative = false; magnitude }
+        when Int64.unsigned_compare magnitude 0x1_0000_0000L < 0 ->
+          Bytes magnitude
+      | Int _ | Word _ | Real _ | Char _ | String _ -> not_count ())
+  | Name _ -> (
+      match (infer_exp cx env limit).desc with
+      | Var var -> Named { var; span = limit.span }
+      | Literal _ | Con _ | Operation _ | Tuple _ | Select _ | Record _
+      | Sequence _ | List _ | Let _ | Apply _ | Andalso _ | Orelse _ | If _
+      | While _ | Case _ | Fn _ | Region_block _ | At _ ->
+          not_count ())
+  | Operator _ | Selector _ | Tuple _ | Sequence _ | List _ | Record _
+  | Let _ | Val_star _ | Apply _ | Infix _ | Constraint _ | Andalso _
+  | Orelse _ | If _ | While _ | Case _ | Fn _ | Region _ | At _ ->
+      not_count ()
 
 (* [e at r]: [e] builds an object where it is written, a constructor or
    [ref] applied, or a [fn]; anything else has no storage of its own to

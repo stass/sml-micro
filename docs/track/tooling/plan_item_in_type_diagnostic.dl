@@ -1,9 +1,15 @@
-item(id: :plan_item_in_type_diagnostic, title: "A typing diagnostic names a plan item", severity: :low) {
+item(id: :plan_item_in_type_diagnostic, title: "A diagnostic names a plan item", severity: :low) {
   body(text: """
+    Three diagnostics print a plan item in text a user reads:
     compiler/lib/typing/type_error.ml prints "the annotation `%s`, which is checked from
-    M6.10 on": a plan item in text a user reads, which the rewritten comment at
-    type_error.mli no longer matches. Say what is missing instead ("checked once effect
-    summaries exist") and update the tests that match the text.
+    M6.10 on", which the rewritten comment at type_error.mli no longer matches;
+    compiler/lib/driver/driver.ml refuses a region use with "a region block, `at` or the
+    `region` type, which the compiler builds from M6.8 on"; and compiler/lib/eval/eval.ml
+    describes Unsupported Regions as "a region block or `at`, which the evaluator runs
+    from M6.3 on", which the driver also prints when a top-level value's evaluation at
+    build time meets a region. Say what is missing instead ("checked once effect
+    summaries exist", "not compiled yet", "not evaluated yet") and update the tests that
+    match the text (compiler/test/test_cli.ml region_limit_names among them).
     """).
   tag(name: :simplify).
 }

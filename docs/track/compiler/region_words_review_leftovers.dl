@@ -1,0 +1,15 @@
+item(id: :region_words_review_leftovers, title: "Low findings from the review of the region words and named limits", severity: :low) {
+  body(text: """
+    (1) A word literal limit, `region r limit 0w64`, is refused, while `val n = 0w64` named as the
+    limit is accepted; design 5 says "an integer literal". Decide whether a word literal counts and
+    state it in design 5 (accepting it is one case in Infer's infer_limit). (2) Every syntax error
+    at `at` or `region` gets the reserved-word text ending "as a name, choose another", also
+    `val x = at r` where the operand is left out; word it so it fits both ("cannot stand here").
+    (3) Driver.written does write-back plus two region refusals; a named stage would show the
+    sequence (dissolved by named_limit_refused_by_driver_order). (4) Region_check.first switches
+    mode with a boolean ~types. (5) Write_back.program builds the binder-to-value map from
+    bindings, which its result also keeps. (6) Tests missing: a word literal limit, `e : t at r`
+    in test_syntax at_precedence, a nested block with a bad inner named limit.
+    """).
+  tag(name: :simplify).
+}

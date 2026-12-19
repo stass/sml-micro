@@ -207,7 +207,8 @@ and exp (e : Ast.exp) =
   | Fn rules -> "fn " ^ alternatives rule rules
   | Region { region; limit; body } ->
       String.concat " "
-        [ "region"; region; "limit"; literal limit; "in"; block_body body; "end" ]
+        [ "region"; region; "limit"; exp_at Any limit; "in"; block_body body;
+          "end" ]
   | At { exp = placed; region } -> exp_at Infixed placed ^ " at " ^ region
 
 and sequence es = String.concat "; " (List.map (exp_at Any) es)

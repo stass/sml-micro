@@ -296,15 +296,29 @@ each test's comment names its seed).
   carries; `redeclarable` = allow-list of what a `datatype` may declare
   again),
   regions: `region`/`at` reserved, `limit` a word only after
-  `region r`, `at` binds as `:`; type `region` = `Types.region`, a
+  `region r`, `at` binds as `:`; a name spelled `at`/`region` (value,
+  constructor, type, label, structure) = syntax error at the word whose
+  text names its use in regions + asks for another name (Parse's
+  description of the unexpected token; tests: test_syntax); type
+  `region` = `Types.region`, a
   constructorless datatype of reserved stamp, bound by name in Initial;
   `Region_check` (typing/) holds the rules on region names + types:
   Infer records each polymorphic use's type args (`cx.instances`) and,
   at a top-level dec's close after Decide, runs `Region_check.instance`
-  on them and `Region_check.dec` on the decided dec; the driver refuses
-  any program `Region_check.first_use` finds, so eval (Unsupported
-  `Regions`), Write_back, Mono and Lower never meet `Region_block`/`At`
-  (their cases are Internal_error); tests: test_typing suite `regions`,
+  on them and `Region_check.dec` on the decided dec. Region limit
+  (`Typed_tree.region_limit`): Infer takes an integer literal 0..2^32-1
+  (`Bytes`) or a value's name (`Named` binder), refusing anything else
+  (`Limit_not_count`); Write_back (`written_limit`) turns `Named` into
+  `Bytes` when the binder is top-level + its build-time value is an
+  integer/word in range; the driver's `written`, after write-back,
+  refuses a limit still `Named` (`Region_check.unwritten_limit`, same
+  diagnostic), then any program `Region_check.first_use` finds, so
+  Mono and Lower never meet `Region_block`/`At` (their cases are
+  Internal_error); Write_back walks both (region name + named limit =
+  reads, so a `fn` using one is not lifted); eval refuses them
+  (Unsupported `Regions`), which a top-level value's build-time
+  evaluation reaches; tests: test_typing suite `regions`, test_cli
+  `region limit names`,
   `Alcotest` writes `_build/` in the cwd: run from a scratch dir,
   `Typed_tree` (type-only: every node `{desc; ty; span}`; `program` =
   every top-level dec in build-time evaluation order, Basis first; a

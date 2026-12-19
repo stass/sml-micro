@@ -55,17 +55,8 @@ let parsed ~path text =
 
 let typed program =
   match Infer.program ~basis:(Basis.declarations ()) program with
+  | Ok closed -> closed
   | Error error -> refuse (Type_error.describe error)
-  | Ok closed -> (
-      (* Typing checks the rules on regions; the stages after it do not
-         compile regions, so a program that uses one stops here. *)
-      match Region_check.first_use closed.typed with
-      | None -> closed
-      | Some span ->
-          refuse
-            (at span
-               "a region block, `at` or the `region` type, which the \
-                compiler builds from M6.8 on"))
 
 let checked closed =
   match Match_check.closed closed with
@@ -74,7 +65,23 @@ let checked closed =
 
 let written checked =
   match Write_back.program checked with
-  | Ok written -> written
+  | Ok written -> (
+      (* A region limit is read once top-level values are written back;
+         the stages after this one do not compile regions, so a program
+         that uses one stops here. *)
+      let tree = Write_back.typed written in
+      match Region_check.unwritten_limit tree with
+      | Some span ->
+          refuse
+            (Type_error.describe { span; problem = Region Limit_not_count })
+      | None -> (
+          match Region_check.first_use tree with
+          | None -> written
+          | Some span ->
+              refuse
+                (at span
+                   "a region block, `at` or the `region` type, which the \
+                    compiler builds from M6.8 on")))
   | Error stopped -> refuse (Eval.describe_stop stopped)
 
 let settled names written =

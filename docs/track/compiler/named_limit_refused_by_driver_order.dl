@@ -1,0 +1,17 @@
+item(id: :named_limit_refused_by_driver_order, title: "A region limit naming a local is refused only by the order of the driver's calls", severity: :medium) {
+  body(text: """
+    Typed_tree.region_limit can still be Named after write-back: only Driver.written calling
+    Region_check.unwritten_limit before Mono keeps it from the later stages, the caller-ordered
+    shape the working agreement names as a sequencing bug. A second path from write-back to Mono
+    (a test pipeline, another subcommand, or lowering once first_use no longer refuses regions)
+    would hand Mono a Named limit. The evaluator also disagrees: `val x = let val k = 4 in region
+    r limit k in 0 end end` stops in build-time evaluation with Unsupported Regions rather than
+    being told that its limit names a local, and once the evaluator runs regions nothing in a
+    Named limit says it must be top-level, so the oracle would accept what the compiler refuses.
+    Fix: Infer refuses a name whose binder is not top-level (Limit_not_count at the name), and
+    Write_back.program returns an error for a top-level value that is no count, so its output
+    holds only byte counts (a written tree whose limit type is the count alone). Add a test_cli
+    case for a region in a top-level val. From the review of the region-words change.
+    """).
+  tag(name: :design).
+}

@@ -929,8 +929,21 @@ let region_error_cases =
        is: an object placed in an outer region while an inner one is \
        open would be freed with the inner one; allocate in `b`, or end \
        its block first" );
-    ("fun f () = region r limit 4294967296 in 0 end", "test.sml:1:12: the limit of a `region` block is a count of \
-       bytes, an integer literal from 0 to 4294967295");
+    ( "fun f () = region r limit 4294967296 in 0 end",
+      "test.sml:1:27: the limit of a `region` block is a count of bytes \
+       from 0 to 4294967295, written as an integer literal or as the name \
+       of a top-level `val` whose value is one: bind any other limit with \
+       a top-level `val`" );
+    ( "fun f () = region r limit 4 * 1024 in 0 end",
+      "test.sml:1:27: the limit of a `region` block is a count of bytes \
+       from 0 to 4294967295, written as an integer literal or as the name \
+       of a top-level `val` whose value is one: bind any other limit with \
+       a top-level `val`" );
+    ( "fun f () = region r limit ~1 in 0 end",
+      "test.sml:1:27: the limit of a `region` block is a count of bytes \
+       from 0 to 4294967295, written as an integer literal or as the name \
+       of a top-level `val` whose value is one: bind any other limit with \
+       a top-level `val`" );
     ("fun f () = region r limit 64 in (1, 2) at r end", "test.sml:1:33: `at` places the object that a constructor, `ref` \
        or `fn` builds where it is written, and this expression builds \
        none: a tuple, record, literal or name needs no placement, so \

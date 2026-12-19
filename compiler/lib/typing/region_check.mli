@@ -15,8 +15,8 @@
     region, so it is refused too.  Together these keep a region name
     from being stored, returned or captured.
 
-    Entry points: [known], [dec], [instance], [first_use].  Callers:
-    Infer, Driver. *)
+    Entry points: [known], [dec], [instance], [unwritten_limit],
+    [first_use].  Callers: Infer, Driver. *)
 
 (** The known functions ([fun]) declared so far whose region parameter is
     not their last, with the number of parameters each declares.  One per
@@ -37,3 +37,9 @@ val instance : Span.t -> Types.t list -> (unit, Type_error.t) result
     type that mentions [region] in [program], if any; for the stages that
     do not compile regions, which refuse such a program whole. *)
 val first_use : Typed_tree.program -> Span.t option
+
+(** [unwritten_limit program]: the span of the first region limit in
+    [program] that is still a name once top-level values are written
+    back, so that no top-level value that is a count of bytes stands
+    behind it; the build refuses it. *)
+val unwritten_limit : Typed_tree.program -> Span.t option

@@ -11,9 +11,28 @@ let parse_exn text =
 
 let printed text = Pretty.program (parse_exn text)
 
+(* `at` binds as `:` does, more loosely than any infix operator and than
+   the branches of `if`, and Pretty writes no parentheses around its
+   operand, so each source is compared with the trees of its two
+   parenthesized readings: the outer cons is placed, and only the `else`
+   branch. *)
+let at_precedence () =
+  let tree text = Strip.program (parse_exn text) in
+  List.iter
+    (fun (source, meant, not_meant) ->
+      Alcotest.(check bool) (source ^ " is " ^ meant) true (tree source = tree meant);
+      Alcotest.(check bool) (source ^ " is not " ^ not_meant) false (tree source = tree not_meant))
+    [ ("val v = x :: xs at r", "val v = (x :: xs) at r", "val v = x :: (xs at r)");
+      ( "val v = if c then A x else B y at r",
+        "val v = if c then A x else (B y at r)",
+        "val v = (if c then A x else B y) at r" ) ]
+
 (* Each source and the text Pretty writes for its tree. *)
 let structure_cases =
-  [ ( "val x = let val* a = f 1 in Ok a end",
+  [
+    ( "fun f () = region r limit Sizes.buffer in 0 end",
+      "fun f () = region r limit Sizes.buffer in 0 end\n" );
+ ( "val x = let val* a = f 1 in Ok a end",
       "val x = let val* a = f 1 in Ok a end\n" );
     (* A `val*` scopes over the declarations after it and the body. *)
     ( "val x = let val y = 1 val* a = f y val b = a val* c = g b in Ok c end",
@@ -339,6 +358,18 @@ let error_cases =
     ( "val x = xs@ys )",
       "test.sml:1:15: syntax error: `)` is not expected here" );
     ("val c = #\"\\u0080\"", "test.sml:1:9: " ^ multibyte);
+( "val at = 1",
+  "test.sml:1:5: `at` is a reserved word, which places what an \
+   expression builds in a region, as in `e at r`; as a name, choose \
+   another" );
+( "fun region x = x",
+  "test.sml:1:5: `region` is a reserved word, which opens a region, as \
+   in `region r limit n in e end`, and names the type of a region; as \
+   a name, choose another" );
+( "datatype t = at",
+  "test.sml:1:14: `at` is a reserved word, which places what an \
+   expression builds in a region, as in `e at r`; as a name, choose \
+   another" );
     ( "val noheap = 1",
       "test.sml:1:5: `noheap` is reserved for the effect annotation \
        `@noheap`: choose another name" );
@@ -560,6 +591,7 @@ let () =
       ( "errors",
         List.map error_test error_cases
         @ [ Alcotest.test_case "too large" `Quick too_large;
+            Alcotest.test_case "at precedence" `Quick at_precedence;
             Alcotest.test_case "too deep chain" `Quick too_deep_chain;
             Alcotest.test_case "too deep lists" `Quick too_deep_lists;
             Alcotest.test_case "deep parentheses" `Quick deep_parentheses ]

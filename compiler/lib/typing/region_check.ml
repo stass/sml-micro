@@ -2,8 +2,8 @@
    [region] (see the interface).  The walk carries the region names of the
    current function body that are open at each point, innermost first; a
    [fn] rule or a [fun] clause starts its own list from its region
-   parameter.  Entry points: [known], [dec], [instance], [first_use].
-   Callers: Infer, Driver. *)
+   parameter.  Entry points: [known], [dec], [instance],
+   [unwritten_limit], [first_use].  Callers: Infer, Driver. *)
 
 open Typed_tree
 module Var_map = Map.Make (Value_var)
@@ -286,10 +286,14 @@ let rec mentions_region t =
 
 exception Found of Span.t
 
-let first_use program =
+(* The span of the first expression in [program] for which [stop] answers
+   one, in source order; with [~types], also the first node or declared
+   type that mentions [region]. *)
+let first ~types ~(stop : exp -> Span.t option) program =
   let found span = raise (Found span) in
+  let check_type span ty = if types && mentions_region ty then found span in
   let rec pat (p : pat) =
-    if mentions_region p.ty then found p.span;
+    check_type p.span p.ty;
     match p.desc with
     | Pat_wildcard | Pat_literal _ | Pat_bind _ -> ()
     | Pat_as { pat = p; _ } -> pat p
@@ -298,9 +302,9 @@ let first_use program =
     | Pat_record fields -> List.iter (fun (f : _ field) -> pat f.value) fields
   in
   let rec exp (e : exp) =
-    if mentions_region e.ty then found e.span;
+    check_type e.span e.ty;
+    Option.iter found (stop e);
     match e.desc with
-    | Region_block _ | At _ -> found e.span
     | Literal _ | Var _ | Con _ | Operation _ -> ()
     | Tuple es | Sequence es | List es -> List.iter exp es
     | Select { record; _ } -> exp record
@@ -320,6 +324,7 @@ let first_use program =
         exp subject;
         List.iter rule rules
     | Fn rules -> List.iter rule rules
+    | Region_block { body = inner; _ } | At { exp = inner; _ } -> exp inner
   and rule (r : rule) =
     pat r.pat;
     List.iter exp (Typed_tree_walk.rule_exps r)
@@ -334,7 +339,7 @@ let first_use program =
     | Fun { functions; generalized = _ } ->
         List.iter
           (fun (f : function_binding) ->
-            if mentions_region f.function_ty then found (Value_var.span f.var);
+            check_type (Value_var.span f.var) f.function_ty;
             List.iter
               (fun (c : clause Ast.node) ->
                 List.iter pat c.desc.params;
@@ -346,7 +351,7 @@ let first_use program =
           (fun (declaration : datatype_declaration) ->
             List.iter
               (fun (_, (scheme : Types.scheme)) ->
-                if mentions_region scheme.body then found d.span)
+                check_type d.span scheme.body)
               declaration.constructors)
           declarations
     | Local { hidden; visible } -> List.iter dec (hidden @ visible)
@@ -354,3 +359,22 @@ let first_use program =
   match List.iter dec program with
   | () -> None
   | exception Found span -> Some span
+
+let first_use =
+  first ~types:true ~stop:(fun e ->
+      match e.desc with
+      | Region_block _ | At _ -> Some e.span
+      | Literal _ | Var _ | Con _ | Operation _ | Tuple _ | Select _
+      | Record _ | Sequence _ | List _ | Let _ | Apply _ | Andalso _
+      | Orelse _ | If _ | While _ | Case _ | Fn _ ->
+          None)
+
+let unwritten_limit =
+  first ~types:false ~stop:(fun e ->
+      match e.desc with
+      | Region_block { limit = Named { span; _ }; _ } -> Some span
+      | Region_block { limit = Bytes _; _ }
+      | Literal _ | Var _ | Con _ | Operation _ | Tuple _ | Select _
+      | Record _ | Sequence _ | List _ | Let _ | Apply _ | Andalso _
+      | Orelse _ | If _ | While _ | Case _ | Fn _ | At _ ->
+          None)

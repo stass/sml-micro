@@ -1,0 +1,16 @@
+item(id: :enter_limit_from_slot, title: "ENTER takes its limit as a 16-bit immediate, where design 9 reads it from a slot", severity: :medium) {
+  body(text: """
+    Design 9 (the 09 row and Regions and views) has ENTER A open a region with a ceiling of the
+    u32 in slot A, as region_limit_range decided, and design 5 accepts any limit below 2^32. The
+    spec still declares ENTER with trailing: :k and a: :none (spec/isa/isa.dl, opcode 0x09), and
+    the interpreter's step reads the limit from that 16-bit trailing unit (runtime/src/steps.h,
+    ENTER k). isa_spec_lags_g4 closed with the object family and left this row. Design 9 is right:
+    the decision is recorded and reasoned, and the spec and runtime predate it. No wrong result
+    today, since nothing emits ENTER and hand-assembled images use small limits; but when lowering
+    emits region blocks, a limit above 65,535 bytes would have no encoding, so the compiler would
+    have to refuse a program design 5 accepts. Fix: ENTER takes operand a: :read and no trailing
+    unit in spec/isa, the step reads the slot, and the verifier sample, byte fixture, decoder check
+    and corpus entry follow; before lowering emits ENTER.
+    """).
+  tag(name: :spec).
+}

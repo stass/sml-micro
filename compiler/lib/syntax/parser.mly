@@ -427,7 +427,7 @@ atomic_exp:
       { node $loc (Ast.Record fs) }
   | LET decs = let_decs IN body = let_body END
       { let_scope (Span.of_lexing $loc) decs body }
-  | REGION region = ALNUM word = ALNUM limit = literal IN body = let_body END
+  | REGION region = ALNUM word = ALNUM limit = exp IN body = let_body END
       { if word <> "limit" then
           refuse $loc(word) (Grammar_refusal.Region_limit_word word);
         node $loc (Ast.Region { region; limit; body }) }

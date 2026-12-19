@@ -1,0 +1,12 @@
+item(id: :lifting_leaves_at_over_name, title: "Lifting a placed fn leaves `at` over a plain name", severity: :medium) {
+  body(text: """
+    compiler/lib/lower/write_back.ml lift_exp lifts a `fn` it can lift even when it is the
+    operand of `at`: in `val x = let val k = 5 val h = fn (r : region) => (k, (fn y => y) at r) in
+    k end` the inner fn is lifted and the tree holds At over Var of the lifted function, which
+    typing's rule that `at` places only a constructor, `ref` or `fn` (At_no_object) forbids.
+    Unreachable while the driver refuses every region use after write-back; reachable once the
+    evaluator or lowering handles At. Inferred from reading the code, not reproduced. Fix: in
+    lift_exp, an At whose operand is a Fn keeps the fn in place and lifts only inside its rules;
+    a regression test with the case above. From the review of the region-words change.
+    """).
+}

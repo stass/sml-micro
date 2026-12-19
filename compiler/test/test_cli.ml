@@ -85,6 +85,57 @@ let sections text =
       (image (build_text text));
     (sections.function_table, sections.code_section)
 
+(* A region limit named by a top-level value is read once top-level values
+   are written back: a count of bytes passes to the refusal of regions
+   that the later stages do not compile, and a local name, a negative
+   value or a value that is no integer is refused at the name, which
+   fails when the check is skipped or reads the name before write-back. *)
+let region_limit_names () =
+  let refusal text =
+    match Driver.program Driver.chosen ~path:"p.sml" text with
+    | Error (Refused lines) -> String.concat "\n" lines
+    | Error (Internal text) -> Alcotest.fail ("internal: " ^ text)
+    | Ok _ -> Alcotest.fail "the driver built a program with a region"
+  in
+  let limit_text =
+    "the limit of a `region` block is a count of bytes from 0 to \
+     4294967295, written as an integer literal or as the name of a \
+     top-level `val` whose value is one: bind any other limit with a \
+     top-level `val`"
+  in
+  let main = " fun main () = f ()" in
+  Alcotest.(check string)
+    "named count"
+    "p.sml:1:32: a region block, `at` or the `region` type, which the \
+     compiler builds from M6.8 on"
+    (refusal
+       ("val size = 4 * 1024 fun f () = region r limit size in 0 end" ^ main));
+  Alcotest.(check string)
+    "qualified count"
+    "p.sml:1:53: a region block, `at` or the `region` type, which the \
+     compiler builds from M6.8 on"
+    (refusal
+       ("structure S = struct val size = 0w64 end fun f () = region r limit \
+         S.size in 0 end" ^ main));
+  Alcotest.(check string)
+    "largest count"
+    "p.sml:1:41: a region block, `at` or the `region` type, which the \
+     compiler builds from M6.8 on"
+    (refusal
+       ("val size : u32 = 0wxFFFFFFFF fun f () = region r limit size in 0 \
+         end" ^ main));
+  List.iter
+    (fun (text, expected) ->
+      Alcotest.(check string) text expected (refusal (text ^ main)))
+    [ ( "val size : i64 = 4294967296 fun f () = region r limit size in 0 end",
+        "p.sml:1:55: " ^ limit_text );
+      ( "val size = ~1 fun f () = region r limit size in 0 end",
+        "p.sml:1:41: " ^ limit_text );
+      ( "val size = \"64\" fun f () = region r limit size in 0 end",
+        "p.sml:1:43: " ^ limit_text );
+      ( "fun f () = let val n = 64 in region r limit n in 0 end end",
+        "p.sml:1:45: " ^ limit_text ) ]
+
 let build_writes_the_image () =
   let read, last_limit = reader [ ("p.sml", sum_loop) ] in
   let outcome = Cli.run ~read [ "build"; "p.sml"; "p.img" ] in
@@ -610,6 +661,7 @@ let () =
     "smlmc"
     [ ( "cli",
         [ Alcotest.test_case "stub names its item" `Quick stub_names_its_item;
+          Alcotest.test_case "region limit names" `Quick region_limit_names;
           Alcotest.test_case "build writes the image" `Quick build_writes_the_image;
           Alcotest.test_case
             "build computes top-level values"

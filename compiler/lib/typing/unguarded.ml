@@ -72,7 +72,7 @@ let rec exp_occurrences (exp : Ast.exp) =
   | Case { subject; rules } ->
       exp_occurrences subject @ List.concat_map rule_occurrences rules
   | Fn rules -> List.concat_map rule_occurrences rules
-  | Region { body; _ } -> exp_occurrences body
+  | Region { limit; body; _ } -> exp_occurrences limit @ exp_occurrences body
   | At { exp; _ } -> exp_occurrences exp
 
 and rule_occurrences ({ pat; guard; body } : Ast.rule) =

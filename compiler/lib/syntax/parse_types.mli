@@ -1,6 +1,9 @@
 (** The types of Parse's answers, declared once for parse.mli and
     parse.ml. *)
 
+(** The reserved words of regions, which SML leaves free as names. *)
+type region_word = At_word | Region_word
+
 type problem =
   | Source_too_large  (** above Parse.max_source_bytes *)
   | Invalid_utf_8  (** the span is the first byte that is not *)
@@ -9,6 +12,9 @@ type problem =
       (** a syntax error at a token of this kind *)
   | Misplaced_annotation of Annotation.t
       (** an annotation that does not stand before `fun` *)
+  | Region_word of region_word
+      (** a syntax error at [at] or [region], such as either used as a
+          name *)
   | Refused_form of Grammar_refusal.t
       (** an SML core form that SMLMicro leaves out *)
   | Too_deep  (** a node nested deeper than Parse.max_nesting *)

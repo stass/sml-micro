@@ -141,8 +141,10 @@ let unsupported_text = function
 
 let region_text one_type = function
   | Limit_not_count ->
-      "the limit of a `region` block is a count of bytes, an integer \
-       literal from 0 to 4294967295"
+      "the limit of a `region` block is a count of bytes from 0 to \
+       4294967295, written as an integer literal or as the name of a \
+       top-level `val` whose value is one: bind any other limit with a \
+       top-level `val`"
   | At_no_object ->
       "`at` places the object that a constructor, `ref` or `fn` builds \
        where it is written, and this expression builds none: a tuple, \

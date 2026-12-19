@@ -94,7 +94,9 @@ let annotation_follows lexbuf =
    and so does an error at an annotation that `fun` does not follow; both
    are reported at the annotation, as misplaced.  An error at an
    annotation before `fun` is a declaration where none may start, reported
-   as any unexpected token. *)
+   as any unexpected token.  An error at `at` or `region`, which SML leaves
+   free as names, says what the word is for, since a program ported from
+   SML meets it where it names a value, constructor or type. *)
 let syntax_error lexbuf ~previous ~current =
   let token, span = current in
   let misplaced =
@@ -107,9 +109,15 @@ let syntax_error lexbuf ~previous ~current =
           (annotation_of previous_token)
     | None, None -> None
   in
-  match misplaced with
-  | Some (annotation, span) -> fail span (Misplaced_annotation annotation)
-  | None -> fail span (Unexpected (Lexer.token_kind token))
+  let region_word : Parse_types.region_word option =
+    if token = Parser.AT then Some At_word
+    else if token = Parser.REGION then Some Region_word
+    else None
+  in
+  match (misplaced, region_word) with
+  | Some (annotation, span), _ -> fail span (Misplaced_annotation annotation)
+  | None, Some word -> fail span (Region_word word)
+  | None, None -> fail span (Unexpected (Lexer.token_kind token))
 
 (* The parser between tokens: it runs until it needs the next token, takes
    the whole text, or meets a token it cannot take, which is [current];
@@ -296,6 +304,13 @@ let problem_text : problem -> string = function
         "`%s` is an effect annotation, which stands only before `fun`; to \
          append, write a blank after `@`"
         (Annotation.spelling annotation)
+  | Region_word At_word ->
+      "`at` is a reserved word, which places what an expression builds in \
+       a region, as in `e at r`; as a name, choose another"
+  | Region_word Region_word ->
+      "`region` is a reserved word, which opens a region, as in `region r \
+       limit n in e end`, and names the type of a region; as a name, choose \
+       another"
   | Refused_form form -> refused_form_text form
   | Too_deep -> Printf.sprintf "nested more than %d deep" max_nesting
 
