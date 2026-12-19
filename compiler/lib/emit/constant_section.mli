@@ -25,9 +25,6 @@ val describe : refusal -> string
 val place :
   Layout.t -> Layout.shapes -> Core_ir.constant_object list -> (t, refusal) result
 
-(** The placement of a program with no constant objects. *)
-val empty : t
-
 (** [reference t id] is the image reference word to the object numbered
     [id]. *)
 val reference : t -> int -> int

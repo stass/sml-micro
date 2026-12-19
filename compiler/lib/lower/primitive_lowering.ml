@@ -30,7 +30,6 @@ type form =
   | New_zeroed_array
   | Freeze
   | Body of string
-  | Applies_function
 
 let bitwise : Primitive.bitwise -> Core_ir.integer_operation = function
   | And -> And
@@ -104,13 +103,15 @@ let form : Primitive.t -> form = function
   | Named Deref -> Deref
   | Named Assign -> Assign
   | Named Array_make -> New_array
+  | Named Array_from_list -> Body "arrayFromList"
+  | Named Array_tabulate -> Body "arrayTabulate"
   | Named (Array_sub | Vector_sub) -> Element_read
   | Named Array_update -> Element_write
   | Named (Array_length | Vector_length) -> Object_length
   | Named Array_zeroed -> New_zeroed_array
   | Named Freeze -> Freeze
   | Named Vector_from_list -> Body "vectorFromList"
-  | Named Vector_tabulate -> Applies_function
+  | Named Vector_tabulate -> Body "vectorTabulate"
   | Named (Float_equal at) -> Operation { operation = Equality Equal_to; at = Float at }
   | Named (Float_to_bits format) ->
       Convert

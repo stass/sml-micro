@@ -1060,6 +1060,108 @@ fun main () = x + Vector.sub (v, 1)|} );
   end
 end
 fun main () = (M.poly 2.0, M.poly 0.5)|} );
+    (* The rest of Vector and Array, Basis code over the builders: maps,
+       folds in both directions, searches and walks whose callbacks write
+       a ref, so their order shows; an update and a concatenation; copies
+       between arrays and from a vector, and an array's vector taken before
+       the array changes; a top-level table built by Vector.tabulate; an
+       update outside a vector, a copy past an array's end and negative
+       tabulate lengths, each faulting with Bounds. *)
+    ( "an array filled through a function value",
+      int,
+      {|fun fill (a : int array, i : int, f : int -> int) =
+  if i < Array.length a then (Array.update (a, i, f i); fill (a, i + 1, f)) else ()
+fun main () = let val a = Array.array (5, 0) in fill (a, 0, fn i => i * i); Array.sub (a, 4) end|} );
+    ( "Vector.tabulate, its maps and its folds",
+      tuple 4 int,
+      {|fun main () =
+  let val v = Vector.tabulate (5, fn i => i * i)
+      val m = Vector.map (fn x => x + 1) v
+      val w = Vector.mapi (fn (i, x) => i * 10 + x) v
+  in (Vector.foldl (fn (x, a) => a * 2 + x) 0 m, Vector.foldr (fn (x, a) => a * 2 + x) 0 m,
+      Vector.foldli (fn (i, x, a) => a + i * x) 0 w,
+      Vector.foldri (fn (i, x, a) => a * 3 + i + x) 0 v) end|} );
+    ( "Vector.update, concat and its searches",
+      Tuple [ int; int; int; int; Program_gen.Bool; Program_gen.Bool ],
+      {|fun pick NONE = ~1 | pick (SOME x) = x
+fun picki NONE = ~1 | picki (SOME (i, x)) = i * 100 + x
+fun main () =
+  let val v = Vector.fromList [4, 8, 15, 16, 23, 42]
+      val u = Vector.update (v, 2, 99)
+      val c = Vector.concat [v, u, Vector.fromList []]
+  in (Vector.sub (u, 2) + Vector.sub (v, 2), Vector.length c, pick (Vector.find (fn x => x > 15) c),
+      picki (Vector.findi (fn (i, x) => i > 6 andalso x > 50) c),
+      Vector.exists (fn x => x = 99) v, Vector.all (fn x => x > 3) c) end|} );
+    ( "Vector.app and appi in order",
+      int,
+      {|fun main () =
+  let val r = ref 0 val v = Vector.fromList [1, 2, 3]
+  in Vector.app (fn x => r := !r * 10 + x) v; Vector.appi (fn (i, x) => r := !r * 2 + i * x) v; !r end|} );
+    ( "a top-level table built by Vector.tabulate",
+      Tuple [ int; int ],
+      {|val squares = Vector.tabulate (5, fn i => i * i)
+fun main () = (Vector.sub (squares, 4) + Vector.sub (squares, 1), Vector.length squares)|} );
+    ( "arrays built, copied, modified and frozen",
+      Tuple [ int; int; int; int; Program_gen.Bool; Program_gen.Bool ],
+      {|fun main () =
+  let val a = Array.tabulate (4, fn i => i + 1)
+      val b = Array.fromList [10, 20, 30, 40, 50, 60]
+  in Array.copy {src = a, dst = b, di = 1};
+     Array.copyVec {src = Vector.fromList [7, 8], dst = b, di = 4};
+     Array.modifyi (fn (i, x) => x + i) a;
+     Array.modify (fn x => x * 2) a;
+     let val v = Array.vector b
+     in Array.update (b, 0, 0);
+        (Vector.sub (v, 0), Vector.foldl (fn (x, s) => s * 2 + x) 0 v,
+         Array.foldli (fn (i, x, s) => s + i * x) 0 a, Array.foldr (fn (x, s) => s * 3 + x) 0 b,
+         Array.exists (fn x => x = 8) b, Array.all (fn x => x > 2) a)
+     end
+  end|} );
+    ( "an array's walks, searches and folds",
+      tuple 5 int,
+      {|fun pick NONE = ~1 | pick (SOME x) = x
+fun picki NONE = ~1 | picki (SOME (i, x)) = i * 100 + x
+fun main () =
+  let val a = Array.fromList [3, 1, 4, 1, 5, 9]
+      val r = ref 0
+  in Array.app (fn x => r := !r * 2 + x) a; Array.appi (fn (i, x) => r := !r + i * x) a;
+     (!r, pick (Array.find (fn x => x > 4) a), picki (Array.findi (fn (i, x) => x = 1 andalso i > 1) a),
+      Array.foldl (fn (x, s) => x - s) 0 a, Array.foldri (fn (i, x, s) => s * 2 + i + x) 0 a) end|} );
+    ( "Vector.update outside the vector",
+      int,
+      {|fun main () = Vector.length (Vector.update (Vector.fromList [1, 2], 2, 0))|} );
+    ( "Array.copy past the destination's end",
+      int,
+      {|fun main () =
+  let val a = Array.array (3, 1) val b = Array.array (4, 0) in Array.copy {src = a, dst = b, di = 2}; 0 end|} );
+    ( "a negative length for Vector.tabulate",
+      int,
+      {|fun main () = Vector.length (Vector.tabulate (~1, fn i => i))|} );
+    ( "a negative length for Array.tabulate",
+      int,
+      {|fun main () = Array.length (Array.tabulate (~1, fn i => i))|} );
+    (* A builder's callbacks write a ref, so a body that fills from the
+       wrong end gives another number; a builder of boxed elements whose
+       callback allocates, so a collection runs while the array is only
+       partly filled. *)
+    ( "tabulate callbacks in index order, writing a ref",
+      tuple 3 int,
+      {|fun main () =
+  let val r = ref 0
+      val v = Vector.tabulate (4, fn i => (r := !r * 10 + i + 1; i))
+      val s = !r
+      val a = Array.tabulate (4, fn i => (r := !r * 10 + i + 1; i * 2))
+      val m = Vector.map (fn x => (r := !r mod 1000 * 10 + x; x)) v
+  in (s, !r, Vector.sub (m, 3) + Array.sub (a, 3)) end|} );
+    ( "tabulate of boxed elements whose callback allocates",
+      tuple 2 int,
+      {|fun total [] = 0 | total (x :: rest) = x + total rest
+fun some NONE = 0 | some (SOME xs) = total xs
+fun main () =
+  let val v = Vector.tabulate (40, fn i => SOME (List.tabulate (i, fn j => j)))
+      val a = Array.tabulate (40, fn i => [i, i + 1, i * 2])
+  in (Vector.foldl (fn (x, s) => s + some x) 0 v,
+      Array.foldl (fn (x, s) => s + total x) 0 a) end|} );
     ( "real arithmetic",
       tuple 6 real,
       real_operands

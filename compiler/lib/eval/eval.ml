@@ -377,7 +377,8 @@ let at_build_time : Primitive.t -> build_time = function
       Runs
   | Named Deref -> State "reading a ref"
   | Named Assign -> State "updating a ref"
-  | Named Array_make -> State "creating an array"
+  | Named (Array_make | Array_from_list | Array_tabulate) ->
+      State "creating an array"
   | Named Array_sub -> State "reading an array"
   | Named Array_update -> State "updating an array"
   | Named Array_length -> State "reading an array's length"
@@ -424,7 +425,8 @@ let conversion span (into : Types.integer) (misfit : Primitive.misfit) n =
   | Keep_low_bits -> Integer (Integer_arithmetic.truncate into n)
 
 (* A named primitive's value.  [apply f x] applies a function value, for
-   the one primitive that takes a function, [Vector.tabulate]; a primitive
+   the primitives that take a function, [Vector.tabulate] and
+   [Array.tabulate]; a primitive
    over elements takes a step per element ([checked_length]). *)
 let named_result run ~apply span (named : Primitive.named) arg : Value.t =
   match named with
@@ -464,6 +466,14 @@ let named_result run ~apply span (named : Primitive.named) arg : Value.t =
   | Array_make ->
       let length, initial = operands span arg in
       Array { slots = Array.make (checked_length run span length) initial }
+  | Array_from_list ->
+      charge run span (list_length span arg);
+      Array { slots = Array.of_list (list_elements span arg) }
+  | Array_tabulate ->
+      let length, f = operands span arg in
+      let length = checked_length run span length in
+      let element i = apply f (Value.Integer (Exact.of_int i)) in
+      Array { slots = Array.init length element }
   | Array_sub ->
       let array, index = operands span arg in
       let slots = slots_of span array in

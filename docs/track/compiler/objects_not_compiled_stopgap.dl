@@ -71,4 +71,5 @@ item(id: :objects_not_compiled_stopgap, title: "Vector.tabulate is refused as no
     Done when lowering makes Vector.tabulate's loop, so Mono's Tabulate refusal and the
     Applies_function form go, and design 8's list drops it.
     """).
+  closed(as: :done, note: "Vector.tabulate, Vector.fromList, Array.tabulate and Array.fromList are primitives with Basis bodies: write-back turns every use into a call of the body, so Mono's Tabulate refusal and the Applies_function form are deleted and design 8's not-yet-compiled list drops Vector.tabulate. The differential test's Vector.tabulate programs agree with the evaluator; counting test: the code of one tabulate holds ALLOCN 1, STE 1 (in its fill loop), FREEZE 1 and LDE 0.").
 }

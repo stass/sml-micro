@@ -94,6 +94,16 @@ structure Oracle = struct
   (* The arguments the current case's callbacks saw, latest first. *)
   val calls : string list ref = ref []
 
+  (* A printer of the state of each ref and array the current case's
+     arguments built, in the order they were built. *)
+  val built : (unit -> string) list ref = ref []
+
+  (* [array' show a] is [a], whose contents after the call are observed. *)
+  fun array' show a = (built := (fn () => array show a) :: !built; a)
+
+  (* [ref' show r] is [r], whose contents after the call are observed. *)
+  fun ref' show r = (built := (fn () => "ref " ^ show (!r)) :: !built; r)
+
   (* [callback show f] is [f], recording each argument it is applied to. *)
   fun callback show f x = (calls := show x :: !calls; f x)
 
@@ -118,7 +128,13 @@ structure Oracle = struct
   fun observe label show thunk =
     let
       val () = calls := []
+      val () = built := []
       val result = Value (thunk ()) handle e => Raised e
+      val state =
+        case !built of
+          [] => ""
+        | printers =>
+            "\nstate " ^ String.concatWith ";" (List.map (fn p => p ()) (List.rev printers))
       val (status, observation) =
         case result of
           Value v =>
@@ -129,7 +145,7 @@ structure Oracle = struct
                SOME name => ("complete", "fault " ^ name)
              | NONE => ("unmapped", "exception " ^ exnName e))
       val answer =
-        observation ^ "\ncalls " ^ String.concatWith ";" (List.rev (!calls))
+        observation ^ state ^ "\ncalls " ^ String.concatWith ";" (List.rev (!calls))
     in
       Frame.write (label, status, answer)
     end

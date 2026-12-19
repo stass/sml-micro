@@ -23,5 +23,8 @@ item(id: :refused_basis_name_by_spelling, title: "The refused Basis names (`from
     The float fromLarge refusal is a third spelling-keyed name; keep or drop it with the
     owner's answer on float_conversion_names. (Drift review 2,
     records:reviews/2026-12-17-opus-drift-review-2.md.)
+    Vector.maxLen is a fourth: `open Vector; maxLen`, `structure V = Vector; V.maxLen` and
+    `Array.maxLen` get the generic unbound-name diagnostic, and a program's own structure
+    named Vector without maxLen gets the Basis's message.
     """).
 }

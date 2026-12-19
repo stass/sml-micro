@@ -165,7 +165,15 @@ let rec samples cx ty =
       List.map
         (fun row -> "(" ^ String.concat ", " row ^ ")")
         (combine ~cap:tuple_cap cx (List.map (samples cx) components))
-  | Record _ -> unsupported ty
+  | Record fields ->
+      List.map
+        (fun row ->
+          "{"
+          ^ String.concat ", "
+              (List.map2 (fun (f : Types.field) s -> f.label ^ " = " ^ s) fields row)
+          ^ "}")
+        (combine ~cap:tuple_cap cx
+           (List.map (fun (f : Types.field) -> samples cx f.field_ty) fields))
   | Function { domain; range } -> callbacks cx domain range
   | Constructed { tycon = Datatype datatype; args = [] } ->
       constructor_names cx ty datatype
@@ -190,10 +198,13 @@ let rec samples cx ty =
           let s = samples cx element in
           [ "NONE"; "SOME " ^ List.hd s; "SOME " ^ pick cx s ]
       | Ref, [ contents ] ->
-          List.map (fun s -> "ref (" ^ s ^ ")") (samples cx contents)
+          List.map
+            (fun s -> "Oracle.ref' (" ^ printer cx contents ^ ") (ref (" ^ s ^ "))")
+            (samples cx contents)
       | Array, [ element ] ->
           List.map
-            (fun s -> "NJ.Array.fromList " ^ s)
+            (fun s ->
+              "Oracle.array' (" ^ printer cx element ^ ") (NJ.Array.fromList " ^ s ^ ")")
             (samples cx (Initial.list element))
       | Vector, [ element ] ->
           List.map

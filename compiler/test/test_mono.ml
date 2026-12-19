@@ -608,10 +608,6 @@ let unsupported () =
   check_listing "fun add x y = x + y\nfun main () = (add 1; 1)\n"
     [ "function main.0 = main"; "function add.1 = add" ];
   ignore (settled_exn "fun main () = (SOME; (op + : int * int -> int); 1)\n");
-  (* A primitive that applies a function value it is given stays refused,
-     applied or used as a value. *)
-  check_refusal "fun main () = (Vector.tabulate; 1)\n" ~line:1 ~column:16
-    "Vector.tabulate is not compiled yet; instantiation path: main.0";
   (* A [fn], and a call through a function value, are walked. *)
   ignore (settled_exn "fun main () = (fn y => y + 1) 1\n");
   ignore (settled_exn "fun add x = fn y => x + y\nfun main () = add 1 2\n");

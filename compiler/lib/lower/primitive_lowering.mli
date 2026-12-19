@@ -73,10 +73,5 @@ type form =
           resolved once, among the functions the Basis's source declares
           (Basis_bodies), never at a use, so a program's function of the
           same name is ordinary code *)
-  | Applies_function
-      (** [Vector.tabulate], which applies the function value it takes.
-          Monomorphization refuses an application of a primitive of this
-          form, so lowering never meets one; meeting one is an internal
-          error *)
 
 val form : Primitive.t -> form

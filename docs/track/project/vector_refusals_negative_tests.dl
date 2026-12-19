@@ -2,8 +2,11 @@ item(id: :vector_refusals_negative_tests, title: "Each refusal around vectors ne
   body(text: """
     Design sections 4, 5, 8 and 12 refuse, each with a diagnostic, and section 18 (Methods,
     Vectors) asks for a negative compile test that fails when the refused program is let through:
-    M5 (M5.9): = and <> on a vector, naming Vector.collate (done: test_typing "errors");
-    Vector.maxLen, naming the limits of section 6; an array at build time, proposing
+    M5 (M5.9): = and <> on a vector, naming Vector.collate (done: test_typing "errors"; the
+    diagnostic names a function that walks both until collate is offered, tracker
+    basis_review_leftovers); Vector.maxLen, naming the limits of section 6 (done: typing's
+    Unbound_vector_max_len names the element payload bound and ObjectTooLarge, test_typing
+    "errors"); an array at build time, proposing
     Vector.tabulate or Vector.fromList (done: test_eval "arrays at build time").
     M6 (M6.8): a vector of local values built by Vector.tabulateIn or fromListIn, with rule 6's
     diagnostic.

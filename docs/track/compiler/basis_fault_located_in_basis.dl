@@ -1,0 +1,11 @@
+item(id: :basis_fault_located_in_basis, title: "A fault raised by Basis code is reported at the Basis line, not at the program's call", severity: :low) {
+  idea(name: :report_outermost_program_span, claim: "Reporting a fault inside Basis code at the innermost call from the program's own source tells the programmer which call was wrong; settled by test_eval's Vector.update and Array.copy cases naming test.sml instead of basis/vector.sml:73:42 and basis/array.sml:71:56",
+       verdict: :untested, evidence: "").
+  body(text: """
+    The evaluator reports `Vector.update (vector [1], 1, 0)` as "fault Bounds at
+    basis/vector.sml:73:42, in the declaration at test.sml:1:1", and an `Array.copy` past the
+    destination's end at basis/array.sml:71:56 (compiler/test/test_eval.ml). The declaration
+    names the program's code, the position names the Basis's bounds check. A program calling the
+    Basis function several times in one declaration cannot tell which call faulted.
+    """).
+}

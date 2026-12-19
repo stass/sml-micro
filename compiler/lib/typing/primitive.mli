@@ -56,6 +56,14 @@ type named =
   | Array_make
       (** [int * 'a -> 'a array]: [Array.array], a new array of that many
           copies of the value; [Bounds] for a negative length *)
+  | Array_from_list
+      (** ['a list -> 'a array]: [Array.fromList], a new array of the
+          list's elements in order *)
+  | Array_tabulate
+      (** [int * (int -> 'a) -> 'a array]: [Array.tabulate], a new array
+          of the function applied to each index in increasing order;
+          [Bounds] for a negative length, before the function is
+          applied *)
   | Array_sub
       (** ['a array * int -> 'a]: [Array.sub], the element at an index;
           [Bounds] outside the array *)

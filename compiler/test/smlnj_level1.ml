@@ -7,9 +7,10 @@
    are the same bytes and each seeded fault of design 18 ("Tests") makes
    the comparison fail the way it should: a Basis file that does not
    type-check, List.partition applying its predicate from right to left,
-   List.nth answering at the length, and a fault mapping without
-   Subscript.  Every failure of the run, a missing SML/NJ and SML/NJ's own
-   failures included, exits 1 naming its cause: nothing passes unrun. *)
+   List.nth answering at the length, Array.update without its store,
+   and a fault mapping without Subscript.  Every failure of the run, a
+   missing SML/NJ and SML/NJ's own failures included, exits 1 naming its
+   cause: nothing passes unrun. *)
 
 let fail message =
   prerr_endline ("smlnj_level1: " ^ message);
@@ -34,22 +35,22 @@ let installed () =
       | None ->
           fail "SML/NJ missing (no sml in PATH and SML unset)")
 
-(* The Basis with [extra] appended to list.sml, and that file's name as
-   the comparison loads it. *)
-let planted extra =
+(* The Basis with [extra] appended to [file] (list.sml unless named),
+   and that file's name as the comparison loads it. *)
+let planted ?(file = "list.sml") extra =
   let index =
     match
       List.find_index
-        (fun (path, _) -> Filename.basename path = "list.sml")
+        (fun (path, _) -> Filename.basename path = file)
         Basis_text.files
     with
     | Some i -> i
-    | None -> fail "the Basis has no list.sml to plant a fault in"
+    | None -> fail ("the Basis has no " ^ file ^ " to plant a fault in")
   in
   ( List.mapi
       (fun i (path, text) -> if i = index then (path, text ^ "\n" ^ extra ^ "\n") else (path, text))
       Basis_text.files,
-    Printf.sprintf "basis%02d-list.sml" index )
+    Printf.sprintf "basis%02d-%s" index file )
 
 (* An answer's value line and calls line, as shown. *)
 let parts answer =
@@ -173,6 +174,36 @@ let () =
        then None
        else Some "was not caught as a value against Bounds")
      (run_cases ~sources:{ sources with basis } (cases_of "List.nth")));
+  (* Array.update with its store dropped: its outcome, a fault outside
+     the array included, and its callbacks agree; the array's contents
+     after the call do not. *)
+  (let basis, _ =
+     planted ~file:"array.sml"
+       "structure Array = struct open Array fun update (a : 'a array, i : \
+        int, _ : 'a) = ignore (Array.sub (a, i)) end"
+   in
+   (* An answer's outcome without its state line; the shown answer
+      escapes its newlines, as [parts] expects. *)
+   let before_state text =
+     match Smlnj_oracle.find_from text "\\nstate " 0 with
+     | Some at -> String.sub text 0 at
+     | None -> text
+   in
+   seeded "Array.update without its store"
+     (fun differ ->
+       if differ = [] then Some "was not caught"
+       else
+         match
+           List.find_opt
+             (fun (o : Smlnj_oracle.outcome) ->
+               before_state (fst (parts o.basis))
+               <> before_state (fst (parts o.smlnj))
+               || snd (parts o.basis) <> snd (parts o.smlnj))
+             differ
+         with
+         | Some o -> Some ("differs otherwise than in the array's state: " ^ describe o)
+         | None -> None)
+     (run_cases ~sources:{ sources with basis } (cases_of "Array.update")));
   (* A fault mapping without Subscript: SML/NJ's List.nth raises an
      exception no fault maps, which fails the run. *)
   (let line = "    | fault Subscript = SOME \"Bounds\"\n" in

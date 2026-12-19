@@ -495,9 +495,14 @@ each test's comment names its seed).
   isNan isFinite signBit compareReal min max in SM, conversions =
   primitives, `F32.fromReal`/`toLarge` between formats; top-level
   `real floor ceil trunc round`; no top-level `not` yet), `array.sml`
-  (`Array.array sub update length` = primitives), `vector.sml`
+  (`Array.array fromList tabulate sub update length` = primitives,
+  `fromList tabulate` w/ bodies; rest of ARRAY in SM), `vector.sml`
   (`Vector.fromList tabulate sub length` = primitives, top-level
-  `vector`; rest of both = M5.9). **Builder bodies**: a primitive whose
+  `vector`; rest of VECTOR in SM; neither has `maxLen` (typing refuses
+  `Vector.maxLen`: `Unbound_vector_max_len`) or `collate` (tracker
+  `basis_review_leftovers`); trap: `vector.sml` loads before `array.sml`
+  (order in `compiler/lib/basis/dune`), since `Array.vector` + `copyVec`
+  use `Vector`). **Builder bodies**: a primitive whose
   `Primitive_lowering.form` is `Body NAME` is compiled as the Basis `fun`
   NAME (in a `local`, e.g. `vectorFromList` in `vector.sml`), never run by
   eval; `Basis_bodies.resolve` (lower/, run by `Write_back.program`)
@@ -960,10 +965,8 @@ each test's comment names its seed).
   () = make ()` (test_lower `wide_elements`). Refusals (`Refused` ->
   Error): `Constant_too_large` (a use unfolds a
   shared top-level value past 65,536 constants: tracker
-  `lowering_value_constants_stopgap`), `Ref_pattern` (a `ref` pattern;
-  `Vector.tabulate` never reaches Lower: Mono refuses it (reason `Tabulate`), applied or as a value,
-  so its form `Applies_function` is an `Internal_error` there;
-  tracker `objects_not_compiled_stopgap`); a top-level vector = constant
+  `lowering_value_constants_stopgap`), `Ref_pattern` (a `ref`
+  pattern); a top-level vector = constant
   object (`vector_object`: one evaluator vector at one type = one object;
   no ref/array reaches a top-level value: eval stops at creating one);
   anything Mono refused = `Internal_error`. Diagnostic names via `Types.printed_name`.

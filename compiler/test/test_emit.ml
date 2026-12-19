@@ -42,12 +42,28 @@ let assigned_exn ?basis ?(self = Ssa_build.Jump_to_entry) text =
   | Ok pair -> pair
   | Error message -> Alcotest.fail message
 
+(* The program's constant objects placed in their section, as the driver
+   places them, so that a function reading a top-level vector emits a
+   reference into the section. *)
+let placed_constants layout shapes checked =
+  match
+    Constant_section.place layout shapes (Slots_check.program checked).objects
+  with
+  | Ok placed -> placed
+  | Error refusal -> Alcotest.fail (Constant_section.describe refusal)
+
+(* [checked] emitted with every function kept, its constants placed. *)
+let emit_every ?(search = Emit.Search_tree) layout shapes checked =
+  Emit.program search Emit_every layout shapes
+    (placed_constants layout shapes checked)
+    checked
+
 (* The code and last slot of each emitted function. *)
 let codes functions = List.map (fun (func : Emit.func) -> func.code) functions
 
 let emitted_exn ?basis ?self ?(search = Emit.Search_tree) text =
   let layout, shapes, checked = assigned_exn ?basis ?self text in
-  match Emit.program search Emit_every layout shapes Constant_section.empty checked with
+  match emit_every ~search layout shapes checked with
   | Ok emitted -> (checked, codes emitted.functions)
   | Error refusal -> Alcotest.fail (Emit.describe refusal)
 
@@ -917,7 +933,7 @@ let named_fault () =
     match slotted layout shapes checked with
     | Error message -> Alcotest.fail message
     | Ok (layout, shapes, checked) -> (
-        match Emit.program Search_tree Emit_every layout shapes Constant_section.empty checked with
+        match emit_every layout shapes checked with
         | Ok emitted -> (checked, codes emitted.functions)
         | Error refusal -> Alcotest.fail (Emit.describe refusal))
   in
@@ -935,7 +951,7 @@ let reason_name (reason : Emit.reason) =
 (* [layout, checked] refused for [expected], with the diagnostic
    [diagnostic]. *)
 let check_refused expected diagnostic (layout, shapes, checked) =
-  match Emit.program Search_tree Emit_every layout shapes Constant_section.empty checked with
+  match emit_every layout shapes checked with
   | Error refusal ->
       Alcotest.(check string) "reason" (reason_name expected)
         (reason_name refusal.reason);
@@ -1061,8 +1077,8 @@ let emits_and_decodes self (generated : Program_gen.t) =
   | Error _ -> true
   | Ok (layout, shapes, checked) -> (
       match
-        ( Emit.program Search_tree Emit_every layout shapes Constant_section.empty checked,
-          Emit.program Search_tree Emit_every layout shapes Constant_section.empty checked )
+        ( emit_every layout shapes checked,
+          emit_every layout shapes checked )
       with
       | Error refusal, _ | _, Error refusal ->
           QCheck2.Test.fail_report (Emit.describe refusal)
@@ -1161,6 +1177,55 @@ let vector_from_list_counts () =
       ("FREEZE", count Isa_types.Opcode_freeze);
       ("LDE", count Isa_types.Opcode_lde) ]
 
+(* Each opcode's count over the whole program [text] compiles to. *)
+let opcode_counts text opcodes =
+  let _, functions = emitted_exn ~basis:true text in
+  let emitted =
+    List.concat_map
+      (fun (func : Code_sections.func) ->
+        match decoded func.code with
+        | Ok instructions ->
+            List.map
+              (fun (_, (decoded : Instruction.decoded)) -> decoded.instruction.opcode)
+              instructions
+        | Error problem -> Alcotest.fail problem)
+      functions
+  in
+  List.map
+    (fun (name, opcode) -> (name, List.length (List.filter (( = ) opcode) emitted)))
+    opcodes
+
+let object_opcodes =
+  [ ("ALLOCN", Isa_types.Opcode_allocn); ("STE", Isa_types.Opcode_ste);
+    ("FREEZE", Isa_types.Opcode_freeze); ("LDE", Isa_types.Opcode_lde) ]
+
+(* Vector.tabulate's cost: one ALLOCN (the array of zeros), one STE (the
+   write in the loop over the indices, run once per element, after the
+   ALLOCN's own write of zeros: two writes per element), one FREEZE (the
+   array made the vector in place) and no LDE: no element is read, so
+   none is copied to a second object. *)
+let vector_tabulate_counts () =
+  Alcotest.(check (list (pair string int)))
+    "ALLOCN, STE, FREEZE, LDE"
+    [ ("ALLOCN", 1); ("STE", 1); ("FREEZE", 1); ("LDE", 0) ]
+    (opcode_counts
+       "fun f (x : int) = Vector.length (Vector.tabulate (x, fn i => x + i))\n\
+        fun main () = f 1 + f 2\n"
+       object_opcodes)
+
+(* A read of a top-level vector: the vector is built at build time into
+   the image, so the program reads it in place with one LDE per read and
+   allocates, writes and freezes nothing. *)
+let top_level_vector_read_counts () =
+  Alcotest.(check (list (pair string int)))
+    "ALLOCN, STE, FREEZE, LDE"
+    [ ("ALLOCN", 0); ("STE", 0); ("FREEZE", 0); ("LDE", 1) ]
+    (opcode_counts
+       "val table = Vector.tabulate (4, fn i => i * i)\n\
+        fun f (x : int) = Vector.sub (table, x)\n\
+        fun main () = f 1 + f 2\n"
+       object_opcodes)
+
 (* A call's continuation that is a collection point: the else branch
    calls h (called from main too, and with an effect, so it is neither
    inlined nor dropped) and jumps, with no move, to the join block, whose first
@@ -1248,7 +1313,7 @@ let reservation_groups () =
 let listing_needs_every_origin () =
   let layout, shapes, checked = assigned_exn loop_text in
   let emitted =
-    match Emit.program Search_tree Emit_every layout shapes Constant_section.empty checked with
+    match emit_every layout shapes checked with
     | Ok emitted -> emitted
     | Error refusal -> Alcotest.fail (Emit.describe refusal)
   in
@@ -1381,7 +1446,7 @@ let closure_operands () =
     let layout, shapes, slotted = assigned_exn ~basis:true text in
     let emitted =
       match
-        Emit.program Search_tree Emit_every layout shapes Constant_section.empty slotted
+        emit_every layout shapes slotted
       with
       | Ok emitted -> emitted
       | Error refusal -> Alcotest.fail (Emit.describe refusal)
@@ -1473,7 +1538,7 @@ let closure_allocations () =
     in
     let functions =
       match
-        Emit.program Search_tree Emit_every layout shapes Constant_section.empty checked
+        emit_every layout shapes checked
       with
       | Ok emitted -> codes emitted.functions
       | Error refusal -> Alcotest.fail (Emit.describe refusal)
@@ -1522,8 +1587,9 @@ let closure_allocations () =
 (* [text]'s program emitted with merging on and with it off. *)
 let merged_and_every text =
   let layout, shapes, checked = assigned_exn ~basis:true text in
+  let constants = placed_constants layout shapes checked in
   let emitted merging =
-    match Emit.program Search_tree merging layout shapes Constant_section.empty checked with
+    match Emit.program Search_tree merging layout shapes constants checked with
     | Ok emitted -> emitted
     | Error refusal -> Alcotest.fail (Emit.describe refusal)
   in
@@ -1708,6 +1774,10 @@ let () =
           Alcotest.test_case "root maps at their points" `Quick root_maps_at_points;
           Alcotest.test_case "Vector.fromList's instructions" `Quick
             vector_from_list_counts;
+          Alcotest.test_case "Vector.tabulate's counts" `Quick
+            vector_tabulate_counts;
+          Alcotest.test_case "a top-level vector's read" `Quick
+            top_level_vector_read_counts;
           Alcotest.test_case "a continuation at a collection point" `Quick
             continuation_at_collection_point;
           Alcotest.test_case "one reservation per straight-line group" `Quick

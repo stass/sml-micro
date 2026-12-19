@@ -47,6 +47,7 @@ type problem =
   | Beyond_bound of Types.bound
   | Unbound_name
   | Unbound_from_large
+  | Unbound_vector_max_len
   | Unbound_float_name of { structure : string; name : float_name }
   | Undeclared_basis_function of {
       operator : Infix.t;
@@ -154,7 +155,7 @@ let refused_text : Equality.refused -> string = function
   | On_list -> "lists; compare them with a function that walks both"
   | On_ref -> "ref cells; compare what they hold"
   | On_array -> "arrays, which have no comparison"
-  | On_vector -> "vectors; compare them with `Vector.collate`"
+  | On_vector -> "vectors; compare them with a function that walks both"
   | On_function -> "functions, which have no comparison"
   | On_tuple -> "tuples; compare their components"
   | On_record -> "records; compare their fields"
@@ -371,6 +372,13 @@ let problem_text ~here = function
   | Unbound_from_large ->
       "this name is not bound; an unsigned structure has no `fromLarge`, \
        because SML's keeps the low bits: `truncate` does that"
+  | Unbound_vector_max_len ->
+      Printf.sprintf
+        "this name is not bound; `Vector.maxLen` is not offered, since the \
+         longest vector depends on its element: the elements of a vector \
+         or array fill at most %d words, and a longer one faults with \
+         `ObjectTooLarge` when it is built"
+        Image.element_payload_words
   | Unbound_float_name { structure; name = Float_sign } ->
       Printf.sprintf
         "this name is not bound; `%s.sign` is not offered, since it fails \

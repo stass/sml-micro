@@ -16,4 +16,5 @@ item(id: :smlnj_level1_ref_state, title: "SML/NJ level 1 does not observe a ref'
     Basis of M5.9); sharing between two ref arguments needs inputs that alias, which the
     generator does not build.
     """).
+  closed(as: :done, note: "Each side of level 1 prints a state line after the call: the contents of every ref and array its arguments reach. The seeded Array.update without its store is caught by that line alone (smlnj_level1.ml). Sharing between two arguments stays unobserved because the generator builds no aliasing inputs: tracker smlnj_aliased_inputs.").
 }

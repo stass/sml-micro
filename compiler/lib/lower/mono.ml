@@ -28,7 +28,6 @@
 
 type unsupported =
   | String_type
-  | Tabulate
   | Captured_polymorphic_value
 
 type step = { instance : string; reached_at : Span.t option }
@@ -311,7 +310,6 @@ let arity (binding : Typed_tree.function_binding) =
 
 let unsupported_text = function
   | String_type -> "a string value is not compiled yet"
-  | Tabulate -> "Vector.tabulate is not compiled yet"
   | Captured_polymorphic_value ->
       "a polymorphic value used inside a nested function or loop its val \
        does not stand in is not compiled yet"
@@ -1135,7 +1133,7 @@ let rec walk_exp cx (exp : Typed_tree.exp) =
           ignore (callee_in (maker cx) cx.place exp.span var exp.ty)
       | Value -> ())
   | Con _ -> ()
-  | Operation primitive -> refuse_applying cx exp primitive
+  | Operation _ -> ()
   | Literal _ -> ()
   | Fn rules ->
       let inside = { cx with code = inner_code exp cx.code } in
@@ -1171,8 +1169,7 @@ and walk_head cx (head : Typed_tree.exp) =
       walk_head cx func;
       walk_exp cx arg;
       spread_node cx head.span head.ty
-  | Operation primitive -> refuse_applying cx head primitive
-  | Con _ -> ()
+  | Operation _ | Con _ -> ()
   | Literal _ | Tuple _ | Select _ | Record _ | Sequence _ | List _ | Let _
   | Andalso _ | Orelse _ | If _ | While _ | Case _ | Fn _ ->
       walk_exp cx head
@@ -1184,17 +1181,6 @@ and walk_head_var cx (head : Typed_tree.exp) var =
   | Known_function ->
       ignore (callee_in (maker cx) cx.place head.span var head.ty)
   | Polymorphic_value | Value -> walk_exp cx head
-
-(* A primitive, applied or used as a value, refused where it applies a
-   function value it is given. *)
-and refuse_applying cx (exp : Typed_tree.exp) primitive =
-  match Primitive_lowering.form primitive with
-  | Applies_function -> refuse (maker cx) (Unsupported Tabulate) exp.span
-  | Operation _ | Unit_equality _ | Constructor_equality _ | Integer_operation _
-  | Negate _ | Absolute _ | Complement _ | Convert _ | Convert_option _
-  | Fault _ | Float_sign _ | Deref | Assign | New_array | Element_read
-  | Element_write | Object_length | New_zeroed_array | Freeze | Body _ ->
-      ()
 
 and walk_rule cx (rule : Typed_tree.rule) =
   walk_pat cx rule.pat;

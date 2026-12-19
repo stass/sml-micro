@@ -22,6 +22,8 @@ type named =
   | Deref
   | Assign
   | Array_make
+  | Array_from_list
+  | Array_tabulate
   | Array_sub
   | Array_update
   | Array_length
@@ -246,8 +248,8 @@ let all =
     integers
   @ conversions
   @ [ Char_to_u8; U8_to_char; Bounds_fault; Unreachable_fault; Deref; Assign;
-      Array_make; Array_sub; Array_update; Array_length; Array_zeroed; Freeze;
-      Vector_from_list; Vector_tabulate; Vector_sub; Vector_length ]
+      Array_make; Array_from_list; Array_tabulate; Array_sub; Array_update;
+      Array_length; Array_zeroed; Freeze; Vector_from_list; Vector_tabulate; Vector_sub; Vector_length ]
   @ List.concat_map
       (fun (format : Types.float_format) ->
         let other : Types.float_format =
@@ -269,9 +271,9 @@ let body_only = function
   | Array_zeroed | Freeze -> true
   | Quotient _ | Remainder _ | Bitwise _ | Complement _ | Shift _ | Convert _
   | Char_to_u8 | U8_to_char | Bounds_fault | Unreachable_fault | Deref
-  | Assign | Array_make | Array_sub | Array_update | Array_length
-  | Vector_from_list | Vector_tabulate | Vector_sub | Vector_length
-  | Float_equal _ | Float_to_bits _ | Float_of_bits _ | Float_convert _
+  | Assign | Array_make | Array_from_list | Array_tabulate | Array_sub
+  | Array_update | Array_length | Vector_from_list | Vector_tabulate
+  | Vector_sub | Vector_length | Float_equal _ | Float_to_bits _ | Float_of_bits _ | Float_convert _
   | Integer_to_float _ | Float_to_integer _ ->
       false
 
@@ -310,6 +312,8 @@ let name = function
   | Deref -> "deref"
   | Assign -> "assign"
   | Array_make -> "array"
+  | Array_from_list -> "arrayFromList"
+  | Array_tabulate -> "arrayTabulate"
   | Array_sub -> "arraySub"
   | Array_update -> "arrayUpdate"
   | Array_length -> "arrayLength"

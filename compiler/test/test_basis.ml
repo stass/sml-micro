@@ -269,17 +269,52 @@ let expected_types =
   @ unsigned "U32" "u32" @ unsigned "U64" "u64" @ char_types
   @ [ "top.ord : char -> int"; "top.chr : int -> char" ]
   @ float_types
-  @ [ "Array.array : int * 'a -> 'a array";
-      "Array.sub : 'a array * int -> 'a";
-      "Array.update : 'a array * int * 'a -> unit";
-      "Array.length : 'a array -> int";
-      "fillFrom : 'a array * int * 'a list -> unit";
+  @ [ "fillFrom : 'a array * int * 'a list -> unit";
       "vectorFromList : 'a list -> 'a vector";
+      "fillWith : 'a array * int * (int -> 'a) -> unit";
+      "vectorTabulate : int * (int -> 'a) -> 'a vector";
       "Vector.fromList : 'a list -> 'a vector";
       "Vector.tabulate : int * (int -> 'a) -> 'a vector";
       "Vector.sub : 'a vector * int -> 'a";
       "Vector.length : 'a vector -> int";
-      "top.vector : 'a list -> 'a vector" ]
+      "Vector.update : 'a vector * int * 'a -> 'a vector";
+      "Vector.concat : 'a vector list -> 'a vector";
+      "Vector.mapi : (int * 'a -> 'b) -> 'a vector -> 'b vector";
+      "Vector.map : ('a -> 'b) -> 'a vector -> 'b vector";
+      "Vector.appi : (int * 'a -> unit) -> 'a vector -> unit";
+      "Vector.app : ('a -> unit) -> 'a vector -> unit";
+      "Vector.foldli : (int * 'a * 'b -> 'b) -> 'b -> 'a vector -> 'b";
+      "Vector.foldri : (int * 'a * 'b -> 'b) -> 'b -> 'a vector -> 'b";
+      "Vector.foldl : ('a * 'b -> 'b) -> 'b -> 'a vector -> 'b";
+      "Vector.foldr : ('a * 'b -> 'b) -> 'b -> 'a vector -> 'b";
+      "Vector.findi : (int * 'a -> bool) -> 'a vector -> (int * 'a) option";
+      "Vector.find : ('a -> bool) -> 'a vector -> 'a option";
+      "Vector.exists : ('a -> bool) -> 'a vector -> bool";
+      "Vector.all : ('a -> bool) -> 'a vector -> bool";
+      "top.vector : 'a list -> 'a vector";
+      "arrayTabulate : int * (int -> 'a) -> 'a array";
+      "arrayFromList : 'a list -> 'a array";
+      "Array.array : int * 'a -> 'a array";
+      "Array.sub : 'a array * int -> 'a";
+      "Array.update : 'a array * int * 'a -> unit";
+      "Array.length : 'a array -> int";
+      "Array.tabulate : int * (int -> 'a) -> 'a array";
+      "Array.fromList : 'a list -> 'a array";
+      "Array.vector : 'a array -> 'a vector";
+      "Array.copy : {di : int, dst : 'a array, src : 'a array} -> unit";
+      "Array.copyVec : {di : int, dst : 'a array, src : 'a vector} -> unit";
+      "Array.appi : (int * 'a -> unit) -> 'a array -> unit";
+      "Array.app : ('a -> unit) -> 'a array -> unit";
+      "Array.modifyi : (int * 'a -> 'a) -> 'a array -> unit";
+      "Array.modify : ('a -> 'a) -> 'a array -> unit";
+      "Array.foldli : (int * 'a * 'b -> 'b) -> 'b -> 'a array -> 'b";
+      "Array.foldri : (int * 'a * 'b -> 'b) -> 'b -> 'a array -> 'b";
+      "Array.foldl : ('a * 'b -> 'b) -> 'b -> 'a array -> 'b";
+      "Array.foldr : ('a * 'b -> 'b) -> 'b -> 'a array -> 'b";
+      "Array.findi : (int * 'a -> bool) -> 'a array -> (int * 'a) option";
+      "Array.find : ('a -> bool) -> 'a array -> 'a option";
+      "Array.exists : ('a -> bool) -> 'a array -> bool";
+      "Array.all : ('a -> bool) -> 'a array -> bool" ]
 
 let after_dot line =
   match String.index_opt line '.' with

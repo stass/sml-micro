@@ -15,5 +15,5 @@ item(id: :closure_alloc_reads_dead_slot, title: "A closure's ALLOC reads a frame
     safety defect of compiled code, not only of the checker. Reproduction: the program above,
     `smlmc build --listing` on it.
     """).
-  closed(as: :dropped, note: "No defect of compiled code: a closure of no captures reads no slot (idea payload_span_disagrees, refuted), so no stale word reaches the closure. The report was the root-map check's, fixed under shadow_creation_inputs_unread. The Vector program is not in this tree and was not rerun here; the same pattern, a capture-free fn made after a call where slot 0 holds a dead reference, runs in differential function_value_programs (\"a retained graph\").").
+  closed(as: :dropped, note: "No defect of compiled code: a closure of no captures reads no slot (idea payload_span_disagrees, refuted), so no stale word reaches the closure. The report was the root-map check's, fixed under shadow_creation_inputs_unread. The Vector program (differential \"Vector.tabulate, its maps and its folds\") agrees with the evaluator once the check is fixed; the same pattern, a capture-free fn made after a call where slot 0 holds a dead reference, runs in differential function_value_programs (\"a retained graph\").").
 }

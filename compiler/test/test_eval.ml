@@ -324,8 +324,9 @@ let refs_at_run_time =
 (* Vectors at build time (design 8, "What may run"): the evaluator's own
    [fromList], [tabulate], [sub] and [length], [tabulate] applying its
    function in increasing index order, [Bounds] where SML raises
-   [Subscript] or [Size] (design 4, "Vectors"), and a vector inside other
-   values. *)
+   [Subscript] or [Size], a vector inside other
+   values, and Basis code over them: an update, a map, a concatenation
+   and a fold, and an update outside the vector. *)
 let vectors =
   [ ( "val v = Vector.fromList [1, 2, 3] val n = Vector.length v val x = \
        Vector.sub (v, 2)",
@@ -348,12 +349,28 @@ let vectors =
       [ at ~line:1 ~column:9 ~declaration:1 "fault Bounds" ] );
     ( "val v = Vector.tabulate (3, fn 1 => 1 div 0 | 2 => Option.valOf NONE | \
        i => i)",
-      [ at ~line:1 ~column:37 ~declaration:1 "fault DivideByZero" ] ) ]
+      [ at ~line:1 ~column:37 ~declaration:1 "fault DivideByZero" ] );
+    ( "val v = Vector.update (vector [1, 2, 3], 1, 9) val w = Vector.map (fn \
+       x => x * 2) v val c = Vector.concat [v, w] val s = Vector.foldr (fn \
+       (x, a) => x :: a) [] c",
+      [ "v = vector [1, 9, 3]"; "w = vector [2, 18, 6]";
+        "c = vector [1, 9, 3, 2, 18, 6]"; "s = [1, 9, 3, 2, 18, 6]" ] );
+    ( "val v = Vector.update (vector [1], 1, 0)",
+      [ "fault Bounds at basis/vector.sml:73:42, in the declaration at \
+         test.sml:1:1" ] ) ]
 
 (* Arrays at build time: creating one is refused with design 4's
    diagnostic and replacement; a function that would is a value. *)
 let arrays_at_build_time =
   [ ( "val a = Array.array (3, 0)",
+      [ at ~line:1 ~column:9 ~declaration:1
+          ("unsupported: creating an array, which build-time evaluation may \
+            not run" ^ state_replacement) ] );
+    ( "val a = Array.fromList [1]",
+      [ at ~line:1 ~column:9 ~declaration:1
+          ("unsupported: creating an array, which build-time evaluation may \
+            not run" ^ state_replacement) ] );
+    ( "val a = Array.tabulate (2, fn i => i)",
       [ at ~line:1 ~column:9 ~declaration:1
           ("unsupported: creating an array, which build-time evaluation may \
             not run" ^ state_replacement) ] );
@@ -363,8 +380,9 @@ let arrays_at_build_time =
 
 (* Arrays and vectors as the program runs them: one array per creation,
    shared by every value that names it, [Bounds] outside it or for a
-   negative length, and a vector that the array's later updates leave
-   alone. *)
+   negative length, a vector that the array's later updates leave
+   alone, the Basis builders and copies, and a copy past the
+   destination's end. *)
 let arrays_at_run_time =
   [ ( "fun main () = let val a = Array.array (3, 0) in Array.update (a, 1, \
        5); (Array.sub (a, 1), Array.length a, a) end",
@@ -384,7 +402,15 @@ let arrays_at_run_time =
     ( "fun main () = Array.array (~1, 0)",
       "fault Bounds at test.sml:1:15, in the declaration at test.sml:1:5" );
     ( "fun main () = Vector.sub (Vector.tabulate (3, fn i => i + 1), 2)",
-      "3" ) ]
+      "3" );
+    ( "fun main () = let val a = Array.fromList [1, 2, 3] val b = \
+       Array.tabulate (4, fn i => i * 10) in Array.copy {src = a, dst = b, di \
+       = 1}; (Array.vector b, a) end",
+      "(vector [0, 1, 2, 3], Array.fromList [1, 2, 3])" );
+    ( "fun main () = Array.copy {src = Array.array (2, 0), dst = Array.array \
+       (2, 0), di = 1}",
+      "fault Bounds at basis/array.sml:71:56, in the declaration at \
+       test.sml:1:5" ) ]
 
 let unsupported =
   [ (* The operands are evaluated before the Basis function is reached. *)

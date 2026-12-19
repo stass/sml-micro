@@ -469,6 +469,8 @@ let primitive_value (named : Primitive.named) =
   | Deref -> "NJ.General.!"
   | Assign -> "NJ.General.:="
   | Array_make -> "NJ.Array.array"
+  | Array_from_list -> "NJ.Array.fromList"
+  | Array_tabulate -> "NJ.Array.tabulate"
   | Array_sub -> "NJ.Array.sub"
   | Array_update -> "NJ.Array.update"
   | Array_length -> "NJ.Array.length"

@@ -1039,9 +1039,6 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
   | Body _, _ ->
       Internal_error.at exp.span
         "a primitive with a body, which Write_back writes back as its body"
-  | Applies_function, _ ->
-      Internal_error.at exp.span
-        "a primitive applying a function value, which monomorphization refuses"
   | Float_sign { format; operation; mask }, [ x ] ->
       let bits = Primitive.bits_type format in
       let reinterpret ~from ~into operand =

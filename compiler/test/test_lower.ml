@@ -917,37 +917,11 @@ let closure_too_large () =
         (too_large.span.start.line, too_large.span.start.column)
   | Ok _ -> Alcotest.fail "a closure of 257 words accepted"
 
-(* Lowering refuses a [ref] pattern and each top-level value holding an
-   object, which the core program cannot express yet.  An application of
-   [Vector.tabulate] never reaches lowering: monomorphization refuses the
-   function value it takes, a [fn] or a named function alike. *)
+(* Lowering refuses a [ref] pattern, which the core program cannot
+   express yet. *)
 let object_operations () =
   check_refusal ~call:"f (make ())" (make ^ "fun f (ref (n : int)) = n\n")
-    ~line:2 ~column:8 "a ref pattern is not compiled yet";
-  let mono_refusal text =
-    let closed = checked_exn ~basis:true (with_main "f ()" text) in
-    match
-      Mono.program (Core_name.supply ()) (written_back closed)
-        [ { qualifiers = []; name = "main" } ]
-    with
-    | Error error -> Mono.describe_error error
-    | Ok _ -> Alcotest.fail "Vector.tabulate's function value reached lowering"
-  in
-  let message =
-    mono_refusal
-      "fun g (i : int) = i\n\
-       fun f () = Vector.length (Vector.tabulate (3, g))\n"
-  in
-  if
-    not
-      (String.starts_with
-         ~prefix:
-           "Vector.tabulate is not compiled yet"
-         message)
-  then Alcotest.fail ("refused otherwise: " ^ message);
-  Alcotest.(check string)
-    "tabulate" "Vector.tabulate is not compiled yet; instantiation path: main.0 -> f.1 (used at test.sml:2:15)"
-    (mono_refusal "fun f () = Vector.length (Vector.tabulate (3, fn (i : int) => i))\n")
+    ~line:2 ~column:8 "a ref pattern is not compiled yet"
 
 (* [t<n>] pairs [t<n-1>] with itself: n evaluation steps, a tree of
    2^(n+1) - 1 constants where a function uses it. *)

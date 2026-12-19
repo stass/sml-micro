@@ -74,6 +74,10 @@ type problem =
       (** an unbound [fromLarge]: the unsigned structures have none,
           because SML's keeps the low bits, which only [truncate] does
           (design 4, "Numbers") *)
+  | Unbound_vector_max_len
+      (** an unbound [Vector.maxLen]: the longest vector depends on its
+          element, so the diagnostic names the words its elements may
+          fill *)
   | Unbound_float_name of { structure : string; name : float_name }
       (** a name of SML's REAL left unbound in [Real], [F64] or [F32], as
           the program qualified it (design 4, "Where SML raises",

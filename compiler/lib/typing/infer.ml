@@ -988,9 +988,10 @@ and infer_name cx env span long_name =
       exp_node (Con con) (instantiate cx span scheme) span
   | Some (Primitive primitive) ->
       exp_node (Operation primitive) (primitive_type cx span primitive) span
-  (* Design 4 refuses the unsigned [fromLarge], and [compare], [sign] and
-     [fromLarge] on floats, by leaving them unbound, with a diagnostic that
-     names the replacement (tracker refused_basis_name_by_spelling). *)
+  (* The unsigned [fromLarge], [Vector.maxLen], and [compare], [sign]
+     and [fromLarge] on floats are refused by leaving them unbound, with a
+     diagnostic that names the replacement (tracker
+     refused_basis_name_by_spelling). *)
   | None -> (
       match refused_float_name long_name with
       | Some problem -> fail span problem
@@ -999,6 +1000,10 @@ and infer_name cx env span long_name =
             (not (List.is_empty long_name.qualifiers))
             && String.equal long_name.name "fromLarge"
           then fail span Unbound_from_large
+          else if
+            String.equal long_name.name "maxLen"
+            && List.equal String.equal long_name.qualifiers [ "Vector" ]
+          then fail span Unbound_vector_max_len
           else fail span Unbound_name)
 
 and infer_list cx env span exps =

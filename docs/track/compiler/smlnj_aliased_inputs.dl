@@ -1,0 +1,11 @@
+item(id: :smlnj_aliased_inputs, title: "SML/NJ level 1 builds no inputs whose refs or arrays alias", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    Design 18 ("What a comparison observes") counts sharing between the refs and arrays a
+    call's arguments reach as part of the observation. Level 1 prints each side's state after
+    the call, but Smlnj_inputs builds every ref and array argument fresh, so no case passes
+    the same array twice (Array.copy with src and dst one array, say) and a Basis function
+    that misbehaves only under aliasing passes. Needed: the generator gives some cases two
+    arguments that are one object, and the state line shows which arguments share.
+    """).
+}

@@ -28,8 +28,6 @@ let describe refusal =
       Printf.sprintf "%s: %s is not compiled yet" (Span.describe span)
         (Select.describe_not_compiled what)
 
-let empty = [||]
-
 let word_bytes = Image.word_bytes
 
 (* The element description of a vector's type: the one of the array its

@@ -503,8 +503,15 @@ let error_cases =
       "test.sml:1:9: `=` does not apply to lists; compare them with a \
        function that walks both" );
     ( "val b = vector [1] = vector [1]",
-      "test.sml:1:9: `=` does not apply to vectors; compare them with \
-       `Vector.collate`" );
+      "test.sml:1:9: `=` does not apply to vectors; compare them with a \
+       function that walks both" );
+    ( "val n = Vector.maxLen",
+      Printf.sprintf
+        "test.sml:1:9: this name is not bound; `Vector.maxLen` is not \
+         offered, since the longest vector depends on its element: the \
+         elements of a vector or array fill at most %d words, and a \
+         longer one faults with `ObjectTooLarge` when it is built"
+        Image.element_payload_words );
     ( "fun same (a : int array, b) = a = b",
       "test.sml:1:31: `=` does not apply to arrays, which have no \
        comparison" );

@@ -15,5 +15,19 @@ item(id: :basis_review_leftovers, title: "Review findings of M3.7's Basis left f
     order list and refuse a file in one but not the other. (6) `test_mono` runs without the
     Basis (its listings show the program's own code), so no test monomorphizes Basis code, as
     `@` calling `List.append` at `int`; M4.3c's lowering tests should run with the Basis.
+    With collate: the diagnostic of `=` on a vector names `Vector.collate` again, as design 4
+    states; until collate exists it says "compare them with a function that walks both"
+    (Type_error.refused_text, test_typing "errors").
+    From the review of the Array and Vector Basis: (7) vector.sml and array.sml fill their
+    builder arrays in two shapes (vector.sml's fillFrom and fillWith, array.sml's nested
+    fill closures), so the obligation that the array stays private until full is checked
+    twice; the vector bodies could freeze the array bodies' result, leaving one fill loop
+    per builder kind (simplify). (8) test_emit's opcode_counts repeats the body of
+    vector_from_list_counts, and Array.tabulate and Array.fromList have no counting test
+    (expected ALLOCN 1, STE 1, FREEZE 0, LDE 0). (9) The Vector.maxLen diagnostic states the
+    element payload bound as the words a vector's elements fill; for packed elements the
+    count word takes one of them, and elements of no storage are bounded by the count
+    instead, so the figure is exact only for word elements.
     """).
+  tag(name: :simplify).
 }

@@ -1,0 +1,15 @@
+item(id: :vector_deep_equality_routines, title: "No Basis routine compares or orders vectors, which the diagnostic of = on a vector should name", severity: :medium) {
+  body(text: """
+    The plan row for the Array and Vector Basis named "deep equality and ordering routines
+    that charge fuel other than collate"; the Basis has none, and collate itself waits with
+    tracker basis_review_leftovers. Design 4 has the diagnostic of = on a vector name the
+    comparison the Basis offers or say that the type has none; it says "compare them with a
+    function that walks both", which names nothing.
+    Settled by SML precedent: SML's Basis gives vectors only collate for ordering, which,
+    given an element ordering, also answers equality; a Vector.equal would be a new Basis
+    name, an owner surface decision that nothing needs yet. The plan phrase reduces to
+    collate, so the plan row drops it, and the diagnostic of = on a vector names
+    Vector.collate once it exists.
+    """).
+  closed(as: :superseded, note: "Superseded by basis_review_leftovers: the plan phrase reduces to collate (SML's Basis orders and compares vectors only through collate), the plan row drops it, and that item writes Vector.collate and has the diagnostic of = on a vector name it.").
+}
