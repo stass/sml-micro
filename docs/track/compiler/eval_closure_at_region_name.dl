@@ -10,4 +10,5 @@ item(id: :eval_closure_at_region_name, title: "The evaluator leaves the region o
     Fix: At adds its region variable to the names, with a dangling test_eval regions case for
     each form; confirm first that the region value bound to r has the region as its origin.
     """).
+  closed(as: :done, note: "Eval.exp_names counts the region after at as a name the code reaches; a region value's origin is its own region, so no other change was needed. The reported source programs are refused by typing (a fn may not name a region it does not receive), so test_eval's captured regions cases type each program with a region parameter and retarget that at to an enclosing block's region in the typed tree: directly, through a called nested fun, and a closure placed in an outer region that places into an inner one, each dangling, plus the open-region uses. The stop at the point of use is eval_place_into_ended_region.").
 }

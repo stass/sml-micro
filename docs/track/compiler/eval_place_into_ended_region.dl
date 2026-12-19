@@ -1,0 +1,14 @@
+item(id: :eval_place_into_ended_region, title: "The evaluator places into an ended region without a stop", severity: :medium) {
+  body(text: """
+    Review of the change closing eval_closure_at_region_name. Eval.placed_object looks the region
+    up and places the object without checking region.ended. The only stop for a value reaching
+    an ended region is the check on a block's result (unended), which sees a closure only
+    through closure_origin, built from what exp_names collects. A tree form that names a
+    variable the walk leaves out therefore answers a wrong value rather than stopping, and the
+    evaluator is the oracle, so a compiler with the same omission would agree with it. Fix:
+    placed_object (and any other use of a Region value) stops with Region_ended when the region
+    has ended, so a missed name gives a stop at the use; test it with test_eval's retarget on a
+    walk with the At name removed as the seeded fault.
+    """).
+  tag(name: :design).
+}

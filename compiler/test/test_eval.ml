@@ -263,13 +263,17 @@ let functions_in_data =
       [ "l = [fn, fn]"; "v = [6, 10]" ] ) ]
 
 (* What [main ()] gives when the program runs, after its top-level
-   values (Eval.program's entry): its value, or why it stopped. *)
-let run_main text =
-  let typed, main = with_main text in
+   values (Eval.program's entry): its value, or why it stopped.
+   [run_entry] runs a program already typed, with [main] its entry. *)
+let run_entry typed main =
   match (Eval.program ~entry:main typed).entry with
   | Some (Ok value) -> Value_text.describe value
   | Some (Error stopped) -> Eval.describe_stop stopped
   | None -> Alcotest.fail "the top-level declarations stopped"
+
+let run_main text =
+  let typed, main = with_main text in
+  run_entry typed main
 
 let main_case (text, expected) =
   Alcotest.test_case text `Quick (fun () ->
@@ -883,6 +887,12 @@ let regions =
       ^ "fun main () = (region r limit 64 in let val t = Node (Leaf, 1, Leaf) \
          at r in fn () => let fun g () = size t in let local fun l () = g () \
          in fun h () = l () end in h () end end end end) ()");
+    (* A region a closure receives as its parameter is not one it
+       captures, so the closure may leave the block. *)
+    ( tree ^ size
+      ^ "fun main () = let val f = region r limit 64 in fn s => Node (Leaf, \
+         1, Leaf) at s end in region q limit 64 in size (f q) end end",
+      "1" );
     (* A region passed to a function that places its result there. *)
     ( tree ^ size
       ^ "fun leaf (x, r) = Node (Leaf, x, Leaf) at r fun main () = region r \
@@ -1003,6 +1013,140 @@ let regions =
          end; i := !i + 1); !s end",
       "3" ) ]
 
+(* [retarget renames program] is [program] with the region after each
+   [at] whose binder is called [from] replaced by the binder called [into]
+   of the innermost region block around it, for each [(from, into)] of
+   [renames].  Typing refuses a [fn] or [fun] that names a region it does
+   not receive as a parameter; retargeting a parameter's [at] to an
+   enclosing block's region builds such code, for the evaluator, which
+   still has to stop a use after that region ended. *)
+let retarget renames (program : Typed_tree.program) =
+  let rec exp blocks (e : Typed_tree.exp) : Typed_tree.exp =
+    let each = List.map (exp blocks) in
+    let desc : Typed_tree.exp_desc =
+      match e.desc with
+      | (Literal _ | Var _ | Con _ | Operation _) as leaf -> leaf
+      | Tuple es -> Tuple (each es)
+      | Sequence es -> Sequence (each es)
+      | List es -> List (each es)
+      | Select { label; record } -> Select { label; record = exp blocks record }
+      | Record fields ->
+          Record
+            (List.map
+               (fun (field : _ Typed_tree.field) ->
+                 { field with value = exp blocks field.value })
+               fields)
+      | Let { decs; body } ->
+          Let { decs = List.map (dec blocks) decs; body = exp blocks body }
+      | Apply { func; arg } -> Apply { func = exp blocks func; arg = exp blocks arg }
+      | Andalso { left; right } ->
+          Andalso { left = exp blocks left; right = exp blocks right }
+      | Orelse { left; right } ->
+          Orelse { left = exp blocks left; right = exp blocks right }
+      | If { condition; consequent; alternative } ->
+          If
+            { condition = exp blocks condition;
+              consequent = exp blocks consequent;
+              alternative = exp blocks alternative }
+      | While { condition; body } ->
+          While { condition = exp blocks condition; body = exp blocks body }
+      | Case { subject; rules; written } ->
+          Case
+            { subject = exp blocks subject;
+              rules = List.map (rule blocks) rules;
+              written }
+      | Fn rules -> Fn (List.map (rule blocks) rules)
+      | Region_block { region; limit; body } ->
+          Region_block
+            { region;
+              limit;
+              body = exp ((Value_var.name region, region) :: blocks) body }
+      | At { exp = placed; region } ->
+          let region =
+            match List.assoc_opt (Value_var.name region) renames with
+            | None -> region
+            | Some into -> (
+                match List.assoc_opt into blocks with
+                | Some block -> block
+                | None -> Alcotest.failf "no region block %s around the at" into)
+          in
+          At { exp = exp blocks placed; region }
+    in
+    { e with desc }
+  and rule blocks (r : Typed_tree.rule) =
+    { r with guard = Option.map (exp blocks) r.guard; body = exp blocks r.body }
+  and clause blocks (c : Typed_tree.clause Ast.node) =
+    { c with
+      desc =
+        { c.desc with
+          clause_guard = Option.map (exp blocks) c.desc.clause_guard;
+          clause_body = exp blocks c.desc.clause_body } }
+  and dec blocks (d : Typed_tree.dec) : Typed_tree.dec =
+    let desc : Typed_tree.dec_desc =
+      match d.desc with
+      | Val bindings ->
+          Val
+            (List.map
+               (fun (binding : Typed_tree.val_binding) ->
+                 { binding with definition = exp blocks binding.definition })
+               bindings)
+      | Fun { functions; generalized } ->
+          Fun
+            { functions =
+                List.map
+                  (fun (binding : Typed_tree.function_binding) ->
+                    { binding with clauses = List.map (clause blocks) binding.clauses })
+                  functions;
+              generalized }
+      | Datatype _ as datatype -> datatype
+      | Local { hidden; visible } ->
+          Local
+            { hidden = List.map (dec blocks) hidden;
+              visible = List.map (dec blocks) visible }
+    in
+    { d with desc }
+  in
+  List.map (dec []) program
+
+(* A closure whose code places an object at a region it captures reaches
+   that region: directly, through a [fun] it calls, and as the inner
+   region when the closure itself is placed in an outer one.  Each program
+   types with a region parameter, which [renames] retargets. *)
+let captured_regions =
+  [ ( [ ("s", "r") ],
+      ( tree ^ size
+        ^ "fun main () = region r limit 64 in size ((fn s => Node (Leaf, 1, \
+           Leaf) at s) r) end",
+        "1" ) );
+    ( [ ("s", "r") ],
+      dangling ~name:"r"
+        (tree ^ size
+        ^ "fun main () = let val f = region r limit 64 in fn s => Node (Leaf, \
+           1, Leaf) at s end in region q limit 64 in size (f q) end end") );
+    ( [ ("t", "r") ],
+      dangling ~name:"r"
+        (tree ^ size
+        ^ "fun main () = let val f = region r limit 64 in fn s => let fun h \
+           t = Node (Leaf, 1, Leaf) at t in h s end end in region q limit 64 \
+           in size (f q) end end") );
+    ( [ ("p", "s"); ("s", "r") ],
+      ( tree ^ size
+        ^ "fun main () = region r limit 64 in region s limit 32 in let val f \
+           = (fn p => Node (Leaf, 1, Leaf) at p) at s in size (f s) end end \
+           end",
+        "1" ) );
+    ( [ ("p", "s"); ("s", "r") ],
+      dangling ~name:"s"
+        (tree ^ size
+        ^ "fun main () = region r limit 64 in let val f = region s limit 32 in \
+           (fn p => Node (Leaf, 1, Leaf) at p) at s end in region q limit 32 \
+           in size (f q) end end end") ) ]
+
+let captured_case (renames, (text, expected)) =
+  Alcotest.test_case text `Quick (fun () ->
+      let typed, main = with_main text in
+      Alcotest.(check string) text expected (run_entry (retarget renames typed) main))
+
 let regions_at_build_time =
   [ ( "val x = region r limit 8 in 1 end",
       [ at ~line:1 ~column:9 ~declaration:1
@@ -1024,6 +1168,7 @@ let () =
       ("arrays at build time", List.map case arrays_at_build_time);
       ("arrays at run time", List.map main_case arrays_at_run_time);
       ("regions", List.map main_case regions);
+      ("captured regions", List.map captured_case captured_regions);
       ("regions at build time", List.map case regions_at_build_time);
       ("functions in data", List.map case functions_in_data);
       ("floats", List.map case floats);

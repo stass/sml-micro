@@ -203,6 +203,11 @@ let reached functions names =
    reaches ([reached]).  Compiled, a nested [fun] builds no closure; its
    variables are passed at its calls, so code that never calls or uses it
    reaches none of them.
+   A variable is named wherever the code writes it as a value or as the
+   region after [at]; a region value's origin is its region, so code that
+   names a region reaches it.  A region block's own region is a binder,
+   which names nothing, and its limit, which the evaluator never reads, is
+   a count of bytes, which reaches no region.
    Binders are unique, so a variable a closure's code reaches is one the
    closure captures exactly when the closure's scope binds it. *)
 let rec exp_names names (exp : Typed_tree.exp) =
@@ -233,8 +238,8 @@ let rec exp_names names (exp : Typed_tree.exp) =
       exp_names (exp_names (exp_names names condition) consequent) alternative
   | Case { subject; rules; written = _ } -> rules_names (exp_names names subject) rules
   | Fn rules -> rules_names names rules
-  | Region_block { body; region = _; limit = _ } -> exp_names names body
-  | At { exp; region = _ } -> exp_names names exp
+  | Region_block { body; region = _binder; limit = _ } -> exp_names names body
+  | At { exp; region } -> exp_names (Binder_map.add region () names) exp
 
 and guarded_names names guard body =
   exp_names (Option.fold ~none:names ~some:(exp_names names) guard) body
