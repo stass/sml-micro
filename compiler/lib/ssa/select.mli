@@ -5,9 +5,7 @@
     Slots_check checks them, and emission writes the steps.  A constant
     that a step reads from a slot is loaded into the instruction's scratch
     words first; one that an opcode's B holds as an immediate takes no
-    word.  It also
-    names what it does not compile ([not_compiled]): slot assignment
-    refuses it with a diagnostic. *)
+    word. *)
 
 (** What a step's B field gives it, by its opcode's B role, or the slot a
     field store reads its word from. *)
@@ -97,12 +95,9 @@ type t = {
   fields : field list;
 }
 
-type not_compiled = Boxed_constant of Core_type.datatype
-
 type selection =
   | Selected of t
   | By_convention  (** a call: its operands go where the calling convention puts them *)
-  | Not_compiled of not_compiled
 
 (** [computation layout computation] is the selection of an operation, an
     integer operation, a conversion (a fit, an
@@ -131,14 +126,6 @@ val tail_call_window : Ssa_ir.terminator -> window option
 (** [window_operands window] is what the window holds in order from its
     first slot: the closure first, then the arguments. *)
 val window_operands : window -> Core_ir.operand list
-
-(** [constant_not_compiled layout constant]: the boxed datatype of
-    [constant] or of a constant inside it, if any.  Every word of a
-    constant that slot assignment places passes this test. *)
-val constant_not_compiled : Layout.t -> Core_ir.constant -> not_compiled option
-
-(** [describe_not_compiled what] names [what] for a refusal. *)
-val describe_not_compiled : not_compiled -> string
 
 (** The operand whose slot the result may take where the instruction is
     its last use: the operand of [t]'s first part, when that part starts
@@ -197,9 +184,6 @@ type switch =
           scratch word.  With [null] a branch on the subject's slot comes
           first, null taking the null constructor's case, since TAG reads
           no object from null *)
-  | Unswitched of not_compiled
-      (** a constant subject no instruction loads
-          ([constant_not_compiled]) *)
 
 (** Where a constructor case's target obtains its payload leaves: the
     subject's own words (a datatype that allocates nothing), or field

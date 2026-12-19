@@ -477,32 +477,6 @@ let reservations () =
     [ (cell, []); (cell, [ first "y" ]) ]
     found
 
-(* What selection does not compile, slot assignment refuses at the first
-   place it meets, by name, as a diagnostic. *)
-let refused_text text expected () =
-  let layout, checked = compiled_exn text in
-  match Slots.program layout checked with
-  | Ok _ -> Alcotest.fail "a boxed datatype is assigned slots"
-  | Error refusal -> Alcotest.(check string) "diagnostic" expected (Slots.describe refusal)
-
-(* N is null, but M, the second nullary constructor, is an image
-   singleton: a constant no instruction loads yet. *)
-let boxed_constant =
-  refused_text
-    "datatype l = N | M | C of int * l\nfun g (x : l) = 1\nfun main () = g N + g M\n"
-    "test.sml:3:21: a constant of the boxed datatype declared at test.sml:1:1 is not \
-     compiled yet"
-
-(* A switch on a top-level value of a boxed datatype has a constant
-   subject, a cons cell of the image: refused as that constant, not
-   matched at compile time. *)
-let boxed_constant_subject =
-  refused_text
-    "datatype l = N | C of int * l\nval x = C (1, N)\n\
-     fun main () = case x of C (h, _) => h | N => 0\n"
-    "test.sml:3:15: a constant of the boxed datatype declared at test.sml:1:1 is not \
-     compiled yet"
-
 (* Forbidden samples *)
 
 let map_function name change (slots : Slots_ir.program) =
@@ -1025,12 +999,8 @@ let assigns_and_checks self (generated : Program_gen.t) =
       | Ok (layout, _, checked) -> (
           let ssa = Ssa_check.program checked in
           match (Slots.program layout checked, Slots.program layout checked) with
-          | Error refusal, Error _ -> (
-              (* A boxed datatype's constructor or switch (about 2 in
-                 100 programs). *)
-              match refusal.reason with
-              | Not_compiled _ -> true
-              | Frame_full -> QCheck2.Test.fail_report (Slots.describe refusal))
+          | Error refusal, Error _ ->
+              QCheck2.Test.fail_report (Slots.describe refusal)
           | Error refusal, Ok _ | Ok _, Error refusal ->
               QCheck2.Test.fail_report ("one of two assignments refused: " ^ Slots.describe refusal)
           | Ok slots, Ok again -> (
@@ -1071,9 +1041,6 @@ let () =
           Alcotest.test_case "a new array's step root map" `Quick new_array_roots;
           Alcotest.test_case "a new array of pairs' step root map" `Quick new_array_pair_roots;
           Alcotest.test_case "an array of zeros' step root map" `Quick zeroed_array_roots;
-          Alcotest.test_case "a constant of a boxed datatype is refused" `Quick boxed_constant;
-          Alcotest.test_case "a switch on a boxed constant is refused" `Quick
-            boxed_constant_subject;
           Alcotest.test_case "root maps" `Quick root_maps;
         ] );
       ( "count",

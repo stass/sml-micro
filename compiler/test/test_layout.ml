@@ -375,6 +375,43 @@ let wrappers () =
       (tw_option, "boxed, null 0", "n");
     ]
 
+(* Where a constructor's values lie: a boxed datatype's constructor other
+   than its null one is an image singleton exactly when its payload has
+   no word, whether it has no leaf ([unit]) or leaves of no word, and is
+   built otherwise; its null and any other datatype's constructors lie in
+   slots.  It fails when singleton-ness is decided by the source payload
+   rather than by its words. *)
+let placements () =
+  let z = instance "z" in
+  let tree = instance "tree" in
+  let t =
+    match
+      Layout.program
+        [
+          declare z [ ("Z", []) ];
+          declare tree
+            [
+              ("Leaf", []);
+              ("Unit", []);
+              ("Wordless", [ leaf z ]);
+              ("Node", [ leaf tree; u32; leaf tree ]);
+            ];
+        ]
+    with
+    | Ok t -> t
+    | Error _ -> Alcotest.fail "refused"
+  in
+  let placement datatype number =
+    match Layout.placement t datatype number with
+    | In_slots -> "slots"
+    | Object_built -> "built"
+    | Image_singleton -> "singleton"
+  in
+  Alcotest.(check (list string))
+    "placements"
+    [ "slots"; "slots"; "singleton"; "singleton"; "built" ]
+    (placement z 0 :: List.init 4 (placement tree))
+
 let zero_slot_payload () =
   (* zero_slot_payload: a payload of [z = Z] has no word, so its
      constructor is nullary and null, in either order *)
@@ -535,6 +572,7 @@ let () =
           Alcotest.test_case "flat" `Quick flat;
           Alcotest.test_case "floats" `Quick floats;
           Alcotest.test_case "boxed with null" `Quick boxed_with_null;
+          Alcotest.test_case "placements" `Quick placements;
           Alcotest.test_case "recursive" `Quick recursive;
           Alcotest.test_case "presence" `Quick presence;
           Alcotest.test_case "wrappers" `Quick wrappers;

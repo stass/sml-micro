@@ -28,8 +28,7 @@ type t = {
   fields : field list;
 }
 
-type not_compiled = Boxed_constant of Core_type.datatype
-type selection = Selected of t | By_convention | Not_compiled of not_compiled
+type selection = Selected of t | By_convention
 
 let constant_leaf (constant : Core_ir.constant) : Core_type.leaf =
   match constant with
@@ -602,14 +601,18 @@ let construction layout (constructor : Core_ir.constructor) payload =
       Selected
         { parts = parts @ List.init unused (fun _ -> word_constant Exact.zero); scratch = []; steps = []; shape = None; fields = [] }
   in
-  match Layout.representation layout constructor.datatype with
-  | Enumeration | Flat { tagged = true; _ } -> filled [ word_constant (Exact.of_int constructor.index) ]
-  | Nullable _ | Flat { tagged = false; _ } -> filled []
-  | Boxed _ ->
-      if is_null layout constructor then filled []
-      else if Layout.singleton layout constructor.datatype constructor.index then
-        Not_compiled (Boxed_constant constructor.datatype)
-      else allocation layout constructor payload
+  match
+    ( Layout.placement layout constructor.datatype constructor.index,
+      Layout.representation layout constructor.datatype )
+  with
+  | In_slots, (Enumeration | Flat { tagged = true; _ }) ->
+      filled [ word_constant (Exact.of_int constructor.index) ]
+  | In_slots, (Nullable _ | Flat { tagged = false; _ } | Boxed _) -> filled []
+  | Object_built, _ -> allocation layout constructor payload
+  | Image_singleton, _ ->
+      Internal_error.unlocated
+        "selection met an image singleton built at run time, which lowering \
+         makes a constant"
 
 let placed_words parts = List.fold_left (fun placed (part : part) -> placed + part.words) 0 parts
 
@@ -833,25 +836,6 @@ let tail_call_window (terminator : Ssa_ir.terminator) =
 
 let window_operands window = Option.to_list window.closure @ window.arguments
 
-(* A constant of a boxed datatype other than null, or holding one, is a
-   reference to an object of the image, which no instruction loads. *)
-let rec constant_not_compiled layout (constant : Core_ir.constant) =
-  match constant with
-  | Integer _ | Float _ | Bool _ | Char _ | Object _ -> None
-  | Constructed { constructor; payload } -> (
-      let within () = List.find_map (constant_not_compiled layout) payload in
-      match Layout.representation layout constructor.datatype with
-      | Boxed _ ->
-          if is_null layout constructor then within ()
-          else Some (Boxed_constant constructor.datatype)
-      | Enumeration | Nullable _ | Flat _ -> within ())
-
-let describe_not_compiled (what : not_compiled) =
-  match what with
-  | Boxed_constant datatype ->
-      "a constant of the boxed datatype declared at "
-      ^ Span.describe (Core_type.datatype_span datatype)
-
 let first t =
   match t.parts with
   | { operand = Var var; _ } :: _ -> Some var
@@ -905,15 +889,14 @@ type switch =
   | Branch
   | Compare of { equal : Isa.opcode; below : Isa.opcode }
   | Tag of { null : bool }
-  | Unswitched of not_compiled
 
 type payload_source = Subject_words | Fields of Layout.subject
 
 let payload_source layout (constructor : Core_ir.constructor) =
-  match Layout.representation layout constructor.datatype with
-  | Boxed _ when not (is_null layout constructor) ->
+  match Layout.placement layout constructor.datatype constructor.index with
+  | Object_built | Image_singleton ->
       Fields (Constructor (constructor.datatype, constructor.index))
-  | Boxed _ | Enumeration | Nullable _ | Flat _ -> Subject_words
+  | In_slots -> Subject_words
 
 (* A constructor's number, a character's ordinal and an unsigned
    integer's words compare unsigned; a signed integer's, signed. *)
@@ -934,14 +917,11 @@ let datatype_switch layout datatype =
   | Nullable _ | Boxed { null = Some _; constructor_count = 2 } -> Branch
   | Boxed { null; _ } -> Tag { null = Option.is_some null }
 
-(* A constant subject's case is known, unless the constant is one no
-   instruction loads: its payload would be read from it. *)
+(* A constant subject's case is known: a constant object's is its
+   constructor's, and its payload is the object's. *)
 let switch layout (subject : Core_ir.operand) =
   match subject with
-  | Constant constant -> (
-      match constant_not_compiled layout constant with
-      | Some what -> Unswitched what
-      | None -> Static)
+  | Constant _ -> Static
   | Var var -> (
       match Core_name.var_type var with
       | Bool -> Branch
@@ -958,4 +938,4 @@ let switch_words switch =
   match switch with
   | Compare { equal; _ } -> (Isa.operand_info (Isa.opcode_info equal).a).reads
   | Tag _ -> 1 + (Isa.operand_info (Isa.opcode_info Opcode_eq).a).reads
-  | Static | Branch | Unswitched _ -> 0
+  | Static | Branch -> 0

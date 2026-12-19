@@ -45,17 +45,15 @@ let assigned_exn ?basis ?(self = Ssa_build.Jump_to_entry) text =
 (* The program's constant objects placed in their section, as the driver
    places them, so that a function reading a top-level vector emits a
    reference into the section. *)
-let placed_constants layout shapes checked =
-  match
-    Constant_section.place layout shapes (Slots_check.program checked).objects
-  with
+let placed_constants shapes checked =
+  match Constant_section.place shapes (Slots_check.program checked).objects with
   | Ok placed -> placed
   | Error refusal -> Alcotest.fail (Constant_section.describe refusal)
 
 (* [checked] emitted with every function kept, its constants placed. *)
 let emit_every ?(search = Emit.Search_tree) layout shapes checked =
   Emit.program search Emit_every layout shapes
-    (placed_constants layout shapes checked)
+    (placed_constants shapes checked)
     checked
 
 (* The code and last slot of each emitted function. *)
@@ -845,21 +843,24 @@ let constant_section_bytes () =
   let objects : Core_ir.constant_object list =
     [
       { object_id = 0; object_type = bytes_vector; span = at 1;
-        elements = List.map (fun n -> [ integer U8 n ]) [ 7; 8; 9; 250; 5 ] };
+        contents =
+          Elements (List.map (fun n -> [ integer U8 n ]) [ 7; 8; 9; 250; 5 ]) };
       { object_id = 1; object_type = words_vector; span = at 2;
-        elements = [ [ integer I32 (-1) ]; [ integer I32 70000 ] ] };
+        contents = Elements [ [ integer I32 (-1) ]; [ integer I32 70000 ] ] };
       { object_id = 2; object_type = rows; span = at 3;
-        elements =
-          [ [ Object { object_id = 0; object_type = bytes_vector } ];
-            [ Object { object_id = 0; object_type = bytes_vector } ] ] };
-      { object_id = 3; object_type = units; span = at 4; elements = [ []; []; [] ] };
+        contents =
+          Elements
+            [ [ Object { object_id = 0; object_type = bytes_vector } ];
+              [ Object { object_id = 0; object_type = bytes_vector } ] ] };
+      { object_id = 3; object_type = units; span = at 4;
+        contents = Elements [ []; []; [] ] };
     ]
   in
   let program : Core_ir.program = { datatypes = []; functions = []; entries = []; objects } in
   let layout = Result.get_ok (Layout.program []) in
   let shapes = Result.get_ok (Layout.shapes layout (Result.get_ok (Core_check.check program))) in
   let placed =
-    match Constant_section.place layout shapes objects with
+    match Constant_section.place shapes objects with
     | Ok placed -> placed
     | Error refusal -> Alcotest.fail (Constant_section.describe refusal)
   in
@@ -882,18 +883,14 @@ let constant_section_bytes () =
   Alcotest.(check (list int)) "references" [ first; first + 16; first + 28; first + 40 ]
     (List.map (Constant_section.reference placed) [ 0; 1; 2; 3 ])
 
-(* A top-level vector whose elements are lists, a boxed datatype whose
-   constants no object of the constant section represents yet: refused
-   at the vector's use as not compiled, never an internal error. *)
-let boxed_element_refused () =
+(* A top-level vector whose elements are lists: its elements reference
+   the lists' cells, constant objects written before it, and the program
+   compiles. *)
+let boxed_element_accepted () =
   let text = "val table = Vector.fromList [[1], [2, 3]]\nfun main () = Vector.length table\n" in
   match Driver.program Driver.chosen ~path:"test.sml" text with
-  | Ok _ -> Alcotest.fail "accepted"
+  | Ok _ -> ()
   | Error (Internal message) -> Alcotest.fail message
-  | Error (Refused [ message ]) ->
-      Alcotest.(check bool) message true
-        (String.ends_with ~suffix:"is not compiled yet" message
-        && String.starts_with ~prefix:"test.sml:2" message)
   | Error (Refused messages) -> Alcotest.fail (String.concat "\n" messages)
 
 let named_fault () =
@@ -1587,7 +1584,7 @@ let closure_allocations () =
 (* [text]'s program emitted with merging on and with it off. *)
 let merged_and_every text =
   let layout, shapes, checked = assigned_exn ~basis:true text in
-  let constants = placed_constants layout shapes checked in
+  let constants = placed_constants shapes checked in
   let emitted merging =
     match Emit.program Search_tree merging layout shapes constants checked with
     | Ok emitted -> emitted
@@ -1768,7 +1765,8 @@ let () =
             integer_negation_steps;
           Alcotest.test_case "a named language fault" `Quick named_fault;
           Alcotest.test_case "the constant section" `Quick constant_section_bytes;
-          Alcotest.test_case "a boxed element of a constant object" `Quick boxed_element_refused;
+          Alcotest.test_case "a boxed element of a constant object" `Quick
+            boxed_element_accepted;
           Alcotest.test_case "the listing needs every origin" `Quick
             listing_needs_every_origin;
           Alcotest.test_case "root maps at their points" `Quick root_maps_at_points;

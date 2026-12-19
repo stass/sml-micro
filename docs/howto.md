@@ -706,8 +706,7 @@ each test's comment names its seed).
   `Call {record; moves; roots}`, per terminator the moves of a jump /
   return span / tail-call span, `Switch {scratch}`), `Slots.program` (Layout + `Ssa_check.t`
   -> slots or `refusal` {func; reason}: `Frame_full` (first slot past 256
-  stops it: bounded search) or `Not_compiled` (a boxed constant other
-  than null, w/ span; one exception `Refused`, caught in `program`),
+  stops it: bounded search; one exception `Refused`, caught in `program`),
   `Slots.describe`; `Slots.written_width` = words a two-address op writes
   (a 64-bit compare or 64-bit fit writes a pair; takes a
   `Select.selection`); 12-word call
@@ -722,8 +721,8 @@ each test's comment names its seed).
   in-place (self) moves, or the temporary can land on a word in place;
   the temporary is sought only when a cycle needs one.
   `Select` (same lib) = the one instruction selection, shared w/ emission:
-  `Select.computation` -> `Selected t` / `By_convention` (call) /
-  `Not_compiled` (boxed constant). `t.parts` = operands placed one after another
+  `Select.computation` -> `Selected t` / `By_convention` (call).
+  `t.parts` = operands placed one after another
   at the result (`Select.first` = shareable first part, `Select.placed` =
   their words), the `scratch` constants, and steps whose B comes from
   the opcode's role in generated `Isa` (`Value` slot, `Scratch` offset,
@@ -738,7 +737,15 @@ each test's comment names its seed).
   payload = payload parts at the result + one `ALLOC` step (B = A =
   `Result_word 0`), `t.creates` = its shape's `Layout.subject` (emission
   maps it to an ID via `Layout.shapes`, passed to `Emit.program`); a
-  nullary one after null = image singleton = `Boxed_constant`.
+  boxed constant other than null = a reference to a constant object
+  Lower writes (`Core_ir.Construction`), placed like any constant word.
+  Where a constructor's value lies = `Layout.placement` only
+  (`In_slots` / `Object_built` / `Image_singleton`; a payload of no word,
+  `C of unit` or `C of u` w/ `datatype u = U`, = singleton); Lower,
+  Select (`construction`, `payload_source`) and Emit (`tag_words`) read
+  it, never decide it. Every constant construction goes through
+  `Lower.constructed_constant`; a run-time construction of a singleton
+  (`C ()`, `map C`) = its constant object (`Lower.construct`).
   Refs (core `New_ref` / `Read_ref` / `Write_ref`, one leaf each, lowered
   from `ref` / `!` / `:=` in `Lower`): `New_ref` = a boxed
   construction of the cell's shape (`ref ()` = ALLOC of B = 0);
@@ -774,19 +781,17 @@ each test's comment names its seed).
   `Compare` (one scratch run: scalar, enum word, flat tag word), `Branch`
   (bool, nullable, boxed w/ null + one other), `Static` (one
   constructor), `Tag` (boxed w/ more: JNZ on null first if any, `TAG`
-  into scratch word 0, keys in word 1), `Unswitched` (boxed constant
-  subject). `Select.payload_source` = where a case's payload comes from:
+  into scratch word 0, keys in word 1). A constant subject = `Static`:
+  emission takes a constant object's case + payload from
+  `Constant_section.construction`. `Select.payload_source` = where a case's payload comes from:
   subject words (moves) or `Fields` (LDF per word, emission's
   `case_edge_of`). Constants = `Compute` moves w/ `Constant_word`
   sources, checked by `Slots_check.compute_placement` like a call's
   window.
   Tests: `test/test_slots.ml` (listings, move + frame counts, each
   invariant broken once, generator both self-call modes, refusal at 257
-  slots, reservations, boxed constant refusals). Generator programs w/ a
-  boxed constant are refused + skipped; the rest go through
-  `Slots_check`. `Select.constant_not_compiled` guards every constant
-  word `Slots.sources` places and, through `Select.switch`, every
-  constant switch subject; only null passes (plan M5.3c6). Differential
+  slots, reservations). Generator programs go through `Slots_check`.
+  Differential
   written programs: lists, a tree, boxed w/o null; a seeded LDF word
   index must be caught (`field_seed_caught`).
   Function values: `function_value_programs` (each form of
@@ -812,13 +817,14 @@ each test's comment names its seed).
   `lib/emit/` (lib `emit`, unwrapped, pure; M4.6b) = design 8 "SSA and
   slots" "Emission": `Constant_section` (one writer of the constant
   section: `place layout shapes objects` gives each core constant object
-  (`Core_ir.program.objects`, id order, elements reference only earlier
-  ids) its offset, or refuses `Too_large` / `Not_compiled` (an element
-  holding a boxed constant); `reference` = image reference word;
+  (`Core_ir.program.objects`, id order, contents reference only earlier
+  ids: a vector's `Elements` or a constructor's `Construction`, its
+  payload words as many as its shape's bitmap states) its offset, or
+  refuses `Too_large`; `reference` = image reference word;
   `Emit.constant_bytes` writes header + count word + packed bytes or run
   words; test `the constant section` in `test_emit` states the words;
-  objects Lower writes from evaluator vectors, w/ sharing: `test_lower`
-  `top-level table`, `constant sharing`, `i8 table`);
+  objects Lower writes from evaluator vectors + boxed values, w/ sharing: `test_lower`
+  `top-level table`, `constant sharing`, `i8 table`, `boxed constants`);
   `Emit.program search layout shapes constants checked` -> `Code_sections.func
   list` (function ID = place in the SSA program; a `Fault` terminator =
   `FAULT n`, n = `(Isa.fault_info f).number`) or a refusal
@@ -980,11 +986,14 @@ each test's comment names its seed).
   one `Reference` word; step 1 does not look through them. Tests: no
   object op compiles, so a test names the type at `make ()` of `fun make
   () = make ()` (test_lower `wide_elements`). Refusals (`Refused` ->
-  Error): `Constant_too_large` (a use unfolds a
-  shared top-level value past 65,536 constants: tracker
+  Error): `Constant_too_large` (the top-level values
+  used make past 65,536 constants; an object's contents count once, each
+  reference one more: tracker
   `lowering_value_constants_stopgap`), `Ref_pattern` (a `ref`
   pattern); a top-level vector = constant
-  object (`vector_object`: one evaluator vector at one type = one object;
+  object (one evaluator vector at one type = one object;
+  a value of a boxed datatype other than null = one `Construction` object
+  per evaluator value, a singleton one per constructor per type;
   no ref/array reaches a top-level value: eval stops at creating one);
   anything Mono refused = `Internal_error`. Diagnostic names via `Types.printed_name`.
   Tests: `test/test_lower.ml` (each program + `with_main call` = entry

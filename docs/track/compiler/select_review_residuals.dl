@@ -8,8 +8,8 @@ item(id: :select_review_residuals, title: "Instruction selection: findings of it
     construction (plain comparison, switch targets exchanged) so Select needs no context, and
     narrow design 8's "the 1 that negates a comparison" to where a value is needed.
     (3) Coverage: frame size and no-clobber hold for every computation and switch Select
-    selects; a boxed constructor or switch is Select.Not_compiled and refused by Slots
-    (construct_and_tag_slots). Emission writing LI or MOV only by interpreting Slots_ir moves and
+    selects; a boxed constant other than null is a reference to a constant object, placed
+    like any constant word. Emission writing LI or MOV only by interpreting Slots_ir moves and
     scratch (an abstract emitter type) would make a case Select missed fail to compile instead of
     undercounting the frame.
     (4) Smaller: Select's scratch accumulator is filled by the order of calls in binary (the B
@@ -23,8 +23,7 @@ item(id: :select_review_residuals, title: "Instruction selection: findings of it
     Slots_check borrows that function from the module it checks; a step written past the parts
     would pass both. Derive the written width in Select from each step's word and A role in
     spec/isa, have Slots_check call Select, and check the written words in Frame_bound.
-    (6) A Not_compiled diagnostic names the span and the datatype's declaration, not the
-    datatype's name or the function.
+    (6) Moot: selection has no Not_compiled diagnostic.
     (7) Unprobed: Select.switch is Static for any constant subject, and a constructor case of a
     switch on a constant (case NONE of ... | SOME y => ...) binds payload leaves Slots never
     places; check whether lowering or match compilation can leave such a switch, and if so

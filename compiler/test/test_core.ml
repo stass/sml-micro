@@ -503,14 +503,20 @@ let table_object : Core_ir.constant_object =
   {
     object_id = 0;
     object_type = u32_table;
-    elements = [ [ Integer { integer = U32; value = Exact.of_int 1 } ] ];
+    contents =
+      Elements [ [ Integer { integer = U32; value = Exact.of_int 1 } ] ];
     span = at 40;
   }
 
 let reference object_id object_type : Core_ir.constant = Object { object_id; object_type }
 
 let rows_object element : Core_ir.constant_object =
-  { object_id = 1; object_type = Vector [ u32_table ]; elements = [ [ element ] ]; span = at 41 }
+  {
+    object_id = 1;
+    object_type = Vector [ u32_table ];
+    contents = Elements [ [ element ] ];
+    span = at 41;
+  }
 
 let i32_table : Core_type.leaf = Vector [ Integer I32 ]
 

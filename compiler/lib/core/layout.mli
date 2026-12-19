@@ -107,10 +107,19 @@ type number_role = Tag | Value | Shape
     constructor, a nullable reference, a boxed datatype's null). *)
 val number_role : t -> Core_type.datatype -> int -> number_role option
 
-(** [singleton t datatype number]: constructor [number] of a [Boxed]
-    datatype is a nullary constructor other than its null one, so an image
-    singleton, an object of a header alone. *)
-val singleton : t -> Core_type.datatype -> int -> bool
+(** Where a value of a constructor lies, the one answer every stage
+    asks: its words in the value's slots (every constructor of a datatype
+    not [Boxed], and a [Boxed] one's null); a reference to an object built
+    from its payload; or a reference to its image singleton, the one
+    object of a header alone that stands for every value of a constructor
+    of a [Boxed] datatype other than its null whose payload has no word,
+    however the program builds it.  A payload of leaves without words
+    ([unit], a datatype of one nullary constructor) counts as none. *)
+type placement = In_slots | Object_built | Image_singleton
+
+(** [placement t datatype number] is where a value of constructor
+    [number] of [datatype] lies. *)
+val placement : t -> Core_type.datatype -> int -> placement
 
 (** What a shape describes: a constructor of a [Boxed] datatype other than
     its null constructor, by number; a ref, array or vector type; or the

@@ -3,7 +3,7 @@ item(id: :constant_unit_vector_unbudgeted, title: "A constant vector of zero-wor
     An element with no leaves (a unit vector) charges no constant node, so its length is bounded
     only by the evaluator's step bound, and Constant_section.place does not check the count
     against the shape's capacity: admission's constant_count_out_of_range holds only because the
-    step bound is below it. Fix: charge one node per element in vector_object and check the
-    count in place. Review of M5.3c5a, finding 5.
+    step bound is below it. Fix: charge one node per element in value_constant's vector
+    case and check the count in place. Review of M5.3c5a, finding 5.
     """).
 }

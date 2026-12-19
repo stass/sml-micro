@@ -79,10 +79,10 @@ let func visit
   List.iter (var visit) parameters;
   block visit body
 
-(* A constant object names its type, and through its elements' leaves the
+(* A constant object names its type, and through its contents the
    types of the objects it references. *)
 let constant_object visit
-    ({ object_id = _; object_type; elements = _; span } :
+    ({ object_id = _; object_type; contents = _; span } :
       Core_ir.constant_object) =
   visit object_type span
 

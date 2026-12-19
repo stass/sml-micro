@@ -357,7 +357,7 @@ let top_level_values () =
       "  in (t.2, t.3, t.4, t.5)";
       "fun f.1 (n.6 : int) : (t.0, int, list.1, option.2) =";
       "  let t.7 : int = add@int 42:int n.6";
-      "  in (A (3:int, true), t.7, :: (B, nil), SOME (#\"c\"))";
+      "  in (A (3:int, true), t.7, object 0:list.1, SOME (#\"c\"))";
     ]
 
 let instances () =
@@ -933,16 +933,15 @@ let shared_chain n =
   ^ Printf.sprintf "fun f (x : int) = (t%d, x)\n" n
 
 let refused_text =
-  "the uses of top-level values up to this one unfold into more than 65536 \
-   constants; values that large, or ones that share their parts, are not \
-   compiled yet"
+  "the top-level values used up to this one hold more than 65536 \
+   constants, more than a program's top-level values may hold"
 
 let constant_too_large () =
+  (* A boxed datatype's values are objects written once each, so a chain
+     of bindings that each pair the previous one costs one object a
+     binding, and neither its paths nor its uses multiply it. *)
   accepted ~call:"f 1" (shared_chain 15);
-  check_refusal ~call:"f 1" (shared_chain 16) ~line:19 ~column:20
-    refused_text;
-  (* The bound covers all uses together: the 65,535 constants of [t15]
-     fit once, not twice, so a short source cannot multiply them. *)
+  accepted ~call:"f 1" (shared_chain 16);
   let twice =
     String.concat ""
       ("datatype t = L | N of t * t\nval t0 = L\n"
@@ -950,7 +949,21 @@ let constant_too_large () =
              Printf.sprintf "val t%d = N (t%d, t%d)\n" (i + 1) i i))
     ^ "fun f (x : int) = (t15, t15, x)\n"
   in
-  check_refusal ~call:"f 1" twice ~line:18 ~column:25 refused_text
+  accepted ~call:"f 1" twice;
+  (* A table makes a constant a cell: one table of 40,000 cells fits, and
+     its second use references the same object; a second table of as many
+     cells passes the bound, which covers all uses together, so a short
+     source cannot multiply one large value by its uses. *)
+  let table name =
+    Printf.sprintf "val %s = Vector.tabulate (40000, fn i => i)\n" name
+  in
+  accepted ~basis:true ~call:"f 1"
+    (table "a"
+    ^ "fun f (x : int) = Vector.sub (a, x) + Vector.sub (a, x + 1)\n");
+  check_refusal ~basis:true ~call:"f 1"
+    (table "a" ^ table "b"
+    ^ "fun f (x : int) = Vector.sub (a, x) + Vector.sub (b, x)\n")
+    ~line:3 ~column:51 refused_text
 
 (* A float conversion is one conversion; a float's [~] and [abs] are
    its pattern's sign bit flipped or cleared by one integer operation
@@ -1488,7 +1501,9 @@ let object_integers (constant_object : Core_ir.constant_object) =
       | [ Integer { value; integer = _ } ] -> Exact.to_string value
       | [ (Float _ | Bool _ | Char _ | Constructed _ | Object _) ] | [] | _ :: _ :: _ ->
           Alcotest.fail "an element other than one integer")
-    constant_object.elements
+    (match constant_object.contents with
+    | Elements elements -> elements
+    | Construction _ -> Alcotest.fail "a constructor's object, no vector")
 
 (* A top-level table a function reads is the vector the evaluator built,
    written as one constant object, and the program holds no instance of
@@ -1540,7 +1555,10 @@ let constant_sharing () =
         (object_integers second);
       Alcotest.(check (list int))
         "rows referenced" [ first.object_id; second.object_id; first.object_id ]
-        (referenced_objects (List.concat outer.elements));
+        (referenced_objects
+           (match outer.contents with
+           | Elements elements -> List.concat elements
+           | Construction _ -> []));
       Alcotest.(check bool) "inner rows before the outer" true
         (first.object_id < outer.object_id && second.object_id < outer.object_id)
   | objects -> Alcotest.failf "%d objects of a vector of vectors" (List.length objects));
@@ -2076,6 +2094,91 @@ let constructions (program : Core_ir.program) =
     (fun sum (func : Core_ir.func) -> sum + in_block func.body)
     0 program.functions
 
+(* Each constant of [constants] as text: an integer's value, a
+   constructor of no object its number and payload, an object [#id]. *)
+let rec constants_text (constants : Core_ir.constant list) =
+  String.concat " "
+    (List.map
+       (fun (constant : Core_ir.constant) ->
+         match constant with
+         | Integer { value; integer = _ } -> Exact.to_string value
+         | Constructed { constructor; payload } ->
+             Printf.sprintf "(%d %s)" constructor.index (constants_text payload)
+         | Object { object_id; object_type = _ } ->
+             Printf.sprintf "#%d" object_id
+         | Float _ | Bool _ | Char _ -> "?")
+       constants)
+
+(* Each constant object of a constructor as text: its number, the
+   constructor's number and its payload; a vector as [vector]. *)
+let objects_text (program : Core_ir.program) =
+  List.map
+    (fun (constant_object : Core_ir.constant_object) ->
+      match constant_object.contents with
+      | Construction { constructor; payload } ->
+          Printf.sprintf "#%d: %d %s" constant_object.object_id
+            constructor.index (constants_text payload)
+      | Elements _ -> Printf.sprintf "#%d: vector" constant_object.object_id)
+    program.objects
+
+(* A top-level value of a boxed datatype is constant objects read by
+   reference: a list literal is its cons cells, each after the cell its
+   tail references, its last tail null, and the program builds none of
+   them (counting test); a tail two lists share is written once; an image
+   singleton such as [M] in [N | M | C of int * l] is one object, however
+   many values, uses or source expressions reach it.  It fails when
+   lowering writes a boxed constant as a [Constructed] one, or an object at
+   each path that reaches it. *)
+let boxed_constants () =
+  let literal = lowered_exn ~call:"f ()" "val l = [1, 2, 3]\nfun f () = l\n" in
+  Alcotest.(check int)
+    "constructions of a constant list" 0 (constructions literal);
+  Alcotest.(check (list string))
+    "cells"
+    [ "#0: 1 3 (0 )"; "#1: 1 2 #0"; "#2: 1 1 #1" ]
+    (objects_text literal);
+  let shared =
+    lowered_exn ~call:"f ()"
+      "val t = [2, 3]\nval a = 1 :: t\nval b = 0 :: t\nfun f () = (a, b)\n"
+  in
+  Alcotest.(check (list string))
+    "a shared tail"
+    [ "#0: 1 3 (0 )"; "#1: 1 2 #0"; "#2: 1 1 #1"; "#3: 1 0 #1" ]
+    (objects_text shared);
+  let singleton =
+    lowered_exn ~call:"f ()"
+      "datatype l = N | M | C of int * l\n\
+       val x = C (1, M)\nval y = [M, M]\n\
+       fun f () = (x, y, M, C (2, M))\n"
+  in
+  Alcotest.(check (list string))
+    "one singleton"
+    [ "#0: 1 "; "#1: 2 1 #0"; "#2: 1 #0 (0 )"; "#3: 1 #0 #2" ]
+    (objects_text singleton);
+  Alcotest.(check int) "constructions" 1 (constructions singleton)
+
+(* An image singleton whose constructor has a payload of no word ([C of
+   unit], [D of u] with [datatype u = U]) is its one object however the
+   program builds it: a top-level value, a construction at run time, a
+   constructor applied to a variable, its payload the one value of its
+   types.  Only [P] is built at run time.  It fails when lowering decides
+   singleton-ness by the absence of a payload rather than by layout: the
+   top-level values become objects of their own and the run-time ones
+   constructions selection cannot make. *)
+let wordless_singletons () =
+  let program =
+    lowered_exn ~call:"f ()"
+      "datatype u = U\n\
+       datatype l = N | C of unit | D of u | P of int * l\n\
+       val x = C ()\nval y = D U\n\
+       fun g (v : unit) = C v\n\
+       fun h (v : u) = D v\n\
+       fun f () = (x, y, C (), D U, g (), h U, P (1, C ()))\n"
+  in
+  Alcotest.(check (list string))
+    "one object each" [ "#0: 1 "; "#1: 2 (0 )" ] (objects_text program);
+  Alcotest.(check int) "constructions" 1 (constructions program)
+
 (* The constructions a function's text writes, outside the functions
    nested in it: each constructor applied and each cell of a list
    expression, those of a [val]'s definition [times binding] times. *)
@@ -2269,6 +2372,8 @@ let () =
             builder_in_top_level_value;
           Alcotest.test_case "top-level table" `Quick top_level_table;
           Alcotest.test_case "constant sharing" `Quick constant_sharing;
+          Alcotest.test_case "boxed constants" `Quick boxed_constants;
+          Alcotest.test_case "wordless singletons" `Quick wordless_singletons;
           Alcotest.test_case "i8 table" `Quick i8_table;
           Alcotest.test_case "builder's name in an app" `Quick
             builder_name_of_an_app;

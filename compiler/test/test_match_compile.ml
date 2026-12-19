@@ -506,35 +506,54 @@ let rec equal_constant (a : Core_ir.constant) (b : Core_ir.constant) =
   | Constructed a, Constructed b ->
       Int.equal a.constructor.index b.constructor.index
       && List.equal equal_constant a.payload b.payload
+  | Object a, Object b -> Int.equal a.object_id b.object_id
   | (Integer _ | Float _ | Bool _ | Char _ | Constructed _ | Object _), _ -> false
 
-(* [matches bound pattern value] is [bound] with what [pattern] binds,
-   if [value] matches it. *)
-let rec matches bound (pattern : Core_ir.pattern) (value : Core_ir.constant) =
-  match (pattern, value) with
+(* [built objects value] is [value], or, for a constant object of
+   [objects] that holds a construction, that construction: the form a
+   sampled value takes, so a pattern or a case tests either form alike. *)
+let built (objects : Core_ir.constant_object list) (value : Core_ir.constant) =
+  match value with
+  | Object { object_id; _ } -> (
+      match
+        List.find
+          (fun (o : Core_ir.constant_object) -> Int.equal o.object_id object_id)
+          objects
+      with
+      | { contents = Construction { constructor; payload }; _ } ->
+          Core_ir.Constructed { constructor; payload }
+      | { contents = Elements _; _ } -> value)
+  | Integer _ | Float _ | Bool _ | Char _ | Constructed _ -> value
+
+(* [matches objects bound pattern value] is [bound] with what [pattern]
+   binds, if [value] matches it. *)
+let rec matches objects bound (pattern : Core_ir.pattern)
+    (value : Core_ir.constant) =
+  match (pattern, built objects value) with
   | Pat_wildcard, _ -> Some bound
-  | Pat_bind { var; pattern }, _ -> matches ((var, value) :: bound) pattern value
+  | Pat_bind { var; pattern }, _ ->
+      matches objects ((var, value) :: bound) pattern value
   | Pat_constant constant, _ ->
       if equal_constant constant value then Some bound else None
   | Pat_constructor { constructor; payload }, Constructed built
     when Int.equal constructor.index built.constructor.index ->
-      matches_all bound payload built.payload
+      matches_all objects bound payload built.payload
   | Pat_constructor _, (Integer _ | Float _ | Bool _ | Char _ | Constructed _ | Object _) -> None
 
-and matches_all bound patterns values =
+and matches_all objects bound patterns values =
   List.fold_left2
     (fun bound pattern value ->
-      Option.bind bound (fun bound -> matches bound pattern value))
+      Option.bind bound (fun bound -> matches objects bound pattern value))
     (Some bound) patterns values
 
-(* [first_match ~passes rules values] is the index of the first rule
+(* [first_match objects ~passes rules values] is the index of the first rule
    [values] match whose guard, if it has one, [passes] (of the rule's
    index), and the values of its variables in the order they are
    written. *)
-let first_match ~passes (rules : Core_ir.rule list) values =
+let first_match objects ~passes (rules : Core_ir.rule list) values =
   List.find_mapi
     (fun index (rule : Core_ir.rule) ->
-      match matches_all [] rule.patterns values with
+      match matches_all objects [] rule.patterns values with
       | Some bound when Option.is_none rule.guard || passes index ->
           Some (index, List.rev_map snd bound)
       | Some _ | None -> None)
@@ -554,22 +573,23 @@ let lookup env var =
 let value env (operand : Core_ir.operand) =
   match operand with Var var -> lookup env var | Constant c -> c
 
-(* [run ~passes env tree] is the join point the tree jumps to and the
+(* [run objects ~passes env tree] is the join point the tree jumps to and the
    values it passes, a guard of rule [i] giving [passes i]. *)
-let rec run ~passes env (tree : Core_ir.tree) =
+let rec run objects ~passes env (tree : Core_ir.tree) =
   match tree with
   | Guard { pass; fail; _ } ->
-      run ~passes env (if passes (guarded_rule pass) then pass else fail)
+      run objects ~passes env
+        (if passes (guarded_rule pass) then pass else fail)
   | Jump { join; arguments } -> (join, List.map (value env) arguments)
   | Switch { subject; cases; default } -> (
       let subject = value env subject in
-      match (List.find_map (selects env subject) cases, default) with
-      | Some (env, tree), _ -> run ~passes env tree
-      | None, Some tree -> run ~passes env tree
+      match (List.find_map (selects objects env subject) cases, default) with
+      | Some (env, tree), _ -> run objects ~passes env tree
+      | None, Some tree -> run objects ~passes env tree
       | None, None -> Alcotest.fail "no case of a total switch selected")
 
-and selects env subject (case : Core_ir.case) =
-  match (case, subject) with
+and selects objects env subject (case : Core_ir.case) =
+  match (case, built objects subject) with
   | Value_case { value; tree }, _ when equal_constant value subject ->
       Some (env, tree)
   | Constructor_case { constructor; fields; tree }, Constructed built
@@ -695,8 +715,9 @@ let differs program subjects (rules : Core_ir.rule list) tree =
     let values = List.rev values in
     let outcomes = Array.init (List.length rules) (fun _ -> Random.State.bool random) in
     let passes index = outcomes.(index) in
-    let join, passed = run ~passes env tree in
-    match first_match ~passes rules values with
+    let objects = program.Core_ir.objects in
+    let join, passed = run objects ~passes env tree in
+    match first_match objects ~passes rules values with
     | Some (rule, bound)
       when Int.equal rule join && List.equal equal_constant bound passed ->
         false
@@ -959,6 +980,58 @@ let generated name choice =
        (Program_gen.generate ~floats:true ~objects:false)
        (compiles_and_selects choice))
 
+(* A match whose subject is a constant object, a boxed value the image
+   holds: first-match selection and the tree both read the object as its
+   construction and select the rule its contents match, not the
+   wildcard a test of the reference alone would reach. *)
+let constant_subject () =
+  let text =
+    with_main "f ()"
+      "datatype t = Leaf | Node of t * int * t\n\
+       val tree = Node (Leaf, 1, Node (Leaf, 2, Leaf))\n\
+       fun f () = case tree of Node (Node _, n, _) => n \
+       | Node (_, n, Node (_, m, _)) => n + m | _ => 0\n"
+  in
+  let source, program = compiled_exn text in
+  let decision (p : Core_ir.program) =
+    List.find_map
+      (fun (func : Core_ir.func) ->
+        List.find_map
+          (fun (binding : Core_ir.binding) ->
+            match binding.computation with
+            | Match { subjects; rules } -> Some (`Match (subjects, rules))
+            | Decide { tree; _ } -> Some (`Decide tree)
+            | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
+            | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
+            | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
+            | Length _ | Fn _ | Call_value _ | Call_with_environment _ ->
+                None)
+          func.body.bindings)
+      p.functions
+  in
+  let constant (operand : Core_ir.operand) =
+    match operand with
+    | Constant c -> c
+    | Var _ -> Alcotest.fail "a variable subject"
+  in
+  match (decision source, decision program) with
+  | Some (`Match (subjects, rules)), Some (`Decide tree) ->
+      let passes _ = true in
+      Alcotest.(check (option int))
+        "first match" (Some 1)
+        (Option.map fst
+           (first_match source.objects ~passes rules
+              (List.map constant subjects)));
+      Alcotest.(check int)
+        "the tree" 1
+        (fst (run source.objects ~passes [] tree));
+      Alcotest.(check (option string))
+        "compared" None
+        (compare_programs source program)
+  | ( (None | Some (`Match _ | `Decide _)),
+      (None | Some (`Match _ | `Decide _)) ) ->
+      Alcotest.fail "no match and its decision"
+
 (* Forbidden samples: one compiled program, each changed to break one
    rule Core_check gives decisions, refused with that rule. *)
 
@@ -1067,6 +1140,7 @@ let () =
           Alcotest.test_case "leftmost" `Quick leftmost;
           Alcotest.test_case "every u8" `Quick every_u8;
           Alcotest.test_case "every char" `Quick every_char;
+          Alcotest.test_case "constant object subject" `Quick constant_subject;
           Alcotest.test_case "guards, leftmost" `Quick
             (guarded Match_compile.Leftmost);
           Alcotest.test_case "guards, heuristic" `Quick

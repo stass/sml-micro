@@ -1,7 +1,6 @@
 (* Slot assignment (design 8, "SSA and slots"): a validated SSA program
    and its Layout in, the slots of each function (Slots_ir) out, or the
-   first function whose frame exceeds 256 slots or that holds what
-   selection does not compile (Select.not_compiled).
+   first function whose frame exceeds 256 slots.
 
    For each function: liveness by backward dataflow over the blocks to a
    fixed point, then the live set after each instruction; then one walk of
@@ -14,7 +13,7 @@
    The frame size is read off the result.  Slots_check checks the result
    with a liveness of its own; read it next, then Slots_print. *)
 
-type reason = Frame_full | Not_compiled of { span : Span.t; what : Select.not_compiled }
+type reason = Frame_full
 type refusal = { func : Core_name.func; reason : reason }
 
 (* A slot at or above [max_frame] was needed, which is known as soon as a
@@ -160,7 +159,7 @@ let written_width layout (selection : Select.selection) result =
   let own = width layout result in
   match selection with
   | Selected selection -> max own (Select.placed selection)
-  | By_convention | Not_compiled _ -> own
+  | By_convention -> own
 
 let terminator_operands (terminator : Ssa_ir.terminator) =
   match terminator with
@@ -290,10 +289,8 @@ let reference_slots cx vars =
 let sources cx span (operand : Core_ir.operand) : Slots_ir.source list =
   let count = Layout.count cx.layout [ operand_leaf operand ] in
   match operand with
-  | Constant constant -> (
-      match Select.constant_not_compiled cx.layout constant with
-      | Some what -> raise (Refused (Not_compiled { span; what }))
-      | None -> List.init count (fun word -> Slots_ir.Constant_word { constant; word }))
+  | Constant constant ->
+      List.init count (fun word -> Slots_ir.Constant_word { constant; word })
   | Var var -> (
       match slot cx var with
       | Some first -> List.init count (fun offset -> Slots_ir.Slot (first + offset))
@@ -674,7 +671,6 @@ let place_instruction cx label index (instruction : Ssa_ir.instruction) :
       | Selected selection ->
           place_results cx instruction selection ~live_after;
           compute cx instruction selection ~live_after
-      | Not_compiled what -> raise (Refused (Not_compiled { span = instruction.span; what }))
       | By_convention ->
           Internal_error.at instruction.span "selection placed by the calling convention no call")
 
@@ -754,10 +750,12 @@ let terminator_slots cx label : Slots_ir.terminator =
       (* The case constants are loaded where nothing live after the
          switch, and not the subject, is. *)
       let avoid = words cx (Var_set.union cx.live_out.(label) (var_set [ subject ])) in
-      match Select.switch cx.layout subject with
-      | Unswitched what -> raise (Refused (Not_compiled { span = block.span; what }))
-      | (Static | Branch | Compare _ | Tag _) as switch ->
-          Switch { scratch = place_scratch ~avoid (Select.switch_words switch) })
+      Switch
+        {
+          scratch =
+            place_scratch ~avoid
+              (Select.switch_words (Select.switch cx.layout subject));
+        })
   | Return operands ->
       over_limit block.span "a return's results" ~limit:Call_limits.max_result_words
         (total_width cx.layout operands);
@@ -955,5 +953,3 @@ let describe { func; reason } =
   | Frame_full ->
       Printf.sprintf "%s needs more than the %d slots a frame holds" (Core_name.func_text func)
         max_frame
-  | Not_compiled { span; what } ->
-      Printf.sprintf "%s: %s is not compiled yet" (Span.describe span) (Select.describe_not_compiled what)

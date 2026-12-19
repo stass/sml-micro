@@ -361,6 +361,8 @@ type oversized = Ref_cell of Core_type.leaf | Closure_captures
 type too_large_object = { oversized : oversized; words : int; span : Span.t }
 type number_role = Tag | Value | Shape
 
+type placement = In_slots | Object_built | Image_singleton
+
 let packed_bytes = function One_byte -> 1 | Two_bytes -> 2
 
 (* Step 6 and "Object layout": the shape of constructor [number] of a
@@ -475,10 +477,14 @@ let number_role t datatype number =
   | Boxed { null; _ } when null <> Some number -> Some Shape
   | Boxed _ | Flat { tagged = false; _ } | Nullable _ -> None
 
-let singleton t datatype number =
+(* A constructor has an object exactly when it has a shape, and that
+   object is a singleton exactly when the shape has no payload word. *)
+let placement t datatype number =
   match constructor_shape t datatype number with
-  | Some { description = Bitmap words; _ } -> List.is_empty words
-  | Some { description = Element _ | Named_array _; _ } | None -> false
+  | None -> In_slots
+  | Some { description = Bitmap []; _ } -> Image_singleton
+  | Some { description = Bitmap (_ :: _) | Element _ | Named_array _; _ } ->
+      Object_built
 
 (* "Object layout": an element is packed at one or two bytes when it is an
    8- or 16-bit integer or a [char], its one leaf (spec/layout's [packing]); any other is

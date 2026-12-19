@@ -37,16 +37,26 @@ type constant =
   | Constructed of { constructor : constructor; payload : constant list }
   | Object of { object_id : int; object_type : Core_type.leaf }
 
-(** An object the image holds as a constant: a vector of type
-    [object_type] whose [elements] are, in index order, each the constants
-    of the element's leaves.  [object_id] numbers it among the program's
-    objects, and every reference to it names that number, so an object
-    that several constants reach is one object.  [span] is the use that
-    reached it first, where a refusal of its type points. *)
+(** What a constant object holds: a vector's elements, in index order,
+    each the constants of the element's leaves; or a constructor of a
+    datatype the image holds as an object, with the constants of its
+    payload leaves.  Which constructors are objects is the program's
+    layout's answer (Layout.placement), so no [Constructed] constant
+    names one. *)
+type contents =
+  | Elements of constant list list
+  | Construction of { constructor : constructor; payload : constant list }
+
+(** An object the image holds as a constant, of type [object_type]: a
+    vector type for [Elements], the constructor's datatype for a
+    [Construction].  [object_id] numbers it among the program's objects,
+    and every reference to it names that number, so an object that
+    several constants reach is one object.  [span] is the use that reached
+    it first, where a refusal of its type points. *)
 type constant_object = {
   object_id : int;
   object_type : Core_type.leaf;
-  elements : constant list list;
+  contents : contents;
   span : Span.t;
 }
 

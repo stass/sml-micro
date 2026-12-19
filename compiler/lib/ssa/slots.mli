@@ -19,10 +19,8 @@
 (** Why slot assignment refuses a function of the source program:
     [Frame_full], it needs more slots than a frame holds (tracker
     [frame_over_256_slots_diagnostic]), which assignment finds at the
-    first slot past the bound, so its search never runs beyond the frame;
-    or [Not_compiled], the instruction or switch at [span] is one that
-    selection does not compile (Select.not_compiled). *)
-type reason = Frame_full | Not_compiled of { span : Span.t; what : Select.not_compiled }
+    first slot past the bound, so its search never runs beyond the frame. *)
+type reason = Frame_full
 
 type refusal = { func : Core_name.func; reason : reason }
 

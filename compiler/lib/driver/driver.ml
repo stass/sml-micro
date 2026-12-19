@@ -178,8 +178,8 @@ let shape_section (emitted : Emit.program) shapes =
         ^ ": the program's shapes do not fit an image")
 
 (* The constant objects of the core program, placed in the section. *)
-let placed_constants layout shapes checked =
-  match Constant_section.place layout shapes (Core_check.program checked).objects with
+let placed_constants shapes checked =
+  match Constant_section.place shapes (Core_check.program checked).objects with
   | Ok placed -> placed
   | Error refusal -> refuse (Constant_section.describe refusal)
 
@@ -198,7 +198,7 @@ let compiled options ~path text =
   let layout = Mono.layout mono in
   let expansion = Combinator_expansion.of_checked options.combinators elaborated in
   let checked, shapes = lowered expansion mono in
-  let constants = placed_constants layout shapes checked in
+  let constants = placed_constants shapes checked in
   let decided = decided names (raised options names layout checked) in
   let assigned = assigned layout (ssa decided) in
   let emitted = emitted options layout shapes constants assigned in

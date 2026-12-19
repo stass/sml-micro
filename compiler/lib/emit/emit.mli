@@ -101,9 +101,8 @@ type program = {
     [merging] emits, in its order, or the first
     function, in that order, that cannot be emitted.  [shapes] numbers the
     shape each allocation and field load names.  A selection that
-    slot assignment refused (Select.Not_compiled) or an instruction it
-    never builds stops as an internal error.  A constant object is its
-    image reference in [constants]. *)
+    slot assignment never builds stops as an internal error.  A constant
+    object is its image reference in [constants]. *)
 val program :
   switch_search -> merging -> Layout.t -> Layout.shapes -> Constant_section.t -> Slots_check.t ->
   (program, refusal) result

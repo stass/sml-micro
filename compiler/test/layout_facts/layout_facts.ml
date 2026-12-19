@@ -260,7 +260,7 @@ let datatype_results buffer layout naming
       if null = Some number then
         Printf.bprintf buffer "null_constructor(ctor: :%s, datatype: :%s).\n"
           ctor name;
-      if Layout.singleton layout datatype number then
+      if Layout.placement layout datatype number = Image_singleton then
         Printf.bprintf buffer "singleton(ctor: :%s).\n" ctor)
     declaration.constructors
 

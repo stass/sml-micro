@@ -201,18 +201,18 @@ let payload_types cx (constructor : Core_ir.constructor) =
         "emission met a constructor its datatype does not declare"
 
 (* The words before a constructor's payload in its value's slots: its tag
-   word, if any.  Of a boxed datatype only the null constructor, whose
-   payload has no word, has its value in slots; every other one's payload
-   is in its object. *)
+   word, if any.  Only a constructor whose value lies in slots has any. *)
 let tag_words layout (constructor : Core_ir.constructor) =
-  match Layout.representation layout constructor.datatype with
-  | Enumeration | Flat { tagged = true; _ } -> 1
-  | Nullable _ | Flat { tagged = false; _ } -> 0
-  | Boxed _ ->
-      if Select.is_null layout constructor then 0
-      else
-        Internal_error.unlocated
-          "emission read the slots of a boxed constructor's payload, which is in its object"
+  match
+    ( Layout.placement layout constructor.datatype constructor.index,
+      Layout.representation layout constructor.datatype )
+  with
+  | In_slots, (Enumeration | Flat { tagged = true; _ }) -> 1
+  | In_slots, (Nullable _ | Flat { tagged = false; _ } | Boxed _) -> 0
+  | (Object_built | Image_singleton), _ ->
+      Internal_error.unlocated
+        "emission read the slots of a constructor's payload, which is in its \
+         object"
 
 (* The words of a constant as its value occupies them in slots: an
    integer's low word first, a bool as 0 or 1, a character's ordinal,
@@ -231,6 +231,14 @@ let rec words_of_constant layout constants (constant : Core_ir.constant) =
   | Bool value -> [ (if value then 1 else 0) ]
   | Char character -> [ Source_text.ordinal character ]
   | Constructed { constructor; payload } ->
+      (match
+         Layout.placement layout constructor.datatype constructor.index
+       with
+      | In_slots -> ()
+      | Object_built | Image_singleton ->
+          Internal_error.unlocated
+            "emission met a constant of a constructor whose values are \
+             objects, which lowering makes a constant object");
       let tag =
         if tag_words layout constructor = 1 then [ constructor.index ]
         else []
@@ -380,7 +388,7 @@ let compute cx (instruction : Ssa_ir.instruction)
           write_step cx ~at ~result ~scratch ~shape step)
         steps;
       List.iter (write_field cx ~at ~result ~scratch) fields
-  | By_convention | Not_compiled _ ->
+  | By_convention ->
       Internal_error.at instruction.span
         "emission met a computation slot assignment places no steps for"
 
@@ -449,9 +457,10 @@ let continue_along cx ~at ~label edge =
 
 (* A constructor case's edge: each word of each payload leaf its target
    reads, into the target's parameters: a move from the subject's words,
-   or a field load (LDF) from the subject's object under the
-   constructor's shape.  A constructor case's parameters never take a
-   word of its subject, so the words can be written in any order. *)
+   a move of a constant object's payload constant, or a field load (LDF)
+   from the subject's object under the constructor's shape.  A
+   constructor case's parameters never take a word of its subject, so the
+   words can be written in any order. *)
 let case_edge_of cx ~(subject : Core_ir.operand)
     (constructor : Core_ir.constructor) fields parameters target =
   let leaves = payload_types cx constructor in
@@ -467,8 +476,8 @@ let case_edge_of cx ~(subject : Core_ir.operand)
     Internal_error.unlocated
       "emission met a case passing other than its target's parameters";
   let words = List.concat (List.map2 leaf_words fields parameters) in
-  match Select.payload_source cx.layout constructor with
-  | Subject_words ->
+  match (Select.payload_source cx.layout constructor, subject) with
+  | Subject_words, _ ->
       let tag = tag_words cx.layout constructor in
       let source word : Slots_ir.source =
         match subject with
@@ -480,22 +489,42 @@ let case_edge_of cx ~(subject : Core_ir.operand)
         moves = List.map (fun (destination, word) -> { Slots_ir.destination; source = source word }) words;
         loads = [];
       }
-  | Fields shape ->
-      let object_slot =
-        match subject with
-        | Var var -> first cx var
-        | Constant _ -> Internal_error.unlocated "emission met a field load from a constant"
+  | Fields _, Constant (Object { object_id; _ }) ->
+      (* A constant object's payload is constants: its case moves them. *)
+      let payload =
+        snd (Constant_section.construction cx.constants object_id)
       in
+      let move field parameter =
+        match List.nth_opt payload field with
+        | Some constant ->
+            let words =
+              Layout.count cx.layout [ Core_name.var_type parameter ]
+            in
+            List.init words (fun word ->
+                { Slots_ir.destination = first cx parameter + word;
+                  source = Constant_word { constant; word } })
+        | None ->
+            Internal_error.unlocated
+              "emission met a case reading past its payload"
+      in
+      { target;
+        moves = List.concat (List.map2 move fields parameters);
+        loads = [] }
+  | Fields shape, Var var ->
       let id = shape_id cx shape in
       let load (destination, word) =
         made Opcode_ldf (function
           | Slot_a -> destination
-          | Slot_b -> object_slot
+          | Slot_b -> first cx var
           | Shape -> id
           | Word_index -> word
           | (Immediate | Constant | Delta | Function) as operand -> operand_not_given operand)
       in
       { target; moves = []; loads = List.map load words }
+  | ( Fields _,
+      Constant (Integer _ | Float _ | Bool _ | Char _ | Constructed _) ) ->
+      Internal_error.unlocated
+        "emission met an object's case on a constant that is no object"
 
 let case_edge cx ~parameters ~subject (case : Ssa_ir.case) =
   match case with
@@ -523,27 +552,41 @@ let edge_or_default cx ~parameters (switch : switch) case =
         "emission met a switch with no edge for a value"
 
 (* A switch whose case is known (Select.Static): a subject of one
-   constructor, whose case is its first, or a constant. *)
+   constructor, whose case is its first, or a constant, a constant
+   object's case the one of the constructor it holds. *)
 let known_case cx (switch : switch) =
+  let constructor_case (subject : Core_ir.constructor) =
+    List.find_opt
+      (fun (case : Ssa_ir.case) ->
+        match case with
+        | Constructor_case { constructor; _ } ->
+            constructor.index = subject.index
+        | Value_case _ -> false)
+      switch.cases
+  in
+  let value_case subject =
+    let words = constant_words cx subject in
+    List.find_opt
+      (fun (case : Ssa_ir.case) ->
+        match case with
+        | Value_case { value; _ } ->
+            List.equal Int.equal (constant_words cx value) words
+        | Constructor_case _ -> false)
+      switch.cases
+  in
   match switch.subject with
   | Var _ -> List.nth_opt switch.cases 0
-  | Constant (Constructed { constructor = subject; _ }) ->
-      List.find_opt
-        (fun (case : Ssa_ir.case) ->
-          match case with
-          | Constructor_case { constructor; _ } ->
-              constructor.index = subject.index
-          | Value_case _ -> false)
-        switch.cases
-  | Constant ((Integer _ | Float _ | Bool _ | Char _ | Object _) as subject) ->
-      let words = constant_words cx subject in
-      List.find_opt
-        (fun (case : Ssa_ir.case) ->
-          match case with
-          | Value_case { value; _ } ->
-              List.equal Int.equal (constant_words cx value) words
-          | Constructor_case _ -> false)
-        switch.cases
+  | Constant (Constructed { constructor; _ }) -> constructor_case constructor
+  | Constant (Object { object_id; object_type } as subject) -> (
+      match object_type with
+      | Datatype _ ->
+          constructor_case
+            (fst (Constant_section.construction cx.constants object_id))
+      | Integer _ | Float _ | Bool | Char | Ref _ | Array _ | Vector _
+      | Function _ ->
+          value_case subject)
+  | Constant ((Integer _ | Float _ | Bool _ | Char _) as subject) ->
+      value_case subject
 
 (* Whether a case of a branch is taken when its subject's word is not
    zero: [true] of a bool, or any constructor but the null one, which
@@ -746,9 +789,6 @@ let write_switch cx ~label ~parameters (switch : switch)
   | (Compare _ | Tag _), None ->
       Internal_error.at switch.span
         "emission met a comparison with no scratch words"
-  | Unswitched _, _ ->
-      Internal_error.at switch.span
-        "emission met a switch slot assignment refuses"
 
 (* Terminators *)
 
@@ -1029,7 +1069,7 @@ let role cx (instruction : Ssa_ir.instruction) (slots : Slots_ir.instruction) :
                   | Store _ -> Isa_types.Opcode_stf)
                 fields
             |> List.map (fun opcode -> (Isa.opcode_info opcode).balance_effect)
-        | By_convention | Not_compiled _ -> []
+        | By_convention -> []
       in
       let has action = List.mem action effects in
       match (reservation, has Isa_types.Takes, has Isa_types.Ends) with

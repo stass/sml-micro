@@ -1026,6 +1026,80 @@ val rows = Vector.fromList [table, Vector.fromList [7], table]
 fun main () =
   (Vector.sub (Vector.sub (rows, 2), 5), Vector.length (Vector.sub (rows, 0)) + Vector.length rows,
    Vector.sub (table, 0) + Vector.sub (Vector.sub (rows, 1), 0))|} );
+    (* Top-level values of boxed datatypes, written back as constant
+       objects: a list literal, a list sharing it as its tail and a
+       constructor over it; a tree holding a singleton, a nullary
+       constructor the image holds as an object, used alone as a
+       constant, and a case on the top-level tree. *)
+    ( "top-level lists, a shared tail and a constructor over one",
+      tuple 5 int,
+      {|datatype t = C of int * int list | N
+fun sum [] = 0 | sum (x :: r) = x + sum r
+fun len [] = 0 | len (_ :: r) = 1 + len r
+val l = [1, 2, 3]
+val shared = 10 :: l
+val c = C (1, l)
+fun main () =
+  (sum l, sum shared, len shared, case c of C (a, r) => a + sum r | N => 0,
+   case shared of _ :: r => sum r | [] => 0)|} );
+    ( "a top-level tree with a singleton, and a case on it",
+      tuple 5 int,
+      {|datatype t = Leaf | Mark | Node of t * int * t
+val tree = Node (Node (Leaf, 1, Mark), 2, Node (Mark, 3, Leaf))
+val m = Mark
+fun total (s : t) = case s of Leaf => 0 | Mark => 100 | Node (l, y, r) => total l + y + total r
+fun marks (s : t) = case s of Mark => 1 | Leaf => 0 | Node (l, _, r) => marks l + marks r
+fun main () =
+  (total tree, marks tree, total m,
+   case tree of Node (Node (_, a, Mark), b, _) => a * 10 + b | _ => 0,
+   marks (Node (m, 0, m)))|} );
+    (* Constructors whose payload has no word ([C of unit], [D of u]) are
+       image singletons: built at run time, through a function value and
+       at top level, and matched. *)
+    ( "singletons of a payload of no word",
+      tuple 5 int,
+      {|datatype u = U
+datatype t = Leaf | C of unit | D of u | Node of t * int * t
+fun mk n = if n = 0 then Leaf else if n = 1 then C () else if n = 2 then D U
+  else Node (mk (n - 3), n, C ())
+fun count (s : t) =
+  case s of
+    Leaf => 0 | C () => 1 | D U => 10
+  | Node (l, y, r) => count l + y + count r
+fun mapl f [] = [] | mapl f (x :: r) = f x :: mapl f r
+fun total [] = 0 | total (x :: r) = count x + total r
+val c = C ()
+val d = D U
+val cs = mapl C [(), ()]
+fun main () =
+  (count (mk 1), count (mk 2), count (mk 5), count c + count d,
+   total cs + total (mapl D [U, U, U]))|} );
+    (* The payload of a singleton built at run time is evaluated for its
+       effects; a boxed datatype whose null constructor's payload has no
+       word keeps that constructor in slots. *)
+    ( "effects in a payload of no word, and a null of a payload of no word",
+      tuple 5 int,
+      {|datatype u = U
+datatype t = Leaf | C of unit | D of u | Node of t * int * t
+datatype w = WC of unit | WN of w * w
+fun size (x : w) = case x of WC () => 1 | WN (a, b) => size a + size b
+fun grow n = if n = 0 then WC () else WN (grow (n - 1), WC ())
+fun bump (r : int ref) = (r := !r + 1; ())
+fun tick (r : int ref) = (r := !r + 10; U)
+fun count (s : t) =
+  case s of
+    Leaf => 0 | C () => 1 | D U => 10
+  | Node (l, y, r) => count l + y + count r
+val w = WN (WC (), grow 2)
+fun main () =
+  let
+    val r = ref 0
+    val a = C (bump r)
+    val b = D (tick r)
+    val c = C (bump r)
+  in
+    (count a + count b + count c, !r, size (grow 3), size w, size (WC ()))
+  end|} );
     ( "the length of a vector",
       int,
       {|fun main () = Vector.length (Vector.fromList [1.5, 2.5, 3.5, 4.5]) * 10|} );

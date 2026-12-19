@@ -243,11 +243,6 @@ let expected fx (operand : Core_ir.operand) =
       | None -> []
       | Some first -> List.init (width fx var) (fun offset -> Original (first + offset)))
   | Constant constant ->
-      (match Select.constant_not_compiled fx.layout constant with
-      | Some _ ->
-          failf fx Shape "the constant %s is one selection does not compile"
-            (Core_print.constant fx.names constant)
-      | None -> ());
       let spelling = Core_print.constant fx.names constant in
       List.init (operand_width fx operand) (fun word ->
           Loaded { constant = spelling; word })
@@ -350,7 +345,6 @@ let instruction_kind layout (instruction : Ssa_ir.instruction) =
       match Select.reserved selection with
       | Some words -> allocation_kind words
       | None -> "a computation")
-  | Not_compiled _ -> "a computation"
 
 let assigned_kind (instruction : Slots_ir.instruction) =
   match instruction with
@@ -374,25 +368,7 @@ let assigned_terminator_kind (terminator : Slots_ir.terminator) =
   | Tail_call _ -> "a tail call"
   | Fault -> "a fault"
 
-(* What selection does not compile has no assignment (Slots refuses it). *)
-let refuse_not_compiled fx label (block : Ssa_ir.block) =
-  List.iteri
-    (fun index (instruction : Ssa_ir.instruction) ->
-      match Select.computation fx.layout instruction.computation with
-      | Not_compiled _ ->
-          failf fx Shape "instruction %d of block %d is one selection does not compile" index
-            label
-      | Selected _ | By_convention -> ())
-    block.instructions;
-  match block.terminator with
-  | Switch { subject; _ } -> (
-      match Select.switch fx.layout subject with
-      | Unswitched _ -> failf fx Shape "the switch of block %d is one selection does not compile" label
-      | Static | Branch | Compare _ | Tag _ -> ())
-  | Jump _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> ()
-
 let shape_of_block fx label (block : Ssa_ir.block) =
-  refuse_not_compiled fx label block;
   let assigned = fx.assigned.(label) in
   if List.length block.instructions <> List.length assigned.instructions then
     failf fx Shape "block %d has %d instructions, its slots %d" label
@@ -613,7 +589,7 @@ let operand_overlap fx =
       let first =
         match Select.computation fx.layout instruction.computation with
         | Selected selection -> Select.first selection
-        | By_convention | Not_compiled _ -> None
+        | By_convention -> None
       in
       let shared_first result =
         match first with
@@ -752,7 +728,7 @@ let compute_placement fx label index (instruction : Ssa_ir.instruction) moves sc
   scratch_count fx what scratch
     (match selection with
     | Selected selection -> Select.scratch_words fx.layout selection
-    | By_convention | Not_compiled _ -> 0);
+    | By_convention -> 0);
   let wanted, read =
     match selection with
     | Selected selection ->
@@ -781,7 +757,7 @@ let compute_placement fx label index (instruction : Ssa_ir.instruction) moves sc
           | None -> []
         in
         (first_wanted @ scratch_wanted, Var_set.of_list (Select.step_values selection))
-    | By_convention | Not_compiled _ -> ([], Var_set.empty)
+    | By_convention -> ([], Var_set.empty)
   in
   let defined = Var_set.of_list instruction.defined in
   placement fx ("the moves of " ^ what)
@@ -884,7 +860,7 @@ let root_maps fx =
       let collects =
         match Select.computation fx.layout instruction.computation with
         | Selected selection when Select.collects selection -> Some selection
-        | Selected _ | By_convention | Not_compiled _ -> None
+        | Selected _ | By_convention -> None
       in
       match (slots, collects) with
       | Compute { step_roots = Some roots; _ }, Some selection ->

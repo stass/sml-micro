@@ -42,9 +42,8 @@ let describe_error error =
   match error.reason with
   | Constant_too_large ->
       Printf.sprintf
-        "the uses of top-level values up to this one unfold into more than \
-         %d constants; values that large, or ones that share their parts, \
-         are not compiled yet"
+        "the top-level values used up to this one hold more than %d \
+         constants, more than a program's top-level values may hold"
         max_constant_nodes
   | Ref_pattern -> "a ref pattern is not compiled yet"
   | Function_constant ->
@@ -219,21 +218,39 @@ let scope_of mono =
 
 (* Lowering *)
 
-(* The evaluator's vectors by identity: one vector value, however many
+(* What a constant object is written for: a vector or a constructed value
+   of the evaluator, by identity, or an image singleton, by its
+   constructor's number.  One vector or constructed value, however many
    paths reach it, is one object at each type it is written at, and two
-   equal vectors the program built apart stay two. *)
+   equal ones the program built apart stay two; a singleton is one object
+   at each type, however the program built it. *)
+type source =
+  | Vector_value of Value.t Iarray.t
+  | Constructed_value of Value.t
+  | Singleton of int
+
 module Object_table = Hashtbl.Make (struct
-  type t = Core_type.leaf * Value.t Iarray.t
+  type t = Core_type.leaf * source
 
-  let equal (leaf, vector) (leaf', vector') =
-    vector == vector' && Core_type.equal leaf leaf'
+  let equal (leaf, source) (leaf', source') =
+    (match (source, source') with
+    | Vector_value vector, Vector_value vector' -> vector == vector'
+    | Constructed_value value, Constructed_value value' -> value == value'
+    | Singleton index, Singleton index' -> Int.equal index index'
+    | (Vector_value _ | Constructed_value _ | Singleton _), _ -> false)
+    && Core_type.equal leaf leaf'
 
-  let hash (_, vector) = Hashtbl.hash (Iarray.length vector)
+  (* A function of the value's structure, so equal keys hash alike. *)
+  let hash (_, source) =
+    match source with
+    | Vector_value vector -> Hashtbl.hash (Iarray.length vector)
+    | Constructed_value value -> Hashtbl.hash value
+    | Singleton index -> index
 end)
 
-(* The constant objects written so far: the number each vector got, and
-   the objects, last first, so that each object follows the ones its
-   elements reference. *)
+(* The constant objects written so far: the number each got, and the
+   objects, last first, so that each object follows the ones its
+   contents reference. *)
 type objects = {
   ids : int Object_table.t;
   mutable written : Core_ir.constant_object list;
@@ -367,10 +384,109 @@ let constructor_at cx span ty (con : Constructor.t) : Core_ir.constructor =
   | _ :: _ :: _ ->
       Internal_error.at span "a constructor not of a datatype instance"
 
-(* A nullary constructor as a constant: [true] and [false] are scalars. *)
+(* The number of the constant object of type [leaf] written for [source],
+   its [contents] made and the object written at its first use, after the
+   objects the contents reference, so each object follows them. *)
+let object_for state span leaf source contents =
+  match Object_table.find_opt state.objects.ids (leaf, source) with
+  | Some object_id -> object_id
+  | None ->
+      let contents = contents () in
+      let object_id = Object_table.length state.objects.ids in
+      Object_table.add state.objects.ids (leaf, source) object_id;
+      state.objects.written <-
+        { object_id; object_type = leaf; contents; span }
+        :: state.objects.written;
+      object_id
+
+(* Where the values of [constructor] lie, as layout places them. *)
+let placement (state : state) (constructor : Core_ir.constructor) =
+  Layout.placement (Mono.layout state.mono) constructor.datatype
+    constructor.index
+
+(* The constant of [constructor] applied to the constants [payload ()]
+   standing for [value], a value of the evaluator, placed where layout
+   places the constructor's values:
+   - in slots: its words;
+   - an image singleton: that one object, however the program built it;
+   - a built object: the constant object of [value], so that one value
+     however many paths reach it is one object.
+   With [wordless_construction] the only maker of a constant
+   construction. *)
+let rec constructed_constant state span ~(value : Value.t)
+    (constructor : Core_ir.constructor) payload : Core_ir.constant =
+  match placement state constructor with
+  | In_slots -> Constructed { constructor; payload = payload () }
+  | Image_singleton -> singleton_object state span constructor
+  | Object_built ->
+      let object_type : Core_type.leaf = Datatype constructor.datatype in
+      Object
+        {
+          object_id =
+            object_for state span object_type (Constructed_value value)
+              (fun () -> Construction { constructor; payload = payload () });
+          object_type;
+        }
+
+(* The constant of [constructor], whose payload has no word, applied to
+   the one value of its payload's types: its words or its image
+   singleton.  Layout builds an object only for a payload with words. *)
+and wordless_construction state span (constructor : Core_ir.constructor) :
+    Core_ir.constant =
+  match placement state constructor with
+  | In_slots ->
+      Constructed
+        { constructor; payload = wordless_payload state span constructor }
+  | Image_singleton -> singleton_object state span constructor
+  | Object_built ->
+      Internal_error.at span "an object for a payload of no word"
+
+(* The image singleton of [constructor], an object of its datatype whose
+   payload is the one value of its payload's types. *)
+and singleton_object state span (constructor : Core_ir.constructor) :
+    Core_ir.constant =
+  let object_type : Core_type.leaf = Datatype constructor.datatype in
+  Object
+    {
+      object_id =
+        object_for state span object_type (Singleton constructor.index)
+          (fun () ->
+            Construction
+              {
+                constructor;
+                payload = wordless_payload state span constructor;
+              });
+      object_type;
+    }
+
+(* The one value of each leaf of [constructor]'s payload, which has no
+   word: each a datatype of one constructor whose payload has no word
+   either. *)
+and wordless_payload state span (constructor : Core_ir.constructor) =
+  List.map
+    (fun (leaf : Core_type.leaf) ->
+      match leaf with
+      | Datatype datatype ->
+          wordless_construction state span { datatype; index = 0 }
+      | Integer _ | Float _ | Bool | Char | Ref _ | Array _ | Vector _
+      | Function _ ->
+          Internal_error.at span "a payload with words in an image singleton")
+    (payload_types state span constructor)
+
+(* The leaves of [constructor]'s payload. *)
+and payload_types state span (constructor : Core_ir.constructor) =
+  match
+    List.nth_opt (declaration state span constructor.datatype).constructors
+      constructor.index
+  with
+  | Some declared -> declared.payload_types
+  | None -> Internal_error.at span "a constructor its datatype does not have"
+
+(* A constructor of no payload as a constant: [true] and [false] are
+   scalars, any other a construction. *)
 let nullary_constant cx span ty (con : Constructor.t) : Core_ir.constant =
   if is_bool con then Bool (Constructor.equal con Constructor.bool_true)
-  else Constructed { constructor = constructor_at cx span ty con; payload = [] }
+  else wordless_construction cx.state span (constructor_at cx span ty con)
 
 (* A value of the evaluator as the constants of its leaves: a tuple or a
    record is its fields in label order, which is the order of the leaves
@@ -384,10 +500,10 @@ let rec atoms (value : Value.t) =
   | Function _ -> [ value ]
 
 (* [nodes]: the constant nodes the program's uses of top-level values may
-   still make, so values whose sharing would unfold, over all their uses
-   together, past [max_constant_nodes] are refused before they are
-   built, and a short source cannot multiply one large value by its
-   uses. *)
+   still make, so values that make, over all their uses together, more
+   than [max_constant_nodes] are refused as they are built.  A constant
+   object's contents count once, and each reference to it one more, so a
+   short source cannot multiply one large value by its uses. *)
 let rec value_constant state span nodes (leaf : Core_type.leaf)
     (value : Value.t) : Core_ir.constant =
   decr nodes;
@@ -399,24 +515,22 @@ let rec value_constant state span nodes (leaf : Core_type.leaf)
   | Char, Char character -> Char character
   | Float format, Float pattern when Float_pattern.format pattern = format -> Float pattern
   | Datatype datatype, Constructed { con; arg } ->
-      let { Core_ir.constructors; _ } = declaration state span datatype in
-      let payload_types =
-        match List.nth_opt constructors con.index with
-        | Some constructor -> constructor.payload_types
-        | None ->
-            Internal_error.at span "a constructor its datatype does not have"
-      in
-      let payload = match arg with None -> [] | Some arg -> atoms arg in
-      Constructed
-        {
-          constructor = { datatype; index = con.index };
-          payload = value_constants state span nodes payload_types payload;
-        }
+      let constructor : Core_ir.constructor = { datatype; index = con.index } in
+      constructed_constant state span ~value constructor (fun () ->
+          value_constants state span nodes
+            (payload_types state span constructor)
+            (match arg with None -> [] | Some arg -> atoms arg))
   | Vector element_leaves, Vector elements ->
       Object
         {
           object_id =
-            vector_object state span nodes leaf element_leaves elements;
+            object_for state span leaf (Vector_value elements) (fun () ->
+                Elements
+                  (List.map
+                     (fun element ->
+                       value_constants state span nodes element_leaves
+                         (atoms element))
+                     (Iarray.to_list elements)));
           object_type = leaf;
         }
   | (Ref _ | Array _), _ ->
@@ -430,27 +544,7 @@ let rec value_constant state span nodes (leaf : Core_type.leaf)
       | Ref _ | Array _ | Vector _ | Function _ ) ) ->
       Internal_error.at span "a top-level value not of its type"
 
-(* The number of the object vector [elements] is at type [leaf], written
-   at its first use: its elements' objects first, so each object follows
-   the ones it references, and its nodes counted once, so a vector that
-   many paths or uses reach costs its elements once. *)
-and vector_object state span nodes leaf element_leaves vector =
-  match Object_table.find_opt state.objects.ids (leaf, vector) with
-  | Some object_id -> object_id
-  | None ->
-      let elements =
-        List.map
-          (fun element ->
-            value_constants state span nodes element_leaves (atoms element))
-          (Iarray.to_list vector)
-      in
-      let object_id = Object_table.length state.objects.ids in
-      Object_table.add state.objects.ids (leaf, vector) object_id;
-      state.objects.written <-
-        { object_id; object_type = leaf; elements; span }
-        :: state.objects.written;
-      object_id
-
+(* The constants of [atoms], one atom of a value for each of [leaves]. *)
 and value_constants state span nodes leaves atoms =
   if List.compare_lengths leaves atoms <> 0 then
     Internal_error.at span "a top-level value of other leaves than its type"
@@ -843,11 +937,11 @@ and lower_list cx builder (exp : Typed_tree.exp) elements =
   let lowered = lower_each cx builder elements in
   let list_leaf = leaves cx exp.span exp.ty in
   let cell element tail =
-    define cx builder "list" exp.span list_leaf
-      (Construct { constructor = cons; payload = element @ tail })
+    construction ~name:"list" cx builder exp.span list_leaf cons
+      (element @ tail)
   in
   List.fold_right cell lowered
-    [ Core_ir.Constant (Constructed { constructor = nil; payload = [] }) ]
+    [ Core_ir.Constant (wordless_construction cx.state exp.span nil) ]
 
 and lower_apply ~name cx builder (exp : Typed_tree.exp) =
   let head, applied = spine exp [] in
@@ -873,15 +967,27 @@ and lower_apply ~name cx builder (exp : Typed_tree.exp) =
       apply_values ~name cx builder (lower_exp cx builder head) applied
 
 (* The constructor [con] applied to [payload], giving a value of [ty]: the
-   constructor [ref] makes a new ref, any other constructs. *)
+   constructor [ref] makes a new ref, any other a construction. *)
 and construct ~name cx builder span ty con payload =
   let result = leaves cx span ty in
   match result with
   | [ Ref _ ] -> define cx builder name span result (New_ref payload)
   | [] | [ (Integer _ | Float _ | Bool | Char | Datatype _ | Array _ | Vector _ | Function _) ]
   | _ :: _ :: _ ->
-      define cx builder name span result
-        (Construct { constructor = constructor_at cx span ty con; payload })
+      construction ~name cx builder span result
+        (constructor_at cx span ty con)
+        payload
+
+(* [constructor] applied to [payload] at run time, giving [result]: the
+   one maker of a [Construct].  A constructor whose values are an image
+   singleton gives that singleton; its payload, already evaluated, has no
+   word to keep. *)
+and construction ~name cx builder span result
+    (constructor : Core_ir.constructor) payload =
+  match placement cx.state constructor with
+  | Image_singleton -> [ Constant (singleton_object cx.state span constructor) ]
+  | In_slots | Object_built ->
+      define cx builder name span result (Construct { constructor; payload })
 
 (* A constructor or primitive [exp] used as a value, of a function type
    from [domain]: the [fn] of its one argument that applies it, closure
@@ -1083,8 +1189,7 @@ and lower_convert_option ~name cx builder (exp : Typed_tree.exp) result ~from
              operand = x;
            })
     in
-    define cx builder name exp.span result
-      (Construct { constructor = some; payload = value })
+    construction ~name cx builder exp.span result some value
   in
   let test ordering bound =
     define cx builder "fits" exp.span [ Bool ]
@@ -1132,7 +1237,7 @@ and lower_convert_option ~name cx builder (exp : Typed_tree.exp) result ~from
                        result =
                          [
                            Constant
-                             (Constructed { constructor = none; payload = [] });
+                             (wordless_construction cx.state exp.span none);
                          ];
                      };
                  };

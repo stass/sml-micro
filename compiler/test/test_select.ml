@@ -128,7 +128,6 @@ let selection_text (selection : Select.selection) =
          ]
         @ reserved)
   | By_convention -> "by convention"
-  | Not_compiled (Boxed_constant _) -> "boxed constant"
 
 let check_rows name rows =
   List.iter
@@ -248,26 +247,6 @@ let constructions () =
       (construct list 0 [], "0:1 /  / ");
       (construct list_option 1 [ var "t" (Datatype list_type) ], "1:1 t:1 /  / ");
       (construct lexeme 0 [], "0:1 /  / ");
-      (construct lexeme 1 [], "boxed constant");
-    ];
-  let constructed (declaration : Core_ir.datatype_declaration) index payload : Core_ir.constant =
-    Constructed { constructor = { datatype = declaration.declared; index }; payload }
-  in
-  let nil = constructed list 0 [] in
-  List.iter
-    (fun (constant, expected) ->
-      Alcotest.(check bool)
-        "a constant of a boxed datatype, or holding one" expected
-        (Option.is_some (Select.constant_not_compiled layout constant)))
-    [
-      (nil, false);
-      (constructed list_option 1 [ nil ], false);
-      (constructed list 1 [ Integer { integer = I32; value = Exact.of_int 1 }; nil ], true);
-      (constructed maybe 0 [], false);
-      (constructed lexeme 0 [], false);
-      (constructed lexeme 1 [], true);
-      (constructed pair 0 [ Integer { integer = I32; value = Exact.of_int 1 } ], false);
-      (constructed colour 1 [], false);
     ]
 
 (* Operations: opcodes by signedness and width, the operands exchanged
@@ -435,7 +414,6 @@ let switch_text (switch : Select.switch) =
   | Tag { null } ->
       Printf.sprintf "tag%s, %d scratch" (if null then " after null" else "")
         (Select.switch_words switch)
-  | Unswitched _ -> "boxed constant"
 
 let case (declaration : Core_ir.datatype_declaration) index fields : Ssa_ir.case =
   Constructor_case { constructor = { datatype = declaration.declared; index }; fields; target = 1 }

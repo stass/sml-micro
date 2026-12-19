@@ -617,11 +617,11 @@ let declare_function functions (func : Ssa_ir.func) =
   Func_map.add func.name func functions
 
 (* [declare_object cx position constant] declares the program's constant
-   object at [position] once it is numbered by that position, is a vector,
-   and holds elements each of exactly the vector's element leaves, at their
-   types.  Its elements are checked while only the objects before it are
-   declared, so an object references only earlier ones and no reference
-   runs in a cycle. *)
+   object at [position] once it is numbered by that position and holds a
+   value of its type: elements each of exactly a vector's element leaves,
+   at their types, or a construction of its datatype.  Its contents are
+   checked while only the objects before it are declared, so an object
+   references only earlier ones and no reference runs in a cycle. *)
 let declare_object cx position (constant : Core_ir.constant_object) =
   let span = constant.span in
   if constant.object_id <> position then
@@ -629,8 +629,8 @@ let declare_object cx position (constant : Core_ir.constant_object) =
       (Printf.sprintf "constant object %d is declared at position %d"
          constant.object_id position);
   check_leaf cx span constant.object_type;
-  (match constant.object_type with
-  | Vector element_leaves ->
+  (match (constant.object_type, constant.contents) with
+  | Vector element_leaves, Elements elements ->
       List.iter
         (fun element ->
           expect_count Exact_leaves span ~what:"the constant object's element"
@@ -640,10 +640,18 @@ let declare_object cx position (constant : Core_ir.constant_object) =
               expect_type Operand_type span ~what:"the constant object's element" ~expected
                 (constant_type cx span leaf))
             element_leaves element)
-        constant.elements
-  | (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Function _) as other ->
+        elements
+  | Datatype _, Construction { constructor; payload } ->
+      (* Its payload is checked as the constant the constructor applied
+         to it would be. *)
+      expect_type Operand_type span ~what:"the constant object"
+        ~expected:constant.object_type
+        (constant_type cx span (Constructed { constructor; payload }))
+  | ( (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _
+      | Vector _ | Function _) as other ),
+      (Elements _ | Construction _) ->
       fail Operand_type span
-        (Printf.sprintf "constant object %d is of type %s, no vector"
+        (Printf.sprintf "constant object %d of type %s holds no value of it"
            constant.object_id (Core_type.text other)));
   cx.objects <- Int_map.add constant.object_id constant cx.objects
 
