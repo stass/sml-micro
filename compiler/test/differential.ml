@@ -508,12 +508,42 @@ let run_spending ?counts runner ~function_table ~code ~shapes ~constants ~root_m
 let run_sections ?counts runner ~function_table ~code ~shapes ~constants ~root_maps =
   fst (run_spending ?counts runner ~function_table ~code ~shapes ~constants ~root_maps)
 
-(* [run_vm_spending runner compiled]: run_spending of a compiled program. *)
-let run_vm_spending ?counts runner compiled =
+(* Everything the runner receives of a compiled program: two builds whose
+   inputs are equal run alike, so a rerun is needed exactly where they
+   differ in some byte of these. *)
+type runner_input = {
+  function_table : string;
+  code : string;
+  shapes : string;
+  constants : string;
+  root_maps : string;
+}
+
+let runner_input compiled =
   let sections = Driver.sections compiled in
-  run_spending ?counts runner ~function_table:sections.function_table
-    ~code:sections.code_section ~shapes:(Driver.shapes compiled :> string)
-    ~constants:(Driver.constants compiled) ~root_maps:sections.root_map_table
+  {
+    function_table = sections.function_table;
+    code = sections.code_section;
+    shapes = (Driver.shapes compiled :> string);
+    constants = Driver.constants compiled;
+    root_maps = sections.root_map_table;
+  }
+
+(* The pattern names every field, so a field added to the input fails to
+   compile here until the comparison reads it too. *)
+let same_runner_input { function_table; code; shapes; constants; root_maps }
+    (other : runner_input) =
+  String.equal function_table other.function_table
+  && String.equal code other.code && String.equal shapes other.shapes
+  && String.equal constants other.constants
+  && String.equal root_maps other.root_maps
+
+(* [run_input runner input]: run_spending of what a build hands the runner. *)
+let run_input ?counts runner { function_table; code; shapes; constants; root_maps } =
+  run_spending ?counts runner ~function_table ~code ~shapes ~constants ~root_maps
+
+(* [run_vm_spending runner compiled]: run_spending of a compiled program. *)
+let run_vm_spending ?counts runner compiled = run_input ?counts runner (runner_input compiled)
 
 let run_vm ?counts runner compiled = fst (run_vm_spending ?counts runner compiled)
 
@@ -588,23 +618,28 @@ let unraised_runs = ref 0
 type rerun_refusal = Refusal_fails | Refusal_no_verdict
 
 (* [again runner ty answer compiled options ~refusal ~text ~what ~runs]:
-   the program [compiled] is, built with [options], run again where its
-   code differs; [None] where that build is refused and [refusal] reads
-   the refusal as no verdict.  An internal error always fails. *)
+   the program [compiled] is built with [options] and run again where
+   anything the runner receives differs: the other build, [None] where it
+   is refused and [refusal] reads the refusal as no verdict, and why the
+   rerun gave no verdict, if it gave none.  An internal error always
+   fails. *)
 let again runner ty answer compiled options ~refusal ~text ~what ~runs =
   match (Driver.program options ~path:"generated.sml" text, refusal) with
   | Error (Internal why), _ -> fail "%s, internal error: %s" what why
   | Error (Refused _), Refusal_fails ->
       fail "%s refused a program the compiler's choices compiled" what
-  | Error (Refused _), Refusal_no_verdict -> None
+  | Error (Refused why), Refusal_no_verdict ->
+      (None, Some (what ^ ": not compiled: " ^ String.concat "; " why))
   | Ok other, _ ->
-      if Driver.sections other <> Driver.sections compiled then begin
+      let input = runner_input other in
+      if same_runner_input input (runner_input compiled) then (Some other, None)
+      else begin
         incr runs;
-        match compare_answers (layouts_of ty) ty answer (run_vm runner other) with
-        | Agreed _ | No_verdict _ -> ()
+        match compare_answers (layouts_of ty) ty answer (fst (run_input runner input)) with
+        | Agreed _ -> (Some other, None)
+        | No_verdict why -> (Some other, Some (what ^ ": " ^ why))
         | exception Failed why -> fail "%s: %s" what why
-      end;
-      Some other
+      end
 
 (* [check runner ~basis ty text]: the program [text], whose [main]
    gives a value of type [ty], on both sides. *)
@@ -622,34 +657,47 @@ let check runner ~basis ty text =
       (* The off switches: the same program with every switch a chain,
          with every function emitted, with every combinator of Option and
          Result called and every [fn] given to one built, and with every
-         full application of a function that builds a closure two calls. *)
-      ignore
-        (again runner ty answer compiled
-           { Driver.chosen with search = Compare_chain }
-           ~refusal:Refusal_fails ~text ~what:"with every switch a chain" ~runs:chain_runs);
-      (match
-         again runner ty answer compiled
-           { Driver.chosen with merging = Emit_every }
-           ~refusal:Refusal_fails ~text ~what:"with every function emitted" ~runs:unmerged_runs
-       with
-      | Some unmerged ->
+         full application of a function that builds a closure two calls.
+         An off switch does more work at run time, so its build can stop
+         at a limit the chosen build did not reach, or be refused by one;
+         a program the chosen build gives a verdict on then gives none,
+         counted under the off switch's name and bounded with the rest by
+         the share, rather than passing unseen or failing the run. *)
+      let _, chain_stop =
+        again runner ty answer compiled
+          { Driver.chosen with search = Compare_chain }
+          ~refusal:Refusal_fails ~text ~what:"with every switch a chain" ~runs:chain_runs
+      in
+      let unmerged, unmerged_stop =
+        again runner ty answer compiled
+          { Driver.chosen with merging = Emit_every }
+          ~refusal:Refusal_fails ~text ~what:"with every function emitted" ~runs:unmerged_runs
+      in
+      Option.iter
+        (fun unmerged ->
           unmerged_duplicate_bytes :=
-            !unmerged_duplicate_bytes + Driver.duplicate_bytes unmerged
-      | None -> ());
+            !unmerged_duplicate_bytes + Driver.duplicate_bytes unmerged)
+        unmerged;
       if Driver.duplicate_bytes compiled <> 0 then
         fail "the merged build holds %d duplicate function bytes"
           (Driver.duplicate_bytes compiled);
-      ignore
-        (again runner ty answer compiled
-           { Driver.chosen with combinators = Keep_calls }
-           ~refusal:Refusal_no_verdict ~text ~what:"with the combinators kept as calls"
-           ~runs:kept_runs);
-      ignore
-        (again runner ty answer compiled
-           { Driver.chosen with arity = Keep_arity }
-           ~refusal:Refusal_fails ~text ~what:"with the arity of every function kept"
-           ~runs:unraised_runs);
-      verdict
+      let _, kept_stop =
+        again runner ty answer compiled
+          { Driver.chosen with combinators = Keep_calls }
+          ~refusal:Refusal_no_verdict ~text ~what:"with the combinators kept as calls"
+          ~runs:kept_runs
+      in
+      let _, unraised_stop =
+        again runner ty answer compiled
+          { Driver.chosen with arity = Keep_arity }
+          ~refusal:Refusal_fails ~text ~what:"with the arity of every function kept"
+          ~runs:unraised_runs
+      in
+      (* The first off switch that gave no verdict names the program's. *)
+      let stops = [ chain_stop; unmerged_stop; kept_stop; unraised_stop ] in
+      (match (verdict, List.filter_map Fun.id stops) with
+       | Agreed _, why :: _ -> No_verdict why
+       | (Agreed _ | No_verdict _), _ -> verdict)
 
 (* The run *)
 
@@ -2386,43 +2434,73 @@ let field_seed_caught runner ~(opcode : Isa.opcode) seeded_field_text =
    section is found by writing that shape under each function ID the
    program could give its fn and comparing, so the seed asserts the shape
    the compiler writes too. *)
-let closure_shape_seed_caught runner =
+let closure_shape ~slots function_id =
+  match
+    Shape_section.write [ Closure { function_id; payload = { slots; bitmap = [ 0 ] } } ]
+  with
+  | Ok section -> (section :> string)
+  | Error _ -> failwith "a closure shape of the seed is not written"
+
+(* The seeded closure program, compiled, and the function its one closure
+   shape links. *)
+let seeded_closure () =
   let compiled =
     match Driver.program Driver.chosen ~path:"seeded.sml" seeded_closure_text with
     | Ok compiled -> compiled
     | Error _ -> failwith "the seeded closure program does not compile"
   in
-  let closure ~slots function_id =
-    match
-      Shape_section.write
-        [ Closure { function_id; payload = { slots; bitmap = [ 0 ] } } ]
-    with
-    | Ok section -> (section :> string)
-    | Error _ -> failwith "a closure shape of the seed is not written"
-  in
   let shapes = (Driver.shapes compiled :> string) in
   (* The seeded program has three functions (main, app and the fn), so
      its fn's ID is far below 64; a search past the IDs it has fails. *)
   let function_ids = List.init 64 Fun.id in
-  match List.find_opt (fun id -> closure ~slots:2 id = shapes) function_ids with
+  match List.find_opt (fun id -> closure_shape ~slots:2 id = shapes) function_ids with
   | None ->
       failwith
         "the seeded closure program's shapes are not one closure of two words"
-  | Some id -> (
-      let sections = Driver.sections compiled in
-      match
-        run_sections runner ~function_table:sections.function_table
-          ~code:sections.code_section ~shapes:(closure ~slots:1 id)
-          ~constants:(Driver.constants compiled)
-          ~root_maps:sections.root_map_table
-      with
-      | _ -> false
-      | exception Failed why ->
-          String.starts_with
-            ~prefix:
-              "the runtime refuses the compiled code: refused at admission: \
-               field_outside_shape,"
-            why)
+  | Some id -> (compiled, id)
+
+let closure_shape_seed_caught runner =
+  let compiled, id = seeded_closure () in
+  let sections = Driver.sections compiled in
+  match
+    run_sections runner ~function_table:sections.function_table
+      ~code:sections.code_section ~shapes:(closure_shape ~slots:1 id)
+      ~constants:(Driver.constants compiled)
+      ~root_maps:sections.root_map_table
+  with
+  | _ -> false
+  | exception Failed why ->
+      String.starts_with
+        ~prefix:
+          "the runtime refuses the compiled code: refused at admission: \
+           field_outside_shape,"
+        why
+
+(* Two builds alike in their code sections but differing in the function
+   a closure shape links, or in one byte of a constant object, hand the
+   runner different programs: the rerun decision must tell each apart. *)
+let rerun_decision_bites () =
+  let closure, id = seeded_closure () in
+  let input = runner_input closure in
+  let relinked = { input with shapes = closure_shape ~slots:2 (id + 1) } in
+  let vector =
+    match
+      Driver.program Driver.chosen ~path:"seeded.sml"
+        "val table = Vector.fromList [1, 2, 3]\nfun main () = Vector.sub (table, 1)"
+    with
+    | Ok compiled -> runner_input compiled
+    | Error _ -> failwith "the seeded constant's program does not compile"
+  in
+  let last = String.length vector.constants - 1 in
+  if last < 0 then failwith "the seeded constant's program has no constant object";
+  let flipped =
+    String.mapi
+      (fun at byte -> if at = last then Char.chr (Char.code byte lxor 1) else byte)
+      vector.constants
+  in
+  same_runner_input input input
+  && (not (same_runner_input input relinked))
+  && not (same_runner_input vector { vector with constants = flipped })
 
 (* Cutting the last word of the constant section leaves the program's one
    constant, the vector [1, 2, 3] at byte 0, running past the section's
@@ -2692,6 +2770,11 @@ let () =
     prerr_endline
       "differential: a constant closure with a payload word its shape does \
        not state was not refused by its constant rule";
+    exit 1);
+  if not (rerun_decision_bites ()) then (
+    prerr_endline
+      "differential: builds differing only in a closure shape's function or \
+       a constant byte would not both be run";
     exit 1);
   if not (truncated_constant_refused { path = runner; work_dir }) then (
     prerr_endline

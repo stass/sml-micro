@@ -1,13 +1,14 @@
 item(id: :differential_no_verdict_allow_list, title: "The differential gate lets programs pass with no verdict that nothing names", severity: :medium) {
   body(text: """
     Found by drift review 3 (records:reviews/2026-12-17-opus-drift-review-3-compiler.md@d49fb11,
-    finding 1). In compiler/test/differential.ml: (1) the rerun with every switch a chain
-    (:491-516) drops a No_verdict uncounted, so a chain-code loop that reaches the fuel cap
-    passes the gate. (2) Every compiler Refused counts toward one share,
+    finding 1). In compiler/test/differential.ml: (1) settled: an off switch's rerun that gives no
+    verdict where the chosen build agreed makes the program's verdict a no verdict, its
+    kind named by the switch, inside the one share (records:reviews/2026-12-19-gpt-6.3-astra-simplicity-m5.md@4c34aee);
+    such reruns still share the single bound below. (2) Every compiler Refused counts toward one share,
     max_no_verdict_share = 0.1 (:57, :640-645), so a lowering regression that refuses a
     construct used by 9% of the programs passes. (3) `Build_fault _, Error (Refused _) ->
     Agreed` accepts any stage's refusal as agreement, not only the refusal that stops the same
-    fault (Write_back's). Fix: count the rerun's no-verdicts; replace the single share by an
+    fault (Write_back's). Fix: replace the single share by an
     allow-list of no-verdict reasons (the fuel cap, resource stops, named unsupported
     constructs), each with its own bound; accept a build fault as agreed only on Write_back's
     refusal. Related: lowering_differential_check, fixed_program_differential.

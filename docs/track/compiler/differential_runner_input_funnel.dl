@@ -1,0 +1,16 @@
+item(id: :differential_runner_input_funnel, title: "The differential's seeds hand the runner five separate sections, and its rerun helper returns a pair of options", severity: :low) {
+  body(text: """
+    Found by the review of the rerun decision over the complete runner input
+    (compiler/test/differential.ml). run_spending and run_sections take the five sections
+    as five labeled arguments, and the seed checks build them one by one, while runner_input
+    states the same list: a sixth runner input would be forced into runner_input,
+    same_runner_input and run_input by their record patterns but not into the seed sites.
+    Fix: run_spending takes a runner_input, seeds write { (runner_input compiled) with ... }.
+    Also: again returns (build option, reason option), four slots for three outcomes, and
+    check keeps only the first off switch's no-verdict reason; a variant (same input, agreed,
+    no verdict, refused) reads plainer. The seed rerun_decision_bites checks the predicate,
+    which again runs on the very input it compared.
+    """).
+  tag(name: :simplify).
+  tag(name: :tooling).
+}
