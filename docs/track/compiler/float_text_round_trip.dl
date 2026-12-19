@@ -1,26 +1,36 @@
 item(id: :float_text_round_trip, title: "Float to text should read back to the same float", severity: :low) {
+  closed(as: :done, note: "Owner decided on 18 December 2026: Real.toString keeps SML's 12 significant digits, all of fmt is in 0.1 and rounds the shortest digits as SML/NJ does, and text that must read back is SML's own Real.fmt StringCvt.EXACT; recorded in design sections 4 and 20 and plan M5.10c. What stays open is in float_gen_notation_at_thousandths and float_counted_forms_round_shortest_digits.").
   body(text: """
     Problem: a float printed and parsed again should be the same float; SML's default prints 12
     significant digits, which is not enough, so logs and wire text lose bits.
-    What we do: design 4 (Basis) states the conversion of a finite nonzero float: the fewest
-    digits that read back into its format under binary ties to even, nearest the float among
-    those, a decimal tie to the even last digit, sign apart, as SML's Real.toDecimal and fmt
-    EXACT require, by Ryu's method (appendix B); plan M5.10c builds it, with reference vectors
-    in compiler/test/float_reference/shortest.txt. Not decided: the names of the text
-    functions; the spelling of digits, sign and exponent; how zeros, infinities and NaNs are
-    written (SML's REAL and IEEEReal distinguish them); and whether Real.toString keeps SML's
-    12 significant digits, which needs a second,
-    fixed-precision conversion (Ryu's d2fixed table is 329 KB of source; an exact big-integer
-    conversion needs no table but costs time and heap).
+    Question: the names of the text functions; the spelling of digits, sign and exponent; how
+    zeros, infinities and NaNs are written; and whether Real.toString keeps SML's 12
+    significant digits, which was thought to need a second, fixed-precision conversion.
+    Options the consult weighed: toString with SML's 12 digits by a second conversion; toString
+    and F32.toString writing the shortest digits, with fmt's counted forms after 0.1 (what this
+    item recommended before the consult); SML's toString beside a new name for the shortest
+    text; and the one answered below.
     What others do: SML Real.toString is `fmt (GEN NONE)`, 12 significant digits (MLton
     basis-library/real/real.sml:630, 659); Base Float.to_string picks the shortest of %.15g,
     %.16g, %.17g that reads back (src/float.ml:137-173).
-    Recommendation: Real.toString and F32.toString write the shortest digits in SML's notation
-    (`~` for minus, `E` before the exponent), the difference from SML's 12 digits stated in
-    design 4 with its user impact, and fmt's digit-count forms after 0.1. This is a Basis
-    surface choice: it goes through the consult round, then to the owner as an `asks` if the
-    consult does not settle it. Blocks M5.10c only.
-    Record: records:reviews/2026-12-17-opus-audit-basis.md@153ee9d, finding 10. Related:
-    float_literal_structured_decimal.
+    Owner answer, 18 December 2026, taking the Opus-max consult answer over Astra's (a new name
+    toShortest, with toString and the counted forms left out of 0.1): Real.toString keeps SML's
+    meaning, `fmt (StringCvt.GEN NONE)`, 12 significant digits; all of fmt is in 0.1 (SCI, FIX,
+    GEN with or without a count, EXACT); every form is computed as SML/NJ computes it, Ryu's
+    shortest digits first and then the digit string rounded to the count; text that must read
+    back is SML's own `Real.fmt StringCvt.EXACT`, so no name is added; F32's forms come from
+    its own shortest conversion. The spelling follows: SML/NJ's, as the Basis fixes it (`~`,
+    `E`, `inf`, `~inf`, `nan`; a zero as each form lays it out).
+    What the answer rests on, read in the source of SML/NJ 2026.3 (design appendix C, L17) and
+    not run: the shortest digits come from the algorithm of section 2 of the Ryu paper
+    (real64-to-frep.sml:6-16, 53-100, 151-153); toString is GEN with 12 digits and every form
+    rounds the digit list (frep-to-string.sml:456-466, 96-162); a 5 that ends the digits rounds
+    down (:110-111, :148-149), so `fmt (FIX (SOME 0)) 3.5` is "3" and `fmt (FIX (SOME 2))
+    0.375` is "0.37". These three files are byte for byte those of smlnj/smlnj main at 2d85c4b,
+    which the consult read.
+    Record: records:reviews/2026-12-17-opus-audit-basis.md@153ee9d, finding 10;
+    records:reviews/2026-12-18-opus-max-consult-closure-counters-real-tostring.md@368d74f;
+    records:reviews/2026-12-18-gpt-6.3-astra-consult-closure-counters-real-tostring.md@368d74f.
+    Related: float_literal_structured_decimal.
     """).
 }

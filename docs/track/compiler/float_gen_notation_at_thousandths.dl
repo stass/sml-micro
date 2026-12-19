@@ -1,0 +1,37 @@
+item(id: :float_gen_notation_at_thousandths, title: "GEN and toString: SML/NJ 2026.3 appears to write 0.0012 as 1.2E~3, where the Basis gives 0.0012", severity: :medium) {
+  tag(name: :question).
+  body(text: """
+    Problem: design 4 (Basis) computes every form of fmt as SML/NJ computes it (owner decision
+    of 18 December 2026, float_text_round_trip), and section 18 compares each with SML/NJ. In
+    one case SML/NJ 2026.3 appears to depart from the Basis, so "SML's meaning" and "as SML/NJ
+    computes it" give different text for `Real.toString` and `fmt (GEN _)`.
+    Evidence, read in the source and not run (design appendix C, L6 and L17): the Basis has GEN
+    use scientific or fixed-point notation, "whichever is shorter, breaking ties in favor of
+    fixed-point" (string-cvt.html:76), and its `gcvt` writes fixed-point notation down to a
+    decimal exponent of -3 for two or more digits (:151-196), so 0.0012 is "0.0012". SML/NJ's
+    toGen compares two lengths (frep-to-string.sml:385-398). For two or more digits it takes
+    the scientific length as `nDigits + 1 + expSize(nDigits - 1)`, passing the number of digits
+    less one where the exponent is meant, and expSize (:346-356) tests its sign count `n`, not
+    the exponent, against 10, so it counts one digit for every exponent. With two or more
+    digits and a decimal exponent of -3 the fixed length is one more than that scientific
+    length, and toGen writes "1.2E~3". Every value from 0.001 up to 0.01 that keeps two or more
+    digits is in this case. In every other case derived by hand toGen and `gcvt` agree. At
+    two-digit exponents both write a tie in scientific notation, against the Basis's sentence;
+    this item leaves that alone.
+    First step: run `Real.toString 0.0012`, `Real.toString 0.00999` and `Real.fmt
+    (StringCvt.GEN (SOME 3)) 0.00123` on the oracle. If they print fixed-point notation this
+    item closes as a misreading and design 4 loses its open sentence.
+    Options if confirmed:
+    (a) Follow the Basis's `gcvt`: fixed-point notation in this case. toString writes what its SML name
+        promises and what a reader of the Basis expects; design 18 classifies one difference
+        from SML/NJ 2026.3 (two or more digits, exponent -3), which goes away when SML/NJ is
+        corrected; the defect is reported to SML/NJ.
+    (b) Follow SML/NJ 2026.3 exactly. Nothing to classify; a value such as 0.0012 prints as
+        1.2E~3; a later SML/NJ correction changes our output and raises the oracle's floor.
+    Recommendation: (a). What MLton and SML/NJ before its 2025 conversion code write here is
+    unverified.
+    This is a Basis surface choice: it goes through the consult round, then to the owner as an
+    `asks` if the consult does not settle it. Blocks only GEN's choice of notation in M5.10c;
+    the digits, the rounding and the other forms build without it.
+    """).
+}

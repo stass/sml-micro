@@ -1,0 +1,20 @@
+item(id: :float_counted_forms_round_shortest_digits, title: "Counted float forms round the shortest digits, so a final 5 is dropped whichever side of it the float lies on", severity: :low) {
+  tag(name: :design).
+  idea(name: :correct_rounding_from_conversion_state, claim: "For a count within the shortest digits, the one case where rounding the shortest digits differs from rounding the float is digits that end in a 5 one place past the count, and the state the shortest-digit conversion already holds when it stops (whether it rounded its last digit up, and whether the digits it removed were all zero) says whether the float lies above, on or below those digits; so SCI, FIX and GEN can be correctly rounded there with no second conversion, no table and no integers of any size, at the price of one classified difference from SML/NJ in design 18. Settled by a probe that formats, at every count, the floats of both formats whose shortest digits end in a 5, against reference text computed in exact arithmetic by the generator of compiler/test/float_reference, and counts the image bytes and fuel the extra state costs",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Design 4 (Basis) has fmt's counted forms round the float's shortest digits, as SML/NJ does
+    (owner decision of 18 December 2026, float_text_round_trip), and a decimal that ends in a 5
+    one place past the count rounds toward zero. So `fmt (FIX (SOME 0)) 3.5` is "3" and `fmt
+    (FIX (SOME 2)) 0.375` is "0.37", where correct rounding of the float's exact value, which a
+    C printf gives, is "4" and "0.38". Design 4 states the user impact: the text is one unit of
+    its last place nearer zero, in this case only. A form that asks for more places than the
+    shortest digits writes zeros where C continues the binary expansion; that part is wanted
+    (0.1 to 20 places is 0.1 and zeros) and is not what this item is about.
+    After 0.1. Acting on a confirmed idea changes what an SML name writes relative to the
+    oracle, so it is a Basis surface choice: it goes through the consult round, then to the
+    owner.
+    Record: records:reviews/2026-12-18-opus-max-consult-closure-counters-real-tostring.md@368d74f,
+    "How fmt should be handled in 0.1".
+    """).
+}
