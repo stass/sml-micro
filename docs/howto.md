@@ -831,8 +831,15 @@ M0 in progress (repo + skeletons). Today:
   type anywhere (`Leaf_uses`, `lib/core`: payloads at the datatype,
   results at the function, each var at its definition) has element
   words <= `Image.element_words`, nested ones through refs/arrays/
-  vectors.
-  `Core_type.Ref`/`Array`/`Vector` carry the held leaves; `Layout` =
+  vectors. Then `Function_values_not_compiled` (`lib/core`, driver,
+  right after `Call_limits`; stopgap: tracker
+  `objects_not_compiled_stopgap`) refuses any function-type leaf left,
+  alone or held by a ref/array/vector, as "a function value is not
+  compiled yet" (SSA arms for `Fn`/`Call_value`/`Call_with_environment`
+  = internal errors). Mono refuses every function value first, so only
+  test_core reaches it until M5.4b2 drops Mono's refusal; M5.4c deletes
+  it. `Core_type.Ref`/`Array`/`Vector` carry the held leaves, `Function`
+  its parameter + result leaves; `Layout` =
   one `Reference` word; step 1 does not look through them. Tests: no
   object op compiles, so a test names the type at `make ()` of `fun make
   () = make ()` (test_lower `wide_elements`). Refusals (`Refused` ->

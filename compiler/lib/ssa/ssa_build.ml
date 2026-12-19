@@ -170,6 +170,8 @@ let rec bindings fx block span continuation (rest : Core_ir.binding list)
       | Decide { joins; tree } ->
           end_with fx span continuation binding ~passes rest result
             (fun exit -> decision fx block span exit joins tree)
+      | Fn _ | Call_value _ | Call_with_environment _ ->
+          Internal_error.unlocated "Ssa_build: a function value is not compiled yet"
       | Match _ ->
           invalid_arg "Ssa_build: a match is left after match compilation")
 
@@ -466,6 +468,8 @@ let computation_operands f (computation : Core_ir.computation) : Core_ir.computa
   | Write_element { array; index; value } ->
       Write_element { array = f array; index = f index; value = List.map f value }
   | Length indexed -> Length (f indexed)
+  | Fn _ | Call_value _ | Call_with_environment _ ->
+      Internal_error.unlocated "Ssa_build: a function value is not compiled yet"
   | Fault _ | Match _ | Decide _ ->
       (* never an instruction construction makes *)
       computation

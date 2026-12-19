@@ -59,7 +59,7 @@ let objects_of shapes =
 
 let elements : Core_type.leaf -> Core_type.leaf list = function
   | Ref leaves | Array leaves | Vector leaves -> leaves
-  | Integer _ | Float _ | Bool | Char | Datatype _ -> []
+  | Integer _ | Float _ | Bool | Char | Datatype _ | Function _ -> []
 
 let naming layout shapes =
   let datatypes =
@@ -91,6 +91,7 @@ let leaf_name naming (leaf : Core_type.leaf) =
   match leaf with
   | Datatype datatype -> Datatype_map.find datatype naming.datatypes
   | Integer _ | Float _ | Bool | Char -> Core_type.text leaf
+  | Function _ -> invalid_arg "Layout_facts: a function type is not compiled yet"
   | Ref _ | Array _ | Vector _ -> Leaf_map.find leaf naming.objects
 
 (* An element as the specification states it: no leaf is [unit], one leaf

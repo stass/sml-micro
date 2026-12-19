@@ -147,6 +147,8 @@ let operands span (computation : Core_ir.computation) =
   | Read_element { indexed; index } -> [ indexed; index ]
   | Write_element { array; index; value } -> array :: index :: value
   | Length indexed -> [ indexed ]
+  | Fn _ | Call_value _ | Call_with_environment _ ->
+      Internal_error.unlocated "Slots: a function value is not compiled yet"
   | Fault _ | Match _ | Decide _ ->
       Internal_error.at span "slot assignment met an instruction that is not a leaf computation"
 
@@ -637,6 +639,8 @@ let place_instruction cx label index (instruction : Ssa_ir.instruction) :
   let live_after = cx.live_after.(label).(index) in
   match instruction.computation with
   | Call { arguments; _ } -> place_call cx instruction ~live_after arguments
+  | Fn _ | Call_value _ | Call_with_environment _ ->
+      Internal_error.unlocated "Slots: a function value is not compiled yet"
   | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _
   | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Fault _ | Match _ | Decide _ -> (
       match Select.computation cx.layout instruction.computation with
@@ -812,6 +816,8 @@ let use_sites layout blocks order live_after =
             (Var_set.of_list instruction.defined)
         in
         add_words (fun offset -> Window { across; offset }) arguments
+    | Fn _ | Call_value _ | Call_with_environment _ ->
+        Internal_error.unlocated "Slots: a function value is not compiled yet"
     | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _
     | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Fault _ | Match _ | Decide _ ->
         ()

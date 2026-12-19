@@ -57,5 +57,7 @@ type self_tail_call = Jump_to_entry | Tail_call
 
 (** [program self checked] is the SSA form of [checked].  [checked] must
     hold no match, as match compilation leaves it: a match is a compiler
-    error, raised as [Invalid_argument]. *)
+    error, raised as [Invalid_argument].  [checked] must hold no function
+    value, which is not compiled yet and is refused before this: one is an
+    internal error. *)
 val program : self_tail_call -> Core_check.t -> Ssa_ir.program

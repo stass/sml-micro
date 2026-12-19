@@ -1,4 +1,4 @@
-item(id: :objects_not_compiled_stopgap, title: "Vector.tabulate and vector constants are refused as not compiled", severity: :medium) {
+item(id: :objects_not_compiled_stopgap, title: "Vector.tabulate, vector constants and function values are refused as not compiled", severity: :medium) {
   tag(name: :stopgap).
   body(text: """
     M5.3c1 brings ref, array and vector types into the core program (Core_type.Ref, Array,
@@ -36,7 +36,16 @@ item(id: :objects_not_compiled_stopgap, title: "Vector.tabulate and vector const
     of it; Vector.tabulate never reaches Lower, since Mono refuses the function value it takes,
     so its lowering form (Applies_function) is an internal error there, and test_lower checks
     Mono's refusal for a fn and a named function.
-    Done when Vector.tabulate compiles with function values (M5.4) and M5.3c5 writes vector
-    constants back (Object_constant goes).
+    M5.4b1 brings function types and the forms of function values (Fn, Call_value,
+    Call_with_environment) into the core program. Function_values_not_compiled
+    (compiler/lib/core, run by the driver right after Call_limits, where Objects_not_compiled
+    ran) refuses every function type the program names, alone or held by a ref, array or
+    vector, as "a function value is not compiled yet"; it is the only stage that keeps them
+    from the conversion to SSA, whose arms for them are internal errors. Mono still refuses
+    every function value first, so only test_core reaches it until M5.4b2 drops Mono's
+    refusal and programs with function values reach the core program.
+    Done when M5.4c compiles function values past the conversion to SSA, so Vector.tabulate
+    compiles and Function_values_not_compiled is deleted, and M5.3c5 writes vector constants
+    back (Object_constant goes).
     """).
 }

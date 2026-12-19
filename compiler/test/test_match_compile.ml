@@ -299,6 +299,8 @@ let every_value ~ty ~literal ~call () =
           (fun (binding : Core_ir.binding) ->
             match binding.computation with
             | Decide { tree; _ } -> Some tree
+            | Fn _ | Call_value _ | Call_with_environment _ ->
+                invalid_arg "Test_Match_Compile: a function value is not compiled yet"
             | Match _ | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ ->
                 None)
           func.body.bindings)
@@ -549,6 +551,8 @@ let rec samples (program : Core_ir.program) named depth (leaf : Core_type.leaf)
            named
   | Float format -> [ Float (Float_pattern.of_bits format 0L) ]
   | Ref _ | Array _ | Vector _ -> []
+  | Function _ ->
+      invalid_arg "Test_Match_Compile: a function type is not compiled yet"
   | Datatype datatype ->
       let declaration =
         List.find
@@ -698,9 +702,9 @@ let compare_programs (source : Core_ir.program) (compiled : Core_ir.program) =
     | Match { subjects; rules }, Decide { joins; tree } ->
         decision subjects rules joins tree
     | _, Match _ -> report "a match is left"
-    | Match _, (Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _) ->
+    | Match _, (Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Fn _ | Call_value _ | Call_with_environment _) ->
         report "a match became another computation"
-    | (Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Decide _), _ -> ()
+    | (Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Fn _ | Call_value _ | Call_with_environment _ | Decide _), _ -> ()
   and decision subjects rules joins tree =
     if List.compare_lengths rules joins <> 0 then report "a rule lost or copied"
     else (
@@ -742,6 +746,8 @@ let rec count_decisions (block : Core_ir.block) =
           List.fold_left
             (fun sum (join : Core_ir.join) -> sum + count_decisions join.join_body)
             (sum + 1) joins
+      | Fn _ | Call_value _ | Call_with_environment _ ->
+          invalid_arg "Test_Match_Compile: a function value is not compiled yet"
       | Match _ | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ -> sum)
     0 block.bindings
 
@@ -798,6 +804,8 @@ let map_first_decision change (program : Core_ir.program) =
         changed := true;
         let joins, tree = change joins tree in
         { binding with computation = Decide { joins; tree } }
+    | Fn _ | Call_value _ | Call_with_environment _ ->
+        invalid_arg "Test_Match_Compile: a function value is not compiled yet"
     | Decide _ | Match _ | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ ->
         binding
   in

@@ -158,7 +158,7 @@ let complete cx (leaf : Core_type.leaf) heads =
       List.compare_length_with heads
         (Array.length (constructors cx datatype))
       = 0
-  | Integer _ | Float _ | Char | Ref _ | Array _ | Vector _ -> false
+  | Integer _ | Float _ | Char | Ref _ | Array _ | Vector _ | Function _ -> false
 
 (* [every_value leaf heads]: the distinct [heads] name every value of an
    integer or character [leaf].  The count of a 64-bit type's values does
@@ -170,7 +170,8 @@ let every_value (leaf : Core_type.leaf) heads =
       let range = Types.integer_range integer in
       Int64.equal named (Int64.add range.negative_limit range.positive_limit)
   | Char -> Int64.equal named 255L
-  | Float _ | Bool | Datatype _ | Ref _ | Array _ | Vector _ -> false
+  | Float _ | Bool | Datatype _ | Ref _ | Array _ | Vector _ | Function _ ->
+      false
 
 (* Rows *)
 
@@ -533,7 +534,8 @@ and binding env (binding : Core_ir.binding) : Core_ir.binding =
       let joins = List.map (join env) joins in
       { binding with computation = Decide { joins; tree } }
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | New_ref _
-  | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ ->
+  | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
+  | Call_with_environment _ | Fn _ | Call_value _ ->
       binding
 
 and join env (join : Core_ir.join) : Core_ir.join =

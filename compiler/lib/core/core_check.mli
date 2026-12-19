@@ -25,11 +25,20 @@ type invariant =
       (** a call, a constructor, a constant, a match, a jump, a case's
           fields and a block give and take exactly as many leaves as their
           place takes, and a match has a rule to give them; a function
-          captures no more leaves than it takes parameters *)
+          captures no more leaves than it takes parameters; a [Fn] gives
+          exactly its code's captured leaves (exact captures) *)
   | Constant_range  (** every constant is a value of its type *)
   | Total_switch
       (** a switch's cases are distinct, and it has a default unless they
           name every value of a [bool] or a datatype instance *)
+  | Known_closure
+      (** the environment of a direct call is a closure of the callee on
+          every path: a variable a [Fn] of the callee defines, or a
+          captured parameter whose capture is known to hold one; and every
+          value such a captured parameter receives, from a direct call
+          without an environment or from a [Fn], is one, so a copy, a
+          join or a call's result never stands for it; an entry, whose
+          arguments come from outside, has no known capture *)
 
 type failure = { invariant : invariant; span : Span.t; what : string }
 

@@ -1214,15 +1214,17 @@ let walk_value state value =
    the cap. *)
 
 (* The datatype instances [leaves] name, through the leaves a ref, an
-   array or a vector holds, so the order places an instance an object in
-   a payload holds before the payload's declaration, as it places one
-   the payload names directly. *)
+   array or a vector holds and a function type's parameters and results,
+   so the order places an instance an object or a function type in a
+   payload names before the payload's declaration, as it places one the
+   payload names directly. *)
 let rec reached_by leaves =
   List.concat_map
     (fun (leaf : Core_type.leaf) ->
       match leaf with
       | Datatype datatype -> [ datatype ]
       | Ref held | Array held | Vector held -> reached_by held
+      | Function { parameters; results } -> reached_by (parameters @ results)
       | Integer _ | Float _ | Bool | Char -> [])
     leaves
 

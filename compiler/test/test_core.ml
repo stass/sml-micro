@@ -498,7 +498,7 @@ let refusals =
           (Core_name.func_text again_name) );
     refused "more captured leaves than parameters"
       (replace_function
-         { twice with captured = [ { variable = "x"; leaves = 2 } ] })
+         { twice with captured = [ { variable = "x"; leaves = 2; known = None } ] })
       ( Exact_leaves,
         2,
         Printf.sprintf "function %s: 2 captured leaves, more than its parameters (1)"
@@ -751,6 +751,305 @@ let refusals =
       (Constant_range, 4, "4294967296 is not a value of u32");
   ]
 
+(* Function values.
+
+   pick is the code of [fn y => y + k], which captures k;
+   count n takes, as its captured parameter pick_p, a closure known to be
+   one of pick, and calls pick's code directly with pick_p as its
+   environment;
+   holder k builds the closure c of pick, a closure of pick2 (pick's
+   twin) and a closure of count capturing c, calls through c, calls count
+   with it and calls pick's code directly with c as its environment. *)
+
+let closure_type : Core_type.leaf = Function { parameters = [ u32 ]; results = [ u32 ] }
+
+let pick_name = Core_name.func names "pick" (at 30)
+
+let py = var "y" u32 30
+
+let pk = var "k" u32 30
+
+let sum = var "sum" u32 31
+
+let pick : Core_ir.func =
+  {
+    name = pick_name;
+    parameters = [ py; pk ];
+    captured = [ { variable = "k"; leaves = 1; known = None } ];
+    results = [ u32 ];
+    body =
+      {
+        bindings =
+          [
+            bind [ sum ]
+              (Operation { operation = Arithmetic Add; at = u32; left = Var py; right = Var pk })
+              31;
+          ];
+        result = [ Var sum ];
+      };
+  }
+
+let count_name = Core_name.func names "count" (at 32)
+
+let n = var "n" u32 32
+
+let pick_p = var "pick_p" closure_type 32
+
+let picked = var "picked" u32 33
+
+let count_with environment : Core_ir.func =
+  {
+    name = count_name;
+    parameters = [ n; pick_p ];
+    captured = [ { variable = "pick"; leaves = 1; known = Some pick_name } ];
+    results = [ u32 ];
+    body =
+      {
+        bindings =
+          [
+            bind [ picked ]
+              (Call_with_environment
+                 { callee = pick_name; environment; arguments = [ Var n ] })
+              33;
+          ];
+        result = [ Var picked ];
+      };
+  }
+
+let holder_name = Core_name.func names "holder" (at 34)
+
+let hk = var "hk" u32 34
+
+let hb = var "hb" Bool 34
+
+let c = var "c" closure_type 35
+
+let other = var "other" closure_type 35
+
+let joined = var "joined" closure_type 36
+
+let r1 = var "r1" u32 37
+
+let r2 = var "r2" u32 38
+
+let r3 = var "r3" u32 39
+
+(* pick2 is pick's twin: closures of it have pick's type but not its code. *)
+let pick2_name = Core_name.func names "pick2" (at 40)
+
+let py2 = var "y" u32 40
+
+let pk2 = var "k" u32 40
+
+let sum2 = var "sum" u32 41
+
+let pick2 : Core_ir.func =
+  {
+    pick with
+    name = pick2_name;
+    parameters = [ py2; pk2 ];
+    body =
+      {
+        bindings =
+          [
+            bind [ sum2 ]
+              (Operation
+                 { operation = Arithmetic Add; at = u32; left = Var py2; right = Var pk2 })
+              41;
+          ];
+        result = [ Var sum2 ];
+      };
+  }
+
+let c2 = var "c2" closure_type 35
+
+let cc = var "cc" closure_type 35
+
+let closure_of captures = bind [ c ] (Fn { code = pick_name; captures }) 35
+
+let closure_of_pick2 = bind [ c2 ] (Fn { code = pick2_name; captures = [ Var hk ] }) 35
+
+(* A closure of count, whose capture is known to hold a closure of pick. *)
+let count_closure captured = bind [ cc ] (Fn { code = count_name; captures = [ captured ] }) 35
+
+let call_value_of callee : Core_ir.computation =
+  Call_value { callee; arguments = [ integer U32 1 ] }
+
+let call_count_with closure : Core_ir.computation =
+  Call { callee = count_name; arguments = [ integer U32 2; closure ] }
+
+let call_direct_with environment : Core_ir.computation =
+  Call_with_environment { callee = pick_name; environment; arguments = [ integer U32 3 ] }
+
+(* [holder_with ?bindings ?call_value ?call_count ?call_direct ()] is
+   holder with the bindings before its calls, its call through a value,
+   its call of count and its direct call of pick's code given; each left
+   out is the accepted program's: the closures c (of pick), c2 (of pick2)
+   and cc (of count, capturing c), then the calls through c, of count with
+   c and of pick's code with c as its environment. *)
+let holder_with
+    ?(bindings = [ closure_of [ Var hk ]; closure_of_pick2; count_closure (Var c) ])
+    ?(call_value = call_value_of (Var c)) ?(call_count = call_count_with (Var c))
+    ?(call_direct = call_direct_with (Var c)) () : Core_ir.func =
+  {
+    name = holder_name;
+    parameters = [ hk; hb ];
+    captured = [];
+    results = [ u32; u32; u32 ];
+    body =
+      {
+        bindings =
+          bindings
+          @ [ bind [ r1 ] call_value 37; bind [ r2 ] call_count 38; bind [ r3 ] call_direct 39 ];
+        result = [ Var r1; Var r2; Var r3 ];
+      };
+  }
+
+let holder = holder_with ()
+
+let closures ?(count = count_with (Var pick_p)) ?(entries = [ holder_name ]) holder :
+    Core_ir.program =
+  { datatypes = []; functions = [ pick; pick2; count; holder ]; entries }
+
+let closures_accepted () =
+  match Core_check.check (closures holder) with
+  | Ok _ -> ()
+  | Error failure -> Alcotest.fail failure.what
+
+(* Two closures of pick joined by a match on hb: of the same function
+   type, and neither is known to be the value the join gives. *)
+let joined_bindings =
+  [
+    closure_of [ Var hk ];
+    bind [ other ] (Fn { code = pick_name; captures = [ integer U32 5 ] }) 35;
+    bind [ joined ]
+      (Match
+         {
+           subjects = [ Var hb ];
+           rules =
+             [
+               {
+                 patterns = [ Pat_constant (Bool true) ];
+                 body = { bindings = []; result = [ Var c ] };
+               };
+               { patterns = [ Pat_wildcard ]; body = { bindings = []; result = [ Var other ] } };
+             ];
+         })
+      36;
+  ]
+
+let not_a_closure_of_pick what =
+  Printf.sprintf "%s is not a closure of %s on every path" what (Core_name.func_text pick_name)
+
+let a_capture_of_count = Printf.sprintf "a capture of %s" (Core_name.func_text count_name)
+
+(* count with [parameter] as its captured parameter, known to hold a
+   closure of [code] where [code] is given. *)
+let count_capturing parameter code : Core_ir.func =
+  {
+    (count_with (Var parameter)) with
+    parameters = [ n; parameter ];
+    captured = [ { variable = "pick"; leaves = 1; known = code } ];
+  }
+
+let pick_u32 = var "pick_p" u32 32
+
+let ghost_name = Core_name.func names "ghost" (at 42)
+
+let function_refusals =
+  [
+    refused "a lifted argument that is a join of two closures of its code"
+      (closures
+         (holder_with ~bindings:joined_bindings ~call_count:(call_count_with (Var joined)) ()))
+      (Known_closure, 38, not_a_closure_of_pick a_capture_of_count);
+    refused "a lifted argument that is a closure of other code of its type"
+      (closures (holder_with ~call_count:(call_count_with (Var c2)) ()))
+      (Known_closure, 38, not_a_closure_of_pick a_capture_of_count);
+    refused "a closure's capture that is a closure of other code of its type"
+      (closures
+         (holder_with ~bindings:[ closure_of [ Var hk ]; closure_of_pick2; count_closure (Var c2) ] ()))
+      (Known_closure, 35, not_a_closure_of_pick a_capture_of_count);
+    refused "a closure's capture that is a join"
+      (closures (holder_with ~bindings:(joined_bindings @ [ count_closure (Var joined) ]) ()))
+      (Known_closure, 35, not_a_closure_of_pick a_capture_of_count);
+    refused "a direct call's environment that is a join"
+      (closures
+         (holder_with ~bindings:joined_bindings ~call_direct:(call_direct_with (Var joined)) ()))
+      (Known_closure, 39, not_a_closure_of_pick "the environment");
+    refused "a direct call's environment that is a closure of other code of its type"
+      (closures (holder_with ~call_direct:(call_direct_with (Var c2)) ()))
+      (Known_closure, 39, not_a_closure_of_pick "the environment");
+    refused "a direct call's environment from a parameter not known to hold one"
+      (closures ~count:(count_capturing pick_p None) holder)
+      (Known_closure, 33, not_a_closure_of_pick "the environment");
+    refused "an entry with a known capture"
+      (closures ~entries:[ holder_name; count_name ] holder)
+      ( Known_closure,
+        32,
+        Printf.sprintf "entry %s has a capture known to hold a closure"
+          (Core_name.func_text count_name) );
+    refused "a known capture of no closure type"
+      (closures ~count:(count_capturing pick_u32 (Some pick_name)) holder)
+      ( Operand_type,
+        32,
+        Printf.sprintf "%s: a leaf of type u32 where %s is expected"
+          (Core_name.var_text pick_u32) (Core_type.text closure_type) );
+    refused "a capture known to hold a closure of undeclared code"
+      (closures ~count:(count_capturing pick_p (Some ghost_name)) holder)
+      (Declared, 32, Printf.sprintf "function %s is not declared" (Core_name.func_text ghost_name));
+    refused "a direct call's environment of no closure type"
+      (closures (holder_with ~call_direct:(call_direct_with (Var hk)) ()))
+      ( Operand_type,
+        39,
+        Printf.sprintf "the environment: a leaf of type u32 where %s is expected"
+          (Core_type.text closure_type) );
+    refused "equality of closures"
+      (closures
+         (holder_with
+            ~call_value:
+              (Operation
+                 { operation = Equality Equal_to; at = closure_type; left = Var c; right = Var c })
+            ()))
+      (Operation_type, 37, "the operation is not defined at " ^ Core_type.text closure_type);
+    refused "a closure with a capture too few"
+      (closures (holder_with ~bindings:[ closure_of [] ] ()))
+      (Exact_leaves, 35, "the captures: 0 leaves where its place takes 1");
+    refused "a closure capturing a leaf of another type"
+      (closures (holder_with ~bindings:[ closure_of [ Constant (Bool true) ] ] ()))
+      (Operand_type, 35, "the captures: a leaf of type bool where u32 is expected");
+    refused "a call through a leaf of no function type"
+      (closures (holder_with ~call_value:(call_value_of (Var hk)) ()))
+      (Operand_type, 37, "a call through a leaf of type u32");
+    refused "a call through a value with an argument too many"
+      (closures
+         (holder_with
+            ~call_value:(Call_value { callee = Var c; arguments = [ integer U32 1; integer U32 1 ] })
+            ()))
+      (Exact_leaves, 37, "the arguments: 2 leaves where its place takes 1");
+    refused "a direct call with an environment and the captured leaves too"
+      (closures
+         (holder_with
+            ~call_direct:
+              (Call_with_environment
+                 {
+                   callee = pick_name;
+                   environment = Var c;
+                   arguments = [ integer U32 3; integer U32 4 ];
+                 })
+            ()))
+      (Exact_leaves, 39, "the arguments: 2 leaves where its place takes 1");
+  ]
+
+(* The program reaches the core validator, and the stage before the
+   conversion to SSA refuses it: no function value is compiled yet. *)
+let not_compiled_yet () =
+  match Core_check.check (closures holder) with
+  | Error failure -> Alcotest.fail failure.what
+  | Ok checked -> (
+      match Function_values_not_compiled.check checked with
+      | Ok () -> Alcotest.fail "no function value refused"
+      | Error _ -> ())
+
 let () =
   Alcotest.run "core"
     [
@@ -762,4 +1061,8 @@ let () =
             refused_printed;
         ] );
       ("refused", refusals);
+      ( "function values",
+        Alcotest.test_case "closures, calls through them and direct calls of their code" `Quick closures_accepted
+        :: Alcotest.test_case "refused as not compiled yet before SSA" `Quick not_compiled_yet
+        :: function_refusals );
     ]

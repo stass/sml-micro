@@ -1,0 +1,24 @@
+item(id: :closure_code_calling_convention, title: "Closure code is entered both by its closure and by a plain direct call, and the design gives it one layout", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    The core IR keeps a closure's captures as the trailing parameters of its code, the shape
+    lifted nested functions have. Core_check accepts a plain direct Call of a function that a
+    Fn names, its captures passed as trailing arguments, beside Call_value and
+    Call_with_environment, which take them from the closure. Design 6 gives closure code one
+    layout, the closure in slot 0, and makes the fn wrappers separate functions from the
+    members that get direct calls; so as accepted, the conversion to SSA would have to build
+    such code twice or invent a convention (review of M5.4b1, finding 5).
+    Options: (1) Core_check refuses a Call without an environment of any function a Fn names,
+    so Call_with_environment is the only direct path to closure code and its environment
+    identity holds by construction; (2) design 6 and 8 state the two entries and what each
+    costs. Settle before M5.4b2 makes Fn.
+    Design 8's text to align in M5.4b2, which changes Mono: "Calls are direct" ("Fewer or more
+    arguments leave or apply a function value, which monomorphization refuses first") does
+    not name Call_value and Call_with_environment; Mono's "Not yet compiled" list names a leaf
+    of a function type; "Functions are known code" ("a call names its function and passes
+    leaves; nothing is built") does not cover Call_value; "The checker" ("a call passes
+    exactly the leaves its function takes") contradicts Call_with_environment and lists no
+    environment-identity rule; "a function type with its marks" while Core_type.Function has
+    no marks yet.
+    """).
+}

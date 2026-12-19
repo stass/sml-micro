@@ -8,4 +8,5 @@ item(id: :core_call_env_identity, title: "The core validator refuses a direct ca
     that is a join of two closures of the same function type, refused as a compiler error.
     spec/locality checks the same property on printed facts (locality_spec_review_round1, H1).
     """).
+  closed(as: :done, note: "Core_check refuses, as Known_closure, a direct call whose environment, or a value given to a capture known to hold a closure of some code, is not a closure of that code on every path; test_core seeds a lifted argument that is a join of two closures of the same type.").
 }

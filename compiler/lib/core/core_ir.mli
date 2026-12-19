@@ -8,15 +8,15 @@
     follows its definition in the same function and inside the block the
     definition lies in, and names the very variable the definition made
     (Core_name), as a datatype leaf names the very instance the program
-    declares.  Functions are known code: a call names its
-    function, and nothing is built.  Bindings run in order, the order of
+    declares.  Functions are known code: a direct call names its
+    function, and nothing is built.  A function value is built by a [Fn]
+    from the code of a function and the leaves it captures, listed
+    exactly, and a call through it passes the leaves of its type.  Bindings run in order, the order of
     evaluation of the source.  These invariants, and that every operand is
     used at its own type, are stated and checked by Core_check; nothing
     else may assume them of a program Core_check has not accepted.
 
-    This is the IR of first-order code.  Function values with their
-    captures, the making of vectors, regions and marks
-    join it with the features that bring them.  Match compilation (Match_compile) replaces
+    Regions and marks join it with the features that bring them.  Match compilation (Match_compile) replaces
     each match by a decision, so a program after it holds none. *)
 
 (** The constructor at [index] (from 0, in declaration order) of a
@@ -120,6 +120,28 @@ type computation =
   | Call of { callee : Core_name.func; arguments : operand list }
       (** a direct call: the arguments are the callee's parameter leaves,
           and it defines the callee's result leaves *)
+  | Call_with_environment of {
+      callee : Core_name.func;
+      environment : operand;
+      arguments : operand list;
+    }
+      (** a direct call of [callee], the code of the closure
+          [environment]: the arguments are the callee's own parameter
+          leaves, its captured parameters are the closure's captures, and
+          it defines the callee's result leaves.  [environment] is a
+          closure of [callee] on every path: a variable a [Fn] of
+          [callee] defines, or a captured parameter whose capture is
+          [known] to be one (capture) *)
+  | Fn of { code : Core_name.func; captures : operand list }
+      (** a function value of [code]: [captures] are the leaves of
+          [code]'s captured parameters, one for each in order, and the
+          parameters before them are the value's own.  It defines one
+          leaf, of type [Function] of those own parameters' types and
+          [code]'s results, and allocates the closure *)
+  | Call_value of { callee : operand; arguments : operand list }
+      (** a call through the function value [callee]: the arguments are
+          the leaves of its type's parameters, and it defines the leaves
+          of its results *)
   | Construct of { constructor : constructor; payload : operand list }
       (** the constructor applied to its payload leaves; it defines one
           leaf of the datatype instance *)
@@ -223,16 +245,29 @@ and case =
           [tree] does not use it.  The variables are in scope in [tree]
           alone. *)
 
-(** A variable of an enclosing function that a nested function takes as
-    parameters: its name as the program writes it, kept for the
-    diagnostic on the limits of a call (Call_limits), and its leaves. *)
-type capture = { variable : string; leaves : int }
+(** A variable of an enclosing function that a nested function, or the
+    code of a [Fn], takes as parameters: its name as the program writes
+    it, kept for the diagnostic on the limits of a call (Call_limits), and
+    its leaves.  [known] names the code of the closure it stands for when
+    it stands for a known binding of a [Fn]: then it is one leaf, and every
+    value it receives, from the arguments of each direct call without an
+    environment and from the captures of each [Fn] of the function, is a
+    closure of that code, so that a direct call may take its environment
+    from it. *)
+type capture = {
+  variable : string;
+  leaves : int;
+  known : Core_name.func option;
+}
 
 (** A function: its parameter leaves, the types of its result leaves and
     its body.  Every function is closed: it uses only its parameters and
     what its body defines.  Its last parameters stand for the variables of
     enclosing functions it uses, [captured] in order, each as many
-    parameters as its [leaves]; the others are its own. *)
+    parameters as its [leaves]; the others are its own.  A direct call
+    without an environment passes all of them; a call through a [Fn] of
+    it, or with a closure of it as its environment, passes its own, and
+    the closure gives the captured ones. *)
 type func = {
   name : Core_name.func;
   parameters : Core_name.var list;

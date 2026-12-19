@@ -32,6 +32,7 @@ type leaf =
   | Ref of leaf list
   | Array of leaf list
   | Vector of leaf list
+  | Function of { parameters : leaf list; results : leaf list }
 
 let rec equal a b =
   match (a, b) with
@@ -41,8 +42,11 @@ let rec equal a b =
   | Datatype x, Datatype y -> same_datatype x y
   | Ref x, Ref y | Array x, Array y | Vector x, Vector y ->
       List.equal equal x y
+  | Function x, Function y ->
+      List.equal equal x.parameters y.parameters
+      && List.equal equal x.results y.results
   | ( ( Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _
-      | Vector _ ),
+      | Vector _ | Function _ ),
       _ ) ->
       false
 
@@ -67,6 +71,7 @@ let rank = function
   | Ref _ -> 5
   | Array _ -> 6
   | Vector _ -> 7
+  | Function _ -> 8
 
 (* Leaf types of one constructor compare by what they carry; any other
    pair by rank, which differs between different constructors. *)
@@ -77,8 +82,12 @@ let rec compare a b =
   | Datatype x, Datatype y -> compare_datatype x y
   | Ref x, Ref y | Array x, Array y | Vector x, Vector y ->
       List.compare compare x y
+  | Function x, Function y -> (
+      match List.compare compare x.parameters y.parameters with
+      | 0 -> List.compare compare x.results y.results
+      | order -> order)
   | ( ( Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _
-      | Vector _ ),
+      | Vector _ | Function _ ),
       _ ) ->
       Int.compare (rank a) (rank b)
 
@@ -92,9 +101,12 @@ let rec text = function
   | Ref held -> held_text held ^ " ref"
   | Array element -> held_text element ^ " array"
   | Vector element -> held_text element ^ " vector"
+  | Function { parameters; results } ->
+      "(" ^ held_text parameters ^ " -> " ^ held_text results ^ ")"
 
 (* The leaves an object holds, written before [ref], [array] or
-   [vector]: [unit], one leaf, or a parenthesized product. *)
+   [vector], or a function type's argument or result: [unit], one leaf,
+   or a parenthesized product. *)
 and held_text = function
   | [] -> "unit"
   | [ leaf ] -> text leaf

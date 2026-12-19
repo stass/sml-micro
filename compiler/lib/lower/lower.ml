@@ -302,7 +302,11 @@ let capture_parameters cx captured =
 let captures captured =
   List.map
     (fun (var, vars) ->
-      { Core_ir.variable = Value_var.name var; leaves = List.length vars })
+      {
+        Core_ir.variable = Value_var.name var;
+        leaves = List.length vars;
+        known = None;
+      })
     captured
 
 let lookup cx span var =
@@ -334,7 +338,7 @@ let constructor_at cx span ty (con : Constructor.t) : Core_ir.constructor =
   (* [ref] is the one constructor of an object: applied, it is a new ref
      (lowered before this is asked); matched, it is not compiled yet. *)
   | [ Ref _ ] -> refuse Ref_pattern span
-  | [] | [ (Integer _ | Float _ | Bool | Char | Array _ | Vector _) ]
+  | [] | [ (Integer _ | Float _ | Bool | Char | Array _ | Vector _ | Function _) ]
   | _ :: _ :: _ ->
       Internal_error.at span "a constructor not of a datatype instance"
 
@@ -387,7 +391,7 @@ let rec value_constant state span nodes (leaf : Core_type.leaf)
   (* A function never arrives: Mono refuses every function-typed leaf
      where a top-level value is used, so a value holding one is never
      converted. *)
-  | ( (Integer _ | Float _ | Bool | Char | Datatype _),
+  | ( (Integer _ | Float _ | Bool | Char | Datatype _ | Function _),
       ( Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
       | Ref _ | Array _ | Vector _ | Function _ ) ) ->
       Internal_error.at span "a top-level value not of its type"
@@ -780,7 +784,7 @@ and lower_apply ~name cx builder (exp : Typed_tree.exp) =
       let payload = lower_exp cx builder arg in
       match result with
       | [ Ref _ ] -> define cx builder name exp.span result (New_ref payload)
-      | [] | [ (Integer _ | Float _ | Bool | Char | Datatype _ | Array _ | Vector _) ]
+      | [] | [ (Integer _ | Float _ | Bool | Char | Datatype _ | Array _ | Vector _ | Function _) ]
       | _ :: _ :: _ ->
           define cx builder name exp.span result
             (Construct
@@ -815,7 +819,7 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
       | [ (Bool | Datatype _ as at); _ ] ->
           compute builder
             (Operation { operation = Equality equality; at; left; right })
-      | [ (Integer _ | Float _ | Char | Ref _ | Array _ | Vector _); _ ]
+      | [ (Integer _ | Float _ | Char | Ref _ | Array _ | Vector _ | Function _); _ ]
       | [] | [ _ ] | _ :: _ :: _ :: _ ->
           Internal_error.at exp.span "a constructor equality off an enumeration")
   | Integer_operation { operation; at }, [ left; right ] ->
@@ -879,7 +883,7 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
       match result with
       | [ Array element ] ->
           define cx builder name exp.span result (New_zeroed_array { length; element })
-      | [] | [ (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Vector _) ]
+      | [] | [ (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Vector _ | Function _) ]
       | _ :: _ :: _ ->
           Internal_error.at exp.span "an array of zeros of no array type")
   | Freeze, [ array ] -> define cx builder name exp.span result (Freeze array)

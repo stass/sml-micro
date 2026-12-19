@@ -982,6 +982,8 @@ let constructors (ssa : Ssa_ir.program) =
             (fun count (instruction : Ssa_ir.instruction) ->
               match instruction.computation with
               | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ -> count + 1
+              | Fn _ | Call_value _ | Call_with_environment _ ->
+                  invalid_arg "Test_slots: a function value is not compiled yet"
               | Operation _ | Integer_operation _ | Convert _ | Call _ | Fault _ | Match _
               | Decide _ ->
                   count)

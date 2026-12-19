@@ -110,6 +110,8 @@ let operands (computation : Core_ir.computation) =
   | Read_element { indexed; index } -> [ indexed; index ]
   | Write_element { array; index; value } -> array :: index :: value
   | Length indexed -> [ indexed ]
+  | Fn _ | Call_value _ | Call_with_environment _ ->
+      Internal_error.unlocated "Slots_check: a function value is not compiled yet"
   | Fault _ | Match _ | Decide _ -> []
 
 let terminator_operands (terminator : Ssa_ir.terminator) =
@@ -332,6 +334,8 @@ let scratch_slots (scratch : Slots_ir.scratch option) =
 let call_parts (computation : Core_ir.computation) =
   match computation with
   | Call { arguments; _ } -> Some arguments
+  | Fn _ | Call_value _ | Call_with_environment _ ->
+      Internal_error.unlocated "Slots_check: a function value is not compiled yet"
   | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _
   | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Fault _ | Match _ | Decide _ ->
       None

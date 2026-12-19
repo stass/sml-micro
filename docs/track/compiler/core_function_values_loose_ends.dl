@@ -1,0 +1,17 @@
+item(id: :core_function_values_loose_ends, title: "Loose ends of function values in the core IR", severity: :low) {
+  body(text: """
+    From the review of M5.4b1:
+    - Core_ir.capture says a known capture is one leaf, but Core_check replicates known over
+      every leaf of the capture and accepts leaves = 2 (sound: each leaf is checked as a
+      closure of the code). Check leaves = 1 where known is set, with a seeded sample, or
+      drop the claim.
+    - Core_check's "a constant case on a function leaf" (a Decide case) has no seeded sample.
+    - Core_print prints neither a function's captures nor their known marks, so a listing
+      cannot show the mark a Call_with_environment is accepted on.
+    - The refusal of function values before the conversion to SSA rests on the driver's call
+      order (Function_values_not_compiled before Match_compile and Ssa_build). A witness type
+      from Function_values_not_compiled.check that Ssa_build.program requires would make it
+      hold by construction while the stopgap stands.
+    """).
+  tag(name: :stopgap).
+}

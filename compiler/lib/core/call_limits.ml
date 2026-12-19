@@ -73,6 +73,9 @@ let rec check_elements layout span (leaf : Core_type.leaf) =
   match leaf with
   | Integer _ | Float _ | Bool | Char | Datatype _ -> ()
   | Ref held -> List.iter (check_elements layout span) held
+  | Function { parameters; results } ->
+      List.iter (check_elements layout span) parameters;
+      List.iter (check_elements layout span) results
   | Array element | Vector element ->
       let words = Layout.count layout element in
       if words > Image.element_words then

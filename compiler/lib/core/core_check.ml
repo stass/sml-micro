@@ -53,6 +53,7 @@ type invariant =
   | Exact_leaves
   | Constant_range
   | Total_switch
+  | Known_closure
 
 type failure = { invariant : invariant; span : Span.t; what : string }
 
@@ -69,15 +70,19 @@ let invariant_name = function
   | Exact_leaves -> "exact leaves"
   | Constant_range -> "constant range"
   | Total_switch -> "total switch"
+  | Known_closure -> "known closure"
 
 let fail invariant span what = raise (Violation { invariant; span; what })
 
-(* The walk's state: the program's declarations, and the variables it has
-   defined so far anywhere in the program. *)
+(* The walk's state: the program's declarations, the variables it has
+   defined so far anywhere in the program, and, for each of them that is a
+   closure of known code on every path, that code: a variable a [Fn]
+   defines, and a captured parameter whose capture is [known]. *)
 type cx = {
   datatypes : Core_ir.datatype_declaration Datatype_map.t;
   functions : Core_ir.func Func_map.t;
   mutable defined : Var_set.t;
+  mutable known : Core_name.func Var_map.t;
 }
 
 (* Guards on types and counts *)
@@ -113,6 +118,9 @@ let rec check_leaf cx span leaf =
   | Integer _ | Float _ | Bool | Char -> ()
   | Datatype datatype -> ignore (declaration cx span datatype)
   | Ref held | Array held | Vector held -> List.iter (check_leaf cx span) held
+  | Function { parameters; results } ->
+      List.iter (check_leaf cx span) parameters;
+      List.iter (check_leaf cx span) results
 
 let constructor_payload cx span ({ datatype; index } : Core_ir.constructor) =
   let constructors = (declaration cx span datatype).constructors in
@@ -227,7 +235,8 @@ let operation_result ~nullary (operation : Infix.operation)
   | ( Arithmetic (Add | Subtract | Multiply | Floor_divide | Floor_modulo),
       (Bool | Char | Datatype _) )
   | Ordering _, (Bool | Datatype _)
-  | (Arithmetic _ | Ordering _ | Equality _), (Ref _ | Array _ | Vector _) ->
+  | ( (Arithmetic _ | Ordering _ | Equality _),
+      (Ref _ | Array _ | Vector _ | Function _) ) ->
       None
 
 (* Decisions *)
@@ -263,7 +272,7 @@ let value_count cx span (subject : Core_type.leaf) =
   | Bool -> Some 2
   | Datatype datatype ->
       Some (List.length (declaration cx span datatype).constructors)
-  | Integer _ | Float _ | Char | Ref _ | Array _ | Vector _ -> None
+  | Integer _ | Float _ | Char | Ref _ | Array _ | Vector _ | Function _ -> None
 
 let check_total cx span ~subject cases default =
   let keys = List.sort_uniq String.compare (List.map case_key cases) in
@@ -312,8 +321,8 @@ let conversion_defined ~(from : Core_type.leaf) ~(into : Core_type.leaf)
   | (Bool | Char | Datatype _), Float _
   | Integer _, (Bool | Datatype _)
   | (Bool | Datatype _), Integer _
-  | (Ref _ | Array _ | Vector _), _
-  | _, (Ref _ | Array _ | Vector _) ->
+  | (Ref _ | Array _ | Vector _ | Function _), _
+  | _, (Ref _ | Array _ | Vector _ | Function _) ->
       false
 
 (* The type of a shift's count, a [word], and of the other operand of
@@ -354,8 +363,10 @@ let scalar_signature ~nullary (computation : Core_ir.computation) =
                 | Nearest_float -> " to the nearest float"
                 | Rounded rounding ->
                     " by " ^ Float_rounding.name rounding)))
-  | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _
-  | Decide _ ->
+  | Fault _ | Call _ | Call_with_environment _ | Fn _ | Call_value _
+  | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
+  | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
+  | Length _ | Match _ | Decide _ ->
       None
 
 let held_leaf (ref : Core_type.leaf) leaf =
@@ -367,7 +378,8 @@ let held_leaf (ref : Core_type.leaf) leaf =
           Error
             (Printf.sprintf "the ref holds no leaf %d: it holds %d" leaf
                (List.length held)))
-  | (Integer _ | Float _ | Bool | Char | Datatype _ | Array _ | Vector _) as
+  | ( Integer _ | Float _ | Bool | Char | Datatype _ | Array _ | Vector _
+    | Function _ ) as
     other ->
       Error
         (Printf.sprintf "a ref's operation is applied to a %s"
@@ -379,7 +391,8 @@ let element_leaves ~writable (indexed : Core_type.leaf) =
   match indexed with
   | Array element -> Ok element
   | Vector element when not writable -> Ok element
-  | (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Vector _) as other ->
+  | ( Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Vector _
+    | Function _ ) as other ->
       Error
         (Printf.sprintf "an element operation is applied to a %s, not %s"
            (Core_type.text other)
@@ -398,6 +411,80 @@ let operand_and_result_types datatypes computation =
   in
   scalar_signature ~nullary computation
 
+(* Functions and their closures *)
+
+(* [split_parameters span func] is [func]'s own parameters and its
+   captured ones, the last as many as its captures have leaves. *)
+let split_parameters span (func : Core_ir.func) =
+  let captured =
+    List.fold_left
+      (fun sum (capture : Core_ir.capture) -> sum + capture.leaves)
+      0 func.captured
+  in
+  let own = List.length func.parameters - captured in
+  if own < 0 then
+    fail Exact_leaves span
+      (Printf.sprintf
+         "function %s: %d captured leaves, more than its parameters (%d)"
+         (Core_name.func_text func.name) captured
+         (List.length func.parameters));
+  (List.filteri (fun i _ -> i < own) func.parameters,
+   List.filteri (fun i _ -> i >= own) func.parameters)
+
+(* The types of [vars], in order. *)
+let leaf_types vars = List.map Core_name.var_type vars
+
+(* The type of a closure of [func]: its own parameters to its results. *)
+let closure_type span (func : Core_ir.func) : Core_type.leaf =
+  Function
+    {
+      parameters = leaf_types (fst (split_parameters span func));
+      results = func.results;
+    }
+
+(* The code each captured parameter of [func] is known to hold a closure
+   of, in the order of the captured parameters, [None] where it is not
+   known. *)
+let known_codes (func : Core_ir.func) =
+  List.concat_map
+    (fun (capture : Core_ir.capture) ->
+      List.init capture.leaves (fun _ -> capture.known))
+    func.captured
+
+(* [check_known cx span ~what code operand]: [operand] is a closure of
+   [code] on every path, so a direct call of [code] may take its
+   environment from it.  A join, a call's result or any value but a [Fn]
+   of [code] or a captured parameter known to be one never is. *)
+let check_known cx span ~what code (operand : Core_ir.operand) =
+  let known =
+    match operand with
+    | Var var -> (
+        match Var_map.find_opt var cx.known with
+        | Some found -> Core_name.same_func found code
+        | None -> false)
+    | Constant _ -> false
+  in
+  if not known then
+    fail Known_closure span
+      (Printf.sprintf "%s is not a closure of %s on every path" what
+         (Core_name.func_text code))
+
+(* [check_known_captures cx span func captured]: each of [captured], the
+   values given for [func]'s captured parameters by a direct call or a
+   [Fn], is a closure of the code its capture is known to hold. *)
+let check_known_captures cx span (func : Core_ir.func) captured =
+  List.iter2
+    (fun known operand ->
+      Option.iter
+        (fun code ->
+          check_known cx span
+            ~what:
+              (Printf.sprintf "a capture of %s"
+                 (Core_name.func_text func.name))
+            code operand)
+        known)
+    (known_codes func) captured
+
 (* The walk.  [result_types] is the types of the leaves a computation or a
    block must give. *)
 
@@ -410,6 +497,17 @@ and check_binding cx scope (binding : Core_ir.binding) =
   let result_types = List.map Core_name.var_type binding.defined in
   check_computation cx scope binding.span ~result_types binding.computation;
   List.iter (define cx) binding.defined;
+  (* What a [Fn] of some code defines is a closure of that code. *)
+  (match binding.computation with
+  | Fn { code; captures = _ } ->
+      List.iter
+        (fun closure -> cx.known <- Var_map.add closure code cx.known)
+        binding.defined
+  | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
+  | Call_with_environment _ | Call_value _ | Construct _ | New_ref _
+  | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
+  | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ ->
+      ());
   add_scope scope binding.defined
 
 and check_computation cx scope span ~result_types
@@ -428,7 +526,38 @@ and check_computation cx scope span ~result_types
       let declaration = callee cx span func in
       let parameters = List.map Core_name.var_type declaration.parameters in
       check_operands cx scope span ~what:"the arguments" parameters arguments;
+      let own = List.length (fst (split_parameters span declaration)) in
+      check_known_captures cx span declaration
+        (List.filteri (fun i _ -> i >= own) arguments);
       check_gives span ~result_types declaration.results
+  | Call_with_environment { callee = func; environment; arguments } ->
+      let declaration = callee cx span func in
+      let own, _ = split_parameters span declaration in
+      check_operands cx scope span ~what:"the arguments" (leaf_types own)
+        arguments;
+      check_operands cx scope span ~what:"the environment"
+        [ closure_type span declaration ]
+        [ environment ];
+      check_known cx span ~what:"the environment" func environment;
+      check_gives span ~result_types declaration.results
+  | Fn { code; captures } ->
+      let declaration = callee cx span code in
+      let _, captured = split_parameters span declaration in
+      check_operands cx scope span ~what:"the captures" (leaf_types captured)
+        captures;
+      check_known_captures cx span declaration captures;
+      check_gives span ~result_types [ closure_type span declaration ]
+  | Call_value { callee; arguments } -> (
+      match operand_type cx scope span callee with
+      | Function { parameters; results } ->
+          check_operands cx scope span ~what:"the arguments" parameters
+            arguments;
+          check_gives span ~result_types results
+      | ( Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _
+        | Vector _ ) as other ->
+          fail Operand_type span
+            (Printf.sprintf "a call through a leaf of type %s"
+               (Core_type.text other)))
   | Construct { constructor; payload } ->
       let payload_types = constructor_payload cx span constructor in
       check_operands cx scope span ~what:"the payload" payload_types payload;
@@ -532,7 +661,9 @@ and check_case cx scope span ~joins ~subject (case : Core_ir.case) =
       | Datatype _ ->
           fail Operand_type span "a constant case on a datatype leaf"
       | Ref _ | Array _ | Vector _ ->
-          fail Operand_type span "a constant case on an object leaf");
+          fail Operand_type span "a constant case on an object leaf"
+      | Function _ ->
+          fail Operand_type span "a constant case on a function leaf");
       expect_type span ~what:"the case" ~expected:subject
         (constant_type cx span value);
       check_tree cx scope span ~joins tree
@@ -599,18 +730,19 @@ and check_gives span ~result_types gives =
 let check_function cx (func : Core_ir.func) =
   let span = Core_name.func_span func.name in
   List.iter (check_leaf cx span) func.results;
-  let captured_leaves =
-    List.fold_left
-      (fun sum (capture : Core_ir.capture) -> sum + capture.leaves)
-      0 func.captured
-  in
-  if captured_leaves > List.length func.parameters then
-    fail Exact_leaves span
-      (Printf.sprintf
-         "function %s: %d captured leaves, more than its parameters (%d)"
-         (Core_name.func_text func.name) captured_leaves
-         (List.length func.parameters));
+  let _, captured = split_parameters span func in
   List.iter (define cx) func.parameters;
+  (* A known capture is one closure, of the type of its code's closures. *)
+  List.iter2
+    (fun known parameter ->
+      Option.iter
+        (fun code ->
+          expect_type span ~what:(Core_name.var_text parameter)
+            ~expected:(closure_type span (callee cx span code))
+            (Core_name.var_type parameter);
+          cx.known <- Var_map.add parameter code cx.known)
+        known)
+    (known_codes func) captured;
   let scope = add_scope Var_map.empty func.parameters in
   check_block cx scope span ~result_types:func.results func.body
 
@@ -648,10 +780,20 @@ let check_program (program : Core_ir.program) =
   let functions =
     List.fold_left declare_function Func_map.empty program.functions
   in
-  let cx = { datatypes; functions; defined = Var_set.empty } in
+  let cx =
+    { datatypes; functions; defined = Var_set.empty; known = Var_map.empty }
+  in
   List.iter (check_payload_types cx) program.datatypes;
+  (* An entry's arguments come from outside the program, never from a
+     checked call or [Fn], so none of its captures is known. *)
   List.iter
-    (fun entry -> ignore (callee cx (Core_name.func_span entry) entry))
+    (fun entry ->
+      let span = Core_name.func_span entry in
+      let declaration = callee cx span entry in
+      if List.exists Option.is_some (known_codes declaration) then
+        fail Known_closure span
+          (Printf.sprintf "entry %s has a capture known to hold a closure"
+             (Core_name.func_text entry)))
     program.entries;
   List.iter (check_function cx) program.functions
 

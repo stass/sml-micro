@@ -109,6 +109,8 @@ let rec check_leaf cx span (leaf : Core_type.leaf) =
   match leaf with
   | Integer _ | Float _ | Bool | Char -> ()
   | Datatype datatype -> ignore (declaration cx span datatype)
+  | Function _ ->
+      Internal_error.unlocated "Ssa_check: a function type is not compiled yet"
   | Ref held | Array held | Vector held -> List.iter (check_leaf cx span) held
 
 let constructor_payload cx span ({ datatype; index } : Core_ir.constructor) =
@@ -221,6 +223,8 @@ let scalar_operands (computation : Core_ir.computation) =
   | Operation { left; right; _ } | Integer_operation { left; right; _ } ->
       [ left; right ]
   | Convert { operand; _ } -> [ operand ]
+  | Fn _ | Call_value _ | Call_with_environment _ ->
+      Internal_error.unlocated "Ssa_check: a function value is not compiled yet"
   | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _
   | Decide _ ->
       []
@@ -302,6 +306,8 @@ let check_instruction cx scope (instruction : Ssa_ir.instruction) =
   | Length indexed ->
       ignore (elements cx scope span ~writable:false indexed);
       check_gives span ~defined:instruction.defined [ Core_check.index_type ]
+  | Fn _ | Call_value _ | Call_with_environment _ ->
+      Internal_error.unlocated "Ssa_check: a function value is not compiled yet"
   | Match _ | Decide _ | Fault _ ->
       fail Leaf_computation span
         "a match, a decision or a fault is not an instruction");
@@ -360,7 +366,7 @@ let check_total cx span ~(subject : Core_type.leaf) cases default =
     | Bool -> Some 2
     | Datatype datatype ->
         Some (List.length (declaration cx span datatype).constructors)
-    | Integer _ | Float _ | Char | Ref _ | Array _ | Vector _ -> None
+    | Integer _ | Float _ | Char | Ref _ | Array _ | Vector _ | Function _ -> None
   in
   match (default, count) with
   | Some _, _ -> ()

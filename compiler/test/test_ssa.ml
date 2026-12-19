@@ -431,6 +431,8 @@ let self_jump () =
               (fun (instruction : Ssa_ir.instruction) ->
                 match instruction.computation with
                 | Call { callee; _ } -> Core_name.same_func callee sum.name
+                | Fn _ | Call_value _ | Call_with_environment _ ->
+                    invalid_arg "Test_ssa: a function value is not compiled yet"
                 | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
                 | Fault _ | Match _ | Decide _ ->
                     false)
@@ -551,6 +553,8 @@ let calls (func : Ssa_ir.func) =
              (fun (instruction : Ssa_ir.instruction) ->
                match instruction.computation with
                | Call _ -> true
+               | Fn _ | Call_value _ | Call_with_environment _ ->
+                   invalid_arg "Test_ssa: a function value is not compiled yet"
                | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
                | Fault _ | Match _ | Decide _ ->
                    false)
@@ -881,6 +885,8 @@ let instruction_calls (func : Ssa_ir.func) =
            (fun (instruction : Ssa_ir.instruction) ->
              match instruction.computation with
              | Call _ -> true
+             | Fn _ | Call_value _ | Call_with_environment _ ->
+                 invalid_arg "Test_ssa: a function value is not compiled yet"
              | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
              | Fault _ | Match _ | Decide _ ->
                  false)
@@ -999,6 +1005,8 @@ let rec leaf_bindings (block : Core_ir.block) =
               let inner, inner_fault = leaf_bindings join.join_body in
               (count + inner, fault || inner_fault))
             (count, fault) joins
+      | Fn _ | Call_value _ | Call_with_environment _ ->
+          invalid_arg "Test_ssa: a function value is not compiled yet"
       | Match _ -> (count, fault))
     (0, false) block.bindings
 
@@ -1078,6 +1086,8 @@ let rec calls_in_place verdict (block : Core_ir.block) =
             (fun count (join : Core_ir.join) ->
               count + calls_in_place verdict join.join_body)
             count joins
+      | Fn _ | Call_value _ | Call_with_environment _ ->
+          invalid_arg "Test_ssa: a function value is not compiled yet"
       | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Fault _
       | Match _ ->
           count)

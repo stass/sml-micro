@@ -990,6 +990,8 @@ let rec bindings (block : Core_ir.block) =
           :: List.concat_map
                (fun (join : Core_ir.join) -> bindings join.join_body)
                joins
+      | Fn _ | Call_value _ | Call_with_environment _ ->
+          invalid_arg "Test_lower: a function value is not compiled yet"
       | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
       | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ ->
           [ binding ])
@@ -1016,6 +1018,8 @@ let ref_operations () =
         | Read_ref { leaf; _ } -> Some (Printf.sprintf "read %d" leaf)
         | Write_ref { leaf; _ } -> Some (Printf.sprintf "write %d" leaf)
         | Operation _ -> Some "operation"
+        | Fn _ | Call_value _ | Call_with_environment _ ->
+            invalid_arg "Test_lower: a function value is not compiled yet"
         | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | Match _
         | Decide _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ ->
             None)
@@ -1045,6 +1049,8 @@ let array_operations () =
         | Write_element { value; _ } -> Some (Printf.sprintf "write %d" (List.length value))
         | Length _ -> Some "length"
         | Operation _ -> Some "operation"
+        | Fn _ | Call_value _ | Call_with_environment _ ->
+            invalid_arg "Test_lower: a function value is not compiled yet"
         | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | Match _
         | Decide _ | New_ref _ | Read_ref _ | Write_ref _ | New_zeroed_array _ | Freeze _ ->
             None)
@@ -1074,12 +1080,16 @@ let count predicate block =
 
 let is_call : Core_ir.computation -> bool = function
   | Call _ -> true
+  | Fn _ | Call_value _ | Call_with_environment _ ->
+      invalid_arg "Test_lower: a function value is not compiled yet"
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
   | Match _ | Decide _ ->
       false
 
 let is_convert : Core_ir.computation -> bool = function
   | Convert _ -> true
+  | Fn _ | Call_value _ | Call_with_environment _ ->
+      invalid_arg "Test_lower: a function value is not compiled yet"
   | Operation _ | Integer_operation _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
   | Match _ | Decide _ ->
       false
@@ -1087,6 +1097,8 @@ let is_convert : Core_ir.computation -> bool = function
 let is_fault (wanted : Core_ir.fault) : Core_ir.computation -> bool =
   function
   | Fault fault -> fault = wanted
+  | Fn _ | Call_value _ | Call_with_environment _ ->
+      invalid_arg "Test_lower: a function value is not compiled yet"
   | Operation _ | Integer_operation _ | Convert _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
   | Match _ | Decide _ ->
       false
@@ -1115,6 +1127,8 @@ let primitive_binding_no_call () =
 let callee_of : Core_ir.computation -> string option = function
   | Call { callee; _ } -> Some (Core_name.func_text callee)
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Construct _
+  | Fn _ | Call_value _ | Call_with_environment _ ->
+      invalid_arg "Test_lower: a function value is not compiled yet"
   | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _
   | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ ->
       None
@@ -1262,7 +1276,8 @@ let builder_name_of_an_app () =
         | Freeze _ -> true
         | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _
         | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _
-        | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ ->
+        | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ | Fn _
+        | Call_value _ | Call_with_environment _ ->
             false)
       (computations func.body)
   in
@@ -1479,6 +1494,8 @@ let holds (operation : Infix.operation) order =
 let is_some (computation : Core_ir.computation) =
   match computation with
   | Construct { constructor; _ } -> constructor.index = Constructor.some.index
+  | Fn _ | Call_value _ | Call_with_environment _ ->
+      invalid_arg "Test_lower: a function value is not compiled yet"
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Match _
   | Decide _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ ->
       false
@@ -1497,6 +1514,8 @@ let gives_some (func : Core_ir.func) x =
     match binding.computation with
     | Operation { operation; right; _ } ->
         holds operation (Exact.compare x (bound right))
+    | Fn _ | Call_value _ | Call_with_environment _ ->
+        invalid_arg "Test_lower: a function value is not compiled yet"
     | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
     | Match _ | Decide _ ->
         Alcotest.fail "a test of another shape"
@@ -1526,7 +1545,8 @@ let gives_some (func : Core_ir.func) x =
           then shape ();
           List.for_all test tests
       | ( ( Construct _ | Match _ | Operation _ | Integer_operation _
-          | Convert _ | Fault _ | Call _ | Decide _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ ),
+          | Convert _ | Fault _ | Call _ | Decide _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
+          | Call_with_environment _ | Fn _ | Call_value _ ),
           _ ) ->
           shape ())
 
@@ -1585,6 +1605,8 @@ let constructions (program : Core_ir.program) =
         List.fold_left
           (fun sum (join : Core_ir.join) -> sum + in_block join.join_body)
           0 joins
+    | Fn _ | Call_value _ | Call_with_environment _ ->
+        invalid_arg "Test_lower: a function value is not compiled yet"
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Read_ref _
     | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ ->
         0

@@ -29,7 +29,8 @@ and computation visit span (c : Core_ir.computation) =
   | Convert { from; into; misfit = _; operand = _ } ->
       visit from span;
       visit into span
-  | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ -> ()
+  | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
+  | Call_with_environment _ | Fn _ | Call_value _ -> ()
   | Match { subjects = _; rules } -> List.iter (rule visit) rules
   | Decide { joins; tree = decision } ->
       List.iter (join visit) joins;

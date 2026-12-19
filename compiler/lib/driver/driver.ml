@@ -98,7 +98,10 @@ let lowered mono =
           match Layout.shapes (Mono.layout mono) (Core_check.program checked) with
           | Error cell ->
               refuse (at cell.span (Layout.describe_too_large_cell cell))
-          | Ok shapes -> (checked, shapes)))
+          | Ok shapes -> (
+              match Function_values_not_compiled.check checked with
+              | Ok () -> (checked, shapes)
+              | Error span -> refuse (at span Function_values_not_compiled.message))))
 
 let decided names checked =
   match

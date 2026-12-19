@@ -3,8 +3,9 @@
     [unit] are sequences of leaves, never a leaf type, and no type
     variable is representable.  A ref, an array and a vector are leaves,
     each one reference to an object, and carry the leaves of the value
-    they hold: a ref's contents, an array's or a vector's element.
-    Function types join with the feature that brings them. *)
+    they hold: a ref's contents, an array's or a vector's element.  A
+    function type is a leaf too, one reference to a closure, and carries
+    the leaves of its argument and of its result. *)
 
 (** A datatype instance: one datatype at one sequence of argument leaves,
     declared once in the program (Core_ir.datatype_declaration).  Its
@@ -42,6 +43,10 @@ type leaf =
   | Ref of leaf list  (** a [ref] holding a value of these leaves *)
   | Array of leaf list  (** an [array] of elements of these leaves *)
   | Vector of leaf list  (** a [vector] of elements of these leaves *)
+  | Function of { parameters : leaf list; results : leaf list }
+      (** a function value, one reference to a closure: a call through it
+          passes the leaves [parameters] and gives the leaves [results].
+          Its marks join it with the feature that brings them. *)
 
 val equal : leaf -> leaf -> bool
 
@@ -49,5 +54,6 @@ val equal : leaf -> leaf -> bool
 val compare : leaf -> leaf -> int
 
 (** The leaf type in listings: [u8], [bool], [char], a datatype's
-    text, [real array], [(real * u8) vector], [unit ref]. *)
+    text, [real array], [(real * u8) vector], [unit ref],
+    [(int -> bool)]. *)
 val text : leaf -> string

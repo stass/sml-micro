@@ -149,6 +149,16 @@ let leaf_text cx (computation : Core_ir.computation) =
   | Call { callee; arguments } ->
       Printf.sprintf "call %s %s" (Core_name.func_text callee)
         (operands_text cx arguments)
+  | Call_with_environment { callee; environment; arguments } ->
+      Printf.sprintf "call %s with %s %s" (Core_name.func_text callee)
+        (operand_text cx environment)
+        (operands_text cx arguments)
+  | Fn { code; captures } ->
+      Printf.sprintf "fn %s %s" (Core_name.func_text code)
+        (operands_text cx captures)
+  | Call_value { callee; arguments } ->
+      Printf.sprintf "call value %s %s" (operand_text cx callee)
+        (operands_text cx arguments)
   | Construct { constructor; payload } ->
       applied
         (constructor_text cx constructor)
@@ -194,7 +204,8 @@ and binding cx depth (binding : Core_ir.binding) =
       tree cx (depth + 1) decision;
       List.iteri (join cx (depth + 1)) joins
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
-  | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ ->
+  | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
+  | Call_with_environment _ | Fn _ | Call_value _ ->
       line cx depth (start ^ leaf_text cx binding.computation)
 
 and rule cx depth (rule : Core_ir.rule) =
