@@ -7,6 +7,6 @@ item(id: :region_at_reserved_words, title: "Design 4 does not say that region an
     implemented; (b) make at contextual too, which needs a grammar in which f at r is not an
     application. Recommendation (a), as SML reserves its own keywords.
     """).
-  asks(question: "May design 4 reserve region and at, with at binding as a type constraint does (option a)?").
   tag(name: :design).
+  closed(as: :done, note: "Answered (a) after a consult of Astra and Opus-max, who agreed (records:reviews/2026-12-19-region-syntax-consult.md@1aa8eb2): f at r and region r limit n already read as SML applications, so contextual words would make the reading turn on scope. Design 4, The words of regions, states both reserved words, limit as a word only after region r, and at binding as a type constraint does, left associative; spec/locality findings A6 and A7 are closed with it.").
 }
