@@ -375,6 +375,7 @@ static unit_outcome_t mark_unit(collector_t *c);
 static void	fill_unit(collector_t *c);
 static unit_outcome_t trace_unit(collector_t *c);
 static unit_outcome_t frame_unit(collector_t *c);
+static void	begin_scratch(collector_t *c);
 static unit_outcome_t scratch_unit(collector_t *c);
 static unit_outcome_t field_unit(collector_t *c, uint32_t at);
 static unit_outcome_t walk_unit(collector_t *c);
@@ -1600,9 +1601,7 @@ frame_unit(collector_t *c)
 	s->base = 0;
 #endif
 	if (s->base == 0) {
-		next_stage(s);
-		s->cursor = c->objects->scratch.at;
-		s->field = NONE;
+		begin_scratch(c);
 		return (UNIT_MORE);
 	}
 	record = smlm_frame_record_read(c->frames->stack[s->base - 1]);
@@ -1616,16 +1615,43 @@ frame_unit(collector_t *c)
 }
 
 /*
+ * Ends a frames stage and begins its scratch stage at the scratch's
+ * start, so that the walk visits the objects of every open region,
+ * outermost first.  The seeded fault SMLM_OBJECT_SEED_INNERMOST_ONLY
+ * begins it at the innermost region's mark instead.
+ */
+static void
+begin_scratch(collector_t *c)
+{
+	collection_t *s = c->s;
+
+	next_stage(s);
+	s->cursor = c->objects->scratch.at;
+#ifdef SMLM_OBJECT_SEED_INNERMOST_ONLY
+	if (c->objects->regions != NULL && c->objects->regions->depth > 0)
+		s->cursor += c->objects->regions->marks[
+		    c->objects->regions->depth - 1].bump / SMLM_IMAGE_WORD_BYTES;
+#endif
+	s->field = NONE;
+}
+
+/*
  * One unit of the scratch's roots, which are the reference words of the
  * scratch objects, for marking or for the update: reads the header of the
  * next scratch object, or does one unit of that object's fields.  A
  * scratch object takes no stack entry, so marking from the scratch needs
- * none even where there is no heap and no stack.  The scratch below its
- * frontier is a run of whole objects from its start; Bounds for a size
- * that leaves it or an object the collector's access refuses, so the
- * update, which changes no header, finds the objects that marking found.
- * After the last come the walks owed, or after the update's, the heap's
- * objects.
+ * none even where there is no heap and no stack.  After the last object
+ * come the walks owed, or after the update's, the heap's objects.
+ *
+ * The walk ends at the scratch's frontier, the innermost region's bump
+ * offset, so it visits no object that a region already left held.  Below
+ * the frontier the scratch is a run of whole objects from its start;
+ * Bounds for a size that leaves it or an object the collector's access
+ * refuses, so the update, which changes no header, finds the objects that
+ * marking found.
+ *
+ * The seeded fault SMLM_OBJECT_SEED_NO_SCRATCH_WALK visits no scratch
+ * object.
  */
 static unit_outcome_t
 scratch_unit(collector_t *c)
@@ -1637,6 +1663,9 @@ scratch_unit(collector_t *c)
 	smlm_description_t d;
 	smlm_object_t o;
 
+#ifdef SMLM_OBJECT_SEED_NO_SCRATCH_WALK
+	at = end;
+#endif
 	if (s->field != NONE)
 		return (field_unit(c, at));
 	if (at >= end) {

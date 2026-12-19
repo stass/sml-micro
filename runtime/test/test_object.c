@@ -2749,11 +2749,18 @@ struct maps {
 	size_t		count;
 };
 
-/* Adds the entry for window 0 at pc, which must ascend. */
+/*
+ * Adds the entry for window 0 at pc, which must ascend; a fifth entry
+ * ends the test program.
+ */
 static void
 map_at(maps_t *m, uint32_t pc, uint32_t bits)
 {
-	uint8_t *at = m->bytes + m->count++ * SMLM_IMAGE_ROOT_MAP_ENTRY_BYTES;
+	uint8_t *at;
+
+	if (m->count >= sizeof(m->bytes) / SMLM_IMAGE_ROOT_MAP_ENTRY_BYTES)
+		abort();
+	at = m->bytes + m->count++ * SMLM_IMAGE_ROOT_MAP_ENTRY_BYTES;
 
 	put_le(at, field(SMLM_IMAGE_WORD_FIELD_MAP_PC, pc) |
 	    field(SMLM_IMAGE_WORD_FIELD_MAP_WINDOW, 0));
@@ -3012,6 +3019,236 @@ test_collect_always(smlm_unit_t *unit)
 	    smlm_object_load(f->objects, 4 * 4, &access, 1, &value) &&
 	    value == 4 * 1);
 	SMLM_CHECK(unit, smlm_objects_collections(f->objects).count == 2);
+	release(f);
+}
+
+/* Whether the scratch below its frontier ends at word end. */
+static bool
+scratch_ends_at(fixture_t *f, uint32_t end)
+{
+	return (smlm_frontier(f->objects, SMLM_SPACE_SCRATCH) == end);
+}
+
+/*
+ * A region object holding the only reference to a heap object keeps it
+ * alive, and the collection updates that reference in place.  Under ENTER
+ * 64, ALLOCR makes R = (0x55, P), P = (11, null) the heap pair above a dead
+ * filler of 12 words; the slot that held P is cleared, and a RESERVE of 10
+ * words finds the heap full and collects.  P moves to word 1, R names it
+ * there, and R stays where it was.  Without the walk of the scratch
+ * (SMLM_OBJECT_SEED_NO_SCRATCH_WALK) P dies and R names its old place.
+ */
+static void
+test_collect_region_reference(smlm_unit_t *unit)
+{
+	program_t p = { .units = 0 };
+	uint32_t stack[STEP_SLOTS];
+	uint32_t callee;
+	smlm_call_t call;
+	maps_t m = { .count = 0 };
+	fixture_t *f;
+
+	emit_enter(&p, 64);
+	emit_li(&p, 1, 0x55);
+	emit_li(&p, 2, 4 * 13);				/* P */
+	emit_allocr(&p, 0, 1, PAIR);			/* R */
+	emit_li(&p, 2, 0);
+	map_at(&m, p.units, 1u << 0);
+	emit_reserve(&p, 10);
+	emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);
+	callee = p.units;
+	emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);	/* function 1 */
+	f = two_function_fixture(unit, &p, callee, 1, &m);
+
+	filler(unit, f, 12);
+	SMLM_CHECK(unit, pair(unit, f, 11, 0) == 4 * 13);
+	filler(unit, f, HEAP_WORDS - 15);
+	SMLM_CHECK(unit, !smlm_heap_has_room(f->objects, 10));
+
+	call = run_steps(unit, f, f->objects, stack);
+	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
+	    call.value == 4 * SCRATCH_AT);
+	SMLM_CHECK(unit, holds_pair(f, 4 * SCRATCH_AT, 0x55, 4 * 1) &&
+	    holds_pair(f, 4 * 1, 11, 0));
+	SMLM_CHECK(unit, smlm_frontier(f->objects, SMLM_SPACE_HEAP) ==
+	    HEAP_AT + 3 && scratch_ends_at(f, SCRATCH_AT + 3));
+	SMLM_CHECK(unit, smlm_objects_collections(f->objects).live_words == 3);
+	release(f);
+}
+
+/*
+ * A collection in a nested region visits the objects of every open
+ * region.  The outer region holds X = (0x11, A), the inner Y = (0x22, B)
+ * and Z = (0x33, X), a region-to-region reference; A = (1, null) and
+ * B = (2, null) are heap pairs above dead fillers, which only X and Y
+ * reach.  A RESERVE that finds the heap full collects: A moves to word 1,
+ * B to 4, X and Y name them there, and Z keeps naming X, since the scratch
+ * does not move.  A walk of the innermost region alone
+ * (SMLM_OBJECT_SEED_INNERMOST_ONLY) loses A.
+ */
+static void
+test_collect_nested_regions(smlm_unit_t *unit)
+{
+	program_t p = { .units = 0 };
+	uint32_t stack[STEP_SLOTS];
+	uint32_t callee;
+	smlm_call_t call;
+	maps_t m = { .count = 0 };
+	fixture_t *f;
+
+	emit_enter(&p, 64);
+	emit_li(&p, 1, 0x11);
+	emit_li(&p, 2, 4 * 5);				/* A */
+	emit_allocr(&p, 4, 1, PAIR);			/* X */
+	emit_enter(&p, 32);
+	emit_li(&p, 1, 0x22);
+	emit_li(&p, 2, 4 * 12);				/* B */
+	emit_allocr(&p, 5, 1, PAIR);			/* Y */
+	emit_li(&p, 2, 0);
+	emit_li(&p, 3, 0x33);
+	emit_allocr(&p, 6, 3, PAIR);			/* Z, from slots 3..4 */
+	map_at(&m, p.units, 1u << 4 | 1u << 5 | 1u << 6);
+	emit_reserve(&p, 10);
+	emit_word(&p, SMLM_ISA_OPCODE_HALT, 6, 0);
+	callee = p.units;
+	emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);	/* function 1 */
+	f = two_function_fixture(unit, &p, callee, 1, &m);
+
+	filler(unit, f, 4);
+	SMLM_CHECK(unit, pair(unit, f, 1, 0) == 4 * 5);
+	filler(unit, f, 4);
+	SMLM_CHECK(unit, pair(unit, f, 2, 0) == 4 * 12);
+	filler(unit, f, HEAP_WORDS - 14);
+	SMLM_CHECK(unit, !smlm_heap_has_room(f->objects, 10));
+
+	call = run_steps(unit, f, f->objects, stack);
+	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
+	    call.value == 4 * (SCRATCH_AT + 6));
+	SMLM_CHECK(unit, holds_pair(f, 4 * SCRATCH_AT, 0x11, 4 * 1) &&
+	    holds_pair(f, 4 * (SCRATCH_AT + 3), 0x22, 4 * 4) &&
+	    holds_pair(f, 4 * (SCRATCH_AT + 6), 0x33, 4 * SCRATCH_AT));
+	SMLM_CHECK(unit, holds_pair(f, 4 * 1, 1, 0) &&
+	    holds_pair(f, 4 * 4, 2, 0));
+	SMLM_CHECK(unit, smlm_frontier(f->objects, SMLM_SPACE_HEAP) ==
+	    HEAP_AT + 6 && scratch_ends_at(f, SCRATCH_AT + 9));
+	release(f);
+}
+
+/*
+ * A region left between two collections stops keeping what it reached.
+ * Collecting at every reservation, the outer region holds X = (0x11, Q)
+ * and the inner Y = (0x22, R), Q = (7, null) and R = (8, null) heap pairs
+ * above dead fillers.  The first RESERVE keeps both: Q moves to word 1, R
+ * to 4.  LEAVE releases Y, whose words still hold its header and its
+ * reference to R past the frontier outside the debug profile.  The second
+ * RESERVE walks X alone, so R dies: 6 live words, then 3, with Q still at
+ * word 1 and X naming it.  A walk that went on to the highest bump
+ * reached, or to the ceiling, would keep R or fault.
+ */
+static void
+test_collect_region_left(smlm_unit_t *unit)
+{
+	program_t p = { .units = 0 };
+	uint32_t stack[STEP_SLOTS];
+	uint32_t callee;
+	smlm_collections_t counts;
+	smlm_call_t call;
+	maps_t m = { .count = 0 };
+	fixture_t *f;
+
+	emit_enter(&p, 64);
+	emit_li(&p, 1, 0x11);
+	emit_li(&p, 2, 4 * 5);				/* Q */
+	emit_allocr(&p, 4, 1, PAIR);			/* X */
+	emit_enter(&p, 32);
+	emit_li(&p, 1, 0x22);
+	emit_li(&p, 2, 4 * 12);				/* R */
+	emit_allocr(&p, 5, 1, PAIR);			/* Y */
+	emit_li(&p, 2, 0);
+	map_at(&m, p.units, 1u << 4 | 1u << 5);
+	emit_reserve(&p, 1);
+	emit_word(&p, SMLM_ISA_OPCODE_LEAVE, 0, 0);
+	map_at(&m, p.units, 1u << 4);
+	emit_reserve(&p, 1);
+	emit_word(&p, SMLM_ISA_OPCODE_HALT, 4, 0);
+	callee = p.units;
+	emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);	/* function 1 */
+	f = two_function_fixture(unit, &p, callee, 1, &m);
+	smlm_objects_collect_always(f->objects);
+
+	filler(unit, f, 4);
+	SMLM_CHECK(unit, pair(unit, f, 7, 0) == 4 * 5);
+	filler(unit, f, 4);
+	SMLM_CHECK(unit, pair(unit, f, 8, 0) == 4 * 12);
+
+	call = run_steps(unit, f, f->objects, stack);
+	counts = smlm_objects_collections(f->objects);
+	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
+	    call.value == 4 * SCRATCH_AT);
+	SMLM_CHECK(unit, counts.count == 2 && counts.live_words == 6 + 3 &&
+	    counts.most_live_words == 6);
+	SMLM_CHECK(unit, holds_pair(f, 4 * SCRATCH_AT, 0x11, 4 * 1) &&
+	    holds_pair(f, 4 * 1, 7, 0));
+	SMLM_CHECK(unit, smlm_frontier(f->objects, SMLM_SPACE_HEAP) ==
+	    HEAP_AT + 3 && scratch_ends_at(f, SCRATCH_AT + 3));
+	release(f);
+}
+
+/*
+ * A region-allocating program collected at every reservation.  Under ENTER
+ * 64, each of three rounds k reserves 6 words, makes a dead heap pair and
+ * H_k = (10 + k, null), and places R_k = (100 + k, H_k) in the region, so
+ * that only R_k reaches H_k; a last RESERVE closes.  Each RESERVE
+ * collects, so each H_k moves once, over the dead pair below it, in the
+ * collection after the round that made it, reached through R_k alone: the
+ * H_k end at words 1, 4 and 7, each R_k naming its own.
+ */
+static void
+test_collect_always_regions(smlm_unit_t *unit)
+{
+	program_t p = { .units = 0 };
+	uint32_t stack[STEP_SLOTS];
+	uint32_t callee, listed = 0;
+	smlm_collections_t counts;
+	smlm_call_t call;
+	maps_t m = { .count = 0 };
+	fixture_t *f;
+
+	emit_enter(&p, 64);
+	for (uint32_t k = 1; k <= 3; k++) {
+		map_at(&m, p.units, listed);
+		emit_reserve(&p, 6);
+		emit_li(&p, 1, k);
+		emit_li(&p, 2, 0);
+		emit_alloc(&p, 3, 1, PAIR);		/* dead */
+		emit_li(&p, 1, 10 + k);
+		emit_alloc(&p, 6, 1, PAIR);		/* H_k */
+		emit_li(&p, 5, 100 + k);
+		emit_allocr(&p, 9 + k, 5, PAIR);	/* R_k = (slot 5, H_k) */
+		listed |= 1u << (9 + k);
+	}
+	map_at(&m, p.units, listed);
+	emit_reserve(&p, 1);
+	emit_word(&p, SMLM_ISA_OPCODE_HALT, 10, 0);
+	callee = p.units;
+	emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);	/* function 1 */
+	f = two_function_fixture(unit, &p, callee, 1, &m);
+	smlm_objects_collect_always(f->objects);
+
+	call = run_steps(unit, f, f->objects, stack);
+	counts = smlm_objects_collections(f->objects);
+	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
+	    call.value == 4 * SCRATCH_AT);
+	SMLM_CHECK(unit, counts.count == 4 &&
+	    counts.live_words == 0 + 3 + 6 + 9 && counts.most_live_words == 9);
+	for (uint32_t k = 1; k <= 3; k++) {
+		uint32_t h = 4 * (HEAP_AT + 3 * (k - 1));
+
+		SMLM_CHECK(unit, holds_pair(f, 4 * (SCRATCH_AT + 3 * (k - 1)),
+		    100 + k, h) && holds_pair(f, h, 10 + k, 0));
+	}
+	SMLM_CHECK(unit, smlm_frontier(f->objects, SMLM_SPACE_HEAP) ==
+	    HEAP_AT + 9 && scratch_ends_at(f, SCRATCH_AT + 9));
 	release(f);
 }
 
@@ -3951,6 +4188,10 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_collect_walk),
 	SMLM_UNIT_CASE(test_collect_refusals),
 	SMLM_UNIT_CASE(test_collect_always),
+	SMLM_UNIT_CASE(test_collect_region_reference),
+	SMLM_UNIT_CASE(test_collect_nested_regions),
+	SMLM_UNIT_CASE(test_collect_region_left),
+	SMLM_UNIT_CASE(test_collect_always_regions),
 #ifdef SMLM_EVERY_DISPATCH
 	SMLM_UNIT_CASE(test_counts_resumed_once),
 #endif

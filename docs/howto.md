@@ -1400,7 +1400,14 @@ each test's comment names its seed).
   `smlm_frame_record_read` (RET + collector); top bound =
   `smlm_code_function_at(pc).last_slot + 1`, suspended = record slot.
   Stress: `smlm_objects_collect_always`; counts `smlm_objects_collections`.
-  Seeds `top_frame_only`, `destination_past`, `no_walk`, `fill_dropped`,
+  Scratch roots = `begin_scratch` + `scratch_unit`: walk by header from the
+  scratch's start to its frontier (= innermost region's bump), so every
+  open region, none left; tests `test_collect_region_reference`,
+  `_nested_regions`, `_region_left`, `test_collect_always_regions`
+  (hand-assembled ENTER/ALLOCR/LEAVE programs, `two_function_fixture` +
+  `map_at` at each RESERVE, at most 4 entries).
+  Seeds `no_scratch_walk`, `innermost_only`, `top_frame_only`,
+  `destination_past`, `no_walk`, `fill_dropped`,
   `move_dropped`, `header_reread`, `stretch_one`, `chunk_one`,
   `whole_payload` (test_object `test_collect_*`; units-bounded fixture
   `SPAN`/`SPAN_PAST` = cells one stretch past their reference, + 1 word). Collector figures (payload stretch, move chunk, each
