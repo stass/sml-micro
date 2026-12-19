@@ -1,0 +1,82 @@
+type t = (string * Span.t) list
+
+module Name_set = Set.Make (String)
+
+(* The first occurrence of each name, in order. *)
+let union parts =
+  let _, kept =
+    List.fold_left
+      (fun (seen, kept) (name, span) ->
+        if Name_set.mem name seen then (seen, kept)
+        else (Name_set.add name seen, (name, span) :: kept))
+      (Name_set.empty, []) (List.concat parts)
+  in
+  List.rev kept
+
+(* The walks follow the syntax tree, whose depth Parse bounds; [union]
+   runs once, on the whole list. *)
+let rec ty_occurrences (ty : Ast.ty) =
+  match ty.desc with
+  | Ty_var name -> [ (name, ty.span) ]
+  | Ty_con { args; con = _ } -> List.concat_map ty_occurrences args
+  | Ty_tuple tys -> List.concat_map ty_occurrences tys
+  | Ty_record fields ->
+      List.concat_map
+        (fun ({ label = _; value } : Ast.ty Ast.field) -> ty_occurrences value)
+        fields
+  | Ty_arrow { domain; range } -> ty_occurrences domain @ ty_occurrences range
+
+let rec pat_occurrences (pat : Ast.pat) =
+  match pat.desc with
+  | Pat_wildcard | Pat_literal _ | Pat_name _ -> []
+  | Pat_con { con = _; arg } | Pat_op_con { operator = _; arg } ->
+      pat_occurrences arg
+  | Pat_cons { head; tail } -> pat_occurrences head @ pat_occurrences tail
+  | Pat_tuple pats | Pat_list pats -> List.concat_map pat_occurrences pats
+  | Pat_record { fields; flexible = _ } ->
+      List.concat_map
+        (fun ({ label = _; value } : Ast.pat Ast.field) ->
+          pat_occurrences value)
+        fields
+  | Pat_constraint { pat; ty } -> pat_occurrences pat @ ty_occurrences ty
+  | Pat_as { alias = _; pat } -> pat_occurrences pat
+
+(* A [let]'s declarations guard what they name, so only its body counts. *)
+let rec exp_occurrences (exp : Ast.exp) =
+  match exp.desc with
+  | Literal _ | Name _ | Operator _ | Selector _ -> []
+  | Tuple exps | Sequence exps | List exps ->
+      List.concat_map exp_occurrences exps
+  | Record fields ->
+      List.concat_map
+        (fun ({ label = _; value } : Ast.exp Ast.field) ->
+          exp_occurrences value)
+        fields
+  | Let { decs = _; body } -> exp_occurrences body
+  | Val_star { pattern; definition; rest } ->
+      pat_occurrences pattern
+      @ exp_occurrences definition
+      @ exp_occurrences rest
+  | Apply { func = left; arg = right }
+  | Infix { operator = _; left; right }
+  | Andalso { left; right }
+  | Orelse { left; right }
+  | While { condition = left; body = right } ->
+      exp_occurrences left @ exp_occurrences right
+  | Constraint { exp; ty } -> exp_occurrences exp @ ty_occurrences ty
+  | If { condition; consequent; alternative } ->
+      exp_occurrences condition
+      @ exp_occurrences consequent
+      @ exp_occurrences alternative
+  | Case { subject; rules } ->
+      exp_occurrences subject @ List.concat_map rule_occurrences rules
+  | Fn rules -> List.concat_map rule_occurrences rules
+
+and rule_occurrences ({ pat; body } : Ast.rule) =
+  pat_occurrences pat @ exp_occurrences body
+
+let ty ty = union [ ty_occurrences ty ]
+
+let pat pat = union [ pat_occurrences pat ]
+
+let exp exp = union [ exp_occurrences exp ]

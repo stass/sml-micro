@@ -25,7 +25,6 @@ type role =
   | Selected_record
 
 type unsupported =
-  | Type_variables_in_annotations
   | Explicit_type_variables
   | Effect_annotation of Annotation.t
 
@@ -72,6 +71,7 @@ type problem =
   | Unbound_type_name
   | Type_arity of { takes : int; given : int }
   | Unbound_type_variable
+  | Type_variable_not_generalized of string
   | Duplicate_type_parameter
   | Duplicate_type_name
   | Unbound_structure
@@ -118,7 +118,6 @@ let role_text = function
   | Selected_record -> "the record a field selector applies to"
 
 let unsupported_text = function
-  | Type_variables_in_annotations -> "type variables in annotations"
   | Explicit_type_variables -> "explicit type variables after `val` or `fun`"
   | Effect_annotation annotation ->
       Printf.sprintf
@@ -162,6 +161,9 @@ let refused_text : Equality.refused -> string = function
   | On_datatype ->
       "a datatype with a constructor that takes an argument; compare these \
        with a function that matches both"
+  | On_type_variable ->
+      "a type variable, which stands for any type; pass a comparison as an \
+       argument"
 
 (* A use, named as "this" where the diagnostic stands, else with its
    place. *)
@@ -451,6 +453,13 @@ let problem_text ~here = function
         given
   | Unbound_type_variable ->
       "this type variable is not a parameter of its declaration"
+  | Type_variable_not_generalized name ->
+      Printf.sprintf
+        "the type variable '%s cannot be generalized at the declaration \
+         that binds it: the value restriction keeps the binding's type \
+         fixed, or the type is also one of the scope around it; annotate \
+         with the type itself, or write a function as `fun f x = ...`"
+        (Types.printed_name name)
   | Duplicate_type_parameter ->
       "this declaration names a type parameter twice"
   | Duplicate_type_name -> "this type name is bound twice in one declaration"

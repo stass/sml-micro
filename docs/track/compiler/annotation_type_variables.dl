@@ -1,11 +1,13 @@
-item(id: :annotation_type_variables, title: "Type variables in annotations and after `val` or `fun` are refused", severity: :medium) {
+item(id: :annotation_type_variables, title: "Explicit type variables after `val` or `fun` are refused", severity: :low) {
   body(text: """
-    compiler/lib/typing/infer.ml refuses a type variable in an annotation (`fun f (x : 'a) = x`)
-    and explicit type variables after `val` or `fun`, each as unsupported. SML '97 scopes such a
-    variable at the smallest enclosing `val` or `fun` that the variable is free in (Definition,
-    section 4.6), where it is rigid and generalized: `fun f (x : 'a) = x + 1` is a type error,
-    not `int -> int`. Typing them as ordinary unification variables would accept that program
-    and break the familiar meaning, so they wait for the scoping rule: rigid variables at the
-    binding's inner level, closed by `close`.
+    compiler/lib/typing/infer.ml refuses `val 'a f = ...` and `fun 'a f x = ...` as unsupported
+    (`Explicit_type_variables`). Type variables in annotations are typed as SML '97 has them:
+    each is bound at the outermost `val` or `fun` in which it occurs outside a nested value
+    declaration (Definition, section 4.6), rigid there, and must be generalized (rule 15).
+    An explicit list would only add its names to the variables the declaration binds
+    (`with_type_variables`). The one choice is a name already bound around: the Definition
+    refuses rebinding it (the MLton guide's TypeVariableScope page, "Restrictions"), while
+    SML/NJ 2026.3 accepts `fun 'a f (x : 'a) = let fun 'a g (y : 'a) = y in () end` with
+    the inner `'a` a new variable.
     """).
 }

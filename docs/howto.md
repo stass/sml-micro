@@ -267,7 +267,13 @@ each test's comment names its seed).
   vars), solving it notes the selector on the link (`fixer`); every var
   made is logged per top-level dec: `settle_pending` (word lit -> u32,
   `/` -> real, else int; only-`=` -> `No_default`; pending record ->
-  `Record_unknown`), `close_declaration` (rest -> unit); `Record` view =
+  `Record_unknown`), `close_declaration` (rest -> unit); annotation
+  type vars: `rigid cx name` = var nothing solves (an unbound var links to
+  it; no overload, `=`, selection), generalized as any; `Unguarded` lists
+  a dec's annotation tyvars outside nested `val`/`fun` (a `let`'s decs
+  guard theirs); Infer `with_type_variables` binds the new ones at the
+  dec's inner level (scope `cx.type_variables`), `check_type_variables`
+  refuses one its close left free (`free_in`); `Record` view =
   closed, label order, labels 1..n become
   `Tuple` (`record`); no abbreviation type: a scheme = a type name's
   definition, `apply` expands it), `Value_var` (binder identity + span),

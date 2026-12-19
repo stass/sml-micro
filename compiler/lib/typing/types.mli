@@ -210,6 +210,13 @@ val start : unit -> cx
 (** [fresh cx] is a new variable at the current level. *)
 val fresh : cx -> t
 
+(** [rigid cx name] is a new variable at the current level that an
+    annotation names, ['name]: it stands for one type that nothing
+    chooses.  No unification solves it, and it admits no overload and no
+    selection; an unbound variable that meets it links to it, and
+    generalization quantifies it as an unbound one. *)
+val rigid : cx -> string -> t
+
 (** [overloaded cx use] is a new variable at the current level that stands
     for one type [use] admits. *)
 val overloaded : cx -> use -> t
@@ -322,6 +329,10 @@ val apply : cx -> scheme -> t list -> t bounded
 (** [undetermined cx t] says whether [t] holds a variable that no
     generalization quantified: a type its declaration does not fix. *)
 val undetermined : cx -> t -> bool bounded
+
+(** [free_in cx variable types] says whether [variable], a type that is a
+    variable, occurs in [types] while no generalization quantified it. *)
+val free_in : cx -> t -> t list -> bool bounded
 
 (** [printed_name name] is a name a program declared (a datatype, a
     constructor, a record label), an identifier the lexer admitted, as a

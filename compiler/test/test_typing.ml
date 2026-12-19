@@ -262,7 +262,22 @@ let type_cases =
     ( "datatype 'b proxy = Proxy val r = let val g = fn y => y = y val k0 = \
        fn () => g Proxy val k = fn p => g p in g (Proxy : int proxy) end",
       [ "bool" ] );
-    ("fun k () = (fn _ => 1) (fn z => z)", [ "unit -> int" ]) ]
+    ("fun k () = (fn _ => 1) (fn z => z)", [ "unit -> int" ]);
+    (* Type variables in annotations: bound at the outermost value
+       declaration they occur in unguarded, one type at every occurrence. *)
+    ("fun pair (x : 'a) (y : 'a) = (x, y)", [ "'a -> 'a -> 'a * 'a" ]);
+    ("val pair = fn (x : 'b) => fn y => (x, y : 'b)", [ "'a -> 'a -> 'a * 'a" ]);
+    ("fun f (x : 'a) = let val y : 'a = x in y end", [ "'a -> 'a" ]);
+    ( "val x : int -> int = let val id : 'a -> 'a = fn z => z in id id end",
+      [ "int -> int" ] );
+    ( "val x : 'a list = [] and y : 'a option = NONE",
+      [ "'a list"; "'a option" ] );
+    (* An unused one, or one that stands for a type of the scope around
+       but stays out of the binding's type, is no error, as in SML. *)
+    ("val n = (fn (g : 'a -> int) => 1) (fn _ => 2)", [ "int" ]);
+    ("fun f x = let val n = (fn (y : 'a) => 1) x in n end", [ "'a -> int" ]);
+    ( "val c = List.collate (fn (x : int, _) => EQUAL)",
+      [ "int list * int list -> order" ] ) ]
 
 let type_test (text, expected) =
   Alcotest.test_case text `Quick (fun () ->
@@ -294,6 +309,12 @@ let not_regular use parameter =
     use parameter parameter
 
 let unbound_type = "this type name is not bound"
+
+let not_generalized =
+  "the type variable 'a cannot be generalized at the declaration that \
+   binds it: the value restriction keeps the binding's type fixed, or the \
+   type is also one of the scope around it; annotate with the type itself, \
+   or write a function as `fun f x = ...`"
 
 let initial_rebound =
   "a datatype cannot declare a constructor of `bool` or `list` again"
@@ -737,9 +758,23 @@ let error_cases =
     (* Annotations. *)
     ("val x = (1 : bool)", "test.sml:1:10: " ^ annotation_mismatch);
     ("fun f x : bool = x + 1", "test.sml:1:18: " ^ annotation_mismatch);
-    ( "fun f (x : 'a) = x",
-      "test.sml:1:12: typing does not support type variables in \
-       annotations" );
+    (* An annotation's type variable is rigid: nothing within its
+       declaration chooses its type. *)
+    ("fun f (x : 'a) = x + 1", "test.sml:1:18: `+` does not apply to 'a");
+    ("fun f (x : 'a) (y : 'b) = if true then x else y", "test.sml:1:47: type mismatch in the branches of `if`: expected 'a, \
+       found 'b");
+    ("fun f (x : 'a) = let fun g (y : 'a) = y in g 1 end", "test.sml:1:46: type mismatch in the argument of an application: \
+       expected 'a, found int");
+    ("fun f (x : 'a) = x = x", "test.sml:1:18: `=` does not apply to a type variable, which stands for \
+       any type; pass a comparison as an argument");
+    ("fun f (x : 'a) = #l x", "test.sml:1:21: type mismatch in the record a field selector applies \
+       to: expected {l : 'a, ...}, found 'b");
+    ("fun f x = let val n = (fn (y : 'a) => 1) x in n + x end", "test.sml:1:47: type mismatch in the argument of an application: \
+       expected int * int, found int * 'a");
+    (* Its declaration must generalize it. *)
+    ("val f : 'a -> 'a = (fn x => x) (fn y => y)", "test.sml:1:9: " ^ not_generalized);
+    ("val r : 'a list ref = ref []", "test.sml:1:9: " ^ not_generalized);
+    ("fun f x = let fun g (y : 'a) = if true then x else y in g x end", "test.sml:1:26: " ^ not_generalized);
     (* `=` on datatypes and records. *)
     ( "datatype t = A of int | B val b = A 1 = B",
       "test.sml:1:35: " ^ equality_on_datatype );

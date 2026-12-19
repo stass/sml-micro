@@ -7,11 +7,7 @@
    and `last` fault the same way on `[]`, where SML raises `Empty`.
    `tryNth` returns `NONE` where `nth` faults, and `foldlResult` is
    `foldl` with a step that can fail, and `sort` a stable merge sort by a
-   comparison that returns `order` (design 4, "Basis").  Left
-   out: `collate`, whose SML type
-   `('a * 'a -> order) -> 'a list * 'a list -> order` its body cannot
-   state without an annotation with a type variable
-   (basis_review_leftovers).
+   comparison that returns `order` (design 4, "Basis").
 
    Every function runs in constant stack apart from its callbacks
    (design 4, "Basis"): a loop over a list is a tail call.  A function
@@ -120,6 +116,15 @@ structure List = struct
 
   fun all _ [] = true
     | all p (x :: xs) = p x andalso all p xs
+
+  (* The annotation gives SML's type: both lists hold one element type. *)
+  fun collate _ ([], []) = EQUAL
+    | collate _ ([], _ :: _) = LESS
+    | collate _ (_ :: _, []) = GREATER
+    | collate (compare : 'a * 'a -> order) (x :: xs, y :: ys) =
+        case compare (x, y) of
+          EQUAL => collate compare (xs, ys)
+        | unequal => unequal
 
   fun nth (xs, i) =
     if i < 0 then Primitive.boundsFault ()

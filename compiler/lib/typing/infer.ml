@@ -110,6 +110,9 @@ type pending_val_binding =
 type pending_function_binding =
   (Primitive.reference, Ast.literal, Ast.label) Typed_tree.function_binding_of
 
+module Name_set = Set.Make (String)
+module Names = Map.Make (String)
+
 type cx = {
   types : Types.cx;
   vars : Value_var.supply;
@@ -129,10 +132,11 @@ type cx = {
       (* where an operator's Basis function is looked up (design 4): the
          environment the Basis leaves, and inside the Basis the one its
          declarations before the current item leave *)
+  mutable type_variables : Types.t Names.t;
+      (* the type variables the value declarations around the current
+         point bind, each the rigid variable an annotation's ['name]
+         stands for *)
 }
-
-module Name_set = Set.Make (String)
-module Names = Map.Make (String)
 
 (* The variables one pattern, or the parameters of one clause, bind. *)
 type pattern_scope = {
@@ -158,8 +162,11 @@ and source_clause = {
 }
 
 (* What a type variable in a type expression may name: a parameter of the
-   type declaration it is part of, or, in an annotation, nothing. *)
-type type_variables = Parameters of Types.t Names.t | In_annotation
+   type declaration it is part of, or, in an annotation, one the value
+   declarations around it bind. *)
+type type_variables =
+  | Parameters of Types.t Names.t
+  | In_annotation of Types.t Names.t
 
 (* A function of a group while its bodies are typed. *)
 type group_member = {
@@ -271,7 +278,10 @@ let lookup_type span env (long_name : Ast.long_name) =
 
 let type_variable span tyvars name =
   match tyvars with
-  | In_annotation -> unsupported span Type_variables_in_annotations
+  | In_annotation bound -> (
+      match Names.find_opt name bound with
+      | Some ty -> ty
+      | None -> Internal_error.at span "a type variable no declaration binds")
   | Parameters parameters -> (
       match Names.find_opt name parameters with
       | Some ty -> ty
@@ -305,7 +315,7 @@ let rec elaborate cx env tyvars (ty : Ast.ty) =
 
 (* An annotation: what it annotates has its type. *)
 let annotate cx env span ty found =
-  let annotated = elaborate cx env In_annotation ty in
+  let annotated = elaborate cx env (In_annotation cx.type_variables) ty in
   unify cx span Annotation ~expected:annotated ~found
 
 (* Type declarations *)
@@ -443,7 +453,7 @@ let constructor_site declared typed (constructor : Constructor.t) =
   in
   match List.find_map site (List.combine declared typed) with
   | Some (span, Parameters names) -> (span, Names.bindings names)
-  | Some (_, In_annotation) | None ->
+  | Some (_, In_annotation _) | None ->
       Internal_error.unlocated "a constructor of no declared datatype"
 
 (* The datatypes of a declaration are regular (design 6, Regular): else
@@ -739,6 +749,53 @@ let rec nonexpansive (exp : pending_exp) =
 
 let close cx span ~generalizable types =
   within span (Types.close cx.types ~generalizable types)
+
+(* Annotation type variables (SML '97, 4.6): a value declaration binds
+   each type variable an annotation in it names unguarded (Unguarded) that
+   no declaration around it binds.  Each is a rigid variable made at the
+   declaration's inner level, so its close quantifies it; [infer] types the
+   declaration with them in scope.  Returns them, by name and first span,
+   beside what [infer] returns. *)
+let with_type_variables cx (occurring : Unguarded.t) infer =
+  let outer = cx.type_variables in
+  let bound =
+    List.filter_map
+      (fun (name, span) ->
+        if Names.mem name outer then None
+        else Some (name, span, Types.rigid cx.types name))
+      occurring
+  in
+  cx.type_variables <-
+    List.fold_left (fun scope (name, _, ty) -> Names.add name ty scope) outer
+      bound;
+  let result = infer () in
+  cx.type_variables <- outer;
+  (bound, result)
+
+(* A declaration's close must quantify each type variable it binds that
+   the types of its bindings hold (SML '97, rule 15): one the value
+   restriction kept, or that also stands for a type of the scope around,
+   is refused at its first occurrence. *)
+let check_type_variables cx bound types =
+  List.iter
+    (fun (name, span, ty) ->
+      if within span (Types.free_in cx.types ty types) then
+        fail span (Type_variable_not_generalized name))
+    bound
+
+(* The type variables the clauses of a recursive group name unguarded. *)
+let group_type_variables functions =
+  Unguarded.union
+    (List.concat_map
+       (fun source ->
+         List.concat_map
+           (fun (clause : source_clause Ast.node) ->
+             Unguarded.exp clause.desc.source_body
+             :: Option.fold ~none:[] ~some:Unguarded.ty
+                  clause.desc.source_result_ty
+             :: List.map Unguarded.pat clause.desc.source_params)
+           source.source_clauses)
+       functions)
 
 (* Recursive groups and [and]: the syntactic checks *)
 
@@ -1230,16 +1287,21 @@ and infer_val cx env span bindings =
    restriction deciding whether the pattern's variables generalize. *)
 and infer_val_binding cx env ({ pattern; definition } : Ast.val_binding) =
   let scope = new_scope () in
+  let occurring =
+    Unguarded.union [ Unguarded.pat pattern; Unguarded.exp definition ]
+  in
   (* Both at the inner level: the pattern's variables are the binding's
-     own, generalizable with the definition's. *)
-  let pattern, definition =
+     own, generalizable with the definition's, and so are the type
+     variables it binds. *)
+  let bound, (pattern, definition) =
     Types.with_inner_level cx.types (fun () ->
-        let definition = infer_exp cx env definition in
-        let pattern = infer_pat cx env scope pattern in
-        unify cx pattern.span Val_pattern
-          ~expected:pattern.ty
-          ~found:definition.ty;
-        (pattern, definition))
+        with_type_variables cx occurring (fun () ->
+            let definition = infer_exp cx env definition in
+            let pattern = infer_pat cx env scope pattern in
+            unify cx pattern.span Val_pattern
+              ~expected:pattern.ty
+              ~found:definition.ty;
+            (pattern, definition)))
   in
   let generalizable = nonexpansive definition in
   (match (generalizable, pattern.desc) with
@@ -1252,6 +1314,7 @@ and infer_val_binding cx env ({ pattern; definition } : Ast.val_binding) =
   let generalization =
     close cx definition.span ~generalizable [ pattern.ty ]
   in
+  check_type_variables cx bound [ pattern.ty ];
   let typed : pending_val_binding =
     { pattern; definition; generalized = Types.generalized generalization }
   in
@@ -1262,22 +1325,22 @@ and infer_val_binding cx env ({ pattern; definition } : Ast.val_binding) =
    typed. *)
 and infer_group cx env span functions =
   check_distinct_functions functions;
-  let members, typed =
+  let bound, (members, typed) =
     Types.with_inner_level cx.types (fun () ->
-        let members = List.map (group_member cx env) functions in
-        let group_env =
-          Env.extend env
-            (List.map
-               (fun member ->
-                 member_binding member (Types.monomorphic member.member_ty))
-               members)
-        in
-        (members, List.map (infer_function cx group_env) members))
+        with_type_variables cx (group_type_variables functions) (fun () ->
+            let members = List.map (group_member cx env) functions in
+            let group_env =
+              Env.extend env
+                (List.map
+                   (fun member ->
+                     member_binding member (Types.monomorphic member.member_ty))
+                   members)
+            in
+            (members, List.map (infer_function cx group_env) members)))
   in
-  let generalization =
-    close cx span ~generalizable:true
-      (List.map (fun member -> member.member_ty) members)
-  in
+  let member_tys = List.map (fun member -> member.member_ty) members in
+  let generalization = close cx span ~generalizable:true member_tys in
+  check_type_variables cx bound member_tys;
   let bindings =
     List.map
       (fun member ->
@@ -1521,6 +1584,7 @@ let infer_program ~basis program =
       kept = [];
       declared = [];
       fixed = Initial.environment;
+      type_variables = Names.empty;
     }
   in
   let basis, basis_bindings =

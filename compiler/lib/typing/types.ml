@@ -128,9 +128,13 @@ and variable = { mutable state : state }
    ordinary one.  [Pending_record]: a record or tuple type known only to
    have [fields] (in label order), named by [selection] (one of the
    selectors or patterns that asked for those fields); its level bounds
-   those of the variables in [fields]. *)
+   those of the variables in [fields].  [Rigid]: a type variable an
+   annotation names, [name] without its quote, which stands for one type
+   nothing chooses: no unification solves it, and an unbound variable
+   that meets it links to it. *)
 and state =
   | Unbound of { level : int; uses : use list }
+  | Rigid of { level : int; name : string }
   | Pending_record of {
       level : int;
       fields : field list;
@@ -358,7 +362,7 @@ let same_variable a b = a == b
 let rec final_of t =
   match t with
   | Var { state = Link { target; _ }; _ } -> final_of target
-  | Var { state = Unbound _ | Pending_record _ | Generic; _ }
+  | Var { state = Unbound _ | Rigid _ | Pending_record _ | Generic; _ }
   | Con _ | Arrow _ | Product _ | Fields _ ->
       t
 
@@ -371,7 +375,7 @@ let rec chain_equality t =
     ->
       chain_equality target
   | Var { state = Link { fixed_by; _ }; _ } -> fixed_by
-  | Var { state = Unbound _ | Pending_record _ | Generic; _ }
+  | Var { state = Unbound _ | Rigid _ | Pending_record _ | Generic; _ }
   | Con _ | Arrow _ | Product _ | Fields _ ->
       None
 
@@ -382,7 +386,7 @@ let rec compress t final fixed_by =
   | Var ({ state = Link { target; _ }; _ } as variable) ->
       variable.state <- Link { target = final; fixed_by };
       compress target final fixed_by
-  | Var { state = Unbound _ | Pending_record _ | Generic; _ }
+  | Var { state = Unbound _ | Rigid _ | Pending_record _ | Generic; _ }
   | Con _ | Arrow _ | Product _ | Fields _ ->
       ()
 
@@ -438,14 +442,16 @@ let field_positions ty =
   | Tuple components -> component_position components
   | Variable _ | Constructed _ | Function _ -> fun _ -> None
 
-let logged cx uses =
-  let variable = new_variable (Unbound { level = cx.level; uses }) in
+let logged cx state =
+  let variable = new_variable state in
   cx.made <- variable :: cx.made;
   Var variable
 
-let fresh cx = logged cx []
+let fresh cx = logged cx (Unbound { level = cx.level; uses = [] })
 
-let overloaded cx use = logged cx [ use ]
+let overloaded cx use = logged cx (Unbound { level = cx.level; uses = [ use ] })
+
+let rigid cx name = logged cx (Rigid { level = cx.level; name })
 
 let pending_record cx selection labeled =
   let fields =
@@ -657,6 +663,8 @@ let adjust_level ~variable ~level other =
   match other.state with
   | Unbound { level = other_level; uses } ->
       if other_level > level then other.state <- Unbound { level; uses }
+  | Rigid { level = other_level; name } ->
+      if other_level > level then other.state <- Rigid { level; name }
   | Pending_record pending ->
       if pending.level > level then
         other.state <- Pending_record { pending with level }
@@ -666,7 +674,7 @@ let adjust_level ~variable ~level other =
 let pending_fields variable =
   match variable.state with
   | Pending_record { fields; _ } -> fields
-  | Unbound _ | Link _ | Generic -> []
+  | Unbound _ | Rigid _ | Link _ | Generic -> []
 
 (* The occurs check, with the level adjustment of the model above; the
    fields of a pending record type are part of it. *)
@@ -689,20 +697,6 @@ let rec occurs_adjust cx depth ~variable ~level t =
   | Arrow { domain; range } ->
       occurs_adjust cx (depth + 1) ~variable ~level domain;
       occurs_adjust cx (depth + 1) ~variable ~level range
-
-(* [other], an unbound variable, takes on [uses] too, which some family
-   must admit together with its own. *)
-let join_uses other uses =
-  match other.state with
-  | Unbound { level; uses = own } ->
-      if not (List.exists (admit_all (own @ uses)) all_families) then
-        raise (Stopped (disjoint_pair own uses));
-      other.state <- Unbound { level; uses = merge_uses own uses }
-  | Pending_record _ ->
-      (* No overload admits a record type. *)
-      if not (List.is_empty uses) then raise (Stopped Clash)
-  | Generic -> Internal_error.unlocated "joining uses with a generic variable"
-  | Link _ -> Internal_error.unlocated "unresolved link"
 
 let either first second =
   match first with Some _ -> first | None -> second
@@ -737,10 +731,29 @@ let check_admitted uses t =
   | [] -> ()
   | _ :: _ -> raise (Stopped (refusal uses t refused))
 
+(* [other], the variable [t], takes on [uses] too: an unbound one, which
+   some family must admit together with its own; a rigid one admits none,
+   as it stands for a type the overload does not choose. *)
+let join_uses other t uses =
+  match other.state with
+  | Unbound { level; uses = own } ->
+      if not (List.exists (admit_all (own @ uses)) all_families) then
+        raise (Stopped (disjoint_pair own uses));
+      other.state <- Unbound { level; uses = merge_uses own uses }
+  | Rigid _ -> (
+      match uses with
+      | [] -> ()
+      | _ :: _ -> raise (Stopped (refusal uses t uses)))
+  | Pending_record _ ->
+      (* No overload admits a record type. *)
+      if not (List.is_empty uses) then raise (Stopped Clash)
+  | Generic -> Internal_error.unlocated "joining uses with a generic variable"
+  | Link _ -> Internal_error.unlocated "unresolved link"
+
 (* [t] is [other]'s own node, so every chain ends at one node and
    [unify_at] knows a variable met by itself. *)
 let bind_to_variable variable uses other t =
-  join_uses other uses;
+  join_uses other t uses;
   variable.state <- Link { target = t; fixed_by = None }
 
 let bind_to_type variable uses t =
@@ -795,10 +808,24 @@ let rec bind cx depth variable t =
       match t with
       | Var other -> bind_to_variable variable uses other t
       | Con _ | Arrow _ | Product _ | Fields _ -> bind_to_type variable uses t)
+  | Rigid _ -> bind_rigid cx depth variable t
   | Pending_record { level; fields; selection } ->
       bind_pending cx depth variable ~level ~fields ~selection t
   | Generic -> Internal_error.unlocated "unifying a generic variable"
   | Link _ -> Internal_error.unlocated "unresolved link"
+
+(* A rigid variable met [t]: itself (a link to it is a node of its own),
+   or an unbound variable, which takes it on by linking to it; nothing
+   else. *)
+and bind_rigid cx depth variable t =
+  match t with
+  | Var other when other == variable -> ()
+  | Var ({ state = Unbound _; _ } as other) -> bind cx depth other (Var variable)
+  | Var { state = Rigid _ | Pending_record _; _ }
+  | Con _ | Arrow _ | Product _ | Fields _ ->
+      raise (Stopped Clash)
+  | Var { state = Link _ | Generic; _ } ->
+      Internal_error.unlocated "binding to an unresolved or generic variable"
 
 (* A pending record type met [t]: an unbound variable takes it on; two
    pending ones become one, the other, with the fields of both (the
@@ -812,6 +839,7 @@ and bind_pending cx depth variable ~level ~fields ~selection t =
   match t with
   | Var ({ state = Unbound _; _ } as other) ->
       bind cx depth other (Var variable)
+  | Var { state = Rigid _; _ } -> raise (Stopped Clash)
   | Var { state = Pending_record _; _ } ->
       occurs_adjust cx depth ~variable ~level t;
       variable.state <- Link { target = t; fixed_by = None };
@@ -838,7 +866,7 @@ and require cx depth record_ty field =
           variable.state <-
             Pending_record
               { pending with fields = insert_field cx field pending.fields })
-  | Var { state = Unbound _ | Link _ | Generic; _ } ->
+  | Var { state = Unbound _ | Rigid _ | Link _ | Generic; _ } ->
       Internal_error.unlocated "a field required of a variable"
   | (Con _ | Arrow _ | Product _ | Fields _) as resolved -> (
       match field_of cx resolved field.label with
@@ -861,7 +889,7 @@ and note_solved fixer t =
   match t with
   | Var ({ state = Link { target; fixed_by = None }; _ } as variable) ->
       variable.state <- Link { target; fixed_by = Some fixer }
-  | Var { state = Link { fixed_by = Some _; _ } | Unbound _; _ }
+  | Var { state = Link { fixed_by = Some _; _ } | Unbound _ | Rigid _; _ }
   | Var { state = Pending_record _ | Generic; _ }
   | Con _ | Arrow _ | Product _ | Fields _ ->
       ()
@@ -957,6 +985,8 @@ let lower cx variable =
   | Unbound { level; uses } ->
       if level > cx.level then
         variable.state <- Unbound { level = cx.level; uses }
+  | Rigid { level; name } ->
+      if level > cx.level then variable.state <- Rigid { level = cx.level; name }
   | Pending_record pending ->
       if pending.level > cx.level then
         variable.state <- Pending_record { pending with level = cx.level }
@@ -973,7 +1003,7 @@ let hold_pending cx types =
         List.iter
           (fun field -> iter_variables cx 1 (lower cx) field.field_ty)
           fields
-    | Unbound _ | Generic | Link _ -> ()
+    | Unbound _ | Rigid _ | Generic | Link _ -> ()
   in
   List.iter (iter_variables cx 0 hold) types
 
@@ -987,7 +1017,7 @@ let generalize cx types =
   let generalized = ref [] in
   let quantify variable =
     match variable.state with
-    | Unbound { level; uses = [] } ->
+    | Unbound { level; uses = [] } | Rigid { level; _ } ->
         if level > cx.level then begin
           variable.state <- Generic;
           generalized := variable :: !generalized
@@ -1082,7 +1112,7 @@ let apply cx definition args =
 let undetermined cx t =
   let unbound variable =
     match variable.state with
-    | Unbound _ | Pending_record _ -> true
+    | Unbound _ | Rigid _ | Pending_record _ -> true
     | Generic | Link _ -> false
   in
   bounded (fun () ->
@@ -1090,6 +1120,21 @@ let undetermined cx t =
       let note variable = found := !found || unbound variable in
       iter_variables cx 0 note t;
       !found)
+
+let free_in cx t types =
+  match resolve t with
+  | Var variable ->
+      bounded (fun () ->
+          let found = ref false in
+          let note other = found := !found || other == variable in
+          List.iter (iter_variables cx 0 note) types;
+          !found
+          &&
+          match variable.state with
+          | Generic -> false
+          | Unbound _ | Rigid _ | Pending_record _ | Link _ -> true)
+  | Con _ | Arrow _ | Product _ | Fields _ ->
+      Internal_error.unlocated "a free variable asked of a type"
 
 (* Closing a top-level declaration *)
 
@@ -1126,7 +1171,7 @@ let settle_variable variable =
         Settled
       end
   | Pending_record { selection; _ } -> Record_unknown selection
-  | Unbound { uses = []; _ } | Link _ | Generic -> Settled
+  | Unbound { uses = []; _ } | Rigid _ | Link _ | Generic -> Settled
 
 let settle_pending cx =
   let rec settle = function
@@ -1140,7 +1185,7 @@ let settle_pending cx =
 
 let close_variable variable =
   match variable.state with
-  | Unbound { uses = []; _ } ->
+  | Unbound { uses = []; _ } | Rigid _ ->
       variable.state <- Link { target = unit_type; fixed_by = None }
   | Unbound { uses = _ :: _; _ } ->
       Internal_error.unlocated "an overload open when its declaration closes"
@@ -1179,11 +1224,22 @@ let variable_name index =
   if index < 26 then Printf.sprintf "'%c" (Char.chr (Char.code 'a' + index))
   else Printf.sprintf "'t%d" index
 
+(* A name a program declared (a datatype, a constructor, a record label,
+   a type variable): an identifier the lexer admitted, printable ASCII only
+   (letters, digits, [_] and ['], or symbol characters), cut at
+   [max_printed_name] characters so a diagnostic stays short. *)
+let max_printed_name = 32
+
+let printed_name name =
+  if String.length name <= max_printed_name then name
+  else String.sub name 0 max_printed_name ^ "..."
+
 let name_of printer variable =
   match List.assq_opt variable printer.names with
   | Some name -> name
   | None ->
-      (* The first name in order that no variable has: one [describe_named]
+      (* A rigid variable's own name, unless another variable has it; else
+         the first name in order that no variable has: one [describe_named]
          gave may take any. *)
       let taken name =
         List.exists (fun (_, other) -> String.equal name other) printer.names
@@ -1192,7 +1248,16 @@ let name_of printer variable =
         let name = variable_name index in
         if taken name then unused (index + 1) else name
       in
-      let name = unused (List.length printer.names) in
+      let own =
+        match variable.state with
+        | Rigid { name; _ } -> Some ("'" ^ printed_name name)
+        | Unbound _ | Pending_record _ | Link _ | Generic -> None
+      in
+      let name =
+        match own with
+        | Some name when not (taken name) -> name
+        | Some _ | None -> unused (List.length printer.names)
+      in
       printer.names <- (variable, name) :: printer.names;
       name
 
@@ -1205,20 +1270,11 @@ let print_variable printer variable =
     | Unbound { uses = _ :: _ as uses; _ } ->
         if List.for_all is_equality uses then name_of printer variable
         else tycon_name (Builtin (default_builtin uses))
-    | Unbound { uses = []; _ } | Pending_record _ | Link _ | Generic ->
+    | Unbound { uses = []; _ } | Rigid _ | Pending_record _ | Link _ | Generic
+      ->
         name_of printer variable
   in
   Buffer.add_string printer.buffer name
-
-(* A name a program declared (a datatype, a constructor, a record label):
-   an identifier the lexer admitted, printable ASCII only (letters, digits,
-   [_] and ['], or symbol characters), cut at [max_printed_name] characters
-   so a diagnostic stays short. *)
-let max_printed_name = 32
-
-let printed_name name =
-  if String.length name <= max_printed_name then name
-  else String.sub name 0 max_printed_name ^ "..."
 
 let add_name printer name = Buffer.add_string printer.buffer (printed_name name)
 
@@ -1237,7 +1293,7 @@ and print_view printer depth precedence = function
           print_fields printer depth ~first:true fields;
           Buffer.add_string printer.buffer
             (if List.is_empty fields then "...}" else ", ...}")
-      | Unbound _ | Link _ | Generic -> print_variable printer variable)
+      | Unbound _ | Rigid _ | Link _ | Generic -> print_variable printer variable)
   | Constructed { tycon; args } -> print_constructed printer depth tycon args
   | Tuple [] -> Buffer.add_string printer.buffer "unit"
   | Tuple components ->

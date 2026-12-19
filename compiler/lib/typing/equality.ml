@@ -14,6 +14,7 @@ type refused =
   | On_tuple
   | On_record
   | On_datatype
+  | On_type_variable
 
 let admitted_here () =
   Internal_error.unlocated "the refusal of a type `=` admits"
@@ -36,4 +37,5 @@ let refusal operand =
   | Function _ -> On_function
   | Tuple (_ :: _) -> On_tuple
   | Record _ -> On_record
-  | Tuple [] | Variable _ -> admitted_here ()
+  | Variable _ -> On_type_variable
+  | Tuple [] -> admitted_here ()

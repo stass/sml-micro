@@ -211,6 +211,7 @@ let expected_types =
      ('b, 'c) result";
     "List.exists : ('a -> bool) -> 'a list -> bool";
     "List.all : ('a -> bool) -> 'a list -> bool";
+    "List.collate : ('a * 'a -> order) -> 'a list * 'a list -> order";
     "List.nth : 'a list * int -> 'a";
     "List.tryNth : 'a list * int -> 'a option";
     "List.hd : 'a list -> 'a";
@@ -474,6 +475,15 @@ let list =
        => x = 2) [] val c = List.all (fn x => x > 0) [1, ~1] val d = \
        List.all (fn x => x > 0) []",
       [ "a = true"; "b = false"; "c = false"; "d = true" ] );
+    (* [collate] stops at the first comparison that is not [EQUAL]: the
+       one at the third elements would divide by zero. *)
+    ( "val a = List.collate Int.compare ([1, 2], [1, 3]) val b = \
+       List.collate Int.compare ([2], [1, 5]) val c = List.collate \
+       Int.compare ([1], [1, 0]) val d = List.collate Int.compare ([1, 0], \
+       [1]) val e = List.collate Int.compare ([], []) val f = List.collate \
+       (fn (x, y) => Int.compare (x div y, 1)) ([1, 1, 1], [1, 2, 0])",
+      [ "a = LESS"; "b = GREATER"; "c = LESS"; "d = GREATER"; "e = EQUAL";
+        "f = LESS" ] );
     (* `length` and `rev` loop by tail calls, so a list far longer than
        the evaluator's nesting bound is counted. *)
     ( "val n = let fun upto (0, acc) = acc | upto (k, acc) = upto (k - 1, k \
@@ -1325,19 +1335,19 @@ let float_formats =
    program's. *)
 let positions =
   [ ( "val s = foldl op + 0 [2147483647, 1]",
-      [ "fault Overflow at basis/list.sml:104:40, in the declaration at \
+      [ "fault Overflow at basis/list.sml:100:40, in the declaration at \
          test.sml:1:1" ] );
     ( "val a = List.nth ([1], 1)",
-      [ "fault Bounds at basis/list.sml:128:15, in the declaration at \
+      [ "fault Bounds at basis/list.sml:133:15, in the declaration at \
          test.sml:1:1" ] );
     ( "val a = List.hd ([] : int list)",
-      [ "fault Bounds at basis/list.sml:139:15, in the declaration at \
+      [ "fault Bounds at basis/list.sml:144:15, in the declaration at \
          test.sml:1:1" ] );
     ( "val a = List.tl ([] : int list)",
-      [ "fault Bounds at basis/list.sml:142:15, in the declaration at \
+      [ "fault Bounds at basis/list.sml:147:15, in the declaration at \
          test.sml:1:1" ] );
     ( "val a = List.last ([] : int list)",
-      [ "fault Bounds at basis/list.sml:145:17, in the declaration at \
+      [ "fault Bounds at basis/list.sml:150:17, in the declaration at \
          test.sml:1:1" ] );
     ( "val a = valOf (NONE : int option)",
       [ "fault Bounds at basis/option.sml:10:20, in the declaration at \

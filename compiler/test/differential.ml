@@ -1202,6 +1202,19 @@ fun main () =
    Real.ceil ~0.75, Real.floor 2147483647.0, Real.ceil ~2147483648.9,
    Real.trunc ~2147483648.9, F32.ceil (~0.5 : f32),
    F32.floor (F32.fromBits 0wxCF000000), F32.trunc (F32.fromBits 0wx80000000))|}
+    );
+    (* [List.collate], whose annotation states SML's type: the first
+       element that differs decides, a prefix is less, and a comparison
+       built by [collate] compares lists of lists. *)
+    ( "List.collate",
+      tuple 5 int,
+      {|fun rank (x : order) = case x of LESS => ~1 | EQUAL => 0 | GREATER => 1
+fun main () =
+  (rank (List.collate Int.compare ([1, 2, 3], [1, 2, 4])),
+   rank (List.collate Int.compare ([1, 2], [1, 2])),
+   rank (List.collate Int.compare ([1, 2, 3], [1, 2])),
+   rank (List.collate Int.compare ([], [0])),
+   rank (List.collate (List.collate Int.compare) ([[1], [2, 3]], [[1], [2]])))|}
     ) ]
 
 (* Programs whose [main] must fault: a conversion to an integer of a NaN,

@@ -1,10 +1,10 @@
 item(id: :basis_review_leftovers, title: "Review findings of M3.7's Basis left for later", severity: :low) {
   body(text: """
-    From the deep review of M3.7. (1) `List.collate` is left out: written plainly its inferred
-    type is `('a * 'b -> order) -> 'a list * 'b list -> order`, more general than SML's, so
-    `val f = List.collate (fn (x : int, _) => EQUAL)` is refused where SML gives `int list * int
-    list -> order`; an annotation with a type variable (refused today,
-    `Type_variables_in_annotations`) states SML's type. (2) Operator lookup trusts the Basis
+    From the deep review of M3.7. (1) `List.collate` states SML's type with an annotation
+    (`compare : 'a * 'a -> order`); written plainly its inferred type would be `('a * 'b ->
+    order) -> 'a list * 'b list -> order`, under which `val f = List.collate (fn (x : int, _) =>
+    EQUAL)` is refused. `Vector.collate` and `Array.collate` are still to write, the same way,
+    in basis/vector.sml and basis/array.sml, each with its classification row. (2) Operator lookup trusts the Basis
     never to rebind `List` or `General` after declaring them; a test that each operator's binder
     is the one the final Basis environment names would pin it. (3) `Basis_fixture.basis_binder`
     finds `append` by bare name; it fails loudly once another Basis `append` (`String.append`)

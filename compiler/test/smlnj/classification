@@ -246,6 +246,7 @@ length pair NJ.List.length
 List.all pair NJ.List.all
 List.app pair NJ.List.app
 List.append pair NJ.List.@
+List.collate pair fn cmp => fn p => (case NJ.List.collate (fn q => case cmp q of LESS => NJ.General.LESS | EQUAL => NJ.General.EQUAL | GREATER => NJ.General.GREATER) p of NJ.General.LESS => LESS | NJ.General.EQUAL => EQUAL | NJ.General.GREATER => GREATER)
 List.concat pair NJ.List.concat
 List.drop pair NJ.List.drop
 List.exists pair NJ.List.exists
