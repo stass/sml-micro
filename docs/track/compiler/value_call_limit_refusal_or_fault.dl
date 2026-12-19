@@ -11,8 +11,17 @@ item(id: :value_call_limit_refusal_or_fault, title: "Refuse an oversized call th
     Basis body instantiated at such a type points into the Basis source.
     Options: (a) keep the refusal (simplest; the limit is a property of every call);
     (b) compile such a call as an unreachable fault (no new refusal, one more lowering case).
-    Recommendation: (a) unless a source of function values outside the program (entry
-    arguments, imports) appears, where (b) would be wrong anyway.
+    Consulted: Astra recommends (a): the limit is a property of every call, applied before
+    optimization; accepting `NONE` at the type stays allowed, only the application is refused;
+    (b) is sound but rests on several guarantees and makes an unsupported call look supported
+    (records:reviews/2026-12-19-value-call-limit-consult.md@d14b9d7). Opus-max recommends (b): design
+    8 limits functions and exempts code that never runs, so (a) refuses a program the design
+    and the evaluator accept, which is a widening; soundness holds because only a fn or a
+    constant closure makes a function value, closure code always has its own entry and is
+    checked even when dead, and no message, primitive or cast yields one (same record).
+    Coordinator: (b), because it adds no rejection and agrees with the evaluator, and the first
+    function of such a type the programmer writes is refused at its declaration with the fix.
+    The refusal (a) is what the code does until this is answered; (b) is a small change.
     """).
-  asks(question: "Keep refusing a call through a function value over the call limits (a), or compile it as an unreachable fault since no such value can exist (b)? Recommendation (a).").
+  asks(question: "Calls through a function value over the 12-word call limit: keep refusing them at the call (a, Astra) or compile them as an unreachable fault, since no such value can exist in an accepted program (b, Opus-max and coordinator)?").
 }
