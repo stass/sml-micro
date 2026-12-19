@@ -193,14 +193,16 @@ pricing(name: :element).
 # opcode with 0 commits.
 # cost: the price of a step, as pricing says. intake: 1 if any step of the
 # opcode can take an intake (11 "One intake"), as the crossing of a native
-# import does. collection_point: 1 for a RESERVE-like instruction (11 "Four
-# kinds of point"). resumes: 1 if a step can leave a pending operation
-# (6 "One pending operation") and the next step continue at the same PC,
-# so the instruction ends its run and moves its own PC. test_only: 1 if code
-# admitted for an app may not hold it.
-# The runtime derives plainness and the end of a run (design 9) from flow,
-# pricing, intake, collection_point and resumes; every row states each column, so a
-# row that leaves one out does not build.
+# import does. collection_point: 1 for an instruction whose step can begin
+# a collection of the heap, as RESERVE's can. resumes: 1 if a step can leave
+# a pending operation and the next step continue at the same PC, so the
+# instruction ends its run and moves its own PC; a collection a collection
+# point begins is such an operation, so every collection point resumes
+# (collection_point_not_resumable). test_only: 1 if code admitted for an app
+# may not hold it.
+# The runtime derives plainness and the end of a run from flow, pricing,
+# intake and resumes; every row states each column, so a row that leaves one
+# out does not build.
 # mnemonic is the first column, so `opcode` is the closed domain of the
 # mnemonics stated here: a column typed `opcode` holds a mnemonic, and a rule
 # naming a mnemonic this table lacks does not build. The facts keep the
@@ -326,7 +328,7 @@ opcode(number: 0x33, mnemonic: "LEN",   trailing: :shape, a: :write, b: :read, l
 # passes on; the step that writes its last word moves the bump offset, the
 # scratch's frontier, past the array, and the LEAVE of its region moves it
 # back.
-opcode(number: 0x34, mnemonic: "RESERVE", trailing: :k, a: :none, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 1, resumes: 0, test_only: 0).
+opcode(number: 0x34, mnemonic: "RESERVE", trailing: :k, a: :none, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 1, resumes: 1, test_only: 0).
 opcode(number: 0x35, mnemonic: "ALLOC", trailing: :shape, a: :write, b: :payload, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :creation, intake: 0, collection_point: 0, resumes: 1, test_only: 0).
 opcode(number: 0x36, mnemonic: "ALLOCN", trailing: :shape, a: :write, b: :payload, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :creation, intake: 0, collection_point: 1, resumes: 1, test_only: 0).
 opcode(number: 0x37, mnemonic: "ALLOCRN", trailing: :shape, a: :write, b: :payload, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :creation, intake: 0, collection_point: 0, resumes: 1, test_only: 0).
@@ -646,6 +648,13 @@ forbid moves_below_call_words if
 
 # 9: HALT is for the test harness only and cannot appear in an installed app.
 forbid halt_not_test_only if opcode(number: n, mnemonic: "HALT", test_only: 0).
+
+# A collection point's step can begin a collection, which stays pending at
+# its PC and is continued there by the next steps, each at its own price, so
+# the row must resume: a row that does not would let the point join a run
+# whose advance pays its table price for a step of the collection.
+forbid collection_point_not_resumable if
+  opcode(number: n, collection_point: 1, resumes: 0).
 
 # 9: the byte of the WIDE prefix is a prefix, not an opcode.
 forbid wide_prefix_is_opcode if

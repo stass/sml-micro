@@ -36,14 +36,39 @@ item(id: :collector_review_followups, title: "Findings of the review of the coll
     L2: binding a second object memory to a region state leaves the first one's regions
     pointing at it, so the first's collection no longer guards that region state; contrived,
     nothing starts the first again.
-    L3 (simplify): the creation and the collection are two flags kept apart by two refusals;
-    one pending-operation slot in smlm_objects_t would make both under way unrepresentable and
-    dissolve L5 of the M5.6 review.
+    L3 done: one pending-operation slot in smlm_objects_t. L5 of the M5.6 review
+    stays in another form: smlm_collection_begin answers Bounds while any operation is
+    pending, unreachable from the interpreter.
     L7 (cost): every store, element store, freeze, ENTER and LEAVE now loads the collection
     stage; measure with bench/ when the interpreter benchmarks cover them.
       From the M5.7c1 review: spec/sched states the move chunk and the payload stretch as
     `constant` rows (lone per name), so deleting one passes the spec and fails only the
     runtime's compile. A constraint that both names are present (with its broken variant)
     would make the spec state that the figures exist.
+      From the review of the pending collection (a collection point's collection run in
+    steps of one phase at its price), MEDIUM and LOW, none fixed there:
+    P1 (cost, design): check_point() skips the advance only while a collection is pending, a
+    list of one kind; a construction is excused only because a non-plain instruction is a
+    run of one, so its advance equals its price. Admission could mark the advance entry of
+    every PC whose row resumes, and check_point() ask the object memory only there: one bit
+    test on a value already loaded, correct for every resumable kind. The ad-hoc timing of
+    the check point (NOP/JMP loops) showed no slowdown from the out-of-line test, so this is
+    for correctness by construction, not speed. Every collection point resumes
+    (spec/isa refuses one that does not), so the PCs P1 would mark are exactly those whose
+    row resumes.
+    P3 (simplify, security): smlm_collection_begin and smlm_collection_step take a whole
+    smlm_owner_t and store or compare its kind, so a caller could begin a collection under a
+    creation kind; take the collection point's PC and set the kind inside. PENDING_NONE is a
+    cast outside smlm_pending_kind_t; a private state enum (none, construction, collection)
+    in object.c would make the stored state closed. smlm_create_at_point drops the owner it
+    is given and rebuilds a creation owner from the PC at hand-over; keep the given owner.
+    P4 (simplify): smlm_heap_make_room has no runtime caller left (its comment holds the
+    collector's description, which belongs with smlm_collection_begin); smlm_create_abandon
+    is called only by tests.
+    P5 (readability): changes_refused's comment says smlm_create_begin asks it, which no
+    longer holds (it tests the pending slot), so the change_mid_collection seed no longer
+    reaches creations; smlm_hot's comment says no step calls a helper that can collect, and
+    collection points now do (still safe: the collector reads frames built from the hot
+    state); placed() reads as a predicate but writes the creation's place (rename place()).
   """).
 }

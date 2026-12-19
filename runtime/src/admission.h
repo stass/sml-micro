@@ -414,11 +414,12 @@ bool		smlm_code_function_at(const smlm_code_t *code,
     smlm_code_units_t pc, smlm_function_t *function);
 
 /*
- * Whether a step of op is plain (design section 9, "Runs and advances"):
- * its price is fixed, it goes on to the next instruction unless it faults,
- * it takes no intake, it is no collection point and it does not resume (a
- * step of it can leave a pending operation and continue at the same PC,
- * so it moves its own PC).  Every row of the
+ * Whether a step of op is plain: its price is fixed, it goes on to the
+ * next instruction unless it faults, it takes no intake and it does not
+ * resume (a step of it can leave a pending operation and continue at the
+ * same PC, so it moves its own PC).  A collection point resumes, as the
+ * opcode table requires of every row that is one, since the collection it
+ * begins is such an operation.  Every row of the
  * generated table states each of these facts.  Every pricing kind of the
  * table is fixed (smlm_price() below), whose assertion stops the build when
  * a kind is added, so that this function, smlm_price() and admission's
@@ -436,7 +437,7 @@ smlm_plain(smlm_isa_opcode_t op)
 
 	(void)smlm_isa_opcode_lookup((uint8_t)op, &info);
 	return (info.flow == SMLM_ISA_FLOW_SEQ && !info.intake &&
-	    !info.collection_point && !info.resumes);
+	    !info.resumes);
 }
 
 /*

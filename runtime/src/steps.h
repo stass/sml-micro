@@ -239,13 +239,24 @@ opcode_byte(const uint8_t *code, uint32_t pc)
  * The payment of the steps from a check point of code with advances: pays
  * the run at the PC and returns SMLM_PAID_RUN when its advance is kept and
  * fits the fuel left, and otherwise returns SMLM_PER_STEP.  Zero, which no
- * advance is, means that none is kept there.
+ * advance is, means that none is kept there.  An advance is kept for the
+ * entry of an instruction, so while a collection is pending at the PC
+ * none is used: each of its steps prices and pays for itself.
  */
 [[gnu::always_inline]] static inline smlm_payment_t
 check_point(smlm_hot_t *r)
 {
 	uint32_t advance;
 
+	/*
+	 * The seeded fault SMLM_STEPS_SEED_ADVANCE_MID_COLLECTION drops the
+	 * test, so a pending collection's steps are paid by the advance.
+	 */
+#ifndef SMLM_STEPS_SEED_ADVANCE_MID_COLLECTION
+	if (r->process->objects != NULL &&
+	    smlm_collection_pending(r->process->objects))
+		return (SMLM_PER_STEP);
+#endif
 	advance = r->advances[r->pc];
 	if (advance == 0 || advance > r->left)
 		return (SMLM_PER_STEP);
@@ -728,46 +739,84 @@ meaning_freeze(smlm_hot_t *r, const smlm_operands_t *o,
 }
 
 /*
- * The room for words words of the heap at the collection point r->pc of a
- * process with object memory: true when they are free beyond the frontier,
- * after a collection run to completion in this step where they were not or
- * where the object memory collects at every collection point; else false,
- * with the fault in *refused, HeapLimit or Bounds, no word of the process
- * changed.  The collector reads the frames from the top one, this frame,
- * stopped at its collection point.
+ * What a step of the collection point at r->pc left: its room there, a
+ * collection still pending, or a fault in *refused (HeapLimit or Bounds).
  */
-[[gnu::always_inline]] static inline bool
-room_at_collection_point(smlm_hot_t *r, uint32_t words,
-    smlm_isa_fault_t *refused)
+typedef enum point_outcome {
+	POINT_THERE = 1,
+	POINT_COLLECTING,
+	POINT_FAULT,
+} point_outcome_t;
+
+/* The frames of the process stopped at its collection point r->pc. */
+[[gnu::always_inline]] static inline smlm_frames_t
+point_frames(const smlm_hot_t *r)
 {
-	const smlm_frames_t frames = {
+	return ((smlm_frames_t){
 		.stack = r->process->stack,
 		.words = r->process->stack_words.raw,
 		.base = (uint32_t)(r->slots - r->process->stack),
 		.pc = r->pc,
-	};
+	});
+}
 
-	switch (smlm_heap_make_room(r->process->objects, &frames, words)) {
+/*
+ * A step of the collection point r->pc of a process with object memory
+ * that asks for words words of the heap.  With no operation pending, the
+ * step at the instruction's entry: POINT_THERE where the words are free
+ * beyond the frontier and the object memory does not collect at every
+ * collection point; else it begins a collection that this instruction
+ * owns, the process's pending operation, and answers POINT_COLLECTING.
+ * With that collection pending, a step of it, at its phase's price
+ * (step_price()): POINT_COLLECTING while it goes on, POINT_THERE from the
+ * finishing step, which has made the room.  The PC stays at the
+ * instruction until the caller completes it, so the collection runs over
+ * the process's turns and no other instruction of the process runs
+ * between its steps.  A refusal faults, no word of the process changed but
+ * by a collection that ended: HeapLimit where no collection leaves the
+ * room, Bounds where marking refused a word or another instruction's
+ * operation is pending.
+ */
+[[gnu::always_inline]] static inline point_outcome_t
+collection_point(smlm_hot_t *r, uint32_t words, smlm_isa_fault_t *refused)
+{
+	smlm_objects_t *objects = r->process->objects;
+	smlm_owner_t owner = { .kind = SMLM_PENDING_COLLECTION, .pc = r->pc };
+	smlm_frames_t frames = point_frames(r);
+	smlm_room_outcome_t outcome;
+	uint32_t used;
+
+	if (!smlm_collection_pending(objects)) {
+		if (smlm_collection_begin(objects, owner, &frames, words,
+		    &outcome))
+			return (POINT_COLLECTING);
+	} else if (!smlm_collection_step(objects, owner, UINT32_MAX, &used,
+	    &outcome))
+		return (POINT_COLLECTING);
+	switch (outcome) {
 	case SMLM_ROOM_THERE:
-		return (true);
+		return (POINT_THERE);
 	case SMLM_ROOM_HEAP_LIMIT:
 		*refused = SMLM_ISA_FAULT_HEAP_LIMIT;
-		return (false);
+		return (POINT_FAULT);
 	case SMLM_ROOM_BOUNDS:
 		break;
 	}
 	*refused = SMLM_ISA_FAULT_BOUNDS;
-	return (false);
+	return (POINT_FAULT);
 }
 
 /*
- * Static allocation (design section 6, "Reservations", "Objects come into
- * existence at the frontier", "One pending operation").  Neither step is
- * plain, so each moves its own PC.
+ * Static allocation.  Neither step is plain, so each moves its own PC.
  *
  * RESERVE k: k words are free beyond the frontier of the heap, after a
- * collection where they are not, or the process faults with HeapLimit.  A
- * process with no object memory has no heap: only RESERVE 0 commits there.
+ * collection where they are not, or the process faults with HeapLimit.
+ * The collection runs in steps at this PC (collection_point()), and the
+ * step that finishes it commits the RESERVE, moving the PC past it; the
+ * instruction is not entered again.  A process with no object memory has
+ * no heap: only RESERVE 0 commits there.  The seeded fault
+ * SMLM_STEPS_SEED_PC_EARLY moves the PC past the RESERVE in the step that
+ * begins its collection.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_reserve(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
@@ -778,8 +827,18 @@ meaning_reserve(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 	if (r->process->objects == NULL) {
 		if (words != 0)
 			return (fault(r, SMLM_ISA_FAULT_HEAP_LIMIT));
-	} else if (!room_at_collection_point(r, words, &refused))
-		return (fault(r, refused));
+	} else
+		switch (collection_point(r, words, &refused)) {
+		case POINT_THERE:
+			break;
+		case POINT_COLLECTING:
+#ifdef SMLM_STEPS_SEED_PC_EARLY
+			r->pc = end;
+#endif
+			return (SMLM_STEP_GO_ON);
+		case POINT_FAULT:
+			return (fault(r, refused));
+		}
 	r->pc = end;
 	return (SMLM_STEP_GO_ON);
 }
@@ -802,7 +861,12 @@ signed_word(uint32_t w)
  * words that a step reads from source.  The step at the instruction's entry
  * begins the construction, which tests the room in one checked addition
  * before it writes (limit, HeapLimit or RegionLimit, where there is none:
- * in the scratch the room ends at the region's ceiling); every step, that one included, writes the next chunk of at most
+ * in the scratch the room ends at the region's ceiling), and writes its
+ * first chunk.  At a collection point (collects) whose room is short, or
+ * under the stress mode that collects at every collection point, it
+ * instead begins a collection that this PC owns; its steps follow at this
+ * PC, and its finishing step makes the construction pending.  Every step
+ * of the construction writes the next chunk of at most
  * SMLM_ISA_CREATION_CHUNK words.  While the construction is pending the PC
  * stays here, so the next step of the process is its next chunk at the
  * step's one price, and no other instruction of the process runs; the step
@@ -810,12 +874,13 @@ signed_word(uint32_t w)
  * and moves the PC to end.  The construction is held in the process's
  * object memory, owned by this instruction (its kind and PC), and only this
  * step writes it; a step that finds a creation that another instruction
- * began writes nothing and faults with Bounds (design section 6, "The
- * pending operation names its owner").  A stop between two steps leaves the
+ * began, or a collection that another collection point began, writes
+ * nothing and faults with Bounds.  A stop between two steps leaves the
  * frontier before the object, so nothing reads the words written.  The
  * source is read from the slots in the step that writes it: no other
  * instruction runs between the steps and A is written only in the last, so
- * the slots are those of the first.  Admission has checked the shape's kind
+ * the slots hold the values of the entry, their references updated by a
+ * collection between.  Admission has checked the shape's kind
  * against the row and that the source lies in the frame, so the outcomes
  * other than room, a negative length and too large an object cannot arise
  * for an admitted program; each still ends the process with the fault the
@@ -832,24 +897,36 @@ create_in(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end,
 	smlm_isa_fault_t limit = space == SMLM_SPACE_HEAP ?
 	    SMLM_ISA_FAULT_HEAP_LIMIT : SMLM_ISA_FAULT_REGION_LIMIT;
 	smlm_isa_fault_t refused;
-	uint32_t words;
+	smlm_frames_t frames = point_frames(r);
+	smlm_shape_id_t shape = smlm_shape_id(trailing(r, o));
 
 	if (objects == NULL)
 		return (fault(r, limit));
+	/*
+	 * The collection that this collection point began, which hands the
+	 * creation over as it ends: its first chunk is the step after.
+	 */
+	if (smlm_collection_pending(objects))
+		switch (collection_point(r, 0, &refused)) {
+		case POINT_THERE:
+		case POINT_COLLECTING:
+			return (SMLM_STEP_GO_ON);
+		case POINT_FAULT:
+			return (fault(r, refused));
+		}
 	if (!smlm_creation_pending(objects)) {
 		/*
-		 * A collection point makes its room first; a creation that the
-		 * allocation interface refuses before testing room collects
-		 * nothing and faults below.
+		 * A collection point makes its room first, by a collection that
+		 * hands the creation over; a creation that the allocation
+		 * interface refuses before testing room collects nothing.
 		 */
-		if (collects && smlm_create_words(objects, space,
-		    smlm_shape_id(trailing(r, o)), count, source_words, &words) &&
-		    !room_at_collection_point(r, words, &refused))
-			return (fault(r, refused));
-		switch (smlm_create_begin(objects, owner, space,
-		    smlm_shape_id(trailing(r, o)), count, source_words)) {
+		switch (collects ? smlm_create_at_point(objects, owner, &frames,
+		    shape, count, source_words) : smlm_create_begin(objects, owner,
+		    space, shape, count, source_words)) {
 		case SMLM_CREATE_STARTED:
 			break;
+		case SMLM_CREATE_COLLECTING:
+			return (SMLM_STEP_GO_ON);
 		case SMLM_CREATE_NO_ROOM:
 			return (fault(r, limit));
 		case SMLM_CREATE_TOO_LARGE:
@@ -905,14 +982,15 @@ create_array(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end,
 
 /*
  * ALLOCN A,B,s: a new heap array of shape s, of the length in slot B, each
- * element the initial value in the element's slots from B + 1 (design
- * section 9, "An allocation of computed length"), its reference in A, one
- * chunk a step as ALLOC's, A written only in the last step, so A may lie
+ * element the initial value in the element's slots from B + 1, its
+ * reference in A, one chunk a step as ALLOC's, A written only in the last step, so A may lie
  * among the inputs.  The step at the entry faults with Bounds on a
  * negative length and with ObjectTooLarge above the element payload
  * bound, each before it writes.  It is a collection point: where its room
- * is short, its first step collects before it begins the creation, and
- * faults with HeapLimit where the collection leaves too little.  A
+ * is short, its first step begins a collection that runs in steps at this
+ * PC (collection_point()) and whose finishing step makes the creation
+ * pending, its first chunk the step after; it faults with HeapLimit where
+ * the collection leaves too little.  A
  * packed element is one slot, of which the allocation interface writes
  * only the element's low bits; an element of no slot is read from no
  * slot.  Admission has checked that s is an array shape of the table and
@@ -926,8 +1004,7 @@ meaning_allocn(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 
 /*
  * ALLOCRN A,B,s: ALLOCN's array in the innermost region instead of the
- * heap (design section 6, "Reservations", "The scratch's frontier is its
- * bump offset"): the same inputs, steps and price, and the same faults
+ * heap, its frontier the scratch's bump offset: the same inputs, steps and price, and the same faults
  * before it writes, Bounds on a negative length and ObjectTooLarge above
  * the element payload bound, but RegionLimit where its room passes the
  * region's ceiling.  It is no collection point and takes nothing from the
@@ -2471,10 +2548,52 @@ meaning_frin64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED
 }
 
 /*
- * Charges the price of the step of op whose operands are *o (smlm_price()),
- * and returns true if it fits the fuel left; otherwise returns false with
- * the price as the fuel needed and charges nothing.  A step of a paid run
- * is charged nothing here: its run's advance paid for it.
+ * Whether op is a collection point, from its row of the generated opcode
+ * facts; with a constant op it folds to a constant.
+ */
+static inline bool
+collects_at(smlm_isa_opcode_t op)
+{
+	smlm_isa_opcode_info_t info = { .collection_point = false };
+
+	(void)smlm_isa_opcode_lookup((uint8_t)op, &info);
+	return (info.collection_point);
+}
+
+/*
+ * The price of the next step, of op at the PC with operands *o: while a
+ * collection is pending, the fuel that the generated collector figures
+ * give its phase, read from the phase alone, whatever the step finds;
+ * otherwise smlm_price() of op, its operands and the admitted shape table.
+ * Only a collection point finds a collection pending, as the PC stays at
+ * the point that began one until it ends, so no other step asks.  The
+ * seeded fault SMLM_STEPS_SEED_PHASE_UNPAID prices every step by op.
+ */
+[[gnu::always_inline]] static inline uint32_t
+step_price(const smlm_hot_t *r, smlm_isa_opcode_t op,
+    const smlm_operands_t *o)
+{
+#ifndef SMLM_STEPS_SEED_PHASE_UNPAID
+	smlm_sched_collector_step_info_t figures = { .fuel = 1 };
+	smlm_sched_collector_step_t phase;
+
+	if (collects_at(op) && r->process->objects != NULL &&
+	    smlm_collection_phase(r->process->objects, &phase)) {
+		/* Every phase has its row: the enumeration is the rows. */
+		(void)smlm_sched_collector_step_lookup(phase, &figures);
+		return (figures.fuel);
+	}
+#endif
+	return (smlm_price(r->process->code, op, o));
+}
+
+/*
+ * Charges the price of the next step, of op whose operands are *o
+ * (step_price()), and returns true if it fits the fuel left; otherwise
+ * returns false with the price as the fuel needed and charges nothing.  A
+ * step of a paid run is charged nothing here: its run's advance paid for
+ * it, and no step of a pending collection is in a paid run
+ * (check_point()).
  */
 [[gnu::always_inline]] static inline bool
 charge(smlm_payment_t payment, smlm_hot_t *r, smlm_isa_opcode_t op,
@@ -2485,7 +2604,7 @@ charge(smlm_payment_t payment, smlm_hot_t *r, smlm_isa_opcode_t op,
 	if (payment == SMLM_PAID_RUN)
 		return (true);
 	count_check(r);
-	need = smlm_price(r->process->code, op, o);
+	need = step_price(r, op, o);
 	if (need > r->left) {
 		r->need = need;
 		return (false);

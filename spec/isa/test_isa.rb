@@ -123,7 +123,7 @@ class TestIsa < Minitest::Test
                  m.rows(:constant).to_h { [_1.name, _1.value] })
     assert_equal ["HALT"], m.rows(:opcode, test_only: 1).map(&:mnemonic)
     assert_equal %w[ALLOCN RESERVE], m.rows(:opcode, collection_point: 1).map(&:mnemonic).sort
-    assert_equal %w[ALLOC ALLOCN ALLOCRN], m.rows(:opcode, resumes: 1).map(&:mnemonic).sort
+    assert_equal %w[ALLOC ALLOCN ALLOCRN RESERVE], m.rows(:opcode, resumes: 1).map(&:mnemonic).sort
     assert_equal %w[RET TAILCALL TAILCALLC], m.rows(:opcode, pricing: :table_plus_count).map(&:mnemonic).sort
     assert_equal [], m.rows(:opcode, intake: 1).to_a
     assert_equal [0x09, 0x0A, 0x0B, *0x14..0x19, *0x30..0x34, 0x38, 0x39, 0x3A, 0x83, 0x84, *0x88..0x8A, *0x94..0x97, *0xA0..0xA7, *0xAC..0xAF, 0xC9, 0xCC], m.rows(:opcode).select { _1.cost == 2 }.map(&:number).sort
@@ -291,6 +291,12 @@ class TestIsa < Minitest::Test
     rules = patched('intake: 0, collection_point: 0, resumes: 0, test_only: 1' =>
                     'intake: 0, collection_point: 0, resumes: 0, test_only: 0')
     assert_equal [[:violation, :halt_not_test_only, { n: 7 }]], findings(db(rules: rules))
+  end
+
+  def test_collection_point_must_resume
+    rules = patched('pricing: :table, intake: 0, collection_point: 1, resumes: 1' =>
+                    'pricing: :table, intake: 0, collection_point: 1, resumes: 0')
+    assert_equal [[:violation, :collection_point_not_resumable, { n: 0x34 }]], findings(db(rules: rules))
   end
 
   def test_families_overlap

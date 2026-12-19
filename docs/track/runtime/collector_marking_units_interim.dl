@@ -13,14 +13,12 @@ item(id: :collector_marking_units_interim, title: "Sliced marking's units differ
     final heap is the same; the stack holds at most one entry more at a time, and a full stack
     can owe a walk that finds nothing. Closing it needs a per-description fact "holds a
     reference" (collector_review_followups M3).
-    (3) A collection and a creation can both be recorded at once in smlm_objects_t: begin
-    refuses during a creation, and smlm_create_begin refuses during a collection. M5.7c2 makes
-    the pending operation one of none, a construction or a collection.
-    (6) A step crosses phases and takes the units its caller gives, not at most its phase's
-    units of spec/sched's collector_step; M5.7c2 bounds a step to one phase and its units.
     Also: stretch_end still reads the shape's bitmap word through smlm_code_shape_bitmap for each
     payload word of a stretch (the description is read once); and smlm_code_function_at and
     smlm_code_root_bits, each called within one unit, search the code's tables. Whether these
-    are bounded by a fixed figure is for M5.7c2's price check.
+    are bounded by a fixed figure is not yet settled: the phase prices of spec/sched assume
+    a unit of a fixed bound, and these searches grow with the code's tables.
+    Settled: (3), one pending operation (none, a construction or a collection) in
+    smlm_objects_t, and (6), a step of at most its phase's units that stops at its phase's end.
   """).
 }

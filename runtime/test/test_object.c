@@ -74,6 +74,10 @@ enum {
 #define	TEST_OWNER	((smlm_owner_t){ .kind = SMLM_PENDING_CREATION, \
 			    .pc = UINT32_MAX })
 
+/* The owner of a collection that a test begins and steps directly. */
+#define	TEST_COLLECTOR	((smlm_owner_t){ \
+			    .kind = SMLM_PENDING_COLLECTION, .pc = UINT32_MAX })
+
 static const smlm_block_layout_t LAYOUT = {
 	.heap_at = HEAP_AT, .heap_words = HEAP_WORDS, .heap_map_at = HEAP_MAP_AT,
 	.scratch_at = SCRATCH_AT, .scratch_words = SCRATCH_WORDS,
@@ -1860,6 +1864,15 @@ test_step_alloc_other_owner(smlm_unit_t *unit)
 	request.objects = f->objects;
 	SMLM_CHECK(unit, smlm_process_start(&request, &f->process,
 	    &process).started);
+	/*
+	 * The RESERVE commits first: one finding a creation pending would
+	 * fault with Bounds itself, as a step that the pending operation does
+	 * not name.
+	 */
+	call = smlm_interpret(process,
+	    smlm_fuel(row_cost(SMLM_ISA_OPCODE_RESERVE)));
+	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_OUT_OF_FUEL &&
+	    smlm_process_pc(process).raw == 2);
 	SMLM_CHECK(unit, smlm_create_begin(f->objects, owner, SMLM_SPACE_HEAP,
 	    smlm_shape_id(BIG), 0, BIG_WORDS) == SMLM_CREATE_STARTED);
 	SMLM_CHECK(unit, smlm_create_step(f->objects, owner, source, &o) ==
@@ -2848,53 +2861,128 @@ static const uint32_t COLLECTED_SLOTS[8] = {
 	0x5A5A0005, 0x00000006, 0x5A5A0007,
 };
 
+/*
+ * Steps the collection under way to its end, each step as large as its
+ * phase allows: the outcome in *ended, the units of all the steps the
+ * result.
+ */
+static uint32_t
+finish_collection(fixture_t *f, smlm_room_outcome_t *ended)
+{
+	uint32_t total = 0, used;
+
+	while (!smlm_collection_step(f->objects, TEST_COLLECTOR, UINT32_MAX,
+	    &used, ended))
+		total += used;
+	return (total + used);
+}
+
+/*
+ * Does units units of the collection under way, one a step; false when it
+ * ended before.
+ */
+static bool
+step_units(fixture_t *f, uint32_t units)
+{
+	smlm_room_outcome_t ended;
+	uint32_t used;
+
+	for (uint32_t i = 0; i < units; i++)
+		if (smlm_collection_step(f->objects, TEST_COLLECTOR, 1, &used,
+		    &ended))
+			return (false);
+	return (true);
+}
+
 /* Begins slicing_fixture()'s collection; false when it does not begin. */
 static bool
 begin_collection(fixture_t *f, const smlm_frames_t *frames)
 {
 	smlm_room_outcome_t decided;
 
-	return (smlm_collection_begin(f->objects, frames, 10, &decided));
+	return (smlm_collection_begin(f->objects, TEST_COLLECTOR, frames, 10, &decided));
+}
+
+/* The units and the price of a step of phase, from the generated figures. */
+static smlm_sched_collector_step_info_t
+phase_figures(smlm_sched_collector_step_t phase)
+{
+	smlm_sched_collector_step_info_t figures = { .units = 0 };
+
+	(void)smlm_sched_collector_step_lookup(phase, &figures);
+	return (figures);
+}
+
+/*
+ * Runs slicing_fixture()'s collection in steps of at most units units,
+ * adding the units of each step to the count of the phase it began in
+ * (indexed by the phase), and checks that it leaves the heap, start maps,
+ * scratch and frame slots byte for byte as the run to completion did.  A
+ * step takes no more units than it was given or than the figures give its
+ * phase, and all that its limit allows unless its phase or the collection
+ * ends.
+ */
+static void
+collect_by_phase(smlm_unit_t *unit, uint32_t units,
+    uint32_t by_phase[SMLM_SCHED_COLLECTOR_STEP_COUNT + 1])
+{
+	program_t p = { .units = 0 };
+	maps_t m = { .count = 0 };
+	uint32_t stack[STEP_SLOTS], used, limit, steps = 0;
+	smlm_room_outcome_t ended;
+	smlm_sched_collector_step_t before, after;
+	smlm_frames_t frames;
+	fixture_t *f = slicing_fixture(unit, &p, &m, stack, &frames);
+	bool done, bounded = true;
+
+	SMLM_CHECK(unit, begin_collection(f, &frames) &&
+	    smlm_collection_pending(f->objects));
+	do {
+		fixture_holds(unit, smlm_collection_phase(f->objects, &before));
+		limit = phase_figures(before).units < units ?
+		    phase_figures(before).units : units;
+		done = smlm_collection_step(f->objects, TEST_COLLECTOR, units,
+		    &used, &ended);
+		by_phase[before] += used;
+		bounded = bounded && used <= limit && (done || used == limit ||
+		    (smlm_collection_phase(f->objects, &after) && after != before));
+		steps++;
+	} while (!done && steps < 10000);
+	SMLM_CHECK(unit, done && bounded && ended == SMLM_ROOM_THERE &&
+	    !smlm_collection_pending(f->objects));
+	SMLM_CHECK(unit, memcmp(f->block + HEAP_AT, COLLECTED,
+	    sizeof(COLLECTED)) == 0 && memcmp(stack, COLLECTED_SLOTS,
+	    sizeof(COLLECTED_SLOTS)) == 0);
+	SMLM_CHECK(unit, smlm_objects_collections(f->objects).count == 1 &&
+	    smlm_objects_collections(f->objects).live_words == 50);
+	release(f);
 }
 
 /*
  * A collection in steps of every size from one unit to more than it takes
- * leaves the heap, start maps, scratch and frame slots byte for byte as the
- * run to completion did, takes no step more units than it was given, and
- * gives every step but the last all of them.  Every phase stops between
- * its units: the BIG cell slides down by fewer words than it has, so its
- * move overwrites its own source header, and steps of one unit stop after
- * every chunk of that move.
+ * leaves what the run to completion did (collect_by_phase()), and a step
+ * never crosses a phase: the units that steps beginning in each phase do
+ * are that phase's units, the count that steps of one unit find, whatever
+ * the steps' size.  Every phase stops between its units: the BIG cell
+ * slides down by fewer words than it has, so its move overwrites its own
+ * source header, and steps of one unit stop after every chunk of that
+ * move.
  */
 static void
 test_collect_in_steps(smlm_unit_t *unit)
 {
-	for (uint32_t units = 1; units <= 400; units += units < 40 ? 1 : 120) {
-		program_t p = { .units = 0 };
-		maps_t m = { .count = 0 };
-		uint32_t stack[STEP_SLOTS], used, steps = 0;
-		smlm_room_outcome_t ended;
-		smlm_frames_t frames;
-		fixture_t *f = slicing_fixture(unit, &p, &m, stack, &frames);
-		bool done, exact = true;
+	uint32_t single[SMLM_SCHED_COLLECTOR_STEP_COUNT + 1] = { 0 };
 
-		SMLM_CHECK(unit, begin_collection(f, &frames) &&
-		    smlm_collection_pending(f->objects));
-		do {
-			done = smlm_collection_step(f->objects, units,
-			    &used, &ended);
-			exact = exact && (done ? used <= units : used == units);
-			steps++;
-		} while (!done && steps < 10000);
-		SMLM_CHECK(unit, done && exact && ended == SMLM_ROOM_THERE &&
-		    !smlm_collection_pending(f->objects));
-		SMLM_CHECK(unit, memcmp(f->block + HEAP_AT, COLLECTED,
-		    sizeof(COLLECTED)) == 0 && memcmp(stack, COLLECTED_SLOTS,
-		    sizeof(COLLECTED_SLOTS)) == 0);
-		SMLM_CHECK(unit, smlm_objects_collections(f->objects).count == 1 &&
-		    smlm_objects_collections(f->objects).live_words == 50);
-		release(f);
+	collect_by_phase(unit, 1, single);
+	for (uint32_t units = 2; units <= 400; units += units < 40 ? 1 : 120) {
+		uint32_t by_phase[SMLM_SCHED_COLLECTOR_STEP_COUNT + 1] = { 0 };
+
+		collect_by_phase(unit, units, by_phase);
+		SMLM_CHECK(unit, memcmp(by_phase, single, sizeof(single)) == 0);
 	}
+	for (uint32_t phase = 1; phase <= SMLM_SCHED_COLLECTOR_STEP_COUNT;
+	    phase++)
+		SMLM_CHECK(unit, single[phase] > 0);
 }
 
 /*
@@ -2929,9 +3017,9 @@ units_to_collect(smlm_unit_t *unit, uint32_t shape, uint32_t payload,
 	fixture_holds(unit, create(f, SMLM_SPACE_HEAP, shape, 0, source,
 	    payload, &o) > 0);
 	stack[3] = smlm_object_word(&o);
-	fixture_holds(unit, smlm_collection_begin(f->objects, &frames, 1,
+	fixture_holds(unit, smlm_collection_begin(f->objects, TEST_COLLECTOR, &frames, 1,
 	    &outcome));
-	while (!smlm_collection_step(f->objects, 1, &used, &outcome) &&
+	while (!smlm_collection_step(f->objects, TEST_COLLECTOR, 1, &used, &outcome) &&
 	    steps < 10000)
 		steps++;
 	fixture_holds(unit, outcome == SMLM_ROOM_THERE);
@@ -2987,7 +3075,7 @@ test_collect_no_heap(smlm_unit_t *unit)
 {
 	program_t p = { .units = 0 };
 	maps_t m = { .count = 0 };
-	uint32_t stack[STEP_SLOTS] = { 0 }, element[2] = { 5, 0 }, used;
+	uint32_t stack[STEP_SLOTS] = { 0 }, element[2] = { 5, 0 };
 	uint32_t before[3];
 	smlm_frames_t frames = { .stack = stack, .words = STEP_SLOTS,
 	    .base = 0, .pc = 2 };
@@ -3013,9 +3101,9 @@ test_collect_no_heap(smlm_unit_t *unit)
 	    &o) > 0);
 	memcpy(before, f->block + o.at, sizeof(before));
 	smlm_objects_collect_always(f->objects);
-	SMLM_CHECK(unit, smlm_collection_begin(f->objects, &frames, 0, &ended));
-	SMLM_CHECK(unit, smlm_collection_step(f->objects, UINT32_MAX,
-	    &used, &ended) && ended == SMLM_ROOM_THERE);
+	SMLM_CHECK(unit, smlm_collection_begin(f->objects, TEST_COLLECTOR, &frames, 0, &ended));
+	(void)finish_collection(f, &ended);
+	SMLM_CHECK(unit, ended == SMLM_ROOM_THERE);
 	SMLM_CHECK(unit, memcmp(f->block + o.at, before, sizeof(before)) == 0);
 	release(f);
 }
@@ -3035,19 +3123,19 @@ test_collection_contract(smlm_unit_t *unit)
 	smlm_frames_t frames;
 	fixture_t *f = slicing_fixture(unit, &p, &m, stack, &frames);
 
-	SMLM_CHECK(unit, smlm_collection_step(f->objects, 5, &used, &ended) &&
+	SMLM_CHECK(unit, smlm_collection_step(f->objects, TEST_COLLECTOR, 5, &used, &ended) &&
 	    used == 0 && ended == SMLM_ROOM_BOUNDS);
 	SMLM_CHECK(unit, begin_collection(f, &frames) &&
-	    !smlm_collection_begin(f->objects, &frames, 10, &ended) &&
+	    !smlm_collection_begin(f->objects, TEST_COLLECTOR, &frames, 10, &ended) &&
 	    ended == SMLM_ROOM_BOUNDS);
-	SMLM_CHECK(unit, !smlm_collection_step(f->objects, 60, &used, &ended) &&
+	SMLM_CHECK(unit, !smlm_collection_step(f->objects, TEST_COLLECTOR, 60, &used, &ended) &&
 	    smlm_collection_pending(f->objects));
 	smlm_objects_bind(f->objects, f->code,
 	    smlm_regions_init(&f->regions, UINT32_MAX));
 	SMLM_CHECK(unit, !smlm_collection_pending(f->objects));
-	SMLM_CHECK(unit, begin_collection(f, &frames) &&
-	    smlm_collection_step(f->objects, UINT32_MAX, &used, &ended) &&
-	    ended == SMLM_ROOM_THERE);
+	SMLM_CHECK(unit, begin_collection(f, &frames));
+	(void)finish_collection(f, &ended);
+	SMLM_CHECK(unit, ended == SMLM_ROOM_THERE);
 	SMLM_CHECK(unit, smlm_objects_collections(f->objects).count == 1);
 	release(f);
 }
@@ -3105,15 +3193,15 @@ test_collection_refuses_changes(smlm_unit_t *unit)
 {
 	program_t p = { .units = 0 };
 	maps_t m = { .count = 0 };
-	uint32_t stack[STEP_SLOTS], total, used, original;
+	uint32_t stack[STEP_SLOTS], total, original;
 	smlm_room_outcome_t ended;
 	smlm_frames_t frames;
 	fixture_t *f = slicing_fixture(unit, &p, &m, stack, &frames);
 
 	original = smlm_frontier(f->objects, SMLM_SPACE_HEAP);
-	fixture_holds(unit, begin_collection(f, &frames) &&
-	    smlm_collection_step(f->objects, UINT32_MAX, &total, &ended) &&
-	    total > 3);
+	fixture_holds(unit, begin_collection(f, &frames));
+	total = finish_collection(f, &ended);
+	fixture_holds(unit, total > 3);
 	release(f);
 	for (uint32_t i = 0; i < 2; i++) {
 		uint32_t into = i == 0 ? 1 : total - 3;
@@ -3122,14 +3210,13 @@ test_collection_refuses_changes(smlm_unit_t *unit)
 		m = (maps_t){ .count = 0 };
 		f = slicing_fixture(unit, &p, &m, stack, &frames);
 		fixture_holds(unit, smlm_region_enter(f->region_state, 16) &&
-		    begin_collection(f, &frames) &&
-		    !smlm_collection_step(f->objects, into, &used, &ended));
+		    begin_collection(f, &frames) && step_units(f, into));
 		/* Only the slide has moved the frontier back. */
 		fixture_holds(unit, (smlm_frontier(f->objects,
 		    SMLM_SPACE_HEAP) < original) == (i == 1));
 		check_changes_refused(unit, f, stack);
-		SMLM_CHECK(unit, smlm_collection_step(f->objects, UINT32_MAX,
-		    &used, &ended) && ended == SMLM_ROOM_THERE);
+		(void)finish_collection(f, &ended);
+		SMLM_CHECK(unit, ended == SMLM_ROOM_THERE);
 		SMLM_CHECK(unit, memcmp(f->block + HEAP_AT, COLLECTED,
 		    sizeof(COLLECTED)) == 0 && memcmp(stack, COLLECTED_SLOTS,
 		    sizeof(COLLECTED_SLOTS)) == 0);
@@ -3138,7 +3225,204 @@ test_collection_refuses_changes(smlm_unit_t *unit)
 	}
 }
 
+/*
+ * A program whose second RESERVE, at the PC turns_point() gives, finds too
+ * little room: a dead array fills all of the heap but 8 words, and the
+ * program reserves 3, makes a pair from slot 2 in slot 1 and reserves 6.
+ * Where called, that RESERVE is the first instruction of function 1, which
+ * function 0 calls right after making the pair, its continuation listing
+ * slot 1, so the collection walks two frames from a callee that has run
+ * nothing yet; else function 0 reserves itself, slot 1 listed at the
+ * RESERVE.  The collection keeps the pair and drops the array, and
+ * function 0 halts with slot 1.
+ */
+static fixture_t *
+turns_fixture(smlm_unit_t *unit, program_t *p, maps_t *m, bool called)
+{
+	smlm_object_t o;
+	fixture_t *f;
+
+	emit_li(p, 2, 0x77);				/* 0 */
+	emit_reserve(p, 3);				/* 2 */
+	emit_alloc(p, 1, 2, PAIR);			/* 4 */
+	map_at(m, 2, 0);
+	if (called) {
+		emit_word(p, SMLM_ISA_OPCODE_CALL, 4, 0);	/* 6: CALL 4,1 */
+		emit_unit(p, 1);
+		emit_word(p, SMLM_ISA_OPCODE_HALT, 1, 0);	/* 8 */
+		emit_reserve(p, 6);			/* 9: function 1 */
+		emit_word(p, SMLM_ISA_OPCODE_RET, 0, 0);	/* 11 */
+		map_at(m, 8, 1u << 1);
+		map_at(m, 9, 0);
+		f = two_function_fixture(unit, p, 9, 1, m);
+	} else {
+		emit_reserve(p, 6);			/* 6 */
+		emit_word(p, SMLM_ISA_OPCODE_HALT, 1, 0);	/* 8 */
+		emit_word(p, SMLM_ISA_OPCODE_HALT, 0, 0);	/* 9: function 1 */
+		map_at(m, 6, 1u << 1);
+		f = two_function_fixture(unit, p, 9, 1, m);
+	}
+	fixture_holds(unit, create(f, SMLM_SPACE_HEAP, BYTES,
+	    (HEAP_WORDS - 10) * 4, NULL, 0, &o) > 0);
+	return (f);
+}
+
+/* The PC of the RESERVE of turns_fixture()'s program that collects. */
+static uint32_t
+turns_point(bool called)
+{
+	return (called ? 9 : 6);
+}
+
+/* Starts function 0 of turns_fixture()'s program on f. */
+static smlm_process_t *
+turns_start(smlm_unit_t *unit, fixture_t *f, uint32_t stack[STEP_SLOTS])
+{
+	smlm_process_t *process;
+	smlm_start_t request = { .code = f->code, .objects = f->objects,
+	    .stack = stack, .entry = smlm_function_id(0),
+	    .stack_words = smlm_words(STEP_SLOTS), .scratch_bytes = UINT32_MAX };
+
+	fixture_holds(unit, smlm_process_start(&request, &f->process,
+	    &process).started);
+	return (process);
+}
+
+/*
+ * turns_fixture()'s program, written afresh in *p and *m, which the
+ * fixture reads until released, on a fresh fixture under the stress mode
+ * that collects at every reservation where always, its process started.
+ */
+static fixture_t *
+turns_ready(smlm_unit_t *unit, program_t *p, maps_t *m, bool called,
+    bool always, uint32_t stack[STEP_SLOTS], smlm_process_t **process)
+{
+	fixture_t *f;
+
+	*p = (program_t){ .units = 0 };
+	*m = (maps_t){ .count = 0 };
+	f = turns_fixture(unit, p, m, called);
+
+	if (always)
+		smlm_objects_collect_always(f->objects);
+	*process = turns_start(unit, f, stack);
+	return (f);
+}
+
+/*
+ * A collection point that starts a collection spends the process's turns
+ * on it.  Run one step per call (a call with no fuel asks the price of the
+ * next step, a call with exactly that runs it), every step of a
+ * collection asks the fuel that the generated figures give its phase, the
+ * PC stays at the RESERVE that began it, and the step that ends the
+ * collection commits that RESERVE; the heap, the stack, the result, the
+ * count of collections and the fuel spent equal those of one call with
+ * fuel enough, the run to completion.  Under quanta of several sizes the same holds.  Where
+ * called, the collecting RESERVE directly follows a CALL, so every stop
+ * falls between two steps with two frames on the stack; where always,
+ * the first RESERVE collects too.
+ */
+static void
+collect_in_turns(smlm_unit_t *unit, bool called, bool always)
+{
+	uint32_t golden[STACK_AT - HEAP_AT], stack[STEP_SLOTS];
+	uint32_t golden_stack[STEP_SLOTS];
+	program_t p;
+	maps_t m;
+	smlm_sched_collector_step_t phase;
+	smlm_process_t *process;
+	smlm_call_t call;
+	fixture_t *f = turns_ready(unit, &p, &m, called, always, stack,
+	    &process);
+	uint64_t collections, golden_spent, spent;
+	uint32_t collecting = 0, given, pc, phases = 0;
+	bool priced = true;
+
+	call = smlm_interpret(process, smlm_fuel(1000));
+	golden_spent = 1000 - call.left.raw;
+	collections = smlm_objects_collections(f->objects).count;
+	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
+	    call.value == FIRST_REF && collections == (always ? 2 : 1));
+	memcpy(golden, f->block + HEAP_AT, sizeof(golden));
+	memcpy(golden_stack, stack, sizeof(golden_stack));
+	release(f);
+
+	for (uint32_t quantum = 0; quantum <= 40; quantum += 20) {
+		f = turns_ready(unit, &p, &m, called, always, stack,
+		    &process);
+		spent = 0;
+		for (uint32_t i = 0; i < 10000; i++) {
+			given = quantum;
+			if (quantum == 0) {
+				call = smlm_interpret(process, smlm_fuel(0));
+				if (smlm_collection_phase(f->objects, &phase)) {
+					collecting++;
+					phases |= 1u << phase;
+					pc = smlm_process_pc(process).raw;
+					priced = priced && call.needed.raw ==
+					    phase_figures(phase).fuel &&
+					    (pc == turns_point(called) ||
+					    (always && pc == 2));
+				}
+				given = call.needed.raw;
+				call = smlm_interpret(process, call.needed);
+				priced = priced && (call.result !=
+				    SMLM_ISA_RESULT_OUT_OF_FUEL || call.left.raw == 0);
+			} else
+				call = smlm_interpret(process, smlm_fuel(quantum));
+			spent += given - call.left.raw;
+			if (call.result != SMLM_ISA_RESULT_OUT_OF_FUEL)
+				break;
+		}
+		SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
+		    call.value == FIRST_REF && spent == golden_spent);
+		SMLM_CHECK(unit, memcmp(f->block + HEAP_AT, golden,
+		    sizeof(golden)) == 0 && memcmp(stack, golden_stack,
+		    sizeof(golden_stack)) == 0);
+		SMLM_CHECK(unit,
+		    smlm_objects_collections(f->objects).count == collections);
+		release(f);
+	}
+	SMLM_CHECK(unit, priced);
+	SMLM_CHECK(unit, collecting >= SMLM_SCHED_COLLECTOR_STEP_COUNT);
+	SMLM_CHECK(unit, phases == (1u << SMLM_SCHED_COLLECTOR_STEP_COMPUTE |
+	    1u << SMLM_SCHED_COLLECTOR_STEP_MARK |
+	    1u << SMLM_SCHED_COLLECTOR_STEP_SLIDE |
+	    1u << SMLM_SCHED_COLLECTOR_STEP_UPDATE));
+}
+
+/*
+ * Collections in turns (collect_in_turns()), at a RESERVE of the caller
+ * and at one that directly follows a CALL, each also under the stress
+ * mode.  A stop between two steps, here in the update, leaves the
+ * collection pending at the RESERVE, uncounted.
+ */
+static void
+test_step_collect_in_turns(smlm_unit_t *unit)
+{
+	uint32_t stack[STEP_SLOTS];
+	program_t p;
+	maps_t m;
+	smlm_sched_collector_step_t phase;
+	smlm_process_t *process;
+	fixture_t *f;
+
+	for (uint32_t i = 0; i < 4; i++)
+		collect_in_turns(unit, (i & 1) != 0, (i & 2) != 0);
+
+	f = turns_ready(unit, &p, &m, false, false, stack, &process);
+	for (uint32_t i = 0; i < 10000 && !(smlm_collection_phase(f->objects,
+	    &phase) && phase == SMLM_SCHED_COLLECTOR_STEP_UPDATE); i++)
+		(void)smlm_interpret(process,
+		    smlm_interpret(process, smlm_fuel(0)).needed);
+	SMLM_CHECK(unit, smlm_collection_pending(f->objects) &&
+	    smlm_process_pc(process).raw == turns_point(false) &&
+	    smlm_objects_collections(f->objects).count == 0);
+	release(f);
+}
+
 static const smlm_unit_case_t cases[] = {
+	SMLM_UNIT_CASE(test_step_collect_in_turns),
 	SMLM_UNIT_CASE(test_collection_refuses_changes),
 	SMLM_UNIT_CASE(test_step_closure_calls),
 	SMLM_UNIT_CASE(test_step_closure_call_faults),

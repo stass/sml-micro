@@ -77,19 +77,15 @@ static_assert(_Alignof(smlm_regions_t) <= _Alignof(smlm_regions_storage_t),
     "the region state is aligned in its storage");
 
 /*
- * The creation under way, if any: the instruction that began it (owner),
- * its space, its header's word, its shape
- * and the header made from it, the payload size and count it validated
- * before writing, its source's words, a packed element's bits (0 for any
- * other source), the bits of its last word that hold elements (tail_mask),
- * and the words of the object (header included)
- * written so far.
+ * A creation: its space, its header's word, its shape and the header made
+ * from it, the payload size and count it validated before writing, its
+ * source's words, a packed element's bits (0 for any other source), the
+ * bits of its last word that hold elements (tail_mask), and the words of
+ * the object (header included) written so far.
  */
 typedef struct creation creation_t;
 
 struct creation {
-	bool			active;
-	smlm_owner_t		owner;
 	bool			count_word;
 	smlm_space_kind_t	space;
 	smlm_shape_id_t		shape;
@@ -203,6 +199,27 @@ struct collection {
 	uint32_t	moved;
 };
 
+/*
+ * The one pending operation of the process, which owner began: none while
+ * owner.kind is PENDING_NONE; a construction, creation, under way; or a
+ * collection, collection.  A collection that hands_over carries in
+ * creation the figures of the construction that its collection point
+ * validated, all but its place (at), which the collection's end gives as
+ * it makes that construction pending.  Being one slot, a construction
+ * and a collection are never under way at once.
+ */
+typedef struct pending pending_t;
+
+struct pending {
+	smlm_owner_t	owner;
+	bool		hands_over;
+	creation_t	creation;
+	collection_t	collection;
+};
+
+/* The kind of the pending operation while none is pending. */
+#define	PENDING_NONE	((smlm_pending_kind_t)0)
+
 struct smlm_objects {
 	uint32_t		*block;
 	const smlm_code_t	*code;
@@ -211,8 +228,7 @@ struct smlm_objects {
 	uint32_t		 heap_frontier;
 	/* The scratch's frontier and room; NULL until bound. */
 	smlm_regions_t		*regions;
-	creation_t		 creation;
-	collection_t		 collection;
+	pending_t		 pending;
 	/* The collector's working memory (smlm_block_layout_t). */
 	uint32_t		 mark_at;
 	uint32_t		 blocks_at;
@@ -334,6 +350,11 @@ static void	publish(smlm_objects_t *objects, smlm_space_kind_t space,
 static bool	same_description(const smlm_objects_t *objects,
     const smlm_description_t *d, const smlm_access_t *access);
 static bool	changes_refused(const smlm_objects_t *objects);
+static smlm_create_outcome_t validate(const smlm_objects_t *objects,
+    smlm_space_kind_t space, smlm_shape_id_t shape, int32_t count,
+    uint32_t source_words, creation_t *c);
+static bool	placed(const smlm_objects_t *objects, creation_t *c);
+static smlm_sched_collector_step_t phase_of(stage_t stage);
 static bool	writable_of(smlm_objects_t *objects, uint32_t word,
     const smlm_access_t *access, writable_t *object);
 static smlm_create_outcome_t measure(const smlm_objects_t *objects,
@@ -459,12 +480,11 @@ smlm_objects_bind(smlm_objects_t *objects, const smlm_code_t *copy,
 	if (regions->now.ceiling > scratch_bytes)
 		regions->now.ceiling = scratch_bytes;
 	/*
-	 * The process's pending construction is the one creation under way, so
-	 * none begun before its start may be taken for it.
+	 * The process's pending operation is the one under way, so no
+	 * construction or collection begun before its start may be taken for
+	 * it; a collection so dropped counts nothing.
 	 */
-	smlm_create_abandon(objects);
-	/* Nor may a collection begun before it go on. */
-	objects->collection.stage = STAGE_NONE;
+	objects->pending.owner.kind = PENDING_NONE;
 }
 
 bool
@@ -560,7 +580,7 @@ smlm_heap_has_room(const smlm_objects_t *objects, uint32_t words)
 bool
 smlm_creation_pending(const smlm_objects_t *objects)
 {
-	return (objects->creation.active);
+	return (objects->pending.owner.kind == SMLM_PENDING_CREATION);
 }
 
 smlm_create_outcome_t
@@ -568,33 +588,80 @@ smlm_create_begin(smlm_objects_t *objects, smlm_owner_t owner,
     smlm_space_kind_t space, smlm_shape_id_t shape, int32_t count,
     uint32_t source_words)
 {
+	creation_t c;
+	smlm_create_outcome_t validated;
+
+	if (objects->pending.owner.kind != PENDING_NONE)
+		return (SMLM_CREATE_BUSY);
+	validated = validate(objects, space, shape, count, source_words, &c);
+	if (validated != SMLM_CREATE_STARTED)
+		return (validated);
+	if (!placed(objects, &c))
+		return (SMLM_CREATE_NO_ROOM);
+	objects->pending.creation = c;
+	objects->pending.owner = owner;
+	return (SMLM_CREATE_STARTED);
+}
+
+smlm_create_outcome_t
+smlm_create_at_point(smlm_objects_t *objects, smlm_owner_t owner,
+    const smlm_frames_t *frames, smlm_shape_id_t shape, int32_t count,
+    uint32_t source_words)
+{
+	smlm_owner_t collector = { .kind = SMLM_PENDING_COLLECTION,
+	    .pc = owner.pc };
+	smlm_room_outcome_t decided;
+	creation_t c;
+	smlm_create_outcome_t validated;
+
+	if (objects->pending.owner.kind != PENDING_NONE)
+		return (SMLM_CREATE_BUSY);
+	validated = validate(objects, SMLM_SPACE_HEAP, shape, count,
+	    source_words, &c);
+	if (validated != SMLM_CREATE_STARTED)
+		return (validated);
+	/* Below the element payload limit, so the sum does not wrap. */
+	if (smlm_collection_begin(objects, collector, frames,
+	    c.size + SMLM_IMAGE_OBJECT_HEADER_WORDS, &decided)) {
+		objects->pending.creation = c;
+		objects->pending.hands_over = true;
+		return (SMLM_CREATE_COLLECTING);
+	}
+	if (decided != SMLM_ROOM_THERE || !placed(objects, &c))
+		return (SMLM_CREATE_NO_ROOM);
+	objects->pending.creation = c;
+	objects->pending.owner = owner;
+	return (SMLM_CREATE_STARTED);
+}
+
+/*
+ * The figures of a creation of shape in space, of count elements and its
+ * source of source_words words, validated before anything is written, in
+ * *c with no place yet: SMLM_CREATE_STARTED, or the refusal that comes
+ * before any room is tested.
+ */
+static smlm_create_outcome_t
+validate(const smlm_objects_t *objects, smlm_space_kind_t space,
+    smlm_shape_id_t shape, int32_t count, uint32_t source_words,
+    creation_t *c)
+{
 	smlm_create_outcome_t measured;
 	smlm_description_t d;
 	smlm_header_t header;
-	uint32_t at, end, size, total;
+	uint32_t size;
 
-	if (objects->creation.active || changes_refused(objects))
-		return (SMLM_CREATE_BUSY);
 	measured = measure(objects, space, shape, count, source_words, &d,
 	    &size);
 	if (measured != SMLM_CREATE_STARTED)
 		return (measured);
-	total = size + SMLM_IMAGE_OBJECT_HEADER_WORDS;
-	at = frontier(objects, space);
-	if (ckd_add(&end, at, total) || end > room_end(objects, space))
-		return (SMLM_CREATE_NO_ROOM);
 	/* Both fields fit (the assertions above): never refused here. */
 	if (!smlm_header_make(shape, size, &header))
 		return (SMLM_CREATE_REFUSED);
-
-	objects->creation = (creation_t){
-		.active = true,
-		.owner = owner,
+	*c = (creation_t){
 		.count_word = d.count_word,
 		.space = space,
 		.shape = shape,
 		.header = header,
-		.at = at,
 		.size = size,
 		.count = d.element ? (uint32_t)count : 0,
 		.source_words = source_words,
@@ -605,6 +672,22 @@ smlm_create_begin(smlm_objects_t *objects, smlm_owner_t owner,
 		.written = 0,
 	};
 	return (SMLM_CREATE_STARTED);
+}
+
+/*
+ * Places the creation *c at the frontier of its space and returns true, or
+ * returns false when its words do not fit before the end of the room,
+ * tested in one checked addition.
+ */
+static bool
+placed(const smlm_objects_t *objects, creation_t *c)
+{
+	uint32_t end;
+
+	c->at = frontier(objects, c->space);
+	return (!ckd_add(&end, c->at,
+	    c->size + SMLM_IMAGE_OBJECT_HEADER_WORDS) &&
+	    end <= room_end(objects, c->space));
 }
 
 /*
@@ -636,22 +719,6 @@ measure(const smlm_objects_t *objects, smlm_space_kind_t space,
 	return (SMLM_CREATE_STARTED);
 }
 
-bool
-smlm_create_words(const smlm_objects_t *objects, smlm_space_kind_t space,
-    smlm_shape_id_t shape, int32_t count, uint32_t source_words,
-    uint32_t *words)
-{
-	smlm_description_t d;
-	uint32_t size;
-
-	if (measure(objects, space, shape, count, source_words, &d, &size) !=
-	    SMLM_CREATE_STARTED)
-		return (false);
-	/* Below the element payload limit, so the header does not wrap. */
-	*words = size + SMLM_IMAGE_OBJECT_HEADER_WORDS;
-	return (true);
-}
-
 smlm_step_outcome_t
 smlm_create_step(smlm_objects_t *objects, smlm_owner_t owner,
     const uint32_t *source, smlm_object_t *object)
@@ -660,15 +727,16 @@ smlm_create_step(smlm_objects_t *objects, smlm_owner_t owner,
 	space_t *s;
 	uint32_t n, p, total, value, w;
 
-	c = &objects->creation;
-	if (!c->active)
+	c = &objects->pending.creation;
+	if (objects->pending.owner.kind != SMLM_PENDING_CREATION)
 		return (SMLM_CREATE_IDLE);
 	/*
 	 * The seeded fault SMLM_OBJECT_SEED_ANY_OWNER (test/CMakeLists.txt)
 	 * drops the comparison, so a step continues any creation under way.
 	 */
 #ifndef SMLM_OBJECT_SEED_ANY_OWNER
-	if (c->owner.kind != owner.kind || c->owner.pc != owner.pc)
+	if (objects->pending.owner.kind != owner.kind ||
+	    objects->pending.owner.pc != owner.pc)
 		return (SMLM_CREATE_NOT_OWNER);
 #else
 	(void)owner;
@@ -704,14 +772,15 @@ smlm_create_step(smlm_objects_t *objects, smlm_owner_t owner,
 	publish(objects, c->space, c->at + total);
 	*object = (smlm_object_t){ .space = c->space, .at = c->at,
 	    .shape = c->shape, .size = c->size };
-	c->active = false;
+	objects->pending.owner.kind = PENDING_NONE;
 	return (SMLM_CREATE_DONE);
 }
 
 void
 smlm_create_abandon(smlm_objects_t *objects)
 {
-	objects->creation.active = false;
+	if (objects->pending.owner.kind == SMLM_PENDING_CREATION)
+		objects->pending.owner.kind = PENDING_NONE;
 }
 
 bool
@@ -807,7 +876,8 @@ changes_refused(const smlm_objects_t *objects)
 	(void)objects;
 	return (false);
 #else
-	return (objects != NULL && objects->collection.stage != STAGE_NONE);
+	return (objects != NULL &&
+	    objects->pending.owner.kind == SMLM_PENDING_COLLECTION);
 #endif
 }
 
@@ -1020,21 +1090,25 @@ smlm_room_outcome_t
 smlm_heap_make_room(smlm_objects_t *objects, const smlm_frames_t *frames,
     uint32_t words)
 {
+	smlm_owner_t owner = { .kind = SMLM_PENDING_COLLECTION,
+	    .pc = frames->pc };
 	smlm_room_outcome_t outcome;
 	uint32_t used;
 
-	if (!smlm_collection_begin(objects, frames, words, &outcome))
+	if (!smlm_collection_begin(objects, owner, frames, words, &outcome))
 		return (outcome);
-	while (!smlm_collection_step(objects, UINT32_MAX, &used, &outcome))
+	while (!smlm_collection_step(objects, owner, UINT32_MAX, &used,
+	    &outcome))
 		continue;
 	return (outcome);
 }
 
 bool
-smlm_collection_begin(smlm_objects_t *objects, const smlm_frames_t *frames,
-    uint32_t words, smlm_room_outcome_t *decided)
+smlm_collection_begin(smlm_objects_t *objects, smlm_owner_t owner,
+    const smlm_frames_t *frames, uint32_t words, smlm_room_outcome_t *decided)
 {
-	if (objects->collection.stage != STAGE_NONE) {
+	/* A creation writes beyond the frontier that the slide moves back. */
+	if (objects->pending.owner.kind != PENDING_NONE) {
 		*decided = SMLM_ROOM_BOUNDS;
 		return (false);
 	}
@@ -1046,12 +1120,9 @@ smlm_collection_begin(smlm_objects_t *objects, const smlm_frames_t *frames,
 		*decided = SMLM_ROOM_THERE;
 		return (false);
 	}
-	/* A creation writes beyond the frontier that the slide moves back. */
-	if (objects->creation.active) {
-		*decided = SMLM_ROOM_BOUNDS;
-		return (false);
-	}
-	objects->collection = (collection_t){
+	objects->pending.owner = owner;
+	objects->pending.hands_over = false;
+	objects->pending.collection = (collection_t){
 		.stage = STAGE_CLEAR,
 		.frames = *frames,
 		.request = words,
@@ -1062,25 +1133,40 @@ smlm_collection_begin(smlm_objects_t *objects, const smlm_frames_t *frames,
 	return (true);
 }
 
+/*
+ * The units of a step are its phase's and at most the caller's.  A step
+ * stops after the unit that ends its phase, which has done the phase's
+ * ending, so every step does units of one phase only.  The seeded fault
+ * SMLM_OBJECT_SEED_CROSS_PHASE lets a step run on into the next phase.
+ */
 bool
-smlm_collection_step(smlm_objects_t *objects, uint32_t units, uint32_t *used,
-    smlm_room_outcome_t *ended)
+smlm_collection_step(smlm_objects_t *objects, smlm_owner_t owner,
+    uint32_t units, uint32_t *used, smlm_room_outcome_t *ended)
 {
 	collector_t c = {
 		.objects = objects,
-		.s = &objects->collection,
-		.frames = &objects->collection.frames,
+		.s = &objects->pending.collection,
+		.frames = &objects->pending.collection.frames,
 		.bits = objects->block + objects->mark_at,
 		.blocks = objects->block + objects->blocks_at,
 		.stack = objects->block + objects->mark_stack_at,
 	};
+	smlm_sched_collector_step_info_t figures = { .units = 1 };
+	smlm_sched_collector_step_t phase;
 	unit_outcome_t outcome = UNIT_MORE;
+	pending_t *p = &objects->pending;
 
 	*used = 0;
-	if (c.s->stage == STAGE_NONE) {
+	if (p->owner.kind != SMLM_PENDING_COLLECTION ||
+	    owner.kind != SMLM_PENDING_COLLECTION || p->owner.pc != owner.pc) {
 		*ended = SMLM_ROOM_BOUNDS;
 		return (true);
 	}
+	phase = phase_of(c.s->stage);
+	/* Every phase has its row: the generated enumeration is its rows. */
+	(void)smlm_sched_collector_step_lookup(phase, &figures);
+	if (units > figures.units)
+		units = figures.units;
 	/*
 	 * The seeded faults SMLM_OBJECT_SEED_FILL_DROPPED and _MOVE_DROPPED
 	 * lose what the step before saved: the pending fill of an object's bits,
@@ -1095,6 +1181,10 @@ smlm_collection_step(smlm_objects_t *objects, uint32_t units, uint32_t *used,
 	while (outcome == UNIT_MORE && *used < units) {
 		outcome = collect_unit(&c);
 		(*used)++;
+#ifndef SMLM_OBJECT_SEED_CROSS_PHASE
+		if (phase_of(c.s->stage) != phase)
+			break;
+#endif
 	}
 	switch (outcome) {
 	case UNIT_MORE:
@@ -1109,14 +1199,71 @@ smlm_collection_step(smlm_objects_t *objects, uint32_t units, uint32_t *used,
 		*ended = SMLM_ROOM_BOUNDS;
 		break;
 	}
-	*c.s = (collection_t){ .stage = STAGE_NONE };
+	/*
+	 * The finishing step completes the collection point.  The creation a
+	 * collection hands over fits: its words were the request, which the
+	 * end of marking tested against the room the slide leaves.  placed()
+	 * still tests it, as it gives the place: a creation that did not fit
+	 * could come only from a wrong collector, and then faults with
+	 * HeapLimit, writing nothing, rather than write past the room.
+	 */
+	if (outcome == UNIT_THERE && p->hands_over &&
+	    placed(objects, &p->creation))
+		p->owner.kind = SMLM_PENDING_CREATION;
+	else {
+		if (outcome == UNIT_THERE && p->hands_over)
+			*ended = SMLM_ROOM_HEAP_LIMIT;
+		p->owner.kind = PENDING_NONE;
+	}
+	p->hands_over = false;
 	return (true);
 }
 
 bool
 smlm_collection_pending(const smlm_objects_t *objects)
 {
-	return (objects->collection.stage != STAGE_NONE);
+	return (objects->pending.owner.kind == SMLM_PENDING_COLLECTION);
+}
+
+bool
+smlm_collection_phase(const smlm_objects_t *objects,
+    smlm_sched_collector_step_t *phase)
+{
+	if (!smlm_collection_pending(objects))
+		return (false);
+	*phase = phase_of(objects->pending.collection.stage);
+	return (true);
+}
+
+/*
+ * The phase of the collector figures that stage belongs to: marking clears
+ * the bitmap, takes the roots and pays the walks; computing fills the block
+ * table; updating takes the roots again and the marked heap objects; the
+ * slide moves.  STAGE_NONE, at which no collection is pending, is given
+ * marking's.
+ */
+static smlm_sched_collector_step_t
+phase_of(stage_t stage)
+{
+	switch (stage) {
+	case STAGE_NONE:
+	case STAGE_CLEAR:
+	case STAGE_TOP:
+	case STAGE_FRAMES:
+	case STAGE_SCRATCH:
+	case STAGE_WALK:
+		break;
+	case STAGE_COMPUTE:
+		return (SMLM_SCHED_COLLECTOR_STEP_COMPUTE);
+	case STAGE_UPDATE_TOP:
+	case STAGE_UPDATE_FRAMES:
+	case STAGE_UPDATE_SCRATCH:
+	case STAGE_UPDATE_HEAP:
+		return (SMLM_SCHED_COLLECTOR_STEP_UPDATE);
+	case STAGE_SLIDE:
+		return (SMLM_SCHED_COLLECTOR_STEP_SLIDE);
+	}
+	return (SMLM_SCHED_COLLECTOR_STEP_MARK);
 }
 
 /* Adds a collection that found live live words to the counts. */

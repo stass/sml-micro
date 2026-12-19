@@ -42,6 +42,7 @@
 #include "units.h"
 
 #include "smlm_isa.h"
+#include "smlm_sched.h"
 
 /*
  * A step of a creation writes at most SMLM_ISA_CREATION_CHUNK words, its
@@ -52,14 +53,17 @@
 static_assert(SMLM_ISA_CREATION_CHUNK > 0, "a creation step writes a word");
 
 /*
- * The instruction that began a pending operation, its owner (design
- * section 6, "The pending operation names its owner"): the operation's
- * kind and the PC of the instruction's start.  Only the instruction that
- * began an operation continues it, so a step never finishes another
- * instruction's object.  A creation is the one kind the interpreter begins.
+ * The instruction that began a pending operation, its owner: the
+ * operation's kind and the PC of the instruction's start.  Only the
+ * instruction that began an operation continues it, so a step never
+ * finishes another instruction's object or another collection point's
+ * collection.  The object memory holds one pending operation, none, a
+ * construction (a creation under way) or a collection, so the two are
+ * never under way at once.
  */
 typedef enum smlm_pending_kind {
 	SMLM_PENDING_CREATION = 1,
+	SMLM_PENDING_COLLECTION,
 } smlm_pending_kind_t;
 
 typedef struct smlm_owner smlm_owner_t;
@@ -230,8 +234,9 @@ bool		smlm_region_mark(const smlm_regions_t *regions, uint32_t level,
  * collector changes it.  A creation in either space, a write to an object
  * and a region's entry or exit are refused then, changing nothing, as a
  * creation without room is: a creation's beginning answers BUSY, the rest
- * false.  No creation is under way during a collection either, since none
- * begins while one is and no collection begins while a creation is.  So
+ * false.  No creation is under way during a collection either: the object
+ * memory holds one pending operation, so neither begins while the other
+ * is under way, and a collection hands its creation over only as it ends.  So
  * nothing overwrites the words the slide has yet to read or changes a
  * word, a start map or a frontier that marking judged.  A start
  * (smlm_objects_bind()) is not such a change: it ends the collection under
@@ -333,6 +338,12 @@ typedef enum smlm_create_outcome {
 	SMLM_CREATE_REFUSED,
 	/* The count is negative: the access faults with Bounds. */
 	SMLM_CREATE_NEGATIVE,
+	/*
+	 * At a collection point (smlm_create_at_point()): the room was short
+	 * or the object memory collects at every collection point, so a
+	 * collection is pending that hands the creation over when it ends.
+	 */
+	SMLM_CREATE_COLLECTING,
 	/* Above the limit of the shape: ObjectTooLarge. */
 	SMLM_CREATE_TOO_LARGE,
 	/*
@@ -358,6 +369,21 @@ smlm_create_outcome_t smlm_create_begin(smlm_objects_t *objects,
     smlm_owner_t owner,
     smlm_space_kind_t space, smlm_shape_id_t shape, int32_t count,
     uint32_t source_words);
+
+/*
+ * smlm_create_begin() of a heap object at a collection point, the process
+ * stopped there with frames *frames: where the room is short, or the
+ * object memory collects at every collection point, it begins instead a
+ * collection of the object's words, owned by the collection kind at
+ * owner's PC, which carries the validated creation and makes it the
+ * pending construction, owned by owner, in its finishing step
+ * (smlm_collection_step()).  SMLM_CREATE_COLLECTING then; NO_ROOM where no
+ * collection can leave the room (a request larger than the heap); else
+ * as smlm_create_begin(), whose refusals come before any collection.
+ */
+smlm_create_outcome_t smlm_create_at_point(smlm_objects_t *objects,
+    smlm_owner_t owner, const smlm_frames_t *frames, smlm_shape_id_t shape,
+    int32_t count, uint32_t source_words);
 
 typedef enum smlm_step_outcome {
 	/* The step wrote its chunk; the object does not exist yet. */
@@ -388,16 +414,6 @@ smlm_step_outcome_t smlm_create_step(smlm_objects_t *objects,
 void		smlm_create_abandon(smlm_objects_t *objects);
 
 /* ------------------------------------------------------------ collector */
-
-/*
- * The words, header included, of the object that smlm_create_begin() would
- * create in space for the same arguments, in *words, and true; or false,
- * giving nothing, where it would refuse the creation before testing its
- * room (REFUSED, NEGATIVE or TOO_LARGE, which it then reports).
- */
-bool		smlm_create_words(const smlm_objects_t *objects,
-    smlm_space_kind_t space, smlm_shape_id_t shape, int32_t count,
-    uint32_t source_words, uint32_t *words);
 
 typedef enum smlm_room_outcome {
 	/* The words are free beyond the frontier of the heap. */
@@ -440,8 +456,9 @@ typedef enum smlm_room_outcome {
  * frontier past the last.  The scratch, the image, and every word of the
  * survivors but their references keep their contents.
  *
- * It begins the collection with smlm_collection_begin() and runs its steps
- * until it ends, so its result is that of a collection in steps.
+ * It begins the collection with smlm_collection_begin(), owned by the
+ * collection kind at frames->pc, and runs its steps until it ends, so its
+ * result is that of a collection in steps.
  */
 smlm_room_outcome_t smlm_heap_make_room(smlm_objects_t *objects,
     const smlm_frames_t *frames, uint32_t words);
@@ -452,34 +469,49 @@ smlm_room_outcome_t smlm_heap_make_room(smlm_objects_t *objects,
  * when the room is there and the object memory does not collect at every
  * collection point; HEAP_LIMIT for a request larger than the heap; BOUNDS
  * while a creation or a collection is under way), nothing changed; true
- * when a collection of the request has begun, which smlm_collection_step()
- * runs.  The collection takes *frames, those of the process stopped at its
- * collection point, and its steps walk them; their stack stays the
- * process's, unchanged, until the collection ends.  Beginning writes only
- * the collection's state.
+ * when a collection of the request has begun, the pending operation, owned
+ * by owner, which smlm_collection_step() runs.  The collection takes
+ * *frames, those of the process stopped at its collection point, and its
+ * steps walk them; their stack stays the process's, unchanged, until the
+ * collection ends.  Beginning writes only the collection's state.
  */
 bool		smlm_collection_begin(smlm_objects_t *objects,
-    const smlm_frames_t *frames, uint32_t words,
+    smlm_owner_t owner, const smlm_frames_t *frames, uint32_t words,
     smlm_room_outcome_t *decided);
 
 /*
- * Does at most units units of the collection under way, each of a fixed
- * bound whatever the heap holds, the count done in *used; the collection
- * keeps its place, so the next step resumes after the last unit done and
- * does none twice.  True when the collection ended, *ended saying how (as
- * smlm_heap_make_room() would have returned), false when it goes on.
+ * One step of the collection under way, if owner began it: at most units
+ * units, and never more than the units that the generated collector
+ * figures give its phase, each of a fixed bound whatever the heap holds,
+ * all of one phase, the count done in *used.  A step that ends its phase stops
+ * there, so the price of its phase covers it.  The collection keeps its
+ * place, so the next step resumes after the last unit done and does none
+ * twice.  True when the collection ended, *ended saying how (as
+ * smlm_heap_make_room() would have returned), false when it goes on.  The
+ * step that ends it with THERE completes the collection point: a
+ * collection begun by smlm_create_at_point() leaves its creation pending,
+ * every other leaves none.
  * Between its steps the process does not run, so nothing changes its
  * stack, and the object memory refuses every change but the collector's
  * (smlm_objects_t), so the update and the slide meet only the frames,
  * scratch objects and words that marking accepted and cannot end the
- * collection with BOUNDS.  With no collection under way, true with
- * BOUNDS and nothing done.
+ * collection with BOUNDS.  With no collection under way, or one that
+ * another owner began, true with BOUNDS and nothing done or changed.
  */
-bool		smlm_collection_step(smlm_objects_t *objects, uint32_t units,
-    uint32_t *used, smlm_room_outcome_t *ended);
+bool		smlm_collection_step(smlm_objects_t *objects, smlm_owner_t owner,
+    uint32_t units, uint32_t *used, smlm_room_outcome_t *ended);
 
-/* True while a collection begun by smlm_collection_begin() goes on. */
+/* True while a collection is the pending operation. */
 bool		smlm_collection_pending(const smlm_objects_t *objects);
+
+/*
+ * The phase of the next step of the collection under way, in *phase, and
+ * true; false while no collection is pending.  The price of that step is
+ * its phase's fuel in the generated collector figures, read from the phase
+ * alone; observers read the phase without changing anything.
+ */
+bool		smlm_collection_phase(const smlm_objects_t *objects,
+    smlm_sched_collector_step_t *phase);
 
 /*
  * Makes every later collection point of objects collect, whether or not
