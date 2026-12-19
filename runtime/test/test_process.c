@@ -480,6 +480,29 @@ run_matches(const smlm_process_vector_t *p, const smlm_vector_run_t *r,
 }
 
 /*
+ * Whether the build runs a schedule.  The sanitizers find nothing more in
+ * the other schedules, which move the preemptions in code already admitted,
+ * and slow every run, which admits its process again: they run the two
+ * named here, the plain build all.
+ */
+static bool
+schedule_runs(const smlm_vector_schedule_t *schedule)
+{
+#ifdef SMLM_SANITIZED
+	static const char *const named[] = { "whole", "u1" };
+	size_t i;
+
+	for (i = 0; i < sizeof(named) / sizeof(named[0]); i++)
+		if (strcmp(schedule->name, named[i]) == 0)
+			return (true);
+	return (false);
+#else
+	(void)schedule;
+	return (true);
+#endif
+}
+
+/*
  * Specification runs: every process of spec/isa under every schedule the
  * specification states returns the model's call for each quantum, and the
  * saved state after each call is the model's point at the fuel spent.
@@ -495,6 +518,8 @@ test_runs(smlm_unit_t *unit)
 		p = &smlm_process_vectors[i];
 		for (j = 0; j < p->run_count; j++) {
 			r = &p->runs[j];
+			if (!schedule_runs(r->schedule))
+				continue;
 			if (!run_matches(p, r, &calls)) {
 				fprintf(stderr, "test_process: %s under %s, "
 				    "after %zu matching calls\n", p->name,

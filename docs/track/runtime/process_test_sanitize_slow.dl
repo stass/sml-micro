@@ -9,5 +9,6 @@ item(id: :process_test_sanitize_slow, title: "test_process takes 26 s under the 
     seed needs (sched_seed_sanitize_timeout). Settle by finding what dominates test_process
     under the sanitizers (a loop to a bound, a large arena cleared per case) and shrinking it.
     """).
-  idea(name: :find_the_dominant_case, claim: "One case or loop accounts for most of the 26 s; per-case timing under the sanitize build shows it, and shrinking it brings the test under 3 s.", verdict: :untested, evidence: "").
+  idea(name: :find_the_dominant_case, claim: "One case or loop accounts for most of the 26 s; per-case timing under the sanitize build shows it, and shrinking it brings the test under 3 s.", verdict: :implemented, evidence: "test_runs dominates: in the sanitize build, load average 6, the whole test took 26.5 s and test_runs alone about 25 s (each other case under 1 s). It runs 218 processes under 29 schedules in each of 6 modes; the cost is per run, about 0.6 ms each, which admits the process again (decode, lookups, shadow-memory memsets), not any one process (the slowest, float_vectors, 2 ms a run) and not the interpreted calls. The sanitize build now runs two schedules, whole and u1: 2.4 s (2.8 s through ctest); the plain build runs all 29 and takes 0.93 s.").
+  closed(as: :done, note: "The sanitize build's test_runs runs the schedules whole and u1 (no preemption, preemption at every unit), as the scheduler's seed tests run the sanitize build's seed count; 2.4 s under the sanitizers, was 26.5 s; the plain build keeps all 29 schedules (0.93 s).").
 }
