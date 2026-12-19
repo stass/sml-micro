@@ -16,7 +16,20 @@
     holds a [stamp] no other object of the same run of the evaluator
     (Eval.program) holds, so two such values are one object exactly when
     their stamps are equal.  Lowering keys its constant objects by stamp,
-    so an object's identity is a number, never its structure. *)
+    so an object's identity is a number, never its structure.
+
+    Origins.  A region block, each time the running program enters it, is
+    a [region] of its own, open until the block is left.  A value reaches
+    a region when it is the region's name, an object placed in it ([at]),
+    or holds such a value: an object through its fields, a vector through
+    its elements, a closure through the values its code names from its
+    scope.  The contents of a ref or an array are not part of what the
+    location reaches: the evaluator checks each value read from one when
+    it is read.  Regions open and end as a stack, and a value built while
+    some are open reaches only open ones, so once any region it reaches
+    has ended its youngest has too: an object holds only its youngest
+    origin, and a value's is the youngest of its parts'.  A value built
+    while no region is open reaches none. *)
 
 type t =
   | Integer of Exact.t
@@ -27,20 +40,41 @@ type t =
   | Record of t iarray
       (** the fields in Types' label order, each at its position
           (Typed_tree.position) *)
-  | Constructed of { con : Constructor.t; arg : t option; stamp : int }
+  | Constructed of {
+      con : Constructor.t;
+      arg : t option;
+      stamp : int;
+      origin : origin;
+    }
       (** a datatype's value; [ref v] is a [Ref], never a [Constructed] *)
   | Ref of cell
   | Array of slots
-  | Vector of { elements : t iarray; stamp : int }
+      (** always in the heap: no operation places an array in a region *)
+  | Vector of { elements : t iarray; stamp : int; origin : origin }
       (** an immutable vector, its elements in index
           order; the evaluator builds it whole, never through an array *)
-  | Function of { func : func; stamp : int }
+  | Function of { func : func; stamp : int; origin : origin }
+  | Region of region  (** a region's name, passed to a function *)
 
 (** A ref cell: a location whose contents [:=] replaces.  A
     location is its record: two refs are the same location exactly when
     they hold the same record, so sharing in a value is the sharing of
-    its cells. *)
-and cell = { mutable contents : t }
+    its cells.  [placed] is the region the cell was placed in, or
+    [Global]. *)
+and cell = { mutable contents : t; placed : origin }
+
+(** One entry of a region block, from the entry until the block is left. *)
+and region = {
+  name : Value_var.t;  (** the name the block binds *)
+  entered : int;
+      (** drawn from the run's stamps when the block is entered, so a
+          region entered later has a larger number *)
+  mutable ended : bool;  (** set once, when the block is left *)
+}
+
+(** The youngest region a value reaches, or [Global] when it reaches
+    none: the heap and the image only. *)
+and origin = Global | Local of region
 
 (** An array: locations, one per index, whose contents
     [Array.update] replaces.  As a ref's cell, an array is its record, so

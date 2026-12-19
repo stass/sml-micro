@@ -1,0 +1,9 @@
+item(id: :eval_group_origin_per_call, title: "The evaluator recomputes a fun group's origin at every call while a region is open", severity: :low) {
+  idea(name: :carry_group_origin, claim: "Carrying the group's origin in Value.Recursive and taking a partial application's as the youngest of the applied value's and the argument's makes a call O(1) in origins; settled by timing a recursive function of many names called in a region before and after", verdict: :untested, evidence: "").
+  body(text: """
+    Eval.apply_recursive calls group_scope on each full application and closure_origin on each
+    curried step; while a region is open each folds Binder_map.find_opt over every name the
+    group's code holds, though the scope and so the answer are the same each time. The work is
+    not charged as steps, so a step is no longer a fixed amount of work while regions are open.
+    """).
+}

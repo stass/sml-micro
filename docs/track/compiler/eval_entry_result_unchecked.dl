@@ -1,0 +1,13 @@
+item(id: :eval_entry_result_unchecked, title: "A dangling value inside a ref or array of the entry's result is returned unchecked", severity: :medium) {
+  body(text: """
+    The evaluator checks a value read from a ref or an array when the program reads it, and a
+    block's result when the block is left. Eval.run_entry returns the entry's result as it is,
+    and Value_text reads ref contents and array slots directly, so
+    fun main () = let val h = ref Leaf in (region r limit 64 in h := (Node (Leaf, 1, Leaf) at r)
+    end); h end
+    answers Ok with the ended region's node shown inside. Options: check the entry result
+    deeply (contents included, cycles through refs handled), or settle
+    eval_mutable_contents_check first, whose store-time variant removes the case.
+    """).
+  needs(on: :eval_mutable_contents_check).
+}

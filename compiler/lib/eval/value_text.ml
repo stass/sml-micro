@@ -35,7 +35,7 @@ let list_elements value =
       when Constructor.equal con Constructor.cons && Iarray.length cell = 2 ->
         walk (Iarray.get cell 1) (Iarray.get cell 0 :: elements)
     | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-    | Ref _ | Array _ | Vector _ | Function _ ->
+    | Ref _ | Array _ | Vector _ | Function _ | Region _ ->
         List.rev elements
   in
   walk value []
@@ -104,6 +104,7 @@ let pieces_of shown (value : Value.t) =
   | Vector { elements; _ } ->
       Text "vector " :: elements_pieces (Iarray.to_list elements)
   | Function _ -> [ Text "fn" ]
+  | Region _ -> [ Text "region" ]
 
 (* A constructor's argument is parenthesized when it is itself an
    application: a constructor applied to an argument, as [SOME (SOME 1)],
@@ -112,8 +113,9 @@ let argument_pieces (value : Value.t) =
   match value with
   | Constructed { con; arg = Some _; _ } when not (is_list_constructor con) ->
       [ Text "("; Whole value; Text ")" ]
-  | Float _ | Ref _ | Array _ | Vector _ -> [ Text "("; Whole value; Text ")" ]
-  | Integer _ | Char _ | String _ | Record _ | Constructed _ | Function _ ->
+  | Float _ | Ref _ | Array _ | Vector _ ->
+      [ Text "("; Whole value; Text ")" ]
+  | Integer _ | Char _ | String _ | Record _ | Constructed _ | Function _ | Region _ ->
       [ Whole value ]
 
 let describe value =

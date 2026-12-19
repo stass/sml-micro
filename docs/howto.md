@@ -320,10 +320,15 @@ each test's comment names its seed).
   diagnostic), then any program `Region_check.first_use` finds, so
   Mono and Lower never meet `Region_block`/`At` (their cases are
   Internal_error); Write_back walks both (region name + named limit =
-  reads, so a `fn` using one is not lifted); eval refuses them
-  (Unsupported `Regions`), which a top-level value's build-time
-  evaluation reaches; tests: test_typing suite `regions`, test_cli
-  `region limit names`,
+  reads, so a `fn` using one is not lifted); eval runs regions in the
+  entry only (build time: Unsupported `Regions`): `Value.Region` = one
+  entry of a block, every object carries `origin` (youngest region it
+  reaches; a closure's = what its code names, `Eval.closure_origin`,
+  names memoized per code in `run.code_names`), `Eval.unended` = the
+  lifetime check (block result, `!`, `ref` pattern, `Array.sub`) ->
+  stop `Region_ended`; limit not enforced (no resource limits in eval);
+  tests: test_eval suites `regions`, `regions at build time`;
+  test_typing suite `regions`, test_cli `region limit names`,
   `Alcotest` writes `_build/` in the cwd: run from a scratch dir,
   `Typed_tree` (type-only: every node `{desc; ty; span}`; `program` =
   every top-level dec in build-time evaluation order, Basis first; a

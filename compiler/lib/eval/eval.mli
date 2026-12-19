@@ -17,6 +17,17 @@
     when evaluation reaches it, and never answers instead.  A branch not taken
     refuses nothing.
 
+    Regions run only when the program runs (the entry): each entry of a
+    region block is a region of its own, and [e at r] places the object [e]
+    builds in [r].  The evaluator runs without resource limits, so a
+    region's limit bounds nothing and no [RegionLimit] is raised.  Every
+    value carries the youngest region it reaches (Value), and a value that
+    reaches a region whose block has been left stops the run with
+    [Region_ended] where it is used: as the block's result, or read from a
+    ref or an array, a [ref] pattern included.  This is the dynamic check
+    of the locality rules on the paths a run takes, whether or not the use
+    reads through the value.
+
     Its own nesting is bounded: [max_depth] evaluations may be open at
     once, so a deep recursion in the program stops with [Too_deep] instead
     of exhausting the host stack.  An expression in tail position, as SML

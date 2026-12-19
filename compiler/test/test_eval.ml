@@ -619,7 +619,7 @@ let allocation_per_step text () =
     (Option.bind outcome.stopped (fun (stopped : Eval.stopped) ->
          match stopped.stop with
          | Step_bound b -> Some b
-         | Fault _ | Unsupported _ | Too_deep -> None));
+         | Fault _ | Unsupported _ | Too_deep | Region_ended _ -> None));
   if per_step > 400. then
     Alcotest.failf "%.1f bytes allocated a step, above 400" per_step
 
@@ -655,7 +655,7 @@ let huge_lengths () =
   | Some (Error stopped) -> (
       match stopped.stop with
       | Step_bound b when b = bound -> ()
-      | Step_bound _ | Fault _ | Unsupported _ | Too_deep ->
+      | Step_bound _ | Fault _ | Unsupported _ | Too_deep | Region_ended _ ->
           Alcotest.fail (Eval.describe_stop stopped))
   | Some (Ok value) -> Alcotest.fail (Value_text.describe value)
   | None -> Alcotest.fail "the top-level declarations stopped"
@@ -680,7 +680,7 @@ let vector_work () =
   | Some stopped -> (
       match stopped.stop with
       | Too_deep -> ()
-      | Fault _ | Unsupported _ | Step_bound _ ->
+      | Fault _ | Unsupported _ | Step_bound _ | Region_ended _ ->
           Alcotest.fail (Eval.describe_stop stopped))
   | None -> Alcotest.fail "no stop"
 
@@ -713,13 +713,13 @@ let stamps () =
     match value with
     | Constructed { arg; stamp; _ } ->
         if met stamp value then Option.iter walk arg
-    | Vector { elements; stamp } ->
+    | Vector { elements; stamp; origin = _ } ->
         if met stamp value then Iarray.iter walk elements
     | Function { stamp; _ } -> ignore (met stamp value)
     | Record fields -> Iarray.iter walk fields
     | Ref cell -> walk cell.contents
     | Array { slots } -> Array.iter walk slots
-    | Integer _ | Float _ | Char _ | String _ -> ()
+    | Integer _ | Float _ | Char _ | String _ | Region _ -> ()
   in
   List.iter
     (fun (binding : Eval.binding) -> walk binding.value)
@@ -727,6 +727,162 @@ let stamps () =
   (* The shared vector, the 100 built apart, the 300 list cells, the 50
      function values and the 50 constructed values. *)
   Alcotest.(check bool) "objects" true (Hashtbl.length objects >= 501)
+
+(* Regions as the program runs them, each lifetime rule with a program
+   that keeps it and one that breaks it: a block's result, an object
+   placed with [at] ([ref] and a [fn] among them), a heap value that holds
+   a placed one, a closure through what its code names, a region passed
+   to a function, nested blocks, a read of a ref, a [ref] pattern and an
+   array element after the block ended, and two entries of one block. *)
+let tree = "datatype tree = Leaf | Node of tree * int * tree "
+let size = "fun size Leaf = 0 | size (Node (l, n, r)) = size l + n + size r "
+
+(* The column of the first [needle] in [text], counted from 1. *)
+let column text needle =
+  let width = String.length needle in
+  let rec from i =
+    if i + width > String.length text then
+      Alcotest.failf "no %S in the program" needle
+    else if String.sub text i width = needle then i + 1
+    else from (i + 1)
+  in
+  from 0
+
+(* A one-line program and the stop of a use after its region [name]
+   ended: at the first [use] in its text, or at the block of [name] when
+   [use] is not given, in the entry [main]. *)
+let dangling ?use ~name text =
+  let block = "region " ^ name in
+  ( text,
+    at
+      ~line:1
+      ~column:(column text (Option.value use ~default:block))
+      ~declaration:(column text "main")
+      (Printf.sprintf
+         "a value of region %s (the block at test.sml:1:%d) used after the \
+          block ended"
+         name
+         (column text block)) )
+
+let regions =
+  [ (* A block's result. *)
+    ( tree ^ size
+      ^ "fun main () = region r limit 64 in size (Node (Leaf, 1, Leaf) at r) \
+         end",
+      "1" );
+    dangling ~name:"r"
+      (tree ^ "fun main () = region r limit 64 in Node (Leaf, 1, Leaf) at r end");
+    (* A heap object holding a placed one. *)
+    dangling ~name:"r"
+      (tree ^ "fun main () = region r limit 64 in SOME (Node (Leaf, 1, Leaf) at \
+              r) end");
+    (* [ref] placed. *)
+    ( "fun main () = region r limit 16 in let val c = ref 1 at r in c := 2; \
+       !c end end",
+      "2" );
+    dangling ~name:"r"
+      "fun main () = region r limit 16 in ref 1 at r end";
+    (* A [fn] placed. *)
+    ( "fun main () = region r limit 16 in let val f = (fn x => x + 1) at r in \
+       f 2 end end",
+      "3" );
+    dangling ~name:"r"
+      "fun main () = (region r limit 16 in (fn x => x + 1) at r end) 2";
+    (* A heap closure reaches what its code names, and only that. *)
+    ( tree ^ size
+      ^ "fun main () = (region r limit 64 in let val t = Node (Leaf, 1, Leaf) \
+         at r val n = size t in fn () => n end end) ()",
+      "1" );
+    dangling ~name:"r"
+      (tree ^ size
+      ^ "fun main () = (region r limit 64 in let val t = Node (Leaf, 1, Leaf) \
+         at r in fn () => size t end end) ()");
+    (* A [fun] used as a value: its group reaches what its clauses name. *)
+    dangling ~name:"r"
+      (tree ^ size
+      ^ "fun main () = (region r limit 64 in let val t = Node (Leaf, 1, Leaf) \
+         at r fun g () = size t in g end end) ()");
+    ( tree ^ size
+      ^ "fun main () = (region r limit 64 in let val t = Node (Leaf, 1, Leaf) \
+         at r fun g () = 7 in g end end) ()",
+      "7" );
+    (* A region passed to a function that places its result there. *)
+    ( tree ^ size
+      ^ "fun leaf (x, r) = Node (Leaf, x, Leaf) at r fun main () = region r \
+         limit 64 in size (leaf (5, r)) end",
+      "5" );
+    dangling ~name:"r"
+      (tree ^ size
+      ^ "fun leaf (x, r) = Node (Leaf, x, Leaf) at r fun main () = region r \
+         limit 64 in leaf (5, r) end");
+    (* Nested blocks: the outer region's objects outlive the inner block,
+       the inner's do not. *)
+    ( tree ^ size
+      ^ "fun main () = region r limit 64 in let val a = Node (Leaf, 1, Leaf) \
+         at r val n = region s limit 32 in size (Node (a, 2, Leaf) at s) end \
+         in n + size a end end",
+      "4" );
+    dangling ~name:"s"
+      (tree ^ size
+      ^ "fun main () = region r limit 64 in let val a = region s limit 32 in \
+         Node (Leaf, 2, Leaf) at s end in size a end end");
+    dangling ~name:"s"
+      (tree ^ size
+      ^ "fun main () = region r limit 64 in let val a = Node (Leaf, 1, Leaf) \
+         at r val b = region s limit 32 in Node (a, 2, Leaf) at s end in size \
+         b end end");
+    (* Mutable contents are checked when read: through [!], a [ref]
+       pattern and Array.sub. *)
+    ( tree ^ size
+      ^ "fun main () = let val h = ref Leaf in region r limit 64 in h := \
+         (Node (Leaf, 1, Leaf) at r); size (!h) end end",
+      "1" );
+    dangling ~name:"r" ~use:"!h"
+      (tree ^ size
+      ^ "fun main () = let val h = ref Leaf in (region r limit 64 in h := \
+         (Node (Leaf, 1, Leaf) at r) end); size (!h) end");
+    dangling ~name:"r" ~use:"ref Leaf =>"
+      (tree ^ size
+      ^ "fun main () = let val h = ref Leaf in (region r limit 64 in h := \
+         (Node (Leaf, 1, Leaf) at r) end); case h of ref Leaf => 0 | ref _ \
+         => 1 end");
+    dangling ~name:"r" ~use:"Array.sub"
+      (tree ^ size
+      ^ "fun main () = let val a = Array.array (1, Leaf) in (region r limit 64 \
+         in Array.update (a, 0, Node (Leaf, 1, Leaf) at r) end); size \
+         (Array.sub (a, 0)) end");
+    (* Each entry of a block is a region of its own: the second entry
+       does not revive what the first placed. *)
+    dangling ~name:"r" ~use:"!h"
+      (tree ^ size
+      ^ "fun main () = let val h = ref Leaf fun step i = region r limit 64 in \
+         size (!h) + (h := (Node (Leaf, i, Leaf) at r); 0) end in step 1 + \
+         step 2 end");
+    (* A vector's elements, a curried function's arguments held so far. *)
+    dangling ~name:"r"
+      (tree
+      ^ "fun main () = Vector.length (region r limit 64 in Vector.fromList \
+         [Node (Leaf, 1, Leaf) at r] end)");
+    dangling ~name:"r"
+      (tree ^ size
+      ^ "fun pick t u = size t + u fun main () = (region r limit 64 in pick \
+         (Node (Leaf, 1, Leaf) at r) end) 2");
+    (* A closure placed in an outer region, called in an inner block. *)
+    ( "fun main () = region r limit 64 in let val f = (fn x => x + 1) at r \
+       in region s limit 32 in f 1 end end end",
+      "2" );
+    (* A block entered at each turn of a loop. *)
+    ( tree ^ size
+      ^ "fun main () = let val i = ref 0 val s = ref 0 in while !i < 3 do \
+         (region r limit 64 in s := !s + size (Node (Leaf, !i, Leaf) at r) \
+         end; i := !i + 1); !s end",
+      "3" ) ]
+
+let regions_at_build_time =
+  [ ( "val x = region r limit 8 in 1 end",
+      [ at ~line:1 ~column:9 ~declaration:1
+          "unsupported: a region block, which build-time evaluation may not \
+           run (open the region in the process that uses it)" ] ) ]
 
 let () =
   Alcotest.run
@@ -742,6 +898,8 @@ let () =
       ("vectors", List.map case vectors);
       ("arrays at build time", List.map case arrays_at_build_time);
       ("arrays at run time", List.map main_case arrays_at_run_time);
+      ("regions", List.map main_case regions);
+      ("regions at build time", List.map case regions_at_build_time);
       ("functions in data", List.map case functions_in_data);
       ("floats", List.map case floats);
       ( "val*",

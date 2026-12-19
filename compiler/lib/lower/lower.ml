@@ -457,7 +457,7 @@ let applied_stamp span (applied : Value.t) =
   match applied with
   | Function { stamp; _ } -> stamp
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _ | Ref _
-  | Array _ | Vector _ ->
+  | Array _ | Vector _ | Region _ ->
       Internal_error.at span "an applied constant that is no function value"
 
 (* Where the values of [constructor] lie, as layout places them. *)
@@ -541,8 +541,8 @@ let rec atoms (value : Value.t) =
   | Record fields ->
       List.concat_map atoms (Iarray.to_list fields)
   | Integer _ | Float _ | Char _ | String _ | Constructed _ | Ref _ | Array _
-  | Vector _
-  | Function _ -> [ value ]
+  | Vector _ | Function _ | Region _ ->
+      [ value ]
 
 (* One constant node more of [nodes], refused past them. *)
 let charge_constant span nodes =
@@ -563,14 +563,14 @@ let rec value_constant state span nodes (leaf : Core_type.leaf)
       Bool (Constructor.equal con Constructor.bool_true)
   | Char, Char character -> Char character
   | Float format, Float pattern when Float_pattern.format pattern = format -> Float pattern
-  | Datatype datatype, Constructed { con; arg; stamp } ->
+  | Datatype datatype, Constructed { con; arg; stamp; origin = _ } ->
       let constructor : Core_ir.constructor = { datatype; index = con.index } in
       constructed_constant state span ~source:(Evaluated stamp)
         constructor (fun () ->
           value_constants state span nodes
             (payload_types state span constructor)
             (match arg with None -> [] | Some arg -> atoms arg))
-  | Vector element_leaves, Vector { elements; stamp } ->
+  | Vector element_leaves, Vector { elements; stamp; origin = _ } ->
       Object
         {
           object_id =
@@ -587,6 +587,9 @@ let rec value_constant state span nodes (leaf : Core_type.leaf)
       (* Build-time evaluation stops at the creation of a ref or an array,
          so no top-level value holds one. *)
       Internal_error.at span "a top-level value holding a ref or an array"
+  | _, Region _ ->
+      (* Build-time evaluation stops at a region block. *)
+      Internal_error.at span "a top-level value holding a region"
   | Vector _, _ -> Internal_error.at span "a top-level value not of its type"
   | Function _, _ ->
       (* Mono's walk gives every function value apart (Mono.constant). *)

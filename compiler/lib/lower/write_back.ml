@@ -382,7 +382,7 @@ let uses_of typed (bindings : Eval.binding list) =
           Binder_map.add binding.var (Constructor_value con) found
       | Function { func = Closure _ | Recursive _; _ }
       | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-      | Ref _ | Array _ | Vector _ ->
+      | Ref _ | Array _ | Vector _ | Region _ ->
           found)
     Binder_map.empty bindings
 
@@ -416,7 +416,7 @@ let written_limit values (limit : Typed_tree.region_limit) :
                  && Exact.compare count below_2_32 < 0 ->
               Bytes (Exact.low_bits count)
           | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-          | Ref _ | Array _ | Vector _ | Function _ ->
+          | Ref _ | Array _ | Vector _ | Function _ | Region _ ->
               limit))
 
 let rec exp ({ bodies; uses; values } as cx) (node : Typed_tree.exp) :

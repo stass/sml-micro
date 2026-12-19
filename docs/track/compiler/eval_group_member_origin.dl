@@ -1,0 +1,16 @@
+item(id: :eval_group_member_origin, title: "The evaluator gives each member of a fun group the origin of the whole group", severity: :medium) {
+  body(text: """
+    Eval.group_scope computes one origin for a fun group from the variables every clause of
+    every member names, so a member used as a value reaches what a sibling names even when it
+    does not call that sibling. In the core program a member's lifted parameters are the
+    variables it uses and those of the members its calls reach, and a use as a value captures
+    only those. False positive on a sound program:
+    fun main () = (region r limit 64 in let val t = Node (Leaf, 1, Leaf) at r
+    fun f () = 7 and g () = size t + f () in f end end) ()
+    stops with Region_ended. A fn whose code holds a nested fun it never calls or uses is
+    over-approximated the same way (exp_names descends into the nested fun's body).
+    Fix: per member, the names of its own clauses and of the members it names, closed over
+    calls inside the group, memoized per group and member; the program above as a positive
+    test_eval case.
+    """).
+}

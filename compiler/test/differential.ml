@@ -128,7 +128,7 @@ let rec of_value (ty : Program_gen.ty) (value : Value.t) =
     match value with
     | Constructed { con; arg; _ } -> (con, arg)
     | Integer _ | Float _ | Char _ | String _ | Record _ | Ref _ | Array _
-    | Vector _ | Function _ ->
+    | Vector _ | Function _ | Region _ ->
         mismatch ()
   in
   match ty with
@@ -136,7 +136,7 @@ let rec of_value (ty : Program_gen.ty) (value : Value.t) =
       match value with
       | Integer n -> Int n
       | Float _ | Char _ | String _ | Record _ | Constructed _ | Ref _
-      | Array _ | Vector _ | Function _ ->
+      | Array _ | Vector _ | Function _ | Region _ ->
           mismatch ())
   | Bool -> Con ((fst (constructed value)).index, None)
   | Tuple tys -> (
@@ -145,7 +145,7 @@ let rec of_value (ty : Program_gen.ty) (value : Value.t) =
           Tup (List.map2 of_value tys (Iarray.to_list fields))
       | Record _ -> mismatch ()
       | Integer _ | Float _ | Char _ | String _ | Constructed _ | Ref _
-      | Array _ | Vector _ | Function _ ->
+      | Array _ | Vector _ | Function _ | Region _ ->
           mismatch ())
   | Data datatype -> (
       let con, arg = constructed value in
@@ -158,7 +158,7 @@ let rec of_value (ty : Program_gen.ty) (value : Value.t) =
       match value with
       | Float pattern when Float_pattern.format pattern = format -> Flt pattern
       | Float _ | Integer _ | Char _ | String _ | Record _ | Constructed _
-      | Ref _ | Array _ | Vector _ | Function _ ->
+      | Ref _ | Array _ | Vector _ | Function _ | Region _ ->
           mismatch ())
 
 (* Decoding *)
@@ -407,8 +407,8 @@ let oracle ~basis ty text =
   match (outcome.stopped, outcome.entry) with
   | Some ({ stop = Fault _; _ } as stopped), _ ->
       Build_fault (Eval.describe_stop stopped)
-  | Some ({ stop = Too_deep | Step_bound _ | Unsupported _; _ } as stopped), _
-  | None, Some (Error ({ stop = Too_deep | Step_bound _ | Unsupported _; _ } as stopped)) ->
+  | Some ({ stop = Too_deep | Step_bound _ | Unsupported _ | Region_ended _; _ } as stopped), _
+  | None, Some (Error ({ stop = Too_deep | Step_bound _ | Unsupported _ | Region_ended _; _ } as stopped)) ->
       Oracle_no_verdict (Eval.describe_stop stopped)
   | None, Some (Ok value) -> Answer (Value (of_value ty value))
   | None, Some (Error { stop = Fault fault; _ }) -> Answer (Fault fault)

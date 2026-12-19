@@ -1,0 +1,22 @@
+item(id: :eval_mutable_contents_check, title: "Should the evaluator check Older at a store, or only a use after an ended region", severity: :medium) {
+  tag(name: :question).
+  body(text: """
+    Section 5's invariant table lists the evaluator's dynamic lifetime check among the checks
+    of Older (a heap object and every mutable field refer only to the heap and the image),
+    while its Verification section and section 18's table scope that check to an operation on
+    a value of an ended region. The evaluator implements the second reading: a store of a
+    region value into a heap ref is not stopped, and the value is checked when it is read
+    (Deref, Array.sub, a ref pattern), so test_eval expects 1 for a heap ref that holds a
+    region node read inside the block.
+    (a) Lifetime only, as built; the read sites are a closed list in eval.ml, and every new
+    channel out of mutable storage (mailboxes, loans, views) must join it.
+    (b) Also check rule 6 at the store: a value written to a ref, an array slot or ref v at r
+    must reach no region. Contents are then always global, the read checks and
+    eval_entry_result_unchecked go away, and the evaluator reports the store, which the
+    locality check refuses, on every executed path.
+    Recommended (b): one check at the one place a reference enters mutable storage, and it
+    makes the evaluator an oracle for rule 6 as the table already claims. Needs the design
+    text of section 5 and 18 to agree.
+    """).
+  asks(question: "May the evaluator stop at a store of a region value into a ref or an array (rule 6 checked dynamically), in place of checking each read?").
+}

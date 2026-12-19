@@ -7,8 +7,8 @@ type unsupported =
           evaluation may not run, as SMLMicro's diagnostic names it: "creating
           an array" *)
   | Regions
-      (** a region block, `at` or the `region` type, which build-time
-          evaluation does not run *)
+      (** a region block, which build-time evaluation does not run: a
+          region exists only while the program runs *)
 
 (** A language fault of SMLMicro: spec/isa's list, the type a compiled
     program's fault has (Core_ir.fault), so the two compare without a
@@ -21,6 +21,11 @@ type stop =
   | Fault of fault  (** a language fault *)
   | Unsupported of unsupported
   | Too_deep  (** more evaluations open at once than Eval.max_depth *)
+  | Region_ended of Value_var.t
+      (** a value that reaches the region of a block that has been left,
+          the block's own result included, used: the dynamic lifetime
+          check of the locality rules on the paths the run takes.  The
+          binder is the region's name in that block *)
   | Step_bound of int
       (** more steps than the build-time step bound, the figure given *)
 

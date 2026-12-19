@@ -52,15 +52,38 @@ let stop_at at stop = raise (Stop_at { stop; at })
    "steps" cases hold the allocation of a step at 400 bytes. *)
 let step_bound = 10_000_000
 
+(* The code of a closure: a [fn]'s rules, or a [fun] group, each known by
+   the tree node itself, never by an equal copy. *)
+type code = Rules of Typed_tree.rule list | Group of Typed_tree.function_binding list
+
+module Code_table = Hashtbl.Make (struct
+  type t = code
+
+  let equal a b =
+    match (a, b) with
+    | Rules a, Rules b -> a == b
+    | Group a, Group b -> a == b
+    | Rules _, Group _ | Group _, Rules _ -> false
+
+  let hash = function
+    | Rules [] | Group [] -> 0
+    | Rules (rule :: _) -> Hashtbl.hash rule.pat.span
+    | Group (binding :: _) -> Hashtbl.hash (Value_var.span binding.var)
+end)
+
 (* One evaluation's state: its bound, the steps it may still take, and whether
    it is build-time evaluation, which refuses refs, arrays and every primitive
    [at_build_time] does not let run, or the program running, which refuses
-   nothing. *)
+   nothing.  [open_regions] counts the region blocks entered and not yet
+   left; [code_names] holds, for each function code the run has built a
+   closure of while a region was open, the variables it names. *)
 type run = {
   bound : int;
   mutable steps_left : int;
   build_time : bool;
   stamps : stamps;
+  mutable open_regions : int;
+  code_names : unit Binder_map.t Code_table.t;
 }
 
 (* The stamp the next object gets (Value), shared by the runs of one
@@ -68,7 +91,12 @@ type run = {
 and stamps = { mutable next_stamp : int }
 
 let start ~build_time stamps bound =
-  { bound; steps_left = bound; build_time; stamps }
+  { bound;
+    steps_left = bound;
+    build_time;
+    stamps;
+    open_regions = 0;
+    code_names = Code_table.create 16 }
 
 (* A stamp for an object [run] builds, drawn in the order the run builds
    its objects, so stamps are a function of the program. *)
@@ -94,23 +122,153 @@ let unit = Value.Record (Iarray.of_list [])
 
 (* The values built once for every run hold the first stamps; a run draws
    the others from [first_drawn_stamp]. *)
-let true_value =
-  Value.Constructed { con = Constructor.bool_true; arg = None; stamp = 0 }
+let nullary con stamp =
+  Value.Constructed { con; arg = None; stamp; origin = Global }
 
-let false_value =
-  Value.Constructed { con = Constructor.bool_false; arg = None; stamp = 1 }
-
-let nil = Value.Constructed { con = Constructor.nil; arg = None; stamp = 2 }
-let none = Value.Constructed { con = Constructor.none; arg = None; stamp = 3 }
+let true_value = nullary Constructor.bool_true 0
+let false_value = nullary Constructor.bool_false 1
+let nil = nullary Constructor.nil 2
+let none = nullary Constructor.none 3
 let first_drawn_stamp = 4
 let bool b = if b then true_value else false_value
 
 let tuple components = Value.Record (Iarray.of_list components)
 
+(* Origins (Value): the youngest region a value reaches. *)
+
+let youngest (a : Value.origin) (b : Value.origin) : Value.origin =
+  match (a, b) with
+  | Global, origin | origin, Global -> origin
+  | Local x, Local y -> if x.entered >= y.entered then a else b
+
+(* A record is no object and holds no origin of its own: its fields'. *)
+let rec origin_of (value : Value.t) : Value.origin =
+  match value with
+  | Integer _ | Float _ | Char _ | String _ | Array _ -> Global
+  | Record fields ->
+      Iarray.fold_left
+        (fun origin field -> youngest origin (origin_of field))
+        Global
+        fields
+  | Constructed { origin; _ } | Vector { origin; _ } | Function { origin; _ }
+    ->
+      origin
+  | Ref cell -> cell.placed
+  | Region region -> Local region
+
+(* The origin of an object placed at [placed] that holds [parts].  While
+   no region is open every value reaches none, so nothing is looked at. *)
+let object_origin run (placed : Value.origin) parts =
+  if run.open_regions = 0 then placed
+  else List.fold_left (fun origin part -> youngest origin (origin_of part)) placed parts
+
+(* [unended span value] is [value], or stops at [span] when a region it
+   reaches has ended: the dynamic lifetime check.  It stands where a value
+   can come back from a region's end, the result of the block and a read
+   of a ref's or an array's contents; every other value was built of
+   parts that were open when it was built (Value, "Origins"). *)
+let unended span value =
+  match origin_of value with
+  | Global -> value
+  | Local region ->
+      if region.ended then stop_at span (Region_ended region.name) else value
+
+(* The variables [exp] names, added to [names].  Binders are unique, so a
+   variable a closure's code names is one the closure captures exactly
+   when the closure's scope binds it. *)
+let rec exp_names names (exp : Typed_tree.exp) =
+  match exp.desc with
+  | Literal _ | Con _ | Operation _ -> names
+  | Var var -> Binder_map.add var () names
+  | Tuple exps | Sequence exps | List exps -> List.fold_left exp_names names exps
+  | Select { record; label = _ } -> exp_names names record
+  | Record fields ->
+      List.fold_left
+        (fun names
+             ({ value; label = _ } :
+               (Typed_tree.position, Typed_tree.exp) Typed_tree.field) ->
+          exp_names names value)
+        names
+        fields
+  | Let { decs; body } -> exp_names (List.fold_left dec_names names decs) body
+  | Apply { func = first; arg = second }
+  | Andalso { left = first; right = second }
+  | Orelse { left = first; right = second }
+  | While { condition = first; body = second } ->
+      exp_names (exp_names names first) second
+  | If { condition; consequent; alternative } ->
+      exp_names (exp_names (exp_names names condition) consequent) alternative
+  | Case { subject; rules; written = _ } -> rules_names (exp_names names subject) rules
+  | Fn rules -> rules_names names rules
+  | Region_block { body; region = _; limit = _ } -> exp_names names body
+  | At { exp; region = _ } -> exp_names names exp
+
+and guarded_names names guard body =
+  exp_names (Option.fold ~none:names ~some:(exp_names names) guard) body
+
+and rules_names names rules =
+  List.fold_left
+    (fun names (rule : Typed_tree.rule) -> guarded_names names rule.guard rule.body)
+    names
+    rules
+
+and group_names names (group : Typed_tree.function_binding list) =
+  List.fold_left
+    (fun names (binding : Typed_tree.function_binding) ->
+      List.fold_left
+        (fun names (clause : Typed_tree.clause Ast.node) ->
+          guarded_names names clause.desc.clause_guard clause.desc.clause_body)
+        names
+        binding.clauses)
+    names
+    group
+
+and dec_names names (dec : Typed_tree.dec) =
+  match dec.desc with
+  | Val bindings ->
+      List.fold_left
+        (fun names (binding : Typed_tree.val_binding) ->
+          exp_names names binding.definition)
+        names
+        bindings
+  | Fun { functions; generalized = _ } -> group_names names functions
+  | Datatype _ -> names
+  | Local { hidden; visible } ->
+      List.fold_left dec_names (List.fold_left dec_names names hidden) visible
+
+(* The origin of a closure of [code] over [env], placed at [placed]: the
+   youngest of what [env] binds to the variables [code] names.  The walk
+   over the code is made once per code and run; each closure built while
+   a region is open then looks up each name. *)
+let closure_origin run (placed : Value.origin) code env =
+  if run.open_regions = 0 then placed
+  else
+    let names =
+      match Code_table.find_opt run.code_names code with
+      | Some names -> names
+      | None ->
+          let names =
+            match code with
+            | Rules rules -> rules_names Binder_map.empty rules
+            | Group group -> group_names Binder_map.empty group
+          in
+          Code_table.add run.code_names code names;
+          names
+    in
+    Binder_map.fold
+      (fun var () origin ->
+        match Binder_map.find_opt var env with
+        | Some value -> youngest origin (origin_of value)
+        | None -> origin)
+      names
+      placed
+
 let cons run head tail =
   Value.Constructed
-    { con = Constructor.cons; arg = Some (tuple [ head; tail ]);
-      stamp = stamp run }
+    { con = Constructor.cons;
+      arg = Some (tuple [ head; tail ]);
+      stamp = stamp run;
+      origin = object_origin run Value.Global [ head; tail ] }
 
 (* The list of the elements, first first, built from its end by a loop. *)
 let list_value run elements =
@@ -125,14 +283,14 @@ let truth span (value : Value.t) =
     when Constructor.equal con Constructor.bool_false ->
       false
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-  | Ref _ | Array _ | Vector _ | Function _ ->
+  | Ref _ | Array _ | Vector _ | Function _ | Region _ ->
       not_a span "a bool"
 
 let record_fields span (value : Value.t) =
   match value with
   | Record fields -> fields
   | Integer _ | Float _ | Char _ | String _ | Constructed _
-  | Ref _ | Array _ | Vector _ | Function _ ->
+  | Ref _ | Array _ | Vector _ | Function _ | Region _ ->
       not_a span "a record"
 
 (* The field at [position] (Typed_tree.position): a value's fields stand
@@ -148,7 +306,7 @@ let pair span (value : Value.t) =
   | Record fields when Iarray.length fields = 2 ->
       (Iarray.get fields 0, Iarray.get fields 1)
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-  | Ref _ | Array _ | Vector _ | Function _ ->
+  | Ref _ | Array _ | Vector _ | Function _ | Region _ ->
       not_a span "a pair"
 
 (* The cell at the head of a list value. *)
@@ -164,7 +322,7 @@ let list_cell span (value : Value.t) =
       let head, tail = pair span cell in
       Cons_cell { head; tail }
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-  | Ref _ | Array _ | Vector _ | Function _ ->
+  | Ref _ | Array _ | Vector _ | Function _ | Region _ ->
       not_a span "a list"
 
 (* A list value's length, by a loop along its spine that keeps nothing. *)
@@ -201,14 +359,14 @@ let integer_of span (value : Value.t) =
   match value with
   | Integer n -> n
   | Float _ | Char _ | String _ | Record _ | Constructed _
-  | Ref _ | Array _ | Vector _ | Function _ ->
+  | Ref _ | Array _ | Vector _ | Function _ | Region _ ->
       not_a span "an integer"
 
 let float_of span (value : Value.t) =
   match value with
   | Float pattern -> pattern
   | Integer _ | Char _ | String _ | Record _ | Constructed _
-  | Ref _ | Array _ | Vector _ | Function _ ->
+  | Ref _ | Array _ | Vector _ | Function _ | Region _ ->
       not_a span "a float"
 
 (* A float that typing gave [format]; one of the other format is a typing
@@ -224,14 +382,14 @@ let char_of span (value : Value.t) =
   match value with
   | Char c -> c
   | Integer _ | Float _ | String _ | Record _ | Constructed _
-  | Ref _ | Array _ | Vector _ | Function _ ->
+  | Ref _ | Array _ | Vector _ | Function _ | Region _ ->
       not_a span "a char"
 
 let string_of span (value : Value.t) =
   match value with
   | String s -> s
   | Integer _ | Float _ | Char _ | Record _ | Constructed _
-  | Ref _ | Array _ | Vector _ | Function _ ->
+  | Ref _ | Array _ | Vector _ | Function _ | Region _ ->
       not_a span "a string"
 
 (* The cell a ref value names. *)
@@ -239,7 +397,7 @@ let cell_of span (value : Value.t) =
   match value with
   | Ref cell -> cell
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-  | Array _ | Vector _ | Function _ ->
+  | Array _ | Vector _ | Function _ | Region _ ->
       not_a span "a ref"
 
 (* The locations an array value names. *)
@@ -247,14 +405,14 @@ let slots_of span (value : Value.t) =
   match value with
   | Array array -> array.slots
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-  | Ref _ | Vector _ | Function _ ->
+  | Ref _ | Vector _ | Function _ | Region _ ->
       not_a span "an array"
 
 let elements_of span (value : Value.t) =
   match value with
   | Vector { elements; _ } -> elements
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-  | Ref _ | Array _ | Function _ ->
+  | Ref _ | Array _ | Function _ | Region _ ->
       not_a span "a vector"
 
 (* An [int] index or length as a host integer; typing gave it [int], so
@@ -285,14 +443,14 @@ let nullary_of span (value : Value.t) =
   match value with
   | Constructed { con; arg = None; _ } -> con
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-  | Ref _ | Array _ | Vector _ | Function _ ->
+  | Ref _ | Array _ | Vector _ | Function _ | Region _ ->
       not_a span "a constructor without an argument"
 
 let is_unit span (value : Value.t) =
   match value with
   | Record fields when Iarray.length fields = 0 -> true
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-  | Ref _ | Array _ | Vector _ | Function _ ->
+  | Ref _ | Array _ | Vector _ | Function _ | Region _ ->
       not_a span "unit"
 
 (* [unit]'s one value is equal to itself; an enumeration's values ([bool],
@@ -434,7 +592,10 @@ let option_value run (content : Value.t option) : Value.t =
   match content with
   | Some value ->
       Constructed
-        { con = Constructor.some; arg = Some value; stamp = stamp run }
+        { con = Constructor.some;
+          arg = Some value;
+          stamp = stamp run;
+          origin = object_origin run Value.Global [ value ] }
   | None -> none
 
 (* SMLMicro's conversion naming rule: a value that does not fit the
@@ -482,7 +643,7 @@ let named_result run ~apply span (named : Primitive.named) arg : Value.t =
       | None -> Internal_error.at span "Eval: a u8 outside 0 to 255")
   | Bounds_fault -> stop_at span (Fault Bounds)
   | Unreachable_fault -> stop_at span (Fault Unreachable)
-  | Deref -> (cell_of span arg).contents
+  | Deref -> unended span (cell_of span arg).contents
   | Assign ->
       let target, value = operands span arg in
       (cell_of span target).contents <- value;
@@ -501,7 +662,8 @@ let named_result run ~apply span (named : Primitive.named) arg : Value.t =
   | Array_sub ->
       let array, index = operands span arg in
       let slots = slots_of span array in
-      slots.(checked_index span ~length:(Array.length slots) index)
+      unended span
+        slots.(checked_index span ~length:(Array.length slots) index)
   | Array_update -> (
       match Iarray.to_list (record_fields span arg) with
       | [ array; index; value ] ->
@@ -515,15 +677,21 @@ let named_result run ~apply span (named : Primitive.named) arg : Value.t =
       Internal_error.at span "Eval: a body-only primitive past primitive_result"
   | Vector_from_list ->
       charge run span (list_length span arg);
-      let elements = Iarray.of_list (list_elements span arg) in
-      Vector { elements; stamp = stamp run }
+      let elements = list_elements span arg in
+      Vector
+        { elements = Iarray.of_list elements;
+          stamp = stamp run;
+          origin = object_origin run Value.Global elements }
   | Vector_tabulate ->
       let length, f = operands span arg in
       let length = checked_length run span length in
       let elements =
         Iarray.init length (fun i -> apply f (Value.Integer (Exact.of_int i)))
       in
-      Vector { elements; stamp = stamp run }
+      Vector
+        { elements;
+          stamp = stamp run;
+          origin = object_origin run Value.Global (Iarray.to_list elements) }
   | Vector_sub ->
       let vector, index = operands span arg in
       let elements = elements_of span vector in
@@ -575,7 +743,7 @@ let same_literal span (denoted : Value.t) value =
   | Char c -> Source_text.compare_character c (char_of span value) = 0
   | String s -> Source_text.compare s (string_of span value) = 0
   | Float _ | Record _ | Constructed _
-  | Ref _ | Array _ | Vector _ | Function _ ->
+  | Ref _ | Array _ | Vector _ | Function _ | Region _ ->
       not_a span "a literal"
 
 let literal_matches (pat : Typed_tree.pat) literal value =
@@ -615,9 +783,9 @@ and constructor_matches run pat con arg value scope =
   (* [ref p] matches what the cell holds now; [ref] is its type's one
      constructor, so the pattern is irrefutable but for [p]. *)
   | Ref cell when Constructor.equal con Constructor.ref_cell ->
-      argument_matches run pat arg (Some cell.contents) scope
+      argument_matches run pat arg (Some (unended pat.span cell.contents)) scope
   | Integer _ | Float _ | Char _ | String _ | Record _
-  | Ref _ | Array _ | Vector _ | Function _ ->
+  | Ref _ | Array _ | Vector _ | Function _ | Region _ ->
       not_a pat.span "constructed"
 
 and argument_matches run pat arg found scope =
@@ -689,13 +857,15 @@ let arity span (binding : Typed_tree.function_binding) =
    one step for each function it binds. *)
 let group_scope run span (group : Typed_tree.function_binding list) env =
   charge run span (List.length group);
+  let origin = closure_origin run Value.Global (Group group) env in
   List.fold_left
     (fun scope (f : Typed_tree.function_binding) ->
       Binder_map.add
         f.var
         (Value.Function
            { func = Recursive { group; env; name = f.var; supplied = [] };
-             stamp = stamp run })
+             stamp = stamp run;
+             origin })
         scope)
     env
     group
@@ -711,7 +881,10 @@ let rec evaluate run depth env (exp : Typed_tree.exp) : Value.t =
   | Var var -> lookup exp.span var env
   | Con con -> constructor_value run con
   | Operation primitive ->
-      Function { func = Primitive_function primitive; stamp = stamp run }
+      Function
+        { func = Primitive_function primitive;
+          stamp = stamp run;
+          origin = Global }
   | Tuple exps -> tuple (evaluated run depth env exps)
   | Select { label = position; record } ->
       let fields =
@@ -732,13 +905,73 @@ let rec evaluate run depth env (exp : Typed_tree.exp) : Value.t =
   | Case { subject; rules; written = _ } ->
       let value = evaluate run (depth + 1) env subject in
       choose_rule run depth env exp.span rules value
-  | Fn rules -> Function { func = Closure { rules; env }; stamp = stamp run }
-  | Region_block _ | At _ -> stop_at exp.span (Unsupported Regions)
+  | Fn rules -> closure run env Value.Global rules
+  | Region_block { region; body; limit = _ } ->
+      region_block run depth env exp.span region body
+  | At { exp = built; region } ->
+      placed_object run depth env exp.span built region
+
+(* A closure of [fn rules] over [env], placed at [placed]. *)
+and closure run env placed rules : Value.t =
+  Function
+    { func = Closure { rules; env };
+      stamp = stamp run;
+      origin = closure_origin run placed (Rules rules) env }
+
+(* [region name limit n in body end]: a region of its own for this entry,
+   bound to [name] in [body], and ended when [body] gives its value, which
+   may reach no region that has ended, this one included.  The evaluator
+   runs without resource limits, so the limit bounds nothing here.  The
+   body is not in tail position: the block must still be left. *)
+and region_block run depth env span name body =
+  if run.build_time then stop_at span (Unsupported Regions);
+  let region : Value.region = { name; entered = stamp run; ended = false } in
+  run.open_regions <- run.open_regions + 1;
+  let leave () =
+    region.ended <- true;
+    run.open_regions <- run.open_regions - 1
+  in
+  match
+    evaluate run (depth + 1) (Binder_map.add name (Value.Region region) env) body
+  with
+  | value ->
+      leave ();
+      unended span value
+  | exception stopped ->
+      (* A stop leaves the block too, so the count of open regions stays
+         true for whoever catches it. *)
+      leave ();
+      raise stopped
+
+(* [built at name]: the object [built] makes, placed in the region [name]
+   names.  Typing admits only a [fn] or a constructor applied there, [ref]
+   included; the argument is evaluated as it would be without [at], and
+   only the object [built] makes itself is placed. *)
+and placed_object run depth env span (built : Typed_tree.exp) name =
+  let placed : Value.origin =
+    match lookup span name env with
+    | Region region -> Local region
+    | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
+    | Ref _ | Array _ | Vector _ | Function _ ->
+        not_a span "a region"
+  in
+  charge run built.span 1;
+  match built.desc with
+  | Fn rules -> closure run env placed rules
+  | Apply { func = { desc = Con con; span = con_span; _ }; arg } ->
+      charge run con_span 1;
+      construct run built.span placed con (evaluate run (depth + 1) env arg)
+  | Literal _ | Var _ | Con _ | Operation _ | Tuple _ | Select _ | Record _
+  | Apply _
+  | Sequence _ | List _ | Let _ | Andalso _ | Orelse _ | If _ | While _
+  | Case _ | Region_block _ | At _ ->
+      Internal_error.at built.span "Eval: `at` on an expression that builds no object"
 
 and constructor_value run (con : Constructor.t) : Value.t =
   if con.has_argument then
-    Function { func = Constructor_function con; stamp = stamp run }
-  else Constructed { con; arg = None; stamp = stamp run }
+    Function
+      { func = Constructor_function con; stamp = stamp run; origin = Global }
+  else Constructed { con; arg = None; stamp = stamp run; origin = Global }
 
 (* Each expression, left to right, by a loop. *)
 and evaluated run depth env exps =
@@ -776,7 +1009,7 @@ and application run depth env span func arg =
   match func_value with
   | Function { func; _ } -> apply_function run depth span func arg_value
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-  | Ref _ | Array _ | Vector _ ->
+  | Ref _ | Array _ | Vector _ | Region _ ->
       not_a span "a function"
 
 and conjunction run depth env left right =
@@ -805,7 +1038,7 @@ and apply_function run depth span (func : Value.func) arg =
   | Closure { rules; env } -> choose_rule run depth env span rules arg
   | Recursive { group; env; name; supplied } ->
       apply_recursive run depth span ~group ~env ~name ~supplied arg
-  | Constructor_function con -> construct run span con arg
+  | Constructor_function con -> construct run span Value.Global con arg
   | Primitive_function primitive ->
       (* A function a primitive applies (Vector.tabulate's) waits for its
          result, so it is evaluated one deeper. *)
@@ -813,20 +1046,26 @@ and apply_function run depth span (func : Value.func) arg =
         match func with
         | Function { func; _ } -> apply_function run (depth + 1) span func arg
         | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-        | Ref _ | Array _ | Vector _ ->
+        | Ref _ | Array _ | Vector _ | Region _ ->
             not_a span "a function"
       in
       primitive_result run ~apply span primitive arg
 
 (* [ref v] creates a new cell, which build-time evaluation refuses; every other
-   constructor builds a value. *)
-and construct run span con arg : Value.t =
+   constructor builds a value.  Either is placed at [placed].  What a cell
+   holds is not part of its origin (Value). *)
+and construct run span placed con arg : Value.t =
   if Constructor.equal con Constructor.ref_cell then begin
     if run.build_time then
       stop_at span (Unsupported (State_at_build_time "creating a ref"));
-    Ref { contents = arg }
+    Ref { contents = arg; placed }
   end
-  else Constructed { con; arg = Some arg; stamp = stamp run }
+  else
+    Constructed
+      { con;
+        arg = Some arg;
+        stamp = stamp run;
+        origin = object_origin run placed [ arg ] }
 
 (* A curried function collects its arguments, one step for each held and
    for each function of its group it looks through; with the last, its
@@ -840,7 +1079,12 @@ and apply_recursive run depth span ~group ~env ~name ~supplied arg =
   if List.length arguments < arity then
     Function
       { func = Recursive { group; env; name; supplied = arguments };
-        stamp = stamp run }
+        stamp = stamp run;
+        origin =
+          object_origin
+            run
+            (closure_origin run Value.Global (Group group) env)
+            arguments }
   else
     choose_clause
       run
@@ -938,7 +1182,7 @@ let run_entry stamps step_bound ({ var; value } : binding) =
       | exception Stop_at { stop; at } ->
           Error ({ stop; at; declaration = span } : stopped))
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-  | Ref _ | Array _ | Vector _ ->
+  | Ref _ | Array _ | Vector _ | Region _ ->
       not_a span "a function"
 
 let program ?(step_bound = step_bound) ?entry typed =
@@ -977,7 +1221,9 @@ let describe_unsupported (unsupported : unsupported) =
   | State_at_build_time operation ->
       operation ^ ", which build-time evaluation may not run"
       ^ state_replacement
-  | Regions -> "a region block or `at`, which the evaluator runs from M6.3 on"
+  | Regions ->
+      "a region block, which build-time evaluation may not run (open the \
+       region in the process that uses it)"
 
 let describe_stop ({ stop; at; declaration } : stopped) =
   let why =
@@ -987,6 +1233,11 @@ let describe_stop ({ stop; at; declaration } : stopped) =
         "unsupported: " ^ describe_unsupported unsupported
     | Too_deep ->
         Printf.sprintf "more than %d evaluations open at once" max_depth
+    | Region_ended name ->
+        Printf.sprintf
+          "a value of region %s (the block at %s) used after the block ended"
+          (Value_var.name name)
+          (Span.describe (Value_var.span name))
     | Step_bound bound ->
         Printf.sprintf
           "more than %d steps, the build-time step bound of all top-level \
