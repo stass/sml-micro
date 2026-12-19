@@ -552,7 +552,8 @@ meaning_ret(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 /*
  * ENTER k: a mark saves the region state, and the ceiling becomes the
  * smaller of the old ceiling and the bump offset plus k
- * (smlm_region_enter).  RegionLimit when every mark is in use.
+ * (smlm_region_enter).  RegionLimit when every mark is in use; the
+ * refusal while the object memory collects never meets a running process.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_enter(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
@@ -566,7 +567,8 @@ meaning_enter(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
  * LEAVE: the innermost mark restores the region state and is freed, which
  * moves the scratch's frontier back to the mark and so releases every
  * object of the region (smlm_region_leave).  RegionLimit when no mark is
- * in use; in the slice every mark is a region's.  No construction is
+ * in use; the refusal while the object memory collects never meets a
+ * running process.  In the slice every mark is a region's.  No construction is
  * pending here: while one is, the PC stays at its allocation.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t

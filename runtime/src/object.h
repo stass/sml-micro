@@ -168,17 +168,24 @@ struct smlm_region_state {
 /*
  * The region state of one process: the current bump offset and ceiling and
  * the marks in use, complete in object.c alone, so only its making, the
- * binding, ENTER, LEAVE and a creation in the scratch change it.  A process holds it whether or not it
- * has object memory; the object memory bound to it reads its scratch's
- * frontier and room from it.
+ * binding, ENTER, LEAVE and a creation in the scratch change it.  A process
+ * holds it whether or not it has object memory; the object memory bound to
+ * it reads its scratch's frontier and room from it, and keeps ENTER and
+ * LEAVE from changing it while that memory collects (smlm_objects_t).
  */
 typedef struct smlm_regions smlm_regions_t;
 
 typedef struct smlm_regions_storage smlm_regions_storage_t;
 
+/*
+ * Its words (the state, the marks and the depth) and the object memory
+ * bound to it, with room for the padding that a 64-bit pointer's alignment
+ * puts after the odd count of words.
+ */
 struct smlm_regions_storage {
-	_Alignas(uint32_t) unsigned char
-	    regions_only[(2 * SMLM_ISA_REGION_MARKS + 3) * sizeof(uint32_t)];
+	_Alignas(void *) unsigned char
+	    regions_only[(2 * SMLM_ISA_REGION_MARKS + 4) * sizeof(uint32_t) +
+	    sizeof(void *)];
 };
 
 /*
@@ -192,14 +199,16 @@ smlm_regions_t	*smlm_regions_init(smlm_regions_storage_t *storage,
 /*
  * ENTER limit: saves the state in a new mark and lowers the ceiling to the
  * bump offset plus the smaller of limit and the room left.  False, changing
- * nothing, when every mark is in use (RegionLimit).
+ * nothing, when every mark is in use (RegionLimit) or the object memory
+ * bound to regions collects.
  */
 bool		smlm_region_enter(smlm_regions_t *regions, uint32_t limit);
 
 /*
  * LEAVE: restores the state the innermost mark saved and frees the mark, so
  * the scratch's frontier moves back and every object of the region is gone.
- * False, changing nothing, when no mark is in use (RegionLimit).
+ * False, changing nothing, when no mark is in use (RegionLimit) or the
+ * object memory bound to regions collects.
  */
 bool		smlm_region_leave(smlm_regions_t *regions);
 
@@ -214,7 +223,20 @@ uint32_t	smlm_region_depth(const smlm_regions_t *regions);
 bool		smlm_region_mark(const smlm_regions_t *regions, uint32_t level,
     smlm_region_state_t *saved);
 
-/* The object memory of one process; complete in object.c alone. */
+/*
+ * The object memory of one process; complete in object.c alone.
+ *
+ * While a collection is under way (smlm_collection_pending()) only the
+ * collector changes it.  A creation in either space, a write to an object
+ * and a region's entry or exit are refused then, changing nothing, as a
+ * creation without room is: a creation's beginning answers BUSY, the rest
+ * false.  No creation is under way during a collection either, since none
+ * begins while one is and no collection begins while a creation is.  So
+ * nothing overwrites the words the slide has yet to read or changes a
+ * word, a start map or a frontier that marking judged.  A start
+ * (smlm_objects_bind()) is not such a change: it ends the collection under
+ * way, whose heap the new process never reads.
+ */
 typedef struct smlm_objects smlm_objects_t;
 
 typedef struct smlm_objects_storage smlm_objects_storage_t;
@@ -299,7 +321,9 @@ bool		smlm_creation_pending(const smlm_objects_t *objects);
 typedef enum smlm_create_outcome {
 	/* The creation is under way: step it until it is done. */
 	SMLM_CREATE_STARTED = 1,
-	/* A creation is under way already; nothing changed. */
+	/*
+	 * A creation or a collection is under way already; nothing changed.
+	 */
 	SMLM_CREATE_BUSY,
 	/*
 	 * No allocation creates this: a records-of-a-scope shape, a shape the
@@ -444,10 +468,11 @@ bool		smlm_collection_begin(smlm_objects_t *objects,
  * keeps its place, so the next step resumes after the last unit done and
  * does none twice.  True when the collection ended, *ended saying how (as
  * smlm_heap_make_room() would have returned), false when it goes on.
- * Between its steps the process does not run and nothing changes its
- * stack or the object memory, so the update and the slide meet only the
- * frames, scratch objects and words that marking accepted and cannot end
- * the collection with BOUNDS.  With no collection under way, true with
+ * Between its steps the process does not run, so nothing changes its
+ * stack, and the object memory refuses every change but the collector's
+ * (smlm_objects_t), so the update and the slide meet only the frames,
+ * scratch objects and words that marking accepted and cannot end the
+ * collection with BOUNDS.  With no collection under way, true with
  * BOUNDS and nothing done.
  */
 bool		smlm_collection_step(smlm_objects_t *objects, uint32_t units,

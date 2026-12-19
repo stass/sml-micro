@@ -1025,7 +1025,13 @@ M0 in progress (repo + skeletons). Today:
   ALLOCN's words from `smlm_create_words`). Collection state =
   `collection_t` in `smlm_objects_t` (stage + cursors + a copy of the
   frames taken at begin, so no step walks other frames than marking
-  checked; reset when it ends); per-step view `collector_t`; one unit =
+  checked; reset when it ends). While `stage != STAGE_NONE` only the
+  collector changes the object memory: `changes_refused` (object.c, the
+  one predicate) refuses `smlm_create_begin` (BUSY), `writable_of` (every
+  store, element store, freeze) and `smlm_region_enter`/`_leave` (via
+  `smlm_regions_t.bound`, set by `smlm_objects_bind`); a new mutating
+  entry asks it first; seed `change_mid_collection`, test
+  `test_collection_refuses_changes`. Per-step view `collector_t`; one unit =
   `collect_unit` over `stage_t` (declared order = run order, `next_stage`):
   mark (clear, top frame, frame slots, scratch, walk; fill of an object's
   bits + trace = own units), compute (`compute_unit`, a bitmap word),

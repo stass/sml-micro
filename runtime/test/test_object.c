@@ -84,6 +84,7 @@ struct fixture {
 	smlm_objects_storage_t	 storage;
 	/* The region state the object memory is bound to until a start. */
 	smlm_regions_storage_t	 regions;
+	smlm_regions_t		*region_state;	/* in regions */
 	smlm_refusal_t		 refusal;
 	const smlm_code_t	*code;
 	smlm_objects_t		*objects;
@@ -231,8 +232,8 @@ fixture_mapped(smlm_unit_t *unit, smlm_isa_role_t role, const uint8_t *table,
 	    f->code, &f->objects))
 		smlm_unit_fail(unit, __FILE__, __LINE__, "fixture refused"), exit(1);
 	/* The whole scratch, as the binding lowers the ceiling to it. */
-	smlm_objects_bind(f->objects, f->code,
-	    smlm_regions_init(&f->regions, UINT32_MAX));
+	f->region_state = smlm_regions_init(&f->regions, UINT32_MAX);
+	smlm_objects_bind(f->objects, f->code, f->region_state);
 	return (f);
 }
 
@@ -3022,7 +3023,94 @@ test_collection_contract(smlm_unit_t *unit)
 	release(f);
 }
 
+/*
+ * Tries every change but the collector's on slicing_fixture()'s object
+ * memory, whose collection is under way, a region open: a creation in the
+ * heap and one in the scratch, a store, an element store and a freeze of
+ * the scratch element (which no collection moves, so each would pass
+ * otherwise), a store to the object slot 4 names, and a region's exit and
+ * entry.  Each is refused, and the heap, both start maps, the scratch and
+ * the region state are as they were.
+ */
+static void
+check_changes_refused(smlm_unit_t *unit, fixture_t *f, const uint32_t *stack)
+{
+	uint32_t before[STACK_AT - HEAP_AT], element[2] = { 77, 0 };
+	smlm_region_state_t now = smlm_region_now(f->region_state);
+	smlm_shape_id_t run = smlm_shape_id(RUN);
+
+	memcpy(before, f->block + HEAP_AT, sizeof(before));
+	SMLM_CHECK(unit, smlm_create_begin(f->objects, TEST_OWNER,
+	    SMLM_SPACE_SCRATCH, smlm_shape_id(PAIR), 0, 0) == SMLM_CREATE_BUSY);
+	smlm_create_abandon(f->objects);
+	SMLM_CHECK(unit, smlm_create_begin(f->objects, TEST_OWNER,
+	    SMLM_SPACE_HEAP, smlm_shape_id(PAIR), 0, 0) == SMLM_CREATE_BUSY);
+	SMLM_CHECK(unit, !smlm_creation_pending(f->objects));
+	SMLM_CHECK(unit, !smlm_object_store(f->objects, 4 * SCRATCH_AT, run, 0,
+	    77));
+	SMLM_CHECK(unit, !smlm_object_element_store(f->objects, 4 * SCRATCH_AT,
+	    run, 0, element));
+	SMLM_CHECK(unit, !smlm_freeze(f->objects, 4 * SCRATCH_AT,
+	    smlm_shape_id(FROZEN)));
+	SMLM_CHECK(unit, !smlm_object_store(f->objects, stack[4],
+	    smlm_shape_id(PAIR), 0, 77));
+	SMLM_CHECK(unit, !smlm_region_leave(f->region_state));
+	SMLM_CHECK(unit, !smlm_region_enter(f->region_state, 4));
+	SMLM_CHECK(unit, memcmp(f->block + HEAP_AT, before,
+	    sizeof(before)) == 0);
+	SMLM_CHECK(unit, smlm_region_depth(f->region_state) == 1 &&
+	    smlm_region_now(f->region_state).bump == now.bump &&
+	    smlm_region_now(f->region_state).ceiling == now.ceiling);
+}
+
+/*
+ * While a collection is under way the object memory refuses every change
+ * but the collector's (check_changes_refused()), in marking after its first
+ * unit and in the slide three units before the end, while BIG moves down
+ * over its own source header; once it has ended, the collection has left
+ * COLLECTED as if nothing had been tried, and the region opened before it
+ * can be left again.
+ */
+static void
+test_collection_refuses_changes(smlm_unit_t *unit)
+{
+	program_t p = { .units = 0 };
+	maps_t m = { .count = 0 };
+	uint32_t stack[STEP_SLOTS], total, used, original;
+	smlm_room_outcome_t ended;
+	smlm_frames_t frames;
+	fixture_t *f = slicing_fixture(unit, &p, &m, stack, &frames);
+
+	original = smlm_frontier(f->objects, SMLM_SPACE_HEAP);
+	fixture_holds(unit, begin_collection(f, &frames) &&
+	    smlm_collection_step(f->objects, UINT32_MAX, &total, &ended) &&
+	    total > 3);
+	release(f);
+	for (uint32_t i = 0; i < 2; i++) {
+		uint32_t into = i == 0 ? 1 : total - 3;
+
+		p = (program_t){ .units = 0 };
+		m = (maps_t){ .count = 0 };
+		f = slicing_fixture(unit, &p, &m, stack, &frames);
+		fixture_holds(unit, smlm_region_enter(f->region_state, 16) &&
+		    begin_collection(f, &frames) &&
+		    !smlm_collection_step(f->objects, into, &used, &ended));
+		/* Only the slide has moved the frontier back. */
+		fixture_holds(unit, (smlm_frontier(f->objects,
+		    SMLM_SPACE_HEAP) < original) == (i == 1));
+		check_changes_refused(unit, f, stack);
+		SMLM_CHECK(unit, smlm_collection_step(f->objects, UINT32_MAX,
+		    &used, &ended) && ended == SMLM_ROOM_THERE);
+		SMLM_CHECK(unit, memcmp(f->block + HEAP_AT, COLLECTED,
+		    sizeof(COLLECTED)) == 0 && memcmp(stack, COLLECTED_SLOTS,
+		    sizeof(COLLECTED_SLOTS)) == 0);
+		SMLM_CHECK(unit, smlm_region_leave(f->region_state));
+		release(f);
+	}
+}
+
 static const smlm_unit_case_t cases[] = {
+	SMLM_UNIT_CASE(test_collection_refuses_changes),
 	SMLM_UNIT_CASE(test_step_closure_calls),
 	SMLM_UNIT_CASE(test_step_closure_call_faults),
 	SMLM_UNIT_CASE(test_step_closure_call_stack_limit),

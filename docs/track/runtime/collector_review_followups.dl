@@ -21,14 +21,6 @@ item(id: :collector_review_followups, title: "Findings of the review of the coll
     create_in; collection_t's one-sentence field comment; the names moved and NONE; grammar
     of the layout comment in object.h and of frame.h's opening comment.
     Review of M5.7b (deep reviewer); none Critical or High. Open:
-    M2 (security): nothing refuses a creation, a scratch allocation or a region exit while a
-    collection is under way; smlm_collection_begin refuses the reverse only. The slide takes
-    its destination from the heap's frontier and leaves the source of the move in progress
-    above it, so a creation between two slide steps overwrites that source and the move
-    copies garbage; before the slide, an object created above the original frontier is lost
-    when the update moves the frontier back. The step contract (nothing changes the object
-    memory between steps) is the only guard. Refuse them while collection.stage is not
-    STAGE_NONE, with a test that steps into the slide and then tries a creation.
     L3 (simplify): next_stage and updating() route the shared walks by the stages' positions
     in stage_t; pin the adjacent runs with static_asserts, use next_stage in STAGE_CLEAR too,
     and bound updating() to the update's stages or rename it.
@@ -38,5 +30,16 @@ item(id: :collector_review_followups, title: "Findings of the review of the coll
     smlm_object_t that scratch_unit resolves and the bitmap finds instead, or say so.
     L6: the move_dropped seed fails test_collect_units_bounded too (the moved BIG never ends at
     one-unit steps), not only test_collect_in_steps.
+    Review of the mid-collection refusal (deep reviewer); none Critical, High or Medium. Open:
+    L1: a start (smlm_objects_bind) ends a collection under way, half-updated heap included;
+    object.h says so, design 6 names only the end of a process as discarding a collection.
+    L2: binding a second object memory to a region state leaves the first one's regions
+    pointing at it, so the first's collection no longer guards that region state; contrived,
+    nothing starts the first again.
+    L3 (simplify): the creation and the collection are two flags kept apart by two refusals;
+    one pending-operation slot in smlm_objects_t would make both under way unrepresentable and
+    dissolve L5 of the M5.6 review.
+    L7 (cost): every store, element store, freeze, ENTER and LEAVE now loads the collection
+    stage; measure with bench/ when the interpreter benchmarks cover them.
     """).
 }

@@ -59,9 +59,12 @@ struct space {
 
 /*
  * The region state (object.h): the current bump offset and ceiling, and the
- * marks in use, marks[0] the outermost and marks[depth - 1] the innermost.
+ * marks in use, marks[0] the outermost and marks[depth - 1] the innermost,
+ * and the object memory bound to it, which refuses ENTER and LEAVE while it
+ * collects.
  */
 struct smlm_regions {
+	const smlm_objects_t	*bound;		/* NULL until bound */
 	smlm_region_state_t	now;
 	smlm_region_state_t	marks[SMLM_ISA_REGION_MARKS];
 	uint32_t		depth;
@@ -308,6 +311,7 @@ static void	publish(smlm_objects_t *objects, smlm_space_kind_t space,
     uint32_t end);
 static bool	same_description(const smlm_objects_t *objects,
     const smlm_description_t *d, const smlm_access_t *access);
+static bool	changes_refused(const smlm_objects_t *objects);
 static bool	writable_of(smlm_objects_t *objects, uint32_t word,
     const smlm_access_t *access, writable_t *object);
 static smlm_create_outcome_t measure(const smlm_objects_t *objects,
@@ -369,7 +373,8 @@ smlm_region_enter(smlm_regions_t *regions, uint32_t limit)
 {
 	uint32_t room;
 
-	if (regions->depth >= SMLM_ISA_REGION_MARKS)
+	if (regions->depth >= SMLM_ISA_REGION_MARKS ||
+	    changes_refused(regions->bound))
 		return (false);
 	regions->marks[regions->depth] = regions->now;
 	regions->depth++;
@@ -381,7 +386,7 @@ smlm_region_enter(smlm_regions_t *regions, uint32_t limit)
 bool
 smlm_region_leave(smlm_regions_t *regions)
 {
-	if (regions->depth == 0)
+	if (regions->depth == 0 || changes_refused(regions->bound))
 		return (false);
 	regions->depth--;
 	regions->now = regions->marks[regions->depth];
@@ -424,7 +429,11 @@ smlm_objects_bind(smlm_objects_t *objects, const smlm_code_t *copy,
 	uint32_t scratch_bytes = objects->scratch.words * SMLM_IMAGE_WORD_BYTES;
 
 	objects->code = copy;
+	/* A region state names the one object memory bound to it, if any. */
+	if (objects->regions != NULL)
+		objects->regions->bound = NULL;
 	objects->regions = regions;
+	regions->bound = objects;
 	if (regions->now.ceiling > scratch_bytes)
 		regions->now.ceiling = scratch_bytes;
 	/*
@@ -542,7 +551,7 @@ smlm_create_begin(smlm_objects_t *objects, smlm_owner_t owner,
 	smlm_header_t header;
 	uint32_t at, end, size, total;
 
-	if (objects->creation.active)
+	if (objects->creation.active || changes_refused(objects))
 		return (SMLM_CREATE_BUSY);
 	measured = measure(objects, space, shape, count, source_words, &d,
 	    &size);
@@ -762,21 +771,44 @@ resolve_block(const smlm_objects_t *objects, uint32_t word,
 }
 
 /*
+ * Whether objects, an object memory or NULL, refuses every change but the
+ * collector's: true while a collection is under way.  The three funnels of
+ * change ask it: smlm_create_begin() for every creation, writable_of() for
+ * every write to an object (only collected() makes a writable_t without
+ * it, for the collector), and ENTER and LEAVE for the region state.  The
+ * seeded fault SMLM_OBJECT_SEED_CHANGE_MID_COLLECTION refuses nothing.
+ */
+static bool
+changes_refused(const smlm_objects_t *objects)
+{
+#ifdef SMLM_OBJECT_SEED_CHANGE_MID_COLLECTION
+	(void)objects;
+	return (false);
+#else
+	return (objects != NULL && objects->collection.stage != STAGE_NONE);
+#endif
+}
+
+/*
  * Resolves word for the writing access and fills *object with the words of
  * the object found, or returns false: only an object of the heap or the
- * scratch passes.  The seeded fault SMLM_OBJECT_SEED_WRITE_IMAGE takes an
- * object of the constant section as the collector would, its word offset
- * in the section read as one in the block.
+ * scratch passes, and none while a collection is under way.  The seeded
+ * fault SMLM_OBJECT_SEED_WRITE_IMAGE takes an object of the constant
+ * section as the collector would, its word offset in the section read as
+ * one in the block.
  */
 static bool
 writable_of(smlm_objects_t *objects, uint32_t word,
     const smlm_access_t *access, writable_t *object)
 {
 	smlm_object_t found;
-
 #ifdef SMLM_OBJECT_SEED_WRITE_IMAGE
 	smlm_access_t any = { .kind = SMLM_ACCESS_COLLECTOR };
+#endif
 
+	if (changes_refused(objects))
+		return (false);
+#ifdef SMLM_OBJECT_SEED_WRITE_IMAGE
 	if (word >> SMLM_IMAGE_IMAGE_REFERENCE_BIT != 0 &&
 	    smlm_resolve(objects, word, &any, &found)) {
 		*object = (writable_t){ .words = objects->block + found.at,

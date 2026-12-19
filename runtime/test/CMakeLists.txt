@@ -433,7 +433,8 @@ foreach(seed_case IN ITEMS
     "object|fill_dropped|test_object|test_collect_in_steps|test_object\.c:[0-9]+"
     "object|move_dropped|test_object|test_collect_in_steps|test_object\.c:[0-9]+"
     "object|header_reread|test_object|test_collect_in_steps|test_object\.c:[0-9]+"
-    "object|whole_payload|test_object|test_collect_units_bounded|test_object\.c:[0-9]+")
+    "object|whole_payload|test_object|test_collect_units_bounded|test_object\.c:[0-9]+"
+    "object|change_mid_collection|test_object|test_collection_refuses_changes|test_object\.c:[0-9]+")
 	string(REPLACE "|" ";" seed_case "${seed_case}")
 	list(GET seed_case 0 module)
 	list(GET seed_case 1 seed)
