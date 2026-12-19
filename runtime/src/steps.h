@@ -83,6 +83,7 @@
 #include "interp.h"
 #include "load.h"
 #include "object.h"
+#include "object_access.h"
 #include "smlm_isa.h"
 #include "units.h"
 
@@ -650,7 +651,7 @@ meaning_ldf(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 	    .shape = smlm_shape_id(trailing(r, o)) };
 	uint32_t value;
 
-	if (objects == NULL || !smlm_object_load(objects, r->slots[o->b],
+	if (objects == NULL || !load_field(objects, r->slots[o->b],
 	    &access, field_index(r, o), &value))
 		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
 	r->slots[o->a] = value;
@@ -666,7 +667,7 @@ meaning_stf(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 {
 	smlm_objects_t *objects = r->process->objects;
 
-	if (objects == NULL || !smlm_object_store(objects, r->slots[o->b],
+	if (objects == NULL || !store_field(objects, r->slots[o->b],
 	    smlm_shape_id(trailing(r, o)), field_index(r, o), r->slots[o->a]))
 		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
 	return (SMLM_STEP_GO_ON);
@@ -2814,7 +2815,7 @@ closure_callee(const smlm_hot_t *r, uint32_t word, smlm_function_t *f)
 	smlm_object_t object;
 	smlm_shape_t shape;
 
-	if (objects == NULL || !smlm_resolve(objects, word, &access, &object))
+	if (objects == NULL || !resolve_word(objects, word, &access, &object))
 		return (false);
 	if (!smlm_code_shape(r->process->code, object.shape, &shape) ||
 	    !smlm_code_function(r->process->code,

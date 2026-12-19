@@ -1,17 +1,15 @@
 item(id: :object_access_inline_path, title: "Each field load and store runs four nested out-of-line calls", severity: :medium) {
   body(text: """
-    An LDF runs smlm_object_load, smlm_resolve (which calls smlm_code_constants
-    before it tests the image bit), resolve_block, accepts and
-    smlm_code_describe, all out of line in object.c and admission.c. On the Mac
-    host the object access helpers are 47% of Bounce and 43% of Queens
-    switch-runner samples, about 85 to 91 cycles per LDF, STF, LDE, STE or LEN
-    against about 20 to 26 for other instructions (record below). A heap
-    reference's resolution (range, start bit, header bound, shape compare) can
-    be one inlined path in the step, keeping the one resolver as the only
-    authority; the image path and the other access kinds stay out of line.
-    Interpreter-loop rule: a before and after from bench/.
-    """).
+    The host benchmark diagnosis (records:measurements/2026-12-19-host-bench-diagnosis-mac.md@f5d384b)
+    measured object loads, stores and LEN at 21% and 14% of the instructions of Bounce and Queens
+    but 47% and 43% of the time, about 85 to 91 cycles each: smlm_object_load, smlm_resolve,
+    resolve_block, accepts and smlm_code_describe, all out of line, and smlm_resolve read the
+    code's constants before testing the image bit. The resolver became one inline funnel in
+    runtime/src/object_access.h: the heap leg inline in the steps, the scratch and the image out
+    of line (smlm_resolve_outside_heap), the constants read only on the image leg.
+  """).
   idea(name: :inline_heap_fast_path,
        claim: "With access_accepts_without_describe, an inlined heap path brings an object access from about 85 to about 10 host cycles and cuts Bounce by about 40% and Queens by about 38%; settled by cycles per iteration (/usr/bin/time -l, count N minus count 1) before and after",
-       verdict: :untested, evidence: "records:measurements/2026-12-19-host-bench-diagnosis-mac.md@f5d384b").
+       verdict: :refuted, evidence: "records:measurements/2026-12-19-object-access-fast-path-mac.md: per access about 85 -> about 30 cycles on Bounce, about 91 -> about 50 on Queens (its LDE and STE still describe the shape: element_description_per_access); wall time Bounce -30/-37/-34%, Queens -20/-24/-29%, Storage -30/-34/-29%, binary-trees -5/-13/-13% (switch/goto/tail). A real gain, short of the estimate.").
+  closed(as: :done, note: "One inline resolver funnel in object_access.h, measured in records:measurements/2026-12-19-object-access-fast-path-mac.md.").
 }

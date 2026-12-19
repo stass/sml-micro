@@ -358,7 +358,8 @@ test_headers(smlm_unit_t *unit)
 
 /*
  * A layout is refused when a space or map holds word 0, two of them
- * overlap, one runs past the block, or the block reaches 2^31 bytes.
+ * overlap, one runs past the block, or the block reaches 2^31 bytes; an
+ * empty heap at word 0 holds none, and null resolves to nothing there.
  */
 static void
 test_layout_refused(smlm_unit_t *unit)
@@ -388,6 +389,21 @@ test_layout_refused(smlm_unit_t *unit)
 	    &LAYOUT, f->code, &o));
 	SMLM_CHECK(unit, smlm_objects_init(&s, f->block, BLOCK_WORDS,
 	    &LAYOUT, f->code, &o));
+
+	/*
+	 * An empty heap may sit at word 0, its frontier there too: null, with
+	 * a header's bits at word 0, still names no object.
+	 */
+	l = LAYOUT;
+	l.heap_at = 0;
+	l.heap_words = 0;
+	l.heap_map_at = 0;
+	SMLM_CHECK(unit, smlm_objects_init(&s, f->block, BLOCK_WORDS, &l,
+	    f->code, &o));
+	/* An odd size sets bit 0, the start bit a heap at word 0 would read. */
+	f->block[0] = header(PAIR, 1);
+	SMLM_CHECK(unit, !smlm_resolve(o, 0, &(smlm_access_t){
+	    .kind = SMLM_ACCESS_COLLECTOR }, &(smlm_object_t){ 0 }));
 	release(f);
 }
 
@@ -619,8 +635,11 @@ test_resolver_refusals(smlm_unit_t *unit)
 
 /*
  * Each access of "One resolver" gives an object only under the shapes it
- * accepts: a load exactly the named table shape, a tag a constructor, a
- * store a writable named shape, a call a closure, the freeze the array its
+ * accepts: a load or a store exactly the named shape (admission proves the
+ * shape an instruction names of the table, and writable for a store, so
+ * a builtin or immutable shape named here is no case: the verifier's
+ * samples fields_load_loan_descriptor and fields_store_constructor), a tag
+ * a constructor, a call a closure, the freeze the array its
  * vector names, a kernel an array or vector of exactly its description, the
  * owner lookup a byte or bit string, the collector anything.
  */
@@ -645,8 +664,6 @@ test_resolver_accesses(smlm_unit_t *unit)
 	    o.at == pair.at && o.size == 2);
 	SMLM_CHECK(unit, !resolves(f, 4 * pair.at, SMLM_ACCESS_LOAD, CELL,
 	    NULL));
-	SMLM_CHECK(unit, !resolves(f, 4 * bytes.at, SMLM_ACCESS_LOAD,
-	    SMLM_IMAGE_BUILTIN_SHAPE_BYTE_STRING, NULL));
 	SMLM_CHECK(unit, resolves(f, IMAGE(0), SMLM_ACCESS_LOAD, PAIR, &o) &&
 	    load(f, &o, 0, &value) && value == 7);
 
@@ -656,7 +673,7 @@ test_resolver_accesses(smlm_unit_t *unit)
 	SMLM_CHECK(unit, !resolves(f, 4 * run.at, SMLM_ACCESS_TAG, 0, NULL));
 	SMLM_CHECK(unit, !resolves(f, 4 * bytes.at, SMLM_ACCESS_TAG, 0, NULL));
 
-	SMLM_CHECK(unit, !resolves(f, 4 * pair.at, SMLM_ACCESS_STORE, PAIR,
+	SMLM_CHECK(unit, !resolves(f, 4 * pair.at, SMLM_ACCESS_STORE, CELL,
 	    NULL));
 	SMLM_CHECK(unit, resolves(f, 4 * run.at, SMLM_ACCESS_STORE, RUN, NULL));
 
@@ -691,7 +708,6 @@ test_resolver_accesses(smlm_unit_t *unit)
 	SMLM_CHECK(unit, !resolves(f, 4 * run.at, SMLM_ACCESS_LOAD, RUN, NULL));
 	SMLM_CHECK(unit, !resolves(f, 4 * run.at, SMLM_ACCESS_STORE, RUN,
 	    NULL));
-	SMLM_CHECK(unit, !store(f, &o, 1, 9));
 	kernel = (smlm_access_t){ .kind = SMLM_ACCESS_KERNEL, .slots = 2,
 	    .references = &run_refs };
 	SMLM_CHECK(unit, smlm_resolve(f->objects, 4 * run.at, &kernel, &o));
@@ -701,22 +717,31 @@ test_resolver_accesses(smlm_unit_t *unit)
 }
 
 /*
- * The store writes only a payload word of a mutable shape inside its
- * object, never a count word and never the image.
+ * The store writes only a payload word of a cell inside its object, never
+ * the image.  A field store row accepts only a cell (spec/isa's
+ * field_of_unsized_kind and store_accepts_unwritable), so no field store
+ * reaches a count word: admission refuses an element shape on a field row
+ * (the verifier's sample fields_load_array).
  */
 static void
 test_store(smlm_unit_t *unit)
 {
 	fixture_t *f = fixture(unit);
-	smlm_object_t bytes, image;
+	smlm_object_t cell, image, scratch;
 	uint32_t value;
 
-	SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, BYTES, 4, NULL, 0, &bytes));
-	SMLM_CHECK(unit, !store(f, &bytes, 0, 99));
-	SMLM_CHECK(unit, store(f, &bytes, 1, 0x64636261));
-	SMLM_CHECK(unit, !store(f, &bytes, 2, 0));
-	SMLM_CHECK(unit, load(f, &bytes, 0, &value) &&
-	    value == 4);
+	SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, CELL, 0, NULL, 0, &cell));
+	SMLM_CHECK(unit, store(f, &cell, 0, 0x64636261));
+	SMLM_CHECK(unit, !store(f, &cell, 1, 0));
+	SMLM_CHECK(unit, load(f, &cell, 0, &value) &&
+	    value == 0x64636261);
+	/* A scratch word leaves the inline heap leg for the one out of line. */
+	SMLM_CHECK(unit, create(f, SMLM_SPACE_SCRATCH, CELL, 0, NULL, 0,
+	    &scratch));
+	SMLM_CHECK(unit, store(f, &scratch, 0, 0x41424344));
+	SMLM_CHECK(unit, !store(f, &scratch, 1, 0));
+	SMLM_CHECK(unit, load(f, &scratch, 0, &value) && value == 0x41424344 &&
+	    !load(f, &scratch, 1, &value));
 	SMLM_CHECK(unit, resolves(f, IMAGE(0), SMLM_ACCESS_LOAD, PAIR, &image));
 	SMLM_CHECK(unit, !store(f, &image, 0, 1));
 	release(f);
@@ -724,8 +749,9 @@ test_store(smlm_unit_t *unit)
 
 /*
  * A store resolves its word itself, so what an earlier resolve reported is
- * no licence to write: once its array is frozen the object takes no store,
- * under either shape, and a word that names no header (an interior word,
+ * no license to write: once its array is frozen the object takes no store
+ * under the array's shape (admission refuses a store naming the vector's),
+ * and a word that names no header (an interior word,
  * a frame slot) writes nothing, however large an object its holder claims.
  */
 static void
@@ -740,8 +766,6 @@ test_held_object_refused(smlm_unit_t *unit)
 	    smlm_shape_id(FROZEN)));
 	payload = f->block[run.at + 2];
 	SMLM_CHECK(unit, !smlm_object_store(f->objects, 4 * run.at, run.shape, 1, 9));
-	SMLM_CHECK(unit, !smlm_object_store(f->objects, 4 * run.at,
-	    smlm_shape_id(FROZEN), 1, 9));
 	SMLM_CHECK(unit, f->block[run.at + 2] == payload);
 	frame = f->block[STACK_AT];
 	SMLM_CHECK(unit, !smlm_object_store(f->objects, 4 * (run.at + 1), run.shape,
@@ -875,6 +899,97 @@ faulted_bounds(smlm_call_t call)
 	return (call.result == SMLM_ISA_RESULT_FAULTED &&
 	    call.fault == SMLM_ISA_FAULT_BOUNDS);
 }
+
+#ifdef SMLM_EVERY_DISPATCH
+/*
+ * Every refusal of the resolver, its heap leg inline in the steps and its
+ * legs out of line, faults a field load or store with Bounds under every
+ * dispatch strategy and writes no slot and no object: null, an unaligned
+ * word, an interior word, a word past the heap's frontier, a pair under
+ * the cell shape.  A load of the pair under its shape and a store to a
+ * cell under its shape pass.  The legs
+ * out of line for the image are test_step_constants' and
+ * test_step_constant_writes_fault's.
+ */
+static void
+test_step_field_faults_every_dispatch(smlm_unit_t *unit)
+{
+	static const struct {
+		smlm_isa_opcode_t	op;
+		uint32_t		word;
+		uint32_t		shape;
+		bool			faults;
+		uint32_t		value;
+	} cases[] = {
+		{ SMLM_ISA_OPCODE_LDF, 0, PAIR, true, 0 },
+		{ SMLM_ISA_OPCODE_LDF, FIRST_REF + 2, PAIR, true, 0 },
+		{ SMLM_ISA_OPCODE_LDF, FIRST_REF + 4, PAIR, true, 0 },
+		{ SMLM_ISA_OPCODE_LDF, FIRST_REF + 4 * 5, PAIR, true, 0 },
+		{ SMLM_ISA_OPCODE_LDF, FIRST_REF, CELL, true, 0 },
+		{ SMLM_ISA_OPCODE_STF, FIRST_REF, CELL, true, 0 },
+		{ SMLM_ISA_OPCODE_STF, FIRST_REF + 4, CELL, true, 0 },
+		{ SMLM_ISA_OPCODE_LDF, FIRST_REF, PAIR, false, 5 },
+		{ SMLM_ISA_OPCODE_STF, FIRST_REF + 4 * 3, CELL, false, 77 },
+	};
+	static const smlm_dispatch_t dispatches[] = { SMLM_DISPATCH_SWITCH,
+	    SMLM_DISPATCH_GOTO, SMLM_DISPATCH_TAIL };
+	const uint32_t pair[2] = { 5, 6 };
+	smlm_access_t load = { .kind = SMLM_ACCESS_LOAD,
+	    .shape = smlm_shape_id(PAIR) };
+	smlm_access_t cell = { .kind = SMLM_ACCESS_LOAD,
+	    .shape = smlm_shape_id(CELL) };
+
+	for (size_t c = 0; c < sizeof(cases) / sizeof(cases[0]); c++) {
+		for (size_t d = 0; d < 3; d++) {
+			program_t p = { .units = 0 };
+			uint32_t stack[STEP_SLOTS] = { 0 }, first, second;
+			uint64_t counts[PROGRAM_UNITS] = { 0 };
+			smlm_pc_counts_t pc_counts;
+			smlm_fuel_work_t work = { 0 };
+			smlm_process_t *process;
+			smlm_start_t request;
+			smlm_object_t o;
+			smlm_call_t call;
+			fixture_t *f;
+
+			emit_li(&p, 0, 77);
+			emit_li(&p, 1, cases[c].word);
+			emit_field(&p, cases[c].op, 0, 1, cases[c].shape, 0);
+			f = step_fixture(unit, &p);
+			SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, PAIR, 0, pair,
+			    2, &o) > 0 && smlm_object_word(&o) == FIRST_REF);
+			SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, CELL, 0, NULL,
+			    0, &o) > 0 && smlm_object_word(&o) == FIRST_REF + 4 * 3);
+			request = (smlm_start_t){ .code = f->code,
+			    .objects = f->objects, .stack = stack,
+			    .entry = smlm_function_id(0),
+			    .stack_words = smlm_words(STEP_SLOTS),
+			    .scratch_bytes = UINT32_MAX };
+			if (!smlm_process_start(&request, &f->process,
+			    &process).started)
+				smlm_unit_fail(unit, __FILE__, __LINE__,
+				    "not started"), exit(1);
+			pc_counts = (smlm_pc_counts_t){ .counts = counts,
+			    .units = p.units };
+			call = smlm_interpret_by(dispatches[d], process,
+			    smlm_fuel(1000), &work, &pc_counts);
+			SMLM_CHECK(unit, cases[c].faults ? faulted_bounds(call) &&
+			    stack[0] == 77 :
+			    call.result == SMLM_ISA_RESULT_HALTED &&
+			    call.value == cases[c].value);
+			SMLM_CHECK(unit, smlm_object_load(f->objects, FIRST_REF,
+			    &load, 0, &first) && first == 5 &&
+			    smlm_object_load(f->objects, FIRST_REF, &load, 1,
+			    &second) && second == 6);
+			SMLM_CHECK(unit, smlm_object_load(f->objects,
+			    FIRST_REF + 4 * 3, &cell, 0, &first) &&
+			    first == (cases[c].op == SMLM_ISA_OPCODE_STF &&
+			    !cases[c].faults ? 77 : 0));
+			release(f);
+		}
+	}
+}
+#endif
 
 /* TAG of a constructor gives the tag its shape states. */
 static void
@@ -4193,6 +4308,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_collect_region_left),
 	SMLM_UNIT_CASE(test_collect_always_regions),
 #ifdef SMLM_EVERY_DISPATCH
+	SMLM_UNIT_CASE(test_step_field_faults_every_dispatch),
 	SMLM_UNIT_CASE(test_counts_resumed_once),
 #endif
 	SMLM_UNIT_CASE(test_shadow_agrees),

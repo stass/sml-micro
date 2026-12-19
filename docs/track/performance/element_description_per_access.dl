@@ -1,0 +1,12 @@
+item(id: :element_description_per_access, title: "Each element access and LEN still reads the shape table out of line", severity: :medium) {
+  body(text: """
+    After object_access_inline_path, LDE, STE and LEN describe the object's shape through
+    smlm_code_describe (admission.c, out of line; two shape lookups for a vector) to learn the
+    element's width, slots and count word. Queens (LDE 14,540 and STE 7,670 an iteration) kept
+    about 50 cycles per access against about 30 on Bounce
+    (records:measurements/2026-12-19-object-access-fast-path-mac.md). The element layout is a
+    property of the instruction's shape operand, which admission has already read.
+  """).
+  idea(name: :element_layout_inline, claim: "Reading the element layout of the operand's shape through an inline lookup, or once at admission, cuts Queens' per-access cost toward Bounce's (host cycles per VM instruction, switch runner)",
+       verdict: :untested, evidence: "").
+}

@@ -5,8 +5,10 @@
  */
 
 /*
- * The object memory of a process: the allocation interface and the
- * resolver (object.h).
+ * The object memory of a process: the allocation interface (object.h) and
+ * the resolver's legs out of line; the resolver's heap leg and the field
+ * load and store are inline in object_access.h, which object.c and the
+ * interpreter share, and object.h exports them out of line.
  *
  * A space is a run of words of the block with a frontier: below it lie
  * complete objects, each a header and its payload, and the start map of the
@@ -34,6 +36,8 @@
  * object of the heap or the scratch, so no write reaches the section.
  */
 
+#define SMLM_OBJECT_ACCESS
+
 #include <stdbool.h>
 #include <stdckdint.h>
 #include <stddef.h>
@@ -42,21 +46,10 @@
 #include "admission.h"
 #include "load.h"
 #include "object.h"
+#include "object_access.h"
 #include "smlm_image.h"
 #include "smlm_sched.h"
 #include "units.h"
-
-/*
- * A space of the block: words [at, at + words), complete below its frontier
- * (frontier()), with its start map at map_at.
- */
-typedef struct space space_t;
-
-struct space {
-	uint32_t	at;
-	uint32_t	words;
-	uint32_t	map_at;
-};
 
 /*
  * The region state (object.h): the current bump offset and ceiling, and the
@@ -76,184 +69,6 @@ static_assert(sizeof(smlm_regions_t) <= sizeof(smlm_regions_storage_t),
 static_assert(_Alignof(smlm_regions_t) <= _Alignof(smlm_regions_storage_t),
     "the region state is aligned in its storage");
 
-/*
- * A creation: its space, its header's word, its shape and the header made
- * from it, the payload size and count it validated before writing, its
- * source's words, a packed element's bits (0 for any other source), the
- * bits of its last word that hold elements (tail_mask), and the words of
- * the object (header included) written so far.
- */
-typedef struct creation creation_t;
-
-struct creation {
-	bool			count_word;
-	smlm_space_kind_t	space;
-	smlm_shape_id_t		shape;
-	smlm_header_t		header;
-	uint32_t		at;
-	uint32_t		size;
-	uint32_t		count;
-	uint32_t		source_words;
-	uint32_t		element_bits;
-	uint32_t		tail_mask;
-	uint32_t		written;
-};
-
-/*
- * Where a collection stands; the stages run in the order declared here.
- * Marking clears the bitmap, takes the top frame, visits the listed slots
- * of each frame from the top down, visits the scratch objects in address
- * order and pays the walks owed; between the roots it traces to an empty
- * stack.  Computing fills the block table.  Updating takes the top frame
- * again and walks the frames and the scratch as marking did, then the
- * marked heap objects by the bitmap.  Sliding moves the marked objects
- * above the live prefix down.
- */
-typedef enum stage {
-	STAGE_NONE = 0,			/* no collection is under way */
-	STAGE_CLEAR,
-	STAGE_TOP,
-	STAGE_FRAMES,
-	STAGE_SCRATCH,
-	STAGE_WALK,
-	STAGE_COMPUTE,
-	STAGE_UPDATE_TOP,
-	STAGE_UPDATE_FRAMES,
-	STAGE_UPDATE_SCRATCH,
-	STAGE_UPDATE_HEAP,
-	STAGE_SLIDE,
-} stage_t;
-
-/*
- * The state of the collection under way, all of it, so that a step resumes
- * after the last unit the step before it did and does none twice.  The
- * working memory is found from the object memory.
- *
- * frames: the frames of the process, taken when the collection begins, so
- *   that every step walks the frames that marking checked; no step is given
- *   others.  A finished collection forgets them.
- * request: the heap words the collection point asked for.
- * original: the original frontier, in heap words, the frontier at which
- *   the collection started; only the slide moves the frontier.
- * live: the heap words marked so far.
- * depth: the entries of the mark stack in use.  Each entry is the block
- *   word of an object's header and the payload index of the reference it
- *   has found and not yet followed, NONE while the search for its first goes
- *   on; only the top entry is ever NONE, as an entry below it found the
- *   reference whose object is above it.
- * seek: the payload index of the top entry's object that tracing examines
- *   next.
- * fill, fill_end: the heap words of the object marking reached last whose
- *   bits are not yet set, from fill below fill_end; none when equal.  Its
- *   header's bit is set when it is marked.
- * owed: the lowest block word of an object marked without a stack entry
- *   that a walk still owes, NONE when none is owed.
- * walk: the block word from which the walk under way reads the bitmap
- *   next, NONE when no walk is under way.  While the object a walk took is
- *   traced, it is the end of that object.
- * cursor: in STAGE_CLEAR the next word of the bitmap to clear and in
- *   STAGE_COMPUTE the next word of the bitmap to count.  In the scratch
- *   stages the block word of the header of the scratch object visited.  In
- *   STAGE_UPDATE_HEAP and STAGE_SLIDE the block word from which the bitmap
- *   is read next, or while an object is visited or moved, its header's.
- * field: the payload index of the object at cursor that a scratch stage
- *   or STAGE_UPDATE_HEAP examines next, NONE while its header is not yet
- *   read.
- * base, pc, bound: the frame whose slots a frames stage visits, the slots
- *   below bound from the stack word base, its root map the one at pc.
- * map_word, slots: the next word of that root map to read, and the slots
- *   of the word read before it not yet visited.
- * prefix: the end of the live prefix in heap words, the first unmarked
- *   word below the original frontier or the original frontier; computing
- *   finds it.
- * move, moved: the slide's move in progress, of the object whose source
- *   header is at cursor: its words, header included, taken from that
- *   header before its first word moves, since its first chunks may
- *   overwrite it; and the words already moved.  No move is in progress
- *   while move is 0.  The destination is the heap's frontier, which the
- *   slide moves past an object only once it has moved its last word.
- */
-typedef struct collection collection_t;
-
-struct collection {
-	stage_t		stage;
-	smlm_frames_t	frames;
-	uint32_t	request;
-	uint32_t	original;
-	uint32_t	live;
-	uint32_t	depth;
-	uint32_t	seek;
-	uint32_t	fill;
-	uint32_t	fill_end;
-	uint32_t	owed;
-	uint32_t	walk;
-	uint32_t	cursor;
-	uint32_t	field;
-	uint32_t	base;
-	uint32_t	pc;
-	uint32_t	bound;
-	uint32_t	map_word;
-	uint32_t	slots;
-	uint32_t	prefix;
-	uint32_t	move;
-	uint32_t	moved;
-};
-
-/*
- * The one pending operation of the process, which owner began: none while
- * owner.kind is PENDING_NONE; a construction, creation, under way; or a
- * collection, collection.  A collection that hands_over carries in
- * creation the figures of the construction that its collection point
- * validated, all but its place (at), which the collection's end gives as
- * it makes that construction pending.  Being one slot, a construction
- * and a collection are never under way at once.
- */
-typedef struct pending pending_t;
-
-struct pending {
-	smlm_owner_t	owner;
-	bool		hands_over;
-	creation_t	creation;
-	collection_t	collection;
-};
-
-/* The kind of the pending operation while none is pending. */
-#define	PENDING_NONE	((smlm_pending_kind_t)0)
-
-struct smlm_objects {
-	uint32_t		*block;
-	const smlm_code_t	*code;
-	space_t			 heap;
-	space_t			 scratch;
-	uint32_t		 heap_frontier;
-	/* The scratch's frontier and room; NULL until bound. */
-	smlm_regions_t		*regions;
-	pending_t		 pending;
-	/* The collector's working memory (smlm_block_layout_t). */
-	uint32_t		 mark_at;
-	uint32_t		 blocks_at;
-	uint32_t		 mark_stack_at;
-	uint32_t		 mark_stack_entries;
-	bool			 collect_always;
-	smlm_collections_t	 collections;
-};
-
-/*
- * An object a write may change: one the resolver found below the frontier
- * of the heap or the scratch, for a writing access, as the words of the
- * block from its header on, and the report of it.  Only writable_of() and,
- * for the update of a collection, collected() make one, and only from the
- * block's spaces; an object of the constant section, which is the code's
- * read-only bytes and not words of the block, has no writable_t.  Every
- * write to a published object, its header included, passes through
- * put_word() with one.
- */
-typedef struct writable writable_t;
-
-struct writable {
-	uint32_t	*words;
-	smlm_object_t	 object;
-};
 
 /*
  * One step of the collection under way, the view its units work through:
@@ -323,8 +138,6 @@ static_assert(SMLM_IMAGE_ELEMENT_PAYLOAD_WORDS <
     (UINT32_C(1) << SMLM_IMAGE_OBJECT_HEADER_SHAPE_BITS),
     "every size and shape a creation writes fits its header field");
 
-static bool	accepts(const smlm_objects_t *objects,
-    const smlm_access_t *access, const smlm_object_t *object);
 static bool	disjoint(uint32_t a, uint32_t a_words, uint32_t b,
     uint32_t b_words);
 static bool	element_count(const smlm_objects_t *objects,
@@ -332,18 +145,12 @@ static bool	element_count(const smlm_objects_t *objects,
 static bool	element_at(const smlm_objects_t *objects,
     const smlm_object_t *object, uint32_t index, smlm_description_t *d);
 static bool	inside(uint32_t at, uint32_t words, uint32_t block_words);
-static bool	map_has(const uint32_t *map, uint32_t bit);
 static uint32_t	packed_tail_mask(uint32_t count, uint32_t element_bits);
 static uint32_t	packed_fill(uint32_t value, uint32_t element_bits);
-static uint32_t	payload_word(const smlm_objects_t *objects,
-    const smlm_object_t *object, uint32_t index);
 static void	map_put(uint32_t *map, uint32_t bit, bool set);
-static void	put_word(writable_t object, uint32_t at, uint32_t value);
 static void	poison_released(const smlm_objects_t *objects, uint32_t from,
     uint32_t to);
 static bool	reaches_image(const smlm_access_t *access);
-static bool	resolve_block(const smlm_objects_t *objects, uint32_t word,
-    const smlm_access_t *access, smlm_object_t *object);
 static space_t	*space_of(smlm_objects_t *objects, smlm_space_kind_t space);
 static uint32_t	frontier(const smlm_objects_t *objects, smlm_space_kind_t space);
 static uint32_t	room_end(const smlm_objects_t *objects, smlm_space_kind_t space);
@@ -351,14 +158,11 @@ static void	publish(smlm_objects_t *objects, smlm_space_kind_t space,
     uint32_t end);
 static bool	same_description(const smlm_objects_t *objects,
     const smlm_description_t *d, const smlm_access_t *access);
-static bool	changes_refused(const smlm_objects_t *objects);
 static smlm_create_outcome_t validate(const smlm_objects_t *objects,
     smlm_space_kind_t space, smlm_shape_id_t shape, int32_t count,
     uint32_t source_words, creation_t *c);
 static bool	placed(const smlm_objects_t *objects, creation_t *c);
 static smlm_sched_collector_step_t phase_of(stage_t stage);
-static bool	writable_of(smlm_objects_t *objects, uint32_t word,
-    const smlm_access_t *access, writable_t *object);
 static smlm_create_outcome_t measure(const smlm_code_t *code,
     smlm_space_kind_t space, smlm_shape_id_t shape, int32_t count,
     uint32_t source_words, smlm_description_t *d, uint32_t *size);
@@ -834,8 +638,14 @@ smlm_create_abandon(smlm_objects_t *objects)
 		objects->pending.owner.kind = PENDING_NONE;
 }
 
-bool
-smlm_resolve(const smlm_objects_t *objects, uint32_t word,
+/*
+ * The resolver's leg for an object of the constant section, by the rule
+ * resolve_word() states: a word with the image bit names the object whose
+ * header is at that offset of the section, as the section's start map
+ * records, for an access that may reach the image.
+ */
+static bool
+resolve_image(const smlm_objects_t *objects, uint32_t word,
     const smlm_access_t *access, smlm_object_t *object)
 {
 	const smlm_constants_t k = smlm_code_constants(objects->code);
@@ -843,9 +653,7 @@ smlm_resolve(const smlm_objects_t *objects, uint32_t word,
 	smlm_object_t found;
 	uint32_t w;
 
-	if (word >> SMLM_IMAGE_IMAGE_REFERENCE_BIT == 0)
-		return (resolve_block(objects, word, access, object));
-	if (word % SMLM_IMAGE_WORD_BYTES != 0 || !reaches_image(access))
+	if (!reaches_image(access))
 		return (false);
 	w = (word & ~(UINT32_C(1) << SMLM_IMAGE_IMAGE_REFERENCE_BIT)) /
 	    SMLM_IMAGE_WORD_BYTES;
@@ -863,135 +671,52 @@ smlm_resolve(const smlm_objects_t *objects, uint32_t word,
 	return (true);
 }
 
-/*
- * The resolver for the heap and the scratch: an object below the frontier
- * of either, by the rule smlm_resolve() states, or false.  A word with the
- * image bit names none.
- */
-static bool
-resolve_block(const smlm_objects_t *objects, uint32_t word,
+bool
+smlm_resolve_outside_heap(const smlm_objects_t *objects, uint32_t word,
     const smlm_access_t *access, smlm_object_t *object)
 {
-	const space_t *s;
-	smlm_header_t header;
-	smlm_object_t found;
+	smlm_object_t found = { .space = SMLM_SPACE_SCRATCH };
 	uint32_t end, w;
 
 	if (word == 0 || word % SMLM_IMAGE_WORD_BYTES != 0)
 		return (false);
-	/*
-	 * A word with the image bit is past every space: the block is smaller
-	 * than 2^31 bytes.
-	 */
+	if (word >> SMLM_IMAGE_IMAGE_REFERENCE_BIT != 0)
+		return (resolve_image(objects, word, access, object));
 	w = word / SMLM_IMAGE_WORD_BYTES;
-	if (w >= objects->heap.at && w < frontier(objects, SMLM_SPACE_HEAP)) {
-		s = &objects->heap;
-		found.space = SMLM_SPACE_HEAP;
-	} else if (w >= objects->scratch.at &&
-	    w < frontier(objects, SMLM_SPACE_SCRATCH)) {
-		s = &objects->scratch;
-		found.space = SMLM_SPACE_SCRATCH;
-	} else
-		return (false);
-	end = frontier(objects, found.space);
-	if (!map_has(objects->block + s->map_at, w - s->at))
-		return (false);
-	header.raw = objects->block[w];
-	/*
-	 * A payload ends below the frontier whatever the start map holds, so
-	 * no word of the block outside the space is reached.
-	 */
-	if (smlm_header_size(header) > end - w - 1)
-		return (false);
-	found.at = w;
-	found.shape = smlm_header_shape(header);
-	found.size = smlm_header_size(header);
-	if (!accepts(objects, access, &found))
+	end = frontier(objects, SMLM_SPACE_SCRATCH);
+	if (w < objects->scratch.at || w >= end ||
+	    !located(objects, &objects->scratch, end, w, &found) ||
+	    !accepts(objects, access, &found))
 		return (false);
 	*object = found;
 	return (true);
 }
 
-/*
- * Whether objects, an object memory or NULL, refuses every change but the
- * collector's: true while a collection is under way.  The three funnels of
- * change ask it: smlm_create_begin() for every creation, writable_of() for
- * every write to an object (only collected() makes a writable_t without
- * it, for the collector), and ENTER and LEAVE for the region state.  The
- * seeded fault SMLM_OBJECT_SEED_CHANGE_MID_COLLECTION refuses nothing.
- */
-static bool
-changes_refused(const smlm_objects_t *objects)
+bool
+smlm_resolve(const smlm_objects_t *objects, uint32_t word,
+    const smlm_access_t *access, smlm_object_t *object)
 {
-#ifdef SMLM_OBJECT_SEED_CHANGE_MID_COLLECTION
-	(void)objects;
-	return (false);
-#else
-	return (objects != NULL &&
-	    objects->pending.owner.kind == SMLM_PENDING_COLLECTION);
-#endif
-}
-
-/*
- * Resolves word for the writing access and fills *object with the words of
- * the object found, or returns false: only an object of the heap or the
- * scratch passes, and none while a collection is under way.  The seeded
- * fault SMLM_OBJECT_SEED_WRITE_IMAGE takes an object of the constant
- * section as the collector would, its word offset in the section read as
- * one in the block.
- */
-static bool
-writable_of(smlm_objects_t *objects, uint32_t word,
-    const smlm_access_t *access, writable_t *object)
-{
-	smlm_object_t found;
-#ifdef SMLM_OBJECT_SEED_WRITE_IMAGE
-	smlm_access_t any = { .kind = SMLM_ACCESS_COLLECTOR };
-#endif
-
-	if (changes_refused(objects))
-		return (false);
-#ifdef SMLM_OBJECT_SEED_WRITE_IMAGE
-	if (word >> SMLM_IMAGE_IMAGE_REFERENCE_BIT != 0 &&
-	    smlm_resolve(objects, word, &any, &found)) {
-		*object = (writable_t){ .words = objects->block + found.at,
-		    .object = found };
-		return (true);
-	}
-#endif
-	if (!resolve_block(objects, word, access, &found))
-		return (false);
-	*object = (writable_t){ .words = objects->block + found.at,
-	    .object = found };
-	return (true);
-}
-
-/* Writes value to word at of the object, its header word 0. */
-static void
-put_word(writable_t object, uint32_t at, uint32_t value)
-{
-	object.words[at] = value;
+	return (resolve_word(objects, word, access, object));
 }
 
 bool
 smlm_object_load(const smlm_objects_t *objects, uint32_t word,
     const smlm_access_t *access, uint32_t index, uint32_t *value)
 {
-	smlm_object_t o;
+	return (load_field(objects, word, access, index, value));
+}
 
-	/*
-	 * The resolver kept the payload inside its space or section.  The
-	 * seeded fault SMLM_OBJECT_SEED_NO_LOAD_BOUND (test/CMakeLists.txt)
-	 * drops the bound on index.
-	 */
-	if (!smlm_resolve(objects, word, access, &o))
+bool
+smlm_object_store(smlm_objects_t *objects, uint32_t word,
+    smlm_shape_id_t shape, uint32_t index, uint32_t value)
+{
+	smlm_description_t d;
+
+	/* Off the interpreter, the shape is no admitted operand: judge it. */
+	if (!smlm_code_describe(objects->code, shape, &d) || !d.table ||
+	    !d.writable || d.count_word)
 		return (false);
-#ifndef SMLM_OBJECT_SEED_NO_LOAD_BOUND
-	if (index >= o.size)
-		return (false);
-#endif
-	*value = payload_word(objects, &o, index);
-	return (true);
+	return (store_field(objects, word, shape, index, value));
 }
 
 bool
@@ -1002,7 +727,7 @@ smlm_object_tag(const smlm_objects_t *objects, uint32_t word, uint32_t *tag)
 	smlm_object_t o;
 
 	/* The resolver passes a constructor shape of the table only. */
-	if (!smlm_resolve(objects, word, &access, &o) ||
+	if (!resolve_word(objects, word, &access, &o) ||
 	    !smlm_code_describe(objects->code, o.shape, &d))
 		return (false);
 	*tag = d.shape.link;
@@ -1017,9 +742,9 @@ smlm_object_length(const smlm_objects_t *objects, uint32_t word,
 	smlm_description_t d;
 	smlm_object_t o;
 
-	return (smlm_resolve(objects, word, &access, &o) &&
-	    smlm_code_describe(objects->code, o.shape, &d) && d.element &&
-	    element_count(objects, &o, &d, count));
+	return (resolve_word(objects, word, &access, &o) &&
+	    smlm_code_describe(objects->code, o.shape, &d) && d.table &&
+	    d.element && element_count(objects, &o, &d, count));
 }
 
 /*
@@ -1039,7 +764,7 @@ smlm_object_element_load(const smlm_objects_t *objects, uint32_t word,
 	smlm_object_t o;
 	uint32_t bit, i, slots;
 
-	if (!smlm_resolve(objects, word, &access, &o) ||
+	if (!resolve_word(objects, word, &access, &o) ||
 	    !element_at(objects, &o, index, &d))
 		return (false);
 	if (d.element_bits > 0) {
@@ -1065,7 +790,7 @@ smlm_object_element_store(smlm_objects_t *objects, uint32_t word,
 	uint32_t at, bit, i, mask, slots;
 
 	if (!writable_of(objects, word, &access, &w) ||
-	    !element_at(objects, &w.object, index, &d))
+	    !element_at(objects, &w.object, index, &d) || !d.writable)
 		return (false);
 	if (d.element_bits > 0) {
 		/* Only the element's low bits enter the object. */
@@ -1080,22 +805,6 @@ smlm_object_element_store(smlm_objects_t *objects, uint32_t word,
 	for (i = 0; i < slots; i++)
 		put_word(w, SMLM_IMAGE_OBJECT_HEADER_WORDS + index * slots + i,
 		    value[i]);
-	return (true);
-}
-
-bool
-smlm_object_store(smlm_objects_t *objects, uint32_t word, smlm_shape_id_t shape,
-    uint32_t index, uint32_t value)
-{
-	smlm_access_t access = { .kind = SMLM_ACCESS_STORE, .shape = shape };
-	smlm_description_t d;
-	writable_t w;
-
-	if (!writable_of(objects, word, &access, &w) || index >= w.object.size ||
-	    !smlm_code_describe(objects->code, w.object.shape, &d) ||
-	    (d.count_word && index == SMLM_IMAGE_COUNT_WORD))
-		return (false);
-	put_word(w, SMLM_IMAGE_OBJECT_HEADER_WORDS + index, value);
 	return (true);
 }
 
@@ -1676,7 +1385,7 @@ scratch_unit(collector_t *c)
 	}
 	size = smlm_header_size((smlm_header_t){
 	    .raw = c->objects->block[at] });
-	if (size > end - at - 1 || !smlm_resolve(c->objects,
+	if (size > end - at - 1 || !resolve_word(c->objects,
 	    at * SMLM_IMAGE_WORD_BYTES, &any, &o))
 		return (UNIT_BOUNDS);
 	s->field = may_hold_reference(c->objects, at, &d) ? 0 : size;
@@ -1919,7 +1628,7 @@ mark(collector_t *c, uint32_t word)
 
 	if (word == 0)
 		return (true);
-	if (!smlm_resolve(c->objects, word, &any, &o))
+	if (!resolve_word(c->objects, word, &any, &o))
 		return (false);
 	if (o.space != SMLM_SPACE_HEAP)
 		return (true);
@@ -2016,77 +1725,54 @@ update_field(collector_t *c, uint32_t at, uint32_t index)
 }
 
 /*
- * Whether the object found is one the access accepts, by the resolver's
- * table; the spaces were judged already.
+ * Whether the object found is one the access accepts, for an access that
+ * reads the object's description (accepts() names them); the spaces were
+ * judged already.
  */
-static bool
-accepts(const smlm_objects_t *objects, const smlm_access_t *access,
-    const smlm_object_t *object)
+bool
+smlm_accepts_described(const smlm_objects_t *objects,
+    const smlm_access_t *access, const smlm_object_t *object)
 {
 	smlm_description_t d;
 	smlm_shape_t named;
-	bool table;
 
-	table = smlm_code_describe(objects->code, object->shape, &d) && d.table;
+	if (!smlm_code_describe(objects->code, object->shape, &d) || !d.table)
+		return (false);
 	switch (access->kind) {
-	case SMLM_ACCESS_LOAD:
-		return (table && object->shape.raw == access->shape.raw);
 	case SMLM_ACCESS_TAG:
 #ifdef SMLM_OBJECT_SEED_TAG_ANY_KIND
 		/* The seeded fault of test/CMakeLists.txt: every kind. */
-		return (table);
+		return (true);
 #else
-		return (table &&
-		    d.shape.kind == SMLM_IMAGE_SHAPE_KIND_CONSTRUCTOR);
+		return (d.shape.kind == SMLM_IMAGE_SHAPE_KIND_CONSTRUCTOR);
 #endif
-	case SMLM_ACCESS_STORE:
-		return (table && d.writable &&
-		    object->shape.raw == access->shape.raw);
 	case SMLM_ACCESS_CALL:
 #ifdef SMLM_OBJECT_SEED_CALL_ANY_OBJECT
 		/* A seeded fault: any table object. */
-		return (table);
+		return (true);
 #else
-		return (table && d.shape.kind == SMLM_IMAGE_SHAPE_KIND_CLOSURE);
+		return (d.shape.kind == SMLM_IMAGE_SHAPE_KIND_CLOSURE);
 #endif
 	case SMLM_ACCESS_FREEZE:
 #ifdef SMLM_OBJECT_SEED_FREEZE_ANY_OBJECT
 		/* The seeded fault of test/CMakeLists.txt: any table object. */
 		(void)named;
-		return (table);
+		return (true);
 #else
-		return (table && smlm_code_shape(objects->code, access->shape,
-		    &named) && named.kind == SMLM_IMAGE_SHAPE_KIND_VECTOR &&
+		return (smlm_code_shape(objects->code, access->shape, &named) &&
+		    named.kind == SMLM_IMAGE_SHAPE_KIND_VECTOR &&
 		    object->shape.raw == named.link);
 #endif
 	case SMLM_ACCESS_KERNEL:
-		return (table && d.element &&
-		    (!access->writes || d.writable) &&
+		return (d.element && (!access->writes || d.writable) &&
 		    same_description(objects, &d, access));
+	case SMLM_ACCESS_LOAD:
+	case SMLM_ACCESS_STORE:
 	case SMLM_ACCESS_OWNER:
-		return (object->shape.raw ==
-		    SMLM_IMAGE_BUILTIN_SHAPE_BYTE_STRING ||
-		    object->shape.raw == SMLM_IMAGE_BUILTIN_SHAPE_BIT_STRING);
 	case SMLM_ACCESS_COLLECTOR:
-		return (true);
+		break;
 	}
 	return (false);
-}
-
-/*
- * Payload word index of an object the resolver found, below its size: the
- * resolver kept a payload of the block below its space's frontier, and
- * admission found each object of the section whole in it.
- */
-static uint32_t
-payload_word(const smlm_objects_t *objects, const smlm_object_t *object,
-    uint32_t index)
-{
-	if (object->space == SMLM_SPACE_IMAGE)
-		return (smlm_load_le(smlm_code_constants(objects->code).bytes +
-		    ((size_t)object->at + 1 + index) * SMLM_IMAGE_WORD_BYTES,
-		    SMLM_IMAGE_WORD_BYTES));
-	return (objects->block[object->at + 1 + index]);
 }
 
 /*
@@ -2113,7 +1799,9 @@ element_count(const smlm_objects_t *objects, const smlm_object_t *object,
 
 /*
  * Fills *d with the description of the object the resolver found for an
- * element access, or returns false when its shape has no element
+ * element access, or returns false when its shape is no table shape (the
+ * resolver compared the shape only, with the one its caller named) or has
+ * no element
  * description or index, read unsigned, is not below the object's count.
  * Below the count the element lies inside the payload, since the size is
  * the one the count gives: a run's index times its slots plus its slots
@@ -2128,7 +1816,8 @@ element_at(const smlm_objects_t *objects, const smlm_object_t *object,
 	uint32_t count;
 
 	if (!smlm_code_describe(objects->code, object->shape, d) ||
-	    !d->element || !element_count(objects, object, d, &count))
+	    !d->table || !d->element ||
+	    !element_count(objects, object, d, &count))
 		return (false);
 #ifndef SMLM_OBJECT_SEED_NO_ELEMENT_BOUND
 	if (index >= count)
@@ -2305,12 +1994,6 @@ disjoint(uint32_t a, uint32_t a_words, uint32_t b, uint32_t b_words)
 {
 	return (a_words == 0 || b_words == 0 || a + a_words <= b ||
 	    b + b_words <= a);
-}
-
-static bool
-map_has(const uint32_t *map, uint32_t bit)
-{
-	return ((map[bit / 32] >> bit % 32 & 1) != 0);
 }
 
 static void

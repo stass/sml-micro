@@ -1,49 +1,81 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # frozen_string_literal: true
 
-# The container chokepoint: only the container reader reads an image's
-# header and directory (runtime/src/container.h). A C source that names a field
-# or the size of either layout, a generated name SMLM_IMAGE_HEADER_* or
-# SMLM_IMAGE_DIRECTORY_RECORD_*, decodes one, so every C-family source of the
-# tree but the reader's is refused for naming one. What the check sees is names:
-# a source that reads a field at a literal offset passes it, and review is what
-# refuses that.
+# The runtime's chokepoints by name: only the allowed sources may name what
+# a rule matches.
 #
-#   ruby chokepoint_check.rb ROOT ALLOWED EXEMPT...
+# container: only the container reader reads an image's header and directory
+# (runtime/src/container.h). A C source that names a field or the size of
+# either layout, a generated name SMLM_IMAGE_HEADER_* or
+# SMLM_IMAGE_DIRECTORY_RECORD_*, decodes one.
 #
-# Every .c, .h, .inc and .def file under ROOT is scanned (directories whose
-# names start with a dot are not: .git, .claude), but ALLOWED, the one
-# source that may name the fields, and the files under each EXEMPT
-# directory, the tests, which write images. Paths are relative to ROOT.
-# ALLOWED must exist, so a renamed reader fails the check instead of
-# emptying it. Exit 0 when no other source names a field; exit 1 listing
-# each source and the first name it uses otherwise.
+# object_access: only the object memory and the interpreter include
+# object_access.h, where the object memory's type is complete and its
+# accesses are inline, and steps.h, where the process type is. Each header
+# refuses an includer that has not defined SMLM_OBJECT_ACCESS or
+# SMLM_INTERPRETER first, so a source or build file that defines either
+# (#define, -D, or a CMake compile definition) opens them.
+#
+# What the check sees is names: a source that reads a field at a literal
+# offset, includes a source that defines the macro (#include "object.c"), or
+# defines it through a variable or a shell or Ruby harness passes it, and
+# review is what refuses that.
+#
+#   ruby chokepoint_check.rb RULE ROOT ALLOWED[,ALLOWED...] EXEMPT...
+#
+# Every file of the rule's set under ROOT is scanned (C-family sources; for
+# object_access also CMake files and Makefiles), except files in directories
+# whose names start with a dot (.git, .claude), the ALLOWED sources and the
+# files under each EXEMPT directory. Paths are relative to ROOT. Each ALLOWED source must
+# exist, so a renamed one fails the check instead of emptying it. Exit 0
+# when no other file matches; exit 1 listing each file and the first match
+# otherwise.
 module ChokepointCheck
-  NAME = /\bSMLM_IMAGE_(?:HEADER|DIRECTORY_RECORD)_[A-Z0-9_]+/
+  Rule = Data.define(:files, :pattern, :verb, :guards)
 
-  def self.offenders(root, allowed, exempt)
-    Dir.glob("**/*.{c,h,inc,def}", base: root).sort
-       .reject { _1 == allowed }
+  RULES = {
+    "container" => Rule.new(
+      files: "**/*.{c,h,inc,def}",
+      pattern: /(?<name>\bSMLM_IMAGE_(?:HEADER|DIRECTORY_RECORD)_[A-Z0-9_]+)/,
+      verb: "names",
+      guards: "read the image header and directory"
+    ),
+    "object_access" => Rule.new(
+      files: "**/{*.c,*.h,*.inc,*.def,CMakeLists.txt,*.cmake,Makefile}",
+      pattern: /(?:\#[ \t]*define[ \t]+|-D[ \t]*|_definitions\([^)]*?\b)
+                (?<name>SMLM_(?:OBJECT_ACCESS|INTERPRETER))\b/x,
+      verb: "defines",
+      guards: "open object_access.h and steps.h"
+    )
+  }.freeze
+
+  def self.offenders(rule, root, allowed, exempt)
+    Dir.glob(rule.files, base: root).sort
+       .reject { allowed.include?(_1) }
        .reject { |path| exempt.any? { path.start_with?("#{_1}/") } }
        .filter_map do |path|
-         name = File.read(File.join(root, path))[NAME]
-         "#{path}: names #{name}" if name
+         found = File.read(File.join(root, path)).match(rule.pattern)
+         "#{path}: #{rule.verb} #{found[:name]}" if found
        end
   end
 
   def self.main(argv)
-    root, allowed, *exempt = argv
-    if allowed.nil?
-      warn "usage: chokepoint_check.rb ROOT ALLOWED EXEMPT..."
+    name, root, allowed, *exempt = argv
+    rule = RULES[name]
+    if rule.nil? || allowed.nil?
+      warn "usage: chokepoint_check.rb #{RULES.keys.join('|')} ROOT " \
+           "ALLOWED[,ALLOWED...] EXEMPT..."
       return 2
     end
-    unless File.file?(File.join(root, allowed))
-      warn "chokepoint_check.rb: the reader #{allowed} does not exist"
+    allowed = allowed.split(",")
+    missing = allowed.reject { File.file?(File.join(root, _1)) }
+    unless missing.empty?
+      warn "chokepoint_check.rb: #{missing.join(', ')} does not exist"
       return 1
     end
-    found = offenders(root, allowed, exempt)
+    found = offenders(rule, root, allowed, exempt)
     found.each do
-      warn "only #{allowed} reads the image header and directory; #{_1}"
+      warn "only #{allowed.join(' and ')} may #{rule.guards}; #{_1}"
     end
     found.empty? ? 0 : 1
   end

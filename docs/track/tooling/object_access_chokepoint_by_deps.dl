@@ -1,0 +1,16 @@
+item(id: :object_access_chokepoint_by_deps, title: "The object access chokepoint scans for macro definitions instead of what each translation unit includes", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    object_access_chokepoint (runtime/test/chokepoint_check.rb, rule object_access) refuses a
+    source or build file outside object.c and interp.c that defines SMLM_OBJECT_ACCESS or
+    SMLM_INTERPRETER by #define, -D or a CMake compile definition. The property is that only
+    those two translation units compile object_access.h and steps.h, and the scan misses other
+    ways in: set_source_files_properties or set_property COMPILE_DEFINITIONS, a definition
+    through a variable, -D from a shell or Ruby harness, a #define split by a line continuation,
+    and #include "object.c" (the compile seed write_through_report does it; compile seeds are
+    exempt). Found by the review of the object access fast path. Checking the compiler's
+    dependency files after the build (-MD or ninja -t deps) and refusing any translation unit
+    but object.c and interp.c that depends on either header would test the property itself and
+    catch every form; it needs a build-time step instead of a source scan.
+    """).
+}

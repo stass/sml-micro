@@ -52,11 +52,14 @@ add_test(NAME hosted_finds_libc_header COMMAND ${CMAKE_C_COMPILER}
     ${SMLM_C_STANDARD} -fsyntax-only ${libc_header})
 
 # Admitted code is made by admission alone, a process by the interpreter
-# alone, and the object memory (object.h) by object.c alone: outside
-# admission.c, interp.c and object.c none can be declared or written,
-# and no other source can include steps.h, where the process type is
-# complete.  One seed for each type: declaring one or writing a field of
-# one fails for the one reason that the type is incomplete.  A store takes
+# alone, and the object memory (object.h) by object.c alone, whose
+# accesses the interpreter inlines: outside admission.c, interp.c and
+# object.c none can be declared or written.  No other source can include
+# steps.h, where the process type is complete, or object_access.h, where
+# the object memory's is (and object_access_chokepoint refuses a source
+# that defines the macro either asks for).  One seed for each type:
+# declaring one or writing a field of one fails for the one reason that
+# the type is incomplete.  A store takes
 # the reference word, never a report of an object the resolver gave: passing a
 # report fails as no word.
 # Every write to an object takes a writable_t, which only the heap and
@@ -69,7 +72,8 @@ foreach(seed_expect IN ITEMS "code_declared|incomplete type"
     "process_declared|incomplete type"
     "store_through_report|incompatible pointer to integer conversion"
     "write_through_report|incompatible type 'writable_t'"
-    "steps_outside_interpreter|interpreter's own header")
+    "steps_outside_interpreter|interpreter's own header"
+    "objects_outside_access|object memory's own header")
 	string(REPLACE "|" ";" seed_expect "${seed_expect}")
 	list(GET seed_expect 0 seed)
 	list(GET seed_expect 1 expect)
@@ -423,6 +427,7 @@ foreach(seed_case IN ITEMS
     "admission|row_price|test_object|test_step_alloc_price|test_object\.c:[0-9]+"
     "object|any_owner|test_object|test_step_alloc_other_owner|test_object\.c:[0-9]+"
     "object|no_load_bound|test_object|test_load_past_size|test_object\.c:[0-9]+"
+    "object|no_start_bit|test_object|test_resolver_refusals|test_object\.c:[0-9]+"
     "object|tag_any_kind|test_object|test_step_tag_faults|test_object\\.c:[0-9]+"
     "object|write_image|test_object|test_step_constant_writes_fault|test_object\.c:[0-9]+"
     "object|no_element_bound|test_object|test_step_element_faults|test_object\\.c:[0-9]+"
@@ -806,14 +811,34 @@ target_link_libraries(fuzz_container_seeds PRIVATE smlm_container_samples
 # that names a field of either (chokepoint_check.rb).  Its seed tree holds a
 # reader, which may, and a source that reads one, which is refused by name.
 add_test(NAME container_chokepoint COMMAND ${SMLM_RUBY}
-    ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_check.rb ${smlm_root}
+    ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_check.rb container ${smlm_root}
     runtime/src/container.c runtime/test)
 add_test(NAME container_chokepoint_seed_refused COMMAND ${SMLM_RUBY}
-    ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_check.rb
+    ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_check.rb container
     ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_seeds src/container.c)
 set_tests_properties(container_chokepoint_seed_refused PROPERTIES
     PASS_REGULAR_EXPRESSION
     "src/reads_header.c: names SMLM_IMAGE_HEADER_MAGIC_OFFSET")
+
+# Only the object memory and the interpreter open object_access.h, where
+# the object memory's type is complete, and steps.h: the check refuses any
+# source or build file of the tree but object.c and interp.c that defines
+# SMLM_OBJECT_ACCESS or SMLM_INTERPRETER, the macros the two headers ask
+# for.  The host tests reach the object memory through object.h; the
+# compile seeds, which must not compile, are exempt.  Its seed tree holds
+# the object memory, which may, and a source, a CMakeLists.txt and a
+# .cmake file that define one each by #define, a compile definition and
+# -D, each refused.
+add_test(NAME object_access_chokepoint COMMAND ${SMLM_RUBY}
+    ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_check.rb object_access
+    ${smlm_root} runtime/src/object.c,runtime/src/interp.c
+    runtime/test/chokepoint_seeds runtime/test/compile_seeds)
+add_test(NAME object_access_chokepoint_seed_refused COMMAND ${SMLM_RUBY}
+    ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_check.rb object_access
+    ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_seeds src/object.c)
+set_tests_properties(object_access_chokepoint_seed_refused PROPERTIES
+    PASS_REGULAR_EXPRESSION
+    "src/CMakeLists.txt: defines SMLM_INTERPRETER.*src/opens_objects.c: defines SMLM_OBJECT_ACCESS.*src/seed.cmake: defines SMLM_OBJECT_ACCESS")
 
 # The fuzzing build (SMLM_FUZZER, runtime/CMakeLists.txt): the target as a
 # libFuzzer binary, compiled from its own source since libFuzzer supplies

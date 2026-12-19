@@ -1329,8 +1329,11 @@ each test's comment names its seed).
   `SMLM_SCHED_SEED_EXAMPLE`); a `test_sched` example walk stops at its
   first finding;
   `object.{h,c}` = M5.1d1 object memory of a process: `smlm_objects_t`
-  (complete only in `object.c`; negative compile seed
-  `frontier_moved`) over a caller-lent block (`smlm_block_layout_t`:
+  (complete only in `object_access.h`, the object memory's own header:
+  only object.c + interp.c (via steps.h) define
+  `SMLM_OBJECT_ACCESS`/`SMLM_INTERPRETER` first (build check
+  `object_access_chokepoint`); negative compile seeds
+  `frontier_moved`, `objects_outside_access`; host tests use object.h) over a caller-lent block (`smlm_block_layout_t`:
   heap, scratch, a start map each, none holding word 0) + the constants
   of the code it is made for (`smlm_code_constants(code)`, read-only;
   `smlm_objects_init` takes no table beside the code); headers
@@ -1340,13 +1343,24 @@ each test's comment names its seed).
   step, frontier moves on the last; begin + step take the `smlm_owner_t`
   (kind + PC) that began it, a step of another owner writes nothing:
   `SMLM_CREATE_NOT_OWNER`, ALLOC faults Bounds; tests begin as `TEST_OWNER`); the one resolver `smlm_resolve` w/ `smlm_access_t` per design 6
-  "One resolver" row; `smlm_object_load`/`_store`/`_tag`/`_length`,
+  "One resolver" row: inline in `object_access.h` as `resolve_word`
+  (heap leg inline; `smlm_resolve_outside_heap` = scratch + image, out
+  of line in object.c; `smlm_resolve` = it out of line for tests);
+  LOAD/STORE accept by one shape compare (admission proved the operand's
+  kind + writability: rule `shape_not_accepted`), TAG/CALL/FREEZE/KERNEL
+  via `smlm_accepts_described` (describes); field load/store inline
+  there too (`load_field`/`store_field`, exported out of line as
+  `smlm_object_load`/`_store`; the inline store trusts its caller's
+  admitted shape operand (tracker `admitted_shape_operand_type`), the
+  exported one judges the shape; element accesses + LEN still
+  test `table`/`writable` on their description); `smlm_object_load`/`_store`/`_tag`/`_length`,
   `smlm_freeze` each take
   the reference word + resolve it in the same call (`smlm_object_t` =
   report only; nothing reads/writes through one: seed
   `store_through_report`). Every object write (store, element store,
-  freeze) inside object.c = `put_word` on a file-local `writable_t`, made
-  only by `writable_of` from `resolve_block` (heap + scratch) and, for the
+  freeze) = `put_word` on a `writable_t` (object_access.h), made
+  only by `writable_of` from `resolve_word` (heap + scratch; an image
+  object refused by its space) and, for the
   collection's update, by `collected` from a header the scratch walk
   checked or the bitmap marks (never a constant), so no
   write reaches a constant (compile seed `write_through_report` includes
@@ -1747,11 +1761,14 @@ each test's comment names its seed).
   `test_poll_requests_stop`; seeds `SMLM_ENGINE_SEED_{NO_VERDICT,
   PERIOD_LATE}` = `test_run_seed_*` over a seeded archive; trap: a test
   sink must keep `SMLM_TRACE_SINK_RESERVE` or a cut trace reads refused),
-  `chokepoint_check.rb` (build check `container_chokepoint`: any
+  `chokepoint_check.rb RULE` (build check `container_chokepoint`: any
   `.c`/`.h`/`.inc`/`.def` of the tree outside `runtime/test/`, other than
   `src/container.c` (must exist), naming
-  `SMLM_IMAGE_HEADER_*` or `SMLM_IMAGE_DIRECTORY_RECORD_*`; seed
-  `chokepoint_seeds/`; tests exempt: they write images),
+  `SMLM_IMAGE_HEADER_*` or `SMLM_IMAGE_DIRECTORY_RECORD_*`; tests exempt:
+  they write images; `object_access_chokepoint`: any C source or build
+  file but object.c + interp.c defining `SMLM_OBJECT_ACCESS`/
+  `SMLM_INTERPRETER` (`#define`, `-D`, CMake definitions), tests
+  included; seeds `chokepoint_seeds/`),
   `link_check.rb` (link rules `static_state`, `unprefixed_global`,
   `unlisted_import` (imports beyond `link_imports.c`'s: the toolchain's
   own for float-free code; no float helper/libm/libc) + `link_seeds/`

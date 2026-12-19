@@ -31,8 +31,9 @@ item(id: :access_accepts_without_describe, title: "An object access describes th
     argument. Supersedes describe_across_files by subtraction instead of inlining.
     """).
   idea(name: :load_store_one_compare, claim: "Dropping the describe for LOAD and STORE makes an LDF/STF-heavy bench/ workload measurably cheaper on the host and the E8 (cycles before and after), and a counting test shows zero shape-table reads for an exact-shape field load",
-       verdict: :untested, evidence: "").
+       verdict: :confirmed, evidence: "Host only (Mac, Xeon W-3245, clang 23.1.7, RelWithDebInfo), records:measurements/2026-12-19-object-access-fast-path-mac.md: LOAD and STORE accept by one shape compare and the resolver's heap leg is inline (object_access_inline_path); cycles per VM instruction (switch) Bounce 38.4 -> 26.6, Queens 30.6 -> 24.7, Storage 47.1 -> 32.8; wall time -20 to -37% across the three strategies. E8 cycles and the counting test of shape-table reads not done: object_access_counting_test.").
   idea(name: :describe_share_of_host_time,
        claim: "On the Mac host, smlm_code_describe, accepts and smlm_code_shape are 19.6% of Bounce and 19.3% of Queens switch-runner samples; LOAD and STORE accepted by one shape compare cut Bounce and Queens cycles per iteration by 15 to 20%; settled by cycles per iteration (/usr/bin/time -l, count N minus count 1) of a scratch runtime with the change against the base",
-       verdict: :untested, evidence: "records:measurements/2026-12-19-host-bench-diagnosis-mac.md@f5d384b").
+       verdict: :inconclusive, evidence: "records:measurements/2026-12-19-object-access-fast-path-mac.md (with the inline heap leg): Bounce -30 to -37%, Queens -20 to -29% wall time; the describe-free compare alone was not measured apart").
+  closed(as: :done, note: "LOAD and STORE compare the header's shape with the named one and read no description; TAG, CALL, FREEZE and KERNEL describe in smlm_accepts_described. The admission rule shape_not_accepted with spec/isa's field_of_unsized_kind and store_accepts_unwritable carries table, writable and no count word. Measured in records:measurements/2026-12-19-object-access-fast-path-mac.md.").
 }

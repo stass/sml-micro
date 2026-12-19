@@ -557,11 +557,19 @@ smlm_collections_t smlm_objects_collections(const smlm_objects_t *objects);
 
 /* The kinds of access the resolver judges. */
 typedef enum smlm_access_kind {
-	/* A field, element or length: exactly the named table shape. */
+	/*
+	 * A field, element or length: exactly the named shape, by one
+	 * compare; the caller names the shape operand of an admitted
+	 * instruction, a table shape.
+	 */
 	SMLM_ACCESS_LOAD = 1,
 	/* A tag: any constructor shape. */
 	SMLM_ACCESS_TAG,
-	/* A store: exactly the named shape, which is writable; no image. */
+	/*
+	 * A store: exactly the named shape, by one compare; no image.  The
+	 * caller names the shape operand of an admitted store, a writable
+	 * table shape.
+	 */
 	SMLM_ACCESS_STORE,
 	/* A closure call: any closure shape. */
 	SMLM_ACCESS_CALL,
@@ -606,7 +614,9 @@ struct smlm_access {
  * accepts; returns false for anything else (null, an offset that is not a
  * multiple of four, the frame stack, the saved state, a start map, an
  * interior word, storage beyond a frontier, another shape), and the
- * access then faults with Bounds before it has any effect.
+ * access then faults with Bounds before it has any effect.  The
+ * interpreter inlines the same resolver; this is it out of line, for every
+ * other caller.
  */
 bool		smlm_resolve(const smlm_objects_t *objects, uint32_t word,
     const smlm_access_t *access, smlm_object_t *object);
@@ -614,10 +624,23 @@ bool		smlm_resolve(const smlm_objects_t *objects, uint32_t word,
 /*
  * Resolves word for the access and reads payload word index of the object
  * into *value; returns false, reading nothing, when the resolver refuses
- * the word or index is not below the object's size.
+ * the word or index is not below the object's size.  The interpreter's
+ * field load, out of line.
  */
 bool		smlm_object_load(const smlm_objects_t *objects, uint32_t word,
     const smlm_access_t *access, uint32_t index, uint32_t *value);
+
+/*
+ * Resolves word for a store to the shape and writes value to payload word
+ * index of the object; returns false, writing nothing, when the resolver
+ * refuses the word, the shape is not a writable table shape without a
+ * count word (the shapes a field store row accepts), or index is not below
+ * the object's size.  The interpreter's field store, out of line, with the
+ * shape judged as admission judges an STF's operand, so no caller can
+ * write a count word or an immutable object through it.
+ */
+bool		smlm_object_store(smlm_objects_t *objects, uint32_t word,
+    smlm_shape_id_t shape, uint32_t index, uint32_t value);
 
 /*
  * The tag load: resolves word for SMLM_ACCESS_TAG and sets *tag to the tag
@@ -632,7 +655,8 @@ bool		smlm_object_tag(const smlm_objects_t *objects, uint32_t word,
  * shape and sets *count to its count of elements, the count word of a
  * packed object or one whose elements occupy no slot, else its payload
  * size over the slots of one element; returns false, reading nothing, when
- * the resolver refuses the word or the shape has no element description.
+ * the resolver refuses the word or the shape is not a table shape with an
+ * element description.
  */
 bool		smlm_object_length(const smlm_objects_t *objects,
     uint32_t word, smlm_shape_id_t shape, uint32_t *count);
@@ -643,8 +667,9 @@ bool		smlm_object_length(const smlm_objects_t *objects,
  * writes the element at index, read unsigned, to value: a packed
  * element's bits zero-extended into value[0], or the smlm_element_slots()
  * words of a run, nothing for an element of no slot.  Returns false,
- * writing nothing, when the resolver refuses the word or index is not
- * below the object's count (smlm_object_length()).  word and index are
+ * writing nothing, when the resolver refuses the word, the shape is not a
+ * table shape with an element description, or index is not below the
+ * object's count (smlm_object_length()).  word and index are
  * read before value is written, so value may hold the slots they came
  * from.
  */
@@ -652,23 +677,14 @@ bool		smlm_object_element_load(const smlm_objects_t *objects,
     uint32_t word, smlm_shape_id_t shape, uint32_t index, uint32_t *value);
 
 /*
- * The element store: resolves word for a store to the array shape, which
- * only a writable shape outside the image passes, and writes the element
- * in value at index: of a packed element only the low bits of value[0],
- * else the smlm_element_slots() words of a run.  Returns false, writing
- * nothing, where smlm_object_element_load() would.
+ * The element store: resolves word for a store to the array shape, outside
+ * the image, and writes the element in value at index: of a packed element
+ * only the low bits of value[0], else the smlm_element_slots() words of a
+ * run.  Returns false, writing nothing, where smlm_object_element_load()
+ * would or the shape is not writable.
  */
 bool		smlm_object_element_store(smlm_objects_t *objects, uint32_t word,
     smlm_shape_id_t shape, uint32_t index, const uint32_t *value);
-
-/*
- * Resolves word for a store to the shape, which only a writable shape
- * outside the image passes, and writes value to payload word index of the
- * object; returns false, writing nothing, when the resolver refuses the
- * word, index is not below the object's size, or index is its count word.
- */
-bool		smlm_object_store(smlm_objects_t *objects, uint32_t word,
-    smlm_shape_id_t shape, uint32_t index, uint32_t value);
 
 /*
  * The freeze: resolves word as the array of the vector shape vector and

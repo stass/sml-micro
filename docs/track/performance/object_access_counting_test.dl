@@ -1,0 +1,9 @@
+item(id: :object_access_counting_test, title: "No counting test pins the shape-table reads of a field access", severity: :low) {
+  body(text: """
+    Design 6 Costs prices a field load or store as a range test, one start-map bit and one shape
+    compare. The resolver reads no description for LOAD and STORE (access_accepts_without_describe),
+    but no counting test fails if a later change brings a shape-table read back; the counting
+    tests count steps and writes only. A counter of smlm_code_shape calls in the counting build,
+    zero for an exact-shape LDF and STF, would pin it.
+  """).
+}

@@ -35,7 +35,12 @@ Imported code keeps upstream style. No formatter.
   cost property rests on inlining (interp: `step()`, the meanings
   (inlined once `step()` is, so not at -O0), `charge()`, `after()`,
   `check_point()`, the switch strategy's dispatch, so each dispatch's
-  mode is a constant), on the definition; clang-only
+  mode is a constant; object memory `object_access.h`: the resolver's heap
+  leg `resolve_word()` + `located()`, `accepts()`, `writable_of()`,
+  `payload_word()`, `load_field()`, `store_field()` + their helpers
+  `map_has()`, `changes_refused()`, `put_word()`, so a heap field access
+  in a step makes no call + LOAD/STORE fold to one shape compare), on the
+  definition; clang-only
   RT. Labels as values + computed goto (GNU extensions;
   `-Wgnu-label-as-value` silenced by a
   `#pragma clang diagnostic` around the one function using them) and

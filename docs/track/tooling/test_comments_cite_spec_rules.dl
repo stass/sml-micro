@@ -1,0 +1,14 @@
+item(id: :test_comments_cite_spec_rules, title: "Test comments cite spec rules and verifier samples by file", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    Some runtime test comments justify a missing case by naming a spec rule or a verifier
+    sample by its file, for example runtime/test/test_object.c's test_store ("spec/isa's
+    field_of_unsized_kind and store_accepts_unwritable", "the verifier's sample
+    fields_load_array") and test_resolver_accesses ("the verifier's samples
+    fields_load_loan_descriptor and fields_store_constructor"). check-comments
+    (tools/check/comment_references.rb) finds design references only, so these pass. A comment
+    states the fact it relies on (admission refuses an element shape on a field row); the
+    sample that pins it is found by its rule name. Sweep the test comments, and decide whether
+    check-comments should also refuse a spec file path in a comment.
+    """).
+}
