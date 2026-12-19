@@ -1033,8 +1033,11 @@ each test's comment names its seed).
   `Call g'` (value args @ the Fn's captures w/ f's params := call's
   args); `g'` = clone of `g` as direct code (same params + `captured`
   records, body copied w/ new vars), made once per code, only when a
-  rewritten call names it, only if `Call_limits.fits_direct`; chains
-  (`f a b c`) raise through. `f` + `g` stay (value uses). Off switch
+  rewritten call names it; chains (`f a b c`) raise through. Verdict
+  kept by judging the whole output: `Call_limits.over_limits` on it (a
+  clone = second entry to every function below it, so an oversized
+  in-place callee at any depth can turn Own); codes whose clones reach
+  one declined, pass redone; nothing to decline -> input kept. `f` + `g` stay (value uses). Off switch
   `Keep_arity` = field `arity`; differential reruns it (a refusal there
   fails). Counting test `test/test_arity_raising.ml`. `Core_tree.uses`
   = operands a block reads (+ whether a `Call_value` callee).

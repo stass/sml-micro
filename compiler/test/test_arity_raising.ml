@@ -18,9 +18,9 @@ let checked_exn program =
   | Error failure ->
       Alcotest.fail (Core_check.invariant_name failure.invariant ^ ": " ^ failure.what)
 
-(* The core program of [text] after the Basis, entered at [main], then
-   raised under [switch]. *)
-let raised switch text =
+(* The layout of the core program of [text] after the Basis, entered at
+   [main], and that program raised under [switch]. *)
+let raised_with_layout switch text =
   let closed =
     match Basis_fixture.closed (parse_exn text) with
     | Ok closed -> closed
@@ -45,8 +45,13 @@ let raised switch text =
       match Lower.program expansion mono with
       | Error error -> Alcotest.fail (Lower.describe_error error)
       | Ok program ->
-          checked_exn
-            (Arity_raising.program switch names (Mono.layout mono) (checked_exn program)))
+          let layout = Mono.layout mono in
+          ( layout,
+            checked_exn
+              (Arity_raising.program switch names layout (checked_exn program)) ))
+
+(* The core program of [text] raised under [switch]. *)
+let raised switch text = snd (raised_with_layout switch text)
 
 (* Every computation of [block], those of its nested blocks included. *)
 let computations (block : Core_ir.block) =
@@ -113,20 +118,37 @@ let counted () =
         (counts (function_named on name)))
     curried
 
-(* A clone over the limits of a call is not made: [wide]'s [fn] captures
-   a tuple of twelve words beside its own argument, which a closure holds
-   but a call cannot pass, so its full application stays two calls. *)
+(* [wide]'s [fn] captures a tuple of twelve words beside its own argument,
+   which a closure holds but a call cannot pass.  A clone called from two
+   places would be a call over the limits, so it is not made and each
+   full application stays two calls.  A clone tail-called from one place
+   is built in place in its caller and makes no call, so it is made. *)
 let over_the_limits_kept () =
-  let text =
+  let text calls =
     {|fun wide (t : int * int * int * int * int * int * int * int * int * int * int * int) =
   fn (b : int) => #1 t + #12 t + b
-fun f (k : int) = wide (k, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12) 1
+fun f (k : int) = |}
+    ^ calls ^ {|
 fun main () = f 3
 |}
   in
-  let on = raised Raise text and off = raised Keep_arity text in
-  Alcotest.(check (pair int int)) "f" (0, 1) (counts (function_named on "f"));
-  Alcotest.(check int) "no clone" (List.length off.functions) (List.length on.functions)
+  let twice =
+    text
+      "wide (k, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12) 1 + wide (k, 2, 3, 4, 5, \
+       6, 7, 8, 9, 10, 11, 12) 2"
+  and once = text "wide (k, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12) 1" in
+  let on = raised Raise twice and off = raised Keep_arity twice in
+  Alcotest.(check (pair int int)) "f" (0, 2) (counts (function_named on "f"));
+  Alcotest.(check int) "no clone" (List.length off.functions) (List.length on.functions);
+  let layout, on = raised_with_layout Raise once and off = raised Keep_arity once in
+  Alcotest.(check (pair int int)) "f, in place" (0, 0) (counts (function_named on "f"));
+  Alcotest.(check int)
+    "cloned in place" (List.length off.functions + 1) (List.length on.functions);
+  match Core_check.check on with
+  | Error failure -> Alcotest.fail failure.what
+  | Ok checked ->
+      Alcotest.(check int) "within the limits" 0
+        (List.length (Call_limits.over_limits layout checked))
 
 (* The constant object a block of no binding results in, as its number
    and type. *)
@@ -214,6 +236,64 @@ fun main () = f 1 2
   Alcotest.(check (pair int int)) "main" (0, 1) (counts (function_named on "main"));
   Alcotest.(check int) "no clone" (List.length off.functions) (List.length on.functions)
 
+(* [wide], of 13 argument words, is entered only by the tail calls of the
+   two paths of the [fn] in [choose], so it is built in place there.  A
+   clone of that [fn] would make a second entry to both paths, so [wide]
+   would become a call of its own that no verdict judged: the [fn] is not
+   cloned, and the program raised keeps the verdict on the limits of a
+   call.  The paths reconverge at [wide] directly, or one function deeper.
+   The clone of [add]'s [fn], which reaches no function over the limits,
+   is made all the same, and with [wide] of 12 words both clones are. *)
+let shared_descendant_over_the_limits_kept () =
+  let wide words =
+    Printf.sprintf "fun wide (%s) = a + m\n"
+      (String.concat ", "
+         (List.filteri (fun index _ -> index < words)
+            [ "a"; "b"; "c"; "d"; "e"; "f"; "g"; "h"; "i"; "j"; "k"; "m"; "n" ]))
+  in
+  let tuple words last =
+    String.concat ", "
+      ("n" :: List.init (words - 2) (fun index -> string_of_int (index + 2)) @ [ last ])
+  in
+  let direct words =
+    wide words
+    ^ Printf.sprintf
+        "fun left n = wide (%s)\nfun right n = wide (%s)\n\
+         fun choose flag = fn n => if flag then left n else right n\n\
+         fun add a = fn b => a + b\n\
+         fun main () = choose true 1 + add 1 2\n"
+        (tuple words "13") (tuple words "14")
+  and deeper words =
+    wide words
+    ^ Printf.sprintf
+        "fun left2 n = wide (%s)\nfun right2 n = wide (%s)\n\
+         fun left n = left2 (n + 1)\nfun right n = right2 (n + 2)\n\
+         fun choose flag = fn n => if flag then left n else right n\n\
+         fun add a = fn b => a + b\n\
+         fun main () = choose true 1 + add 1 2\n"
+        (tuple words "13") (tuple words "14")
+  in
+  List.iter
+    (fun (name, program) ->
+      let layout, on = raised_with_layout Raise (program 13) in
+      let off = raised Keep_arity (program 13) in
+      (match Core_check.check on with
+      | Error failure -> Alcotest.fail failure.what
+      | Ok checked -> (
+          match Call_limits.check layout checked with
+          | Ok () -> ()
+          | Error error -> Alcotest.fail (name ^ ": " ^ Call_limits.describe_error error)));
+      Alcotest.(check int)
+        (name ^ ": the clone of add's fn alone")
+        (List.length off.functions + 1)
+        (List.length on.functions);
+      let within = raised Raise (program 12) and off = raised Keep_arity (program 12) in
+      Alcotest.(check int)
+        (name ^ ": cloned within the limits")
+        (List.length off.functions + 2)
+        (List.length within.functions))
+    [ ("direct", direct); ("deeper", deeper) ]
+
 let () =
   Alcotest.run "arity_raising"
     [
@@ -223,6 +303,8 @@ let () =
           Alcotest.test_case "over the limits kept" `Quick over_the_limits_kept;
           Alcotest.test_case "callee over the limits kept" `Quick
             callee_over_the_limits_kept;
+          Alcotest.test_case "shared descendant over the limits kept" `Quick
+            shared_descendant_over_the_limits_kept;
           Alcotest.test_case "wrapper seeded refused" `Quick wrapper_seeded_refused;
         ] );
     ]

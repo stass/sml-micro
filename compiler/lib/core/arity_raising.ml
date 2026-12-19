@@ -10,11 +10,14 @@ end)
 
 module Int_map = Map.Make (Int)
 
-module Func_map = Map.Make (struct
+module Func_order = struct
   type t = Core_name.func
 
   let compare = Core_name.compare_func
-end)
+end
+
+module Func_map = Map.Make (Func_order)
+module Func_set = Set.Make (Func_order)
 
 type switch = Raise | Keep_arity
 
@@ -140,18 +143,18 @@ let clone names (code : Core_ir.func) name : Core_ir.func =
 
 (* Rewriting *)
 
-(* [functions] every function of the input by name; [clones] the clone of
-   each code cloned so far; [clonable] the answer of [clonable] for each
-   code asked so far; [to_build] the clones named but not yet made,
-   in the order they were named. *)
+(* [functions] every function of the input by name; [declined] the codes
+   never cloned, since a clone of each made a function over the limits of
+   a call a function of its own; [clones] the clone of each code cloned so
+   far; [to_build] the clones named but not yet made, in the order they
+   were named. *)
 type state = {
   names : Core_name.supply;
-  layout : Layout.t;
   functions : Core_ir.func Func_map.t;
   closures : Core_name.func Int_map.t;
       (* the code of each constant object that is a closure, by number *)
+  declined : Func_set.t;
   mutable clones : Core_name.func Func_map.t;
-  mutable clonable : bool Func_map.t;
   to_build : (Core_ir.func * Core_name.func) Queue.t;
 }
 
@@ -175,20 +178,7 @@ let callees (block : Core_ir.block) =
           [])
     (Core_tree.bindings block)
 
-(* Whether [code] may be cloned: the clone fits the limits of a call, and
-   so does each function its body calls.  A callee called from one place
-   in [code] may be built in place, its limits never judged; called from
-   the clone too, it becomes a call of its own, so it must fit.  A
-   function deeper down keeps the one place it returns to. *)
-let clonable state code =
-  match Func_map.find_opt code state.clonable with
-  | Some answer -> answer
-  | None ->
-      let func = find state code in
-      let fits name = Call_limits.fits_direct state.layout (find state name) in
-      let answer = fits code && List.for_all fits (callees func.body) in
-      state.clonable <- Func_map.add code answer state.clonable;
-      answer
+let clonable state code = not (Func_set.mem code state.declined)
 
 (* The code and the captures of the closure that is the whole body of
    [func], where that code may be cloned: one [Fn], or no binding and a
@@ -319,35 +309,89 @@ and rewrite state once removed reversed (b : Core_ir.binding) =
 let rewritten state (func : Core_ir.func) =
   { func with body = block state (applied_once func.body) Var_map.empty func.body }
 
+(* [attempt names p declined]: [p] rewritten, no code of [declined]
+   cloned, and the clone of each code it cloned. *)
+let attempt names (p : Core_ir.program) declined =
+  let state =
+    {
+      names;
+      functions =
+        List.fold_left
+          (fun map (func : Core_ir.func) -> Func_map.add func.name func map)
+          Func_map.empty p.functions;
+      closures =
+        List.fold_left
+          (fun map (o : Core_ir.constant_object) ->
+            match o.contents with
+            | Closure code -> Int_map.add o.object_id code map
+            | Elements _ | Construction _ | Singleton _ -> map)
+          Int_map.empty p.objects;
+      declined;
+      clones = Func_map.empty;
+      to_build = Queue.create ();
+    }
+  in
+  let functions = List.map (rewritten state) p.functions in
+  (* A clone's body may call further clones, made after it. *)
+  let rec clones made =
+    match Queue.take_opt state.to_build with
+    | None -> List.rev made
+    | Some (code, name) -> clones (rewritten state (clone names code name) :: made)
+  in
+  ({ p with functions = functions @ clones [] }, state.clones)
+
+(* The codes, of those [clones] maps to their clones in [raised], whose
+   clone is one of the functions [over] or calls one, directly or through
+   other functions. *)
+let reaching (raised : Core_ir.program) clones over =
+  let functions =
+    List.fold_left
+      (fun map (func : Core_ir.func) -> Func_map.add func.name func map)
+      Func_map.empty raised.functions
+  in
+  let rec reached seen = function
+    | [] -> seen
+    | name :: rest when Func_set.mem name seen -> reached seen rest
+    | name :: rest ->
+        let called =
+          match Func_map.find_opt name functions with
+          | Some func -> callees func.body
+          | None -> []
+        in
+        reached (Func_set.add name seen) (called @ rest)
+  in
+  Func_map.fold
+    (fun code clone codes ->
+      let calls = reached Func_set.empty [ clone ] in
+      if List.exists (fun name -> Func_set.mem name calls) over then
+        Func_set.add code codes
+      else codes)
+    clones Func_set.empty
+
+(* The pass keeps the verdict on the limits of a call, taken on [p]: a
+   clone gives each function its body calls, at any depth, a second place
+   it is entered from, so a function over the limits built in place in
+   [p] may become a function of its own, a call no verdict judged.  Each
+   attempt is judged whole, as the verdict judges [p]; the codes whose
+   clones reach a function over the limits are declined and the pass made
+   again, so each attempt clones fewer codes, and with none to decline [p]
+   is kept as it is. *)
 let program switch names layout (p : Core_ir.program) =
   match switch with
   | Keep_arity -> p
   | Raise ->
-      let state =
-        {
-          names;
-          layout;
-          functions =
-            List.fold_left
-              (fun map (func : Core_ir.func) -> Func_map.add func.name func map)
-              Func_map.empty p.functions;
-          closures =
-            List.fold_left
-              (fun map (o : Core_ir.constant_object) ->
-                match o.contents with
-                | Closure code -> Int_map.add o.object_id code map
-                | Elements _ | Construction _ | Singleton _ -> map)
-              Int_map.empty p.objects;
-          clones = Func_map.empty;
-          clonable = Func_map.empty;
-          to_build = Queue.create ();
-        }
+      let rec within_limits declined =
+        let raised, clones = attempt names p declined in
+        match Core_check.check raised with
+        | Error _ ->
+            (* Refused again where the pass's output is validated. *)
+            raised
+        | Ok checked -> (
+            match Call_limits.over_limits layout checked with
+            | [] -> raised
+            | over ->
+                let codes = reaching raised clones over in
+                if Func_set.is_empty codes then p
+                else within_limits (Func_set.union declined codes))
       in
-      let functions = List.map (rewritten state) p.functions in
-      (* A clone's body may call further clones, made after it. *)
-      let rec clones made =
-        match Queue.take_opt state.to_build with
-        | None -> List.rev made
-        | Some (code, name) -> clones (rewritten state (clone names code name) :: made)
-      in
-      { p with functions = functions @ clones [] }
+      within_limits Func_set.empty

@@ -873,7 +873,22 @@ let written_programs : (string * Program_gen.ty * string) list =
      [real], assigned whole; a ref of a list, of a boxed datatype; a ref of
      a ref; a ref of [unit], whose read and write move nothing; and an
      assignment of constants, loaded into scratch words first. *)
-  [ (* Guards: their order observed through a counter each guard
+  [ (* A function of 13 argument words entered only by tail calls on the
+       paths of a curried function's [fn], directly or one call deeper,
+       so built in place there; a full application of the curried
+       function must not make it a call. *)
+    ( "shared callee over the limits of a call",
+      int,
+      {|fun wide (a, b, c, d, e, f, g, h, i, j, k, l, m : int) = a + m
+fun left n = wide (n, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13)
+fun right n = wide (n, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14)
+fun choose flag = fn n => if flag then left n else right n
+fun wide2 (a, b, c, d, e, f, g, h, i, j, k, l, m : int) = a * m
+fun left2 n = wide2 (n, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13)
+fun right2 n = wide2 (n, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14)
+fun deeper flag = fn n => if flag then left2 (n + 1) else right2 (n + 2)
+fun main () = choose true 1 + 100 * choose false 2 + 10000 * deeper false 3|} );
+    (* Guards: their order observed through a counter each guard
        increments, in [fun] clauses and in [case] rules, a guard reached
        only once its pattern has matched; guards in nested matches, one
        inside another's guard and one reached on several paths of the

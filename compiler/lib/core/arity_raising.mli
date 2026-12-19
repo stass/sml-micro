@@ -23,12 +23,16 @@
     The function and its code are left as they are, for the uses of the
     function as a value; a closure keeps the identity of its [fn].  A code
     is cloned at most once, only when a call is rewritten to call the
-    clone, and only where the clone and every function its body calls fit
-    the limits of a call (Call_limits.fits_direct), since a callee built in
-    place, whose limits were never judged, becomes a call of its own once
-    the clone calls it too; elsewhere the calls stay, so the program
-    grows by at most one copy of each closure code, and the verdict on the
-    limits of a call, taken before, is the only one. *)
+    clone, so the program grows by at most one copy of each closure code.
+
+    A clone is a second place each function its body calls, at any depth,
+    is entered from, so a function built in place, whose limits were
+    never judged, can become a call of its own.  The output is judged
+    whole by the functions over the limits of a call
+    (Call_limits.over_limits); the codes whose clones reach one are not
+    cloned and the pass is made again, until none is, or, with nothing
+    left to decline, [p] is kept.  So the verdict on the limits of a call,
+    taken before, is the only one. *)
 
 (** The compiler's choice, [Raise], or the off switch, [Keep_arity], which
     leaves the program as it is. *)

@@ -145,24 +145,36 @@ let check_function layout role (func : Core_ir.func) =
   if result_words > max_result_words then
     raise (Refused { reason = Too_many_result_words { name; words = result_words }; span })
 
-let fits_direct layout (func : Core_ir.func) =
-  Layout.count layout (List.map Core_name.var_type func.parameters)
-  <= max_argument_words
-  && Layout.count layout func.results <= max_result_words
+(* The functions of [checked] that are built, in its order, each with
+   whether it is built as a function of its own. *)
+let built_functions checked =
+  let continuations = One_continuation.derive checked in
+  List.filter_map
+    (fun (func : Core_ir.func) ->
+      match One_continuation.verdict continuations func.name with
+      | Own -> Some (func, true)
+      | In_place -> Some (func, false)
+      | Unreached -> None)
+    (Core_check.program checked).functions
+
+let own built = List.filter_map (fun (func, own) -> if own then Some func else None) built
+
+let over_limits layout checked =
+  List.filter_map
+    (fun (func : Core_ir.func) ->
+      match check_function layout (Core_check.role checked) func with
+      | () -> None
+      | exception Refused _ -> Some func.name)
+    (own (built_functions checked))
 
 let check layout checked =
-  let continuations = One_continuation.derive checked in
-  let own (func : Core_ir.func) =
-    match One_continuation.verdict continuations func.name with
-    | Own -> true
-    | In_place | Unreached -> false
-  in
-  let program = Core_check.program checked in
+  let built = built_functions checked in
   match
-    Leaf_uses.iter program (fun leaf span -> check_elements layout span leaf);
+    Leaf_uses.iter (Core_check.program checked) (fun leaf span ->
+        check_elements layout span leaf);
     List.iter
       (check_function layout (Core_check.role checked))
-      (List.filter own program.functions)
+      (own built)
   with
   | () -> Ok ()
   | exception Refused error -> Error error
