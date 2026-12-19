@@ -61,7 +61,7 @@ item(id: :objects_not_compiled_stopgap, title: "Vector.tabulate, vector constant
     build-time evaluation stops at the creation of a ref or an array, so no top-level value
     holds one, and lowering treats one as an internal error. A vector whose element holds a boxed datatype constant is refused
     by Constant_section as "not compiled yet", as such a constant in code is (M5.3c6).
-    Done when M5.4c2 compiles function values through emission, so
+    Done when M5.4c2b compiles function values through emission, so
     Function_values_not_compiled is deleted, and when lowering makes Vector.tabulate's loop,
     so Mono's Tabulate refusal and the Applies_function form go.
     """).

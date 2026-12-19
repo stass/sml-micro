@@ -1,9 +1,9 @@
-item(id: :ssa_function_values_followups, title: "Function values in the SSA form: what M5.4c2 must settle", severity: :medium) {
+item(id: :ssa_function_values_followups, title: "Function values in the SSA form: what M5.4c2a must settle", severity: :medium) {
   body(text: """
     From the review of M5.4c1 (function values in the SSA form and its checker):
     - Slots pins no closure: closure code's own parameters would sit in slot 0, where CALLC and
       TAILCALLC put the closure. Slots.assign_function refuses closure code as an internal error
-      until M5.4c2 places it; that refusal has no negative test yet (Slots needs a Layout).
+      until M5.4c2a places it; that refusal has no negative test yet (Slots needs a Layout).
     - The tail-call span bound counts the closure word: slots.ml span_moves over
       terminator_operands, then over_limit against max_call_words = 12, so a closure tail call
       passing 12 argument words is an internal error though TAILCALLC takes the closure plus 12.
