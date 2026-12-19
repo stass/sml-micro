@@ -19,7 +19,11 @@
    constant costs no binding.  Every type is spread by Mono's lookup at
    the instance being lowered.  A [while] becomes a function lowered
    inside the same instance, its variables taken as parameters as a
-   nested function's are.
+   nested function's are.  A region is a name with no leaf: every
+   operation that names one names the innermost region open where it is
+   lowered, a call passes it exactly where its callee's type passes one,
+   and code takes a region parameter exactly where its type passes one,
+   a loop function where its body names the region open around it.
 
    Failure.  A refusal of the program raises [Refused], which [program]
    answers as an error; a state Mono or the match check already excluded
@@ -29,6 +33,7 @@ type reason =
   | Constant_too_large
   | Ref_pattern
   | Function_constant
+  | Placement_without_object of { constructor : string; datatype : string }
 
 type error = { reason : reason; span : Span.t }
 
@@ -54,6 +59,12 @@ let describe_error error =
        value compiles only as a top-level fun, a constructor, a primitive or \
        a fn that reads no binder but top-level ones, so write a top-level fun \
        instead"
+  | Placement_without_object { constructor; datatype } ->
+      Printf.sprintf
+        "`%s` of the datatype instance %s builds no object: its values fill \
+         slots or are one object of the image, so they have no storage of \
+         their own and need no placement; write the expression without `at`"
+        constructor datatype
 
 (* Maps over the core program's variables, beside [Var_map] over the
    source's. *)
@@ -89,6 +100,8 @@ type tally = {
 let rec tally_exp tally (exp : Typed_tree.exp) =
   let each = List.iter (tally_exp tally) in
   match exp.desc with
+  (* A region is a name, never a value, so no function captures it. *)
+  | Var _ when Types.is_region exp.ty -> ()
   | Var var -> (
       match Mono.classify tally.mono var with
       | Known_function -> tally.calls <- Var_set.add var tally.calls
@@ -113,9 +126,8 @@ let rec tally_exp tally (exp : Typed_tree.exp) =
       each [ subject ];
       List.iter (tally_rule tally) rules
   | Fn rules -> List.iter (tally_rule tally) rules
-  | Region_block _ | At _ ->
-      Internal_error.at exp.span
-        "a region block or `at`, which the driver refuses before this stage"
+  | Region_block { body; region = _; limit = _ } -> each [ body ]
+  | At { exp = placed; region = _ } -> each [ placed ]
 
 and tally_rule tally (rule : Typed_tree.rule) =
   tally_pat tally rule.pat;
@@ -323,13 +335,21 @@ end)
    input to every question asked of Mono about its types and uses; [env]:
    the operands of the leaves of each source variable in scope;
    [instance_env]: those of each variable of a polymorphic local [val] in
-   scope, at each of its value instances (by Mono.value_number). *)
+   scope, at each of its value instances (by Mono.value_number);
+   [innermost]: the innermost region open, the nearest enclosing region
+   block of the code being lowered or else the region it takes (a loop's
+   own region inside a loop), if any. *)
 type cx = {
   state : state;
   place : Mono.place;
   env : Core_ir.operand list Var_map.t;
   instance_env : Core_ir.operand list Instance_var_map.t;
+  innermost : open_region option;
 }
+
+(* An open region, and whether an operation lowered inside it has named
+   it, which decides whether a loop function standing in it takes it. *)
+and open_region = { region : Core_name.region; mutable named : bool }
 
 (* The bindings of the block being built, last first. *)
 type builder = { mutable rev_bindings : Core_ir.binding list }
@@ -348,6 +368,50 @@ let signature cx span ty ~arguments =
   Mono.signature cx.state.mono cx.place span ty ~arguments
 
 let fresh cx name span leaf = Core_name.var cx.state.names name leaf span
+
+let opening region = { region; named = false }
+
+(* The region an operation at [span] names: the innermost open, as typing
+   requires of every region name written. *)
+let innermost cx span =
+  match cx.innermost with
+  | Some opened ->
+      opened.named <- true;
+      opened.region
+  | None -> Internal_error.at span "a region named where none is open"
+
+(* The region a call at [span] passes: the innermost open where the
+   callee's type passes one, and none elsewhere. *)
+let passed_region cx span (callee : Core_type.function_type) =
+  if callee.passes_region then Some (innermost cx span) else None
+
+(* The function type of the function value [callee]. *)
+let value_type span (callee : Core_ir.operand) : Core_type.function_type =
+  let leaf : Core_type.leaf =
+    match callee with
+    | Var var -> Core_name.var_type var
+    | Constant (Object { object_type; object_id = _ }) -> object_type
+    | Constant (Integer _ | Float _ | Bool _ | Char _ | Constructed _) ->
+        Internal_error.at span "a call through a scalar"
+  in
+  match leaf with
+  | Function function_type -> function_type
+  | Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _
+  | Vector _ ->
+      Internal_error.at span "a call through what is no function value"
+
+(* The region parameter of code whose closures or calls have type
+   [signature]: a fresh region exactly where that type passes one. *)
+let region_parameter cx span (signature : Core_type.function_type) =
+  if signature.passes_region then Some (Core_name.region cx.state.names "r" span)
+  else None
+
+(* [cx] entering the body of code of its own: [env] the operands of the
+   variables it sees and [innermost] the region it may take.  No value
+   instance and no region of the code around it is in scope, so a [fn],
+   a [fun] or a loop names no region but the one it takes. *)
+let entered cx ~env ~innermost =
+  { cx with env; instance_env = Instance_var_map.empty; innermost }
 
 let operands vars = List.map (fun var -> Core_ir.Var var) vars
 
@@ -848,6 +912,9 @@ let rec lower_exp ?(name = "t") cx builder (exp : Typed_tree.exp) :
   match exp.desc with
   | Literal literal ->
       [ Constant (literal_constant exp.span literal) ]
+  (* A region name, an argument of a call, stands for no leaf: the call
+     passes the region apart from its arguments. *)
+  | Var _ when Types.is_region exp.ty -> []
   | Var var when is_known_function cx var ->
       lower_call ~name cx builder exp exp var []
   | Var var -> lower_var cx exp var
@@ -855,21 +922,22 @@ let rec lower_exp ?(name = "t") cx builder (exp : Typed_tree.exp) :
       match Types.view exp.ty with
       | Function { domain; range } ->
           lower_one_argument_value ~name ~code_name:con.name cx builder exp
-            ~domain (fun builder payload ->
-              construct ~name cx builder exp.span range con payload)
+            ~domain (fun cx builder payload ->
+              construct ~name ~placed:Core_ir.Heap cx builder exp.span range con
+                payload)
       | Variable _ | Tuple _ | Record _ | Constructed _ ->
           [ Constant (nullary_constant cx exp.span exp.ty con) ])
   | Operation primitive -> (
       match Types.view exp.ty with
       | Function { domain; range } ->
           lower_one_argument_value ~name ~code_name:name cx builder exp
-            ~domain (fun builder operand ->
+            ~domain (fun cx builder operand ->
               lower_primitive ~name cx builder
                 { exp with ty = range }
                 (leaves cx exp.span range) primitive ~arg_ty:domain operand)
       | Variable _ | Tuple _ | Record _ | Constructed _ ->
           Internal_error.at exp.span "a primitive not of a function type")
-  | Fn rules -> lower_fn ~name cx builder exp rules
+  | Fn rules -> lower_fn ~name ~placed:Core_ir.Heap cx builder exp rules
   | Tuple parts -> List.concat (lower_each cx builder parts)
   | Record fields ->
       (* Lowered in source order, the order of evaluation, then laid out
@@ -933,9 +1001,27 @@ let rec lower_exp ?(name = "t") cx builder (exp : Typed_tree.exp) :
                  ~on_false:(fun builder -> lower_exp cx builder alternative);
            })
   | While { condition; body } -> lower_while cx builder exp ~condition ~body
-  | Region_block _ | At _ ->
-      Internal_error.at exp.span
-        "a region block or `at`, which the driver refuses before this stage"
+  | Region_block { region; limit; body } ->
+      let limit =
+        match limit with
+        | Bytes bytes -> bytes
+        | Named _ ->
+            Internal_error.at exp.span
+              "a region limit still a name, which the driver refuses"
+      in
+      let region =
+        Core_name.region cx.state.names (Value_var.name region) exp.span
+      in
+      let inside = { cx with innermost = Some (opening region) } in
+      define cx builder name exp.span (leaves cx exp.span exp.ty)
+        (Region_block
+           {
+             region;
+             limit;
+             body = block (fun builder -> lower_exp inside builder body);
+           })
+  | At { exp = placed; region = _ } ->
+      lower_placed ~name cx builder placed (Core_ir.In (innermost cx exp.span))
   | Case { subject; rules; written = _ } ->
       let subjects = lower_exp cx builder subject in
       let rule (rule : Typed_tree.rule) : Core_ir.rule =
@@ -998,7 +1084,7 @@ and lower_list cx builder (exp : Typed_tree.exp) elements =
   let lowered = lower_each cx builder elements in
   let list_leaf = leaves cx exp.span exp.ty in
   let cell element tail =
-    construction ~name:"list" cx builder exp.span list_leaf cons
+    construction ~name:"list" ~placed:Core_ir.Heap cx builder exp.span list_leaf cons
       (element @ tail)
   in
   List.fold_right cell lowered
@@ -1011,7 +1097,8 @@ and lower_apply ~name cx builder (exp : Typed_tree.exp) =
   | Var var, _ when is_known_function cx var ->
       lower_call ~name cx builder exp head var applied
   | Con con, [ (_, arg) ] ->
-      construct ~name cx builder exp.span exp.ty con (lower_exp cx builder arg)
+      construct ~name ~placed:Core_ir.Heap cx builder exp.span exp.ty con
+        (lower_exp cx builder arg)
   | Operation primitive, [ (_, arg) ] ->
       lower_primitive ~name cx builder exp result primitive ~arg_ty:arg.ty
         (lower_exp cx builder arg)
@@ -1027,28 +1114,67 @@ and lower_apply ~name cx builder (exp : Typed_tree.exp) =
       _ ) ->
       apply_values ~name cx builder (lower_exp cx builder head) applied
 
-(* The constructor [con] applied to [payload], giving a value of [ty]: the
-   constructor [ref] makes a new ref, any other a construction. *)
-and construct ~name cx builder span ty con payload =
+(* [exp], which typing admits under [at] only as a [fn] or a constructor
+   applied, [ref] included, with the object it builds placed at
+   [placed]. *)
+and lower_placed ~name cx builder (exp : Typed_tree.exp) placed =
+  match spine exp [] with
+  | { desc = Fn rules; _ }, [] -> lower_fn ~name ~placed cx builder exp rules
+  | { desc = Con con; _ }, [ (_, arg) ] ->
+      construct ~name ~placed cx builder exp.span exp.ty con
+        (lower_exp cx builder arg)
+  | ( {
+        desc =
+          ( Literal _ | Var _ | Con _ | Operation _ | Tuple _ | Select _
+          | Record _ | Sequence _ | List _ | Let _ | Apply _ | Andalso _
+          | Orelse _ | If _ | While _ | Case _ | Fn _ | Region_block _ | At _ );
+        _;
+      },
+      _ ) ->
+      Internal_error.at exp.span "`at` on what typing admits under none"
+
+(* The constructor [con] applied to [payload], giving a value of [ty]
+   placed at [placed]: the constructor [ref] makes a new ref, any other a
+   construction. *)
+and construct ~name ~placed cx builder span ty con payload =
   let result = leaves cx span ty in
   match result with
-  | [ Ref _ ] -> define cx builder name span result (New_ref { placement = Heap; contents = payload })
+  | [ Ref _ ] ->
+      define cx builder name span result
+        (New_ref { placement = placed; contents = payload })
   | [] | [ (Integer _ | Float _ | Bool | Char | Datatype _ | Array _ | Vector _ | Function _) ]
   | _ :: _ :: _ ->
-      construction ~name cx builder span result
+      construction ~name ~placed cx builder span result
         (constructor_at cx span ty con)
         payload
 
-(* [constructor] applied to [payload] at run time, giving [result]: the
-   one maker of a [Construct].  A constructor whose values are an image
-   singleton gives that singleton; its payload, already evaluated, has no
-   word to keep. *)
-and construction ~name cx builder span result
+(* [constructor] applied to [payload] at run time, giving [result], its
+   object placed at [placed]: the one maker of a [Construct], and so the
+   one place that decides where a construction lies.  A constructor
+   whose values are an image singleton gives that singleton; its
+   payload, already evaluated, has no word to keep.  One whose values
+   are an image singleton or fill slots builds no object, so a placement
+   in a region is refused, at this instance of its datatype. *)
+and construction ~name ~(placed : Core_ir.placement) cx builder span result
     (constructor : Core_ir.constructor) payload =
-  match placement cx.state constructor with
-  | Image_singleton -> [ Constant (singleton_object cx.state span constructor) ]
-  | In_slots | Object_built ->
-      define cx builder name span result (Construct { constructor; placement = Heap; payload })
+  match (placement cx.state constructor, placed) with
+  | (Image_singleton | In_slots), In _ ->
+      let declared = declaration cx.state span constructor.datatype in
+      refuse
+        (Placement_without_object
+           {
+             constructor =
+               (match List.nth_opt declared.constructors constructor.index with
+               | Some declared -> declared.constructor_name
+               | None -> Internal_error.at span "a constructor its datatype lacks");
+             datatype = Mono.datatype_text cx.state.mono constructor.datatype;
+           })
+        span
+  | Image_singleton, Heap ->
+      [ Constant (singleton_object cx.state span constructor) ]
+  | (In_slots | Object_built), Heap | Object_built, In _ ->
+      define cx builder name span result
+        (Construct { constructor; placement = placed; payload })
 
 (* A top-level value's atoms at a use, as Mono's walk met them there
    (Mono.constant), as the constants of [leaves]: data at its leaves
@@ -1100,14 +1226,7 @@ and held_constant cx span (leaf : Core_type.leaf) (constant : Mono.constant) :
    since the constant stands for it. *)
 and constant_closure cx span (leaf : Core_type.leaf)
     (code : Mono.function_constant) : Core_ir.constant =
-  let at place =
-    {
-      cx with
-      place;
-      env = Var_map.empty;
-      instance_env = Instance_var_map.empty;
-    }
-  in
+  let at place = { (entered cx ~env:Var_map.empty ~innermost:None) with place } in
   let source, build =
     match code with
     | Calls { callee; use; at = place } ->
@@ -1158,23 +1277,29 @@ and constant_closure cx span (leaf : Core_type.leaf)
 and lower_one_argument_value ~name ~code_name cx builder
     (exp : Typed_tree.exp) ~domain apply =
   let own = List.map (fresh cx "arg" exp.span) (leaves cx exp.span domain) in
-  let body = block (fun builder -> apply builder (operands own)) in
+  let body innermost =
+    let inside = entered cx ~env:Var_map.empty ~innermost in
+    block (fun builder -> apply inside builder (operands own))
+  in
   let code =
     push_code cx ~name:code_name ~wraps:None exp.span ~own ~captured:[]
       ~captures:[]
       ~signature:(signature cx exp.span exp.ty ~arguments:1)
       body
   in
-  closure_of ~name cx builder exp.span exp.ty code []
+  closure_of ~name ~placed:Core_ir.Heap cx builder exp.span exp.ty code []
 
 (* Closure code of its own, beside the other inner code of the instance
    being lowered: [own] its own parameters, [captured] the parameters of
    each capture in order, [captures] their records; [wraps] the known
    function it passes them on to, where it is the last [fn] of that
    function used as a value; [signature] the type of its closures, whose
-   results and marks it takes. *)
+   results and marks it takes and which decides its region parameter;
+   [body] its body, given that parameter as the innermost open region. *)
 and push_code cx ~name ~wraps span ~own ~captured ~captures
     ~(signature : Core_type.function_type) body =
+  let region = region_parameter cx span signature in
+  let body = body (Option.map opening region) in
   let code =
     match wraps with
     | None -> Core_name.func cx.state.names name span
@@ -1183,7 +1308,7 @@ and push_code cx ~name ~wraps span ~own ~captured ~captures
   cx.state.inner_functions <-
     {
       name = code;
-      region = None;
+      region;
       parameters = own @ captured;
       captured = captures;
       results = signature.results;
@@ -1193,9 +1318,11 @@ and push_code cx ~name ~wraps span ~own ~captured ~captures
     :: cx.state.inner_functions;
   code
 
-(* A closure of [code] over [passed], a value of [ty] built here. *)
-and closure_of ~name cx builder span ty code passed =
-  define cx builder name span (leaves cx span ty) (Fn { code; placement = Heap; captures = passed })
+(* A closure of [code] over [passed], a value of [ty] built here and
+   placed at [placed]: the one maker of a [Fn]. *)
+and closure_of ~name ~placed cx builder span ty code passed =
+  define cx builder name span (leaves cx span ty)
+    (Fn { code; placement = placed; captures = passed })
 
 (* The function value [callee] applied to each of [applied] in turn, each
    argument evaluated after the value it is applied to: a call through the
@@ -1209,7 +1336,12 @@ and apply_values ~name cx builder callee applied =
       let computation : Core_ir.computation =
         match callee with
         | [ ((Var _ | Constant _) as callee) ] ->
-            Call_value { callee; region = None; arguments }
+            Call_value
+              {
+                callee;
+                region = passed_region cx node.span (value_type node.span callee);
+                arguments;
+              }
         | [] | _ :: _ :: _ ->
             Internal_error.at node.span "a function value of other than one leaf"
       in
@@ -1354,7 +1486,7 @@ and lower_convert_option ~name cx builder (exp : Typed_tree.exp) result ~from
              operand = x;
            })
     in
-    construction ~name cx builder exp.span result some value
+    construction ~name ~placed:Core_ir.Heap cx builder exp.span result some value
   in
   let test ordering bound =
     define cx builder "fits" exp.span [ Bool ]
@@ -1437,7 +1569,14 @@ and lower_call ~name cx builder (exp : Typed_tree.exp)
     let result =
       define cx builder name call_node.span
         (leaves cx call_node.span call_node.ty)
-        (Call { callee = Mono.func callee; region = None; arguments = own @ passed })
+        (Call
+           {
+             callee = Mono.func callee;
+             region =
+               passed_region cx call_node.span
+                 (signature cx head.span head.ty ~arguments:arity);
+             arguments = own @ passed;
+           })
     in
     apply_values ~name cx builder result further
 
@@ -1465,6 +1604,7 @@ and lower_function_value ~name cx builder (head : Typed_tree.exp) var callee
   in
   let steps = Array.of_list (split head.ty arity) in
   let span = head.span in
+  let called = signature cx span head.ty ~arguments:arity in
   let fresh_leaves ty = List.map (fresh cx "arg" span) (leaves cx span ty) in
   let function_name = Value_var.name var in
   (* The code of the [fn] of argument [j], counted from 0. *)
@@ -1485,18 +1625,19 @@ and lower_function_value ~name cx builder (head : Typed_tree.exp) var callee
     let arrow = if j = 0 then head.ty else snd steps.(j - 1) in
     let signature = signature cx span arrow ~arguments:1 in
     let results = signature.results in
-    let body =
+    let body innermost =
+      let inside = entered cx ~env:Var_map.empty ~innermost in
       block (fun builder ->
           if j + 1 < arity then
-            closure_of ~name:function_name cx builder span range
-              (code_of (j + 1))
+            closure_of ~name:function_name ~placed:Core_ir.Heap inside builder span
+              range (code_of (j + 1))
               (operands (passed @ held @ own))
           else
-            define cx builder function_name span results
+            define inside builder function_name span results
               (Call
                  {
                    callee = Mono.func callee;
-                   region = None;
+                   region = passed_region inside span called;
                    arguments = operands (held @ own @ passed);
                  }))
     in
@@ -1507,7 +1648,7 @@ and lower_function_value ~name cx builder (head : Typed_tree.exp) var callee
   let given_count = List.length applied in
   let ty = if given_count = 0 then head.ty else snd steps.(given_count - 1) in
   let first = code_of given_count in
-  closure_of ~name cx builder span ty first
+  closure_of ~name ~placed:Core_ir.Heap cx builder span ty first
     (pass_captures cx span captured @ given)
 
 (* A rule of a match whose [patterns] bound the variables of [cx]: its
@@ -1522,7 +1663,7 @@ and lower_rule cx patterns guard body : Core_ir.rule =
    the order they were bound; the [Fn] passes them from where it stands.
    One rule of a simple pattern binds the argument directly; otherwise the
    body matches it against each rule in turn. *)
-and lower_fn ~name cx builder (exp : Typed_tree.exp) rules =
+and lower_fn ~name ~placed cx builder (exp : Typed_tree.exp) rules =
   let domain =
     match Types.view exp.ty with
     | Function { domain; _ } -> domain
@@ -1536,37 +1677,38 @@ and lower_fn ~name cx builder (exp : Typed_tree.exp) rules =
       (captured_by cx.state.scope.binder_types cx.state.scope.captures tally)
   in
   let records = enclosing_captures captured in
-  let inside =
-    {
-      cx with
-      env =
-        List.fold_left
-          (fun env (var, vars) -> Var_map.add var (operands vars) env)
-          Var_map.empty captured;
-      instance_env = Instance_var_map.empty;
-    }
+  let env =
+    List.fold_left
+      (fun env (var, vars) -> Var_map.add var (operands vars) env)
+      Var_map.empty captured
   in
   let signature = signature cx exp.span exp.ty ~arguments:1 in
   let results = signature.results in
-  let own, body =
+  let one_simple =
     match rules with
     | [ (rule : Typed_tree.rule) ] when simple rule.pat && Option.is_none rule.guard ->
-        let own = pattern_vars inside rule.pat in
+        Some rule
+    | _ :: _ | [] -> None
+  in
+  let own =
+    match one_simple with
+    | Some rule -> pattern_vars cx rule.pat
+    | None -> List.map (fresh cx "arg" exp.span) (leaves cx exp.span domain)
+  in
+  let body innermost =
+    let inside = entered cx ~env ~innermost in
+    match one_simple with
+    | Some rule ->
         let env = bind_simple inside inside.env rule.pat (operands own) in
-        (own, block (fun builder -> lower_exp { inside with env } builder rule.body))
-    | rules ->
-        let own =
-          List.map (fresh cx "arg" exp.span) (leaves cx exp.span domain)
-        in
+        block (fun builder -> lower_exp { inside with env } builder rule.body)
+    | None ->
         let rule (rule : Typed_tree.rule) : Core_ir.rule =
           let patterns, env = lower_pat inside inside.env rule.pat in
           lower_rule { inside with env } patterns rule.guard rule.body
         in
-        ( own,
-          block (fun builder ->
-              define inside builder "t" exp.span results
-                (Match { subjects = operands own; rules = List.map rule rules }))
-        )
+        block (fun builder ->
+            define inside builder "t" exp.span results
+              (Match { subjects = operands own; rules = List.map rule rules }))
   in
   let code =
     push_code cx ~name ~wraps:None exp.span ~own
@@ -1576,7 +1718,7 @@ and lower_fn ~name cx builder (exp : Typed_tree.exp) rules =
   let passed =
     List.concat_map (fun (var, _) -> lookup cx exp.span var) captured
   in
-  closure_of ~name cx builder exp.span exp.ty code passed
+  closure_of ~name ~placed cx builder exp.span exp.ty code passed
 
 (* [decs] in order, then [continue] in their scope; [whole] is the [let]
    whose value [continue] answers. *)
@@ -1662,7 +1804,13 @@ and bind_patterns cx builder ~whole bound continue =
 
 (* [while condition do body] as a loop function that takes the variables
    of the function it stands in, as a nested function does, tests
-   [condition] and calls itself after [body]. *)
+   [condition] and calls itself after [body].  Where a region is open
+   around the loop, the loop has a region of its own, which is the
+   innermost open inside it; it is the loop's region parameter, passed
+   by the call that enters the loop and by the self call, exactly when
+   the condition or the body names it.  [innermost] is the only function
+   that names a region, and the self call and the loop's [region] field
+   read the flag after the condition and the body are lowered. *)
 and lower_while cx builder (exp : Typed_tree.exp) ~condition ~body =
   let tally = new_tally cx.state.mono (ref Var_map.empty) in
   List.iter (tally_exp tally) [ condition; body ];
@@ -1673,22 +1821,31 @@ and lower_while cx builder (exp : Typed_tree.exp) ~condition ~body =
   let records = enclosing_captures captured in
   let loop = Core_name.func cx.state.names "while" exp.span in
   let parameters = List.concat_map snd captured in
+  let loop_region =
+    Option.map
+      (fun _ -> opening (Core_name.region cx.state.names "r" exp.span))
+      cx.innermost
+  in
+  let taken () =
+    match loop_region with
+    | Some opened when opened.named -> Some opened.region
+    | Some _ | None -> None
+  in
   let inside =
-    {
-      cx with
-      env =
-        List.fold_left
-          (fun env (var, vars) -> Var_map.add var (operands vars) env)
-          Var_map.empty captured;
-      instance_env = Instance_var_map.empty;
-    }
+    entered cx
+      ~env:
+        (List.fold_left
+           (fun env (var, vars) -> Var_map.add var (operands vars) env)
+           Var_map.empty captured)
+      ~innermost:loop_region
   in
   let again builder =
     ignore (lower_exp inside builder body);
     emit builder
       {
         defined = [];
-        computation = Call { callee = loop; region = None; arguments = operands parameters };
+        computation =
+          Call { callee = loop; region = taken (); arguments = operands parameters };
         span = exp.span;
       };
     []
@@ -1703,10 +1860,11 @@ and lower_while cx builder (exp : Typed_tree.exp) ~condition ~body =
                rules = bool_rules ~on_true:again ~on_false:(fun _ -> []);
              }))
   in
+  let region = taken () in
   cx.state.inner_functions <-
     {
       name = loop;
-      region = None;
+      region;
       parameters;
       captured = records;
       results = [];
@@ -1721,7 +1879,13 @@ and lower_while cx builder (exp : Typed_tree.exp) ~condition ~body =
   emit builder
     {
       defined = [];
-      computation = Call { callee = loop; region = None; arguments = passed };
+      computation =
+        Call
+          {
+            callee = loop;
+            region = Option.map (fun _ -> innermost cx exp.span) region;
+            arguments = passed;
+          };
       span = exp.span;
     };
   []
@@ -1741,6 +1905,7 @@ let lower_function state instance : Core_ir.func =
       place = Mono.function_place instance;
       env = Var_map.empty;
       instance_env = Instance_var_map.empty;
+      innermost = None;
     }
   in
   let captured =
@@ -1767,6 +1932,8 @@ let lower_function state instance : Core_ir.func =
     signature cx declared_at binding.function_ty
       ~arguments:(Mono.arity binding)
   in
+  let region = region_parameter cx declared_at signature in
+  let cx = { cx with innermost = Option.map opening region } in
   let results = signature.results in
   let own, body =
     match binding.clauses with
@@ -1805,7 +1972,7 @@ let lower_function state instance : Core_ir.func =
   in
   {
     name = Mono.func instance;
-    region = None;
+    region;
     parameters = own @ List.concat_map snd captured;
     captured = records;
     results;

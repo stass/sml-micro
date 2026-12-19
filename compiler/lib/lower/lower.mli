@@ -35,6 +35,10 @@ type reason =
   | Function_constant
       (** a use of a top-level value that holds a function value, which
           the core program has no constant for yet *)
+  | Placement_without_object of { constructor : string; datatype : string }
+      (** [at] on [constructor], whose values at the datatype instance
+          [datatype] are an image singleton or fill slots, so it builds no
+          object to place *)
 
 (** A refusal at the construct [span] covers, the use.  What Mono
     refuses never reaches lowering. *)

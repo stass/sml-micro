@@ -1,0 +1,13 @@
+item(id: :region_review_leftovers_b2, title: "Leftovers of the M6.5b2 review of region lowering", severity: :low) {
+  body(text: """
+    Found by the M6.5b2 deep review, not fixed in that change:
+    - L3: Lower.value_type and callee_type inside unreachable_value_calls both give the function
+      type of a callee operand; unreachable_value_calls should call the one helper.
+    - L4: listings missing for main paths: a function taking a region written with several
+      clauses (fun f r [] = ... | f r (x :: xs) = ...); a while in a function with only a region
+      parameter open; a loop whose region is named only by its condition or only by a call
+      passing it; a call past the declared parameters whose result passes a region.
+    - L5: lower_fn matches on one_simple twice; one match giving own and body reads better.
+    """).
+  tag(name: :simplify).
+}

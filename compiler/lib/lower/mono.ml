@@ -670,8 +670,8 @@ and register_exp within registry (exp : Typed_tree.exp) =
       exps registry (subject :: rule_bodies rules)
   | Fn rules ->
       register_exps (inner_within exp within) registry (rule_bodies rules)
-  | Region_block _ | At _ -> Internal_error.at exp.span
-        "a region block or `at`, which the driver refuses before this stage"
+  | Region_block { body; region = _; limit = _ } -> exps registry [ body ]
+  | At { exp = placed; region = _ } -> exps registry [ placed ]
 
 and register_exps within registry exps =
   List.fold_left (register_exp within) registry exps
@@ -893,6 +893,7 @@ and count_view assignment span tally ty =
   | Function { domain; range } ->
       List.iter (count_type assignment span tally) [ domain; range ];
       1
+  | Constructed _ when Types.is_region ty -> 0
   | Constructed { args; _ } ->
       List.iter (count_type assignment span tally) args;
       1
@@ -982,18 +983,31 @@ let function_marks span ty =
   | Some marks -> marks
   | None -> Internal_error.at span "marks of a type that is no function type"
 
-(* [ty], already counted, spread into leaves. *)
+(* Whether a function whose argument is of type [domain] takes a region:
+   typing lets [region] stand in an argument only as the whole of it or
+   as one component of its tuple. *)
+let passes_region domain =
+  Types.is_region domain
+  ||
+  match Types.view domain with
+  | Tuple components -> List.exists Types.is_region components
+  | Variable _ | Record _ | Function _ | Constructed _ -> false
+
+(* [ty], already counted, spread into leaves.  A region is a name, never
+   a value, so no leaf stands for it; a function type records whether
+   its argument holds one. *)
 let rec spread_counted maker assignment span ty : leaves =
   let parts = List.concat_map (spread_counted maker assignment span) in
   match Types.view ty with
   | Variable variable -> (stands_for assignment span variable).leaves
   | Tuple components -> parts components
   | Record fields -> parts (field_types fields)
+  | Constructed _ when Types.is_region ty -> []
   | Function { domain; range } ->
       let domain_marks, range_marks = function_marks span ty in
       [
         Function
-          (Core_type.function_type ~passes_region:false
+          (Core_type.function_type ~passes_region:(passes_region domain)
              ~parameters:(spread_marked maker assignment span domain domain_marks)
              ~results:(spread_marked maker assignment span range range_marks));
       ]
@@ -1445,8 +1459,8 @@ let rec walk_exp cx (exp : Typed_tree.exp) =
   | Case { subject; rules; written = _ } ->
       walk [ subject ];
       List.iter (walk_rule cx) rules
-  | Region_block _ | At _ -> Internal_error.at exp.span
-        "a region block or `at`, which the driver refuses before this stage");
+  | Region_block { body; region = _; limit = _ } -> walk [ body ]
+  | At { exp = placed; region = _ } -> walk [ placed ]);
   spread_node cx exp.span exp.ty
 
 (* The function position of an application.  An inner application's
@@ -1830,23 +1844,36 @@ let signature t place span ty ~arguments =
   let maker = Find t and assignment = place_assignment place in
   counted maker assignment span ty;
   let marked = spread_marked maker assignment span in
-  (* The parameters of [count] more arguments of [ty], then its results. *)
+  (* The parameters of [count] more arguments of [ty], then its results,
+     and whether any of those arguments holds a region. *)
   let rec positions ty count =
     match Types.view ty with
     | Function { domain; range } ->
         let domain_marks, range_marks = function_marks span ty in
         let parameters = marked domain domain_marks in
-        if count = 1 then (parameters, marked range range_marks)
+        let region = passes_region domain in
+        if count = 1 then (parameters, marked range range_marks, region)
         else
-          let rest, results = positions range (count - 1) in
-          (parameters @ rest, results)
+          let rest, results, later = positions range (count - 1) in
+          (parameters @ rest, results, region || later)
     | Variable _ | Tuple _ | Record _ | Constructed _ ->
         Internal_error.at span "a function of fewer arguments than it takes"
   in
   if arguments < 1 then Internal_error.at span "a function of no argument"
   else
-    let parameters, results = positions ty arguments in
-    Core_type.function_type ~passes_region:false ~parameters ~results
+    let parameters, results, passes_region = positions ty arguments in
+    Core_type.function_type ~passes_region ~parameters ~results
+
+let datatype_text t datatype =
+  match
+    List.find_opt
+      (fun ((instance : datatype_instance), _) ->
+        Core_type.compare_datatype instance.declared datatype = 0)
+      t.in_order
+  with
+  | Some (instance, _) ->
+      instance_text (Types.tycon_name instance.tycon) instance.type_arguments
+  | None -> Core_type.datatype_text datatype
 
 let constant t place span ty value =
   constant_atoms

@@ -6,5 +6,10 @@ item(id: :placement_on_slot_constructor_unchecked, title: "Core_check accepts a 
     Construct, and only Select's internal error stops one after validation. Decide with M6.5b2
     whether Core_check refuses it (it needs Layout's answer on what is boxed) or Mono's refusal
     alone carries the rule.
+    Decided with the design: Lower.construction, the one maker of a Construct, refuses a
+    placement in a region on a constructor whose layout is an image singleton or slots
+    (Placement_without_object), so Core_check needs no layout. Tested for the image singleton
+    (Sentinel () at r, test_lower suite regions); still open: a negative test of a slot
+    constructor under at (a nullable reference or a flat datatype), then close.
     """).
 }

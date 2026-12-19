@@ -2738,9 +2738,314 @@ let generated =
          Pretty.program generated.program)
        (Program_gen.generate ~floats:true ~objects:false) lowers_and_checks)
 
+(* Regions.  A region is a name with no leaf: a block opens one, [at]
+   places the object a constructor, [ref] or [fn] builds in the
+   innermost one open, a call passes the innermost one where its callee's
+   type passes one, and code takes one exactly where its type passes
+   one. *)
+
+(* A region block and [at] on each allocation it places: a ref, a
+   construction and a closure, all in the block's region. *)
+let region_block_and_at () =
+  check_listing ~basis:true ~call:"f 1"
+    "datatype t = Leaf | Node of t * int\n\
+     fun f (x : int) =\n\
+    \  region r limit 64 in\n\
+    \    let val c = ref x at r\n\
+    \        val n = Node (Leaf, x) at r\n\
+    \        val k = (fn (y : int) => y + x) at r\n\
+    \    in !c + k 1 end\n\
+    \  end\n"
+    [
+      "datatype t.0 =";
+      "  | Leaf";
+      "  | Node of t.0, int";
+      "fun main.0 () : (int) =";
+      "  let t.2 : int = call f.1 (1:int)";
+      "  in (t.2)";
+      "fun f.1 (x.3 : int) : (int) =";
+      "  let t.15 : int = region r.4 limit 64";
+      "    let c.5 : int ref = ref (x.3) at r.4";
+      "    let n.6 : t.0 = Node (Leaf, x.3) at r.4";
+      "    let k.11 : (int -> int) = fn k.10 (x.3) at r.4";
+      "    let t.12 : int = read c.5.0";
+      "    let t.13 : int = call k.10 with k.11 (1:int)";
+      "    let t.14 : int = add@int t.12 t.13";
+      "    in (t.14)";
+      "  in (t.15)";
+      "fun k.10 (y.8 : int, x.7 : int) : (int) =";
+      "  let t.9 : int = add@int y.8 x.7";
+      "  in (t.9)";
+    ]
+
+(* A function's region parameter, whole or a component of its argument
+   tuple, is no parameter leaf; a call passes the caller's innermost
+   region, the block's in [f] and the region parameter in [twice]. *)
+let region_parameters_and_calls () =
+  check_listing ~basis:true ~call:"f 1"
+    "fun cell (r : region, x : int) = !(ref x at r)\n\
+     fun twice x r = cell (r, x) + cell (r, x)\n\
+     fun f (x : int) = region r limit 64 in twice x r end\n"
+    [
+      "fun main.0 () : (int) =";
+      "  let t.4 : int = call f.1 (1:int)";
+      "  in (t.4)";
+      "fun f.1 (x.5 : int) : (int) =";
+      "  let t.8 : int = region r.6 limit 64";
+      "    let t.7 : int = call twice.2 (x.5) passing r.6";
+      "    in (t.7)";
+      "  in (t.8)";
+      "fun twice.2 region r.9 (x.10 : int) : (int) =";
+      "  let t.11 : int = call cell.3 (x.10) passing r.9";
+      "  let t.12 : int = call cell.3 (x.10) passing r.9";
+      "  let t.13 : int = add@int t.11 t.12";
+      "  in (t.13)";
+      "fun cell.3 region r.14 (x.15 : int) : (int) =";
+      "  let t.16 : int ref = ref (x.15) at r.14";
+      "  let t.17 : int = read t.16.0";
+      "  in (t.17)";
+    ]
+
+(* Function values whose type passes a region: a [fn] taking one, a known
+   function used as a value and one applied to all arguments but its
+   last, the region; each one's code takes a region parameter, and each
+   call through it passes the block's region. *)
+let function_types_passing_a_region () =
+  check_listing ~basis:true ~call:"f 1"
+    "fun cell (r : region, x : int) = !(ref x at r)\n\
+     fun twice x r = cell (r, x) + cell (r, x)\n\
+     fun f (x : int) =\n\
+    \  region r limit 64 in\n\
+    \    let val k = cell\n\
+    \        val g = fn (s : region, y : int) => !(ref y at s)\n\
+    \        val h = twice x\n\
+    \    in k (r, x) + g (r, x) + h r end\n\
+    \  end\n"
+    [
+      "fun main.0 () : (int) =";
+      "  let t.4 : int = call f.1 (1:int)";
+      "  in (t.4)";
+      "fun f.1 (x.5 : int) : (int) =";
+      "  let t.28 : int = region r.6 limit 64";
+      "    let h.22 : (region -> int) = fn twice.21 (x.5)";
+      "    let t.23 : int = call cell.10 with object 0:((region * int) -> int) (x.5) passing r.6";
+      "    let t.24 : int = call g.16 with object 1:((region * int) -> int) (x.5) passing r.6";
+      "    let t.25 : int = add@int t.23 t.24";
+      "    let t.26 : int = call twice.21 with h.22 () passing r.6";
+      "    let t.27 : int = add@int t.25 t.26";
+      "    in (t.27)";
+      "  in (t.28)";
+      "fun cell.10 region r.8 (arg.7 : int) : (int) =";
+      "  let cell.9 : int = call cell.2 (arg.7) passing r.8";
+      "  in (cell.9)";
+      "fun g.16 region r.13 (y.12 : int) : (int) =";
+      "  let t.14 : int ref = ref (y.12) at r.13";
+      "  let t.15 : int = read t.14.0";
+      "  in (t.15)";
+      "fun twice.21 region r.19 (arg.18 : int) : (int) =";
+      "  let twice.20 : int = call twice.3 (arg.18) passing r.19";
+      "  in (twice.20)";
+      "fun cell.2 region r.29 (x.30 : int) : (int) =";
+      "  let t.31 : int ref = ref (x.30) at r.29";
+      "  let t.32 : int = read t.31.0";
+      "  in (t.32)";
+      "fun twice.3 region r.33 (x.34 : int) : (int) =";
+      "  let t.35 : int = call cell.2 (x.34) passing r.33";
+      "  let t.36 : int = call cell.2 (x.34) passing r.33";
+      "  let t.37 : int = add@int t.35 t.36";
+      "  in (t.37)";
+    ]
+
+(* A loop that names the region open around it takes it as its region
+   parameter, passed on entry and by its self call; one that names none
+   takes none. *)
+let while_naming_its_region_text =
+  "fun f (x : int) =\n\
+  \  region r limit 64 in\n\
+  \    let val c = ref 0 in\n\
+  \      while !c < x do (ref 1 at r; c := !c + 1);\n\
+  \      while !c > x do c := !c - 1;\n\
+  \      !c\n\
+  \    end\n\
+  \  end\n"
+
+let while_naming_its_region () =
+  check_listing ~basis:true ~call:"f 1" while_naming_its_region_text
+    [
+      "fun main.0 () : (int) =";
+      "  let t.2 : int = call f.1 (1:int)";
+      "  in (t.2)";
+      "fun f.1 (x.3 : int) : (int) =";
+      "  let t.24 : int = region r.4 limit 64";
+      "    let c.5 : int ref = ref (0:int)";
+      "    let () = call while.8 (x.3, c.5) passing r.4";
+      "    let () = call while.17 (x.3, c.5)";
+      "    let t.23 : int = read c.5.0";
+      "    in (t.23)";
+      "  in (t.24)";
+      "fun while.8 region r.9 (x.6 : int, c.7 : int ref) : () =";
+      "  let t.10 : int = read c.7.0";
+      "  let t.11 : bool = lt@int t.10 x.6";
+      "  let () = match (t.11)";
+      "    | true =>";
+      "      let t.12 : int ref = ref (1:int) at r.9";
+      "      let t.13 : int = read c.7.0";
+      "      let t.14 : int = add@int t.13 1:int";
+      "      let () = write c.7.0 t.14";
+      "      let () = call while.8 (x.6, c.7) passing r.9";
+      "      in ()";
+      "    | false =>";
+      "      in ()";
+      "  in ()";
+      "fun while.17 (x.15 : int, c.16 : int ref) : () =";
+      "  let t.19 : int = read c.16.0";
+      "  let t.20 : bool = gt@int t.19 x.15";
+      "  let () = match (t.20)";
+      "    | true =>";
+      "      let t.21 : int = read c.16.0";
+      "      let t.22 : int = sub@int t.21 1:int";
+      "      let () = write c.16.0 t.22";
+      "      let () = call while.17 (x.15, c.16)";
+      "      in ()";
+      "    | false =>";
+      "      in ()";
+      "  in ()";
+    ]
+
+(* A loop around a loop that names the region takes it to pass it on; a
+   block inside a loop is the loop's own, and naming it is no naming of
+   the region around the loop. *)
+let nested_loops_and_blocks () =
+  check_listing ~basis:true ~call:"f 1"
+    "fun f (x : int) =\n\
+    \  region r limit 64 in\n\
+    \    let val c = ref 0 in\n\
+    \      while !c < x do\n\
+    \        (while !c < 0 do (ref 1 at r; ());\n\
+    \         while !c < 0 do (region s limit 16 in ref 2 at s; () end);\n\
+    \         c := !c + 1);\n\
+    \      !c\n\
+    \    end\n\
+    \  end\n"
+    [
+      "fun main.0 () : (int) =";
+      "  let t.2 : int = call f.1 (1:int)";
+      "  in (t.2)";
+      "fun f.1 (x.3 : int) : (int) =";
+      "  let t.28 : int = region r.4 limit 64";
+      "    let c.5 : int ref = ref (0:int)";
+      "    let () = call while.8 (x.3, c.5) passing r.4";
+      "    let t.27 : int = read c.5.0";
+      "    in (t.27)";
+      "  in (t.28)";
+      "fun while.13 region r.14 (c.12 : int ref) : () =";
+      "  let t.15 : int = read c.12.0";
+      "  let t.16 : bool = lt@int t.15 0:int";
+      "  let () = match (t.16)";
+      "    | true =>";
+      "      let t.17 : int ref = ref (1:int) at r.14";
+      "      let () = call while.13 (c.12) passing r.14";
+      "      in ()";
+      "    | false =>";
+      "      in ()";
+      "  in ()";
+      "fun while.19 (c.18 : int ref) : () =";
+      "  let t.21 : int = read c.18.0";
+      "  let t.22 : bool = lt@int t.21 0:int";
+      "  let () = match (t.22)";
+      "    | true =>";
+      "      let () = region s.23 limit 16";
+      "        let t.24 : int ref = ref (2:int) at s.23";
+      "        in ()";
+      "      let () = call while.19 (c.18)";
+      "      in ()";
+      "    | false =>";
+      "      in ()";
+      "  in ()";
+      "fun while.8 region r.9 (x.6 : int, c.7 : int ref) : () =";
+      "  let t.10 : int = read c.7.0";
+      "  let t.11 : bool = lt@int t.10 x.6";
+      "  let () = match (t.11)";
+      "    | true =>";
+      "      let () = call while.13 (c.7) passing r.9";
+      "      let () = call while.19 (c.7)";
+      "      let t.25 : int = read c.7.0";
+      "      let t.26 : int = add@int t.25 1:int";
+      "      let () = write c.7.0 t.26";
+      "      let () = call while.8 (x.6, c.7) passing r.9";
+      "      in ()";
+      "    | false =>";
+      "      in ()";
+      "  in ()";
+    ]
+
+(* The seed: the loop function left without its region parameter, as a
+   lifting that dropped it would leave it, is refused by validation,
+   while the program as lowered is accepted. *)
+let loop_without_its_region_refused () =
+  let program =
+    match
+      lower
+        (checked_exn ~basis:true (with_main "f 1" while_naming_its_region_text))
+    with
+    | Error message -> Alcotest.fail message
+    | Ok (_, program) -> (
+        match checked_listing program with
+        | Ok _ -> program
+        | Error message -> Alcotest.fail message)
+  in
+  let seeded =
+    {
+      program with
+      functions =
+        List.map
+          (fun (func : Core_ir.func) ->
+            if String.starts_with ~prefix:"while."
+                 (Core_name.func_text func.name)
+               && Option.is_some func.region
+            then { func with region = None }
+            else func)
+          program.functions;
+    }
+  in
+  match Core_check.check seeded with
+  | Ok _ -> Alcotest.fail "the loop without its region parameter is accepted"
+  | Error failure ->
+      Alcotest.(check string)
+        "invariant"
+        "region passing: the call passes r.4 to while.8, which takes no region"
+        (Core_check.invariant_name failure.invariant ^ ": " ^ failure.what)
+
+(* [at] on a constructor that builds no object is refused at its
+   instance: a unit constructor, an image singleton. *)
+let placement_without_object_refused () =
+  check_refusal ~basis:true ~call:"f 1"
+    "datatype s = Sentinel of unit | Big of int * int\n\
+     fun f (x : int) = region r limit 64 in (Sentinel () at r; x) end\n"
+    ~line:2 ~column:41
+    "`Sentinel` of the datatype instance s builds no object: its values \
+     fill slots or are one object of the image, so they have no storage of \
+     their own and need no placement; write the expression without `at`"
+
 let () =
   Alcotest.run "lower"
     [
+      ( "regions",
+        [
+          Alcotest.test_case "region block and at" `Quick region_block_and_at;
+          Alcotest.test_case "region parameters and calls" `Quick
+            region_parameters_and_calls;
+          Alcotest.test_case "function types passing a region" `Quick
+            function_types_passing_a_region;
+          Alcotest.test_case "while naming its region" `Quick
+            while_naming_its_region;
+          Alcotest.test_case "nested loops and blocks" `Quick
+            nested_loops_and_blocks;
+          Alcotest.test_case "loop without its region refused" `Quick
+            loop_without_its_region_refused;
+          Alcotest.test_case "placement without object refused" `Quick
+            placement_without_object_refused;
+        ] );
       ( "constructs",
         [
           Alcotest.test_case "operations" `Quick operations;

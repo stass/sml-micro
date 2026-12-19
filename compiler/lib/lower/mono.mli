@@ -182,7 +182,9 @@ val function_place : instance -> place
 val value_place : value_instance -> place
 
 (** [leaves t place span ty] is [ty], a type at [place], spread into
-    leaves; [span] is the construct whose type it is. *)
+    leaves; [span] is the construct whose type it is.  [region] spreads
+    into none, and a function type passes a region where its argument is
+    [region] or a tuple with a [region] component. *)
 val leaves : t -> place -> Span.t -> Types.t -> Core_type.leaf list
 
 (** [signature t place span ty ~arguments]: the positions of a function
@@ -190,9 +192,14 @@ val leaves : t -> place -> Span.t -> Types.t -> Core_type.leaf list
     the leaves of each argument in turn with the marks its arrow gives its
     parameter, then the leaves of what the last arrow gives with the marks
     of its result.  Every arrow of a curried function thus marks its own
-    argument. *)
+    argument.  It passes a region where one of those arguments holds one. *)
 val signature :
   t -> place -> Span.t -> Types.t -> arguments:int -> Core_type.function_type
+
+(** [datatype_text t datatype]: the datatype instance [datatype] as
+    diagnostics name it, its declaration's name with the leaves of its
+    type arguments. *)
+val datatype_text : t -> Core_type.datatype -> string
 
 (** A function value that a top-level value holds, at the type of its
     position, closed: the use of the known function it is, with the

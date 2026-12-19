@@ -319,8 +319,20 @@ each test's comment names its seed).
   integer/word in range; the driver's `written`, after write-back,
   refuses a limit still `Named` (`Region_check.unwritten_limit`, same
   diagnostic), then any program `Region_check.first_use` finds, so
-  Mono and Lower never meet `Region_block`/`At` (their cases are
-  Internal_error); Write_back walks both (region name + named limit =
+  region programs reach Mono + Lower only from tests (test_lower suite
+  `regions`, through `Lower.program` directly). Mono: `region` spreads
+  to no leaf, a function type passes one where its domain is `region` or
+  a tuple w/ a `region` component (`passes_region` in mono.ml, also ORed
+  over `Mono.signature`'s arguments). Lower never reads a region's source
+  name: `cx.innermost` (`open_region`) is the innermost open region,
+  every `at` / call names it (`Lower.innermost`, `passed_region`: a call
+  passes it iff the callee's type passes one); `region_parameter`
+  (in `push_code`, `lower_function`) = code takes one iff its signature
+  passes one; `entered` = way into every new code body (fn, wrapper, loop, constant
+  closure; clears enclosing regions); a loop gets a fresh region when one is open + takes it iff
+  its body names it (`named` flag, read after the body); `construction`
+  = one maker of `Construct`, refuses `at` on an image singleton / slot
+  constructor (`Placement_without_object`); Write_back walks both (region name + named limit =
   reads, so a `fn` using one is not lifted); eval runs regions in the
   entry only (build time: Unsupported `Regions`): `Value.Region` = one
   entry of a block, every object carries `origin` (youngest region it
