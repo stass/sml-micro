@@ -187,9 +187,12 @@ let complete cx (leaf : Core_type.leaf) heads =
 
 (* [every_value leaf heads]: the distinct [heads] name every value of an
    integer or character [leaf].  The count of a 64-bit type's values does
-   not fit [Int64] and wraps to -1, which no count of heads equals. *)
+   not fit [Int64] and wraps to -1, which only a count of no heads would
+   equal, so no heads is answered first. *)
 let every_value (leaf : Core_type.leaf) heads =
   let named = Int64.of_int (List.length heads - 1) in
+  (not (List.is_empty heads))
+  &&
   match leaf with
   | Integer integer ->
       let range = Types.integer_range integer in
@@ -499,6 +502,8 @@ and switch cx columns rows index : built =
   let cases = List.map (fun case -> case.case) cases in
   if complete cx leaf heads then
     { tree = Switch { subject; cases; default = None }; reads }
+  else if every_value leaf heads then
+    { tree = last_case_default cx subject cases; reads }
   else if not (List.is_empty untested) then
     let columns = replace cx index columns [||] in
     let rows =
@@ -510,16 +515,17 @@ and switch cx columns rows index : built =
       tree = Switch { subject; cases; default = Some default.tree };
       reads = Var_set.union reads default.reads;
     }
-  else { tree = last_case_default cx leaf heads subject cases; reads }
+  else Internal_error.at cx.at "a match whose rules miss a value"
 
-(* No row reaches the default of an integer or character switch whose
-   cases name every value: its last case becomes the default. *)
-and last_case_default cx leaf heads subject cases : Core_ir.tree =
+(* No value reaches the default of an integer or character switch whose
+   cases name every value, whatever rows do not test the subject: those
+   rows are already in every case.  The last case becomes the default. *)
+and last_case_default cx subject cases : Core_ir.tree =
   match List.rev cases with
-  | last :: others when every_value leaf heads ->
+  | last :: others ->
       let default = Some (case_tree last) in
       Switch { subject; cases = List.rev others; default }
-  | _ :: _ | [] -> Internal_error.at cx.at "a match whose rules miss a value"
+  | [] -> Internal_error.at cx.at "a switch with no case"
 
 (* [case cx columns index head named untested] is the case of [head] in a
    switch on column [index], whose rows are the [named] that name [head]

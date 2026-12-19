@@ -290,10 +290,16 @@ let leftmost () =
       "  in (t.5)";
     ]
 
-(* A match over every value of an 8-bit type: no row reaches the default,
-   so the switch's last case becomes it. *)
-let every_value ~ty ~literal ~call () =
+(* [every_value ~guarded]: a match naming every value of [ty], one rule
+   per value; with [guarded], a guarded wildcard follows the first rule.
+   No value reaches the default, so the last value's subtree becomes it:
+   the last value's rule, or behind the guarded wildcard. *)
+let every_value ?(guarded = false) ~ty ~literal ~call () =
   let rules = List.init 256 (fun i -> Printf.sprintf "%s => %d" (literal i) i) in
+  let rules =
+    if guarded then List.hd rules :: "_ if false => 42" :: List.tl rules
+    else rules
+  in
   let text =
     Printf.sprintf "fun f (x : %s) = case x of %s\n" ty (String.concat " | " rules)
   in
@@ -312,17 +318,35 @@ let every_value ~ty ~literal ~call () =
           func.body.bindings)
       program.functions
   in
-  match decisions with
-  | [ Switch { cases; default = Some (Jump { join = 255; _ }); _ } ] ->
+  match (guarded, decisions) with
+  | false, [ Switch { cases; default = Some (Jump { join = 255; _ }); _ } ]
+  | ( true,
+      [
+        Switch
+          {
+            cases;
+            default =
+              Some
+                (Guard
+                   {
+                     pass = Jump { join = 1; _ };
+                     fail = Jump { join = 256; _ };
+                     _;
+                   });
+            _;
+          };
+      ] ) ->
       Alcotest.(check int) "cases" 255 (List.length cases)
-  | [] | (Jump _ | Switch _ | Guard _) :: _ -> Alcotest.fail "the default is not the last value's rule"
+  | _, ([] | (Jump _ | Switch _ | Guard _) :: _) ->
+      Alcotest.fail "the default is not the last value's subtree"
 
-let every_u8 = every_value ~ty:"u8" ~literal:(Printf.sprintf "%d") ~call:"f 0"
+let every_u8 ?guarded () =
+  every_value ?guarded ~ty:"u8" ~literal:(Printf.sprintf "%d") ~call:"f 0" ()
 
-let every_char =
-  every_value ~ty:"char"
+let every_char ?guarded () =
+  every_value ?guarded ~ty:"char"
     ~literal:(fun i -> Printf.sprintf "#\"\\%03d\"" i)
-    ~call:"f #\"a\""
+    ~call:"f #\"a\"" ()
 
 (* The work limit.  Rule [i] of [pairs n] tests its own pair of the
    subject's [2 n] booleans, so every rule's subtree is copied under both
@@ -1138,8 +1162,12 @@ let () =
           Alcotest.test_case "literal" `Quick literal;
           Alcotest.test_case "heuristic" `Quick heuristic;
           Alcotest.test_case "leftmost" `Quick leftmost;
-          Alcotest.test_case "every u8" `Quick every_u8;
-          Alcotest.test_case "every char" `Quick every_char;
+          Alcotest.test_case "every u8" `Quick (every_u8 ~guarded:false);
+          Alcotest.test_case "every char" `Quick (every_char ~guarded:false);
+          Alcotest.test_case "every u8 past a guarded wildcard" `Quick
+            (every_u8 ~guarded:true);
+          Alcotest.test_case "every char past a guarded wildcard" `Quick
+            (every_char ~guarded:true);
           Alcotest.test_case "constant object subject" `Quick constant_subject;
           Alcotest.test_case "guards, leftmost" `Quick
             (guarded Match_compile.Leftmost);
