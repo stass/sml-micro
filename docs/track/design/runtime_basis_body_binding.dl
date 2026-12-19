@@ -1,0 +1,17 @@
+item(id: :runtime_basis_body_binding, title: "How a primitive with a run-time Basis body reaches that body, through aliases and locality", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    Design 8 makes Vector.fromList run as Basis code (count the list, a zeroed array, the
+    element writes, the freeze), while the evaluator computes the primitive itself. Astra's
+    review of the design revision (records:reviews/2026-12-18-gpt-6.3-astra-review-arrays-design8.md@d363771,
+    MEDIUM) found this conflicts with three existing contracts: a primitive's application
+    lowers directly to computations with no call (design 8, "Primitives are computations");
+    monomorphization reaches Basis functions only through uses, so an alias such as
+    `val make = Vector.fromList` written back as a primitive reaches no body; and design 5
+    checks a vector builder's locality through its body, where a native primitive is checked
+    by its marks alone. Proposed change: a resolved primitive with a run-time Basis body
+    reaches that body as a monomorphic function before the core locality verdict, through every
+    alias, and the direct-lowering rule says so; the evaluator keeps its own semantics. Settle
+    in design 8 (and design 5 if its locality text changes) before M5.3c4b2 compiles fromList.
+    """).
+}
