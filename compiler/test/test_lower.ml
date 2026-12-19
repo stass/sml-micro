@@ -106,6 +106,72 @@ let check_listing ?basis ~call text expected =
   | None -> ());
   Alcotest.(check string) "listing" (String.concat "\n" expected ^ "\n") actual
 
+(* Marks of each arrow of a curried fun: [add] used with one argument is
+   the wrapper, whose closure takes the marked ref. *)
+let marks_of_a_curried_fun () =
+  check_listing ~call:"f 1"
+    "fun add (n : int) (r : local (int ref)) = n\n\
+     fun f (x : int) = let val p = add x in p (ref x) end\n"
+    [
+      "fun main.0 () : (int) =";
+      "  let t.3 : int = call f.1 (1:int)";
+      "  in (t.3)";
+      "fun f.1 (x.4 : int) : (int) =";
+      "  let p.9 : (local int ref -> int) = fn add.8 (x.4)";
+      "  let t.10 : int ref = ref (x.4)";
+      "  let t.11 : int = call add.8 with p.9 (t.10)";
+      "  in (t.11)";
+      "fun add.8 (arg.5 : int ref, arg.6 : int) : (int) =";
+      "  let add.7 : int = call add.2 (arg.6, arg.5)";
+      "  in (add.7)";
+      "fun add.2 (n.12 : int, r.13 : int ref) : (int) =";
+      "  in (n.12)";
+    ]
+
+(* A val rec member is known code with the marks of its fn's type. *)
+let marks_of_a_val_rec_member () =
+  check_listing ~call:"f 1"
+    "val rec get = fn (r : local (int ref)) => 0\n\
+     fun f (x : int) = let val k = get in k (ref x) end\n"
+    [
+      "fun main.0 () : (int) =";
+      "  let t.3 : int = call f.1 (1:int)";
+      "  in (t.3)";
+      "fun f.1 (x.4 : int) : (int) =";
+      "  let t.9 : int ref = ref (x.4)";
+      "  let t.10 : int = call get.7 with object 0:(local int ref -> int) (t.9)";
+      "  in (t.10)";
+      "fun get.7 (arg.5 : int ref) : (int) =";
+      "  let get.6 : int = call get.2 (arg.5)";
+      "  in (get.6)";
+      "fun get.2 (r.11 : int ref) : (int) =";
+      "  in (0:int)";
+    ]
+
+(* A mark written on an enumeration, which holds no reference, is
+   dropped from the closure's type. *)
+let marks_dropped_on_an_enumeration () =
+  check_listing ~call:"f 1"
+    "datatype color = Red | Green\n\
+     fun pick (c : local color) = c\n\
+     fun f (x : int) = let val p = pick in p Red end\n"
+    [
+      "datatype color.0 =";
+      "  | Red";
+      "  | Green";
+      "fun main.0 () : (color.0) =";
+      "  let t.3 : color.0 = call f.1 (1:int)";
+      "  in (t.3)";
+      "fun f.1 (x.4 : int) : (color.0) =";
+      "  let t.9 : color.0 = call pick.7 with object 0:(color.0 -> color.0) (Red)";
+      "  in (t.9)";
+      "fun pick.7 (arg.5 : color.0) : (color.0) =";
+      "  let pick.6 : color.0 = call pick.2 (arg.5)";
+      "  in (pick.6)";
+      "fun pick.2 (c.10 : color.0) : (color.0) =";
+      "  in (c.10)";
+    ]
+
 (* The verdict on the limits of a call (Call_limits) of [program],
    lowered from [mono], which Core_check must accept. *)
 let call_limits mono program =
@@ -2679,6 +2745,10 @@ let () =
         [
           Alcotest.test_case "operations" `Quick operations;
           Alcotest.test_case "marks in the core program" `Quick marks_in_the_core_program;
+          Alcotest.test_case "marks of a curried fun" `Quick marks_of_a_curried_fun;
+          Alcotest.test_case "marks of a val rec member" `Quick marks_of_a_val_rec_member;
+          Alcotest.test_case "marks dropped on an enumeration" `Quick
+            marks_dropped_on_an_enumeration;
           Alcotest.test_case "float primitives" `Quick float_primitives;
           Alcotest.test_case "tuples and records" `Quick tuples_and_records;
           Alcotest.test_case "let and sequence" `Quick let_and_sequence;

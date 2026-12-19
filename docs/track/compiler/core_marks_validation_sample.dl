@@ -12,4 +12,5 @@ item(id: :core_marks_validation_sample, title: "No validation sample whose only 
     `val rec` member, and an enumeration position whose written mark is dropped, compared as a
     listing golden rather than a substring. From the review of M6.5a.
     """).
+  closed(as: :done, note: "test_core suite `function values`: closure code over a `u32 ref` parameter is accepted unmarked; the same program with only the code's parameter marked `local` is refused as operand type, and with no mark for that parameter as exact leaves. test_ssa `a closure whose code alone has a mark`: the compiled program with the closure code's ref parameter marked `local` is refused by Ssa_check as operand type. test_lower golden listings `marks of a curried fun` (the wrapper's closure type `(local int ref -> int)`), `marks of a val rec member` and `marks dropped on an enumeration` (closure type `(color.0 -> color.0)`).").
 }

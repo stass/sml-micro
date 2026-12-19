@@ -1107,8 +1107,77 @@ let marked_function_types () =
     "a mark on a reference makes another type" false
     (Core_type.equal (of_marks Local Plain) (of_marks Plain Plain))
 
+(* keep_ref is closure code whose one parameter is a ref, a borrowing leaf;
+   holder_of_ref builds a closure of it into a variable of the unmarked
+   function type.  The program is accepted; marking the parameter [local]
+   in keep_ref's code alone, the only difference, makes the closure's type
+   another type than the variable's, and a mark count that is not the
+   count of own parameters leaves the closure without a type. *)
+let u32_ref : Core_type.leaf = Ref [ u32 ]
+
+let keep_ref_name = Core_name.func names "keep_ref" (at 50)
+
+let kept = var "kept" u32_ref 50
+
+let kept_contents = var "contents" u32 51
+
+let keep_ref marks : Core_ir.func =
+  {
+    name = keep_ref_name;
+    parameters = [ kept ];
+    captured = [];
+    results = [ u32 ];
+    marks;
+    body =
+      {
+        bindings = [ bind [ kept_contents ] (Read_ref { ref = Var kept; leaf = 0 }) 51 ];
+        result = [ Var kept_contents ];
+      };
+  }
+
+let holder_of_ref_name = Core_name.func names "holder_of_ref" (at 52)
+
+let ref_closure =
+  var "c" (Function (Core_type.unmarked_function ~parameters:[ u32_ref ] ~results:[ u32 ])) 53
+
+let ref_closure_program parameter_marks : Core_ir.program =
+  {
+    datatypes = [];
+    functions =
+      [
+        keep_ref Core_type.{ parameter_marks; result_marks = [ Plain ] };
+        {
+          name = holder_of_ref_name;
+          parameters = [];
+          captured = [];
+          results = [];
+          marks = Core_type.unmarked ~parameters:[] ~results:[];
+          body =
+            {
+              bindings = [ bind [ ref_closure ] (Fn { code = keep_ref_name; captures = [] }) 53 ];
+              result = [];
+            };
+        };
+      ];
+    entries = [ holder_of_ref_name ];
+    objects = [];
+  }
+
+let ref_closure_accepted () =
+  match Core_check.check (ref_closure_program [ Plain ]) with
+  | Ok _ -> ()
+  | Error failure -> Alcotest.fail failure.what
+
 let function_refusals =
   [
+    refused "a closure whose code alone marks its borrowing parameter"
+      (ref_closure_program [ Local ])
+      ( Operand_type,
+        53,
+        "a defined leaf: a leaf of type (u32 ref -> u32) where (local u32 ref -> u32) is expected" );
+    refused "closure code with fewer marks than own parameters"
+      (ref_closure_program [])
+      (Exact_leaves, 50, "0 marks for 1 own parameters of " ^ Core_name.func_text keep_ref_name);
     refused "a lifted argument that is a join of two closures of its code"
       (closures
          (holder_with ~bindings:joined_bindings ~call_count:(call_count_with (Var joined)) ()))
@@ -1276,5 +1345,6 @@ let () =
       ( "function values",
         Alcotest.test_case "closures, calls through them and direct calls of their code" `Quick closures_accepted
         :: Alcotest.test_case "marks of function types" `Quick marked_function_types
+        :: Alcotest.test_case "a closure over a borrowing parameter" `Quick ref_closure_accepted
         :: function_refusals );
     ]

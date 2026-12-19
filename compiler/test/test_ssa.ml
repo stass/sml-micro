@@ -1408,6 +1408,28 @@ let seeded seed program (i : Ssa_ir.instruction) : Core_ir.computation option =
 let capture_dropped () =
   refused_by Contents (mutated (seeded Drop_capture) known_closure) ()
 
+(* Marks are part of a closure's type: the code of a closure over a ref,
+   its borrowing parameter alone marked [local] where the variable the
+   closure defines is of the unmarked type, is refused.  The capture of k
+   keeps the closure an allocation, and main has no own parameter, so the
+   closure code is the one function whose marks are exactly [Plain]. *)
+let mark_differs () =
+  let _, ssa =
+    compiled_exn
+      "fun main () =\n\
+      \  let val k = 5 val f = fn (x : int ref) => k in f (ref 1) end\n"
+  in
+  let changed = ref 0 in
+  let mark (func : Ssa_ir.func) =
+    if func.marks.parameter_marks = [ Plain ] then (
+      incr changed;
+      { func with marks = { func.marks with parameter_marks = [ Local ] } })
+    else func
+  in
+  let mutated = with_functions mark ssa in
+  Alcotest.(check int) "functions changed" 1 !changed;
+  refused_by Operand_type mutated ()
+
 (* A closure allocation names closure code: one that names direct code
    is refused. *)
 let closure_of_direct_code () =
@@ -1505,6 +1527,8 @@ let () =
             function_value_forms;
           Alcotest.test_case "a closure with a capture dropped" `Quick
             capture_dropped;
+          Alcotest.test_case "a closure whose code alone has a mark" `Quick
+            mark_differs;
           Alcotest.test_case "a closure of direct code" `Quick
             closure_of_direct_code;
           Alcotest.test_case "a plain call of closure code" `Quick
