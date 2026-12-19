@@ -107,7 +107,9 @@ type func = {
   blocks : block list;
 }
 
+(** [objects] are the core program's constant objects, as it orders them. *)
 type program = {
   datatypes : Core_ir.datatype_declaration list;
   functions : func list;
+  objects : Core_ir.constant_object list;
 }

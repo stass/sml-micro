@@ -52,14 +52,20 @@ type func = { code : Code_sections.func; origins : (int * origin) list }
     its keys").  Both reach the same case for every subject. *)
 type switch_search = Search_tree | Compare_chain
 
-(** [program search layout shapes checked] is the code, the last slot and
+(** [program search layout shapes constants checked] is the code, the last slot and
     the origins of every function of [checked], in its order, or the first
     function, in that order, that cannot be emitted.  [shapes] numbers the
     shape each allocation and field load names.  A selection that
     slot assignment refused (Select.Not_compiled) or an instruction it
-    never builds stops as an internal error. *)
+    never builds stops as an internal error.  A constant object is its
+    image reference in [constants]. *)
 val program :
-  switch_search -> Layout.t -> Layout.shapes -> Slots_check.t -> (func list, refusal) result
+  switch_search -> Layout.t -> Layout.shapes -> Constant_section.t -> Slots_check.t ->
+  (func list, refusal) result
+
+(** [constant_bytes layout constants] is the constant section holding
+    [constants], each element's leaves in the words they occupy in slots. *)
+val constant_bytes : Layout.t -> Constant_section.t -> string
 
 (** [describe refusal] is the diagnostic, naming the function and the
     place. *)

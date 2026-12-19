@@ -1,0 +1,11 @@
+item(id: :constant_sharing_untested, title: "No test counts the constant objects lowering writes, so lost sharing passes", severity: :medium) {
+  body(text: """
+    The differential programs compare answers only, and test_emit builds its objects by hand: a
+    lowering that wrote one vector reached by several paths as several objects, or a pairing
+    chain exponentially, would pass. Design 8 states the cost (objects once, not exponentially).
+    Add a test_lower counting test on program.objects: one object for the several-paths program,
+    inner ids below outer for a vector of vectors, a linear count for a pairing chain, with a
+    seeded fault (sharing dropped). Overlaps M5.3c5b's sharing test. Review of M5.3c5a, finding
+    3.
+    """).
+}

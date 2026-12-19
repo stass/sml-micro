@@ -1,0 +1,10 @@
+item(id: :constant_object_table_hash, title: "Lowering's table of constant objects hashes only a vector's length", severity: :low) {
+  body(text: """
+    Lower.Object_table hashes (type, vector) by Iarray.length alone, so all vectors of one
+    length share a bucket: many equal-length top-level vectors make lowering quadratic, bounded
+    by max_constant_nodes (estimated, not measured, near 5e8 steps for 32k one-element vectors).
+    A hash consistent with physical equality over Value.t (Hashtbl.hash's bounded structural
+    hash; check its behavior on closures in Value.t) would remove it. Review of M5.3c5a, finding
+    4.
+    """).
+}

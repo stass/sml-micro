@@ -114,6 +114,9 @@ val computation : Layout.t -> Core_ir.computation -> selection
     constant that slot assignment places passes this test. *)
 val constant_not_compiled : Layout.t -> Core_ir.constant -> not_compiled option
 
+(** [describe_not_compiled what] names [what] for a refusal. *)
+val describe_not_compiled : not_compiled -> string
+
 (** The operand whose slot the result may take where the instruction is
     its last use: the operand of [t]'s first part, when that part starts
     at the result's first word with a value. *)

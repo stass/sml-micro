@@ -1,0 +1,11 @@
+item(id: :constant_objects_two_lists, title: "Constant objects are placed from the core program but checked in the SSA program", severity: :medium) {
+  tag(name: :simplify).
+  body(text: """
+    The driver places (Core_check.program checked).objects, while emission resolves the Object
+    ids of the SSA program, which Ssa_check holds to Ssa_ir.program.objects, a copy every pass
+    in between must carry unchanged. A pass that dropped or renumbered objects would make
+    emission write wrong image references. Fix: place the objects of the program emission reads
+    (Slots_check.program checked), so the checked list is the placed one, and drop the separate
+    constants argument. Review of M5.3c5a, finding 2.
+    """).
+}

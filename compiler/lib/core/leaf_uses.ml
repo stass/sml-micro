@@ -74,6 +74,15 @@ let func visit
   List.iter (var visit) parameters;
   block visit body
 
-let iter ({ datatypes; functions; entries = _ } : Core_ir.program) visit =
+(* A constant object names its type, and through its elements' leaves the
+   types of the objects it references. *)
+let constant_object visit
+    ({ object_id = _; object_type; elements = _; span } :
+      Core_ir.constant_object) =
+  visit object_type span
+
+let iter ({ datatypes; functions; entries = _; objects } : Core_ir.program)
+    visit =
   List.iter (datatype visit) datatypes;
-  List.iter (func visit) functions
+  List.iter (func visit) functions;
+  List.iter (constant_object visit) objects

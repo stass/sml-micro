@@ -76,6 +76,7 @@ let constant_text (constant : Core_ir.constant) =
   | Char _ -> "char"
   | Float _ -> "float"
   | Constructed _ -> "constructed"
+  | Object _ -> "object"
 
 let operand_text (operand : Core_ir.operand) =
   match operand with
@@ -274,6 +275,21 @@ let constructions () =
    narrow type, constants in scratch words (two for a 64-bit one) or at
    the result's place, and shifts by a constant below, at and above the
    width. *)
+
+(* Element reads and lengths: the vector's reference is read from a slot,
+   so a constant object's image reference is loaded into a scratch word,
+   as a value's is read from its own. *)
+let object_accesses () =
+  let vector : Core_type.leaf = Vector [ Integer I32 ] in
+  let table : Core_ir.operand = Constant (Object { object_id = 0; object_type = vector }) in
+  let held = var "v" vector in
+  check_rows "object accesses"
+    [
+      (Core_ir.Length table, " / object:1 / LEN s0");
+      (Length held, " /  / LEN v.0");
+      (Read_element { indexed = table; index = integer I32 2 }, " / object:1 2:1 / LDE s0");
+      (Read_element { indexed = held; index = integer I32 2 }, " / v:1 2:1 / LDE s0");
+    ]
 
 let operation operation at left right : Core_ir.computation = Operation { operation; at; left; right }
 
@@ -483,5 +499,6 @@ let () =
           Alcotest.test_case "float operations" `Quick float_operations;
           Alcotest.test_case "float conversions" `Quick float_conversions;
           Alcotest.test_case "switches" `Quick switches;
+          Alcotest.test_case "object accesses" `Quick object_accesses;
         ] );
     ]

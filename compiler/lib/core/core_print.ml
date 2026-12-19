@@ -62,6 +62,8 @@ let rec constant_text cx (constant : Core_ir.constant) =
       applied
         (constructor_text cx constructor)
         (List.map (constant_text cx) payload)
+  | Object { object_id; object_type } ->
+      Printf.sprintf "object %d:%s" object_id (Core_type.text object_type)
 
 let operand_text cx (operand : Core_ir.operand) =
   match operand with

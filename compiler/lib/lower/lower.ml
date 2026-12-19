@@ -29,7 +29,6 @@ type reason =
   | Hidden_value
   | Constant_too_large
   | Ref_pattern
-  | Object_constant
   | Function_constant
 
 type error = { reason : reason; span : Span.t }
@@ -51,9 +50,6 @@ let describe_error error =
          are not compiled yet"
         max_constant_nodes
   | Ref_pattern -> "a ref pattern is not compiled yet"
-  | Object_constant ->
-      "a top-level value holding a ref, an array or a vector is not compiled \
-       yet"
   | Function_constant ->
       "a top-level value holding a function value is not compiled yet"
 
@@ -225,6 +221,26 @@ let scope_of mono =
 
 (* Lowering *)
 
+(* The evaluator's vectors by identity: one vector value, however many
+   paths reach it, is one object at each type it is written at, and two
+   equal vectors the program built apart stay two. *)
+module Object_table = Hashtbl.Make (struct
+  type t = Core_type.leaf * Value.t Iarray.t
+
+  let equal (leaf, vector) (leaf', vector') =
+    vector == vector' && Core_type.equal leaf leaf'
+
+  let hash (_, vector) = Hashtbl.hash (Iarray.length vector)
+end)
+
+(* The constant objects written so far: the number each vector got, and
+   the objects, last first, so that each object follows the ones its
+   elements reference. *)
+type objects = {
+  ids : int Object_table.t;
+  mutable written : Core_ir.constant_object list;
+}
+
 type state = {
   names : Core_name.supply;
   mono : Mono.t;
@@ -233,6 +249,7 @@ type state = {
   constant_nodes : int ref;
       (* the constant nodes the uses of top-level values may still make,
          all uses of the program together *)
+  objects : objects;
   declarations : Core_ir.datatype_declaration Datatype_map.t;
   mutable inner_functions : Core_ir.func list;
       (* the functions of the [while] loops and the codes of the [fn]s of
@@ -397,12 +414,44 @@ let rec value_constant state span nodes (leaf : Core_type.leaf)
           constructor = { datatype; index = con.index };
           payload = value_constants state span nodes payload_types payload;
         }
-  | (Ref _ | Array _ | Vector _), _ -> refuse Object_constant span
+  | Vector element_leaves, Vector elements ->
+      Object
+        {
+          object_id =
+            vector_object state span nodes leaf element_leaves elements;
+          object_type = leaf;
+        }
+  | (Ref _ | Array _), _ ->
+      (* Build-time evaluation stops at the creation of a ref or an array,
+         so no top-level value holds one. *)
+      Internal_error.at span "a top-level value holding a ref or an array"
+  | Vector _, _ -> Internal_error.at span "a top-level value not of its type"
   | Function _, _ -> refuse Function_constant span
   | ( (Integer _ | Float _ | Bool | Char | Datatype _),
       ( Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
       | Ref _ | Array _ | Vector _ | Function _ ) ) ->
       Internal_error.at span "a top-level value not of its type"
+
+(* The number of the object vector [elements] is at type [leaf], written
+   at its first use: its elements' objects first, so each object follows
+   the ones it references, and its nodes counted once, so a vector that
+   many paths or uses reach costs its elements once. *)
+and vector_object state span nodes leaf element_leaves vector =
+  match Object_table.find_opt state.objects.ids (leaf, vector) with
+  | Some object_id -> object_id
+  | None ->
+      let elements =
+        List.map
+          (fun element ->
+            value_constants state span nodes element_leaves (atoms element))
+          (Iarray.to_list vector)
+      in
+      let object_id = Object_table.length state.objects.ids in
+      Object_table.add state.objects.ids (leaf, vector) object_id;
+      state.objects.written <-
+        { object_id; object_type = leaf; elements; span }
+        :: state.objects.written;
+      object_id
 
 and value_constants state span nodes leaves atoms =
   if List.compare_lengths leaves atoms <> 0 then
@@ -1503,6 +1552,7 @@ let program mono =
             Datatype_map.add declaration.declared declaration declarations)
           Datatype_map.empty (Mono.datatypes mono);
       constant_nodes = ref max_constant_nodes;
+      objects = { ids = Object_table.create 16; written = [] };
       inner_functions = [];
     }
   in
@@ -1519,5 +1569,6 @@ let program mono =
              Core_ir.datatypes = Mono.datatypes mono;
              functions;
              entries = List.map Mono.func (Mono.entries mono);
+             objects = List.rev state.objects.written;
            })
   | exception Refused error -> Error error

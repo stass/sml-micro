@@ -312,6 +312,7 @@ let accepted : Core_ir.program =
     datatypes = [ shape_declaration; color_declaration ];
     functions = [ twice; area; unit_square; first_letter; is_red ];
     entries = [ twice_name ];
+    objects = [];
   }
 
 let expected_text =
@@ -361,7 +362,7 @@ let accepted_and_printed () =
   Alcotest.(check string) "listing" expected_text (Core_print.program accepted)
 
 let empty_program () =
-  match Core_check.check { datatypes = []; functions = []; entries = [] } with
+  match Core_check.check { datatypes = []; functions = []; entries = []; objects = [] } with
   | Ok validated ->
       Alcotest.(check string) "listing" ""
         (Core_print.program (Core_check.program validated))
@@ -486,10 +487,50 @@ let refused_printed () =
 let in_scope_message var =
   Core_name.var_text var ^ " is used outside the scope of its definition"
 
+(* Constant objects: a table of u32, and a table of tables whose element
+   references the first. *)
+let u32_table : Core_type.leaf = Vector [ Integer U32 ]
+
+let table_object : Core_ir.constant_object =
+  {
+    object_id = 0;
+    object_type = u32_table;
+    elements = [ [ Integer { integer = U32; value = Exact.of_int 1 } ] ];
+    span = at 40;
+  }
+
+let reference object_id object_type : Core_ir.constant = Object { object_id; object_type }
+
+let rows_object element : Core_ir.constant_object =
+  { object_id = 1; object_type = Vector [ u32_table ]; elements = [ [ element ] ]; span = at 41 }
+
+let i32_table : Core_type.leaf = Vector [ Integer I32 ]
+
+let objects_accepted () =
+  match Core_check.check { accepted with objects = [ table_object; rows_object (reference 0 u32_table) ] } with
+  | Ok _ -> ()
+  | Error failure -> Alcotest.fail failure.what
+
 let again_name = Core_name.func names "again" (at 30)
 
 let refusals =
   [
+    refused "a reference to a constant object declared after it"
+      {
+        accepted with
+        objects =
+          [ { (rows_object (reference 1 u32_table)) with object_id = 0 }; { table_object with object_id = 1 } ];
+      }
+      (Declared, 41, "constant object 1 is not declared before this use");
+    refused "a reference to a constant object at another type"
+      { accepted with objects = [ table_object; rows_object (reference 0 i32_table) ] }
+      ( Operand_type,
+        41,
+        Printf.sprintf "the constant object: a leaf of type %s where %s is expected"
+          (Core_type.text i32_table) (Core_type.text u32_table) );
+    refused "a constant object out of its number's place"
+      { accepted with objects = [ { table_object with object_id = 1 } ] }
+      (Declared, 40, "constant object 1 is declared at position 0");
     refused "an entry the program does not declare"
       { accepted with entries = [ again_name ] }
       ( Declared,
@@ -940,7 +981,7 @@ let holder = holder_with ()
 
 let closures ?(count = count_with (Var pick_p)) ?(entries = [ holder_name ]) holder :
     Core_ir.program =
-  { datatypes = []; functions = [ pick; pick2; count; tally; holder ]; entries }
+  { datatypes = []; functions = [ pick; pick2; count; tally; holder ]; entries; objects = [] }
 
 (* Accepted, with the role the checker derived for each function: closure
    code where a Fn, a known capture or a call with an environment names
@@ -1185,6 +1226,7 @@ let () =
         [
           Alcotest.test_case "every form, printed" `Quick accepted_and_printed;
           Alcotest.test_case "the empty program" `Quick empty_program;
+          Alcotest.test_case "constant objects" `Quick objects_accepted;
           Alcotest.test_case "a refused program, printed" `Quick
             refused_printed;
         ] );

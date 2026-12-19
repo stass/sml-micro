@@ -1,0 +1,9 @@
+item(id: :object_check_duplicated, title: "Core_check and Ssa_check each hold their own copy of the constant-object check", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    declare_object is nearly identical in compiler/lib/core/core_check.ml and
+    compiler/lib/ssa/ssa_check.ml, as constant_type already is: two copies of one rule kept in
+    step by hand. One helper taking the checker's fail and expect functions would hold both.
+    Review of M5.3c5a, finding 7.
+    """).
+}

@@ -39,6 +39,8 @@ module Var_map = Map.Make (struct
   let compare = Core_name.compare_var
 end)
 
+module Int_map = Map.Make (Int)
+
 module Var_set = Set.Make (struct
   type t = Core_name.var
 
@@ -142,13 +144,15 @@ let why_closure_code =
   "a function value, a known capture or a call with an environment names it"
 
 (* The walk's state: the program's declarations, the variables it has
-   defined so far anywhere in the program, and, for each of them that is a
+   defined so far anywhere in the program, the constant objects declared
+   so far, and, for each of them that is a
    closure of known code on every path, that code: a variable a [Fn]
    defines, and a captured parameter whose capture is [known]. *)
 type cx = {
   datatypes : Core_ir.datatype_declaration Datatype_map.t;
   functions : Core_ir.func Func_map.t;
   role : Core_name.func -> role;
+  mutable objects : Core_ir.constant_object Int_map.t;
   mutable defined : Var_set.t;
   mutable known : Core_name.func Var_map.t;
 }
@@ -249,6 +253,15 @@ let rec constant_type cx span (constant : Core_ir.constant) : Core_type.leaf
             (constant_type cx span constant))
         payload_types payload;
       Datatype constructor.datatype
+  | Object { object_id; object_type } ->
+      (match Int_map.find_opt object_id cx.objects with
+      | Some (declared : Core_ir.constant_object) ->
+          expect_type span ~what:"the constant object" ~expected:declared.object_type
+            object_type
+      | None ->
+          fail Declared span
+            (Printf.sprintf "constant object %d is not declared before this use" object_id));
+      object_type
 
 (* [operand_type cx scope span operand] is the operand's type, once it is
    the variable in scope or a constant of its type. *)
@@ -331,6 +344,7 @@ let case_key (case : Core_ir.case) =
   | Value_case { value = Bool b; _ } -> Bool.to_string b
   | Value_case { value = Char c; _ } -> Source_text.escaped_character c
   | Value_case { value = Float pattern; _ } -> Int64.to_string (Float_pattern.bits pattern)
+  | Value_case { value = Object { object_id; _ }; _ } -> "object " ^ Int.to_string object_id
 
 (* [value_count cx span subject] is how many values a switch without a
    default must name: every constructor or both booleans.  An integer or
@@ -875,6 +889,37 @@ let check_payload_types cx (declaration : Core_ir.datatype_declaration) =
       List.iter (check_leaf cx span) constructor.payload_types)
     declaration.constructors
 
+(* [declare_object cx position constant] declares the program's constant
+   object at [position] once it is numbered by that position, is a vector,
+   and holds elements each of exactly the vector's element leaves, at their
+   types.  Its elements are checked while only the objects before it are
+   declared, so an object references only earlier ones and no reference
+   runs in a cycle. *)
+let declare_object cx position (constant : Core_ir.constant_object) =
+  let span = constant.span in
+  if constant.object_id <> position then
+    fail Declared span
+      (Printf.sprintf "constant object %d is declared at position %d"
+         constant.object_id position);
+  check_leaf cx span constant.object_type;
+  (match constant.object_type with
+  | Vector element_leaves ->
+      List.iter
+        (fun element ->
+          expect_count span ~what:"the constant object's element"
+            ~expected:(List.length element_leaves) (List.length element);
+          List.iter2
+            (fun expected leaf ->
+              expect_type span ~what:"the constant object's element" ~expected
+                (constant_type cx span leaf))
+            element_leaves element)
+        constant.elements
+  | (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Function _) as other ->
+      fail Operand_type span
+        (Printf.sprintf "constant object %d is of type %s, no vector"
+           constant.object_id (Core_type.text other)));
+  cx.objects <- Int_map.add constant.object_id constant cx.objects
+
 let check_program (program : Core_ir.program) =
   let datatypes =
     List.fold_left declare_datatype Datatype_map.empty program.datatypes
@@ -887,11 +932,13 @@ let check_program (program : Core_ir.program) =
       datatypes;
       functions;
       role = roles program;
+      objects = Int_map.empty;
       defined = Var_set.empty;
       known = Var_map.empty;
     }
   in
   List.iter (check_payload_types cx) program.datatypes;
+  List.iteri (declare_object cx) program.objects;
   (* An entry starts with all its parameters from outside the program: it
      is direct code, and none of its captures is known. *)
   List.iter

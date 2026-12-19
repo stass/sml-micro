@@ -125,7 +125,7 @@ let expect_marks program name expected =
     (Core_name.func_text name) expected (marks program name)
 
 let program ?(entries = []) functions : Core_ir.program =
-  { datatypes = []; functions; entries }
+  { datatypes = []; functions; entries; objects = [] }
 
 let pick = func "pick"
 

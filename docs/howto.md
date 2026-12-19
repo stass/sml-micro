@@ -99,6 +99,7 @@ M0 in progress (repo + skeletons). Today:
   Differential (M4.8a): `make check C=differential` builds
   `test/differential.exe` (dune, not `@runtest`) + the RT plain build's
   `differential_runner{,_seeded,_seeded_nan}` (`runtime/test/differential_runner.c`,
+  args FUNCTIONS CODE SHAPES CONSTANTS ENTRY, section files as smlmc writes them,
   stopgap `differential_runner_stopgap`; never staged in `$BUILD/bin`);
   2000 `Program_gen.generate ~floats:true` programs (seed 4808, ~25 s)
   + `written_programs` (floats at NaN payloads, zeros, infinities,
@@ -732,7 +733,14 @@ M0 in progress (repo + skeletons). Today:
   Trap: counting tests can't see which constant a load writes (a
   dropped tag hides behind the zero fill): pin a listing or a table row.
   `lib/emit/` (lib `emit`, unwrapped, pure; M4.6b) = design 8 "SSA and
-  slots" "Emission": `Emit.program search layout checked` -> `Code_sections.func
+  slots" "Emission": `Constant_section` (one writer of the constant
+  section: `place layout shapes objects` gives each core constant object
+  (`Core_ir.program.objects`, id order, elements reference only earlier
+  ids) its offset, or refuses `Too_large` / `Not_compiled` (an element
+  holding a boxed constant); `reference` = image reference word;
+  `Emit.constant_bytes` writes header + count word + packed bytes or run
+  words; test `the constant section` in `test_emit` states the words);
+  `Emit.program search layout shapes constants checked` -> `Code_sections.func
   list` (function ID = place in the SSA program; a `Fault` terminator =
   `FAULT n`, n = `(Isa.fault_info f).number`) or a refusal
   (`Branch_out_of_reach`: delta past
@@ -867,8 +875,9 @@ M0 in progress (repo + skeletons). Today:
   `lowering_value_constants_stopgap`), `Ref_pattern` (a `ref` pattern;
   `Vector.tabulate` never reaches Lower: Mono refuses it (reason `Tabulate`), applied or as a value,
   so its form `Applies_function` is an `Internal_error` there;
-  tracker `objects_not_compiled_stopgap`), `Object_constant` (a top-level
-  value holding a ref/array/vector);
+  tracker `objects_not_compiled_stopgap`); a top-level vector = constant
+  object (`vector_object`: one evaluator vector at one type = one object;
+  no ref/array reaches a top-level value: eval stops at creating one);
   anything Mono refused = `Internal_error`. Diagnostic names via `Types.printed_name`.
   Tests: `test/test_lower.ml` (each program + `with_main call` = entry
   `fun main () = call` appended (line numbers kept); goldens per

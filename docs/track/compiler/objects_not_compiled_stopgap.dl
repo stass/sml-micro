@@ -54,9 +54,15 @@ item(id: :objects_not_compiled_stopgap, title: "Vector.tabulate, vector constant
     and Ssa_check holds them to Contents and One_entry. Selection, slot assignment's instruction
     arms and emission are still internal errors, so Function_values_not_compiled still refuses
     every function type before the conversion; only test_ssa reaches the SSA form of one.
+    M5.3c5a compiles vector constants: a top-level value holding a vector lowers each vector
+    to a constant object of the core program (Core_ir.Object, program.objects; one evaluator
+    vector at one type is one object), Leaf_uses visits object types, and the compiler writes
+    the constant section (compiler/lib/emit/constant_section.ml). Object_constant is deleted:
+    build-time evaluation stops at the creation of a ref or an array, so no top-level value
+    holds one, and lowering treats one as an internal error. A vector whose element holds a boxed datatype constant is refused
+    by Constant_section as "not compiled yet", as such a constant in code is (M5.3c6).
     Done when M5.4c2 compiles function values through emission, so
-    Function_values_not_compiled is deleted; when lowering makes Vector.tabulate's loop, so
-    Mono's Tabulate refusal and the Applies_function form go; and when M5.3c5 writes vector
-    constants back (Object_constant goes).
+    Function_values_not_compiled is deleted, and when lowering makes Vector.tabulate's loop,
+    so Mono's Tabulate refusal and the Applies_function form go.
     """).
 }

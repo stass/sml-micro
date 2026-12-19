@@ -44,6 +44,10 @@ val sections : t -> Code_sections.t
     code creates and reads, empty when it names none. *)
 val shapes : t -> Shape_section.t
 
+(** [constants t] is the constant section of [t]: its constant objects,
+    empty when it has none. *)
+val constants : t -> string
+
 (** [image t] is the image of [t]: its sections in their container
     (Container.write), the bytes [smlmc build] writes. *)
 val image : t -> (string, refusal) result

@@ -14,13 +14,14 @@
  * second process, mailboxes, timers, grants, the loader, images) until
  * smlm takes its place.
  *
- *	differential_runner FUNCTIONS CODE SHAPES ENTRY
+ *	differential_runner FUNCTIONS CODE SHAPES CONSTANTS ENTRY
  *
- * FUNCTIONS, CODE and SHAPES are files holding a function table, a code
- * section and a shape section, as smlmc build writes them (SHAPES is empty
- * when the program has no shape), read by the tools' one reader of section
+ * FUNCTIONS, CODE, SHAPES and CONSTANTS are files holding a function
+ * table, a code section, a shape section and a constant section, as smlmc
+ * build writes them (SHAPES is empty when the program has no shape,
+ * CONSTANTS when it has no constant object), read by the tools' one reader of section
  * files; ENTRY is the decimal ID of the function to start.  The code is
- * admitted with its shapes in the app role, and one process starts at
+ * admitted with its shapes and constants in the app role, and one process starts at
  * ENTRY with STACK_WORDS words of stack, SCRATCH_BYTES of scratch, no test
  * object and a fresh object memory of HEAP_WORDS heap words, made for the
  * admitted code at every start.  It runs in every test mode of the
@@ -185,11 +186,17 @@ typedef struct end {
 	uint64_t		 fuel;
 } end_t;
 
-/* The three section files of the program. */
+/*
+ * The four section files of the program, and the start map of its constant
+ * section, which every admission writes and the admitted code borrows.
+ */
 typedef struct program {
 	section_file_t	table;
 	section_file_t	code;
 	section_file_t	shapes;
+	section_file_t	constants;
+	uint32_t	*starts;
+	size_t		 start_words;
 } program_t;
 
 /*
@@ -275,7 +282,7 @@ class_rule_name(smlm_isa_class_rule_t rule)
 static void
 usage(void)
 {
-	fputs("usage: " TOOL " FUNCTIONS CODE SHAPES ENTRY\n", stderr);
+	fputs("usage: " TOOL " FUNCTIONS CODE SHAPES CONSTANTS ENTRY\n", stderr);
 }
 
 /*
@@ -329,9 +336,13 @@ admit(const program_t *program, smlm_mode_t mode, lent_t *lent)
 		.table = program->table.bytes,
 		.code = program->code.bytes,
 		.shapes = program->shapes.bytes,
+		.constants = program->constants.bytes,
 		.table_bytes = program->table.size,
 		.code_bytes = program->code.size,
 		.shapes_bytes = program->shapes.size,
+		.constants_bytes = program->constants.size,
+		.starts = program->starts,
+		.start_words = program->start_words,
 	};
 	smlm_refusal_t refusal;
 	smlm_admission_outcome_t outcome;
@@ -593,33 +604,35 @@ int
 main(int argc, char *argv[])
 {
 	program_t program = { .table = { .bytes = NULL },
-	    .code = { .bytes = NULL }, .shapes = { .bytes = NULL } };
-	size_t table_cap, code_cap, shapes_cap;
+	    .code = { .bytes = NULL }, .shapes = { .bytes = NULL },
+	    .constants = { .bytes = NULL }, .starts = NULL };
+	size_t table_cap, code_cap, shapes_cap, constants_cap;
 	unsigned long entry;
 	char *rest;
 	int status;
 
-	if (argc != 5) {
+	if (argc != 6) {
 		usage();
 		return (STATUS_USAGE);
 	}
 	errno = 0;
-	entry = strtoul(argv[4], &rest, 10);
-	if (argv[4][0] < '0' || argv[4][0] > '9' || *rest != '\0' ||
+	entry = strtoul(argv[5], &rest, 10);
+	if (argv[5][0] < '0' || argv[5][0] > '9' || *rest != '\0' ||
 	    errno != 0 || entry > UINT32_MAX) {
 		fputs(TOOL ": ENTRY is no function ID: ", stderr);
-		put_untrusted(stderr, (untrusted_text_t){ argv[4] });
+		put_untrusted(stderr, (untrusted_text_t){ argv[5] });
 		fputc('\n', stderr);
 		usage();
 		return (STATUS_USAGE);
 	}
 	/*
-	 * The shapes' cap is the image's: one byte past a whole number of
-	 * words, so a longer file, read as its first cap bytes, is no whole
-	 * number of words and admission refuses it by its own rule.
+	 * The shapes' and the constants' cap is the image's: one byte past a
+	 * whole number of words, so a longer file, read as its first cap
+	 * bytes, is no whole number of words and admission refuses it by its
+	 * own rule.
 	 */
 	if (!section_caps(TOOL, &table_cap, &code_cap) ||
-	    !image_cap(TOOL, &shapes_cap))
+	    !image_cap(TOOL, &shapes_cap) || !image_cap(TOOL, &constants_cap))
 		return (STATUS_USAGE);
 
 	status = STATUS_USAGE;
@@ -628,11 +641,24 @@ main(int argc, char *argv[])
 	    section_read(TOOL, (untrusted_text_t){ argv[2] }, code_cap,
 	    &program.code) &&
 	    section_read(TOOL, (untrusted_text_t){ argv[3] }, shapes_cap,
-	    &program.shapes))
-		status = runner(&program, (uint32_t)entry);
+	    &program.shapes) &&
+	    section_read(TOOL, (untrusted_text_t){ argv[4] }, constants_cap,
+	    &program.constants)) {
+		program.start_words =
+		    smlm_admission_start_words(program.constants.size);
+		/* calloc(0, ...) may return NULL; one more costs nothing. */
+		program.starts = calloc(program.start_words + 1,
+		    sizeof(*program.starts));
+		if (program.starts == NULL)
+			fputs(TOOL ": out of memory\n", stderr);
+		else
+			status = runner(&program, (uint32_t)entry);
+	}
 	free(program.table.bytes);
 	free(program.code.bytes);
 	free(program.shapes.bytes);
+	free(program.constants.bytes);
+	free(program.starts);
 
 	/* A line that did not reach its stream is no verdict. */
 	if (fflush(stdout) != 0 || ferror(stdout)) {

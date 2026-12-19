@@ -23,16 +23,32 @@
     datatype instance the program declares. *)
 type constructor = { datatype : Core_type.datatype; index : int }
 
-(** A constant: a scalar, or a constructor applied to constants, one for
-    each payload leaf.  An integer's value is exact; Core_check refuses
-    one its type does not hold.  A float is its bit pattern, a NaN's
-    payload included (design 9, "Floating point"). *)
+(** A constant: a scalar, a constructor applied to constants, one for
+    each payload leaf, or a reference to one of the program's constant
+    objects ([program.objects]) by its [object_id], of type
+    [object_type].  An integer's value is exact; Core_check refuses one
+    its type does not hold.  A float is its bit pattern, a NaN's payload
+    included. *)
 type constant =
   | Integer of { integer : Types.integer; value : Exact.t }
   | Float of Float_pattern.t
   | Bool of bool
   | Char of Source_text.character
   | Constructed of { constructor : constructor; payload : constant list }
+  | Object of { object_id : int; object_type : Core_type.leaf }
+
+(** An object the image holds as a constant: a vector of type
+    [object_type] whose [elements] are, in index order, each the constants
+    of the element's leaves.  [object_id] numbers it among the program's
+    objects, and every reference to it names that number, so an object
+    that several constants reach is one object.  [span] is the use that
+    reached it first, where a refusal of its type points. *)
+type constant_object = {
+  object_id : int;
+  object_type : Core_type.leaf;
+  elements : constant list list;
+  span : Span.t;
+}
 
 type operand = Var of Core_name.var | Constant of constant
 
@@ -300,9 +316,12 @@ type datatype_declaration = {
 }
 
 (** [entries] are the functions the program is entered at other than by
-    a call: the app's entry. *)
+    a call: the app's entry.  [objects] are the constant objects in the
+    order of their [object_id], from 0; an object's elements reference
+    only objects before it. *)
 type program = {
   datatypes : datatype_declaration list;
   functions : func list;
   entries : Core_name.func list;
+  objects : constant_object list;
 }

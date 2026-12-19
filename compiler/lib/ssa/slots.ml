@@ -934,17 +934,10 @@ let program layout checked =
   in
   assign [] (Ssa_check.program checked).functions
 
-let not_compiled_text (what : Select.not_compiled) =
-  let boxed datatype =
-    "the boxed datatype declared at " ^ Span.describe (Core_type.datatype_span datatype)
-  in
-  match what with
-  | Boxed_constant datatype -> "a constant of " ^ boxed datatype
-
 let describe { func; reason } =
   match reason with
   | Frame_full ->
       Printf.sprintf "%s needs more than the %d slots a frame holds" (Core_name.func_text func)
         max_frame
   | Not_compiled { span; what } ->
-      Printf.sprintf "%s: %s is not compiled yet" (Span.describe span) (not_compiled_text what)
+      Printf.sprintf "%s: %s is not compiled yet" (Span.describe span) (Select.describe_not_compiled what)

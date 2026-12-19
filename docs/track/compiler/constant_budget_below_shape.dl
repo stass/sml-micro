@@ -1,0 +1,8 @@
+item(id: :constant_budget_below_shape, title: "The constant node budget refuses vectors far below their shape's limit", severity: :low) {
+  body(text: """
+    max_constant_nodes (65,536, counted per element) refuses a top-level u8 vector past about
+    65k elements, while design 8 lets a build-time vector reach the limit of its shape (about
+    262k bytes). Count words, not elements, or settle the budget when
+    lowering_value_constants_stopgap is replaced. Review of M5.3c5a, finding 6.
+    """).
+}

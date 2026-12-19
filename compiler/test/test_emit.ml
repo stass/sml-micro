@@ -47,7 +47,7 @@ let codes functions = List.map (fun (func : Emit.func) -> func.code) functions
 
 let emitted_exn ?basis ?self ?(search = Emit.Search_tree) text =
   let layout, shapes, checked = assigned_exn ?basis ?self text in
-  match Emit.program search layout shapes checked with
+  match Emit.program search layout shapes Constant_section.empty checked with
   | Ok functions -> (checked, codes functions)
   | Error refusal -> Alcotest.fail (Emit.describe refusal)
 
@@ -808,6 +808,78 @@ let integer_negation_steps () =
    each in its one block.  Each is FAULT with its fault's number in
    spec/isa, 3 and 9, in a frame of n's one slot, with no move and no
    other instruction. *)
+(* The constant section of four objects: each object a header word (its payload words, its shape above
+   them) and its payload, one after another from offset 0.  A vector of u8
+   packs its bytes after a count word, padded to a word; a vector of i32
+   is a run of words with no count word; a vector of vectors holds the
+   image reference to the first object's header twice, so the object is
+   shared; a vector of unit, whose element has no word, is its count word
+   alone. *)
+let constant_section_bytes () =
+  let at line =
+    { Span.file = Source_text.path "test.sml";
+      start = { line; column = 1 };
+      stop = { line; column = 2 } }
+  in
+  let bytes_vector : Core_type.leaf = Vector [ Integer U8 ] in
+  let words_vector : Core_type.leaf = Vector [ Integer I32 ] in
+  let rows : Core_type.leaf = Vector [ bytes_vector ] in
+  let units : Core_type.leaf = Vector [] in
+  let integer integer value : Core_ir.constant = Integer { integer; value = Exact.of_int value } in
+  let objects : Core_ir.constant_object list =
+    [
+      { object_id = 0; object_type = bytes_vector; span = at 1;
+        elements = List.map (fun n -> [ integer U8 n ]) [ 7; 8; 9; 250; 5 ] };
+      { object_id = 1; object_type = words_vector; span = at 2;
+        elements = [ [ integer I32 (-1) ]; [ integer I32 70000 ] ] };
+      { object_id = 2; object_type = rows; span = at 3;
+        elements =
+          [ [ Object { object_id = 0; object_type = bytes_vector } ];
+            [ Object { object_id = 0; object_type = bytes_vector } ] ] };
+      { object_id = 3; object_type = units; span = at 4; elements = [ []; []; [] ] };
+    ]
+  in
+  let program : Core_ir.program = { datatypes = []; functions = []; entries = []; objects } in
+  let layout = Result.get_ok (Layout.program []) in
+  let shapes = Result.get_ok (Layout.shapes layout program) in
+  let placed =
+    match Constant_section.place layout shapes objects with
+    | Ok placed -> placed
+    | Error refusal -> Alcotest.fail (Constant_section.describe refusal)
+  in
+  let word value = String.init Image.word_bytes (fun i -> Char.chr ((value lsr (8 * i)) land 0xFF)) in
+  let header leaf payload =
+    word (payload lor (Layout.shape_id shapes (Object leaf) lsl Image.object_header_shape_shift))
+  in
+  let first = 1 lsl Image.image_reference_bit in
+  let expected =
+    String.concat ""
+      [
+        header bytes_vector 3; word 5; "\007\008\009\250\005\000\000\000";
+
+        header words_vector 2; word 0xFFFF_FFFF; word 70000;
+        header rows 2; word first; word first;
+        header units 1; word 3;
+      ]
+  in
+  Alcotest.(check string) "section" expected (Emit.constant_bytes layout placed);
+  Alcotest.(check (list int)) "references" [ first; first + 16; first + 28; first + 40 ]
+    (List.map (Constant_section.reference placed) [ 0; 1; 2; 3 ])
+
+(* A top-level vector whose elements are lists, a boxed datatype whose
+   constants no object of the constant section represents yet: refused
+   at the vector's use as not compiled, never an internal error. *)
+let boxed_element_refused () =
+  let text = "val table = Vector.fromList [[1], [2, 3]]\nfun main () = Vector.length table\n" in
+  match Driver.program Search_tree ~path:"test.sml" text with
+  | Ok _ -> Alcotest.fail "accepted"
+  | Error (Internal message) -> Alcotest.fail message
+  | Error (Refused [ message ]) ->
+      Alcotest.(check bool) message true
+        (String.ends_with ~suffix:"is not compiled yet" message
+        && String.starts_with ~prefix:"test.sml:2" message)
+  | Error (Refused messages) -> Alcotest.fail (String.concat "\n" messages)
+
 let named_fault () =
   let names = Core_name.supply () in
   let at line =
@@ -827,7 +899,7 @@ let named_fault () =
     }
   in
   let program : Ssa_ir.program =
-    { datatypes = []; functions = [ faulting "f" 1 Bounds; faulting "g" 2 Quota ] }
+    { datatypes = []; functions = [ faulting "f" 1 Bounds; faulting "g" 2 Quota ]; objects = [] }
   in
   let layout = Result.get_ok (Layout.program []) in
   let checked =
@@ -837,12 +909,12 @@ let named_fault () =
   in
   let emitted =
     let shapes =
-      Result.get_ok (Layout.shapes layout { datatypes = []; functions = []; entries = [] })
+      Result.get_ok (Layout.shapes layout { datatypes = []; functions = []; entries = []; objects = [] })
     in
     match slotted layout shapes checked with
     | Error message -> Alcotest.fail message
     | Ok (layout, shapes, checked) -> (
-        match Emit.program Search_tree layout shapes checked with
+        match Emit.program Search_tree layout shapes Constant_section.empty checked with
         | Ok functions -> (checked, codes functions)
         | Error refusal -> Alcotest.fail (Emit.describe refusal))
   in
@@ -860,7 +932,7 @@ let reason_name (reason : Emit.reason) =
 (* [layout, checked] refused for [expected], with the diagnostic
    [diagnostic]. *)
 let check_refused expected diagnostic (layout, shapes, checked) =
-  match Emit.program Search_tree layout shapes checked with
+  match Emit.program Search_tree layout shapes Constant_section.empty checked with
   | Error refusal ->
       Alcotest.(check string) "reason" (reason_name expected)
         (reason_name refusal.reason);
@@ -986,8 +1058,8 @@ let emits_and_decodes self (generated : Program_gen.t) =
   | Error _ -> true
   | Ok (layout, shapes, checked) -> (
       match
-        ( Emit.program Search_tree layout shapes checked,
-          Emit.program Search_tree layout shapes checked )
+        ( Emit.program Search_tree layout shapes Constant_section.empty checked,
+          Emit.program Search_tree layout shapes Constant_section.empty checked )
       with
       | Error refusal, _ | _, Error refusal ->
           QCheck2.Test.fail_report (Emit.describe refusal)
@@ -1113,7 +1185,7 @@ let continuation_at_collection_point () =
 let listing_needs_every_origin () =
   let layout, shapes, checked = assigned_exn loop_text in
   let functions =
-    match Emit.program Search_tree layout shapes checked with
+    match Emit.program Search_tree layout shapes Constant_section.empty checked with
     | Ok functions -> functions
     | Error refusal -> Alcotest.fail (Emit.describe refusal)
   in
@@ -1186,6 +1258,8 @@ let () =
           Alcotest.test_case "the steps of an integer negation" `Quick
             integer_negation_steps;
           Alcotest.test_case "a named language fault" `Quick named_fault;
+          Alcotest.test_case "the constant section" `Quick constant_section_bytes;
+          Alcotest.test_case "a boxed element of a constant object" `Quick boxed_element_refused;
           Alcotest.test_case "the listing needs every origin" `Quick
             listing_needs_every_origin;
           Alcotest.test_case "root maps at their points" `Quick root_maps_at_points;

@@ -23,6 +23,8 @@ module Var_map = Map.Make (struct
   let compare = Core_name.compare_var
 end)
 
+module Int_map = Map.Make (Int)
+
 module Var_set = Set.Make (struct
   type t = Core_name.var
 
@@ -69,12 +71,14 @@ let invariant_name = function
 
 let fail invariant span what = raise (Violation { invariant; span; what })
 
-(* The walk's state: the program's declarations, and the values it has
-   defined so far anywhere in the program. *)
+(* The walk's state: the program's declarations, the constant objects
+   declared so far, and the values it has defined so far anywhere in the
+   program. *)
 type cx = {
   datatype_list : Core_ir.datatype_declaration list;
   datatypes : Core_ir.datatype_declaration Datatype_map.t;
   functions : Ssa_ir.func Func_map.t;
+  mutable objects : Core_ir.constant_object Int_map.t;
   mutable defined : Var_set.t;
 }
 
@@ -204,6 +208,15 @@ let rec constant_type cx span (constant : Core_ir.constant) : Core_type.leaf
             (constant_type cx span constant))
         payload_types payload;
       Datatype constructor.datatype
+  | Object { object_id; object_type } ->
+      (match Int_map.find_opt object_id cx.objects with
+      | Some (declared : Core_ir.constant_object) ->
+          expect_type Operand_type span ~what:"the constant object" ~expected:declared.object_type
+            object_type
+      | None ->
+          fail Declared span
+            (Printf.sprintf "constant object %d is not declared before this use" object_id));
+      object_type
 
 let operand_type cx (scope : scope) span (operand : Core_ir.operand) =
   match operand with
@@ -434,6 +447,7 @@ let case_key (case : Ssa_ir.case) =
   | Value_case { value = Bool b; _ } -> Bool.to_string b
   | Value_case { value = Char c; _ } -> Source_text.escaped_character c
   | Value_case { value = Float pattern; _ } -> Int64.to_string (Float_pattern.bits pattern)
+  | Value_case { value = Object { object_id; _ }; _ } -> "object " ^ Int.to_string object_id
 
 let check_total cx span ~(subject : Core_type.leaf) cases default =
   let keys = List.sort_uniq String.compare (List.map case_key cases) in
@@ -473,6 +487,8 @@ let check_case cx span blocks ~subject (case : Ssa_ir.case) =
       fail Operand_type span "a constant case on a datatype leaf"
   | Value_case { value = Float _; _ } ->
       fail Operand_type span "a constant case on a float leaf"
+  | Value_case { value = Object _; _ } ->
+      fail Operand_type span "a constant case on an object leaf"
   | Value_case { value = (Integer _ | Bool _ | Char _) as value; target } ->
       expect_type Operand_type span ~what:"the case" ~expected:subject
         (constant_type cx span value);
@@ -600,6 +616,37 @@ let declare_function functions (func : Ssa_ir.func) =
          (Core_name.func_text func.name));
   Func_map.add func.name func functions
 
+(* [declare_object cx position constant] declares the program's constant
+   object at [position] once it is numbered by that position, is a vector,
+   and holds elements each of exactly the vector's element leaves, at their
+   types.  Its elements are checked while only the objects before it are
+   declared, so an object references only earlier ones and no reference
+   runs in a cycle. *)
+let declare_object cx position (constant : Core_ir.constant_object) =
+  let span = constant.span in
+  if constant.object_id <> position then
+    fail Declared span
+      (Printf.sprintf "constant object %d is declared at position %d"
+         constant.object_id position);
+  check_leaf cx span constant.object_type;
+  (match constant.object_type with
+  | Vector element_leaves ->
+      List.iter
+        (fun element ->
+          expect_count Exact_leaves span ~what:"the constant object's element"
+            ~expected:(List.length element_leaves) (List.length element);
+          List.iter2
+            (fun expected leaf ->
+              expect_type Operand_type span ~what:"the constant object's element" ~expected
+                (constant_type cx span leaf))
+            element_leaves element)
+        constant.elements
+  | (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Function _) as other ->
+      fail Operand_type span
+        (Printf.sprintf "constant object %d is of type %s, no vector"
+           constant.object_id (Core_type.text other)));
+  cx.objects <- Int_map.add constant.object_id constant cx.objects
+
 let check_program (program : Ssa_ir.program) =
   let datatypes =
     List.fold_left declare_datatype Datatype_map.empty program.datatypes
@@ -612,6 +659,7 @@ let check_program (program : Ssa_ir.program) =
       datatype_list = program.datatypes;
       datatypes;
       functions;
+      objects = Int_map.empty;
       defined = Var_set.empty;
     }
   in
@@ -624,6 +672,7 @@ let check_program (program : Ssa_ir.program) =
             constructor.payload_types)
         declaration.constructors)
     program.datatypes;
+  List.iteri (declare_object cx) program.objects;
   List.iter (check_function cx) program.functions
 
 let check program =

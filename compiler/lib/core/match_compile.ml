@@ -131,6 +131,7 @@ let operand_leaf (operand : Core_ir.operand) : Core_type.leaf =
   | Constant (Char _) -> Char
   | Constant (Float pattern) -> Float (Float_pattern.format pattern)
   | Constant (Constructed { constructor; _ }) -> Datatype constructor.datatype
+  | Constant (Object { object_type; _ }) -> object_type
 
 let operand_reads (operand : Core_ir.operand) reads =
   match operand with
@@ -190,6 +191,8 @@ let rec cell_of bound column (pattern : Core_ir.pattern) =
       (bound, Built { constructor; payload })
   | Pat_constant ((Integer _ | Bool _ | Char _) as scalar) ->
       (bound, Scalar scalar)
+  | Pat_constant (Object _) ->
+      Internal_error.unlocated "an object constant in a pattern, which lowering never makes"
   | Pat_constant (Float _) ->
       Internal_error.unlocated "a float constant in a pattern, which typing refuses"
 
@@ -248,7 +251,7 @@ let compare_scalar cx (a : Core_ir.constant) (b : Core_ir.constant) =
   | Integer a, Integer b -> Exact.compare a.value b.value
   | Bool a, Bool b -> Bool.compare a b
   | Char a, Char b -> Source_text.compare_character a b
-  | (Integer _ | Float _ | Bool _ | Char _ | Constructed _), _ ->
+  | (Integer _ | Float _ | Bool _ | Char _ | Constructed _ | Object _), _ ->
       Internal_error.at cx.at "one column of constants of two types"
 
 let compare_head cx a b =

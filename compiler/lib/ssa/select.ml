@@ -38,6 +38,7 @@ let constant_leaf (constant : Core_ir.constant) : Core_type.leaf =
   | Integer { integer; _ } -> Integer integer
   | Float pattern -> Float (Float_pattern.format pattern)
   | Constructed { constructor; _ } -> Datatype constructor.datatype
+  | Object { object_type; _ } -> object_type
 
 let operand_leaf (operand : Core_ir.operand) =
   match operand with
@@ -155,7 +156,7 @@ let second (scratch : scratch) opcode (operand : Core_ir.operand) =
         match Exact.to_small_int value with
         | Some number -> fun _ -> Immediate number
         | None -> Internal_error.unlocated "selection gave an immediate it cannot hold")
-    | Constant (Float _ | Bool _ | Char _ | Constructed _) | Var _ ->
+    | Constant (Float _ | Bool _ | Char _ | Constructed _ | Object _) | Var _ ->
         Internal_error.unlocated "selection gave an immediate that is no integer constant"
   else Internal_error.unlocated "selection gave an operand to an opcode whose B takes none"
 
@@ -316,7 +317,7 @@ let shift scratch kind integer ~left ~(count : Core_ir.operand) =
     match count with
     | Constant (Integer { value; _ }) -> (
         match Exact.to_small_int value with Some number -> Some (min number width) | None -> Some width)
-    | Constant (Float _ | Bool _ | Char _ | Constructed _) ->
+    | Constant (Float _ | Bool _ | Char _ | Constructed _ | Object _) ->
         Internal_error.unlocated "selection met a shift count of no integer"
     | Var _ -> None
   in
@@ -387,7 +388,7 @@ let bitwise scratch opcode integer ~(left : Core_ir.operand) ~(right : Core_ir.o
   let integer_value (operand : Core_ir.operand) =
     match operand with
     | Constant (Integer { value; _ }) -> Some value
-    | Constant (Bool _ | Char _ | Float _ | Constructed _) | Var _ -> None
+    | Constant (Bool _ | Char _ | Float _ | Constructed _ | Object _) | Var _ -> None
   in
   let with_constant =
     match (integer_value right, integer_value left) with
@@ -790,12 +791,14 @@ let computation layout (computation : Core_ir.computation) =
           fields = [];
         }
   | Length indexed ->
+      (* LEN reads the reference from a slot: a constant object's image
+         reference is loaded into a scratch word first. *)
+      let step = { opcode = Opcode_len; a = Result_word 0; second = second scratch Opcode_len indexed 0 } in
       Selected
         {
           parts = [];
-          scratch = [];
-          steps =
-            [ { opcode = Opcode_len; a = Result_word 0; second = second scratch Opcode_len indexed 0 } ];
+          scratch = loaded scratch;
+          steps = [ step ];
           shape = Some (Named (Object (operand_leaf indexed)));
           fields = [];
         }
@@ -809,7 +812,7 @@ let computation layout (computation : Core_ir.computation) =
    reference to an object of the image, which no instruction loads. *)
 let rec constant_not_compiled layout (constant : Core_ir.constant) =
   match constant with
-  | Integer _ | Float _ | Bool _ | Char _ -> None
+  | Integer _ | Float _ | Bool _ | Char _ | Object _ -> None
   | Constructed { constructor; payload } -> (
       let within () = List.find_map (constant_not_compiled layout) payload in
       match Layout.representation layout constructor.datatype with
@@ -817,6 +820,12 @@ let rec constant_not_compiled layout (constant : Core_ir.constant) =
           if is_null layout constructor then within ()
           else Some (Boxed_constant constructor.datatype)
       | Enumeration | Nullable _ | Flat _ -> within ())
+
+let describe_not_compiled (what : not_compiled) =
+  match what with
+  | Boxed_constant datatype ->
+      "a constant of the boxed datatype declared at "
+      ^ Span.describe (Core_type.datatype_span datatype)
 
 let first t =
   match t.parts with

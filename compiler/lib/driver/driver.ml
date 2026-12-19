@@ -132,8 +132,8 @@ let assigned layout checked =
   | Ok slots -> validated_slots layout checked slots
   | Error refusal -> refuse (Slots.describe refusal)
 
-let emitted search layout shapes assigned =
-  match Emit.program search layout shapes assigned with
+let emitted search layout shapes constants assigned =
+  match Emit.program search layout shapes constants assigned with
   | Ok functions -> functions
   | Error refusal -> refuse (Emit.describe refusal)
 
@@ -159,11 +159,18 @@ let shape_section shapes =
         ((Image.shape_rule_info rule).name
         ^ ": the program's shapes do not fit an image")
 
+(* The constant objects of the core program, placed in the section. *)
+let placed_constants layout shapes checked =
+  match Constant_section.place layout shapes (Core_check.program checked).objects with
+  | Ok placed -> placed
+  | Error refusal -> refuse (Constant_section.describe refusal)
+
 type t = {
   assigned : Slots_check.t;
   functions : Emit.func list;
   sections : Code_sections.t;
   shapes : Shape_section.t;
+  constants : string;
 }
 
 let compiled search ~path text =
@@ -171,14 +178,16 @@ let compiled search ~path text =
   let mono = settled names (written (checked (typed (parsed ~path text)))) in
   let layout = Mono.layout mono in
   let checked, shapes = lowered mono in
+  let constants = placed_constants layout shapes checked in
   let decided = decided names checked in
   let assigned = assigned layout (ssa decided) in
-  let functions = emitted search layout shapes assigned in
+  let functions = emitted search layout shapes constants assigned in
   {
     assigned;
     functions;
     sections = sections functions;
     shapes = shape_section shapes;
+    constants = Emit.constant_bytes layout constants;
   }
 
 (* The module's one exit: a refusal or the internal-error funnel's stop as
@@ -197,7 +206,8 @@ let program search ~path text =
 
 let sections t = t.sections
 let shapes t = t.shapes
+let constants t = t.constants
 
-let image t = caught (fun () -> Container.write t.sections t.shapes)
+let image t = caught (fun () -> Container.write t.sections t.shapes ~constants:t.constants)
 
 let listing t = caught (fun () -> Listing.text t.assigned t.functions t.sections)

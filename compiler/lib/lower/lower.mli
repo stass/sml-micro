@@ -34,9 +34,6 @@ type reason =
           [lowering_value_constants_stopgap]) *)
   | Ref_pattern
       (** a [ref] pattern, which the core program does not express yet *)
-  | Object_constant
-      (** a use of a top-level value that holds a ref, an array or a
-          vector, which the core program has no constant for yet *)
   | Function_constant
       (** a use of a top-level value that holds a function value, which
           the core program has no constant for yet *)

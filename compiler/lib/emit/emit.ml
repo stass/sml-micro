@@ -97,6 +97,7 @@ type cx = {
   layout : Layout.t;
   shapes : Layout.shapes;
   payloads : Core_ir.datatype_declaration list;
+  constants : Constant_section.t;
   ids : int Func_map.t;
   firsts : int Var_map.t;
   mutable items : (Span.t * item) list;
@@ -185,45 +186,49 @@ let payload_types cx (constructor : Core_ir.constructor) =
    word, if any.  Of a boxed datatype only the null constructor, whose
    payload has no word, has its value in slots; every other one's payload
    is in its object. *)
-let tag_words cx (constructor : Core_ir.constructor) =
-  match Layout.representation cx.layout constructor.datatype with
+let tag_words layout (constructor : Core_ir.constructor) =
+  match Layout.representation layout constructor.datatype with
   | Enumeration | Flat { tagged = true; _ } -> 1
   | Nullable _ | Flat { tagged = false; _ } -> 0
   | Boxed _ ->
-      if Select.is_null cx.layout constructor then 0
+      if Select.is_null layout constructor then 0
       else
         Internal_error.unlocated
           "emission read the slots of a boxed constructor's payload, which is in its object"
 
-(* The words of a constant as its value occupies them in slots (design 6):
-   an integer's low word first, a bool as 0 or 1, a character's ordinal,
-   and a constructor's tag, payload and the zero words it does not use. *)
-let rec constant_words cx (constant : Core_ir.constant) =
+(* The words of a constant as its value occupies them in slots: an
+   integer's low word first, a bool as 0 or 1, a character's ordinal,
+   a constructor's tag, payload and the zero words it does not use, and
+   an object's image reference. *)
+let rec words_of_constant layout constants (constant : Core_ir.constant) =
   match constant with
-  | Integer { integer; value } -> Select.integer_words cx.layout integer value
+  | Integer { integer; value } -> Select.integer_words layout integer value
   | Float pattern ->
       (* A float is its pattern, loaded as an integer of its width. *)
       let bits = Float_pattern.bits pattern in
       let low = Int64.to_int (Int64.logand bits 0xFFFF_FFFFL) in
       let high = Int64.to_int (Int64.shift_right_logical bits 32) in
-      if Layout.count cx.layout [ Float (Float_pattern.format pattern) ] = 2 then [ low; high ]
+      if Layout.count layout [ Float (Float_pattern.format pattern) ] = 2 then [ low; high ]
       else [ low ]
   | Bool value -> [ (if value then 1 else 0) ]
   | Char character -> [ Source_text.ordinal character ]
   | Constructed { constructor; payload } ->
       let tag =
-        if tag_words cx constructor = 1 then [ constructor.index ]
+        if tag_words layout constructor = 1 then [ constructor.index ]
         else []
       in
-      let used = tag @ List.concat_map (constant_words cx) payload in
+      let used = tag @ List.concat_map (words_of_constant layout constants) payload in
       let unused =
-        Layout.count cx.layout [ Datatype constructor.datatype ]
+        Layout.count layout [ Datatype constructor.datatype ]
         - List.length used
       in
       if unused < 0 then
         Internal_error.unlocated
           "emission met a constant wider than its datatype";
       used @ List.init unused (fun _ -> 0)
+  | Object { object_id; _ } -> [ Constant_section.reference constants object_id ]
+
+let constant_words cx = words_of_constant cx.layout cx.constants
 
 let constant_word cx constant word =
   match List.nth_opt (constant_words cx constant) word with
@@ -437,7 +442,7 @@ let case_edge_of cx ~(subject : Core_ir.operand)
   let words = List.concat (List.map2 leaf_words fields parameters) in
   match Select.payload_source cx.layout constructor with
   | Subject_words ->
-      let tag = tag_words cx constructor in
+      let tag = tag_words cx.layout constructor in
       let source word : Slots_ir.source =
         match subject with
         | Var var -> Slot (first cx var + tag + word)
@@ -503,7 +508,7 @@ let known_case cx (switch : switch) =
               constructor.index = subject.index
           | Value_case _ -> false)
         switch.cases
-  | Constant ((Integer _ | Float _ | Bool _ | Char _) as subject) ->
+  | Constant ((Integer _ | Float _ | Bool _ | Char _ | Object _) as subject) ->
       let words = constant_words cx subject in
       List.find_opt
         (fun (case : Ssa_ir.case) ->
@@ -520,7 +525,7 @@ let known_case cx (switch : switch) =
 let nonzero cx (case : Ssa_ir.case) =
   match case with
   | Value_case { value = Bool value; _ } -> value
-  | Value_case { value = Integer _ | Float _ | Char _ | Constructed _; _ } ->
+  | Value_case { value = Integer _ | Float _ | Char _ | Constructed _ | Object _; _ } ->
       Internal_error.unlocated "emission met a branch on no bool or reference"
   | Constructor_case { constructor; _ } ->
       not (Select.is_null cx.layout constructor)
@@ -559,7 +564,7 @@ let case_value (case : Ssa_ir.case) =
   | Value_case { value = Char character; _ } ->
       Exact.of_int (Source_text.ordinal character)
   | Constructor_case { constructor; _ } -> Exact.of_int constructor.index
-  | Value_case { value = Float _ | Bool _ | Constructed _; _ } ->
+  | Value_case { value = Float _ | Bool _ | Constructed _ | Object _; _ } ->
       Internal_error.unlocated
         "emission met a comparison of an unordered case"
 
@@ -914,7 +919,7 @@ let rec zip what ~span visit xs ys =
   | [], _ :: _ | _ :: _, [] ->
       Internal_error.at span ("emission met slots of another count of " ^ what)
 
-let emit_function ~search ~layout ~shapes ~payloads ~ids (func : Ssa_ir.func)
+let emit_function ~search ~layout ~shapes ~constants ~payloads ~ids (func : Ssa_ir.func)
     (slots : Slots_ir.func) =
   let span = Core_name.func_span func.name in
   let firsts =
@@ -935,6 +940,7 @@ let emit_function ~search ~layout ~shapes ~payloads ~ids (func : Ssa_ir.func)
       layout;
       shapes;
       payloads;
+      constants;
       ids;
       firsts;
       items = [];
@@ -960,7 +966,7 @@ let emit_function ~search ~layout ~shapes ~payloads ~ids (func : Ssa_ir.func)
   let units, origins, root_maps = code span (List.rev cx.items) in
   { code = { Code_sections.code = units; last_slot = slots.frame - 1; root_maps }; origins }
 
-let program search layout shapes checked =
+let program search layout shapes constants checked =
   let ssa = Slots_check.program checked in
   let slots = Slots_check.slots checked in
   let ids =
@@ -975,7 +981,7 @@ let program search layout shapes checked =
     | [], [] -> Ok (List.rev emitted)
     | (func : Ssa_ir.func) :: functions, func_slots :: slot_functions -> (
         match
-          emit_function ~search ~layout ~shapes ~payloads:ssa.datatypes ~ids func
+          emit_function ~search ~layout ~shapes ~constants ~payloads:ssa.datatypes ~ids func
             func_slots
         with
         | emitted_function ->
@@ -997,6 +1003,9 @@ let program search layout shapes checked =
           reason = Too_many_functions;
         }
   | [] -> emit [] ssa.functions slots.functions
+
+let constant_bytes layout constants =
+  Constant_section.bytes constants ~words:(words_of_constant layout constants)
 
 let describe { func; span; reason } =
   let name = Core_name.func_text func in

@@ -1,0 +1,10 @@
+item(id: :constant_too_large_refusal_imprecise, title: "The constant section's too-large refusal names the running total and the first use, not the binding and its size", severity: :medium) {
+  body(text: """
+    Constant_section.place refuses with bytes = the section's running total up to the object and
+    span = the vector's first use, while its message says "the value of this top-level binding";
+    design 8 "From value to constant" asks for the binding and its size. When one object passes
+    element_payload_words the total explains nothing. Fix: report the object's own bytes (the
+    total only when the section bound is the cause), carry the binding's span, and add a
+    negative test for each cause. Review of M5.3c5a, finding 1.
+    """).
+}

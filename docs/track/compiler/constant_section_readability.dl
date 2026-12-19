@@ -1,0 +1,11 @@
+item(id: :constant_section_readability, title: "Constant_section reads less directly than it could", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    compiler/lib/emit/constant_section.ml: place and its helper fits split the placing
+    awkwardly, with the id-order check after them (one fold returning offsets, the size check a
+    named predicate, reads better); element_value serves packed elements only (packed_value);
+    empty is used only by tests (build them through place, or say so); bytes takes the
+    slot-words function from Emit to avoid a dependency cycle, which the interface should state.
+    Review of M5.3c5a, finding 8.
+    """).
+}

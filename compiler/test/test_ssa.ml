@@ -96,8 +96,29 @@ let g_blocks =
     block ~parameters:[ v ] (Return [ Var v ]);
   ]
 
-let base ?(f_blocks = f_blocks) ?(g_blocks = g_blocks) () : Ssa_ir.program =
+(* Constant objects: a table of u32, and a table of tables whose element
+   references the first. *)
+let u32_table : Core_type.leaf = Vector [ Integer U32 ]
+
+let table_object : Core_ir.constant_object =
   {
+    object_id = 0;
+    object_type = u32_table;
+    elements = [ [ Integer { integer = U32; value = Exact.of_int 1 } ] ];
+    span = at 40;
+  }
+
+let reference object_id object_type : Core_ir.constant = Object { object_id; object_type }
+
+let rows_object element : Core_ir.constant_object =
+  { object_id = 1; object_type = Vector [ u32_table ]; elements = [ [ element ] ]; span = at 41 }
+
+let i32_table : Core_type.leaf = Vector [ Integer I32 ]
+
+let base ?(f_blocks = f_blocks) ?(g_blocks = g_blocks)
+    ?(objects = [ table_object; rows_object (reference 0 u32_table) ]) () : Ssa_ir.program =
+  {
+    objects;
     datatypes =
       [
         {
@@ -280,6 +301,14 @@ let forbidden =
             block (Return [ Var m ]);
           ]
         () );
+    ( "a reference to a constant object declared after it",
+      Declared,
+      base
+        ~objects:[ { (rows_object (reference 1 u32_table)) with object_id = 0 }; { table_object with object_id = 1 } ]
+        () );
+    ( "a reference to a constant object at another type",
+      Operand_type,
+      base ~objects:[ table_object; rows_object (reference 0 i32_table) ] () );
     ( "a block no edge reaches",
       Reachable,
       base ~f_blocks:(f_blocks @ [ block (Return [ u32 2 ]) ]) () );
@@ -660,6 +689,7 @@ let chain_against_label_order () =
           func loop p (binding t decide 54) t;
         ];
       entries = [ caller ];
+      objects = [];
     }
   in
   match Core_check.check program with

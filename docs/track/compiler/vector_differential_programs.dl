@@ -8,5 +8,8 @@ item(id: :vector_differential_programs, title: "No differential program builds a
     i8 vector (a signed narrow element, whose negative values must come back sign-extended), and a
     vector of vectors (an element that is itself a frozen object, read with two Vector.sub). Add
     one program each, read back through scalars so the runner's one result line can compare it.
+    The program "top-level vectors of i8, of vectors and of pairs" runs an i8 vector and a
+    vector of vectors as constant objects of the image (M5.3c5a), which reach LDE but not the
+    builder; the three built at run time are still not run.
     """).
 }

@@ -889,11 +889,7 @@ let object_operations () =
   then Alcotest.fail ("refused otherwise: " ^ message);
   Alcotest.(check string)
     "tabulate" "Vector.tabulate is not compiled yet; instantiation path: main.0 -> f.1 (used at test.sml:2:15)"
-    (mono_refusal "fun f () = Vector.length (Vector.tabulate (3, fn (i : int) => i))\n");
-  check_refusal ~basis:true ~call:"f ()"
-    "val v = Vector.fromList [1, 2]\nfun f () = v\n" ~line:2 ~column:12
-    "a top-level value holding a ref, an array or a vector is not compiled \
-     yet"
+    (mono_refusal "fun f () = Vector.length (Vector.tabulate (3, fn (i : int) => i))\n")
 
 (* [t<n>] pairs [t<n-1>] with itself: n evaluation steps, a tree of
    2^(n+1) - 1 constants where a function uses it. *)
@@ -1774,7 +1770,7 @@ let gives_some (func : Core_ir.func) x =
   let bound (operand : Core_ir.operand) =
     match operand with
     | Constant (Integer { value; _ }) -> value
-    | Constant (Float _ | Bool _ | Char _ | Constructed _) | Var _ ->
+    | Constant (Float _ | Bool _ | Char _ | Constructed _ | Object _) | Var _ ->
         Alcotest.fail "a bound of another shape"
   in
   let test (binding : Core_ir.binding) =

@@ -42,14 +42,15 @@ let put image ~base (field : Image.field) value =
    which the image leaves out.  Every other required kind is an empty
    table, no bytes: each table's count is its size divided by its
    entry's. *)
-let contents (sections : Code_sections.t) (shapes : Shape_section.t)
+let contents (sections : Code_sections.t) (shapes : Shape_section.t) constants
     (kind : Image.section_kind) =
   match kind with
   | Code -> Some sections.code_section
   | Functions -> Some sections.function_table
   | Shapes -> Some (shapes :> string)
   | Root_maps -> Some sections.root_map_table
-  | Constants | Message_schemas | Imports_quotas_and_process_classes
+  | Constants -> Some constants
+  | Message_schemas | Imports_quotas_and_process_classes
   | Debug_metadata ->
     if (Image.section_kind_info kind).optional then None else Some ""
 
@@ -90,11 +91,11 @@ let section image index (kind, start, bytes) =
   put Image.directory_record_bytes (String.length bytes);
   Bytes.blit_string bytes 0 image start (String.length bytes)
 
-let write sections shapes =
+let write sections shapes ~constants =
   let present =
     List.filter_map
       (fun kind ->
-        Option.map (fun bytes -> (kind, bytes)) (contents sections shapes kind))
+        Option.map (fun bytes -> (kind, bytes)) (contents sections shapes constants kind))
       Image.section_kind_list
   in
   let count = List.length present in

@@ -447,14 +447,14 @@ let fail fmt = Printf.ksprintf (fun s -> raise (Failed s)) fmt
 
 type runner = { path : string; work_dir : string }
 
-(* [run_sections runner ~function_table ~code ~shapes]: the image's
-   sections given as bytes, so a seeded fault can change them. *)
+(* [run_sections runner ~function_table ~code ~shapes ~constants]: the
+   image's sections given as bytes, so a seeded fault can change them. *)
 let rec run_vm runner compiled =
   let sections = Driver.sections compiled in
   run_sections runner ~function_table:sections.function_table ~code:sections.code_section
-    ~shapes:(Driver.shapes compiled :> string)
+    ~shapes:(Driver.shapes compiled :> string) ~constants:(Driver.constants compiled)
 
-and run_sections runner ~function_table ~code ~shapes =
+and run_sections runner ~function_table ~code ~shapes ~constants =
   let written name bytes =
     let path = Filename.concat runner.work_dir name in
     Out_channel.with_open_bin path (fun out -> Out_channel.output_string out bytes);
@@ -463,8 +463,9 @@ and run_sections runner ~function_table ~code ~shapes =
   let functions = written "program.functions" function_table in
   let code = written "program.code" code in
   let shapes = written "program.shapes" shapes in
+  let constants = written "program.constants" constants in
   match
-    Spawn.run ~program:runner.path ~arguments:[ functions; code; shapes; "0" ]
+    Spawn.run ~program:runner.path ~arguments:[ functions; code; shapes; constants; "0" ]
       ~environment:[] ~output_limit:65_536 ~seconds:120.
   with
   | Error reason -> fail "the runner cannot start: %s" reason
@@ -869,6 +870,30 @@ fun total (v : l vector, i : int) =
   else (case Vector.sub (v, i) of C (a, C (b, _)) => a + b | C (a, N) => a | N => 0) + total (v, i + 1)
 fun main () =
   let val v = Vector.fromList (build (400, [])) in (total (v, 0), Vector.length v) end|} );
+    (* Top-level vectors, computed at build time and written back as
+       constant objects: a table a function reads; one vector reached
+       through two bindings and a pair; an i8 table, whose negative
+       elements come back sign-extended; a vector of vectors, read with
+       two Vector.sub; pairs with a real. *)
+    ( "a top-level table a function reads",
+      Tuple [ int; int; int ],
+      {|val table = Vector.fromList [1, 2, 3]
+fun at i = Vector.sub (table, i)
+fun main () = (at 0 + at 2, Vector.length table, at 1)|} );
+    ( "one top-level vector reached by several paths",
+      Tuple [ int; int; int ],
+      {|val shared = Vector.fromList [10, 20, 30]
+val alias = shared
+val both = (shared, alias)
+fun main () = (Vector.sub (#1 both, 0), Vector.sub (#2 both, 2), Vector.sub (alias, 1))|} );
+    ( "top-level vectors of i8, of vectors and of pairs",
+      Tuple [ Program_gen.Integer I8; int; int; real ],
+      {|val signed = Vector.fromList [(1 : i8), ~2, ~128, 127]
+val rows = Vector.fromList [Vector.fromList [1, 2], Vector.fromList [3, 4, 5]]
+val pairs = Vector.fromList [(1, 0.5), (2, ~1.25)]
+fun main () =
+  (Vector.sub (signed, 2), Vector.sub (Vector.sub (rows, 1), 2) + Vector.length (Vector.sub (rows, 0)),
+   #1 (Vector.sub (pairs, 1)), #2 (Vector.sub (pairs, 1)))|} );
     ( "the length of a vector",
       int,
       {|fun main () = Vector.length (Vector.fromList [1.5, 2.5, 3.5, 4.5]) * 10|} );
@@ -1371,7 +1396,7 @@ let field_seed_caught runner ~(opcode : Isa.opcode) seeded_field_text =
   match
     compare_answers (layouts_of int) int answer
       (run_sections runner ~function_table:sections.function_table ~code:seeded
-         ~shapes:(Driver.shapes compiled :> string))
+         ~shapes:(Driver.shapes compiled :> string) ~constants:(Driver.constants compiled))
   with
   | Agreed _ | No_verdict _ -> false
   | exception Failed why -> String.starts_with ~prefix:"the VM returned" why

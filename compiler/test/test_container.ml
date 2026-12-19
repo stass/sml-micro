@@ -67,7 +67,7 @@ let empty_is_the_fixture () =
   Alcotest.(check int) "fixture size" 116 (String.length expected);
   Alcotest.(check string)
     "the empty container" expected
-    (Container.write (written []) no_shapes)
+    (Container.write (written []) no_shapes ~constants:"")
 
 let image_with_code () =
   (* Five units of code and two words of table: the code ends off the
@@ -77,7 +77,7 @@ let image_with_code () =
       [ { code = units "LI r0,3\nNOP\n"; last_slot = 0; root_maps = [] };
         { code = units "LI r1,1\n"; last_slot = 1; root_maps = [] } ]
   in
-  let image = Container.write sections no_shapes in
+  let image = Container.write sections no_shapes ~constants:"" in
   let code = sections.code_section and table = sections.function_table in
   let directory_end = header_bytes + (7 * record_bytes) in
   let table_at = (directory_end + String.length code + 3) / 4 * 4 in
@@ -118,7 +118,7 @@ let largest_sections_fit () =
     |> Option.get
   in
   let sections = written [ { code = full; last_slot = 255; root_maps = [] } ] in
-  let image = Container.write sections no_shapes in
+  let image = Container.write sections no_shapes ~constants:"" in
   Alcotest.(check int) "total" (String.length image) (u32 image 8)
 
 let crc_check_value () =

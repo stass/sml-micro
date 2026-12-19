@@ -334,7 +334,8 @@ let rec same_constant (a : Core_ir.constant) (b : Core_ir.constant) =
       Core_type.same_datatype a.constructor.datatype b.constructor.datatype
       && Int.equal a.constructor.index b.constructor.index
       && List.equal same_constant a.payload b.payload
-  | (Integer _ | Float _ | Bool _ | Char _ | Constructed _), _ -> false
+  | Object a, Object b -> Int.equal a.object_id b.object_id
+  | (Integer _ | Float _ | Bool _ | Char _ | Constructed _ | Object _), _ -> false
 
 let same_operand (a : Core_ir.operand) (b : Core_ir.operand) =
   match (a, b) with
@@ -634,4 +635,5 @@ let program self checked : Ssa_ir.program =
       List.map
         (func self (Core_check.role checked) in_place)
         (List.filter own program.functions);
+    objects = program.objects;
   }
