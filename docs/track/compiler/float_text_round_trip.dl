@@ -2,13 +2,21 @@ item(id: :float_text_round_trip, title: "Float to text should read back to the s
   body(text: """
     Problem: a float printed and parsed again should be the same float; SML's default prints 12
     significant digits, which is not enough, so logs and wire text lose bits.
-    What we do: the text functions are not designed yet (design 4:171); nothing built.
+    What we do: design 4 (Basis) states the conversion: the shortest digits that read back,
+    nearest the float among those, as SML's Real.toDecimal and fmt EXACT require, by Ryu's
+    method (appendix B); plan M5.10c builds it, with reference vectors in
+    compiler/test/float_reference/shortest.txt. Not decided: the names of the text functions,
+    and whether Real.toString keeps SML's 12 significant digits, which needs a second,
+    fixed-precision conversion (Ryu's d2fixed table is 329 KB of source; an exact big-integer
+    conversion needs no table but costs time and heap).
     What others do: SML Real.toString is `fmt (GEN NONE)`, 12 significant digits (MLton
     basis-library/real/real.sml:630, 659); Base Float.to_string picks the shortest of %.15g,
     %.16g, %.17g that reads back (src/float.ml:137-173).
-    Recommendation: when the text functions are designed, round-trip by default (shortest of
-    the three that reads back), with an explicit digit-count form for SML's behavior; design 4
-    states the choice. Later work, waits for the String and text design.
+    Recommendation: Real.toString and F32.toString write the shortest digits in SML's notation
+    (`~` for minus, `E` before the exponent), the difference from SML's 12 digits stated in
+    design 4 with its user impact, and fmt's digit-count forms after 0.1. This is a Basis
+    surface choice: it goes through the consult round, then to the owner as an `asks` if the
+    consult does not settle it. Blocks M5.10c only.
     Record: records:reviews/2026-12-17-opus-audit-basis.md@153ee9d, finding 10. Related:
     float_literal_structured_decimal.
     """).
