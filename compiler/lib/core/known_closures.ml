@@ -55,31 +55,6 @@ let one_leaf (func : Core_ir.func) values =
         by_capture
   | None -> List.map (fun _ -> None) func.captured
 
-(* Every binding of [block], those of its nested blocks included. *)
-let rec bindings_of (block : Core_ir.block) =
-  List.concat_map
-    (fun (binding : Core_ir.binding) ->
-      binding
-      ::
-      (match binding.computation with
-      | Match { rules; subjects = _ } ->
-          List.concat_map
-            (fun (rule : Core_ir.rule) ->
-              List.concat_map bindings_of (Option.to_list rule.guard @ [ rule.body ]))
-            rules
-      | Decide { joins; tree } ->
-          List.concat_map bindings_of (Core_tree.guards tree)
-          @ List.concat_map
-              (fun (join : Core_ir.join) -> bindings_of join.join_body)
-              joins
-      | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
-      | Call_with_environment _ | Fn _ | Call_value _ | Construct _
-      | New_ref _ | Read_ref _ | Write_ref _ | New_array _
-      | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
-      | Length _ ->
-          []))
-    block.bindings
-
 (* The code each variable a [Fn] among [bindings] defines is a closure
    of. *)
 let fn_codes_of bindings =
@@ -129,7 +104,10 @@ let judge fn_codes knowledge (value : Core_ir.operand) =
     | Some code, _ | None, Some (Closure_of code) -> Some code
     | None, (Some (Unreached | Unknown) | None) -> None
   in
-  match (Core_check.closure_code ~known value, value) with
+  (* Lowering makes the constant closures after this pass, so the program
+     here holds none. *)
+  let closure_object _ = None in
+  match (Core_check.closure_code ~known ~closure_object value, value) with
   | Some code, _ -> Closure_of code
   | None, Var var -> (
       match Var_map.find_opt var knowledge with
@@ -210,7 +188,7 @@ let program (program : Core_ir.program) =
   in
   let bindings =
     List.concat_map
-      (fun (func : Core_ir.func) -> bindings_of func.body)
+      (fun (func : Core_ir.func) -> Core_tree.bindings func.body)
       program.functions
   in
   let fn_codes = fn_codes_of bindings in

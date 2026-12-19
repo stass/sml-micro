@@ -1382,7 +1382,7 @@ let function_value_listing () =
       "ALLOC, CALLC, TAILCALLC, CALL, TAILCALL, LDF of each program" (List.rev !expected)
       (List.rev !received)
   in
-  counted "a fn applied where it stands" [ 1; 0; 0; 1; 0; 0 ]
+  counted "a fn applied where it stands" [ 0; 0; 0; 1; 0; 0 ]
     "fun main () = (fn (x : int) => x + 1) 2 + 0\n";
   counted "a fn passed and called through, in tail position" [ 1; 0; 1; 0; 0; 1 ]
     "fun app (f : int -> int, x : int) = f x\n\
@@ -1394,11 +1394,11 @@ let function_value_listing () =
     "fun add (a : int) (b : int) = a + b\n\
      fun app (f : int -> int) = f 2\n\
      fun main () = app (add 1)\n";
-  counted "a fun used both ways" [ 1; 1; 0; 1; 1; 0 ]
+  counted "a fun used both ways" [ 0; 1; 0; 1; 1; 0 ]
     "fun inc (x : int) = x + 1\n\
      fun app (f : int -> int) = f 1\n\
      fun main () = inc 2 + app inc\n";
-  counted "a member of a recursive group used as a value" [ 1; 1; 0; 0; 0; 0 ]
+  counted "a member of a recursive group used as a value" [ 0; 1; 0; 0; 0; 0 ]
     "fun app (f : int -> bool) = f 4\n\
      fun main () =\n\
     \  let\n\
@@ -1412,11 +1412,11 @@ let function_value_listing () =
     \      val g = fn (y : int) => f y + f (y + 1)\n\
     \      fun app (h : int -> int) = h 3\n\
     \  in app g end\n";
-  counted "a value call not in tail position" [ 1; 1; 0; 0; 0; 0 ]
+  counted "a value call not in tail position" [ 0; 1; 0; 0; 0; 0 ]
     "fun app (f : int -> int) = f 1 + 1\n\
      fun main () = app (fn x => x * 2)\n";
   counted "a tail call through a value in a function called twice"
-    [ 2; 0; 1; 2; 0; 0 ]
+    [ 0; 0; 1; 2; 0; 0 ]
     "fun app (f : int -> int, x : int) = f x\n\
      fun main () = app (fn x => x + 1, 1) + app (fn x => x + 2, 2)\n";
   compared ()

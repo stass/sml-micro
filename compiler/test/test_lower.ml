@@ -577,11 +577,13 @@ let function_values () =
   roles ~call:"f 1" "fun f (x : int) = let val g = fn y => y + x in g 2 end\n"
     ~forms:[ "fn "; " with " ]
     [ "main.0 direct"; "f.1 direct"; "g.7 closure" ];
-  (* A function value passed as an argument is called through. *)
+  (* A function value passed as an argument is called through.  Its [fn]
+     captures nothing, so it is the program's constant closure of its
+     code, built by no [fn]. *)
   roles ~call:"f 1"
     "fun app (h : int -> int, x : int) = h x\n\
      fun f (x : int) = app (fn y => y * 2, x)\n"
-    ~forms:[ "fn "; "call value " ]
+    ~forms:[ "object 0:(int -> int)"; "call value " ]
     [ "main.0 direct"; "f.1 direct"; "t.7 closure"; "app.2 direct" ];
   (* The arguments past a known function's arity apply the value it
      answers. *)
@@ -601,14 +603,15 @@ let function_values () =
     [ "main.0 direct"; "f.1 direct"; "t.7 closure" ];
   (* A [fun] used both ways is two functions: the function, direct code its
      call enters, and the code of the [fn] of its use as a value, which
-     calls it. *)
+     calls it.  That [fn] captures nothing, so the value is the program's
+     constant closure of its code. *)
   roles ~call:"f 1"
     "fun inc (x : int) = x + 1\n\
      fun app (h : int -> int, x : int) = h x\n\
      fun f (x : int) = app (inc, inc x)\n"
     ~forms:
-      [ "fn inc.8 ()"; "call inc.3 (arg.6)"; "call inc.3 (x.5)";
-        "call app.2 (t.9, t.10)" ]
+      [ "call inc.3 (arg.6)"; "call inc.3 (x.5)";
+        "call app.2 (object 0:(int -> int), t.10)" ]
     [ "main.0 direct"; "f.1 direct"; "inc.8 closure"; "app.2 direct";
       "inc.3 direct" ];
   (* A partial application builds one closure over the argument given, of
@@ -648,20 +651,23 @@ let function_values () =
     [ "main.0 direct"; "f.1 direct"; "even.10 closure"; "app.2 direct";
       "even.3 direct"; "odd.4 direct" ];
   (* A constructor used as a value, [SOME] and one of the program's, is
-     the [fn] that applies it. *)
+     the constant closure of the code that applies it. *)
   roles ~call:"f 1"
     "datatype t = T of int | U\n\
      fun app (h : int -> int option, k : int -> t, x : int) = (h x, k x)\n\
      fun f (x : int) =\
      \ case app (SOME, T, x) of (SOME y, T z) => y + z | _ => 0\n"
-    ~forms:[ "fn SOME.7 ()"; "SOME (arg.5)"; "fn T.11 ()"; "T (arg.9)" ]
+    ~forms:
+      [ "object 0:(int -> option.0), object 1:(int -> t.1)"; "SOME (arg.5)";
+        "T (arg.9)" ]
     [ "main.0 direct"; "f.1 direct"; "SOME.7 closure"; "T.11 closure";
       "app.2 direct" ];
-  (* A primitive used as a value is the [fn] that applies it. *)
+  (* A primitive used as a value is the constant closure of the code that
+     applies it. *)
   roles ~basis:true ~call:"f 1"
     "fun app (h : int * int -> int, x : int) = h (x, x)\n\
      fun f (x : int) = app (op +, x)\n"
-    ~forms:[ "fn t.8 ()"; "add@int arg.5 arg.6" ]
+    ~forms:[ "object 0:((int * int) -> int)"; "add@int arg.5 arg.6" ]
     [ "main.0 direct"; "f.1 direct"; "t.8 closure"; "app.2 direct" ];
   (* A known binding of a [fn] that a nested function and another [fn]
      capture is called directly there too, through the capture known to
@@ -1503,7 +1509,7 @@ let object_integers (constant_object : Core_ir.constant_object) =
           Alcotest.fail "an element other than one integer")
     (match constant_object.contents with
     | Elements elements -> elements
-    | Construction _ -> Alcotest.fail "a constructor's object, no vector")
+    | Construction _ | Closure _ -> Alcotest.fail "a constructor's object or a closure, no vector")
 
 (* A top-level table a function reads is the vector the evaluator built,
    written as one constant object, and the program holds no instance of
@@ -1558,7 +1564,7 @@ let constant_sharing () =
         (referenced_objects
            (match outer.contents with
            | Elements elements -> List.concat elements
-           | Construction _ -> []));
+           | Construction _ | Closure _ -> []));
       Alcotest.(check bool) "inner rows before the outer" true
         (first.object_id < outer.object_id && second.object_id < outer.object_id)
   | objects -> Alcotest.failf "%d objects of a vector of vectors" (List.length objects));
@@ -2118,7 +2124,10 @@ let objects_text (program : Core_ir.program) =
       | Construction { constructor; payload } ->
           Printf.sprintf "#%d: %d %s" constant_object.object_id
             constructor.index (constants_text payload)
-      | Elements _ -> Printf.sprintf "#%d: vector" constant_object.object_id)
+      | Elements _ -> Printf.sprintf "#%d: vector" constant_object.object_id
+      | Closure code ->
+          Printf.sprintf "#%d: closure of %s" constant_object.object_id
+            (Core_name.func_text code))
     program.objects
 
 (* A top-level value of a boxed datatype is constant objects read by

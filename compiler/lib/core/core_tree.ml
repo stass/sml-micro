@@ -75,3 +75,106 @@ and tree_uses (t : Core_ir.tree) =
       ((subject, false) :: List.concat_map (fun c -> tree_uses (case_tree c)) cases)
       @ Option.fold ~none:[] ~some:tree_uses default
   | Guard { guard; pass; fail } -> uses guard @ tree_uses pass @ tree_uses fail
+
+let rec bindings (block : Core_ir.block) =
+  List.concat_map
+    (fun (b : Core_ir.binding) -> b :: computation_bindings b.computation)
+    block.bindings
+
+and computation_bindings (c : Core_ir.computation) =
+  match c with
+  | Match { rules; subjects = _ } ->
+      List.concat_map bindings (List.concat_map rule_blocks rules)
+  | Decide { joins; tree } ->
+      List.concat_map bindings (guards tree)
+      @ List.concat_map (fun (j : Core_ir.join) -> bindings j.join_body) joins
+  | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
+  | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
+  | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
+  | Read_element _ | Write_element _ | Length _ ->
+      []
+
+let rec rewrite ~keep f (block : Core_ir.block) : Core_ir.block =
+  {
+    bindings =
+      List.filter_map
+        (fun (b : Core_ir.binding) ->
+          if keep b then
+            Some { b with computation = rewrite_computation ~keep f b.computation }
+          else None)
+        block.bindings;
+    result = List.map f block.result;
+  }
+
+and rewrite_computation ~keep f (c : Core_ir.computation) : Core_ir.computation =
+  let fs = List.map f in
+  match c with
+  | Operation o -> Operation { o with left = f o.left; right = f o.right }
+  | Integer_operation o ->
+      Integer_operation { o with left = f o.left; right = f o.right }
+  | Convert o -> Convert { o with operand = f o.operand }
+  | Fault _ -> c
+  | Call o -> Call { o with arguments = fs o.arguments }
+  | Call_with_environment o ->
+      Call_with_environment
+        { o with environment = f o.environment; arguments = fs o.arguments }
+  | Fn o -> Fn { o with captures = fs o.captures }
+  | Call_value o -> Call_value { callee = f o.callee; arguments = fs o.arguments }
+  | Construct o -> Construct { o with payload = fs o.payload }
+  | New_ref leaves -> New_ref (fs leaves)
+  | Read_ref o -> Read_ref { o with ref = f o.ref }
+  | Write_ref o -> Write_ref { o with ref = f o.ref; value = f o.value }
+  | New_array o -> New_array { length = f o.length; initial = fs o.initial }
+  | New_zeroed_array o -> New_zeroed_array { o with length = f o.length }
+  | Freeze o -> Freeze (f o)
+  | Read_element o -> Read_element { indexed = f o.indexed; index = f o.index }
+  | Write_element o ->
+      Write_element { array = f o.array; index = f o.index; value = fs o.value }
+  | Length o -> Length (f o)
+  | Match o ->
+      Match
+        {
+          subjects = fs o.subjects;
+          rules =
+            List.map
+              (fun (r : Core_ir.rule) ->
+                {
+                  r with
+                  guard = Option.map (rewrite ~keep f) r.guard;
+                  body = rewrite ~keep f r.body;
+                })
+              o.rules;
+        }
+  | Decide o ->
+      Decide
+        {
+          joins =
+            List.map
+              (fun (j : Core_ir.join) ->
+                { j with join_body = rewrite ~keep f j.join_body })
+              o.joins;
+          tree = rewrite_tree ~keep f o.tree;
+        }
+
+and rewrite_tree ~keep f (t : Core_ir.tree) : Core_ir.tree =
+  match t with
+  | Jump o -> Jump { o with arguments = List.map f o.arguments }
+  | Switch { subject; cases; default } ->
+      let case (case : Core_ir.case) : Core_ir.case =
+        match case with
+        | Value_case o -> Value_case { o with tree = rewrite_tree ~keep f o.tree }
+        | Constructor_case o -> Constructor_case { o with tree = rewrite_tree ~keep f o.tree }
+      in
+      Switch
+        {
+          subject = f subject;
+          cases = List.map case cases;
+          default = Option.map (rewrite_tree ~keep f) default;
+        }
+  | Guard { guard; pass; fail } ->
+      Guard
+        {
+          guard = rewrite ~keep f guard;
+          pass = rewrite_tree ~keep f pass;
+          fail = rewrite_tree ~keep f fail;
+        }

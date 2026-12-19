@@ -1,0 +1,12 @@
+item(id: :core_operand_walkers, title: "Three walks over every operand of a core block: Core_tree.rewrite, Arity_raising.copy and Known_closures.rewrite", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Found by the code review of constant closures. Core_tree.rewrite maps every operand of a
+    block, nested blocks and trees included, and drops the bindings a predicate refuses.
+    Arity_raising.copy_computation and Known_closures' rewrite each walk the same
+    computations with their own exhaustive matches (Combinator_expansion and Match_compile
+    have more). Exhaustive matches make drift fail loudly, but each new computation costs an
+    edit in every walker; copy could become Core_tree.rewrite plus a renaming of the
+    defined variables.
+    """).
+}

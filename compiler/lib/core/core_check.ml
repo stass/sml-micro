@@ -94,9 +94,9 @@ end)
 
 (* Closure code is every function that some reference names in a closure
    role, so one such reference anywhere in the program decides it: the
-   code of a [Fn], the code a capture is known to hold a closure of, and
-   the callee of a call with an environment.  A plain call and an entry
-   are not such references; the checker refuses them where they name
+   code of a [Fn] or of a constant closure, the code a capture is known to
+   hold a closure of, and the callee of a call with an environment.  A
+   plain call and an entry are not such references; the checker refuses them where they name
    closure code. *)
 let roles (program : Core_ir.program) : Core_name.func -> role =
   let rec of_block names (block : Core_ir.block) =
@@ -138,8 +138,15 @@ let roles (program : Core_ir.program) : Core_name.func -> role =
     in
     of_block names func.body
   in
+  let of_object names (constant : Core_ir.constant_object) =
+    match constant.contents with
+    | Closure code -> Func_set.add code names
+    | Elements _ | Construction _ -> names
+  in
   let closure_code =
-    List.fold_left of_function Func_set.empty program.functions
+    List.fold_left of_object
+      (List.fold_left of_function Func_set.empty program.functions)
+      program.objects
   in
   fun func -> if Func_set.mem func closure_code then Closure else Direct
 
@@ -571,17 +578,31 @@ let closures_defined (binding : Core_ir.binding) =
   | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ ->
       []
 
-let closure_code ~known (operand : Core_ir.operand) =
-  match operand with Var var -> known var | Constant _ -> None
+let closure_code ~known ~closure_object (operand : Core_ir.operand) =
+  match operand with
+  | Var var -> known var
+  | Constant (Object { object_id; object_type = _ }) -> closure_object object_id
+  | Constant (Integer _ | Float _ | Bool _ | Char _ | Constructed _) -> None
+
+(* The code of the constant object [object_id] of [objects] where it is a
+   closure. *)
+let closure_object objects object_id =
+  match Int_map.find_opt object_id objects with
+  | Some ({ contents = Closure code; _ } : Core_ir.constant_object) -> Some code
+  | Some { contents = Elements _ | Construction _; _ } | None -> None
 
 (* [check_known cx span ~what code operand]: [operand] is a closure of
    [code] on every path, so a direct call of [code] may take its
    environment from it.  A join, a call's result or any value but a [Fn]
-   of [code] or a captured parameter known to be one never is. *)
+   of [code], a constant closure of it or a captured parameter known to be
+   one never is. *)
 let check_known cx span ~what code operand =
   let known =
     match
-      closure_code ~known:(fun var -> Var_map.find_opt var cx.known) operand
+      closure_code
+        ~known:(fun var -> Var_map.find_opt var cx.known)
+        ~closure_object:(closure_object cx.objects)
+        operand
     with
     | Some found -> Core_name.same_func found code
     | None -> false
@@ -931,9 +952,19 @@ let declare_object cx position (constant : Core_ir.constant_object) =
       expect_type span ~what:"the constant object"
         ~expected:constant.object_type
         (constant_type cx span (Constructed { constructor; payload }))
+  | Function _, Closure code ->
+      (* Closure code whose closure captures nothing: the header is the
+         whole closure. *)
+      let declaration = callee cx span code in
+      if not (List.is_empty declaration.captured) then
+        fail Operand_type span
+          (Printf.sprintf "constant object %d is a closure of %s, which captures"
+             constant.object_id (Core_name.func_text code));
+      expect_type span ~what:"the constant closure"
+        ~expected:(closure_type span declaration) constant.object_type
   | ( (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _
       | Vector _ | Function _) as other ),
-      (Elements _ | Construction _) ->
+      (Elements _ | Construction _ | Closure _) ->
       fail Operand_type span
         (Printf.sprintf "constant object %d of type %s holds no value of it"
            constant.object_id (Core_type.text other)));

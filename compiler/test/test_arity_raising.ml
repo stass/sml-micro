@@ -145,14 +145,15 @@ fun main () = f 3
   Alcotest.(check (pair int int)) "f" (0, 1) (counts (function_named on "f"));
   Alcotest.(check int) "no clone" (List.length off.functions) (List.length on.functions)
 
-let fn_of (computation : Core_ir.computation) =
-  match computation with
-  | Fn { code; captures } -> Some (code, captures)
-  | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
-  | Call_with_environment _ | Call_value _ | Construct _ | New_ref _ | Read_ref _
-  | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _
-  | Write_element _ | Length _ | Match _ | Decide _ ->
-      None
+(* The constant object a block of no binding results in, as its number
+   and type. *)
+let object_result (block : Core_ir.block) =
+  match (block.bindings, block.result) with
+  | [], [ Constant constant ] -> (
+      match constant with
+      | Object { object_id; object_type } -> Some (object_id, object_type)
+      | Integer _ | Float _ | Bool _ | Char _ | Constructed _ -> None)
+  | [], ([] | [ Var _ ] | _ :: _ :: _) | _ :: _, _ -> None
 
 (* The wrapper case: [f]'s [fn] captures nothing, and the pass leaves it
    so.  Seeded to build in its place the wrapper [fn y => f' (x, y)], a
@@ -165,16 +166,39 @@ let wrapper_seeded_refused () =
       "fun f (x : int) = fn (y : int) => y + 1\n\
        fun main () = f 1 2 + (let val g = f 3 in g 4 end)\n"
   in
+  (* [f 1 2] is raised all the same: a direct call, no call through a
+     value. *)
+  Alcotest.(check (pair int int)) "main" (0, 0)
+    (counts (function_named program "main"));
   let f = function_named program "f" in
-  match (f.body.bindings, f.parameters) with
-  | [ binding ], [ x ] -> (
-      match fn_of binding.computation with
-      | None -> Alcotest.fail "f's body is not one fn"
-      | Some (code, captures) -> (
-          Alcotest.(check int) "captures of f's fn" 0 (List.length captures);
-          let wrapper = Core_ir.Fn { code; captures = [ Var x ] } in
+  (* A [fn] that captures nothing is the program's constant closure of its
+     code, so [f]'s body builds nothing and results in that constant. *)
+  let closure_code object_id =
+    List.find_map
+      (fun (o : Core_ir.constant_object) ->
+        match o.contents with
+        | Closure code when Int.equal o.object_id object_id -> Some code
+        | Closure _ | Elements _ | Construction _ -> None)
+      program.objects
+  in
+  match (object_result f.body, f.parameters) with
+  | Some (object_id, object_type), [ x ] -> (
+      match closure_code object_id with
+      | None -> Alcotest.fail "f's result is not a constant closure"
+      | Some code -> (
+          let built =
+            Core_name.var (Core_name.supply ()) "seeded" object_type
+              (Core_name.func_span code)
+          in
+          let wrapper : Core_ir.binding =
+            {
+              defined = [ built ];
+              computation = Fn { code; captures = [ Var x ] };
+              span = Core_name.func_span code;
+            }
+          in
           let seeded =
-            { f with body = { f.body with bindings = [ { binding with computation = wrapper } ] } }
+            { f with body = { bindings = [ wrapper ]; result = [ Var built ] } }
           in
           let functions =
             List.map
@@ -184,8 +208,13 @@ let wrapper_seeded_refused () =
           in
           match Core_check.check { program with functions } with
           | Ok _ -> Alcotest.fail "the seeded wrapper was accepted"
-          | Error _ -> ()))
-  | _ -> Alcotest.fail "f is not a function of one parameter whose body is one fn"
+          | Error failure ->
+              Alcotest.(check string)
+                "refused for the captures it passes" "exact leaves"
+                (Core_check.invariant_name failure.invariant)))
+  | (Some _ | None), _ ->
+      Alcotest.fail
+        "f is not a function of one parameter whose body is a constant closure"
 
 (* A callee over the limits of a call, built in place in [f]'s [fn] since
    that is its one caller: cloning the [fn] would give [g] a second caller,

@@ -1,0 +1,12 @@
+item(id: :constant_closure_environment_loads, title: "A known call of closure code that captures nothing loads the constant closure as an environment the code never reads", severity: :low) {
+  tag(name: :hypothesis).
+  idea(name: :no_environment_for_capture_less_code, claim: "A direct call of closure code with no captures could pass no environment (or load the constant once per function), saving the two units LI + LIH per call site; the code size of `let val g = fn y => y + 1 in g 3 + g 4 end` (main 18 units against 16 with an ALLOC) before and after, and the calling convention's rule for an environment slot, settle it", verdict: :untested, evidence: "").
+  body(text: """
+    Found by the code review of constant closures. Known_closures makes a call through a
+    known closure a call with an environment; once lowering makes a closure that captures
+    nothing a constant object, each such call loads that constant's image reference (LI, LIH)
+    before the call, though the code reads no capture. Known_closures also judges no
+    constant closure itself (its closure_object answers none, since lowering makes them after
+    it), which is safe but would lose this rewrite if the passes were reordered.
+    """).
+}

@@ -1,4 +1,5 @@
 item(id: :builder_in_aggregate_constant_untested, title: "No test of a builder primitive held in a computed aggregate constant", severity: :low) {
+  needs(on: :function_values_in_top_level_values).
   body(text: """
     Design 8 (From value to constant) writes a function value with an empty environment back as
     that function at the type of its position, and (A primitive compiled as Basis code) takes

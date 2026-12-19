@@ -522,7 +522,7 @@ let built (objects : Core_ir.constant_object list) (value : Core_ir.constant) =
       with
       | { contents = Construction { constructor; payload }; _ } ->
           Core_ir.Constructed { constructor; payload }
-      | { contents = Elements _; _ } -> value)
+      | { contents = Elements _ | Closure _; _ } -> value)
   | Integer _ | Float _ | Bool _ | Char _ | Constructed _ -> value
 
 (* [matches objects bound pattern value] is [bound] with what [pattern]

@@ -647,9 +647,22 @@ let declare_object cx position (constant : Core_ir.constant_object) =
       expect_type Operand_type span ~what:"the constant object"
         ~expected:constant.object_type
         (constant_type cx span (Constructed { constructor; payload }))
+  | Function _, Closure code -> (
+      (* Closure code whose closure captures nothing: the header is the
+         whole closure. *)
+      let declaration = callee cx span code in
+      match declaration.role with
+      | Closure { captures = [] } ->
+          expect_type Operand_type span ~what:"the constant closure"
+            ~expected:(closure_type span declaration) constant.object_type
+      | Direct | Closure { captures = _ :: _ } ->
+          fail Contents span
+            (Printf.sprintf
+               "constant object %d is a closure of %s, which is direct code or captures"
+               constant.object_id (Core_name.func_text code)))
   | ( (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _
       | Vector _ | Function _) as other ),
-      (Elements _ | Construction _) ->
+      (Elements _ | Construction _ | Closure _) ->
       fail Operand_type span
         (Printf.sprintf "constant object %d of type %s holds no value of it"
            constant.object_id (Core_type.text other)));

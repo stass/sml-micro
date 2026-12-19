@@ -1,14 +1,16 @@
 (* Constant_section: offsets first, from each object's payload size, which
-   a vector's count and element description fix and a constructor's shape
-   states; then the bytes, where a constant that references another
-   object needs that object's offset. *)
+   a vector's count and element description fix and a constructor's or a
+   closure's shape states; then the bytes, where a constant that
+   references another object needs that object's offset. *)
 
 (* How an object's payload is laid out: a vector's elements by its
-   element description, after the count word where it has one, or a
-   constructor's payload words in order. *)
+   element description, after the count word where it has one, a
+   constructor's payload words in order, or none for a closure that
+   captures nothing. *)
 type payload =
   | Vector_payload of { element : Layout.element; count_word : bool }
   | Constructor_payload
+  | No_payload
 
 type placed = {
   constant : Core_ir.constant_object;
@@ -79,6 +81,13 @@ let place_object shapes (constant : Core_ir.constant_object) =
         constructor_shape shapes constant constructor
       in
       (shape, Constructor_payload, payload_words)
+  | Closure code -> (
+      let shape = Layout.shape_id shapes (Closure code) in
+      match (Layout.shape_of_id shapes shape).description with
+      | Bitmap [] -> (shape, No_payload, 0)
+      | Bitmap (_ :: _) | Element _ | Named_array _ ->
+          Internal_error.at constant.span
+            "a constant closure whose shape states captures")
 
 let place shapes objects =
   let rec go offset placed = function
@@ -115,8 +124,8 @@ let reference t id =
 let construction t id =
   match t.(id).constant.contents with
   | Construction { constructor; payload } -> (constructor, payload)
-  | Elements _ ->
-      Internal_error.unlocated "a constructor read from a constant vector"
+  | Elements _ | Closure _ ->
+      Internal_error.unlocated "a constructor read from a constant vector or closure"
   | exception Invalid_argument _ ->
       Internal_error.unlocated
         "a reference to a constant object the program lacks"
@@ -182,7 +191,9 @@ let write_object buffer ~words placed =
         Internal_error.at constant.span
           "a constructor's payload of other words than its shape";
       List.iter (put_word buffer) written
-  | (Vector_payload _ | Constructor_payload), (Elements _ | Construction _) ->
+  | No_payload, Closure _ -> ()
+  | (Vector_payload _ | Constructor_payload | No_payload),
+    (Elements _ | Construction _ | Closure _) ->
       Internal_error.at constant.span "an object placed as other than it holds"
 
 let bytes t ~words =

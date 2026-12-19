@@ -912,8 +912,8 @@ each test's comment names its seed).
   evaluator gives `f` + its aliases `Recursive { name = f }`. Still refused
   ("a top-level value holding a function value"): a fn capturing a
   binder of its definition's `let`, a partial application, a function
-  inside a tuple/list/vector constant (constant section has no closure
-  object yet). A
+  inside a tuple/list/vector constant (no instance/code exists for a fn
+  reached only through a value: tracker `function_values_in_top_level_values`). A
   `local`'s hidden part is listed and written back as a visible one is.
   The one way in: `Mono.program names
   written entries` takes only a `Write_back.t` and entry names, so no
@@ -950,7 +950,17 @@ each test's comment names its seed).
   256 payload words -> `Layout.too_large_object` refusal (closure at
   its code's span; test `end_to_end/refused/closure_too_large.sml`).
   Function values compile through emission; a top-level value holding
-  one is still Lower's `Function_constant`. Lowering: a use as a value = closure of the `fn` of the
+  one is still Lower's `Function_constant`. Constant closures: every `Fn`
+  whose code captures nothing -> `Lower.constant_closures` (last step of
+  `Lower.program`, after `Known_closures`) makes it the one constant
+  object of contents `Core_ir.Closure code` (via `object_for`, a header
+  alone) and rewrites the var's uses to it (`Core_tree.rewrite ~keep`;
+  `Core_tree.bindings` = every nested binding); so a call through it is
+  `Call_with_environment` w/ a constant env, a known capture may receive
+  it (`Core_check.closure_code ~closure_object`), closure code may be
+  named only by an object (`Core_check.roles` reads objects;
+  `One_continuation` roots every closure code by role; `Arity_raising`
+  takes a body of no binding resulting in a constant closure as a builder). Lowering: a use as a value = closure of the `fn` of the
   first missing arg (`lower_function_value`), constructor/primitive =
   `lower_one_argument_value`; lowering marks no capture known and emits
   every application of a value as `Call_value`; `Known_closures`

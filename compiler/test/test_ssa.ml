@@ -1277,7 +1277,7 @@ let function_value_forms () =
       (name ^ "\n" ^ Ssa_print.program ssa)
       expected (function_value_counts ssa)
   in
-  forms "a fn applied where it stands" [ 1; 0; 1; 0; 0; 1 ]
+  forms "a fn applied where it stands" [ 0; 0; 1; 0; 0; 1 ]
     "fun main () = (fn (x : int) => x + 1) 2 + 0\n";
   forms "a fn passed and called through, in tail position" [ 1; 0; 0; 1; 0; 1 ]
     "fun app (f : int -> int, x : int) = f x\n\
@@ -1289,18 +1289,18 @@ let function_value_forms () =
     "fun add (a : int) (b : int) = a + b\n\
      fun app (f : int -> int) = f 2\n\
      fun main () = app (add 1)\n";
-  forms "a fun used both ways" [ 1; 1; 0; 0; 0; 1 ]
+  forms "a fun used both ways" [ 0; 1; 0; 0; 0; 1 ]
     "fun inc (x : int) = x + 1\n\
      fun app (f : int -> int) = f 1\n\
      fun main () = inc 2 + app inc\n";
-  forms "a member of a recursive group used as a value" [ 1; 1; 0; 0; 0; 1 ]
+  forms "a member of a recursive group used as a value" [ 0; 1; 0; 0; 0; 1 ]
     "fun app (f : int -> bool) = f 4\n\
      fun main () =\n\
     \  let\n\
     \    fun even 0 = true | even n = odd (n - 1)\n\
     \    and odd 0 = false | odd n = even (n - 1)\n\
     \  in if app even then 1 else 0 end\n";
-  forms "a value call not in tail position" [ 1; 1; 0; 0; 0; 1 ]
+  forms "a value call not in tail position" [ 0; 1; 0; 0; 0; 1 ]
     "fun app (f : int -> int) = f 1 + 1\n\
      fun main () = app (fn x => x * 2)\n"
 

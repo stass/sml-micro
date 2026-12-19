@@ -1520,6 +1520,17 @@ let function_value_programs : (string * Program_gen.ty * string) list =
   [ ( "a fn applied where it stands",
       int,
       "fun main () = (fn (x : int) => x * 3) 7\n" );
+    ( "a closed fn bound at top level, called and passed",
+      tuple 2 int,
+      {|val inc = fn (x : int) => x + 1
+fun app (f : int -> int, x : int) = f x
+fun main () = (app (inc, 1) + inc 5, app (fn (y : int) => y * 4, 3))|} );
+    ( "a constant closure captured by a nested fun",
+      tuple 2 int,
+      {|fun main () =
+  let val f = fn (x : int) => x * 2
+      fun g (y : int) = f y + f (y + 1)
+  in (g 3, g 10) end|} );
     ( "a fn passed and called through",
       tuple 2 int,
       {|fun app (f : int -> int, x : int) = f x
@@ -2341,6 +2352,42 @@ fun main () = Vector.sub (table, 1)|}
            constant_incomplete, constant at byte 0"
         why
 
+(* A [fn] that captures nothing is a constant closure, a header alone, and
+   the program's only constant: it runs as compiled, and seeded with a
+   payload word its closure shape does not state, admission refuses it by
+   its constant rule, constant_size_mismatch at byte 0. *)
+let constant_closure_seed_refused runner =
+  let text =
+    {|fun app (f : int -> int) = f 2
+fun main () = app (fn (x : int) => x + 1)|}
+  in
+  let compiled =
+    match Driver.program Driver.chosen ~path:"seeded.sml" text with
+    | Ok compiled -> compiled
+    | Error _ -> failwith "the constant closure's program does not compile"
+  in
+  let constants = Driver.constants compiled in
+  if String.length constants <> Image.word_bytes then
+    failwith "the constant closure's program has other constants than one header";
+  let sections = Driver.sections compiled in
+  let run constants =
+    run_sections runner ~function_table:sections.function_table
+      ~code:sections.code_section
+      ~shapes:(Driver.shapes compiled :> string)
+      ~constants ~root_maps:sections.root_map_table
+  in
+  ignore (run constants);
+  let header = Bytes.of_string constants in
+  Bytes.set header 0 (Char.chr (Char.code (Bytes.get header 0) + 1));
+  match run (Bytes.to_string header ^ String.make Image.word_bytes '\000') with
+  | _ -> false
+  | exception Failed why ->
+      String.starts_with
+        ~prefix:
+          "the runtime refuses the compiled code: refused at admission: \
+           constant_size_mismatch, constant at byte 0"
+        why
+
 (* The runner's seeded build makes one mode spend one more fuel: on a
    program that ends, it must report modes that disagree. *)
 let seeded_runner_bites seeded =
@@ -2469,7 +2516,14 @@ let closure_counts_hold runner =
     \      val b = !(ref 2)\n\
     \      val c = !(ref 3)\n\
     \  in app (fn (x : int) => x + a) + app (fn (x : int) => x + a + b + c) end\n"
-    { built = 2; captures = [ (1, 1); (3, 1) ]; calls = 2; bounces = 0 }
+    { built = 2; captures = [ (1, 1); (3, 1) ]; calls = 2; bounces = 0 };
+  expect "a closed fn bound at top level, passed in a loop"
+    "val inc = fn (x : int) => x + 1\n\
+     fun app (f : int -> int) = f 2 + 1\n\
+     fun loop (i : int, acc : int) =\n\
+    \  if i = 0 then acc else loop (i - 1, acc + app inc)\n\
+     fun main () = loop (10, 0) + loop (5, 1)\n"
+    { built = 0; captures = []; calls = 15; bounces = 0 }
 
 let () =
   let usage () =
@@ -2518,6 +2572,11 @@ let () =
   if not (closure_shape_seed_caught { path = runner; work_dir }) then (
     prerr_endline
       "differential: a closure shape with a field dropped was not refused";
+    exit 1);
+  if not (constant_closure_seed_refused { path = runner; work_dir }) then (
+    prerr_endline
+      "differential: a constant closure with a payload word its shape does \
+       not state was not refused by its constant rule";
     exit 1);
   if not (truncated_constant_refused { path = runner; work_dir }) then (
     prerr_endline

@@ -65,7 +65,6 @@ let rec calls_in graph nodes ~holder ~tail ~guarded (block : Core_ir.block) =
               add_edge graph root site;
               add_edge graph site (node nodes callee)
             end
-        | Fn { code; captures = _ } -> add_edge graph root (node nodes code)
         | Match { rules; subjects = _ } ->
             List.iter
               (fun (rule : Core_ir.rule) ->
@@ -82,7 +81,7 @@ let rec calls_in graph nodes ~holder ~tail ~guarded (block : Core_ir.block) =
               (fun (join : Core_ir.join) ->
                 calls_in graph nodes ~holder ~tail:passes ~guarded join.join_body)
               joins
-        | Operation _ | Integer_operation _ | Convert _ | Fault _ | Construct _ | New_ref _
+        | Fn _ | Operation _ | Integer_operation _ | Convert _ | Fault _ | Construct _ | New_ref _
         | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
         | Call_value _ -> ());
         walk rest
@@ -99,6 +98,14 @@ let derive checked =
   in
   let graph = { edges = []; next = 1 + Func_map.cardinal nodes } in
   List.iter (fun entry -> add_edge graph root (node nodes entry)) program.entries;
+  (* Closure code is entered through a closure, which any function may
+     call, so from the root: a [Fn] or a constant closure names it. *)
+  List.iter
+    (fun (func : Core_ir.func) ->
+      match Core_check.role checked func.name with
+      | Closure -> add_edge graph root (node nodes func.name)
+      | Direct -> ())
+    program.functions;
   List.iter
     (fun (func : Core_ir.func) ->
       calls_in graph nodes ~holder:(node nodes func.name) ~tail:true

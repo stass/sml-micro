@@ -1,0 +1,26 @@
+item(id: :function_values_in_top_level_values, title: "A top-level value holding a function value other than a top-level fun is refused", severity: :medium) {
+  body(text: """
+    Lowering refuses, with "a top-level value holding a function value is not compiled yet"
+    (Lower reason Function_constant), every evaluator function value it meets in a top-level
+    value: a `fn` that captured a binder of its definition's `let`
+    (`val h = let val t = ... in fn i => ... end`), a partial application
+    (`val p = (add 1, 1)`), and any function in a tuple, list or vector constant
+    (`val fs = [fn (x : int) => x + 1]`, `val makers = [Vector.fromList]`). Negative tests:
+    compiler/test/test_lower.ml, top_level_function_value_refused and the `(add 1, 1)` case.
+    A closure that captures nothing is already a constant object (Core_ir contents Closure, a
+    header alone), and the constant section admits closure shapes by its existing rules. What
+    is missing is the code: no function instance exists for a function reached only through
+    an evaluator value. Mono instantiates the functions the lowered tree uses, and a top-level
+    value's definition is never lowered, so the `fn` of a value, or the code of the missing
+    argument of a partial application at the value's type, has no instance, no Core_name.func
+    and no capture order. Doing it takes Mono walking the function values of every used
+    top-level value at the leaf types of their uses (a polymorphic one at each), lowering
+    each `fn`'s rules as closure code outside any enclosing instance, and a constant closure
+    with captures (Closure carrying the captured constants, as words under the closure
+    shape's bitmap) for a `fn` that captured let binders and for given curried arguments.
+    Design 8 ("From value to constant") states that a function value capturing values of an
+    enclosing function has no constant form and is refused; the plan's "top-level closures
+    with their captures" needs that text changed first. Unblocks
+    builder_in_aggregate_constant_untested.
+    """).
+}

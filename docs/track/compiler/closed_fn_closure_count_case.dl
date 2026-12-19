@@ -1,4 +1,5 @@
 item(id: :closed_fn_closure_count_case, title: "Closure counting test: a closed fn builds no closure once closures are image constants", severity: :low) {
+  closed(as: :done, note: "Lowering makes every Fn whose code captures nothing the program's one constant closure of that code (Lower.constant_closures, through the constant object table), so no ALLOC builds it. closure_counts_hold in compiler/test/differential.ml has the case `val inc = fn (x : int) => x + 1` passed in a loop of 10 and 5 iterations: built 0, calls 15, bounces 0.").
   body(text: """
     The closure counting test (compiler/test/differential.ml, closure_counts_hold) has no case
     for a `fn` with an empty environment, such as `val inc = fn (x : int) => x + 1` called

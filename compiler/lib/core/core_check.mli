@@ -92,13 +92,16 @@ val split_by_capture :
     [Fn] defines, of the [Fn]'s code; none for any other computation. *)
 val closures_defined : Core_ir.binding -> (Core_name.var * Core_name.func) list
 
-(** [closure_code ~known operand]: the code [operand] is a closure of on
-    every path, where [known] gives that code for each variable it is
-    known for: one of [closures_defined], or a captured parameter whose
-    capture is known to hold a closure.  A constant, a join's parameter or
-    a call's result never is one. *)
+(** [closure_code ~known ~closure_object operand]: the code [operand] is a
+    closure of on every path, where [known] gives that code for each
+    variable it is known for: one of [closures_defined], or a captured
+    parameter whose capture is known to hold a closure; and
+    [closure_object] gives it for each constant object, by number, that is
+    a [Closure].  Any other constant, a join's parameter or a call's
+    result never is one. *)
 val closure_code :
   known:(Core_name.var -> Core_name.func option) ->
+  closure_object:(int -> Core_name.func option) ->
   Core_ir.operand ->
   Core_name.func option
 

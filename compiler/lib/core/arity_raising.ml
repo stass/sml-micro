@@ -8,6 +8,8 @@ module Var_map = Map.Make (struct
   let compare = Core_name.compare_var
 end)
 
+module Int_map = Map.Make (Int)
+
 module Func_map = Map.Make (struct
   type t = Core_name.func
 
@@ -164,6 +166,8 @@ type state = {
   names : Core_name.supply;
   layout : Layout.t;
   functions : Core_ir.func Func_map.t;
+  closures : Core_name.func Int_map.t;
+      (* the code of each constant object that is a closure, by number *)
   mutable clones : Core_name.func Func_map.t;
   mutable clonable : bool Func_map.t;
   to_build : (Core_ir.func * Core_name.func) Queue.t;
@@ -209,11 +213,21 @@ let clonable state code =
       state.clonable <- Func_map.add code answer state.clonable;
       answer
 
-(* The code and the captures of the one [Fn] that is the whole body of
-   [func], where that code may be cloned. *)
+(* The code and the captures of the closure that is the whole body of
+   [func], where that code may be cloned: one [Fn], or no binding and a
+   constant closure, which captures nothing. *)
 let builds_closure state (func : Core_ir.func) =
   match func.body.bindings with
-  | [] | _ :: _ :: _ -> None
+  | [] -> (
+      match func.body.result with
+      | [ Constant (Object { object_id; object_type = _ }) ] -> (
+          match Int_map.find_opt object_id state.closures with
+          | Some code when clonable state code -> Some (code, [])
+          | Some _ | None -> None)
+      | [ Constant (Integer _ | Float _ | Bool _ | Char _ | Constructed _) ]
+      | [ Var _ ] | [] | _ :: _ :: _ ->
+          None)
+  | _ :: _ :: _ -> None
   | [ binding ] -> (
       match binding.computation with
       | Fn { code; captures } ->
@@ -360,6 +374,13 @@ let program switch names layout (p : Core_ir.program) =
             List.fold_left
               (fun map (func : Core_ir.func) -> Func_map.add func.name func map)
               Func_map.empty p.functions;
+          closures =
+            List.fold_left
+              (fun map (o : Core_ir.constant_object) ->
+                match o.contents with
+                | Closure code -> Int_map.add o.object_id code map
+                | Elements _ | Construction _ -> map)
+              Int_map.empty p.objects;
           clones = Func_map.empty;
           clonable = Func_map.empty;
           to_build = Queue.create ();

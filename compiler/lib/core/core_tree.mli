@@ -1,5 +1,6 @@
-(** Core_tree: the guard blocks a decision tree holds and the operands a
-    block reads, for the passes that look into every block of a function. *)
+(** Core_tree: the guard blocks a decision tree holds, and the bindings
+    and operands a block holds, for the passes that look into every block
+    of a function. *)
 
 (** Every guard of the tree, in tree order. *)
 val guards : Core_ir.tree -> Core_ir.block list
@@ -13,3 +14,16 @@ val rule_blocks : Core_ir.rule -> Core_ir.block list
 (** Every operand [block] reads, nested blocks and trees included, each
     with whether it is the callee of a [Call_value]. *)
 val uses : Core_ir.block -> (Core_ir.operand * bool) list
+
+(** Every binding of [block], those of its nested blocks and trees
+    included, each before the ones nested in it. *)
+val bindings : Core_ir.block -> Core_ir.binding list
+
+(** [rewrite ~keep f block]: [block] without the bindings [keep] refuses,
+    at every depth, and with every operand it reads replaced by [f] of it,
+    nested blocks and trees included. *)
+val rewrite :
+  keep:(Core_ir.binding -> bool) ->
+  (Core_ir.operand -> Core_ir.operand) ->
+  Core_ir.block ->
+  Core_ir.block

@@ -49,6 +49,14 @@ let describe_error error =
   | Function_constant ->
       "a top-level value holding a function value is not compiled yet"
 
+(* Maps over the core program's variables, beside [Var_map] over the
+   source's. *)
+module Core_var_map = Map.Make (struct
+  type t = Core_name.var
+
+  let compare = Core_name.compare_var
+end)
+
 module Var_map = Map.Make (Value_var)
 module Var_set = Set.Make (Value_var)
 
@@ -223,11 +231,13 @@ let scope_of mono =
    constructor's number.  One vector or constructed value, however many
    paths reach it, is one object at each type it is written at, and two
    equal ones the program built apart stay two; a singleton is one object
-   at each type, however the program built it. *)
+   at each type, however the program built it; a closure that captures
+   nothing is one object for its code. *)
 type source =
   | Vector_value of Value.t Iarray.t
   | Constructed_value of Value.t
   | Singleton of int
+  | Closure_code of Core_name.func
 
 module Object_table = Hashtbl.Make (struct
   type t = Core_type.leaf * source
@@ -237,7 +247,9 @@ module Object_table = Hashtbl.Make (struct
     | Vector_value vector, Vector_value vector' -> vector == vector'
     | Constructed_value value, Constructed_value value' -> value == value'
     | Singleton index, Singleton index' -> Int.equal index index'
-    | (Vector_value _ | Constructed_value _ | Singleton _), _ -> false)
+    | Closure_code code, Closure_code code' -> Core_name.same_func code code'
+    | (Vector_value _ | Constructed_value _ | Singleton _ | Closure_code _), _ ->
+        false)
     && Core_type.equal leaf leaf'
 
   (* A function of the value's structure, so equal keys hash alike. *)
@@ -246,6 +258,7 @@ module Object_table = Hashtbl.Make (struct
     | Vector_value vector -> Hashtbl.hash (Iarray.length vector)
     | Constructed_value value -> Hashtbl.hash value
     | Singleton index -> index
+    | Closure_code code -> Hashtbl.hash (Core_name.func_text code)
 end)
 
 (* The constant objects written so far: the number each got, and the
@@ -1642,6 +1655,62 @@ let lower_function state instance : Core_ir.func =
     body;
   }
 
+(* The program with every [Fn] whose code captures nothing replaced by the
+   one constant closure of that code: the variable the [Fn] defined reads
+   that constant wherever it is used, so no such closure is built at run
+   time.  Run last, once Known_closures has made the calls through known
+   closures direct, so it sees each closure as the variable a [Fn]
+   defines. *)
+let constant_closures state (program : Core_ir.program) : Core_ir.program =
+  let closures =
+    List.fold_left
+      (fun closures (binding : Core_ir.binding) ->
+        match (binding.computation, binding.defined) with
+        | Fn { code; captures = [] }, [ var ] ->
+            let object_type = Core_name.var_type var in
+            let object_id =
+              object_for state binding.span object_type (Closure_code code)
+                (fun () -> Closure code)
+            in
+            Core_var_map.add var (Core_ir.Object { object_id; object_type })
+              closures
+        | Fn _, _
+        | ( ( Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
+            | Call_with_environment _ | Call_value _ | Construct _ | New_ref _
+            | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _
+            | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _
+            | Decide _ ),
+            _ ) ->
+            closures)
+      Core_var_map.empty
+      (List.concat_map
+         (fun (func : Core_ir.func) -> Core_tree.bindings func.body)
+         program.functions)
+  in
+  let keep (binding : Core_ir.binding) =
+    not
+      (List.exists
+         (fun var -> Core_var_map.mem var closures)
+         binding.defined)
+  in
+  let read (operand : Core_ir.operand) : Core_ir.operand =
+    match operand with
+    | Var var -> (
+        match Core_var_map.find_opt var closures with
+        | Some closure -> Constant closure
+        | None -> operand)
+    | Constant _ -> operand
+  in
+  {
+    program with
+    functions =
+      List.map
+        (fun (func : Core_ir.func) ->
+          { func with body = Core_tree.rewrite ~keep read func.body })
+        program.functions;
+    objects = List.rev state.objects.written;
+  }
+
 let program expansion mono =
   let state =
     {
@@ -1679,12 +1748,13 @@ let program expansion mono =
   match List.concat_map lower (Mono.functions mono) with
   | functions ->
       Ok
-        (Known_closures.program
-           (Combinator_expansion.program expansion state.names combinators
-              {
-                Core_ir.datatypes = Mono.datatypes mono;
-                functions;
-                entries = List.map Mono.func (Mono.entries mono);
-                objects = List.rev state.objects.written;
-              }))
+        (constant_closures state
+           (Known_closures.program
+              (Combinator_expansion.program expansion state.names combinators
+                 {
+                   Core_ir.datatypes = Mono.datatypes mono;
+                   functions;
+                   entries = List.map Mono.func (Mono.entries mono);
+                   objects = List.rev state.objects.written;
+                 })))
   | exception Refused error -> Error error
