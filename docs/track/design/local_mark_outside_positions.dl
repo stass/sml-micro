@@ -23,5 +23,5 @@ item(id: :local_mark_outside_positions, title: "Where may `local` be written oth
     Recommended (a): a written mark that changes nothing misleads, and every place it can
     mean something already accepts it. Adding the refusal to the design is a scope fork.
     """).
-  asks(question: "May `local` written outside a function type's parameter or result positions (value annotations, non-parameter patterns, constructor arguments, datatype and abbreviation definitions) stay a compile error, stated in the design?").
+  closed(as: :done, note: "Owner, 2026-12-19: keep the refusal. Design 4 and 5 state it with its reason and the working spellings; each diagnostic names the spelling for its case; the negative tests are in test_typing.").
 }

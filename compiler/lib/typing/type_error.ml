@@ -607,9 +607,12 @@ let problem_text ~here = function
         (one_type found)
   | Region problem -> region_text one_type problem
   | Local_not_at_position ->
-      "`local` marks a parameter or the result of a function type, or a \
-       tuple or record component of one, and stands nowhere else: write it \
-       in the function's type or on the parameter's pattern"
+      "`local` stands only on a function type's parameter or result, or on a \
+       tuple or record component of one: for a type argument or a \
+       constructor field, mark the function's parameter instead, as in \
+       `local (string list)`; for an abbreviation, write `type t = string` \
+       and mark the function type, `local t`; for a value annotation, drop \
+       the mark, since a value's origin is inferred"
   | Marks_differ { position; expected_mark; found_mark } ->
       Printf.sprintf
         "two function types differ in a `local` mark: one has %s where the \
