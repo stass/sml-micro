@@ -1,0 +1,20 @@
+item(id: :bytes_concat_list_build, title: "The builder instruction behind Bytes.concatHeap and Bytes.concatIn is not specified", severity: :medium) {
+  tag(name: :design).
+  tag(name: :spec).
+  body(text: """
+    Design section 7 (Construction, "A value of many parts") gives Bytes a concatenation of a
+    list of bytes values: one pass over the list for the total, one reservation of exactly that
+    size, each byte copied once, each part one bulk operation. It is a build whose operands are
+    the elements of a list, and section 6 admits a builder run only as a straight line from a
+    reserve to a seal, with a fixed number of copies. M7.5 settles in sections 6 and 9 and in
+    spec/isa the instruction that copies the elements of a list inside a run: the position it
+    keeps in the pending operation (the list cell and the offset in its part), the fault of a
+    list whose parts do not fill the reserved room exactly (Bounds, nothing published), and its
+    chunk rows. The pass that adds the lengths does no work in one step that grows with the
+    list. It replaces the accumulator rebuilt at each turn of a loop, which copies on the order
+    of k * n bytes for k pieces of n bytes together.
+    Source: records:studies/2026-12-18-otp-binary-matching-vs-design7.md@00d3879 (R2, K2).
+    """).
+  idea(name: :concat_copies_each_byte_once, claim: "Bytes.concatHeap of k parts of n bytes together makes one reservation and copies n bytes: settled by the counting test of design section 7 (seeded fault: concatenation by repeated builds of two parts copies on the order of k * n)",
+       verdict: :untested, evidence: "").
+}

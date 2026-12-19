@@ -56,7 +56,7 @@ Carried over from draft 0.1 and not re-checked for this revision. Verify a link 
 ## Binary data and scheduling
 
 - **B1** · [Erlang · Bit syntax](https://www.erlang.org/doc/system/bit_syntax.html). Segment notation. The checked construction and alignment rules here differ on purpose.
-- **B2** · [Erlang efficiency guide · Constructing and matching binaries](https://www.erlang.org/doc/system/binaryhandling.html). Sub-binary retention and match contexts motivate scalar cursors and unique writers.
+- **B2** · [Erlang efficiency guide · Constructing and matching binaries](https://www.erlang.org/doc/system/binaryhandling.html). Sub-binary retention and match contexts motivate scalar cursors and unique writers. The page says that its account of the representation has not been updated for the rewrite of bitstrings in OTP 27, so it supports the motivation only; for how OTP represents a binary, a sub-binary and a match context, read `erl_bits.c` at the commit appendix B pins. Read as the live page served for OTP 29.2, through a fetch that summarizes, with no hash taken.
 - **B3** · [Gustafsson and Sagonas · Native code compilation of Erlang's bit syntax](https://erlang.org/workshop/2002/Gustafsson.pdf). Normalized matching operations.
 - **B4** · [LoCalMem · Type-Directed Adaptive Serialization, ICFP 2026](https://icfp26.sigplan.org/details/icfp-2026-icfp-papers/16/LoCalMem-Type-Directed-Adaptive-Serialization-for-Location-and-Content-Addressable-). A direction for typed message formats.
 - **B5** · [Elixir · Pattern matching, the pin operator](https://hexdocs.pm/elixir/pattern-matching.html#the-pin-operator). `^name` tests against a value already bound, where Erlang reads the bound variable itself as the test [B1]; the pin of section 7.

@@ -1,0 +1,15 @@
+item(id: :enclosing_size_refusal_corpus_count, title: "How often a pattern size would name an enclosing variable is not counted", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    Design section 7 (Sizes) refuses a pattern size that names a variable other than an earlier
+    binder or a constant, and states the user impact as a slice and a match. Erlang protocol
+    code often writes <<D:Len/binary, R/binary>> with Len taken from an argument, after a
+    dispatch in another function, so the refusal may be met more often than that line suggests.
+    No change is proposed: the slice and the match are sound and give the error an offset. When
+    the M7 corpus exists, count the layouts that need the slice, and revise the user impact
+    line, or bring the refusal to the owner as a scope question, if they are common.
+    Source: records:studies/2026-12-18-otp-binary-matching-vs-design7.md@00d3879 (K3).
+    """).
+  idea(name: :enclosing_size_is_rare, claim: "Fewer than one layout in ten of the M7 parser corpus needs a slice before its match because a size would name an enclosing variable: settled by a count over the corpus",
+       verdict: :untested, evidence: "").
+}

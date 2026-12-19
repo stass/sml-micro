@@ -1,14 +1,23 @@
-item(id: :integer_field_load_cost_contract, title: "The instruction that reads an integer field in one step with one owner resolution is not specified", severity: :medium) {
+item(id: :integer_field_load_cost_contract, title: "The instruction that loads a window of integer fields with one owner resolution is not specified", severity: :medium) {
   tag(name: :spec).
   body(text: """
-    Design section 7 (Work per step, Costs) promises that an integer field is read in one step
-    with one resolution of the subject's owner. GET8 cannot serve: it needs a byte-aligned offset
-    and a whole byte, and a 64-bit field that starts at bit 1 spans nine bytes. Section 9's row
-    for the matching family names the read of an integer and no more. M7 settles the form of the bounded
-    integer-extraction instruction in section 9 and spec/isa: it resolves the owner once, tests
-    the range of bits it reads under section 7's two bounds, and returns the field with its
-    width, signedness and byte order. Counting test: a u64 field at bit 1 costs one step and one
-    resolution. Seeded fault: a lowering to nine byte loads fails the count.
-    Source: records:reviews/2026-12-17-gpt-6.3-astra-g9-cross.md@08c905c (A4).
+    Design section 7 (Two bounds, Windows; Work per step; Costs) reads the integer fields of a
+    pattern through windows of at most 64 consecutive bits: one load per window, in one step,
+    with one resolution of the subject's owner and one range test on exactly the window's bits;
+    each field is then cut out of the loaded value, or compared, with no access to the subject.
+    The cost is stated per window, not per field. GET8 cannot serve: it needs a byte-aligned
+    offset and a whole byte, and a 64-bit field that starts at bit 1 spans nine bytes. Section
+    9's row for the matching family names the read of an integer and no more, and spec/isa has
+    no row for a binary load but GET8. M7 settles in section 9 and spec/isa the form of the
+    window load (it resolves the owner once, tests the range of bits it reads under section 7's
+    two bounds, touches no byte that holds none of them, and gives the window's bits) and how a
+    field is cut out with its width, signedness and byte order; the spec/isa rows and their
+    costs follow at that alignment. The same image makes the same loads on a 32-bit core and a
+    64-bit host, so the counting tests carry one figure and run in both suites; the cycles on a
+    32-bit core are window_load_cycles_on_32_bit_core.
+    Sources: records:reviews/2026-12-17-gpt-6.3-astra-g9-cross.md@08c905c (A4);
+    records:studies/2026-12-18-otp-binary-matching-vs-design7.md@00d3879 (R1, K1, K4).
     """).
+  idea(name: :one_load_per_window, claim: "A parse of a complete telemetry frame makes one load, one owner resolution and one range test for its five header fields, and a u64 field at bit 1 makes one load and one resolution on the host and in the target suite: settled by the counting tests of design section 7 (seeded faults: one load per field gives five; nine byte loads fail the second)",
+       verdict: :untested, evidence: "").
 }

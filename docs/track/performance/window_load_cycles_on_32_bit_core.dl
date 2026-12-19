@@ -1,0 +1,17 @@
+item(id: :window_load_cycles_on_32_bit_core, title: "The cycles of a 64-bit window load on a 32-bit core are not measured", severity: :low) {
+  tag(name: :portability).
+  body(text: """
+    Design section 7 (Two bounds, Windows) fixes a window at up to 64 bits on every target,
+    because a 64-bit field needs a load of that width in any case and an image is the same
+    everywhere. On a 32-bit core the load gathers up to nine bytes into two words, and cutting a
+    field out of a two-word value costs more than on a 64-bit host. The counting tests count
+    loads, resolutions and range tests, which do not differ between hosts; the cycles do. Two
+    things are owed: the charge of the window load and of cutting a 64-bit field, covering their
+    worst paths on the reference board under section 11's cost floor; and whether two loads of
+    32 bits each (two resolutions) are cheaper there than one of 64, which would change the
+    window width for every target.
+    Source: records:studies/2026-12-18-otp-binary-matching-vs-design7.md@00d3879 (R1, K4).
+    """).
+  idea(name: :window_of_64_bits_beats_two_of_32, claim: "On the E8, one load of a 64-bit window costs fewer cycles than two loads of 32-bit windows over the same bits, owner resolution included: settled by a bench/ cycle count of both lowerings of the telemetry header and of a u64 field at bit 1",
+       verdict: :untested, evidence: "").
+}

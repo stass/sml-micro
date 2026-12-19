@@ -1,0 +1,14 @@
+item(id: :shared_clause_prefix_checks, title: "Clauses of a binary case that begin with the same fields make those fields' checks once", severity: :low) {
+  body(text: """
+    Design section 7 (Matching a complete value; Costs) states that clauses that begin with the
+    same fields share those fields' presence tests, loads and content checks, and that a clause
+    reached only because an earlier clause's presence test failed makes no comparison that the
+    failure decides. The reference shape is the loop body
+    case b of <<x:u8, rest:bytes>> => ... | <<>> => ... over a bytes value. No measurement
+    supports the saving, and the decision tree that M7.3 builds has to keep first-match
+    selection while it shares the checks.
+    Source: records:studies/2026-12-18-otp-binary-matching-vs-design7.md@00d3879 (R4).
+    """).
+  idea(name: :shared_prefix_decision_tree, claim: "The two-clause loop over n bytes costs n + 1 comparisons of the length and n loads: settled by the counting test of design section 7 (seeded fault: a lowering that tests each clause from its start gives 2n + 1)",
+       verdict: :untested, evidence: "").
+}

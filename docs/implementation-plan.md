@@ -380,9 +380,9 @@ The corpus for this milestone's gate is the telemetry parser, the frame builder 
 |---|---|---|---|
 | M7.1 | Parsing and typing of bit patterns, builders and `parse`, including the size expression rules and the order in which dependent sizes are validated (design §7, G9). | compiler | M |
 | M7.2 | Bit-exact evaluator semantics for matching, prefix parsing and building, with the error precedence of G9. | compiler | M |
-| M7.3 | Views as three-slot values with owner shapes. Lowering of whole-value patterns to scalar cursor operations and decision trees. | both | L |
+| M7.3 | Views as three-slot values with owner shapes. Lowering of whole-value patterns to scalar cursor operations, window loads and decision trees that make the checks of shared fields once (design §7). | both | L |
 | M7.4 | Lowering of `parse`: staged checks, `Need` and `Bad`. | compiler | M |
-| M7.5 | Builders into regions, the heap and the test writer: plan validation, exact reservation, the resumable bulk copy instruction with canonical chunks. | both | L |
+| M7.5 | Builders into regions, the heap and the test writer: plan validation, exact reservation, the resumable bulk copy instruction with canonical chunks, and the build from a list behind `Bytes.concatHeap` and `Bytes.concatIn`. | both | L |
 | M7.6 | Basis: `Bytes`, `Bits`, `Buffer`, UTF-8 validation and the text operations of design §4, and the basic `Fixed.Q15` and `Fixed.Q31` operations with their reference vectors. | both | M |
 | M7.7 | Property tests for the edge cases listed in design §18, and differential tests against independent reference functions. The telemetry parser and its vectors. | both | M |
 
