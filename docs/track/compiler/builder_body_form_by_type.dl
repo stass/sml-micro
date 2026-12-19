@@ -1,0 +1,19 @@
+item(id: :builder_body_form_by_type, title: "No primitive with a body after the write-back holds by inspection, not by type", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Write_back.primitive_use is the one place a use of a primitive with a body becomes a use of
+    the body's binder, but the written-back tree has the same type as typing's, so an
+    Operation with a Body form can still be built after it (a new exp_desc constructor passed
+    through unchanged, a later stage building Operation). Lower.lower_primitive keeps an
+    internal-error arm for Body, and Basis_bodies.body answers None for an overloaded
+    primitive only because form never gives Body for one. Both fail loudly, never as a
+    silent miscompile. The split: Primitive_lowering.form becomes Body of string | Computed
+    of computation; Write_back gives the tree it returns a private operation type that only
+    primitive_use builds (Typed_tree already takes the operation type as a parameter,
+    exp_of), and Mono and Lower read the tree at that type. lower_primitive matches the
+    computation and loses its Body arm; Basis_bodies.body's enumeration of every other form
+    collapses to Computed _ -> None. Estimated 90-110 lines, nearly all mechanical type
+    annotations in mono.ml, mono.mli, lower.ml, write_back.ml/.mli and the form checks of
+    test_lower.
+  """).
+}

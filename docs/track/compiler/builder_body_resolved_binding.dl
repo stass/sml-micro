@@ -1,0 +1,24 @@
+item(id: :builder_body_resolved_binding, title: "A builder's body is found by its bare name, not by its resolved binding", severity: :low) {
+  tag(name: :design).
+  needs(on: :builder_body_at_every_use).
+  body(text: """
+    Design 8 (A primitive compiled as Basis code) has lowering's fact name the body "by its
+    resolved binding, never by a spelling". Primitive_lowering gives Body "vectorFromList", and
+    Basis_bodies.resolve takes the one fun of that name anywhere in the flattened Basis
+    (structures leave no node in the typed tree and binders carry bare names), refusing a
+    second. A renamed body plus a same-named wrapper elsewhere in the Basis would be taken as
+    the body, pass the scheme check and, if the wrapper uses the builder, recurse at run time.
+    No resolved binding is available to lowering
+    today: the body lives in a local's hidden part, which the environment the Basis leaves
+    does not hold. Options: (a) typing keeps, for the Basis, the scope of each local's hidden
+    part, and the fact's name resolves there as SML resolves it; (b) the body is declared in
+    a structure visible only during the Basis's elaboration, as Primitive is, and the fact
+    names its path; (c) the Basis build refuses a body whose code reaches its own primitive,
+    which removes the run-time recursion but keeps the spelling.
+    Review recommendation: (b). It gives a qualified name Env resolves exactly; its cost is one
+    visibility rule (a structure the Basis declares that programs cannot see), which widens
+    Primitive's special case and needs design text. (a) adds per-local scope state to typing
+    and leaves open which local's scope the name resolves in; (c) treats the symptom only (a
+    non-recursive impostor of the same scheme still compiles) and needs a walk of its own.
+  """).
+}

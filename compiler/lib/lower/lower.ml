@@ -786,10 +786,8 @@ and lower_apply ~name cx builder (exp : Typed_tree.exp) =
           define cx builder name exp.span result
             (Construct
                { constructor = constructor_at cx exp.span exp.ty con; payload }))
-  | Operation primitive, [ (_, arg) ] -> (
-      match Mono.body cx.state.mono primitive with
-      | Some body -> lower_call ~name cx builder exp head body applied
-      | None -> lower_primitive ~name cx builder exp result primitive arg)
+  | Operation primitive, [ (_, arg) ] ->
+      lower_primitive ~name cx builder exp result primitive arg
   | (Con _ | Operation _), _ ->
       Internal_error.at exp.span "an application of another arity"
   | ( ( Literal _ | Tuple _ | Select _ | Record _
@@ -886,7 +884,9 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
       | _ :: _ :: _ ->
           Internal_error.at exp.span "an array of zeros of no array type")
   | Freeze, [ array ] -> define cx builder name exp.span result (Freeze array)
-  | Body _, _ -> Internal_error.at exp.span "a primitive with a body applied as computations"
+  | Body _, _ ->
+      Internal_error.at exp.span
+        "a primitive with a body, which Write_back writes back as its body"
   | Object_operation, _ -> refuse Object_operation exp.span
   | Float_sign { format; operation; mask }, [ x ] ->
       let bits = Primitive.bits_type format in

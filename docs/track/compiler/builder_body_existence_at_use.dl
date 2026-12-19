@@ -14,5 +14,12 @@ item(id: :builder_body_existence_at_use, title: "A builder's missing body is fou
     the differential suite does at once. Closing it exactly: resolve fails for a missing body
     when the Basis's source names the primitive (one more walk of the Basis), or the design
     states the check at use.
+    Basis_bodies.resolve runs once per program in Write_back.program, and the write-back walks
+    the Basis's own items too, so a Basis whose source names the primitive (vector.sml's
+    val fromList = Primitive.vectorFromList) and declares no body fails every compile that
+    includes the Basis, even fun main () = 0, not only a program using the builder. It is
+    still found per program, not at the Basis's elaboration. What closing needs now: a test
+    (basis_with renaming the body, an empty main, the internal error expected), or the design
+    stating the check at each compile.
   """).
 }

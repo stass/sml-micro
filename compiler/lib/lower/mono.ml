@@ -239,9 +239,6 @@ type state = {
   names : Core_name.supply;
   datatype_names : Core_type.supply;
   registry : registry;
-  bodies : Basis_bodies.t;
-      (* the body that every use of a primitive compiled as Basis code
-         is a use of *)
   mutable datatype_table : datatype_instance Datatype_map.t;
   mutable function_table : instance Function_map.t;
   mutable value_table : value_instance Value_map.t;
@@ -258,7 +255,6 @@ type state = {
 
 type t = {
   settled_registry : registry;
-  settled_bodies : Basis_bodies.t;
   settled_datatypes : datatype_instance Datatype_map.t;
   settled_functions : instance Function_map.t;
   settled_values : value_instance Value_map.t;
@@ -1142,13 +1138,7 @@ and walk_head cx (head : Typed_tree.exp) =
   | Apply { func; arg } ->
       walk_head cx func;
       walk_exp cx arg
-  | Operation primitive -> (
-      (* A primitive with a body is applied as a call of the body's
-         instance at the type of the use, whatever name the source used. *)
-      match Basis_bodies.body cx.state.bodies primitive with
-      | Some body -> ignore (callee_in (maker cx) cx.place head.span body head.ty)
-      | None -> ())
-  | Con _ -> ()
+  | Con _ | Operation _ -> ()
   | Literal _ | Tuple _ | Select _ | Record _ | Sequence _ | List _ | Let _
   | Andalso _ | Orelse _ | If _ | While _ | Case _ | Fn _ ->
       walk_exp cx head
@@ -1346,7 +1336,6 @@ let collect names written roots =
       names;
       datatype_names = Core_type.supply ();
       registry = register program;
-      bodies = Basis_bodies.resolve (Write_back.basis written);
       datatype_table = Datatype_map.empty;
       function_table = Function_map.empty;
       value_table = Value_map.empty;
@@ -1365,7 +1354,6 @@ let collect names written roots =
   let in_order = dependency_order (List.rev state.made_datatypes) in
   {
     settled_registry = state.registry;
-    settled_bodies = state.bodies;
     settled_datatypes = state.datatype_table;
     settled_functions = state.function_table;
     settled_values = state.value_table;
@@ -1407,8 +1395,6 @@ let supply t = t.supply
 let values t = Write_back.bindings t.written
 
 let leaves t place span ty = spread (Find t) place.place_assignment span ty
-
-let body t primitive = Basis_bodies.body t.settled_bodies primitive
 
 let callee t instance span var ty =
   callee_in (Find t) (function_place instance) span var ty

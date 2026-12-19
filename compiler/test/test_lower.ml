@@ -1088,7 +1088,7 @@ let is_fault (wanted : Core_ir.fault) : Core_ir.computation -> bool =
   | Match _ | Decide _ ->
       false
 
-(* Design 8, "Primitives": [U8.toInt x] is the primitive applied, one
+(* [U8.toInt x] is the primitive applied, one
    conversion and no call, through the Basis's name or the program's own
    binding of it.  Fails when a primitive binding is compiled as a
    function value or a call. *)
@@ -1158,6 +1158,81 @@ let builder_in_top_level_value () =
   in
   Alcotest.(check int) "instances of the body" 0 (List.length (body_instances program))
 
+(* The written-back body of the top-level function [name] of [written],
+   whose one clause it is. *)
+let clause_body written name =
+  let found =
+    List.concat_map
+      (fun (dec : Typed_tree.dec) ->
+        match dec.desc with
+        | Fun { functions; _ } ->
+            List.concat_map
+              (fun (binding : Typed_tree.function_binding) ->
+                if Value_var.name binding.var = name then
+                  List.map
+                    (fun (clause : Typed_tree.clause Ast.node) -> clause.desc.clause_body)
+                    binding.clauses
+                else [])
+              functions
+        | Val _ | Datatype _ | Local _ -> [])
+      (Write_back.typed written)
+  in
+  match found with
+  | [ body ] -> body
+  | _ -> Alcotest.failf "%d clauses of %s" (List.length found) name
+
+(* The argument of an application. *)
+let argument (exp : Typed_tree.exp) =
+  match exp.desc with
+  | Apply { arg; func = _ } -> arg
+  | Literal _ | Var _ | Con _ | Operation _ | Tuple _ | Select _ | Record _
+  | Sequence _ | List _ | Let _ | Andalso _ | Orelse _ | If _ | While _
+  | Case _ | Fn _ ->
+      Alcotest.fail "not an application"
+
+(* The name of the binder [exp] uses, if it is a use of a binder. *)
+let binder_name (exp : Typed_tree.exp) =
+  match exp.desc with
+  | Var var -> Some (Value_var.name var)
+  | Literal _ | Con _ | Operation _ | Tuple _ | Select _ | Record _
+  | Sequence _ | List _ | Let _ | Apply _ | Andalso _ | Orelse _ | If _
+  | While _ | Case _ | Fn _ ->
+      None
+
+(* A builder used as a value, by its public name in [h] and through an
+   alias in [k], is a use of the body's binder at the type of the use in
+   the tree monomorphization reads, as an application is.  The core
+   program cannot show it yet: monomorphization refuses the use as a
+   function value, as it refuses every function value, so the test reads
+   the written-back tree and checks that refusal.  It fails when the
+   write-back rewrites only applied uses: the argument of [ignore] is then
+   the primitive. *)
+let builder_as_value () =
+  let text =
+    "val make = Vector.fromList\n\
+     fun ignore (f : int list -> int vector) = 0\n\
+     fun h () = ignore Vector.fromList\n\
+     fun k () = ignore make\n"
+  in
+  let closed = checked_exn ~basis:true (with_main "h () + k ()" text) in
+  let written = written_back closed in
+  List.iter
+    (fun name ->
+      let arg = argument (clause_body written name) in
+      Alcotest.(check (option string))
+        name (Some "vectorFromList") (binder_name arg);
+      Alcotest.(check (list string))
+        (name ^ " type") [ "int list -> int vector" ] (Types.describe [ arg.ty ]))
+    [ "h"; "k" ];
+  match lower closed with
+  | Error message ->
+      Alcotest.(check bool)
+        "refused as a function value" true
+        (String.starts_with
+           ~prefix:"monomorphization: a function value is not compiled yet"
+           message)
+  | Ok _ -> Alcotest.fail "a function value lowered"
+
 (* The texts of the Basis's files, [vector.sml]'s through [change]. *)
 let basis_with change =
   List.concat_map
@@ -1173,6 +1248,39 @@ let internal_error f =
   match f () with
   | () -> Alcotest.fail "no internal error"
   | exception Internal_error.Stop { what; span = _ } -> what
+
+(* A use written as the primitive itself, in Basis code an entry reaches,
+   is a use of the body too: [direct]'s application of
+   [Primitive.vectorFromList] is one direct call of the body's instance.
+   Fails when the write-back keeps a use written as the primitive: the
+   head is then the primitive, and lowering stops with an internal
+   error. *)
+let builder_written_as_primitive () =
+  let basis =
+    basis_with (fun text ->
+        "fun direct (xs : int list) = Primitive.vectorFromList xs\n" ^ text)
+  in
+  let program = parse_exn "fun main () = (direct [1]; ())\n" in
+  let checked =
+    match Infer.program ~basis program with
+    | Error error -> Alcotest.fail (Type_error.describe error)
+    | Ok closed -> (
+        match Match_check.closed closed with
+        | Ok checked -> checked
+        | Error _ -> Alcotest.fail "match check")
+  in
+  match lower checked with
+  | Error message -> Alcotest.fail message
+  | Ok (_, program) -> (
+      match body_instances program with
+      | [ body ] ->
+          let callees =
+            List.filter_map callee_of
+              (computations (core_function program "direct").body)
+          in
+          Alcotest.(check (list string))
+            "direct" [ Core_name.func_text body.name ] callees
+      | bodies -> Alcotest.failf "%d instances of the body" (List.length bodies))
 
 (* A body whose type scheme is not its primitive's fails the Basis build,
    naming the primitive.  With the check removed, the build goes on until
@@ -1610,6 +1718,9 @@ let () =
           Alcotest.test_case "primitive binding, no call" `Quick
             primitive_binding_no_call;
           Alcotest.test_case "builder through an alias" `Quick builder_alias;
+          Alcotest.test_case "builder as a value" `Quick builder_as_value;
+          Alcotest.test_case "builder written as the primitive" `Quick
+            builder_written_as_primitive;
           Alcotest.test_case "builder in a top-level value" `Quick
             builder_in_top_level_value;
           Alcotest.test_case "builder's scheme checked" `Quick

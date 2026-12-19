@@ -1,10 +1,10 @@
-(** Primitive_lowering: lowering's fact about each primitive (design 8,
-    "Primitives"): the computations of the core IR it becomes, each at
+(** Primitive_lowering: lowering's fact about each primitive: the
+    computations of the core IR it becomes, each at
     the operand type typing decided (Primitive.t), so Lower never reads an
     operation's type from its operand.  [form] is a total function
     over the closed set, so a primitive added to Primitive.t does not
-    compile until its form is stated here (the negative compile test in
-    compiler/test/negative_fact).  It is a module of its own, apart from
+    compile until its form is stated here (a negative compile test checks
+    it).  It is a module of its own, apart from
     Lower, for that test: it reads nothing but the set and the core IR's
     vocabulary, none of which depends on Primitive, so the test can
     compile it alone against the set with one member more.  Lower builds
@@ -67,8 +67,8 @@ type form =
   | Freeze  (** one freeze of the array a builder's body has filled *)
   | Body of string
       (** no computation: the Basis function of this name, the
-          primitive's body, which monomorphization takes every use of the
-          primitive as a use of, at the type of the use.  The name is
+          primitive's body, which Write_back puts in place of every use
+          of the primitive, at the type of the use.  The name is
           resolved once, among the functions the Basis's source declares
           (Basis_bodies), never at a use, so a program's function of the
           same name is ordinary code *)

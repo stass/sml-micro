@@ -185,11 +185,6 @@ val leaves : t -> place -> Span.t -> Types.t -> Core_type.leaf list
     [instance]'s function, calls. *)
 val callee : t -> instance -> Span.t -> Value_var.t -> Types.t -> instance
 
-(** [body t primitive] is the binder of [primitive]'s body if lowering
-    compiles it as Basis code (Basis_bodies): an application of
-    [primitive] is a call of the body, whose instance [callee] answers. *)
-val body : t -> Primitive.t -> Value_var.t option
-
 (** [value_instances t instance binding] is every value instance of the
     polymorphic [val] [binding] in [instance]'s function, in the order
     made: none if no use reads it. *)

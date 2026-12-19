@@ -458,10 +458,11 @@ M0 in progress (repo + skeletons). Today:
   `vector`; rest of both = M5.9). **Builder bodies**: a primitive whose
   `Primitive_lowering.form` is `Body NAME` is compiled as the Basis `fun`
   NAME (in a `local`, e.g. `vectorFromList` in `vector.sml`), never run by
-  eval; `Basis_bodies.resolve` (lower/, run by `Mono.collect`) finds it
-  in `Infer.closed.basis` (= `Write_back.basis`) + checks its scheme;
-  Mono's `walk_head` + Lower's `lower_apply` turn an applied primitive
-  into a call of the body's instance (`Mono.body`). Body-only primitives
+  eval; `Basis_bodies.resolve` (lower/, run by `Write_back.program`)
+  finds it in `Infer.closed.basis` + checks its scheme;
+  `Write_back.primitive_use` = the one funnel: every use of such a
+  primitive (applied, as a value, via alias) becomes a `Var` of the
+  body's binder, so Mono + Lower never meet it. Body-only primitives
   (`Primitive.body_only`: `arrayZeroed`, `freeze`; core
   `New_zeroed_array`, `Freeze`) have no eval value (`No_value` -> internal
   error), shim `Shim.bodyOnly`; `Body_only_check` (typing/, run in
