@@ -171,9 +171,8 @@ let basis_by_use () =
   in
   check_listing ~basis "fun main () = twice 1\n"
     [ "function main.0 = main"; "function twice.1 = twice [int]" ];
-  check_refusal ~basis "fun main () = (1, applied 2)\n" ~line:2 ~column:32
-    "a function, constructor or primitive used as a value is not compiled yet; instantiation path: main.0 -> \
-     applied.1 (used at test.sml:1:19)";
+  check_listing ~basis "fun main () = (1, applied 2)\n"
+    [ "function main.0 = main"; "function applied.1 = applied" ];
   check_listing "fun main () = List.length [1, 2]\n"
     [
       "datatype list.0 = list [int]: nil | :: of int, list.0";
@@ -600,12 +599,17 @@ let cap_names_declarations () =
 (* Not yet compiled *)
 
 let unsupported () =
-  let used = "a function, constructor or primitive used as a value is not compiled yet; instantiation path: main.0" in
-  check_refusal "fun inc y = y + 1\nfun main () = (inc; 1)\n" ~line:2
-    ~column:16 used;
-  check_refusal "fun add x y = x + y\nfun main () = (add 1; 1)\n" ~line:2
-    ~column:16 used;
-  check_refusal "fun main () = (SOME; 1)\n" ~line:1 ~column:16 used;
+  (* A [fun], a constructor and a primitive used as a value are uses: the
+     function's instance is made as for a call. *)
+  check_listing "fun inc y = y + 1\nfun main () = (inc; 1)\n"
+    [ "function main.0 = main"; "function inc.1 = inc" ];
+  check_listing "fun add x y = x + y\nfun main () = (add 1; 1)\n"
+    [ "function main.0 = main"; "function add.1 = add" ];
+  ignore (settled_exn "fun main () = (SOME; (op + : int * int -> int); 1)\n");
+  (* A primitive that applies a function value it is given stays refused,
+     applied or used as a value. *)
+  check_refusal "fun main () = (Vector.tabulate; 1)\n" ~line:1 ~column:16
+    "Vector.tabulate is not compiled yet; instantiation path: main.0";
   (* A [fn], and a call through a function value, are walked. *)
   ignore (settled_exn "fun main () = (fn y => y + 1) 1\n");
   ignore (settled_exn "fun add x = fn y => x + y\nfun main () = add 1 2\n");
@@ -638,9 +642,8 @@ let object_too_large () =
      instantiation path: big.0"
 
 (* A top-level value the evaluator computed with a function inside data
-   (design 8, "Top-level values") is refused at its use, as every function
-   value is, and never reaches lowering's constant conversion; a value
-   computed through such data holds no function and compiles. *)
+   settles, and lowering refuses its constant; a value computed through
+   such data holds no function. *)
 let function_in_value () =
   ignore (settled_exn "val p = (fn x => x + 1, 1)\nfun main () = #2 p\n");
   ignore
@@ -657,7 +660,7 @@ let function_in_value () =
    wherever it is used (design 8, "From value to constant"): applied, it
    is a call of the function, at the type of the use, through any chain
    of such values and across structures, the Basis's [not] among them;
-   as a value, it is refused as the function itself is.  A partial
+   as a value, it is the function used as a value.  A partial
    application is no such value. *)
 let alias_of_function () =
   check_listing "fun inc x = x + 1\nval f = inc\nfun main () = f 1\n"
@@ -681,8 +684,8 @@ let alias_of_function () =
   check_listing
     "val rec g = fn x => x + 1\nval f = g\nfun main () = f 1\n"
     [ "function main.0 = main"; "function g.1 = g" ];
-  check_refusal "fun inc x = x + 1\nval f = inc\nfun main () = (f; 1)\n"
-    ~line:3 ~column:16 "a function, constructor or primitive used as a value is not compiled yet; instantiation path: main.0";
+  check_listing "fun inc x = x + 1\nval f = inc\nfun main () = (f; 1)\n"
+    [ "function main.0 = main"; "function inc.1 = inc" ];
   (* A closure the evaluator computed is a value Mono spreads; lowering
      refuses its constant. *)
   ignore (settled_exn "fun add x y = x + y\nval f = add 1\nfun main () = f 2\n");

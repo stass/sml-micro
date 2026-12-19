@@ -122,10 +122,20 @@ let own_and_captured layout (func : Core_ir.func) =
   in
   (Layout.count layout own, named rest func.captured)
 
-let check_function layout (func : Core_ir.func) =
+(* [check_function layout role func]: [func]'s argument words are its own
+   parameters' and, for direct code, those of the variables it captures,
+   which a plain call passes beside its own.  Closure code takes its
+   captured parameters from the closure it is entered with, never from a
+   call, so only its own count. *)
+let check_function layout role (func : Core_ir.func) =
   let name = Types.printed_name (Core_name.func_name func.name) in
   let span = Core_name.func_span func.name in
   let own_words, captured = own_and_captured layout func in
+  let captured =
+    match (role func.name : Core_check.role) with
+    | Direct -> captured
+    | Closure -> []
+  in
   let argument_words =
     List.fold_left (fun sum (_, words) -> sum + words) own_words captured
   in
@@ -145,7 +155,9 @@ let check layout checked =
   let program = Core_check.program checked in
   match
     Leaf_uses.iter program (fun leaf span -> check_elements layout span leaf);
-    List.iter (check_function layout) (List.filter own program.functions)
+    List.iter
+      (check_function layout (Core_check.role checked))
+      (List.filter own program.functions)
   with
   | () -> Ok ()
   | exception Refused error -> Error error

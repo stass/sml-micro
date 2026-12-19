@@ -10,19 +10,19 @@ item(id: :fn_lowering_review_findings, title: "Tests, names and shared code left
       a nested fun whose captures it passes on, a nested fun inside a fn.
     - Stale test comments: test_mono's function_in_value says such values are refused at their
       use; test_lower's builder_as_value says Mono refuses every function value.
-    - Design 8's "Not yet compiled" list does not name Mono's refusal of a primitive applying a
-      function value (Vector.tabulate, reason Tabulate), and its "Nested code is closed" does
-      not state that a fn's captures are parameters after its own, in binding order, as for a
-      nested fun. Align at the next design 8 revision.
     - The code of an anonymous fn is named "t", so Call_limits says "t takes 14 argument
-      words"; name it after where it stands ("the fn at L:C").
-    - Lowering's state.closures is a program-wide map from variable to fn code that works
-      only because every capture parameter is a fresh variable. Letting env carry each
-      operand's known code would lose it at a capture by construction and give the known
-      capture of M5.4b2b its home.
+      words"; name it after where it stands ("the fn at L:C"). The fn of a primitive used as a
+      value is named "t" too, unless a val binds it (a constructor's is named after the
+      constructor).
     - lower_fn repeats lower_function's two body shapes (one simple pattern, or a Match) and
       lower_while's captures-to-env-to-func setup: one helper for closed inner code. The
       header of lower.ml names only while loops as inner code.
+    From the review of M5.4b2b (functions, constructors and primitives as values):
+    - The captures a partial application's closure holds for the arguments given are named
+      "argument N of f" (lower_function_value), while Core_ir.capture's variable is the
+      name of a variable as the program writes it; a name with spaces reads as several
+      words wherever a capture's name is printed. Give these captures a name of their own
+      kind (or let Call_limits' diagnostic describe them) instead of a made-up variable.
     """).
   tag(name: :simplify).
 }

@@ -841,9 +841,17 @@ M0 in progress (repo + skeletons). Today:
   `objects_not_compiled_stopgap`) refuses any function-type leaf left,
   alone or held by a ref/array/vector, as "a function value is not
   compiled yet" (SSA arms for `Fn`/`Call_value`/`Call_with_environment`
-  = internal errors). Mono refuses every function value first, so only
-  test_core reaches it until M5.4b2 drops Mono's refusal; M5.4c deletes
-  it. `Core_type.Ref`/`Array`/`Vector` carry the held leaves, `Function`
+  = internal errors). Every program with a `fn`, a `fun`/constructor/
+  primitive used as a value or a function-typed leaf reaches it; M5.4c
+  deletes it. Lowering: a use as a value = closure of the `fn` of the
+  first missing arg (`lower_function_value`), constructor/primitive =
+  `lower_one_argument_value`; lowering marks no capture known and emits
+  every application of a value as `Call_value`; `Known_closures`
+  (compiler/lib/core, run at the end of `Lower.program`) derives known
+  captures as a fixpoint over the whole program and rewrites calls
+  through known closures to `Call_with_environment` (trap: a polymorphic
+  local `val` is lowered once per value instance, so one nested fun can
+  see closures of two codes). `Core_type.Ref`/`Array`/`Vector` carry the held leaves, `Function`
   its parameter + result leaves; `Layout` =
   one `Reference` word; step 1 does not look through them. Tests: no
   object op compiles, so a test names the type at `make ()` of `fun make
@@ -852,7 +860,7 @@ M0 in progress (repo + skeletons). Today:
   `eval_hidden_local_values`), `Constant_too_large` (a use unfolds a
   shared top-level value past 65,536 constants: tracker
   `lowering_value_constants_stopgap`), `Ref_pattern` (a `ref` pattern;
-  `Vector.tabulate` never reaches Lower: Mono refuses its function value,
+  `Vector.tabulate` never reaches Lower: Mono refuses it (reason `Tabulate`), applied or as a value,
   so its form `Applies_function` is an `Internal_error` there;
   tracker `objects_not_compiled_stopgap`), `Object_constant` (a top-level
   value holding a ref/array/vector);

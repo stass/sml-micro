@@ -1,0 +1,36 @@
+item(id: :known_closures_review_findings, title: "Known_closures restates Core_check's rules, lacks a test of its second round, and indexes captures by position", severity: :medium) {
+  body(text: """
+    From the review of the known-captures pass (Known_closures, run at the end of
+    Lower.program):
+    - MEDIUM: Known_closures keeps its own copy of Core_check's rules. Its operand judgment
+      (a Fn's binding or a captured parameter marked known) restates check_known; own_count
+      and by_capture restate split_parameters and known_codes; iter_bindings and
+      rewrite_block repeat the nested-block walk. If Core_check's notion of a known closure
+      changes, the pass derives the old set and a valid program gets an internal error
+      again. Fix: one helper beside Core_ir splitting a function's parameters into own
+      leaves and leaves by capture, used by both; one exported judgment "operand is a
+      closure of code c given these known variables" that the pass uses.
+    - MEDIUM: the second settle round (captures no site reaches become unknown, then settle
+      again) has no test: deleting it fails nothing. Add a case reaching it (a nested fun
+      never called passing its capture on to one the live body also calls, if lowering can
+      emit it; else a hand-built core program) and seed the fault (drop the round, expect
+      Core_check's Known_closure to refuse). Also unit cases on hand-built core programs: a
+      dead cycle of captures, an entry with captures, a capture of several leaves, a
+      Call_with_environment already in the input.
+    - LOW (readability): knowledge is a list per function read with List.nth and List.map2,
+      and parameters map to (function, index). Only one-leaf captures can be known, so key
+      everything by the captured parameter variable (knowledge Var_map.t; sites as
+      (parameter, operand) pairs; entries' parameters start unknown). That also removes a
+      List.nth that raises outside Lower.program's Refused handler if two functions share
+      a name.
+    - LOW (readability): given, held and values each name several things (a top-level
+      function and parameters of others); program nests one settle in the other's
+      argument: bind the phases as named lets.
+    - LOW (readability): facts_of does three jobs (function map, captured-parameter map,
+      site walk); own_count is recomputed inside filteri predicates, quadratic per site.
+    - LOW: lines over 80 columns in known_closures.ml, the captures record and closure_of
+      lines of lower.ml, and the new test_lower lines.
+    """).
+  tag(name: :simplify).
+  closed(as: :done, note: "Core_check exports the rule both sides use: split_by_capture (which values go to which capture), closures_defined (a Fn's variables are closures of its code) and closure_code (what an operand is a closure of, given the known variables); check_known, check_binding and split_parameters use them, and Known_closures derives its sites and judges values with them. Knowledge is keyed by the parameter of each one-leaf capture (no List.nth, no positions); facts are three functions (bindings_of, fn_codes_of, sites_of); the phases are named lets. test_known_closures builds five core programs by hand (one code: known; two codes: not known; an unreached capture passed on: not known; a capture passed to itself: known; an entry's capture: not known), each caught by its seeded fault. Long lines wrapped in known_closures.ml and the new test_lower cases; lower.ml's long lines were outside this change's files and stay with it.").
+}

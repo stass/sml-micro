@@ -142,6 +142,11 @@
  (libraries syntax typing scalar core alcotest))
 
 (test
+ (name test_known_closures)
+ (modules test_known_closures)
+ (libraries syntax scalar core alcotest))
+
+(test
  (name test_layout)
  (modules test_layout)
  (libraries syntax typing core alcotest))

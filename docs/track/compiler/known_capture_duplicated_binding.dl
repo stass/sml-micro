@@ -1,0 +1,28 @@
+item(id: :known_capture_duplicated_binding, title: "Known captures disagree where a polymorphic val's definition is lowered twice", severity: :high) {
+  body(text: """
+    From the review of M5.4b2b. Lowering records a nested fun's known captures in
+    state.known_captures where a call or a use as a value passes the variable, the last
+    site's code winning. A polymorphic local val is lowered once per value instance, but a
+    fun nested in its definition is one Mono instance (keyed by the enclosing function
+    instance), so two lowered copies bind the captured variable to closures of two codes and
+    one copy's call fails Core_check (Known_closure) on a valid program:
+
+      fun f (n : int) =
+        let val p = fn z => let val k = fn (x : int) => x + n
+                                fun g (y : int) = k y
+                            in (g 1; z) end
+        in (p 1; p true; 0) end
+
+    gives "internal error: ... a capture of g.2 is not a closure of k.20 on every path"
+    instead of the not-compiled-yet refusal; the same with val k = add 1. Fix by
+    construction: lower every capture not known and derive known captures in a pure pass
+    over the finished core program (a capture is known exactly when every Call and Fn
+    passing it passes a closure of one known code, as a fixpoint), deleting
+    state.known_captures and the order argument it rests on; the pass must also turn the
+    nested code's calls of such a capture into direct calls. Regression tests: the program
+    above and its partial-application variant, Core_check accepting both. Blocks landing
+    M5.4b2b.
+    """).
+  tag(name: :residual).
+  closed(as: :done, note: "Lowering marks no capture known and calls every function value through it; Known_closures (compiler/lib/core/known_closures.ml), run once at the end of Lower.program, derives known captures as a fixpoint over the finished core program (every Call and Fn giving a capture a value gives a closure of one code, directly a Fn's binding or a capture itself known) and makes calls through known closures direct; state.closures and state.known_captures are gone. test_lower function_values: both reproducers lower, Core_check accepts them, the nested g calls k through the value, and Function_values_not_compiled refuses them (smlmc exit 1); a self-recursive nested fun keeps its capture known. Seeded fault (join keeping the first of two codes) fails Core_check's Known_closure on the reproducer.").
+}

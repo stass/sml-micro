@@ -458,6 +458,26 @@ let option_words () =
      words are 13 argument words, more than the 12 a call passes; use fewer \
      of them, group them in a datatype, call g from one place, or write g as a val-bound fn, which \
      holds them in a closure";
+  (* Closure code takes its captures from its closure, not from a call:
+     the code of [k], over 14 captured words and its own 2, and the code of
+     the [fn] of the last argument of [add6], which holds the five before
+     it and the captured [a], are never refused for them. *)
+  accepted ~call:"f 1"
+    "fun f (a : i64) =\n\
+    \  let val b = a + 1\n\
+    \      val c = b + 1\n\
+    \      val d = c + 1\n\
+    \      val e = d + 1\n\
+    \      val g = e + 1\n\
+    \      val h = g + 1\n\
+    \      val k = fn (x : i64) => a + b + c + d + e + g + h + x\n\
+    \  in k 1 + k 2 end\n";
+  accepted ~call:"f 1"
+    "fun f (a : i64) =\n\
+    \  let fun add6 (p : i64) (q : i64) (r : i64) (s : i64) (t : i64) (u : i64) =\n\
+    \        a + p + q + r + s + t + u\n\
+    \      val k = add6 1\n\
+    \  in k 2 3 4 5 6 end\n";
   accepted ~call:"f V"
     "datatype t = T of t option option\n\
      datatype w = W of t option | V\n\
@@ -576,6 +596,167 @@ let function_values () =
     "fun f (x : int) = let val r = ref (fn y => y + x) in (!r) 3 end\n"
     ~forms:[ "fn "; "call value " ]
     [ "main.0 direct"; "f.1 direct"; "t.7 closure" ];
+  (* A [fun] used both ways is two functions: the function, direct code its
+     call enters, and the code of the [fn] of its use as a value, which
+     calls it. *)
+  roles ~call:"f 1"
+    "fun inc (x : int) = x + 1\n\
+     fun app (h : int -> int, x : int) = h x\n\
+     fun f (x : int) = app (inc, inc x)\n"
+    ~forms:
+      [ "fn inc.8 ()"; "call inc.3 (arg.6)"; "call inc.3 (x.5)";
+        "call app.2 (t.9, t.10)" ]
+    [ "main.0 direct"; "f.1 direct"; "inc.8 closure"; "app.2 direct";
+      "inc.3 direct" ];
+  (* A partial application builds one closure over the argument given, of
+     the [fn] of the missing one; applied where it is bound, it is called
+     directly. *)
+  roles ~call:"f 1"
+    "fun add (x : int) (y : int) = x + y\n\
+     fun f (x : int) = let val g = add x in g 2 end\n"
+    ~forms:
+      [ "fn add.8 (x.4)"; "call add.8 with g.9 (2:int)";
+        "call add.2 (arg.6, arg.5)" ]
+    [ "main.0 direct"; "f.1 direct"; "add.8 closure"; "add.2 direct" ];
+  (* Of three arguments, one given: the code of the second argument's [fn]
+     builds the closure of the third's over both, which calls the
+     function. *)
+  roles ~call:"f 1"
+    "fun add3 (x : int) (y : int) (z : int) = x + y + z\n\
+     fun f (x : int) = let val g = add3 x in g 2 3 end\n"
+    ~forms:
+      [ "fn add3.13 (x.4)"; "call add3.13 with g.14 (2:int)";
+        "fn add3.11 (arg.6, arg.5)"; "call add3.2 (arg.8, arg.9, arg.7)";
+        "call value t.15 (3:int)" ]
+    [ "main.0 direct"; "f.1 direct"; "add3.11 closure"; "add3.13 closure";
+      "add3.2 direct" ];
+  (* A member of a recursive group used as a value, with the variable of
+     the enclosing function it captures, through its value wrapper, and
+     called directly by its sibling and by [f]. *)
+  roles ~call:"f 1"
+    "fun app (h : int -> bool, x : int) = h x\n\
+     fun f (x : int) =\n\
+    \  let fun even (n : int) = if n = x then true else odd (n - 1)\n\
+    \      and odd (n : int) = if n = x then false else even (n - 1)\n\
+    \  in app (even, 3) andalso odd 2 end\n"
+    ~forms:
+      [ "fn even.10 (x.6)"; "call even.3 (arg.7, x.8)";
+        "call odd.4 (2:int, x.6)" ]
+    [ "main.0 direct"; "f.1 direct"; "even.10 closure"; "app.2 direct";
+      "even.3 direct"; "odd.4 direct" ];
+  (* A constructor used as a value, [SOME] and one of the program's, is
+     the [fn] that applies it. *)
+  roles ~call:"f 1"
+    "datatype t = T of int | U\n\
+     fun app (h : int -> int option, k : int -> t, x : int) = (h x, k x)\n\
+     fun f (x : int) =\
+     \ case app (SOME, T, x) of (SOME y, T z) => y + z | _ => 0\n"
+    ~forms:[ "fn SOME.7 ()"; "SOME (arg.5)"; "fn T.11 ()"; "T (arg.9)" ]
+    [ "main.0 direct"; "f.1 direct"; "SOME.7 closure"; "T.11 closure";
+      "app.2 direct" ];
+  (* A primitive used as a value is the [fn] that applies it. *)
+  roles ~basis:true ~call:"f 1"
+    "fun app (h : int * int -> int, x : int) = h (x, x)\n\
+     fun f (x : int) = app (op +, x)\n"
+    ~forms:[ "fn t.8 ()"; "add@int arg.5 arg.6" ]
+    [ "main.0 direct"; "f.1 direct"; "t.8 closure"; "app.2 direct" ];
+  (* A known binding of a [fn] that a nested function and another [fn]
+     capture is called directly there too, through the capture known to
+     hold it. *)
+  roles ~call:"f 1"
+    "fun f (x : int) =\n\
+    \  let val g = fn y => y + x\n\
+    \      fun h (z : int) = g z\n\
+    \  in h 1 + h 2 + (fn z => g z) 3 end\n"
+    ~forms:
+      [ "call h.2 (1:int, g.9)"; "fn t.16 (g.9)"; "call g.8 with g.13 (z.14)";
+        "call g.8 with g.20 (z.21)" ]
+    [ "main.0 direct"; "f.1 direct"; "g.8 closure"; "t.16 closure";
+      "h.2 direct" ];
+  (* A captured known binding reaches [h] from several sites, each passing
+     another closure of [g]'s code: [k]'s two calls through its own known
+     capture, and the code of [h]'s use as a value.  [e] has two instances,
+     each with its own code of [g], its own [h] and [k]; every site agrees
+     on the code within an instance, so [h] calls [g] directly in both and
+     Core_check accepts every site. *)
+  roles ~call:"f 1"
+    "fun app (h : int -> int, x : int) = h x\n\
+     fun e v (x : int) =\n\
+    \  let val g = fn y => y + x\n\
+    \      fun h (z : int) = g z\n\
+    \      fun k (z : int) = h z + h (z + 1)\n\
+    \  in app (h, k 1) end\n\
+     fun f (x : int) = e 1 x + e true x\n"
+    ~forms:
+      [
+        "call k.6 (1:int, g.20)"; "fn h.24 (g.20)"; "call h.5 (arg.21, g.22)";
+        "call g.19 with g.45 (z.46)"; "call h.5 (t.51, g.48)";
+        "call g.33 with g.54 (z.55)"; "call h.7 (t.60, g.57)";
+      ]
+    [
+      "main.0 direct"; "f.1 direct"; "e.2 direct"; "g.19 closure";
+      "h.24 closure"; "e.3 direct"; "g.33 closure"; "h.38 closure";
+      "app.4 direct"; "h.5 direct";
+      "k.6 direct"; "h.7 direct"; "k.8 direct";
+    ];
+  (* The closure of a partial application of a nested function holds the
+     variables it captures, then the arguments given, in the order they
+     were bound; its code passes the function's own arguments, then the
+     captured ones. *)
+  roles ~call:"f 1"
+    "fun f (x : int) =\n\
+    \  let fun add (y : int) (z : int) = x + y + z\n\
+    \      val g = add 1\n\
+    \  in g 2 end\n"
+    ~forms:
+      [
+        "fn add.9 (x.4, 1:int)";
+        "fun add.9 (arg.5 : int, x.7 : int, arg.6 : int)";
+        "call add.2 (arg.6, arg.5, x.7)";
+      ]
+    [ "main.0 direct"; "f.1 direct"; "add.9 closure"; "add.2 direct" ];
+  (* A nested function calling itself passes its capture on: the capture is
+     still known, and its call through it direct. *)
+  roles ~call:"f 1"
+    "fun f (x : int) =\n\
+    \  let val g = fn y => y + x\n\
+    \      fun h (z : int) = if z = 0 then g z else h (z - 1)\n\
+    \  in h 3 end\n"
+    ~forms:
+      [ "call h.2 (3:int, g.9)"; "call g.8 with g.11 (z.12)";
+        "call h.2 (t.14, g.11)" ]
+    [ "main.0 direct"; "f.1 direct"; "g.8 closure"; "h.2 direct" ];
+  (* A polymorphic local [val] is lowered at each of its value instances,
+     each with its own code of [k], but the nested [g] is one function:
+     its two sites pass closures of two codes, so its capture of [k] is
+     not known and its call through it is a call through the value. *)
+  let two_codes = "call value k." in
+  roles ~call:"f 1"
+    "fun f (n : int) =\n\
+    \  let val p = fn z => let val k = fn (x : int) => x + n\n\
+    \                          fun g (y : int) = k y\n\
+    \                      in (g 1; z) end\n\
+    \  in (p 1; p true; 0) end\n"
+    ~forms:[ "fn k.10 (n.5)"; "fn k.20 (n.15)"; "call value k.27 (y.28)" ]
+    [
+      "main.0 direct"; "f.1 direct"; "k.10 closure"; "p.13 closure";
+      "k.20 closure";
+      "p.23 closure"; "g.2 direct";
+    ];
+  (* The same with [k] a partial application, a closure of the code of the
+     [fn] of [add]'s missing argument, made at each value instance. *)
+  roles ~call:"f 1"
+    "fun add (x : int) (y : int) = x + y\n\
+     fun f (n : int) =\n\
+    \  let val p = fn z => let val k = add n\n\
+    \                          fun g (y : int) = k y\n\
+    \                      in (g 1; z) end\n\
+    \  in (p 1; p true; 0) end\n"
+    ~forms:[ two_codes ]
+    [
+      "main.0 direct"; "f.1 direct"; "add.11 closure"; "p.14 closure";
+      "add.21 closure"; "p.24 closure"; "add.2 direct"; "g.3 direct";
+    ];
   Alcotest.(check (list (list string)))
     "roles"
     (List.rev_map fst !seen)
@@ -1304,10 +1485,9 @@ let binder_name (exp : Typed_tree.exp) =
 
 (* A builder used as a value, by its public name in [h] and through an
    alias in [k], is a use of the body's binder at the type of the use in
-   the tree monomorphization reads, as an application is.  The core
-   program cannot show it yet: monomorphization refuses the use as a
-   function value, as it refuses every function value, so the test reads
-   the written-back tree and checks that refusal.  It fails when the
+   the tree monomorphization reads, as an application is, and lowers to a
+   core program Core_check accepts, which the refusal of function values
+   before the conversion to SSA then refuses.  It fails when the
    write-back rewrites only applied uses: the argument of [ignore] is then
    the primitive. *)
 let builder_as_value () =
@@ -1328,13 +1508,14 @@ let builder_as_value () =
         (name ^ " type") [ "int list -> int vector" ] (Types.describe [ arg.ty ]))
     [ "h"; "k" ];
   match lower closed with
-  | Error message ->
-      Alcotest.(check bool)
-        "refused as a function value" true
-        (String.starts_with
-           ~prefix:"monomorphization: a function, constructor or primitive used as a value is not compiled yet"
-           message)
-  | Ok _ -> Alcotest.fail "a function value lowered"
+  | Error message -> Alcotest.fail message
+  | Ok (_, program) -> (
+      match Core_check.check program with
+      | Error failure -> Alcotest.fail failure.what
+      | Ok checked -> (
+          match Function_values_not_compiled.check checked with
+          | Ok () -> Alcotest.fail "a function value passed the refusal"
+          | Error _ -> ()))
 
 (* An app's own [vectorFromList] is ordinary code: its application calls
    the app's function, and [Vector.fromList] beside it calls the body's

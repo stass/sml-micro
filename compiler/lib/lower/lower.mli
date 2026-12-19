@@ -42,8 +42,7 @@ type reason =
           the core program has no constant for yet *)
 
 (** A refusal at the construct [span] covers, the use.  What Mono
-    refuses, a function used as a value among them, never reaches
-    lowering. *)
+    refuses never reaches lowering. *)
 type error = { reason : reason; span : Span.t }
 
 (** [describe_error error] is the refusal as one line, without its span. *)

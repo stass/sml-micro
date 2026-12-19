@@ -40,12 +40,10 @@ type entry_error = { entry_name : string; refusal : entry_refusal }
 
 (** What the core IR cannot hold yet; each joins with its feature. *)
 type unsupported =
-  | Function_used_as_value
-      (** a [fun], a constructor or a primitive used as a value: not
-          applied, or applied to fewer arguments than it takes *)
   | String_type  (** a [string] *)
   | Tabulate
-      (** a primitive applied that applies a function value it takes,
+      (** a primitive, applied or used as a value, that applies a
+          function value it takes,
           [Vector.tabulate], whose loop lowering does not make *)
   | Captured_polymorphic_value
       (** a use of a polymorphic local value inside a nested function, the
@@ -160,9 +158,9 @@ val func : instance -> Core_name.func
 val binding : instance -> Typed_tree.function_binding
 
 (** The number of arguments a [fun] takes, which a call applies it to.
-    Monomorphization refuses an application of it to fewer, a function
-    used as a value; lowering calls it with that many and applies the
-    value the call answers to the rest. *)
+    Lowering calls it with that many and applies the value the call
+    answers to the rest; an application to fewer is a use of it as a
+    value, the [fn] of each missing argument. *)
 val arity : Typed_tree.function_binding -> int
 
 (** The instance of the function this one is nested in, if any. *)

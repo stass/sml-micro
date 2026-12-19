@@ -16,11 +16,10 @@ item(id: :core_function_values_loose_ends, title: "Loose ends of function values
     constructor or a primitive used as a value, not a leaf of a function type. Still lagging:
     "A value is a leaf" says "a function type with its marks" while Core_type.Function has no
     marks yet.
-    From M5.4b2a: lowering calls a closure directly (Call_with_environment) only where the Fn
-    that built it stands in the same function. Inside a nested fun, a while loop or another
-    fn the closure arrives as a capture and is called through (Call_value); the direct call
-    through a capture marked known is planned in M5.4b2b, with the fns a fun, constructor or
-    primitive used as a value becomes.
+    Lowering marks a capture known where the variable it captures is a closure of known code
+    (M5.4b2b), so a closure that arrives in a nested fun, a while loop or another fn as a
+    capture is called directly there. Core_print still shows no mark: a listing shows only the
+    direct call it allows.
     From the review of the one-entry rule (Core_check.role, One_entry):
     - A closure constant of a top-level value names closure code (design 8). When
       Core_ir.constant gains one, the role derivation must count it, and Known_closure must

@@ -74,6 +74,34 @@ val program : t -> Core_ir.program
     reader of the program takes it from here. *)
 val role : t -> Core_name.func -> role
 
+(** What a closure of known code is: the one statement of the rule
+    [Known_closure] judges by, which Known_closures derives the known
+    captures with. *)
+
+(** [split_by_capture func values]: [values], whose last ones stand for
+    [func]'s captured parameters (its parameters, a plain call's
+    arguments, or a [Fn]'s captures, which are only those), cut into the
+    ones for its own parameters and, for each of its captures in order,
+    the [leaves] ones that capture arrives in.  [None] where [values] are
+    fewer than its captures' leaves. *)
+val split_by_capture :
+  Core_ir.func -> 'a list -> ('a list * 'a list list) option
+
+(** [closures_defined binding]: each variable [binding] defines that is a
+    closure of one code on every path, with that code: every variable a
+    [Fn] defines, of the [Fn]'s code; none for any other computation. *)
+val closures_defined : Core_ir.binding -> (Core_name.var * Core_name.func) list
+
+(** [closure_code ~known operand]: the code [operand] is a closure of on
+    every path, where [known] gives that code for each variable it is
+    known for: one of [closures_defined], or a captured parameter whose
+    capture is known to hold a closure.  A constant, a join's parameter or
+    a call's result never is one. *)
+val closure_code :
+  known:(Core_name.var -> Core_name.func option) ->
+  Core_ir.operand ->
+  Core_name.func option
+
 (** [invariant_name invariant] is the invariant's name in messages:
     ["one definition"], ["scope"] and so on. *)
 val invariant_name : invariant -> string

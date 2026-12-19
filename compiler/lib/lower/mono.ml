@@ -27,7 +27,6 @@
    [value_instances] and [value_used]. *)
 
 type unsupported =
-  | Function_used_as_value
   | String_type
   | Tabulate
   | Captured_polymorphic_value
@@ -311,9 +310,6 @@ let arity (binding : Typed_tree.function_binding) =
 (* Diagnostics *)
 
 let unsupported_text = function
-  | Function_used_as_value ->
-      "a function, constructor or primitive used as a value is not compiled \
-       yet"
   | String_type -> "a string value is not compiled yet"
   | Tabulate -> "Vector.tabulate is not compiled yet"
   | Captured_polymorphic_value ->
@@ -1113,8 +1109,8 @@ let value_in maker place ~code span var ty =
 
 (* The walk of a function instance's body, or of a value instance's
    definition: every expression's and pattern's type spread at the
-   instance, every use of a known function in call position made a
-   function instance and every use of a polymorphic local value made a
+   instance, every use of a known function, in call position or as a
+   value, made a function instance and every use of a polymorphic local value made a
    value instance.  The function position of an application spreads
    nothing: lowering calls it or applies the constructor or operation
    there.  A polymorphic [val] is walked only at its value instances. *)
@@ -1134,15 +1130,12 @@ let rec walk_exp cx (exp : Typed_tree.exp) =
       | Polymorphic_value ->
           ignore (value_in (maker cx) cx.place ~code:cx.code exp.span var exp.ty)
       | Known_function ->
-          refuse (maker cx) (Unsupported Function_used_as_value) exp.span
+          (* Used as a value: lowering calls the instance from the code of
+             the last fn it makes of the use. *)
+          ignore (callee_in (maker cx) cx.place exp.span var exp.ty)
       | Value -> ())
-  | Con _ | Operation _ -> (
-      (* Not in function position: a constructor with a payload or a
-         primitive is a function value here. *)
-      match Types.view exp.ty with
-      | Function _ ->
-          refuse (maker cx) (Unsupported Function_used_as_value) exp.span
-      | Variable _ | Tuple _ | Record _ | Constructed _ -> ())
+  | Con _ -> ()
+  | Operation primitive -> refuse_applying cx exp primitive
   | Literal _ -> ()
   | Fn rules ->
       let inside = { cx with code = inner_code exp cx.code } in
@@ -1155,7 +1148,6 @@ let rec walk_exp cx (exp : Typed_tree.exp) =
       List.iter (walk_dec cx) decs;
       walk [ body ]
   | Apply { func; arg } ->
-      refuse_partial cx exp;
       walk_head cx func;
       walk [ arg ]
   | Andalso { left; right } | Orelse { left; right } -> walk [ left; right ]
@@ -1169,26 +1161,6 @@ let rec walk_exp cx (exp : Typed_tree.exp) =
       List.iter (walk_rule cx) rules);
   spread_node cx exp.span exp.ty
 
-(* The whole application [exp], refused where its head is a known function
-   applied to fewer arguments than it takes: a function value. *)
-and refuse_partial cx (whole : Typed_tree.exp) =
-  let rec head (exp : Typed_tree.exp) applied =
-    match exp.desc with
-    | Apply { func; _ } -> head func (applied + 1)
-    | Var var -> (
-        match classify_in cx.state.registry var with
-        | Known_function ->
-            let info = function_info cx.state.registry exp.span var in
-            if applied < arity info.binding then
-              refuse (maker cx) (Unsupported Function_used_as_value) whole.span
-        | Polymorphic_value | Value -> ())
-    | Literal _ | Con _ | Operation _ | Tuple _ | Select _ | Record _
-    | Sequence _ | List _ | Let _ | Andalso _ | Orelse _ | If _ | While _
-    | Case _ | Fn _ ->
-        ()
-  in
-  head whole 0
-
 (* The function position of an application.  An inner application's
    result is spread: lowering asks for its leaves where a function value
    it gives is applied further. *)
@@ -1199,15 +1171,7 @@ and walk_head cx (head : Typed_tree.exp) =
       walk_head cx func;
       walk_exp cx arg;
       spread_node cx head.span head.ty
-  | Operation primitive -> (
-      match Primitive_lowering.form primitive with
-      | Applies_function -> refuse (maker cx) (Unsupported Tabulate) head.span
-      | Operation _ | Unit_equality _ | Constructor_equality _
-      | Integer_operation _ | Negate _ | Absolute _ | Complement _ | Convert _
-      | Convert_option _ | Fault _ | Float_sign _ | Deref | Assign | New_array
-      | Element_read | Element_write | Object_length | New_zeroed_array
-      | Freeze | Body _ ->
-          ())
+  | Operation primitive -> refuse_applying cx head primitive
   | Con _ -> ()
   | Literal _ | Tuple _ | Select _ | Record _ | Sequence _ | List _ | Let _
   | Andalso _ | Orelse _ | If _ | While _ | Case _ | Fn _ ->
@@ -1220,6 +1184,17 @@ and walk_head_var cx (head : Typed_tree.exp) var =
   | Known_function ->
       ignore (callee_in (maker cx) cx.place head.span var head.ty)
   | Polymorphic_value | Value -> walk_exp cx head
+
+(* A primitive, applied or used as a value, refused where it applies a
+   function value it is given. *)
+and refuse_applying cx (exp : Typed_tree.exp) primitive =
+  match Primitive_lowering.form primitive with
+  | Applies_function -> refuse (maker cx) (Unsupported Tabulate) exp.span
+  | Operation _ | Unit_equality _ | Constructor_equality _ | Integer_operation _
+  | Negate _ | Absolute _ | Complement _ | Convert _ | Convert_option _
+  | Fault _ | Float_sign _ | Deref | Assign | New_array | Element_read
+  | Element_write | Object_length | New_zeroed_array | Freeze | Body _ ->
+      ()
 
 and walk_rule cx (rule : Typed_tree.rule) =
   walk_pat cx rule.pat;

@@ -7,6 +7,9 @@ item(id: :call_limits_counts_closure_captures, title: "Call_limits counts a fn's
     which holds them in a closure", the advice it already follows. Closure code takes its
     captures from its closure, not from argument registers: for code whose Core_check.role is
     Closure count only its own parameter words. Test at 12 and 13 captured words; must land
-    before M5.4c, which inherits the verdict.
+    before M5.4c, which inherits the verdict. A fun used as a value makes it worse: the code
+    of the fn of its last argument captures every argument before it, so a partial
+    application of a fun whose own arguments fit the limit can be refused for its closure.
     """).
+  closed(as: :done, note: "Call_limits.check_function counts only the own parameter words of code whose Core_check.role is Closure; direct code still counts its captured words. test_lower refusals accepts a val-bound fn over 14 captured words and a partial application of a nested six-argument fun whose last fn holds 12 words; the first was refused before the change.").
 }

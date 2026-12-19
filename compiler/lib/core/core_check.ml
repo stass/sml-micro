@@ -481,23 +481,47 @@ let operand_and_result_types datatypes computation =
 
 (* Functions and their closures *)
 
+(* [split_at count list] is the first [count] elements of [list] and the
+   rest. *)
+let rec split_at count list =
+  match list with
+  | first :: rest when count > 0 ->
+      let taken, left = split_at (count - 1) rest in
+      (first :: taken, left)
+  | [] | _ :: _ -> ([], list)
+
+(* How many of [func]'s parameters are captured: its captures' leaves. *)
+let captured_leaves (func : Core_ir.func) =
+  List.fold_left
+    (fun sum (capture : Core_ir.capture) -> sum + capture.leaves)
+    0 func.captured
+
+let split_by_capture (func : Core_ir.func) values =
+  let own = List.length values - captured_leaves func in
+  if own < 0 then None
+  else
+    let own_values, captured = split_at own values in
+    let _, by_capture =
+      List.fold_left_map
+        (fun rest (capture : Core_ir.capture) ->
+          let leaves, rest = split_at capture.leaves rest in
+          (rest, leaves))
+        captured func.captured
+    in
+    Some (own_values, by_capture)
+
 (* [split_parameters span func] is [func]'s own parameters and its
    captured ones, the last as many as its captures have leaves. *)
 let split_parameters span (func : Core_ir.func) =
-  let captured =
-    List.fold_left
-      (fun sum (capture : Core_ir.capture) -> sum + capture.leaves)
-      0 func.captured
-  in
-  let own = List.length func.parameters - captured in
-  if own < 0 then
-    fail Exact_leaves span
-      (Printf.sprintf
-         "function %s: %d captured leaves, more than its parameters (%d)"
-         (Core_name.func_text func.name) captured
-         (List.length func.parameters));
-  (List.filteri (fun i _ -> i < own) func.parameters,
-   List.filteri (fun i _ -> i >= own) func.parameters)
+  match split_by_capture func func.parameters with
+  | Some (own, by_capture) -> (own, List.concat by_capture)
+  | None ->
+      fail Exact_leaves span
+        (Printf.sprintf
+           "function %s: %d captured leaves, more than its parameters (%d)"
+           (Core_name.func_text func.name)
+           (captured_leaves func)
+           (List.length func.parameters))
 
 (* The types of [vars], in order. *)
 let leaf_types vars = List.map Core_name.var_type vars
@@ -519,18 +543,30 @@ let known_codes (func : Core_ir.func) =
       List.init capture.leaves (fun _ -> capture.known))
     func.captured
 
+let closures_defined (binding : Core_ir.binding) =
+  match binding.computation with
+  | Fn { code; captures = _ } ->
+      List.map (fun closure -> (closure, code)) binding.defined
+  | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
+  | Call_with_environment _ | Call_value _ | Construct _ | New_ref _
+  | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
+  | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ ->
+      []
+
+let closure_code ~known (operand : Core_ir.operand) =
+  match operand with Var var -> known var | Constant _ -> None
+
 (* [check_known cx span ~what code operand]: [operand] is a closure of
    [code] on every path, so a direct call of [code] may take its
    environment from it.  A join, a call's result or any value but a [Fn]
    of [code] or a captured parameter known to be one never is. *)
-let check_known cx span ~what code (operand : Core_ir.operand) =
+let check_known cx span ~what code operand =
   let known =
-    match operand with
-    | Var var -> (
-        match Var_map.find_opt var cx.known with
-        | Some found -> Core_name.same_func found code
-        | None -> false)
-    | Constant _ -> false
+    match
+      closure_code ~known:(fun var -> Var_map.find_opt var cx.known) operand
+    with
+    | Some found -> Core_name.same_func found code
+    | None -> false
   in
   if not known then
     fail Known_closure span
@@ -565,17 +601,9 @@ and check_binding cx scope (binding : Core_ir.binding) =
   let result_types = List.map Core_name.var_type binding.defined in
   check_computation cx scope binding.span ~result_types binding.computation;
   List.iter (define cx) binding.defined;
-  (* What a [Fn] of some code defines is a closure of that code. *)
-  (match binding.computation with
-  | Fn { code; captures = _ } ->
-      List.iter
-        (fun closure -> cx.known <- Var_map.add closure code cx.known)
-        binding.defined
-  | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
-  | Call_with_environment _ | Call_value _ | Construct _ | New_ref _
-  | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
-  | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ ->
-      ());
+  List.iter
+    (fun (closure, code) -> cx.known <- Var_map.add closure code cx.known)
+    (closures_defined binding);
   add_scope scope binding.defined
 
 and check_computation cx scope span ~result_types
