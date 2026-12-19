@@ -25,7 +25,7 @@ item(id: :objects_not_compiled_stopgap, title: "Vectors reach the core program b
     New_array, Read_element, Write_element and Length, so Object_operation now covers only the
     vector primitives and the ref pattern, and Objects_not_compiled only vector types, alone or
     held by a ref or an array.
-    Done when M5.3c4b2 lowers the vector operations (Object_operation refuses only the ref
+    Done when M5.3c4b2b lowers the vector operations (Object_operation refuses only the ref
     pattern, Objects_not_compiled is deleted) and M5.3c5 writes vector constants back
     (Object_constant goes).
     """).
