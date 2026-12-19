@@ -204,12 +204,14 @@ type scheme = { quantified : variable list; body : t }
 type generalization = variable list
 
 (* Two different marks met at a position of type [position], in the
-   unification at [clash_span]. *)
+   unification at [clash_span]; [variable_typed] when the mark is also
+   that of a position whose own type is a type variable. *)
 type mark_clash = {
   clash_span : Span.t;
   position : t;
   expected_mark : mark;
   found_mark : mark;
+  variable_typed : bool;
 }
 
 (* The marks of one position, of type [equation_at], that the unification
@@ -1430,10 +1432,23 @@ let current_marks cx marks =
     as solved ->
       solved
 
+(* Whether [t] is a type variable. *)
+let is_variable t =
+  match resolve t with
+  | Var _ -> true
+  | Con _ | Arrow _ | Product _ | Fields _ -> false
+
+(* Whether the mark [variable] was made for a position whose own type is a
+   type variable. *)
+let variable_typed variable = is_variable variable.own
+
 (* Notes the clash between [first], the first sighting of a mark, and
    [later], another sighting of it, if they differ and no clash is noted
-   yet.  The marks keep the sides of [later]'s unification. *)
-let compare_sightings clash first later =
+   yet.  The marks keep the sides of [later]'s unification.
+   [through_variable] says that the mark is also the mark of a position
+   whose own type is a type variable; the clash is then reported as that
+   position's only when [later] is at a type an instance gave it. *)
+let compare_sightings ?(through_variable = false) clash first later =
   let differ =
     match (first.seen, later.seen) with
     | Local, Plain | Plain, Local -> true
@@ -1451,14 +1466,15 @@ let compare_sightings clash first later =
           position = later.seen_at;
           expected_mark;
           found_mark;
+          variable_typed = through_variable && not (is_variable later.seen_at);
         }
   end
 
 (* [sighting] of the mark whose representative is [root]. *)
-let sight clash root sighting =
+let sight ?through_variable clash root sighting =
   match root.mark_state with
   | Open -> root.mark_state <- Met sighting
-  | Met first -> compare_sightings clash first sighting
+  | Met first -> compare_sightings ?through_variable clash first sighting
   | Solved _ -> Internal_error.unlocated "a sighting of a solved mark"
 
 (* Makes [variable]'s mark the one [root] represents, its sighting one
@@ -1467,7 +1483,11 @@ let join clash root variable =
   match solved_marks (Undetermined variable) with
   | Undetermined variable when variable != root ->
       (match variable.mark_state with
-      | Met sighting -> sight clash root sighting
+      | Met sighting ->
+          let through_variable =
+            variable_typed root || variable_typed variable
+          in
+          sight ~through_variable clash root sighting
       | Open | Solved _ -> ());
       variable.mark_state <- Solved (Undetermined root)
   | Undetermined _ | Uniform _ | Components _ -> ()
@@ -1520,7 +1540,8 @@ let meet_whole cx clash equation depth position expected found =
     match (variables, sightings) with
     | root :: others, _ ->
         List.iter (join clash root) others;
-        List.iter (sight clash root) sightings
+        let through_variable = List.exists variable_typed variables in
+        List.iter (sight ~through_variable clash root) sightings
     | [], first :: later -> List.iter (compare_sightings clash first) later
     | [], [] -> ()
   end

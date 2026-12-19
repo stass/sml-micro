@@ -110,6 +110,7 @@ type problem =
       position : Types.t;
       expected_mark : Types.mark;
       found_mark : Types.mark;
+      variable_typed : bool;
     }
   | Unsupported of unsupported
 
@@ -613,13 +614,21 @@ let problem_text ~here = function
        `local (string list)`; for an abbreviation, write `type t = string` \
        and mark the function type, `local t`; for a value annotation, drop \
        the mark, since a value's origin is inferred"
-  | Marks_differ { position; expected_mark; found_mark } ->
+  | Marks_differ { position; expected_mark; found_mark; variable_typed } ->
       Printf.sprintf
         "two function types differ in a `local` mark: one has %s where the \
-         other has %s, and marks must be equal wherever a type can hold a \
-         reference: write the same marks on both"
+         other has %s, and %s"
         (Types.describe_marked expected_mark position)
         (Types.describe_marked found_mark position)
+        (if variable_typed then
+           "a parameter or result whose type is a type variable has one \
+            mark at every use, so write a tuple pattern or tuple type on \
+            the parameter to give each component its own mark, write `fn x \
+            => g x` at the use, or write `local (string * string)` when \
+            every component may be promised"
+         else
+           "marks must be equal wherever a type can hold a reference: write \
+            the same marks on both")
   | Unsupported what ->
       Printf.sprintf "typing does not support %s" (unsupported_text what)
 

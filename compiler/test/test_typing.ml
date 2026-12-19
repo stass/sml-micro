@@ -1070,7 +1070,23 @@ let mark_cases =
     ( "fun f (s : local string) \"a\" = 0 | f (t : string) _ = 1",
       [ "local string -> string -> int" ] );
     ( "fun f 0 : local string = \"a\" | f _ : string = \"b\"",
-      [ "int -> local string" ] ) ]
+      [ "int -> local string" ] );
+    (* The replacements for a parameter whose type is a variable, which
+       has one mark at every use: a tuple pattern or type on the
+       parameter, [fn x => g x] at the use, and [local] on the whole
+       tuple. *)
+    ( "val r = let val g = fn (a, b) => 0 \
+       in (g : local string * string -> int) end",
+      [ "local string * string -> int" ] );
+    ( "val r = let val g = fn (p : string * string) => 0 \
+       in (g : local string * string -> int) end",
+      [ "local string * string -> int" ] );
+    ( "val r = let val g = fn p => 0 \
+       in ((fn x => g x) : local string * string -> int) end",
+      [ "local string * string -> int" ] );
+    ( "val r = let val g = fn p => 0 \
+       in (g : local (string * string) -> int) end",
+      [ "local (string * string) -> int" ] ) ]
 
 (* Each refusal of a mark, with its diagnostic: two function types whose
    marks differ where the position can hold a reference, a type variable
@@ -1140,12 +1156,12 @@ let mark_solving_cases =
 let mark_solving_error_cases =
   [ ( "val r = let val g = fn (x : 'a) => 0 \
        in ((g : local string -> int), (g : string -> int)) end",
-      "test.sml:1:70: two function types differ in a `local` mark: one has string where the other has local string, and marks must be equal wherever a type can hold a reference: write the same marks on both" );
+      "test.sml:1:70: two function types differ in a `local` mark: one has string where the other has local string, and a parameter or result whose type is a type variable has one mark at every use, so write a tuple pattern or tuple type on the parameter to give each component its own mark, write `fn x => g x` at the use, or write `local (string * string)` when every component may be promised" );
     ( "val r = let val g = fn (x : 'a) => 0 \
        in ((g : string -> int), (g : local string -> int)) end",
-      "test.sml:1:64: two function types differ in a `local` mark: one has local string where the other has string, and marks must be equal wherever a type can hold a reference: write the same marks on both" );
+      "test.sml:1:64: two function types differ in a `local` mark: one has local string where the other has string, and a parameter or result whose type is a type variable has one mark at every use, so write a tuple pattern or tuple type on the parameter to give each component its own mark, write `fn x => g x` at the use, or write `local (string * string)` when every component may be promised" );
     ( "val r = let val g = fn p => 0 in (g : local string * string -> int) end",
-      "test.sml:1:35: two function types differ in a `local` mark: one has string where the other has local string, and marks must be equal wherever a type can hold a reference: write the same marks on both" ) ]
+      "test.sml:1:35: two function types differ in a `local` mark: one has string where the other has local string, and a parameter or result whose type is a type variable has one mark at every use, so write a tuple pattern or tuple type on the parameter to give each component its own mark, write `fn x => g x` at the use, or write `local (string * string)` when every component may be promised" ) ]
 
 let region_first_use () =
   let first text = Region_check.first_use (typed_exn text) in

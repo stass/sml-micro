@@ -1778,8 +1778,10 @@ let close_top_dec cx span walk =
   List.iter (check_visible cx span) bindings;
   (match within span (Types.close_declaration cx.types) with
   | None -> ()
-  | Some { clash_span; position; expected_mark; found_mark } ->
-      fail clash_span (Marks_differ { position; expected_mark; found_mark }));
+  | Some { clash_span; position; expected_mark; found_mark; variable_typed } ->
+      fail
+        clash_span
+        (Marks_differ { position; expected_mark; found_mark; variable_typed }));
   (decided, bindings)
 
 (* A declaration sequence, each declaration walked by [item] in the

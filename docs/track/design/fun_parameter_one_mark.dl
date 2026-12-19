@@ -1,0 +1,6 @@
+item(id: :fun_parameter_one_mark, title: "A fun with a variable-typed parameter, used as a value, has one mark at every use", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    Found while closing polymorphic_parameter_one_mark: `fun g p = 0 val r = (g : local string * string -> int)` is refused with the same clash as the `val g = fn p => 0` form, so binding with `fun` is no replacement for a tuple pattern, `fn x => g x` at the use, or `local (string * string)`. The consult record named `fun` as a replacement; the tree says otherwise. A direct call of a `fun` is a known call and carries no mark, so only a use as a value is affected. Settle by either stating in design 5 that a `fun` used as a value has the one mark too (the diagnostic already names three replacements that work), or by giving a known function's value use marks per instance, which is mark polymorphism, deferred. Recommendation: state it; no code change.
+    """).
+}

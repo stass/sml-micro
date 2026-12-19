@@ -348,12 +348,15 @@ val unify_position :
   cx -> at:Span.t -> expected:t * marks -> found:t * marks -> unification bounded
 
 (** Two different marks that met at a position of type [position], in the
-    unification at [clash_span]. *)
+    unification at [clash_span]; [variable_typed] when the mark is also
+    that of a position whose own type is a type variable, one mark for the
+    whole of it at every use. *)
 type mark_clash = private {
   clash_span : Span.t;
   position : t;
   expected_mark : mark;
   found_mark : mark;
+  variable_typed : bool;
 }
 
 (** What [close] decided for one binding: the variables it quantified.

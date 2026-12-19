@@ -199,9 +199,12 @@ type problem =
       position : Types.t;
       expected_mark : Types.mark;
       found_mark : Types.mark;
+      variable_typed : bool;
     }
       (** two function types unified whose marks differ at a position of
-          type [position] that can hold a reference *)
+          type [position] that can hold a reference; [variable_typed] when
+          the mark is also that of a position whose own type is a type
+          variable, which has one mark at every use *)
   | Unsupported of unsupported
 
 type t = { span : Span.t; problem : problem }

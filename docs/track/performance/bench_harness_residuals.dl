@@ -2,7 +2,6 @@ item(id: :bench_harness_residuals, title: "Open points of the host timing harnes
   tag(name: :tooling).
   tag(name: :question).
   tag(name: :residual).
-  asks(question: "bench/run.rb runs AWFY's JavaScript port under QuickJS through a 30-line CommonJS shim written in JavaScript (require of the port's files, process.argv, hrtime, stdout.write, exit), embedded in run.rb and written to the build directory: AWFY's harness needs Node's require and process, QuickJS has neither, and AWFY's own route for other engines is webpack from npm, which needs the network and Node. Keep the shim (recommended: it is AWFY's code that runs, the shim only loads it), or drop the QuickJS column?").
   idea(name: :bench_counts_per_implementation, claim: "Counts tuned for SMLMicro at about one second leave native C, wasm and AOT runs of the AWFY micro benchmarks at 7 to 100 ms, of which about 4 to 10 ms is process startup, so their ratios to SMLMicro are understated; a run at counts where every implementation runs at least a second, compared per iteration, settles how much",
        verdict: :untested, evidence: "").
   body(text: """
@@ -13,5 +12,8 @@ item(id: :bench_harness_residuals, title: "Open points of the host timing harnes
     edits them in step; one source per benchmark (for example a line of ORIGIN.md the harness
     reads) would remove the copy. Two harness runs on one BUILD share BUILD/bench-run and
     clobber each other's AWFY tree and logs.
+
+    Owner, 2026-12-19: keep the QuickJS shim (about 30 lines of JavaScript embedded in
+    bench/run.rb; recorded in the plan's toolchain table).
     """).
 }
