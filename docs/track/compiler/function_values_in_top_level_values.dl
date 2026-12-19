@@ -1,4 +1,4 @@
-item(id: :function_values_in_top_level_values, title: "A top-level value holding a function value other than a top-level fun is refused", severity: :medium) {
+item(id: :function_values_in_top_level_values, title: "A function value with an empty environment inside a top-level value is refused", severity: :medium) {
   body(text: """
     Lowering refuses, with "a top-level value holding a function value is not compiled yet"
     (Lower reason Function_constant), every evaluator function value it meets in a top-level
@@ -14,13 +14,11 @@ item(id: :function_values_in_top_level_values, title: "A top-level value holding
     value's definition is never lowered, so the `fn` of a value, or the code of the missing
     argument of a partial application at the value's type, has no instance, no Core_name.func
     and no capture order. Doing it takes Mono walking the function values of every used
-    top-level value at the leaf types of their uses (a polymorphic one at each), lowering
-    each `fn`'s rules as closure code outside any enclosing instance, and a constant closure
-    with captures (Closure carrying the captured constants, as words under the closure
-    shape's bitmap) for a `fn` that captured let binders and for given curried arguments.
-    Design 8 ("From value to constant") states that a function value capturing values of an
-    enclosing function has no constant form and is refused; the plan's "top-level closures
-    with their captures" needs that text changed first. Unblocks
-    builder_in_aggregate_constant_untested.
+    top-level value against the type of their position (leaves alone cannot be split back among type variables) and
+    lowering each `fn`'s rules as closure code outside any enclosing instance. Only function
+    values with an empty environment are in scope: plan row M5.4c3c. A function value that
+    captured values of an enclosing function, a partial application among them, stays
+    refused in 0.1 by the owner's decision recorded in design 20 ("Top-level closures"),
+    revisited when ported code needs it. Unblocks builder_in_aggregate_constant_untested.
     """).
 }
