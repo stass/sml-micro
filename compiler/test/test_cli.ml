@@ -269,19 +269,6 @@ let refusals =
       fun main () = f (true, false)\n",
      "p.sml:1:5: g takes 13 argument words, more than the 12 a call passes; \
       pass some of them in a datatype");
-    (* A call through a function value no function of its type reaches,
-       in a branch that never runs: the evaluator gives 0, but the call is
-       over the limits of any call, so it is refused. *)
-    ("call limit of a call through a value",
-     "fun main () = case NONE of NONE => 0 | SOME f => f (0,1,2,3,4,5,6,7,8,9,10,11,12)\n",
-     "p.sml:1:50: a call through a function value passes 13 argument words, \
-      more than the 12 a call passes; pass some of them in a datatype");
-    ("result limit of a call through a value",
-     "fun main () = case NONE of NONE => 0 \
-      | SOME (f : unit -> int * int * int * int * int * int * int * int * int \
-      * int * int * int * int) => #1 (f ())\n",
-     "p.sml:1:142: a call through a function value returns 13 result words, \
-      more than the 12 a call returns; return some of them in a datatype");
     ("evaluator", "val x = 1 div 0\nfun main () = x\n",
      "fault DivideByZero at p.sml:1:9, in the declaration at p.sml:1:1");
     ("free type variable", "val f = (fn x => x) (fn y => y)\nfun main () = 0\n",

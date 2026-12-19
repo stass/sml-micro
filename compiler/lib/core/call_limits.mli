@@ -13,10 +13,15 @@
     counted in the words of layout.  A function with one continuation
     (One_continuation) is built as blocks of the function its calls return to,
     so it is no call and has no limits; one that never runs is never built
-    either.  A call through a function value passes the parameters of the
-    value's type and returns its results, whatever function it reaches, so each
-    one in a function that is built is held to the same limits, even where no
-    function of that type is built and the call never runs.
+    either.
+
+    A call through a function value passes the parameters of the value's
+    type and returns its results, whatever function it reaches.  Where that
+    type is over a limit, no such value exists: only a [fn] or a constant
+    closure makes one, and its code, closure code, is a function of its own
+    that this check refuses for the type's words.  So Lower compiles such a
+    call as the [Unreachable] fault ([value_call_fits]), and none reaches
+    this check or any later pass.
 
     The same check, first, takes the verdict on elements: every array or vector
     type the program names, in any function or payload (Leaf_uses), has an
@@ -31,6 +36,12 @@ val max_argument_words : int
 (** The result words a call returns at most, as many as the argument
     words. *)
 val max_result_words : int
+
+(** [value_call_fits layout callee]: a call through a function value of
+    type [callee] passes at most [max_argument_words] argument words and
+    returns at most [max_result_words] result words.  [callee] is a
+    [Function] leaf. *)
+val value_call_fits : Layout.t -> Core_type.leaf -> bool
 
 (** [over_limits layout checked]: the functions of [checked], in its
     order, that [check] refuses for their limits.  A pass that adds calls
@@ -48,12 +59,6 @@ type reason =
               words, in the order of their binders; none of no words *)
     }
   | Too_many_result_words of { name : string; words : int }
-  | Value_call_argument_words of int
-      (** a call through a function value whose type takes this many
-          argument words *)
-  | Value_call_result_words of int
-      (** a call through a function value whose type gives this many
-          result words *)
   | Element_too_wide of { collection : string; words : int }
       (** [collection], an array or a vector type as listings write it,
           has an element of [words] words *)
@@ -69,8 +74,6 @@ val describe_error : error -> string
     [checked], in the order of Leaf_uses, whose element is over the
     bound; then the first function, in its order, that is built as a
     function of its own and is over a limit, its arguments checked before
-    its results; then the first call through a function value over a
-    limit, at the call, in the order of the functions that are built and
-    of their bindings (Core_tree.bindings).  [checked] is the core program and
-    [layout] the layout of its datatype instances. *)
+    its results.  [checked] is the core program and [layout] the layout of
+    its datatype instances. *)
 val check : Layout.t -> Core_check.t -> (unit, error) result

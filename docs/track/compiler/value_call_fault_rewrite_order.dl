@@ -1,0 +1,16 @@
+item(id: :value_call_fault_rewrite_order, title: "Make the unreachable fault of an oversized value call hold by construction, not by step order", severity: :medium) {
+  body(text: """
+    Lower.unreachable_value_calls makes a call through a function value over the limits of a
+    call the Unreachable fault. It is sound only because it runs after every step that drops a
+    `fn` (today Combinator_expansion), so it sees the program Call_limits judges. A step added
+    after it, or a fn-dropping step moved after it, would copy the fault into a path that runs:
+    the VM faults where the evaluator gives a value (test_lower `dead value call` catches the
+    Option.map case). Failure is a visible fault, never a wrong value. Options: rewrite in the
+    driver on the checked program Call_limits judges, then validate again; or fault a
+    `Call_value` exactly when no closure code of the program has the callee's type, which
+    Core_check's closure typing alone supports. Found by the deep review of the change
+    that made the fault.
+    """).
+  idea(name: :fault_where_no_closure_code_has_the_type, claim: "Faulting a value call exactly when no closure code has its type makes the rewrite independent of step order; settled by moving the rewrite before Combinator_expansion and seeing test_lower dead value call still pass", verdict: :untested, evidence: "").
+  tag(name: :simplify).
+}

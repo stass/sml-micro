@@ -1021,9 +1021,14 @@ each test's comment names its seed).
   type anywhere (`Leaf_uses`, `lib/core`: payloads at the datatype,
   results at the function, each var at its definition) has element
   words <= `Image.element_words`, nested ones through refs/arrays/
-  vectors; last, every `Call_value` in a built (`Own`/`In_place`)
-  function: its callee type's parameter + result words <= 12 each,
-  refused at the call (even if it never runs). `over_limits` = the
+  vectors. A `Call_value` whose callee type's parameter or result
+  words exceed 12 is never refused: `Lower.unreachable_value_calls`
+  (last step of `Lower.program`, judged by `Call_limits.value_call_fits`)
+  makes it `Fault Unreachable`, since every closure of that type is
+  refused at its code; trap: it must run after `Combinator_expansion`,
+  which copies a combinator's body into its caller and drops the `fn`
+  given to it, else the fault lands in a path that runs and `main`
+  faults (test_lower `dead value call`). `over_limits` = the
   functions the check refuses (Arity_raising judges its output by it).
   Then `Layout.shapes` (driver): a ref cell or a closure over
   256 payload words -> `Layout.too_large_object` refusal (closure at

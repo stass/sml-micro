@@ -21,7 +21,7 @@ item(id: :value_call_limit_refusal_or_fault, title: "Refuse an oversized call th
     checked even when dead, and no message, primitive or cast yields one (same record).
     Coordinator: (b), because it adds no rejection and agrees with the evaluator, and the first
     function of such a type the programmer writes is refused at its declaration with the fix.
-    The refusal (a) is what the code does until this is answered; (b) is a small change.
+    Owner, 2026-12-19: (b).
     """).
-  asks(question: "Calls through a function value over the 12-word call limit: keep refusing them at the call (a, Astra) or compile them as an unreachable fault, since no such value can exist in an accepted program (b, Opus-max and coordinator)?").
+  closed(as: :done, note: "Owner chose (b) on 2026-12-19. Design 8 (limits bullet) states it: Lower compiles a call through a function value over the limits of a call as the Unreachable fault, as its last step, after combinator expansion and known closures; Call_limits no longer refuses such a call. Tests: test_lower value call words and dead value call (also the Option.map ordering case), differential cases for argument and result words.").
 }

@@ -1607,7 +1607,9 @@ let faulting_programs : (string * string) list =
    direct one; were they not tail calls, their 40000 frames would exceed
    the runner's stack and the VM would stop with no verdict, which fails
    the run.  Its depth stays below what the runner's fuel cap lets one
-   program spend. *)
+   program spend.  The last two hold a call through a value whose type is
+   over the limits of a call, which no value can have: the call never
+   runs, and the program gives what the evaluator gives. *)
 let function_value_programs : (string * Program_gen.ty * string) list =
   let tuple n ty = Program_gen.Tuple (List.init n (fun _ -> ty)) in
   (* Polymorphic local values whose definitions use known functions or
@@ -1955,7 +1957,15 @@ fun main () = let val v = apply (Vector.fromList, [7, 8, 9]) in Vector.sub (v, 2
     ( "a builder passed to a function that never applies it",
       int,
       {|fun ignore (f : int list -> int vector) = 5
-fun main () = ignore Vector.fromList|} ) ]
+fun main () = ignore Vector.fromList|} );
+    ( "a call through a value over the argument words of a call",
+      int,
+      {|fun main () = case NONE of NONE => 0 | SOME f => f (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12)|} );
+    ( "a call through a value over the result words of a call",
+      int,
+      {|type wide = int * int * int * int * int * int * int * int * int * int * int * int * int
+fun pick (g : (unit -> wide) option) = case g of NONE => 1 | SOME f => #13 (f ())
+fun main () = pick NONE|} ) ]
 
 (* Programs that put the collector under load, each read back through
    scalars: a graph kept live across collections, and churn, many

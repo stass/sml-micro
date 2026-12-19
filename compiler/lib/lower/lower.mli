@@ -4,7 +4,10 @@
     instance's binding at that instance, and makes the core program: tuples
     and records spread into leaves, every decision a match over leaves, every
     function closed, each recording the variables of enclosing functions it
-    takes for the verdict on the limits of a call (Call_limits).
+    takes for the verdict on the limits of a call (Call_limits).  A call
+    through a function value whose type is over those limits it compiles as
+    the [Unreachable] fault: Call_limits refuses every closure of that type
+    at its declaration, so the call never runs.
 
     It asks Mono only for the settled instances and the evaluator's
     values ([Mono.values]), so it makes no instance and

@@ -630,9 +630,10 @@ let compute cx (instruction : Ssa_ir.instruction) (selection : Select.t) ~live_a
   Compute
     { reservation; moves = placement ~preserve (first_moves @ scratch_moves); scratch; step_roots }
 
-(* Call_limits refuses a function over a call's argument or result words
-   before slot assignment, so a call over [limit] here is the compiler's
-   error. *)
+(* Call_limits refuses a function over a call's argument or result words,
+   and Lower compiles a call through a function value over them as a
+   fault, before slot assignment, so a call over [limit] here is the
+   compiler's error. *)
 let over_limit span what ~limit words =
   if words > limit then
     Internal_error.at span

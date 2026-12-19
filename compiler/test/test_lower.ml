@@ -508,28 +508,33 @@ let own_words
     "f returns 13 result words, more than the 12 a call returns; return some \
      of them in a datatype"
 
-(* A call through a function value passes and returns the words of the
-   value's type, whatever function is called, so it is held to the limits
-   of a call even where no function of that type is built and the call
-   never runs. *)
+let thirteen = "int * int * int * int * int * int * int * int * int * int * int * int * int"
+let twelve = "int * int * int * int * int * int * int * int * int * int * int * int"
+let thirteen_values = "(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12)"
+
+(* A call through a function value whose type is over the limits of a
+   call is not refused: no value of that type exists, so the call never
+   runs ([dead_value_call]).  A function of that type is still refused at
+   its declaration, with the refusal of [own_words], here a fun used as a
+   value, at the use whose closure code takes the type's words. *)
 let value_call_words () =
-  let thirteen = "int * int * int * int * int * int * int * int * int * int * int * int * int"
-  and twelve = "int * int * int * int * int * int * int * int * int * int * int * int" in
-  check_refusal ~call:"f NONE"
+  accepted ~call:"f NONE"
     ("fun f (opt : (" ^ thirteen ^ " -> int) option) =\n\
-     \  case opt of NONE => 0 | SOME g => g (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12)\n")
-    ~line:2 ~column:37
-    "a call through a function value passes 13 argument words, more than the \
-     12 a call passes; pass some of them in a datatype";
-  check_refusal ~call:"f NONE"
+     \  case opt of NONE => 0 | SOME g => g " ^ thirteen_values ^ "\n");
+  accepted ~call:"f NONE"
     ("fun f (opt : (unit -> " ^ thirteen ^ ") option) =\n\
-     \  case opt of NONE => 0 | SOME g => #1 (g ())\n")
-    ~line:2 ~column:41
-    "a call through a function value returns 13 result words, more than the \
-     12 a call returns; return some of them in a datatype";
+     \  case opt of NONE => 0 | SOME g => #1 (g ())\n");
   accepted ~call:"f NONE"
     ("fun f (opt : (" ^ twelve ^ " -> " ^ twelve ^ ") option) =\n\
-     \  case opt of NONE => 0 | SOME g => #1 (g (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11))\n")
+     \  case opt of NONE => 0 | SOME g => #1 (g (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11))\n");
+  check_refusal ~call:"f (SOME g)"
+    ("fun g (a : int, b : int, c : int, d : int, e : int, h : int, i : int, \
+      j : int, k : int, l : int, m : int, n : int, p : int) = a\n\
+      fun f (opt : (" ^ thirteen ^ " -> int) option) =\n\
+     \  case opt of NONE => 0 | SOME g => g " ^ thirteen_values ^ "\n")
+    ~line:4 ~column:23
+    "g takes 13 argument words, more than the 12 a call passes; pass some of \
+     them in a datatype"
 
 (* A function with one continuation is never refused for its words: step
    4 builds it as blocks of the function its calls return to.  A [while]
@@ -2116,6 +2121,55 @@ let unreachable_at_the_use () =
     "calls" 0
     (count is_call (core_function program "f").body)
 
+(* A call through a function value over the limits of a call, which no
+   value can reach: one [Unreachable] fault located at the call, and no
+   call through a value left in [f].  Fails when the call is kept, or
+   refused as [value_call_words] once pinned. *)
+let dead_value_call () =
+  let program =
+    lowered_exn ~call:"f NONE"
+      ("fun f (opt : (" ^ thirteen ^ " -> int) option) =\n\
+       \  case opt of NONE => 0 | SOME g => g " ^ thirteen_values ^ "\n")
+  in
+  let body = (core_function program "f").body in
+  Alcotest.(check (list string))
+    "faults" [ "test.sml:2:37" ]
+    (List.filter_map
+       (fun (binding : Core_ir.binding) ->
+         if is_fault Unreachable binding.computation then
+           Some (Span.describe binding.span)
+         else None)
+       (bindings body));
+  Alcotest.(check int)
+    "value calls" 0
+    (List.length
+       (List.filter
+          (fun (binding : Core_ir.binding) ->
+            match binding.computation with
+            | Call_value _ -> true
+            | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
+            | Call_with_environment _ | Fn _ | Construct _ | New_ref _
+            | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _
+            | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _
+            | Decide _ ->
+                false)
+          (bindings body)));
+  (* A fn of that type given to [Option.map], whose expansion calls the
+     code of the fn directly, once: the call stays a call in [main], with
+     no fault.  Fails when lowering makes the fault before the expansion,
+     which leaves [main] faulting where the evaluator gives [SOME 0]. *)
+  let program =
+    lowered_exn ~basis:true
+      ~call:("Option.map (fn (a : int, b : int, c : int, d : int, e : int, \
+              h : int, i : int, j : int, k : int, l : int, m : int, n : int, \
+              p : int) => a) (SOME " ^ thirteen_values ^ ")")
+      ""
+  in
+  let main = (core_function program "main").body in
+  Alcotest.(check (pair int int))
+    "faults and calls in main" (0, 1)
+    (count (is_fault Unreachable) main, count is_call main)
+
 (* The integer types, each with the structure holding its conversions and
    the name of the conversion into it. *)
 let integer_structures : (Types.integer * string * string) list =
@@ -2669,6 +2723,7 @@ let () =
           Alcotest.test_case "option words" `Quick option_words;
           Alcotest.test_case "own words" `Quick own_words;
           Alcotest.test_case "value call words" `Quick value_call_words;
+          Alcotest.test_case "dead value call" `Quick dead_value_call;
           Alcotest.test_case "while words" `Quick while_words;
           Alcotest.test_case "one continuation, no limits" `Quick
             one_continuation_words;

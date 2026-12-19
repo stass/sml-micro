@@ -1793,7 +1793,7 @@ let lower_function state instance : Core_ir.func =
 (* The program with every [Fn] whose code captures nothing replaced by the
    one constant closure of that code: the variable the [Fn] defined reads
    that constant wherever it is used, so no such closure is built at run
-   time.  Run last, once Known_closures has made the calls through known
+   time.  Run after Known_closures has made the calls through known
    closures direct, so it sees each closure as the variable a [Fn]
    defines. *)
 let constant_closures state (program : Core_ir.program) : Core_ir.program =
@@ -1846,6 +1846,45 @@ let constant_closures state (program : Core_ir.program) : Core_ir.program =
     objects = List.rev state.objects.written;
   }
 
+(* [unreachable_value_calls state program] makes each call through a
+   function value whose type is over the limits of a call the [Unreachable]
+   fault: only a [fn] or a constant closure makes a function value, and
+   Call_limits refuses the code of each one of that type at its
+   declaration, so no such value exists and the call never runs.  Run
+   last, after Combinator_expansion, which copies a combinator's body into
+   its caller and drops the [fn] it was given: a fault made before would
+   be copied into a path that runs. *)
+let unreachable_value_calls (state : state) (program : Core_ir.program) :
+    Core_ir.program =
+  let layout = Mono.layout state.mono in
+  let callee_type (callee : Core_ir.operand) : Core_type.leaf =
+    match callee with
+    | Var var -> Core_name.var_type var
+    | Constant (Object { object_id = _; object_type }) -> object_type
+    | Constant (Integer _ | Float _ | Bool _ | Char _ | Constructed _) ->
+        Internal_error.unlocated "Lower: a call through a scalar"
+  in
+  let rec block (block : Core_ir.block) =
+    { block with bindings = List.map binding block.bindings }
+  and binding (binding : Core_ir.binding) =
+    match binding.computation with
+    | Call_value { callee; arguments = _ }
+      when not (Call_limits.value_call_fits layout (callee_type callee)) ->
+        { binding with computation = Fault Unreachable }
+    | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
+    | Call_with_environment _ | Call_value _ | Fn _ | Construct _ | New_ref _
+    | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
+    | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ ->
+        { binding with computation = Core_tree.map_sub_blocks block binding.computation }
+  in
+  {
+    program with
+    functions =
+      List.map
+        (fun (func : Core_ir.func) -> { func with body = block func.body })
+        program.functions;
+  }
+
 let program expansion mono =
   let state =
     {
@@ -1883,13 +1922,14 @@ let program expansion mono =
   match List.concat_map lower (Mono.functions mono) with
   | functions ->
       Ok
-        (constant_closures state
-           (Known_closures.program
-              (Combinator_expansion.program expansion state.names combinators
-                 {
-                   Core_ir.datatypes = Mono.datatypes mono;
-                   functions;
-                   entries = List.map Mono.func (Mono.entries mono);
-                   objects = List.rev state.objects.written;
-                 })))
+        (unreachable_value_calls state
+           (constant_closures state
+              (Known_closures.program
+                 (Combinator_expansion.program expansion state.names combinators
+                    {
+                      Core_ir.datatypes = Mono.datatypes mono;
+                      functions;
+                      entries = List.map Mono.func (Mono.entries mono);
+                      objects = List.rev state.objects.written;
+                    }))))
   | exception Refused error -> Error error
