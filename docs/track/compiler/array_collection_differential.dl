@@ -18,4 +18,11 @@ item(id: :array_collection_differential, title: "No differential program collect
     Until then a wrong map shows only to Slots_check (against its own liveness) and to the shape
     of the table (admission's key order).
     """).
+closed(as: :done, note: """
+  The differential runner runs every program of the corpus once more collecting at every
+  reservation, under the root-map check (runtime/test/shadow.h), and compares its ending and
+  returned words with the first run's, so the written programs that collect inside Array.array
+  and Vector.fromList with references live across them run collected. The runner's heap
+  comment no longer cites the closed item.
+  """).
 }

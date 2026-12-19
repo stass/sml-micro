@@ -447,14 +447,15 @@ let fail fmt = Printf.ksprintf (fun s -> raise (Failed s)) fmt
 
 type runner = { path : string; work_dir : string }
 
-(* [run_sections runner ~function_table ~code ~shapes ~constants]: the
+(* [run_sections runner ~function_table ~code ~shapes ~constants ~root_maps]: the
    image's sections given as bytes, so a seeded fault can change them. *)
 let rec run_vm runner compiled =
   let sections = Driver.sections compiled in
   run_sections runner ~function_table:sections.function_table ~code:sections.code_section
     ~shapes:(Driver.shapes compiled :> string) ~constants:(Driver.constants compiled)
+    ~root_maps:sections.root_map_table
 
-and run_sections runner ~function_table ~code ~shapes ~constants =
+and run_sections runner ~function_table ~code ~shapes ~constants ~root_maps =
   let written name bytes =
     let path = Filename.concat runner.work_dir name in
     Out_channel.with_open_bin path (fun out -> Out_channel.output_string out bytes);
@@ -464,8 +465,9 @@ and run_sections runner ~function_table ~code ~shapes ~constants =
   let code = written "program.code" code in
   let shapes = written "program.shapes" shapes in
   let constants = written "program.constants" constants in
+  let root_maps = written "program.maps" root_maps in
   match
-    Spawn.run ~program:runner.path ~arguments:[ functions; code; shapes; constants; "0" ]
+    Spawn.run ~program:runner.path ~arguments:[ functions; code; shapes; constants; root_maps; "0" ]
       ~environment:[] ~output_limit:65_536 ~seconds:120.
   with
   | Error reason -> fail "the runner cannot start: %s" reason
@@ -1396,7 +1398,8 @@ let field_seed_caught runner ~(opcode : Isa.opcode) seeded_field_text =
   match
     compare_answers (layouts_of int) int answer
       (run_sections runner ~function_table:sections.function_table ~code:seeded
-         ~shapes:(Driver.shapes compiled :> string) ~constants:(Driver.constants compiled))
+         ~shapes:(Driver.shapes compiled :> string) ~constants:(Driver.constants compiled)
+         ~root_maps:sections.root_map_table)
   with
   | Agreed _ | No_verdict _ -> false
   | exception Failed why -> String.starts_with ~prefix:"the VM returned" why

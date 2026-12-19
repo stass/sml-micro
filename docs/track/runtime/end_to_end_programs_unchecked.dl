@@ -1,0 +1,12 @@
+item(id: :end_to_end_programs_unchecked, title: "The end-to-end programs are built and admitted but never run, so the root-map check does not see them", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    The root-map check (runtime/test/shadow.h) runs inside the differential runner, which takes
+    section files from the differential harness. The end-to-end suite (compiler/test/end_to_end/,
+    live_references.sml among them) builds each program to an image and has smlm-verify admit
+    it; nothing runs the image, so its maps meet the check only through the differential
+    corpus's programs. Closes when smlm runs images and the end-to-end suite runs each one
+    collecting at every reservation under the check, or when the differential corpus holds
+    each end-to-end program.
+    """).
+}

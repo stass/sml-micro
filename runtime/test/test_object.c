@@ -24,6 +24,7 @@
 #include "admission.h"
 #include "interp.h"
 #include "object.h"
+#include "shadow.h"
 #include "smlm_image.h"
 #include "smlm_sched.h"
 #include "unit.h"
@@ -202,6 +203,10 @@ static fixture_t *
 fixture_mapped(smlm_unit_t *unit, smlm_isa_role_t role, const uint8_t *table,
     size_t table_bytes, const uint8_t *code, size_t code_bytes,
     const uint8_t *maps, size_t maps_bytes);
+static fixture_t *
+fixture_admitted(smlm_unit_t *unit, smlm_isa_role_t role,
+    const uint8_t *table, size_t table_bytes, const uint8_t *code,
+    size_t code_bytes, const uint8_t *maps, size_t maps_bytes, bool paid);
 
 static fixture_t *
 fixture_of(smlm_unit_t *unit, smlm_isa_role_t role, const uint8_t *table,
@@ -217,8 +222,22 @@ fixture_mapped(smlm_unit_t *unit, smlm_isa_role_t role, const uint8_t *table,
     size_t table_bytes, const uint8_t *code, size_t code_bytes,
     const uint8_t *maps, size_t maps_bytes)
 {
+	return (fixture_admitted(unit, role, table, table_bytes, code,
+	    code_bytes, maps, maps_bytes, true));
+}
+
+/*
+ * As fixture_mapped(), with block charging on when paid and code that fits,
+ * and off otherwise, where every step pays for itself.
+ */
+static fixture_t *
+fixture_admitted(smlm_unit_t *unit, smlm_isa_role_t role,
+    const uint8_t *table, size_t table_bytes, const uint8_t *code,
+    size_t code_bytes, const uint8_t *maps, size_t maps_bytes, bool paid)
+{
 	smlm_sections_t sections;
 	size_t advances = smlm_admission_advance_count(code_bytes);
+	bool charged = paid && advances <= PROGRAM_UNITS;
 	fixture_t *f;
 
 	f = smlm_unit_alloc(sizeof(*f));
@@ -238,8 +257,7 @@ fixture_mapped(smlm_unit_t *unit, smlm_isa_role_t role, const uint8_t *table,
 	    code_bytes) + 1);
 	if (smlm_admit(role, &sections, f->scratch,
 	    smlm_admission_scratch_bytes(code_bytes),
-	    advances <= PROGRAM_UNITS ? f->advances : NULL,
-	    advances <= PROGRAM_UNITS ? advances : 0,
+	    charged ? f->advances : NULL, charged ? advances : 0,
 	    &f->code_storage, &f->code, &f->refusal) != SMLM_ADMITTED)
 		smlm_unit_fail(unit, __FILE__, __LINE__, "fixture not admitted"), exit(1);
 	if (!smlm_objects_init(&f->storage, f->block, BLOCK_WORDS, &LAYOUT,
@@ -2760,6 +2778,115 @@ test_collect_always(smlm_unit_t *unit)
 	release(f);
 }
 
+/*
+ * The program of the root-map check's cases, admitted without advances:
+ * function 0 makes slot 3 a scalar, then a PAIR (7, null) of the heap, and
+ * calls function 1 with its record in slot 10; function 1 reserves, which
+ * collects at every reservation, and returns; function 0 then halts with
+ * slot 3.  The PAIR lives across the call, so the map at the call's
+ * continuation, PC 13, lists slot 3 when listed is true and omits it
+ * otherwise.
+ */
+static fixture_t *
+shadow_fixture(smlm_unit_t *unit, program_t *p, maps_t *m, bool listed)
+{
+	emit_li(p, 1, 7);				/* 0 */
+	emit_li(p, 2, 0);				/* 2: null */
+	emit_li(p, 3, 5);				/* 4 */
+	emit_word(p, SMLM_ISA_OPCODE_ADD, 3, 1);	/* 6: a scalar */
+	emit_reserve(p, 3);				/* 7 */
+	emit_alloc(p, 3, 1, PAIR);			/* 9: the PAIR */
+	emit_word(p, SMLM_ISA_OPCODE_CALL, 10, 0);	/* 11 */
+	emit_unit(p, 1);
+	emit_word(p, SMLM_ISA_OPCODE_HALT, 3, 0);	/* 13 */
+	emit_reserve(p, 3);				/* 14: function 1 */
+	emit_word(p, SMLM_ISA_OPCODE_RET, 0, 0);	/* 16 */
+	if (listed)
+		map_at(m, 13, 1u << 3);
+	put_le(m->functions, field(SMLM_IMAGE_WORD_FIELD_ENTRY, 0) |
+	    field(SMLM_IMAGE_WORD_FIELD_LAST_SLOT, STEP_SLOTS - 1));
+	put_le(m->functions + 4, field(SMLM_IMAGE_WORD_FIELD_ENTRY, 14) |
+	    field(SMLM_IMAGE_WORD_FIELD_LAST_SLOT, 0));
+	return (fixture_admitted(unit, SMLM_ISA_ROLE_TEST, m->functions,
+	    sizeof(m->functions), p->code, p->units * SMLM_ISA_CODE_UNIT_BYTES,
+	    m->bytes, m->count * SMLM_IMAGE_ROOT_MAP_ENTRY_BYTES, false));
+}
+
+/*
+ * Runs function 0 of the fixture's code under the root-map check,
+ * collecting at every reservation; its last call in *call.
+ */
+static smlm_shadow_report_t
+shadow_run(smlm_unit_t *unit, fixture_t *f, smlm_call_t *call)
+{
+	uint32_t stack[STEP_SLOTS] = { 0 };
+	smlm_shadow_word_t words[STEP_SLOTS];
+	smlm_shadow_report_t report;
+	smlm_process_t *process;
+	smlm_start_t request = {
+		.code = f->code, .objects = f->objects, .stack = stack,
+		.entry = smlm_function_id(0),
+		.stack_words = smlm_words(STEP_SLOTS),
+		.scratch_bytes = UINT32_MAX,
+	};
+	uint64_t spent;
+
+	memset(words, 0, sizeof(words));
+	smlm_objects_collect_always(f->objects);
+	if (!smlm_process_start(&request, &f->process, &process).started)
+		smlm_unit_fail(unit, __FILE__, __LINE__, "not started"), exit(1);
+	*call = smlm_shadow_check(&(smlm_shadow_run_t){
+	    .process = process, .objects = f->objects, .code = f->code,
+	    .stack = stack, .words = words, .stack_words = STEP_SLOTS,
+	    .fuel_cap = 1000 }, &spent, &report);
+	return (report);
+}
+
+/*
+ * The root-map check agrees with maps that list every live reference, at
+ * the two collections of the run, one with a suspended frame below.  Its
+ * seeded fault SMLM_SHADOW_SEED_FORGET_WRITE, a shadow that forgets the
+ * creation's write, reports the listed slot 3 as a scalar here.
+ */
+static void
+test_shadow_agrees(smlm_unit_t *unit)
+{
+	program_t p = { .units = 0 };
+	maps_t m = { .count = 0 };
+	smlm_shadow_report_t report;
+	smlm_call_t call;
+	fixture_t *f;
+
+	f = shadow_fixture(unit, &p, &m, true);
+	report = shadow_run(unit, f, &call);
+	SMLM_CHECK(unit, report.finding == SMLM_SHADOW_AGREES);
+	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
+	    call.value == FIRST_REF);
+	SMLM_CHECK(unit, smlm_objects_collections(f->objects).count == 2);
+	release(f);
+}
+
+/*
+ * A map that drops a live reference slot is caught: the map of function 0
+ * at its continuation, PC 13, omits slot 3, which HALT at PC 13 reads.
+ */
+static void
+test_shadow_omitted_live(smlm_unit_t *unit)
+{
+	program_t p = { .units = 0 };
+	maps_t m = { .count = 0 };
+	smlm_shadow_report_t report;
+	smlm_call_t call;
+	fixture_t *f;
+
+	f = shadow_fixture(unit, &p, &m, false);
+	report = shadow_run(unit, f, &call);
+	SMLM_CHECK(unit, report.finding == SMLM_SHADOW_OMITTED_LIVE &&
+	    report.function == 0 && report.pc == 13 && report.slot == 3 &&
+	    report.read_pc == 13);
+	release(f);
+}
+
 /* Fails the test and exits unless holds: a fixture cannot go on. */
 static void
 fixture_holds(smlm_unit_t *unit, bool holds)
@@ -3435,6 +3562,8 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_collect_walk),
 	SMLM_UNIT_CASE(test_collect_refusals),
 	SMLM_UNIT_CASE(test_collect_always),
+	SMLM_UNIT_CASE(test_shadow_agrees),
+	SMLM_UNIT_CASE(test_shadow_omitted_live),
 	SMLM_UNIT_CASE(test_step_region_allocation),
 	SMLM_UNIT_CASE(test_step_region_ceiling),
 	SMLM_UNIT_CASE(test_step_region_nested),

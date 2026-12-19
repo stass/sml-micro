@@ -15,15 +15,17 @@
  * second process, mailboxes, timers, grants, the loader, images) until
  * smlm takes its place.
  *
- *	differential_runner FUNCTIONS CODE SHAPES CONSTANTS ENTRY
+ *	differential_runner FUNCTIONS CODE SHAPES CONSTANTS ROOT_MAPS ENTRY
  *
- * FUNCTIONS, CODE, SHAPES and CONSTANTS are files holding a function
- * table, a code section, a shape section and a constant section, as smlmc
- * build writes them (SHAPES is empty when the program has no shape,
- * CONSTANTS when it has no constant object), read by the tools' one reader of section
+ * FUNCTIONS, CODE, SHAPES, CONSTANTS and ROOT_MAPS are files holding a
+ * function table, a code section, a shape section, a constant section and
+ * a root-map table, as smlmc build writes them (SHAPES is empty when the
+ * program has no shape, CONSTANTS when it has no constant object,
+ * ROOT_MAPS when it has no root map), read by the tools' one reader of section
  * files; ENTRY is the decimal ID of the function to start.  The code is
- * admitted with its shapes and constants in the app role and verified, as
- * smlmc build verifies every image it keeps, and one process starts at
+ * admitted with its shapes, constants and root maps in the app role and
+ * verified, as smlmc build verifies every image it keeps, and one process
+ * starts at
  * ENTRY with STACK_WORDS words of stack, SCRATCH_BYTES of scratch, no test
  * object and a fresh object memory of HEAP_WORDS heap words, made for the
  * admitted code at every start.  It runs in every test mode of the
@@ -31,7 +33,11 @@
  * on) under every schedule of quanta below, each from a fresh start; a
  * YIELD is resumed by the next call.  Every run must end the same way,
  * with the same returned words or fault, after the same fuel: the VM is
- * checked against itself.  What the words mean is the harness's question;
+ * checked against itself.  Then, where the first run gave a verdict, it
+ * runs once more collecting at every reservation, one step at a time,
+ * under a root-map check that compares every frame's root map with the slots that
+ * hold references at each collection; that run must agree with the maps
+ * and end as the first did.  What the words mean is the harness's question;
  * this program knows no type and no value, and never reads an object: a
  * returned reference is a word like any other.
  *
@@ -42,13 +48,14 @@
  *	                  "faulted NAME fuel F", NAME the fault's name in
  *	                  spec/isa; F the fuel the run spent, in decimal
  *	1  disagree       "disagree: ..." naming the mode and schedule whose
- *	                  run differs from the first run
+ *	                  run differs from the first run, or the root map,
+ *	                  PC and slot the check found wrong
  *	2  refused        "refused at admission: RULE...", "refused at
  *	                  verification: RULE..." or "refused at
  *	                  start: RULE", the rule's name in spec/image or
  *	                  spec/isa: code smlmc wrote that the runtime refuses
  *	                  is a compiler bug
- *	3  no verdict     "no verdict: fuel cap": the first run spent
+ *	3  no verdict     "no verdict: fuel cap...": the first run spent
  *	                  FUEL_CAP fuel without ending, or ended within
  *	                  CAP_MARGIN of it and another run passed it
  *	4  usage          a usage error, a file that cannot be read or no
@@ -69,6 +76,7 @@
 #include "admission.h"
 #include "interp.h"
 #include "section_file.h"
+#include "shadow.h"
 #include "smlm_image.h"
 #include "smlm_isa.h"
 #include "support.h"
@@ -98,10 +106,9 @@ enum {
 
 /*
  * The object memory of the process: a heap of 4 MiB, far above what the
- * generator's programs allocate (a run that fills it faults HeapLimit,
- * a resource fault the harness counts as no verdict; tracker
- * collector_before_compiled_root_maps),
- * and the scratch of SCRATCH_BYTES.  The block starts with the null word,
+ * generator's programs allocate, so only the checked run collects (a run
+ * that fills it faults HeapLimit, a resource fault the harness counts as
+ * no verdict), and the scratch of SCRATCH_BYTES.  The block starts with the null word,
  * then the heap, the scratch, the start map of each, one bit per word of
  * its space, and the collector's mark bitmap, block table and mark stack;
  * the assertion below keeps every size a whole number of words.
@@ -152,6 +159,13 @@ static_assert(HEAP_WORDS % 32 == 0 && SCRATCH_WORDS % 32 == 0 &&
 #define	CAP_MARGIN	((uint32_t)SMLM_ADVANCE_MAX + SMLM_ISA_MAXSTEP)
 
 /*
+ * The most fuel the checked run may spend: it also pays for a collection
+ * at every reservation, which a program that allocates in a loop repeats
+ * over its live objects.
+ */
+#define	CHECKED_FUEL_CAP	(FUEL_CAP << 6)
+
+/*
  * The schedules: the quantum of each call.  Schedule 0 is one call of the
  * whole cap, the run every other is compared with; schedule 1 is single
  * steps; then a fixed sweep, the engine's POLL among them; then one
@@ -191,7 +205,7 @@ typedef struct end {
 } end_t;
 
 /*
- * The four section files of the program, and the start map of its constant
+ * The five section files of the program, and the start map of its constant
  * section, which every admission writes and the admitted code borrows.
  */
 typedef struct program {
@@ -199,6 +213,7 @@ typedef struct program {
 	section_file_t	code;
 	section_file_t	shapes;
 	section_file_t	constants;
+	section_file_t	root_maps;
 	uint32_t	*starts;
 	size_t		 start_words;
 } program_t;
@@ -219,6 +234,8 @@ typedef struct lent {
 
 static bool		 admit(const program_t *program, smlm_mode_t mode,
 			    lent_t *lent);
+static int		 checked(const program_t *program,
+    smlm_function_id_t entry, const end_t *first, const uint32_t *first_words);
 static const char	*class_rule_name(smlm_isa_class_rule_t rule);
 static const char	*constant_rule_name(smlm_image_constant_rule_t rule);
 static const char	*fault_name(smlm_isa_fault_t fault);
@@ -235,6 +252,9 @@ static int		 run(const lent_t *lent, smlm_function_id_t entry,
 static bool		 same_end(const end_t *a, const uint32_t *words_a,
 			    const end_t *b, const uint32_t *words_b);
 static int		 runner(const program_t *program, uint32_t entry);
+static bool		 start(const lent_t *lent, smlm_function_id_t entry,
+    smlm_objects_storage_t *objects_storage, smlm_process_storage_t *storage,
+    smlm_objects_t **objects, smlm_process_t **process);
 static void		 usage(void);
 static bool		 verified(const smlm_code_t *code);
 static const char	*verifier_rule_name(smlm_isa_verifier_rule_t rule);
@@ -307,7 +327,8 @@ class_rule_name(smlm_isa_class_rule_t rule)
 static void
 usage(void)
 {
-	fputs("usage: " TOOL " FUNCTIONS CODE SHAPES CONSTANTS ENTRY\n", stderr);
+	fputs("usage: " TOOL " FUNCTIONS CODE SHAPES CONSTANTS ROOT_MAPS "
+	    "ENTRY\n", stderr);
 }
 
 /*
@@ -366,6 +387,8 @@ admit(const program_t *program, smlm_mode_t mode, lent_t *lent)
 		.code_bytes = program->code.size,
 		.shapes_bytes = program->shapes.size,
 		.constants_bytes = program->constants.size,
+		.root_maps = program->root_maps.bytes,
+		.root_maps_bytes = program->root_maps.size,
 		.starts = program->starts,
 		.start_words = program->start_words,
 	};
@@ -419,14 +442,15 @@ admit(const program_t *program, smlm_mode_t mode, lent_t *lent)
 }
 
 /*
- * Starts the process of lent at entry and runs it under the schedule until
- * it ends or spends FUEL_CAP, writing the end to *end.  Returns
- * STATUS_ENDED, or STATUS_REFUSED, with the refusal printed, when the
- * start refuses the request.
+ * Starts a process of lent at entry in a fresh object memory made in
+ * *objects_storage, since an object memory binds to one start, with its
+ * state in *storage.  False, with the refusal printed, when the start
+ * refuses.
  */
-static int
-run(const lent_t *lent, smlm_function_id_t entry, size_t schedule,
-    uint32_t hash, end_t *end)
+static bool
+start(const lent_t *lent, smlm_function_id_t entry,
+    smlm_objects_storage_t *objects_storage, smlm_process_storage_t *storage,
+    smlm_objects_t **objects, smlm_process_t **process)
 {
 	smlm_start_t request = {
 		.code = lent->code,
@@ -436,10 +460,42 @@ run(const lent_t *lent, smlm_function_id_t entry, size_t schedule,
 		.stack_words = smlm_words(STACK_WORDS),
 		.scratch_bytes = SCRATCH_BYTES,
 	};
+	smlm_start_outcome_t started;
+
+	if (!smlm_objects_init(objects_storage, lent->block, BLOCK_WORDS,
+	    &block_layout, lent->code, &request.objects)) {
+		fputs(TOOL ": the object memory's layout was refused\n",
+		    stderr);
+		exit(STATUS_USAGE);
+	}
+	*objects = request.objects;
+	started = smlm_process_start(&request, storage, process);
+	if (!started.started && started.objects_of_other_code) {
+		/* Both name lent->code: a runner bug. */
+		fputs(TOOL ": the start took the object memory for other "
+		    "code\n", stderr);
+		exit(STATUS_USAGE);
+	}
+	if (!started.started)
+		printf("refused at start: %s\n",
+		    class_rule_name(started.refused));
+	return (started.started);
+}
+
+/*
+ * Starts the process of lent at entry and runs it under the schedule until
+ * it ends or spends FUEL_CAP, writing the end to *end.  Returns
+ * STATUS_ENDED, or STATUS_REFUSED, with the refusal printed, when the
+ * start refuses the request.
+ */
+static int
+run(const lent_t *lent, smlm_function_id_t entry, size_t schedule,
+    uint32_t hash, end_t *end)
+{
 	smlm_objects_storage_t objects_storage;
 	smlm_process_storage_t storage;
+	smlm_objects_t *objects;
 	smlm_process_t *process;
-	smlm_start_outcome_t started;
 	smlm_watch_t watch = { .what = TOOL, .mode = lent->mode };
 	smlm_fuel_work_t work;
 	derived_t derived = { .state = hash == 0 ? 1 : hash };
@@ -447,25 +503,9 @@ run(const lent_t *lent, smlm_function_id_t entry, size_t schedule,
 	uint64_t spent;
 	uint32_t quantum, needed;
 
-	/* An object memory binds to one start: a fresh one for each. */
-	if (!smlm_objects_init(&objects_storage, lent->block, BLOCK_WORDS,
-	    &block_layout, lent->code, &request.objects)) {
-		fputs(TOOL ": the object memory's layout was refused\n",
-		    stderr);
-		exit(STATUS_USAGE);
-	}
-	started = smlm_process_start(&request, &storage, &process);
-	if (!started.started && started.objects_of_other_code) {
-		/* Both name lent->code: a runner bug. */
-		fputs(TOOL ": the start took the object memory for other "
-		    "code\n", stderr);
-		exit(STATUS_USAGE);
-	}
-	if (!started.started) {
-		printf("refused at start: %s\n",
-		    class_rule_name(started.refused));
+	if (!start(lent, entry, &objects_storage, &storage, &objects,
+	    &process))
 		return (STATUS_REFUSED);
-	}
 	spent = 0;
 	needed = 0;
 	for (;;) {
@@ -505,6 +545,92 @@ run(const lent_t *lent, smlm_function_id_t entry, size_t schedule,
 		    (int)got.result);
 		exit(STATUS_USAGE);
 	}
+}
+
+/*
+ * The root-map check: the program run once more, with the switch
+ * strategy and block charging off so each call commits one step, collecting at every reservation, one step at a time,
+ * with every frame's root map compared with the shadow of its stack at
+ * each collection.  It must find no disagreement and, where it ends within
+ * FUEL_CAP, end as the first run did, with the same returned words or
+ * fault; its fuel differs by the collections', and a returned reference
+ * by the compaction, and neither is compared.
+ * Returns STATUS_ENDED; STATUS_DISAGREE with the disagreement printed; or
+ * STATUS_NO_VERDICT, printed, when the checked run reaches CHECKED_FUEL_CAP, since
+ * a check that did not finish is no pass.
+ */
+static int
+checked(const program_t *program, smlm_function_id_t entry,
+    const end_t *first, const uint32_t *first_words)
+{
+	smlm_objects_storage_t objects_storage;
+	smlm_process_storage_t storage;
+	smlm_shadow_report_t report;
+	smlm_shadow_word_t *words;
+	smlm_objects_t *objects;
+	smlm_process_t *process;
+	smlm_call_t got;
+	lent_t lent;
+	end_t end;
+	uint64_t spent;
+	int status;
+
+	if (!admit(program, (smlm_mode_t){ .strategy = SMLM_DISPATCH_SWITCH,
+	    .block_charging = false }, &lent) ||
+	    !start(&lent, entry, &objects_storage, &storage, &objects,
+	    &process)) {
+		/* Admitted and started in every mode already: a runner bug. */
+		fputs(TOOL ": the checked run was refused\n", stderr);
+		exit(STATUS_USAGE);
+	}
+	words = calloc(STACK_WORDS, sizeof(*words));
+	if (words == NULL) {
+		fputs(TOOL ": out of memory\n", stderr);
+		exit(STATUS_USAGE);
+	}
+	smlm_objects_collect_always(objects);
+	got = smlm_shadow_check(&(smlm_shadow_run_t){
+	    .process = process, .objects = objects, .code = lent.code,
+	    .stack = lent.stack, .words = words, .stack_words = STACK_WORDS,
+	    .fuel_cap = CHECKED_FUEL_CAP }, &spent, &report);
+	status = STATUS_ENDED;
+	/*
+	 * The fuel is taken as the first run's, which same_end compares, and
+	 * each returned word that the shadow marks as a reference as the
+	 * first run's word: compaction moves the object it names.
+	 */
+	end = (end_t){ ENDING_CAPPED, 0, first->fuel };
+	if (got.result == SMLM_ISA_RESULT_RETURNED)
+		for (uint32_t i = 0; i < got.words && i < STACK_WORDS; i++)
+			if (words[i].kind == SMLM_SHADOW_REFERENCE)
+				lent.stack[i] = first_words[i];
+	if (got.result == SMLM_ISA_RESULT_RETURNED)
+		end = (end_t){ ENDING_RETURNED, got.words, first->fuel };
+	else if (got.result == SMLM_ISA_RESULT_FAULTED)
+		end = (end_t){ ENDING_FAULTED, (uint32_t)got.fault,
+		    first->fuel };
+	else if (got.result == SMLM_ISA_RESULT_HALTED)
+		end = (end_t){ ENDING_HALTED, got.value, first->fuel };
+	if (report.finding != SMLM_SHADOW_AGREES) {
+		fputs("disagree: collecting at every reservation, ", stdout);
+		smlm_shadow_print(stdout, &report);
+		putchar('\n');
+		status = STATUS_DISAGREE;
+	} else if (end.ending == ENDING_CAPPED) {
+		puts("no verdict: fuel cap of the checked run");
+		status = STATUS_NO_VERDICT;
+	} else if (!same_end(first, first_words, &end, lent.stack)) {
+		fputs("disagree: collecting at every reservation: ", stdout);
+		print_end("", &end, lent.stack);
+		print_end("; first: ", first, first_words);
+		putchar('\n');
+		status = STATUS_DISAGREE;
+	}
+	free(words);
+	free(lent.advances);
+	free(lent.stack);
+	free(lent.block);
+	return (status);
 }
 
 /* The same ending, payload and fuel, and the same returned words. */
@@ -614,6 +740,9 @@ runner(const program_t *program, uint32_t entry)
 		free(lent.stack);
 		free(lent.block);
 	}
+	if (status == STATUS_ENDED && !capped)
+		status = checked(program, smlm_function_id(entry), &first,
+		    first_words);
 	if (status == STATUS_ENDED && capped) {
 		puts("no verdict: fuel cap");
 		status = STATUS_NO_VERDICT;
@@ -630,34 +759,36 @@ main(int argc, char *argv[])
 {
 	program_t program = { .table = { .bytes = NULL },
 	    .code = { .bytes = NULL }, .shapes = { .bytes = NULL },
-	    .constants = { .bytes = NULL }, .starts = NULL };
-	size_t table_cap, code_cap, shapes_cap, constants_cap;
+	    .constants = { .bytes = NULL }, .root_maps = { .bytes = NULL },
+	    .starts = NULL };
+	size_t table_cap, code_cap, shapes_cap, constants_cap, maps_cap;
 	unsigned long entry;
 	char *rest;
 	int status;
 
-	if (argc != 6) {
+	if (argc != 7) {
 		usage();
 		return (STATUS_USAGE);
 	}
 	errno = 0;
-	entry = strtoul(argv[5], &rest, 10);
-	if (argv[5][0] < '0' || argv[5][0] > '9' || *rest != '\0' ||
+	entry = strtoul(argv[6], &rest, 10);
+	if (argv[6][0] < '0' || argv[6][0] > '9' || *rest != '\0' ||
 	    errno != 0 || entry > UINT32_MAX) {
 		fputs(TOOL ": ENTRY is no function ID: ", stderr);
-		put_untrusted(stderr, (untrusted_text_t){ argv[5] });
+		put_untrusted(stderr, (untrusted_text_t){ argv[6] });
 		fputc('\n', stderr);
 		usage();
 		return (STATUS_USAGE);
 	}
 	/*
-	 * The shapes' and the constants' cap is the image's: one byte past a
+	 * The shapes', the constants' and the root maps' cap is the image's: one byte past a
 	 * whole number of words, so a longer file, read as its first cap
 	 * bytes, is no whole number of words and admission refuses it by its
 	 * own rule.
 	 */
 	if (!section_caps(TOOL, &table_cap, &code_cap) ||
-	    !image_cap(TOOL, &shapes_cap) || !image_cap(TOOL, &constants_cap))
+	    !image_cap(TOOL, &shapes_cap) || !image_cap(TOOL, &constants_cap) ||
+	    !image_cap(TOOL, &maps_cap))
 		return (STATUS_USAGE);
 
 	status = STATUS_USAGE;
@@ -668,7 +799,9 @@ main(int argc, char *argv[])
 	    section_read(TOOL, (untrusted_text_t){ argv[3] }, shapes_cap,
 	    &program.shapes) &&
 	    section_read(TOOL, (untrusted_text_t){ argv[4] }, constants_cap,
-	    &program.constants)) {
+	    &program.constants) &&
+	    section_read(TOOL, (untrusted_text_t){ argv[5] }, maps_cap,
+	    &program.root_maps)) {
 		program.start_words =
 		    smlm_admission_start_words(program.constants.size);
 		/* calloc(0, ...) may return NULL; one more costs nothing. */
@@ -683,6 +816,7 @@ main(int argc, char *argv[])
 	free(program.code.bytes);
 	free(program.shapes.bytes);
 	free(program.constants.bytes);
+	free(program.root_maps.bytes);
 	free(program.starts);
 
 	/* A line that did not reach its stream is no verdict. */

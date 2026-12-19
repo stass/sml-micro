@@ -3,9 +3,10 @@ item(id: :collect_always_suites, title: "The interpreter and differential suites
   body(text: """
     Design 18 (Collection stress) runs the suites with a collection forced at every
     reservation. M5.6 provides the mode (smlm_objects_collect_always, runtime/src/object.h) and
-    test_object exercises it, but test_process's modes, the differential runner and the soak do
-    not yet run each program a second time under it and compare the results. Needs: the mode
-    in runtime/test/modes.c and the differential runner, so every program that allocates
-    collects at every RESERVE and ALLOCN, with its result compared with the plain run.
+    test_object exercises it, and the differential runner runs each program once more under it
+    (with the root-map check) and compares the ending and returned words with the plain run.
+    test_process's modes and the soak do not yet. Needs: the mode in runtime/test/modes.c, so
+    every interpreter suite program that allocates collects at every RESERVE and ALLOCN, and in
+    the soak's runs.
     """).
 }

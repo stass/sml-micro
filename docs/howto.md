@@ -99,7 +99,10 @@ M0 in progress (repo + skeletons). Today:
   Differential (M4.8a): `make check C=differential` builds
   `test/differential.exe` (dune, not `@runtest`) + the RT plain build's
   `differential_runner{,_seeded,_seeded_nan}` (`runtime/test/differential_runner.c`,
-  args FUNCTIONS CODE SHAPES CONSTANTS ENTRY, section files as smlmc writes them,
+  args FUNCTIONS CODE SHAPES CONSTANTS ROOT_MAPS ENTRY, section files as smlmc writes them;
+  then once more collect-always, single steps, under the root-map check
+  `runtime/test/shadow.{h,c}` (test-only shadow of stack-word kinds from each step's writes;
+  cases + seed `test_object_seed_shadow_forgets` in `test_object.c`),
   stopgap `differential_runner_stopgap`; never staged in `$BUILD/bin`);
   2000 `Program_gen.generate ~floats:true` programs (seed 4808, ~25 s)
   + `written_programs` (floats at NaN payloads, zeros, infinities,

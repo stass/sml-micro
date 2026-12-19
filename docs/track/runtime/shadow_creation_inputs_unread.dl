@@ -1,0 +1,13 @@
+item(id: :shadow_creation_inputs_unread, title: "The root-map check counts only the first input slot of a creation as read", severity: :medium) {
+  tag(name: :tooling).
+  body(text: """
+    runtime/test/shadow.c takes a step's reads from the operand roles' read counts, and the
+    payload role of ALLOC, ALLOCN and ALLOCRN reads one slot there while the step reads every
+    input the shape gives. A creation input beyond the first that a map omitted is therefore
+    not reported as a stale read, and that is the main case: ALLOCN's element initial value,
+    live across its own collection (Array.array). The checked run's comparison of scalar
+    results with the first run stands behind it; a returned reference is not compared. Review of
+    M5.5d (deep reviewer, M2). Fix: count a creation's inputs from its shape, as admission's span rule
+    does, through one shared function rather than a second copy.
+    """).
+}
