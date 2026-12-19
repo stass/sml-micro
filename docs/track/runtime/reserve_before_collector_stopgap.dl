@@ -20,4 +20,10 @@ item(id: :reserve_before_collector_stopgap, title: "Before the collector, RESERV
     collection runs, and of the creation completing once the collection made room, waits for
     the collector (M5.6, M5.7).
     """).
+  closed(as: :done, note: """
+    M5.6: RESERVE and ALLOCN make their room through smlm_heap_make_room (runtime/src/object.c),
+    which runs a collection to completion where the room is short; test_object's
+    test_step_alloc_heap_limit has a RESERVE past the heap with a dead filler commit, and
+    test_collect_always an ALLOCN collect before it creates. The slicing is M5.7's.
+    """).
 }

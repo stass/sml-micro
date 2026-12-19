@@ -301,9 +301,13 @@ static void
 exercise_objects(const smlm_code_t *code)
 {
 	const smlm_block_layout_t layout = { .heap_at = 2,
-	    .heap_words = HEAP_WORDS, .heap_map_at = 2 + HEAP_WORDS };
+	    .heap_words = HEAP_WORDS, .heap_map_at = 2 + HEAP_WORDS,
+	    .mark_at = 2 + HEAP_WORDS + HEAP_WORDS / 32,
+	    .blocks_at = 2 + HEAP_WORDS + 2 * (HEAP_WORDS / 32),
+	    .mark_stack_at = 2 + HEAP_WORDS + 3 * (HEAP_WORDS / 32),
+	    .mark_stack_entries = 1 };
 	const uint32_t source[1] = { 0x01020304 };
-	uint32_t block[2 + HEAP_WORDS + HEAP_WORDS / 32 + 1];
+	uint32_t block[2 + HEAP_WORDS + 3 * (HEAP_WORDS / 32) + 2 + 1];
 	smlm_objects_storage_t storage;
 	smlm_create_outcome_t begun;
 	smlm_step_outcome_t step;

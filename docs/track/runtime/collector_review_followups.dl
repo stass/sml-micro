@@ -1,0 +1,26 @@
+item(id: :collector_review_followups, title: "Findings of the review of the collector run to completion", severity: :medium) {
+  tag(name: :security).
+  body(text: """
+    Review of M5.6 (deep reviewer); none Critical or High. Open:
+    M2 (security): the frame walk's refusals in runtime/src/object.c (visit_frames: a record
+    slot at or above its base, a top frame past the stack, a PC past the code; visit_scratch's
+    size test) have no test, seed or fuzz coverage. Add tests with a hand-made record and a top
+    frame past the stack, a seed that drops the record-slot test, and give fuzz_admission an
+    object memory under collect-always so admitted images that allocate reach the collector.
+    M3 (cost): next_reference scans every payload word of an array whose element holds no
+    reference, calling smlm_code_shape_bitmap each time, in marking, a walk and the update;
+    decide once per description whether any reference bit exists.
+    L1 (simplify): create_in's collects flag and meaning_reserve restate spec/isa's
+    collection_point column; derive it from the generated opcode info.
+    L2: the update phase's "cannot fail" branch returns Bounds, whose contract says nothing
+    changed; make the update visitors unable to fail by construction.
+    L4: test_layout_refused does not cover the new layout fields (no mark stack entry with a
+    heap; a mark area overlapping a space).
+    L5: smlm_heap_make_room refuses a creation under way with Bounds, a refusal outside
+    marking that the design does not name (unreachable from create_in).
+    Readability: the mark stack as even and odd words (a two-field entry over the working
+    memory instead); phases chained in || and && in smlm_heap_make_room, visit_word and
+    create_in; collection_t's one-sentence field comment; the names moved and NONE; grammar
+    of the layout comment in object.h and of frame.h's opening comment.
+    """).
+}

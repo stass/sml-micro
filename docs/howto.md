@@ -986,6 +986,19 @@ M0 in progress (repo + skeletons). Today:
   its object memory via `smlm_start_t.objects` (NULL = no object: RESERVE k>0 + ALLOC fault HeapLimit, every other
   object-family step faults Bounds); steps TAG/LDF/STF/LEN in `steps.h`
   call the `smlm_object_*` functions, never the resolver's parts.
+  Collection points (RESERVE, ALLOCN's first step; never ALLOC/ALLOCRN)
+  = `room_at_collection_point` (steps.h) -> `smlm_heap_make_room(objects,
+  &smlm_frames_t, words)` (object.c, the one collector funnel; run to
+  completion in the step: mark, compute, update, slide; ALLOCN's words from
+  `smlm_create_words`). Collector working memory = layout fields
+  `mark_at`/`blocks_at`/`mark_stack_at`/`mark_stack_entries` (>= 1 with a
+  heap; every hand-made layout in tests names them). Frames walked from
+  `smlm_frames_t` (frame.h: stack, words, top base, PC); record decode
+  `smlm_frame_record_read` (RET + collector); top bound =
+  `smlm_code_function_at(pc).last_slot + 1`, suspended = record slot.
+  Stress: `smlm_objects_collect_always`; counts `smlm_objects_collections`.
+  Seeds `top_frame_only`, `destination_past`, `no_walk` (test_object
+  `test_collect_*`).
   RESERVE/ALLOC: `smlm_heap_has_room`; ALLOC's pending construction =
   the object memory's one creation (`smlm_creation_pending`), PC stays at the
   ALLOC until the last chunk; each step priced by spec/isa kind `:creation`

@@ -1,0 +1,11 @@
+item(id: :collection_counts_in_object_memory, title: "The collection counters live in the object memory, not in the slot's entry of its app's process table", severity: :low) {
+  tag(name: :stopgap).
+  body(text: """
+    Design 6 (Collection counters) keeps the three counts of a process slot's collections in
+    the slot's entry of its app's process table, in app control, so they outlast an
+    incarnation and a report reads them without the process block. No app process table exists
+    yet, so M5.6 keeps them in the object memory (smlm_objects_collections, runtime/src/object.c),
+    which the caller lends and which lives as long as the caller keeps it. Moves when the app's
+    process table lands, with a test that the counts outlast a restart of the slot.
+    """).
+}

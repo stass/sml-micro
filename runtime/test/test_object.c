@@ -55,7 +55,11 @@ enum {
 #define	SCRATCH_WORDS	32
 #define	SCRATCH_MAP_AT	(SCRATCH_AT + SCRATCH_WORDS)
 #define	STACK_AT	(SCRATCH_MAP_AT + 1)
-#define	BLOCK_WORDS	(STACK_AT + 16)
+#define	MARK_AT		(STACK_AT + 16)
+#define	BLOCKS_AT	(MARK_AT + 2)
+#define	MARK_STACK_AT	(BLOCKS_AT + 2)
+#define	MARK_ENTRIES	2
+#define	BLOCK_WORDS	(MARK_STACK_AT + 2 * MARK_ENTRIES)
 #define	CONSTANT_WORDS	11
 
 /*
@@ -69,6 +73,8 @@ static const smlm_block_layout_t LAYOUT = {
 	.heap_at = HEAP_AT, .heap_words = HEAP_WORDS, .heap_map_at = HEAP_MAP_AT,
 	.scratch_at = SCRATCH_AT, .scratch_words = SCRATCH_WORDS,
 	.scratch_map_at = SCRATCH_MAP_AT,
+	.mark_at = MARK_AT, .blocks_at = BLOCKS_AT,
+	.mark_stack_at = MARK_STACK_AT, .mark_stack_entries = MARK_ENTRIES,
 };
 
 typedef struct fixture fixture_t;
@@ -178,8 +184,23 @@ constant_section(fixture_t *f)
  * section are given, admitted with the shape table above.
  */
 static fixture_t *
+fixture_mapped(smlm_unit_t *unit, smlm_isa_role_t role, const uint8_t *table,
+    size_t table_bytes, const uint8_t *code, size_t code_bytes,
+    const uint8_t *maps, size_t maps_bytes);
+
+static fixture_t *
 fixture_of(smlm_unit_t *unit, smlm_isa_role_t role, const uint8_t *table,
     size_t table_bytes, const uint8_t *code, size_t code_bytes)
+{
+	return (fixture_mapped(unit, role, table, table_bytes, code,
+	    code_bytes, NULL, 0));
+}
+
+/* As fixture_of(), with the root-map table maps. */
+static fixture_t *
+fixture_mapped(smlm_unit_t *unit, smlm_isa_role_t role, const uint8_t *table,
+    size_t table_bytes, const uint8_t *code, size_t code_bytes,
+    const uint8_t *maps, size_t maps_bytes)
 {
 	smlm_sections_t sections;
 	size_t advances = smlm_admission_advance_count(code_bytes);
@@ -196,6 +217,7 @@ fixture_of(smlm_unit_t *unit, smlm_isa_role_t role, const uint8_t *table,
 		.shapes = f->shapes, .shapes_bytes = shape_section(f->shapes),
 		.constants = f->constants, .constants_bytes = sizeof(f->constants),
 		.starts = f->starts, .start_words = 1,
+		.root_maps = maps, .root_maps_bytes = maps_bytes,
 	};
 	f->scratch = smlm_unit_alloc(smlm_admission_scratch_bytes(
 	    code_bytes) + 1);
@@ -1227,9 +1249,9 @@ test_step_reserve_and_alloc(smlm_unit_t *unit)
 
 /*
  * An ALLOC with no room faults with HeapLimit before it writes: the
- * frontier stays, and the word past it keeps its contents.  So does a
- * RESERVE that the room cannot cover, which collects nothing (the
- * stopgap until the collector).
+ * frontier stays, and the word past it keeps its contents; it is no
+ * collection point.  A RESERVE that the room cannot cover is one: it
+ * collects the dead filler, which no root reaches, and commits.
  */
 static void
 test_step_alloc_heap_limit(smlm_unit_t *unit)
@@ -1254,6 +1276,14 @@ test_step_alloc_heap_limit(smlm_unit_t *unit)
 		SMLM_CHECK(unit, frontier == HEAP_AT + HEAP_WORDS - 2);
 		past = f->block[frontier];
 		call = run_steps(unit, f, f->objects, stack);
+		if (op == 1) {
+			SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
+			    smlm_frontier(f->objects, SMLM_SPACE_HEAP) ==
+			    HEAP_AT &&
+			    smlm_objects_collections(f->objects).count == 1);
+			release(f);
+			continue;
+		}
 		SMLM_CHECK(unit, faulted(call, SMLM_ISA_FAULT_HEAP_LIMIT));
 		SMLM_CHECK(unit, smlm_frontier(f->objects, SMLM_SPACE_HEAP) ==
 		    frontier && f->block[frontier] == past);
@@ -2425,10 +2455,295 @@ test_step_closure_call_stack_limit(smlm_unit_t *unit)
 	}
 }
 
+/* ------------------------------------------------------------ collector */
+
+/*
+ * The tables that admitted code of two functions borrows for as long as it
+ * lives: its function table, and a root-map table of up to four entries,
+ * each a key and its bits.
+ */
+typedef struct maps maps_t;
+
+struct maps {
+	uint8_t		functions[8];
+	uint8_t		bytes[4 * SMLM_IMAGE_ROOT_MAP_ENTRY_BYTES];
+	size_t		count;
+};
+
+/* Adds the entry for window 0 at pc, which must ascend. */
+static void
+map_at(maps_t *m, uint32_t pc, uint32_t bits)
+{
+	uint8_t *at = m->bytes + m->count++ * SMLM_IMAGE_ROOT_MAP_ENTRY_BYTES;
+
+	put_le(at, field(SMLM_IMAGE_WORD_FIELD_MAP_PC, pc) |
+	    field(SMLM_IMAGE_WORD_FIELD_MAP_WINDOW, 0));
+	put_le(at + 4, bits);
+}
+
+/*
+ * The object memory of a program of two functions: function 0 of
+ * STEP_SLOTS slots from unit 0, and function 1 of callee_slots slots from
+ * unit callee; p ends with function 1's code.
+ */
+static fixture_t *
+two_function_fixture(smlm_unit_t *unit, program_t *p, uint32_t callee,
+    uint32_t callee_slots, maps_t *m)
+{
+	put_le(m->functions, field(SMLM_IMAGE_WORD_FIELD_ENTRY, 0) |
+	    field(SMLM_IMAGE_WORD_FIELD_LAST_SLOT, STEP_SLOTS - 1));
+	put_le(m->functions + 4, field(SMLM_IMAGE_WORD_FIELD_ENTRY, callee) |
+	    field(SMLM_IMAGE_WORD_FIELD_LAST_SLOT, callee_slots - 1));
+	return (fixture_mapped(unit, SMLM_ISA_ROLE_TEST, m->functions,
+	    sizeof(m->functions),
+	    p->code, p->units * SMLM_ISA_CODE_UNIT_BYTES, m->bytes,
+	    m->count * SMLM_IMAGE_ROOT_MAP_ENTRY_BYTES));
+}
+
+/* A dead byte array of words words, header included (at least 2). */
+static void
+filler(smlm_unit_t *unit, fixture_t *f, uint32_t words)
+{
+	smlm_object_t o;
+
+	SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, BYTES,
+	    (int32_t)(words - 2) * 4, NULL, 0, &o) > 0);
+}
+
+/* A PAIR of the heap holding scalar and reference; its reference word. */
+static uint32_t
+pair(smlm_unit_t *unit, fixture_t *f, uint32_t scalar, uint32_t reference)
+{
+	const uint32_t payload[2] = { scalar, reference };
+	smlm_object_t o;
+
+	if (create(f, SMLM_SPACE_HEAP, PAIR, 0, payload, 2, &o) == 0)
+		smlm_unit_fail(unit, __FILE__, __LINE__, "pair"), exit(1);
+	return (smlm_object_word(&o));
+}
+
+/* Whether word names a PAIR holding scalar and reference. */
+static bool
+holds_pair(fixture_t *f, uint32_t word, uint32_t scalar, uint32_t reference)
+{
+	smlm_access_t access = { .kind = SMLM_ACCESS_LOAD,
+	    .shape = smlm_shape_id(PAIR) };
+	uint32_t s, r;
+
+	return (smlm_object_load(f->objects, word, &access, 0, &s) &&
+	    smlm_object_load(f->objects, word, &access, 1, &r) &&
+	    s == scalar && r == reference);
+}
+
+/*
+ * A collection at a RESERVE in a callee keeps what the suspended caller's
+ * listed slot and a scratch object reach, slides the survivors down in
+ * address order with their references updated, and keeps the scratch and
+ * the image as they were.  Heap, from word 1: a dead filler of 12 words,
+ * P1 = (11, null), a filler, P2 = (22, P1), P0 = (33, null), a filler to
+ * near the end.  Function 0 holds P2 in slot 3, lists it and slot 5 at its
+ * call's continuation, and calls function 1 with record slot 4, so slot 5
+ * is the callee's slot 0, where it writes a scalar the collector must not
+ * read; a scratch RUN element that ALLOCRN makes holds P0.  The RESERVE
+ * of 10 words finds 4
+ * free and collects: P1 to word 1, P2 to 4, P0 to 7, the frontier to 10;
+ * the caller then returns slot 3.
+ */
+static void
+test_collect_survivors(smlm_unit_t *unit)
+{
+	program_t p = { .units = 0 };
+	uint32_t stack[STEP_SLOTS];
+	uint8_t constants[CONSTANT_WORDS * 4];
+	uint32_t p1;
+	smlm_call_t call;
+	maps_t m = { .count = 0 };
+	fixture_t *f;
+
+	emit_li(&p, 3, 4 * 28);				/* 0: P2 */
+	emit_li(&p, 6, 1);				/* 2: length 1 */
+	emit_li(&p, 7, 5);				/* 4 */
+	emit_li(&p, 8, 4 * 31);				/* 6: P0 */
+	emit_allocrn(&p, 9, 6, RUN);			/* 8: (5, P0) */
+	emit_word(&p, SMLM_ISA_OPCODE_CALL, 4, 0);	/* 10: CALL 4,1 */
+	emit_unit(&p, 1);
+	emit_word(&p, SMLM_ISA_OPCODE_HALT, 3, 0);	/* 12: HALT r3 */
+	emit_li(&p, 0, 12345);				/* 13: function 1 */
+	emit_reserve(&p, 10);				/* 15 */
+	emit_word(&p, SMLM_ISA_OPCODE_RET, 0, 0);	/* 17 */
+	map_at(&m, 12, 1u << 3 | 1u << 5);
+	f = two_function_fixture(unit, &p, 13, 4, &m);
+	memcpy(constants, f->constants, sizeof(constants));
+
+	filler(unit, f, 12);
+	p1 = pair(unit, f, 11, 0);
+	filler(unit, f, 12);
+	SMLM_CHECK(unit, pair(unit, f, 22, p1) == 4 * 28);
+	SMLM_CHECK(unit, pair(unit, f, 33, 0) == 4 * 31);
+	filler(unit, f, HEAP_WORDS - 4 - 33);
+	SMLM_CHECK(unit, !smlm_heap_has_room(f->objects, 10));
+
+	call = run_steps(unit, f, f->objects, stack);
+	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
+	    call.value == 4 * 4);
+	SMLM_CHECK(unit, holds_pair(f, 4 * 4, 22, 4 * 1) &&
+	    holds_pair(f, 4 * 1, 11, 0) && holds_pair(f, 4 * 7, 33, 0));
+	SMLM_CHECK(unit, smlm_frontier(f->objects, SMLM_SPACE_HEAP) == 10);
+	/* The scratch element names P0 at its destination, all else kept. */
+	SMLM_CHECK(unit, f->block[SCRATCH_AT] == header(RUN, 2) &&
+	    f->block[SCRATCH_AT + 1] == 5 && f->block[SCRATCH_AT + 2] == 4 * 7);
+	SMLM_CHECK(unit, memcmp(constants, f->constants,
+	    sizeof(constants)) == 0);
+	SMLM_CHECK(unit, smlm_objects_collections(f->objects).count == 1 &&
+	    smlm_objects_collections(f->objects).live_words == 9 &&
+	    smlm_objects_collections(f->objects).most_live_words == 9);
+	release(f);
+}
+
+/*
+ * A graph that fills the mark stack of MARK_ENTRIES entries: an array A of
+ * two elements naming array B, B's two naming pair Q, Q naming pair Z.
+ * Tracing holds A's and B's entries when it reaches Q, so Q is marked
+ * without an entry and owes a walk, which marks Z.  Fillers below each
+ * make every object move.
+ */
+static void
+test_collect_walk(smlm_unit_t *unit)
+{
+	program_t p = { .units = 0 };
+	uint32_t stack[STEP_SLOTS];
+	uint32_t element[2], value;
+	smlm_access_t access = { .kind = SMLM_ACCESS_LOAD,
+	    .shape = smlm_shape_id(RUN) };
+	smlm_object_t o;
+	smlm_call_t call;
+	maps_t m = { .count = 0 };
+	fixture_t *f;
+
+	emit_li(&p, 3, 4 * 28);				/* 0: A */
+	emit_reserve(&p, 40);				/* 2 */
+	emit_word(&p, SMLM_ISA_OPCODE_HALT, 3, 0);	/* 4 */
+	emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);	/* 5: function 1 */
+	map_at(&m, 2, 1u << 3);
+	f = two_function_fixture(unit, &p, 5, 1, &m);
+
+	filler(unit, f, 4);
+	element[0] = 1;
+	element[1] = pair(unit, f, 99, 0);		/* Z */
+	filler(unit, f, 4);
+	element[1] = pair(unit, f, 98, element[1]);	/* Q */
+	filler(unit, f, 4);
+	SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, RUN, 2, element, 2, &o) >
+	    0);
+	element[1] = smlm_object_word(&o);		/* B */
+	filler(unit, f, 4);
+	SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, RUN, 2, element, 2, &o) >
+	    0 && smlm_object_word(&o) == 4 * 28);
+
+	call = run_steps(unit, f, f->objects, stack);
+	/* Z at 1, Q at 4, B at 7, A at 12. */
+	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
+	    call.value == 4 * 12);
+	SMLM_CHECK(unit, smlm_object_load(f->objects, 4 * 12, &access, 3,
+	    &value) && value == 4 * 7);
+	SMLM_CHECK(unit, smlm_object_load(f->objects, 4 * 7, &access, 1,
+	    &value) && value == 4 * 4);
+	SMLM_CHECK(unit, holds_pair(f, 4 * 4, 98, 4 * 1) &&
+	    holds_pair(f, 4 * 1, 99, 0));
+	SMLM_CHECK(unit, smlm_frontier(f->objects, SMLM_SPACE_HEAP) == 17);
+	release(f);
+}
+
+/*
+ * The request is tested against what marking left, before anything moves:
+ * a RESERVE of more than the heap less the live words faults with
+ * HeapLimit and leaves every word of the heap and its start map as it
+ * was, counted as a collection; one of more than the heap collects
+ * nothing.  A listed slot that holds a scalar faults with Bounds, again
+ * with nothing changed and nothing counted.
+ */
+static void
+test_collect_refusals(smlm_unit_t *unit)
+{
+	for (int c = 0; c < 3; c++) {
+		static const uint32_t request[3] = { HEAP_WORDS - 2,
+		    HEAP_WORDS + 1, 10 };
+		program_t p = { .units = 0 };
+		uint32_t stack[STEP_SLOTS];
+		uint32_t heap[HEAP_WORDS + 2];
+		smlm_call_t call;
+		maps_t m = { .count = 0 };
+		fixture_t *f;
+
+		emit_li(&p, 3, c == 2 ? 6 : 4 * 13);	/* 0 */
+		emit_reserve(&p, request[c]);		/* 2 */
+		emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);
+		emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);
+		map_at(&m, 2, 1u << 3);
+		f = two_function_fixture(unit, &p, 5, 1, &m);
+		filler(unit, f, 12);
+		SMLM_CHECK(unit, pair(unit, f, 1, 0) == 4 * 13);
+		filler(unit, f, HEAP_WORDS - 15);
+		memcpy(heap, f->block + HEAP_AT, sizeof(heap));
+		call = run_steps(unit, f, f->objects, stack);
+		SMLM_CHECK(unit, faulted(call, c == 2 ?
+		    SMLM_ISA_FAULT_BOUNDS : SMLM_ISA_FAULT_HEAP_LIMIT));
+		SMLM_CHECK(unit, memcmp(heap, f->block + HEAP_AT,
+		    sizeof(heap)) == 0);
+		SMLM_CHECK(unit, smlm_objects_collections(f->objects).count ==
+		    (c == 0 ? 1u : 0u));
+		release(f);
+	}
+}
+
+/*
+ * Under the stress mode a RESERVE that has room collects too, and an
+ * ALLOCN, a collection point, collects before it creates, its initial
+ * value among the listed slots updated: the array's element names the
+ * moved pair.
+ */
+static void
+test_collect_always(smlm_unit_t *unit)
+{
+	program_t p = { .units = 0 };
+	uint32_t stack[STEP_SLOTS];
+	uint32_t value;
+	smlm_access_t access = { .kind = SMLM_ACCESS_LOAD,
+	    .shape = smlm_shape_id(RUN) };
+	smlm_call_t call;
+	maps_t m = { .count = 0 };
+	fixture_t *f;
+
+	emit_li(&p, 3, 4 * 5);				/* 0: the pair */
+	emit_reserve(&p, 1);				/* 2 */
+	emit_li(&p, 1, 1);				/* 4: length 1 */
+	emit_allocn(&p, 2, 1, RUN);			/* 6: from slots 1..3 */
+	emit_word(&p, SMLM_ISA_OPCODE_HALT, 2, 0);	/* 8 */
+	emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);	/* 9: function 1 */
+	map_at(&m, 2, 1u << 3);
+	map_at(&m, 6, 1u << 3);
+	f = two_function_fixture(unit, &p, 9, 1, &m);
+	smlm_objects_collect_always(f->objects);
+	filler(unit, f, 4);
+	SMLM_CHECK(unit, pair(unit, f, 7, 0) == 4 * 5);
+	call = run_steps(unit, f, f->objects, stack);
+	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
+	    call.value == 4 * 4);
+	SMLM_CHECK(unit, holds_pair(f, 4 * 1, 7, 0) &&
+	    smlm_object_load(f->objects, 4 * 4, &access, 1, &value) &&
+	    value == 4 * 1);
+	SMLM_CHECK(unit, smlm_objects_collections(f->objects).count == 2);
+	release(f);
+}
+
 static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_step_closure_calls),
 	SMLM_UNIT_CASE(test_step_closure_call_faults),
 	SMLM_UNIT_CASE(test_step_closure_call_stack_limit),
+	SMLM_UNIT_CASE(test_collect_survivors),
+	SMLM_UNIT_CASE(test_collect_walk),
+	SMLM_UNIT_CASE(test_collect_refusals),
+	SMLM_UNIT_CASE(test_collect_always),
 	SMLM_UNIT_CASE(test_step_region_allocation),
 	SMLM_UNIT_CASE(test_step_region_ceiling),
 	SMLM_UNIT_CASE(test_step_region_nested),

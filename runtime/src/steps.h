@@ -535,7 +535,7 @@ meaning_tailcallc(smlm_hot_t *r, const smlm_operands_t *o,
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_ret(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 {
-	uint32_t record;
+	smlm_frame_record_t record;
 
 	move_down(r->slots, o->a, o->b);
 	if (r->slots == r->process->stack) {
@@ -543,9 +543,9 @@ meaning_ret(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 		r->process->value = o->b;
 		return (SMLM_STEP_ENDED);
 	}
-	record = r->slots[-1];
-	r->pc = record & ((UINT32_C(1) << SMLM_ISA_RECORD_PC_BITS) - 1);
-	r->slots -= 1 + (record >> SMLM_ISA_RECORD_PC_BITS);
+	record = smlm_frame_record_read(r->slots[-1]);
+	r->pc = record.pc;
+	r->slots -= 1 + record.slot;
 	return (SMLM_STEP_GO_ON);
 }
 
@@ -726,25 +726,58 @@ meaning_freeze(smlm_hot_t *r, const smlm_operands_t *o,
 }
 
 /*
+ * The room for words words of the heap at the collection point r->pc of a
+ * process with object memory: true when they are free beyond the frontier,
+ * after a collection run to completion in this step where they were not or
+ * where the object memory collects at every collection point; else false,
+ * with the fault in *refused, HeapLimit or Bounds, no word of the process
+ * changed.  The collector reads the frames from the top one, this frame,
+ * stopped at its collection point.
+ */
+[[gnu::always_inline]] static inline bool
+room_at_collection_point(smlm_hot_t *r, uint32_t words,
+    smlm_isa_fault_t *refused)
+{
+	const smlm_frames_t frames = {
+		.stack = r->process->stack,
+		.words = r->process->stack_words.raw,
+		.base = (uint32_t)(r->slots - r->process->stack),
+		.pc = r->pc,
+	};
+
+	switch (smlm_heap_make_room(r->process->objects, &frames, words)) {
+	case SMLM_ROOM_THERE:
+		return (true);
+	case SMLM_ROOM_HEAP_LIMIT:
+		*refused = SMLM_ISA_FAULT_HEAP_LIMIT;
+		return (false);
+	case SMLM_ROOM_BOUNDS:
+		break;
+	}
+	*refused = SMLM_ISA_FAULT_BOUNDS;
+	return (false);
+}
+
+/*
  * Static allocation (design section 6, "Reservations", "Objects come into
  * existence at the frontier", "One pending operation").  Neither step is
  * plain, so each moves its own PC.
  *
- * RESERVE k: k words are free beyond the frontier of the heap, or the
- * process faults with HeapLimit.  It is a collection point, and until the
- * collector it collects nothing, so it faults also where a collection would
- * have made room (tracker reserve_before_collector_stopgap).  A process
- * with no object memory has no heap: only RESERVE 0 commits there.
+ * RESERVE k: k words are free beyond the frontier of the heap, after a
+ * collection where they are not, or the process faults with HeapLimit.  A
+ * process with no object memory has no heap: only RESERVE 0 commits there.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_reserve(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 {
-	const smlm_objects_t *objects = r->process->objects;
 	uint32_t words = trailing(r, o);
+	smlm_isa_fault_t refused;
 
-	if (words != 0 &&
-	    (objects == NULL || !smlm_heap_has_room(objects, words)))
-		return (fault(r, SMLM_ISA_FAULT_HEAP_LIMIT));
+	if (r->process->objects == NULL) {
+		if (words != 0)
+			return (fault(r, SMLM_ISA_FAULT_HEAP_LIMIT));
+	} else if (!room_at_collection_point(r, words, &refused))
+		return (fault(r, refused));
 	r->pc = end;
 	return (SMLM_STEP_GO_ON);
 }
@@ -788,18 +821,29 @@ signed_word(uint32_t w)
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
 create_in(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end,
-    smlm_space_kind_t space, int32_t count, uint32_t source_words,
-    const uint32_t *source)
+    smlm_space_kind_t space, bool collects, int32_t count,
+    uint32_t source_words, const uint32_t *source)
 {
 	smlm_objects_t *objects = r->process->objects;
 	smlm_object_t object;
 	smlm_owner_t owner = { .kind = SMLM_PENDING_CREATION, .pc = r->pc };
 	smlm_isa_fault_t limit = space == SMLM_SPACE_HEAP ?
 	    SMLM_ISA_FAULT_HEAP_LIMIT : SMLM_ISA_FAULT_REGION_LIMIT;
+	smlm_isa_fault_t refused;
+	uint32_t words;
 
 	if (objects == NULL)
 		return (fault(r, limit));
 	if (!smlm_creation_pending(objects)) {
+		/*
+		 * A collection point makes its room first; a creation that the
+		 * allocation interface refuses before testing room collects
+		 * nothing and faults below.
+		 */
+		if (collects && smlm_create_words(objects, space,
+		    smlm_shape_id(trailing(r, o)), count, source_words, &words) &&
+		    !room_at_collection_point(r, words, &refused))
+			return (fault(r, refused));
 		switch (smlm_create_begin(objects, owner, space,
 		    smlm_shape_id(trailing(r, o)), count, source_words)) {
 		case SMLM_CREATE_STARTED:
@@ -839,7 +883,7 @@ meaning_alloc(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 
 	(void)smlm_code_shape(r->process->code,
 	    smlm_shape_id(trailing(r, o)), &shape);
-	return (create_in(r, o, end, SMLM_SPACE_HEAP, 0, shape.slots,
+	return (create_in(r, o, end, SMLM_SPACE_HEAP, false, 0, shape.slots,
 	    &r->slots[o->b]));
 }
 
@@ -852,8 +896,9 @@ create_array(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end,
 
 	(void)smlm_code_shape(r->process->code,
 	    smlm_shape_id(trailing(r, o)), &shape);
-	return (create_in(r, o, end, space, signed_word(r->slots[o->b]),
-	    smlm_element_slots(&shape), &r->slots[o->b + 1]));
+	return (create_in(r, o, end, space, space == SMLM_SPACE_HEAP,
+	    signed_word(r->slots[o->b]), smlm_element_slots(&shape),
+	    &r->slots[o->b + 1]));
 }
 
 /*
@@ -863,10 +908,9 @@ create_array(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end,
  * chunk a step as ALLOC's, A written only in the last step, so A may lie
  * among the inputs.  The step at the entry faults with Bounds on a
  * negative length and with ObjectTooLarge above the element payload
- * bound, each
- * before it writes; where its room is short it is the collection point
- * that hands its request to the collector, and until the collector it
- * faults with HeapLimit (tracker reserve_before_collector_stopgap).  A
+ * bound, each before it writes.  It is a collection point: where its room
+ * is short, its first step collects before it begins the creation, and
+ * faults with HeapLimit where the collection leaves too little.  A
  * packed element is one slot, of which the allocation interface writes
  * only the element's low bits; an element of no slot is read from no
  * slot.  Admission has checked that s is an array shape of the table and

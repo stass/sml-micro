@@ -426,7 +426,10 @@ foreach(seed_case IN ITEMS
     "object|no_element_bound|test_object|test_step_element_faults|test_object\\.c:[0-9]+"
     "object|freeze_any_object|test_object|test_step_freeze_faults|test_object\.c:[0-9]+"
     "object|call_any_object|test_object|test_step_closure_call_faults|test_object\.c:[0-9]+"
-    "object|scratch_end|test_object|test_step_region_ceiling|test_object\.c:[0-9]+")
+    "object|scratch_end|test_object|test_step_region_ceiling|test_object\.c:[0-9]+"
+    "object|top_frame_only|test_object|test_collect_survivors|test_object\.c:[0-9]+"
+    "object|destination_past|test_object|test_collect_survivors|test_object\.c:[0-9]+"
+    "object|no_walk|test_object|test_collect_walk|test_object\.c:[0-9]+")
 	string(REPLACE "|" ";" seed_case "${seed_case}")
 	list(GET seed_case 0 module)
 	list(GET seed_case 1 seed)

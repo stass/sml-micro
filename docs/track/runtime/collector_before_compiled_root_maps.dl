@@ -1,0 +1,14 @@
+item(id: :collector_before_compiled_root_maps, title: "A compiled image collects with an empty root-map table until the compiler emits maps", severity: :medium) {
+  tag(name: :residual).
+  body(text: """
+    Review of M5.6 (deep reviewer, M1). RESERVE and ALLOCN collect where their room is short
+    (runtime/src/steps.h, room_at_collection_point), but the compiler emits an empty root-map
+    table (compiler/lib/code/container.ml) until plan item M5.5b. A compiled program that
+    fills its heap while a slot holds a live reference collects with no roots: the object is
+    reclaimed, the slot keeps its old offset, and a later load reads another object or faults
+    with Bounds. Before M5.6 the same program faulted with HeapLimit, which failed safely.
+    Reach today: the differential runner's 4 MiB heap, which the generator's programs do not
+    fill. Closes when M5.5b emits the maps; until then neither collect_always_suites nor a
+    smaller differential heap is enabled.
+    """).
+}

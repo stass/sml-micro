@@ -93,12 +93,13 @@ enum {
 
 /*
  * The object memory of the process: a heap of 4 MiB, far above what the
- * generator's programs allocate (nothing collects it; a run that fills it
- * faults HeapLimit, a resource fault the harness counts as no verdict),
+ * generator's programs allocate (a run that fills it faults HeapLimit,
+ * a resource fault the harness counts as no verdict; tracker
+ * collector_before_compiled_root_maps),
  * and the scratch of SCRATCH_BYTES.  The block starts with the null word,
- * then the heap, the scratch and the start map of each, one bit per word
- * of its space; the assertion below keeps every size a whole number of
- * words.
+ * then the heap, the scratch, the start map of each, one bit per word of
+ * its space, and the collector's mark bitmap, block table and mark stack;
+ * the assertion below keeps every size a whole number of words.
  */
 #define	HEAP_WORDS	(UINT32_C(1) << 20)
 #define	SCRATCH_WORDS	((uint32_t)(SCRATCH_BYTES / sizeof(uint32_t)))
@@ -106,7 +107,11 @@ enum {
 #define	SCRATCH_AT	(HEAP_AT + HEAP_WORDS)
 #define	HEAP_MAP_AT	(SCRATCH_AT + SCRATCH_WORDS)
 #define	SCRATCH_MAP_AT	(HEAP_MAP_AT + HEAP_WORDS / 32)
-#define	BLOCK_WORDS	(SCRATCH_MAP_AT + SCRATCH_WORDS / 32)
+#define	MARK_AT		(SCRATCH_MAP_AT + SCRATCH_WORDS / 32)
+#define	BLOCKS_AT	(MARK_AT + HEAP_WORDS / 32)
+#define	MARK_STACK_AT	(BLOCKS_AT + HEAP_WORDS / 32)
+#define	MARK_ENTRIES	UINT32_C(32)
+#define	BLOCK_WORDS	(MARK_STACK_AT + 2 * MARK_ENTRIES)
 
 static const smlm_block_layout_t block_layout = {
 	.heap_at = HEAP_AT,
@@ -115,6 +120,10 @@ static const smlm_block_layout_t block_layout = {
 	.scratch_at = SCRATCH_AT,
 	.scratch_words = SCRATCH_WORDS,
 	.scratch_map_at = SCRATCH_MAP_AT,
+	.mark_at = MARK_AT,
+	.blocks_at = BLOCKS_AT,
+	.mark_stack_at = MARK_STACK_AT,
+	.mark_stack_entries = MARK_ENTRIES,
 };
 
 static_assert(HEAP_WORDS % 32 == 0 && SCRATCH_WORDS % 32 == 0 &&

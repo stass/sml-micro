@@ -1,0 +1,13 @@
+item(id: :collector_asserts_older, title: "Marking does not yet assert the invariant Older on the objects it visits", severity: :medium) {
+  tag(name: :residual).
+  body(text: """
+    Design 6 (Collection, Mark) and design 5 have marking assert section 5's invariant Older on
+    each object it reaches, in test builds and under collection at every reservation: a heap
+    object and a mutable field hold no reference into the scratch, and a scratch object refers
+    within the scratch only to what was allocated before it. M5.6 (runtime/src/object.c, mark)
+    resolves every reference word with the collector's access and treats a scratch or image
+    word as needing nothing, so a violation is not reported. Needs: the assertion in mark (a
+    test-build option and the collect-always mode), the fault or report it raises, and the
+    seeded pass of design 5 that the assertion catches.
+    """).
+}

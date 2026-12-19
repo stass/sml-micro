@@ -37,6 +37,7 @@
 #include <stdint.h>
 
 #include "admission.h"
+#include "frame.h"
 #include "smlm_image.h"
 #include "units.h"
 
@@ -119,8 +120,12 @@ typedef enum smlm_space_kind {
  * Where the spaces and their start maps lie in the process block, in words
  * from its start: the heap and the scratch, each of a count of words, and
  * the start map of each, one bit per word of its space in
- * smlm_start_map_words() words.  The four lie inside the block, apart,
- * and none holds word 0, whose offset is null.
+ * smlm_start_map_words() words.  Beside them lies the collector's working
+ * memory: the mark bitmap, one bit per heap word, and the block table, one
+ * word per block of 32 heap words, each smlm_start_map_words() of the heap
+ * words; and the mark stack of mark_stack_entries entries of two words, at
+ * least one entry where the heap has words.  The seven lie inside the
+ * block, apart, and none holds word 0, whose offset is null.
  */
 typedef struct smlm_block_layout smlm_block_layout_t;
 
@@ -131,6 +136,10 @@ struct smlm_block_layout {
 	uint32_t	scratch_at;
 	uint32_t	scratch_words;
 	uint32_t	scratch_map_at;
+	uint32_t	mark_at;
+	uint32_t	blocks_at;
+	uint32_t	mark_stack_at;
+	uint32_t	mark_stack_entries;
 };
 
 /* The words of the start map of a space of words words. */
@@ -211,7 +220,7 @@ typedef struct smlm_objects smlm_objects_t;
 typedef struct smlm_objects_storage smlm_objects_storage_t;
 
 struct smlm_objects_storage {
-	_Alignas(uint64_t) unsigned char	objects_only[160];
+	_Alignas(uint64_t) unsigned char	objects_only[232];
 };
 
 /*
@@ -353,6 +362,85 @@ smlm_step_outcome_t smlm_create_step(smlm_objects_t *objects,
  * has not moved, so nothing reads the words it wrote.
  */
 void		smlm_create_abandon(smlm_objects_t *objects);
+
+/* ------------------------------------------------------------ collector */
+
+/*
+ * The words, header included, of the object that smlm_create_begin() would
+ * create in space for the same arguments, in *words, and true; or false,
+ * giving nothing, where it would refuse the creation before testing its
+ * room (REFUSED, NEGATIVE or TOO_LARGE, which it then reports).
+ */
+bool		smlm_create_words(const smlm_objects_t *objects,
+    smlm_space_kind_t space, smlm_shape_id_t shape, int32_t count,
+    uint32_t source_words, uint32_t *words);
+
+typedef enum smlm_room_outcome {
+	/* The words are free beyond the frontier of the heap. */
+	SMLM_ROOM_THERE = 1,
+	/*
+	 * No collection leaves the room, the request being larger than the
+	 * heap or than what marking left: HeapLimit.  No word of the process
+	 * has changed.
+	 */
+	SMLM_ROOM_HEAP_LIMIT,
+	/*
+	 * Marking met a reference word that the collector's access refuses or
+	 * a frame outside its stack, or a creation is under way: Bounds.  No
+	 * word of the process has changed.
+	 */
+	SMLM_ROOM_BOUNDS,
+} smlm_room_outcome_t;
+
+/*
+ * A collection point's request for words words of the heap, made by the
+ * process whose frames are *frames, stopped at the point: the room beyond
+ * the frontier, with a collection run to completion first where the room
+ * is short or the object memory collects at every collection point.
+ *
+ * The collection is a sliding mark-compact.  Marking sets a bit of the
+ * mark bitmap for every word of each heap object that the roots reach: the
+ * slots that the root map at each frame's PC lists below the frame's
+ * bound (its function's frame size at the top, its call's record slot
+ * below), then the reference fields of the scratch objects in address
+ * order; each root is traced to an empty mark stack before the next.  An
+ * object reached when the stack is full is marked and owes a walk of the
+ * marked objects from it upward once the roots are done.  If the request
+ * does not fit in what the live words leave, the collection ends there
+ * with HeapLimit.  Otherwise the block table takes the count of marked
+ * words below each block, so the destination of an object is the start of
+ * the heap plus the marked words below it; every reference word that names
+ * a heap object (listed slot, scratch field, field of a marked heap object)
+ * is replaced once by its destination; and the marked objects above the
+ * live prefix slide down in address order, each with its start bits, the
+ * frontier past the last.  The scratch, the image, and every word of the
+ * survivors but their references keep their contents.
+ */
+smlm_room_outcome_t smlm_heap_make_room(smlm_objects_t *objects,
+    const smlm_frames_t *frames, uint32_t words);
+
+/*
+ * Makes every later collection point of objects collect, whether or not
+ * its room is short: the stress mode that collects at every reservation.
+ */
+void		smlm_objects_collect_always(smlm_objects_t *objects);
+
+/*
+ * The counts of the collections of an object memory that reached their
+ * finishing step, the one that ended the slide or the one that ended
+ * marking with HeapLimit: how many, the live words they found in total and
+ * the most live words that one found.  Each saturates at the top of its
+ * range.  No step reads them.
+ */
+typedef struct smlm_collections smlm_collections_t;
+
+struct smlm_collections {
+	uint64_t	count;
+	uint64_t	live_words;
+	uint32_t	most_live_words;
+};
+
+smlm_collections_t smlm_objects_collections(const smlm_objects_t *objects);
 
 /* ------------------------------------------------------------ resolver */
 

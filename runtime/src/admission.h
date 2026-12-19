@@ -405,6 +405,15 @@ bool		smlm_code_function(const smlm_code_t *code,
     smlm_function_id_t id, smlm_function_t *function);
 
 /*
+ * Fills *function with the function whose code holds pc and returns true,
+ * or returns false when pc lies past the code.  The functions of admitted
+ * code tile it in the order of their IDs, so a binary search of the
+ * function table finds it: at most log2 of the functions plus one probes.
+ */
+bool		smlm_code_function_at(const smlm_code_t *code,
+    smlm_code_units_t pc, smlm_function_t *function);
+
+/*
  * Whether a step of op is plain (design section 9, "Runs and advances"):
  * its price is fixed, it goes on to the next instruction unless it faults,
  * it takes no intake, it is no collection point and it does not resume (a

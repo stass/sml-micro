@@ -649,6 +649,29 @@ smlm_code_function(const smlm_code_t *code, smlm_function_id_t id,
 }
 
 bool
+smlm_code_function_at(const smlm_code_t *code, smlm_code_units_t pc,
+    smlm_function_t *function)
+{
+	uint32_t low, high, middle;
+
+	if (code->functions == 0 || pc.raw >= code->units)
+		return (false);
+	/* The last function whose entry is at or below pc: function 0's is 0. */
+	low = 0;
+	high = code->functions - 1;
+	while (low < high) {
+		middle = high - (high - low) / 2;
+		if (function_field(code, middle, SMLM_IMAGE_WORD_FIELD_ENTRY) <=
+		    pc.raw)
+			low = middle;
+		else
+			high = middle - 1;
+	}
+	function_of(code, low, function);
+	return (true);
+}
+
+bool
 smlm_code_shape(const smlm_code_t *code, smlm_shape_id_t id,
     smlm_shape_t *shape)
 {
