@@ -20,8 +20,16 @@ item(id: :bench_set_ports, title: "Port the benchmark set to SMLMicro and C", se
     (pow, log, sin, cos) with M5.10 if the owner's answer to fp_library_scope includes them.
     twenty-four divides reals and relies on a zero divisor giving infinity (SML/NJ
     twenty-four.sml line 37): design section 4 decides that float arithmetic gives IEEE 754's
-    infinities and NaN and never faults, so the port divides as the SML does. bench/README.md's
-    float status still says the milestone is not yet planned: it is M4; correct it with the next
-    change to the list.
+    infinities and NaN and never faults, so the port divides as the SML does.
+    Ported, each with its check value from the evaluator, the VM and native C in its ORIGIN.md:
+    Tak, Towers, Queens, Permute, List, Storage, Bounce, binary-trees.
+    The ports' values were checked by hand, through the differential harness's evaluator and
+    runner; nothing in the gate reruns them, which a bench check (or the timing harness's
+    check of each run) should. The differential runner caps a run at 2^20 fuel: Storage's
+    collect-always run and binary-trees at N 10 pass it, and Tak at MLton's size, tak (33, 22,
+    11) with 650 million calls, would spend more than 2^32 fuel and takes the evaluator many
+    minutes, so Tak was checked on the evaluator and the VM at (18, 12, 6) and (24, 16, 8)
+    only. `smlm IMAGE` does not report main's result (closed item host_learns_app_end: exit
+    statuses come with M9c.7), so it is not the check either.
     """).
 }

@@ -35,8 +35,11 @@ revisions, except one marked *unverified*.
 ## Status
 
 The status of a benchmark is the earliest milestone of the implementation
-plan whose features it needs, or what it waits on:
+plan whose features it needs, or what it waits on, until it is ported:
 
+- **ported**: its directory holds the SMLMicro program, the C version and
+  `ORIGIN.md`, which records the problem size, the iteration counts and
+  the check value the evaluator, the VM and the native C program gave.
 - **M4**: first-order integer code and floating point (`f32` and 64-bit
   `real`, plan M4.11 to M4.13). Every float benchmark here is double
   precision, so 64-bit `real` reproduces the suite's check values.
@@ -59,15 +62,15 @@ language, so a result compares across languages and implementations.
 | Havlak | AWFY [P1] | MIT, Apache-2.0 | Growable vectors, sets and identity dictionaries grown past 256 elements | M6 | Written from AWFY's Java and C++ ports |
 | Json | AWFY [P1] | MIT | A 29 KB byte-string constant, byte access, parse errors as a result | M5 | Written from AWFY's ports |
 | CD | AWFY [P1] | MIT for `CD.java`; `cd/*.java` carry no notice (origin CDjs, *unverified*) | Doubles, red-black tree, vectors | M5 | Written from AWFY's ports |
-| Bounce | AWFY [P1] | MIT | Records, closures over arrays, AWFY's integer random generator | M5 | Written from AWFY's ports |
-| List | AWFY [P1] | MIT | Recursive lists | M5 | Written from AWFY's ports |
+| Bounce | AWFY [P1] | MIT | Records, closures over arrays, AWFY's integer random generator | ported | Written from AWFY's ports |
+| List | AWFY [P1] | MIT | Recursive lists | ported | Written from AWFY's ports |
 | Mandelbrot | AWFY [P1], from the Benchmarks Game | BSD-3-Clause | Doubles, bit operations | M4 | Written from AWFY's ports |
 | NBody | AWFY [P1], from the Benchmarks Game | BSD-3-Clause | Doubles, records | M5 | Written from AWFY's ports |
-| Permute | AWFY [P1] | MIT | Small arrays, recursion | M5 | Written from AWFY's ports |
-| Queens | AWFY [P1] | MIT | Small arrays of booleans | M5 | Written from AWFY's ports |
+| Permute | AWFY [P1] | MIT | Small arrays, recursion | ported | Written from AWFY's ports |
+| Queens | AWFY [P1] | MIT | Small arrays of booleans | ported | Written from AWFY's ports |
 | Sieve | AWFY [P1] | MIT | An array of 5,000 flags | M6 | Written from AWFY's ports |
-| Storage | AWFY [P1] | MIT | Allocation of a tree of arrays, random generator | M5 | Written from AWFY's ports |
-| Towers | AWFY [P1] | MIT | Linked disks, recursion | M5 | Written from AWFY's ports |
+| Storage | AWFY [P1] | MIT | Allocation of a tree of arrays, random generator | ported | Written from AWFY's ports |
+| Towers | AWFY [P1] | MIT | Linked disks, recursion | ported | Written from AWFY's ports |
 
 AWFY has no C port. Its C++ port does not build for a WebAssembly
 interpreter without a C++ runtime: it uses `std::function`, `std::any`,
@@ -97,7 +100,7 @@ patterns the AWFY micro benchmarks do not reach.
 
 | Benchmark | Source | License | Needs | Status | C version |
 |---|---|---|---|---|---|
-| binary-trees | Benchmarks Game [P5]; SML/NJ's `binary-trees` [P3] | BSD-3-Clause | Datatypes, deep recursion, a long-lived tree beside short-lived ones | M5 | The Benchmarks Game's C program `binarytrees.gcc-1` (Kevin Carson): one `malloc` and `free` per node, single-threaded, as the game's rules require |
+| binary-trees | Benchmarks Game [P5]; SML/NJ's `binary-trees` [P3] | BSD-3-Clause | Datatypes, deep recursion, a long-lived tree beside short-lived ones | ported | The Benchmarks Game's C program `binarytrees.gcc-1` (Kevin Carson): one `malloc` and `free` per node, single-threaded, as the game's rules require |
 | Splay | Octane `splay.js` [P2] | BSD-3-Clause (V8 authors) | Doubles as keys, a large retained tree changed in place, payload trees | M5 | Written from `splay.js` |
 
 Splay's payload tag is the text of a double key; nothing checks that text,
@@ -112,7 +115,7 @@ core language, built around objects, leaves out.
 
 | Benchmark | Source | License | Needs | Status | C version |
 |---|---|---|---|---|---|
-| Tak | MLton `tak.sml` [P4] | HPND | Integer calls only | M4 | Written |
+| Tak | MLton `tak.sml` [P4] | HPND | Integer calls only | ported | Written |
 | Boyer | SML/NJ `boyer` [P3], from the Gabriel benchmarks | BSD-3-Clause | Term datatypes, rewriting; exceptions used for failure become `option` | M5 | Written from the SML |
 | Knuth-Bendix | SML/NJ `knuth-bendix` [P3], after Huet's CAML program | BSD-3-Clause | Term datatypes, matching; exceptions used for backtracking become `option` | M5 | Written from the SML |
 | Life | SML/NJ `life` [P3], from Reade's book | BSD-3-Clause | Lists of pairs, higher-order list functions; pair equality written out | M5 | Written from the SML |

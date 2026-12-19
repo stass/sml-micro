@@ -1,0 +1,13 @@
+item(id: :bench_mutable_object_shape, title: "Benchmark ports: an object of mutable fields becomes one object per field", severity: :medium) {
+  serves(criterion: "release targets hold").
+  body(text: """
+    bench/README.md's porting rule maps an object with mutable fields to a record whose mutable
+    fields are ref cells. A ref is a heap object, so a Bounce ball (four mutable fields) is four
+    objects in the SMLMicro port and one in the Java and the C: 400 per run against 100. Design
+    section 16 asks for the same shape of data. Queens and Permute follow the rule too, but make
+    their object once per program. Options: one ref of an immutable record, rewritten whole on
+    update (one object, a copy per update); a mutable record field if the language gains one; or
+    keep the rule and report the extra objects beside the result. A change to a stated porting
+    rule: technical, consult before deciding (CLAUDE.md "Consult before asking").
+    """).
+}

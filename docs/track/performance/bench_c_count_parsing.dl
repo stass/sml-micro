@@ -1,0 +1,9 @@
+item(id: :bench_c_count_parsing, title: "Benchmark C ports accept a bad iteration count as zero iterations", severity: :low) {
+  body(text: """
+    The C versions in bench/ read their count with atoi: a non-numeric, zero or negative
+    argument runs no iteration and still prints the check value and exits 0, so a typo in a
+    timing harness reports a passing run that did no work. Parse with strtol, refuse anything
+    below 1 with exit status 2. Best done with the timing harness, which fixes how the count
+    reaches both the C and the SMLMicro programs.
+    """).
+}
