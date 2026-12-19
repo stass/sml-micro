@@ -11,4 +11,5 @@ item(id: :qemu_loop_sleeps_under_load, title: "qemu_an547_loop's host_loop case 
     seen, the loop ends idle, at least one sleep), or run QEMU with -icount so its clock is
     instruction-driven, and keep the per-event sleep count to the board suite.
     """).
+  closed(as: :done, note: "host_loop asserts what holds on every schedule: every event is handled, every run returns idle, and the loop slept at least once. -icount was tried on QEMU 11.1.2 and does not help: sleep=off hangs the guest (idle_until_wake never returns), and shift=auto keeps WFI sleeps in real time, so the host clock still decides how many events land in one sleep. With 64 busy loops running, make check-qemu passed 10 of 10 runs of all 14 tests.").
 }

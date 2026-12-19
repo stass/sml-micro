@@ -134,7 +134,10 @@ firmware_work(void)
  * The host loop: clear, run a slice, do the firmware's
  * work or sleep until the run's wake time.  The engine has nothing to run,
  * so every run returns IDLE with no wake time, and only the device's
- * doorbell wakes the loop, which must sleep between events.
+ * doorbell wakes the loop.  QEMU's timer follows the host clock, so on a
+ * loaded host two events can fall inside one sleep: the case asserts what
+ * holds on every schedule, that every event is handled, the run ended idle
+ * and the loop slept at least once instead of spinning.
  */
 static bool
 test_host_loop(void)
@@ -159,8 +162,8 @@ test_host_loop(void)
 		smlm_an547_idle_until(result.wake);
 		sleeps++;
 	}
-	if (sleeps < EVENTS)
-		return test_fail(name, "sleeps", sleeps);
+	if (sleeps == 0)
+		return test_fail(name, "never slept", 0);
 	return true;
 }
 
