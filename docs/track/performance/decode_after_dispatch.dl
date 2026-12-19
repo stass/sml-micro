@@ -18,4 +18,7 @@ item(id: :decode_after_dispatch, title: "Every strategy reads the operand fields
     from records:reviews/2026-12-17-opus-study-ocaml-bytecode.md@bfb4c2c (lesson 2).
     """).
   needs(on: :wide_prefix_share).
+  idea(name: :decode_head_share_on_tak,
+       claim: "The paid-run path decodes every instruction in about 25 x86 instructions before the jump table (WIDE test twice, A and B extraction, four operand stores to the frame); Tak runs 57 x86 instructions per VM instruction; decoding after dispatch saves 10 to 15 of them, 15 to 25% of Tak cycles; settled by instructions retired and cycles per VM instruction on Tak (runtime per-PC counts for the denominator) before and after",
+       verdict: :untested, evidence: "records:measurements/2026-12-19-host-bench-diagnosis-mac.md@f5d384b").
 }

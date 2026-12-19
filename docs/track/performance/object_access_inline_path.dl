@@ -1,0 +1,17 @@
+item(id: :object_access_inline_path, title: "Each field load and store runs four nested out-of-line calls", severity: :medium) {
+  body(text: """
+    An LDF runs smlm_object_load, smlm_resolve (which calls smlm_code_constants
+    before it tests the image bit), resolve_block, accepts and
+    smlm_code_describe, all out of line in object.c and admission.c. On the Mac
+    host the object access helpers are 47% of Bounce and 43% of Queens
+    switch-runner samples, about 85 to 91 cycles per LDF, STF, LDE, STE or LEN
+    against about 20 to 26 for other instructions (record below). A heap
+    reference's resolution (range, start bit, header bound, shape compare) can
+    be one inlined path in the step, keeping the one resolver as the only
+    authority; the image path and the other access kinds stay out of line.
+    Interpreter-loop rule: a before and after from bench/.
+    """).
+  idea(name: :inline_heap_fast_path,
+       claim: "With access_accepts_without_describe, an inlined heap path brings an object access from about 85 to about 10 host cycles and cuts Bounce by about 40% and Queens by about 38%; settled by cycles per iteration (/usr/bin/time -l, count N minus count 1) before and after",
+       verdict: :untested, evidence: "records:measurements/2026-12-19-host-bench-diagnosis-mac.md@f5d384b").
+}

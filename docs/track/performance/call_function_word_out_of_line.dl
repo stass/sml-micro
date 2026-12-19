@@ -7,4 +7,7 @@ item(id: :call_function_word_out_of_line, title: "CALL and TAILCALL find their c
     the table bytes the way it has the code bytes (smlm_code_bytes) touches
     interp_interface_followups (3), so the two are settled together. Found in M4.2's CALL.
     """).
+  idea(name: :function_word_share_on_tak,
+       claim: "smlm_code_function is 2.2% of Tak switch-runner samples on the Mac (CALL and RET are 12% of its instructions); the inline read saves 2 to 3% of Tak cycles; settled by Tak cycles before and after",
+       verdict: :untested, evidence: "records:measurements/2026-12-19-host-bench-diagnosis-mac.md@f5d384b").
 }

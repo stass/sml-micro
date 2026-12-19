@@ -32,4 +32,7 @@ item(id: :access_accepts_without_describe, title: "An object access describes th
     """).
   idea(name: :load_store_one_compare, claim: "Dropping the describe for LOAD and STORE makes an LDF/STF-heavy bench/ workload measurably cheaper on the host and the E8 (cycles before and after), and a counting test shows zero shape-table reads for an exact-shape field load",
        verdict: :untested, evidence: "").
+  idea(name: :describe_share_of_host_time,
+       claim: "On the Mac host, smlm_code_describe, accepts and smlm_code_shape are 19.6% of Bounce and 19.3% of Queens switch-runner samples; LOAD and STORE accepted by one shape compare cut Bounce and Queens cycles per iteration by 15 to 20%; settled by cycles per iteration (/usr/bin/time -l, count N minus count 1) of a scratch runtime with the change against the base",
+       verdict: :untested, evidence: "records:measurements/2026-12-19-host-bench-diagnosis-mac.md@f5d384b").
 }

@@ -11,4 +11,7 @@ item(id: :resolver_start_check_cost, title: "The start-map test on every load an
     If the measurement shows the test matters, the remedy named in section 6 is the typed verifier
     of section 18, not a second resolution rule.
     """).
+  idea(name: :start_check_share_of_resolve,
+       claim: "resolve_block, which holds the range test, the start-map bit and the header bound, is 9.8% of Bounce switch-runner samples on the Mac; the start-map bit alone is under a third of that; settled by cycles per iteration of a scratch runtime with the bit test removed (measurement only) against the base",
+       verdict: :untested, evidence: "records:measurements/2026-12-19-host-bench-diagnosis-mac.md@f5d384b").
 }

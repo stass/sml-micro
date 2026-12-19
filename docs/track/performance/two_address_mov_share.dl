@@ -31,4 +31,7 @@ item(id: :two_address_mov_share, title: "Share of MOVs and of comparisons that f
     """).
   idea(name: :mov_by_cause, claim: "Splitting the MOVs of the corpus by cause (a live operand kept past a destructive update, argument preparation, result placement, other) shows which share an improved slot assignment removes without an opcode and which needs a three-address or fused form; the dynamic count by cause over embedded_program_corpus settles it", verdict: :untested, evidence: "").
   idea(name: :emitter_peephole_fusion, claim: "A final emitter peephole that fuses a comparison with the branch on its result, in both senses and with a JZ, covers the pairs the corpus counts (compare then matching branch, including those where a destructive comparison forced a copy of a live input first) at the E8 cycles and code bytes the unfused form pays, and its off switch (skip the peephole) keeps the differential suite green; the dynamic pair count, code size and cycles settle it, after derived_instruction_fuel_equivalence", verdict: :untested, evidence: "").
+  idea(name: :mov_into_destination_dynamic_share,
+       claim: "A MOV into the destination of the next two-address operation is 1.8% (Bounce), 2.4% (Queens), 2.3% (Storage) and 12.0% (Tak) of executed instructions; three-address forms or copy coalescing remove them; settled by the executed MOV count of the bench programs before and after",
+       verdict: :untested, evidence: "records:measurements/2026-12-19-host-bench-diagnosis-mac.md@f5d384b").
 }
