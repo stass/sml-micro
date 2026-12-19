@@ -105,6 +105,8 @@ let operands (computation : Core_ir.computation) =
   | Read_ref { ref; _ } -> [ ref ]
   | Write_ref { ref; value; _ } -> [ ref; value ]
   | New_array { length; initial } -> length :: initial
+  | New_zeroed_array { length; _ } -> [ length ]
+  | Freeze array -> [ array ]
   | Read_element { indexed; index } -> [ indexed; index ]
   | Write_element { array; index; value } -> array :: index :: value
   | Length indexed -> [ indexed ]
@@ -331,7 +333,7 @@ let call_parts (computation : Core_ir.computation) =
   match computation with
   | Call { arguments; _ } -> Some arguments
   | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _
-  | Write_ref _ | New_array _ | Read_element _ | Write_element _ | Length _ | Fault _ | Match _ | Decide _ ->
+  | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Fault _ | Match _ | Decide _ ->
       None
 
 (* Shape *)

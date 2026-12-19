@@ -786,8 +786,10 @@ and lower_apply ~name cx builder (exp : Typed_tree.exp) =
           define cx builder name exp.span result
             (Construct
                { constructor = constructor_at cx exp.span exp.ty con; payload }))
-  | Operation primitive, [ (_, arg) ] ->
-      lower_primitive ~name cx builder exp result primitive arg
+  | Operation primitive, [ (_, arg) ] -> (
+      match Mono.body cx.state.mono primitive with
+      | Some body -> lower_call ~name cx builder exp head body applied
+      | None -> lower_primitive ~name cx builder exp result primitive arg)
   | (Con _ | Operation _), _ ->
       Internal_error.at exp.span "an application of another arity"
   | ( ( Literal _ | Tuple _ | Select _ | Record _
@@ -876,6 +878,15 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
       ignore (define cx builder name exp.span [] (Write_element { array; index; value }));
       []
   | Object_length, [ indexed ] -> define cx builder name exp.span result (Length indexed)
+  | New_zeroed_array, [ length ] -> (
+      match result with
+      | [ Array element ] ->
+          define cx builder name exp.span result (New_zeroed_array { length; element })
+      | [] | [ (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Vector _) ]
+      | _ :: _ :: _ ->
+          Internal_error.at exp.span "an array of zeros of no array type")
+  | Freeze, [ array ] -> define cx builder name exp.span result (Freeze array)
+  | Body _, _ -> Internal_error.at exp.span "a primitive with a body applied as computations"
   | Object_operation, _ -> refuse Object_operation exp.span
   | Float_sign { format; operation; mask }, [ x ] ->
       let bits = Primitive.bits_type format in
@@ -898,7 +909,7 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
   | ( ( Operation _ | Unit_equality _ | Constructor_equality _
       | Integer_operation _ | Negate _ | Absolute _ | Complement _ | Convert _
       | Convert_option _ | Float_sign _ | Deref | Assign | New_array | Element_read
-      | Element_write | Object_length ),
+      | Element_write | Object_length | New_zeroed_array | Freeze ),
       _ ) ->
       Internal_error.at exp.span "a primitive's operand of another shape"
 

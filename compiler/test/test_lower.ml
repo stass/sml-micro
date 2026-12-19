@@ -617,7 +617,7 @@ let object_operations () =
   in
   check_refusal ~basis:true ~call:"f ()"
     "fun f () = let val v : int vector = Vector.fromList [1] in Vector.length v end\n"
-    ~line:1 ~column:37 operation;
+    ~line:1 ~column:60 operation;
   check_refusal ~call:"f (make ())" (make ^ "fun f (ref (n : int)) = n\n")
     ~line:2 ~column:8 operation;
   check_refusal ~basis:true ~call:"f ()"
@@ -988,7 +988,7 @@ let rec bindings (block : Core_ir.block) =
                (fun (join : Core_ir.join) -> bindings join.join_body)
                joins
       | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
-      | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | Read_element _ | Write_element _ | Length _ ->
+      | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ ->
           [ binding ])
     block.bindings
 
@@ -1014,7 +1014,7 @@ let ref_operations () =
         | Write_ref { leaf; _ } -> Some (Printf.sprintf "write %d" leaf)
         | Operation _ -> Some "operation"
         | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | Match _
-        | Decide _ | New_array _ | Read_element _ | Write_element _ | Length _ ->
+        | Decide _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ ->
             None)
       (computations (core_function program "f").body)
   in
@@ -1043,7 +1043,7 @@ let array_operations () =
         | Length _ -> Some "length"
         | Operation _ -> Some "operation"
         | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | Match _
-        | Decide _ | New_ref _ | Read_ref _ | Write_ref _ ->
+        | Decide _ | New_ref _ | Read_ref _ | Write_ref _ | New_zeroed_array _ | Freeze _ ->
             None)
       (core_function program "f").body.bindings
   in
@@ -1071,20 +1071,20 @@ let count predicate block =
 
 let is_call : Core_ir.computation -> bool = function
   | Call _ -> true
-  | Operation _ | Integer_operation _ | Convert _ | Fault _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | Read_element _ | Write_element _ | Length _
+  | Operation _ | Integer_operation _ | Convert _ | Fault _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
   | Match _ | Decide _ ->
       false
 
 let is_convert : Core_ir.computation -> bool = function
   | Convert _ -> true
-  | Operation _ | Integer_operation _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | Read_element _ | Write_element _ | Length _
+  | Operation _ | Integer_operation _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
   | Match _ | Decide _ ->
       false
 
 let is_fault (wanted : Core_ir.fault) : Core_ir.computation -> bool =
   function
   | Fault fault -> fault = wanted
-  | Operation _ | Integer_operation _ | Convert _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | Read_element _ | Write_element _ | Length _
+  | Operation _ | Integer_operation _ | Convert _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
   | Match _ | Decide _ ->
       false
 
@@ -1104,6 +1104,133 @@ let primitive_binding_no_call () =
     [
       "fun f (x : u8) = U8.toInt x\n";
       "val toInt = U8.toInt\nfun f (x : u8) = toInt x\n";
+    ]
+
+(* Builders: [Vector.fromList] is compiled as its body, a function of the
+   Basis that no visible name reaches. *)
+
+let callee_of : Core_ir.computation -> string option = function
+  | Call { callee; _ } -> Some (Core_name.func_text callee)
+  | Operation _ | Integer_operation _ | Convert _ | Fault _ | Construct _
+  | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _
+  | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ ->
+      None
+
+let body_instances (program : Core_ir.program) =
+  List.filter
+    (fun (func : Core_ir.func) ->
+      String.starts_with ~prefix:"vectorFromList." (Core_name.func_text func.name))
+    program.functions
+
+(* An app's alias of [Vector.fromList] reaches the body as the name does:
+   the application of [make] in [f] and of [Vector.fromList] in [g], at
+   the same element, are each one direct call of the one instance of the
+   body.  It fails when the body stands in for the name and not for the
+   primitive: [make] then reaches lowering as a primitive with no
+   computations. *)
+let builder_alias () =
+  let program =
+    lowered_exn ~basis:true ~call:"(f [1]; g [2]; ())"
+      "val make = Vector.fromList\n\
+       fun f (xs : int list) = make xs\n\
+       fun g (xs : int list) = Vector.fromList xs\n"
+  in
+  match body_instances program with
+  | [ body ] ->
+      let instance = Core_name.func_text body.name in
+      List.iter
+        (fun name ->
+          let callees =
+            List.filter_map callee_of (computations (core_function program name).body)
+          in
+          Alcotest.(check (list string)) name [ instance ] callees)
+        [ "f"; "g" ]
+  | bodies -> Alcotest.failf "%d instances of the body" (List.length bodies)
+
+(* A builder used only in a top-level value leaves no instance of its
+   body: the evaluator computed the value, and the tree holds its
+   constant.  It fails when monomorphization walks the definition of a
+   top-level value. *)
+let builder_in_top_level_value () =
+  let program =
+    lowered_exn ~basis:true ~call:"f ()"
+      "val n = Vector.length (Vector.fromList [1, 2, 3])\nfun f () = n\n"
+  in
+  Alcotest.(check int) "instances of the body" 0 (List.length (body_instances program))
+
+(* The texts of the Basis's files, [vector.sml]'s through [change]. *)
+let basis_with change =
+  List.concat_map
+    (fun (file, text) ->
+      let text = if file = "basis/vector.sml" then change text else text in
+      match Parse.program ~path:file text with
+      | Ok program -> program
+      | Error error -> Alcotest.fail (Parse.describe error))
+    Basis_text.files
+
+(* [Internal_error.Stop]'s text when [f ()] stops with it. *)
+let internal_error f =
+  match f () with
+  | () -> Alcotest.fail "no internal error"
+  | exception Internal_error.Stop { what; span = _ } -> what
+
+(* A body whose type scheme is not its primitive's fails the Basis build,
+   naming the primitive.  With the check removed, the build goes on until
+   Core_check reports a call that does not pass the leaves its function
+   takes. *)
+let builder_scheme_checked () =
+  let sound = "fun vectorFromList xs =" in
+  let seeded = "fun vectorFromList (xs, _ : int) =" in
+  let basis =
+    basis_with (fun text ->
+        match String.split_on_char '\n' text with
+        | lines when List.mem sound (List.map String.trim lines) ->
+            String.concat "\n"
+              (List.map (fun line -> if String.trim line = sound then seeded else line) lines)
+        | _ -> Alcotest.fail "vector.sml declares no vectorFromList")
+  in
+  let what =
+    internal_error (fun () ->
+        match Infer.program ~basis (parse_exn "fun main () = Vector.fromList [1]\n") with
+        | Error error -> Alcotest.fail (Type_error.describe error)
+        | Ok closed -> (
+            match Match_check.closed closed with
+            | Error _ -> Alcotest.fail "match check"
+            | Ok checked ->
+                ignore
+                  (Mono.program (Core_name.supply ()) (written_back checked)
+                     [ { qualifiers = []; name = "main" } ])))
+  in
+  Alcotest.(check string) "internal error"
+    "the Basis's body vectorFromList of the primitive vectorFromList has a \
+     type scheme other than the primitive's"
+    what
+
+(* No visible name of the Basis reaches a body-only primitive except
+   through a builder: a structure the Basis adds whose function makes the
+   array of zeros directly, through a helper or through an alias fails
+   the Basis build, naming the path.  With the check removed, the Basis
+   builds and an app can make an array whose elements hold no value. *)
+let body_only_reachability () =
+  List.iter
+    (fun (added, path) ->
+      let basis = Basis.declarations () @ parse_exn added in
+      let what =
+        internal_error (fun () -> ignore (Infer.program ~basis (parse_exn "")))
+      in
+      Alcotest.(check string) added
+        ("the Basis reaches the body-only primitive arrayZeroed other than \
+          through a builder: " ^ path)
+        what)
+    [
+      ( "structure Zeros = struct fun make n = Primitive.arrayZeroed n end\n",
+        "Zeros.make -> arrayZeroed" );
+      ( "local fun helper n = Primitive.arrayZeroed n in\n\
+         structure Zeros = struct fun make n = helper n end end\n",
+        "Zeros.make -> helper -> arrayZeroed" );
+      ( "local val zeros = Primitive.arrayZeroed in\n\
+         structure Zeros = struct fun make n = zeros (n + 0) end end\n",
+        "Zeros.make -> zeros -> arrayZeroed" );
     ]
 
 (* [List.nth] faults with [Bounds] where its source applies
@@ -1188,7 +1315,7 @@ let is_some (computation : Core_ir.computation) =
   match computation with
   | Construct { constructor; _ } -> constructor.index = Constructor.some.index
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Match _
-  | Decide _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | Read_element _ | Write_element _ | Length _ ->
+  | Decide _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ ->
       false
 
 (* Whether the lowered option conversion [func] of [x] gives [SOME]: its
@@ -1205,7 +1332,7 @@ let gives_some (func : Core_ir.func) x =
     match binding.computation with
     | Operation { operation; right; _ } ->
         holds operation (Exact.compare x (bound right))
-    | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | Read_element _ | Write_element _ | Length _
+    | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
     | Match _ | Decide _ ->
         Alcotest.fail "a test of another shape"
   in
@@ -1234,7 +1361,7 @@ let gives_some (func : Core_ir.func) x =
           then shape ();
           List.for_all test tests
       | ( ( Construct _ | Match _ | Operation _ | Integer_operation _
-          | Convert _ | Fault _ | Call _ | Decide _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | Read_element _ | Write_element _ | Length _ ),
+          | Convert _ | Fault _ | Call _ | Decide _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ ),
           _ ) ->
           shape ())
 
@@ -1294,7 +1421,7 @@ let constructions (program : Core_ir.program) =
           (fun sum (join : Core_ir.join) -> sum + in_block join.join_body)
           0 joins
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Read_ref _
-    | Write_ref _ | New_array _ | Read_element _ | Write_element _ | Length _ ->
+    | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ ->
         0
   in
   List.fold_left
@@ -1482,6 +1609,13 @@ let () =
           Alcotest.test_case "large conversions" `Quick large_conversions;
           Alcotest.test_case "primitive binding, no call" `Quick
             primitive_binding_no_call;
+          Alcotest.test_case "builder through an alias" `Quick builder_alias;
+          Alcotest.test_case "builder in a top-level value" `Quick
+            builder_in_top_level_value;
+          Alcotest.test_case "builder's scheme checked" `Quick
+            builder_scheme_checked;
+          Alcotest.test_case "body-only reachability" `Quick
+            body_only_reachability;
           Alcotest.test_case "bounds fault" `Quick bounds_fault;
           Alcotest.test_case "unreachable at the use" `Quick
             unreachable_at_the_use;

@@ -356,13 +356,16 @@ let operator_result span (operator : Primitive.operator) arg =
 (* Whether build-time evaluation may run a primitive: it [Runs], or it
    creates, reads or updates [State], the operation named for design 4's
    diagnostic. *)
-type build_time = Runs | State of string
+type build_time = Runs | State of string | No_value
 
 (* Design 8, "What may run": every primitive that [Runs] computes its
    result from its operands alone, or faults, the evaluator's own vector
    primitives included; those over refs and arrays create, read or
    update state, which a top-level value may not hold or depend on
-   (design 4, "What a top-level value may not do"). *)
+   (design 4, "What a top-level value may not do").  The operations only
+   a builder's body reaches have [No_value]: the reference semantics has
+   no array with an element that holds no value yet, so applying one,
+   at build time or at run time, is a defect of the compiler. *)
 let at_build_time : Primitive.t -> build_time = function
   | Overloaded (Operator _ | Negate _ | Absolute _) -> Runs
   | Named
@@ -378,6 +381,7 @@ let at_build_time : Primitive.t -> build_time = function
   | Named Array_sub -> State "reading an array"
   | Named Array_update -> State "updating an array"
   | Named Array_length -> State "reading an array's length"
+  | Named (Array_zeroed | Freeze) -> No_value
 
 (* [~] or [abs] at its number type: the integer operation, which may
    fault, or the float one, a bit operation on the pattern. *)
@@ -473,6 +477,8 @@ let named_result run ~apply span (named : Primitive.named) arg : Value.t =
           unit
       | _ -> not_a span "a triple")
   | Array_length -> Integer (Exact.of_int (Array.length (slots_of span arg)))
+  | Array_zeroed | Freeze ->
+      Internal_error.at span "Eval: a body-only primitive past primitive_result"
   | Vector_from_list ->
       charge run span (list_length span arg);
       Vector (Iarray.of_list (list_elements span arg))
@@ -513,6 +519,10 @@ let primitive_result run ~apply span (primitive : Primitive.t) arg =
   (match at_build_time primitive with
   | State operation when run.build_time ->
       stop_at span (Unsupported (State_at_build_time operation))
+  | No_value ->
+      Internal_error.at span
+        "Eval: a body-only primitive applied; the evaluator computes a \
+         builder itself and runs no body"
   | Runs | State _ -> ());
   match primitive with
   | Overloaded overload -> overload_result span overload arg

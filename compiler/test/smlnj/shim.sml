@@ -148,6 +148,11 @@ structure Shim = struct
   fun boundsFault () = raise Fault "Bounds"
   fun unreachableFault () = raise Fault "Unreachable"
 
+  (* The operations only a builder's body reaches: SML/NJ runs its own
+     builders in place of the bodies, so these only let the Basis load,
+     and a run that reaches one is a defect of the oracle. *)
+  fun bodyOnly _ = raise Fail "a body-only primitive applied"
+
   (* binary64 through its big-endian bytes. *)
   fun f64ToBits r =
     Word8Vector.foldl

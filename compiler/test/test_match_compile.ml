@@ -299,7 +299,7 @@ let every_value ~ty ~literal ~call () =
           (fun (binding : Core_ir.binding) ->
             match binding.computation with
             | Decide { tree; _ } -> Some tree
-            | Match _ | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | Read_element _ | Write_element _ | Length _ ->
+            | Match _ | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ ->
                 None)
           func.body.bindings)
       program.functions
@@ -698,9 +698,9 @@ let compare_programs (source : Core_ir.program) (compiled : Core_ir.program) =
     | Match { subjects; rules }, Decide { joins; tree } ->
         decision subjects rules joins tree
     | _, Match _ -> report "a match is left"
-    | Match _, (Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | Read_element _ | Write_element _ | Length _) ->
+    | Match _, (Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _) ->
         report "a match became another computation"
-    | (Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | Read_element _ | Write_element _ | Length _ | Decide _), _ -> ()
+    | (Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Decide _), _ -> ()
   and decision subjects rules joins tree =
     if List.compare_lengths rules joins <> 0 then report "a rule lost or copied"
     else (
@@ -742,7 +742,7 @@ let rec count_decisions (block : Core_ir.block) =
           List.fold_left
             (fun sum (join : Core_ir.join) -> sum + count_decisions join.join_body)
             (sum + 1) joins
-      | Match _ | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | Read_element _ | Write_element _ | Length _ -> sum)
+      | Match _ | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ -> sum)
     0 block.bindings
 
 let compiles_and_selects choice generated =
@@ -798,7 +798,7 @@ let map_first_decision change (program : Core_ir.program) =
         changed := true;
         let joins, tree = change joins tree in
         { binding with computation = Decide { joins; tree } }
-    | Decide _ | Match _ | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | Read_element _ | Write_element _ | Length _ ->
+    | Decide _ | Match _ | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ ->
         binding
   in
   let func (func : Core_ir.func) =

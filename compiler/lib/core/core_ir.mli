@@ -139,6 +139,16 @@ type computation =
           with [Bounds] where [length] is negative, and in the runtime
           with ObjectTooLarge where [length] is above its shape's limit
           and with HeapLimit where the heap has no room for it *)
+  | New_zeroed_array of { length : operand; element : Core_type.leaf list }
+      (** a new array of [length] elements of the leaves [element], every
+          word of each zero or null; it defines one leaf, of type [Array]
+          of [element], and faults as [New_array] does.  Only a builder's
+          body makes one, and it writes every element before the array
+          leaves it *)
+  | Freeze of operand
+      (** the array [operand], from then on a vector of the same element:
+          the same object, nothing copied; it defines one leaf, of type
+          [Vector] of the array's element *)
   | Read_element of { indexed : operand; index : operand }
       (** the element at [index] (from 0) of the array or vector
           [indexed]: it defines every leaf of the element, and faults with

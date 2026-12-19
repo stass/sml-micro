@@ -61,6 +61,17 @@ type form =
   | Element_read  (** [Array.sub]: one read of the element at the index *)
   | Element_write  (** [Array.update]: one write of the element at the index *)
   | Object_length  (** [Array.length]: one length *)
+  | New_zeroed_array
+      (** the array of zeros a builder's body makes: one new array of its
+          length, every element zero or null *)
+  | Freeze  (** one freeze of the array a builder's body has filled *)
+  | Body of string
+      (** no computation: the Basis function of this name, the
+          primitive's body, which monomorphization takes every use of the
+          primitive as a use of, at the type of the use.  The name is
+          resolved once, among the functions the Basis's source declares
+          (Basis_bodies), never at a use, so a program's function of the
+          same name is ordinary code *)
   | Object_operation
       (** an operation on a vector, which Lower refuses as not compiled
           yet *)

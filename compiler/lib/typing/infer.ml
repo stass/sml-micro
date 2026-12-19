@@ -1463,7 +1463,11 @@ let rec infer_item cx env (dec : Ast.dec) =
 
 let infer_items cx env decs = item_sequence ~item:infer_item cx env decs
 
-type closed = { typed : Typed_tree.program; environment : Env.t }
+type closed = {
+  typed : Typed_tree.program;
+  basis : Typed_tree.program;
+  environment : Env.t;
+}
 
 (* The structure [Primitive] is the Basis's alone: what the Basis binds
    for the program holds no named primitive, in any structure, so a
@@ -1507,11 +1511,14 @@ let infer_program ~basis program =
       Initial.basis_environment basis
   in
   List.iter refuse_primitive_export basis_bindings;
+  let basis = List.concat basis in
+  Body_only_check.check basis basis_bindings;
   let after_basis = Env.extend Initial.environment basis_bindings in
   cx.fixed <- after_basis;
   let program, bindings = infer_items cx after_basis program in
   {
-    typed = List.concat basis @ program;
+    typed = basis @ program;
+    basis;
     environment = Env.extend after_basis bindings;
   }
 

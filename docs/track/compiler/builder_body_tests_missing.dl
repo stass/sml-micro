@@ -1,0 +1,11 @@
+item(id: :builder_body_tests_missing, title: "Tests the review of M5.3c4b2a found missing for builder bodies", severity: :low) {
+  body(text: """
+    Review of M5.3c4b2a (deep-reviewer, Low): (1) no test pins that a program using
+    Vector.fromList alone is refused by Objects_not_compiled before selection, whose new
+    internal error for New_zeroed_array and Freeze relies on that order (goes with M5.3c4b2b,
+    which deletes both); (2) no counting test that an app's own fun vectorFromList beside
+    Vector.fromList is ordinary code, calling a different callee; (3) no test that an app
+    naming vectorFromList or fillFrom gets the unbound-name diagnostic. (2) and (3) can land
+    with M5.3c4b2b.
+  """).
+}

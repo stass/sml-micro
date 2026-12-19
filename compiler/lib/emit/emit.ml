@@ -375,7 +375,7 @@ let call cx (instruction : Ssa_ir.instruction) ~record placements roots =
               operand_not_given operand));
       put cx ~at (Root_map { slots = roots; record = Some record })
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Construct _ | New_ref _
-  | Read_ref _ | Write_ref _ | New_array _ | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ ->
+  | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ ->
       Internal_error.at instruction.span "emission met a call slot of no call"
 
 let write_instruction cx (instruction : Ssa_ir.instruction)

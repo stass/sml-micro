@@ -8,7 +8,12 @@
     which an app's entry is looked up (Mono.program; design 8,
     "Monomorphization").  Private: only [program] makes one, so the tree
     and the environment are of one elaboration. *)
-type closed = private { typed : Typed_tree.program; environment : Env.t }
+type closed = private {
+  typed : Typed_tree.program;
+  basis : Typed_tree.program;
+      (** the Basis's items, with which [typed] starts *)
+  environment : Env.t;
+}
 
 (** [program ~basis ast] is the closed program the Basis's declarations
     [basis] and the program's [ast] make, or the first type error in their

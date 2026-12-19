@@ -142,6 +142,8 @@ let operands span (computation : Core_ir.computation) =
   | Read_ref { ref; _ } -> [ ref ]
   | Write_ref { ref; value; _ } -> [ ref; value ]
   | New_array { length; initial } -> length :: initial
+  | New_zeroed_array { length; _ } -> [ length ]
+  | Freeze array -> [ array ]
   | Read_element { indexed; index } -> [ indexed; index ]
   | Write_element { array; index; value } -> array :: index :: value
   | Length indexed -> [ indexed ]
@@ -636,7 +638,7 @@ let place_instruction cx label index (instruction : Ssa_ir.instruction) :
   match instruction.computation with
   | Call { arguments; _ } -> place_call cx instruction ~live_after arguments
   | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _
-  | Write_ref _ | New_array _ | Read_element _ | Write_element _ | Length _ | Fault _ | Match _ | Decide _ -> (
+  | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Fault _ | Match _ | Decide _ -> (
       match Select.computation cx.layout instruction.computation with
       | Selected selection ->
           place_results cx instruction selection ~live_after;
@@ -811,7 +813,7 @@ let use_sites layout blocks order live_after =
         in
         add_words (fun offset -> Window { across; offset }) arguments
     | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _
-    | Write_ref _ | New_array _ | Read_element _ | Write_element _ | Length _ | Fault _ | Match _ | Decide _ ->
+    | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Fault _ | Match _ | Decide _ ->
         ()
   in
   let add_terminator (terminator : Ssa_ir.terminator) =

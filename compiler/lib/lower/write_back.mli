@@ -35,5 +35,10 @@ val typed : t -> Typed_tree.program
     up ([Mono.program]). *)
 val environment : t -> Env.t
 
+(** The Basis's items as typing gave them, before any value was written
+    back: where a builder's body is looked up (Basis_bodies), so that a
+    function of the program is never taken for one. *)
+val basis : t -> Typed_tree.program
+
 (** The evaluator's values of the tree's top-level binders, in order. *)
 val bindings : t -> Eval.binding list

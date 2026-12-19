@@ -472,6 +472,7 @@ let primitive_value (named : Primitive.named) =
   | Array_sub -> "NJ.Array.sub"
   | Array_update -> "NJ.Array.update"
   | Array_length -> "NJ.Array.length"
+  | Array_zeroed | Freeze -> "Shim.bodyOnly"
   | Vector_from_list -> "NJ.Vector.fromList"
   | Vector_tabulate -> "NJ.Vector.tabulate"
   | Vector_sub -> "NJ.Vector.sub"

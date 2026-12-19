@@ -1,0 +1,21 @@
+item(id: :builder_body_at_every_use, title: "A builder's body stands in for the primitive only where it is applied", severity: :medium) {
+  tag(name: :simplify).
+  body(text: """
+    Design 8 (A primitive compiled as Basis code) has monomorphization take every use of a
+    primitive with a body as a use of the body, so that nothing after it meets the primitive.
+    M5.3c4b2a does it at two listed sites, for an applied primitive alone: Mono.walk_head makes
+    the body's instance and Lower.lower_apply calls it (Mono.body), and lower_primitive keeps an
+    internal error for a Body form. A use as a value (apply (Vector.fromList, xs)) is refused
+    today as a function value, but once M5.4 compiles function values it would reach lowering
+    as a primitive with no computations unless a third site is added: the enumeration shape
+    CLAUDE.md warns about. Review of M5.3c4b2a (deep-reviewer, Medium) proposes the one funnel:
+    Write_back, which already rewrites every alias use into the primitive, turns each use of a
+    primitive whose form is Body into a use of the body's binder at the node's type, so Mono and
+    Lower see an ordinary known function in every position; Mono.body, the walk_head and
+    lower_apply branches and the Body arm of lower_primitive go. Do it before or with M5.4.
+    Also from that review (Low): the body is resolved by its bare name across the flattened
+    Basis (duplicates refused); a renamed body plus a same-named wrapper elsewhere in the Basis
+    would be taken as the body and recurse at run time. A body that applies its own primitive
+    could be refused, or the name qualified.
+  """).
+}

@@ -716,6 +716,10 @@ let computation layout (computation : Core_ir.computation) =
           shape = Some (Named (Object (Array (List.map operand_leaf initial))));
           fields = [];
         }
+  | New_zeroed_array _ | Freeze _ ->
+      (* A builder's body is compiled only into a program that names a
+         vector type, which the compiler refuses before selection. *)
+      Internal_error.unlocated "selection met a builder's array before vectors compile"
   | Read_element { indexed; index } ->
       (* LDE reads the reference at B and the index at B + 1, so the
          index is loaded right after the one word of the reference. *)

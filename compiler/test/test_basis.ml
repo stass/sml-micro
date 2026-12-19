@@ -272,6 +272,8 @@ let expected_types =
       "Array.sub : 'a array * int -> 'a";
       "Array.update : 'a array * int * 'a -> unit";
       "Array.length : 'a array -> int";
+      "fillFrom : 'a array * int * 'a list -> unit";
+      "vectorFromList : 'a list -> 'a vector";
       "Vector.fromList : 'a list -> 'a vector";
       "Vector.tabulate : int * (int -> 'a) -> 'a vector";
       "Vector.sub : 'a vector * int -> 'a";

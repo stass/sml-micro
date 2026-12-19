@@ -27,6 +27,9 @@ type form =
   | Element_read
   | Element_write
   | Object_length
+  | New_zeroed_array
+  | Freeze
+  | Body of string
   | Object_operation
 
 let bitwise : Primitive.bitwise -> Core_ir.integer_operation = function
@@ -104,7 +107,10 @@ let form : Primitive.t -> form = function
   | Named Array_sub -> Element_read
   | Named Array_update -> Element_write
   | Named Array_length -> Object_length
-  | Named (Vector_from_list | Vector_tabulate | Vector_sub | Vector_length) ->
+  | Named Array_zeroed -> New_zeroed_array
+  | Named Freeze -> Freeze
+  | Named Vector_from_list -> Body "vectorFromList"
+  | Named (Vector_tabulate | Vector_sub | Vector_length) ->
       Object_operation
   | Named (Float_equal at) -> Operation { operation = Equality Equal_to; at = Float at }
   | Named (Float_to_bits format) ->

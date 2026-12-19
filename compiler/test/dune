@@ -206,6 +206,7 @@
   eval
   lower
   scalar
+  basis
   basis_testing
   program_testing
   alcotest

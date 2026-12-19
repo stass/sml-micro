@@ -25,6 +25,11 @@ item(id: :objects_not_compiled_stopgap, title: "Vectors reach the core program b
     New_array, Read_element, Write_element and Length, so Object_operation now covers only the
     vector primitives and the ref pattern, and Objects_not_compiled only vector types, alone or
     held by a ref or an array.
+    M5.3c4b2a compiles Vector.fromList as its body down to the core program: the body's
+    New_zeroed_array and Freeze reach the core program, and Objects_not_compiled refuses the
+    vector type before any later stage meets them (selection of either is an internal error
+    until M5.3c4b2b). Object_operation covers Vector.tabulate, Vector.sub, Vector.length and
+    the ref pattern.
     Done when M5.3c4b2b lowers the vector operations (Object_operation refuses only the ref
     pattern, Objects_not_compiled is deleted) and M5.3c5 writes vector constants back
     (Object_constant goes).

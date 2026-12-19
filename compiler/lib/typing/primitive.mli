@@ -63,6 +63,17 @@ type named =
       (** ['a array * int * 'a -> unit]: [Array.update], which stores the
           value at an index; [Bounds] outside the array *)
   | Array_length  (** ['a array -> int]: [Array.length] *)
+  | Array_zeroed
+      (** [int -> 'a array]: a new array in the heap of that many
+          elements, each zero or null, so no element holds a value of
+          ['a] until it is written; [Bounds] for a negative length.  Only
+          a builder's body may reach it, and the evaluator has no value
+          for it *)
+  | Freeze
+      (** ['a array -> 'a vector]: the same object, from then on a
+          vector, once a builder's body has written every element.  Only
+          a builder's body may reach it, and the evaluator has no value
+          for it *)
   | Vector_from_list
       (** ['a list -> 'a vector]: [Vector.fromList] and the top-level
           [vector] *)
@@ -150,6 +161,13 @@ type overload =
 
 (** A primitive at the type of its use, as the typed tree holds it. *)
 type t = Overloaded of overload | Named of named
+
+(** Whether only a builder's body may reach [named]: the operations an
+    array that is still being filled needs, which leave an element with
+    no value until it is written.  The Basis build checks that no
+    visible name reaches one except through a builder
+    (Body_only_check). *)
+val body_only : named -> bool
 
 (** [resolve reference ty] is [reference] at [ty], the function type of a
     use whose top-level declaration has closed, so every overloaded

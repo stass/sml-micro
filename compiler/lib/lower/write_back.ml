@@ -130,12 +130,13 @@ and function_binding uses (binding : Typed_tree.function_binding) =
 
 type t = {
   typed : Typed_tree.program;
+  basis : Typed_tree.program;
   environment : Env.t;
   bindings : Eval.binding list;
 }
 
 let program checked =
-  let ({ typed; environment } : Infer.closed) =
+  let ({ typed; basis; environment } : Infer.closed) =
     Match_check.closed_program checked
   in
   match Eval.program typed with
@@ -145,10 +146,12 @@ let program checked =
       Ok
         {
           typed = List.map (dec (uses_of typed bindings)) typed;
+          basis;
           environment;
           bindings;
         }
 
 let typed t = t.typed
+let basis t = t.basis
 let environment t = t.environment
 let bindings t = t.bindings

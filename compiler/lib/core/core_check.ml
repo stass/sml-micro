@@ -354,7 +354,7 @@ let scalar_signature ~nullary (computation : Core_ir.computation) =
                 | Nearest_float -> " to the nearest float"
                 | Rounded rounding ->
                     " by " ^ Float_rounding.name rounding)))
-  | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | Read_element _ | Write_element _ | Length _ | Match _
+  | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _
   | Decide _ ->
       None
 
@@ -447,6 +447,12 @@ and check_computation cx scope span ~result_types
       check_operands cx scope span ~what:"the length" [ index_type ] [ length ];
       check_gives span ~result_types
         [ Array (List.map (operand_type cx scope span) initial) ]
+  | New_zeroed_array { length; element } ->
+      check_operands cx scope span ~what:"the length" [ index_type ] [ length ];
+      check_gives span ~result_types [ Array element ]
+  | Freeze array ->
+      let element = operand_elements cx scope span ~writable:true array in
+      check_gives span ~result_types [ Vector element ]
   | Read_element { indexed; index } ->
       let element = operand_elements cx scope span ~writable:false indexed in
       check_operands cx scope span ~what:"the index" [ index_type ] [ index ];

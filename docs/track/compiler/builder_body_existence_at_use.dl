@@ -1,0 +1,18 @@
+item(id: :builder_body_existence_at_use, title: "A builder's missing body is found at its first use, not by the Basis build", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    Design 8 (A primitive compiled as Basis code) has the Basis build check that each
+    builder's body exists and has the primitive's type scheme. Basis_bodies.resolve
+    (compiler/lib/lower) checks the scheme and a second declaration when the Basis declares
+    the body, but a primitive whose body the Basis does not declare fails only when Mono or
+    Lower first asks for it (Basis_bodies.body), with the same internal error. The reason:
+    many compiler tests elaborate without the Basis (Infer.program ~basis:[]), and such a
+    closed program declares no body and names no primitive. The scheme and duplicate checks
+    run in Mono.collect, at every program's monomorphization, not where the Basis is
+    elaborated: Infer, in typing, does not read lowering's fact. A Basis that names the
+    primitive and forgets its body therefore builds until a program uses the builder, which
+    the differential suite does at once. Closing it exactly: resolve fails for a missing body
+    when the Basis's source names the primitive (one more walk of the Basis), or the design
+    states the check at use.
+  """).
+}

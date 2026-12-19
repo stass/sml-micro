@@ -455,7 +455,18 @@ M0 in progress (repo + skeletons). Today:
   `real floor ceil trunc round`; no top-level `not` yet), `array.sml`
   (`Array.array sub update length` = primitives), `vector.sml`
   (`Vector.fromList tabulate sub length` = primitives, top-level
-  `vector`; rest of both = M5.9). Refused Basis
+  `vector`; rest of both = M5.9). **Builder bodies**: a primitive whose
+  `Primitive_lowering.form` is `Body NAME` is compiled as the Basis `fun`
+  NAME (in a `local`, e.g. `vectorFromList` in `vector.sml`), never run by
+  eval; `Basis_bodies.resolve` (lower/, run by `Mono.collect`) finds it
+  in `Infer.closed.basis` (= `Write_back.basis`) + checks its scheme;
+  Mono's `walk_head` + Lower's `lower_apply` turn an applied primitive
+  into a call of the body's instance (`Mono.body`). Body-only primitives
+  (`Primitive.body_only`: `arrayZeroed`, `freeze`; core
+  `New_zeroed_array`, `Freeze`) have no eval value (`No_value` -> internal
+  error), shim `Shim.bodyOnly`; `Body_only_check` (typing/, run in
+  `Infer.infer_program` after the Basis) fails the build when a visible
+  name reaches one. Seeded tests: `test_lower.ml` builder tests. Refused Basis
   name = binding left out + its own `Type_error` problem raised in
   `Infer.infer_name` on the unbound name, keyed on spelling (tracker
   `refused_basis_name_by_spelling`): `U8.fromLarge` ->

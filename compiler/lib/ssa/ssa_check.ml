@@ -221,7 +221,7 @@ let scalar_operands (computation : Core_ir.computation) =
   | Operation { left; right; _ } | Integer_operation { left; right; _ } ->
       [ left; right ]
   | Convert { operand; _ } -> [ operand ]
-  | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | Read_element _ | Write_element _ | Length _ | Match _
+  | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _
   | Decide _ ->
       []
 
@@ -284,6 +284,12 @@ let check_instruction cx scope (instruction : Ssa_ir.instruction) =
       leaves cx scope span ~what:"the length" [ Core_check.index_type ] [ length ];
       check_gives span ~defined:instruction.defined
         [ Array (List.map (operand_type cx scope span) initial) ]
+  | New_zeroed_array { length; element } ->
+      leaves cx scope span ~what:"the length" [ Core_check.index_type ] [ length ];
+      check_gives span ~defined:instruction.defined [ Array element ]
+  | Freeze array ->
+      let element = elements cx scope span ~writable:true array in
+      check_gives span ~defined:instruction.defined [ Vector element ]
   | Read_element { indexed; index } ->
       let element = elements cx scope span ~writable:false indexed in
       leaves cx scope span ~what:"the index" [ Core_check.index_type ] [ index ];

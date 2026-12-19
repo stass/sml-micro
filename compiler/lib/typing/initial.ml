@@ -143,6 +143,11 @@ let primitive_scheme : Primitive.named -> Types.scheme = function
   | Array_length ->
       Types.generic_scheme ~arity:1
         (one_variable (fun a -> arrow (array_type a) int))
+  | Array_zeroed ->
+      Types.generic_scheme ~arity:1 (one_variable (fun a -> arrow int (array_type a)))
+  | Freeze ->
+      Types.generic_scheme ~arity:1
+        (one_variable (fun a -> arrow (array_type a) (vector_type a)))
   | Vector_from_list ->
       Types.generic_scheme ~arity:1
         (one_variable (fun a -> arrow (list a) (vector_type a)))
