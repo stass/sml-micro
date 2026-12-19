@@ -3,7 +3,7 @@ item(id: :builder_bodies_unplanned, title: "No plan row gives Array.fromList, Ar
     Design 6 (Vectors, Filling) builds `Array.fromList`, `Array.tabulate` and `Vector.tabulate`
     as `Vector.fromList` is built, and design 8 (A primitive compiled as Basis code) makes each
     a primitive that the evaluator computes itself and the compiler compiles as its body. Plan
-    row M5.3c4b2 lands the mechanism with `Vector.fromList` alone and M6.8 lands the `...In`
+    row M5.3c4b2 lands the mechanism with `Vector.fromList` alone and M6.8b lands the `...In`
     forms of `Vector`. No row adds `Array.fromList` and `Array.tabulate` to the Basis
     (basis/array.sml binds `array`, `sub`, `update` and `length`), as primitives of the
     evaluator with their bodies, and no row compiles the body of `Vector.tabulate` once

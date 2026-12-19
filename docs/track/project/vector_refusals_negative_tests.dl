@@ -8,7 +8,7 @@ item(id: :vector_refusals_negative_tests, title: "Each refusal around vectors ne
     Unbound_vector_max_len names the element payload bound and ObjectTooLarge, test_typing
     "errors"); an array at build time, proposing
     Vector.tabulate or Vector.fromList (done: test_eval "arrays at build time").
-    M6 (M6.8): a vector of local values built by Vector.tabulateIn or fromListIn, with rule 6's
+    M6 (M6.8b): a vector of local values built by Vector.tabulateIn or fromListIn, with rule 6's
     diagnostic.
     M8 (M8.5): a message type holding a vector whose element holds an object (bytes vector, a
     vector of a boxed datatype), naming the bound of eight objects; a u16 vector accepted.
