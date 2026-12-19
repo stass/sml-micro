@@ -367,7 +367,8 @@ Runs in parallel with M1, M2 and B1.
 | ID | Item | Track | Size |
 |---|---|---|---|
 | M6.1 | Language reference note for locality, written from `spec/locality` and design section 5. | docs | S |
-| M6.2 | Parsing and typing of `region` blocks, `at`, the `region` type and the `local` mark. The innermost rule. The bans on capturing a region and on instantiating a type variable with one. | compiler | M |
+| M6.2a | Parsing and typing of `region` blocks, `at` and the `region` type. The innermost rule. The bans on capturing a region and on instantiating a type variable with one, and the refusal of `at` on an expression that builds no object and on a `val rec`. The stages after typing refuse a program that uses a region, with a diagnostic, until they compile regions. | compiler | M |
+| M6.2b | The `local` mark: its syntax in types, marks as part of function types compared wherever types are compared, and a mark nothing written determines left unmarked. | compiler | M |
 | M6.3 | Region semantics in the evaluator. Every allocation gets a fresh identity, every local value is tagged with its origins, and a use after an origin has ended is an evaluator error. This is the dynamic check of the static rules on the executions it sees, and generated programs are run through it. | compiler | M |
 | M6.4 | Minimal signatures: opaque ascription and abstract types, with marks checked at ascription. | compiler | L |
 | M6.5 | Provenance and function summaries on the monomorphic typed program, with fact emission from the intermediate language of G5. Verdicts must equal `spec/locality` on the whole matrix. The test that a primitive compiled as Basis code is checked through its body, for `Vector.fromList` (design §8 "Primitives", Tests; `spec/locality` case `reject_vector_from_list_checked_through_body`). | compiler | L |
