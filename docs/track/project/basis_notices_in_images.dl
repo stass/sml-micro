@@ -19,6 +19,6 @@ item(id: :basis_notices_in_images, title: "Whether and how a distributed image c
     the M5.10a review answer (finding M2); records:reviews/
     2026-12-18-gpt-6.3-astra-review-design4-floats.md@9bb7d0f, finding 7.
     """).
-  asks(question: "Ported msun and Ryu code reaches every image that uses Math or float formatting. Do distributed images owe their license notices, and if so may the release carry them in one NOTICE file that firmware authors ship with their images (recommended), rather than an image section?").
   tag(name: :design).
+  closed(as: :done, note: "Decided by the owner on 18 December 2026: option (A). The release ships one NOTICE file carrying SMLMicro's notice and those of the msun and Ryu ports, which firmware authors ship with their product documentation, as they already do for the runtime; images carry no notice and no section. The port stays a rewrite in SMLMicro from the sources, not a clean-room implementation from the papers: with the NOTICE file the safe reading costs nothing. Whether SMLMicro adds a compiled-output exception for its own Basis is parked until before release (compiled_output_exception). Appendix B states it.").
 }

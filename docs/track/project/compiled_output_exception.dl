@@ -1,0 +1,14 @@
+item(id: :compiled_output_exception, title: "Whether SMLMicro's license gains an exception for the Basis compiled into images", severity: :low) {
+  tag(name: :question).
+  body(text: """
+    SMLMicro is BSD-2-Clause, whose second clause asks binary redistributions to reproduce the
+    notice in their documentation. The runtime linked into firmware owes it, as Lua's and
+    MicroPython's VMs do; that is accepted practice in embedded work. The Basis compiled into an
+    image is the case GCC's Runtime Library Exception and LLVM's and Swift's Apache-2.0 exceptions
+    waive: library code the compiler puts into the user's output. With the NOTICE file of
+    basis_notices_in_images the firmware already carries the notice, so the exception matters
+    only for an image distributed without the firmware (an app distributed separately). Parked by
+    the owner on 18 December 2026 until before release; the license text and an exception's wording
+    are the owner's to decide then. The msun and Ryu notices are not ours to waive.
+    """).
+}
