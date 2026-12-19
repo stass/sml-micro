@@ -937,11 +937,9 @@ type found_map = { pc : int; slots : int list; record : int option }
    collector reads of a frame that collects at that PC, with no bound.  A
    frame suspended at the call is read only below its record slot, and
    there the continuation's map must already be within the collection
-   point's, which is checked.  At and above the record slot the
-   continuation's map may list a result passed on to a dead parameter of
-   the next block; such a slot is not written on every path to the
-   collection point, so a union would hand the collector a word that need
-   not be a reference. *)
+   point's, which is checked: slot assignment counts a jump's argument as
+   live only where the parameter it is passed to is, so nothing the call
+   keeps below its record dies on the way to the collection point. *)
 let add_map span map = function
   | last :: before when last.pc = map.pc -> (
       let joined ~point ~continuation ~record =

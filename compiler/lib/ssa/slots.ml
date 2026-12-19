@@ -198,15 +198,36 @@ let reverse_postorder (blocks : Ssa_ir.block array) =
 
 (* Liveness *)
 
-let live_before_terminator (block : Ssa_ir.block) live_out =
-  Var_set.union live_out (var_set (terminator_operands block.terminator))
+(* [terminator_uses blocks entry terminator]: the variables [terminator]
+   reads, given what is live on entry to each block ([entry]).  A jump
+   reads an argument only where the parameter it is passed to is live
+   there: passed to a dead parameter, the argument is moved nowhere, so
+   it is no use: a value used last by such a jump is dead before it, so
+   no root map after its last real use lists it.  Liveness is the
+   least solution, so a parameter a loop only passes back to itself is
+   dead. *)
+let terminator_uses (blocks : Ssa_ir.block array) entry (terminator : Ssa_ir.terminator) =
+  match terminator with
+  | Jump { target; arguments } ->
+      var_set
+        (List.concat
+           (List.map2
+              (fun parameter argument ->
+                if Var_set.mem parameter entry.(target) then [ argument ] else [])
+              blocks.(target).parameters arguments))
+  | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Switch _ | Return _
+  | Fault _ ->
+      var_set (terminator_operands terminator)
+
+let live_before_terminator blocks entry (block : Ssa_ir.block) live_out =
+  Var_set.union live_out (terminator_uses blocks entry block.terminator)
 
 (* The live sets after each instruction of [block], given what is live
-   after its terminator. *)
-let live_after_instructions (block : Ssa_ir.block) live_out =
+   on entry to each block and after [block]'s terminator. *)
+let live_after_instructions blocks entry (block : Ssa_ir.block) live_out =
   let instructions = Array.of_list block.instructions in
   let after = Array.make (Array.length instructions) Var_set.empty in
-  let live = ref (live_before_terminator block live_out) in
+  let live = ref (live_before_terminator blocks entry block live_out) in
   for index = Array.length instructions - 1 downto 0 do
     let instruction = instructions.(index) in
     after.(index) <- !live;
@@ -217,8 +238,8 @@ let live_after_instructions (block : Ssa_ir.block) live_out =
   done;
   (after, !live)
 
-let entry_live (block : Ssa_ir.block) live_out =
-  snd (live_after_instructions block live_out)
+let entry_live blocks entry (block : Ssa_ir.block) live_out =
+  snd (live_after_instructions blocks entry block live_out)
 
 let liveness (blocks : Ssa_ir.block array) order =
   let count = Array.length blocks in
@@ -240,7 +261,7 @@ let liveness (blocks : Ssa_ir.block array) order =
             Var_set.empty
             (successors block.terminator)
         in
-        let live_in = entry_live block live_out in
+        let live_in = entry_live blocks entry block live_out in
         if not (Var_set.equal live_out out.(label) && Var_set.equal live_in entry.(label))
         then begin
           changed := true;
@@ -897,7 +918,8 @@ let assign_function layout (func : Ssa_ir.func) : Slots_ir.func =
   let entry_live, live_out = liveness blocks order in
   let live_after =
     Array.mapi
-      (fun label block -> fst (live_after_instructions block live_out.(label)))
+      (fun label block ->
+        fst (live_after_instructions blocks entry_live block live_out.(label)))
       blocks
   in
   let incoming, subjects = edges blocks in

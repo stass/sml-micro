@@ -143,7 +143,11 @@ let successors (terminator : Ssa_ir.terminator) =
    its terminator when [point] is its count of instructions), and up from
    there to its definition: through the block, and from the block's start
    into the end of each predecessor, unless it is the block's
-   parameter. *)
+   parameter.  A jump's argument is no use of its own: it becomes live
+   before the jump only once the parameter it is passed to is live on
+   entry to the target, so an argument passed to a dead parameter is
+   dead there, and a parameter a loop only passes back to itself stays
+   dead. *)
 let liveness (blocks : Ssa_ir.block array) =
   let count = Array.length blocks in
   let instructions =
@@ -166,16 +170,30 @@ let liveness (blocks : Ssa_ir.block array) =
   let defines label index var =
     List.exists (Core_name.same_var var) instructions.(label).(index).defined
   in
+  let before_terminator var label =
+    pending := (var, label, Array.length instructions.(label)) :: !pending
+  in
+  let passed_to label position predecessor =
+    match blocks.(predecessor).terminator with
+    | Jump { target; arguments } when target = label ->
+        List.iter
+          (fun argument -> before_terminator argument predecessor)
+          (vars [ List.nth arguments position ])
+    | Jump _ | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _
+    | Tail_call_value _ | Fault _ ->
+        ()
+  in
   let enter_block var label =
-    if not (List.exists (Core_name.same_var var) blocks.(label).parameters) then
-      List.iter
-        (fun predecessor ->
-          if not (Var_set.mem var out.(predecessor)) then begin
-            out.(predecessor) <- Var_set.add var out.(predecessor);
-            pending :=
-              (var, predecessor, Array.length instructions.(predecessor)) :: !pending
-          end)
-        predecessors.(label)
+    match List.find_index (Core_name.same_var var) blocks.(label).parameters with
+    | Some position -> List.iter (passed_to label position) predecessors.(label)
+    | None ->
+        List.iter
+          (fun predecessor ->
+            if not (Var_set.mem var out.(predecessor)) then begin
+              out.(predecessor) <- Var_set.add var out.(predecessor);
+              before_terminator var predecessor
+            end)
+          predecessors.(label)
   in
   let rec up var label point =
     if not (Var_set.mem var before.(label).(point)) then begin
@@ -192,10 +210,13 @@ let liveness (blocks : Ssa_ir.block array) =
             (fun var -> pending := (var, label, index) :: !pending)
             (vars (operands instruction.computation)))
         instructions.(label);
-      List.iter
-        (fun var ->
-          pending := (var, label, Array.length instructions.(label)) :: !pending)
-        (vars (terminator_operands block.terminator)))
+      match block.terminator with
+      | Jump _ -> ()
+      | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _
+      | Fault _ ->
+          List.iter
+            (fun var -> before_terminator var label)
+            (vars (terminator_operands block.terminator)))
     blocks;
   while !pending <> [] do
     match !pending with

@@ -436,6 +436,38 @@ let root_maps () =
   in
   Alcotest.(check (list (list int))) "root maps of g" [ [ 0 ] ] maps
 
+(* A reference passed only to a dead parameter: the join after the [if]
+   takes a or b and nothing reads it, so b, the argument of the jump that
+   follows the call of g, is not live across that call.  The call's map
+   is empty, as is the map of the reservation of [ref 3] right after it,
+   which the two must agree on below the call's record. *)
+let dead_parameter_text =
+  "fun main () =\n\
+  \  let\n\
+  \    val a = ref 0\n\
+  \    val b = ref 1\n\
+  \    val g = fn () => ()\n\
+  \    val _ = if !a = 1 then a else (g (); b)\n\
+  \  in\n\
+  \    !(ref 3)\n\
+  \  end\n"
+
+let dead_parameter_roots () =
+  let _, _, slots = assigned_exn ~basis:true dead_parameter_text in
+  let main = function_named slots "main" in
+  let maps =
+    List.concat_map
+      (fun (block : Slots_ir.block) ->
+        List.filter_map
+          (fun (instruction : Slots_ir.instruction) ->
+            match instruction with
+            | Compute _ -> None
+            | Call { roots; _ } -> Some roots)
+          block.instructions)
+      main.blocks
+  in
+  Alcotest.(check (list (list int))) "root maps of main's calls" [ [] ] maps
+
 (* Boxed datatypes *)
 
 let list_text =
@@ -1042,6 +1074,8 @@ let () =
           Alcotest.test_case "a new array of pairs' step root map" `Quick new_array_pair_roots;
           Alcotest.test_case "an array of zeros' step root map" `Quick zeroed_array_roots;
           Alcotest.test_case "root maps" `Quick root_maps;
+          Alcotest.test_case "an argument of a dead parameter is no root" `Quick
+            dead_parameter_roots;
         ] );
       ( "count",
         [

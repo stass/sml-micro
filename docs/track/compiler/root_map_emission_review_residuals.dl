@@ -15,11 +15,6 @@ item(id: :root_map_emission_review_residuals, title: "Review residuals of root-m
     PC. (L5) compiler/test/end_to_end/run.rb runs root_map_fault.exe and smlm-verify without the
     builds' deadline. (L6) root_map_fault.ml writes smlm-verify's refusal line
     ("refused: RULE, map entry 1") again; only the rule name comes from Image.
-    Liveness in Slots and Slots_check counts a jump argument passed to a dead parameter of its
-    target as live, so a call's continuation map can list a dead result; emission keeps it out of
-    a collection point's map, and the map of a continuation alone is read only below the record
-    slot, but the maps would be exact if liveness did not count such an argument.
-
     M5 exit simplicity review (Astra finding 2,
     records:reviews/2026-12-19-gpt-6.3-astra-simplicity-m5.md@4c34aee): emission's
     reconstruction of reservation effects and grouping of slot reservations

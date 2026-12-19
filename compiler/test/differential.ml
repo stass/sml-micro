@@ -1478,12 +1478,29 @@ fun main () =
       rank (Array.collate counted (Array.fromList [1, 1, 1], Array.fromList [1, 2, 0])) * 10 + !r,
       rank (Array.collate pairs (Array.fromList [(2, 0)], Array.fromList [(1, 9), (0, 0)])),
       rank (Array.collate (Array.collate Int.compare) (Array.fromList [a], Array.fromList [Array.fromList [1, 2, 4]]))) end|}
+    );
+    (* A join whose parameter nothing reads, passed a different
+       reference on each path, one passed right after a call; a
+       collection follows. *)
+    ( "a reference passed to a dead join parameter",
+      int,
+      {|fun main () =
+  let
+    val a = ref 0
+    val b = ref 1
+    val g = fn () => ()
+    val _ = if !a = 1 then a else (g (); b)
+  in
+    !(ref 3)
+  end|}
     ) ]
 
 (* Programs whose [main] must fault: a conversion to an integer of a NaN,
    an infinity or a value its rounding takes outside [int], faulting with
-   [Overflow] (design 9, "Faults and prices"), its result used or not; and
-   a truncation to [int] that [U32.fromInt] refuses. *)
+   [Overflow], its result used or not;
+   a truncation to [int] that [U32.fromInt] refuses; and guards that
+   always fault with [Unreachable], directly, through a nested decision
+   whose every branch faults, and in a join body. *)
 let faulting_programs : (string * string) list =
   [ ("floor of a NaN", "fun main () = Real.floor (Real.fromBits 0wx7FF8000000000001)");
     ("trunc of an infinity", "fun main () = F32.trunc (F32.fromBits 0wxFF800000)");
