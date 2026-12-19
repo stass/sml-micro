@@ -137,7 +137,8 @@ check-compiler:
 # smlm-verify staged side by side in $(BUILD)/bin, as a release lays them
 # out and as smlmc build looks for the verifier (design 21), then each
 # program of compiler/test/end_to_end/ built twice to the same bytes, which
-# smlm-verify admits (compiler/test/end_to_end/run.rb); then the image of
+# smlm-verify admits, and refuses once root_map_fault.exe has swapped two
+# entries of its root-map table; then the image of
 # each program of compiler/test/layout_facts/ with its shape section, which
 # smlm-verify admits, and with a fault seeded in it, which it refuses
 # (compiler/test/layout_facts/admitted.rb).
@@ -145,6 +146,7 @@ check-end-to-end:
 	mkdir -p '$(abspath $(BUILD))/bin'
 	RUBY='$(RUBY)' $(DUNE) build --root . \
 	  --build-dir '$(abspath $(BUILD))/compiler' compiler/bin/smlmc.exe \
+	  compiler/test/end_to_end/root_map_fault.exe \
 	  compiler/test/layout_facts/shape_image.exe
 	$(CMAKE) -S runtime -B '$(BUILD)/runtime/plain' -G Ninja \
 	    -DSMLM_HOST_TESTS=ON '-DSMLM_RUBY:STRING=$(RUBY)' $(RUNTIME_FLAGS_plain)
@@ -153,6 +155,8 @@ check-end-to-end:
 	    '$(abspath $(BUILD))/bin/smlmc'
 	cp -f '$(BUILD)/runtime/plain/smlm-verify' '$(abspath $(BUILD))/bin/smlm-verify'
 	$(RUBY) compiler/test/end_to_end/run.rb '$(abspath $(BUILD))/bin/smlmc' \
+	    '$(abspath $(BUILD))/bin/smlm-verify' \
+	    '$(abspath $(BUILD))/compiler/default/compiler/test/end_to_end/root_map_fault.exe' \
 	    compiler/test/end_to_end '$(abspath $(BUILD))/end-to-end'
 	$(RUBY) compiler/test/layout_facts/admitted.rb \
 	    '$(abspath $(BUILD))/compiler/default/compiler/test/layout_facts/shape_image.exe' \

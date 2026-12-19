@@ -1,0 +1,14 @@
+item(id: :array_collection_differential, title: "No differential program collects inside Array.array with a reference live across it", severity: :medium) {
+  tag(name: :residual).
+  body(text: """
+    M5.5b emits a root map at every collection point and call continuation, and the end-to-end
+    suite admits every compiled image with its maps (compiler/test/end_to_end/live_references.sml:
+    a reservation, two continuations and an ALLOCN with a live reference and a reference initial
+    element). Nothing yet runs a collection, so no test shows that a map keeps a live object: the
+    differential program that collects inside Array.array, with a reference live across it and a
+    reference initial element (from new_array_root_map and image_spec_root_map_tables), needs the
+    collector (plan M5.6) and lands with it, run under collect-at-every-reservation so the
+    ALLOCN and every RESERVE collect. Until then a wrong map shows only to Slots_check (against
+    its own liveness) and to the shape of the table (admission's key order).
+    """).
+}

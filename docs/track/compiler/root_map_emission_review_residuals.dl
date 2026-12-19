@@ -1,0 +1,23 @@
+item(id: :root_map_emission_review_residuals, title: "Review residuals of root-map emission", severity: :medium) {
+  tag(name: :residual).
+  body(text: """
+    From the deep review of M5.5b (its HIGH, a union of a call's and a collection point's maps
+    at one PC listing a dead result slot, is fixed in that commit with a regression test).
+    (M2) Emit gives a collection point or a call its map because compute and call each put a
+    Root_map item, which lands at the PC of the next instruction item: an emitter of a
+    collection-point opcode elsewhere gets no map and no error, and an item put between a map
+    and its instruction moves the map silently. Attach the map to the instruction item (an
+    Instruction carrying roots, a call carrying its continuation's), placed by code at its own PC
+    or at pc + length, and make add refuse a collection-point opcode or a CALL given without
+    roots; the zero-length item goes. (M3) test_emit's map_points checks where maps stand, not
+    that every collection point and continuation with live references has one or what it holds:
+    check, over the generator corpus, each non-empty Slots_ir map against the map at its point's
+    PC. (L5) compiler/test/end_to_end/run.rb runs root_map_fault.exe and smlm-verify without the
+    builds' deadline. (L6) root_map_fault.ml writes smlm-verify's refusal line
+    ("refused: RULE, map entry 1") again; only the rule name comes from Image.
+    Liveness in Slots and Slots_check counts a jump argument passed to a dead parameter of its
+    target as live, so a call's continuation map can list a dead result; emission keeps it out of
+    a collection point's map, and the map of a continuation alone is read only below the record
+    slot, but the maps would be exact if liveness did not count such an argument.
+    """).
+}

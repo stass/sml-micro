@@ -27,9 +27,11 @@ M0 in progress (repo + skeletons). Today:
   `made` callbacks, `test_code` value lists), `Code_units` (code section
   bytes, little-endian, bound `Image.max_code_units`), `Asm` (text -> code; syntax in design 8
   "Development loop"), `Dis` (code -> text; spelling in its header),
-  `Code_sections` (one writer of code section + function table, the bytes
-  `smlm_admit` takes: functions (code + last slot) -> entries tile by
-  construction; `Code_sections.t` private, made only by `write`),
+  `Code_sections` (one writer of code section + function table + root-map
+  table, the bytes `smlm_admit` takes: functions (code + last slot + root
+  maps by PC from entry) -> entries tile + map keys ascend by
+  construction; key fields + entry size from `Image`; `Code_sections.t`
+  private, made only by `write`),
   `Shape_section` (one writer of the shape section: per-kind `entry`
   carries only the fields spec/image `kind_uses` gives it, so unused
   fields are 0 by construction; entry x = shape ID x + builtins; equal
@@ -87,8 +89,13 @@ M0 in progress (repo + skeletons). Today:
   smlm-verify}` (dune + the `plain` CMake build) and runs
   `compiler/test/end_to_end/run.rb`: each `*.sml` there built twice
   to `.smlb` images (+ listing), admitted (the RT container reader reads
-  each, admission takes its code + functions), byte-identical. Dune tests can't reach the CMake build, so
-  admission is tested only there.
+  each, admission takes its code + functions + root maps), byte-identical;
+  each image w/ >= 2 root-map entries also faulted by
+  `end_to_end/root_map_fault.exe` (first two entries swapped, CRC redone,
+  layout read from `Image` + the image's directory) and must be refused
+  `map_keys_not_ascending, map entry 1`; >= 1 program must be faulted
+  (`live_references.sml`: reservation, two continuations, ALLOCN). Dune
+  tests can't reach the CMake build, so admission is tested only there.
   Differential (M4.8a): `make check C=differential` builds
   `test/differential.exe` (dune, not `@runtest`) + the RT plain build's
   `differential_runner{,_seeded,_seeded_nan}` (`runtime/test/differential_runner.c`,
@@ -704,8 +711,14 @@ M0 in progress (repo + skeletons). Today:
   next block elided; a branched constructor case that moves payload words
   goes through a stub after the blocks; a compare switch w/o default
   doesn't compare its last case; a compare switch searches its sorted keys (runs > 3 split by LT/LTU against the lower half's last key, `Upper` label; off switch `Compare_chain`). Items + labels, then two passes (lengths
-  never depend on a delta). Writes no root map yet (tracker
-  `image_spec_root_map_tables`). Tests: `test/test_emit.ml` (hand
+  never depend on a delta). Root maps: item `Root_map slots` (zero
+  length, like a label) put before `RESERVE` + before a step whose opcode
+  has `collection_point`, after `CALL` (continuation); `code` keys each by
+  the next instruction's PC; a continuation at a collection point takes
+  the collection point's map (continuation's below its record must be within
+  it, else internal error; a union would list a dead result slot), drops empty ones.
+  `test_emit` `map_points` checks every map stands at a collection point
+  or right after a call (generator property + `root_maps_at_points`). Tests: `test/test_emit.ml` (hand
   listings: sum loop both self-call modes, call chain, value switch, flat
   construct + switch, conversions, `FAULT` from SSA built by hand (no
   source reaches a fault: Slots refuses Basis lists);

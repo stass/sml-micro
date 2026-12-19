@@ -70,6 +70,12 @@ type item =
   | Jump of label
   | Jump_unless_zero of { slot : int; target : label }  (** [JNZ] *)
   | Place of label
+  | Root_map of { slots : int list; record : int option }
+      (** the reference slots live on entry to the instruction that
+          follows, which is a collection point ([record] [None]) or the
+          continuation of a call whose frame record is in slot [record];
+          like a label it takes no code unit, and it becomes the map at
+          that instruction's PC *)
 
 (* An edge out of a block: the moves that place what it passes, or the
    field loads that read a boxed case's payload from its subject's object
@@ -309,12 +315,15 @@ let result_slot cx (instruction : Ssa_ir.instruction) =
   from 0 instruction.defined
 
 (* A computation: the reservation of the object it creates, if any, its
-   moves, then its steps. *)
+   moves, then its steps.  A reservation is a collection point, and so is
+   a step whose opcode the instruction table marks as one; each gets its
+   root map right before it, so the map lands at its PC. *)
 let compute cx (instruction : Ssa_ir.instruction)
-    (reservation : Slots_ir.reservation option) placements scratch =
+    (reservation : Slots_ir.reservation option) placements scratch step_roots =
   let at = instruction.span in
   Option.iter
-    (fun ({ words; _ } : Slots_ir.reservation) ->
+    (fun ({ words; roots } : Slots_ir.reservation) ->
+      put cx ~at (Root_map { slots = roots; record = None });
       add cx ~at
         (made Opcode_reserve (function
           | Constant -> words
@@ -326,7 +335,17 @@ let compute cx (instruction : Ssa_ir.instruction)
   | Selected { steps; shape; fields; _ } ->
       (* A write defines no leaf, and reads no result's place. *)
       let result () = result_slot cx instruction in
-      List.iter (write_step cx ~at ~result ~scratch ~shape) steps;
+      let step_map (step : Select.step) =
+        if (Isa.opcode_info step.opcode).collection_point then
+          match step_roots with
+          | Some roots -> put cx ~at (Root_map { slots = roots; record = None })
+          | None -> Internal_error.at at "emission met a step that collects with no root map"
+      in
+      List.iter
+        (fun step ->
+          step_map step;
+          write_step cx ~at ~result ~scratch ~shape step)
+        steps;
       List.iter (write_field cx ~at ~result ~scratch) fields
   | By_convention | Not_compiled _ ->
       Internal_error.at instruction.span
@@ -339,7 +358,9 @@ let function_id cx callee =
       Internal_error.at (Core_name.func_span callee)
         "emission met a call of no function of the program"
 
-let call cx (instruction : Ssa_ir.instruction) ~record placements =
+(* A call: its argument moves, the [CALL], then its root map, which lands
+   at the continuation, the PC the frame is suspended at. *)
+let call cx (instruction : Ssa_ir.instruction) ~record placements roots =
   match instruction.computation with
   | Call { callee; _ } ->
       let at = instruction.span in
@@ -351,7 +372,8 @@ let call cx (instruction : Ssa_ir.instruction) ~record placements =
           | Function -> id
           | (Slot_b | Immediate | Constant | Delta | Shape | Word_index) as
             operand ->
-              operand_not_given operand))
+              operand_not_given operand));
+      put cx ~at (Root_map { slots = roots; record = Some record })
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Construct _ | New_ref _
   | Read_ref _ | Write_ref _ | New_array _ | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ ->
       Internal_error.at instruction.span "emission met a call slot of no call"
@@ -359,8 +381,9 @@ let call cx (instruction : Ssa_ir.instruction) ~record placements =
 let write_instruction cx (instruction : Ssa_ir.instruction)
     (slots : Slots_ir.instruction) =
   match slots with
-  | Compute { reservation; moves; scratch; _ } -> compute cx instruction reservation moves scratch
-  | Call { record; moves; _ } -> call cx instruction ~record moves
+  | Compute { reservation; moves; scratch; step_roots } ->
+      compute cx instruction reservation moves scratch step_roots
+  | Call { record; moves; roots } -> call cx instruction ~record moves roots
 
 (* Edges *)
 
@@ -763,7 +786,7 @@ let branch_instruction ~delta opcode slot =
 (* [item]'s instruction with [delta], if it is a branch. *)
 let with_delta ~delta item =
   match item with
-  | Place _ | Instruction _ -> None
+  | Place _ | Root_map _ | Instruction _ -> None
   | Jump _ -> Some (branch_instruction ~delta Opcode_jmp 0)
   | Jump_unless_zero { slot; _ } ->
       Some (branch_instruction ~delta Opcode_jnz slot)
@@ -771,7 +794,7 @@ let with_delta ~delta item =
 (* An item's length in code units, which no delta changes. *)
 let length item =
   match (item, with_delta ~delta:0 item) with
-  | Place _, _ -> 0
+  | (Place _ | Root_map _), _ -> 0
   | Instruction instruction, _
   | (Jump _ | Jump_unless_zero _), Some (Some instruction) ->
       List.length (Instruction.encode instruction)
@@ -782,7 +805,7 @@ let label_pcs items =
   let add (labels, pc) (_, item) =
     match item with
     | Place label -> (Label_map.add label pc labels, pc)
-    | Instruction _ | Jump _ | Jump_unless_zero _ -> (labels, pc + length item)
+    | Root_map _ | Instruction _ | Jump _ | Jump_unless_zero _ -> (labels, pc + length item)
   in
   fst (List.fold_left add (Label_map.empty, 0) items)
 
@@ -796,7 +819,7 @@ let branch_at span labels target =
    from its own end to its label. *)
 let resolved span labels ~pc item =
   match item with
-  | Place _ -> None
+  | Place _ | Root_map _ -> None
   | Instruction instruction -> Some instruction
   | Jump target | Jump_unless_zero { target; _ } -> (
       let delta = branch_at span labels target - (pc + length item) in
@@ -806,18 +829,60 @@ let resolved span labels ~pc item =
       | None ->
           Internal_error.at span "emission met a branch that is no branch")
 
-(* The code units of [items] and the origin of each instruction: the PC
-   of each label, then each item encoded, its origin the span it was
-   written with. *)
+(* A map found at [pc]: a collection point's ([record] [None]) or a call
+   continuation's, whose frame record is in slot [record]. *)
+type found_map = { pc : int; slots : int list; record : int option }
+
+(* [map] added to the maps found so far, newest first.  Two maps meet at
+   one PC where a call's continuation is also a collection point, as a
+   [CALL] followed by a [RESERVE], directly or across an elided jump to
+   the next block.  The collection point's map then governs: it lists the
+   references live on entry to the instruction there, which is what the
+   collector reads of a frame that collects at that PC, with no bound.  A
+   frame suspended at the call is read only below its record slot, and
+   there the continuation's map must already be within the collection
+   point's, which is checked.  At and above the record slot the
+   continuation's map may list a result passed on to a dead parameter of
+   the next block; such a slot is not written on every path to the
+   collection point, so a union would hand the collector a word that need
+   not be a reference. *)
+let add_map span map = function
+  | last :: before when last.pc = map.pc -> (
+      let joined ~point ~continuation ~record =
+        let below = List.filter (fun slot -> slot < record) continuation.slots in
+        if not (List.for_all (fun slot -> List.mem slot point.slots) below) then
+          Internal_error.at span
+            (Printf.sprintf
+               "emission met a call continuation at PC %d whose map below its record is not \
+                within the collection point's there"
+               map.pc);
+        point
+      in
+      match (last.record, map.record) with
+      | Some record, None -> joined ~point:map ~continuation:last ~record :: before
+      | None, Some record -> joined ~point:last ~continuation:map ~record :: before
+      | None, None | Some _, Some _ ->
+          Internal_error.at span
+            (Printf.sprintf "emission met two collection points or two calls at PC %d" map.pc))
+  | maps -> map :: maps
+
+(* The code units of [items], the origin of each instruction and the root
+   maps by PC: the PC of each label, then each item encoded, its origin
+   the span it was written with, and each root map at the PC of the
+   instruction that follows it.  An empty map is dropped once the maps at
+   one PC are joined, since a PC with no map lists no slot. *)
 let code span items =
   let labels = label_pcs items in
   let buffer = Buffer.create 256 in
   let pc = ref 0 in
   let origins = ref [] in
+  let maps = ref [] in
   let encode (at, item) =
-    match resolved span labels ~pc:!pc item with
-    | None -> ()
-    | Some instruction ->
+    match (item, resolved span labels ~pc:!pc item) with
+    | Root_map { slots; record }, _ ->
+        maps := add_map span { pc = !pc; slots = List.sort_uniq Int.compare slots; record } !maps
+    | (Place _ | Instruction _ | Jump _ | Jump_unless_zero _), None -> ()
+    | (Place _ | Instruction _ | Jump _ | Jump_unless_zero _), Some instruction ->
         let units = Instruction.encode instruction in
         List.iter (Code_units.add buffer) units;
         origins := (!pc, { span = at; inlined_at = [] }) :: !origins;
@@ -825,7 +890,13 @@ let code span items =
   in
   List.iter encode items;
   match Code_units.of_bytes (Buffer.contents buffer) with
-  | Some units -> (units, List.rev !origins)
+  | Some units ->
+      let root_maps =
+        List.rev_map
+          (fun ({ pc; slots; _ } : found_map) -> { Code_sections.pc; slots })
+          (List.filter (fun (map : found_map) -> map.slots <> []) !maps)
+      in
+      (units, List.rev !origins, root_maps)
   | None -> raise (Refused { span; reason = Code_too_large })
 
 (* Functions *)
@@ -882,8 +953,8 @@ let emit_function ~search ~layout ~shapes ~payloads ~ids (func : Ssa_ir.func)
       transfer cx ~at edge;
       jump cx ~at (Block edge.target))
     (List.rev cx.stubs);
-  let units, origins = code span (List.rev cx.items) in
-  { code = { Code_sections.code = units; last_slot = slots.frame - 1 }; origins }
+  let units, origins, root_maps = code span (List.rev cx.items) in
+  { code = { Code_sections.code = units; last_slot = slots.frame - 1; root_maps }; origins }
 
 let program search layout shapes checked =
   let ssa = Slots_check.program checked in

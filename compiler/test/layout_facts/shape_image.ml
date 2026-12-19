@@ -19,7 +19,7 @@
    once. *)
 let functions : Code_sections.func list =
   match Asm.assemble "RET r0,0\n" with
-  | Ok bytes -> [ { code = Option.get (Code_units.of_bytes bytes); last_slot = 0 } ]
+  | Ok bytes -> [ { code = Option.get (Code_units.of_bytes bytes); last_slot = 0; root_maps = [] } ]
   | Error e -> Program_shapes.fail "shape_image" (Asm.describe e)
 
 let image path entries =

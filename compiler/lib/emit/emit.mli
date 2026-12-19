@@ -9,7 +9,15 @@
     its target's parameters read, and every terminator a branch, [CALL],
     [TAILCALL], [RET] or [FAULT] (the language fault by its number in
     spec/isa), each made and encoded by the generated encoder
-    (Instruction).  A function's ID is its place in the program. *)
+    (Instruction).  A function's ID is its place in the program.
+
+    Every root map slot assignment gives becomes the map at the PC of its
+    point: a reservation's at its [RESERVE], a collecting step's at that
+    step's instruction, a call's at its continuation, the instruction after
+    the [CALL].  Where a continuation is also a collection point, the
+    collection point's map is the one written, and the continuation's map
+    below its record slot must lie within it, else an internal error; an
+    empty map is dropped. *)
 
 (** Why a function of the source program cannot be emitted. *)
 type reason =
@@ -32,7 +40,7 @@ type refusal = { func : Core_name.func; span : Span.t; reason : reason }
     [inlined_at] is always empty. *)
 type origin = { span : Span.t; inlined_at : Span.t list }
 
-(** A function's code and last slot, and the origin of each instruction of
+(** A function's code, last slot and root maps, and the origin of each instruction of
     its code, by the PC it starts at, counted from the function's entry, in
     order: one for every instruction. *)
 type func = { code : Code_sections.func; origins : (int * origin) list }

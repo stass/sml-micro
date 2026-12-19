@@ -10,8 +10,8 @@
     version 1, one directory record for each required kind in the order of
     their IDs, and the sections in that order, each at the first aligned
     offset after the one before it, with zero padding; the CRC-32 of the
-    whole image with its CRC field zero.  The code section and the function
-    table are [sections], the shape section [shapes]; every other required section is an empty table,
+    whole image with its CRC field zero.  The code section, the function
+    table and the root-map table are [sections], the shape section [shapes]; every other required section is an empty table,
     and the optional debug section is left out.  The header names no
     process class: the quota section that lists them is empty.
 

@@ -102,8 +102,12 @@ let size_part buffer names functions (sections : Code_sections.t) =
     (Printf.sprintf "function table: %d words, %d bytes\n"
        (table_bytes / (Image.word_info Image_types.Word_function).bytes)
        table_bytes);
+  let map_bytes = String.length sections.root_map_table in
   Buffer.add_string buffer
-    (Printf.sprintf "both: %d bytes\n" (code_bytes + table_bytes))
+    (Printf.sprintf "root-map table: %d entries, %d bytes\n"
+       (map_bytes / Image.root_map_entry_bytes) map_bytes);
+  Buffer.add_string buffer
+    (Printf.sprintf "all three: %d bytes\n" (code_bytes + table_bytes + map_bytes))
 
 let text checked (functions : Emit.func list) sections =
   let ssa = Slots_check.program checked in

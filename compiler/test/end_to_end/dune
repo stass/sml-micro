@@ -1,0 +1,8 @@
+; The seeded fault of the root-map table: root_map_fault.exe swaps the
+; first two entries of an image smlmc built, for the end-to-end check,
+; which hands the faulted image to smlm-verify.
+
+(executable
+ (name root_map_fault)
+ (modules root_map_fault)
+ (libraries code tables))

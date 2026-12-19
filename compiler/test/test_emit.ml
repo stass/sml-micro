@@ -941,6 +941,43 @@ let well_formed ~functions (func : Code_sections.func) =
       if last_falls_through then Some "the code runs off its end"
       else List.find_map problem instructions
 
+(* Where each root map of one function stands: [`Collects] at an
+   instruction the instruction table marks as a collection point,
+   [`Continues] right after a [CALL], or the problem with it.  A map
+   stands at an instruction start, lists its slots once each in ascending
+   order and is not empty; the maps ascend by PC. *)
+let map_points (func : Code_sections.func) =
+  match decoded func.code with
+  | Error message -> Error message
+  | Ok instructions ->
+      let opcodes where =
+        List.filter_map
+          (fun (start, (decoded : Instruction.decoded)) ->
+            if where start decoded.length then Some decoded.instruction.opcode else None)
+          instructions
+      in
+      let point (map : Code_sections.root_map) =
+        let at = opcodes (fun start _ -> start = map.pc) in
+        let after = opcodes (fun start length -> start + length = map.pc) in
+        if map.slots = [] || map.slots <> List.sort_uniq Int.compare map.slots then
+          Error (Printf.sprintf "the map at pc %d is empty or not ascending" map.pc)
+        else
+          match (at, after) with
+          | [ opcode ], _ when (Isa.opcode_info opcode).collection_point -> Ok `Collects
+          | [ _ ], [ opcode ] when (Isa.opcode_info opcode).flow = Flow_call -> Ok `Continues
+          | _ ->
+              Error
+                (Printf.sprintf "the map at pc %d is at no collection point or continuation"
+                   map.pc)
+      in
+      let pcs = List.map (fun (map : Code_sections.root_map) -> map.pc) func.root_maps in
+      if pcs <> List.sort_uniq Int.compare pcs then Error "the maps do not ascend by PC"
+      else
+        List.fold_right
+          (fun map points ->
+            Result.bind points (fun points -> Result.map (fun p -> p :: points) (point map)))
+          func.root_maps (Ok [])
+
 let emits_and_decodes self (generated : Program_gen.t) =
   match assigned self generated.program with
   | Error message when String.starts_with ~prefix:"Slots_check" message ->
@@ -957,16 +994,19 @@ let emits_and_decodes self (generated : Program_gen.t) =
           let bytes functions =
             List.map
               (fun (func : Code_sections.func) ->
-                (Code_units.to_string func.code, func.last_slot))
+                (Code_units.to_string func.code, func.last_slot, func.root_maps))
               (codes functions)
           in
           if bytes functions <> bytes again then
             QCheck2.Test.fail_report "two emissions differ"
           else
             let count = List.length functions in
-            match
-              List.find_map (well_formed ~functions:count) (codes functions)
-            with
+            let problem func =
+              match (well_formed ~functions:count func, map_points func) with
+              | Some problem, _ | None, Error problem -> Some problem
+              | None, Ok _ -> None
+            in
+            match List.find_map problem (codes functions) with
             | Some problem -> QCheck2.Test.fail_report problem
             | None -> (
                 (* The listing checks that every instruction has an
@@ -985,6 +1025,57 @@ let emits_and_decodes self (generated : Program_gen.t) =
                 | Ok _ ->
                     functions_emitted := !functions_emitted + count;
                     true)))
+
+(* Every kind of point gets its map at its PC: f reserves y's cell with r
+   live, calls len with r and y live across it, makes an array (ALLOCN,
+   reserving for itself) with r and y live and r its initial element, and
+   calls len again with a live.  Its maps stand at the RESERVE, after the
+   first CALL, at the ALLOCN and after the second CALL, in that order;
+   main's reservations of its ref cells have nothing live, so no map. *)
+let root_maps_at_points () =
+  let emitted =
+    emitted_exn ~basis:true
+      "datatype l = N | C of int ref * l\n\
+       fun len (x : l) = case x of N => 0 | C (_, t) => 1 + len t\n\
+       fun f (r : int ref) =\n\
+      \  let val y = C (r, N) val n = len y val a = Array.array (n, r)\n\
+      \  in !r + len y + Array.length a end\n\
+       fun main () = f (ref 1) + f (ref 2)\n"
+  in
+  let points name =
+    match map_points (function_named emitted name) with
+    | Ok points -> points
+    | Error problem -> Alcotest.fail (name ^ ": " ^ problem)
+  in
+  let point = Alcotest.testable (fun ppf p ->
+      Fmt.string ppf (match p with `Collects -> "collects" | `Continues -> "continues"))
+      ( = )
+  in
+  Alcotest.(check (list point)) "the maps of f"
+    [ `Collects; `Continues; `Collects; `Continues ] (points "f");
+  Alcotest.(check (list point)) "the maps of main" [] (points "main")
+
+(* A call's continuation that is a collection point: the else branch
+   calls h (called from main too, and with an effect, so it is neither
+   inlined nor dropped) and jumps, with no move, to the join block, whose first
+   instruction reserves the cell of [ref 0], so the jump is elided and the
+   continuation is the RESERVE.  The call's result goes to the join's dead
+   parameter, and nothing is live at the reservation, so g has no map
+   there: the then branch reaches the RESERVE without writing the result's
+   slot, and a map listing it would hand the collector a word that need
+   not be a reference. *)
+let continuation_at_collection_point () =
+  let emitted =
+    emitted_exn ~basis:true
+      "fun h (r : int ref) = (r := !r + 1; r)\n\
+       fun g (c : bool, r : int ref) =\n\
+      \  let val _ = if c then r else h r in ref 0 end\n\
+       fun main () = !(g (true, ref 1)) + !(h (ref 3)) + !(g (false, ref 2))\n"
+  in
+  let g = function_named emitted "g" in
+  Alcotest.(check (list (pair int (list int))))
+    "the maps of g" []
+    (List.map (fun (map : Code_sections.root_map) -> (map.pc, map.slots)) g.root_maps)
 
 (* The listing's check that every instruction has an origin bites: with
    the last origin of sum.1 dropped, the listing is an internal error. *)
@@ -1066,6 +1157,9 @@ let () =
           Alcotest.test_case "a named language fault" `Quick named_fault;
           Alcotest.test_case "the listing needs every origin" `Quick
             listing_needs_every_origin;
+          Alcotest.test_case "root maps at their points" `Quick root_maps_at_points;
+          Alcotest.test_case "a continuation at a collection point" `Quick
+            continuation_at_collection_point;
         ] );
       ( "refusal",
         [

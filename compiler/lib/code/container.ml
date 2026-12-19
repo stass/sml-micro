@@ -48,8 +48,9 @@ let contents (sections : Code_sections.t) (shapes : Shape_section.t)
   | Code -> Some sections.code_section
   | Functions -> Some sections.function_table
   | Shapes -> Some (shapes :> string)
+  | Root_maps -> Some sections.root_map_table
   | Constants | Message_schemas | Imports_quotas_and_process_classes
-  | Root_maps | Debug_metadata ->
+  | Debug_metadata ->
     if (Image.section_kind_info kind).optional then None else Some ""
 
 let aligned offset =

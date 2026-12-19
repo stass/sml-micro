@@ -74,8 +74,8 @@ let image_with_code () =
      alignment, so the table after it starts past two bytes of padding. *)
   let sections =
     written
-      [ { code = units "LI r0,3\nNOP\n"; last_slot = 0 };
-        { code = units "LI r1,1\n"; last_slot = 1 } ]
+      [ { code = units "LI r0,3\nNOP\n"; last_slot = 0; root_maps = [] };
+        { code = units "LI r1,1\n"; last_slot = 1; root_maps = [] } ]
   in
   let image = Container.write sections no_shapes in
   let code = sections.code_section and table = sections.function_table in
@@ -117,7 +117,7 @@ let largest_sections_fit () =
     Code_units.of_bytes (String.make (Image.max_code_units * 2) '\000')
     |> Option.get
   in
-  let sections = written [ { code = full; last_slot = 255 } ] in
+  let sections = written [ { code = full; last_slot = 255; root_maps = [] } ] in
   let image = Container.write sections no_shapes in
   Alcotest.(check int) "total" (String.length image) (u32 image 8)
 

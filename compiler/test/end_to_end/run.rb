@@ -10,6 +10,12 @@
 # builds of a program must write the same bytes, image and listing alike
 # (design 8, determinism).
 #
+# The image of each program whose root-map table holds two entries or more
+# is also seeded with a fault by ROOT_MAP_FAULT, its first two entries
+# swapped, and SMLM_VERIFY must refuse it with the line the tool prints:
+# admission, not only the compiler, keeps the keys in order.  At least one
+# program must have such a table, so the seeded fault is tried.
+#
 # Each program of refused/ is built once and must be refused: exit 1,
 # nothing on stdout, no image or listing written, and on stderr the text its first
 # line names, `(* refused: TEXT *)`.  Every build runs under DEADLINE
@@ -17,12 +23,13 @@
 # evaluation that escapes its step bound) fails the test instead of
 # hanging it.
 #
-#   ruby run.rb SMLMC PROGRAM_DIR OUTPUT_DIR
+#   ruby run.rb SMLMC SMLM_VERIFY ROOT_MAP_FAULT PROGRAM_DIR OUTPUT_DIR
 #
 # Run by `make check-end-to-end`, which stages the tools.  Prints one line
 # per failure and exits 1 if there was any.
 
 require "fileutils"
+require "open3"
 
 module EndToEnd
   # Far above the few seconds the slowest refusal takes (the step bound
@@ -97,26 +104,51 @@ module EndToEnd
     refused ? [] : ["#{describe(build)}, expected a refusal naming #{expected.inspect}"]
   end
 
-  def run(smlmc:, programs:, output:)
+  # The faulted copy of [build]'s image and the verdict on it: nil when the
+  # table has no two entries to swap, else the failures, none when the
+  # verifier printed the line the tool expects and exited 1.
+  def fault_failures(build, verifier:, fault:)
+    faulted = build.image.sub(/\.smlb\z/, ".faulted.smlb")
+    expected, err, status = Open3.capture3(fault, build.image, faulted, stdin_data: "")
+    return nil if status.exitstatus == 3
+    return ["#{build.program}: #{fault}: #{err.strip}"] unless status.success?
+
+    out, _err, verdict = Open3.capture3(verifier, "app", faulted, stdin_data: "")
+    return [] if verdict.exitstatus == 1 && out == expected
+
+    ["#{build.program}: the faulted image: expected #{expected.strip}, got #{verdict.exitstatus}: #{out.strip}"]
+  end
+
+  def run(smlmc:, verifier:, fault:, programs:, output:)
     sources = Dir.glob(File.join(programs, "*.sml")).sort
     abort("end-to-end: no programs in #{programs}") if sources.empty?
+    faulted = 0
     built = sources.flat_map do |program|
       builds = %w[first second].map { |round| build(smlmc:, program:, into: File.join(output, round)) }
-      failures(*builds)
+      found = failures(*builds)
+      next found unless found.empty?
+
+      seeded = fault_failures(builds.first, verifier:, fault:)
+      faulted += 1 if seeded
+      seeded || []
     end
+    built << "no program has two root-map entries, so no fault was seeded" if faulted.zero?
     refused = Dir.glob(File.join(programs, "refused", "*.sml")).sort.flat_map do |program|
       refusal_failures(smlmc:, program:, output: File.join(output, "refused"))
     end
-    built + refused
+    [built + refused, faulted]
   end
 end
 
-smlmc, programs, output = ARGV
-abort("usage: ruby run.rb SMLMC PROGRAM_DIR OUTPUT_DIR") unless output && ARGV.size == 3
-failures = EndToEnd.run(smlmc:, programs:, output:)
+smlmc, verifier, fault, programs, output = ARGV
+unless output && ARGV.size == 5
+  abort("usage: ruby run.rb SMLMC SMLM_VERIFY ROOT_MAP_FAULT PROGRAM_DIR OUTPUT_DIR")
+end
+failures, faulted = EndToEnd.run(smlmc:, verifier:, fault:, programs:, output:)
 failures.each { |failure| warn("end-to-end: #{failure}") }
 if failures.empty?
   puts("end-to-end: #{Dir.glob(File.join(programs, '*.sml')).size} programs built twice, admitted, identical; " \
+       "#{faulted} root-map tables faulted and refused; " \
        "#{Dir.glob(File.join(programs, 'refused', '*.sml')).size} refused")
 end
 exit(failures.empty? ? 0 : 1)
