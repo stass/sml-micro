@@ -70,13 +70,15 @@ module ImageSamples
   # record of every section that is not optional: the empty ones in the
   # order of their kinds, then the function table, then the code section,
   # then the shape section when shapes gives one (shape_rows), then the
-  # constant section when constants gives one (constant_rows).
+  # constant section when constants gives one (constant_rows), then the
+  # root-map table when root_maps gives one (root_map_rows).
   def form_image(id, code_bytes:, words: [], table_bytes: word_bytes * words.size, shapes: nil,
-                 constants: nil)
+                 constants: nil, root_maps: nil)
     table, code = kind("Functions"), kind("Code")
     after = []
     after << [kind("Shapes"), *shape_rows(**shapes)] if shapes
     after << [kind("Constants"), *constant_rows(**constants)] if constants
+    after << [kind("Root maps"), *root_map_rows(**root_maps)] if root_maps
     placed = [table, code] + after.map(&:first)
     empty = facts.rows(:section_kind, optional: 0).map(&:id).sort - placed
     header = layout_bytes(:header)
@@ -313,6 +315,43 @@ module ImageSamples
       verifier_and_admission: with_constants(object(4, [8, 0]), object(11, [bound(:max_count) + 1])),
       # A closure shape that names no function is the shape rules' refusal.
       closure_function_missing: with_constants(object(4, [0, 0]), shapes: { entries: [entry(:closure, link: 1)] })
+    }
+  end
+
+  # ---- part 6: the root-map table -------------------------------------------
+
+  # A key word from its PC and window, by the fields' shifts.
+  def map_key(pc, window) = pack(:root_map_key, map_pc: pc, map_window: window)
+
+  # The table's size and facts: one entry for each [key, bits], unless bytes
+  # says otherwise. Only the entries with a word that is not zero are stated.
+  def root_map_rows(entries: [], bytes: nil)
+    rows = entries.each_with_index.filter_map do |(key, bits), x|
+      "  root_map_entry(index: #{x}, key: #{key}, bits: #{bits}).\n" unless key.zero? && bits.zero?
+    end
+    [bytes || facts.fetch(:constant, name: :root_map_entry_bytes).value * entries.size, rows.join]
+  end
+
+  def with_maps(*entries, bytes: nil, constants: { objects: [] })
+    { code_bytes: 2, words: [[0, 0]], shapes: constant_shapes, constants:, root_maps: { entries:, bytes: } }
+  end
+
+  def root_map_samples
+    @root_map_samples ||= {
+      # Slots 0, 2, 33 and 255 at PC 0, slot 0 at PC 2, a PC past the code
+      # and the largest key, whose PC no code reaches.
+      every_window: with_maps([map_key(0, 0), 0b101], [map_key(0, 1), 0b10], [map_key(0, 7), 1 << 31],
+                              [map_key(2, 0), 1], [map_key(1000, 0), 1 << 31], [0xffffffff, 1]),
+      no_map: with_maps,
+      part_of_entry: with_maps([map_key(0, 0), 1], bytes: 12),
+      part_of_word: with_maps(bytes: 6),
+      duplicate_key: with_maps([map_key(0, 0), 1], [map_key(2, 0), 1], [map_key(2, 0), 2]),
+      descending: with_maps([map_key(2, 0), 1], [map_key(0, 0), 1], [map_key(0, 1), 1]),
+      unstated_entries: with_maps([0, 0], [0, 0]),
+      after_constant_refusal: with_maps([map_key(2, 0), 1], [map_key(0, 0), 1],
+                                        constants: { objects: [object(16)] }),
+      before_constant_verifier_rule: with_maps([map_key(2, 0), 1], [map_key(0, 0), 1],
+                                               constants: { objects: [object(4, [8, 0])] })
     }
   end
 end

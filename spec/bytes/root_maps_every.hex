@@ -1,0 +1,20 @@
+# A root-map table of 48 bytes, six entries, each a key word (window in
+# bits 0 to 2, PC in bits 3 to 31) and a bitmap word; little-endian.
+# PC 0, window 0: slots 0 and 2
+00 00 00 00
+05 00 00 00
+# PC 0, window 1: slot 33
+01 00 00 00
+02 00 00 00
+# PC 0, window 7: slot 255
+07 00 00 00
+00 00 00 80
+# PC 2, window 0: slot 0
+10 00 00 00
+01 00 00 00
+# PC 1000, window 0: slot 31, a PC past the code
+40 1f 00 00
+00 00 00 80
+# PC 2^29 - 1, window 7: slot 224, the largest key
+ff ff ff ff
+01 00 00 00

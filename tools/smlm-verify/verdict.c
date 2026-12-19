@@ -123,6 +123,15 @@ constant_rule_name(smlm_image_constant_rule_t rule)
 }
 
 static const char *
+root_map_rule_name(smlm_image_root_map_rule_t rule)
+{
+	switch (rule) {
+	SMLM_IMAGE_ROOT_MAP_RULE_LIST(NAME_CASE)
+	}
+	return ("unknown_root_map_rule");
+}
+
+static const char *
 reason_name(smlm_isa_reason_t reason)
 {
 	switch (reason) {
@@ -183,7 +192,7 @@ image_verdict_t
 image_judge(smlm_isa_role_t role, const uint8_t *bytes, size_t size)
 {
 	image_verdict_t v = { .kind = IMAGE_REFUSED };
-	smlm_container_section_t code, constants, shapes, table;
+	smlm_container_section_t code, constants, root_maps, shapes, table;
 	smlm_container_t image;
 	smlm_code_storage_t storage;
 	const smlm_code_t *admitted;
@@ -203,11 +212,14 @@ image_judge(smlm_isa_role_t role, const uint8_t *bytes, size_t size)
 	shapes = smlm_container_section(&image, SMLM_IMAGE_SECTION_KIND_SHAPES);
 	constants = smlm_container_section(&image,
 	    SMLM_IMAGE_SECTION_KIND_CONSTANTS);
+	root_maps = smlm_container_section(&image,
+	    SMLM_IMAGE_SECTION_KIND_ROOT_MAPS);
 	sections = (smlm_sections_t){ .table = table.bytes,
 	    .code = code.bytes, .shapes = shapes.bytes,
-	    .constants = constants.bytes, .table_bytes = table.size,
-	    .code_bytes = code.size, .shapes_bytes = shapes.size,
-	    .constants_bytes = constants.size,
+	    .constants = constants.bytes, .root_maps = root_maps.bytes,
+	    .table_bytes = table.size, .code_bytes = code.size,
+	    .shapes_bytes = shapes.size, .constants_bytes = constants.size,
+	    .root_maps_bytes = root_maps.size,
 	    .start_words = smlm_admission_start_words(constants.size) };
 	scratch_bytes = smlm_admission_scratch_bytes(code.size);
 	/* malloc(0) may return NULL; one byte more costs nothing. */
@@ -228,13 +240,19 @@ image_judge(smlm_isa_role_t role, const uint8_t *bytes, size_t size)
 		free(starts);
 		return (v);
 	case SMLM_REFUSED:
-		if (v.refusal.kind != SMLM_REFUSAL_FORM &&
-		    v.refusal.kind != SMLM_REFUSAL_SHAPE &&
-		    v.refusal.kind != SMLM_REFUSAL_CONSTANT &&
-		    v.refusal.kind != SMLM_REFUSAL_INSTRUCTION)
+		switch (v.refusal.kind) {
+		case SMLM_REFUSAL_FORM:
+		case SMLM_REFUSAL_SHAPE:
+		case SMLM_REFUSAL_CONSTANT:
+		case SMLM_REFUSAL_ROOT_MAP:
+		case SMLM_REFUSAL_INSTRUCTION:
+			break;
+		default:
 			v = (image_verdict_t){ .kind = IMAGE_UNJUDGED,
 			    .unjudged = "admission gave a refusal of no known "
 			    "kind" };
+			break;
+		}
 		break;
 	case SMLM_SCRATCH_TOO_SMALL:
 	case SMLM_ADVANCES_TOO_SMALL:
@@ -296,6 +314,14 @@ image_verdict_put(FILE *stream, const image_verdict_t *v)
 		if (v->refusal.constant.names_constant)
 			fprintf(stream, ", constant at %lu",
 			    (unsigned long)v->refusal.constant.offset);
+		return;
+	}
+	if (v->refusal.kind == SMLM_REFUSAL_ROOT_MAP) {
+		fprintf(stream, "refused: %s",
+		    root_map_rule_name(v->refusal.root_map.rule));
+		if (v->refusal.root_map.names_entry)
+			fprintf(stream, ", map entry %lu",
+			    (unsigned long)v->refusal.root_map.entry);
 		return;
 	}
 	if (v->refusal.kind == SMLM_REFUSAL_SHAPE) {

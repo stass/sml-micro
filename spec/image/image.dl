@@ -235,9 +235,11 @@ constant(name: :max_frame_slots, value: shl(1, n)) if
 # :section is the section the rule itself names; :function is a function,
 # or none where there is none (code and no function); :shape is a shape ID
 # of the table (part 4); :constant is the byte offset of a constant in the
-# constant section (part 5).
+# constant section (part 5); :map is the index of an entry of the root-map
+# table (part 6).
 relation place(name: symbol).
 place(name: :section). place(name: :function). place(name: :shape). place(name: :constant).
+place(name: :map).
 
 # 10: the three rules on the form of the code section and the function
 # table, tried in the order of `rank` before any function is admitted
@@ -787,9 +789,9 @@ constant_breach_by(image: i, checked_by: c) if
 # The verifier's verdict, in two phases (design 10 "Verification"). Once
 # the shapes are admitted, the first admission rule broken, by rank, which
 # is admission's refusal too. On an image that admission admits, the first
-# verifier rule broken, by rank: it comes after the functions, the root
-# maps and the process classes, which this spec does not model, so
-# constants_admitted stands for the admitted image. For a rule whose place
+# verifier rule broken, by rank: it comes after every rule of admission,
+# the root maps' included; the functions and the process classes, which
+# this spec does not model, are taken as admitted. For a rule whose place
 # is a constant, the least offset that breaks it.
 relation first_constant_refusal(image: image, rule: constant_rule) lone per image.
 first_constant_refusal(image: i, rule: n) if
@@ -797,7 +799,7 @@ first_constant_refusal(image: i, rule: n) if
   r = min(x) { constant_refusal(image: i, rank: x, rule: m), constant_rule(name: m, checked_by: :admission) },
   constant_rule(name: n, rank: r).
 first_constant_refusal(image: i, rule: n) if
-  constants_admitted(image: i),
+  root_maps_admitted(image: i),
   r = min(x) { constant_refusal(image: i, rank: x, rule: m), constant_rule(name: m, checked_by: :verifier) },
   constant_rule(name: n, rank: r).
 relation first_constant_refusal_at(image: image, offset: integer) lone per image.
@@ -813,4 +815,126 @@ constants_admitted(image: i) if
   shapes_admitted(image: i), not constant_breach_by(image: i, checked_by: :admission).
 relation constants_verified(image: image).
 constants_verified(image: i) if
-  constants_admitted(image: i), not constant_breach_by(image: i, checked_by: :verifier).
+  root_maps_admitted(image: i), not constant_breach_by(image: i, checked_by: :verifier).
+
+# ---------------------------------------------------------------------------
+# Part 6: the root-map table. A map is the set of frame slots that hold
+# references live on entry to the instruction at its PC, a PC counting code
+# units from the start of the code section. The table lays a map out as up
+# to one entry for each window of slots: a key word, naming the PC and the
+# window, and a bitmap word, whose bit j marks slot window * bitmap_word_bits
+# + j. The entries are in ascending order of key, so a reader finds the
+# entries of a PC by a binary search of entries of one size, and no slot is
+# named twice. A PC's map is the union of its entries; a PC with no entry
+# has the empty map. Nothing bounds a key's PC or a map's slots: a reader
+# applies its frame's bound to the slots and looks up only the PC where a
+# frame stands, so a map that no frame reaches is never read.
+# ---------------------------------------------------------------------------
+
+# The key word: the window in the low bits, the PC above it, so that keys
+# ascend by PC and then by window. The PC field takes every bit above the
+# window, so two different key words never name one PC and window.
+word(name: :root_map_key, bytes: 4).
+word_field(name: :map_window, word: :root_map_key, shift: 0, width: 3,
+           meaning: "The window of the bitmap word that follows the key: its bit j marks slot window times bitmap_word_bits plus j.").
+word_field(name: :map_pc, word: :root_map_key, shift: 3, width: 29,
+           meaning: "The PC of the instruction whose map the entry is part of.").
+
+# The windows cover the largest frame exactly, and the PC field holds every
+# PC, so a lookup at a real PC is never cut short.
+forbid map_pc_cannot_hold_pc if
+  word_field(word: :root_map_key, name: :map_pc, width: w), pc(bits: n), w < n.
+forbid map_windows_not_frame if
+  word_field(word: :root_map_key, name: :map_window, width: w),
+  bound(id: :bitmap_word_bits, n: d), constant(name: :max_frame_slots, value: m),
+  shl(1, w) * d != m.
+
+# An entry is a key word and a bitmap word. The table has no count field:
+# the count is the size of the section divided by the size of an entry.
+constant(name: :root_map_entry_bytes, value: k + d / 8) if
+  word(name: :root_map_key, bytes: k), bound(id: :bitmap_word_bits, n: d).
+
+# The rules of the root-map table, tried by admission at every load in the
+# order of `rank`, after the functions. A collector relies on both: the size
+# to find every entry, the order to find a PC's entries by a binary search
+# and to update each slot once.
+relation root_map_rule(name: symbol, rank: 1..2, place: place)
+  lone per name, lone per rank.
+root_map_rule(name: :root_map_section_size,  rank: 1, place: :section).
+root_map_rule(name: :map_keys_not_ascending, rank: 2, place: :map).
+
+# What a case states: the entries whose key or bitmap word is not zero, by
+# index. A word a case does not state is zero.
+relation root_map_entry(image: image, index: 0..4294967295, key: 0..4294967295,
+                        bits: 0..4294967295)
+  lone per (image, index).
+
+relation root_map_section(image: image, bytes: integer).
+root_map_section(image: i, bytes: b) if
+  record(image: i, kind: k, bytes: b), section_kind(id: k, name: "Root maps").
+
+relation root_map_count(image: image, count: integer) lone per image.
+root_map_count(image: i, count: b / e) if
+  root_map_section(image: i, bytes: b), constant(name: :root_map_entry_bytes, value: e),
+  b mod e = 0.
+
+# A case states no entry outside its section.
+forbid root_map_entry_outside_section if
+  root_map_entry(image: i, index: x), root_map_section(image: i, bytes: b),
+  constant(name: :root_map_entry_bytes, value: e), x * e >= b.
+
+# The key of each entry of a section of whole entries, as stated or zero.
+relation key_at(image: image, index: integer, key: integer) lone per (image, index).
+key_at(image: i, index: 0, key: v) if
+  root_map_count(image: i, count: c), c > 0, root_map_entry(image: i, index: 0, key: v).
+key_at(image: i, index: 0, key: 0) if
+  root_map_count(image: i, count: c), c > 0, not root_map_entry(image: i, index: 0).
+key_at(image: i, index: y, key: v) if
+  key_at(image: i, index: x), root_map_count(image: i, count: c), y = x + 1, y < c,
+  root_map_entry(image: i, index: y, key: v).
+key_at(image: i, index: y, key: 0) if
+  key_at(image: i, index: x), root_map_count(image: i, count: c), y = x + 1, y < c,
+  not root_map_entry(image: i, index: y).
+
+relation root_map_breach(image: image, rule: root_map_rule).
+relation root_map_breach_at(image: image, rule: root_map_rule, index: integer).
+root_map_breach(image: i, rule: r) if
+  root_map_breach_at(image: i, rule: r), root_map_rule(name: r, place: :map).
+# Part of an entry.
+root_map_breach(image: i, rule: :root_map_section_size) if
+  root_map_section(image: i, bytes: b), constant(name: :root_map_entry_bytes, value: e),
+  b mod e != 0.
+# A key not above the key before it: a PC and window named twice, or out of
+# order.
+root_map_breach_at(image: i, rule: :map_keys_not_ascending, index: y) if
+  key_at(image: i, index: x, key: p), y = x + 1, key_at(image: i, index: y, key: q), q <= p.
+
+relation root_map_refusal(image: image, rank: integer, rule: root_map_rule).
+root_map_refusal(image: i, rank: r, rule: n) if
+  root_map_breach(image: i, rule: n), root_map_rule(name: n, rank: r).
+
+# Admission's refusal, once every earlier table and the functions are
+# admitted (constants_admitted stands for both, the functions not being
+# modeled here): the first rule broken, by rank, and for a rule whose place
+# is an entry the least index that breaks it.
+relation first_root_map_refusal(image: image, rule: root_map_rule) lone per image.
+first_root_map_refusal(image: i, rule: n) if
+  constants_admitted(image: i), r = min(x) { root_map_refusal(image: i, rank: x) },
+  root_map_rule(name: n, rank: r).
+relation first_root_map_refusal_at(image: image, index: integer) lone per image.
+first_root_map_refusal_at(image: i, index: s) if
+  first_root_map_refusal(image: i, rule: n), root_map_rule(name: n, place: :map),
+  s = min(g) { root_map_breach_at(image: i, rule: n, index: g) }.
+
+relation root_maps_admitted(image: image).
+root_maps_admitted(image: i) if constants_admitted(image: i), not root_map_breach(image: i).
+
+# What a reader of an admitted table finds: slot s is in the map at PC p.
+relation map_bit(index: integer).
+map_bit(index: 0).
+map_bit(index: j + 1) if map_bit(index: j), bound(id: :bitmap_word_bits, n: d), j + 1 < d.
+relation root_map_slot(image: image, pc: integer, slot: integer).
+root_map_slot(image: i, pc: shr(k, s), slot: band(k, shl(1, s) - 1) * d + j) if
+  root_maps_admitted(image: i), root_map_entry(image: i, key: k, bits: m),
+  word_field(word: :root_map_key, name: :map_pc, shift: s),
+  bound(id: :bitmap_word_bits, n: d), map_bit(index: j), band(shr(m, j), 1) = 1.

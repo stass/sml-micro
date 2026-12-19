@@ -280,6 +280,10 @@ refusal_is(const smlm_refusal_t *got, const smlm_refusal_t *want)
 		    got->constant.names_constant ==
 		    want->constant.names_constant &&
 		    got->constant.offset == want->constant.offset);
+	case SMLM_REFUSAL_ROOT_MAP:
+		return (got->root_map.rule == want->root_map.rule &&
+		    got->root_map.names_entry == want->root_map.names_entry &&
+		    got->root_map.entry == want->root_map.entry);
 	case SMLM_REFUSAL_SHAPE:
 		return (got->shape.rule == want->shape.rule &&
 		    got->shape.names_shape == want->shape.names_shape &&
@@ -994,6 +998,84 @@ test_constant_vectors(smlm_unit_t *unit)
 }
 
 /*
+ * Each sample of the root-map rules, its table in an allocation of exactly
+ * its size: the first refusal by rank at the least entry, every rule
+ * reached; for an admitted table, each window of a map that the
+ * specification's reader finds, found by the lookup under a frame of 256
+ * slots and cut to the window's first slot under a bound one past it,
+ * nothing at a bound at the window's start, at a window past every frame
+ * or at PC 1, which no sample maps.
+ */
+static void
+test_root_map_vectors(smlm_unit_t *unit)
+{
+	bool reached[SMLM_IMAGE_ROOT_MAP_RULE_COUNT + 1] = { false };
+	smlm_code_storage_t storage;
+	smlm_admission_outcome_t outcome;
+	smlm_refusal_t refusal;
+	smlm_sections_t sections;
+	const smlm_code_t *code;
+	const smlm_vector_t *v;
+	const smlm_vector_map_t *m;
+	uint8_t *root_maps, *scratch;
+	uint32_t *starts;
+	size_t i, j, scratch_bytes, words;
+	bool holds;
+
+	for (i = 0; i < sizeof(smlm_root_map_vectors) /
+	    sizeof(smlm_root_map_vectors[0]); i++) {
+		v = &smlm_root_map_vectors[i];
+		root_maps = smlm_unit_alloc(v->root_maps_bytes);
+		if (v->root_maps_bytes > 0)
+			memcpy(root_maps, v->root_maps, v->root_maps_bytes);
+		words = smlm_admission_start_words(v->constants_bytes);
+		starts = smlm_unit_alloc(words * sizeof(*starts));
+		scratch_bytes = smlm_admission_scratch_bytes(v->code_bytes);
+		scratch = smlm_unit_alloc(scratch_bytes);
+		sections = (smlm_sections_t){ .table = v->table,
+		    .code = v->code, .shapes = v->shapes,
+		    .constants = v->constants, .root_maps = root_maps,
+		    .table_bytes = v->table_bytes, .code_bytes = v->code_bytes,
+		    .shapes_bytes = v->shapes_bytes,
+		    .constants_bytes = v->constants_bytes,
+		    .root_maps_bytes = v->root_maps_bytes, .starts = starts,
+		    .start_words = words };
+		outcome = smlm_admit(v->role, &sections, scratch,
+		    scratch_bytes, NULL, 0, &storage, &code, &refusal);
+		if (v->verdict == SMLM_VECTOR_REFUSED) {
+			holds = outcome == SMLM_REFUSED &&
+			    refusal_is(&refusal, &v->refusal);
+			if (v->refusal.kind == SMLM_REFUSAL_ROOT_MAP)
+				reached[v->refusal.root_map.rule] = true;
+		} else {
+			holds = outcome == SMLM_ADMITTED;
+			for (j = 0; holds && j < v->map_count; j++) {
+				m = &v->maps[j];
+				holds = smlm_code_root_bits(code,
+				    smlm_code_units(m->pc), m->window, 256) ==
+				    m->bits && smlm_code_root_bits(code,
+				    smlm_code_units(m->pc), 8, 288) == 0 &&
+				    smlm_code_root_bits(code,
+				    smlm_code_units(m->pc), m->window,
+				    m->window * 32 + 1) == (m->bits & 1) &&
+				    smlm_code_root_bits(code,
+				    smlm_code_units(m->pc), m->window,
+				    m->window * 32) == 0;
+			}
+			holds = holds && smlm_code_root_bits(code,
+			    smlm_code_units(1), 0, 256) == 0;
+		}
+		if (!holds)
+			smlm_unit_fail(unit, __FILE__, __LINE__, v->name);
+		free(scratch);
+		free(starts);
+		free(root_maps);
+	}
+	for (i = 1; i <= SMLM_IMAGE_ROOT_MAP_RULE_COUNT; i++)
+		SMLM_CHECK(unit, reached[i]);
+}
+
+/*
  * A constant section one word past its bound is refused by its size alone,
  * with no start map lent and none of its bytes read: the section given is
  * one word long, so a read past it is a sanitizer report.  The vectors
@@ -1043,6 +1125,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_vectors),
 	SMLM_UNIT_CASE(test_shape_vectors),
 	SMLM_UNIT_CASE(test_constant_vectors),
+	SMLM_UNIT_CASE(test_root_map_vectors),
 	SMLM_UNIT_CASE(test_constant_section_past_bound),
 	SMLM_UNIT_CASE(test_sections_at_any_address),
 	SMLM_UNIT_CASE(test_scratch_too_small),

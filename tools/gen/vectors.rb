@@ -35,8 +35,12 @@ module Gen
     # [:constant, rule, offset] for a constant sample. A constant sample
     # also has its constant section and, when admitted, the word offsets
     # its start map marks.
-    Vector = Data.define(:name, :role, :table, :code, :verdict, :shapes, :verifier, :constants, :starts) do
-      def initialize(shapes: [], verifier: nil, constants: [], starts: [], **rest) = super
+    # A root-map sample also has its table and, when admitted, what a reader
+    # finds in it: [pc, window, bits] for each window of a map that holds a
+    # slot, from spec/image's root_map_slot.
+    Vector = Data.define(:name, :role, :table, :code, :verdict, :shapes, :verifier, :constants, :starts,
+                         :root_maps, :maps) do
+      def initialize(shapes: [], verifier: nil, constants: [], starts: [], root_maps: [], maps: [], **rest) = super
     end
 
     # One process: name, the name of its program's vector, its entry
@@ -299,6 +303,48 @@ module Gen
       end
     end
 
+    # The samples of the root-map rules, each through admission.
+    def image_root_maps
+      ImageSamples.root_map_samples.map do |name, image|
+        model = ImageSamples.form_database(**image).check!
+        table = model.rows(:function_word, image: :f).sort_by(&:fn).flat_map { le(_1.value, function_word_bytes) }
+        constants = constant_bytes(model, model.fetch(:constant_section, image: :f).bytes)
+        Vector.new(name: "image/root_map/#{name}", role: :test, table:, code: halt_code, shapes: shape_bytes(model),
+                   constants:, root_maps: root_map_bytes(model),
+                   maps: root_map_reads(model), **root_map_verdict(model))
+      end
+    end
+
+    def root_map_bytes(model)
+      word = ImageSamples.program.database.check!.fetch(:bound, id: :word_bytes).n
+      out = [0] * model.fetch(:root_map_section, image: :f).bytes
+      model.rows(:root_map_entry, image: :f).each do |e|
+        out[2 * word * e.index, 2 * word] = le(e.key, word) + le(e.bits, word)
+      end
+      out
+    end
+
+    def root_map_reads(model)
+      model.rows(:root_map_slot, image: :f).group_by { [_1.pc, _1.slot / 32] }
+           .map { |(pc, window), slots| [pc, window, slots.sum { 1 << (_1.slot % 32) }] }.sort
+    end
+
+    # Constants refused before the table, or the table's own verdict; an
+    # admitted sample's verifier verdict is its constants'.
+    def root_map_verdict(model)
+      constants, verifier = constant_verdict(model)
+      return { verdict: constants } unless constants.first == :admitted
+
+      first = model.rows(:first_root_map_refusal, image: :f).first
+      at = model.rows(:first_root_map_refusal_at, image: :f).first
+      unless model.rows(:root_maps_admitted, image: :f).any?
+        return { verdict: [:refused, refusal("SMLM_REFUSAL_ROOT_MAP", "root_map",
+                                             rule: c_name("smlm_image_root_map_rule", first.rule),
+                                             names_entry: at ? "true" : "false", entry: at ? at.index : 0)] }
+      end
+      { verdict: [:admitted, []], verifier:, starts: constants.last }
+    end
+
     def halt_code
       isa = IsaSamples.database.check!
       op = isa.fetch(:word_field, name: :op).shift
@@ -390,7 +436,8 @@ module Gen
     def c_name(type, member) = (Name.of(type) + Name.of(member)).upper
 
     def render(vectors, processes, starts, schedules)
-      { "smlm_admission_vectors.h" => render_admission(vectors, shaped_programs, image_shapes, image_constants),
+      { "smlm_admission_vectors.h" => render_admission(vectors, shaped_programs, image_shapes, image_constants,
+                                                         image_root_maps),
         "smlm_process_vectors.h" => render_processes(vectors, processes, starts, schedules) }
     end
 
@@ -399,13 +446,15 @@ module Gen
     # shape table, which the admission, verifier and smlm-verify tests and
     # the admission fuzz target read, and the samples of spec/image's shape
     # rules, which the admission test and the shape fuzz target read.
-    def render_admission(vectors, shaped, shape_vectors, constant_vectors)
-      all = vectors + shaped + shape_vectors + constant_vectors
+    def render_admission(vectors, shaped, shape_vectors, constant_vectors, root_map_vectors)
+      all = vectors + shaped + shape_vectors + constant_vectors + root_map_vectors
       arrays = all.each_with_index.flat_map { |v, i| arrays(v, i) }
       rows = vectors.each_with_index.map { |v, i| row(v, i) }
       shaped_rows = shaped.each_with_index.map { |v, i| row(v, vectors.size + i) }
       shape_rows = shape_vectors.each_with_index.map { |v, i| row(v, vectors.size + shaped.size + i) }
       constant_rows = constant_vectors.each_with_index.map { |v, i| row(v, vectors.size + shaped.size + shape_vectors.size + i) }
+      before = vectors.size + shaped.size + shape_vectors.size + constant_vectors.size
+      root_map_rows = root_map_vectors.each_with_index.map { |v, i| row(v, before + i) }
       <<~C
         /*
          * SPDX-License-Identifier: BSD-2-Clause
@@ -447,6 +496,15 @@ module Gen
         \tuint32_t\t\tunits;
         };
 
+        /* What a reader finds at a PC: the bits of one window of its map. */
+        typedef struct smlm_vector_map smlm_vector_map_t;
+
+        struct smlm_vector_map {
+        \tuint32_t\tpc;
+        \tuint32_t\twindow;
+        \tuint32_t\tbits;
+        };
+
         typedef struct smlm_vector smlm_vector_t;
 
         struct smlm_vector {
@@ -463,6 +521,11 @@ module Gen
         \t/* Admitted constants: the word offsets the start map marks. */
         \tconst uint32_t\t\t\t*starts;
         \tsize_t\t\t\t\t start_count;
+        \tconst uint8_t\t\t\t*root_maps;
+        \tsize_t\t\t\t\t root_maps_bytes;
+        \t/* Admitted root maps: every window of a map that holds a slot. */
+        \tconst smlm_vector_map_t\t\t*maps;
+        \tsize_t\t\t\t\t map_count;
         \tsize_t\t\t\t\t instr_count;
         \tsmlm_refusal_t\t\t\t refusal;
         \tsmlm_isa_role_t\t\t\t role;
@@ -492,6 +555,11 @@ module Gen
 
         static const smlm_vector_t smlm_constant_vectors[] = {
         #{constant_rows.join}};
+
+        /* The samples of the root-map rules. */
+
+        static const smlm_vector_t smlm_root_map_vectors[] = {
+        #{root_map_rows.join}};
 
         #endif /* !SMLM_ADMISSION_VECTORS_H */
       C
@@ -704,6 +772,11 @@ module Gen
       out << bytes_array("code", index, vector.code) unless vector.code.empty?
       out << bytes_array("shapes", index, vector.shapes) unless vector.shapes.empty?
       out << bytes_array("constants", index, vector.constants) unless vector.constants.empty?
+      out << bytes_array("root_maps", index, vector.root_maps) unless vector.root_maps.empty?
+      unless vector.maps.empty?
+        lines = vector.maps.map { |pc, window, bits| "\t{ .pc = #{pc}, .window = #{window}, .bits = #{bits}u },\n" }
+        out << "static const smlm_vector_map_t smlm_vector_#{index}_maps[] = {\n#{lines.join}};\n"
+      end
       unless vector.starts.empty?
         lines = vector.starts.each_slice(8).map { |w| "\t#{w.map { "#{_1}," }.join(' ')}\n" }
         out << "static const uint32_t smlm_vector_#{index}_starts[] = {\n#{lines.join}};\n"
@@ -731,6 +804,8 @@ module Gen
       count = kind == :admitted ? detail.size : 0
       constants = vector.constants.empty? ? "NULL" : "smlm_vector_#{index}_constants"
       starts = vector.starts.empty? ? "NULL" : "smlm_vector_#{index}_starts"
+      root_maps = vector.root_maps.empty? ? "NULL" : "smlm_vector_#{index}_root_maps"
+      maps = vector.maps.empty? ? "NULL" : "smlm_vector_#{index}_maps"
       refusal = kind == :refused ? detail : "{ .kind = SMLM_REFUSAL_FORM }"
       "\t{\n\t\t.name = \"#{Gen.plain(vector.name, origin: 'vector name')}\",\n" \
         "\t\t.table = #{table}, .table_bytes = #{vector.table.size},\n" \
@@ -738,6 +813,8 @@ module Gen
         "\t\t.shapes = #{shapes}, .shapes_bytes = #{vector.shapes.size},\n" \
         "\t\t.constants = #{constants}, .constants_bytes = #{vector.constants.size},\n" \
         "\t\t.starts = #{starts}, .start_count = #{vector.starts.size},\n" \
+        "\t\t.root_maps = #{root_maps}, .root_maps_bytes = #{vector.root_maps.size},\n" \
+        "\t\t.maps = #{maps}, .map_count = #{vector.maps.size},\n" \
         "\t\t.instrs = #{instrs}, .instr_count = #{count},\n" \
         "\t\t.refusal = #{refusal},\n" \
         "\t\t.role = #{c_name('smlm_isa_role', vector.role)},\n" \

@@ -55,7 +55,7 @@ typedef struct smlm_process smlm_process_t;
 typedef struct smlm_process_storage smlm_process_storage_t;
 
 struct smlm_process_storage {
-	_Alignas(uint64_t) unsigned char	interpreter_only[168 +
+	_Alignas(uint64_t) unsigned char	interpreter_only[184 +
 	    8 * SMLM_ISA_REGION_MARKS];
 };
 

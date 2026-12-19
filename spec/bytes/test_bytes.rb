@@ -188,6 +188,26 @@ class TestBytes < Minitest::Test
     assert_equal 1, model.rows(:constants_admitted, image: :f).count
   end
 
+  # ---- root_maps_every.hex ------------------------------------------------
+
+  # The root-map table of sample every_window, read by a decoder that knows
+  # only an entry: a key word, its low 3 bits the window and the bits above
+  # the PC, then a bitmap word whose bit j marks slot 32 * window + j. The
+  # keys must ascend, and the slots found at each PC are the model's.
+  def test_root_maps_every
+    model = ImageSamples.form_database(**ImageSamples.root_map_samples.fetch(:every_window)).check!
+    bytes = hex_bytes(lines("root_maps_every.hex").flat_map(&:split))
+    assert_equal model.rows(:root_map_section, image: :f).first.bytes, bytes.size
+    assert_equal 0, bytes.size % 8
+    entries = bytes.each_slice(8).map { [little_endian(_1[0, 4]), little_endian(_1[4, 4])] }
+    assert_equal entries.map(&:first).sort.uniq, entries.map(&:first)
+    slots = entries.flat_map do |key, bits|
+      (0...32).select { bits[_1] == 1 }.map { [key >> 3, 32 * (key & 7) + _1] }
+    end
+    assert_equal model.rows(:root_map_slot, image: :f).map { [_1.pc, _1.slot] }.sort, slots.sort
+    assert_equal 1, model.rows(:root_maps_admitted, image: :f).count
+  end
+
   private
 
   # The lines of a fixture with comments ('#' to the end of the line) and

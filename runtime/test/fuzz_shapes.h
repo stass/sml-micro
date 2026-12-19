@@ -5,11 +5,13 @@
  */
 
 /*
- * The fuzz target of the admission of the shape and constant sections, of
- * the verifier's check of the constants' references, and of the object
- * memory over the shapes admitted.  An input is a frame: two bytes, little
- * endian, the byte count of the shape section, then the shape section, cut
- * to what follows, then the constant section, all of it.  The whole input
+ * The fuzz target of the admission of the shape and constant sections and
+ * the root-map table, of the verifier's check of the constants' references,
+ * of the lookup of root maps and of the object memory over the shapes
+ * admitted.  An input is a frame: two bytes, little endian, the byte count
+ * of the shape section, two more, the byte count of the constant section,
+ * then the shape section and the constant section, each cut to what
+ * follows, then the root-map table, all of the rest.  The whole input
  * is cut to SMLM_FUZZ_SHAPES_MAX_INPUT; each section is copied into an
  * allocation of exactly its size and admitted with a fixed program of one
  * function of one HALT, whose code and table are allocations of their own,
@@ -18,8 +20,10 @@
  * the bitmap words of the first SMLM_FUZZ_SHAPES_MAX_SLOTS slots of each,
  * and one word past them, are read for every ID up to one past the table,
  * and one object of each shape, of SMLM_FUZZ_SHAPES_COUNT elements where it
- * has an element description, is created in a small heap and resolved.
- * The seed corpus is every shape vector and every constant vector, framed;
+ * has an element description, is created in a small heap and resolved,
+ * and every entry of the table is found by the lookup at its PC and
+ * window.  The seed corpus is every shape, constant and root-map vector,
+ * framed;
  * test_fuzz_shapes runs it and the committed findings, and
  * fuzz_shapes_seeds writes it out for a fuzzing engine.
  */
@@ -45,13 +49,13 @@ smlm_admission_outcome_t smlm_fuzz_shapes(const uint8_t *data, size_t size,
     smlm_refusal_t *refusal);
 
 /*
- * Writes the frame of a shape section and a constant section into out, at
- * most capacity bytes, and returns its size, or 0 when it does not fit or
- * the shape section's count does not fit in two bytes.
+ * Writes the frame of a shape section, a constant section and a root-map
+ * table into out, at most capacity bytes, and returns its size, or 0 when
+ * it does not fit or a section's count does not fit in two bytes.
  */
 size_t	smlm_fuzz_shapes_frame(uint8_t *out, size_t capacity,
     const uint8_t *shapes, size_t shapes_bytes, const uint8_t *constants,
-    size_t constants_bytes);
+    size_t constants_bytes, const uint8_t *root_maps, size_t root_maps_bytes);
 
 /* The entry point of libFuzzer and compatible engines. */
 int	LLVMFuzzerTestOneInput(const uint8_t *data, size_t size);

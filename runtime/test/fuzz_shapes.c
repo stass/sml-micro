@@ -42,6 +42,8 @@
 			    .pc = UINT32_MAX })
 #define	GUARD		0x5a5a5a5au
 
+static void	check_root_maps(const smlm_code_t *code, const uint8_t *table,
+    size_t bytes);
 static void	check_starts(const smlm_code_t *code);
 static uint32_t	constant_word(const smlm_constants_t *k, uint32_t w);
 static void	exercise_objects(const smlm_code_t *code);
@@ -77,24 +79,28 @@ smlm_fuzz_shapes(const uint8_t *data, size_t size, smlm_refusal_t *refusal)
 	smlm_sections_t sections;
 	const smlm_code_t *code;
 	smlm_shape_t shape;
-	const uint8_t *constants_at, *shapes_at;
-	uint8_t *constants, *map, *shapes, *table;
+	const uint8_t *constants_at, *root_maps_at, *shapes_at;
+	uint8_t *constants, *map, *root_maps, *shapes, *table;
 	uint8_t unit[SMLM_ISA_CODE_UNIT_BYTES];
 	uint32_t count, id, index, *starts;
-	size_t constants_bytes, shapes_bytes, start_words;
+	size_t constants_bytes, root_maps_bytes, shapes_bytes, start_words;
 
 	if (size > SMLM_FUZZ_SHAPES_MAX_INPUT)
 		size = SMLM_FUZZ_SHAPES_MAX_INPUT;
-	/* The frame: the shape section's count, cut to the bytes after it. */
-	shapes_bytes = constants_bytes = 0;
-	if (size >= 2) {
+	/* The frame: two counts, each cut to the bytes after the counts. */
+	shapes_bytes = constants_bytes = root_maps_bytes = 0;
+	if (size >= 4) {
 		shapes_bytes = (size_t)data[0] | (size_t)data[1] << 8;
-		if (shapes_bytes > size - 2)
-			shapes_bytes = size - 2;
-		constants_bytes = size - 2 - shapes_bytes;
+		if (shapes_bytes > size - 4)
+			shapes_bytes = size - 4;
+		constants_bytes = (size_t)data[2] | (size_t)data[3] << 8;
+		if (constants_bytes > size - 4 - shapes_bytes)
+			constants_bytes = size - 4 - shapes_bytes;
+		root_maps_bytes = size - 4 - shapes_bytes - constants_bytes;
 	}
-	shapes_at = size >= 2 ? data + 2 : data;
+	shapes_at = size >= 4 ? data + 4 : data;
 	constants_at = shapes_at + shapes_bytes;
+	root_maps_at = constants_at + constants_bytes;
 	(void)smlm_image_word_lookup(SMLM_IMAGE_WORD_FUNCTION, &word);
 	(void)smlm_isa_word_field_lookup(SMLM_ISA_WORD_FIELD_OP, &op);
 	/* One function: entry 0, last slot 0, and one HALT. */
@@ -108,6 +114,9 @@ smlm_fuzz_shapes(const uint8_t *data, size_t size, smlm_refusal_t *refusal)
 	constants = allocate(constants_bytes);
 	if (constants_bytes > 0)
 		memcpy(constants, constants_at, constants_bytes);
+	root_maps = allocate(root_maps_bytes);
+	if (root_maps_bytes > 0)
+		memcpy(root_maps, root_maps_at, root_maps_bytes);
 	/* Exactly the words asked for: a write past them is a sanitizer report. */
 	start_words = smlm_admission_start_words(constants_bytes);
 	starts = malloc(start_words * sizeof(uint32_t) + 1);
@@ -117,6 +126,7 @@ smlm_fuzz_shapes(const uint8_t *data, size_t size, smlm_refusal_t *refusal)
 	    .table_bytes = word.bytes, .code = unit, .code_bytes = sizeof(unit),
 	    .shapes = shapes, .shapes_bytes = shapes_bytes,
 	    .constants = constants, .constants_bytes = constants_bytes,
+	    .root_maps = root_maps, .root_maps_bytes = root_maps_bytes,
 	    .starts = starts, .start_words = start_words };
 
 	outcome = smlm_admit(SMLM_ISA_ROLE_TEST, &sections, map,
@@ -124,12 +134,15 @@ smlm_fuzz_shapes(const uint8_t *data, size_t size, smlm_refusal_t *refusal)
 	    &code, refusal);
 	require(outcome == SMLM_ADMITTED || (outcome == SMLM_REFUSED &&
 	    (refusal->kind == SMLM_REFUSAL_SHAPE ||
-	    refusal->kind == SMLM_REFUSAL_CONSTANT)),
+	    refusal->kind == SMLM_REFUSAL_CONSTANT ||
+	    refusal->kind == SMLM_REFUSAL_ROOT_MAP)),
 	    "no verdict on the sections");
 	require((shapes_bytes == 0 ||
 	    memcmp(shapes, shapes_at, shapes_bytes) == 0) &&
 	    (constants_bytes == 0 ||
-	    memcmp(constants, constants_at, constants_bytes) == 0),
+	    memcmp(constants, constants_at, constants_bytes) == 0) &&
+	    (root_maps_bytes == 0 ||
+	    memcmp(root_maps, root_maps_at, root_maps_bytes) == 0),
 	    "admission wrote a section");
 	if (outcome == SMLM_ADMITTED) {
 		check_starts(code);
@@ -148,13 +161,46 @@ smlm_fuzz_shapes(const uint8_t *data, size_t size, smlm_refusal_t *refusal)
 				    smlm_shape_id(id), index);
 		}
 		exercise_objects(code);
+		check_root_maps(code, root_maps, root_maps_bytes);
 	}
 	free(map);
+	free(root_maps);
 	free(starts);
 	free(constants);
 	free(shapes);
 	free(table);
 	return (outcome);
+}
+
+/*
+ * Each entry of an admitted table is above the one before it and is found
+ * at its PC and window with its bits; a window past every frame, and a PC
+ * that no key can hold, find nothing.  An entry is a key word, the window
+ * in its low three bits, and a bitmap word.
+ */
+static void
+check_root_maps(const smlm_code_t *code, const uint8_t *table, size_t bytes)
+{
+	uint32_t bits, key, previous;
+
+	require(bytes % 8 == 0, "a table of part of an entry admitted");
+	previous = 0;
+	for (size_t at = 0; at < bytes; at += 8) {
+		key = (uint32_t)table[at] | (uint32_t)table[at + 1] << 8 |
+		    (uint32_t)table[at + 2] << 16 | (uint32_t)table[at + 3] << 24;
+		bits = (uint32_t)table[at + 4] | (uint32_t)table[at + 5] << 8 |
+		    (uint32_t)table[at + 6] << 16 | (uint32_t)table[at + 7] << 24;
+		require(at == 0 || key > previous, "keys admitted out of order");
+		previous = key;
+		require(smlm_code_root_bits(code, smlm_code_units(key >> 3),
+		    key & 7, 256) == bits, "an entry not found at its key");
+		require(smlm_code_root_bits(code, smlm_code_units(key >> 3),
+		    key & 7, (key & 7) * 32) == 0, "a slot at the bound found");
+		require(smlm_code_root_bits(code, smlm_code_units(key >> 3),
+		    8, UINT32_MAX) == 0, "a window past every frame found");
+	}
+	require(smlm_code_root_bits(code, smlm_code_units(UINT32_C(1) << 29),
+	    0, 256) == 0, "a PC no key holds found");
 }
 
 /* Word w of admitted constants, below their words. */
@@ -225,19 +271,26 @@ verify(const smlm_code_t *code)
 
 size_t
 smlm_fuzz_shapes_frame(uint8_t *out, size_t capacity, const uint8_t *shapes,
-    size_t shapes_bytes, const uint8_t *constants, size_t constants_bytes)
+    size_t shapes_bytes, const uint8_t *constants, size_t constants_bytes,
+    const uint8_t *root_maps, size_t root_maps_bytes)
 {
-	if (shapes_bytes > UINT16_MAX || capacity < 2 ||
-	    shapes_bytes > capacity - 2 ||
-	    constants_bytes > capacity - 2 - shapes_bytes)
+	if (shapes_bytes > UINT16_MAX || constants_bytes > UINT16_MAX ||
+	    capacity < 4 || shapes_bytes > capacity - 4 ||
+	    constants_bytes > capacity - 4 - shapes_bytes ||
+	    root_maps_bytes > capacity - 4 - shapes_bytes - constants_bytes)
 		return (0);
 	out[0] = (uint8_t)shapes_bytes;
 	out[1] = (uint8_t)(shapes_bytes >> 8);
+	out[2] = (uint8_t)constants_bytes;
+	out[3] = (uint8_t)(constants_bytes >> 8);
 	if (shapes_bytes > 0)
-		memcpy(out + 2, shapes, shapes_bytes);
+		memcpy(out + 4, shapes, shapes_bytes);
 	if (constants_bytes > 0)
-		memcpy(out + 2 + shapes_bytes, constants, constants_bytes);
-	return (2 + shapes_bytes + constants_bytes);
+		memcpy(out + 4 + shapes_bytes, constants, constants_bytes);
+	if (root_maps_bytes > 0)
+		memcpy(out + 4 + shapes_bytes + constants_bytes, root_maps,
+		    root_maps_bytes);
+	return (4 + shapes_bytes + constants_bytes + root_maps_bytes);
 }
 
 /*

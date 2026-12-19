@@ -1,0 +1,12 @@
+item(id: :root_map_window_lookup, title: "A frame's root map costs one binary search for each window", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    smlm_code_root_bits (runtime/src/admission.c) answers one window of the map at a PC by a
+    binary search of the table, so a collector reading a frame of up to 256 slots under its
+    bound makes up to eight searches. The keys of one PC are adjacent and ascend by window,
+    so one search for the least key at or above the PC's window 0, then a walk while the PC
+    matches, reads the same words. Settle when the collector (M5.6) reads maps and its
+    counting test counts the probes of a frame.
+    """).
+  idea(name: :one_search_per_frame, claim: "One search per frame and a walk of at most eight entries reads fewer table words than eight searches for frames of more than 32 slots, measured by the collector's counting test", verdict: :untested, evidence: "").
+}

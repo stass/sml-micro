@@ -563,7 +563,7 @@ target_link_libraries(fuzz_admission_seeds PRIVATE smlm_fuzz_admission
     smlm_support smlm_unit smlmicro_counting smlm_tables smlm_vectors)
 
 # The fuzz target of the shape and constant sections, for
-# test_fuzz_shapes, which runs the shape and constant vectors and the
+# test_fuzz_shapes, which runs the shape, constant and root-map vectors and the
 # committed findings, and for fuzz_shapes_seeds, which frames the corpus
 # and writes it out.
 add_library(smlm_fuzz_shapes STATIC fuzz_shapes.c)

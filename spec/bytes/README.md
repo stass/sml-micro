@@ -14,6 +14,7 @@ Text, ASCII, one form per fixture and no binary copy: a binary file with a hex l
 | `empty_image.hex` | The 116-byte container of image `empty` in `spec/image/cases/valid_empty.dl`: the header and seven empty sections at offset 116. | `spec/image` evaluated by Strata: field offsets, sizes and types, the header values it models and the directory records. CRC-32 by Ruby's Zlib. |
 | `trace_base.hex` | The replay trace of `spec/trace/cases/base.dl`, 20 records, 588 bytes: each record's 16-byte header, then its payload, the fields the case does not state zero. Written once by `tools/gen/trace_vectors.rb`'s encoder; the runtime's trace reader reads it (`runtime/test/test_trace_reader.c`). | A decoder in `test_bytes.rb` written from design section 17's header (kind, zero, length, sequence, fuel, little-endian) and `spec/trace`'s kind codes and field types alone, summing the offsets itself: every record and every value the case states. |
 | `constants_every.hex` | The 120-byte constant section of sample `every_constant` in `spec/image/samples.rb`: ten objects, one of every shape a constant may have, each its header word and then its payload. | `spec/image` evaluated by Strata over the sample: the section's size, every word the sample states (the rest zero), the starts and the objects (offset, size, shape), and that admission admits it. A decoder in `test_bytes.rb` written from the object header alone (size in the low 16 bits, shape in the 15 above, top bit clear) walks the headers from word 0 and must end at the end of the section. |
+| `root_maps_every.hex` | The 48-byte root-map table of sample `every_window` in `spec/image/samples.rb`: six entries, each a key word and a bitmap word, covering the first, second and last windows of a 256-slot frame, a PC past the code and the largest key. | `spec/image` evaluated by Strata over the sample: the table's size and the slots `root_map_slot` finds at each PC; the test decodes the bytes knowing only the entry's two words and the key's split. |
 
 ### telemetry.txt
 
@@ -32,6 +33,10 @@ The bytes of every field the case states come from `spec/trace/cases/base.dl`; t
 ### constants_every.hex
 
 Written once from the sample's facts (`constant_word`, `constant_object`) with the objects as comment lines; the test checks it against the same facts, so a change of the sample shows as a failing test, not a silent drift. The runtime admits sections of this form (`runtime/test/test_admission.c`, `runtime/test/test_object.c`), but no runtime test reads this file.
+
+### root_maps_every.hex
+
+Written once from the sample's entries with each entry's PC, window and slots as comment lines; the test checks it against the facts, so a change of the sample shows as a failing test. The runtime admits tables of this form and looks maps up in them (`runtime/test/test_admission.c`, `runtime/test/fuzz_shapes.c`), but no runtime test reads this file.
 
 ## Findings
 

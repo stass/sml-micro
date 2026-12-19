@@ -20,7 +20,9 @@
  * walks the function's units in order, ignoring control flow, decodes one
  * instruction after another and marks each start in the instruction-start
  * map; the second checks every branch target against that map, and the end
- * of the code. The refusal is the first rule broken in that order: the first
+ * of the code. Last come the root-map table's rules (`root_map_rule`,
+ * ranked; root_maps_admitted). The refusal is the first rule broken in that
+ * order: the first
  * function, then the first pass, then the lowest PC, and at one PC the rule
  * of lowest rank. At one PC every rule is judged and the one of least rank
  * is kept, so the order at a PC is the generated one.
@@ -56,7 +58,8 @@
  * shapes_admitted).  The constant section is constant_words words (below
  * 2^29, its size judged first) and starts its start map, lent by the
  * caller of smlm_admit for as long as the code is used, NULL when the
- * section has no word.
+ * section has no word.  The root-map table is root_map_count entries whose
+ * keys ascend.
  */
 struct smlm_code {
 	const uint8_t		*table;
@@ -65,7 +68,9 @@ struct smlm_code {
 	const uint8_t		*shapes;
 	const uint8_t		*constants;
 	const uint32_t		*starts;	/* NULL: no constant */
+	const uint8_t		*root_maps;
 	uint32_t		 constant_words;
+	uint32_t		 root_map_count;
 	uint32_t		 functions;
 	uint32_t		 shape_count;
 	uint32_t		 bitmap_words;
@@ -129,6 +134,9 @@ static uint32_t	constant_word(const smlm_code_t *code, uint32_t at);
 static bool	constants_admitted(const smlm_sections_t *sections,
     smlm_code_t *code, smlm_refusal_t *refusal);
 static void	derive_starts(const smlm_code_t *code, uint32_t *starts);
+static uint32_t	root_map_key(const smlm_code_t *code, uint32_t entry);
+static bool	root_maps_admitted(const smlm_sections_t *sections,
+    smlm_code_t *code, smlm_refusal_t *refusal);
 static void	refuse_constant(smlm_refusal_t *refusal,
     smlm_image_constant_rule_t rule, bool names_constant, uint32_t offset);
 static bool	branch_lands(const smlm_function_t *function,
@@ -264,7 +272,10 @@ smlm_admit(smlm_isa_role_t role, const smlm_sections_t *sections, void *scratch,
 		}
 	}
 
-	/* Every function is admitted: from here on nothing refuses. */
+	if (!root_maps_admitted(sections, &candidate, refusal))
+		return (SMLM_REFUSED);
+
+	/* Every table is admitted: from here on nothing refuses. */
 	if (advances != NULL) {
 		derive_advances(&candidate, map, advances);
 		candidate.advances = advances;
@@ -294,6 +305,97 @@ smlm_code_constants(const smlm_code_t *code)
 {
 	return ((smlm_constants_t){ .bytes = code->constants,
 	    .starts = code->starts, .words = code->constant_words });
+}
+
+uint32_t
+smlm_code_root_bits(const smlm_code_t *code, smlm_code_units_t pc,
+    uint32_t window, uint32_t bound)
+{
+	smlm_image_word_field_info_t pc_field = { .width = 0 };
+	smlm_image_word_field_info_t window_field = { .width = 0 };
+	uint32_t below, key, low, high, middle, found;
+
+	(void)smlm_image_word_field_lookup(SMLM_IMAGE_WORD_FIELD_MAP_WINDOW,
+	    &window_field);
+	(void)smlm_image_word_field_lookup(SMLM_IMAGE_WORD_FIELD_MAP_PC,
+	    &pc_field);
+	/*
+	 * A window wholly at or above the bound, or one the key cannot hold,
+	 * lists no slot of the frame; a PC the key cannot hold names no entry,
+	 * rather than another's.
+	 */
+	if (window >> window_field.width != 0 || pc.raw >> pc_field.width != 0 ||
+	    bound <= window * 32)
+		return (0);
+	below = bound - window * 32 >= 32 ? UINT32_MAX :
+	    (UINT32_C(1) << (bound - window * 32)) - 1;
+	key = pc.raw << pc_field.shift | window << window_field.shift;
+	low = 0;
+	high = code->root_map_count;
+	while (low < high) {
+		middle = low + (high - low) / 2;
+		found = root_map_key(code, middle);
+		if (found == key)
+			return (below & smlm_load_le(code->root_maps +
+			    (size_t)middle * SMLM_IMAGE_ROOT_MAP_ENTRY_BYTES +
+			    SMLM_IMAGE_WORD_BYTES, SMLM_IMAGE_WORD_BYTES));
+		if (found < key)
+			low = middle + 1;
+		else
+			high = middle;
+	}
+	return (0);
+}
+
+/*
+ * The rules of the root-map table, at every load, once the functions are
+ * admitted: the table's size, a whole number of entries, then the order of
+ * its keys, each above the key before it.  The refusal names the first
+ * entry whose key is not above its predecessor's.  A directory record
+ * states a section's size in 32 bits, so a table holds fewer than 2^29
+ * entries; a larger size from another caller is refused by its size alone,
+ * reading none of it.  On success *code holds the table.  Nothing here
+ * reads the function table: a key's PC and a map's slots are bounded by
+ * whoever reads them, at a frame.
+ */
+static bool
+root_maps_admitted(const smlm_sections_t *sections, smlm_code_t *code,
+    smlm_refusal_t *refusal)
+{
+	uint32_t count, entry, key, previous;
+
+	if (sections->root_maps_bytes % SMLM_IMAGE_ROOT_MAP_ENTRY_BYTES != 0 ||
+	    (uint64_t)sections->root_maps_bytes > UINT32_MAX) {
+		*refusal = (smlm_refusal_t){ .kind = SMLM_REFUSAL_ROOT_MAP,
+		    .root_map = { .rule =
+		    SMLM_IMAGE_ROOT_MAP_RULE_ROOT_MAP_SECTION_SIZE } };
+		return (false);
+	}
+	count = (uint32_t)(sections->root_maps_bytes /
+	    SMLM_IMAGE_ROOT_MAP_ENTRY_BYTES);
+	code->root_maps = sections->root_maps;
+	code->root_map_count = count;
+	previous = 0;
+	for (entry = 0; entry < count; entry++) {
+		key = root_map_key(code, entry);
+		if (entry > 0 && key <= previous) {
+			*refusal = (smlm_refusal_t){
+			    .kind = SMLM_REFUSAL_ROOT_MAP, .root_map = {
+			    .rule = SMLM_IMAGE_ROOT_MAP_RULE_MAP_KEYS_NOT_ASCENDING,
+			    .names_entry = true, .entry = entry } };
+			return (false);
+		}
+		previous = key;
+	}
+	return (true);
+}
+
+/* The key word of entry, which is below the count of the table. */
+static uint32_t
+root_map_key(const smlm_code_t *code, uint32_t entry)
+{
+	return (smlm_load_le(code->root_maps + (size_t)entry *
+	    SMLM_IMAGE_ROOT_MAP_ENTRY_BYTES, SMLM_IMAGE_WORD_BYTES));
 }
 
 bool

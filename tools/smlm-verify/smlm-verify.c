@@ -16,12 +16,11 @@
  * the tests, which alone may hold HALT); IMAGE is a file holding an image
  * (container version 1).  The container reader (container.h) judges its
  * header and directory; admission then judges its function table, code
- * section and shape section; the verifier (verifier.h) then judges the
- * admitted code by allocation_exceeds_reservation, a rule a load does not
- * run.  The other sections (constants, message schemas,
- * imports, quotas and process classes, root maps, debug metadata) have no
- * reader yet, so nothing judges their contents (tracker
- * smlm_verify_reads_sections).  The judging and the verdict's words are
+ * section, shape section, constant section and root-map table; the
+ * verifier (verifier.h) then judges the admitted code by the rules a load
+ * does not run.  The other sections (message schemas, imports, quotas and
+ * process classes, debug metadata) have no reader yet, so nothing judges
+ * their contents (tracker smlm_verify_reads_sections).  The judging and the verdict's words are
  * verdict.h's, which smlm shares.
  *
  * The verdict is one line on standard output, and the exit status says

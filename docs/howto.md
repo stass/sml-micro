@@ -946,11 +946,13 @@ M0 in progress (repo + skeletons). Today:
   index)` (admission.h, total). Object-header bounds = `object_header_*`
   (`SMLM_IMAGE_OBJECT_HEADER_*`), never `SMLM_IMAGE_HEADER_*`, which
   `container_chokepoint` reserves for container.c. Tests
-  `test_object.c`; fuzz target `fuzz_shapes` (shape + constant sections,
-  start map, verifier + objects; input framed: u16 shape bytes, shapes,
-  constants; `smlm_fuzz_shapes_frame`; seeds = shape + constant vectors,
-  `smlm_shape_vectors[]` + `smlm_constant_vectors[]` of the generated
-  admission vectors, which only test_admission + test_fuzz_shapes read;
+  `test_object.c`; fuzz target `fuzz_shapes` (shape + constant sections +
+  root-map table, start map, verifier, objects, root-map lookup; input
+  framed: u16 shape bytes, u16 constant bytes, shapes, constants, root
+  maps = the rest; `smlm_fuzz_shapes_frame`; seeds = shape + constant +
+  root-map vectors, `smlm_shape_vectors[]` + `smlm_constant_vectors[]` +
+  `smlm_root_map_vectors[]` of the generated admission vectors, which only
+  test_admission + test_fuzz_shapes read;
   spec/isa programs w/ a shape table (`shape` facts) = `smlm_shaped_programs[]`,
   section laid out by `vectors.rb` `isa_shapes`, read by test_admission,
   test_verifier, test_smlm_verify + the admission fuzz seeds;
@@ -1020,7 +1022,12 @@ M0 in progress (repo + skeletons). Today:
   decoder `smlm_admit`: role + function table + code section + shape
   section (`shapes`, may be empty) + constant section (`constants`, may be
   empty; `constants_admitted` + `constant_breach`, a walk by header sizes,
-  seed `admission|extent_one_past`) as bytes, + caller-lent start map
+  seed `admission|extent_one_past`) + root-map table (`root_maps`, may be
+  empty; `root_maps_admitted` after the functions: whole 8-byte entries,
+  keys strictly ascending; refusal `SMLM_REFUSAL_ROOT_MAP` w/ entry index;
+  lookup `smlm_code_root_bits(code, pc, window, bound)` = binary search, bits at or above the frame bound never returned; layout +
+  rules spec/image part 6, vectors `image_root_maps` in vectors.rb) as
+  bytes, + caller-lent start map
   (`starts`, `smlm_admission_start_words()`, else `SMLM_STARTS_TOO_SMALL`;
   written by `derive_starts` only once admitted) ->
   admitted code (`smlm_code_t`, complete only in `admission.c`, written
@@ -1388,7 +1395,9 @@ M0 in progress (repo + skeletons). Today:
   `spec/trace/cases/base.dl`, decoded in `test_bytes.rb` from design 17's
   header words + spec/trace's kind codes and field types, never via
   tools/gen; `constants_every.hex` = constant section of spec/image
-  sample `every_constant`, decoded by header walk vs its facts); hex
+  sample `every_constant`, decoded by header walk vs its facts;
+  `root_maps_every.hex` = root-map table of sample `every_window`, decoded
+  by key split vs `root_map_slot`); hex
   text, form in its README;
   `test_bytes.rb` runs under `make spec` / `make check C=spec/bytes`.
 * `spec/tla/`: `run.sh` runner; `Sched.tla` scheduler model + `SchedPair.tla`

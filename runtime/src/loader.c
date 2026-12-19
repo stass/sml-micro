@@ -14,13 +14,15 @@
  * stated whole and reserved through the engine's one funnel
  * (smlm_engine_load), which gives everything back when admission of the code
  * refuses it. Admitted code borrows the image's code section and function
- * table, its shape section and its constant section: a load copies no byte
+ * table, its shape section, its constant section and its root-map table: a
+ * load copies no byte
  * of the image, and keeps in the arenas only the admitted code with the start
  * map of its constants and, under block charging, its advances.
  *
  * This build offers no policy, no catalog and no imports (gate G8a): an
  * image that needs a section beyond its code, function table, shapes,
- * constants and debug metadata is refused as unsupported, never loaded
+ * constants, root maps and debug metadata is refused as unsupported, never
+ * loaded
  * without it.  Nor does it read which processes an image starts: an app has none, or the one a
  * test descriptor gives it (engine.h, smlm_load_body), whose storage the
  * load reserves in the NORMAL block, its stack in the FAST block, and
@@ -91,6 +93,7 @@ loads_section(smlm_image_section_kind_t kind)
 	    kind == SMLM_IMAGE_SECTION_KIND_FUNCTIONS ||
 	    kind == SMLM_IMAGE_SECTION_KIND_SHAPES ||
 	    kind == SMLM_IMAGE_SECTION_KIND_CONSTANTS ||
+	    kind == SMLM_IMAGE_SECTION_KIND_ROOT_MAPS ||
 	    kind == SMLM_IMAGE_SECTION_KIND_DEBUG_METADATA);
 }
 
@@ -195,7 +198,7 @@ load_image(smlm_engine_t *e, const smlm_image_t *image,
     const smlm_policy_t *policy, const smlm_body_t *body)
 {
 	smlm_container_t container;
-	smlm_container_section_t code, constants, shapes, table;
+	smlm_container_section_t code, constants, root_maps, shapes, table;
 	smlm_demand_t demand;
 	smlm_image_t bytes;
 	smlm_body_t copy;
@@ -228,11 +231,14 @@ load_image(smlm_engine_t *e, const smlm_image_t *image,
 	    SMLM_IMAGE_SECTION_KIND_SHAPES);
 	constants = smlm_container_section(&container,
 	    SMLM_IMAGE_SECTION_KIND_CONSTANTS);
+	root_maps = smlm_container_section(&container,
+	    SMLM_IMAGE_SECTION_KIND_ROOT_MAPS);
 	load.sections = (smlm_sections_t){ .table = table.bytes,
 	    .code = code.bytes, .shapes = shapes.bytes,
-	    .constants = constants.bytes, .table_bytes = table.size,
-	    .code_bytes = code.size, .shapes_bytes = shapes.size,
-	    .constants_bytes = constants.size };
+	    .constants = constants.bytes, .root_maps = root_maps.bytes,
+	    .table_bytes = table.size, .code_bytes = code.size,
+	    .shapes_bytes = shapes.size, .constants_bytes = constants.size,
+	    .root_maps_bytes = root_maps.size };
 	load.advances = smlm_engine_charges_blocks(e);
 	demand = smlm_load_demand(code.size, constants.size, load.advances);
 	load.body = NULL;

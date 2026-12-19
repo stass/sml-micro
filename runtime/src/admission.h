@@ -60,14 +60,15 @@ typedef struct smlm_code smlm_code_t;
 typedef struct smlm_code_storage smlm_code_storage_t;
 
 struct smlm_code_storage {
-	_Alignas(uint64_t) unsigned char	admission_only[80];
+	_Alignas(uint64_t) unsigned char	admission_only[96];
 };
 
 /*
  * The input of admission: the function table, the code section, the shape
- * section and the constant section, each a run of little-endian bytes at
- * any address.  A shape section of no bytes holds no shape, a constant
- * section of no bytes no constant.  With them comes the storage the caller
+ * section, the constant section and the root-map table, each a run of
+ * little-endian bytes at any address.  A shape section of no bytes holds no
+ * shape, a constant section of no bytes no constant, a root-map table of no
+ * bytes no map.  With them comes the storage the caller
  * lends for the constant section's start map, start_words words of it,
  * lent as the storage of admitted code is: admission writes it only once
  * the image is admitted, and admitted code reads it from then on.
@@ -98,10 +99,12 @@ struct smlm_sections {
 	const uint8_t	*code;
 	const uint8_t	*shapes;
 	const uint8_t	*constants;
+	const uint8_t	*root_maps;
 	size_t		 table_bytes;
 	size_t		 code_bytes;
 	size_t		 shapes_bytes;
 	size_t		 constants_bytes;
+	size_t		 root_maps_bytes;
 	uint32_t	*starts;
 	size_t		 start_words;
 };
@@ -152,7 +155,9 @@ typedef enum smlm_admission_outcome {
  * a function only where it concerns one; a shape rule names a shape only
  * where it concerns one, by its shape ID; a constant rule names the byte
  * offset of a constant's header in the section, except the rule on the
- * section's size; an instruction rule names the function and the PC of the
+ * section's size; a root-map rule names the index of an entry of the table,
+ * except the rule on the table's size; an instruction rule names the
+ * function and the PC of the
  * instruction, which is its prefix when it has one, counted from the start
  * of the code section.
  */
@@ -161,6 +166,7 @@ typedef enum smlm_refusal_kind {
 	SMLM_REFUSAL_INSTRUCTION,
 	SMLM_REFUSAL_SHAPE,
 	SMLM_REFUSAL_CONSTANT,
+	SMLM_REFUSAL_ROOT_MAP,
 } smlm_refusal_kind_t;
 
 typedef struct smlm_refusal smlm_refusal_t;
@@ -192,6 +198,12 @@ struct smlm_refusal {
 			bool			 names_constant;
 			uint32_t		 offset;
 		} constant;
+		/* kind SMLM_REFUSAL_ROOT_MAP */
+		struct {
+			smlm_image_root_map_rule_t rule;
+			bool			 names_entry;
+			uint32_t		 entry;
+		} root_map;
 	};
 };
 
@@ -279,6 +291,19 @@ uint32_t	smlm_code_function_count(const smlm_code_t *code);
 
 /* The constant section of the code and its start map. */
 smlm_constants_t smlm_code_constants(const smlm_code_t *code);
+
+/*
+ * The root map at pc, one window of it, for a frame whose bound is bound
+ * slots: bit j of the result marks slot window * 32 + j, below bound, as a
+ * slot that holds a reference live on entry to the instruction at pc.  Zero
+ * where the table has no entry for pc and window.  Bits the table holds at
+ * or above bound, which an image can set, are never returned, so a reader
+ * cannot take a slot outside its frame for a root.  A binary search of the
+ * admitted table, whose keys ascend: at most log2 of its entries plus one
+ * probes.
+ */
+uint32_t	smlm_code_root_bits(const smlm_code_t *code,
+		    smlm_code_units_t pc, uint32_t window, uint32_t bound);
 
 /*
  * A shape of the table of admitted code, decoded: its kind, and the fields

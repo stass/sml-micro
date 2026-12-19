@@ -33,4 +33,5 @@ item(id: :image_spec_root_map_tables, title: "spec/image lacks the root-map tabl
     program that collects inside Array.array with a reference live across it and a reference
     initial element (from new_array_root_map).
     """).
+  closed(as: :done, note: "M5.5a: spec/image part 6 states the one table keyed by PC: entries of a key word (window in bits 0 to 2, PC above) and a bitmap word, so a map is up to eight 32-slot windows found by a binary search; root_map_section_size and map_keys_not_ascending, tried after the functions, with refused samples and the broken variant map_windows_not_frame (README findings 1 to 3). The runtime admits the table, looks maps up (smlm_code_root_bits) and the loader and smlm-verify read the section.").
 }

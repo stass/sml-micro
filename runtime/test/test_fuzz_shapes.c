@@ -35,7 +35,8 @@ run_vector(smlm_unit_t *unit, const smlm_vector_t *v)
 	size_t size;
 
 	size = smlm_fuzz_shapes_frame(input, sizeof(input), v->shapes,
-	    v->shapes_bytes, v->constants, v->constants_bytes);
+	    v->shapes_bytes, v->constants, v->constants_bytes, v->root_maps,
+	    v->root_maps_bytes);
 	if (size == 0) {
 		smlm_unit_fail(unit, __FILE__, __LINE__, v->name);
 		return;
@@ -46,6 +47,10 @@ run_vector(smlm_unit_t *unit, const smlm_vector_t *v)
 	    (refusal.kind == SMLM_REFUSAL_SHAPE ?
 	    refusal.shape.rule != v->refusal.shape.rule ||
 	    refusal.shape.shape.raw != v->refusal.shape.shape.raw :
+	    refusal.kind == SMLM_REFUSAL_ROOT_MAP ?
+	    refusal.root_map.rule != v->refusal.root_map.rule ||
+	    refusal.root_map.names_entry != v->refusal.root_map.names_entry ||
+	    refusal.root_map.entry != v->refusal.root_map.entry :
 	    refusal.constant.rule != v->refusal.constant.rule ||
 	    refusal.constant.offset != v->refusal.constant.offset))
 		smlm_unit_fail(unit, __FILE__, __LINE__, v->name);
@@ -58,6 +63,8 @@ test_corpus(smlm_unit_t *unit)
 		run_vector(unit, &smlm_shape_vectors[i]);
 	for (size_t i = 0; i < COUNT(smlm_constant_vectors); i++)
 		run_vector(unit, &smlm_constant_vectors[i]);
+	for (size_t i = 0; i < COUNT(smlm_root_map_vectors); i++)
+		run_vector(unit, &smlm_root_map_vectors[i]);
 }
 
 static void

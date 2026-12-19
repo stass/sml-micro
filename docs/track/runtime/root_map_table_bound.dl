@@ -1,0 +1,15 @@
+item(id: :root_map_table_bound, title: "The root-map table has no named size bound, and smlm-verify's room for it is a fixed 64 KiB", severity: :medium) {
+  tag(name: :spec).
+  tag(name: :residual).
+  body(text: """
+    spec/image part 6 bounds the table only by the container: a directory record states a size
+    in 32 bits, so admission (runtime/src/admission.c root_maps_admitted) reads fewer than 2^29
+    entries, in time linear in them. CLAUDE.md asks for a bound on size and count of every
+    format. Options: a rule that a key's PC is below the image's code units, which bounds the
+    entries by 8 for each code unit (a rule the design does not name: design 6 leaves a key's
+    PC unchecked), or a named max_root_map_bytes. tools/smlm-verify/section_file.c image_cap()
+    gives every section beside the code and the function table 64 KiB, so a compiled program
+    of more than about 8,000 map windows is refused by smlm-verify and smlm as too large; the
+    bound chosen joins image_cap(). Deep review of M5.5a, M2.
+    """).
+}

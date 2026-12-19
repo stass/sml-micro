@@ -1,0 +1,11 @@
+item(id: :root_map_vectors_through_tools, title: "The root-map samples run through admission and the shape fuzz target only, not test_verifier or test_smlm_verify", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    runtime/test/test_admission.c (test_root_map_vectors) and test_fuzz_shapes run
+    smlm_root_map_vectors[]; test_verifier and test_smlm_verify run the shape and constant
+    vectors but not these, so the line smlm-verify prints for a root-map refusal
+    ("refused: map_keys_not_ascending, map entry N", tools/smlm-verify/verdict.c) and the
+    container_samples path that lays an image out with a root-map section are untested.
+    Wanted: container_samples takes a root-map table and both tests iterate the vectors.
+    """).
+}

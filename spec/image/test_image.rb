@@ -323,14 +323,16 @@ class TestImage < Minitest::Test
     patch = lambda { |t|
       t.sub("shift: 0, width: 24", "shift: 0, width: 25").sub("shift: 24, width: 8", "shift: 24, width: 7")
     }
-    assert_findings [[:violation, :word_fields_overlap,
+    assert_findings [[:violation, :map_windows_not_frame, { w: 3, d: 32, m: 128 }],
+                     [:violation, :word_fields_overlap,
                       { w: :function, f: :entry, s1: 0, n1: 25, g: :last_slot, s2: 24, n2: 7 }]],
                     patch: patch
   end
 
   def test_word_bits_not_covered
     patch = ->(t) { t.sub("shift: 24, width: 8", "shift: 24, width: 7") }
-    assert_findings [[:violation, :word_bits_not_covered, { w: :function, b: 4, t: 31 }]], patch: patch
+    assert_findings [[:violation, :map_windows_not_frame, { w: 3, d: 32, m: 128 }],
+                     [:violation, :word_bits_not_covered, { w: :function, b: 4, t: 31 }]], patch: patch
   end
 
   # An entry of 23 bits cannot hold a PC of 24 bits: a function could begin
@@ -339,7 +341,32 @@ class TestImage < Minitest::Test
     patch = lambda { |t|
       t.sub("shift: 0, width: 24", "shift: 0, width: 23").sub("shift: 24, width: 8", "shift: 23, width: 9")
     }
-    assert_findings [[:violation, :entry_cannot_hold_pc, { w: 23, n: 24 }]], patch: patch
+    assert_findings [[:violation, :entry_cannot_hold_pc, { w: 23, n: 24 }],
+                     [:violation, :map_windows_not_frame, { w: 3, d: 32, m: 512 }]], patch: patch
+  end
+
+  # A narrower last slot shrinks the largest frame, which the root-map
+  # windows cover exactly, so the variants above of the last slot's width
+  # break map_windows_not_frame too. Four windows cover 128 slots only.
+  def test_map_windows_not_frame
+    patch = lambda { |t|
+      t.sub("name: :map_window, word: :root_map_key, shift: 0, width: 3",
+            "name: :map_window, word: :root_map_key, shift: 0, width: 2")
+       .sub("name: :map_pc, word: :root_map_key, shift: 3, width: 29",
+            "name: :map_pc, word: :root_map_key, shift: 2, width: 30")
+    }
+    assert_findings [[:violation, :map_windows_not_frame, { w: 2, d: 32, m: 256 }]], patch: patch
+  end
+
+  # A key of three bytes leaves the PC 21 bits: a map at a PC of 24 bits
+  # could not be found.
+  def test_map_pc_cannot_hold_pc
+    patch = lambda { |t|
+      t.sub("word(name: :root_map_key, bytes: 4)", "word(name: :root_map_key, bytes: 3)")
+       .sub("name: :map_pc, word: :root_map_key, shift: 3, width: 29",
+            "name: :map_pc, word: :root_map_key, shift: 3, width: 21")
+    }
+    assert_findings [[:violation, :map_pc_cannot_hold_pc, { w: 21, n: 24 }]], patch: patch
   end
 
   # The images of the form rules are in samples.rb, by name.
@@ -801,5 +828,66 @@ class TestImage < Minitest::Test
                  image.call(sample.sub(/\}\n\z/, "  constant_word(index: 14, value: 1).\n}\n"))
     assert_equal [[:violation, :shape_bitmap_outside_section, { i: :c, x: 3, c: 3 }]],
                  image.call(sample.sub(/\}\n\z/, "  shape_bitmap(index: 3, value: 1).\n}\n"))
+  end
+
+  # ---- part 6: the root-map table --------------------------------------------
+
+  def root_map_model(name) = form_db(**ImageSamples.root_map_samples.fetch(name)).check!
+
+  # [the first root-map refusal: its rule, then its entry if it names one;
+  #  every root-map rule the image breaks; admitted].
+  def root_map_verdict(name)
+    m = root_map_model(name)
+    [m.rows(:first_root_map_refusal).map(&:rule) + m.rows(:first_root_map_refusal_at).map(&:index),
+     m.rows(:root_map_breach).map(&:rule).sort, m.rows(:root_maps_admitted).any?]
+  end
+
+  def test_root_map_rules
+    assert_equal [[1, :root_map_section_size, :section], [2, :map_keys_not_ascending, :map]],
+                 db.check!.rows(:root_map_rule).sort_by(&:rank).map { [_1.rank, _1.name, _1.place] }
+    assert_equal 8, db.check!.rows(:constant).to_h { [_1.name, _1.value] }.fetch(:root_map_entry_bytes)
+  end
+
+  # The first, second and last windows of a 256-slot frame, a PC no code holds and the
+  # largest key are admitted; a reader finds each PC's slots in its entries.
+  def test_root_maps_admitted
+    assert_equal [[], [], true], root_map_verdict(:every_window)
+    assert_equal [[0, 0], [0, 2], [0, 33], [0, 255], [2, 0], [1000, 31], [(1 << 29) - 1, 224]],
+                 root_map_model(:every_window).rows(:root_map_slot).map { [_1.pc, _1.slot] }.sort
+    assert_equal [[], [], true], root_map_verdict(:no_map)
+  end
+
+  def test_root_map_section_size
+    assert_equal [[:root_map_section_size], [:root_map_section_size], false], root_map_verdict(:part_of_entry)
+    assert_equal [[:root_map_section_size], [:root_map_section_size], false], root_map_verdict(:part_of_word)
+  end
+
+  # A PC and window named twice, keys out of order, and two entries of zero
+  # words: each refused at the later entry, the least one reported.
+  def test_map_keys_not_ascending
+    { duplicate_key: 2, descending: 1, unstated_entries: 1 }.each do |name, index|
+      assert_equal [[:map_keys_not_ascending, index], [:map_keys_not_ascending], false], root_map_verdict(name), name
+    end
+  end
+
+  # The table is tried after the constants: a refused constant leaves no
+  # root-map refusal to report, and a refused table no verifier rule of the
+  # constants.
+  def test_root_map_rules_after_constants
+    m = root_map_model(:after_constant_refusal)
+    assert_equal [[:constant_shape_unknown], [], []],
+                 [m.rows(:first_constant_refusal).map(&:rule), m.rows(:first_root_map_refusal).map(&:rule),
+                  m.rows(:root_maps_admitted).to_a]
+    m = root_map_model(:before_constant_verifier_rule)
+    assert_equal [[], [:map_keys_not_ascending], [:constant_reference_not_start]],
+                 [m.rows(:first_constant_refusal).map(&:rule), m.rows(:first_root_map_refusal).map(&:rule),
+                  m.rows(:constant_breach).map(&:rule)]
+  end
+
+  def test_root_map_case_rule
+    sample = ImageSamples.form_image(:c, **ImageSamples.root_map_samples.fetch(:no_map))
+    findings = PROGRAM.database(text: sample.sub(/\}\n\z/, "  root_map_entry(index: 0, key: 8, bits: 1).\n}\n"),
+                                name: "c").check.findings.map { summary(_1) }
+    assert_equal [[:violation, :root_map_entry_outside_section, { i: :c, x: 0, b: 0, e: 8 }]], findings
   end
 end

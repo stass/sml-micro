@@ -1,0 +1,10 @@
+item(id: :root_map_order_after_instructions, title: "No vector pins the root-map rules after the instruction rules", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Admission tries the root-map table after the functions (runtime/src/admission.c smlm_admit),
+    and spec/image orders it after the constants only, since it does not model the functions.
+    No vector holds both a refused instruction and a refused table, so a reordering of the C
+    would pass the tests. Wanted: one such vector, its verdict the instruction's refusal.
+    Deep review of M5.5a, L3.
+    """).
+}

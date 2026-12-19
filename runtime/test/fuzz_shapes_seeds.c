@@ -29,7 +29,8 @@ write_seed(const char *dir, const char *prefix, size_t index,
 	int n;
 
 	size = smlm_fuzz_shapes_frame(input, sizeof(input), v->shapes,
-	    v->shapes_bytes, v->constants, v->constants_bytes);
+	    v->shapes_bytes, v->constants, v->constants_bytes, v->root_maps,
+	    v->root_maps_bytes);
 	n = snprintf(path, sizeof(path), "%s/%s_%zu", dir, prefix, index);
 	if (size == 0 || n < 0 || (size_t)n >= sizeof(path)) {
 		fprintf(stderr, "fuzz_shapes_seeds: %s too large\n", v->name);
@@ -67,6 +68,11 @@ main(int argc, char *argv[])
 	    sizeof(smlm_constant_vectors[0]); i++)
 		if (!write_seed(argv[1], "constants", i,
 		    &smlm_constant_vectors[i]))
+			return (1);
+	for (size_t i = 0; i < sizeof(smlm_root_map_vectors) /
+	    sizeof(smlm_root_map_vectors[0]); i++)
+		if (!write_seed(argv[1], "root_maps", i,
+		    &smlm_root_map_vectors[i]))
 			return (1);
 	return (0);
 }
