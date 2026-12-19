@@ -536,8 +536,18 @@ let split_by_capture (func : Core_ir.func) values =
     Some (own_values, by_capture)
 
 (* [split_parameters span func] is [func]'s own parameters and its
-   captured ones, the last as many as its captures have leaves. *)
+   captured ones, the last as many as its captures have leaves.  Each
+   capture holds a leaf: one of none would make a function that records a
+   capture yet captures no operand, so that whether its closure captures
+   nothing would have two answers. *)
 let split_parameters span (func : Core_ir.func) =
+  List.iter
+    (fun (capture : Core_ir.capture) ->
+      if capture.leaves < 1 then
+        fail Exact_leaves span
+          (Printf.sprintf "function %s: capture %s holds no leaf"
+             (Core_name.func_text func.name) capture.variable))
+    func.captured;
   match split_by_capture func func.parameters with
   | Some (own, by_capture) -> (own, List.concat by_capture)
   | None ->

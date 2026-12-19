@@ -558,6 +558,13 @@ let refusals =
         2,
         Printf.sprintf "function %s: 2 captured leaves, more than its parameters (1)"
           (Core_name.func_text twice_name) );
+    refused "a capture of no leaf"
+      (replace_function
+         { twice with captured = [ { variable = "u"; leaves = 0; known = None } ] })
+      ( Exact_leaves,
+        2,
+        Printf.sprintf "function %s: capture u holds no leaf"
+          (Core_name.func_text twice_name) );
     refused "a variable used in its own definition"
       (with_twice_bindings
          [

@@ -20,4 +20,17 @@ item(id: :zero_leaf_constant_closure, title: "A closure capturing only unit is r
     from a datatype leaf that happens to occupy zero physical words. core_ssa_shared_facts (one
     definition of a valid closure constant for both checkers) removes the second definition.
     """).
+  closed(as: :done, note: """
+    Reproduced: both programs were refused by Core_check (constant object 0 is a closure of
+    f.1 / addOne.4, which captures). Lower.captures, the one constructor of capture records,
+    gives a value of no leaf (a captured unit, a unit argument a partial application holds)
+    no record, so a function records no capture exactly when its closures pass no operand,
+    the condition Lower.constant_closures, Lower.constant_closure, Arity_raising and the SSA
+    checker already used. A datatype leaf is one leaf whatever its words and keeps its record.
+    Core_check refuses a capture record of no leaf (test_core "a capture of no leaf"). Tests:
+    test_lower "captured values of no leaf", differential programs "a closure capturing only a
+    unit" and "a partial application whose given argument is a unit", closure counts of the
+    first (built 0). Seeded fault: keeping the zero-leaf record makes test_lower fail with
+    the original refusal.
+    """).
 }

@@ -1605,6 +1605,13 @@ let function_value_programs : (string * Program_gen.ty * string) list =
       {|val inc = fn (x : int) => x + 1
 fun app (f : int -> int, x : int) = f x
 fun main () = (app (inc, 1) + inc 5, app (fn (y : int) => y * 4, 3))|} );
+    ( "a closure capturing only a unit",
+      int,
+      {|fun main () = let val u = () val f = fn () => (u; 7) in f () end|} );
+    ( "a partial application whose given argument is a unit",
+      int,
+      {|fun addOne () x = x + 1
+fun main () = let val f = addOne () in f 3 end|} );
     ( "functions in a tuple constant, taken out and called",
       tuple 2 int,
       {|fun double (x : int) = x * 2
@@ -2652,7 +2659,8 @@ let show_closure_counts counts =
    function is reached through its wrapper alone, since it is merged into
    that wrapper, and once per call where the function has another caller.
    Closures of one and of three captures count apart.  A [fn] the program
-   writes as one tail call is no wrapper and bounces nowhere.  Each loop
+   writes as one tail call is no wrapper and bounces nowhere.  A closure
+   capturing only a unit captures nothing and is never built.  Each loop
    runs twice, 10 and 5 times, so that a count growing with the iterations
    shows. *)
 let closure_counts_hold runner =
@@ -2716,7 +2724,10 @@ let closure_counts_hold runner =
      fun loop (i : int, acc : int) =\n\
     \  if i = 0 then acc else loop (i - 1, acc + app (pick fs))\n\
      fun main () = loop (10, 0) + loop (5, 1)\n"
-    { built = 0; captures = []; calls = 15; bounces = 0 }
+    { built = 0; captures = []; calls = 15; bounces = 0 };
+  expect "a closure capturing only a unit"
+    "fun main () = let val u = () val f = fn () => (u; 7) in f () end\n"
+    { built = 0; captures = []; calls = 0; bounces = 0 }
 
 let () =
   let usage () =

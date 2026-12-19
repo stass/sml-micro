@@ -373,15 +373,29 @@ let capture_parameters cx captured =
       (var, List.map (fresh cx (Value_var.name var) span) (leaves cx span ty)))
     (Var_set.elements captured)
 
-(* The captures a function records of [captured], its variables of
-   enclosing functions as [capture_parameters] made them.  None is known
-   to hold a closure here: Known_closures, run on the finished program,
-   marks the ones every site passes a closure of one code. *)
+(* The captures a function records of [captured], each a captured value's
+   name with the parameters that stand for its leaves.  A value of no
+   leaf (a unit, a tuple of units) passes nothing and gets no record, so
+   a function records no capture exactly when its closures capture no
+   operand: every pass that asks whether a closure captures nothing gets
+   the same answer whether it looks at the records or at the operands.
+   A datatype leaf is one leaf, however few
+   words it occupies, and always gets its record.  None is known to hold
+   a closure here: Known_closures, run on the finished program, marks the
+   ones every site passes a closure of one code. *)
 let captures captured =
-  List.map
-    (fun (var, vars) ->
-      { Core_ir.variable = Value_var.name var; leaves = List.length vars; known = None })
+  List.filter_map
+    (fun (variable, vars) ->
+      match vars with
+      | [] -> None
+      | _ :: _ ->
+          Some { Core_ir.variable; leaves = List.length vars; known = None })
     captured
+
+(* [captures] of the variables of enclosing functions, as
+   [capture_parameters] made them. *)
+let enclosing_captures captured =
+  captures (List.map (fun (var, vars) -> (Value_var.name var, vars)) captured)
 
 let lookup cx span var =
   match Var_map.find_opt var cx.env with
@@ -1453,13 +1467,7 @@ and lower_function_value ~name cx builder (head : Typed_tree.exp) var callee
     let enclosing = capture_parameters cx (Var_set.of_list captured) in
     (* The captures in the order their values were bound: the variables
        of enclosing functions, then the arguments given before. *)
-    let records =
-      captures enclosing
-      @ List.map
-          (fun (variable, vars) ->
-            { Core_ir.variable; leaves = List.length vars; known = None })
-          held
-    in
+    let records = enclosing_captures enclosing @ captures held in
     let held = List.concat_map snd held in
     let passed = List.concat_map snd enclosing in
     let results = leaves cx span range in
@@ -1512,7 +1520,7 @@ and lower_fn ~name cx builder (exp : Typed_tree.exp) rules =
     capture_parameters cx
       (captured_by cx.state.scope.binder_types cx.state.scope.captures tally)
   in
-  let records = captures captured in
+  let records = enclosing_captures captured in
   let inside =
     {
       cx with
@@ -1646,7 +1654,7 @@ and lower_while cx builder (exp : Typed_tree.exp) ~condition ~body =
     capture_parameters cx
       (captured_by cx.state.scope.binder_types cx.state.scope.captures tally)
   in
-  let records = captures captured in
+  let records = enclosing_captures captured in
   let loop = Core_name.func cx.state.names "while" exp.span in
   let parameters = List.concat_map snd captured in
   let inside =
@@ -1722,7 +1730,7 @@ let lower_function state instance : Core_ir.func =
       (Option.value ~default:Var_set.empty
          (Var_map.find_opt binding.var state.scope.captures))
   in
-  let records = captures captured in
+  let records = enclosing_captures captured in
   let cx =
     {
       cx with

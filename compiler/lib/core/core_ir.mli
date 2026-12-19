@@ -289,7 +289,10 @@ and case =
 (** A variable of an enclosing function that a nested function, or the
     code of a [Fn], takes as parameters: its name as the program writes
     it, kept for the diagnostic on the limits of a call (Call_limits), and
-    its leaves.  [known] names the code of the closure it stands for when
+    its leaves, at least one: a variable of no leaf is passed as nothing
+    and has no capture, so a function has no capture exactly when its
+    closures capture no operand.
+    [known] names the code of the closure it stands for when
     it stands for a known binding of a [Fn]: then it is one leaf, and every
     value it receives, from the arguments of each direct call without an
     environment and from the captures of each [Fn] of the function, is a

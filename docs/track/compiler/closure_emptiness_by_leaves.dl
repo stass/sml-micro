@@ -1,0 +1,14 @@
+item(id: :closure_emptiness_by_leaves, title: "Core_check decides a constant closure by capture records, not captured leaves", severity: :low) {
+  body(text: """
+    Found by the code review of the zero_leaf_constant_closure fix. Core_check's constant
+    object check asks whether the code's capture records are empty (List.is_empty
+    declaration.captured), while Lower, Arity_raising, Ssa_build and Ssa_check ask whether
+    the closure passes any operand. They agree because Lower.captures makes no record of no
+    leaf and Core_check.split_parameters refuses one. Asking captured_leaves declaration = 0
+    there would make the agreement hold by construction and let the zero-leaf refusal (and
+    its test_core case) go: fix by subtraction. If the refusal stays, it belongs in
+    check_function, once per declaration at the function's span, not in split_parameters,
+    which runs at every use and reports at the first use's span.
+    """).
+  tag(name: :simplify).
+}

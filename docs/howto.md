@@ -987,7 +987,11 @@ each test's comment names its seed).
   `Function_code` (callee instance) / `Applied_value` (by identity, per
   leaf); holders keyed `Holding number`. Regression programs: differential
   "... two splits of the same layout", "... two polymorphic local values".
-  Applying such a constant = `Call_value` w/ a constant callee. Constant closures: every `Fn`
+  Applying such a constant = `Call_value` w/ a constant callee. Capture
+  records: only `Lower.captures` makes them; a value of no leaf (unit,
+  incl. a unit argument held by a partial application) gets none, so "no
+  `captured` records" = "`Fn` passes no operand" in every pass;
+  `Core_check.split_parameters` refuses a record of no leaf. Constant closures: every `Fn`
   whose code captures nothing -> `Lower.constant_closures` (last step of
   `Lower.program`, after `Known_closures`) makes it the one constant
   object of contents `Core_ir.Closure code` (via `object_for`, a header

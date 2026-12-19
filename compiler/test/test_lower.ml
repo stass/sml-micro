@@ -1304,6 +1304,35 @@ let lowered_exn ?basis ~call text =
       | Ok _ -> program
       | Error message -> Alcotest.fail message)
 
+(* A closure over values of no leaf (a captured unit; a unit argument
+   given before the rest) passes no operand, so no function records a
+   capture and the closure is one constant closure Core_check accepts. *)
+let captured_no_leaf () =
+  List.iter
+    (fun (name, text) ->
+      let program = lowered_exn ~call:"run ()" text in
+      List.iter
+        (fun (func : Core_ir.func) ->
+          Alcotest.(check int)
+            (name ^ ": captures of " ^ Core_name.func_text func.name)
+            0 (List.length func.captured))
+        program.functions;
+      Alcotest.(check bool)
+        (name ^ ": a constant closure") true
+        (List.exists
+           (fun (constant : Core_ir.constant_object) ->
+             match constant.contents with
+             | Closure _ -> true
+             | Elements _ | Construction _ -> false)
+           program.objects))
+    [
+      ( "a captured unit",
+        "fun run () = let val u = () val f = fn () => (u; 7) in f () end\n" );
+      ( "a unit argument given",
+        "fun addOne () x = x + 1\n\
+         fun run () = let val f = addOne () in f 3 end\n" );
+    ]
+
 (* The bindings of a block and of the blocks of its matches and joins. *)
 let rec bindings (block : Core_ir.block) =
   List.concat_map
@@ -2473,6 +2502,7 @@ let () =
           Alcotest.test_case "more constructs" `Quick more_constructs;
           Alcotest.test_case "hidden value" `Quick hidden_value;
           Alcotest.test_case "function values" `Quick function_values;
+          Alcotest.test_case "captured values of no leaf" `Quick captured_no_leaf;
           Alcotest.test_case "wide elements" `Quick wide_elements;
           Alcotest.test_case "ref cell too large" `Quick ref_cell_too_large;
           Alcotest.test_case "closure too large" `Quick closure_too_large;
