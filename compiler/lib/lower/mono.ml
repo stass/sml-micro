@@ -187,8 +187,16 @@ type declared = {
   constructors : (Constructor.t * Types.scheme) list;
 }
 
-(* What each type variable in scope stands for. *)
-type assignment = (Types.variable * leaves) list
+(* What a type variable in scope stands for.  [nodes] counts the
+   structure of [leaves]: one for each leaf, and beneath each ref, array,
+   vector or function type the leaves it holds ([structure_nodes]).  A
+   variable standing for unit has no leaf but is still a node, so the
+   count is at least one.  A count of a type charges a variable [nodes],
+   so a function type nested at each instance of a chain is bounded by
+   its structure, not by its one leaf. *)
+type assigned = { leaves : leaves; nodes : int }
+
+type assignment = (Types.variable * assigned) list
 
 type datatype_instance = {
   declared : Core_type.datatype;
@@ -308,10 +316,11 @@ type constant =
 module Constant_key = struct
   type t = { value : Value.t; assignment : assignment; ty : Types.t }
 
-  let stands_for assignment variable =
+  let leaves_for assignment variable =
     List.find_map
-      (fun (other, leaves) ->
-        if Types.same_variable variable other then Some leaves else None)
+      (fun (other, assigned) ->
+        if Types.same_variable variable other then Some assigned.leaves
+        else None)
       assignment
 
   let rec same_type assignment ty assignment' ty' =
@@ -320,8 +329,8 @@ module Constant_key = struct
     | Variable variable, Variable variable' ->
         Option.equal
           (List.equal Core_type.equal)
-          (stands_for assignment variable)
-          (stands_for assignment' variable')
+          (leaves_for assignment variable)
+          (leaves_for assignment' variable')
     | Constructed a, Constructed b ->
         Types.same_tycon a.tycon b.tycon && List.equal same a.args b.args
     | Function a, Function b -> same a.domain b.domain && same a.range b.range
@@ -807,7 +816,7 @@ let check_cap state ~instance origin span =
     in
     raise (Refused { reason; span; path = path ~instance origin [] })
 
-(* Counting a type (design 5): nodes over the whole type, leaves of the
+(* Counting a type: nodes over the whole type, leaves of the
    type and of each type it holds as an argument, cut short as soon as a
    count passes its bound. *)
 
@@ -816,7 +825,7 @@ type tally = { mutable nodes : int; mutable over : reason option }
 let stands_for (assignment : assignment) span variable =
   let same (other, _) = Types.same_variable variable other in
   match List.find_opt same assignment with
-  | Some (_, leaves) -> leaves
+  | Some (_, assigned) -> assigned
   | None -> Internal_error.at span "a type variable with no instance"
 
 let sum = List.fold_left ( + ) 0
@@ -824,8 +833,8 @@ let sum = List.fold_left ( + ) 0
 let field_types fields =
   List.map (fun (field : Types.field) -> field.field_ty) fields
 
-(* Design 8's count: each node of [ty]'s structure is a node, a type
-   variable one per leaf it stands for.  [count_leaves] answers the
+(* The count: each node of [ty]'s structure is a node, a type variable
+   the nodes of the structure it stands for.  [count_leaves] answers the
    leaves of [ty] as a value; a function type and a datatype are one
    leaf, and their parts types of their own ([count_type]), whose leaves
    are bounded separately.  Once a count is over, every call answers 0
@@ -853,13 +862,15 @@ and count_view assignment span tally ty =
       List.iter (count_type assignment span tally) args;
       1
 
-(* A variable is a node for each leaf it stands for, and at least one,
-   so nothing spread or compared is longer than [max_nodes]. *)
+(* A variable is the nodes of the structure it stands for, the parts of
+   its objects and function types included, so no type spread or
+   compared is larger than [max_nodes]; it answers the number of leaves
+   it stands for. *)
 and count_variable assignment span tally variable =
-  let leaves = List.length (stands_for assignment span variable) in
-  tally.nodes <- tally.nodes + Int.max 0 (leaves - 1);
+  let assigned = stands_for assignment span variable in
+  tally.nodes <- tally.nodes + (assigned.nodes - 1);
   if tally.nodes > max_nodes then tally.over <- Some Too_many_nodes;
-  leaves
+  List.length assigned.leaves
 
 (* [ty] as a type of its own, whose leaves the bound applies to. *)
 and count_type assignment span tally ty =
@@ -930,7 +941,7 @@ let datatype_instance maker span tycon arguments =
 let rec spread_counted maker assignment span ty : leaves =
   let parts = List.concat_map (spread_counted maker assignment span) in
   match Types.view ty with
-  | Variable variable -> stands_for assignment span variable
+  | Variable variable -> (stands_for assignment span variable).leaves
   | Tuple components -> parts components
   | Record fields -> parts (field_types fields)
   | Function { domain; range } ->
@@ -989,11 +1000,33 @@ let constructors_of registry span (tycon : Types.tycon) =
       | None ->
           Internal_error.at span "a datatype the program does not declare")
 
+(* The nodes of the structure of [leaves] ([assigned]), at least one and
+   at most one past [max_nodes].  Every assigned leaf list is spread from
+   a counted type and so within the bound; stopping one past it keeps
+   the walk to that many leaves even if it were not. *)
+let structure_nodes leaves =
+  let rec over_leaves count = function
+    | [] -> count
+    | _ :: _ when count > max_nodes -> count
+    | leaf :: rest -> over_leaves (over_leaf count leaf) rest
+  and over_leaf count (leaf : Core_type.leaf) =
+    let count = count + 1 in
+    match leaf with
+    | Integer _ | Float _ | Bool | Char | Datatype _ -> count
+    | Ref held | Array held | Vector held -> over_leaves count held
+    | Function { parameters; results } ->
+        over_leaves (over_leaves count parameters) results
+  in
+  Int.max 1 (Int.min (max_nodes + 1) (over_leaves 0 leaves))
+
+(* The one place a variable is assigned what it stands for, so every
+   assigned variable carries the count of its structure. *)
 let rec zip_assignment span variables arguments : assignment =
   match (variables, arguments) with
   | [], [] -> []
   | variable :: variables, leaves :: arguments ->
-      (variable, leaves) :: zip_assignment span variables arguments
+      (variable, { leaves; nodes = structure_nodes leaves })
+      :: zip_assignment span variables arguments
   | [], _ :: _ | _ :: _, [] ->
       Internal_error.at span "type arguments of another arity"
 

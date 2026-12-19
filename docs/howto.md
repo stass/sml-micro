@@ -897,7 +897,10 @@ each test's comment names its seed).
   value instance. Use of a polymorphic val from other `code` (nested
   fun, `while`) refused `Captured_polymorphic_value`. One funnel `spread`
   = `counted` (cut walk: 256 leaves per type + per datatype argument;
-  4,096 nodes, a type var = one node per leaf) then spread; mode `Make`
+  4,096 nodes, a type var = the nodes of the structure it stands for,
+  objects + function types included: `assigned.nodes`, computed once by
+  saturating `structure_nodes` in `zip_assignment`, the one maker of
+  assignment entries) then spread; mode `Make`
   (collect, refuses via `refuse`, path from `from` node) vs `Find`
   (lowering's `leaves`/`callee`/`value_used`: lookup only, miss =
   `Internal_error`). Cap `max_instances` 4,096 datatype +

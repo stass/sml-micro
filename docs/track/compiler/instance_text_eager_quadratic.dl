@@ -1,0 +1,17 @@
+item(id: :instance_text_eager_quadratic, title: "Mono builds the text of every instance it makes, and type text is quadratic in depth", severity: :medium) {
+  tag(name: :security).
+  body(text: """
+    Code review of the fix of specialized_leaf_structural_bound (inferred, not reproduced).
+    make_datatype, make_function and make_value pass check_cap an instance_text argument,
+    built eagerly for every instance made, refused or not; Core_type.text and held_text
+    concatenate with ^ one level at a time, so a type of depth D copies about 2D^2 bytes. The
+    node bound keeps each type finite, but a 4,000-link chain fun gk x = g(k-1) (ref x)
+    copies about 4e10 bytes, and a doubling chain whose argument holds a ref or unit -> nest
+    some 4,000 deep about 32 MB per instance over 4,096 instances. Mono.path does the same on
+    a refusal: node_text of every step, up to 4,096, of which path_text shows eight.
+
+    Fix: write type text into one Buffer; pass check_cap the name and arguments and format
+    them only when refusing; format only the steps a path shows. Test: the ref chain above
+    built or refused with a counting check (bytes of text formatted), not a deadline.
+    """).
+}

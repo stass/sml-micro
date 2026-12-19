@@ -1,0 +1,18 @@
+item(id: :constant_walk_before_count, title: "Mono's walk of a top-level value's use compares its type before counting it", severity: :medium) {
+  tag(name: :security).
+  body(text: """
+    Code review of the fix of specialized_leaf_structural_bound (reachability depends on
+    typing's own bound on type size, not verified). In walk_exp, the Value case runs
+    constant_atoms, and its Constant_table lookups, at exp.ty before spread_node counts
+    exp.ty; Constant_key.same_type walks the Types.t with no cut-off. new_constant calls
+    payload_type, whose Types.apply starts a fresh step budget at each call, and the payload
+    is counted only later in declare_datatype. Types share subtrees through abbreviations, so
+    a type's full size can exceed its source by far: a closure value at a type of 1e6 nodes
+    written as (g, g, ..., g) might make same_type walk it once per repeat before the count
+    refuses it.
+
+    Fix: count exp.ty before constant_atoms in that case, and count the payload type in
+    new_constant before its atoms are walked, so a type is counted before it is compared
+    here as it is in spread. First settle reachability with the abbreviation-sharing input.
+    """).
+}

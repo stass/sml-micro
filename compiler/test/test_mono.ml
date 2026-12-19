@@ -541,6 +541,40 @@ let variable_nodes () =
     "this type has more than 4096 nodes; instantiation path: main.0 -> f.1 \
      (used at test.sml:11:15)"
 
+(* A chain of functions [f0] to [f20], each using the one before once, at
+   a function type holding its own type twice: one instance each, and the
+   instance k links below [f20] takes one function-type leaf of
+   2^(k+1) - 1 nodes.  The use in the instance whose argument has 2,047
+   nodes is at a type of 4,099, so the chain stops there, eleven links
+   down, before any larger type is built, compared or printed.  An
+   accepted chain fails without printing [Mono.describe], whose listing
+   would be as large. *)
+let function_leaf_nodes () =
+  let link k = Printf.sprintf "fun f%d x = f%d (fn () => (x, x))\n" k (k - 1) in
+  let text =
+    "fun f0 x = 0\n"
+    ^ String.concat "" (List.init 20 (fun k -> link (k + 1)))
+    ^ "fun main () = f20 1\n"
+  in
+  match settle text with
+  | _, Ok _ -> Alcotest.fail "the chain was accepted"
+  | _, Error (Entry _ as error) -> Alcotest.fail (Mono.describe_error error)
+  | _, Error (Walk ({ reason; path; span } as error)) -> (
+      match reason with
+      | Too_many_nodes ->
+          Alcotest.(check (list string))
+            "path"
+            ("main.0"
+            :: List.init 11 (fun k -> Printf.sprintf "f%d.%d" (20 - k) (k + 1))
+            )
+            (List.map (fun (step : Mono.step) -> step.instance) path);
+          Alcotest.(check (pair int int))
+            "at the use in f10" (11, 13)
+            (span.start.line, span.start.column)
+      | Too_many_leaves | Too_many_instances _ | Too_many_constants
+      | Object_too_large _ | Unsupported _ ->
+          Alcotest.fail (Mono.describe_error (Walk error)))
+
 (* A chain of functions [f0] to [f12], each using the one before at two
    types made from its own, [wrap "x, 0"] and [wrap "x, true"]: [f12] has
    one instance, [f11] two, and [f1] 2,048. *)
@@ -831,6 +865,7 @@ let () =
           Alcotest.test_case "nested in values" `Quick nested_in_values;
           Alcotest.test_case "captured value" `Quick captured_value;
           Alcotest.test_case "variable nodes" `Quick variable_nodes;
+          Alcotest.test_case "function leaf nodes" `Quick function_leaf_nodes;
         ] );
       ( "lookups",
         [

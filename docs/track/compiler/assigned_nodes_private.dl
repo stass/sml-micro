@@ -1,0 +1,10 @@
+item(id: :assigned_nodes_private, title: "Make Mono's assigned leaves and node count constructible only with the count", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Code review of the fix of specialized_leaf_structural_bound. Mono's assigned record
+    (leaves and the node count of their structure) is a plain record, and zip_assignment is
+    the one place that makes it only by convention: code in mono.ml could write
+    { leaves; nodes = 1 } and undercount again. Put it in a submodule with a private type
+    whose one constructor runs structure_nodes.
+    """).
+}

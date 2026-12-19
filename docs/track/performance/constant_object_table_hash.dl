@@ -24,6 +24,16 @@ item(id: :constant_object_table_hash, title: "Lowering's table of constant objec
     equal cells used once is about 1.8e9 identity comparisons (estimated by review). One
     stamp per evaluator value would serve both tables.
 
+    Code review of the fix of specialized_leaf_structural_bound (inferred, not reproduced): a
+    stamp alone does not cover Mono's case of one value used at many types. Constant_key.hash
+    is the value's hash, so every key of one value shares a bucket and each lookup runs
+    same_type against every earlier type the value was met at; a val n = NONE used at 8-16
+    types in each body of a doubling chain of 2,048-4,096 instances is 32-65k keys, about
+    5e8-2e9 same_type calls, each up to the node bound when a large function leaf is shared.
+    Key Mono's table by an ordered map on (value stamp, the type with each variable replaced
+    by its leaves, compared by Core_type.compare), so a lookup is a logarithmic number of
+    bounded comparisons.
+
     M5 security review (Opus, Medium M1,
     records:reviews/2026-12-19-opus-5.5-max-security-m5.md@087ee10): raised to High because
     hostile source reaches the cost, and the compiler's work on untrusted source is bounded
