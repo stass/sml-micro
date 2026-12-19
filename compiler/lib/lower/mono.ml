@@ -307,14 +307,14 @@ type constant =
     }
   | Elements of { number : int; elements : constant list list }
 
-(* A value of the evaluator, by identity, at a type at a place.  Two keys
-   are equal where their types have one structure and each type variable
+(* An object of the evaluator, by its stamp (Value), which is its
+   identity, at a type at a place.  Two keys are equal where their types have one structure and each type variable
    stands for the same leaves, so a function value at either is one
    instance of its code.  Equal leaves are not enough: ['a * 'b -> 'b * 'a]
    lays out alike at ['a = int * int, 'b = int] and at
    ['a = int, 'b = int * int], two instances of its code. *)
 module Constant_key = struct
-  type t = { value : Value.t; assignment : assignment; ty : Types.t }
+  type t = { stamp : int; assignment : assignment; ty : Types.t }
 
   let leaves_for assignment variable =
     List.find_map
@@ -345,11 +345,45 @@ module Constant_key = struct
         false
 
   let equal key key' =
-    key.value == key'.value
+    Int.equal key.stamp key'.stamp
     && same_type key.assignment key.ty key'.assignment key'.ty
 
-  let hash key = Hashtbl.hash key.value
+  (* The stamp and the type's first levels, each type variable as the
+     leaves it stands for, so equal keys hash alike, and the objects of a
+     large value, and one object at many types, spread over the buckets.
+     A value's structure is never read. *)
+  let hash (key : t) =
+    let rec type_hash depth ty =
+      if depth = 0 then 0
+      else
+        let parts tag tys =
+          Hashtbl.hash (tag, List.map (type_hash (depth - 1)) tys)
+        in
+        match Types.view ty with
+        | Variable variable ->
+            Hashtbl.hash
+              (Option.map (List.map Core_type.hash)
+                 (leaves_for key.assignment variable))
+        | Constructed { args; _ } -> parts 1 args
+        | Function { domain; range } -> parts 2 [ domain; range ]
+        | Tuple tys -> parts 3 tys
+        | Record fields ->
+            parts 4
+              (List.map (fun (field : Types.field) -> field.field_ty) fields)
+    in
+    Hashtbl.hash (key.stamp, type_hash 4 key.ty)
 end
+
+(* The stamp of an atom of a top-level value that [Constant_table] keeps:
+   an object of the evaluator.  A scalar has none: it holds no function
+   value, so it is its own constant, made again at no more cost than
+   finding it. *)
+let kept_stamp span (value : Value.t) =
+  match value with
+  | Constructed { stamp; _ } | Vector { stamp; _ } | Function { stamp; _ } ->
+      Some stamp
+  | Integer _ | Float _ | Char _ | String _ | Ref _ | Array _ -> None
+  | Record _ -> Internal_error.at span "a record as an atom of a value"
 
 module Constant_table = Hashtbl.Make (Constant_key)
 
@@ -1414,15 +1448,18 @@ and constant_atom cx span ty (value : Value.t) : constant =
   cx.state.constant_nodes <- cx.state.constant_nodes - 1;
   if cx.state.constant_nodes < 0 then
     refuse (maker cx) Too_many_constants span;
-  let key =
-    { Constant_key.value; assignment = place_assignment cx.place; ty }
-  in
-  match Constant_table.find_opt cx.state.constants key with
-  | Some constant -> constant
-  | None ->
-      let constant = new_constant cx span ty value in
-      Constant_table.add cx.state.constants key constant;
-      constant
+  match kept_stamp span value with
+  | None -> Data value
+  | Some stamp -> (
+      let key =
+        { Constant_key.stamp; assignment = place_assignment cx.place; ty }
+      in
+      match Constant_table.find_opt cx.state.constants key with
+      | Some constant -> constant
+      | None ->
+          let constant = new_constant cx span ty value in
+          Constant_table.add cx.state.constants key constant;
+          constant)
 
 (* The walk of an atom not met before at [ty]: a container whose parts
    hold no function value is [Data] as a whole. *)
@@ -1445,8 +1482,9 @@ and new_constant cx span ty (value : Value.t) : constant =
   | Integer _ | Float _ | Char _ | String _ | Ref _ | Array _
   | Constructed { arg = None; _ } ->
       Data value
-  | Function func -> Function (function_constant cx span ty ~applied:value func)
-  | Constructed { con; arg = Some arg } -> (
+  | Function { func; _ } ->
+      Function (function_constant cx span ty ~applied:value func)
+  | Constructed { con; arg = Some arg; _ } -> (
       match Types.view ty with
       | Constructed { tycon; args } ->
           let payload =
@@ -1456,7 +1494,7 @@ and new_constant cx span ty (value : Value.t) : constant =
             Construction { con; number = number (); payload }
           else Data value
       | Variable _ | Function _ | Tuple _ | Record _ -> not_its_type ())
-  | Vector elements -> (
+  | Vector { elements; _ } -> (
       match Types.view ty with
       | Constructed { args = [ element ]; _ } ->
           let elements = List.map (atoms element) (Iarray.to_list elements) in
@@ -1754,13 +1792,17 @@ let leaves t place span ty = spread (Find t) (place_assignment place) span ty
 let constant t place span ty value =
   constant_atoms
     (fun ty value ->
-      match
-        Constant_table.find_opt t.settled_constants
-          { value; assignment = place_assignment place; ty }
-      with
-      | Some constant -> constant
-      | None ->
-          Internal_error.at span "a top-level value no walk met at its type")
+      match kept_stamp span value with
+      | None -> Data value
+      | Some stamp -> (
+          match
+            Constant_table.find_opt t.settled_constants
+              { stamp; assignment = place_assignment place; ty }
+          with
+          | Some constant -> constant
+          | None ->
+              Internal_error.at span
+                "a top-level value no walk met at its type"))
     span ty value
 
 let callee t place span var ty = callee_in (Find t) place span var ty

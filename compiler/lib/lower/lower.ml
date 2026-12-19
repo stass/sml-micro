@@ -232,8 +232,9 @@ let scope_of mono =
 
 (* Lowering *)
 
-(* What a constant object is written for: a vector or a constructed value
-   of the evaluator, by identity, or an image singleton, by its
+(* What a constant object is written for: a vector, a constructed value
+   or a function value of the evaluator, by its stamp (Value), which is
+   its identity, or an image singleton, by its
    constructor's number.  One vector or constructed value, however many
    paths reach it, is one object at each type it is written at, and two
    equal ones the program built apart stay two; a singleton is one object
@@ -241,16 +242,14 @@ let scope_of mono =
    nothing is one object for its code.  Where a top-level value holds
    function values (Mono.constant), a closure of a known function is one
    object for the instance it calls, one of a constructor or a primitive
-   one for the evaluator's function value at each type, and a
+   one for the evaluator's function value (its stamp) at each type, and a
    construction or a vector holding them one for the [number] Mono gave
    it, one for each split of its type among type variables. *)
 type source =
-  | Vector_value of Value.t Iarray.t
-  | Constructed_value of Value.t
+  | Evaluated of int
   | Singleton of int
   | Closure_code of Core_name.func
   | Function_code of Core_name.func
-  | Applied_value of Value.t
   | Holding of int
 
 module Object_table = Hashtbl.Make (struct
@@ -258,30 +257,30 @@ module Object_table = Hashtbl.Make (struct
 
   let equal (leaf, source) (leaf', source') =
     (match (source, source') with
-    | Vector_value vector, Vector_value vector' -> vector == vector'
-    | Constructed_value value, Constructed_value value' -> value == value'
+    | Evaluated stamp, Evaluated stamp' -> Int.equal stamp stamp'
     | Singleton index, Singleton index' -> Int.equal index index'
     | Closure_code code, Closure_code code' -> Core_name.same_func code code'
     | Function_code callee, Function_code callee' ->
         Core_name.same_func callee callee'
-    | Applied_value value, Applied_value value' -> value == value'
     | Holding number, Holding number' -> Int.equal number number'
-    | ( ( Vector_value _ | Constructed_value _ | Singleton _ | Closure_code _
-        | Function_code _ | Applied_value _ | Holding _ ),
+    | ( ( Evaluated _ | Singleton _ | Closure_code _ | Function_code _
+        | Holding _ ),
         _ ) ->
         false)
     && Core_type.equal leaf leaf'
 
-  (* A function of the value's structure, so equal keys hash alike. *)
-  let hash (_, source) =
-    match source with
-    | Vector_value vector -> Hashtbl.hash (Iarray.length vector)
-    | Constructed_value value -> Hashtbl.hash value
-    | Singleton index -> index
-    | Closure_code code -> Hashtbl.hash (Core_name.func_text code)
-    | Function_code callee -> Hashtbl.hash (Core_name.func_text callee)
-    | Applied_value value -> Hashtbl.hash value
-    | Holding number -> number
+  (* The leaf and a number the source holds, never a value's structure,
+     so the objects of a large value, and one object at many types,
+     spread over the buckets. *)
+  let hash (leaf, source) =
+    Hashtbl.hash
+      ( Core_type.hash leaf,
+        match source with
+        | Evaluated stamp -> stamp
+        | Singleton index -> index
+        | Closure_code code -> Hashtbl.hash (Core_name.func_text code)
+        | Function_code callee -> Hashtbl.hash (Core_name.func_text callee)
+        | Holding number -> number )
 end)
 
 (* The constant objects written so far: the number each got, and the
@@ -449,6 +448,15 @@ let object_for state span leaf source contents =
         :: state.objects.written;
       object_id
 
+(* The stamp of the function value of a constructor or a primitive that
+   Mono's walk found a top-level value holding. *)
+let applied_stamp span (applied : Value.t) =
+  match applied with
+  | Function { stamp; _ } -> stamp
+  | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _ | Ref _
+  | Array _ | Vector _ ->
+      Internal_error.at span "an applied constant that is no function value"
+
 (* Where the values of [constructor] lie, as layout places them. *)
 let placement (state : state) (constructor : Core_ir.constructor) =
   Layout.placement (Mono.layout state.mono) constructor.datatype
@@ -548,22 +556,22 @@ let rec value_constant state span nodes (leaf : Core_type.leaf)
   charge_constant span nodes;
   match (leaf, value) with
   | Integer integer, Integer value -> Integer { integer; value }
-  | Bool, Constructed { con; arg = None } when is_bool con ->
+  | Bool, Constructed { con; arg = None; _ } when is_bool con ->
       Bool (Constructor.equal con Constructor.bool_true)
   | Char, Char character -> Char character
   | Float format, Float pattern when Float_pattern.format pattern = format -> Float pattern
-  | Datatype datatype, Constructed { con; arg } ->
+  | Datatype datatype, Constructed { con; arg; stamp } ->
       let constructor : Core_ir.constructor = { datatype; index = con.index } in
-      constructed_constant state span ~source:(Constructed_value value)
+      constructed_constant state span ~source:(Evaluated stamp)
         constructor (fun () ->
           value_constants state span nodes
             (payload_types state span constructor)
             (match arg with None -> [] | Some arg -> atoms arg))
-  | Vector element_leaves, Vector elements ->
+  | Vector element_leaves, Vector { elements; stamp } ->
       Object
         {
           object_id =
-            object_for state span leaf (Vector_value elements) (fun () ->
+            object_for state span leaf (Evaluated stamp) (fun () ->
                 Elements
                   (List.map
                      (fun element ->
@@ -1096,7 +1104,8 @@ and constant_closure cx span (leaf : Core_type.leaf)
             lower_function_value ~name:"constant" (at place) builder use
               (Mono.binding callee).var callee [] [] )
     | Applies { applied; use; at = place } ->
-        (Applied_value applied, fun builder -> lower_exp (at place) builder use)
+        ( Evaluated (applied_stamp span applied),
+          fun builder -> lower_exp (at place) builder use )
   in
   let not_a_closure () =
     Internal_error.at span

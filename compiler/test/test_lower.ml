@@ -1604,8 +1604,8 @@ let top_level_table () =
    vector once, before the outer one that references it; and a chain of
    ten vectors that each hold the previous one twice is eleven objects,
    not the 2047 its paths number; two equal vectors built apart stay
-   two.  It fails when lowering writes an object at each path that
-   reaches it, or merges equal vectors. *)
+   two, the empty ones included.  It fails when lowering writes an
+   object at each path that reaches it, or merges equal vectors. *)
 let constant_sharing () =
   let objects call text =
     (lowered_exn ~basis:true ~call text).objects
@@ -1654,7 +1654,53 @@ let constant_sharing () =
        val b = Vector.fromList [1]\n\
        fun f () = Vector.sub (a, 0) + Vector.sub (b, 0)\n"
   in
-  Alcotest.(check int) "objects of equal vectors built apart" 2 (List.length apart)
+  Alcotest.(check int) "objects of equal vectors built apart" 2
+    (List.length apart);
+  let empty_apart =
+    objects "f ()"
+      "val a = Vector.fromList ([] : int list)\n\
+       val b = Vector.fromList ([] : int list)\n\
+       val c = a\n\
+       fun f () = Vector.length a + Vector.length b + Vector.length c\n"
+  in
+  Alcotest.(check int) "objects of empty vectors built apart" 2
+    (List.length empty_apart)
+
+(* A top-level list of [n] one-element vectors, every vector and every
+   cell an object of its own that no structure tells apart from the
+   others. *)
+let many_vectors n =
+  Printf.sprintf
+    "val v = List.tabulate (%d, fn _ => Vector.fromList [0])\n\
+     fun f () = Vector.length (List.hd v)\n" n
+
+(* Lowering a large top-level value takes time linear in its objects: ten
+   times the vectors take well under thirty times the processor time (a
+   table whose lookups walk the objects met before takes about a hundred
+   times).  It fails when the constant tables key objects by a hash of
+   their structure, which puts every vector of one length, and every cell
+   of a list of equal elements, in one bucket. *)
+let constant_objects_linear () =
+  let lowering_time n =
+    let started = Sys.time () in
+    let program = lowered_exn ~basis:true ~call:"f ()" (many_vectors n) in
+    let time = Sys.time () -. started in
+    Alcotest.(check int)
+      (Printf.sprintf "vector objects of %d vectors" n)
+      n
+      (List.length
+         (List.filter
+            (fun (constant_object : Core_ir.constant_object) ->
+              match constant_object.contents with
+              | Elements _ -> true
+              | Construction _ | Singleton _ | Closure _ -> false)
+            program.objects));
+    time
+  in
+  let fastest n = Float.min (lowering_time n) (lowering_time n) in
+  let small = fastest 2_000 and large = fastest 20_000 in
+  if large > 30. *. small then
+    Alcotest.failf "20,000 vectors took %.3f s, 2,000 took %.3f s" large small
 
 (* An i8 table is a constant object of i8 elements, negative values
    kept. *)
@@ -2588,6 +2634,8 @@ let () =
             builder_in_top_level_value;
           Alcotest.test_case "top-level table" `Quick top_level_table;
           Alcotest.test_case "constant sharing" `Quick constant_sharing;
+          Alcotest.test_case "constant objects linear" `Quick
+            constant_objects_linear;
           Alcotest.test_case "boxed constants" `Quick boxed_constants;
           Alcotest.test_case "wordless singletons" `Quick wordless_singletons;
           Alcotest.test_case "a nested wordless singleton" `Quick

@@ -992,7 +992,7 @@ each test's comment names its seed).
   how a type splits among type vars, `'a * 'b -> 'b * 'a` at
   (int*int, int) vs (int, int*int) = same leaves, two instances;
   `payload_type` = `Types.apply` of a constructor's scheme), once per
-  `Constant_key` (value by identity, type w/ each var's leaves) in
+  `Constant_key` (object by `Value` stamp, type w/ each var's leaves) in
   `Constant_table`, each reference charged vs `Mono.max_constant_nodes`
   (`Too_many_constants`, before Lower's own budget). Result = closed
   `Mono.constant` atoms: `Data` (no function inside: Lower's
@@ -1004,8 +1004,11 @@ each test's comment names its seed).
   `held_constants`; `constant_closure` builds the code at `at` (cx place
   swapped, never the using instance's), in a scratch block (one `Fn`
   capturing nothing, dropped), `Closure code` via `object_for`, keyed
-  `Function_code` (callee instance) / `Applied_value` (by identity, per
-  leaf); holders keyed `Holding number`. Regression programs: differential
+  `Function_code` (callee instance) / `Evaluated` (`Value` stamp, per
+  leaf); holders keyed `Holding number`. Identity of eval objects =
+  `stamp` (constructed, vector, function value; run counter, eval.ml
+  `stamp`; globals true/false/nil/NONE 0-3); tables hash the stamp,
+  never structure; scalars skip `Constant_table`. Regression programs: differential
   "... two splits of the same layout", "... two polymorphic local values".
   Applying such a constant = `Call_value` w/ a constant callee. Capture
   records: only `Lower.captures` makes them; a value of no leaf (unit,

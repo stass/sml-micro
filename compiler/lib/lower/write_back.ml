@@ -354,14 +354,14 @@ let uses_of typed (bindings : Eval.binding list) =
   List.fold_left
     (fun found (binding : Eval.binding) ->
       match binding.value with
-      | Function (Primitive_function primitive) ->
+      | Function { func = Primitive_function primitive; _ } ->
           Binder_map.add binding.var (Primitive_value primitive) found
-      | Function (Recursive { name; supplied = []; _ })
+      | Function { func = Recursive { name; supplied = []; _ }; _ }
         when Binder_map.mem name functions ->
           Binder_map.add binding.var (Function_value name) found
-      | Function (Constructor_function con) ->
+      | Function { func = Constructor_function con; _ } ->
           Binder_map.add binding.var (Constructor_value con) found
-      | Function (Closure _ | Recursive _)
+      | Function { func = Closure _ | Recursive _; _ }
       | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
       | Ref _ | Array _ | Vector _ ->
           found)

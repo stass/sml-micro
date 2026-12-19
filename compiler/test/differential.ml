@@ -127,7 +127,7 @@ let rec of_value (ty : Program_gen.ty) (value : Value.t) =
   let mismatch () = failwith "the evaluator's value does not match its type" in
   let constructed (value : Value.t) =
     match value with
-    | Constructed { con; arg } -> (con, arg)
+    | Constructed { con; arg; _ } -> (con, arg)
     | Integer _ | Float _ | Char _ | String _ | Record _ | Ref _ | Array _
     | Vector _ | Function _ ->
         mismatch ()

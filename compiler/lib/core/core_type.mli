@@ -50,6 +50,9 @@ type leaf =
 
 val equal : leaf -> leaf -> bool
 
+(** [hash leaf]: equal leaves ([equal]) hash alike. *)
+val hash : leaf -> int
+
 (** A total order on leaf types that agrees with [equal]. *)
 val compare : leaf -> leaf -> int
 

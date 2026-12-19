@@ -56,9 +56,26 @@ let step_bound = 10_000_000
    whether it is build-time evaluation, which refuses what design 8's
    "What may run" leaves out, or the program running, which refuses
    nothing. *)
-type run = { bound : int; mutable steps_left : int; build_time : bool }
+type run = {
+  bound : int;
+  mutable steps_left : int;
+  build_time : bool;
+  stamps : stamps;
+}
 
-let start ~build_time bound = { bound; steps_left = bound; build_time }
+(* The stamp the next object gets (Value), shared by the runs of one
+   [program], so no two of its objects hold one stamp. *)
+and stamps = { mutable next_stamp : int }
+
+let start ~build_time stamps bound =
+  { bound; steps_left = bound; build_time; stamps }
+
+(* A stamp for an object [run] builds, drawn in the order the run builds
+   its objects, so stamps are a function of the program. *)
+let stamp run =
+  let drawn = run.stamps.next_stamp in
+  run.stamps.next_stamp <- drawn + 1;
+  drawn
 
 let steps run = run.bound - run.steps_left
 
@@ -75,28 +92,36 @@ let not_a span what =
 
 let unit = Value.Record (Iarray.of_list [])
 
-let bool b =
-  Value.Constructed
-    { con = (if b then Constructor.bool_true else Constructor.bool_false);
-      arg = None }
+(* The values built once for every run hold the first stamps; a run draws
+   the others from [first_drawn_stamp]. *)
+let true_value =
+  Value.Constructed { con = Constructor.bool_true; arg = None; stamp = 0 }
+
+let false_value =
+  Value.Constructed { con = Constructor.bool_false; arg = None; stamp = 1 }
+
+let nil = Value.Constructed { con = Constructor.nil; arg = None; stamp = 2 }
+let none = Value.Constructed { con = Constructor.none; arg = None; stamp = 3 }
+let first_drawn_stamp = 4
+let bool b = if b then true_value else false_value
 
 let tuple components = Value.Record (Iarray.of_list components)
 
-let cons head tail =
+let cons run head tail =
   Value.Constructed
-    { con = Constructor.cons; arg = Some (tuple [ head; tail ]) }
-
-let nil = Value.Constructed { con = Constructor.nil; arg = None }
+    { con = Constructor.cons; arg = Some (tuple [ head; tail ]);
+      stamp = stamp run }
 
 (* The list of the elements, first first, built from its end by a loop. *)
-let list_value elements = List.fold_left (Fun.flip cons) nil (List.rev elements)
+let list_value run elements =
+  List.fold_left (Fun.flip (cons run)) nil (List.rev elements)
 
 let truth span (value : Value.t) =
   match value with
-  | Constructed { con; arg = None }
+  | Constructed { con; arg = None; _ }
     when Constructor.equal con Constructor.bool_true ->
       true
-  | Constructed { con; arg = None }
+  | Constructed { con; arg = None; _ }
     when Constructor.equal con Constructor.bool_false ->
       false
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
@@ -131,10 +156,10 @@ type list_cell = Nil_cell | Cons_cell of { head : Value.t; tail : Value.t }
 
 let list_cell span (value : Value.t) =
   match value with
-  | Constructed { con; arg = None }
+  | Constructed { con; arg = None; _ }
     when Constructor.equal con Constructor.nil ->
       Nil_cell
-  | Constructed { con; arg = Some cell }
+  | Constructed { con; arg = Some cell; _ }
     when Constructor.equal con Constructor.cons ->
       let head, tail = pair span cell in
       Cons_cell { head; tail }
@@ -227,7 +252,7 @@ let slots_of span (value : Value.t) =
 
 let elements_of span (value : Value.t) =
   match value with
-  | Vector elements -> elements
+  | Vector { elements; _ } -> elements
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
   | Ref _ | Array _ | Function _ ->
       not_a span "a vector"
@@ -259,7 +284,7 @@ let checked_length run span length =
    nullary constructors (bool and every nullary enum) and unit. *)
 let nullary_of span (value : Value.t) =
   match value with
-  | Constructed { con; arg = None } -> con
+  | Constructed { con; arg = None; _ } -> con
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
   | Ref _ | Array _ | Vector _ | Function _ ->
       not_a span "a constructor without an argument"
@@ -408,20 +433,22 @@ let integer_pair span arg =
   let a, b = operands span arg in
   (integer_of span a, integer_of span b)
 
-let option_value (content : Value.t option) : Value.t =
+let option_value run (content : Value.t option) : Value.t =
   match content with
-  | Some value -> Constructed { con = Constructor.some; arg = Some value }
-  | None -> Constructed { con = Constructor.none; arg = None }
+  | Some value ->
+      Constructed
+        { con = Constructor.some; arg = Some value; stamp = stamp run }
+  | None -> none
 
 (* Design 4's conversion naming rule: a value that does not fit the
    target type faults with [Overflow], is [NONE], or keeps its low
    bits. *)
-let conversion span (into : Types.integer) (misfit : Primitive.misfit) n =
+let conversion run span (into : Types.integer) (misfit : Primitive.misfit) n =
   let fits = Integer_arithmetic.fits into n in
   match misfit with
   | Fault_overflow ->
       if fits then Value.Integer n else stop_at span (Fault Overflow)
-  | None_option -> option_value (if fits then Some (Integer n) else None)
+  | None_option -> option_value run (if fits then Some (Integer n) else None)
   | Keep_low_bits -> Integer (Integer_arithmetic.truncate into n)
 
 (* A named primitive's value.  [apply f x] applies a function value, for
@@ -445,7 +472,7 @@ let named_result run ~apply span (named : Primitive.named) arg : Value.t =
       let a, count = integer_pair span arg in
       Integer (Integer_arithmetic.shift at shift a count)
   | Convert { into; misfit; from = _ } ->
-      conversion span into misfit (integer_of span arg)
+      conversion run span into misfit (integer_of span arg)
   | Char_to_u8 ->
       Integer (Exact.of_int (Source_text.ordinal (char_of span arg)))
   | U8_to_char -> (
@@ -491,12 +518,15 @@ let named_result run ~apply span (named : Primitive.named) arg : Value.t =
       Internal_error.at span "Eval: a body-only primitive past primitive_result"
   | Vector_from_list ->
       charge run span (list_length span arg);
-      Vector (Iarray.of_list (list_elements span arg))
+      let elements = Iarray.of_list (list_elements span arg) in
+      Vector { elements; stamp = stamp run }
   | Vector_tabulate ->
       let length, f = operands span arg in
       let length = checked_length run span length in
-      Vector
-        (Iarray.init length (fun i -> apply f (Value.Integer (Exact.of_int i))))
+      let elements =
+        Iarray.init length (fun i -> apply f (Value.Integer (Exact.of_int i)))
+      in
+      Vector { elements; stamp = stamp run }
   | Vector_sub ->
       let vector, index = operands span arg in
       let elements = elements_of span vector in
@@ -581,7 +611,7 @@ let rec matches run (pat : Typed_tree.pat) (value : Value.t) scope =
 
 and constructor_matches run pat con arg value scope =
   match (value : Value.t) with
-  | Constructed { con = found; arg = found_arg } ->
+  | Constructed { con = found; arg = found_arg; _ } ->
       if Constructor.equal con found then
         argument_matches run pat arg found_arg scope
       else None
@@ -666,7 +696,9 @@ let group_scope run span (group : Typed_tree.function_binding list) env =
     (fun scope (f : Typed_tree.function_binding) ->
       Binder_map.add
         f.var
-        (Value.Function (Recursive { group; env; name = f.var; supplied = [] }))
+        (Value.Function
+           { func = Recursive { group; env; name = f.var; supplied = [] };
+             stamp = stamp run })
         scope)
     env
     group
@@ -680,9 +712,9 @@ let rec evaluate run depth env (exp : Typed_tree.exp) : Value.t =
   match exp.desc with
   | Literal literal -> literal_value literal
   | Var var -> lookup exp.span var env
-  | Con con -> constructor_value con
+  | Con con -> constructor_value run con
   | Operation primitive ->
-      Function (Primitive_function primitive)
+      Function { func = Primitive_function primitive; stamp = stamp run }
   | Tuple exps -> tuple (evaluated run depth env exps)
   | Select { label = position; record } ->
       let fields =
@@ -691,7 +723,7 @@ let rec evaluate run depth env (exp : Typed_tree.exp) : Value.t =
       field exp.span fields position
   | Record fields -> record_value run depth env fields
   | Sequence exps -> sequence run depth env exps
-  | List exps -> list_value (evaluated run depth env exps)
+  | List exps -> list_value run (evaluated run depth env exps)
   | Let { decs; body } ->
       evaluate run depth (declarations run depth env decs) body
   | Apply { func; arg } -> application run depth env exp.span func arg
@@ -703,11 +735,12 @@ let rec evaluate run depth env (exp : Typed_tree.exp) : Value.t =
   | Case { subject; rules; written = _ } ->
       let value = evaluate run (depth + 1) env subject in
       choose_rule run depth env exp.span rules value
-  | Fn rules -> Function (Closure { rules; env })
+  | Fn rules -> Function { func = Closure { rules; env }; stamp = stamp run }
 
-and constructor_value (con : Constructor.t) : Value.t =
-  if con.has_argument then Function (Constructor_function con)
-  else Constructed { con; arg = None }
+and constructor_value run (con : Constructor.t) : Value.t =
+  if con.has_argument then
+    Function { func = Constructor_function con; stamp = stamp run }
+  else Constructed { con; arg = None; stamp = stamp run }
 
 (* Each expression, left to right, by a loop. *)
 and evaluated run depth env exps =
@@ -743,7 +776,7 @@ and application run depth env span func arg =
   let func_value = evaluate run (depth + 1) env func in
   let arg_value = evaluate run (depth + 1) env arg in
   match func_value with
-  | Function func -> apply_function run depth span func arg_value
+  | Function { func; _ } -> apply_function run depth span func arg_value
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
   | Ref _ | Array _ | Vector _ ->
       not_a span "a function"
@@ -780,7 +813,7 @@ and apply_function run depth span (func : Value.func) arg =
          result, so it is evaluated one deeper. *)
       let apply (func : Value.t) arg =
         match func with
-        | Function func -> apply_function run (depth + 1) span func arg
+        | Function { func; _ } -> apply_function run (depth + 1) span func arg
         | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
         | Ref _ | Array _ | Vector _ ->
             not_a span "a function"
@@ -795,7 +828,7 @@ and construct run span con arg : Value.t =
       stop_at span (Unsupported (State_at_build_time "creating a ref"));
     Ref { contents = arg }
   end
-  else Constructed { con; arg = Some arg }
+  else Constructed { con; arg = Some arg; stamp = stamp run }
 
 (* A curried function collects its arguments, one step for each held and
    for each function of its group it looks through; with the last, its
@@ -807,7 +840,9 @@ and apply_recursive run depth span ~group ~env ~name ~supplied arg =
   charge run span arity;
   let arguments = supplied @ [ arg ] in
   if List.length arguments < arity then
-    Function (Recursive { group; env; name; supplied = arguments })
+    Function
+      { func = Recursive { group; env; name; supplied = arguments };
+        stamp = stamp run }
   else
     choose_clause
       run
@@ -895,11 +930,11 @@ let rec top_level run env decs : outcome =
 (* [entry ()] as the program runs it, on its own budget of [step_bound]
    steps, stopping at the binder's span when what it names is not a
    function. *)
-let run_entry step_bound ({ var; value } : binding) =
+let run_entry stamps step_bound ({ var; value } : binding) =
   let span = Value_var.span var in
-  let run = start ~build_time:false step_bound in
+  let run = start ~build_time:false stamps step_bound in
   match value with
-  | Function func -> (
+  | Function { func; _ } -> (
       match apply_function run 0 span func unit with
       | result -> Ok result
       | exception Stop_at { stop; at } ->
@@ -909,8 +944,9 @@ let run_entry step_bound ({ var; value } : binding) =
       not_a span "a function"
 
 let program ?(step_bound = step_bound) ?entry typed =
+  let stamps = { next_stamp = first_drawn_stamp } in
   let outcome =
-    top_level (start ~build_time:true step_bound) Binder_map.empty typed
+    top_level (start ~build_time:true stamps step_bound) Binder_map.empty typed
   in
   match (entry, outcome.stopped) with
   | None, _ | Some _, Some _ -> outcome
@@ -921,7 +957,7 @@ let program ?(step_bound = step_bound) ?entry typed =
           outcome.bindings
       with
       | Some binding ->
-          { outcome with entry = Some (run_entry step_bound binding) }
+          { outcome with entry = Some (run_entry stamps step_bound binding) }
       | None ->
           invalid_arg
             ("Eval.program: the entry " ^ Value_var.name var

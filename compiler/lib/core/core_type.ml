@@ -50,6 +50,21 @@ let rec equal a b =
       _ ) ->
       false
 
+(* A datatype by its number, which its one instance holds, so equal
+   leaves hash alike. *)
+let rec hash leaf =
+  match leaf with
+  | Integer integer -> Hashtbl.hash (0, integer)
+  | Float format -> Hashtbl.hash (1, format)
+  | Bool -> 2
+  | Char -> 3
+  | Datatype datatype -> Hashtbl.hash (4, datatype.id)
+  | Ref leaves -> Hashtbl.hash (5, List.map hash leaves)
+  | Array leaves -> Hashtbl.hash (6, List.map hash leaves)
+  | Vector leaves -> Hashtbl.hash (7, List.map hash leaves)
+  | Function { parameters; results } ->
+      Hashtbl.hash (8, List.map hash parameters, List.map hash results)
+
 let integer_rank : Types.integer -> int = function
   | I8 -> 0
   | I16 -> 1

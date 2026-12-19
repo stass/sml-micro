@@ -10,7 +10,13 @@
     tuple's components in order, none for [()].  A value holds no label:
     typing decided each field's position.  [true], [false], [nil]
     and [::] are constructors like any declared one; [x :: xs] holds the
-    pair [(x, xs)].  A function holds what applying it needs. *)
+    pair [(x, xs)].  A function holds what applying it needs.
+
+    A constructed value, a vector and a function value are objects: each
+    holds a [stamp] no other object of the same run of the evaluator
+    (Eval.program) holds, so two such values are one object exactly when
+    their stamps are equal.  Lowering keys its constant objects by stamp,
+    so an object's identity is a number, never its structure. *)
 
 type t =
   | Integer of Exact.t
@@ -21,15 +27,15 @@ type t =
   | Record of t iarray
       (** the fields in Types' label order, each at its position
           (Typed_tree.position) *)
-  | Constructed of { con : Constructor.t; arg : t option }
+  | Constructed of { con : Constructor.t; arg : t option; stamp : int }
       (** a datatype's value; [ref v] is a [Ref], never a [Constructed] *)
   | Ref of cell
   | Array of slots
-  | Vector of t iarray
+  | Vector of { elements : t iarray; stamp : int }
       (** an immutable vector (design 4, "Vectors"), its elements in index
           order; the evaluator builds it whole, never through an array
           (design 8, "What may run") *)
-  | Function of func
+  | Function of { func : func; stamp : int }
 
 (** A ref cell (design 4): a location whose contents [:=] replaces.  A
     location is its record: two refs are the same location exactly when

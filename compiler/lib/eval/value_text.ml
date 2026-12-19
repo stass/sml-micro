@@ -31,7 +31,7 @@ let record_pieces fields =
 let list_elements value =
   let rec walk (value : Value.t) elements =
     match value with
-    | Constructed { con; arg = Some (Record cell) }
+    | Constructed { con; arg = Some (Record cell); _ }
       when Constructor.equal con Constructor.cons && Iarray.length cell = 2 ->
         walk (Iarray.get cell 1) (Iarray.get cell 0 :: elements)
     | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
@@ -98,10 +98,10 @@ let pieces_of shown (value : Value.t) =
   | Char c -> [ Text ("#\"" ^ Source_text.escaped_character c ^ "\"") ]
   | String s -> [ Text ("\"" ^ Source_text.escaped s ^ "\"") ]
   | Record fields -> record_pieces fields
-  | Constructed { con; arg } -> constructed_pieces value con arg
+  | Constructed { con; arg; _ } -> constructed_pieces value con arg
   | Ref cell -> ref_pieces shown cell
   | Array array -> array_pieces shown array
-  | Vector elements ->
+  | Vector { elements; _ } ->
       Text "vector " :: elements_pieces (Iarray.to_list elements)
   | Function _ -> [ Text "fn" ]
 
@@ -110,7 +110,7 @@ let pieces_of shown (value : Value.t) =
    a float's [fromBits], a ref, an array or a vector. *)
 let argument_pieces (value : Value.t) =
   match value with
-  | Constructed { con; arg = Some _ } when not (is_list_constructor con) ->
+  | Constructed { con; arg = Some _; _ } when not (is_list_constructor con) ->
       [ Text "("; Whole value; Text ")" ]
   | Float _ | Ref _ | Array _ | Vector _ -> [ Text "("; Whole value; Text ")" ]
   | Integer _ | Char _ | String _ | Record _ | Constructed _ | Function _ ->

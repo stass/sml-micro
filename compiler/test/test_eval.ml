@@ -686,6 +686,50 @@ let vector_work () =
           Alcotest.fail (Eval.describe_stop stopped))
   | None -> Alcotest.fail "no stop"
 
+(* Every object a run builds (a constructed value, a vector, a function
+   value) holds a stamp no other object holds: two objects with one stamp
+   are one object, here a vector shared by half the list, and the separate
+   ones built alike each hold their own.  It fails when two objects get
+   one stamp, which would make lowering write them as one constant. *)
+let stamps () =
+  let outcome =
+    Eval.program
+      (checked_exn
+         "val shared = Vector.fromList [1]\n\
+          val v = List.tabulate (200, fn i => if i mod 2 = 0 then shared \
+          else Vector.fromList [1])\n\
+          val fs = List.tabulate (50, fn _ => (SOME : int -> int option))\n\
+          val cs = List.tabulate (50, fn _ => SOME 1)\n")
+  in
+  let objects = Hashtbl.create 512 in
+  let met stamp (value : Value.t) =
+    match Hashtbl.find_opt objects stamp with
+    | Some found ->
+        if found != value then Alcotest.failf "two objects with stamp %d" stamp;
+        false
+    | None ->
+        Hashtbl.add objects stamp value;
+        true
+  in
+  let rec walk (value : Value.t) =
+    match value with
+    | Constructed { arg; stamp; _ } ->
+        if met stamp value then Option.iter walk arg
+    | Vector { elements; stamp } ->
+        if met stamp value then Iarray.iter walk elements
+    | Function { stamp; _ } -> ignore (met stamp value)
+    | Record fields -> Iarray.iter walk fields
+    | Ref cell -> walk cell.contents
+    | Array { slots } -> Array.iter walk slots
+    | Integer _ | Float _ | Char _ | String _ -> ()
+  in
+  List.iter
+    (fun (binding : Eval.binding) -> walk binding.value)
+    (Basis_fixture.program_bindings outcome.bindings);
+  (* The shared vector, the 100 built apart, the 300 list cells, the 50
+     function values and the 50 constructed values. *)
+  Alcotest.(check bool) "objects" true (Hashtbl.length objects >= 501)
+
 let () =
   Alcotest.run
     "eval"
@@ -706,6 +750,7 @@ let () =
         List.map case val_star
         @ [ Alcotest.test_case "a loop in tail position" `Quick val_star_loop ]
       );
+      ("stamps", [ Alcotest.test_case "one stamp, one object" `Quick stamps ]);
       ( "depth",
         [ Alcotest.test_case "too deep" `Quick too_deep;
           Alcotest.test_case "wide components" `Quick wide_components ] );

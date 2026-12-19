@@ -15,4 +15,5 @@ item(id: :empty_vector_constants_share, title: "Two separately constructed empty
     vectors built separately and reached through an alias; see constant_sharing_untested, done
     for the other shapes.
     """).
+  closed(as: :done, note: "Lowering keys a vector constant by the vector's stamp, not by its element array, so separately built empty vectors are separate objects; test_lower constant_sharing checks two empty vectors built apart and an alias of one are two objects (one before).").
 }
