@@ -44,8 +44,14 @@ item(id: :objects_not_compiled_stopgap, title: "Vector.tabulate, vector constant
     from the conversion to SSA, whose arms for them are internal errors. Mono still refuses
     every function value first, so only test_core reaches it until M5.4b2 drops Mono's
     refusal and programs with function values reach the core program.
-    Done when M5.4c compiles function values past the conversion to SSA, so Vector.tabulate
-    compiles and Function_values_not_compiled is deleted, and M5.3c5 writes vector constants
-    back (Object_constant goes).
+    M5.4b2a drops Mono's refusal of function values: a fn and a call through a function value
+    reach the core program, so Function_values_not_compiled is what refuses them. Mono instead
+    refuses an application of a primitive whose lowering form is Applies_function (today only
+    Vector.tabulate) as "Vector.tabulate is not compiled yet" (Mono reason Tabulate), since
+    lowering does not make its loop over the function it takes.
+    Done when M5.4c compiles function values past the conversion to SSA, so
+    Function_values_not_compiled is deleted; when lowering makes Vector.tabulate's loop, so
+    Mono's Tabulate refusal and the Applies_function form go; and when M5.3c5 writes vector
+    constants back (Object_constant goes).
     """).
 }

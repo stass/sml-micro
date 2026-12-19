@@ -27,8 +27,9 @@
    [value_instances] and [value_used]. *)
 
 type unsupported =
-  | Function_type
+  | Function_used_as_value
   | String_type
+  | Tabulate
   | Captured_polymorphic_value
 
 type step = { instance : string; reached_at : Span.t option }
@@ -149,12 +150,16 @@ type function_info = {
 }
 
 (* The code a construct stands in: its function, and the innermost
-   [while] loop around it inside that function. *)
-type code = { in_function : Value_var.t; loop : Span.t option }
+   [while] loop or [fn] around it inside that function, each code of its
+   own. *)
+type code = { in_function : Value_var.t; inner : Span.t option }
+
+(* The code of the [while] loop or [fn] [exp], inside [code]. *)
+let inner_code (exp : Typed_tree.exp) code = { code with inner = Some exp.span }
 
 let same_code a b =
   Value_var.equal a.in_function b.in_function
-  && Option.equal ( = ) a.loop b.loop
+  && Option.equal ( = ) a.inner b.inner
 
 (* A variable of a polymorphic local [val]: its binding, the first
    variable the binding binds, the variables it generalizes, its type in
@@ -295,11 +300,22 @@ let classify_in registry var =
 
 let classify t var = classify_in t.settled_registry var
 
+(* The number of arguments a [fun] takes: the parameters of its first
+   clause, as typing gives every clause the same number. *)
+let arity (binding : Typed_tree.function_binding) =
+  match binding.clauses with
+  | first :: _ -> List.length first.desc.params
+  | [] ->
+      Internal_error.at (Value_var.span binding.var) "a function with no clause"
+
 (* Diagnostics *)
 
 let unsupported_text = function
-  | Function_type -> "a function value is not compiled yet"
+  | Function_used_as_value ->
+      "a function, constructor or primitive used as a value is not compiled \
+       yet"
   | String_type -> "a string value is not compiled yet"
+  | Tabulate -> "Vector.tabulate is not compiled yet"
   | Captured_polymorphic_value ->
       "a polymorphic value used inside a nested function or loop its val \
        does not stand in is not compiled yet"
@@ -435,7 +451,7 @@ let rec register_dec code registry (dec : Typed_tree.dec) =
       List.fold_left (register_dec code) registry (hidden @ visible)
 
 and register_clauses registry (binding : Typed_tree.function_binding) =
-  let code = Some { in_function = binding.var; loop = None } in
+  let code = Some { in_function = binding.var; inner = None } in
   List.fold_left
     (fun registry (clause : Typed_tree.clause Ast.node) ->
       register_exp code registry clause.desc.clause_body)
@@ -457,11 +473,13 @@ and register_exp code registry (exp : Typed_tree.exp) =
   | If { condition; consequent; alternative } ->
       exps registry [ condition; consequent; alternative ]
   | While { condition; body } ->
-      let in_loop code = { code with loop = Some exp.span } in
-      register_exps (Option.map in_loop code) registry [ condition; body ]
+      register_exps (Option.map (inner_code exp) code) registry
+        [ condition; body ]
   | Case { subject; rules; written = _ } ->
       exps registry (subject :: rule_bodies rules)
-  | Fn rules -> exps registry (rule_bodies rules)
+  | Fn rules ->
+      register_exps (Option.map (inner_code exp) code) registry
+        (rule_bodies rules)
 
 and register_exps code registry exps =
   List.fold_left (register_exp code) registry exps
@@ -768,7 +786,14 @@ let rec spread_counted maker assignment span ty : leaves =
   | Variable variable -> stands_for assignment span variable
   | Tuple components -> parts components
   | Record fields -> parts (field_types fields)
-  | Function _ -> refuse maker (Unsupported Function_type) span
+  | Function { domain; range } ->
+      [
+        Function
+          {
+            parameters = spread_counted maker assignment span domain;
+            results = spread_counted maker assignment span range;
+          };
+      ]
   | Constructed { tycon; args } ->
       spread_constructed maker assignment span tycon args
 
@@ -1108,8 +1133,20 @@ let rec walk_exp cx (exp : Typed_tree.exp) =
       match classify_in cx.state.registry var with
       | Polymorphic_value ->
           ignore (value_in (maker cx) cx.place ~code:cx.code exp.span var exp.ty)
-      | Known_function | Value -> ())
-  | Literal _ | Con _ | Operation _ | Fn _ -> ()
+      | Known_function ->
+          refuse (maker cx) (Unsupported Function_used_as_value) exp.span
+      | Value -> ())
+  | Con _ | Operation _ -> (
+      (* Not in function position: a constructor with a payload or a
+         primitive is a function value here. *)
+      match Types.view exp.ty with
+      | Function _ ->
+          refuse (maker cx) (Unsupported Function_used_as_value) exp.span
+      | Variable _ | Tuple _ | Record _ | Constructed _ -> ())
+  | Literal _ -> ()
+  | Fn rules ->
+      let inside = { cx with code = inner_code exp cx.code } in
+      List.iter (walk_rule inside) rules
   | Tuple parts | Sequence parts | List parts -> walk parts
   | Select { record; _ } -> walk [ record ]
   | Record fields ->
@@ -1118,33 +1155,66 @@ let rec walk_exp cx (exp : Typed_tree.exp) =
       List.iter (walk_dec cx) decs;
       walk [ body ]
   | Apply { func; arg } ->
+      refuse_partial cx exp;
       walk_head cx func;
       walk [ arg ]
   | Andalso { left; right } | Orelse { left; right } -> walk [ left; right ]
   | If { condition; consequent; alternative } ->
       walk [ condition; consequent; alternative ]
   | While { condition; body } ->
-      let in_loop = { cx with code = { cx.code with loop = Some exp.span } } in
+      let in_loop = { cx with code = inner_code exp cx.code } in
       List.iter (walk_exp in_loop) [ condition; body ]
   | Case { subject; rules; written = _ } ->
       walk [ subject ];
       List.iter (walk_rule cx) rules);
   spread_node cx exp.span exp.ty
 
-(* The function position of an application. *)
+(* The whole application [exp], refused where its head is a known function
+   applied to fewer arguments than it takes: a function value. *)
+and refuse_partial cx (whole : Typed_tree.exp) =
+  let rec head (exp : Typed_tree.exp) applied =
+    match exp.desc with
+    | Apply { func; _ } -> head func (applied + 1)
+    | Var var -> (
+        match classify_in cx.state.registry var with
+        | Known_function ->
+            let info = function_info cx.state.registry exp.span var in
+            if applied < arity info.binding then
+              refuse (maker cx) (Unsupported Function_used_as_value) whole.span
+        | Polymorphic_value | Value -> ())
+    | Literal _ | Con _ | Operation _ | Tuple _ | Select _ | Record _
+    | Sequence _ | List _ | Let _ | Andalso _ | Orelse _ | If _ | While _
+    | Case _ | Fn _ ->
+        ()
+  in
+  head whole 0
+
+(* The function position of an application.  An inner application's
+   result is spread: lowering asks for its leaves where a function value
+   it gives is applied further. *)
 and walk_head cx (head : Typed_tree.exp) =
   match head.desc with
   | Var var -> walk_head_var cx head var
   | Apply { func; arg } ->
       walk_head cx func;
-      walk_exp cx arg
-  | Con _ | Operation _ -> ()
+      walk_exp cx arg;
+      spread_node cx head.span head.ty
+  | Operation primitive -> (
+      match Primitive_lowering.form primitive with
+      | Applies_function -> refuse (maker cx) (Unsupported Tabulate) head.span
+      | Operation _ | Unit_equality _ | Constructor_equality _
+      | Integer_operation _ | Negate _ | Absolute _ | Complement _ | Convert _
+      | Convert_option _ | Fault _ | Float_sign _ | Deref | Assign | New_array
+      | Element_read | Element_write | Object_length | New_zeroed_array
+      | Freeze | Body _ ->
+          ())
+  | Con _ -> ()
   | Literal _ | Tuple _ | Select _ | Record _ | Sequence _ | List _ | Let _
   | Andalso _ | Orelse _ | If _ | While _ | Case _ | Fn _ ->
       walk_exp cx head
 
-(* A name in function position: a call of a known function, or a value
-   applied, whose function type is spread (and refused). *)
+(* A name in function position: a call of a known function, or a function
+   value applied, whose type is spread. *)
 and walk_head_var cx (head : Typed_tree.exp) var =
   match classify_in cx.state.registry var with
   | Known_function ->
@@ -1187,7 +1257,7 @@ let walk_instance state instance =
       state;
       place = function_place instance;
       from = Function_node instance;
-      code = { in_function = instance.info.binding.var; loop = None };
+      code = { in_function = instance.info.binding.var; inner = None };
     }
   in
   List.iter

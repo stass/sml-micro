@@ -26,6 +26,7 @@ type reason =
   | Constant_too_large
   | Ref_pattern
   | Object_constant
+  | Function_constant
 
 type error = { reason : reason; span : Span.t }
 
@@ -49,9 +50,17 @@ let describe_error error =
   | Object_constant ->
       "a top-level value holding a ref, an array or a vector is not compiled \
        yet"
+  | Function_constant ->
+      "a top-level value holding a function value is not compiled yet"
 
 module Var_map = Map.Make (Value_var)
 module Var_set = Set.Make (Value_var)
+
+module Core_var_map = Map.Make (struct
+  type t = Core_name.var
+
+  let compare = Core_name.compare_var
+end)
 
 module Datatype_map = Map.Make (struct
   type t = Core_type.datatype
@@ -227,8 +236,11 @@ type state = {
       (* the constant nodes the uses of top-level values may still make,
          all uses of the program together *)
   declarations : Core_ir.datatype_declaration Datatype_map.t;
-  mutable loops : Core_ir.func list;
-      (* the loop functions of the instance being lowered, last first *)
+  mutable inner_functions : Core_ir.func list;
+      (* the functions of the [while] loops and the codes of the [fn]s of
+         the instance being lowered, last first *)
+  mutable closures : Core_name.func Core_var_map.t;
+      (* each variable a [Fn] defines, with the code it is a closure of *)
 }
 
 (* A variable of a polymorphic local [val] at one of its value
@@ -388,10 +400,8 @@ let rec value_constant state span nodes (leaf : Core_type.leaf)
           payload = value_constants state span nodes payload_types payload;
         }
   | (Ref _ | Array _ | Vector _), _ -> refuse Object_constant span
-  (* A function never arrives: Mono refuses every function-typed leaf
-     where a top-level value is used, so a value holding one is never
-     converted. *)
-  | ( (Integer _ | Float _ | Bool | Char | Datatype _ | Function _),
+  | Function _, _ -> refuse Function_constant span
+  | ( (Integer _ | Float _ | Bool | Char | Datatype _),
       ( Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
       | Ref _ | Array _ | Vector _ | Function _ ) ) ->
       Internal_error.at span "a top-level value not of its type"
@@ -629,11 +639,12 @@ let rec spine (exp : Typed_tree.exp) applied =
   | If _ | While _ | Case _ | Fn _ ->
       (exp, applied)
 
-let arity (binding : Typed_tree.function_binding) =
-  match binding.clauses with
-  | first :: _ -> List.length first.desc.params
-  | [] ->
-      Internal_error.at (Value_var.span binding.var) "a function with no clause"
+(* Whether [var] names a [fun], called directly; any other variable holds
+   a value, a function value where it is applied. *)
+let is_known_function cx var =
+  match Mono.classify cx.state.mono var with
+  | Known_function -> true
+  | Polymorphic_value | Value -> false
 
 let rec lower_exp ?(name = "t") cx builder (exp : Typed_tree.exp) :
     Core_ir.operand list =
@@ -642,8 +653,9 @@ let rec lower_exp ?(name = "t") cx builder (exp : Typed_tree.exp) :
       [ Constant (literal_constant exp.span literal) ]
   | Var var -> lower_var cx exp var
   | Con con -> [ Constant (nullary_constant cx exp.span exp.ty con) ]
-  | Operation _ | Fn _ ->
-      Internal_error.at exp.span "a function value Mono refused"
+  | Operation _ ->
+      Internal_error.at exp.span "a primitive used as a value Mono refused"
+  | Fn rules -> lower_fn ~name cx builder exp rules
   | Tuple parts -> List.concat (lower_each cx builder parts)
   | Record fields ->
       (* Lowered in source order, the order of evaluation, then laid out
@@ -735,7 +747,7 @@ and lower_var cx (exp : Typed_tree.exp) var =
   | None -> (
       match Mono.classify cx.state.mono var with
       | Known_function ->
-          Internal_error.at exp.span "a function value Mono refused"
+          Internal_error.at exp.span "a function used as a value Mono refused"
       | Polymorphic_value -> (
           let value =
             Mono.value_used cx.state.mono cx.place exp.span var exp.ty
@@ -779,7 +791,8 @@ and lower_apply ~name cx builder (exp : Typed_tree.exp) =
   let head, applied = spine exp [] in
   let result = leaves cx exp.span exp.ty in
   match (head.desc, applied) with
-  | Var var, _ -> lower_call ~name cx builder exp head var applied
+  | Var var, _ when is_known_function cx var ->
+      lower_call ~name cx builder exp head var applied
   | Con con, [ (_, arg) ] -> (
       let payload = lower_exp cx builder arg in
       match result with
@@ -791,13 +804,46 @@ and lower_apply ~name cx builder (exp : Typed_tree.exp) =
                { constructor = constructor_at cx exp.span exp.ty con; payload }))
   | Operation primitive, [ (_, arg) ] ->
       lower_primitive ~name cx builder exp result primitive arg
-  | (Con _ | Operation _), _ ->
+  | (Con _ | Operation _), (first, _) :: (_ :: _ as further) ->
+      (* A constructor or primitive takes one argument; the rest apply the
+         function value it answers. *)
+      apply_values ~name cx builder (lower_apply ~name cx builder first) further
+  | (Con _ | Operation _), [] ->
       Internal_error.at exp.span "an application of another arity"
-  | ( ( Literal _ | Tuple _ | Select _ | Record _
+  | ( ( Var _ | Literal _ | Tuple _ | Select _ | Record _
       | Sequence _ | List _ | Let _ | Apply _ | Andalso _ | Orelse _ | If _
       | While _ | Case _ | Fn _ ),
       _ ) ->
-      Internal_error.at head.span "a function value Mono refused"
+      apply_values ~name cx builder (lower_exp cx builder head) applied
+
+(* The function value [callee] applied to each of [applied] in turn, each
+   argument evaluated after the value it is applied to.  A variable a [Fn]
+   of this function defines is a closure of known code, so its
+   application is a direct call of that code with it as the environment;
+   any other value is called through. *)
+and apply_values ~name cx builder callee applied =
+  match applied with
+  | [] -> callee
+  | ((node : Typed_tree.exp), arg) :: rest ->
+      let arguments = lower_exp cx builder arg in
+      let computation : Core_ir.computation =
+        match callee with
+        | [ (Var var as environment) ] -> (
+            match Core_var_map.find_opt var cx.state.closures with
+            | Some code ->
+                Call_with_environment { callee = code; environment; arguments }
+            | None -> Call_value { callee = environment; arguments })
+        | [ Constant _ ] ->
+            Internal_error.at node.span
+              "a function value as a constant, which lowering never makes"
+        | [] | _ :: _ :: _ ->
+            Internal_error.at node.span "a function value of other than one leaf"
+      in
+      let result =
+        define cx builder name node.span (leaves cx node.span node.ty)
+          computation
+      in
+      apply_values ~name cx builder result rest
 
 (* A primitive applied: its operand, then the computations
    Primitive_lowering states for it, at the operand type typing decided;
@@ -892,7 +938,7 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
         "a primitive with a body, which Write_back writes back as its body"
   | Applies_function, _ ->
       Internal_error.at exp.span
-        "Vector.tabulate applied, though monomorphization refuses the function value it takes"
+        "a primitive applying a function value, which monomorphization refuses"
   | Float_sign { format; operation; mask }, [ x ] ->
       let bits = Primitive.bits_type format in
       let reinterpret ~from ~into operand =
@@ -997,20 +1043,108 @@ and lower_convert_option ~name cx builder (exp : Typed_tree.exp) result ~from
 and lower_call ~name cx builder (exp : Typed_tree.exp)
     (head : Typed_tree.exp) var applied =
   let callee = Mono.callee cx.state.mono cx.instance head.span var head.ty in
-  let arity = arity (Mono.binding callee) in
-  (* Fewer arguments leave a function value, and more apply the function
-     value the call answers, whose callee's body Mono refused. *)
-  if List.length applied <> arity then
-    Internal_error.at exp.span "a call of another arity than its callee's";
-  let own = List.concat (lower_each cx builder (List.map snd applied)) in
+  let arity = Mono.arity (Mono.binding callee) in
+  (* Fewer arguments are a use as a value, which Mono refused; more apply
+     the function value the call answers. *)
+  if List.length applied < arity then
+    Internal_error.at exp.span "a function used as a value Mono refused";
+  let call_args = List.filteri (fun i _ -> i < arity) applied in
+  let further = List.filteri (fun i _ -> i >= arity) applied in
+  let call_node =
+    match List.rev call_args with
+    | (node, _) :: _ -> node
+    | [] -> Internal_error.at exp.span "a call of no argument"
+  in
+  let own = List.concat (lower_each cx builder (List.map snd call_args)) in
   let captured =
     match Var_map.find_opt var cx.state.scope.captures with
     | Some captured -> Var_set.elements captured
     | None -> []
   in
   let passed = List.concat_map (lookup cx head.span) captured in
-  define cx builder name exp.span (leaves cx exp.span exp.ty)
-    (Call { callee = Mono.func callee; arguments = own @ passed })
+  let result =
+    define cx builder name call_node.span
+      (leaves cx call_node.span call_node.ty)
+      (Call { callee = Mono.func callee; arguments = own @ passed })
+  in
+  apply_values ~name cx builder result further
+
+(* [fn rules] as a function value: its code is a function of its own, closure
+   code, whose own parameters are the leaves of the argument and whose
+   captured ones are those of the variables of enclosing code it uses, in
+   the order they were bound; the [Fn] passes them from where it stands.
+   One rule of a simple pattern binds the argument directly; otherwise the
+   body matches it against each rule in turn. *)
+and lower_fn ~name cx builder (exp : Typed_tree.exp) rules =
+  let domain, range =
+    match Types.view exp.ty with
+    | Function { domain; range } -> (domain, range)
+    | Variable _ | Tuple _ | Record _ | Constructed _ ->
+        Internal_error.at exp.span "a fn not of a function type"
+  in
+  let tally = new_tally cx.state.mono (ref Var_map.empty) in
+  List.iter (tally_rule tally) rules;
+  let captured =
+    capture_parameters cx
+      (captured_by cx.state.scope.binder_types cx.state.scope.captures tally)
+  in
+  let inside =
+    {
+      cx with
+      env =
+        List.fold_left
+          (fun env (var, vars) -> Var_map.add var (operands vars) env)
+          Var_map.empty captured;
+      instance_env = Instance_var_map.empty;
+    }
+  in
+  let results = leaves cx exp.span range in
+  let own, body =
+    match rules with
+    | [ (rule : Typed_tree.rule) ] when simple rule.pat ->
+        let own = pattern_vars inside rule.pat in
+        let env = bind_simple inside inside.env rule.pat (operands own) in
+        (own, block (fun builder -> lower_exp { inside with env } builder rule.body))
+    | rules ->
+        let own =
+          List.map (fresh cx "arg" exp.span) (leaves cx exp.span domain)
+        in
+        let rule (rule : Typed_tree.rule) : Core_ir.rule =
+          let patterns, env = lower_pat inside inside.env rule.pat in
+          {
+            patterns;
+            body =
+              block (fun builder ->
+                  lower_exp { inside with env } builder rule.body);
+          }
+        in
+        ( own,
+          block (fun builder ->
+              define inside builder "t" exp.span results
+                (Match { subjects = operands own; rules = List.map rule rules }))
+        )
+  in
+  let code = Core_name.func cx.state.names name exp.span in
+  cx.state.inner_functions <-
+    {
+      name = code;
+      parameters = own @ List.concat_map snd captured;
+      captured = captures captured;
+      results;
+      body;
+    }
+    :: cx.state.inner_functions;
+  let passed =
+    List.concat_map (fun (var, _) -> lookup cx exp.span var) captured
+  in
+  let closure =
+    define cx builder name exp.span (leaves cx exp.span exp.ty)
+      (Fn { code; captures = passed })
+  in
+  (match closure with
+  | [ Var var ] -> cx.state.closures <- Core_var_map.add var code cx.state.closures
+  | [] | (Var _ | Constant _) :: _ -> Internal_error.at exp.span "a fn of other than one leaf");
+  closure
 
 (* [decs] in order, then [continue] in their scope; [whole] is the [let]
    whose value [continue] answers. *)
@@ -1136,7 +1270,7 @@ and lower_while cx builder (exp : Typed_tree.exp) ~condition ~body =
                rules = bool_rules ~on_true:again ~on_false:(fun _ -> []);
              }))
   in
-  cx.state.loops <-
+  cx.state.inner_functions <-
     {
       name = loop;
       parameters;
@@ -1144,7 +1278,7 @@ and lower_while cx builder (exp : Typed_tree.exp) ~condition ~body =
       results = [];
       body = loop_body;
     }
-    :: cx.state.loops;
+    :: cx.state.inner_functions;
   let passed =
     List.concat_map (fun (var, _) -> lookup cx exp.span var) captured
   in
@@ -1256,13 +1390,14 @@ let program mono =
             Datatype_map.add declaration.declared declaration declarations)
           Datatype_map.empty (Mono.datatypes mono);
       constant_nodes = ref max_constant_nodes;
-      loops = [];
+      inner_functions = [];
+      closures = Core_var_map.empty;
     }
   in
   let lower instance =
-    state.loops <- [];
+    state.inner_functions <- [];
     let func = lower_function state instance in
-    func :: List.rev state.loops
+    func :: List.rev state.inner_functions
   in
   match List.concat_map lower (Mono.functions mono) with
   | functions ->

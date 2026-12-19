@@ -37,10 +37,13 @@ type reason =
   | Object_constant
       (** a use of a top-level value that holds a ref, an array or a
           vector, which the core program has no constant for yet *)
+  | Function_constant
+      (** a use of a top-level value that holds a function value, which
+          the core program has no constant for yet *)
 
 (** A refusal at the construct [span] covers, the use.  What Mono
-    refuses, a function value among them, never reaches lowering: a call that answers a function value,
-    applied again, has a callee whose body Mono refused. *)
+    refuses, a function used as a value among them, never reaches
+    lowering. *)
 type error = { reason : reason; span : Span.t }
 
 (** [describe_error error] is the refusal as one line, without its span. *)
@@ -49,7 +52,8 @@ val describe_error : error -> string
 (** [program mono] is the core program of the instances [mono]
     settled, the datatype instances as [Mono.datatypes] declares them, the
     functions in the order of [Mono.functions], each followed by the
-    functions of its [while] loops, and the entries of [Mono.entries],
+    functions of its [while] loops and the codes of its [fn]s, in the
+    order lowered, and the entries of [Mono.entries],
     its variables named from [Mono.supply].  A top-level value a function uses is read from
     [Mono.values], the evaluator's values of the same program. *)
 val program : Mono.t -> (Core_ir.program, error) result

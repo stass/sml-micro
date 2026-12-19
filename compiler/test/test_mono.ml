@@ -166,13 +166,13 @@ let reached_from_entries () =
 let basis_by_use () =
   let basis =
     "fun debug (s : string) = s\n\
-     fun applied (x : int) = (fn y => y) x\n\
+     fun applied (x : int) = #1 (x, applied)\n\
      fun twice x = (x, x)\n"
   in
   check_listing ~basis "fun main () = twice 1\n"
     [ "function main.0 = main"; "function twice.1 = twice [int]" ];
-  check_refusal ~basis "fun main () = (1, applied 2)\n" ~line:2 ~column:26
-    "a function value is not compiled yet; instantiation path: main.0 -> \
+  check_refusal ~basis "fun main () = (1, applied 2)\n" ~line:2 ~column:32
+    "a function, constructor or primitive used as a value is not compiled yet; instantiation path: main.0 -> \
      applied.1 (used at test.sml:1:19)";
   check_listing "fun main () = List.length [1, 2]\n"
     [
@@ -600,8 +600,20 @@ let cap_names_declarations () =
 (* Not yet compiled *)
 
 let unsupported () =
-  check_refusal "fun main () = (fn y => y + 1) 1\n" ~line:1 ~column:16
-    "a function value is not compiled yet; instantiation path: main.0";
+  let used = "a function, constructor or primitive used as a value is not compiled yet; instantiation path: main.0" in
+  check_refusal "fun inc y = y + 1\nfun main () = (inc; 1)\n" ~line:2
+    ~column:16 used;
+  check_refusal "fun add x y = x + y\nfun main () = (add 1; 1)\n" ~line:2
+    ~column:16 used;
+  check_refusal "fun main () = (SOME; 1)\n" ~line:1 ~column:16 used;
+  (* A [fn], and a call through a function value, are walked. *)
+  ignore (settled_exn "fun main () = (fn y => y + 1) 1\n");
+  ignore (settled_exn "fun add x = fn y => x + y\nfun main () = add 1 2\n");
+  (* The body of a [fn] is code of its own, as a nested function is. *)
+  check_refusal "fun main () = let val id = fn x => x in (fn y => id y) 1 end\n"
+    ~line:1 ~column:50
+    "a polymorphic value used inside a nested function or loop its val \
+     does not stand in is not compiled yet; instantiation path: main.0";
   check_refusal "fun any () = any ()\nfun main () = (any () : string)\n" ~line:2
     ~column:16
     "a string value is not compiled yet; instantiation path: main.0"
@@ -630,18 +642,14 @@ let object_too_large () =
    value is, and never reaches lowering's constant conversion; a value
    computed through such data holds no function and compiles. *)
 let function_in_value () =
-  let refused =
-    "a function value is not compiled yet; instantiation path: main.0"
-  in
-  check_refusal "val p = (fn x => x + 1, 1)\nfun main () = #2 p\n" ~line:2
-    ~column:18 refused;
-  check_refusal
-    "datatype f = F of int -> int\nval v = F (fn x => x)\n\
-     fun main () = case v of F _ => 1\n"
-    ~line:3 ~column:27 refused;
-  check_refusal
-    "val h = (fn x => x + 1) o (fn x => x * 2)\nfun main () = h 3\n"
-    ~line:2 ~column:15 refused;
+  ignore (settled_exn "val p = (fn x => x + 1, 1)\nfun main () = #2 p\n");
+  ignore
+    (settled_exn
+       "datatype f = F of int -> int\nval v = F (fn x => x)\n\
+        fun main () = case v of F _ => 1\n");
+  ignore
+    (settled_exn
+       "val h = (fn x => x + 1) o (fn x => x * 2)\nfun main () = h 3\n");
   ignore (settled_exn "val v = ((fn x => x + 1) o (fn x => x * 2)) 3\n\
                        fun main () = v\n")
 
@@ -674,18 +682,16 @@ let alias_of_function () =
     "val rec g = fn x => x + 1\nval f = g\nfun main () = f 1\n"
     [ "function main.0 = main"; "function g.1 = g" ];
   check_refusal "fun inc x = x + 1\nval f = inc\nfun main () = (f; 1)\n"
-    ~line:3 ~column:16
-    "a function value is not compiled yet; instantiation path: main.0";
-  check_refusal "fun add x y = x + y\nval f = add 1\nfun main () = f 2\n"
-    ~line:3 ~column:15
-    "a function value is not compiled yet; instantiation path: main.0";
+    ~line:3 ~column:16 "a function, constructor or primitive used as a value is not compiled yet; instantiation path: main.0";
+  (* A closure the evaluator computed is a value Mono spreads; lowering
+     refuses its constant. *)
+  ignore (settled_exn "fun add x y = x + y\nval f = add 1\nfun main () = f 2\n");
   (* The evaluator lists no binder of a [local]'s hidden part, so an alias
      there is not written back and stays refused (tracker
      eval_hidden_local_values). *)
-  check_refusal
-    "fun inc x = x + 1\nlocal val h = inc in fun main () = h 1 end\n"
-    ~line:2 ~column:36
-    "a function value is not compiled yet; instantiation path: main.0"
+  ignore
+    (settled_exn
+       "fun inc x = x + 1\nlocal val h = inc in fun main () = h 1 end\n")
 
 (* Lowering's questions *)
 

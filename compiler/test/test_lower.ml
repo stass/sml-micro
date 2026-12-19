@@ -506,11 +506,90 @@ let while_words () =
     \  let val h = a + b in (while a + b + c + d + e + g + h < 0 do (); 0) \
      end\n"
 
+(* Function values from lowering: each program lowers to a core program
+   that Core_check accepts, every function in the role its uses give it
+   and its listing holding the forms named, and the refusal of function
+   values before the conversion to SSA then refuses it. *)
+let function_values () =
+  let contains text part =
+    let n = String.length part in
+    let rec from i =
+      i + n <= String.length text && (String.sub text i n = part || from (i + 1))
+    in
+    from 0
+  in
+  let seen = ref [] in
+  let roles ?basis ~call text ~forms expected =
+    match lower (checked_exn ?basis (with_main call text)) with
+    | Error message -> Alcotest.fail message
+    | Ok (_, program) -> (
+        match Core_check.check program with
+        | Error failure -> Alcotest.fail failure.what
+        | Ok checked -> (
+            let role (func : Core_ir.func) =
+              Core_name.func_text func.name
+              ^
+              match Core_check.role checked func.name with
+              | Direct -> " direct"
+              | Closure -> " closure"
+            in
+            seen := (expected, List.map role program.functions) :: !seen;
+            let listing = Core_print.program program in
+            List.iter
+              (fun form ->
+                if not (contains listing form) then
+                  Alcotest.failf "no %S in:\n%s" form listing)
+              forms;
+            match Function_values_not_compiled.check checked with
+            | Ok () -> Alcotest.fail "a function value passed the refusal"
+            | Error _ -> ()))
+  in
+  (* A [fn] applied where it stands is called directly, with the closure it
+     builds as its environment. *)
+  roles ~call:"f 1" "fun f (x : int) = (fn y => y + x) 2\n"
+    ~forms:[ "fn "; " with " ]
+    [ "main.0 direct"; "f.1 direct"; "t.7 closure" ];
+  (* A known binding of a [fn] is called directly, with the binding as its
+     environment. *)
+  roles ~call:"f 1" "fun f (x : int) = let val g = fn y => y + x in g 2 end\n"
+    ~forms:[ "fn "; " with " ]
+    [ "main.0 direct"; "f.1 direct"; "g.7 closure" ];
+  (* A function value passed as an argument is called through. *)
+  roles ~call:"f 1"
+    "fun app (h : int -> int, x : int) = h x\n\
+     fun f (x : int) = app (fn y => y * 2, x)\n"
+    ~forms:[ "fn "; "call value " ]
+    [ "main.0 direct"; "f.1 direct"; "t.7 closure"; "app.2 direct" ];
+  (* The arguments past a known function's arity apply the value it
+     answers. *)
+  roles ~call:"f 1"
+    "fun add (x : int) = fn y => x + y\nfun f (x : int) = add x 2\n"
+    ~forms:[ "fn "; "call value " ]
+    [ "main.0 direct"; "f.1 direct"; "add.2 direct"; "t.11 closure" ];
+  (* A [fn] inside a [fn] captures what the outer one captured. *)
+  roles ~call:"f 1"
+    "fun f (x : int) = ((fn a => fn (b : int) => a + b + x) 1) 2\n"
+    ~forms:[ "fn "; "call value " ]
+    [ "main.0 direct"; "f.1 direct"; "t.11 closure"; "t.13 closure" ];
+  (* The value a primitive answers, applied further, is called through. *)
+  roles ~basis:true ~call:"f 1"
+    "fun f (x : int) = let val r = ref (fn y => y + x) in (!r) 3 end\n"
+    ~forms:[ "fn "; "call value " ]
+    [ "main.0 direct"; "f.1 direct"; "t.7 closure" ];
+  Alcotest.(check (list (list string)))
+    "roles"
+    (List.rev_map fst !seen)
+    (List.rev_map snd !seen)
+
 let hidden_value () =
   check_refusal ~call:"f 1"
     "local val h = 5 in fun f (x : int) = x + h end\n"
     ~line:1 ~column:42
-    "a value of the hidden part of a top-level local is not compiled yet"
+    "a value of the hidden part of a top-level local is not compiled yet";
+  check_refusal ~call:"f 1"
+    "fun add x y = x + y\nval p = (add 1, 1)\nfun f (y : int) = #2 p + y\n"
+    ~line:3 ~column:22
+    "a top-level value holding a function value is not compiled yet"
 
 (* The element bound (design 8, "Lowering"; design 9, "Elements wider
    than the bound").  No operation on an object compiles yet, so each
@@ -615,14 +694,21 @@ let object_operations () =
     | Error error -> Mono.describe_error error
     | Ok _ -> Alcotest.fail "Vector.tabulate's function value reached lowering"
   in
-  List.iter
-    (fun text ->
-      let message = mono_refusal text in
-      if not (String.starts_with ~prefix:"a function value is not compiled yet" message)
-      then Alcotest.fail ("refused otherwise: " ^ message))
-    [ "fun f () = Vector.length (Vector.tabulate (3, fn (i : int) => i))\n";
+  let message =
+    mono_refusal
       "fun g (i : int) = i\n\
-       fun f () = Vector.length (Vector.tabulate (3, g))\n" ];
+       fun f () = Vector.length (Vector.tabulate (3, g))\n"
+  in
+  if
+    not
+      (String.starts_with
+         ~prefix:
+           "Vector.tabulate is not compiled yet"
+         message)
+  then Alcotest.fail ("refused otherwise: " ^ message);
+  Alcotest.(check string)
+    "tabulate" "Vector.tabulate is not compiled yet; instantiation path: main.0 -> f.1 (used at test.sml:2:15)"
+    (mono_refusal "fun f () = Vector.length (Vector.tabulate (3, fn (i : int) => i))\n");
   check_refusal ~basis:true ~call:"f ()"
     "val v = Vector.fromList [1, 2]\nfun f () = v\n" ~line:2 ~column:12
     "a top-level value holding a ref, an array or a vector is not compiled \
@@ -1246,7 +1332,7 @@ let builder_as_value () =
       Alcotest.(check bool)
         "refused as a function value" true
         (String.starts_with
-           ~prefix:"monomorphization: a function value is not compiled yet"
+           ~prefix:"monomorphization: a function, constructor or primitive used as a value is not compiled yet"
            message)
   | Ok _ -> Alcotest.fail "a function value lowered"
 
@@ -1825,6 +1911,7 @@ let () =
           Alcotest.test_case "constant too large" `Quick constant_too_large;
           Alcotest.test_case "more constructs" `Quick more_constructs;
           Alcotest.test_case "hidden value" `Quick hidden_value;
+          Alcotest.test_case "function values" `Quick function_values;
           Alcotest.test_case "wide elements" `Quick wide_elements;
           Alcotest.test_case "ref cell too large" `Quick ref_cell_too_large;
           Alcotest.test_case "object operations" `Quick object_operations;

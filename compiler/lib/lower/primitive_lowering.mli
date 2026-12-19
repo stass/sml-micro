@@ -75,7 +75,8 @@ type form =
           same name is ordinary code *)
   | Applies_function
       (** [Vector.tabulate], which applies the function value it takes.
-          Monomorphization refuses that value, so lowering never meets
-          an application of it; meeting one is an internal error *)
+          Monomorphization refuses an application of a primitive of this
+          form, so lowering never meets one; meeting one is an internal
+          error *)
 
 val form : Primitive.t -> form

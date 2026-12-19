@@ -1,0 +1,12 @@
+item(id: :call_limits_counts_closure_captures, title: "Call_limits counts a fn's captures as argument words of its code", severity: :medium) {
+  body(text: """
+    From the review of M5.4b2a: Call_limits (compiler/lib/core/call_limits.ml, own_and_captured)
+    adds every captured word to the argument words of each function One_continuation marks
+    Own, and closure code is always Own (a Fn adds an edge from the root). So a val-bound fn
+    over seven i64 captures is refused with "16 argument words ... write k as a val-bound fn,
+    which holds them in a closure", the advice it already follows. Closure code takes its
+    captures from its closure, not from argument registers: for code whose Core_check.role is
+    Closure count only its own parameter words. Test at 12 and 13 captured words; must land
+    before M5.4c, which inherits the verdict.
+    """).
+}
