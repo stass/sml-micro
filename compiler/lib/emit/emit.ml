@@ -970,7 +970,8 @@ let origin at = { span = at; inlined_at = [] }
 let site_opcode site (opcode : Isa.opcode) =
   let named : Isa.opcode list =
     match site with
-    | Closure_built _ -> [ Opcode_alloc; Opcode_allocn; Opcode_allocrn ]
+    | Closure_built _ ->
+        [ Opcode_alloc; Opcode_allocn; Opcode_allocrn; Opcode_allocr ]
     | Closure_call -> [ Opcode_callc; Opcode_tailcallc ]
     | Wrapper_bounce -> [ Opcode_tailcall ]
   in

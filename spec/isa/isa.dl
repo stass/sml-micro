@@ -308,10 +308,22 @@ opcode(number: 0x33, mnemonic: "LEN",   trailing: :shape, a: :write, b: :read, l
 # passes on; the step that writes its last word moves the bump offset, the
 # scratch's frontier, past the array, and the LEAVE of its region moves it
 # back.
+# The region allocation of fixed payload, `at r` on a constructor, a ref or
+# a closure. ALLOCR A,B,s is ALLOC in the innermost region: the same
+# inputs, steps and price, and RegionLimit where the object would pass the
+# region's ceiling, before it writes. Like ALLOCRN it is no collection
+# point, takes nothing from the heap's reservation and passes it on.
+# The checked region allocation of computed length, behind tryNewIn.
+# TRYALLOCRN A,B,s is ALLOCRN, except that where ALLOCRN faults with
+# RegionLimit it writes null to slot A, the NONE of the array option, and
+# moves past, having written nothing else; Bounds and ObjectTooLarge stay
+# faults, and its price is ALLOCRN's at every step, that one included.
 opcode(number: 0x34, mnemonic: "RESERVE", trailing: :k, a: :none, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 1, resumes: 1, test_only: 0).
 opcode(number: 0x35, mnemonic: "ALLOC", trailing: :shape, a: :write, b: :payload, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :creation, intake: 0, collection_point: 0, resumes: 1, test_only: 0).
 opcode(number: 0x36, mnemonic: "ALLOCN", trailing: :shape, a: :write, b: :payload, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :creation, intake: 0, collection_point: 1, resumes: 1, test_only: 0).
 opcode(number: 0x37, mnemonic: "ALLOCRN", trailing: :shape, a: :write, b: :payload, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :creation, intake: 0, collection_point: 0, resumes: 1, test_only: 0).
+opcode(number: 0x3B, mnemonic: "ALLOCR", trailing: :shape, a: :write, b: :payload, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :creation, intake: 0, collection_point: 0, resumes: 1, test_only: 0).
+opcode(number: 0x3C, mnemonic: "TRYALLOCRN", trailing: :shape, a: :write, b: :payload, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :creation, intake: 0, collection_point: 0, resumes: 1, test_only: 0).
 # Element loads and stores. LDE A,B,s writes to the slots from A the element
 # at the index in slot B + 1 of the array or vector of exactly shape s that
 # slot B names, after it has read B and B + 1, so A may overlap them; STE
@@ -345,6 +357,9 @@ accepts(mnemonic: "ALLOC", kind: :constructor). accepts(mnemonic: "ALLOC", kind:
 accepts(mnemonic: "ALLOC", kind: :closure).
 accepts(mnemonic: "ALLOCN", kind: :array).
 accepts(mnemonic: "ALLOCRN", kind: :array).
+accepts(mnemonic: "ALLOCR", kind: :constructor). accepts(mnemonic: "ALLOCR", kind: :cell).
+accepts(mnemonic: "ALLOCR", kind: :closure).
+accepts(mnemonic: "TRYALLOCRN", kind: :array).
 accepts(mnemonic: "LDE", kind: :array). accepts(mnemonic: "LDE", kind: :vector).
 accepts(mnemonic: "STE", kind: :array).
 accepts(mnemonic: "FREEZE", kind: :vector).
@@ -407,21 +422,30 @@ forbid element_value_in_b if opcode(number: n, b: o), element_value(name: o).
 forbid element_without_index if element_row(mnemonic: m), opcode(mnemonic: m, b: b), b != :indexed.
 
 # What each instruction does to the balance of reserved words, the verifier's
-# at build. RESERVE sets it to its count; an allocation of static size takes
-# its figure, the words of its object with the header; a call of any kind, a
-# collection point other than RESERVE (a heap allocation of computed size) and
-# an instruction that does not fall through end the reservation, leaving zero;
-# every other passes it on, a region allocation of computed size among them,
-# which tests its own room against the ceiling. The effect is a column of each
-# opcode's row in the generated tables, which the verifier's pass reads
-# (runtime/src/verifier.c).
+# at build. RESERVE sets it to its count; an allocation of static size in the
+# heap takes its figure, the words of its object with the header; a call of
+# any kind, a collection point other than RESERVE (a heap allocation of
+# computed size) and an instruction that does not fall through end the
+# reservation, leaving zero; every other passes it on, every region
+# allocation among them, which tests its own room against the ceiling. The
+# effect is a column of each opcode's row in the generated tables, which the
+# verifier's pass reads (runtime/src/verifier.c).
 relation balance_action(name: symbol).
 balance_action(name: :sets). balance_action(name: :takes).
 balance_action(name: :ends). balance_action(name: :passes).
+# The creations whose space is the innermost region, not the heap. Each
+# tests its own room against the region ceiling, so it collects nothing.
+relation region_creation(mnemonic: opcode).
+region_creation(mnemonic: "ALLOCR"). region_creation(mnemonic: "ALLOCRN").
+region_creation(mnemonic: "TRYALLOCRN").
+forbid region_creation_collects if
+  region_creation(mnemonic: m), opcode(mnemonic: m, collection_point: 1).
+relation heap_fixed_payload(mnemonic: opcode).
+heap_fixed_payload(mnemonic: m) if fixed_payload(mnemonic: m), not region_creation(mnemonic: m).
 relation balance_effect(mnemonic: opcode, effect: balance_action) one per mnemonic.
 balance_effect(mnemonic: "RESERVE", effect: :sets).
 balance_effect(mnemonic: m, effect: :takes) if
-  fixed_payload(mnemonic: m), opcode(mnemonic: m, collection_point: 0).
+  heap_fixed_payload(mnemonic: m), opcode(mnemonic: m, collection_point: 0).
 balance_effect(mnemonic: m, effect: :ends) if
   opcode(mnemonic: m, flow: fl, b: b), b != :payload, flow(name: fl, falls_through: 0).
 balance_effect(mnemonic: m, effect: :ends) if
@@ -429,7 +453,7 @@ balance_effect(mnemonic: m, effect: :ends) if
 balance_effect(mnemonic: m, effect: :ends) if
   opcode(mnemonic: m, collection_point: 1), m != "RESERVE".
 balance_effect(mnemonic: m, effect: :passes) if
-  opcode(mnemonic: m, flow: fl, collection_point: 0), not fixed_payload(mnemonic: m),
+  opcode(mnemonic: m, flow: fl, collection_point: 0), not heap_fixed_payload(mnemonic: m),
   flow(name: fl, falls_through: 1), fl != :call.
 
 # FAULT n ends the process with the language fault whose number is n (`fault`

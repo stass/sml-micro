@@ -1,0 +1,24 @@
+item(id: :region_rows_review_followups, title: "Findings left from the review of ALLOCR, TRYALLOCRN and region poisoning", severity: :medium) {
+  body(text: """
+    From the deep review of the region allocation rows and the debug profile's poisoning.
+    (1) Without object memory a region creation faults with RegionLimit, and TRYALLOCRN
+    answers null, before the shape and length are validated, so a negative length or an
+    oversized array answers NONE there where a process with object memory faults with Bounds
+    or ObjectTooLarge, and plain ALLOCRN gives RegionLimit where design 6 orders
+    ObjectTooLarge first. Fix: validate the count and size from the shape before the
+    no-object-memory branch in create_in, with tests of both cases without object memory.
+    (2) Which space a creation row writes and whether it is checked are stated twice: the
+    spec's region_creation facts drive the verifier's balance, and the hand-written arguments of
+    meaning_allocr and meaning_tryallocrn drive the runtime. Derive both from one column of
+    the opcode row (space, checked) in the generated tables. Tag simplify.
+    (3) poison_released writes the object memory through the region state's const pointer,
+    outside the writable funnel; make it an object-memory function and bind a non-const
+    pointer where it writes.
+    (4) Design 6's cost row for entering or leaving a region (no word touched) does not name
+    the debug profile's poisoning, whose work grows with the released bytes at LEAVE's fixed
+    price; qualify the row.
+    (5) site_opcode in emit.ml lists the creation opcodes by hand; derive them from the
+    generated accepts facts for the closure kind.
+    """).
+  tag(name: :simplify).
+}

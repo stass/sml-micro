@@ -1371,7 +1371,16 @@ each test's comment names its seed).
   balance `:ends`; its span in the frame = admission `creation_inputs`
   (spec/isa `inputs`, 1 + element slots; seed `no_length_slot`).
   ALLOCRN (0x37) = ALLOCN into the scratch: RegionLimit past the
-  ceiling, no collection point, balance `:passes` (own clause).
+  ceiling, no collection point, balance `:passes`. ALLOCR (0x3B) = ALLOC
+  into the scratch; TRYALLOCRN (0x3C) = ALLOCRN checked (`tryNewIn`):
+  where ALLOCRN faults RegionLimit it writes null (NONE) to A and moves
+  on (`no_room` in steps.h, `checked` arg of `create_in`). Region rows =
+  spec/isa `region_creation` (listed facts); balance `:takes` only for
+  `heap_fixed_payload`. Debug profile (`SMLM_PROFILE_DEBUG`, no CMake
+  option yet: test archive `smlmicro_profile_debug` only): LEAVE writes
+  `SMLM_REGION_POISON` over the released words (`poison_released`);
+  other builds touch no word. Tests `test_object_profile_debug` + seed
+  `profile_debug_seed_poison_short` (runtime/test/CMakeLists.txt).
   Region state (bump, ceiling, marks) = `smlm_regions_t` in object.c
   (opaque; process holds its storage, `smlm_objects_bind` links it): the
   bump offset IS the scratch frontier (`frontier()`), ENTER/LEAVE =

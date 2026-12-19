@@ -549,6 +549,42 @@ add_test(NAME test_object_seed_shadow_forgets
 set_tests_properties(test_object_seed_shadow_forgets PROPERTIES
     PASS_REGULAR_EXPRESSION "FAIL test_shadow_agrees: .*test_object\.c:[0-9]+")
 
+# The debug profile's poisoning of released scratch, tested whatever profile
+# the main archive is: test_object's region cases against an archive of the
+# debug profile, and its seeded build, which leaves one released word
+# unpoisoned, must fail test_step_region_poisoning.
+foreach(variant IN ITEMS profile_debug profile_debug_seed_poison_short)
+	set(definitions SMLM_PROFILE_DEBUG)
+	if(variant STREQUAL profile_debug_seed_poison_short)
+		list(APPEND definitions SMLM_OBJECT_SEED_POISON_SHORT)
+	endif()
+	smlm_runtime_archive(smlmicro_${variant} ${SMLM_DISPATCH_DEFINITION}
+	    ${definitions})
+	add_executable(test_object_${variant} test_object.c shadow.c)
+	target_include_directories(test_object_${variant} PRIVATE
+	    ${PROJECT_SOURCE_DIR}/src)
+	target_link_libraries(test_object_${variant} PRIVATE smlm_unit
+	    smlm_tables smlm_vectors smlm_trace_readers smlmicro_${variant})
+	target_compile_definitions(test_object_${variant} PRIVATE
+	    SMLM_PROFILE_DEBUG)
+	if(SMLM_SANITIZE)
+		target_compile_definitions(test_object_${variant} PRIVATE
+		    SMLM_SANITIZED)
+	endif()
+endforeach()
+add_test(NAME test_object_profile_debug COMMAND test_object_profile_debug)
+add_test(NAME test_object_profile_debug_seed_poison_short
+    COMMAND test_object_profile_debug_seed_poison_short
+    test_step_region_poisoning)
+set_tests_properties(test_object_profile_debug_seed_poison_short PROPERTIES
+    PASS_REGULAR_EXPRESSION
+    "FAIL test_step_region_poisoning: .*test_object\.c:[0-9]+")
+if(SMLM_SANITIZE)
+	set_tests_properties(test_object_profile_debug
+	    test_object_profile_debug_seed_poison_short PROPERTIES
+	    ENVIRONMENT "${sanitizer_env}")
+endif()
+
 # The differential test runner (differential_runner.c), which the compiler's
 # differential harness runs (make check-differential): a program of the host
 # test build, never installed or staged beside the tools.  Its seeded build

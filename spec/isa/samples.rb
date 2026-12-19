@@ -189,6 +189,9 @@ module IsaSamples
     region_allocation_bitmap: ["allocation", :region_allocation, [[:recode, 3, 0x0005]]],
     region_allocation_past_frame: ["allocation", :region_allocation, [[:recode, 2, 0x3701]]],
     region_allocation_wide_past_frame: ["allocation", :region_allocation, [[:recode, 1, 0x3702, 1]]],
+    region_creation_array: ["allocation", :region_creation, [[:recode, 3, 0x0004]]],
+    region_creation_past_frame: ["allocation", :region_creation, [[:recode, 2, 0x3B24]]],
+    region_creation_checked_bitmap: ["allocation", :region_creation, [[:recode, 5, 0x0005]]],
     computed_allocation_packed_past_frame: ["allocation", :computed_allocation, [[:recode, 4, 0x3633]]],
     # An element row naming the bit string shape, a cell, and a store naming
     # the vector; an element one slot past the frame, an index past it, a

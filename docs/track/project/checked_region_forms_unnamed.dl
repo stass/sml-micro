@@ -11,5 +11,9 @@ item(id: :checked_region_forms_unnamed, title: "The set of checked region alloca
     Array.tryNewIn and a Bytes.tryCopyIn (r, view) are the likely minimum. Settled in design 5
     with the Basis signatures, before M5's region allocations. List.tryNth (design 4, "Basis")
     takes its name from the try prefix; a different scheme chosen here renames it too.
+    The runtime offers the checked region allocation of computed length, TRYALLOCRN, which
+    writes null where ALLOCRN faults with RegionLimit: the instruction behind Array.tryNewIn.
+    A checked form of any other region allocation needs a row of its own or a design that
+    composes it from this one.
     """).
 }

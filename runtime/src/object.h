@@ -210,9 +210,18 @@ bool		smlm_region_enter(smlm_regions_t *regions, uint32_t limit);
  * LEAVE: restores the state the innermost mark saved and frees the mark, so
  * the scratch's frontier moves back and every object of the region is gone.
  * False, changing nothing, when no mark is in use (RegionLimit) or the
- * object memory bound to regions collects.
+ * object memory bound to regions collects.  In the debug profile
+ * (SMLM_PROFILE_DEBUG) it also writes SMLM_REGION_POISON into every word
+ * the region released, so a read that passes the frontier's guard meets a
+ * word no object holds; every other build touches no word.
  */
 bool		smlm_region_leave(smlm_regions_t *regions);
+
+/*
+ * The word the debug profile leaves in released scratch: not a multiple of
+ * the word size, so no reference names it, and no header a creation writes.
+ */
+#define	SMLM_REGION_POISON	UINT32_C(0xBADC0DE5)
 
 smlm_region_state_t smlm_region_now(const smlm_regions_t *regions);
 /* The count of marks in use, from 0 to SMLM_ISA_REGION_MARKS. */

@@ -78,8 +78,8 @@ struct smlm_test_object {
  * What a process starts with: admitted code and the ID of its entry
  * function; a stack of stack_words words, which the start clears; the size
  * of its scratch reservation in bytes, the region state's first ceiling,
- * lowered to the object memory's scratch when there is one (ALLOCRN
- * allocates there; without one it is a number with no memory behind it);
+ * lowered to the object memory's scratch when there is one (the region
+ * allocations create there; without one it is a number with no memory behind it);
  * at most one test byte object, or NULL;
  * and the object memory of the process, made for the same admitted code
  * (smlm_objects_init; the start refuses one made for other code, and binds

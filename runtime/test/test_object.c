@@ -1203,6 +1203,22 @@ emit_allocrn(program_t *p, uint32_t a, uint32_t b, uint32_t shape)
 	emit_unit(p, shape);
 }
 
+/* ALLOCR A,B,s. */
+static void
+emit_allocr(program_t *p, uint32_t a, uint32_t b, uint32_t shape)
+{
+	emit_word(p, SMLM_ISA_OPCODE_ALLOCR, a, b);
+	emit_unit(p, shape);
+}
+
+/* TRYALLOCRN A,B,s. */
+static void
+emit_tryallocrn(program_t *p, uint32_t a, uint32_t b, uint32_t shape)
+{
+	emit_word(p, SMLM_ISA_OPCODE_TRYALLOCRN, a, b);
+	emit_unit(p, shape);
+}
+
 /* ENTER k. */
 static void
 emit_enter(program_t *p, uint32_t k)
@@ -1804,6 +1820,175 @@ test_step_region_ceiling(smlm_unit_t *unit)
 		SMLM_CHECK(unit, faulted(call, SMLM_ISA_FAULT_REGION_LIMIT));
 		release(f);
 	}
+}
+
+/*
+ * ALLOCR places a PAIR, 3 words, in the innermost region: its fields read
+ * back, the scratch's frontier moves past it and the heap's does not move,
+ * since a region allocation takes nothing from the heap.  Under ENTER 11,
+ * two whole words, it faults with RegionLimit, the frontier unchanged and
+ * no word written; with no object memory, RegionLimit.
+ */
+static void
+test_step_region_fixed(smlm_unit_t *unit)
+{
+	smlm_access_t access = { .kind = SMLM_ACCESS_LOAD,
+	    .shape = smlm_shape_id(PAIR) };
+	uint32_t stack[STEP_SLOTS];
+	uint32_t value;
+	smlm_call_t call;
+	fixture_t *f;
+
+	for (uint32_t limit = 12; limit >= 11; limit--) {
+		program_t p = { .units = 0 };
+
+		emit_enter(&p, limit);
+		emit_li(&p, 1, 0x55);
+		emit_li(&p, 2, 0);
+		emit_allocr(&p, 0, 1, PAIR);
+		emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);
+		f = step_fixture(unit, &p);
+		memset(f->block + SCRATCH_AT, 0xA5, SCRATCH_WORDS * 4);
+		f->block[SCRATCH_MAP_AT] = 0;
+		call = run_steps(unit, f, f->objects, stack);
+		SMLM_CHECK(unit, smlm_frontier(f->objects, SMLM_SPACE_HEAP) ==
+		    HEAP_AT);
+		if (limit == 12) {
+			SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
+			    call.value == 4 * SCRATCH_AT);
+			SMLM_CHECK(unit, smlm_frontier(f->objects,
+			    SMLM_SPACE_SCRATCH) == SCRATCH_AT + 3);
+			SMLM_CHECK(unit, smlm_object_load(f->objects, call.value,
+			    &access, 0, &value) && value == 0x55);
+		} else
+			SMLM_CHECK(unit,
+			    faulted(call, SMLM_ISA_FAULT_REGION_LIMIT) &&
+			    smlm_frontier(f->objects, SMLM_SPACE_SCRATCH) ==
+			    SCRATCH_AT && f->block[SCRATCH_AT] == 0xA5A5A5A5 &&
+			    f->block[SCRATCH_MAP_AT] == 0);
+		release(f);
+	}
+
+	{
+		program_t p = { .units = 0 };
+
+		emit_allocr(&p, 0, 1, PAIR);
+		emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);
+		f = step_fixture(unit, &p);
+		call = run_steps(unit, f, NULL, stack);
+		SMLM_CHECK(unit, faulted(call, SMLM_ISA_FAULT_REGION_LIMIT));
+		release(f);
+	}
+}
+
+/*
+ * TRYALLOCRN is ALLOCRN, checked: under ENTER 28 an array of 3 RUN
+ * elements, 7 words, is created; under ENTER 27 its slot A becomes null,
+ * the NONE, and the process goes on, the frontier unchanged and no word or
+ * start bit written; a negative length faults with Bounds even under
+ * ENTER 0, where there is no room either; with no object memory it
+ * answers null.
+ */
+static void
+test_step_region_checked(smlm_unit_t *unit)
+{
+	static const struct {
+		uint32_t	limit;
+		uint32_t	length;
+	} cases[] = { { 28, 3 }, { 27, 3 }, { 0, 0 } };
+	uint32_t stack[STEP_SLOTS];
+	smlm_call_t call;
+	fixture_t *f;
+
+	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		program_t p = { .units = 0 };
+
+		emit_enter(&p, cases[i].limit);
+		emit_li(&p, 0, 0x1234);
+		emit_li(&p, 1, cases[i].length);
+		/* The last case's length, 0 - 1. */
+		if (i == 2) {
+			emit_li(&p, 2, 1);
+			emit_word(&p, SMLM_ISA_OPCODE_SUB, 1, 2);
+		}
+		emit_tryallocrn(&p, 0, 1, RUN);
+		emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);
+		f = step_fixture(unit, &p);
+		memset(f->block + SCRATCH_AT, 0xA5, SCRATCH_WORDS * 4);
+		f->block[SCRATCH_MAP_AT] = 0;
+		call = run_steps(unit, f, f->objects, stack);
+		if (i == 0)
+			SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
+			    call.value == 4 * SCRATCH_AT &&
+			    smlm_frontier(f->objects, SMLM_SPACE_SCRATCH) ==
+			    SCRATCH_AT + 7);
+		else if (i == 1)
+			SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
+			    call.value == 0 &&
+			    smlm_frontier(f->objects, SMLM_SPACE_SCRATCH) ==
+			    SCRATCH_AT && f->block[SCRATCH_AT] == 0xA5A5A5A5 &&
+			    f->block[SCRATCH_MAP_AT] == 0);
+		else
+			SMLM_CHECK(unit, faulted_bounds(call) &&
+			    smlm_frontier(f->objects, SMLM_SPACE_SCRATCH) ==
+			    SCRATCH_AT);
+		release(f);
+	}
+
+	{
+		program_t p = { .units = 0 };
+
+		emit_li(&p, 0, 0x1234);
+		emit_li(&p, 1, 1);
+		emit_tryallocrn(&p, 0, 1, RUN);
+		emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);
+		f = step_fixture(unit, &p);
+		call = run_steps(unit, f, NULL, stack);
+		SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
+		    call.value == 0);
+		release(f);
+	}
+}
+
+/*
+ * A LEAVE in the debug profile writes SMLM_REGION_POISON into every word
+ * its region released, an array of 3 RUN elements, 7 words, and no word
+ * beyond; in every other build it writes nothing, so the array's words
+ * keep their values.
+ */
+static void
+test_step_region_poisoning(smlm_unit_t *unit)
+{
+	program_t p = { .units = 0 };
+	uint32_t stack[STEP_SLOTS];
+	bool poisoned = true;
+	bool kept = false;
+	smlm_call_t call;
+	fixture_t *f;
+
+	emit_enter(&p, 64);
+	emit_li(&p, 1, 3);
+	emit_li(&p, 2, 0x77);
+	emit_li(&p, 3, 0);
+	emit_allocrn(&p, 0, 1, RUN);
+	emit_word(&p, SMLM_ISA_OPCODE_LEAVE, 0, 0);
+	emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);
+	f = step_fixture(unit, &p);
+	memset(f->block + SCRATCH_AT, 0xA5, SCRATCH_WORDS * 4);
+	call = run_steps(unit, f, f->objects, stack);
+	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
+	    smlm_frontier(f->objects, SMLM_SPACE_SCRATCH) == SCRATCH_AT);
+	for (uint32_t w = SCRATCH_AT; w < SCRATCH_AT + 7; w++) {
+		poisoned = poisoned && f->block[w] == SMLM_REGION_POISON;
+		kept = kept || f->block[w] == 0x77;
+	}
+#ifdef SMLM_PROFILE_DEBUG
+	SMLM_CHECK(unit, poisoned && !kept);
+#else
+	SMLM_CHECK(unit, !poisoned && kept);
+#endif
+	SMLM_CHECK(unit, f->block[SCRATCH_AT + 7] == 0xA5A5A5A5);
+	release(f);
 }
 
 /*
@@ -3724,6 +3909,9 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_step_region_allocation),
 	SMLM_UNIT_CASE(test_step_region_ceiling),
 	SMLM_UNIT_CASE(test_step_region_nested),
+	SMLM_UNIT_CASE(test_step_region_fixed),
+	SMLM_UNIT_CASE(test_step_region_checked),
+	SMLM_UNIT_CASE(test_step_region_poisoning),
 	SMLM_UNIT_CASE(test_step_freeze),
 	SMLM_UNIT_CASE(test_step_freeze_faults),
 	SMLM_UNIT_CASE(test_step_element_run),

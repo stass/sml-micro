@@ -1,0 +1,16 @@
+item(id: :runtime_profile_selection, title: "No build selects the runtime's debug profile", severity: :medium) {
+  tag(name: :tooling).
+  body(text: """
+    Design 17 makes production, trace and debug runtime profiles builds, and the debug profile
+    holds poisoned region storage and the stress mode that collects at every reservation. The
+    runtime has one profile switch, the SMLM_PROFILE_DEBUG definition, which only a test archive
+    of the host tests sets (smlmicro_profile_debug, test_object_profile_debug, with a seeded
+    build that leaves one released word unpoisoned). No CMake option builds the runtime archive
+    or smlm in the debug profile, and the collection stress mode is a runtime call
+    (smlm_objects_collect_always) offered in every build rather than a property of the debug
+    profile. Needs: one CMake setting choosing the profile of the archive (production, trace,
+    debug) once the trace profile's contents exist, the sanitizer suite run in the debug profile,
+    and a decision whether collect_always moves behind it or design 17 says it is a test call
+    of every build. Found while adding the poisoning of released scratch.
+    """).
+}

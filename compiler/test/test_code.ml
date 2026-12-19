@@ -218,6 +218,12 @@ let wide_programs () =
   check_program ~name:"region allocation"
     ~text:"ALLOCRN r0,r0,4\nALLOCRN r1,r1,6\nALLOCRN r16,r17,4\nHALT r0\n"
     ~units:[ 0x3700; 0x0004; 0x3711; 0x0006; 0xFF11; 0x3701; 0x0004; 0x0700 ];
+  (* The region allocation of fixed payload and the checked region
+     allocation of computed length, as spec/isa's region_creation case
+     writes them: ALLOC's and ALLOCN's encodings under their own opcodes. *)
+  check_program ~name:"region creation"
+    ~text:"ALLOCR r2,r3,5\nTRYALLOCRN r0,r0,4\nTRYALLOCRN r16,r17,4\nHALT r0\n"
+    ~units:[ 0x3B23; 0x0005; 0x3C00; 0x0004; 0xFF11; 0x3C01; 0x0004; 0x0700 ];
   (* Element loads and stores, as spec/isa's elements case writes them: two
      units, the word and an array or vector shape ID; three under a prefix. *)
   check_program ~name:"elements"

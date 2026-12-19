@@ -862,8 +862,25 @@ signed_word(uint32_t w)
 }
 
 /*
+ * A creation that found no room: the fault limit, or, for a checked one
+ * (TRYALLOCRN's), the answer instead: null, the NONE of the array option,
+ * in A and the PC at end, the creation never begun.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+no_room(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end,
+    smlm_isa_fault_t limit, bool checked)
+{
+	if (!checked)
+		return (fault(r, limit));
+	r->slots[o->a] = 0;
+	r->pc = end;
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
  * One step of a creation owned by the instruction at r->pc, in the heap
- * (ALLOC's and ALLOCN's) or the scratch (ALLOCRN's): of shape id (the
+ * (ALLOC's and ALLOCN's) or the scratch (ALLOCR's, ALLOCRN's and
+ * TRYALLOCRN's): of shape id (the
  * trailing unit), of count elements for an array, its source source_words
  * words that a step reads from source.  The step at the instruction's entry
  * begins the construction, which tests the room in one checked addition
@@ -891,11 +908,12 @@ signed_word(uint32_t w)
  * against the row and that the source lies in the frame, so the outcomes
  * other than room, a negative length and too large an object cannot arise
  * for an admitted program; each still ends the process with the fault the
- * allocation interface names.
+ * allocation interface names; a checked creation answers a lack of room
+ * instead (no_room()).
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
 create_in(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end,
-    smlm_space_kind_t space, bool collects, int32_t count,
+    smlm_space_kind_t space, bool collects, bool checked, int32_t count,
     uint32_t source_words, const uint32_t *source)
 {
 	smlm_objects_t *objects = r->process->objects;
@@ -908,7 +926,7 @@ create_in(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end,
 	smlm_shape_id_t shape = smlm_shape_id(trailing(r, o));
 
 	if (objects == NULL)
-		return (fault(r, limit));
+		return (no_room(r, o, end, limit, checked));
 	/*
 	 * The collection that this collection point began, which hands the
 	 * creation over as it ends: its first chunk is the step after.
@@ -935,7 +953,7 @@ create_in(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end,
 		case SMLM_CREATE_COLLECTING:
 			return (SMLM_STEP_GO_ON);
 		case SMLM_CREATE_NO_ROOM:
-			return (fault(r, limit));
+			return (no_room(r, o, end, limit, checked));
 		case SMLM_CREATE_TOO_LARGE:
 			return (fault(r, SMLM_ISA_FAULT_OBJECT_TOO_LARGE));
 		case SMLM_CREATE_BUSY:
@@ -958,6 +976,19 @@ create_in(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end,
 	return (fault(r, SMLM_ISA_FAULT_BOUNDS));
 }
 
+/* A creation of fixed payload of ALLOC or ALLOCR in space: its payload from B. */
+[[gnu::always_inline]] static inline smlm_step_next_t
+create_fixed(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end,
+    smlm_space_kind_t space)
+{
+	smlm_shape_t shape = { .slots = 0 };
+
+	(void)smlm_code_shape(r->process->code,
+	    smlm_shape_id(trailing(r, o)), &shape);
+	return (create_in(r, o, end, space, false, false, 0, shape.slots,
+	    &r->slots[o->b]));
+}
+
 /*
  * ALLOC A,B,s: a new heap object of bitmap shape s, its payload the
  * shape's words from slot B, its reference in A.
@@ -965,24 +996,35 @@ create_in(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end,
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_alloc(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 {
-	smlm_shape_t shape = { .slots = 0 };
-
-	(void)smlm_code_shape(r->process->code,
-	    smlm_shape_id(trailing(r, o)), &shape);
-	return (create_in(r, o, end, SMLM_SPACE_HEAP, false, 0, shape.slots,
-	    &r->slots[o->b]));
+	return (create_fixed(r, o, end, SMLM_SPACE_HEAP));
 }
 
-/* An array creation of ALLOCN or ALLOCRN in space: its inputs from B. */
+/*
+ * ALLOCR A,B,s: ALLOC's object in the innermost region instead of the
+ * heap: the same inputs, steps and price, but RegionLimit where its room
+ * passes the region's ceiling, before it writes.  It takes nothing from
+ * the heap's reservation; the step that writes its last word moves the
+ * bump offset past the object, which the LEAVE of its region moves back.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_allocr(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+{
+	return (create_fixed(r, o, end, SMLM_SPACE_SCRATCH));
+}
+
+/*
+ * An array creation of ALLOCN, ALLOCRN or TRYALLOCRN in space, checked
+ * for TRYALLOCRN: its inputs from B.
+ */
 [[gnu::always_inline]] static inline smlm_step_next_t
 create_array(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end,
-    smlm_space_kind_t space)
+    smlm_space_kind_t space, bool checked)
 {
 	smlm_shape_t shape = { .slots = 0 };
 
 	(void)smlm_code_shape(r->process->code,
 	    smlm_shape_id(trailing(r, o)), &shape);
-	return (create_in(r, o, end, space, space == SMLM_SPACE_HEAP,
+	return (create_in(r, o, end, space, space == SMLM_SPACE_HEAP, checked,
 	    signed_word(r->slots[o->b]), smlm_element_slots(&shape),
 	    &r->slots[o->b + 1]));
 }
@@ -1006,7 +1048,7 @@ create_array(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end,
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_allocn(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 {
-	return (create_array(r, o, end, SMLM_SPACE_HEAP));
+	return (create_array(r, o, end, SMLM_SPACE_HEAP, false));
 }
 
 /*
@@ -1021,7 +1063,19 @@ meaning_allocn(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_allocrn(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 {
-	return (create_array(r, o, end, SMLM_SPACE_SCRATCH));
+	return (create_array(r, o, end, SMLM_SPACE_SCRATCH, false));
+}
+
+/*
+ * TRYALLOCRN A,B,s: ALLOCRN, checked.  Where ALLOCRN would fault with
+ * RegionLimit, its first step writes null to A, the NONE of the array
+ * option, and moves on, having written nothing else; its other faults,
+ * steps and price are ALLOCRN's.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_tryallocrn(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+{
+	return (create_array(r, o, end, SMLM_SPACE_SCRATCH, true));
 }
 
 /* EQ A,B: A becomes 1 if A equals B, otherwise 0. */

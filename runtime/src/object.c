@@ -339,6 +339,8 @@ static uint32_t	payload_word(const smlm_objects_t *objects,
     const smlm_object_t *object, uint32_t index);
 static void	map_put(uint32_t *map, uint32_t bit, bool set);
 static void	put_word(writable_t object, uint32_t at, uint32_t value);
+static void	poison_released(const smlm_objects_t *objects, uint32_t from,
+    uint32_t to);
 static bool	reaches_image(const smlm_access_t *access);
 static bool	resolve_block(const smlm_objects_t *objects, uint32_t word,
     const smlm_access_t *access, smlm_object_t *object);
@@ -429,11 +431,44 @@ smlm_region_enter(smlm_regions_t *regions, uint32_t limit)
 bool
 smlm_region_leave(smlm_regions_t *regions)
 {
+	uint32_t released_end = regions->now.bump;
+
 	if (regions->depth == 0 || changes_refused(regions->bound))
 		return (false);
 	regions->depth--;
 	regions->now = regions->marks[regions->depth];
+	poison_released(regions->bound, regions->now.bump, released_end);
 	return (true);
+}
+
+/*
+ * The debug profile's poisoning of the scratch a LEAVE released, the bytes
+ * [from, to), whole words: only a creation moves the bump offset, by the
+ * whole words of its object.  Both lie under the ceiling, which the binding keeps
+ * within the scratch, so every word written is the scratch's.  The object
+ * memory's block is the process's, lent to it, which a const view of the
+ * object memory does not make read-only.  Every other build writes nothing.
+ * The seeded fault SMLM_OBJECT_SEED_POISON_SHORT
+ * leaves the last released word as it was.
+ */
+static void
+poison_released(const smlm_objects_t *objects, uint32_t from, uint32_t to)
+{
+#ifdef SMLM_PROFILE_DEBUG
+	uint32_t end = to / SMLM_IMAGE_WORD_BYTES;
+
+	if (objects == NULL)
+		return;
+#ifdef SMLM_OBJECT_SEED_POISON_SHORT
+	end -= end > from / SMLM_IMAGE_WORD_BYTES ? 1 : 0;
+#endif
+	for (uint32_t w = from / SMLM_IMAGE_WORD_BYTES; w < end; w++)
+		objects->block[objects->scratch.at + w] = SMLM_REGION_POISON;
+#else
+	(void)objects;
+	(void)from;
+	(void)to;
+#endif
 }
 
 smlm_region_state_t
