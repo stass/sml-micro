@@ -157,7 +157,19 @@ and sent in a message.
 
 ### The `local` mark
 
-You write `local` on a type to say a value of it may be local.
+You write `local` on a function's parameter or result, or on a tuple or
+record component of one, to say a value there may be local. It stands
+nowhere else: not on a value's annotation, a type argument, a constructor
+field or an abbreviation's definition. A value's origin is inferred, and a
+value has one origin for all its parts, so a mark in those places would
+check nothing or promise tracking of single elements that does not exist.
+Spell the intent at the function instead:
+
+```sml
+fun count (items : local (string list)) = List.length items
+type t = string                     (* then write `local t` in a function type *)
+type handler = local string -> unit (* an abbreviation of a marked function type *)
+```
 
 ```sml
 fun length (input : local bytes) = Bytes.length input
