@@ -63,9 +63,9 @@
 #define	SMLM_INTERPRETER
 
 /*
- * smlm_interpret_by reports the fuel work of its call, so the build that
- * offers it counts the work (steps.h, count_run() and count_check()), and
- * no other build does.
+ * smlm_interpret_by reports the fuel work of its call and the instructions
+ * it starts at each PC, so the build that offers it counts them (steps.h,
+ * count_run(), count_check() and count_start()), and no other build does.
  */
 #ifdef SMLM_EVERY_DISPATCH
 #define	SMLM_COUNT_FUEL_WORK
@@ -99,7 +99,8 @@ typedef smlm_step_next_t smlm_strategy_t(smlm_hot_t *home);
 static smlm_process_t *cleared(smlm_process_storage_t *storage);
 static smlm_call_t ended(const smlm_process_t *process, smlm_fuel_t left);
 static inline smlm_call_t interpret(smlm_strategy_t *strategy,
-    smlm_process_t *process, smlm_fuel_t quantum, smlm_hot_t *r);
+    smlm_process_t *process, smlm_fuel_t quantum, smlm_pc_counts_t *pc_counts,
+    smlm_hot_t *r);
 
 smlm_start_outcome_t
 smlm_process_start(const smlm_start_t *start, smlm_process_storage_t *storage,
@@ -480,11 +481,11 @@ smlm_interpret(smlm_process_t *process, smlm_fuel_t quantum)
 	smlm_hot_t r;
 
 #if defined(SMLM_DISPATCH_IS_SWITCH)
-	return (interpret(switch_call, process, quantum, &r));
+	return (interpret(switch_call, process, quantum, NULL, &r));
 #elif defined(SMLM_DISPATCH_IS_GOTO)
-	return (interpret(goto_call, process, quantum, &r));
+	return (interpret(goto_call, process, quantum, NULL, &r));
 #elif defined(SMLM_DISPATCH_IS_TAIL)
-	return (interpret(tail_call, process, quantum, &r));
+	return (interpret(tail_call, process, quantum, NULL, &r));
 #else
 #error "the build names no dispatch strategy (runtime/cmake/dispatch.cmake)"
 #endif
@@ -493,20 +494,29 @@ smlm_interpret(smlm_process_t *process, smlm_fuel_t quantum)
 #ifdef SMLM_EVERY_DISPATCH
 smlm_call_t
 smlm_interpret_by(smlm_dispatch_t dispatch, smlm_process_t *process,
-    smlm_fuel_t quantum, smlm_fuel_work_t *work)
+    smlm_fuel_t quantum, smlm_fuel_work_t *work, smlm_pc_counts_t *pc_counts)
 {
 	smlm_hot_t r;
 	smlm_call_t call;
 
+	if (pc_counts != NULL) {
+		/*
+		 * Not reached: the caller sizes the buffer to the code, so
+		 * every PC a step starts at indexes it.
+		 */
+		if (pc_counts->counts == NULL || pc_counts->units !=
+		    smlm_code_length(process->code).raw)
+			__builtin_trap();
+	}
 	switch (dispatch) {
 	case SMLM_DISPATCH_SWITCH:
-		call = interpret(switch_call, process, quantum, &r);
+		call = interpret(switch_call, process, quantum, pc_counts, &r);
 		break;
 	case SMLM_DISPATCH_GOTO:
-		call = interpret(goto_call, process, quantum, &r);
+		call = interpret(goto_call, process, quantum, pc_counts, &r);
 		break;
 	case SMLM_DISPATCH_TAIL:
-		call = interpret(tail_call, process, quantum, &r);
+		call = interpret(tail_call, process, quantum, pc_counts, &r);
 		break;
 	default:
 		/* Not reached: the caller passes a member of smlm_dispatch_t. */
@@ -521,11 +531,13 @@ smlm_interpret_by(smlm_dispatch_t dispatch, smlm_process_t *process,
  * A call of the interpreter under strategy, which is a constant where the
  * entries call it.  *r is the call's hot state, which it leaves as the
  * call ended it; a call on a process that has ended runs no step and
- * leaves *r all zero, so its fuel work is none.
+ * leaves *r all zero, so its fuel work is none.  pc_counts, in the build
+ * that counts the fuel work, is where the steps count the instructions
+ * they start (count_start(), count_resumption()), or NULL; elsewhere it is NULL and unused.
  */
 [[gnu::always_inline]] static inline smlm_call_t
 interpret(smlm_strategy_t *strategy, smlm_process_t *process,
-    smlm_fuel_t quantum, smlm_hot_t *r)
+    smlm_fuel_t quantum, smlm_pc_counts_t *pc_counts, smlm_hot_t *r)
 {
 	smlm_call_t call;
 	smlm_step_next_t next;
@@ -544,6 +556,11 @@ interpret(smlm_strategy_t *strategy, smlm_process_t *process,
 		.left = quantum.raw,
 		.need = 0,
 	};
+#ifdef SMLM_COUNT_FUEL_WORK
+	r->pc_counts = pc_counts;
+#else
+	(void)pc_counts;
+#endif
 	next = strategy(r);
 
 	/*

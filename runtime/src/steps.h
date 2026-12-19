@@ -150,7 +150,9 @@ typedef enum smlm_payment {
  * charging is off), the slot base (the stack word at the frame base, which
  * CALL and RET move), the PC, the fuel left, the fuel the
  * pending step needs when it does not fit, and, in the build that counts
- * it (interp.c), the fuel work of the call (count_run(), count_check()).
+ * it (interp.c), the fuel work of the call (count_run(), count_check())
+ * and the caller's counts of instructions started at each PC, or NULL
+ * (count_start(), count_resumption()).
  *
  * A strategy keeps the PC and the fuel in its own copy for the whole call
  * and writes them back when the call ends.  The stop invariant (design
@@ -171,6 +173,7 @@ struct smlm_hot {
 	uint32_t		 need;
 #ifdef SMLM_COUNT_FUEL_WORK
 	smlm_fuel_work_t	 work;
+	smlm_pc_counts_t	*pc_counts;
 #endif
 };
 
@@ -191,6 +194,9 @@ static inline bool charge(smlm_payment_t payment, smlm_hot_t *r,
     smlm_isa_opcode_t op, const smlm_operands_t *o);
 static inline void count_check(smlm_hot_t *r);
 static inline void count_run(smlm_hot_t *r);
+static inline void count_start(const smlm_hot_t *r);
+static inline void count_resumption(const smlm_hot_t *r,
+    smlm_isa_opcode_t op, const smlm_operands_t *o);
 static inline smlm_function_t callee(const smlm_hot_t *r,
     const smlm_operands_t *o);
 static inline bool closure_callee(const smlm_hot_t *r, uint32_t word,
@@ -300,7 +306,9 @@ step(smlm_payment_t payment, smlm_isa_opcode_t op, smlm_meaning_t *meaning,
 
 	if (!charge(payment, r, op, o))
 		return (SMLM_STEP_OUT_OF_FUEL);
+	count_start(r);
 	next = meaning(r, o, past(op, o));
+	count_resumption(r, op, o);
 	if (next != SMLM_STEP_GO_ON)
 		return (next);
 	if (!smlm_plain(op))
@@ -2635,6 +2643,52 @@ count_check(smlm_hot_t *r)
 	r->work.step_checks++;
 #else
 	(void)r;
+#endif
+}
+
+/*
+ * Count the instruction at the PC as started, in a build that counts the
+ * fuel work and a call given a buffer for it: at its first paid step,
+ * unless the step before left it to be resumed (count_resumption()).
+ * Elsewhere it is nothing.
+ */
+static inline void
+count_start(const smlm_hot_t *r)
+{
+#ifdef SMLM_COUNT_FUEL_WORK
+	if (r->pc_counts != NULL && !r->pc_counts->resuming)
+		r->pc_counts->counts[r->pc]++;
+#else
+	(void)r;
+#endif
+}
+
+/*
+ * Record, after a paid step of op, whether the next paid step resumes the
+ * same instruction, in a build that counts the fuel work and a call given
+ * a buffer for it.  Only an opcode that resumes leaves a pending operation
+ * of its own with the PC at itself, and it moves its PC past itself in the
+ * step that ends its work, so a step of it that leaves the PC short of the
+ * next instruction is resumed by the next.  After any other step the next
+ * starts an instruction: a builder's next instruction, entered with the
+ * builder's construction pending, and an instruction that branches to
+ * itself both count.  Elsewhere it is nothing.
+ */
+static inline void
+count_resumption(const smlm_hot_t *r, smlm_isa_opcode_t op,
+    const smlm_operands_t *o)
+{
+#ifdef SMLM_COUNT_FUEL_WORK
+	smlm_isa_opcode_info_t info = { .resumes = false };
+
+	if (r->pc_counts == NULL)
+		return;
+	(void)smlm_isa_opcode_lookup((uint8_t)op, &info);
+	r->pc_counts->resuming = info.resumes && r->pc != past(op, o);
+#else
+	(void)r;
+	(void)op;
+	(void)o;
 #endif
 }
 

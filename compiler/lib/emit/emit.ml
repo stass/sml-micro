@@ -30,10 +30,13 @@ type reason =
   | Too_many_functions
 type refusal = { func : Core_name.func; span : Span.t; reason : reason }
 type origin = { span : Span.t; inlined_at : Span.t list }
+type closure_site = Closure_built of { captures : int } | Closure_call | Wrapper_bounce
+
 type func = {
   name : Core_name.func;
   code : Code_sections.func;
   origins : (int * origin) list;
+  closure_sites : (int * closure_site) list;
 }
 
 exception Refused of { span : Span.t; reason : reason }
@@ -85,6 +88,9 @@ type item =
           [words] its argument span) of [callee], which takes its function
           ID only when the code is encoded, once merging has numbered the
           functions kept *)
+  | Site of closure_site
+      (** the instruction that follows is a closure site of this kind;
+          like a label it takes no code unit *)
 
 (* An edge out of a block: the moves that place what it passes, or the
    field loads that read a boxed case's payload from its subject's object
@@ -100,7 +106,10 @@ type edge = { target : int; moves : Slots_ir.move list; loads : Instruction.t li
    writer of [items] and takes it, so no item can be written without a
    source location.  The writers below the instruction and the terminator
    take [~at] from their caller; those two, and each switch, take it from
-   what they write.  [uppers] counts the [Upper] labels made. *)
+   what they write.  [uppers] counts the [Upper] labels made.  [wraps]
+   is the function this one wraps, for a value wrapper
+   (Core_name.wrapped), whose direct tail call to it, where one survives,
+   is a wrapper's bounce. *)
 type cx = {
   switch_search : switch_search;
   layout : Layout.t;
@@ -111,6 +120,7 @@ type cx = {
   mutable items : (Span.t * item) list;
   mutable stubs : (int * Span.t * edge) list;
   mutable uppers : int;
+  wraps : Core_name.func option;
 }
 
 let put cx ~at item = cx.items <- (at, item) :: cx.items
@@ -331,7 +341,9 @@ let result_slot cx (instruction : Ssa_ir.instruction) =
    group of allocations it opens; see [grouped]), its moves, then its
    steps.  A reservation is a collection point, and so is
    a step whose opcode the instruction table marks as one; each gets its
-   root map right before it, so the map lands at its PC. *)
+   root map right before it, so the map lands at its PC.  A closure's
+   creation also puts its site marker before its steps, which lands on
+   its allocation. *)
 let compute cx (instruction : Ssa_ir.instruction)
     (reservation : Slots_ir.reservation option) placements scratch step_roots =
   let at = instruction.span in
@@ -355,6 +367,13 @@ let compute cx (instruction : Ssa_ir.instruction)
           | Some roots -> put cx ~at (Root_map { slots = roots; record = None })
           | None -> Internal_error.at at "emission met a step that collects with no root map"
       in
+      (match instruction.computation with
+      | Fn { captures; _ } -> put cx ~at (Site (Closure_built { captures = List.length captures }))
+      | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _
+      | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
+      | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _
+      | Decide _ ->
+          ());
       List.iter
         (fun step ->
           step_map step;
@@ -380,14 +399,15 @@ let call cx (instruction : Ssa_ir.instruction) ~record placements roots =
         | (Slot_b | Immediate | Constant | Delta | Function | Shape | Word_index) as operand ->
             operand_not_given operand))
   in
-  let written item =
+  let written ?site item =
     moves cx ~at placements;
+    Option.iter (fun site -> put cx ~at (Site site)) site;
     put cx ~at item;
     put cx ~at (Root_map { slots = roots; record = Some record })
   in
   match instruction.computation with
   | Call { callee; _ } | Call_with_environment { callee; _ } -> written (direct callee)
-  | Call_value _ -> written through_value
+  | Call_value _ -> written ~site:Closure_call through_value
   | Fn _ | Operation _ | Integer_operation _ | Convert _ | Fault _ | Construct _ | New_ref _
   | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ ->
       Internal_error.at instruction.span "emission met a call slot of no call"
@@ -757,6 +777,8 @@ let terminator cx ~label ~parameters (block : Ssa_ir.block)
   | ( (Tail_call { callee; _ } | Tail_call_with_environment { callee; _ }),
       Tail_call { first; words; moves = placements } ) ->
       moves cx ~at placements;
+      if Option.exists (Core_name.same_func callee) cx.wraps then
+        put cx ~at (Site Wrapper_bounce);
       put cx ~at
         (Call_named
            { opcode = Opcode_tailcall; slot = span_start ~first ~words; words; callee })
@@ -769,6 +791,7 @@ let terminator cx ~label ~parameters (block : Ssa_ir.block)
               operand_not_given operand))
   | Tail_call_value _, Tail_call { first; words; moves = placements } ->
       moves cx ~at placements;
+      put cx ~at (Site Closure_call);
       add cx ~at
         (made Opcode_tailcallc (function
           | Slot_a -> first
@@ -814,7 +837,7 @@ let named_call ~function_id ~opcode ~slot ~words callee =
 (* [item]'s instruction with [delta], if it is a branch. *)
 let with_delta ~delta item =
   match item with
-  | Place _ | Root_map _ | Instruction _ | Call_named _ -> None
+  | Place _ | Root_map _ | Site _ | Instruction _ | Call_named _ -> None
   | Jump _ -> Some (branch_instruction ~delta Opcode_jmp 0)
   | Jump_unless_zero { slot; _ } ->
       Some (branch_instruction ~delta Opcode_jnz slot)
@@ -822,7 +845,7 @@ let with_delta ~delta item =
 (* An item's length in code units, which no delta changes. *)
 let length ~function_id item =
   match (item, with_delta ~delta:0 item) with
-  | (Place _ | Root_map _), _ -> 0
+  | (Place _ | Root_map _ | Site _), _ -> 0
   | Call_named { opcode; slot; words; callee }, _ ->
       List.length (Instruction.encode (named_call ~function_id ~opcode ~slot ~words callee))
   | Instruction instruction, _
@@ -835,7 +858,7 @@ let label_pcs ~function_id items =
   let add (labels, pc) (_, item) =
     match item with
     | Place label -> (Label_map.add label pc labels, pc)
-    | Root_map _ | Instruction _ | Call_named _ | Jump _ | Jump_unless_zero _ ->
+    | Root_map _ | Site _ | Instruction _ | Call_named _ | Jump _ | Jump_unless_zero _ ->
         (labels, pc + length ~function_id item)
   in
   fst (List.fold_left add (Label_map.empty, 0) items)
@@ -850,7 +873,7 @@ let branch_at span labels target =
    from its own end to its label. *)
 let resolved ~function_id span labels ~pc item =
   match item with
-  | Place _ | Root_map _ -> None
+  | Place _ | Root_map _ | Site _ -> None
   | Instruction instruction -> Some instruction
   | Call_named { opcode; slot; words; callee } ->
       Some (named_call ~function_id ~opcode ~slot ~words callee)
@@ -902,29 +925,58 @@ let add_map span map = function
 (* The source attribution of an instruction written with [~at]. *)
 let origin at = { span = at; inlined_at = [] }
 
-(* The code units of [items], the origin of each instruction and the root
-   maps by PC: the PC of each label, then each item encoded, its origin
-   the span it was written with, and each root map at the PC of the
-   instruction that follows it.  An empty map is dropped once the maps at
-   one PC are joined, since a PC with no map lists no slot. *)
+(* Whether [opcode] is the instruction a closure site of kind [site]
+   names: a creation's allocation, a call through a function value, or a
+   wrapper's direct tail call. *)
+let site_opcode site (opcode : Isa.opcode) =
+  let named : Isa.opcode list =
+    match site with
+    | Closure_built _ -> [ Opcode_alloc; Opcode_allocn; Opcode_allocrn ]
+    | Closure_call -> [ Opcode_callc; Opcode_tailcallc ]
+    | Wrapper_bounce -> [ Opcode_tailcall ]
+  in
+  List.mem opcode named
+
+(* The code units of [items], the origin of each instruction, the root
+   maps and the closure sites by PC: the PC of each label, then each item
+   encoded, its origin the span it was written with, each root map at the
+   PC of the instruction that follows it, and each closure site at the PC
+   of that instruction, which must be the one its kind names.  An empty
+   map is dropped once the maps at one PC are joined, since a PC with no
+   map lists no slot. *)
 let code ~function_id span items =
   let labels = label_pcs ~function_id items in
   let buffer = Buffer.create 256 in
   let pc = ref 0 in
   let origins = ref [] in
   let maps = ref [] in
+  let sites = ref [] in
+  let pending = ref None in
   let encode (at, item) =
     match (item, resolved ~function_id span labels ~pc:!pc item) with
+    | Site site, _ ->
+        if Option.is_some !pending then
+          Internal_error.at at "emission met two closure sites before one instruction";
+        pending := Some site
     | Root_map { slots; record }, _ ->
         maps := add_map span { pc = !pc; slots = List.sort_uniq Int.compare slots; record } !maps
     | (Place _ | Instruction _ | Call_named _ | Jump _ | Jump_unless_zero _), None -> ()
     | (Place _ | Instruction _ | Call_named _ | Jump _ | Jump_unless_zero _), Some instruction ->
+        Option.iter
+          (fun site ->
+            if not (site_opcode site instruction.Instruction.opcode) then
+              Internal_error.at at
+                (Printf.sprintf "emission met a closure site at PC %d on an instruction of another kind" !pc);
+            sites := (!pc, site) :: !sites;
+            pending := None)
+          !pending;
         let units = Instruction.encode instruction in
         List.iter (Code_units.add buffer) units;
         origins := (!pc, origin at) :: !origins;
         pc := !pc + List.length units
   in
   List.iter encode items;
+  if Option.is_some !pending then Internal_error.at span "emission met a closure site with no instruction";
   match Code_units.of_bytes (Buffer.contents buffer) with
   | Some units ->
       let root_maps =
@@ -932,7 +984,7 @@ let code ~function_id span items =
           (fun ({ pc; slots; _ } : found_map) -> { Code_sections.pc; slots })
           (List.filter (fun (map : found_map) -> map.slots <> []) !maps)
       in
-      (units, List.rev !origins, root_maps)
+      (units, List.rev !origins, root_maps, List.rev !sites)
   | None -> raise (Refused { span; reason = Code_too_large })
 
 (* Functions *)
@@ -1044,8 +1096,8 @@ let capture_loads cx ~at code captures =
        0 captures)
 
 (* A function as emission lays it out before its callees are numbered: the
-   items its code, origins and root maps are encoded from, and the last
-   slot of its frame.  Everything the image holds of the function follows
+   items its code, origins, root maps and closure sites are encoded from,
+   and the last slot of its frame.  Everything the image holds of the function follows
    from it and the function ID of each callee. *)
 type form = { ssa : Ssa_ir.func; last_slot : int; written : (Span.t * item) list }
 
@@ -1075,6 +1127,7 @@ let form_of ~search ~layout ~shapes ~constants ~payloads (func : Ssa_ir.func)
       items = [];
       stubs = [];
       uppers = 0;
+      wraps = Core_name.wrapped func.name;
     }
   in
   (match func.role with
@@ -1099,11 +1152,14 @@ let form_of ~search ~layout ~shapes ~constants ~payloads (func : Ssa_ir.func)
 
 let encoded ~function_id form =
   let span = Core_name.func_span form.ssa.name in
-  let units, origins, root_maps = code ~function_id span form.written in
+  let units, origins, root_maps, closure_sites =
+    code ~function_id span form.written
+  in
   {
     name = form.ssa.name;
     code = { Code_sections.code = units; last_slot = form.last_slot; root_maps };
     origins;
+    closure_sites;
   }
 
 (* Keys *)
@@ -1186,13 +1242,23 @@ let add_item buffer ~callee (at, item) =
       Buffer.add_char buffer 'm';
       List.iter (add_number buffer) (List.sort_uniq Int.compare slots);
       Buffer.add_char buffer '/';
-      Option.iter (add_number buffer) record);
+      Option.iter (add_number buffer) record
+  | Site site -> (
+      Buffer.add_char buffer 'c';
+      match site with
+      | Closure_built { captures } ->
+          Buffer.add_char buffer 'b';
+          add_number buffer captures
+      | Closure_call -> Buffer.add_char buffer 'k'
+      | Wrapper_bounce -> Buffer.add_char buffer 'w'));
   Buffer.add_char buffer '\n'
 
 (* The key of [form]: its layout, the last slot of its frame, and each item
    with its origin, a callee named by [callee].  The selected instructions
-   with their slots, the root maps, and the shapes and constants the
-   instructions name by number are all items. *)
+   with their slots, the root maps, the closure sites, and the shapes and
+   constants the instructions name by number are all items, so two
+   functions that differ only in what a closure counter reports at one of
+   their instructions are never merged. *)
 let key layout form ~callee =
   let buffer = Buffer.create 1024 in
   add_layout buffer layout form.ssa;
@@ -1228,7 +1294,8 @@ let callees numbers form =
     (fun (_, item) ->
       match item with
       | Call_named { callee; _ } -> Some (number_of numbers callee)
-      | Instruction _ | Jump _ | Jump_unless_zero _ | Place _ | Root_map _ -> None)
+      | Instruction _ | Jump _ | Jump_unless_zero _ | Place _ | Root_map _ | Site _ ->
+          None)
     form.written
 
 let code_bytes (func : func) = Code_units.count func.code.code * Isa.code_unit_bytes

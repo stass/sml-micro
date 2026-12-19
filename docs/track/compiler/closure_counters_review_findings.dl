@@ -1,0 +1,29 @@
+item(id: :closure_counters_review_findings, title: "Closure counters: review findings left open", severity: :medium) {
+  tag(name: :simplify).
+  body(text: """
+    Findings of the internal review of the closure counters not fixed with them.
+    (1) Medium: the seeded fault that design 5 "Closure counters" requires (calls through a
+    capture known to hold a closure left as closure calls) was planted by hand and caught (the
+    known-loop case counts closure calls), but no standing seed build runs it in the gate; add a
+    seeded compiler build that skips the Call_with_environment rewrite and expects
+    closure_counts_hold to fail.
+    (2) Medium: whether a step resumes its instruction is a flag (smlm_pc_counts_t.resuming)
+    held in the caller's counting state and set by count_resumption() after each step, a second
+    copy of process state the harness must keep per process and fresh per run; derive it at the
+    step's start instead from the object memory (a pending operation owned by the instruction at
+    the PC: a small query on the pending owner), which deletes the flag, count_resumption() and
+    the per-step opcode lookup. The same change removes (3) Low: count_resumption() compares the
+    PC with the next instruction's, not the step's own, so a resumable instruction that completes
+    by branching (a writer's reserve continuing at its error edge) would leave its target
+    uncounted.
+    (4) Low: test_counts_resumed_once moved all of test_object onto the counting archive; move
+    the case into test_process or a test of its own so test_object runs against the shipped one.
+    (5) Low: emission places a closure site as an item for the next instruction and checks its
+    opcode afterwards (pending ref, site_opcode); attach the site to the instruction it is
+    written with, and narrow Closure_built to ALLOC.
+    (6) Low: closure_counts in compiler/test/differential.ml drops the compiler's refusal text
+    (failwith instead of fail with the reason).
+    (7) Low: lines over 80 columns in driver.ml, emit.ml, lower.ml, interp.c and
+    differential_runner.c; an empty loop body written as `continue;` in first_difference.
+    """).
+}

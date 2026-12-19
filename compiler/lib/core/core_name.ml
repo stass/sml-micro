@@ -10,7 +10,7 @@ type var = {
   var_at : Span.t;
 }
 
-type func = { func_id : int; func_name : string; func_at : Span.t }
+type func = { func_id : int; func_name : string; func_at : Span.t; func_wraps : func option }
 
 type supply = { mutable next_id : int }
 
@@ -25,7 +25,12 @@ let var supply name leaf span =
   { var_id = next supply; var_name = name; leaf; var_at = span }
 
 let func supply name span =
-  { func_id = next supply; func_name = name; func_at = span }
+  { func_id = next supply; func_name = name; func_at = span; func_wraps = None }
+
+let wrapper supply name span ~wraps =
+  { func_id = next supply; func_name = name; func_at = span; func_wraps = Some wraps }
+
+let wrapped func = func.func_wraps
 
 let var_type var = var.leaf
 

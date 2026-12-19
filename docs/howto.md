@@ -111,7 +111,14 @@ each test's comment names its seed).
   Differential (M4.8a): `make check C=differential` builds
   `test/differential.exe` (dune, not `@runtest`) + the RT plain build's
   `differential_runner{,_seeded,_seeded_nan}` (`runtime/test/differential_runner.c`,
-  args FUNCTIONS CODE SHAPES CONSTANTS ROOT_MAPS ENTRY, section files as smlmc writes them;
+  args FUNCTIONS CODE SHAPES CONSTANTS ROOT_MAPS ENTRY [COUNTS], section files as smlmc writes them;
+  every run also counts instructions started per PC, must equal the first run's (else
+  `disagree: ... instructions started at pc`); COUNTS = file of `PC COUNT` lines of the first run;
+  closure counters = `closure_counts` in `differential.ml`: `Driver.closure_sites`
+  (`Emit.closure_site` by code-section PC: built + captures, closure call, wrapper bounce) x
+  those counts, captures as a histogram by capture count; wrapper = `Core_name.wrapped` (set by
+  lowering's `push_code ~wraps` on the last `fn` of a function used as a value), bounce = its
+  TAILCALL to that function; counting test `closure_counts_hold`;
   then once more collect-always, single steps, under the root-map check
   `runtime/test/shadow.{h,c}` (test-only shadow of stack-word kinds from each step's writes;
   a creation's reads = `smlm_code_creation_inputs` (admission's span rule), so a closure of
@@ -1283,7 +1290,11 @@ each test's comment names its seed).
   `smlm_call_t`: result, its payload, fuel left; no fuel work: only
   `smlm_interpret_by()` reports it, as `smlm_fuel_work_t` (64-bit
   counts), counted only where `interp.c` derives
-  `SMLM_COUNT_FUEL_WORK` from `SMLM_EVERY_DISPATCH`); `steps.h` (`#error` unless the includer
+  `SMLM_COUNT_FUEL_WORK` from `SMLM_EVERY_DISPATCH`; same build: `smlm_pc_counts_t`
+  buffer (one `uint64_t` per code unit, caller's, NULL = none) of instructions started per PC,
+  `count_start()` in `step()`: counts a paid step unless `resuming`, which `count_resumption()`
+  sets after a step of a `resumes` opcode that left its PC short of the next instruction; case
+  `test_counts_resumed_once`, so `test_object` is a counting test); `steps.h` (`#error` unless the includer
   defines `SMLM_INTERPRETER`, which only `interp.c` does;
   only runtime source that may name an opcode) = one
   meaning `meaning_<mnemonic>(r, o, end)` per instruction (type

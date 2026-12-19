@@ -261,6 +261,9 @@ smlm_shadow_check(const smlm_shadow_run_t *run, uint64_t *spent,
 {
 	instruction_t at = { .pc = UINT32_MAX };
 	smlm_call_t call;
+#ifdef SMLM_EVERY_DISPATCH
+	smlm_fuel_work_t work;
+#endif
 	uint32_t quantum;
 	bool collecting, ended;
 
@@ -281,7 +284,15 @@ smlm_shadow_check(const smlm_shadow_run_t *run, uint64_t *spent,
 			if (quantum > run->fuel_cap - *spent)
 				return ((smlm_call_t){
 				    .result = SMLM_ISA_RESULT_OUT_OF_FUEL });
-			call = smlm_interpret(run->process, smlm_fuel(quantum));
+#ifdef SMLM_EVERY_DISPATCH
+			if (run->pc_counts != NULL)
+				call = smlm_interpret_by(SMLM_DISPATCH_SWITCH,
+				    run->process, smlm_fuel(quantum), &work,
+				    run->pc_counts);
+			else
+#endif
+				call = smlm_interpret(run->process,
+				    smlm_fuel(quantum));
 			*spent += quantum - call.left.raw;
 			if (call.result != SMLM_ISA_RESULT_OUT_OF_FUEL ||
 			    call.left.raw != quantum)

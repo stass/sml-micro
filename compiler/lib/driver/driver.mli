@@ -67,6 +67,12 @@ val constants : t -> string
     (Emit.program): zero when its functions were merged. *)
 val duplicate_bytes : t -> int
 
+(** [closure_sites t] is each closure site of [t]'s code (Emit.closure_site)
+    by the PC of its instruction in the code section of [sections t], in
+    order: the closure part of the placement report, which the counting
+    tests join with the instructions a run starts at each PC. *)
+val closure_sites : t -> (int * Emit.closure_site) list
+
 (** [image t] is the image of [t]: its sections in their container
     (Container.write), the bytes [smlmc build] writes. *)
 val image : t -> (string, refusal) result

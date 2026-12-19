@@ -50,14 +50,26 @@ type refusal = { func : Core_name.func; span : Span.t; reason : reason }
     [inlined_at] is always empty. *)
 type origin = { span : Span.t; inlined_at : Span.t list }
 
+(** What a closure site does each time its instruction runs:
+    [Closure_built] creates a closure of [captures] leaves (its [ALLOC]);
+    [Closure_call] calls through a function value ([CALLC] or
+    [TAILCALLC]); [Wrapper_bounce] is the direct tail call ([TAILCALL]) of
+    a value wrapper (Core_name.wrapped) to the function it wraps, which
+    passes its closure's captures and its argument on; a wrapper that the
+    function was merged into has none. *)
+type closure_site = Closure_built of { captures : int } | Closure_call | Wrapper_bounce
+
 (** A function: its [name] in the program (with merging, the function
-    kept for its class), its code, last slot and root maps, and the origin
-    of each instruction of its code, by the PC it starts at, counted from
-    the function's entry, in order: one for every instruction. *)
+    kept for its class), its code, last slot and root maps; the origin of
+    each instruction of its code, by the PC it starts at, counted from the
+    function's entry, in order: one for every instruction; and its closure
+    sites, by the PC of their instruction, counted the same way, in order.
+    Merging keeps two functions apart when their closure sites differ. *)
 type func = {
   name : Core_name.func;
   code : Code_sections.func;
   origins : (int * origin) list;
+  closure_sites : (int * closure_site) list;
 }
 
 (** How a switch that compares (Select.Compare) decides: by a search over

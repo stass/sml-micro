@@ -129,10 +129,12 @@ struct smlm_watch {
 
 /*
  * smlm_interpret_by under the strategy of watch->mode, watched as above,
- * which writes the call's fuel work to *work.  Every call of the
+ * which writes the call's fuel work to *work and, unless pc_counts is
+ * NULL, adds the instructions the call starts to it.  Every call of the
  * interpreter that a test or the fuzz target makes goes through this.
  */
 smlm_call_t	smlm_watched_interpret(const smlm_watch_t *watch,
-    smlm_process_t *process, smlm_fuel_t quantum, smlm_fuel_work_t *work);
+    smlm_process_t *process, smlm_fuel_t quantum, smlm_fuel_work_t *work,
+    smlm_pc_counts_t *pc_counts);
 
 #endif /* !SMLM_SUPPORT_H */

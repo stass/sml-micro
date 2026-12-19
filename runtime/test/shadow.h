@@ -103,7 +103,10 @@ struct smlm_shadow_report {
 /*
  * One checked run: the started process, its object memory and admitted
  * code, its stack of stack_words words with one shadow word each, and the
- * most fuel the run may spend.
+ * most fuel the run may spend.  In a build that names the strategies, a
+ * run given pc_counts runs under the switch strategy and adds the
+ * instructions it starts there (smlm_interpret_by); without, it runs under
+ * the build's strategy and counts nothing.
  */
 typedef struct smlm_shadow_run smlm_shadow_run_t;
 
@@ -115,6 +118,9 @@ struct smlm_shadow_run {
 	smlm_shadow_word_t	*words;
 	uint32_t		 stack_words;
 	uint32_t		 fuel_cap;
+#ifdef SMLM_EVERY_DISPATCH
+	smlm_pc_counts_t	*pc_counts;
+#endif
 };
 
 /*

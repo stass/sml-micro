@@ -15,7 +15,7 @@
  * second process, mailboxes, timers, grants, the loader, images) until
  * smlm takes its place.
  *
- *	differential_runner FUNCTIONS CODE SHAPES CONSTANTS ROOT_MAPS ENTRY
+ *	differential_runner FUNCTIONS CODE SHAPES CONSTANTS ROOT_MAPS ENTRY [COUNTS]
  *
  * FUNCTIONS, CODE, SHAPES, CONSTANTS and ROOT_MAPS are files holding a
  * function table, a code section, a shape section, a constant section and
@@ -37,7 +37,12 @@
  * runs once more collecting at every reservation, one step at a time,
  * under a root-map check that compares every frame's root map with the slots that
  * hold references at each collection; that run must agree with the maps
- * and end as the first did.  What the words mean is the harness's question;
+ * and end as the first did.  Every run of every mode and schedule also
+ * counts the instructions it starts at each PC, and must count the same
+ * as the first run.  Given COUNTS, the runner writes there, when the
+ * program ends, one line "PC COUNT" in decimal for each PC of the code
+ * whose instruction the first run started, in order of PC.
+ * What the words mean is the harness's question;
  * this program knows no type and no value, and never reads an object: a
  * returned reference is a word like any other.
  *
@@ -235,7 +240,12 @@ typedef struct lent {
 static bool		 admit(const program_t *program, smlm_mode_t mode,
 			    lent_t *lent);
 static int		 checked(const program_t *program,
-    smlm_function_id_t entry, const end_t *first, const uint32_t *first_words);
+			    smlm_function_id_t entry, const end_t *first,
+			    const uint32_t *first_words,
+			    const uint64_t *first_counts, uint64_t *counts,
+			    uint32_t units);
+static uint32_t		 first_difference(const uint64_t *a,
+			    const uint64_t *b);
 static const char	*class_rule_name(smlm_isa_class_rule_t rule);
 static const char	*constant_rule_name(smlm_image_constant_rule_t rule);
 static const char	*fault_name(smlm_isa_fault_t fault);
@@ -250,10 +260,14 @@ static void		 print_end(const char *prefix, const end_t *end,
 static void		 print_refusal(const smlm_refusal_t *refusal);
 static const char	*root_map_rule_name(smlm_image_root_map_rule_t rule);
 static int		 run(const lent_t *lent, smlm_function_id_t entry,
-			    size_t schedule, uint32_t hash, end_t *end);
+			    size_t schedule, uint32_t hash, end_t *end,
+			    uint64_t *counts);
+static bool		 write_counts(const char *path, const uint64_t *counts,
+			    uint32_t units);
 static bool		 same_end(const end_t *a, const uint32_t *words_a,
 			    const end_t *b, const uint32_t *words_b);
-static int		 runner(const program_t *program, uint32_t entry);
+static int		 runner(const program_t *program, uint32_t entry,
+			    const char *counts_path);
 static bool		 start(const lent_t *lent, smlm_function_id_t entry,
     smlm_objects_storage_t *objects_storage, smlm_process_storage_t *storage,
     smlm_objects_t **objects, smlm_process_t **process);
@@ -339,7 +353,7 @@ static void
 usage(void)
 {
 	fputs("usage: " TOOL " FUNCTIONS CODE SHAPES CONSTANTS ROOT_MAPS "
-	    "ENTRY\n", stderr);
+	    "ENTRY [COUNTS]\n", stderr);
 }
 
 /*
@@ -537,13 +551,15 @@ start(const lent_t *lent, smlm_function_id_t entry,
 
 /*
  * Starts the process of lent at entry and runs it under the schedule until
- * it ends or spends FUEL_CAP, writing the end to *end.  Returns
+ * it ends or spends FUEL_CAP, writing the end to *end and the instructions
+ * it starts at each PC to counts, one count for each unit of the code.
+ * Returns
  * STATUS_ENDED, or STATUS_REFUSED, with the refusal printed, when the
  * start refuses the request.
  */
 static int
 run(const lent_t *lent, smlm_function_id_t entry, size_t schedule,
-    uint32_t hash, end_t *end)
+    uint32_t hash, end_t *end, uint64_t *counts)
 {
 	smlm_objects_storage_t objects_storage;
 	smlm_process_storage_t storage;
@@ -551,6 +567,7 @@ run(const lent_t *lent, smlm_function_id_t entry, size_t schedule,
 	smlm_process_t *process;
 	smlm_watch_t watch = { .what = TOOL, .mode = lent->mode };
 	smlm_fuel_work_t work;
+	smlm_pc_counts_t pc_counts;
 	derived_t derived = { .state = hash == 0 ? 1 : hash };
 	smlm_call_t got;
 	uint64_t spent;
@@ -559,6 +576,9 @@ run(const lent_t *lent, smlm_function_id_t entry, size_t schedule,
 	if (!start(lent, entry, &objects_storage, &storage, &objects,
 	    &process))
 		return (STATUS_REFUSED);
+	pc_counts = (smlm_pc_counts_t){ .counts = counts,
+	    .units = smlm_code_length(lent->code).raw };
+	memset(counts, 0, (size_t)pc_counts.units * sizeof(*counts));
 	spent = 0;
 	needed = 0;
 	for (;;) {
@@ -569,7 +589,7 @@ run(const lent_t *lent, smlm_function_id_t entry, size_t schedule,
 		if (quantum > FUEL_CAP - spent)
 			quantum = (uint32_t)(FUEL_CAP - spent);
 		got = smlm_watched_interpret(&watch, process,
-		    smlm_fuel(quantum), &work);
+		    smlm_fuel(quantum), &work, &pc_counts);
 		watch.call++;
 		spent += quantum - got.left.raw;
 		needed = 0;
@@ -607,15 +627,20 @@ run(const lent_t *lent, smlm_function_id_t entry, size_t schedule,
  * each collection.  It must find no disagreement and, where it ends within
  * FUEL_CAP, end as the first run did, with the same returned words or
  * fault; its fuel differs by the collections', and a returned reference
- * by the compaction, and neither is compared.
+ * by the compaction, and neither is compared.  It must also start the
+ * same instructions at each PC as the first run, first_counts, which it
+ * counts into counts, both of units counts: a collection or a creation
+ * spread over many steps still starts its instruction once.
  * Returns STATUS_ENDED; STATUS_DISAGREE with the disagreement printed; or
  * STATUS_NO_VERDICT, printed, when the checked run reaches CHECKED_FUEL_CAP, since
  * a check that did not finish is no pass.
  */
 static int
 checked(const program_t *program, smlm_function_id_t entry,
-    const end_t *first, const uint32_t *first_words)
+    const end_t *first, const uint32_t *first_words,
+    const uint64_t *first_counts, uint64_t *counts, uint32_t units)
 {
+	smlm_pc_counts_t pc_counts = { .counts = counts, .units = units };
 	smlm_objects_storage_t objects_storage;
 	smlm_process_storage_t storage;
 	smlm_shadow_report_t report;
@@ -626,6 +651,7 @@ checked(const program_t *program, smlm_function_id_t entry,
 	lent_t lent;
 	end_t end;
 	uint64_t spent;
+	uint32_t pc;
 	int status;
 
 	if (!admit(program, (smlm_mode_t){ .strategy = SMLM_DISPATCH_SWITCH,
@@ -642,10 +668,12 @@ checked(const program_t *program, smlm_function_id_t entry,
 		exit(STATUS_USAGE);
 	}
 	smlm_objects_collect_always(objects);
+	memset(counts, 0, (size_t)units * sizeof(*counts));
 	got = smlm_shadow_check(&(smlm_shadow_run_t){
 	    .process = process, .objects = objects, .code = lent.code,
 	    .stack = lent.stack, .words = words, .stack_words = STACK_WORDS,
-	    .fuel_cap = CHECKED_FUEL_CAP }, &spent, &report);
+	    .fuel_cap = CHECKED_FUEL_CAP, .pc_counts = &pc_counts }, &spent,
+	    &report);
 	status = STATUS_ENDED;
 	/*
 	 * The fuel is taken as the first run's, which same_end compares, and
@@ -678,12 +706,31 @@ checked(const program_t *program, smlm_function_id_t entry,
 		print_end("; first: ", first, first_words);
 		putchar('\n');
 		status = STATUS_DISAGREE;
+	} else if (memcmp(counts, first_counts,
+	    (size_t)units * sizeof(*counts)) != 0) {
+		pc = first_difference(counts, first_counts);
+		printf("disagree: collecting at every reservation: "
+		    "instructions started at pc %lu %llu; first: %llu\n",
+		    (unsigned long)pc, (unsigned long long)counts[pc],
+		    (unsigned long long)first_counts[pc]);
+		status = STATUS_DISAGREE;
 	}
 	free(words);
 	free(lent.advances);
 	free(lent.stack);
 	free(lent.block);
 	return (status);
+}
+
+/* The first PC at which counts a and b, known to differ, differ. */
+static uint32_t
+first_difference(const uint64_t *a, const uint64_t *b)
+{
+	uint32_t pc;
+
+	for (pc = 0; a[pc] == b[pc]; pc++)
+		continue;
+	return (pc);
 }
 
 /* The same ending, payload and fuel, and the same returned words. */
@@ -726,15 +773,19 @@ print_end(const char *prefix, const end_t *end, const uint32_t *words)
 }
 
 /*
- * Runs every mode under every schedule and compares each end with the
- * first; returns the exit status, its line printed.
+ * Runs every mode under every schedule and compares each end, and the
+ * instructions it starts at each PC, with the first run's; then the
+ * checked run.  When all agree, writes the first run's counts to
+ * counts_path, unless it is NULL.  Returns the exit status, its line
+ * printed.
  */
 static int
-runner(const program_t *program, uint32_t entry)
+runner(const program_t *program, uint32_t entry, const char *counts_path)
 {
 	lent_t lent;
 	end_t first = { .ending = ENDING_CAPPED }, end;
-	uint32_t *first_words, hash;
+	uint64_t *first_counts = NULL, *counts = NULL;
+	uint32_t *first_words, hash, pc, units = 0;
 	size_t m, s;
 	bool capped;
 	int status;
@@ -750,9 +801,20 @@ runner(const program_t *program, uint32_t entry)
 	for (m = 0; m < SMLM_MODES && status == STATUS_ENDED; m++) {
 		if (!admit(program, smlm_mode_number(m), &lent))
 			status = STATUS_REFUSED;
+		else if (m == 0) {
+			units = smlm_code_length(lent.code).raw;
+			/* calloc(0, ...) may return NULL; one more costs nothing. */
+			first_counts = calloc((size_t)units + 1,
+			    sizeof(*first_counts));
+			counts = calloc((size_t)units + 1, sizeof(*counts));
+			if (first_counts == NULL || counts == NULL) {
+				fputs(TOOL ": out of memory\n", stderr);
+				status = STATUS_USAGE;
+			}
+		}
 		for (s = 0; s < SCHEDULES && status == STATUS_ENDED; s++) {
 			status = run(&lent, smlm_function_id(entry), s, hash,
-			    &end);
+			    &end, m == 0 && s == 0 ? first_counts : counts);
 			if (status != STATUS_ENDED)
 				break;
 #ifdef SMLM_DIFFERENTIAL_SEED_DISAGREE
@@ -787,6 +849,18 @@ runner(const program_t *program, uint32_t entry)
 				print_end("; first: ", &first, first_words);
 				putchar('\n');
 				status = STATUS_DISAGREE;
+			} else if (memcmp(counts, first_counts,
+			    (size_t)units * sizeof(*counts)) != 0) {
+				pc = first_difference(counts, first_counts);
+				printf("disagree: %s, block charging %s, "
+				    "schedule %zu: instructions started at pc %lu "
+				    "%llu; first: %llu\n",
+				    smlm_strategy_name(lent.mode.strategy),
+				    lent.mode.block_charging ? "on" : "off", s,
+				    (unsigned long)pc,
+				    (unsigned long long)counts[pc],
+				    (unsigned long long)first_counts[pc]);
+				status = STATUS_DISAGREE;
 			}
 		}
 		free(lent.advances);
@@ -795,15 +869,22 @@ runner(const program_t *program, uint32_t entry)
 	}
 	if (status == STATUS_ENDED && !capped)
 		status = checked(program, smlm_function_id(entry), &first,
-		    first_words);
+		    first_words, first_counts, counts, units);
 	if (status == STATUS_ENDED && capped) {
 		puts("no verdict: fuel cap");
 		status = STATUS_NO_VERDICT;
 	} else if (status == STATUS_ENDED) {
-		print_end("", &first, first_words);
-		putchar('\n');
+		if (counts_path != NULL &&
+		    !write_counts(counts_path, first_counts, units))
+			status = STATUS_USAGE;
+		else {
+			print_end("", &first, first_words);
+			putchar('\n');
+		}
 	}
 	free(first_words);
+	free(first_counts);
+	free(counts);
 	return (status);
 }
 
@@ -819,7 +900,7 @@ main(int argc, char *argv[])
 	char *rest;
 	int status;
 
-	if (argc != 7) {
+	if (argc != 7 && argc != 8) {
 		usage();
 		return (STATUS_USAGE);
 	}
@@ -863,7 +944,8 @@ main(int argc, char *argv[])
 		if (program.starts == NULL)
 			fputs(TOOL ": out of memory\n", stderr);
 		else
-			status = runner(&program, (uint32_t)entry);
+			status = runner(&program, (uint32_t)entry,
+			    argc == 8 ? argv[7] : NULL);
 	}
 	free(program.table.bytes);
 	free(program.code.bytes);
@@ -921,4 +1003,34 @@ verified(const smlm_code_t *code)
 		    (unsigned long)breach.instruction.function.raw,
 		    (unsigned long)breach.instruction.pc.raw);
 	return (false);
+}
+
+/*
+ * Writes "PC COUNT" for each PC whose count is not zero to the file at
+ * path.  Returns false, with a diagnostic, when it cannot.
+ */
+static bool
+write_counts(const char *path, const uint64_t *counts, uint32_t units)
+{
+	FILE *out;
+	uint32_t pc;
+	bool written;
+
+	out = fopen(path, "w");
+	if (out == NULL) {
+		fputs(TOOL ": cannot write COUNTS: ", stderr);
+		put_untrusted(stderr, (untrusted_text_t){ path });
+		fputc('\n', stderr);
+		return (false);
+	}
+	for (pc = 0; pc < units; pc++)
+		if (counts[pc] != 0)
+			fprintf(out, "%lu %llu\n", (unsigned long)pc,
+			    (unsigned long long)counts[pc]);
+	written = !ferror(out);
+	if (fclose(out) != 0 || !written) {
+		fputs(TOOL ": cannot write COUNTS\n", stderr);
+		return (false);
+	}
+	return (true);
 }

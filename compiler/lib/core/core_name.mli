@@ -29,6 +29,16 @@ val var : supply -> string -> Core_type.leaf -> Span.t -> var
     declared at [span]. *)
 val func : supply -> string -> Span.t -> func
 
+(** [wrapper supply name span ~wraps] is a new function as [func] makes
+    one, marked as the value wrapper of [wraps]: the last [fn] that lowering
+    makes of the known function [wraps] used as a value, which passes its
+    closure's captures and its argument on to [wraps] in a direct tail
+    call. *)
+val wrapper : supply -> string -> Span.t -> wraps:func -> func
+
+(** The function a value wrapper wraps; [None] for any other function. *)
+val wrapped : func -> func option
+
 val var_type : var -> Core_type.leaf
 
 val var_span : var -> Span.t

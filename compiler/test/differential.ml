@@ -453,14 +453,16 @@ let fail fmt = Printf.ksprintf (fun s -> raise (Failed s)) fmt
 type runner = { path : string; work_dir : string }
 
 (* [run_sections runner ~function_table ~code ~shapes ~constants ~root_maps]: the
-   image's sections given as bytes, so a seeded fault can change them. *)
-let rec run_vm runner compiled =
+   image's sections given as bytes, so a seeded fault can change them.
+   Given [counts], the runner writes there the instructions the run
+   started at each PC. *)
+let rec run_vm ?counts runner compiled =
   let sections = Driver.sections compiled in
-  run_sections runner ~function_table:sections.function_table ~code:sections.code_section
+  run_sections ?counts runner ~function_table:sections.function_table ~code:sections.code_section
     ~shapes:(Driver.shapes compiled :> string) ~constants:(Driver.constants compiled)
     ~root_maps:sections.root_map_table
 
-and run_sections runner ~function_table ~code ~shapes ~constants ~root_maps =
+and run_sections ?counts runner ~function_table ~code ~shapes ~constants ~root_maps =
   let written name bytes =
     let path = Filename.concat runner.work_dir name in
     Out_channel.with_open_bin path (fun out -> Out_channel.output_string out bytes);
@@ -472,7 +474,9 @@ and run_sections runner ~function_table ~code ~shapes ~constants ~root_maps =
   let constants = written "program.constants" constants in
   let root_maps = written "program.maps" root_maps in
   match
-    Spawn.run ~program:runner.path ~arguments:[ functions; code; shapes; constants; root_maps; "0" ]
+    Spawn.run ~program:runner.path
+      ~arguments:
+        ([ functions; code; shapes; constants; root_maps; "0" ] @ Option.to_list counts)
       ~environment:[] ~output_limit:65_536 ~seconds:120.
   with
   | Error reason -> fail "the runner cannot start: %s" reason
@@ -1920,6 +1924,123 @@ let seeded_runner_bites seeded =
   | exception Failed why ->
       String.starts_with ~prefix:"the VM's modes disagree" why
 
+(* The closure counters of one run of [text]: closures built, the closures
+   built by the count of leaves each captures (in ascending order of that
+   count, counts of no closure left out), closure calls and wrapper
+   bounces, each the instructions the run started at the closure sites of
+   its kind (Driver's placement report joined with the runner's counts by
+   PC). *)
+type closure_counts = {
+  built : int;
+  captures : (int * int) list;
+  calls : int;
+  bounces : int;
+}
+
+let closure_counts runner text =
+  let compiled =
+    match Driver.program Driver.chosen ~path:"counted.sml" text with
+    | Ok compiled -> compiled
+    | Error _ -> failwith "a counted closure program does not compile"
+  in
+  let counts = Filename.concat runner.work_dir "program.counts" in
+  (match run_vm ~counts runner compiled with
+  | Returned _ -> ()
+  | Faulted fault -> fail "a counted closure program faulted: %s" (Core_print.fault_name fault)
+  | Vm_no_verdict line -> fail "a counted closure program gave no verdict: %s" line);
+  let started =
+    In_channel.with_open_text counts In_channel.input_lines
+    |> List.map (fun line ->
+           match List.map int_of_string_opt (String.split_on_char ' ' line) with
+           | [ Some pc; Some count ] -> (pc, count)
+           | _ -> fail "the runner's count line is unreadable: %S" line)
+  in
+  let add_built captures n histogram =
+    let had = Option.value ~default:0 (List.assoc_opt captures histogram) in
+    (captures, had + n) :: List.remove_assoc captures histogram
+  in
+  let total =
+    List.fold_left
+      (fun total (pc, (site : Emit.closure_site)) ->
+        let n = Option.value ~default:0 (List.assoc_opt pc started) in
+        match site with
+        | Closure_built { captures } ->
+            {
+              total with
+              built = total.built + n;
+              captures = (if n = 0 then total.captures else add_built captures n total.captures);
+            }
+        | Closure_call -> { total with calls = total.calls + n }
+        | Wrapper_bounce -> { total with bounces = total.bounces + n })
+      { built = 0; captures = []; calls = 0; bounces = 0 }
+      (Driver.closure_sites compiled)
+  in
+  { total with captures = List.sort compare total.captures }
+
+let show_closure_counts counts =
+  Printf.sprintf "built %d, captures [%s], calls %d, bounces %d" counts.built
+    (String.concat "; "
+       (List.map (fun (leaves, n) -> Printf.sprintf "%d leaves: %d" leaves n) counts.captures))
+    counts.calls counts.bounces
+
+(* The counting test of the closure rule.  A loop calling a known closure
+   builds it once, before the loop, and calls through no closure.  A
+   partial application of a closed function whose first argument has one
+   leaf builds one closure of one capture each time it is evaluated, which
+   is called once, not in tail position, and bounces nowhere where the
+   function is reached through its wrapper alone, since it is merged into
+   that wrapper, and once per call where the function has another caller.
+   Closures of one and of three captures count apart.  A [fn] the program
+   writes as one tail call is no wrapper and bounces nowhere.  Each loop
+   runs twice, 10 and 5 times, so that a count growing with the iterations
+   shows. *)
+let closure_counts_hold runner =
+  let expect name text expected =
+    let got = closure_counts runner text in
+    if got <> expected then (
+      Printf.eprintf "differential: closure counts of %s: %s; expected %s\n" name
+        (show_closure_counts got) (show_closure_counts expected);
+      exit 1)
+  in
+  expect "a known closure in a loop"
+    "fun main () =\n\
+    \  let val k = !(ref 3)\n\
+    \      val f = fn (x : int) => x + k\n\
+    \      fun loop (i : int, acc : int) =\n\
+    \        if i = 0 then acc else loop (i - 1, f acc)\n\
+    \  in loop (10, 0) + loop (5, 1) end\n"
+    { built = 1; captures = [ (1, 1) ]; calls = 0; bounces = 0 };
+  expect "a partial application in a loop"
+    "fun add (a : int) (b : int) = a + b\n\
+     fun app (f : int -> int) = f 2 + 1\n\
+     fun loop (i : int, acc : int) =\n\
+    \  if i = 0 then acc else loop (i - 1, acc + app (add i))\n\
+     fun main () = loop (10, 0) + loop (5, 1)\n"
+    { built = 15; captures = [ (1, 15) ]; calls = 15; bounces = 0 };
+  expect "a partial application of a function called directly too"
+    "fun add (a : int) (b : int) = a + b\n\
+     fun app (f : int -> int) = f 2 + 1\n\
+     fun loop (i : int, acc : int) =\n\
+    \  if i = 0 then acc else loop (i - 1, acc + app (add i) + add i i)\n\
+     fun main () = loop (10, 0) + loop (5, 1)\n"
+    { built = 15; captures = [ (1, 15) ]; calls = 15; bounces = 15 };
+  expect "a fn written as one tail call"
+    "fun g (a : int, b : int) = a * b\n\
+     fun app (f : int -> int) = f 2 + 1\n\
+     fun loop (i : int, acc : int) =\n\
+    \  if i = 0 then acc\n\
+    \  else loop (i - 1, acc + app (fn (y : int) => g (i, y)) + g (i, i))\n\
+     fun main () = loop (10, 0) + loop (5, 1)\n"
+    { built = 15; captures = [ (1, 15) ]; calls = 15; bounces = 0 };
+  expect "closures of one and of three captures"
+    "fun app (f : int -> int) = f 1 + 1\n\
+     fun main () =\n\
+    \  let val a = !(ref 1)\n\
+    \      val b = !(ref 2)\n\
+    \      val c = !(ref 3)\n\
+    \  in app (fn (x : int) => x + a) + app (fn (x : int) => x + a + b + c) end\n"
+    { built = 2; captures = [ (1, 1); (3, 1) ]; calls = 2; bounces = 0 }
+
 let () =
   let usage () =
     prerr_endline
@@ -1973,6 +2094,7 @@ let () =
       "differential: a truncated constant section was not refused by its \
        constant rule";
     exit 1);
+  closure_counts_hold { path = runner; work_dir };
   float_programs_hold { path = runner; work_dir }
     ~seeded_nan:{ path = seeded_nan; work_dir } ~vectors_file;
   let test =

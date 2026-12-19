@@ -504,7 +504,8 @@ static smlm_call_t
 honest(interp_t *self SMLM_UNUSED, const smlm_watch_t *watch,
     smlm_process_t *process, smlm_fuel_t quantum, smlm_fuel_work_t *work)
 {
-	return (smlm_watched_interpret(watch, process, quantum, work));
+	return (smlm_watched_interpret(watch, process, quantum, work,
+	    NULL));
 }
 
 /*
@@ -520,7 +521,7 @@ banking(interp_t *self, const smlm_watch_t *watch, smlm_process_t *process,
 
 	given = quantum.raw + self->banked;
 	got = smlm_watched_interpret(watch, process, smlm_fuel(given),
-	    work);
+	    work, NULL);
 	self->banked = got.left.raw;
 	got.left = smlm_fuel(got.left.raw < quantum.raw ? got.left.raw :
 	    quantum.raw);
@@ -537,7 +538,8 @@ one_more_left(interp_t *self SMLM_UNUSED, const smlm_watch_t *watch,
 {
 	smlm_call_t got;
 
-	got = smlm_watched_interpret(watch, process, quantum, work);
+	got = smlm_watched_interpret(watch, process, quantum, work,
+	    NULL);
 	if (got.left.raw < quantum.raw)
 		got.left.raw++;
 	return (got);
@@ -554,7 +556,8 @@ tail_charged_one_more_left(interp_t *self, const smlm_watch_t *watch,
 	if (watch->mode.strategy == SMLM_DISPATCH_TAIL &&
 	    watch->mode.block_charging)
 		return (one_more_left(self, watch, process, quantum, work));
-	return (smlm_watched_interpret(watch, process, quantum, work));
+	return (smlm_watched_interpret(watch, process, quantum, work,
+	    NULL));
 }
 
 /*
@@ -568,7 +571,8 @@ goto_charged_one_more_charge(interp_t *self SMLM_UNUSED,
 {
 	smlm_call_t got;
 
-	got = smlm_watched_interpret(watch, process, quantum, work);
+	got = smlm_watched_interpret(watch, process, quantum, work,
+	    NULL);
 	if (watch->mode.strategy == SMLM_DISPATCH_GOTO &&
 	    watch->mode.block_charging)
 		work->run_charges++;
@@ -882,9 +886,10 @@ short_by_one(interp_t *self SMLM_UNUSED, const smlm_watch_t *watch,
 	smlm_call_t got;
 
 	if (quantum.raw == 0)
-		return (smlm_watched_interpret(watch, process, quantum, work));
+		return (smlm_watched_interpret(watch, process, quantum, work,
+		    NULL));
 	got = smlm_watched_interpret(watch, process,
-	    smlm_fuel(quantum.raw - 1), work);
+	    smlm_fuel(quantum.raw - 1), work, NULL);
 	got.left.raw++;
 	return (got);
 }
@@ -1858,7 +1863,8 @@ charged_one_more_check(interp_t *self SMLM_UNUSED,
 {
 	smlm_call_t got;
 
-	got = smlm_watched_interpret(watch, process, quantum, work);
+	got = smlm_watched_interpret(watch, process, quantum, work,
+	    NULL);
 	if (watch->mode.block_charging &&
 	    got.result == SMLM_ISA_RESULT_OUT_OF_FUEL)
 		work->step_checks++;

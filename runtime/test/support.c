@@ -176,7 +176,7 @@ smlm_same_state(const smlm_process_t *a, const uint32_t *slots_a,
 
 smlm_call_t
 smlm_watched_interpret(const smlm_watch_t *watch, smlm_process_t *process,
-    smlm_fuel_t quantum, smlm_fuel_work_t *work)
+    smlm_fuel_t quantum, smlm_fuel_work_t *work, smlm_pc_counts_t *pc_counts)
 {
 	smlm_call_t got;
 
@@ -185,7 +185,8 @@ smlm_watched_interpret(const smlm_watch_t *watch, smlm_process_t *process,
 	watching = *watch;
 	begun = 1;
 	calling = 1;
-	got = smlm_interpret_by(watch->mode.strategy, process, quantum, work);
+	got = smlm_interpret_by(watch->mode.strategy, process, quantum, work,
+	    pc_counts);
 	calling = 0;
 	return (got);
 }

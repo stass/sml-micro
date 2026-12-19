@@ -220,6 +220,17 @@ let shapes t = t.shapes
 let constants t = t.constants
 let duplicate_bytes t = t.emitted.duplicate_bytes
 
+let closure_sites t =
+  let functions = t.emitted.functions in
+  let entries =
+    Code_sections.entries (List.map (fun (func : Emit.func) -> func.code) functions)
+  in
+  List.concat
+    (List.map2
+       (fun entry (func : Emit.func) ->
+         List.map (fun (pc, site) -> (entry + pc, site)) func.closure_sites)
+       entries functions)
+
 let image t = caught (fun () -> Container.write t.sections t.shapes ~constants:t.constants)
 
 let listing t = caught (fun () -> Listing.text t.assigned t.emitted t.sections)

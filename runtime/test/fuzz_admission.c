@@ -526,7 +526,7 @@ run_scheduled(const smlm_code_t *code, const bool *starts,
 		for (i = 0; i < SMLM_STRATEGIES; i++) {
 			watch = scheduled_watch(i, call);
 			got[i] = smlm_watched_interpret(&watch,
-			    scheduled[i].process, q, &work[i]);
+			    scheduled[i].process, q, &work[i], NULL);
 			check_call(code, starts, scheduled[i].process, q,
 			    &got[i]);
 			require(smlm_same_answer(&got[i], &got[0]) &&
@@ -545,7 +545,7 @@ run_scheduled(const smlm_code_t *code, const bool *starts,
 			for (i = 0; i < SMLM_STRATEGIES; i++) {
 				watch = scheduled_watch(i, call + 1);
 				again = smlm_watched_interpret(&watch,
-				    scheduled[i].process, q, &ignored);
+				    scheduled[i].process, q, &ignored, NULL);
 				require(smlm_same_end(&again, last) &&
 				    again.left.raw == q.raw,
 				    "a call on an ended process did not return "
@@ -688,7 +688,8 @@ run_reference(smlm_process_t *process, uint32_t fuel, smlm_call_t *last)
 	spent = 0;
 	do {
 		q = smlm_fuel(fuel - spent);
-		*last = smlm_watched_interpret(&watch, process, q, &ignored);
+		*last = smlm_watched_interpret(&watch, process, q, &ignored,
+		    NULL);
 		watch.call++;
 		require(last->left.raw <= q.raw,
 		    "a call left more fuel than its quantum");

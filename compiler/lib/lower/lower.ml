@@ -899,16 +899,22 @@ and lower_one_argument_value ~name ~code_name cx builder
         Internal_error.at exp.span "a function value of other than one leaf"
   in
   let code =
-    push_code cx ~name:code_name exp.span ~own ~captured:[] ~captures:[]
-      ~results body
+    push_code cx ~name:code_name ~wraps:None exp.span ~own ~captured:[]
+      ~captures:[] ~results body
   in
   closure_of ~name cx builder exp.span exp.ty code []
 
 (* Closure code of its own, beside the other inner code of the instance
    being lowered: [own] its own parameters, [captured] the parameters of
-   each capture in order, [captures] their records. *)
-and push_code cx ~name span ~own ~captured ~captures ~results body =
-  let code = Core_name.func cx.state.names name span in
+   each capture in order, [captures] their records; [wraps] the known
+   function it passes them on to, where it is the last [fn] of that
+   function used as a value. *)
+and push_code cx ~name ~wraps span ~own ~captured ~captures ~results body =
+  let code =
+    match wraps with
+    | None -> Core_name.func cx.state.names name span
+    | Some wraps -> Core_name.wrapper cx.state.names name span ~wraps
+  in
   cx.state.inner_functions <-
     { name = code; parameters = own @ captured; captured = captures; results; body }
     :: cx.state.inner_functions;
@@ -1230,7 +1236,8 @@ and lower_function_value ~name cx builder (head : Typed_tree.exp) var callee
                    arguments = operands (held @ own @ passed);
                  }))
     in
-    push_code cx ~name:function_name span ~own ~captured:(passed @ held)
+    push_code cx ~name:function_name ~wraps:(if j + 1 = arity then Some (Mono.func callee) else None) span ~own
+      ~captured:(passed @ held)
       ~captures:records ~results body
   in
   let given_count = List.length applied in
@@ -1297,7 +1304,7 @@ and lower_fn ~name cx builder (exp : Typed_tree.exp) rules =
         )
   in
   let code =
-    push_code cx ~name exp.span ~own
+    push_code cx ~name ~wraps:None exp.span ~own
       ~captured:(List.concat_map snd captured)
       ~captures:records ~results body
   in

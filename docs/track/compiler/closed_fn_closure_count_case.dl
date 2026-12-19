@@ -1,0 +1,9 @@
+item(id: :closed_fn_closure_count_case, title: "Closure counting test: a closed fn builds no closure once closures are image constants", severity: :low) {
+  body(text: """
+    The closure counting test (compiler/test/differential.ml, closure_counts_hold) has no case
+    for a `fn` with an empty environment, such as `val inc = fn (x : int) => x + 1` called
+    through a function value in a loop: design 5 says it builds no closure (an image constant),
+    but selection still emits an ALLOC for an empty `Fn` until closures become image constants
+    (plan M5.4c3). Add the case with built 0 when that lands, with its closure calls counted.
+    """).
+}

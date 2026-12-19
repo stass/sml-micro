@@ -252,7 +252,8 @@ target_include_directories(smlm_sched_traces INTERFACE ${smlm_traces_dir})
 # public header.  A test runs against the archive that ships unless it
 # names a strategy or reaches one through the test support (the fuzz
 # target, for test_fuzz_admission).
-set(counting_tests test_fuzz_admission test_process test_schedules)
+set(counting_tests test_fuzz_admission test_object test_process
+    test_schedules)
 file(GLOB unit_tests CONFIGURE_DEPENDS test_*.c)
 foreach(source IN LISTS unit_tests)
 	get_filename_component(name "${source}" NAME_WE)
@@ -779,8 +780,8 @@ endif()
 # that no other target linking a runtime archive or the test support sees
 # interp.h declare them (owner's decision); one missing here fails to
 # compile.
-foreach(target IN ITEMS smlm_support smlm_fuzz_admission test_process
-    test_schedules)
+foreach(target IN ITEMS smlm_support smlm_fuzz_admission test_object
+    test_process test_schedules)
 	target_compile_definitions(${target} PRIVATE SMLM_EVERY_DISPATCH)
 endforeach()
 

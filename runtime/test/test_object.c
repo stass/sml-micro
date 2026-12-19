@@ -2780,6 +2780,75 @@ test_collect_always(smlm_unit_t *unit)
 	release(f);
 }
 
+#ifdef SMLM_EVERY_DISPATCH
+/*
+ * Collecting at every collection point, a RESERVE runs its collection in
+ * steps at its PC and an ALLOCN of 20 elements of RUN collects, then
+ * creates its 41 words in chunks, all at its PC: each instruction counts
+ * once, and only at its start, however many steps resume it, where a
+ * count blind to resumption would count both once for each of their
+ * steps.
+ */
+static void
+test_counts_resumed_once(smlm_unit_t *unit)
+{
+	program_t p = { .units = 0 };
+	maps_t m = { .count = 0 };
+	uint32_t stack[STEP_SLOTS] = { 0 };
+	smlm_shadow_word_t words[STEP_SLOTS];
+	uint64_t counts[16] = { 0 };
+	const uint32_t started[] = { 0, 2, 4, 6, 8, 10 };
+	smlm_pc_counts_t pc_counts;
+	smlm_shadow_report_t report;
+	smlm_process_t *process;
+	smlm_call_t call;
+	uint64_t spent;
+	fixture_t *f;
+
+	emit_li(&p, 1, 20);				/* 0: length 20 */
+	emit_li(&p, 2, 0x1234);				/* 2 */
+	emit_li(&p, 3, 0);				/* 4: null */
+	emit_reserve(&p, 3);				/* 6 */
+	emit_allocn(&p, 4, 1, RUN);			/* 8: from slots 1..3 */
+	emit_word(&p, SMLM_ISA_OPCODE_HALT, 1, 0);	/* 10 */
+	emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);	/* 11: function 1 */
+	map_at(&m, 6, 1u << 3);
+	map_at(&m, 8, 1u << 3);
+	put_le(m.functions, field(SMLM_IMAGE_WORD_FIELD_ENTRY, 0) |
+	    field(SMLM_IMAGE_WORD_FIELD_LAST_SLOT, STEP_SLOTS - 1));
+	put_le(m.functions + 4, field(SMLM_IMAGE_WORD_FIELD_ENTRY, 11) |
+	    field(SMLM_IMAGE_WORD_FIELD_LAST_SLOT, 0));
+	f = fixture_admitted(unit, SMLM_ISA_ROLE_TEST, m.functions,
+	    sizeof(m.functions), p.code, p.units * SMLM_ISA_CODE_UNIT_BYTES,
+	    m.bytes, m.count * SMLM_IMAGE_ROOT_MAP_ENTRY_BYTES, false);
+	SMLM_CHECK(unit, p.units <= sizeof(counts) / sizeof(counts[0]));
+	pc_counts = (smlm_pc_counts_t){ .counts = counts, .units = p.units };
+	memset(words, 0, sizeof(words));
+	smlm_objects_collect_always(f->objects);
+	if (!smlm_process_start(&(smlm_start_t){
+	    .code = f->code, .objects = f->objects, .stack = stack,
+	    .entry = smlm_function_id(0),
+	    .stack_words = smlm_words(STEP_SLOTS),
+	    .scratch_bytes = UINT32_MAX }, &f->process, &process).started)
+		smlm_unit_fail(unit, __FILE__, __LINE__, "not started"), exit(1);
+	call = smlm_shadow_check(&(smlm_shadow_run_t){
+	    .process = process, .objects = f->objects, .code = f->code,
+	    .stack = stack, .words = words, .stack_words = STEP_SLOTS,
+	    .fuel_cap = 1000, .pc_counts = &pc_counts }, &spent, &report);
+	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
+	    call.value == 20 && report.finding == SMLM_SHADOW_AGREES);
+	SMLM_CHECK(unit, smlm_objects_collections(f->objects).count == 2);
+	for (uint32_t pc = 0, i = 0; pc < p.units; pc++) {
+		bool start = i < sizeof(started) / sizeof(started[0]) &&
+		    started[i] == pc;
+
+		SMLM_CHECK(unit, counts[pc] == (start ? 1u : 0u));
+		i += start ? 1 : 0;
+	}
+	release(f);
+}
+#endif
+
 /*
  * The program p of a root-map check's case, admitted without advances with
  * its maps: function 0 of STEP_SLOTS slots from unit 0, function 1 of one
@@ -3647,6 +3716,9 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_collect_walk),
 	SMLM_UNIT_CASE(test_collect_refusals),
 	SMLM_UNIT_CASE(test_collect_always),
+#ifdef SMLM_EVERY_DISPATCH
+	SMLM_UNIT_CASE(test_counts_resumed_once),
+#endif
 	SMLM_UNIT_CASE(test_shadow_agrees),
 	SMLM_UNIT_CASE(test_shadow_omitted_live),
 	SMLM_UNIT_CASE(test_shadow_empty_payload),
