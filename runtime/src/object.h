@@ -220,7 +220,7 @@ typedef struct smlm_objects smlm_objects_t;
 typedef struct smlm_objects_storage smlm_objects_storage_t;
 
 struct smlm_objects_storage {
-	_Alignas(uint64_t) unsigned char	objects_only[232];
+	_Alignas(uint64_t) unsigned char	objects_only[296];
 };
 
 /*
@@ -415,9 +415,42 @@ typedef enum smlm_room_outcome {
  * live prefix slide down in address order, each with its start bits, the
  * frontier past the last.  The scratch, the image, and every word of the
  * survivors but their references keep their contents.
+ *
+ * It begins the collection with smlm_collection_begin() and runs its steps
+ * until it ends, so its result is that of a collection in steps.
  */
 smlm_room_outcome_t smlm_heap_make_room(smlm_objects_t *objects,
     const smlm_frames_t *frames, uint32_t words);
+
+/*
+ * Decides a collection point's request for words words of the heap: false
+ * with *decided where no collection is needed or none can begin (THERE
+ * when the room is there and the object memory does not collect at every
+ * collection point; HEAP_LIMIT for a request larger than the heap; BOUNDS
+ * while a creation or a collection is under way), nothing changed; true
+ * when a collection of the request has begun, which smlm_collection_step()
+ * runs.  Beginning writes only the collection's state.
+ */
+bool		smlm_collection_begin(smlm_objects_t *objects, uint32_t words,
+    smlm_room_outcome_t *decided);
+
+/*
+ * Does at most units units of the collection under way, each of a fixed
+ * bound whatever the heap holds, the count done in *used; the collection
+ * keeps its place, so the next step resumes after the last unit done and
+ * does none twice.  True when the collection ended, *ended saying how (as
+ * smlm_heap_make_room() would have returned), false when it goes on.  The
+ * frames are those of the process, stopped at its collection point, the
+ * same at every step of one collection; between its steps the process does
+ * not run and nothing else changes the object memory.  With no collection
+ * under way, true with BOUNDS and nothing done.
+ */
+bool		smlm_collection_step(smlm_objects_t *objects,
+    const smlm_frames_t *frames, uint32_t units, uint32_t *used,
+    smlm_room_outcome_t *ended);
+
+/* True while a collection begun by smlm_collection_begin() goes on. */
+bool		smlm_collection_pending(const smlm_objects_t *objects);
 
 /*
  * Makes every later collection point of objects collect, whether or not

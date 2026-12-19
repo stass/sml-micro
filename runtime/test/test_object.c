@@ -2736,10 +2736,286 @@ test_collect_always(smlm_unit_t *unit)
 	release(f);
 }
 
+/* Fails the test and exits unless holds: a fixture cannot go on. */
+static void
+fixture_holds(smlm_unit_t *unit, bool holds)
+{
+	if (!holds)
+		smlm_unit_fail(unit, __FILE__, __LINE__, "fixture"), exit(1);
+}
+
+/*
+ * The heap, scratch and frame of a collection that needs every kind of unit
+ * of marking: from word 1, a dead filler, pair Z = (99, null), pair Q =
+ * (98, Z), a filler, arrays B and A of two RUN elements each naming Q and
+ * B (so the mark stack of MARK_ENTRIES fills and Q owes a walk), pair Y =
+ * (7, null), a filler, and a BIG cell naming Y, whose bits span two words
+ * of the bitmap.  Slot 3 holds A and slot 4 Y, both listed at PC 2; slot 6
+ * holds a scalar, unlisted; a scratch RUN element holds BIG.  The request
+ * of 10 words finds 7 free, so a collection runs.  The code is p and its
+ * root maps m, which the caller keeps while it uses the fixture.
+ */
+static fixture_t *
+slicing_fixture(smlm_unit_t *unit, program_t *p, maps_t *m,
+    uint32_t stack[STEP_SLOTS], smlm_frames_t *frames)
+{
+	uint32_t element[2], big[BIG_WORDS] = { 0 }, y;
+	smlm_object_t o;
+	fixture_t *f;
+
+	emit_li(p, 3, 0);				/* 0 */
+	emit_reserve(p, 10);				/* 2 */
+	emit_word(p, SMLM_ISA_OPCODE_HALT, 3, 0);	/* 4 */
+	emit_word(p, SMLM_ISA_OPCODE_HALT, 0, 0);	/* 5: function 1 */
+	map_at(m, 2, 1u << 3 | 1u << 4);
+	f = two_function_fixture(unit, p, 5, 1, m);
+
+	filler(unit, f, 3);
+	element[0] = 1;
+	element[1] = pair(unit, f, 99, 0);		/* Z */
+	element[1] = pair(unit, f, 98, element[1]);	/* Q */
+	filler(unit, f, 2);
+	fixture_holds(unit, create(f, SMLM_SPACE_HEAP, RUN, 2, element, 2, &o) >
+	    0);
+	element[1] = smlm_object_word(&o);		/* B */
+	fixture_holds(unit, create(f, SMLM_SPACE_HEAP, RUN, 2, element, 2, &o) >
+	    0);
+	for (uint32_t i = 0; i < STEP_SLOTS; i++)
+		stack[i] = 0x5A5A0000 | i;
+	stack[3] = smlm_object_word(&o);		/* A */
+	y = pair(unit, f, 7, 0);			/* Y */
+	stack[4] = y;
+	stack[6] = 6;
+	filler(unit, f, 2);
+	big[0] = 0xB16;
+	big[1] = y;
+	fixture_holds(unit, create(f, SMLM_SPACE_HEAP, BIG, 0, big, BIG_WORDS,
+	    &o) > 0);
+	element[0] = 5;
+	element[1] = smlm_object_word(&o);
+	fixture_holds(unit, create(f, SMLM_SPACE_SCRATCH, RUN, 1, element, 2,
+	    &o) > 0);
+	fixture_holds(unit, !smlm_heap_has_room(f->objects, 10));
+	*frames = (smlm_frames_t){ .stack = stack, .words = STEP_SLOTS,
+	    .base = 0, .pc = 2 };
+	return (f);
+}
+
+/*
+ * The heap, its start map, the scratch and its start map (block words
+ * HEAP_AT up to STACK_AT) and frame slots 0 to 7 that the collection of
+ * slicing_fixture() leaves, taken from a collection run to completion in
+ * one step and so the oracle of every collection in steps: Z at word 1, Q at 4, B at 7, A at 12,
+ * Y at 17, BIG at 20, the frontier at 51, the words above it as the slide
+ * left them, slots 3 and 4 naming A and Y, the scratch element BIG.
+ */
+static const uint32_t COLLECTED[STACK_AT - HEAP_AT] = {
+	0x00040002, 0x00000063, 0x00000000, 0x00040002, 0x00000062,
+	0x00000004, 0x00070004, 0x00000001, 0x00000010, 0x00000001,
+	0x00000010, 0x00070004, 0x00000001, 0x0000001C, 0x00000001,
+	0x0000001C, 0x00040002, 0x00000007, 0x00000000, 0x000C001E,
+	0x00000B16, 0x00000044, 0x00000000, 0x00000000, 0x00000000,
+	0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000,
+	0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000,
+	0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000,
+	0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000,
+	0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000,
+	0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000,
+	0x00000000, 0x00000000, 0xA5A5A5A5, 0xA5A5A5A5, 0xA5A5A5A5,
+	0xA5A5A5A5, 0xA5A5A5A5, 0xA5A5A5A5, 0xA5A5A5A5, 0x00090849,
+	0xA4000000, 0x00070002, 0x00000005, 0x00000050, 0xA5A5A5A5,
+	0xA5A5A5A5, 0xA5A5A5A5, 0xA5A5A5A5, 0xA5A5A5A5, 0xA5A5A5A5,
+	0xA5A5A5A5, 0xA5A5A5A5, 0xA5A5A5A5, 0xA5A5A5A5, 0xA5A5A5A5,
+	0xA5A5A5A5, 0xA5A5A5A5, 0xA5A5A5A5, 0xA5A5A5A5, 0xA5A5A5A5,
+	0xA5A5A5A5, 0xA5A5A5A5, 0xA5A5A5A5, 0xA5A5A5A5, 0xA5A5A5A5,
+	0xA5A5A5A5, 0xA5A5A5A5, 0xA5A5A5A5, 0xA5A5A5A5, 0xA5A5A5A5,
+	0xA5A5A5A5, 0xA5A5A5A5, 0xA5A5A5A5, 0xA5A5A5A1,
+};
+
+static const uint32_t COLLECTED_SLOTS[8] = {
+	0x5A5A0000, 0x5A5A0001, 0x5A5A0002, 0x00000030, 0x00000044,
+	0x5A5A0005, 0x00000006, 0x5A5A0007,
+};
+
+/* Begins slicing_fixture()'s collection; false when it does not begin. */
+static bool
+begin_collection(fixture_t *f)
+{
+	smlm_room_outcome_t decided;
+
+	return (smlm_collection_begin(f->objects, 10, &decided));
+}
+
+/*
+ * A collection in steps of every size from one unit to more than it takes
+ * leaves the heap, start maps, scratch and frame slots byte for byte as the
+ * run to completion did, takes no step more units than it was given, and
+ * gives every step but the last all of them.
+ */
+static void
+test_collect_in_steps(smlm_unit_t *unit)
+{
+	for (uint32_t units = 1; units <= 400; units += units < 40 ? 1 : 120) {
+		program_t p = { .units = 0 };
+		maps_t m = { .count = 0 };
+		uint32_t stack[STEP_SLOTS], used, steps = 0;
+		smlm_room_outcome_t ended;
+		smlm_frames_t frames;
+		fixture_t *f = slicing_fixture(unit, &p, &m, stack, &frames);
+		bool done, exact = true;
+
+		SMLM_CHECK(unit, begin_collection(f) &&
+		    smlm_collection_pending(f->objects));
+		do {
+			done = smlm_collection_step(f->objects, &frames, units,
+			    &used, &ended);
+			exact = exact && (done ? used <= units : used == units);
+			steps++;
+		} while (!done && steps < 10000);
+		SMLM_CHECK(unit, done && exact && ended == SMLM_ROOM_THERE &&
+		    !smlm_collection_pending(f->objects));
+		SMLM_CHECK(unit, memcmp(f->block + HEAP_AT, COLLECTED,
+		    sizeof(COLLECTED)) == 0 && memcmp(stack, COLLECTED_SLOTS,
+		    sizeof(COLLECTED_SLOTS)) == 0);
+		SMLM_CHECK(unit, smlm_objects_collections(f->objects).count == 1 &&
+		    smlm_objects_collections(f->objects).live_words == 50);
+		release(f);
+	}
+}
+
+/*
+ * The units, each a step of its own, of a collection whose one root, slot 3,
+ * names an object of shape and payload words payload, every word null: the
+ * object memory collects at every collection point.
+ */
+static uint32_t
+units_to_collect(smlm_unit_t *unit, uint32_t shape, uint32_t payload)
+{
+	program_t p = { .units = 0 };
+	uint32_t stack[STEP_SLOTS] = { 0 }, source[BIG_WORDS] = { 0 }, used;
+	uint32_t steps = 0;
+	smlm_room_outcome_t outcome = SMLM_ROOM_BOUNDS;
+	smlm_frames_t frames = { .stack = stack, .words = STEP_SLOTS,
+	    .base = 0, .pc = 2 };
+	smlm_object_t o;
+	maps_t m = { .count = 0 };
+	fixture_t *f;
+
+	emit_li(&p, 3, 0);				/* 0 */
+	emit_reserve(&p, 1);				/* 2 */
+	emit_word(&p, SMLM_ISA_OPCODE_HALT, 3, 0);	/* 4 */
+	emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);	/* 5: function 1 */
+	map_at(&m, 2, 1u << 3);
+	f = two_function_fixture(unit, &p, 5, 1, &m);
+	smlm_objects_collect_always(f->objects);
+	fixture_holds(unit, create(f, SMLM_SPACE_HEAP, shape, 0, source,
+	    payload, &o) > 0);
+	stack[3] = smlm_object_word(&o);
+	fixture_holds(unit, smlm_collection_begin(f->objects, 1, &outcome));
+	while (!smlm_collection_step(f->objects, &frames, 1, &used, &outcome) &&
+	    steps < 10000)
+		steps++;
+	fixture_holds(unit, outcome == SMLM_ROOM_THERE);
+	release(f);
+	return (steps + 1);
+}
+
+/*
+ * No unit grows with the size of an object: marking a cell of BIG_WORDS
+ * words takes a unit for each payload word it examines, so it takes at
+ * least BIG_WORDS - 2 more steps of one unit than marking a pair.
+ */
+static void
+test_collect_units_bounded(smlm_unit_t *unit)
+{
+	uint32_t big = units_to_collect(unit, BIG, BIG_WORDS);
+	uint32_t small = units_to_collect(unit, PAIR, 2);
+
+	SMLM_CHECK(unit, big >= small + BIG_WORDS - 2);
+}
+
+/*
+ * An object memory without a heap has no mark stack, and its working memory
+ * may lie anywhere, here over the scratch: a collection at a collection
+ * point that always collects visits a scratch object's reference words
+ * without writing an entry for it, so the object is left as it was.
+ */
+static void
+test_collect_no_heap(smlm_unit_t *unit)
+{
+	program_t p = { .units = 0 };
+	maps_t m = { .count = 0 };
+	uint32_t stack[STEP_SLOTS] = { 0 }, element[2] = { 5, 0 }, used;
+	uint32_t before[3];
+	smlm_frames_t frames = { .stack = stack, .words = STEP_SLOTS,
+	    .base = 0, .pc = 2 };
+	smlm_room_outcome_t ended;
+	smlm_block_layout_t layout = LAYOUT;
+	smlm_object_t o;
+	fixture_t *f;
+
+	emit_li(&p, 3, 0);				/* 0 */
+	emit_reserve(&p, 0);				/* 2 */
+	emit_word(&p, SMLM_ISA_OPCODE_HALT, 3, 0);	/* 4 */
+	emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);	/* 5: function 1 */
+	map_at(&m, 2, 1u << 3);
+	f = two_function_fixture(unit, &p, 5, 1, &m);
+	layout.heap_words = 0;
+	layout.mark_stack_entries = 0;
+	layout.mark_stack_at = SCRATCH_AT;
+	fixture_holds(unit, smlm_objects_init(&f->storage, f->block,
+	    BLOCK_WORDS, &layout, f->code, &f->objects));
+	smlm_objects_bind(f->objects, f->code,
+	    smlm_regions_init(&f->regions, UINT32_MAX));
+	fixture_holds(unit, create(f, SMLM_SPACE_SCRATCH, RUN, 1, element, 2,
+	    &o) > 0);
+	memcpy(before, f->block + o.at, sizeof(before));
+	smlm_objects_collect_always(f->objects);
+	SMLM_CHECK(unit, smlm_collection_begin(f->objects, 0, &ended));
+	SMLM_CHECK(unit, smlm_collection_step(f->objects, &frames, UINT32_MAX,
+	    &used, &ended) && ended == SMLM_ROOM_THERE);
+	SMLM_CHECK(unit, memcmp(f->block + o.at, before, sizeof(before)) == 0);
+	release(f);
+}
+
+/*
+ * A step with no collection under way does nothing and ends with Bounds; a
+ * collection cannot begin while another is under way; and a start drops a
+ * collection begun before it, uncounted, so the next begins afresh.
+ */
+static void
+test_collection_contract(smlm_unit_t *unit)
+{
+	program_t p = { .units = 0 };
+	maps_t m = { .count = 0 };
+	uint32_t stack[STEP_SLOTS], used = 1;
+	smlm_room_outcome_t ended = SMLM_ROOM_THERE;
+	smlm_frames_t frames;
+	fixture_t *f = slicing_fixture(unit, &p, &m, stack, &frames);
+
+	SMLM_CHECK(unit, smlm_collection_step(f->objects, &frames, 5, &used,
+	    &ended) && used == 0 && ended == SMLM_ROOM_BOUNDS);
+	SMLM_CHECK(unit, begin_collection(f) && !smlm_collection_begin(f->objects,
+	    10, &ended) && ended == SMLM_ROOM_BOUNDS);
+	SMLM_CHECK(unit, !smlm_collection_step(f->objects, &frames, 60, &used,
+	    &ended) && smlm_collection_pending(f->objects));
+	smlm_objects_bind(f->objects, f->code,
+	    smlm_regions_init(&f->regions, UINT32_MAX));
+	SMLM_CHECK(unit, !smlm_collection_pending(f->objects));
+	SMLM_CHECK(unit, begin_collection(f) && smlm_collection_step(f->objects,
+	    &frames, UINT32_MAX, &used, &ended) && ended == SMLM_ROOM_THERE);
+	SMLM_CHECK(unit, smlm_objects_collections(f->objects).count == 1);
+	release(f);
+}
+
 static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_step_closure_calls),
 	SMLM_UNIT_CASE(test_step_closure_call_faults),
 	SMLM_UNIT_CASE(test_step_closure_call_stack_limit),
+	SMLM_UNIT_CASE(test_collect_in_steps),
+	SMLM_UNIT_CASE(test_collect_units_bounded),
+	SMLM_UNIT_CASE(test_collect_no_heap),
+	SMLM_UNIT_CASE(test_collection_contract),
 	SMLM_UNIT_CASE(test_collect_survivors),
 	SMLM_UNIT_CASE(test_collect_walk),
 	SMLM_UNIT_CASE(test_collect_refusals),

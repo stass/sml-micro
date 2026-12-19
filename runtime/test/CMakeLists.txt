@@ -429,7 +429,8 @@ foreach(seed_case IN ITEMS
     "object|scratch_end|test_object|test_step_region_ceiling|test_object\.c:[0-9]+"
     "object|top_frame_only|test_object|test_collect_survivors|test_object\.c:[0-9]+"
     "object|destination_past|test_object|test_collect_survivors|test_object\.c:[0-9]+"
-    "object|no_walk|test_object|test_collect_walk|test_object\.c:[0-9]+")
+    "object|no_walk|test_object|test_collect_walk|test_object\.c:[0-9]+"
+    "object|fill_dropped|test_object|test_collect_in_steps|test_object\.c:[0-9]+")
 	string(REPLACE "|" ";" seed_case "${seed_case}")
 	list(GET seed_case 0 module)
 	list(GET seed_case 1 seed)
