@@ -12,7 +12,12 @@
     [CALL], [TAILCALL], [TAILCALLC], [RET] or [FAULT] (the language fault
     by its number in spec/isa); closure code starts with an [LDF] of each
     word of its captures from its closure in slot 0.  Each is made and
-    encoded by the generated encoder (Instruction).  A function's ID is its place in the program.
+    encoded by the generated encoder (Instruction).  Functions whose keys are equal (Merging) are
+    one function: each is keyed by what the image would hold of it, its
+    layout, its frame, and its instructions with their slots, root maps,
+    origins, and the shapes, constants and callees they name, before any
+    callee is numbered.  A function's ID is its place among the functions
+    emitted, in the program's order.
 
     Every root map slot assignment gives becomes the map at the PC of its
     point: a reservation's at its [RESERVE] (one [RESERVE] for each
@@ -45,10 +50,15 @@ type refusal = { func : Core_name.func; span : Span.t; reason : reason }
     [inlined_at] is always empty. *)
 type origin = { span : Span.t; inlined_at : Span.t list }
 
-(** A function's code, last slot and root maps, and the origin of each instruction of
-    its code, by the PC it starts at, counted from the function's entry, in
-    order: one for every instruction. *)
-type func = { code : Code_sections.func; origins : (int * origin) list }
+(** A function: its [name] in the program (with merging, the function
+    kept for its class), its code, last slot and root maps, and the origin
+    of each instruction of its code, by the PC it starts at, counted from
+    the function's entry, in order: one for every instruction. *)
+type func = {
+  name : Core_name.func;
+  code : Code_sections.func;
+  origins : (int * origin) list;
+}
 
 (** How a switch that compares (Select.Compare) decides: by a search over
     its keys sorted by value, the compiler's choice ([Search_tree]), or
@@ -57,16 +67,34 @@ type func = { code : Code_sections.func; origins : (int * origin) list }
     its keys").  Both reach the same case for every subject. *)
 type switch_search = Search_tree | Compare_chain
 
-(** [program search layout shapes constants checked] is the code, the last slot and
-    the origins of every function of [checked], in its order, or the first
+(** Whether functions with equal keys are one function in the image
+    ([Merge_equal], the compiler's choice), or each is emitted
+    ([Emit_every], the off switch of merging, which the differential test
+    also runs).  Both run the same instructions for every program. *)
+type merging = Merge_equal | Emit_every
+
+(** The functions emitted, by ID; the function ID that names each function
+    of the program in a call or a closure's shape, under merging the ID of
+    the function kept for its class; and the duplicate function bytes: the
+    code bytes of every function emitted that is not the one kept for its
+    class, zero under merging. *)
+type program = {
+  functions : func list;
+  function_id : Core_name.func -> int;
+  duplicate_bytes : int;
+}
+
+(** [program search merging layout shapes constants checked] is the code,
+    the last slot and the origins of every function of [checked] that
+    [merging] emits, in its order, or the first
     function, in that order, that cannot be emitted.  [shapes] numbers the
     shape each allocation and field load names.  A selection that
     slot assignment refused (Select.Not_compiled) or an instruction it
     never builds stops as an internal error.  A constant object is its
     image reference in [constants]. *)
 val program :
-  switch_search -> Layout.t -> Layout.shapes -> Constant_section.t -> Slots_check.t ->
-  (func list, refusal) result
+  switch_search -> merging -> Layout.t -> Layout.shapes -> Constant_section.t -> Slots_check.t ->
+  (program, refusal) result
 
 (** [constant_bytes layout constants] is the constant section holding
     [constants], each element's leaves in the words they occupy in slots. *)
@@ -76,8 +104,3 @@ val constant_bytes : Layout.t -> Constant_section.t -> string
     place. *)
 val describe : refusal -> string
 
-(** [function_ids checked] gives the function ID of each function of
-    [checked], its place in the program, as [program] numbers them: the
-    function a closure shape names.  A function not in [checked] stops as an internal
-    error. *)
-val function_ids : Slots_check.t -> Core_name.func -> int

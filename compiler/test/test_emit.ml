@@ -47,8 +47,8 @@ let codes functions = List.map (fun (func : Emit.func) -> func.code) functions
 
 let emitted_exn ?basis ?self ?(search = Emit.Search_tree) text =
   let layout, shapes, checked = assigned_exn ?basis ?self text in
-  match Emit.program search layout shapes Constant_section.empty checked with
-  | Ok functions -> (checked, codes functions)
+  match Emit.program search Emit_every layout shapes Constant_section.empty checked with
+  | Ok emitted -> (checked, codes emitted.functions)
   | Error refusal -> Alcotest.fail (Emit.describe refusal)
 
 (* The code of the function whose name is [name], with its last slot. *)
@@ -871,7 +871,7 @@ let constant_section_bytes () =
    at the vector's use as not compiled, never an internal error. *)
 let boxed_element_refused () =
   let text = "val table = Vector.fromList [[1], [2, 3]]\nfun main () = Vector.length table\n" in
-  match Driver.program Search_tree ~path:"test.sml" text with
+  match Driver.program Driver.chosen ~path:"test.sml" text with
   | Ok _ -> Alcotest.fail "accepted"
   | Error (Internal message) -> Alcotest.fail message
   | Error (Refused [ message ]) ->
@@ -917,8 +917,8 @@ let named_fault () =
     match slotted layout shapes checked with
     | Error message -> Alcotest.fail message
     | Ok (layout, shapes, checked) -> (
-        match Emit.program Search_tree layout shapes Constant_section.empty checked with
-        | Ok functions -> (checked, codes functions)
+        match Emit.program Search_tree Emit_every layout shapes Constant_section.empty checked with
+        | Ok emitted -> (checked, codes emitted.functions)
         | Error refusal -> Alcotest.fail (Emit.describe refusal))
   in
   check_function emitted "f" [ "last slot 0"; "FAULT 3" ];
@@ -935,7 +935,7 @@ let reason_name (reason : Emit.reason) =
 (* [layout, checked] refused for [expected], with the diagnostic
    [diagnostic]. *)
 let check_refused expected diagnostic (layout, shapes, checked) =
-  match Emit.program Search_tree layout shapes Constant_section.empty checked with
+  match Emit.program Search_tree Emit_every layout shapes Constant_section.empty checked with
   | Error refusal ->
       Alcotest.(check string) "reason" (reason_name expected)
         (reason_name refusal.reason);
@@ -1061,12 +1061,12 @@ let emits_and_decodes self (generated : Program_gen.t) =
   | Error _ -> true
   | Ok (layout, shapes, checked) -> (
       match
-        ( Emit.program Search_tree layout shapes Constant_section.empty checked,
-          Emit.program Search_tree layout shapes Constant_section.empty checked )
+        ( Emit.program Search_tree Emit_every layout shapes Constant_section.empty checked,
+          Emit.program Search_tree Emit_every layout shapes Constant_section.empty checked )
       with
       | Error refusal, _ | _, Error refusal ->
           QCheck2.Test.fail_report (Emit.describe refusal)
-      | Ok functions, Ok again -> (
+      | Ok ({ functions; _ } as emitted), Ok { functions = again; _ } -> (
           let bytes functions =
             List.map
               (fun (func : Code_sections.func) ->
@@ -1090,7 +1090,7 @@ let emits_and_decodes self (generated : Program_gen.t) =
                    is total. *)
                 match
                   Result.map
-                    (Listing.text checked functions)
+                    (Listing.text checked emitted)
                     (Code_sections.write (codes functions))
                 with
                 | Error rule ->
@@ -1247,11 +1247,12 @@ let reservation_groups () =
    the last origin of sum.1 dropped, the listing is an internal error. *)
 let listing_needs_every_origin () =
   let layout, shapes, checked = assigned_exn loop_text in
-  let functions =
-    match Emit.program Search_tree layout shapes Constant_section.empty checked with
-    | Ok functions -> functions
+  let emitted =
+    match Emit.program Search_tree Emit_every layout shapes Constant_section.empty checked with
+    | Ok emitted -> emitted
     | Error refusal -> Alcotest.fail (Emit.describe refusal)
   in
+  let functions = emitted.functions in
   let dropped =
     List.mapi
       (fun id (func : Emit.func) ->
@@ -1265,8 +1266,8 @@ let listing_needs_every_origin () =
     | Ok sections -> sections
     | Error _ -> Alcotest.fail "the loop's sections are not written"
   in
-  ignore (Listing.text checked functions sections);
-  match Listing.text checked dropped sections with
+  ignore (Listing.text checked emitted sections);
+  match Listing.text checked { emitted with functions = dropped } sections with
   | exception Internal_error.Stop { what; _ } ->
       Alcotest.(check string)
         "internal error"
@@ -1378,15 +1379,16 @@ let instructions_of functions =
 let closure_operands () =
   let checked name text =
     let layout, shapes, slotted = assigned_exn ~basis:true text in
-    let functions =
+    let emitted =
       match
-        Emit.program Search_tree layout shapes Constant_section.empty slotted
+        Emit.program Search_tree Emit_every layout shapes Constant_section.empty slotted
       with
-      | Ok functions -> instructions_of (codes functions)
+      | Ok emitted -> emitted
       | Error refusal -> Alcotest.fail (Emit.describe refusal)
     in
+    let functions = instructions_of (codes emitted.functions) in
     let entries =
-      Shape_entries.entries ~function_id:(Emit.function_ids slotted) shapes
+      Shape_entries.entries ~function_id:emitted.function_id shapes
     in
     let closures =
       List.concat
@@ -1471,9 +1473,9 @@ let closure_allocations () =
     in
     let functions =
       match
-        Emit.program Search_tree layout shapes Constant_section.empty checked
+        Emit.program Search_tree Emit_every layout shapes Constant_section.empty checked
       with
-      | Ok functions -> codes functions
+      | Ok emitted -> codes emitted.functions
       | Error refusal -> Alcotest.fail (Emit.describe refusal)
     in
     let allocs functions =
@@ -1514,6 +1516,149 @@ let closure_allocations () =
   Alcotest.(check (pair int int))
     "a partial application: one in the loop, one in the whole program" (1, 1)
     (allocations partial "loop", all_allocations partial)
+
+(* Merging equal functions *)
+
+(* [text]'s program emitted with merging on and with it off. *)
+let merged_and_every text =
+  let layout, shapes, checked = assigned_exn ~basis:true text in
+  let emitted merging =
+    match Emit.program Search_tree merging layout shapes Constant_section.empty checked with
+    | Ok emitted -> emitted
+    | Error refusal -> Alcotest.fail (Emit.describe refusal)
+  in
+  (emitted Merge_equal, emitted Emit_every)
+
+(* The code bytes of every function emitted under the source name [name]. *)
+let instance_bytes (emitted : Emit.program) name =
+  List.filter_map
+    (fun (func : Emit.func) ->
+      if Core_name.func_name func.name = name then
+        Some (Code_units.count func.code.code * Isa.code_unit_bytes)
+      else None)
+    emitted.functions
+
+(* [text] emits [fewer] functions fewer with merging on than off, with the
+   duplicate function bytes zero on and [duplicate] off, [duplicate] given
+   the code bytes of every instance of each name with merging off.  Each of
+   [named] has two instances with merging off: a function called once is
+   inlined into its caller, so each is called twice, and the check would
+   pass with nothing left to merge. *)
+let check_merged text ~named ~fewer ~duplicate =
+  let merged, every = merged_and_every text in
+  List.iter
+    (fun name ->
+      Alcotest.(check int) (name ^ "'s instances") 2
+        (List.length (instance_bytes every name)))
+    named;
+  Alcotest.(check int) "functions merged away" fewer
+    (List.length every.functions - List.length merged.functions);
+  Alcotest.(check int) "duplicate bytes with merging on" 0 merged.duplicate_bytes;
+  Alcotest.(check int) "duplicate bytes with merging off"
+    (duplicate (instance_bytes every))
+    every.duplicate_bytes
+
+(* All but one of [sizes], which are equal. *)
+let all_but_one sizes =
+  match sizes with
+  | first :: rest ->
+      List.iter (Alcotest.(check int) "equal instances, equal bytes" first) rest;
+      first * List.length rest
+  | [] -> Alcotest.fail "no instance"
+
+(* A polymorphic function used at int and at word that only moves its
+   elements is emitted once.  Seed: key each function by its name, and it
+   is emitted twice. *)
+let merges_moving_instances () =
+  check_merged
+    "fun swap (a, b) = (b, a)\n\
+     fun main () =\n\
+    \  let val (x, _) = swap (swap (1, 2)) val (_, w) = swap (swap (0w3, 0w4))\n\
+    \  in if w = 0w3 then x else 0 end\n"
+    ~named:[ "swap" ] ~fewer:1
+    ~duplicate:(fun bytes -> all_but_one (bytes "swap"))
+
+(* Three equal instances report the bytes of two.  Seed: count every
+   member of a class, and the figure is the bytes of three. *)
+let three_equal_instances () =
+  check_merged
+    "fun pick (a, b) = a\n\
+     fun main () =\n\
+    \  let val i = pick (pick (1, 2), 3) val w = pick (pick (0w1, 0w2), 0w3)\n\
+    \      val b = pick (pick (true, false), true)\n\
+    \  in if b then (if w = 0w1 then i else 0) else 0 end\n"
+    ~named:[] ~fewer:2
+    ~duplicate:(fun bytes -> all_but_one (bytes "pick"))
+
+(* Two equal instances of [g] calling equal instances of [f]: with merging
+   off both [f]'s and [g]'s second instance count, as [g]'s instances name
+   their callees by the one kept for its class.  Seed: name each callee by
+   its own function, and [g]'s are missed. *)
+let equal_callers_of_equal_callees () =
+  check_merged
+    "fun f (a, b) = (b, a)\n\
+     fun g p = f (f p)\n\
+     fun main () =\n\
+    \  let val (x, _) = g (g (1, 2)) val (_, w) = g (g (0w3, 0w4))\n\
+    \  in if w = 0w3 then x else 0 end\n"
+    ~named:[ "f"; "g" ] ~fewer:2
+    ~duplicate:(fun bytes -> all_but_one (bytes "f") + all_but_one (bytes "g"))
+
+(* A recursive function names its own call as such, and merges with its
+   equal.  Seed: name a call of the function itself by its number, and the
+   two stay two. *)
+let recursive_instances () =
+  check_merged
+    "fun depth (n, x) = if n = 0 then x else (depth (n - 1, x); x)\n\
+     fun main () =\n\
+    \  let val w = depth (3, 0w7) in if w = 0w7 then depth (2, 5) else 0 end\n"
+    ~named:[ "depth" ] ~fewer:1
+    ~duplicate:(fun bytes -> all_but_one (bytes "depth"))
+
+(* A cycle through two functions names its members as themselves: two
+   equal groups of mutually recursive functions stay two. *)
+let mutual_groups_stay () =
+  check_merged
+    "fun even (n, x) = if n = 0 then x else (odd (n - 1, x); x)\n\
+     and odd (n, x) = if n = 0 then x else (even (n - 1, x); x)\n\
+     fun main () =\n\
+    \  let val w = odd (3, odd (4, even (3, even (4, 0w7))))\n\
+    \  in if w = 0w7 then even (2, even (1, odd (2, odd (3, 5)))) else 0 end\n"
+    ~named:[ "even"; "odd" ] ~fewer:0
+    ~duplicate:(fun _ -> 0)
+
+(* The parts of the key, each with a pair equal in every other part.
+   Seed for each: leave the part out of the key, and the pair merges. *)
+
+(* The layout: [id] at int and at a ref moves the same word. *)
+let layout_in_key () =
+  check_merged
+    "fun id x = x\n\
+     fun main () = let val r = id (id (ref 1)) in id (id 2) + !r end\n"
+    ~named:[ "id" ] ~fewer:0
+    ~duplicate:(fun _ -> 0)
+
+(* The root maps: [hold] holds a value across the call of [tick] that is a
+   scalar in one instance and a reference in the other, with equal
+   layouts. *)
+let root_maps_in_key () =
+  check_merged
+    "fun tick () = ()\n\
+     fun hold (make, use) = let val v = make 1 in tick (); use v end\n\
+     fun main () =\n\
+    \  hold (fn n => n + 1, fn n => n) + hold (fn n => n + 2, fn n => n)\n\
+    \  + hold (fn n => ref n, fn r => !r) + hold (fn n => ref (n + 1), fn r => !r)\n"
+    ~named:[ "hold" ] ~fewer:0
+    ~duplicate:(fun _ -> 0)
+
+(* The source attribution: two functions written alike in two places. *)
+let attribution_in_key () =
+  check_merged
+    "fun f x = x + 1\n\
+     fun g x = x + 1\n\
+     fun main () = f (f 1) + g (g 2)\n"
+    ~named:[] ~fewer:0
+    ~duplicate:(fun _ -> 0)
 
 let () =
   Alcotest.run "emit"
@@ -1570,6 +1715,18 @@ let () =
           Alcotest.test_case "a reservation split at an edge target" `Quick
             reservation_split_at_edge_target;
           Alcotest.test_case "reservation groups" `Quick reservation_groups;
+        ] );
+      ( "merging",
+        [
+          Alcotest.test_case "instances that move their elements" `Quick merges_moving_instances;
+          Alcotest.test_case "three equal instances" `Quick three_equal_instances;
+          Alcotest.test_case "equal callers of equal callees" `Quick
+            equal_callers_of_equal_callees;
+          Alcotest.test_case "recursive instances" `Quick recursive_instances;
+          Alcotest.test_case "mutually recursive groups stay" `Quick mutual_groups_stay;
+          Alcotest.test_case "the layout is in the key" `Quick layout_in_key;
+          Alcotest.test_case "the root maps are in the key" `Quick root_maps_in_key;
+          Alcotest.test_case "the attribution is in the key" `Quick attribution_in_key;
         ] );
       ( "refusal",
         [

@@ -1,0 +1,21 @@
+item(id: :merging_review_residuals, title: "Merging: key-part pairs still missing and smaller review findings", severity: :low) {
+  body(text: """
+    Findings of the review of the M5.11 commit (deep-reviewer) not fixed there:
+    - M2: test_emit's merging suite pins layout, root maps and attribution with a pair equal
+      in every other part; frame size, a shape operand (candidate: `fun box x = ref x` at
+      int and word), a constant operand and a callee of another class have no pair. They ride
+      in the encoded instructions, so a key spelling instructions by opcode and slots alone
+      would pass. If no frame-size-only pair can be built, record that the part is derived.
+    - L2: the key spells the escaped source path once per item; key memory grows with total
+      items times path length, before any per-function refusal. Number files once per program.
+    - L3: the key tells `Nullable_reference` from `Reference`; the layout rule says only which
+      words are references, so such instances never merge (needless, not wrong).
+    - L4: `Merging.components` recurses as deep as the longest call chain; bound it by the
+      instance cap in a comment or use an explicit stack.
+    - L5: existing emit tests and the QCheck emission property run `Emit_every` only; the
+      listing's totality is not checked on a merged program.
+    - L6: `Too_many_functions` counts emitted functions, so a program merged under the limit is
+      refused with merging off; the differential would report it.
+    """).
+  tag(name: :residual).
+}

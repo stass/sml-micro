@@ -1,0 +1,18 @@
+item(id: :merging_closure_shapes, title: "Copies of a capturing nested function never merge: each names its own closure shape", severity: :medium) {
+  body(text: """
+    Problem: closure code loads its captures with LDF under the shape of its own closures
+    (Layout's `Closure` subject, one shape per closure code), and a function allocating a
+    closure names that shape. The merging key names shapes by identity, so two copies of a
+    nested function that capture a word, and the enclosing instances that allocate them,
+    always stay two. Design 8 "Merging equal functions" names exactly these copies as one of
+    the two things merging is for. Safe (equal shape IDs imply the same closure code), but the
+    promised saving is not made; closure code with no captured word does merge.
+    Option: spell a `Closure` shape operand in the key as a callee is spelled
+    (Self / Member / Class) with its bitmap, add closure-shape edges to the callees-first
+    graph, and map each merged closure's shape to the kept one's in emission and the shape
+    section. Needs a design decision first (which shape a merged closure's allocation names).
+    Pin: a fixed program with two copies of a capturing nested function.
+    Record: review of the M5.11 commit (deep-reviewer), finding M1.
+    """).
+  tag(name: :design).
+}

@@ -540,11 +540,32 @@ let main_result (generated : Program_gen.t) =
 (* The programs run a second time, with every switch a chain. *)
 let chain_runs = ref 0
 
+(* The programs run again with every function emitted, and the duplicate
+   function bytes they hold: zero for each merged build, and the sum over
+   the builds with merging off, what merging saves in code. *)
+let unmerged_runs = ref 0
+
+let unmerged_duplicate_bytes = ref 0
+
+(* [again runner ty answer compiled options what]: the program [compiled]
+   is, built with [options], run again where its code differs. *)
+let again runner ty answer compiled options ~text ~what ~runs =
+  match Driver.program options ~path:"generated.sml" text with
+  | Error _ -> fail "%s refused a program the compiler's choices compiled" what
+  | Ok other ->
+      if Driver.sections other <> Driver.sections compiled then begin
+        incr runs;
+        match compare_answers (layouts_of ty) ty answer (run_vm runner other) with
+        | Agreed _ | No_verdict _ -> ()
+        | exception Failed why -> fail "%s: %s" what why
+      end;
+      other
+
 (* [check runner ~basis ty text]: the program [text], whose [main]
    gives a value of type [ty], on both sides. *)
 let check runner ~basis ty text =
   let oracle = oracle ~basis ty text in
-  match (oracle, Driver.program Search_tree ~path:"generated.sml" text) with
+  match (oracle, Driver.program Driver.chosen ~path:"generated.sml" text) with
   | _, Error (Internal why) -> fail "internal error of the compiler: %s" why
   | Build_fault _, Error (Refused _) -> Agreed "refused at build"
   | Build_fault why, Ok _ -> fail "the build compiled a program the evaluator stops: %s" why
@@ -553,17 +574,22 @@ let check runner ~basis ty text =
   | Oracle_no_verdict why, Ok _ -> No_verdict why
   | Answer answer, Ok compiled ->
       let verdict = compare_answers (layouts_of ty) ty answer (run_vm runner compiled) in
-      (* The search's off switch: the same program with every switch a
-         chain, run again where its code differs. *)
-      (match Driver.program Compare_chain ~path:"generated.sml" text with
-      | Error _ -> fail "the switch chain refused a program the search compiled"
-      | Ok chained ->
-          if Driver.sections chained <> Driver.sections compiled then begin
-            incr chain_runs;
-            match compare_answers (layouts_of ty) ty answer (run_vm runner chained) with
-            | Agreed _ | No_verdict _ -> ()
-            | exception Failed why -> fail "with every switch a chain: %s" why
-          end);
+      (* The off switches: the same program with every switch a chain,
+         and with every function emitted. *)
+      ignore
+        (again runner ty answer compiled
+           { Driver.chosen with search = Compare_chain }
+           ~text ~what:"with every switch a chain" ~runs:chain_runs);
+      let unmerged =
+        again runner ty answer compiled
+          { Driver.chosen with merging = Emit_every }
+          ~text ~what:"with every function emitted" ~runs:unmerged_runs
+      in
+      if Driver.duplicate_bytes compiled <> 0 then
+        fail "the merged build holds %d duplicate function bytes"
+          (Driver.duplicate_bytes compiled);
+      unmerged_duplicate_bytes :=
+        !unmerged_duplicate_bytes + Driver.duplicate_bytes unmerged;
       verdict
 
 (* The run *)
@@ -1312,7 +1338,7 @@ let float_program_failures runner ~basis (program : Float_programs.program) =
     | exception Failure why -> [ "the evaluator refuses the program: " ^ why ]
   in
   let vm =
-    match Driver.program Search_tree ~path:"float.sml" program.text with
+    match Driver.program Driver.chosen ~path:"float.sml" program.text with
     | Error (Internal why) -> [ "internal error of the compiler: " ^ why ]
     | Error (Refused why) -> [ "the build refuses: " ^ String.concat "; " why ]
     | Ok compiled -> (
@@ -1347,7 +1373,7 @@ let faulting_failures runner (vector : Float_programs.vector) =
     | Answer (Value _ | Fault _) | Build_fault _ | Oracle_no_verdict _ | (exception Failure _) -> [ "the evaluator does not fault with Overflow in main" ]
   in
   let vm =
-    match Driver.program Search_tree ~path:"float.sml" in_main with
+    match Driver.program Driver.chosen ~path:"float.sml" in_main with
     | Ok compiled -> (
         match run_vm runner compiled with
         | Faulted fault when overflow fault -> []
@@ -1357,7 +1383,7 @@ let faulting_failures runner (vector : Float_programs.vector) =
   let top_level =
     match
       ( oracle ~basis (Integer I32) at_top,
-        Driver.program Search_tree ~path:"float.sml" at_top )
+        Driver.program Driver.chosen ~path:"float.sml" at_top )
     with
     | Build_fault _, Error (Refused _) -> []
     | (Answer _ | Build_fault _ | Oracle_no_verdict _), (Ok _ | Error (Internal _ | Refused _))
@@ -1496,7 +1522,7 @@ fun main () =
 let field_seed_caught runner ~(opcode : Isa.opcode) seeded_field_text =
   let basis = Basis.declarations () in
   let compiled =
-    match Driver.program Search_tree ~path:"seeded.sml" seeded_field_text with
+    match Driver.program Driver.chosen ~path:"seeded.sml" seeded_field_text with
     | Ok compiled -> compiled
     | Error _ -> failwith "the seeded field program does not compile"
   in
@@ -1548,7 +1574,7 @@ let field_seed_caught runner ~(opcode : Isa.opcode) seeded_field_text =
    the compiler writes too. *)
 let closure_shape_seed_caught runner =
   let compiled =
-    match Driver.program Search_tree ~path:"seeded.sml" seeded_closure_text with
+    match Driver.program Driver.chosen ~path:"seeded.sml" seeded_closure_text with
     | Ok compiled -> compiled
     | Error _ -> failwith "the seeded closure program does not compile"
   in
@@ -1594,7 +1620,8 @@ let truncated_constant_refused runner =
 fun main () = Vector.sub (table, 1)|}
   in
   let compiled =
-    match Driver.program Search_tree ~path:"seeded.sml" text with
+    let options = { Driver.chosen with search = Search_tree } in
+    match Driver.program options ~path:"seeded.sml" text with
     | Ok compiled -> compiled
     | Error _ -> failwith "the truncated constant's program does not compile"
   in
@@ -1621,7 +1648,7 @@ fun main () = Vector.sub (table, 1)|}
    program that ends, it must report modes that disagree. *)
 let seeded_runner_bites seeded =
   let compiled =
-    match Driver.program Search_tree ~path:"seeded.sml" "fun main () = 1 + 2\n" with
+    match Driver.program Driver.chosen ~path:"seeded.sml" "fun main () = 1 + 2\n" with
     | Ok compiled -> compiled
     | Error _ -> failwith "the seeded runner's program does not compile"
   in
@@ -1703,6 +1730,9 @@ let () =
         (total no_verdict) (100. *. share) (100. *. max_no_verdict_share);
       print_counts no_verdict;
       Printf.printf "%d run again with every switch a chain\n" !chain_runs;
+      Printf.printf "%d run again with every function emitted\n" !unmerged_runs;
+      Printf.printf "%d duplicate function bytes with merging off, 0 with it on\n"
+        !unmerged_duplicate_bytes;
       if share > max_no_verdict_share then (
         prerr_endline "differential: too many programs without a verdict";
         exit 1)

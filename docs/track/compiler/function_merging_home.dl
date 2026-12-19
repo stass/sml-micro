@@ -31,7 +31,11 @@ item(id: :function_merging_home, title: "Merging equal functions is promised by 
     Review: records:reviews/2026-12-17-gpt-6.3-astra-review-contify-merging.md@738d3d5,
     findings 4-6 (layout missing from the key; spans without inline chains; the size figure
     counted every member); answered in design 8 and 17.
-    Remains: implementation, plan M5.11; the measurement in the idea below.
+    Built: Emit keys each function by emission's items before encoding (Merging.kept, callees
+    first); off switch Emit_every, run by the differential; listing size part prints the
+    duplicate function bytes. Residuals: merging_closure_shapes, merging_unpinned_key_parts,
+    merging_review_residuals.
     """).
-  idea(name: :duplicate_function_bytes, claim: "Equal instances after monomorphization hold a share of code bytes that merging would remove and the specialization cap does not bound; the size report's duplicate function bytes over the M4 and M5 corpora settle it", verdict: :untested, evidence: "").
+  idea(name: :duplicate_function_bytes, claim: "Equal instances after monomorphization hold a share of code bytes that merging would remove and the specialization cap does not bound; the size report's duplicate function bytes over the M4 and M5 corpora settle it", verdict: :inconclusive, evidence: "0 duplicate function bytes with merging off over the differential corpus (2000 generated programs, seed 4808, monomorphic, no Basis; make check-differential, Mac, 2026-12-19); the end-to-end corpus with merging off is not measured, and closure copies cannot merge yet (merging_closure_shapes)").
+  closed(as: :done, note: "Merging equal functions built: key, callees-first classes, off switch, duplicate function bytes; the measurement stays in its idea").
 }

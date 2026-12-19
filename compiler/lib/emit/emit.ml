@@ -30,7 +30,11 @@ type reason =
   | Too_many_functions
 type refusal = { func : Core_name.func; span : Span.t; reason : reason }
 type origin = { span : Span.t; inlined_at : Span.t list }
-type func = { code : Code_sections.func; origins : (int * origin) list }
+type func = {
+  name : Core_name.func;
+  code : Code_sections.func;
+  origins : (int * origin) list;
+}
 
 exception Refused of { span : Span.t; reason : reason }
 
@@ -76,6 +80,11 @@ type item =
           continuation of a call whose frame record is in slot [record];
           like a label it takes no code unit, and it becomes the map at
           that instruction's PC *)
+  | Call_named of { opcode : Isa_types.opcode; slot : int; words : int; callee : Core_name.func }
+      (** a [CALL] ([slot] its record) or a [TAILCALL] ([slot] and
+          [words] its argument span) of [callee], which takes its function
+          ID only when the code is encoded, once merging has numbered the
+          functions kept *)
 
 (* An edge out of a block: the moves that place what it passes, or the
    field loads that read a boxed case's payload from its subject's object
@@ -98,7 +107,6 @@ type cx = {
   shapes : Layout.shapes;
   payloads : Core_ir.datatype_declaration list;
   constants : Constant_section.t;
-  ids : int Func_map.t;
   firsts : int Var_map.t;
   mutable items : (Span.t * item) list;
   mutable stubs : (int * Span.t * edge) list;
@@ -357,13 +365,6 @@ let compute cx (instruction : Ssa_ir.instruction)
       Internal_error.at instruction.span
         "emission met a computation slot assignment places no steps for"
 
-let function_id cx callee =
-  match Func_map.find_opt callee cx.ids with
-  | Some id -> id
-  | None ->
-      Internal_error.at (Core_name.func_span callee)
-        "emission met a call of no function of the program"
-
 (* A call: its argument moves, the [CALL] of a callee it names (with its
    closure first where it passes an environment) or the [CALLC] of a
    function value (the closure in the record's next slot), then its root
@@ -371,23 +372,17 @@ let function_id cx callee =
    at. *)
 let call cx (instruction : Ssa_ir.instruction) ~record placements roots =
   let at = instruction.span in
-  let direct callee =
-    let id = function_id cx callee in
-    made Opcode_call (function
-      | Slot_a -> record
-      | Function -> id
-      | (Slot_b | Immediate | Constant | Delta | Shape | Word_index) as operand ->
-          operand_not_given operand)
-  in
+  let direct callee = Call_named { opcode = Opcode_call; slot = record; words = 0; callee } in
   let through_value =
-    made Opcode_callc (function
-      | Slot_a -> record
-      | (Slot_b | Immediate | Constant | Delta | Function | Shape | Word_index) as operand ->
-          operand_not_given operand)
+    Instruction
+      (made Opcode_callc (function
+        | Slot_a -> record
+        | (Slot_b | Immediate | Constant | Delta | Function | Shape | Word_index) as operand ->
+            operand_not_given operand))
   in
-  let written instruction =
+  let written item =
     moves cx ~at placements;
-    add cx ~at instruction;
+    put cx ~at item;
     put cx ~at (Root_map { slots = roots; record = Some record })
   in
   match instruction.computation with
@@ -762,14 +757,9 @@ let terminator cx ~label ~parameters (block : Ssa_ir.block)
   | ( (Tail_call { callee; _ } | Tail_call_with_environment { callee; _ }),
       Tail_call { first; words; moves = placements } ) ->
       moves cx ~at placements;
-      let id = function_id cx callee in
-      add cx ~at
-        (made Opcode_tailcall (function
-          | Slot_a -> span_start ~first ~words
-          | Immediate -> words
-          | Function -> id
-          | (Slot_b | Constant | Delta | Shape | Word_index) as operand ->
-              operand_not_given operand))
+      put cx ~at
+        (Call_named
+           { opcode = Opcode_tailcall; slot = span_start ~first ~words; words; callee })
   | Fault fault, Fault ->
       add cx ~at
         (made Opcode_fault (function
@@ -812,29 +802,41 @@ let branch_instruction ~delta opcode slot =
     ->
       Internal_error.unlocated "emission branched on a slot out of range"
 
+(* A named call's instruction, its callee numbered by [function_id]. *)
+let named_call ~function_id ~opcode ~slot ~words callee =
+  made opcode (function
+    | Slot_a -> slot
+    | Immediate -> words
+    | Function -> function_id callee
+    | (Slot_b | Constant | Delta | Shape | Word_index) as operand ->
+        operand_not_given operand)
+
 (* [item]'s instruction with [delta], if it is a branch. *)
 let with_delta ~delta item =
   match item with
-  | Place _ | Root_map _ | Instruction _ -> None
+  | Place _ | Root_map _ | Instruction _ | Call_named _ -> None
   | Jump _ -> Some (branch_instruction ~delta Opcode_jmp 0)
   | Jump_unless_zero { slot; _ } ->
       Some (branch_instruction ~delta Opcode_jnz slot)
 
 (* An item's length in code units, which no delta changes. *)
-let length item =
+let length ~function_id item =
   match (item, with_delta ~delta:0 item) with
   | (Place _ | Root_map _), _ -> 0
+  | Call_named { opcode; slot; words; callee }, _ ->
+      List.length (Instruction.encode (named_call ~function_id ~opcode ~slot ~words callee))
   | Instruction instruction, _
   | (Jump _ | Jump_unless_zero _), Some (Some instruction) ->
       List.length (Instruction.encode instruction)
   | (Jump _ | Jump_unless_zero _), (None | Some None) ->
       Internal_error.unlocated "emission met a branch that cannot reach itself"
 
-let label_pcs items =
+let label_pcs ~function_id items =
   let add (labels, pc) (_, item) =
     match item with
     | Place label -> (Label_map.add label pc labels, pc)
-    | Root_map _ | Instruction _ | Jump _ | Jump_unless_zero _ -> (labels, pc + length item)
+    | Root_map _ | Instruction _ | Call_named _ | Jump _ | Jump_unless_zero _ ->
+        (labels, pc + length ~function_id item)
   in
   fst (List.fold_left add (Label_map.empty, 0) items)
 
@@ -846,12 +848,14 @@ let branch_at span labels target =
 
 (* [item] at [pc] as the instruction it encodes, a branch with its delta
    from its own end to its label. *)
-let resolved span labels ~pc item =
+let resolved ~function_id span labels ~pc item =
   match item with
   | Place _ | Root_map _ -> None
   | Instruction instruction -> Some instruction
+  | Call_named { opcode; slot; words; callee } ->
+      Some (named_call ~function_id ~opcode ~slot ~words callee)
   | Jump target | Jump_unless_zero { target; _ } -> (
-      let delta = branch_at span labels target - (pc + length item) in
+      let delta = branch_at span labels target - (pc + length ~function_id item) in
       match with_delta ~delta item with
       | Some (Some instruction) -> Some instruction
       | Some None -> raise (Refused { span; reason = Branch_out_of_reach })
@@ -895,26 +899,29 @@ let add_map span map = function
             (Printf.sprintf "emission met two collection points or two calls at PC %d" map.pc))
   | maps -> map :: maps
 
+(* The source attribution of an instruction written with [~at]. *)
+let origin at = { span = at; inlined_at = [] }
+
 (* The code units of [items], the origin of each instruction and the root
    maps by PC: the PC of each label, then each item encoded, its origin
    the span it was written with, and each root map at the PC of the
    instruction that follows it.  An empty map is dropped once the maps at
    one PC are joined, since a PC with no map lists no slot. *)
-let code span items =
-  let labels = label_pcs items in
+let code ~function_id span items =
+  let labels = label_pcs ~function_id items in
   let buffer = Buffer.create 256 in
   let pc = ref 0 in
   let origins = ref [] in
   let maps = ref [] in
   let encode (at, item) =
-    match (item, resolved span labels ~pc:!pc item) with
+    match (item, resolved ~function_id span labels ~pc:!pc item) with
     | Root_map { slots; record }, _ ->
         maps := add_map span { pc = !pc; slots = List.sort_uniq Int.compare slots; record } !maps
-    | (Place _ | Instruction _ | Jump _ | Jump_unless_zero _), None -> ()
-    | (Place _ | Instruction _ | Jump _ | Jump_unless_zero _), Some instruction ->
+    | (Place _ | Instruction _ | Call_named _ | Jump _ | Jump_unless_zero _), None -> ()
+    | (Place _ | Instruction _ | Call_named _ | Jump _ | Jump_unless_zero _), Some instruction ->
         let units = Instruction.encode instruction in
         List.iter (Code_units.add buffer) units;
-        origins := (!pc, { span = at; inlined_at = [] }) :: !origins;
+        origins := (!pc, origin at) :: !origins;
         pc := !pc + List.length units
   in
   List.iter encode items;
@@ -1036,7 +1043,13 @@ let capture_loads cx ~at code captures =
          index + words)
        0 captures)
 
-let emit_function ~search ~layout ~shapes ~constants ~payloads ~ids (func : Ssa_ir.func)
+(* A function as emission lays it out before its callees are numbered: the
+   items its code, origins and root maps are encoded from, and the last
+   slot of its frame.  Everything the image holds of the function follows
+   from it and the function ID of each callee. *)
+type form = { ssa : Ssa_ir.func; last_slot : int; written : (Span.t * item) list }
+
+let form_of ~search ~layout ~shapes ~constants ~payloads (func : Ssa_ir.func)
     (slots : Slots_ir.func) =
   let span = Core_name.func_span func.name in
   let firsts =
@@ -1058,7 +1071,6 @@ let emit_function ~search ~layout ~shapes ~constants ~payloads ~ids (func : Ssa_
       shapes;
       payloads;
       constants;
-      ids;
       firsts;
       items = [];
       stubs = [];
@@ -1083,53 +1095,214 @@ let emit_function ~search ~layout ~shapes ~constants ~payloads ~ids (func : Ssa_
       transfer cx ~at edge;
       jump cx ~at (Block edge.target))
     (List.rev cx.stubs);
-  let units, origins, root_maps = code span (List.rev cx.items) in
-  { code = { Code_sections.code = units; last_slot = slots.frame - 1; root_maps }; origins }
+  { ssa = func; last_slot = slots.frame - 1; written = List.rev cx.items }
 
-let ids (program : Ssa_ir.program) =
+let encoded ~function_id form =
+  let span = Core_name.func_span form.ssa.name in
+  let units, origins, root_maps = code ~function_id span form.written in
+  {
+    name = form.ssa.name;
+    code = { Code_sections.code = units; last_slot = form.last_slot; root_maps };
+    origins;
+  }
+
+(* Keys *)
+
+(* A key is text that no two different forms spell alike: every number is
+   followed by a comma, every path is preceded by its length, and every
+   item ends its line. *)
+let add_number buffer n =
+  Buffer.add_string buffer (Int.to_string n);
+  Buffer.add_char buffer ','
+
+let add_span buffer (span : Span.t) =
+  let path = Source_text.escaped_path span.file in
+  add_number buffer (String.length path);
+  Buffer.add_string buffer path;
+  List.iter (add_number buffer)
+    [ span.start.line; span.start.column; span.stop.line; span.stop.column ]
+
+let add_origin buffer { span; inlined_at } =
+  add_span buffer span;
+  add_number buffer (List.length inlined_at);
+  List.iter (add_span buffer) inlined_at
+
+let add_label buffer label =
+  let letter, n = match label with Block n -> ('b', n) | Stub n -> ('s', n) | Upper n -> ('u', n) in
+  Buffer.add_char buffer letter;
+  add_number buffer n
+
+let add_words buffer words =
+  List.iter
+    (fun (word : Layout.word) ->
+      Buffer.add_char buffer
+        (match word with Scalar -> 's' | Reference -> 'r' | Nullable_reference -> 'n'))
+    words;
+  Buffer.add_char buffer ';'
+
+(* The layout of a function ID: whether a closure comes first, then which
+   words of its parameters and of its result hold references. *)
+let add_layout buffer layout (func : Ssa_ir.func) =
+  Buffer.add_string buffer
+    (match func.role with Direct -> "direct;" | Closure _ -> "closure;");
+  (match func.blocks with
+  | entry :: _ ->
+      add_words buffer
+        (List.concat_map
+           (fun parameter -> Layout.words layout (Core_name.var_type parameter))
+           entry.parameters)
+  | [] -> Internal_error.at (Core_name.func_span func.name) "emission met a function with no block");
+  add_words buffer (List.concat_map (Layout.words layout) func.results)
+
+let add_item buffer ~callee (at, item) =
+  add_origin buffer (origin at);
+  (match item with
+  | Instruction instruction ->
+      Buffer.add_char buffer 'i';
+      List.iter (add_number buffer) (Instruction.encode instruction)
+  | Call_named { opcode; slot; words; callee = named } ->
+      Buffer.add_string buffer (Isa.opcode_info opcode).mnemonic;
+      Buffer.add_char buffer ' ';
+      List.iter (add_number buffer) [ slot; words ];
+      (match (callee named : Merging.callee) with
+      | Self -> Buffer.add_string buffer "self"
+      | Member n ->
+          Buffer.add_string buffer "member ";
+          add_number buffer n
+      | Class n ->
+          Buffer.add_string buffer "class ";
+          add_number buffer n)
+  | Jump target ->
+      Buffer.add_char buffer 'j';
+      add_label buffer target
+  | Jump_unless_zero { slot; target } ->
+      Buffer.add_char buffer 'z';
+      add_number buffer slot;
+      add_label buffer target
+  | Place label ->
+      Buffer.add_char buffer 'p';
+      add_label buffer label
+  | Root_map { slots; record } ->
+      Buffer.add_char buffer 'm';
+      List.iter (add_number buffer) (List.sort_uniq Int.compare slots);
+      Buffer.add_char buffer '/';
+      Option.iter (add_number buffer) record);
+  Buffer.add_char buffer '\n'
+
+(* The key of [form]: its layout, the last slot of its frame, and each item
+   with its origin, a callee named by [callee].  The selected instructions
+   with their slots, the root maps, and the shapes and constants the
+   instructions name by number are all items. *)
+let key layout form ~callee =
+  let buffer = Buffer.create 1024 in
+  add_layout buffer layout form.ssa;
+  add_number buffer form.last_slot;
+  Buffer.add_char buffer '\n';
+  List.iter (add_item buffer ~callee) form.written;
+  Buffer.contents buffer
+
+(* Programs *)
+
+type merging = Merge_equal | Emit_every
+
+type program = {
+  functions : func list;
+  function_id : Core_name.func -> int;
+  duplicate_bytes : int;
+}
+
+let numbered (functions : Ssa_ir.func list) =
   List.fold_left
-    (fun (ids, id) (func : Ssa_ir.func) -> (Func_map.add func.name id ids, id + 1))
-    (Func_map.empty, 0) program.functions
+    (fun (numbers, n) (func : Ssa_ir.func) -> (Func_map.add func.name n numbers, n + 1))
+    (Func_map.empty, 0) functions
   |> fst
 
-let function_ids checked =
-  let ids = ids (Slots_check.program checked) in
-  fun func ->
-    match Func_map.find_opt func ids with
-    | Some id -> id
-    | None -> Internal_error.at (Core_name.func_span func) "a function ID asked of no function of the program"
+let number_of numbers func =
+  match Func_map.find_opt func numbers with
+  | Some n -> n
+  | None ->
+      Internal_error.at (Core_name.func_span func) "emission met a call of no function of the program"
 
-let program search layout shapes constants checked =
+let callees numbers form =
+  List.filter_map
+    (fun (_, item) ->
+      match item with
+      | Call_named { callee; _ } -> Some (number_of numbers callee)
+      | Instruction _ | Jump _ | Jump_unless_zero _ | Place _ | Root_map _ -> None)
+    form.written
+
+let code_bytes (func : func) = Code_units.count func.code.code * Isa.code_unit_bytes
+
+module Int_set = Set.Make (Int)
+
+(* The code bytes of every function [written] but the first of its class
+   among them, the classes named by [kept]: zero exactly when no two
+   functions written are equal. *)
+let duplicate_bytes kept written =
+  List.fold_left
+    (fun (sum, seen) (f, func) ->
+      if Int_set.mem kept.(f) seen then (sum + code_bytes func, seen)
+      else (sum, Int_set.add kept.(f) seen))
+    (0, Int_set.empty) written
+  |> fst
+
+let program search merging layout shapes constants checked =
   let ssa = Slots_check.program checked in
   let slots = Slots_check.slots checked in
-  let ids = ids ssa in
-  let rec emit emitted functions slot_functions =
-    match (functions, slot_functions) with
-    | [], [] -> Ok (List.rev emitted)
-    | (func : Ssa_ir.func) :: functions, func_slots :: slot_functions -> (
-        match
-          emit_function ~search ~layout ~shapes ~constants ~payloads:ssa.datatypes ~ids func
-            func_slots
-        with
-        | emitted_function ->
-            emit (emitted_function :: emitted) functions slot_functions
-        | exception Refused { span; reason } ->
-            Error { func = func.name; span; reason })
-    | [], _ :: _ | _ :: _, [] ->
-        Internal_error.unlocated
-          "emission met slots of another count of functions"
+  if List.compare_lengths ssa.functions slots.functions <> 0 then
+    Internal_error.unlocated "emission met slots of another count of functions";
+  let forms =
+    Array.of_list
+      (List.map2
+         (form_of ~search ~layout ~shapes ~constants ~payloads:ssa.datatypes)
+         ssa.functions slots.functions)
+  in
+  let numbers = numbered ssa.functions in
+  let kept =
+    Merging.kept ~count:(Array.length forms)
+      ~callees:(fun f -> callees numbers forms.(f))
+      ~key:(fun f name -> key layout forms.(f) ~callee:(fun func -> name (number_of numbers func)))
+  in
+  (* The functions the image holds, in the program's order, each with the
+     function it stands for: under merging, the one kept for its class. *)
+  let emitted =
+    List.filter
+      (fun f -> match merging with Merge_equal -> kept.(f) = f | Emit_every -> true)
+      (List.init (Array.length forms) Fun.id)
+  in
+  let ids =
+    List.fold_left (fun (ids, id) f -> (Func_map.add forms.(f).ssa.name id ids, id + 1))
+      (Func_map.empty, 0) emitted
+    |> fst
+  in
+  let function_id func =
+    let n = number_of numbers func in
+    let standing = match merging with Merge_equal -> kept.(n) | Emit_every -> n in
+    number_of ids forms.(standing).ssa.name
+  in
+  let rec encode written = function
+    | [] -> Ok (List.rev written)
+    | f :: rest -> (
+        let form = forms.(f) in
+        match encoded ~function_id form with
+        | func -> encode ((f, func) :: written) rest
+        | exception Refused { span; reason } -> Error { func = form.ssa.name; span; reason })
   in
   (* A function ID past the table's bound refuses the program before any
      call is encoded with it. *)
-  match List.filteri (fun id _ -> id >= Image.max_functions) ssa.functions with
-  | (first_past : Ssa_ir.func) :: _ ->
-      Error
-        {
-          func = first_past.name;
-          span = Core_name.func_span first_past.name;
-          reason = Too_many_functions;
-        }
-  | [] -> emit [] ssa.functions slots.functions
+  match List.filteri (fun id _ -> id >= Image.max_functions) emitted with
+  | first_past :: _ ->
+      let name = forms.(first_past).ssa.name in
+      Error { func = name; span = Core_name.func_span name; reason = Too_many_functions }
+  | [] ->
+      Result.map
+        (fun written ->
+          {
+            functions = List.map snd written;
+            function_id;
+            duplicate_bytes = duplicate_bytes kept written;
+          })
+        (encode [] emitted)
 
 let constant_bytes layout constants =
   Constant_section.bytes constants ~words:(words_of_constant layout constants)

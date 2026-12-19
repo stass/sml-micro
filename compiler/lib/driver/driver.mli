@@ -27,15 +27,22 @@ val entry : Ast.long_name
 (** A compiled program: its sections, and what its listing is made of. *)
 type t
 
-(** [program search ~path text] is the program [text] spells, compiled
-    after the Basis with [entry] as its one entry, or its refusal.
-    [search] is how a switch that compares decides: [Search_tree], the
-    compiler's choice, or its off switch [Compare_chain], which the
-    differential test also runs.  [path] names the file in every
+(** The compiler's optional optimizations, each with its off switch,
+    which the differential test also runs: [search] is how a switch that
+    compares decides ([Search_tree], or its off switch [Compare_chain]),
+    and [merging] whether functions with equal keys are one function
+    ([Merge_equal], or its off switch [Emit_every]). *)
+type options = { search : Emit.switch_search; merging : Emit.merging }
+
+(** The compiler's choice of each option: [Search_tree] and
+    [Merge_equal]. *)
+val chosen : options
+
+(** [program options ~path text] is the program [text] spells, compiled
+    after the Basis with [entry] as its one entry, or its refusal.  [path] names the file in every
     diagnostic.  [text] and [path] are untrusted: any strings get an
     answer.  The same arguments give the same bytes. *)
-val program :
-  Emit.switch_search -> path:string -> string -> (t, refusal) result
+val program : options -> path:string -> string -> (t, refusal) result
 
 (** [sections t] is the function table and the code section of [t]. *)
 val sections : t -> Code_sections.t
@@ -47,6 +54,10 @@ val shapes : t -> Shape_section.t
 (** [constants t] is the constant section of [t]: its constant objects,
     empty when it has none. *)
 val constants : t -> string
+
+(** [duplicate_bytes t] is the duplicate function bytes of [t]
+    (Emit.program): zero when its functions were merged. *)
+val duplicate_bytes : t -> int
 
 (** [image t] is the image of [t]: its sections in their container
     (Container.write), the bytes [smlmc build] writes. *)

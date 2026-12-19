@@ -9,8 +9,8 @@
      instruction in the one spelling the assembler reads (Dis), and after
      [;] its source chain (Emit.origin), each location as Span.describe
      writes it, the path escaped;
-   - [size]: the code units of each function, then the units and bytes of
-     the code section, the words and bytes of the function table, and the
+   - [size]: the code units of each function, the duplicate function
+     bytes (Emit.program), then the units and bytes of the code section, the words and bytes of the function table, and the
      bytes of both, measured on the sections written.
 
    The code is decoded from the emitted units, not from what emission
@@ -71,28 +71,32 @@ let instruction_lines buffer ~entry ~name (func : Emit.func) =
   in
   lines decoded func.origins
 
-let code_part buffer names functions entries =
+let code_part buffer functions entries =
   Buffer.add_string buffer "code\n";
   List.iteri
-    (fun id ((name, entry), (func : Emit.func)) ->
+    (fun id (entry, (func : Emit.func)) ->
+      let name = Core_name.func_text func.name in
       Buffer.add_string buffer
         (Printf.sprintf "function %d %s: entry %d, %d units, last slot %d\n"
            id name entry
            (Code_units.count func.code.code)
            func.code.last_slot);
       instruction_lines buffer ~entry ~name func)
-    (List.combine (List.combine names entries) functions)
+    (List.combine entries functions)
 
 (* The section sizes are the lengths of the sections written, not counts
    times a width, so the report cannot drift from the image. *)
-let size_part buffer names functions (sections : Code_sections.t) =
+let size_part buffer (emitted : Emit.program) (sections : Code_sections.t) =
   Buffer.add_string buffer "size\n";
   List.iteri
-    (fun id (name, (func : Emit.func)) ->
+    (fun id (func : Emit.func) ->
       Buffer.add_string buffer
-        (Printf.sprintf "function %d %s: %d code units\n" id name
+        (Printf.sprintf "function %d %s: %d code units\n" id
+           (Core_name.func_text func.name)
            (Code_units.count func.code.code)))
-    (List.combine names functions);
+    emitted.functions;
+  Buffer.add_string buffer
+    (Printf.sprintf "duplicate function bytes: %d\n" emitted.duplicate_bytes);
   let code_bytes = String.length sections.code_section in
   let table_bytes = String.length sections.function_table in
   Buffer.add_string buffer
@@ -109,23 +113,16 @@ let size_part buffer names functions (sections : Code_sections.t) =
   Buffer.add_string buffer
     (Printf.sprintf "all three: %d bytes\n" (code_bytes + table_bytes + map_bytes))
 
-let text checked (functions : Emit.func list) sections =
+let text checked (emitted : Emit.program) sections =
   let ssa = Slots_check.program checked in
-  let names =
-    List.map (fun (func : Ssa_ir.func) -> Core_name.func_text func.name)
-      ssa.functions
-  in
-  if List.length names <> List.length functions then
-    Internal_error.unlocated
-      "the listing met another count of functions than emission wrote";
   let entries =
     Code_sections.entries
-      (List.map (fun (func : Emit.func) -> func.code) functions)
+      (List.map (fun (func : Emit.func) -> func.code) emitted.functions)
   in
   let buffer = Buffer.create 4096 in
   Buffer.add_string buffer "slots\n";
   Buffer.add_string buffer
     (Slots_print.program ssa (Slots_check.slots checked));
-  code_part buffer names functions entries;
-  size_part buffer names functions sections;
+  code_part buffer emitted.functions entries;
+  size_part buffer emitted sections;
   Buffer.contents buffer

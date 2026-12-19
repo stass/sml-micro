@@ -76,7 +76,7 @@ let image (outcome : Cli.outcome) =
    writes of [text]: the driver's, which that image holds in their
    container. *)
 let sections text =
-  match Driver.program Search_tree ~path:"p.sml" text with
+  match Driver.program Driver.chosen ~path:"p.sml" text with
   | Error _ -> Alcotest.fail "the driver refused the program"
   | Ok compiled ->
     let sections = Driver.sections compiled in
@@ -282,6 +282,7 @@ let sum_loop_listing =
    size\n\
    function 0 main.0: 14 code units\n\
    function 1 sum.1: 16 code units\n\
+   duplicate function bytes: 0\n\
    code section: 30 code units, 60 bytes\n\
    function table: 2 words, 8 bytes\n\
    root-map table: 0 entries, 0 bytes\n\
@@ -366,6 +367,7 @@ let switch_stub_listing =
    size\n\
    function 0 main.0: 14 code units\n\
    function 1 f.1: 19 code units\n\
+   duplicate function bytes: 0\n\
    code section: 33 code units, 66 bytes\n\
    function table: 2 words, 8 bytes\n\
    root-map table: 0 entries, 0 bytes\n\

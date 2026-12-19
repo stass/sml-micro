@@ -59,12 +59,24 @@ M0 in progress (repo + skeletons). Today:
   two of source (`stat`), outputs + partials (`lstat`) = one file (dev + inode;
   `named_twice`) refused, the source before anything is written; a
   stale partial named by role (`Cli.role`); a failed write = exit 1).
-  `lib/driver/` (lib `driver`, pure; M4.6c) = `Driver.program Search_tree ~path text`
+  `lib/driver/` (lib `driver`, pure; M4.6c) = `Driver.program Driver.chosen ~path text` (`Driver.options` = `search` + `merging`, each w/ its off switch: `Compare_chain`, `Emit_every`)
   = source -> abstract `Driver.t` (`Driver.sections`; `Driver.listing`,
   made only on request, M4.9), every stage in order (Basis first, entry
   `main`, self tail call `Jump_to_entry`, `Heuristic` columns), each
   refusal `Refused` (program) or `Internal` (a validator /
   `Internal_error`); `Driver.max_path_bytes` bounds the source path.
+Merging equal functions (M5.11): `Emit.program search merging ...` builds each
+function's `form` (emission's items before encoding; a call = `Call_named`,
+callee unnumbered) once; key = text of layout (closure first, param + result
+word kinds) + last slot + each item w/ its origin, callee spelled by
+`Merging.callee` (`Self` / `Member` of a cycle / `Class`); `Merging.kept`
+(Tarjan, callees first, one `Map` lookup per function) gives each function the
+lowest of its class; IDs = place among functions emitted; `program.function_id`
+feeds calls + `Shape_entries`. `duplicate_bytes` = code bytes of emitted
+non-kept functions (0 merged; listing size part prints it). Trap: a function
+called once is inlined, so merging tests call each instance twice and check
+two instances exist. Tests: `test_emit.ml` "merging" (each key part + figure,
+each test's comment names its seed).
   `Listing.text` = design 17 listing: `slots` (Slots_print), `code` (each
   function's units decoded by `Dis.instructions`, `Dis.line` text, after
   `;` the source chain from `Emit.origin`), `size` (units per function,
@@ -109,7 +121,7 @@ M0 in progress (repo + skeletons). Today:
   subnormals; w/ Basis, each <= 12 result words = a call's limit, else
   refused): evaluator (`Eval.program ~entry:"main"`: `main ()` at run time,
   `~basis:[]`; written: `Basis.declarations ()`) vs
-  `Driver.program`, both `Emit.switch_search`es (chain run only where its code differs) -> runner `FUNCTIONS CODE SHAPES 0` (main = function 0; SHAPES empty when none).
+  `Driver.program`, both `Emit.switch_search`es and both `Emit.merging`s (each off switch run only where its code differs; merged build's duplicate bytes must be 0, unmerged sum printed) -> runner `FUNCTIONS CODE SHAPES 0` (main = function 0; SHAPES empty when none).
   Words decoded by main's result type via a `Layout` the harness builds
   from the generator's datatypes (never lowering's constants); floats
   as bit patterns (`real` low word first), compared bit for bit;

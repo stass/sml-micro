@@ -130,9 +130,13 @@ let assigned layout checked =
   | Ok slots -> validated_slots layout checked slots
   | Error refusal -> refuse (Slots.describe refusal)
 
-let emitted search layout shapes constants assigned =
-  match Emit.program search layout shapes constants assigned with
-  | Ok functions -> functions
+type options = { search : Emit.switch_search; merging : Emit.merging }
+
+let chosen = { search = Search_tree; merging = Merge_equal }
+
+let emitted options layout shapes constants assigned =
+  match Emit.program options.search options.merging layout shapes constants assigned with
+  | Ok program -> program
   | Error refusal -> refuse (Emit.describe refusal)
 
 let sections (functions : Emit.func list) =
@@ -148,10 +152,10 @@ let sections (functions : Emit.func list) =
 
 (* Every field of Layout's shapes fits once the count does, so an argument
    error of the writer is the compiler's. *)
-let shape_section assigned shapes =
+let shape_section (emitted : Emit.program) shapes =
   match
     Shape_section.write
-      (Shape_entries.entries ~function_id:(Emit.function_ids assigned) shapes)
+      (Shape_entries.entries ~function_id:emitted.function_id shapes)
   with
   | exception Invalid_argument what -> Internal_error.unlocated what
   | Ok section -> section
@@ -168,13 +172,13 @@ let placed_constants layout shapes checked =
 
 type t = {
   assigned : Slots_check.t;
-  functions : Emit.func list;
+  emitted : Emit.program;
   sections : Code_sections.t;
   shapes : Shape_section.t;
   constants : string;
 }
 
-let compiled search ~path text =
+let compiled options ~path text =
   let names = Core_name.supply () in
   let mono = settled names (written (checked (typed (parsed ~path text)))) in
   let layout = Mono.layout mono in
@@ -182,12 +186,12 @@ let compiled search ~path text =
   let constants = placed_constants layout shapes checked in
   let decided = decided names checked in
   let assigned = assigned layout (ssa decided) in
-  let functions = emitted search layout shapes constants assigned in
+  let emitted = emitted options layout shapes constants assigned in
   {
     assigned;
-    functions;
-    sections = sections functions;
-    shapes = shape_section assigned shapes;
+    emitted;
+    sections = sections emitted.functions;
+    shapes = shape_section emitted shapes;
     constants = Emit.constant_bytes layout constants;
   }
 
@@ -202,13 +206,14 @@ let caught run =
   | exception Internal_error.Stop { span = None; what } ->
       Error (Internal what)
 
-let program search ~path text =
-  caught (fun () -> compiled search ~path text)
+let program options ~path text =
+  caught (fun () -> compiled options ~path text)
 
 let sections t = t.sections
 let shapes t = t.shapes
 let constants t = t.constants
+let duplicate_bytes t = t.emitted.duplicate_bytes
 
 let image t = caught (fun () -> Container.write t.sections t.shapes ~constants:t.constants)
 
-let listing t = caught (fun () -> Listing.text t.assigned t.functions t.sections)
+let listing t = caught (fun () -> Listing.text t.assigned t.emitted t.sections)
