@@ -16,16 +16,23 @@ type unsupported =
     [Bounds]. *)
 type fault = Isa.fault
 
+(** Where a value was stored: mutable storage, or a vector. *)
+type storage = Ref_contents | Array_slot | Vector_element
+
 (** Why evaluation stopped. *)
 type stop =
   | Fault of fault  (** a language fault *)
   | Unsupported of unsupported
   | Too_deep  (** more evaluations open at once than Eval.max_depth *)
   | Region_ended of Value_var.t
-      (** a value that reaches the region of a block that has been left,
-          the block's own result included, used: the dynamic lifetime
-          check of the locality rules on the paths the run takes.  The
-          binder is the region's name in that block *)
+      (** a block's result that reaches the block's own region, which
+          ends as the block is left.  The binder is the region's name in
+          that block *)
+  | Region_stored of { region : Value_var.t; into : storage }
+      (** a value that reaches a region stored into a ref, an array slot
+          or a vector element, which hold only values of the heap and the
+          image; the region is still open.  [region] is the binder of the
+          youngest region the value reaches *)
   | Step_bound of int
       (** more steps than the build-time step bound, the figure given *)
 

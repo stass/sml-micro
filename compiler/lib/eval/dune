@@ -1,5 +1,5 @@
-; The reference evaluator: its values
-; (Value, type-only) and their text (Value_text), scopes keyed by binder
+; The reference evaluator: its values and their origins
+; (Value) and their text (Value_text), scopes keyed by binder
 ; (Binder_map), the types of its answers (Eval_types, type-only) and the
 ; evaluator itself (Eval).  Pure: no I/O.
 
@@ -7,4 +7,4 @@
  (name eval)
  (wrapped false)
  (libraries syntax typing exact scalar tables core)
- (modules_without_implementation value eval_types))
+ (modules_without_implementation eval_types))

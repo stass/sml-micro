@@ -407,8 +407,8 @@ let oracle ~basis ty text =
   match (outcome.stopped, outcome.entry) with
   | Some ({ stop = Fault _; _ } as stopped), _ ->
       Build_fault (Eval.describe_stop stopped)
-  | Some ({ stop = Too_deep | Step_bound _ | Unsupported _ | Region_ended _; _ } as stopped), _
-  | None, Some (Error ({ stop = Too_deep | Step_bound _ | Unsupported _ | Region_ended _; _ } as stopped)) ->
+  | Some ({ stop = Too_deep | Step_bound _ | Unsupported _ | Region_ended _ | Region_stored _; _ } as stopped), _
+  | None, Some (Error ({ stop = Too_deep | Step_bound _ | Unsupported _ | Region_ended _ | Region_stored _; _ } as stopped)) ->
       Oracle_no_verdict (Eval.describe_stop stopped)
   | None, Some (Ok value) -> Answer (Value (of_value ty value))
   | None, Some (Error { stop = Fault fault; _ }) -> Answer (Fault fault)

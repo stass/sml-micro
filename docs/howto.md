@@ -323,10 +323,17 @@ each test's comment names its seed).
   reads, so a `fn` using one is not lifted); eval runs regions in the
   entry only (build time: Unsupported `Regions`): `Value.Region` = one
   entry of a block, every object carries `origin` (youngest region it
-  reaches; a closure's = what its code names, `Eval.closure_origin`,
-  names memoized per code in `run.code_names`), `Eval.unended` = the
-  lifetime check (block result, `!`, `ref` pattern, `Array.sub`) ->
-  stop `Region_ended`; limit not enforced (no resource limits in eval);
+  reaches, `Value.origin`; a closure's = what its code names,
+  `Eval.closure_origin`, names memoized per code in `run.code_names`),
+  `Eval.unended` = block-result check -> stop `Region_ended`; ref
+  contents, array slots, vector elements have private type
+  `Value.global`, made only by function `Value.global` (via
+  `Eval.stored`, every write site) -> stop `Region_stored` at the store,
+  region still open; reads unchecked (nothing to check); a new
+  write site that skips the check does not compile (negative test
+  `unchecked_store.ml`); differential
+  counts both stops as no verdict (tracker
+  `differential_region_ended_verdict`); limit not enforced (no resource limits in eval);
   tests: test_eval suites `regions`, `regions at build time`;
   test_typing suite `regions`, test_cli `region limit names`,
   `Alcotest` writes `_build/` in the cwd: run from a scratch dir,

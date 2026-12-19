@@ -570,7 +570,7 @@ let rec value_constant state span nodes (leaf : Core_type.leaf)
           value_constants state span nodes
             (payload_types state span constructor)
             (match arg with None -> [] | Some arg -> atoms arg))
-  | Vector element_leaves, Vector { elements; stamp; origin = _ } ->
+  | Vector element_leaves, Vector { elements; stamp } ->
       Object
         {
           object_id =
@@ -580,7 +580,7 @@ let rec value_constant state span nodes (leaf : Core_type.leaf)
                      (fun element ->
                        value_constants state span nodes element_leaves
                          (atoms element))
-                     (Iarray.to_list elements)));
+                     (Iarray.to_list elements :> Value.t list)));
           object_type = leaf;
         }
   | (Ref _ | Array _), _ ->

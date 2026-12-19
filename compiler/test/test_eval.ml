@@ -619,7 +619,9 @@ let allocation_per_step text () =
     (Option.bind outcome.stopped (fun (stopped : Eval.stopped) ->
          match stopped.stop with
          | Step_bound b -> Some b
-         | Fault _ | Unsupported _ | Too_deep | Region_ended _ -> None));
+         | Fault _ | Unsupported _ | Too_deep | Region_ended _
+         | Region_stored _ ->
+             None));
   if per_step > 400. then
     Alcotest.failf "%.1f bytes allocated a step, above 400" per_step
 
@@ -655,7 +657,8 @@ let huge_lengths () =
   | Some (Error stopped) -> (
       match stopped.stop with
       | Step_bound b when b = bound -> ()
-      | Step_bound _ | Fault _ | Unsupported _ | Too_deep | Region_ended _ ->
+      | Step_bound _ | Fault _ | Unsupported _ | Too_deep | Region_ended _
+      | Region_stored _ ->
           Alcotest.fail (Eval.describe_stop stopped))
   | Some (Ok value) -> Alcotest.fail (Value_text.describe value)
   | None -> Alcotest.fail "the top-level declarations stopped"
@@ -680,7 +683,8 @@ let vector_work () =
   | Some stopped -> (
       match stopped.stop with
       | Too_deep -> ()
-      | Fault _ | Unsupported _ | Step_bound _ | Region_ended _ ->
+      | Fault _ | Unsupported _ | Step_bound _ | Region_ended _
+      | Region_stored _ ->
           Alcotest.fail (Eval.describe_stop stopped))
   | None -> Alcotest.fail "no stop"
 
@@ -713,12 +717,13 @@ let stamps () =
     match value with
     | Constructed { arg; stamp; _ } ->
         if met stamp value then Option.iter walk arg
-    | Vector { elements; stamp; origin = _ } ->
-        if met stamp value then Iarray.iter walk elements
+    | Vector { elements; stamp } ->
+        if met stamp value then Iarray.iter walk (elements :> Value.t iarray)
     | Function { stamp; _ } -> ignore (met stamp value)
     | Record fields -> Iarray.iter walk fields
-    | Ref cell -> walk cell.contents
-    | Array { slots } -> Array.iter walk slots
+    | Ref cell -> walk (cell.contents :> Value.t)
+    | Array { slots } ->
+        Array.iter (fun slot -> walk (slot : Value.global :> Value.t)) slots
     | Integer _ | Float _ | Char _ | String _ | Region _ -> ()
   in
   List.iter
@@ -732,8 +737,8 @@ let stamps () =
    that keeps it and one that breaks it: a block's result, an object
    placed with [at] ([ref] and a [fn] among them), a heap value that holds
    a placed one, a closure through what its code names, a region passed
-   to a function, nested blocks, a read of a ref, a [ref] pattern and an
-   array element after the block ended, and two entries of one block. *)
+   to a function, nested blocks, and a store into each kind of mutable
+   storage and into a vector, of a region's value and of a heap one. *)
 let tree = "datatype tree = Leaf | Node of tree * int * tree "
 let size = "fun size Leaf = 0 | size (Node (l, n, r)) = size l + n + size r "
 
@@ -763,6 +768,23 @@ let dangling ?use ~name text =
           block ended"
          name
          (column text block)) )
+
+(* A one-line program and the stop of a store of a value of region [name]
+   into [into] ("a ref", "an array" or "a vector"): at the first [store] in
+   its text, in the entry [main]. *)
+let stored ~name ~store ~into text =
+  let block = "region " ^ name in
+  ( text,
+    at
+      ~line:1
+      ~column:(column text store)
+      ~declaration:(column text "main")
+      (Printf.sprintf
+         "a value of region %s (the block at test.sml:1:%d) stored into %s, \
+          which may hold only values that reach no region"
+         name
+         (column text block)
+         into) )
 
 let regions =
   [ (* A block's result. *)
@@ -857,38 +879,86 @@ let regions =
       ^ "fun main () = region r limit 64 in let val a = Node (Leaf, 1, Leaf) \
          at r val b = region s limit 32 in Node (a, 2, Leaf) at s end in size \
          b end end");
-    (* Mutable contents are checked when read: through [!], a [ref]
-       pattern and Array.sub. *)
-    ( tree ^ size
+    (* Mutable storage and vectors hold only values that reach no region:
+       a store of one that does stops at the store, while its region is
+       still open, at each place a value enters a ref, an array or a
+       vector. *)
+    stored ~name:"r" ~store:"h :=" ~into:"a ref"
+      (tree ^ size
       ^ "fun main () = let val h = ref Leaf in region r limit 64 in h := \
-         (Node (Leaf, 1, Leaf) at r); size (!h) end end",
-      "1" );
-    dangling ~name:"r" ~use:"!h"
-      (tree ^ size
-      ^ "fun main () = let val h = ref Leaf in (region r limit 64 in h := \
-         (Node (Leaf, 1, Leaf) at r) end); size (!h) end");
-    dangling ~name:"r" ~use:"ref Leaf =>"
-      (tree ^ size
-      ^ "fun main () = let val h = ref Leaf in (region r limit 64 in h := \
-         (Node (Leaf, 1, Leaf) at r) end); case h of ref Leaf => 0 | ref _ \
-         => 1 end");
-    dangling ~name:"r" ~use:"Array.sub"
-      (tree ^ size
-      ^ "fun main () = let val a = Array.array (1, Leaf) in (region r limit 64 \
-         in Array.update (a, 0, Node (Leaf, 1, Leaf) at r) end); size \
-         (Array.sub (a, 0)) end");
-    (* Each entry of a block is a region of its own: the second entry
-       does not revive what the first placed. *)
-    dangling ~name:"r" ~use:"!h"
-      (tree ^ size
-      ^ "fun main () = let val h = ref Leaf fun step i = region r limit 64 in \
-         size (!h) + (h := (Node (Leaf, i, Leaf) at r); 0) end in step 1 + \
-         step 2 end");
-    (* A vector's elements, a curried function's arguments held so far. *)
-    dangling ~name:"r"
+         (Node (Leaf, 1, Leaf) at r); size (!h) end end");
+    stored ~name:"r" ~store:"ref (Node" ~into:"a ref"
+      (tree
+      ^ "fun main () = region r limit 64 in let val h = ref (Node (Leaf, 1, \
+         Leaf) at r) in 0 end end");
+    (* A cell placed in the region holds only global values too. *)
+    stored ~name:"r" ~store:"ref (Node" ~into:"a ref"
+      (tree
+      ^ "fun main () = region r limit 64 in let val h = ref (Node (Leaf, 1, \
+         Leaf) at r) at r in 0 end end");
+    stored ~name:"r" ~store:"Array.array" ~into:"an array"
+      (tree
+      ^ "fun main () = region r limit 64 in let val a = Array.array (1, Node \
+         (Leaf, 1, Leaf) at r) in 0 end end");
+    stored ~name:"r" ~store:"Array.fromList" ~into:"an array"
+      (tree
+      ^ "fun main () = region r limit 64 in let val a = Array.fromList [Node \
+         (Leaf, 1, Leaf) at r] in 0 end end");
+    stored ~name:"r" ~store:"Array.tabulate" ~into:"an array"
+      (tree
+      ^ "fun main () = region r limit 64 in let val t = Node (Leaf, 1, Leaf) \
+         at r val a = Array.tabulate (1, fn _ => t) in 0 end end");
+    stored ~name:"r" ~store:"Array.update" ~into:"an array"
+      (tree
+      ^ "fun main () = let val a = Array.array (1, Leaf) in region r limit 64 \
+         in Array.update (a, 0, Node (Leaf, 1, Leaf) at r) end end");
+    stored ~name:"r" ~store:"Vector.fromList" ~into:"a vector"
       (tree
       ^ "fun main () = Vector.length (region r limit 64 in Vector.fromList \
          [Node (Leaf, 1, Leaf) at r] end)");
+    stored ~name:"r" ~store:"Vector.tabulate" ~into:"a vector"
+      (tree
+      ^ "fun main () = Vector.length (region r limit 64 in let val t = Node \
+         (Leaf, 1, Leaf) at r in Vector.tabulate (1, fn _ => t) end end)");
+    (* The youngest region a value reaches is the one named. *)
+    stored ~name:"s" ~store:"h :=" ~into:"a ref"
+      (tree
+      ^ "fun main () = let val h = ref Leaf in region r limit 64 in let val \
+         a = Node (Leaf, 1, Leaf) at r in region s limit 32 in h := (Node \
+         (a, 2, Leaf) at s) end end end end");
+    (* A heap value is stored at every one of those places while a region is
+       open, a cell placed in the region included. *)
+    ( tree ^ size
+      ^ "fun main () = region r limit 64 in let val t = Node (Leaf, 1, Leaf) \
+         val h = ref Leaf val p = ref t at r val a = Array.array (1, t) val b \
+         = Array.fromList [t] val c = Array.tabulate (1, fn _ => t) val v = \
+         Vector.fromList [t] val w = Vector.tabulate (1, fn _ => t) in h := \
+         t; Array.update (a, 0, t); size (!h) + size (!p) + size (Array.sub \
+         (a, 0)) + size (Array.sub (b, 0)) + size (Array.sub (c, 0)) + size \
+         (Vector.sub (v, 0)) + size (Vector.sub (w, 0)) end end",
+      "7" );
+    (* A nullary constructor and a scalar reach no region, whatever they
+       were computed from. *)
+    ( tree ^ size
+      ^ "fun main () = region r limit 64 in let val t = Node (Leaf, 1, Leaf) \
+         at r val h = ref (Leaf, 0, #\"a\") val a = Array.array (1, 0) val v = \
+         Vector.fromList [(Leaf, size t)] in h := (Leaf, size t, #\"b\"); \
+         Array.update (a, 0, size t); let val (_, n, _) = !h val (_, m) = \
+         Vector.sub (v, 0) in n + m + Array.sub (a, 0) end end end",
+      "3" );
+    (* A member of a [fun] group that names no region's value is stored,
+       as a sibling that names one is not. *)
+    ( tree ^ size
+      ^ "fun main () = let val h = ref (fn () => 0) in (region r limit 64 in \
+         let val t = Node (Leaf, 1, Leaf) at r fun f () = 7 and g () = size t \
+         + f () in h := f end end); (!h) () end",
+      "7" );
+    stored ~name:"r" ~store:"h :=" ~into:"a ref"
+      (tree ^ size
+      ^ "fun main () = let val h = ref (fn () => 0) in (region r limit 64 in \
+         let val t = Node (Leaf, 1, Leaf) at r fun f () = 7 and g () = size t \
+         + f () in h := g end end); (!h) () end");
+    (* A curried function's arguments held so far. *)
     dangling ~name:"r"
       (tree ^ size
       ^ "fun pick t u = size t + u fun main () = (region r limit 64 in pick \

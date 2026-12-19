@@ -76,7 +76,7 @@ let ref_pieces shown (cell : Value.cell) =
   if List.memq cell shown.cells then [ Text "ref ..." ]
   else begin
     shown.cells <- cell :: shown.cells;
-    [ Text "ref "; Argument cell.contents ]
+    [ Text "ref "; Argument (cell.contents :> Value.t) ]
   end
 
 (* An array as SML spells its making from a list; a vector as a program writes
@@ -88,7 +88,8 @@ let array_pieces shown (array : Value.slots) =
   if List.memq array shown.arrays then [ Text "Array.fromList ..." ]
   else begin
     shown.arrays <- array :: shown.arrays;
-    Text "Array.fromList " :: elements_pieces (Array.to_list array.slots)
+    Text "Array.fromList "
+    :: elements_pieces (Array.to_list array.slots :> Value.t list)
   end
 
 let pieces_of shown (value : Value.t) =
@@ -102,7 +103,8 @@ let pieces_of shown (value : Value.t) =
   | Ref cell -> ref_pieces shown cell
   | Array array -> array_pieces shown array
   | Vector { elements; _ } ->
-      Text "vector " :: elements_pieces (Iarray.to_list elements)
+      Text "vector "
+      :: elements_pieces (Iarray.to_list elements :> Value.t list)
   | Function _ -> [ Text "fn" ]
   | Region _ -> [ Text "region" ]
 

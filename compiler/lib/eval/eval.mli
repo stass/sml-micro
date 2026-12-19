@@ -21,12 +21,14 @@
     region block is a region of its own, and [e at r] places the object [e]
     builds in [r].  The evaluator runs without resource limits, so a
     region's limit bounds nothing and no [RegionLimit] is raised.  Every
-    value carries the youngest region it reaches (Value), and a value that
-    reaches a region whose block has been left stops the run with
-    [Region_ended] where it is used: as the block's result, or read from a
-    ref or an array, a [ref] pattern included.  This is the dynamic check
-    of the locality rules on the paths a run takes, whether or not the use
-    reads through the value.
+    value carries the youngest region it reaches (Value).  A block's result
+    that reaches the block's own region stops the run with [Region_ended],
+    and a value that reaches a region, stored into a ref, an
+    array slot or a vector element stops it with [Region_stored].  Those
+    are the only ways a value can outlive its region, so no other use is
+    checked.  On the paths a run takes, the store check is evidence that a
+    mutable field or a vector element holds only the heap and the image,
+    judged by what a value reaches, not where the program got it.
 
     Its own nesting is bounded: [max_depth] evaluations may be open at
     once, so a deep recursion in the program stops with [Too_deep] instead

@@ -10,4 +10,5 @@ item(id: :eval_entry_result_unchecked, title: "A dangling value inside a ref or 
     eval_mutable_contents_check first, whose store-time variant removes the case.
     """).
   needs(on: :eval_mutable_contents_check).
+  closed(as: :superseded, note: "Superseded by eval_mutable_contents_check: a ref, an array slot and a vector element hold only values that reach no region (Value.global), so an entry result can hold an ended region's value only as the block result, which Region_ended stops.").
 }

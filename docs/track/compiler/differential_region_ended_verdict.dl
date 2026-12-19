@@ -1,9 +1,10 @@
-item(id: :differential_region_ended_verdict, title: "The differential harness files Region_ended as no verdict", severity: :medium) {
+item(id: :differential_region_ended_verdict, title: "The differential harness files Region_ended and Region_stored as no verdict", severity: :medium) {
   body(text: """
-    compiler/test/differential.ml maps an evaluator stop Region_ended to Oracle_no_verdict, as it
-    does Too_deep and Step_bound. Once region programs compile (M6.3b, M6.8), a compiled program
-    the evaluator stops with Region_ended means the compiler or the locality check accepted an
-    unsound program, which must fail the run, as a build fault on a compiled program does, not
+    compiler/test/differential.ml maps the evaluator stops Region_ended (a block's result that
+    reaches the block's region) and Region_stored (a region's value stored into a ref, an array
+    slot or a vector element) to Oracle_no_verdict, as it does Too_deep and Step_bound. Once
+    region programs compile (M6.3b, M6.8), a compiled program the evaluator stops with either
+    means the compiler or the locality check accepted an unsound program, which must fail the run, as a build fault on a compiled program does, not
     count among the bounded no-verdict share.
     """).
 }

@@ -1501,7 +1501,9 @@ and new_constant cx span ty (value : Value.t) : constant =
   | Vector { elements; _ } -> (
       match Types.view ty with
       | Constructed { args = [ element ]; _ } ->
-          let elements = List.map (atoms element) (Iarray.to_list elements) in
+          let elements =
+            List.map (atoms element) (Iarray.to_list elements :> Value.t list)
+          in
           if List.exists holds_function elements then
             Elements { number = number (); elements }
           else Data value

@@ -160,7 +160,10 @@ let evaluates (generated : Program_gen.t) =
       = List.length generated.binders
   | Some { stop = Fault _; _ } -> true
   | Some
-      ({ stop = Unsupported _ | Too_deep | Step_bound _ | Region_ended _; _ } as
+      ({ stop =
+            Unsupported _ | Too_deep | Step_bound _ | Region_ended _
+            | Region_stored _;
+          _ } as
        stopped) ->
       QCheck2.Test.fail_report (Eval.describe_stop stopped)
 

@@ -1,0 +1,16 @@
+item(id: :eval_region_stop_wording, title: "Evaluator region stops: stale Region_ended text and design wording of the store check", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Review of the evaluator store check left these:
+    (1) Eval.describe_stop still says Region_ended is "used after the block ended"; it fires
+    only when a block's result reaches the block's own region. test_eval's dangling helper
+    keeps an optional use argument no case passes.
+    (2) Design 5's Provenance row lists the evaluator, which judges what a value reaches, not
+    its provenance; design 5, design 18 and plan M6.3a say "mutable-field half of Older" while
+    the check also covers vector elements, an immutable heap object's fields.
+    (3) Array.array (0, v) stops on a region value though no slot is written, while
+    Array.tabulate (0, f) and Array.fromList [] do not; the static rules refuse all of them.
+    (4) A stop for a store done inside Basis SML (Vector.update, Array.copy, ref as a function
+    value) points into the Basis source, as faults do.
+    """).
+}

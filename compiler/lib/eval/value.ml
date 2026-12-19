@@ -1,0 +1,62 @@
+(* The types are documented in the interface. *)
+
+type t =
+  | Integer of Exact.t
+  | Float of Float_pattern.t
+  | Char of Source_text.character
+  | String of Source_text.t
+  | Record of t iarray
+  | Constructed of {
+      con : Constructor.t;
+      arg : t option;
+      stamp : int;
+      origin : origin;
+    }
+  | Ref of cell
+  | Array of slots
+  | Vector of { elements : global iarray; stamp : int }
+  | Function of { func : func; stamp : int; origin : origin }
+  | Region of region
+
+and cell = { mutable contents : global; placed : origin }
+
+and region = { name : Value_var.t; entered : int; mutable ended : bool }
+
+and origin = Global | Local of region
+
+and slots = { slots : global array }
+
+and global = t
+
+and func =
+  | Closure of { rules : Typed_tree.rule list; env : env }
+  | Recursive of {
+      group : Typed_tree.function_binding list;
+      env : env;
+      name : Value_var.t;
+      supplied : t list;
+    }
+  | Constructor_function of Constructor.t
+  | Primitive_function of Primitive.t
+
+and env = t Binder_map.t
+
+let youngest a b =
+  match (a, b) with
+  | Global, origin | origin, Global -> origin
+  | Local x, Local y -> if x.entered >= y.entered then a else b
+
+let rec origin value =
+  match value with
+  | Integer _ | Float _ | Char _ | String _ | Array _ | Vector _ -> Global
+  | Record fields ->
+      Iarray.fold_left
+        (fun found field -> youngest found (origin field))
+        Global
+        fields
+  | Constructed { origin; _ } | Function { origin; _ } -> origin
+  | Ref cell -> cell.placed
+  | Region region -> Local region
+
+let global value =
+  match origin value with Global -> Ok value | Local region -> Error region

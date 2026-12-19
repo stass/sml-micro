@@ -18,5 +18,5 @@ item(id: :eval_mutable_contents_check, title: "Should the evaluator check Older 
     makes the evaluator an oracle for rule 6 as the table already claims. Needs the design
     text of section 5 and 18 to agree.
     """).
-  asks(question: "May the evaluator stop at a store of a region value into a ref or an array (rule 6 checked dynamically), in place of checking each read?").
+  closed(as: :done, note: "Answered (b) after a consult of Astra and Opus-max (records:reviews/2026-12-19-eval-store-check-consult.md@9ef73a2). Design 5, design 18 and plan M6.3a now say the evaluator stops a region's value when it leaves its block and when it is stored into a ref, an array slot or a vector element: evidence for the mutable-field half of Older only, on executed paths, by what a value reaches. The evaluator stops such a store with Region_stored; ref contents, array slots and vector elements have the private type Value.global that only the store check makes, and the read checks are gone.").
 }

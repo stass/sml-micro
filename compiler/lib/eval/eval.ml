@@ -139,44 +139,34 @@ let bool b = if b then true_value else false_value
 
 let tuple components = Value.Record (Iarray.of_list components)
 
-(* Origins (Value): the youngest region a value reaches. *)
-
-let youngest (a : Value.origin) (b : Value.origin) : Value.origin =
-  match (a, b) with
-  | Global, origin | origin, Global -> origin
-  | Local x, Local y -> if x.entered >= y.entered then a else b
-
-(* A record is no object and holds no origin of its own: its fields'. *)
-let rec origin_of (value : Value.t) : Value.origin =
-  match value with
-  | Integer _ | Float _ | Char _ | String _ | Array _ -> Global
-  | Record fields ->
-      Iarray.fold_left
-        (fun origin field -> youngest origin (origin_of field))
-        Global
-        fields
-  | Constructed { origin; _ } | Vector { origin; _ } | Function { origin; _ }
-    ->
-      origin
-  | Ref cell -> cell.placed
-  | Region region -> Local region
-
 (* The origin of an object placed at [placed] that holds [parts].  While
    no region is open every value reaches none, so nothing is looked at. *)
 let object_origin run (placed : Value.origin) parts =
   if run.open_regions = 0 then placed
-  else List.fold_left (fun origin part -> youngest origin (origin_of part)) placed parts
+  else
+    List.fold_left
+      (fun origin part -> Value.youngest origin (Value.origin part))
+      placed
+      parts
 
 (* [unended span value] is [value], or stops at [span] when a region it
-   reaches has ended: the dynamic lifetime check.  It stands where a value
-   can come back from a region's end, the result of the block and a read
-   of a ref's or an array's contents; every other value was built of
+   reaches has ended.  It stands at the one place a value can come back
+   from a region's end, the result of the block: what mutable storage
+   holds reaches no region ([stored]), and every other value was built of
    parts that were open when it was built (Value, "Origins"). *)
 let unended span value =
-  match origin_of value with
+  match Value.origin value with
   | Global -> value
   | Local region ->
       if region.ended then stop_at span (Region_ended region.name) else value
+
+(* [stored span into value] is [value] as a ref, an array slot or a
+   vector element [into] may hold it, or stops at [span] when it reaches a
+   region, while that region is still open. *)
+let stored span into value =
+  match Value.global value with
+  | Ok global -> global
+  | Error region -> stop_at span (Region_stored { region = region.name; into })
 
 (* The variables [exp] names, added to [names].  Binders are unique, so a
    variable a closure's code names is one the closure captures exactly
@@ -315,7 +305,7 @@ let closure_origin run (placed : Value.origin) code env =
     Binder_map.fold
       (fun var () origin ->
         match Binder_map.find_opt var env with
-        | Some value -> youngest origin (origin_of value)
+        | Some value -> Value.youngest origin (Value.origin value)
         | None -> origin)
       names
       placed
@@ -700,33 +690,38 @@ let named_result run ~apply span (named : Primitive.named) arg : Value.t =
       | None -> Internal_error.at span "Eval: a u8 outside 0 to 255")
   | Bounds_fault -> stop_at span (Fault Bounds)
   | Unreachable_fault -> stop_at span (Fault Unreachable)
-  | Deref -> unended span (cell_of span arg).contents
+  | Deref -> ((cell_of span arg).contents :> Value.t)
   | Assign ->
       let target, value = operands span arg in
-      (cell_of span target).contents <- value;
+      let cell = cell_of span target in
+      cell.contents <- stored span Ref_contents value;
       unit
   | Array_make ->
       let length, initial = operands span arg in
-      Array { slots = Array.make (checked_length run span length) initial }
+      let length = checked_length run span length in
+      Array { slots = Array.make length (stored span Array_slot initial) }
   | Array_from_list ->
       charge run span (list_length span arg);
-      Array { slots = Array.of_list (list_elements span arg) }
+      let elements = list_elements span arg in
+      Array
+        { slots = Array.of_list (List.map (stored span Array_slot) elements) }
   | Array_tabulate ->
       let length, f = operands span arg in
       let length = checked_length run span length in
-      let element i = apply f (Value.Integer (Exact.of_int i)) in
+      let element i =
+        stored span Array_slot (apply f (Value.Integer (Exact.of_int i)))
+      in
       Array { slots = Array.init length element }
   | Array_sub ->
       let array, index = operands span arg in
       let slots = slots_of span array in
-      unended span
-        slots.(checked_index span ~length:(Array.length slots) index)
+      (slots.(checked_index span ~length:(Array.length slots) index) :> Value.t)
   | Array_update -> (
       match Iarray.to_list (record_fields span arg) with
       | [ array; index; value ] ->
           let slots = slots_of span array in
           let at = checked_index span ~length:(Array.length slots) index in
-          slots.(at) <- value;
+          slots.(at) <- stored span Array_slot value;
           unit
       | _ -> not_a span "a triple")
   | Array_length -> Integer (Exact.of_int (Array.length (slots_of span arg)))
@@ -736,24 +731,22 @@ let named_result run ~apply span (named : Primitive.named) arg : Value.t =
       charge run span (list_length span arg);
       let elements = list_elements span arg in
       Vector
-        { elements = Iarray.of_list elements;
-          stamp = stamp run;
-          origin = object_origin run Value.Global elements }
+        { elements =
+            Iarray.of_list (List.map (stored span Vector_element) elements);
+          stamp = stamp run }
   | Vector_tabulate ->
       let length, f = operands span arg in
       let length = checked_length run span length in
-      let elements =
-        Iarray.init length (fun i -> apply f (Value.Integer (Exact.of_int i)))
+      let element i =
+        stored span Vector_element (apply f (Value.Integer (Exact.of_int i)))
       in
-      Vector
-        { elements;
-          stamp = stamp run;
-          origin = object_origin run Value.Global (Iarray.to_list elements) }
+      Vector { elements = Iarray.init length element; stamp = stamp run }
   | Vector_sub ->
       let vector, index = operands span arg in
       let elements = elements_of span vector in
-      Iarray.get elements
-        (checked_index span ~length:(Iarray.length elements) index)
+      (Iarray.get elements
+         (checked_index span ~length:(Iarray.length elements) index)
+        :> Value.t)
   | Vector_length ->
       Integer (Exact.of_int (Iarray.length (elements_of span arg)))
   | Float_equal format ->
@@ -840,7 +833,7 @@ and constructor_matches run pat con arg value scope =
   (* [ref p] matches what the cell holds now; [ref] is its type's one
      constructor, so the pattern is irrefutable but for [p]. *)
   | Ref cell when Constructor.equal con Constructor.ref_cell ->
-      argument_matches run pat arg (Some (unended pat.span cell.contents)) scope
+      argument_matches run pat arg (Some (cell.contents :> Value.t)) scope
   | Integer _ | Float _ | Char _ | String _ | Record _
   | Ref _ | Array _ | Vector _ | Function _ | Region _ ->
       not_a pat.span "constructed"
@@ -1115,12 +1108,13 @@ and apply_function run depth span (func : Value.func) arg =
 
 (* [ref v] creates a new cell, which build-time evaluation refuses; every other
    constructor builds a value.  Either is placed at [placed].  What a cell
-   holds is not part of its origin (Value). *)
+   holds reaches no region ([stored]), so it adds nothing to the cell's
+   origin. *)
 and construct run span placed con arg : Value.t =
   if Constructor.equal con Constructor.ref_cell then begin
     if run.build_time then
       stop_at span (Unsupported (State_at_build_time "creating a ref"));
-    Ref { contents = arg; placed }
+    Ref { contents = stored span Ref_contents arg; placed }
   end
   else
     Constructed
@@ -1300,6 +1294,16 @@ let describe_stop ({ stop; at; declaration } : stopped) =
           "a value of region %s (the block at %s) used after the block ended"
           (Value_var.name name)
           (Span.describe (Value_var.span name))
+    | Region_stored { region; into } ->
+        Printf.sprintf
+          "a value of region %s (the block at %s) stored into %s, which may \
+           hold only values that reach no region"
+          (Value_var.name region)
+          (Span.describe (Value_var.span region))
+          (match into with
+          | Ref_contents -> "a ref"
+          | Array_slot -> "an array"
+          | Vector_element -> "a vector")
     | Step_bound bound ->
         Printf.sprintf
           "more than %d steps, the build-time step bound of all top-level \
