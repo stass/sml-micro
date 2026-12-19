@@ -9,28 +9,34 @@
 #
 # Every input is chosen here (special values, boundaries of argument
 # reduction, overflow and the subnormals, and values drawn from a fixed
-# seed), so the output is the same on every run and host.  A value is
-# written only when its rounding is certain: an approximation is computed
-# at two precisions, both must round to the same float, and the value must
-# lie clear of that float and of the midpoints beside it; otherwise both
-# precisions grow, and past the largest the generator stops with an error
-# naming the input.
+# seed), so the output is the same on every run and host.  A line is
+# written only when it is certain: the value is known exactly, or held in
+# an interval (an approximation at two precisions with a margin, or bounds
+# from directed rounding), and every value of the interval gives the same
+# line; otherwise the precision grows, and past the largest the generator
+# stops with an error naming the input.
 #
-# A math line is `FUNCTION TYPE ARG... RESULT DIRECTION`: the arguments and
-# the result as bit patterns in hexadecimal, or `nan` for a NaN result.
-# RESULT is the exact value rounded to nearest, ties to even, and DIRECTION
-# says where the exact value lies: `=` it is RESULT (special values and
-# exact results, an overflow to infinity included), `<` below RESULT, `>`
-# above it.  A function promising an error below K units in the last place
-# meets it on a `<` or `>` line when its result is RESULT, or up to K floats
-# from RESULT toward the exact value, or up to K - 1 floats away from it,
-# counting floats as steps; a `=` line is met only by RESULT itself.
+# A math line is `FUNCTION TYPE ARG... RESULT LOW HIGH`, all bit patterns
+# in hexadecimal.  RESULT is the exact value rounded to nearest, ties to
+# even.  LOW and HIGH are the accepted results of least and greatest
+# magnitude; a result is accepted when it has their sign bit and its
+# magnitude bits lie between theirs.  Where the function must give one
+# float bit for bit, LOW, HIGH and RESULT are that float: a special value
+# (a NaN is the canonical quiet NaN), a table angle rounded correctly, or
+# a representable power of two integral arguments.  Otherwise they bound
+# the floats of the exact value's sign less than K units in the last place
+# from it, K = 2 for atan2 and 1 for the rest, where a unit is the spacing
+# of floats in the exact value's binade: the subnormal spacing below the
+# normal range, the largest binade's beyond the largest finite float, and
+# an infinity counts as the power of two after the largest finite float
+# and is accepted for every value at or beyond it.
 #
 # A shortest line is `TYPE BITS DIGITS EXPONENT` for a positive finite
-# float: the fewest significant decimal digits whose value reads back to
-# the float under rounding to nearest, ties to even; among those the one
-# nearest the float, a tie going to the even last digit.  The value is
-# 0.DIGITS times ten to the EXPONENT, as SML's toDecimal states it.
+# float: the fewest significant decimal digits whose value reads back into
+# the float's own format as that float, under rounding to nearest with
+# binary ties to even; among those the one nearest the float, a decimal tie
+# going to the even last digit.  The value is 0.DIGITS times ten to the
+# EXPONENT, as SML's toDecimal states it.
 
 require "bigdecimal"
 require "bigdecimal/math"
@@ -101,6 +107,46 @@ module FloatReference
     end
 
     def hex(bits) = format("%0#{digits}x", bits)
+
+    # The exponent e of the binade [2**e, 2**(e + 1)) whose spacing measures
+    # the error at a positive value: the subnormals' below the normal range,
+    # the largest binade's beyond the largest finite float.
+    def binade(value)
+      e = value.numerator.bit_length - value.denominator.bit_length
+      e -= 1 if value < Rational(2)**e
+      e.clamp(min_exponent, bias)
+    end
+
+    def ulp(value) = Rational(2)**(binade(value) - fraction_bits)
+
+    # The positive pattern of the largest float not above a value, the
+    # infinity pattern standing for the power of two after the largest
+    # finite float.
+    def floor_bits(value)
+      return 0 unless value.positive?
+      return infinity_bits if value >= magnitude_value(infinity_bits)
+
+      # The quotient is the significand counted in units, its leading bit
+      # included for a normal value; that bit adds one to the exponent
+      # field, so the field is written one lower.  A subnormal has no
+      # leading bit and field zero, which is e + bias - 1 at its binade.
+      e = binade(value)
+      significand = (value / Rational(2)**(e - fraction_bits)).floor
+      ((e + bias - 1) << fraction_bits) + significand
+    end
+
+    # The positive patterns of the least and greatest floats less than BOUND
+    # units in the last place from a positive value; an infinity is also
+    # accepted for every value at or beyond the power of two it stands for.
+    def permitted(value, bound)
+      reach = bound * ulp(value)
+      least = value < reach ? 0 : [floor_bits(value - reach) + 1, infinity_bits].min
+      top = value + reach
+      greatest = floor_bits(top)
+      greatest -= 1 if magnitude_value(greatest) == top
+      greatest = infinity_bits if value >= magnitude_value(infinity_bits)
+      [least, greatest]
+    end
   end
 
   NEG_ZERO = :neg_zero
@@ -120,10 +166,68 @@ module FloatReference
     f.even? ? f : f + 1
   end
 
-  # What a function gives for one input: a value known exactly, or an
-  # approximation computed to a requested number of decimal digits.
+  # What a function gives for one input.  Exact: a value the function
+  # returns bit for bit where the format holds it and within its bound
+  # elsewhere.  Known: a value known exactly that the function need only
+  # meet within its bound.  Constant: a table angle, which the function
+  # returns rounded correctly, bit for bit.  Approx: an approximation to a
+  # requested number of decimal digits.  Enclosed: bounds that hold the
+  # value, to a requested number of bits.
   Exact = Data.define(:value)
+  Known = Data.define(:value)
+  Constant = Data.define(:compute)
   Approx = Data.define(:compute)
+  Enclosed = Data.define(:compute)
+
+  # Bounds of a positive dyadic rational raised to a positive integer
+  # power, by repeated squaring with each product rounded down for the
+  # lower bound and up for the upper to a given number of bits.  A bound
+  # is kept as a pair (m, e) meaning m * 2**e, so no product grows past the
+  # requested bits however large the power.
+  module Enclosure
+    module_function
+
+    # Every value beyond 2**LIMIT, or below 2**-LIMIT, gives the same line
+    # in both formats as 2**LIMIT, or 2**-LIMIT, so a bound is clamped there.
+    LIMIT = 1200
+
+    def power(base, count, bits)
+      scale = base.denominator.bit_length - 1
+      raise Error, "power of #{base}: not a dyadic rational" unless base.denominator == 1 << scale
+
+      low_base = high_base = [base.numerator, -scale]
+      low = high = [1, 0]
+      while count.positive?
+        if count.odd?
+          low = multiply(low, low_base, bits, up: false)
+          high = multiply(high, high_base, bits, up: true)
+        end
+        count >>= 1
+        next unless count.positive?
+
+        low_base = multiply(low_base, low_base, bits, up: false)
+        high_base = multiply(high_base, high_base, bits, up: true)
+      end
+      [clamped(low), clamped(high)]
+    end
+
+    def multiply(a, b, bits, up:)
+      m = a[0] * b[0]
+      shift = [m.bit_length - bits, 0].max
+      q = m >> shift
+      q += 1 if up && q << shift != m
+      [q, a[1] + b[1] + shift]
+    end
+
+    def clamped(bound)
+      m, e = bound
+      top = e + m.bit_length - 1
+      return Rational(2)**LIMIT if top > LIMIT
+      return Rational(2)**-LIMIT if top < -LIMIT
+
+      Rational(m) * Rational(2)**e
+    end
+  end
 
   # The special values follow SML's MATH signature; every other result is
   # the mathematical function's value.
@@ -178,32 +282,32 @@ module FloatReference
       pi(prec + 10) / 2 - BigMath.atan(BigDecimal(1).div(t, prec + 10), prec + 10)
     end
 
+    # The rows of SML's table for atan2 give a signed zero or an angle, a
+    # multiple of pi/4 with the sign of y; the rest is the arctangent.
     def atan2(y, x)
       return Exact.new(NAN) if nan?(y) || nan?(x)
 
       ny = negative?(y)
-      signed = ->(f) { Approx.new(->(prec) { ny ? -f.(prec) : f.(prec) }) }
+      angle = ->(quarters) { Constant.new(->(prec) { pi(prec) * (ny ? -quarters : quarters) / 4 }) }
       if zero?(y)
         return Exact.new(signed_zero(ny)) unless negative?(x)
 
-        return signed.(->(prec) { pi(prec) })
+        return angle.(4)
       end
-      if zero?(x)
-        return Approx.new(->(prec) { ny ? -pi(prec) / 2 : pi(prec) / 2 })
-      end
+      return angle.(2) if zero?(x)
       if inf?(y)
-        return signed.(->(prec) { pi(prec) / 2 }) unless inf?(x)
-        return signed.(->(prec) { pi(prec) / 4 }) if x == POS_INF
+        return angle.(2) unless inf?(x)
 
-        return signed.(->(prec) { pi(prec) * 3 / 4 })
+        return angle.(x == POS_INF ? 1 : 3)
       end
       return Exact.new(signed_zero(ny)) if x == POS_INF
-      return signed.(->(prec) { pi(prec) }) if x == NEG_INF
+      return angle.(4) if x == NEG_INF
 
       ratio = y.abs / x.abs
-      signed.(lambda do |prec|
+      Approx.new(lambda do |prec|
         a = atan(decimal(ratio, prec + 20), prec + 10)
-        negative?(x) ? pi(prec + 10) - a : a
+        a = pi(prec + 10) - a if negative?(x)
+        ny ? -a : a
       end)
     end
 
@@ -234,12 +338,32 @@ module FloatReference
       return pow_negative_infinity(y) if x == NEG_INF
       return pow_zero(x, y) if zero?(x)
       return Exact.new(NAN) if negative?(x) && !integer?(y)
-      return Exact.new(x**y.numerator) if integer?(y) && y.abs <= 1100
+      return integral_pow(x, y.numerator) if integer?(y)
 
       sign = negative?(x) && odd_integer?(y) ? -1 : 1
       Approx.new(lambda do |prec|
         l = BigMath.log(decimal(x.abs, prec + 340), prec + 20)
         sign * BigMath.exp(l.mult(decimal(y, prec + 340), prec + 20), prec)
+      end)
+    end
+
+    # Past this exponent an integral base other than 1 or -1 has a power
+    # neither format holds, so the power is bounded instead of computed.
+    EXACT_POWER_LIMIT = 1100
+
+    # A power of two integral arguments is exact where the format holds it;
+    # of a fractional base it need only meet the bound.
+    def integral_pow(x, n)
+      if n.abs <= EXACT_POWER_LIMIT || x.abs == 1
+        value = x**n
+        return integer?(x) ? Exact.new(value) : Known.new(value)
+      end
+
+      sign = negative?(x) && n.odd? ? -1 : 1
+      Enclosed.new(lambda do |bits|
+        low, high = Enclosure.power(x.abs, n.abs, bits)
+        low, high = [1 / high, 1 / low] if n.negative?
+        [sign * low, sign * high]
       end)
     end
 
@@ -265,76 +389,76 @@ module FloatReference
     end
   end
 
-  # Turns a function's result into a vector line's RESULT and DIRECTION.
+  # Turns a function's result into a vector line's RESULT, LOW and HIGH.
   module Rounding
     module_function
 
+    # Decimal digits of the coarse and the fine approximation, in the order
+    # tried; the value is taken to lie within GUARD_DIGITS fewer digits of
+    # the fine one than the coarse one carries.
     PRECISIONS = [[60, 90], [200, 260], [700, 800], [1500, 1700]].freeze
+    GUARD_DIGITS = 10
+    ENCLOSURE_BITS = [128, 512, 2048].freeze
 
-    def result(format, outcome, label)
+    def line(format, bound, outcome, label)
       case outcome
-      in Exact(value) then exact(format, value, label)
-      in Approx(compute) then approximate(format, compute, label)
+      in Exact(value) then exact(format, bound, value)
+      in Known(value) then bounded(format, bound, value, value)
+      in Constant(compute) then settle(label, intervals(compute)) { |lo, hi| constant(format, lo, hi) }
+      in Approx(compute) then settle(label, intervals(compute)) { |lo, hi| bounded(format, bound, lo, hi) }
+      in Enclosed(compute)
+        settle(label, ENCLOSURE_BITS.lazy.map(&compute)) { |lo, hi| bounded(format, bound, lo, hi) }
       end
     end
 
-    def exact(format, value, label)
-      return ["nan", "="] if value == NAN
-      return [format.hex(format.encode(value)), "="] unless value.is_a?(Rational)
+    def exact(format, bound, value)
+      bits = format.encode(value)
+      return [bits, bits, bits] unless value.is_a?(Rational) && format.decode(bits) != value
 
-      bits = format.round(value)
-      [format.hex(bits), direction(format, value, bits, label)]
+      bounded(format, bound, value, value)
     end
 
-    def direction(format, value, bits, label)
-      if (bits & ~format.sign_bit) == format.infinity_bits
-        raise Error, "#{label}: too near overflow to state" unless past_overflow?(format, value)
-
-        return "="
+    # The first interval whose every value gives the same line decides it.
+    def settle(label, intervals)
+      intervals.each do |lo, hi|
+        decided = lo && yield(lo, hi)
+        return decided if decided
       end
-      rounded = format.decode(bits)
-      rounded = Rational(0) if rounded == NEG_ZERO
-      return "=" if value == rounded
-
-      value < rounded ? "<" : ">"
+      raise Error, "#{label}: not decided at the largest precision"
     end
 
-    # Whether a value overflows by more than two units in the last place of
-    # the largest finite float, so that every promised bound gives infinity.
-    def past_overflow?(format, value)
-      limit = format.magnitude_value(format.infinity_bits)
-      value.abs >= limit + Rational(2)**(format.bias - format.fraction_bits + 1)
-    end
-
-    def approximate(format, compute, label)
-      PRECISIONS.each do |low, high|
-        decided = decide(format, compute.(low).to_r, compute.(high).to_r, low)
-        return [format.hex(decided[0]), decided[1]] if decided
+    # Each pair of precisions as an interval around the fine approximation
+    # that holds the value, or [nil, nil] when the coarse one falls outside.
+    def intervals(compute)
+      PRECISIONS.lazy.map do |low, high|
+        fine = compute.(high).to_r
+        margin = fine.abs * Rational(1, 10**(low - GUARD_DIGITS))
+        (compute.(low).to_r - fine).abs <= margin ? [fine - margin, fine + margin] : [nil, nil]
       end
-      raise Error, "#{label}: rounding not decided at #{PRECISIONS.last.last} digits"
     end
 
-    # The float both approximations round to and the side of it the value
-    # lies on, or nil when they disagree or lie too near that float or a
-    # midpoint beside it for the lower precision to tell.
-    def decide(format, coarse, fine, low)
-      bits = format.round(fine)
-      return nil unless format.round(coarse) == bits
+    # A table angle's line: its correctly rounded float, bit for bit, or nil
+    # when the interval's ends round apart.
+    def constant(format, lo, hi)
+      bits = format.round(lo)
+      bits == format.round(hi) && lo.positive? == hi.positive? ? [bits, bits, bits] : nil
+    end
 
-      magnitude = bits & ~format.sign_bit
-      if magnitude == format.infinity_bits
-        return past_overflow?(format, fine) ? [bits, "="] : nil
+    # The correctly rounded float and the floats less than BOUND units in
+    # the last place from the value, of its sign, or nil when the interval
+    # holding it crosses zero, a binade edge or a change of any of them.
+    # Within one binade the unit is fixed, so rounding and both limits
+    # move monotonically with the value: equal at the ends, equal between.
+    def bounded(format, bound, lo, hi)
+      return nil if lo.zero? || hi.zero? || lo.positive? != hi.positive?
+
+      return nil unless format.binade(lo.abs) == format.binade(hi.abs)
+
+      sign = lo.negative? ? format.sign_bit : 0
+      lines = [lo, hi].map do |v|
+        [format.round(v)] + format.permitted(v.abs, bound).map { sign | _1 }
       end
-
-      tolerance = fine.abs * Rational(1, 10**(low - 10))
-      rounded = format.magnitude_value(magnitude)
-      above = fine.abs > rounded
-      return nil if (fine.abs - rounded).abs <= tolerance
-
-      neighbor = format.magnitude_value(above ? magnitude + 1 : magnitude - 1)
-      return nil if (fine.abs - (rounded + neighbor) / 2).abs <= tolerance
-
-      [bits, above == fine.positive? ? ">" : "<"]
+      lines[0] == lines[1] ? lines[0] : nil
     end
   end
 
@@ -345,8 +469,27 @@ module FloatReference
     SEED = 20_261_218
 
     def specials(format)
-      [Rational(0), NEG_ZERO, POS_INF, NEG_INF, NAN].map { format.encode(_1) }
+      [Rational(0), NEG_ZERO, POS_INF, NEG_INF, NAN].map { format.encode(_1) } + payload_nans(format)
     end
+
+    # A signaling NaN and a negative quiet NaN, each with a payload, which a
+    # function must not pass on.
+    def payload_nans(format) = [format.infinity_bits | 1, format.sign_bit | format.encode(NAN) | 5]
+
+    # Pairs just past the thresholds of the shortcut a common C library
+    # takes for a huge exponent, where it assumes the power over- or
+    # underflows.  The real thresholds compare the upper 32 bits of base
+    # and exponent, the f32 ones the whole pattern.  In real every pair
+    # does over- or underflow; in f32 the base below one does not (3f7ffff5
+    # to 4d000001 is 0041ed1a), the base above one does.
+    HUGE_EXPONENT_PAIRS = {
+      "real" => [[0x3feffffeffffffff, 0x41e0000100000000], [0x3feffffeffffffff, 0xc1e0000100000000],
+                 [0x3ff0000100000000, 0x41e0000100000000], [0x3ff0000100000000, 0xc1e0000100000000],
+                 [0x3fefffffffffffff, 0x43f0000100000000], [0x3fefffffffffffff, 0xc3f0000100000000],
+                 [0x3ff0000000000001, 0x43f0000100000000], [0x3ff0000000000001, 0xc3f0000100000000]],
+      "f32" => [[0x3f7ffff5, 0x4d000001], [0x3f7ffff5, 0xcd000001], [0x3f800008, 0x4d000001],
+                [0x3f800008, 0xcd000001]]
+    }.freeze
 
     def values(format, list) = list.map { format.round(Rational(_1)) }
 
@@ -396,7 +539,10 @@ module FloatReference
       pairs = (specials_pairs + exact_pairs + inexact_pairs).map do |x, y|
         [x, y].map { _1.is_a?(Symbol) ? format.encode(_1) : format.round(Rational(_1)) }
       end
-      pairs + Array.new(40) do
+      one = format.round(Rational(1))
+      two = format.round(Rational(2))
+      payload_pairs = payload_nans(format).flat_map { [[_1, one], [one, _1], [two, _1], [_1, 0]] }
+      pairs + payload_pairs + HUGE_EXPONENT_PAIRS.fetch(format.name) + Array.new(40) do
         x = format.round(Rational(2.0**(-20 + rng.rand * 40)))
         y = format.round(Rational(-50 + rng.rand * 100))
         [x, y]
@@ -404,11 +550,17 @@ module FloatReference
     end
 
     def atan2(format, rng)
-      edge = [Rational(0), NEG_ZERO, POS_INF, NEG_INF, Rational(1), Rational(-1), NAN].map { format.encode(_1) }
+      edge = [Rational(0), NEG_ZERO, POS_INF, NEG_INF, Rational(1), Rational(-1), NAN].map { format.encode(_1) } +
+             payload_nans(format)
       tiny = format.round(Rational(2.0**-(format.fraction_bits + 20)))
       huge = format.round(Rational(2.0**(largest_magnitude(format) - 20)))
       grid = edge.product(edge)
-      extremes = [[tiny, huge], [huge, tiny], [1, format.round(Rational(1))], [tiny, format.round(Rational(-1))]]
+      one = format.round(Rational(1))
+      # The arctangent of 2**-27 in real, 2**-13 in f32, lies a sixth or a
+      # twelfth of its unit below that power of two, where the unit of the
+      # exact value is half that of the float it rounds to.
+      edge_ratio = format.round(Rational(1, 2**(format.fraction_bits == 52 ? 27 : 13)))
+      extremes = [[tiny, huge], [huge, tiny], [1, one], [tiny, format.round(Rational(-1))], [edge_ratio, one]]
       grid + extremes + Array.new(40) { [log_uniform(format, rng, 1, -30, 30)[0], log_uniform(format, rng, 1, -30, 30)[0]] }
     end
   end
@@ -416,19 +568,25 @@ module FloatReference
   MATH_HEADER = [
     "# Reference values of sin, cos, atan2, exp, ln and pow for real and f32,",
     "# generated in exact and high-precision arithmetic; regenerate, never edit.",
-    "# FUNCTION TYPE ARG... RESULT DIRECTION: bit patterns in hexadecimal; RESULT",
-    "# is the exact value rounded to nearest, ties to even, or nan; DIRECTION is",
-    "# = when RESULT is exact (an overflow to infinity included), < when the exact",
-    "# value lies below RESULT, > when above it."
+    "# FUNCTION TYPE ARG... RESULT LOW HIGH: bit patterns in hexadecimal; RESULT",
+    "# is the exact value rounded to nearest, ties to even; a result is accepted",
+    "# when it has the sign bit of LOW and HIGH and its magnitude bits lie between",
+    "# theirs.  LOW = HIGH = RESULT where the result is exact, else LOW and HIGH",
+    "# bound the floats of the exact value's sign less than K units in the last",
+    "# place of the exact value's binade from it (K = 2 for atan2, 1 otherwise)."
   ].freeze
 
   SHORTEST_HEADER = [
     "# The shortest decimal form of real and f32 values, generated in exact",
     "# arithmetic; regenerate, never edit.  TYPE BITS DIGITS EXPONENT: the fewest",
-    "# significant digits that read back to the float under rounding to nearest,",
-    "# ties to even, nearest the float among those, a tie to the even last digit;",
-    "# the value is 0.DIGITS times ten to the EXPONENT."
+    "# significant digits that read back into the format as the float under",
+    "# rounding to nearest, binary ties to even, nearest the float among those, a",
+    "# decimal tie to the even last digit; the value is 0.DIGITS times ten to the",
+    "# EXPONENT."
   ].freeze
+
+  # Each function's bound, in units in the last place of the exact value.
+  BOUNDS = { sin: 1, cos: 1, exp: 1, ln: 1, pow: 1, atan2: 2 }.freeze
 
   module_function
 
@@ -445,8 +603,8 @@ module FloatReference
   def math_line(format, name, args)
     label = "#{name} #{format.name} #{args.map { format.hex(_1) }.join(' ')}"
     outcome = Functions.public_send(name, *args.map { format.decode(_1) })
-    result, direction = Rounding.result(format, outcome, label)
-    "#{label} #{result} #{direction}"
+    patterns = Rounding.line(format, BOUNDS.fetch(name), outcome, label)
+    "#{label} #{patterns.map { format.hex(_1) }.join(' ')}"
   end
 
   # The fewest digits that read back to the float, nearest it among those.

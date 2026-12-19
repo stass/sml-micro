@@ -2,11 +2,14 @@ item(id: :float_text_round_trip, title: "Float to text should read back to the s
   body(text: """
     Problem: a float printed and parsed again should be the same float; SML's default prints 12
     significant digits, which is not enough, so logs and wire text lose bits.
-    What we do: design 4 (Basis) states the conversion: the shortest digits that read back,
-    nearest the float among those, as SML's Real.toDecimal and fmt EXACT require, by Ryu's
-    method (appendix B); plan M5.10c builds it, with reference vectors in
-    compiler/test/float_reference/shortest.txt. Not decided: the names of the text functions,
-    and whether Real.toString keeps SML's 12 significant digits, which needs a second,
+    What we do: design 4 (Basis) states the conversion of a finite nonzero float: the fewest
+    digits that read back into its format under binary ties to even, nearest the float among
+    those, a decimal tie to the even last digit, sign apart, as SML's Real.toDecimal and fmt
+    EXACT require, by Ryu's method (appendix B); plan M5.10c builds it, with reference vectors
+    in compiler/test/float_reference/shortest.txt. Not decided: the names of the text
+    functions; the spelling of digits, sign and exponent; how zeros, infinities and NaNs are
+    written (SML's REAL and IEEEReal distinguish them); and whether Real.toString keeps SML's
+    12 significant digits, which needs a second,
     fixed-precision conversion (Ryu's d2fixed table is 329 KB of source; an exact big-integer
     conversion needs no table but costs time and heap).
     What others do: SML Real.toString is `fmt (GEN NONE)`, 12 significant digits (MLton

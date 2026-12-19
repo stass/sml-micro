@@ -4,13 +4,14 @@ item(id: :float_reference_generator_polish, title: "Smaller review findings of t
     inputs drawn through Float#** depend on the host libm being correctly rounded (macOS is,
     on all 528 draws): build them from integer draws with Math.ldexp or Rational arithmetic;
     no minimum bigdecimal version is stated or checked (4.0.1 measured accurate);
-    Rounding.decide does not require the coarse value on the same side of RESULT, and its
-    margins (340 digits, low - 10) are unnamed; an exactly representable result reached by
-    the Approx path (pow(4, 0.5), pow(+-1, y) with |y| > 1100) stops with a misleading
-    message; methods with more than two positional parameters and module_function's public
-    helpers against docs/ruby-style.md; largest_magnitude is format.bias; per-format input
-    constants as data. Design 4's Real/F32 paragraph is long: Math and formatting deserve
-    their own paragraph.
+    the 340 extra digits of the approximations are unnamed; a value that is a float or lies
+    on a binade edge, reached by the Approx path (pow(4, 0.5)), never decides and stops with
+    "not decided" instead of naming the cause; methods with more than two positional
+    parameters and module_function's public helpers against docs/ruby-style.md;
+    largest_magnitude is format.bias; per-format input constants (the atan2 edge ratio, the
+    huge-exponent pairs) as data; 59 lines exceed 80 columns. The Approx path's interval
+    holds the value only as far as BigMath's precision at the finer digits does (a margin of
+    GUARD_DIGITS, not a proof); the integral pow path's directed-rounding bounds are rigorous.
     """).
   tag(name: :simplify).
 }

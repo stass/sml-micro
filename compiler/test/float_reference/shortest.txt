@@ -1,8 +1,9 @@
 # The shortest decimal form of real and f32 values, generated in exact
 # arithmetic; regenerate, never edit.  TYPE BITS DIGITS EXPONENT: the fewest
-# significant digits that read back to the float under rounding to nearest,
-# ties to even, nearest the float among those, a tie to the even last digit;
-# the value is 0.DIGITS times ten to the EXPONENT.
+# significant digits that read back into the format as the float under
+# rounding to nearest, binary ties to even, nearest the float among those, a
+# decimal tie to the even last digit; the value is 0.DIGITS times ten to the
+# EXPONENT.
 real 0000000000000001 5 -323
 real 0000000000000002 1 -322
 real 000fffffffffffff 2225073858507201 -307

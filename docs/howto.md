@@ -843,14 +843,17 @@ M0 in progress (repo + skeletons). Today:
   `Too_deep`/exception), same answer twice (seed 38, 2000 each, over
   `~floats:true`), and floats drawn in a fixed sample.
   Float reference vectors (M5.10a, `test/float_reference/`):
-  `math.txt` (sin cos atan2 exp ln pow, real + f32: args, correctly
-  rounded result, side of exact value; bound K ulps met = result, or <= K
-  floats toward exact, <= K-1 away, steps; `=` lines bit-exact) + `shortest.txt` (shortest digits,
+  `math.txt` (sin cos atan2 exp ln pow, real + f32: `ARGS RESULT LOW
+  HIGH`; RESULT correctly rounded; accept = same sign bit as LOW/HIGH +
+  magnitude bits in [LOW, HIGH]; exact lines LOW = HIGH = RESULT, NaN =
+  canonical; never count floats: endpoints already at exact value's
+  ulp) + `shortest.txt` (shortest digits,
   SML toDecimal form) = committed fixtures, spec-independent; regenerate
   `ruby compiler/test/float_reference/generate.rb math|shortest > FILE`
   (needs bundled gem `bigdecimal`; seconds; deterministic). Oracle =
-  exact Rational + BigMath at two precisions (grow until both round
-  alike); shortest real also vs Ruby's `Float#to_s`. Never edit by hand;
+  exact Rational, BigMath at two precisions as an interval, or
+  directed-rounding bounds (integral pow); grow until every value of the
+  interval gives the same line; shortest real also vs Ruby's `Float#to_s`. Never edit by hand;
   SML/NJ pairs no `Math` function (SML fixes no bits).
 * `runtime/` C RT, CMake: `include/smlmicro.h` = design 14 interface
   (gate-owned types incomplete, comment names gate); `src/` RT
