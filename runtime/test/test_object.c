@@ -2839,18 +2839,21 @@ static const uint32_t COLLECTED_SLOTS[8] = {
 
 /* Begins slicing_fixture()'s collection; false when it does not begin. */
 static bool
-begin_collection(fixture_t *f)
+begin_collection(fixture_t *f, const smlm_frames_t *frames)
 {
 	smlm_room_outcome_t decided;
 
-	return (smlm_collection_begin(f->objects, 10, &decided));
+	return (smlm_collection_begin(f->objects, frames, 10, &decided));
 }
 
 /*
  * A collection in steps of every size from one unit to more than it takes
  * leaves the heap, start maps, scratch and frame slots byte for byte as the
  * run to completion did, takes no step more units than it was given, and
- * gives every step but the last all of them.
+ * gives every step but the last all of them.  Every phase stops between
+ * its units: the BIG cell slides down by fewer words than it has, so its
+ * move overwrites its own source header, and steps of one unit stop after
+ * every word of that move.
  */
 static void
 test_collect_in_steps(smlm_unit_t *unit)
@@ -2864,10 +2867,10 @@ test_collect_in_steps(smlm_unit_t *unit)
 		fixture_t *f = slicing_fixture(unit, &p, &m, stack, &frames);
 		bool done, exact = true;
 
-		SMLM_CHECK(unit, begin_collection(f) &&
+		SMLM_CHECK(unit, begin_collection(f, &frames) &&
 		    smlm_collection_pending(f->objects));
 		do {
-			done = smlm_collection_step(f->objects, &frames, units,
+			done = smlm_collection_step(f->objects, units,
 			    &used, &ended);
 			exact = exact && (done ? used <= units : used == units);
 			steps++;
@@ -2885,11 +2888,13 @@ test_collect_in_steps(smlm_unit_t *unit)
 
 /*
  * The units, each a step of its own, of a collection whose one root, slot 3,
- * names an object of shape and payload words payload, every word null: the
+ * names an object of shape and payload words payload, every word null,
+ * after a dead filler when moves, so that the slide moves the object: the
  * object memory collects at every collection point.
  */
 static uint32_t
-units_to_collect(smlm_unit_t *unit, uint32_t shape, uint32_t payload)
+units_to_collect(smlm_unit_t *unit, uint32_t shape, uint32_t payload,
+    bool moves)
 {
 	program_t p = { .units = 0 };
 	uint32_t stack[STEP_SLOTS] = { 0 }, source[BIG_WORDS] = { 0 }, used;
@@ -2908,11 +2913,14 @@ units_to_collect(smlm_unit_t *unit, uint32_t shape, uint32_t payload)
 	map_at(&m, 2, 1u << 3);
 	f = two_function_fixture(unit, &p, 5, 1, &m);
 	smlm_objects_collect_always(f->objects);
+	if (moves)
+		filler(unit, f, 3);
 	fixture_holds(unit, create(f, SMLM_SPACE_HEAP, shape, 0, source,
 	    payload, &o) > 0);
 	stack[3] = smlm_object_word(&o);
-	fixture_holds(unit, smlm_collection_begin(f->objects, 1, &outcome));
-	while (!smlm_collection_step(f->objects, &frames, 1, &used, &outcome) &&
+	fixture_holds(unit, smlm_collection_begin(f->objects, &frames, 1,
+	    &outcome));
+	while (!smlm_collection_step(f->objects, 1, &used, &outcome) &&
 	    steps < 10000)
 		steps++;
 	fixture_holds(unit, outcome == SMLM_ROOM_THERE);
@@ -2921,17 +2929,21 @@ units_to_collect(smlm_unit_t *unit, uint32_t shape, uint32_t payload)
 }
 
 /*
- * No unit grows with the size of an object: marking a cell of BIG_WORDS
- * words takes a unit for each payload word it examines, so it takes at
- * least BIG_WORDS - 2 more steps of one unit than marking a pair.
+ * No unit grows with the size of an object.  Marking and the update each
+ * examine a cell of BIG_WORDS words a payload word per unit, so its
+ * collection takes at least 2 * (BIG_WORDS - 2) more steps of one unit than
+ * a pair's; and the slide moves it a word per unit, so moving it takes at
+ * least its BIG_WORDS + 1 words more than keeping it in the live prefix.
  */
 static void
 test_collect_units_bounded(smlm_unit_t *unit)
 {
-	uint32_t big = units_to_collect(unit, BIG, BIG_WORDS);
-	uint32_t small = units_to_collect(unit, PAIR, 2);
+	uint32_t small = units_to_collect(unit, PAIR, 2, false);
+	uint32_t big = units_to_collect(unit, BIG, BIG_WORDS, false);
+	uint32_t moved = units_to_collect(unit, BIG, BIG_WORDS, true);
 
-	SMLM_CHECK(unit, big >= small + BIG_WORDS - 2);
+	SMLM_CHECK(unit, big >= small + 2 * (BIG_WORDS - 2));
+	SMLM_CHECK(unit, moved >= big + BIG_WORDS + 1);
 }
 
 /*
@@ -2971,8 +2983,8 @@ test_collect_no_heap(smlm_unit_t *unit)
 	    &o) > 0);
 	memcpy(before, f->block + o.at, sizeof(before));
 	smlm_objects_collect_always(f->objects);
-	SMLM_CHECK(unit, smlm_collection_begin(f->objects, 0, &ended));
-	SMLM_CHECK(unit, smlm_collection_step(f->objects, &frames, UINT32_MAX,
+	SMLM_CHECK(unit, smlm_collection_begin(f->objects, &frames, 0, &ended));
+	SMLM_CHECK(unit, smlm_collection_step(f->objects, UINT32_MAX,
 	    &used, &ended) && ended == SMLM_ROOM_THERE);
 	SMLM_CHECK(unit, memcmp(f->block + o.at, before, sizeof(before)) == 0);
 	release(f);
@@ -2993,17 +3005,19 @@ test_collection_contract(smlm_unit_t *unit)
 	smlm_frames_t frames;
 	fixture_t *f = slicing_fixture(unit, &p, &m, stack, &frames);
 
-	SMLM_CHECK(unit, smlm_collection_step(f->objects, &frames, 5, &used,
-	    &ended) && used == 0 && ended == SMLM_ROOM_BOUNDS);
-	SMLM_CHECK(unit, begin_collection(f) && !smlm_collection_begin(f->objects,
-	    10, &ended) && ended == SMLM_ROOM_BOUNDS);
-	SMLM_CHECK(unit, !smlm_collection_step(f->objects, &frames, 60, &used,
-	    &ended) && smlm_collection_pending(f->objects));
+	SMLM_CHECK(unit, smlm_collection_step(f->objects, 5, &used, &ended) &&
+	    used == 0 && ended == SMLM_ROOM_BOUNDS);
+	SMLM_CHECK(unit, begin_collection(f, &frames) &&
+	    !smlm_collection_begin(f->objects, &frames, 10, &ended) &&
+	    ended == SMLM_ROOM_BOUNDS);
+	SMLM_CHECK(unit, !smlm_collection_step(f->objects, 60, &used, &ended) &&
+	    smlm_collection_pending(f->objects));
 	smlm_objects_bind(f->objects, f->code,
 	    smlm_regions_init(&f->regions, UINT32_MAX));
 	SMLM_CHECK(unit, !smlm_collection_pending(f->objects));
-	SMLM_CHECK(unit, begin_collection(f) && smlm_collection_step(f->objects,
-	    &frames, UINT32_MAX, &used, &ended) && ended == SMLM_ROOM_THERE);
+	SMLM_CHECK(unit, begin_collection(f, &frames) &&
+	    smlm_collection_step(f->objects, UINT32_MAX, &used, &ended) &&
+	    ended == SMLM_ROOM_THERE);
 	SMLM_CHECK(unit, smlm_objects_collections(f->objects).count == 1);
 	release(f);
 }

@@ -23,6 +23,9 @@ item(id: :collector_marking_units_interim, title: "Sliced marking's units differ
     through is_reference and may_hold_reference: a fixed cost per word, repeated for every word
     of an object, where the description could be read once per entry. It goes with (1): the
     stretch unit of M5.7c reads the description once per stretch.
+    (5) The slide moves one word per unit, a chunk smaller than spec/sched's move_chunk, and the
+    update examines one payload word per unit as marking does (1); both settle with the figures
+    of M5.7c, and until then a move or an update takes more steps, never a longer one.
     Also unmeasured: smlm_code_function_at and smlm_code_root_bits, each called within one unit,
     search the code's tables; whether that search is bounded by a fixed figure is for M5.7c's
     price check.

@@ -12,8 +12,6 @@ item(id: :collector_review_followups, title: "Findings of the review of the coll
     decide once per description whether any reference bit exists.
     L1 (simplify): create_in's collects flag and meaning_reserve restate spec/isa's
     collection_point column; derive it from the generated opcode info.
-    L2: the update phase's "cannot fail" branch returns Bounds, whose contract says nothing
-    changed; make the update visitors unable to fail by construction.
     L4: test_layout_refused does not cover the new layout fields (no mark stack entry with a
     heap; a mark area overlapping a space).
     L5: smlm_heap_make_room refuses a creation under way with Bounds, a refusal outside
@@ -22,5 +20,27 @@ item(id: :collector_review_followups, title: "Findings of the review of the coll
     memory instead); phases chained in || and && in smlm_heap_make_room, visit_word and
     create_in; collection_t's one-sentence field comment; the names moved and NONE; grammar
     of the layout comment in object.h and of frame.h's opening comment.
+    Review of M5.7b (deep reviewer); none Critical or High. Open:
+    M2 (security): nothing refuses a creation, a scratch allocation or a region exit while a
+    collection is under way; smlm_collection_begin refuses the reverse only. The slide takes
+    its destination from the heap's frontier and leaves the source of the move in progress
+    above it, so a creation between two slide steps overwrites that source and the move
+    copies garbage; before the slide, an object created above the original frontier is lost
+    when the update moves the frontier back. The step contract (nothing changes the object
+    memory between steps) is the only guard. Refuse them while collection.stage is not
+    STAGE_NONE, with a test that steps into the slide and then tries a creation.
+    M3 (design): design 6 says the update resolves each heap word again by the collector's
+    access and that both visits give the same answer; destination() maps a word marking
+    accepted without resolving it, so the update has nothing to refuse. Revise design 6 to
+    state that, and why (no fault after words changed), in a design commit.
+    L3 (simplify): next_stage and updating() route the shared walks by the stages' positions
+    in stage_t; pin the adjacent runs with static_asserts, use next_stage in STAGE_CLEAR too,
+    and bound updating() to the update's stages or rename it.
+    L4 (simplify): field_unit's at is always s->cursor; read the cursor inside.
+    L5: collected() builds a writable_t from any block word, sound only by its one caller (the
+    update's field visit after scratch_unit's check or a marked header); pass field_unit the
+    smlm_object_t that scratch_unit resolves and the bitmap finds instead, or say so.
+    L6: the move_dropped seed fails test_collect_units_bounded too (the moved BIG never ends at
+    one-unit steps), not only test_collect_in_steps.
     """).
 }

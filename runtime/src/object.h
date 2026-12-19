@@ -429,9 +429,13 @@ smlm_room_outcome_t smlm_heap_make_room(smlm_objects_t *objects,
  * collection point; HEAP_LIMIT for a request larger than the heap; BOUNDS
  * while a creation or a collection is under way), nothing changed; true
  * when a collection of the request has begun, which smlm_collection_step()
- * runs.  Beginning writes only the collection's state.
+ * runs.  The collection takes *frames, those of the process stopped at its
+ * collection point, and its steps walk them; their stack stays the
+ * process's, unchanged, until the collection ends.  Beginning writes only
+ * the collection's state.
  */
-bool		smlm_collection_begin(smlm_objects_t *objects, uint32_t words,
+bool		smlm_collection_begin(smlm_objects_t *objects,
+    const smlm_frames_t *frames, uint32_t words,
     smlm_room_outcome_t *decided);
 
 /*
@@ -439,15 +443,15 @@ bool		smlm_collection_begin(smlm_objects_t *objects, uint32_t words,
  * bound whatever the heap holds, the count done in *used; the collection
  * keeps its place, so the next step resumes after the last unit done and
  * does none twice.  True when the collection ended, *ended saying how (as
- * smlm_heap_make_room() would have returned), false when it goes on.  The
- * frames are those of the process, stopped at its collection point, the
- * same at every step of one collection; between its steps the process does
- * not run and nothing else changes the object memory.  With no collection
- * under way, true with BOUNDS and nothing done.
+ * smlm_heap_make_room() would have returned), false when it goes on.
+ * Between its steps the process does not run and nothing changes its
+ * stack or the object memory, so the update and the slide meet only the
+ * frames, scratch objects and words that marking accepted and cannot end
+ * the collection with BOUNDS.  With no collection under way, true with
+ * BOUNDS and nothing done.
  */
-bool		smlm_collection_step(smlm_objects_t *objects,
-    const smlm_frames_t *frames, uint32_t units, uint32_t *used,
-    smlm_room_outcome_t *ended);
+bool		smlm_collection_step(smlm_objects_t *objects, uint32_t units,
+    uint32_t *used, smlm_room_outcome_t *ended);
 
 /* True while a collection begun by smlm_collection_begin() goes on. */
 bool		smlm_collection_pending(const smlm_objects_t *objects);

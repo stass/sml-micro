@@ -994,7 +994,9 @@ M0 in progress (repo + skeletons). Today:
   report only; nothing reads/writes through one: seed
   `store_through_report`). Every object write (store, element store,
   freeze) inside object.c = `put_word` on a file-local `writable_t`, made
-  only by `writable_of` from `resolve_block` (heap + scratch), so no
+  only by `writable_of` from `resolve_block` (heap + scratch) and, for the
+  collection's update, by `collected` from a header the scratch walk
+  checked or the bitmap marks (never a constant), so no
   write reaches a constant (compile seed `write_through_report` includes
   object.c; seeded fault `write_image`); image path = `smlm_resolve` only,
   for the reading accesses (`reaches_image`); bitmap bits `smlm_code_shape_bitmap(code, id,
@@ -1018,22 +1020,31 @@ M0 in progress (repo + skeletons). Today:
   Collection points (RESERVE, ALLOCN's first step; never ALLOC/ALLOCRN)
   = `room_at_collection_point` (steps.h) -> `smlm_heap_make_room(objects,
   &smlm_frames_t, words)` (object.c, the one collector funnel;
-  `smlm_collection_begin` + `smlm_collection_step(objects, frames, units,
-  &used, &ended)` until true; ALLOCN's words from `smlm_create_words`).
-  Collection state = `collection_t` in `smlm_objects_t` (numbers only, no
-  pointers; stage + cursors); per-step view `collector_t`; one unit =
-  `collect_unit` (mark sliced: clear, top frame, frame slots, scratch,
-  walk; fill of an object's bits + trace = own units; compute/update/slide
-  still one unit `finish`). Golden heap of the run to completion:
-  test_object `COLLECTED` (`slicing_fixture`). Collector working memory = layout fields
+  `smlm_collection_begin(objects, frames, words, &decided)` +
+  `smlm_collection_step(objects, units, &used, &ended)` until true;
+  ALLOCN's words from `smlm_create_words`). Collection state =
+  `collection_t` in `smlm_objects_t` (stage + cursors + a copy of the
+  frames taken at begin, so no step walks other frames than marking
+  checked; reset when it ends); per-step view `collector_t`; one unit =
+  `collect_unit` over `stage_t` (declared order = run order, `next_stage`):
+  mark (clear, top frame, frame slots, scratch, walk; fill of an object's
+  bits + trace = own units), compute (`compute_unit`, a bitmap word),
+  update (`STAGE_UPDATE_*`: reuses marking's `top_frame`/`frame_unit`/
+  `scratch_unit`/`field_unit`, `updating()` picks the visitor; heap by
+  `marked_in_word`), slide (`slide_unit`: header read, then one word per
+  unit; move saved in `move`/`moved`, destination = heap frontier).
+  Update visitors total: `destination` (no resolver), `update_field` via
+  `collected()` (second `writable_t` maker). Golden heap of the run to
+  completion: test_object `COLLECTED` (`slicing_fixture`). Collector working memory = layout fields
   `mark_at`/`blocks_at`/`mark_stack_at`/`mark_stack_entries` (>= 1 with a
   heap; every hand-made layout in tests names them). Frames walked from
   `smlm_frames_t` (frame.h: stack, words, top base, PC); record decode
   `smlm_frame_record_read` (RET + collector); top bound =
   `smlm_code_function_at(pc).last_slot + 1`, suspended = record slot.
   Stress: `smlm_objects_collect_always`; counts `smlm_objects_collections`.
-  Seeds `top_frame_only`, `destination_past`, `no_walk`, `fill_dropped`
-  (test_object `test_collect_*`).
+  Seeds `top_frame_only`, `destination_past`, `no_walk`, `fill_dropped`,
+  `move_dropped`, `header_reread`, `whole_payload` (test_object
+  `test_collect_*`).
   RESERVE/ALLOC: `smlm_heap_has_room`; ALLOC's pending construction =
   the object memory's one creation (`smlm_creation_pending`), PC stays at the
   ALLOC until the last chunk; each step priced by spec/isa kind `:creation`
