@@ -1,0 +1,19 @@
+item(id: :closure_alloc_reads_dead_slot, title: "A closure's ALLOC reads a frame slot whose heap reference no root map keeps, so a collection before it leaves the read stale", severity: :high) {
+  idea(name: :payload_span_disagrees, claim: "The ALLOC of a closure that captures nothing reads one or more payload slots from its B operand that slot assignment treats as free, so the slot can hold a dead heap reference; settled by the listing of the reproduction below: shape 8's payload words against the slots Slots marks live at PC 24, and the differential program passing once emission and slots agree on the span",
+       verdict: :refuted, evidence: "The ALLOC of a closure of no captures reads no slot: its shape has no payload words (the code is the shape's link), the interpreter copies zero words from B, and admission keeps such a B at zero. The report came from the root-map check counting slot B as read; fixed there").
+  body(text: """
+    The differential program "Vector.tabulate, its maps and its folds" (compiler/test/differential.ml)
+    fails in the VM's stress mode that collects at every reservation: "the root map of function 0
+    at PC 22 omits slot 0, which holds a heap reference that the step at PC 24 reads after the
+    collection". Function 0 is main; PC 22 is RESERVE 1 with roots {1, 3} after the call of
+    vectorTabulate for Vector.map; PC 24 is ALLOC r0,r0,8, the closure of `fn (i, x) => i * 10 + x`
+    (no captures) passed to Vector.mapi. Slot 0 still holds the closure t.19, captured by the
+    previous closure and dead. A program that only fills an array through a function value passes,
+    as do Vector.tabulate, Vector.map, Vector.foldl and Vector.foldri alone; the failure needs a
+    dead heap reference left in the slot the next closure ALLOC names as B. Outside the stress
+    mode the ALLOC copies a word that may be a stale reference into the new closure: a memory
+    safety defect of compiled code, not only of the checker. Reproduction: the program above,
+    `smlmc build --listing` on it.
+    """).
+  closed(as: :dropped, note: "No defect of compiled code: a closure of no captures reads no slot (idea payload_span_disagrees, refuted), so no stale word reaches the closure. The report was the root-map check's, fixed under shadow_creation_inputs_unread. The Vector program is not in this tree and was not rerun here; the same pattern, a capture-free fn made after a call where slot 0 holds a dead reference, runs in differential function_value_programs (\"a retained graph\").").
+}

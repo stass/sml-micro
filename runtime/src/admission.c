@@ -1169,6 +1169,18 @@ creation_inputs(const smlm_shape_t *shape)
 #endif
 }
 
+/* Its trailing unit, the shape ID, lies in the code: decode() admitted it. */
+uint32_t
+smlm_code_creation_inputs(const smlm_code_t *code, const smlm_operands_t *o)
+{
+	smlm_shape_t shape;
+
+	if (!smlm_code_shape(code,
+	    smlm_shape_id(smlm_code_unit_at(code->code, o->word_at + 1)), &shape))
+		return (0);
+	return (creation_inputs(&shape));
+}
+
 static void
 shape_operand_breach(smlm_isa_reason_t *least, const smlm_code_t *code,
     const smlm_decoded_t *decoded, uint32_t last_slot)

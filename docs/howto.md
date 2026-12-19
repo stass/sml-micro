@@ -114,7 +114,9 @@ each test's comment names its seed).
   args FUNCTIONS CODE SHAPES CONSTANTS ROOT_MAPS ENTRY, section files as smlmc writes them;
   then once more collect-always, single steps, under the root-map check
   `runtime/test/shadow.{h,c}` (test-only shadow of stack-word kinds from each step's writes;
-  cases + seed `test_object_seed_shadow_forgets` in `test_object.c`),
+  a creation's reads = `smlm_code_creation_inputs` (admission's span rule), so a closure of
+  no captures, `ALLOC rA,r0,s`, reads no slot (trap: its B, kept at zero, is no read, so
+  slot 0 may hold a dead reference outside the map); cases + seed `test_object_seed_shadow_forgets` in `test_object.c`),
   stopgap `differential_runner_stopgap`; never staged in `$BUILD/bin`);
   2000 `Program_gen.generate ~floats:true` programs (seed 4808, ~25 s)
   + `written_programs` (floats at NaN payloads, zeros, infinities,

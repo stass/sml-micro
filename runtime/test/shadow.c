@@ -225,6 +225,8 @@ commit(const smlm_shadow_run_t *run, instruction_t at, bool committed,
 		count = roles[f].immediate ? 0 : roles[f].reads;
 		if (role[f] == SMLM_ISA_OPERAND_MOVED)
 			count = o.b;
+		else if (role[f] == SMLM_ISA_OPERAND_PAYLOAD)
+			count = smlm_code_creation_inputs(run->code, &o);
 		else if (role[f] == SMLM_ISA_OPERAND_RECORD_CLOSURE) {
 			first = values[f] + 1;
 			count = 1;

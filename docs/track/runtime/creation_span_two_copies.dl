@@ -1,0 +1,14 @@
+item(id: :creation_span_two_copies, title: "The slots a creation reads are counted in two places: admission's span rule and the creating steps", severity: :medium) {
+  tag(name: :simplify).
+  body(text: """
+    admission.c creation_inputs (exported as smlm_code_creation_inputs, read by admission's
+    slot_out_of_frame rule and the root-map check runtime/test/shadow.c) and the steps that
+    create (steps.h meaning_alloc: shape.slots from B; create_array: the length at B, then
+    smlm_element_slots from B + 1) count the same span apart. A step changed to read one more
+    slot would agree with neither, and admission and the check would still agree with each
+    other, so a map omitting that slot would go unreported. Fix: a static inline rule in
+    admission.h that the steps take their source span from, with a before/after from bench/
+    since it touches the creating steps. Review of the root-map check's creation inputs
+    (deep reviewer, M1).
+    """).
+}

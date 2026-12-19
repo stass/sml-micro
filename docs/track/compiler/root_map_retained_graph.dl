@@ -1,0 +1,50 @@
+item(id: :root_map_retained_graph, title: "A root map omits a live heap reference in a program that retains a tree across collections", severity: :high) {
+  tag(name: :residual).
+  body(text: """
+    Found by the differential stress program "a retained graph" (compiler/test/differential.ml,
+    held out of stress_programs until this is fixed). The runner's collect-at-every-reservation
+    mode reports: "collecting at every reservation, the root map of function 0 at PC 101 omits
+    slot 0, which holds a heap reference that the step at PC 103 reads after the collection".
+    A root map missing a live reference lets the collector move or free an object still read:
+    a miscompile under collection. The generator with objects (seed 4808) finds the same
+    report in two lines, shrunk by QCheck: a closure that returns a closure, applied curried,
+
+      fun f0 (x9_0 : i8) : i8 = x9_0
+      fun main () : i16 = (fn _ : i8 => fn _ : i8 => 0 : i16) 0 0
+
+    "collecting at every reservation, the root map of function 2 at PC 14 omits slot 0, which
+    holds a heap reference that the step at PC 16 reads after the collection"; function 2 is
+    the outer fn, which allocates the inner closure. So check-differential fails with
+    ~objects:true until this is fixed, and M5.8 cannot land before it. The retained-graph
+    program, compiled after the Basis:
+
+      datatype t = Leaf | Node of t * int * t
+      fun build (d : int, k : int) =
+        if d = 0 then Leaf else Node (build (d - 1, 2 * k), k, build (d - 1, 2 * k + 1))
+      fun total (s : t) = case s of Leaf => 0 | Node (l, k, r) => total l + k + total r
+      fun count (s : t) = case s of Leaf => 0 | Node (l, _, r) => count l + 1 + count r
+      fun garbage (n : int, acc : int) =
+        if n = 0 then acc else garbage (n - 1, acc + List.length [n, n, n])
+      fun main () =
+        let
+          val s = build (8, 1)
+          val cells = Array.array (8, Leaf)
+          val () = Array.update (cells, 3, s)
+          val fs = [fn (x : int) => x + count s, fn (x : int) => x * 2]
+          val g = garbage (500, 0)
+          val r = ref (build (5, 1))
+          val () = r := Node (!r, 99, Array.sub (cells, 3))
+          val h = garbage (500, 0)
+        in
+          (total s, count s, total (Array.sub (cells, 3)), count (!r), total (!r), g + h,
+           List.foldl (fn (f, acc) => acc + f 1) 0 fs)
+        end
+
+    Result type: seven ints. Fix: minimize (smlmc + smlm-inspect on main's code around PC
+    101-103; candidates are the unit patterns val () = ..., the list of closures capturing s,
+    and the ref assigned from its own read), add the minimized program as a regression test
+    in the differential's written programs, fix the root-map computation, then put the
+    retained graph back into stress_programs.
+    """).
+  closed(as: :done, note: "Not a miscompile: the root maps were right and the root-map check misread the creation. Slot 0 at PC 101 held a dead reference outside the map, and the ALLOC at PC 103 makes the closure of fn (f, acc) => acc + f 1, which captures nothing: its shape has no payload words, it reads no slot, and its B is zero. The check counted the payload role's one slot from the operand table; it now counts a creation's inputs from its shape (smlm_code_creation_inputs, admission's span rule; tracker shadow_creation_inputs_unread). The retained graph and the shrunk two-line case, written with int as \"a fn returning a fn of no captures, applied curried\", run in compiler/test/differential.ml function_value_programs, under the collect-at-every-reservation check; the seed-4808 generator with objects is not in this tree and was not rerun.").
+}

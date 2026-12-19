@@ -10,4 +10,5 @@ item(id: :shadow_creation_inputs_unread, title: "The root-map check counts only 
     M5.5d (deep reviewer, M2). Fix: count a creation's inputs from its shape, as admission's span rule
     does, through one shared function rather than a second copy.
     """).
+  closed(as: :done, note: "runtime/test/shadow.c counts a creation's reads with smlm_code_creation_inputs (admission.c), the span rule admission keeps in the frame: a bitmap shape's payload words, or the length slot and one element. So ALLOCN's initial element is read, and a closure of no captures, whose B admission keeps at zero, reads no slot (the counted slot B gave the false reports of root_map_retained_graph and closure_alloc_reads_dead_slot). Tests: test_object test_shadow_element_input (a map omitting the element's reference is caught at the ALLOCN) and test_shadow_empty_payload.").
 }

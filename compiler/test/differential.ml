@@ -1253,6 +1253,40 @@ fun main () =
   in
     r := (fn x => x * 100 + k);
     List.foldl (fn (f, acc) => acc * 10 + f 4) 0 fs + (!r) 2
+  end|} );
+    (* A closure of no captures reads no slot: its creation's B, kept at
+       zero, is no read.  Here slot 0 of the outer fn's frame holds that
+       fn's own closure, dead and so outside the root map when the
+       reservation before the creation collects. *)
+    ( "a fn returning a fn of no captures, applied curried",
+      int,
+      "fun main () = (fn (_ : int) => fn (y : int) => y + 1) 0 4\n" );
+    (* A tree kept in a local, an array, a list of closures and a ref
+       while garbage drives collections; the fn given to List.foldl
+       captures nothing, and is made where slot 0 of main holds a dead
+       reference. *)
+    ( "a retained graph",
+      tuple 7 int,
+      {|datatype t = Leaf | Node of t * int * t
+fun build (d : int, k : int) =
+  if d = 0 then Leaf else Node (build (d - 1, 2 * k), k, build (d - 1, 2 * k + 1))
+fun total (s : t) = case s of Leaf => 0 | Node (l, k, r) => total l + k + total r
+fun count (s : t) = case s of Leaf => 0 | Node (l, _, r) => count l + 1 + count r
+fun garbage (n : int, acc : int) =
+  if n = 0 then acc else garbage (n - 1, acc + List.length [n, n, n])
+fun main () =
+  let
+    val s = build (8, 1)
+    val cells = Array.array (8, Leaf)
+    val () = Array.update (cells, 3, s)
+    val fs = [fn (x : int) => x + count s, fn (x : int) => x * 2]
+    val g = garbage (500, 0)
+    val r = ref (build (5, 1))
+    val () = r := Node (!r, 99, Array.sub (cells, 3))
+    val h = garbage (500, 0)
+  in
+    (total s, count s, total (Array.sub (cells, 3)), count (!r), total (!r), g + h,
+     List.foldl (fn (f, acc) => acc + f 1) 0 fs)
   end|} ) ]
 
 (* Each written program gives a value, equal on both sides. *)

@@ -477,6 +477,20 @@ uint32_t	smlm_code_element_words(const smlm_code_t *code,
     const smlm_operands_t *o);
 
 /*
+ * The slots from B that the allocation whose operands are *o reads, in
+ * code, *o an admitted instruction of a row whose B is a payload, so its
+ * trailing shape unit lies in the code: a bitmap shape's payload words, for
+ * an allocation of fixed payload; for an array, the length slot and one
+ * element, so one more than the element's slots.  Zero for a payload of no
+ * words, whose B names no slot, and for an ID that names no shape, which
+ * admission refuses.  It is the rule of the span that admission keeps in
+ * the frame; the steps that create count their reads apart (tracker
+ * creation_span_two_copies).
+ */
+uint32_t	smlm_code_creation_inputs(const smlm_code_t *code,
+    const smlm_operands_t *o);
+
+/*
  * The price of a step of op whose operands are *o, in code (design section
  * 9, "Prices"): the row's cost; plus B for the kind that includes a count;
  * plus smlm_code_creation_words() for a creation; plus

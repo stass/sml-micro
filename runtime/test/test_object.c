@@ -45,6 +45,7 @@ enum {
 	FIVE,					/* array: five slots, the second a reference */
 	SPAN,					/* a cell of SPAN_WORDS words, word 1 a reference */
 	SPAN_PAST,				/* a cell of SPAN_WORDS + 1 words, likewise */
+	EMPTY,					/* a closure of no captures */
 	SHAPES_END
 };
 
@@ -99,7 +100,7 @@ struct fixture {
 	const smlm_code_t	*code;
 	smlm_objects_t		*objects;
 	uint8_t			*scratch;
-	uint8_t			 shapes[112];
+	uint8_t			 shapes[120];
 	uint8_t			 constants[CONSTANT_WORDS * 4];
 	/*
 	 * The storage of the process run_steps starts, whose copy of the code
@@ -165,6 +166,7 @@ shape_section(uint8_t *s)
 	put_entry(s + (at += 8), SMLM_IMAGE_SHAPE_KIND_CELL, 0, SPAN_WORDS, 0);
 	put_entry(s + (at += 8), SMLM_IMAGE_SHAPE_KIND_CELL, 0, SPAN_WORDS + 1,
 	    0);
+	put_entry(s + (at += 8), SMLM_IMAGE_SHAPE_KIND_CLOSURE, 0, 0, 0);
 	put_le(s + (at += 8), 1u << 1);
 	put_le(s + (at += 4), 0);
 	return (at + 4);
@@ -2779,6 +2781,23 @@ test_collect_always(smlm_unit_t *unit)
 }
 
 /*
+ * The program p of a root-map check's case, admitted without advances with
+ * its maps: function 0 of STEP_SLOTS slots from unit 0, function 1 of one
+ * slot from unit callee.
+ */
+static fixture_t *
+shadow_admitted(smlm_unit_t *unit, program_t *p, maps_t *m, uint32_t callee)
+{
+	put_le(m->functions, field(SMLM_IMAGE_WORD_FIELD_ENTRY, 0) |
+	    field(SMLM_IMAGE_WORD_FIELD_LAST_SLOT, STEP_SLOTS - 1));
+	put_le(m->functions + 4, field(SMLM_IMAGE_WORD_FIELD_ENTRY, callee) |
+	    field(SMLM_IMAGE_WORD_FIELD_LAST_SLOT, 0));
+	return (fixture_admitted(unit, SMLM_ISA_ROLE_TEST, m->functions,
+	    sizeof(m->functions), p->code, p->units * SMLM_ISA_CODE_UNIT_BYTES,
+	    m->bytes, m->count * SMLM_IMAGE_ROOT_MAP_ENTRY_BYTES, false));
+}
+
+/*
  * The program of the root-map check's cases, admitted without advances:
  * function 0 makes slot 3 a scalar, then a PAIR (7, null) of the heap, and
  * calls function 1 with its record in slot 10; function 1 reserves, which
@@ -2803,13 +2822,7 @@ shadow_fixture(smlm_unit_t *unit, program_t *p, maps_t *m, bool listed)
 	emit_word(p, SMLM_ISA_OPCODE_RET, 0, 0);	/* 16 */
 	if (listed)
 		map_at(m, 13, 1u << 3);
-	put_le(m->functions, field(SMLM_IMAGE_WORD_FIELD_ENTRY, 0) |
-	    field(SMLM_IMAGE_WORD_FIELD_LAST_SLOT, STEP_SLOTS - 1));
-	put_le(m->functions + 4, field(SMLM_IMAGE_WORD_FIELD_ENTRY, 14) |
-	    field(SMLM_IMAGE_WORD_FIELD_LAST_SLOT, 0));
-	return (fixture_admitted(unit, SMLM_ISA_ROLE_TEST, m->functions,
-	    sizeof(m->functions), p->code, p->units * SMLM_ISA_CODE_UNIT_BYTES,
-	    m->bytes, m->count * SMLM_IMAGE_ROOT_MAP_ENTRY_BYTES, false));
+	return (shadow_admitted(unit, p, m, 14));
 }
 
 /*
@@ -2885,6 +2898,78 @@ test_shadow_omitted_live(smlm_unit_t *unit)
 	    report.function == 0 && report.pc == 13 && report.slot == 3 &&
 	    report.read_pc == 13);
 	release(f);
+}
+
+/*
+ * A creation reads the slots its shape gives, not its B alone.  A closure
+ * of no captures reads no slot: its B, which admission keeps at zero, is no
+ * read, so slot 0 may hold a PAIR that the map at the reservation before
+ * it, PC 8, leaves out as dead, and the check agrees.
+ */
+static void
+test_shadow_empty_payload(smlm_unit_t *unit)
+{
+	program_t p = { .units = 0 };
+	maps_t m = { .count = 0 };
+	smlm_shadow_report_t report;
+	smlm_call_t call;
+	fixture_t *f;
+
+	emit_li(&p, 1, 7);				/* 0 */
+	emit_li(&p, 2, 0);				/* 2: null */
+	emit_reserve(&p, 3);				/* 4 */
+	emit_alloc(&p, 0, 1, PAIR);			/* 6: dead from here */
+	emit_reserve(&p, 1);				/* 8: collects */
+	emit_alloc(&p, 3, 0, EMPTY);			/* 10: reads no slot */
+	emit_word(&p, SMLM_ISA_OPCODE_HALT, 3, 0);	/* 12 */
+	emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);	/* 13: function 1 */
+	f = shadow_admitted(unit, &p, &m, 13);
+	report = shadow_run(unit, f, &call);
+	SMLM_CHECK(unit, report.finding == SMLM_SHADOW_AGREES);
+	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED);
+	SMLM_CHECK(unit, smlm_objects_collections(f->objects).count == 2);
+	release(f);
+}
+
+/*
+ * An array creation reads its length and its whole initial element: the
+ * map at the ALLOCN, PC 12, that leaves out the element's reference in
+ * slot 7 is caught, and the map that lists it agrees.
+ */
+static void
+test_shadow_element_input(smlm_unit_t *unit)
+{
+	smlm_shadow_report_t report;
+	smlm_call_t call;
+	fixture_t *f;
+
+	for (int listed = 0; listed < 2; listed++) {
+		program_t p = { .units = 0 };
+		maps_t m = { .count = 0 };
+
+		emit_li(&p, 1, 7);			/* 0 */
+		emit_li(&p, 2, 0);			/* 2: null */
+		emit_reserve(&p, 3);			/* 4 */
+		emit_alloc(&p, 7, 1, PAIR);		/* 6: the element's reference */
+		emit_li(&p, 5, 1);			/* 8: length 1 */
+		emit_li(&p, 6, 9);			/* 10: the element's scalar */
+		emit_allocn(&p, 8, 5, RUN);		/* 12: collects */
+		emit_word(&p, SMLM_ISA_OPCODE_HALT, 8, 0);	/* 14 */
+		emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);	/* 15: function 1 */
+		if (listed)
+			map_at(&m, 12, 1u << 7);
+		f = shadow_admitted(unit, &p, &m, 15);
+		report = shadow_run(unit, f, &call);
+		if (listed)
+			SMLM_CHECK(unit, report.finding == SMLM_SHADOW_AGREES &&
+			    call.result == SMLM_ISA_RESULT_HALTED);
+		else
+			SMLM_CHECK(unit,
+			    report.finding == SMLM_SHADOW_OMITTED_LIVE &&
+			    report.function == 0 && report.pc == 12 &&
+			    report.slot == 7 && report.read_pc == 12);
+		release(f);
+	}
 }
 
 /* Fails the test and exits unless holds: a fixture cannot go on. */
@@ -3564,6 +3649,8 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_collect_always),
 	SMLM_UNIT_CASE(test_shadow_agrees),
 	SMLM_UNIT_CASE(test_shadow_omitted_live),
+	SMLM_UNIT_CASE(test_shadow_empty_payload),
+	SMLM_UNIT_CASE(test_shadow_element_input),
 	SMLM_UNIT_CASE(test_step_region_allocation),
 	SMLM_UNIT_CASE(test_step_region_ceiling),
 	SMLM_UNIT_CASE(test_step_region_nested),
