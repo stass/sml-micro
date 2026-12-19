@@ -1,0 +1,19 @@
+item(id: :match_compile_program_budget, title: "Match compilation has a per-match work budget and no program-wide one", severity: :low) {
+  tag(name: :security).
+  body(text: """
+    Found by the M5 security review (Opus, Low L1,
+    records:reviews/2026-12-19-opus-5.5-max-security-m5.md@087ee10); inferred, not
+    reproduced. core/match_compile.ml:41 (max_work = 65,536) and :144-146 (spend) bound one
+    match; match_check.ml:47 bounds the whole program with one step budget. A guarded row
+    whose guard fails compiles the following rows again on the same columns, so n rows of the
+    form (_, ..., true, ..., _) if g => e over n boolean columns double the remaining work
+    per row: n = 16 reaches the cap in about 1 KB of source. A 1 MiB source holds about 1,000
+    such matches, about 6.5e7 work units of retained decision trees and guard copies before
+    any code-size refusal; under specialization_cap_counts_not_size the count multiplies by
+    the instances. Not verified: whether Match_check stops such matches first under its own
+    budget.
+
+    Fix: charge match-compile work to a program-wide counter (the typing budget's shape),
+    keeping the per-match diagnostic.
+    """).
+}

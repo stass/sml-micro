@@ -1,5 +1,6 @@
-item(id: :constant_object_table_hash, title: "Lowering's table of constant objects hashes values by a bounded structure, not by identity", severity: :medium) {
-  idea(name: :evaluator_identity_stamp, claim: "Keying the table by a stamp the evaluator gives each vector and constructed value it builds makes lookups constant time; the compile time of a top-level list of 30,000 cells, and of 30,000 one-element vectors, before and after settles whether it matters",
+item(id: :constant_object_table_hash, title: "Lowering's table of constant objects hashes values by a bounded structure, not by identity", severity: :high) {
+  tag(name: :security).
+  idea(name: :evaluator_identity_stamp, claim: "Keying the table by a stamp the evaluator gives each vector and constructed value it builds makes lookups constant time; the compile time of a top-level list of 30,000 cells, of 30,000 one-element vectors, and of val v = List.tabulate (600000, fn _ => Vector.fromList [0]) before and after settles whether it matters",
        verdict: :untested, evidence: "").
   body(text: """
     Lower.Object_table keys a constant object by its type and the evaluator's value, compared
@@ -22,5 +23,28 @@ item(id: :constant_object_table_hash, title: "Lowering's table of constant objec
     every atom the walk meets, data included, so it has the same exposure: a list of 60,000
     equal cells used once is about 1.8e9 identity comparisons (estimated by review). One
     stamp per evaluator value would serve both tables.
+
+    M5 security review (Opus, Medium M1,
+    records:reviews/2026-12-19-opus-5.5-max-security-m5.md@087ee10): raised to High because
+    hostile source reaches the cost, and the compiler's work on untrusted source is bounded
+    by commitment. The input is valid source that passes typing and the match check:
+    val v = List.tabulate (600000, fn _ => Vector.fromList [0]). Build-time evaluation stays
+    inside Eval.step_bound (10M steps, about 15 steps an element) and yields about 600,000
+    physically distinct length-1 vectors; every one hashes to one bucket and every lookup
+    misses after walking the bucket, so Lower.program takes about 1.8e11 bucket steps
+    (lower.ml:242-262 Object_table, :403-413 object_for) before constant_section.ml:99-101
+    can refuse anything, because placement runs at emission, after lowering. eval.mli:9-15
+    says the step bound limits the build's time and memory; this stage is superlinear in the
+    evaluator's output, so it no longer does. The vector case is certain; constructed values
+    collide the same way when they differ only past OCaml's hash limit of 10 meaningful words,
+    which the Constructor.t fields (tycon, index, name) largely consume, e.g. a list of 600,000
+    copies of T (1, 2) (inferred from the hash limits, not reproduced).
+
+    Fix (makes the misuse unwritable): give each evaluator heap value (vector, constructed
+    object, array) a stamp drawn at allocation and key the table by (leaf, stamp) with an
+    integer hash, so identity is the stamp and no structural hash exists to collide. Also keep
+    a running byte count in object_for and refuse at max_constant_bytes as objects are added,
+    not at placement. Add the 600,000-vector program as a test refused or built within a fixed
+    deadline, with the stamp seeded out. The stamp also settles empty_vector_constants_share.
     """).
 }

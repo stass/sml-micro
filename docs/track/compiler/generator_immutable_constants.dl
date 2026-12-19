@@ -18,5 +18,13 @@ item(id: :generator_immutable_constants, title: "Generated top-level values excl
     SML/NJ side), differential_no_verdict_allow_list. The differential harness (differential.ml)
     is large: separate the execution and comparison machinery from the fixed regression corpus,
     the float-vector runner and the instrumentation checks.
+
+    M5 external review (Astra, Medium M9,
+    records:reviews/2026-12-19-gpt-6.3-astra-max-external-m5.md@4de42bb): the generator
+    excludes object-valued top-level bindings and avoids functions inside mutable containers
+    (program_gen.ml:29-51, 65-71), so it cannot expose interactions of constant sharing,
+    specialization and closure environments. Generate immutable top-level object graphs with
+    shared tails, aliases and several instance types of one polymorphic function; the
+    polymorphic local value cases of the review's H3 are worth seeding as generator shapes.
     """).
 }

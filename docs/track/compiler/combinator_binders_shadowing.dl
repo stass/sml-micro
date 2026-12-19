@@ -16,5 +16,14 @@ item(id: :combinator_binders_shadowing, title: "A program shadowing Option or Re
     is identifying definitions that belong to the Basis. Fixed by taking the eligible binder
     identities while the Basis is processed, which combinator_list_in_compiler (option a) also
     needs.
+
+    M5 external review (Astra, Medium M5,
+    records:reviews/2026-12-19-gpt-6.3-astra-max-external-m5.md@4de42bb): the declaration
+    after the use matters. fun main () = let val a = ref 3 in Option.valOf (Option.map (fn x
+    => x + !a) (SOME 4)) end followed by structure Option = struct end lists one allocation (the
+    ref) without the last declaration and two (plus a CALLC) with it; the pass reads the final
+    environment (combinator_expansion.ml:27-47, typing/infer.ml:1637-1647). Fix as above:
+    binder identities from the environment right after the Basis is elaborated. Tests: shadowing
+    before a use, after a use, and through a structure alias.
     """).
 }

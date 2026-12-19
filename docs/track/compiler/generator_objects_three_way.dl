@@ -19,5 +19,13 @@ item(id: :generator_objects_three_way, title: "The generator's datatypes, closur
     comparison remains incomplete; the Makefile's SML/NJ target runs smlnj_level1.exe
     (Makefile:195-203) and no generated-program consumer exists for the shared subset of design
     18 level 2. Related: generator_immutable_constants.
+
+    M5 external review (Astra, Medium M9,
+    records:reviews/2026-12-19-gpt-6.3-astra-max-external-m5.md@4de42bb): plan M5.8
+    (docs/implementation-plan.md:276, 347) and design 18, "Level 2", plan an independent
+    SML/NJ comparison for generated datatypes, closures, lists and refs; program_gen.ml:29-51,
+    65-71 and differential.ml:389-417, 2590-2596 exercise those features through the evaluator
+    and the compiled image only. Complete the shared-subset generator and the three-way
+    harness, and keep the excluded cases explicit in the coverage report.
     """).
 }

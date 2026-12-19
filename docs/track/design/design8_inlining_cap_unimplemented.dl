@@ -1,0 +1,18 @@
+item(id: :design8_inlining_cap_unimplemented, title: "Design 8 states an inlining cap that no code implements", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Found by the M5 security review (Opus, Low L2,
+    records:reviews/2026-12-19-opus-5.5-max-security-m5.md@087ee10). Design 8
+    (docs/design/08-compiler.md:13) says the cap stops runaway expansion, "inlining by the
+    copies it makes"; combinator_expansion.ml and arity_raising.ml have no copy count, limit
+    or refusal. No exhaustion exists: combinator expansion substitutes ANF operands for
+    parameters (combinator_expansion.ml:68-100), so arguments are never duplicated and growth
+    is a constant factor of the fixed Basis bodies, and arity raising memoizes one clone per
+    closure code (arity_raising.ml:245-251). The failure is a design statement with no
+    mechanism behind it.
+
+    Fix: delete the inlining half of the sentence and state why growth is bounded (ANF
+    substitution, one clone per code), or add the cap. The sentence also bears on
+    specialization_cap_figures, which dropped the estimated bytes of both caps.
+    """).
+}

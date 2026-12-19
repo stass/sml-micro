@@ -1,0 +1,22 @@
+item(id: :shape_table_copied_at_admission, title: "Image-resident shape and constant tables are re-read from the image at every access", severity: :low) {
+  tag(name: :hypothesis).
+  tag(name: :security).
+  idea(name: :copy_shape_table_at_admission, claim: "Copying the decoded shape table (at most max_table_shapes entries and their bitmaps) into the NORMAL block at admission removes the per-access decode and makes the frame-write bound of LDE a property of runtime-owned memory; a counting test of the per-access decode work, before and after, and an image mutated after admission under ASan settle it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Found by the M5 security review (Opus, Low L4, hardening,
+    records:reviews/2026-12-19-opus-5.5-max-security-m5.md@087ee10). runtime/src/object.c:803-808
+    (the image branch of smlm_resolve takes a payload size from the constant's header without
+    the in-section re-check resolve_block does at :853); admission.c:675-683 and :1556-1576
+    (smlm_code_shape decodes the shape entry from image bytes at every access); steps.h:701-711
+    with admission.c:1213-1224 (LDE writes smlm_element_slots of the shape into the frame on
+    the strength of admission's check against the slots it read then).
+
+    Safe under the documented contract (smlmicro.h:174-177: the host leaves the image
+    unchanged until the engine ends; smlm_engine_overlaps keeps it out of arenas). A host that
+    breaks it (in-place OTA, reprogrammed XIP flash, DMA into the image buffer) gets frame
+    writes past the checked span and reads past the constant section, not just wrong answers.
+    Code bytes already ride on the same contract, so this is not a regression; M5 widens what
+    rides on it. Related: shape_table_identity (done).
+    """).
+}

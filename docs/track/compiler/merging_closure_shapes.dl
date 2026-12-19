@@ -20,6 +20,13 @@ item(id: :merging_closure_shapes, title: "Copies of a capturing nested function 
     merge key, while design 6 allows merging across roles where the physical layout agrees.
     Normalize the complete physical parameter layout, the implicit environment reference
     included, before merging across roles; see merging_structural_key.
+
+    The M5 external review (Astra, Low L1,
+    records:reviews/2026-12-19-gpt-6.3-astra-max-external-m5.md@4de42bb, emit.ml:1231-1251)
+    found the same: the conservative key costs code size and makes the duplicate-bytes figure
+    narrower than design 6's definition (equivalence by the physical parameter and result
+    layout, sharing across roles permitted). Keep the distinctions that change executable
+    behavior, root maps, attribution and counters.
     """).
   tag(name: :design).
 }

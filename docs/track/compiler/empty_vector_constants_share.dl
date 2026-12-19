@@ -1,0 +1,18 @@
+item(id: :empty_vector_constants_share, title: "Two separately constructed empty vectors share one constant", severity: :low) {
+  body(text: """
+    Found by the M5 external review (Astra, Low L2,
+    records:reviews/2026-12-19-gpt-6.3-astra-max-external-m5.md@4de42bb). Lowering gives a
+    vector constant the identity of the evaluator's immutable element array
+    (lower/lower.ml:236-253, 536-547; eval/eval.ml:492-499), and empty arrays share one
+    representation. Two independently evaluated Vector.fromList [] of type int vector
+    produced four bytes of constants together, the same as one object; two separately built
+    one-element vectors produced two objects as design 8, "From value to constant", says.
+    Vector identity is not observable through equality, so no program changes meaning.
+
+    Fix: give evaluator objects explicit identity (the stamp of constant_object_table_hash
+    does it), or state in design 8 that empty vectors of one type are interned. Extend
+    test_lower's constant sharing test (compiler/test/test_lower.ml:1579-1586) with empty
+    vectors built separately and reached through an alias; see constant_sharing_untested, done
+    for the other shapes.
+    """).
+}

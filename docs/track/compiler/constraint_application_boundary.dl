@@ -1,0 +1,16 @@
+item(id: :constraint_application_boundary, title: "A type constraint does not end an application, against design 5's cost rule", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    Found by the M5 external review (Astra, Low L3,
+    records:reviews/2026-12-19-gpt-6.3-astra-max-external-m5.md@4de42bb). Design 5, "What the
+    rules are checked on", says a type constraint ends an application. Typing erases the
+    constraint (typing/infer.ml:974-977) and lowering treats the program as one full direct
+    application (lower/lower.ml:786-792, 1264-1290): fun f x y = x + y with fun main () =
+    (f 1 : int -> int) 2 lists no closure allocation, while binding f 1 to a local first
+    does allocate one. The reviewer confirmed it from the listing.
+
+    Fix: preserve the application boundary through elaboration, or revise design 5's cost rule
+    to say a constraint does not end an application. Settle it before locality and effect
+    annotations depend on the rule.
+    """).
+}

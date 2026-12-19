@@ -1,0 +1,28 @@
+item(id: :specialization_cap_counts_not_size, title: "The specialization cap counts instances, not their size, and every later stage is whole-program", severity: :medium) {
+  tag(name: :security).
+  body(text: """
+    Found by the M5 security review (Opus, Medium M2,
+    records:reviews/2026-12-19-opus-5.5-max-security-m5.md@087ee10); inferred from the code,
+    not reproduced. Mono's check_cap (lower/mono.ml:61-65, 644-656) tests the number of
+    instances made against 4,096; it does not weigh what an instance costs. Lowering then
+    materializes every instance at once (driver.ml, lowered), and Core_check, Call_limits,
+    Layout.shapes and Match_compile.program run over the whole lowered program, so a match in
+    a function with N instances is compiled N times, each up to its own 65,536-cell cap.
+    The code-size refusal comes only at emission.
+
+    Scenario: fun big x = let val _ = <about 800 KB of monomorphic integer arithmetic> in x
+    end, and main calling big at about 4,000 distinct small argument types (5-tuples over int,
+    real, char, bool and word give 3,125; each call about 20 bytes). The types stay far below
+    256 leaves and 4,096 nodes, typing is linear, and the calls in main are not evaluated at
+    build time, so no other bound applies. Mono makes about 4,000 full copies of the body,
+    order of 4,000 x 10 MB of core IR held at once. Design 8 says the cap stops runaway
+    expansion before it exhausts the build; a count cap does not bound size.
+
+    Fix: charge each function instance's body size (core nodes, known when the instance is
+    made) to a per-app node budget and refuse past it with the Too_many_instances style
+    diagnostic (counts, top declarations, path); or thread one whole-build work budget
+    through Mono, lowering and match compilation (see match_compile_program_budget). The
+    figure of the budget is settled the way specialization_cap_measurement settles the count.
+    Related: specialized_leaf_structural_bound (growth inside one type).
+    """).
+}

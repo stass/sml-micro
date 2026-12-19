@@ -1,0 +1,16 @@
+item(id: :budget_mark_stack_minimum, title: "spec/budget accepts a heap with no mark-stack entry, which the runtime refuses", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    Found by the M5 external review (Astra, Medium M7,
+    records:reviews/2026-12-19-gpt-6.3-astra-max-external-m5.md@4de42bb). The collector needs
+    at least one mark-stack entry when a heap exists: the overflow walk pushes an object onto
+    an empty stack. The runtime refuses such a layout (runtime/src/object.c:521-525,
+    1675-1680), but spec/budget/budget.dl (:146-147, :295-312) states no minimum. The reviewer
+    changed only mark_stack_entries from 32 to 0 in the demo_four_apps case in memory and
+    Strata returned an empty findings list, so a budget the spec accepts cannot be run.
+
+    Fix: state the minimum in design 6 ("The mark stack is bounded") and derive a budget
+    refusal for a nonempty heap with zero mark-stack entries; add that single-change forbidden
+    sample to spec/budget; and a runtime test of one entry with a graph that overflows it.
+    """).
+}

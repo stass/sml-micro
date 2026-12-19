@@ -1,0 +1,15 @@
+item(id: :collector_fuzz_target, title: "No fuzz target runs the collector on an admitted hostile image", severity: :low) {
+  tag(name: :security).
+  body(text: """
+    Found by the M5 security review (Opus, Low L6, test coverage,
+    records:reviews/2026-12-19-opus-5.5-max-security-m5.md@087ee10). runtime/test/fuzz_shapes.c
+    (:6-21) covers admission of shapes, constants and root-map tables, root-map lookup and
+    single creations. The collector's safety against arbitrary listed slots, forged or stale
+    reference words, scratch contents and frame records rests on test_object.c and the
+    differential runs of compiled programs, whose root maps are correct by construction.
+
+    Fix: a fuzz target that admits a fuzzed image (code, shapes, constants, root maps) and
+    runs it with smlm_objects_collect_always under ASan, asserting only "a fault or a result,
+    no sanitizer report"; its findings enter the committed corpus. Related: collect_always_suites.
+    """).
+}

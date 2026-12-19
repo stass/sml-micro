@@ -1,0 +1,20 @@
+item(id: :collector_walk_worst_case, title: "After a mark-stack overflow each walk re-traces every marked object above its start", severity: :low) {
+  tag(name: :hypothesis).
+  idea(name: :walk_worst_case_bounded, claim: "A counting test with a deep tree laid out so each walk marks one object below its cursor with a one-entry stack shows the collection's walk units stay near the live words, or shows the quadratic worst case the review inferred; the figure goes in design 6 or a walk limited to the owed range replaces it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Found by the M5 security review (Opus, Low L5,
+    records:reviews/2026-12-19-opus-5.5-max-security-m5.md@087ee10); inferred, not measured.
+    runtime/src/object.c:1650-1682 (walk_unit pushes every marked header from the walk cursor
+    up) and :1857-1860 (owed takes the lowest object marked with a full stack). A walk is
+    bounded by the objects so marked, each costing up to the marked heap above its start:
+    worst case roughly objects x live words / STRETCH units for one collection. Every unit is
+    bounded and paid from the process's own fuel at its phase's price (steps.h:2580-2596), so
+    no other process pays; the cost is an unpredictable pause for the program itself, and no
+    design figure bounds a whole collection.
+
+    Fix direction: state the worst case in design 6, or limit a walk to the owed range instead
+    of re-tracing everything above it. Related: mark_stack_fill_rate (how often the stack
+    fills), budget_mark_stack_minimum.
+    """).
+}

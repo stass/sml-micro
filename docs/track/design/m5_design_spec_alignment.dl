@@ -1,0 +1,24 @@
+item(id: :m5_design_spec_alignment, title: "Five normative descriptions drifted from the M5 code, specs and plan", severity: :low) {
+  tag(name: :design).
+  tag(name: :spec).
+  body(text: """
+    Found by the M5 external review (Astra, Low L4,
+    records:reviews/2026-12-19-gpt-6.3-astra-max-external-m5.md@4de42bb). Align once, at the
+    end of the design revision:
+    (1) Design 6 (:39, :107) calls four- and eight-byte float elements packed, while the
+    object description and spec/layout/layout.dl:105-116 reserve packed widths for one or two
+    bytes: describe float elements as runs of scalar slots.
+    (2) Design 6 (:296, :435): the update invariant says references are mapped without being
+    resolved again, the cost table says they are resolved during updating: correct the cost
+    table and its counting-test obligation.
+    (3) Design 8 (:157-159, :172-175): the match overview says the tree only tests and jumps;
+    guards run effectful blocks and can end the process: state those paths in the overview
+    and the construction contract.
+    (4) Design 18 (:14) and spec/image/image.dl:821-940: the verification overview still
+    expects separate kinds of root-map key; the spec has one PC-keyed table with bitmap
+    windows.
+    (5) Plan M6.6 (docs/implementation-plan.md:374) asks for the locality check again on SSA;
+    design 8 (:10) rules that out and requires validation of preserved invariants. Align the
+    plan before M6.
+    """).
+}

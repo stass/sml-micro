@@ -1,18 +1,28 @@
-item(id: :merging_unpinned_key_parts, title: "Merging's inline-chain and debug-section fixed programs wait for an inliner and the debug section", severity: :low) {
+item(id: :merging_unpinned_key_parts, title: "Combinator expansion records no inline chain, and merging's debug-section fixed program waits for the debug section", severity: :medium) {
   body(text: """
     Problem: design 8 "Merging equal functions" pins each part of the merging key with a fixed
     program and a seeded fault. Two cannot be written yet: `divide` inlined into `left` and
     into `right` keeping a division fault through `right` naming `right`'s call site (seed:
-    compare only each instruction's span), because no inliner exists and every origin's
-    `inlined_at` is empty; and a build with the debug section in the image, one beside it and
-    one with a listing merging the same functions (seed: take the attribution from the debug
-    section only when the image holds it), because the debug section is not built
-    (debug_section_layout). The key already spells each origin's whole inline chain
-    (Emit `add_origin`), built from emission's items whether or not a listing is asked for.
+    compare only each instruction's span), because every origin's `inlined_at` is empty; and a
+    build with the debug section in the image, one beside it and one with a listing merging
+    the same functions (seed: take the attribution from the debug section only when the image
+    holds it), because the debug section is not built (debug_section_layout). The key already
+    spells each origin's whole inline chain (Emit `add_origin`), built from emission's items
+    whether or not a listing is asked for.
     What we do: the other parts (layout, root maps, attribution span, callees, self calls,
     cycles, the duplicate-bytes figure) are pinned in test_emit's merging suite.
-    Recommendation: add the two fixed programs with their seeds in the commits that add the
-    inliner and the debug section.
+
+    M5 external review (Astra, Medium M10,
+    records:reviews/2026-12-19-gpt-6.3-astra-max-external-m5.md@4de42bb): the premise that no
+    inliner exists is false. Combinator expansion already copies Basis bodies into callers
+    (core/combinator_expansion.ml:114-129) and every origin still initializes the chain to [].
+    For fun main () = Option.valOf (NONE : int option) the emitted FAULT maps only to
+    basis/option.sml:10:20; its application call site is missing (emit/emit.ml:966,
+    1221-1224, 1253-1256), against design 17 "Source locations" and plan M5.11.
+    Fix: attach the expansion site when a combinator body is copied and keep the chain through
+    SSA and emission. Test two callers of the same faulting combinator, a forwarded combinator
+    (bind to mapPartial) included; the divide fixed program above becomes writable with it.
+    The debug-section program stays with debug_section_layout.
     """).
   needs(on: :debug_section_layout).
   tag(name: :residual).

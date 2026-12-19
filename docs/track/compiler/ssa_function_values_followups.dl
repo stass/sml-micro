@@ -47,6 +47,18 @@ item(id: :ssa_function_values_followups, title: "Function values in the SSA form
     - test_slots seeds only a capture on slot 0; seed a capture over an own parameter and two
       captures over each other, so each part of the Entry_parameters capture rule is shown to
       bite.
+    M5 external review (Astra, Medium M6,
+    records:reviews/2026-12-19-gpt-6.3-astra-max-external-m5.md@4de42bb): the environment
+    bullet above is a demonstrated checker gap. Core_check proves a direct call's environment
+    is a closure of the named code (core_check.ml:594-613, 674-683); Ssa_check checks only its
+    function type (ssa_check.ml:307-320; ssa_ir.mli:60-68, 84-98). The reviewer compiled two
+    int -> int closures capturing different refs, replaced in memory the environment of a
+    direct tail call of the first with the second's variable, and Ssa_check.check accepted
+    both versions; a later capture load then meets the wrong closure shape, which the
+    structural verifier cannot detect. No ordinary input makes lowering do this substitution.
+    Fix: carry the known-code association into SSA and check it at direct calls with
+    environments, tail calls and constant closures included; seed the same-type substitution
+    as a failing case.
     """).
   idea(name: :closure_as_entry_parameter, claim: "Making the closure an explicit entry parameter of closure code, read by field-load instructions, removes the captures defined before block 0, the One_entry edge rule and Slots' special pinning; settled by M5.4c2's slot assignment diff with and without it", verdict: :untested, evidence: "").
   idea(name: :load_live_captures_only, claim: "Closure code places and loads every capture, dead ones too, costing an LDF of fuel and a frame slot each; placing and loading only the captures live into block 0 (recorded in Slots_ir, read by Emit and Slots_check) removes them; settled by a counting test of LDFs for a fn with an unused capture", verdict: :untested, evidence: "").
