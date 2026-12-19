@@ -1,0 +1,6 @@
+item(id: :polymorphic_parameter_one_mark, title: "A parameter whose type is a variable has one mark at every instance", severity: :medium) {
+  body(text: """
+    Marks are not generalized, so an open mark on a position whose type is a type variable is one mark at every instance of it. `let val g = fn p => 0 in (g : local string * string -> int) end` is refused (both components are strings, one marked), while the same `fn` written in place is accepted. The design text does not state this, the diagnostic tells the user to write the same marks on both where only one type is written, and the replacements are `local (string * string)` or a tuple type written on the parameter. Options: (a) keep the refusal, state it in the regions design with a diagnostic naming the replacements; (b) let such a mark take per-component marks at a use, which needs a mark shape that follows instantiation. Recommendation: (a). From the review of mark solving.
+    """).
+  asks(question: "Should a polymorphic function parameter carry one mark at every use (refusing a use that marks one string component of a tuple), with a diagnostic naming the replacements?").
+}

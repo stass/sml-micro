@@ -13,4 +13,5 @@ item(id: :mark_verdict_order_dependent, title: "A mark settled at a data positio
     closes, after dropping those at positions that do not borrow, so the order of
     unification does not matter. From the review of the `local` mark in typing.
     """).
+  closed(as: :done, note: "Unification only notes marks as equations; Types.close_declaration solves them after the type variables nothing solved are unit, comparing marks only where the final type can hold a reference, so the verdict does not depend on the order of the uses and a clash at a variable made unit is no clash. Both orders of both programs are accepted (test_typing suite marks); a difference at a string is refused in both orders.").
 }

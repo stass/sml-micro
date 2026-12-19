@@ -332,15 +332,18 @@ type unification =
     partly solved and inference stops. *)
 val unify : cx -> at:Span.t -> expected:t -> found:t -> unification bounded
 
-(** [open_marks cx]: marks nothing has determined yet, for a function type
-    inference builds.  Unification gives them the marks they meet;
-    [close_declaration] makes those still open unmarked. *)
-val open_marks : cx -> marks
+(** [open_marks cx own]: marks nothing has determined yet, for a position
+    of type [own] in a function type inference builds.  Unification notes
+    the marks they meet, and [close_declaration] solves them, those that
+    met no mark where a type can hold a reference unmarked.  Marks open on
+    a tuple or record are marks per component; on any other type, one
+    mark for the whole position, at every type an instance gives it. *)
+val open_marks : cx -> t -> marks
 
 (** [unify_position cx ~at ~expected:(ty, marks) ~found:(ty, marks)]: two
     descriptions of one parameter or result made equal, the types as
-    [unify] makes them and then the marks as [unify] makes those of two
-    function types: a clash is noted for [close_declaration]. *)
+    [unify] makes them, and the marks noted for [close_declaration] as
+    [unify] notes those of two function types. *)
 val unify_position :
   cx -> at:Span.t -> expected:t * marks -> found:t * marks -> unification bounded
 
@@ -417,11 +420,14 @@ val settle_pending : cx -> settling
     refusals: each variable made since the last call that no scheme
     quantifies and nothing solved, which no binder can reach any more,
     becomes [unit], and the [=] that fixed a type is
-    forgotten, so a later declaration's mismatch does not name it.  Each
-    mark still open becomes unmarked.  The result is the first mark clash
-    of the declaration at a position that can hold a reference: a
-    variable or a type that can reach one, every datatype with an
-    argument included; a clash at a position of data is no clash. *)
+    forgotten, so a later declaration's mismatch does not name it.  Then
+    the marks the declaration's unifications met are solved, with every
+    type known, so the order of those unifications decides no verdict:
+    each open mark takes the mark it met, unmarked if none.  The result is
+    the first mark clash of the declaration at a position that can hold a
+    reference: a variable or a type that can reach one, every datatype
+    with an argument included; a clash at a position of data is no
+    clash. *)
 val close_declaration : cx -> mark_clash option bounded
 
 (** [describe types] writes each type in SML syntax, naming variables

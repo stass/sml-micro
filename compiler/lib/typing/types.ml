@@ -61,12 +61,15 @@
    variable; a mark over an aggregate stands for each of its components,
    so two marks are compared component by component ([unify_marks]) and
    [local (bytes * bytes)] equals [local bytes * local bytes].  Unifying
-   two function types unifies their marks after their types; an
-   undetermined mark takes the other side's, and two different marks are
-   noted as a clash at the type of their position.  [close_declaration]
-   reports the first clash whose position can hold a reference
-   ([borrows]) and makes every mark still undetermined unmarked, so a
-   mark is generalized never and determined by nothing later.
+   two function types unifies their types and notes their marks as an
+   equation at the type of their position ([unify_marks]).
+   [close_declaration] solves the declaration's equations once every type
+   is known ([solve_marks]), so a mark variable shared by the uses of a
+   polymorphic function at different types is judged by all of them,
+   whatever their order; it reports the first clash whose position can
+   hold a reference ([borrows]) and makes every mark nothing determined
+   unmarked, so a mark is generalized never and determined by nothing
+   later.
 
    Naming what fixed a type.  A variable whose uses include an [=], or a
    pending record variable, once bound to a type that is no variable, keeps
@@ -130,16 +133,36 @@ type fixer = Use of use | Selection of selection
 type mark = Local | Plain
 
 (* [Components]: one entry per component of a tuple or record position,
-   in label order.  [Undetermined]: a mark variable, solved at most once,
-   to another position's marks. *)
+   in label order.  [Undetermined]: a mark variable. *)
 type marks =
   | Uniform of mark
   | Components of marks list
   | Undetermined of mark_variable
 
-and mark_variable = { mutable solution : marks option }
+(* The marks inference left open on a position whose type is [own] in the
+   function type they were made for; an instance of that function type
+   holds the same variable at an instance of [own].  While marks are
+   solved, every variable an equation meets has passed [current_marks],
+   so a representative is never [Solved]. *)
+and mark_variable = { own : t; mutable mark_state : mark_state }
 
-type t =
+(* [Open]: nothing has met the variable.  [Met]: while its declaration's
+   marks are solved, the representative of the variables found to be one
+   mark, with the first mark they met at a position that can hold a
+   reference.  [Solved]: the marks it stands for. *)
+and mark_state = Open | Met of sighting | Solved of marks
+
+(* A mark met at a position of type [seen_at] that can hold a reference,
+   in the unification at [seen_span], on that unification's expected side
+   if [seen_expected]. *)
+and sighting = {
+  seen : mark;
+  seen_at : t;
+  seen_span : Span.t;
+  seen_expected : bool;
+}
+
+and t =
   | Var of variable
   | Con of { tycon : tycon; args : t list }
   | Arrow of { domain : t; range : t; domain_marks : marks; range_marks : marks }
@@ -189,6 +212,15 @@ type mark_clash = {
   found_mark : mark;
 }
 
+(* The marks of one position, of type [equation_at], that the unification
+   at [equation_span] made equal: solved when the declaration closes. *)
+type mark_equation = {
+  equation_span : Span.t;
+  equation_at : t;
+  expected_marks : marks;
+  found_marks : marks;
+}
+
 type cx = {
   mutable level : int;
   mutable steps_left : int;
@@ -198,9 +230,9 @@ type cx = {
          first *)
   mutable made_marks : mark_variable list;
       (* every mark variable made since the top-level declaration began *)
-  mutable clashes : mark_clash list;
-      (* the clashes noted since the top-level declaration began, newest
-         first *)
+  mutable mark_equations : mark_equation list;
+      (* the marks unification met since the top-level declaration began,
+         newest first *)
   mutable unifying_at : Span.t option;
       (* the span of the unification under way, once one has begun *)
 }
@@ -474,12 +506,12 @@ let start () =
     next_stamp = 0;
     made = [];
     made_marks = [];
-    clashes = [];
+    mark_equations = [];
     unifying_at = None;
   }
 
-let open_marks cx =
-  let variable = { solution = None } in
+let open_marks cx own =
+  let variable = { own; mark_state = Open } in
   cx.made_marks <- variable :: cx.made_marks;
   Undetermined variable
 
@@ -773,25 +805,18 @@ let pending_fields variable =
   | Pending_record { fields; _ } -> fields
   | Unbound _ | Rigid _ | Link _ | Generic -> []
 
-(* The marks [marks] stand for: an undetermined variable's solution,
-   followed to its end, and each variable passed points at that end, so
-   a chain is walked once. *)
+(* The marks [marks] stand for: a solved variable's solution, followed to
+   its end, and each variable passed points at that end, so a chain is
+   walked once. *)
 let rec solved_marks marks =
   match marks with
-  | Undetermined ({ solution = Some solution } as variable) ->
+  | Undetermined ({ mark_state = Solved solution; _ } as variable) ->
       let solved = solved_marks solution in
-      variable.solution <- Some solved;
+      variable.mark_state <- Solved solved;
       solved
-  | Undetermined { solution = None } | Uniform _ | Components _ -> marks
-
-(* The types of the components of an aggregate position, in the order
-   of its [Components] marks. *)
-let component_types position =
-  match resolve position with
-  | Product parts -> parts
-  | Fields fields -> List.map (fun field -> field.field_ty) fields
-  | Var _ | Con _ | Arrow _ ->
-      Internal_error.unlocated "marks of components at a type that has none"
+  | Undetermined { mark_state = Open | Met _; _ } | Uniform _ | Components _
+    ->
+      marks
 
 (* Whether [marks] mark some component [local]. *)
 let rec has_local marks =
@@ -800,50 +825,18 @@ let rec has_local marks =
   | Uniform Plain | Undetermined _ -> false
   | Components parts -> List.exists has_local parts
 
-(* Notes a clash for [close_declaration], at the span of the unification
-   under way. *)
-let note_clash cx position expected_mark found_mark =
-  match cx.unifying_at with
-  | Some clash_span ->
-      cx.clashes <-
-        { clash_span; position; expected_mark; found_mark } :: cx.clashes
-  | None -> Internal_error.unlocated "a mark clash outside a unification"
-
-(* The marks of one position, whose type is [position] (already unified):
-   an undetermined side takes the other's marks, one mark over an
-   aggregate meets each component's, and two different marks are a clash
-   noted for [close_declaration], which alone can tell whether the
-   position holds a reference. *)
-let rec unify_marks cx depth position expected found =
-  visit cx depth;
-  match (solved_marks expected, solved_marks found) with
-  | Undetermined e, Undetermined f when e == f -> ()
-  | Undetermined variable, solved | solved, Undetermined variable ->
-      variable.solution <- Some solved
-  | Uniform e, Uniform f -> (
-      match (e, f) with
-      | Local, Local | Plain, Plain -> ()
-      | Local, Plain | Plain, Local -> note_clash cx position e f)
-  | (Uniform _ as uniform), Components parts ->
-      unify_components cx depth position
-        (List.map (fun _ -> uniform) parts)
-        parts
-  | Components parts, (Uniform _ as uniform) ->
-      unify_components cx depth position parts
-        (List.map (fun _ -> uniform) parts)
-  | Components e, Components f -> unify_components cx depth position e f
-
-and unify_components cx depth position expected found =
-  let rec each expected found types =
-    match (expected, found, types) with
-    | e :: expected, f :: found, part_ty :: types ->
-        unify_marks cx (depth + 1) part_ty e f;
-        each expected found types
-    | [], [], [] -> ()
-    | _, _, _ ->
-        Internal_error.unlocated "marks of another shape than their type"
-  in
-  each expected found (component_types position)
+(* The marks of one position, whose type is [position] (already unified),
+   made equal: noted for [close_declaration], which solves them once every
+   type of the declaration is known.  The marks of one function type met
+   with themselves need nothing. *)
+let unify_marks cx position expected_marks found_marks =
+  if expected_marks != found_marks then
+    match cx.unifying_at with
+    | Some equation_span ->
+        cx.mark_equations <-
+          { equation_span; equation_at = position; expected_marks; found_marks }
+          :: cx.mark_equations
+    | None -> Internal_error.unlocated "marks met outside a unification"
 
 (* The occurs check, with the level adjustment of the model above; the
    fields of a pending record type are part of it. *)
@@ -1089,8 +1082,8 @@ and unify_resolved cx depth expected found =
   | Arrow e, Arrow f ->
       unify_at cx depth e.domain f.domain;
       unify_at cx depth e.range f.range;
-      unify_marks cx depth e.domain e.domain_marks f.domain_marks;
-      unify_marks cx depth e.range e.range_marks f.range_marks
+      unify_marks cx e.domain e.domain_marks f.domain_marks;
+      unify_marks cx e.range e.range_marks f.range_marks
   | Product e, Product f -> unify_parts cx depth e f
   | Fields e, Fields f -> unify_fields cx depth e f
   | Con _, (Arrow _ | Product _ | Fields _)
@@ -1138,7 +1131,7 @@ let unify_position cx ~at ~expected:(expected, expected_marks)
   cx.unifying_at <- Some at;
   unification (fun () ->
       unify_at cx 0 expected found;
-      unify_marks cx 0 expected expected_marks found_marks)
+      unify_marks cx expected expected_marks found_marks)
 
 (* Generalization *)
 
@@ -1395,24 +1388,204 @@ let rec borrows cx depth t =
   | Fields fields ->
       List.exists (fun field -> borrows cx (depth + 1) field.field_ty) fields
 
-let first_clash cx =
-  List.find_opt
-    (fun clash -> borrows cx 0 clash.position)
-    (List.rev cx.clashes)
+(* Solving marks.  A mark variable is one value at every position it is
+   met at: its own type, or an instance of it in a use of a polymorphic
+   function, whose marks are not generalized.  A variable whose own type
+   is a tuple or record stands for one variable per component; any other
+   is one mark for the whole of its position.  Which of the two it is
+   depends on its own type alone, never on the order in which equations
+   meet it ([current_marks]).
 
+   Each equation is walked along its position's final type ([meet]):
+   where a side has marks per component, the two compare component by
+   component; elsewhere the variables of both sides become one mark and
+   each mark written there is a sighting of it ([meet_whole]), but only
+   where the type can hold a reference, as a mark on data has no effect.
+   One mark sighted both [local] and unmarked is a clash; the first clash
+   in the order of the equations is the one reported, and whether there
+   is one does not depend on that order.  Each equation is walked once
+   and each variable joined at most once, so solving costs the size of
+   the positions met. *)
+
+(* The components of a tuple or record type, in label order. *)
+let components t =
+  match resolve t with
+  | Product parts -> Some parts
+  | Fields fields -> Some (List.map (fun field -> field.field_ty) fields)
+  | Var _ | Con _ | Arrow _ -> None
+
+(* [marks] solved as far as they are, an open variable whose own type is
+   a tuple or record replaced, for good, by one open variable per
+   component. *)
+let current_marks cx marks =
+  match solved_marks marks with
+  | Undetermined ({ own; mark_state = Open } as variable) -> (
+      match components own with
+      | Some parts ->
+          let split = Components (List.map (open_marks cx) parts) in
+          variable.mark_state <- Solved split;
+          split
+      | None -> Undetermined variable)
+  | (Undetermined { mark_state = Met _ | Solved _; _ } | Uniform _ | Components _)
+    as solved ->
+      solved
+
+(* Notes the clash between [first], the first sighting of a mark, and
+   [later], another sighting of it, if they differ and no clash is noted
+   yet.  The marks keep the sides of [later]'s unification. *)
+let compare_sightings clash first later =
+  let differ =
+    match (first.seen, later.seen) with
+    | Local, Plain | Plain, Local -> true
+    | Local, Local | Plain, Plain -> false
+  in
+  if differ && Option.is_none !clash then begin
+    let expected_mark, found_mark =
+      if later.seen_expected then (later.seen, first.seen)
+      else (first.seen, later.seen)
+    in
+    clash :=
+      Some
+        {
+          clash_span = later.seen_span;
+          position = later.seen_at;
+          expected_mark;
+          found_mark;
+        }
+  end
+
+(* [sighting] of the mark whose representative is [root]. *)
+let sight clash root sighting =
+  match root.mark_state with
+  | Open -> root.mark_state <- Met sighting
+  | Met first -> compare_sightings clash first sighting
+  | Solved _ -> Internal_error.unlocated "a sighting of a solved mark"
+
+(* Makes [variable]'s mark the one [root] represents, its sighting one
+   of that mark. *)
+let join clash root variable =
+  match solved_marks (Undetermined variable) with
+  | Undetermined variable when variable != root ->
+      (match variable.mark_state with
+      | Met sighting -> sight clash root sighting
+      | Open | Solved _ -> ());
+      variable.mark_state <- Solved (Undetermined root)
+  | Undetermined _ | Uniform _ | Components _ -> ()
+
+(* What one side of an equation puts at the whole of a position: each
+   mark written there and each variable, a side with marks per component
+   giving those of every component. *)
+type atom = Written of mark | Unwritten of mark_variable
+
+let rec atoms cx depth marks found =
+  visit cx depth;
+  match current_marks cx marks with
+  | Uniform mark -> Written mark :: found
+  | Undetermined variable -> Unwritten variable :: found
+  | Components parts ->
+      List.fold_left (fun found part -> atoms cx (depth + 1) part found) found
+        parts
+
+(* [expected] and [found] met at the whole of a position of type
+   [position] in [equation]: if it can hold a reference, every variable
+   of either side becomes one mark, and every mark written on either side
+   is a sighting of it, or of each other where no variable is there. *)
+let meet_whole cx clash equation depth position expected found =
+  if borrows cx depth position then begin
+    let side seen_expected marks =
+      List.rev_map
+        (fun atom -> (seen_expected, atom))
+        (atoms cx depth marks [])
+    in
+    let both = side true expected @ side false found in
+    let sightings =
+      List.filter_map
+        (function
+          | seen_expected, Written seen ->
+              Some
+                {
+                  seen;
+                  seen_at = position;
+                  seen_span = equation.equation_span;
+                  seen_expected;
+                }
+          | _, Unwritten _ -> None)
+        both
+    in
+    let variables =
+      List.filter_map
+        (function _, Unwritten variable -> Some variable | _, Written _ -> None)
+        both
+    in
+    match (variables, sightings) with
+    | root :: others, _ ->
+        List.iter (join clash root) others;
+        List.iter (sight clash root) sightings
+    | [], first :: later -> List.iter (compare_sightings clash first) later
+    | [], [] -> ()
+  end
+
+(* [expected] and [found], the two sides of [equation], at a part of its
+   position of type [position]: compared component by component where
+   either has marks per component of a tuple or record, else at the
+   whole.  Marks per component of another count than the type's are met
+   at the whole too, so no shape stops solving. *)
+let rec meet cx clash equation depth position expected found =
+  visit cx depth;
+  let expected = current_marks cx expected and found = current_marks cx found in
+  let per_component = function
+    | Components _ -> true
+    | Uniform _ | Undetermined _ -> false
+  in
+  let spread parts = function
+    | Components given ->
+        if List.compare_lengths given parts = 0 then Some given else None
+    | (Uniform _ | Undetermined _) as whole ->
+        Some (List.map (fun _ -> whole) parts)
+  in
+  match components position with
+  | Some parts when per_component expected || per_component found -> (
+      match (spread parts expected, spread parts found) with
+      | Some expected, Some found ->
+          let rec each parts expected found =
+            match (parts, expected, found) with
+            | part :: parts, e :: expected, f :: found ->
+                meet cx clash equation (depth + 1) part e f;
+                each parts expected found
+            | _, _, _ -> ()
+          in
+          each parts expected found
+      | None, _ | _, None ->
+          meet_whole cx clash equation depth position expected found)
+  | Some _ | None -> meet_whole cx clash equation depth position expected found
+
+(* Every equation of the declaration, oldest first; then each mark
+   variable takes the mark sighted, unmarked if none was. *)
+let solve_marks cx =
+  let clash = ref None in
+  List.iter
+    (fun equation ->
+      meet cx clash equation 0 equation.equation_at equation.expected_marks
+        equation.found_marks)
+    (List.rev cx.mark_equations);
+  List.iter
+    (fun variable ->
+      match variable.mark_state with
+      | Open -> variable.mark_state <- Solved unmarked
+      | Met { seen; _ } -> variable.mark_state <- Solved (Uniform seen)
+      | Solved _ -> ())
+    cx.made_marks;
+  cx.made_marks <- [];
+  cx.mark_equations <- [];
+  !clash
+
+(* The types first, so that a variable nothing solved is [unit] when the
+   marks are solved, and a mark at it decides nothing. *)
 let close_declaration cx =
   bounded (fun () ->
-      let clash = first_clash cx in
-      List.iter
-        (fun variable ->
-          if Option.is_none variable.solution then
-            variable.solution <- Some unmarked)
-        cx.made_marks;
-      cx.made_marks <- [];
-      cx.clashes <- [];
       List.iter close_variable cx.made;
       cx.made <- [];
-      clash)
+      solve_marks cx)
 
 (* Printing *)
 

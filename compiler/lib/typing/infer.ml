@@ -233,14 +233,15 @@ let rec curried cx params result =
   | [] -> Internal_error.unlocated "a function of no parameters"
   | [ param ] -> Types.marked_arrow ~domain:param ~range:result
   | param :: rest ->
+      let range = curried cx rest result in
       Types.marked_arrow ~domain:param
-        ~range:(curried cx rest result, Types.open_marks cx.types)
+        ~range:(range, Types.open_marks cx.types range)
 
 (* A function type inference builds, its marks open. *)
 let open_arrow cx ~domain ~range =
   Types.marked_arrow
-    ~domain:(domain, Types.open_marks cx.types)
-    ~range:(range, Types.open_marks cx.types)
+    ~domain:(domain, Types.open_marks cx.types domain)
+    ~range:(range, Types.open_marks cx.types range)
 
 (* Two descriptions of one parameter or result, each a type with its
    marks: a rule's or clause's pattern and its function's parameter, an
@@ -349,15 +350,15 @@ let rec elaborate cx env tyvars (ty : Ast.ty) =
              (label, elaborate cx env tyvars value))
            fields)
   | Ty_arrow { domain; range } ->
-      let stated () = Types.unmarked in
+      let stated _ = Types.unmarked in
       let domain = position cx env tyvars ~unwritten:stated domain in
       Types.marked_arrow ~domain
         ~range:(position cx env tyvars ~unwritten:stated range)
 
 (* A parameter or result type with its marks: [local] on the whole, or
    on components of a tuple or record, each written mark determined.  A
-   part without [local] has the marks [unwritten ()] makes: none in a
-   written arrow, which states its marks. *)
+   part without [local] has the marks [unwritten] makes for its type:
+   none in a written arrow, which states its marks. *)
 and position cx env tyvars ~unwritten (ty : Ast.ty) =
   match ty.desc with
   | Ty_local marked ->
@@ -378,7 +379,8 @@ and position cx env tyvars ~unwritten (ty : Ast.ty) =
         Types.record_marks
           (List.map (fun (label, (_, marks)) -> (label, marks)) labeled) )
   | Ty_var _ | Ty_con _ | Ty_arrow _ ->
-      (elaborate cx env tyvars ty, unwritten ())
+      let ty = elaborate cx env tyvars ty in
+      (ty, unwritten ty)
 
 (* A type written on a parameter or a result, with its marks.  It states
    the value's type, not its marks: a part without [local] has open
@@ -386,7 +388,7 @@ and position cx env tyvars ~unwritten (ty : Ast.ty) =
    it does where no type is written. *)
 let annotated_position cx env ty =
   position cx env (In_annotation cx.type_variables)
-    ~unwritten:(fun () -> Types.open_marks cx.types)
+    ~unwritten:(Types.open_marks cx.types)
     ty
 
 (* An annotation: what it annotates has its type. *)
@@ -769,7 +771,8 @@ and infer_param cx env scope (pat : Ast.pat) =
       (pat_node (Pat_as { var; pat = inner }) inner.ty span, marks)
   | Pat_wildcard | Pat_literal _ | Pat_name _ | Pat_con _ | Pat_op_con _
   | Pat_cons _ | Pat_list _ | Pat_record { flexible = true; _ } ->
-      (infer_pat cx env scope pat, Types.open_marks cx.types)
+      let pat = infer_pat cx env scope pat in
+      (pat, Types.open_marks cx.types pat.ty)
 
 (* With [...], the record type has at least the fields listed. *)
 and infer_pat_record cx env scope span ~flexible fields =
@@ -1480,7 +1483,7 @@ and infer_case cx env span subject rules =
 and infer_fn cx env span rules =
   let param = fresh cx in
   let result = fresh cx in
-  let param_marks = Types.open_marks cx.types in
+  let param_marks = Types.open_marks cx.types param in
   let parameter scope pat =
     let pat, marks = infer_param cx env scope pat in
     unify_position cx pat.span Match_patterns ~expected:(param, param_marks)
@@ -1490,7 +1493,7 @@ and infer_fn cx env span rules =
   let rules = infer_rules cx env ~param ~result ~pattern:parameter rules in
   let fn_ty =
     Types.marked_arrow ~domain:(param, param_marks)
-      ~range:(result, Types.open_marks cx.types)
+      ~range:(result, Types.open_marks cx.types result)
   in
   exp_node (Fn rules) fn_ty span
 
@@ -1644,10 +1647,8 @@ and member_binding member scheme =
 and group_member cx env source =
   let param_tys = List.init source.arity (fun _ -> fresh cx) in
   let result_ty = fresh cx in
-  let param_marks =
-    List.map (fun _ -> Types.open_marks cx.types) param_tys
-  in
-  let result_marks = Types.open_marks cx.types in
+  let param_marks = List.map (Types.open_marks cx.types) param_tys in
+  let result_marks = Types.open_marks cx.types result_ty in
   {
     source;
     member_var =

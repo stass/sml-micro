@@ -14,4 +14,5 @@ item(id: :mark_components_shape_internal_error, title: "Per-component marks met 
     other side position by position and record a clash, never an internal error; the three
     programs above as regression cases first. From the review of annotated parameter marks.
     """).
+  closed(as: :done, note: "Fixed with mark_verdict_order_dependent: solving walks each equation along the position type, an open mark is per component only when the type its function type was built with is a tuple or record and one mark for the whole position otherwise, and marks per component of another count are met at the whole, so no shape reaches an internal error. The three programs are accepted (test_typing suite marks). A polymorphic parameter therefore has one mark: a use marking one component of a tuple of strings is refused.").
 }

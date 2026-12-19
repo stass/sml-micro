@@ -1,0 +1,5 @@
+item(id: :mark_split_tree_memory, title: "Splitting open marks allocates per node of a type tree that a shared graph spells", severity: :medium) {
+  body(text: """
+    Solving marks splits an open variable whose own type is a tuple or record into one variable per component, as `meet` walks the type as a tree, not as the shared graph. A type doubled by abbreviations (`type t1 = t0 * t0` ...) at a parameter, then applied, allocates two variables per tree node until the step budget stops it: gigabytes from a few lines, where the budget bounds steps, not memory. Fix: split a whole class lazily, only where it meets written per-component marks, or charge the budget per variable made. From the review of mark solving.
+    """).
+}

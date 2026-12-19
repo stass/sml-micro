@@ -1,0 +1,6 @@
+item(id: :mark_solver_followups, title: "Mark solving: union by rank, clash type, test gaps, names", severity: :low) {
+  body(text: """
+    From the review of mark solving: `join` has no union by rank and `solved_marks` recurses along a chain uncharged (a chain of n joins is n deep once); a clash between two uses prints both marks at the later use type, which may not be the type the first use wrote; tests lack the crash programs in swapped order, a clash found only by joining two functions (`if c then f else h`), and a clash at a type variable made `unit` being accepted; `current_marks` splits for good though it reads as a query, `atoms` names its accumulator `found`, and the solver threads `clash` and `equation` through five functions where a solver record would read better.
+    """).
+  tag(name: :simplify).
+}

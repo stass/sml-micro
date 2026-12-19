@@ -1100,6 +1100,53 @@ let mark_error_cases =
        | f _ : string * string * string = (\"\", \"\", \"\")",
       "test.sml:1:79: type mismatch in the results of a function's clauses: expected string * string, found string * string * string" ) ]
 
+(* A [let]-bound [fn] used at several types within one declaration: its
+   marks are one for all its uses, unlike its type.  The rule: two uses
+   must agree on a mark only where the type can hold a reference, so a
+   mark at [int] decides nothing, and the order of the uses never changes
+   the verdict.  Each program here is accepted, and so is each with its
+   two uses swapped (the last two pairs are such swaps).  A use at a
+   tuple, at a tuple of another arity and at a type that is no tuple all
+   meet the one mark of a parameter whose type is a variable.  The binder
+   shows the [fn]'s own marks: unmarked, as the only use at a string
+   says. *)
+let mark_solving_cases =
+  [ ( "val r = let val g = fn p => 0 \
+       in ((g : local int * string -> int), (g : int -> int)) end",
+      [ "(int * string -> int) * (int -> int)" ] );
+    ( "val r = let val g = fn p => 0 \
+       in ((g : local int * string -> int), (g : int * int * int -> int)) end",
+      [ "(int * string -> int) * (int * int * int -> int)" ] );
+    ( "val r = let val g = fn (p : 'a) => 0 \
+       in ((g : local int * string -> int), (g : int -> int)) end",
+      [ "(int * string -> int) * (int -> int)" ] );
+    ( "val r = let val g = fn (x : 'a) => x \
+       in ((g : local int -> int), (g : string -> string)) end",
+      [ "(int -> int) * (string -> string)" ] );
+    ( "val r = let val g = fn (x : 'a) => x \
+       in ((g : string -> string), (g : local int -> int)) end",
+      [ "(string -> string) * (int -> int)" ] );
+    ( "val r = let val id = fn x => x \
+       in ((id : string -> string), (id : local int -> int)) end",
+      [ "(string -> string) * (int -> int)" ] );
+    ( "val r = let val id = fn x => x \
+       in ((id : local int -> int), (id : string -> string)) end",
+      [ "(int -> int) * (string -> string)" ] ) ]
+
+(* The same uses where the marks differ at a type that can hold a
+   reference: refused in either order.  A parameter whose type is a
+   variable has one mark for the whole of it, so a use marking one
+   component of a tuple of strings meets that one mark twice. *)
+let mark_solving_error_cases =
+  [ ( "val r = let val g = fn (x : 'a) => 0 \
+       in ((g : local string -> int), (g : string -> int)) end",
+      "test.sml:1:70: two function types differ in a `local` mark: one has string where the other has local string, and marks must be equal wherever a type can hold a reference: write the same marks on both" );
+    ( "val r = let val g = fn (x : 'a) => 0 \
+       in ((g : string -> int), (g : local string -> int)) end",
+      "test.sml:1:64: two function types differ in a `local` mark: one has local string where the other has string, and marks must be equal wherever a type can hold a reference: write the same marks on both" );
+    ( "val r = let val g = fn p => 0 in (g : local string * string -> int) end",
+      "test.sml:1:35: two function types differ in a `local` mark: one has string where the other has local string, and marks must be equal wherever a type can hold a reference: write the same marks on both" ) ]
+
 let region_first_use () =
   let first text = Region_check.first_use (typed_exn text) in
   Alcotest.(check bool) "no region" true (first "fun f x = x + 1" = None);
@@ -1818,7 +1865,10 @@ let () =
         @ List.map error_test region_error_cases
         @ [ Alcotest.test_case "first use" `Quick region_first_use ] );
       ( "marks",
-        List.map type_test mark_cases @ List.map error_test mark_error_cases );
+        List.map type_test mark_cases
+        @ List.map error_test mark_error_cases
+        @ List.map type_test mark_solving_cases
+        @ List.map error_test mark_solving_error_cases );
       ( "bounds",
         [ Alcotest.test_case "too deep" `Quick too_deep;
           Alcotest.test_case "deep but within" `Quick deep_but_within;

@@ -341,11 +341,20 @@ each test's comment names its seed).
   (`Types.marks`, abstract: uniform, per component in label order, or
   an open mark variable) beside the types, so only function types have
   marks; `Types.unify` (and `unify_position`: a parameter pattern or
-  annotation vs its function's position) unifies them after the types +
-  notes a clash;
-  `Types.close_declaration` refuses the first clash whose position
-  `borrows` (type variable counts; every non-enum datatype too, tracker
-  `mark_borrow_predicate_datatypes`) + makes open marks unmarked (never
+  annotation vs its function's position) unifies the types + only notes
+  the marks as an equation (`unify_marks`), so nothing about marks is
+  known mid-declaration (a diagnostic printed then shows open marks
+  unmarked); `Types.close_declaration` makes leftover type variables
+  `unit`, then `solve_marks` walks each equation along its final type:
+  per component where a side has `Components`, else open variables
+  joined (union-find on `mark_state`) + written marks = sightings, only
+  where the type `borrows` (type variable counts; every non-enum
+  datatype too, tracker `mark_borrow_predicate_datatypes`); an open
+  variable is per component iff its own type (`open_marks cx own`,
+  the position's type where the arrow was built) is a tuple/record,
+  else one mark at every instance (trap: marks are not generalized, so
+  a polymorphic `fn`'s uses share them); first clash in equation order
+  refused, verdict order-free; unsighted marks unmarked (never
   generalized). Infer: written marks only via `position` (arrow sides,
   `fun` result annotation) + `infer_param` (`fn`/`fun` parameter
   patterns); `elaborate` refuses `local` elsewhere
