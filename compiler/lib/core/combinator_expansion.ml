@@ -180,8 +180,8 @@ and computation cx substitution (c : Core_ir.computation) : Core_ir.computation 
    reaches its body through a pattern that names it in every rule.  A
    subject whose pattern in every rule is a wildcard or a plain variable
    decides nothing; in a copied body it leaves the match, and the
-   variable stands for the subject, so the body applies the argument
-   itself.  One subject at least stays, so the match keeps its form. *)
+   variable stands for the subject, so the guard and the body apply the
+   argument itself.  One subject at least stays, so the match keeps its form. *)
 and kept_subjects cx subjects (rules : Core_ir.rule list) =
   let names_only (p : Core_ir.pattern) =
     match p with
@@ -210,7 +210,11 @@ and rule cx substitution subjects kept (r : Core_ir.rule) : Core_ir.rule =
       (List.combine r.patterns (List.combine subjects kept)
       |> List.map (fun (p, (subject, keep)) -> (p, subject, keep)))
   in
-  { patterns = List.rev patterns; body = block cx substitution r.body }
+  {
+    patterns = List.rev patterns;
+    guard = Option.map (block cx substitution) r.guard;
+    body = block cx substitution r.body;
+  }
 
 and pattern cx substitution (p : Core_ir.pattern) =
   match p with
@@ -237,6 +241,13 @@ and tree cx substitution (t : Core_ir.tree) : Core_ir.tree =
           cases = List.map (case cx substitution) o.cases;
           default = Option.map (tree cx substitution) o.default;
         }
+  | Guard o ->
+      Guard
+        {
+          guard = block cx substitution o.guard;
+          pass = tree cx substitution o.pass;
+          fail = tree cx substitution o.fail;
+        }
 
 and case cx substitution (c : Core_ir.case) : Core_ir.case =
   match c with
@@ -256,6 +267,9 @@ and case cx substitution (c : Core_ir.case) : Core_ir.case =
 
 (* What a walk of a block meets *)
 
+(* The blocks a rule runs: its guard, if any, then its body. *)
+let rule_blocks (r : Core_ir.rule) = Option.to_list r.guard @ [ r.body ]
+
 (* Every binding of [block], those of its nested blocks included. *)
 let rec bindings (block : Core_ir.block) =
   List.concat_map
@@ -264,9 +278,10 @@ let rec bindings (block : Core_ir.block) =
       ::
       (match b.computation with
       | Match { rules; subjects = _ } ->
-          List.concat_map (fun (r : Core_ir.rule) -> bindings r.body) rules
-      | Decide { joins; tree = _ } ->
+          List.concat_map bindings (List.concat_map rule_blocks rules)
+      | Decide { joins; tree } ->
           List.concat_map (fun (j : Core_ir.join) -> bindings j.join_body) joins
+          @ List.concat_map bindings (Core_tree.guards tree)
       | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
       | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
       | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
@@ -304,7 +319,7 @@ and computation_uses (c : Core_ir.computation) =
   | Read_element { indexed; index } -> plain [ indexed; index ]
   | Write_element { array; index; value } -> plain (array :: index :: value)
   | Match { subjects; rules } ->
-      plain subjects @ List.concat_map (fun (r : Core_ir.rule) -> uses r.body) rules
+      plain subjects @ List.concat_map uses (List.concat_map rule_blocks rules)
   | Decide { joins; tree } ->
       List.concat_map (fun (j : Core_ir.join) -> uses j.join_body) joins
       @ tree_uses tree
@@ -315,6 +330,7 @@ and tree_uses (t : Core_ir.tree) =
   | Switch { subject; cases; default } ->
       ((subject, false) :: List.concat_map case_uses cases)
       @ Option.fold ~none:[] ~some:tree_uses default
+  | Guard { guard; pass; fail } -> uses guard @ tree_uses pass @ tree_uses fail
 
 and case_uses (c : Core_ir.case) =
   match c with
@@ -367,7 +383,12 @@ and direct_binding applied (b : Core_ir.binding) =
                 o with
                 rules =
                   List.map
-                    (fun (r : Core_ir.rule) -> { r with body = direct applied r.body })
+                    (fun (r : Core_ir.rule) ->
+                      {
+                        r with
+                        guard = Option.map (direct applied) r.guard;
+                        body = direct applied r.body;
+                      })
                     o.rules;
               };
         }
@@ -378,12 +399,12 @@ and direct_binding applied (b : Core_ir.binding) =
           computation =
             Decide
               {
-                o with
                 joins =
                   List.map
                     (fun (j : Core_ir.join) ->
                       { j with join_body = direct applied j.join_body })
                     o.joins;
+                tree = Core_tree.map_guards (direct applied) o.tree;
               };
         }
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _

@@ -41,7 +41,8 @@ let rec pat_occurrences (pat : Ast.pat) =
   | Pat_constraint { pat; ty } -> pat_occurrences pat @ ty_occurrences ty
   | Pat_as { alias = _; pat } -> pat_occurrences pat
 
-(* A [let]'s declarations guard what they name, so only its body counts. *)
+(* A [let]'s declarations scope what they name (they guard it, in the
+   sense of "unguarded", not a rule's guard), so only its body counts. *)
 let rec exp_occurrences (exp : Ast.exp) =
   match exp.desc with
   | Literal _ | Name _ | Operator _ | Selector _ -> []
@@ -72,8 +73,10 @@ let rec exp_occurrences (exp : Ast.exp) =
       exp_occurrences subject @ List.concat_map rule_occurrences rules
   | Fn rules -> List.concat_map rule_occurrences rules
 
-and rule_occurrences ({ pat; body } : Ast.rule) =
-  pat_occurrences pat @ exp_occurrences body
+and rule_occurrences ({ pat; guard; body } : Ast.rule) =
+  pat_occurrences pat
+  @ Option.fold ~none:[] ~some:exp_occurrences guard
+  @ exp_occurrences body
 
 let ty ty = union [ ty_occurrences ty ]
 

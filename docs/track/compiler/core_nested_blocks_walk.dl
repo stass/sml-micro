@@ -1,0 +1,20 @@
+item(id: :core_nested_blocks_walk, title: "Each Core_ir walk lists for itself where nested blocks live", severity: :medium) {
+  tag(name: :simplify).
+  body(text: """
+    Found by the review of the commit where guards met combinator expansion. A rule's guard
+    and body, a join's body and a decision tree's guards are each a nested block, and every
+    walk over a block lists them itself: Combinator_expansion's copy, `bindings`, `uses` and
+    `direct`, Known_closures, One_continuation, Core_check, and the counting test's
+    `computations`. Two walks of Combinator_expansion missed the guard when guards arrived:
+    a fn passed to a combinator in a guard kept its closure, and a fn applied in a guard
+    counted no use there, so its closure could be removed while the guard still read it.
+    The next block-holding field would be missed the same way wherever a walk reads
+    `r.body` rather than matching exhaustively. Fix: one helper beside Core_ir giving the
+    nested blocks of a computation, from which the read-only walks derive.
+
+    Also untested: in a copied combinator body, a match subject every rule only names
+    leaves the match, and its variable is replaced by the subject in the guard as in the
+    body. No Basis combinator has a guard, so lowering cannot reach that path; a unit test
+    on a hand-built Core_ir function would.
+    """).
+}

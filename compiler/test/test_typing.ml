@@ -272,6 +272,14 @@ let type_cases =
       [ "int -> int" ] );
     ( "val x : 'a list = [] and y : 'a option = NONE",
       [ "'a list"; "'a option" ] );
+    (* A guard is walked as a body is: its occurrence binds the variable
+       at [f], so the inner [val] does not bind it again. *)
+    ( "fun f x = case x of y if (fn (z : 'a) => true) y => let val w : 'a = \
+       y in w end | y => y",
+      [ "'a -> 'a" ] );
+    ( "fun f y if (fn (z : 'a) => true) y = let val w : 'a = y in w end | f y \
+       = y",
+      [ "'a -> 'a" ] );
     (* An unused one, or one that stands for a type of the scope around
        but stays out of the binding's type, is no error, as in SML. *)
     ("val n = (fn (g : 'a -> int) => 1) (fn _ => 2)", [ "int" ]);

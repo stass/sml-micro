@@ -56,9 +56,13 @@ let rec computations (block : Core_ir.block) =
       ::
       (match binding.computation with
       | Match { rules; subjects = _ } ->
-          List.concat_map (fun (r : Core_ir.rule) -> computations r.body) rules
-      | Decide { joins; tree = _ } ->
+          List.concat_map
+            (fun (r : Core_ir.rule) ->
+              List.concat_map computations (Option.to_list r.guard @ [ r.body ]))
+            rules
+      | Decide { joins; tree } ->
           List.concat_map (fun (j : Core_ir.join) -> computations j.join_body) joins
+          @ List.concat_map computations (Core_tree.guards tree)
       | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
       | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
       | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
@@ -118,6 +122,18 @@ let cases =
       "let val g = fn x => x + k in (Option.map g (SOME 1), Option.map g NONE) end",
       1,
       (1, 2) );
+    (* A guard expands as a body does; a [fn] a guard also applies is used
+       twice, so it keeps its closure. *)
+    ( "a fn passed in a guard",
+      "case SOME 4 of SOME y if Option.withDefault false (Option.map (fn x => x > k) \
+       (SOME y)) => y | _ => 0",
+      0,
+      (1, 2) );
+    ( "a fn passed in a body and applied in a guard",
+      "let val g = fn x => x + k in case Option.map g (SOME 1) of SOME y if g y > 0 \
+       => y | _ => 0 end",
+      1,
+      (1, 1) );
   ]
 
 let closures_counted () =

@@ -55,9 +55,6 @@ val same_func : func -> func -> bool
 (** Orders functions by number. *)
 val compare_func : func -> func -> int
 
-(** The source name of a variable. *)
-val var_name : var -> string
-
 (** The name in listings: the source name and the number, as [x.3]. *)
 val var_text : var -> string
 

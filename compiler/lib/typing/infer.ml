@@ -791,6 +791,8 @@ let group_type_variables functions =
          List.concat_map
            (fun (clause : source_clause Ast.node) ->
              Unguarded.exp clause.desc.source_body
+             :: Option.fold ~none:[] ~some:Unguarded.exp
+                  clause.desc.source_guard
              :: Option.fold ~none:[] ~some:Unguarded.ty
                   clause.desc.source_result_ty
              :: List.map Unguarded.pat clause.desc.source_params)
