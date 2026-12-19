@@ -1,6 +1,7 @@
-(* Core_check: checks a core program against the invariants of design 8,
-   "Core IR", in one walk: the datatype declarations, then each function's
-   parameters and body, a block's bindings in order.  Every check is a
+(* Core_check: checks a core program against the invariants of the core
+   IR in one walk: the datatype declarations, then each function's
+   parameters and body, a block's bindings in order, after one pass that
+   derives each function's role ([roles]).  Every check is a
    guard that raises the module's one exception, [Violation], at the first
    failure; the entry point [check] catches it and answers a result.
 
@@ -54,10 +55,10 @@ type invariant =
   | Constant_range
   | Total_switch
   | Known_closure
+  | One_entry
 
 type failure = { invariant : invariant; span : Span.t; what : string }
 
-type t = Core_ir.program
 
 exception Violation of failure
 
@@ -71,8 +72,74 @@ let invariant_name = function
   | Constant_range -> "constant range"
   | Total_switch -> "total switch"
   | Known_closure -> "known closure"
+  | One_entry -> "one entry"
 
 let fail invariant span what = raise (Violation { invariant; span; what })
+
+(* Roles *)
+
+type role = Direct | Closure
+
+(* A validated program with the roles the checker derived for its
+   functions, which every later reader takes from here. *)
+type t = { program : Core_ir.program; roles : Core_name.func -> role }
+
+module Func_set = Set.Make (struct
+  type t = Core_name.func
+
+  let compare = Core_name.compare_func
+end)
+
+(* Closure code is every function that some reference names in a closure
+   role, so one such reference anywhere in the program decides it: the
+   code of a [Fn], the code a capture is known to hold a closure of, and
+   the callee of a call with an environment.  A plain call and an entry
+   are not such references; the checker refuses them where they name
+   closure code. *)
+let roles (program : Core_ir.program) : Core_name.func -> role =
+  let rec of_block names (block : Core_ir.block) =
+    List.fold_left
+      (fun names (binding : Core_ir.binding) ->
+        of_computation names binding.computation)
+      names block.bindings
+  and of_computation names (computation : Core_ir.computation) =
+    match computation with
+    | Fn { code; captures = _ } -> Func_set.add code names
+    | Call_with_environment { callee; environment = _; arguments = _ } ->
+        Func_set.add callee names
+    | Match { rules; subjects = _ } ->
+        List.fold_left
+          (fun names (rule : Core_ir.rule) -> of_block names rule.body)
+          names rules
+    | Decide { joins; tree = _ } ->
+        List.fold_left
+          (fun names (join : Core_ir.join) -> of_block names join.join_body)
+          names joins
+    | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
+    | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _
+    | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _
+    | Write_element _ | Length _ ->
+        names
+  in
+  let of_function names (func : Core_ir.func) =
+    let names =
+      List.fold_left
+        (fun names (capture : Core_ir.capture) ->
+          match capture.known with
+          | Some code -> Func_set.add code names
+          | None -> names)
+        names func.captured
+    in
+    of_block names func.body
+  in
+  let closure_code =
+    List.fold_left of_function Func_set.empty program.functions
+  in
+  fun func -> if Func_set.mem func closure_code then Closure else Direct
+
+(* Why a function is closure code, for the refusals of [One_entry]. *)
+let why_closure_code =
+  "a function value, a known capture or a call with an environment names it"
 
 (* The walk's state: the program's declarations, the variables it has
    defined so far anywhere in the program, and, for each of them that is a
@@ -81,6 +148,7 @@ let fail invariant span what = raise (Violation { invariant; span; what })
 type cx = {
   datatypes : Core_ir.datatype_declaration Datatype_map.t;
   functions : Core_ir.func Func_map.t;
+  role : Core_name.func -> role;
   mutable defined : Var_set.t;
   mutable known : Core_name.func Var_map.t;
 }
@@ -524,6 +592,12 @@ and check_computation cx scope span ~result_types
   | Fault _ -> List.iter (check_leaf cx span) result_types
   | Call { callee = func; arguments } ->
       let declaration = callee cx span func in
+      (match cx.role func with
+      | Direct -> ()
+      | Closure ->
+          fail One_entry span
+            (Printf.sprintf "a plain call of %s, which is closure code: %s"
+               (Core_name.func_text func) why_closure_code));
       let parameters = List.map Core_name.var_type declaration.parameters in
       check_operands cx scope span ~what:"the arguments" parameters arguments;
       let own = List.length (fst (split_parameters span declaration)) in
@@ -781,25 +855,40 @@ let check_program (program : Core_ir.program) =
     List.fold_left declare_function Func_map.empty program.functions
   in
   let cx =
-    { datatypes; functions; defined = Var_set.empty; known = Var_map.empty }
+    {
+      datatypes;
+      functions;
+      role = roles program;
+      defined = Var_set.empty;
+      known = Var_map.empty;
+    }
   in
   List.iter (check_payload_types cx) program.datatypes;
-  (* An entry's arguments come from outside the program, never from a
-     checked call or [Fn], so none of its captures is known. *)
+  (* An entry starts with all its parameters from outside the program: it
+     is direct code, and none of its captures is known. *)
   List.iter
     (fun entry ->
       let span = Core_name.func_span entry in
       let declaration = callee cx span entry in
+      (match cx.role entry with
+      | Direct -> ()
+      | Closure ->
+          fail One_entry span
+            (Printf.sprintf "entry %s is closure code: %s"
+               (Core_name.func_text entry) why_closure_code));
       if List.exists Option.is_some (known_codes declaration) then
         fail Known_closure span
           (Printf.sprintf "entry %s has a capture known to hold a closure"
              (Core_name.func_text entry)))
     program.entries;
-  List.iter (check_function cx) program.functions
+  List.iter (check_function cx) program.functions;
+  cx.role
 
 let check program =
   match check_program program with
-  | () -> Ok program
+  | roles -> Ok { program; roles }
   | exception Violation failure -> Error failure
 
-let program validated = validated
+let program validated = validated.program
+
+let role validated = validated.roles

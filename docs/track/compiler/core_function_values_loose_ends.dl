@@ -12,6 +12,29 @@ item(id: :core_function_values_loose_ends, title: "Loose ends of function values
       order (Function_values_not_compiled before Match_compile and Ssa_build). A witness type
       from Function_values_not_compiled.check that Ssa_build.program requires would make it
       hold by construction while the stopgap stands.
+    Design 8 lags to align in the M5.4b2 step that changes Mono: its "Not yet compiled" list
+    names a leaf of a function type, and "A value is a leaf" says "a function type with its
+    marks" while Core_type.Function has no marks yet.
+    From the review of the one-entry rule (Core_check.role, One_entry):
+    - A closure constant of a top-level value names closure code (design 8). When
+      Core_ir.constant gains one, the role derivation must count it, and Known_closure must
+      accept such a constant as the environment of a direct call of its code (a top-level
+      val g = fn ... called as g x). Better: one exhaustive classification of every way the
+      IR names a function (computations, constants, captures, entries, later a process start)
+      that the role derivation, the checker's plain-role sites and One_continuation all read,
+      so a new reference form must be classified before the code compiles.
+    - The SSA conversion must refuse a plain call of closure code as an internal error, reading
+      Core_check.role; it is the only check of the rule in production builds after step 3.
+      Lands with the M5.4b2 step that converts function values to SSA.
+    - Seeded samples still missing: a plain call whose code only a known capture names, one
+      whose code only a call with an environment names, and a Fn inside a Decide join body.
+    - The One_entry refusal lists all three kinds of closure reference; naming the span of
+      the first reference that made the code closure code would save the hunt.
+    - The role derivation compares function numbers, so a Fn of a function from another
+      supply can make a declared function of the same number closure code, and a plain call
+      of it is then refused as one entry rather than declared (refused either way).
+    - The three sources of closure code are listed in design 8, Core_ir.func, Core_check.mli,
+      core_check.ml and docs/howto.md; name them once at the derivation and refer to it.
     """).
   tag(name: :stopgap).
 }

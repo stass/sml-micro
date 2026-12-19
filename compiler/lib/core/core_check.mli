@@ -1,6 +1,6 @@
-(** Core_check: the one checker of the core IR's invariants (design 8,
-    "Core IR"), which is the validation of the core program of design 5,
-    "What the rules are checked on".  Its verdict is the only way to a
+(** Core_check: the one checker of the core IR's invariants, which is the
+    validation of the core program that the locality check reads.  Its
+    verdict is the only way to a
     validated program ([t]).  A failure is a compiler error, never a
     diagnostic about the source program: it names the invariant the
     program breaks and where. *)
@@ -39,8 +39,22 @@ type invariant =
           without an environment or from a [Fn], is one, so a copy, a
           join or a call's result never stands for it; an entry, whose
           arguments come from outside, has no known capture *)
+  | One_entry
+      (** every function is entered in one way, by its [role]: no plain
+          call and no entry names closure code *)
 
 type failure = { invariant : invariant; span : Span.t; what : string }
+
+(** How a function is entered, one way for each function. *)
+type role =
+  | Direct
+      (** by a plain call, which passes all its parameter leaves, its own
+          and then its captured ones; an entry is direct code *)
+  | Closure
+      (** only with a closure of itself: by a call through a function
+          value, or by a direct call whose environment is a closure of it,
+          so its captured parameters always come from that closure *)
+
 
 (** A program the checker accepted. *)
 type t
@@ -50,6 +64,15 @@ type t
 val check : Core_ir.program -> (t, failure) result
 
 val program : t -> Core_ir.program
+
+(** [role validated func] is the role of [func], a function of the
+    validated program: closure code where some reference names it in a
+    closure role, as the code of a [Fn], as the code a capture is known to
+    hold a closure of, or as the callee of a call with an environment, and
+    direct code otherwise.  The checker derives it once, refuses a plain
+    call or an entry of closure code by it ([One_entry]), and every later
+    reader of the program takes it from here. *)
+val role : t -> Core_name.func -> role
 
 (** [invariant_name invariant] is the invariant's name in messages:
     ["one definition"], ["scope"] and so on. *)

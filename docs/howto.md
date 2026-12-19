@@ -520,8 +520,8 @@ M0 in progress (repo + skeletons). Today:
   blocks, flat list of closed functions, datatype declarations),
   `Core_check` (the one checker = design 5 validation; named invariants
   `One_definition`, `Scope`, `Declared`, `Operand_type`,
-  `Operation_type`, `Exact_leaves`, `Constant_range`, `Total_switch`;
-  first failure w/
+  `Operation_type`, `Exact_leaves`, `Constant_range`, `Total_switch`,
+  `Known_closure`, `One_entry`; first failure w/
   span + reason; abstract `Core_check.t` = only way to a validated
   program, negative test `test/negative/unchecked_core_program.ml`),
   `Core_print` (listing text, prints refused programs too; not read
@@ -541,7 +541,12 @@ M0 in progress (repo + skeletons). Today:
   the `option` marker each join w/ their feature + checker rule.
   Shared facts for later IRs: `Core_check.operand_and_result_types`
   (operand + result types of operation / integer operation / conversion:
-  one statement, both checkers judge by it), `Core_print.names` +
+  one statement, both checkers judge by it), `Core_check.role` (a
+  function's one entry: `Closure` where a `Fn`, a known capture or a
+  `Call_with_environment` names it, else `Direct`; derived once by the
+  checker, kept in `Core_check.t`, which refuses a plain `Call` / entry of
+  closure code by it; the target SSA conversion reads it from `t`, never
+  re-derives it), `Core_print.names` +
   `operand` / `constant` / `computation` (one spelling in every listing).
   `Layout` (lib `core`; M4.5b) = design 6 "Representation of
   datatypes" over a program's `Core_ir.datatype_declaration`s in any

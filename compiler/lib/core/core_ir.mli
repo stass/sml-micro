@@ -118,8 +118,10 @@ type computation =
       (** ends the process with the language fault; it never gives the
           leaves it defines, which may be of any type *)
   | Call of { callee : Core_name.func; arguments : operand list }
-      (** a direct call: the arguments are the callee's parameter leaves,
-          and it defines the callee's result leaves *)
+      (** a plain direct call: the arguments are all the callee's
+          parameter leaves, its own and then its captured ones, and it
+          defines the callee's result leaves.  The callee is direct code,
+          never closure code: see [func] *)
   | Call_with_environment of {
       callee : Core_name.func;
       environment : operand;
@@ -264,10 +266,14 @@ type capture = {
     its body.  Every function is closed: it uses only its parameters and
     what its body defines.  Its last parameters stand for the variables of
     enclosing functions it uses, [captured] in order, each as many
-    parameters as its [leaves]; the others are its own.  A direct call
-    without an environment passes all of them; a call through a [Fn] of
-    it, or with a closure of it as its environment, passes its own, and
-    the closure gives the captured ones. *)
+    parameters as its [leaves]; the others are its own.  It is entered in
+    one way, its role (Core_check.role): closure code, which some [Fn]
+    names, some capture is known to hold a closure of or some call with an
+    environment calls, is entered only by a call through a closure of it
+    or a direct call with a closure of it as its environment, which pass
+    its own parameters while the closure gives the captured ones; any
+    other function is direct code, entered by a plain [Call] passing all
+    of them.  A function used both ways is two functions. *)
 type func = {
   name : Core_name.func;
   parameters : Core_name.var list;

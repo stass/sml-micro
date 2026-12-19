@@ -756,9 +756,10 @@ let refusals =
    pick is the code of [fn y => y + k], which captures k;
    count n takes, as its captured parameter pick_p, a closure known to be
    one of pick, and calls pick's code directly with pick_p as its
-   environment;
+   environment; it is direct code, entered by a plain call;
+   tally is count's twin as closure code;
    holder k builds the closure c of pick, a closure of pick2 (pick's
-   twin) and a closure of count capturing c, calls through c, calls count
+   twin) and a closure of tally capturing c, calls through c, calls count
    with it and calls pick's code directly with c as its environment. *)
 
 let closure_type : Core_type.leaf = Function { parameters = [ u32 ]; results = [ u32 ] }
@@ -816,6 +817,36 @@ let count_with environment : Core_ir.func =
       };
   }
 
+(* tally is count's twin as closure code: a [Fn] names it, so no plain call
+   enters it, and its captured parameter, known to hold a closure of pick,
+   is given by the captures of its closures. *)
+let tally_name = Core_name.func names "tally" (at 43)
+
+let tn = var "n" u32 43
+
+let tally_p = var "pick_p" closure_type 43
+
+let tallied = var "tallied" u32 44
+
+let tally : Core_ir.func =
+  {
+    name = tally_name;
+    parameters = [ tn; tally_p ];
+    captured = [ { variable = "pick"; leaves = 1; known = Some pick_name } ];
+    results = [ u32 ];
+    body =
+      {
+        bindings =
+          [
+            bind [ tallied ]
+              (Call_with_environment
+                 { callee = pick_name; environment = Var tally_p; arguments = [ Var tn ] })
+              44;
+          ];
+        result = [ Var tallied ];
+      };
+  }
+
 let holder_name = Core_name.func names "holder" (at 34)
 
 let hk = var "hk" u32 34
@@ -869,8 +900,8 @@ let closure_of captures = bind [ c ] (Fn { code = pick_name; captures }) 35
 
 let closure_of_pick2 = bind [ c2 ] (Fn { code = pick2_name; captures = [ Var hk ] }) 35
 
-(* A closure of count, whose capture is known to hold a closure of pick. *)
-let count_closure captured = bind [ cc ] (Fn { code = count_name; captures = [ captured ] }) 35
+(* A closure of tally, whose capture is known to hold a closure of pick. *)
+let tally_closure captured = bind [ cc ] (Fn { code = tally_name; captures = [ captured ] }) 35
 
 let call_value_of callee : Core_ir.computation =
   Call_value { callee; arguments = [ integer U32 1 ] }
@@ -885,10 +916,10 @@ let call_direct_with environment : Core_ir.computation =
    holder with the bindings before its calls, its call through a value,
    its call of count and its direct call of pick's code given; each left
    out is the accepted program's: the closures c (of pick), c2 (of pick2)
-   and cc (of count, capturing c), then the calls through c, of count with
+   and cc (of tally, capturing c), then the calls through c, of count with
    c and of pick's code with c as its environment. *)
 let holder_with
-    ?(bindings = [ closure_of [ Var hk ]; closure_of_pick2; count_closure (Var c) ])
+    ?(bindings = [ closure_of [ Var hk ]; closure_of_pick2; tally_closure (Var c) ])
     ?(call_value = call_value_of (Var c)) ?(call_count = call_count_with (Var c))
     ?(call_direct = call_direct_with (Var c)) () : Core_ir.func =
   {
@@ -909,12 +940,26 @@ let holder = holder_with ()
 
 let closures ?(count = count_with (Var pick_p)) ?(entries = [ holder_name ]) holder :
     Core_ir.program =
-  { datatypes = []; functions = [ pick; pick2; count; holder ]; entries }
+  { datatypes = []; functions = [ pick; pick2; count; tally; holder ]; entries }
 
+(* Accepted, with the role the checker derived for each function: closure
+   code where a Fn, a known capture or a call with an environment names
+   it, direct code where only plain calls and entries do. *)
 let closures_accepted () =
   match Core_check.check (closures holder) with
-  | Ok _ -> ()
   | Error failure -> Alcotest.fail failure.what
+  | Ok checked ->
+      List.iter
+        (fun (func, expected) ->
+          let role = Core_check.role checked func in
+          Alcotest.(check bool) (Core_name.func_text func) true (role = expected))
+        [
+          (pick_name, Core_check.Closure);
+          (pick2_name, Core_check.Closure);
+          (count_name, Core_check.Direct);
+          (tally_name, Core_check.Closure);
+          (holder_name, Core_check.Direct);
+        ]
 
 (* Two closures of pick joined by a match on hb: of the same function
    type, and neither is known to be the value the join gives. *)
@@ -943,6 +988,20 @@ let not_a_closure_of_pick what =
 
 let a_capture_of_count = Printf.sprintf "a capture of %s" (Core_name.func_text count_name)
 
+let a_capture_of_tally = Printf.sprintf "a capture of %s" (Core_name.func_text tally_name)
+
+let r0 = var "r0" u32 36
+
+(* A plain call of pick's code, passing its own leaf and its captured one. *)
+let plain_call_of_pick : Core_ir.computation =
+  Call { callee = pick_name; arguments = [ integer U32 3; Var hk ] }
+
+let closure_code_called_plainly func =
+  Printf.sprintf
+    "a plain call of %s, which is closure code: a function value, a known capture or a call \
+     with an environment names it"
+    (Core_name.func_text func)
+
 (* count with [parameter] as its captured parameter, known to hold a
    closure of [code] where [code] is given. *)
 let count_capturing parameter code : Core_ir.func =
@@ -967,11 +1026,80 @@ let function_refusals =
       (Known_closure, 38, not_a_closure_of_pick a_capture_of_count);
     refused "a closure's capture that is a closure of other code of its type"
       (closures
-         (holder_with ~bindings:[ closure_of [ Var hk ]; closure_of_pick2; count_closure (Var c2) ] ()))
-      (Known_closure, 35, not_a_closure_of_pick a_capture_of_count);
+         (holder_with ~bindings:[ closure_of [ Var hk ]; closure_of_pick2; tally_closure (Var c2) ] ()))
+      (Known_closure, 35, not_a_closure_of_pick a_capture_of_tally);
     refused "a closure's capture that is a join"
-      (closures (holder_with ~bindings:(joined_bindings @ [ count_closure (Var joined) ]) ()))
-      (Known_closure, 35, not_a_closure_of_pick a_capture_of_count);
+      (closures (holder_with ~bindings:(joined_bindings @ [ tally_closure (Var joined) ]) ()))
+      (Known_closure, 35, not_a_closure_of_pick a_capture_of_tally);
+    refused "a plain call of code a Fn also names"
+      (closures (holder_with ~call_direct:plain_call_of_pick ()))
+      (One_entry, 39, closure_code_called_plainly pick_name);
+    refused "a Fn of code a plain call also enters, the call after it"
+      (closures
+         (holder_with
+            ~bindings:
+              [
+                closure_of [ Var hk ];
+                closure_of_pick2;
+                bind [ cc ] (Fn { code = count_name; captures = [ Var c ] }) 35;
+              ]
+            ()))
+      (One_entry, 38, closure_code_called_plainly count_name);
+    refused "a plain call before the only reference that makes its code closure code"
+      (closures
+         (holder_with
+            ~bindings:
+              [
+                bind [ r0 ] (Call { callee = pick2_name; arguments = [ integer U32 3; Var hk ] }) 36;
+                closure_of [ Var hk ];
+                closure_of_pick2;
+                tally_closure (Var c);
+              ]
+            ()))
+      (One_entry, 36, closure_code_called_plainly pick2_name);
+    refused "a plain call of code a Fn inside a match rule names"
+      (closures
+         (holder_with
+            ~bindings:
+              [
+                closure_of [ Var hk ];
+                bind [ c2 ]
+                  (Match
+                     {
+                       subjects = [ Var hb ];
+                       rules =
+                         [
+                           {
+                             patterns = [ Pat_wildcard ];
+                             body =
+                               {
+                                 bindings = [ bind [ other ] (Fn { code = pick2_name; captures = [ Var hk ] }) 35 ];
+                                 result = [ Var other ];
+                               };
+                           };
+                         ];
+                     })
+                  35;
+                tally_closure (Var c);
+                bind [ r0 ] (Call { callee = pick2_name; arguments = [ integer U32 3; Var hk ] }) 36;
+              ]
+            ()))
+      (One_entry, 36, closure_code_called_plainly pick2_name);
+    refused "a plain call of code that only a known capture and a call with an environment name"
+      (closures
+         (holder_with ~bindings:[ closure_of_pick2 ] ~call_value:(call_value_of (Var c2))
+            ~call_count:
+              (Operation { operation = Arithmetic Add; at = u32; left = Var hk; right = Var hk })
+            ~call_direct:plain_call_of_pick ()))
+      (One_entry, 39, closure_code_called_plainly pick_name);
+    refused "an entry that is closure code"
+      (closures ~entries:[ holder_name; pick_name ] holder)
+      ( One_entry,
+        30,
+        Printf.sprintf
+          "entry %s is closure code: a function value, a known capture or a call with an \
+           environment names it"
+          (Core_name.func_text pick_name) );
     refused "a direct call's environment that is a join"
       (closures
          (holder_with ~bindings:joined_bindings ~call_direct:(call_direct_with (Var joined)) ()))

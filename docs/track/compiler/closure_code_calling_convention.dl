@@ -1,5 +1,6 @@
 item(id: :closure_code_calling_convention, title: "Closure code is entered both by its closure and by a plain direct call, and the design gives it one layout", severity: :medium) {
   tag(name: :design).
+  closed(as: :done, note: "Settled as option 1 on the consult of records:reviews/2026-12-18-opus-max-consult-closure-convention.md and records:reviews/2026-12-18-gpt-6.3-astra-consult-closure-convention.md (records 7c409f4): every function has one entry, its role, derived once by Core_check.roles from every closure-role reference (a Fn, a known capture, a call with an environment); Core_check refuses a plain call or an entry of closure code (one entry), and a function used both ways is two functions, the member and the fn code that tail-calls it. Design 8 states it in Functions are known code, The checker and Calls are direct. The Mono lags (its Not yet compiled list, the marks of function types) moved to core_function_values_loose_ends for the M5.4b2 step that changes Mono.").
   body(text: """
     The core IR keeps a closure's captures as the trailing parameters of its code, the shape
     lifted nested functions have. Core_check accepts a plain direct Call of a function that a
