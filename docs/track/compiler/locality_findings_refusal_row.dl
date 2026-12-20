@@ -1,0 +1,19 @@
+item(id: :locality_findings_refusal_row, title: "No plan row names where the driver starts refusing a program on locality findings", severity: :medium) {
+  body(text: """
+    The driver does not run Locality_check: it refuses every program that uses a region once
+    the core program is validated, and compiles a program whose only locality marks are `local`
+    on parameters without checking them, so a function that stores a `local` parameter in a ref
+    compiles today. M6.8b lifts the region refusal on the ground that "only the summary check
+    on the core program refuses" a program that breaks rule 4 or rule 8, which presupposes
+    that the driver refuses on the checker's findings by then, yet no row says so: M6.5f
+    compares verdicts with the specification, M6.7b renders the findings as diagnostics.
+    Options: (a) M6.7b also makes the driver refuse on every finding, printing the diagnostics
+    it renders, so marks without regions are checked from then on; (b) M6.8b adds the refusal
+    when it lifts the region refusal; (c) M6.5f adds it with the verdicts it compares.
+    Recommendation: (a), because a diagnostic nobody prints has no user and a `local` mark is
+    a promise the compiler accepts unchecked until the refusal exists; the cost is that a
+    program the checker disagrees with the specification on would be refused before M6.5f
+    shows the matrix agrees.
+    """).
+  asks(question: "Which plan row makes the driver refuse a program on locality findings: M6.7b with the diagnostics (recommended), M6.8b when it lifts the region refusal, or M6.5f with the verdict comparison?").
+}
