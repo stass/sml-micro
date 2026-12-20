@@ -12,5 +12,7 @@ item(id: :jump_threading, title: "A jump to a block that only jumps runs two JMP
     """).
   idea(name: :threading_removes_jumps,
        claim: "Threading jumps through blocks that only jump removes at least 1% of executed instructions on Bounce and Queens; settled by the per-PC counts per iteration (records' counting runner) before and after",
-       verdict: :untested, evidence: "").
+       verdict: :refuted,
+       evidence: "A prototype threading at emission (every edge label and fall-through test to the final block of a chain of jump-only blocks, those blocks left out of the layout) removes no executed instruction on Bounce, Queens, Storage or Tak (Bounce, Storage and Tak images byte-identical) and 1,600,174 of binary-trees' 70,998,066 (-2.25%): instruction geomean -0.45%, wall geomean about 0% (switch and tail). The chained layout already places each jump-only block before its target, so it costs nothing; only one reached by a branch runs, and on the five benchmarks that is one block (binary-trees' itemCheck). Every executed JMP left is backward; records:measurements/2026-12-20-jump-threading-mac.md@6b50fe6.").
+  closed(as: :dropped, note: "Measured under 2%: -0.45% of instructions and about 0% of wall time over Bounce, Queens, Storage, binary-trees and Tak (records:measurements/2026-12-20-jump-threading-mac.md@6b50fe6). The JMPs left are backward; tracker emission_block_order holds the layout ideas that remove them.").
 }

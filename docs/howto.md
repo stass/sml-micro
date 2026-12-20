@@ -1078,7 +1078,10 @@ each test's comment names its seed).
   before any ID is encoded). Review residuals: tracker `emit_review_residuals`. Block order `Emit.block_order` (`Chained`: from the entry, each block followed by the one its code goes on to (`goes_on_to`: jump target, known case, branch zero case, compare default; none for a compare w/o default) while unplaced, so a bool branch = one JNZ falling into its zero case; off switch `Ssa_order`; counting test `block_order_counts_hold`); jump to
   the block written next elided; a branched constructor case that moves payload words
   goes through a stub after the blocks; a compare switch w/o default
-  doesn't compare its last case; a compare switch searches its sorted keys (runs > 3 split by LT/LTU against the lower half's last key, `Upper` label; off switch `Compare_chain`). Items + labels, then two passes (lengths
+  doesn't compare its last case; jumps through a jump-only block (a match
+  leaf jumping to its clause's body) are not threaded: the chain places
+  each before its target, so it costs nothing (measured, tracker
+  `jump_threading` dropped); a compare switch searches its sorted keys (runs > 3 split by LT/LTU against the lower half's last key, `Upper` label; off switch `Compare_chain`). Items + labels, then two passes (lengths
   never depend on a delta). Root maps: item `Root_map slots` (zero
   length, like a label) put before `RESERVE` + before a step whose opcode
   has `collection_point`, after `CALL` (continuation); `code` keys each by
@@ -2513,6 +2516,15 @@ Run from repo root.
   process + compares the value w/ the C version's (`bench/<b>/<b>.c`, count
   as its one argument, exit 2 on a bad count). Numbers = interim,
   interpreter only.
+* **Bound an emission change by executed instructions before building it.**
+  Per-PC counts (the records' counting runner,
+  `records:measurements/2026-12-19-host-bench-diagnosis-mac/scripts/make_count_runner.rb`)
+  joined w/ `smlmc build --listing` (PCs global, `function N name: entry
+  PC`) give what a change to jumps could remove: e.g.
+  `records:measurements/2026-12-20-jump-threading-mac/threadable.rb` (JMPs
+  a branch targets, JMP to JMP) and `measure.rb` there (per-iteration
+  counts, interleaved timing). Trap: under `Chained` every executed JMP
+  on the five benchmarks is backward.
 * **Time the benchmark set on a host** (`bench/run.rb`): after the steps
   above plus `cmake --build $BUILD/runtime/plain --target
   bench_runner_switch bench_runner_goto bench_runner_tail`, on the Mac

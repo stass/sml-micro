@@ -17,11 +17,17 @@ item(id: :emission_block_order, title: "Emission's block layout leaves jumps a l
       lands with it;
     - a branched constructor case that moves payload words runs a stub after
       the blocks and jumps back;
-    - a jump to a block that only jumps (tracker jump_threading).
+    - a jump to a block placed earlier: on Bounce, Queens, Storage,
+      binary-trees and Tak every executed JMP left jumps backward (loop
+      back edges; in binary-trees' itemCheck also the zero case of the
+      inner switch, whose block the layout started a chain at before the
+      switch's block). Threading through jump-only blocks removes almost
+      none of them (tracker jump_threading, dropped).
 
     OCaml's bytecode compiler tests a while loop at the bottom, one branch per iteration
     (bytegen.ml:844-851 of its 5.3.0 tree), and removes a NOT before a branch by inverting it
     (636-641); see records:reviews/2026-12-17-ocaml-bytecode-lessons.md@5ef4e62.
     """).
   idea(name: :bottom_tested_loops, claim: "Where a loop of the corpus ends in a top test and a JMP back, testing at the bottom (one conditional branch per iteration, the entry test hoisted or kept once) removes that JMP from each iteration without lengthening the code; the count of JMP steps per iteration over the loops of the M4 corpus and generator programs under smlm, with and without the layout, settles it", verdict: :untested, evidence: "").
+  idea(name: :chain_start_after_fallers, claim: "Starting a new chain only at a block that no unplaced block's code goes on to (deferring the others until their predecessor's chain reaches them) removes binary-trees' itemCheck zero-case JMP (1,622,016 of 70,998,066 instructions per run at n = 14, 2.3%) and lengthens no benchmark's executed path; the per-PC counts of the five benchmarks before and after settle it", verdict: :untested, evidence: "").
 }
