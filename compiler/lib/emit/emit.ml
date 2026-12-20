@@ -110,13 +110,16 @@ type edge = { target : int; moves : Slots_ir.move list; loads : Instruction.t li
    what they write.  [uppers] counts the [Upper] labels made.  [wraps]
    is the function this one wraps, for a value wrapper
    (Core_name.wrapped), whose direct tail call to it, where one survives,
-   is a wrapper's bounce. *)
+   is a wrapper's bounce.  [constructor_of] gives a constant object's
+   constructor from the program's objects, as slot assignment's liveness
+   reads it (Select.object_constructor). *)
 type cx = {
   switch_search : switch_search;
   layout : Layout.t;
   shapes : Layout.shapes;
   payloads : Core_ir.datatype_declaration list;
   constants : Constant_section.t;
+  constructor_of : int -> Core_ir.constructor;
   firsts : int Var_map.t;
   mutable items : (Span.t * item) list;
   mutable stubs : (int * Span.t * edge) list;
@@ -557,21 +560,22 @@ type switch = {
   span : Span.t;
 }
 
-let edge_or_default cx ~parameters (switch : switch) case =
-  match (case, switch.default) with
-  | Some case, _ -> case_edge cx ~parameters ~subject:switch.subject case
-  | None, Some target -> default_edge target
-  | None, None ->
+let way_edge cx ~parameters (switch : switch) (way : Select.way option) =
+  match way with
+  | Some (Case case) -> case_edge cx ~parameters ~subject:switch.subject case
+  | Some (Default target) -> default_edge target
+  | None ->
       Internal_error.at switch.span
         "emission met a switch with no edge for a value"
 
-(* The case a switch whose case is known (Select.Static) takes: the one
-   Select.known_case names, whose edge is the only one liveness follows. *)
-let known_case cx (switch : switch) =
-  let constructor_of object_id =
-    fst (Constant_section.construction cx.constants object_id)
-  in
-  Select.known_case ~constructor_of switch.subject switch.cases
+let edge_or_default cx ~parameters (switch : switch) case =
+  way_edge cx ~parameters switch (Select.case_or_default case switch.default)
+
+(* The way a switch whose case is known (Select.Static) goes on: the one
+   Select.known_way names, the only one liveness follows. *)
+let known_way cx (switch : switch) =
+  Select.known_way ~constructor_of:cx.constructor_of switch.subject switch.cases
+    switch.default
 
 (* Whether a case of a branch is taken when its subject's word is not
    zero: [true] of a bool, or any constructor but the null one, which
@@ -767,7 +771,7 @@ let write_switch cx ~next ~parameters (switch : switch)
   match (Select.switch cx.layout switch.subject, scratch) with
   | Static, _ ->
       continue_along cx ~at:switch.span ~next
-        (edge_or_default cx ~parameters switch (known_case cx switch))
+        (way_edge cx ~parameters switch (known_way cx switch))
   | Branch, _ -> branch_switch cx ~next ~parameters switch
   | Compare { equal; below }, Some scratch ->
       compare_switch cx ~next ~parameters switch ~equal ~below scratch
@@ -840,19 +844,15 @@ let terminator cx ~next ~parameters (block : Ssa_ir.block)
    case it tests, which this does not follow, so that edge keeps its
    jump. *)
 let goes_on_to cx (block : Ssa_ir.block) =
-  let target_of (switch : switch) (case : Ssa_ir.case option) =
-    match case with
-    | Some (Value_case { target; _ } | Constructor_case { target; _ }) ->
-        Some target
-    | None -> switch.default
-  in
   match block.terminator with
   | Jump { target; _ } -> Some target
   | Switch { subject; cases; default } -> (
       let switch = { subject; cases; default; span = block.span } in
       match Select.switch cx.layout subject with
-      | Static -> target_of switch (known_case cx switch)
-      | Branch -> target_of switch (zero_case cx switch)
+      | Static -> Option.map Select.way_target (known_way cx switch)
+      | Branch ->
+          Option.map Select.way_target
+            (Select.case_or_default (zero_case cx switch) default)
       | Compare _ | Tag _ -> default)
   | Return _ | Tail_call _ | Tail_call_with_environment _
   | Tail_call_value _ | Fault _ ->
@@ -997,7 +997,8 @@ type found_map = { pc : int; slots : int list; record : int option }
    there the continuation's map must already be within the collection
    point's, which is checked: slot assignment counts a jump's argument as
    live only where the parameter it is passed to is, and follows only the
-   edge a switch whose case is known takes (Select.taken_targets), so
+   edge a switch whose case is known takes, reading its subject only
+   where that edge moves or loads a payload word (Select.flow), so
    nothing the call keeps below its record dies on the way to the
    collection point. *)
 let add_map span map = function
@@ -1200,7 +1201,7 @@ let capture_loads cx ~at code captures =
    from it and the function ID of each callee. *)
 type form = { ssa : Ssa_ir.func; last_slot : int; written : (Span.t * item) list }
 
-let form_of ~search ~order ~layout ~shapes ~constants ~payloads
+let form_of ~search ~order ~layout ~shapes ~constants ~constructor_of ~payloads
     (func : Ssa_ir.func)
     (slots : Slots_ir.func) =
   let span = Core_name.func_span func.name in
@@ -1223,6 +1224,7 @@ let form_of ~search ~order ~layout ~shapes ~constants ~payloads
       shapes;
       payloads;
       constants;
+      constructor_of;
       firsts;
       items = [];
       stubs = [];
@@ -1427,7 +1429,9 @@ let program search order merging layout shapes constants checked =
   let forms =
     Array.of_list
       (List.map2
-         (form_of ~search ~order ~layout ~shapes ~constants ~payloads:ssa.datatypes)
+         (form_of ~search ~order ~layout ~shapes ~constants
+            ~constructor_of:(Select.object_constructor ssa.objects)
+            ~payloads:ssa.datatypes)
          ssa.functions slots.functions)
   in
   let numbers = numbered ssa.functions in

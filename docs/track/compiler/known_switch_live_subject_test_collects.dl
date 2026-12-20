@@ -1,0 +1,12 @@
+item(id: :known_switch_live_subject_test_collects, title: "The differential program keeping a known switch's subject live across a call never collects during the call", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    From the code review of the fix of known_switch_one_source. In "a call before a switch
+    reading a field of a boxed one-constructor value" (compiler/test/differential.ml) the
+    function called before the switch does not allocate, so no collection runs while the
+    subject is held across the call: a liveness that dropped the subject there would show
+    only if slot assignment reused its slot. Fix: make the called function allocate, and
+    confirm with a seeded fault (Select.flow never reading a known switch's subject) that the
+    program then fails.
+    """).
+}

@@ -1,0 +1,15 @@
+item(id: :known_switch_read_one_source, title: "Whether a known switch's case reads its subject is decided twice: by liveness and by emission", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    From the code review of the fix of known_switch_one_source. Select.flow says a known switch
+    reads its subject where its case's target has a parameter of at least one word; emission's
+    case_edge_of writes a move or a field load for each such word on its own, from the same
+    count per parameter. They agree, but nothing checks it: Slots_check uses the same Select.flow,
+    and emission's map check catches only a read liveness counts that the code does not make,
+    and only where a call's continuation meets a collection point. If the two drifted the other
+    way (flow skipping a parameter emission still loads), the subject would be dead before a
+    read and its slot reused or missing from a root map. Fix: Select gives a case edge's words
+    (parameter, payload word) once; case_edge_of builds its moves and loads from that list and
+    flow reads the subject exactly where it is not empty.
+    """).
+}

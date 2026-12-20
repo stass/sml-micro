@@ -216,33 +216,61 @@ val switch : Layout.t -> Core_ir.operand -> switch
     and none for any other switch. *)
 val switch_words : switch -> int
 
-(** [known_case ~constructor_of subject cases] is the case a [Static]
-    switch on [subject] takes.  A variable, of a type of one constructor:
-    the first case.  A scalar constant: the value case naming it.  A
-    constructed constant: the case of its constructor.  A constant
-    object: the case of the constructor [constructor_of] gives for its
-    object number.  [None] where no case names the subject: the switch
-    takes its default. *)
-val known_case :
+(** [object_constructor objects id] is the constructor the constant object
+    [id] of [objects] holds.  Applied to [objects] alone, it gives the
+    function every switch on a constant object of the program looks its
+    constructor up with. *)
+val object_constructor : Core_ir.constant_object list -> int -> Core_ir.constructor
+
+(** The way a switch goes on: one of its cases, or its default's block. *)
+type way = Case of Ssa_ir.case | Default of Ssa_ir.label
+
+(** [case_or_default case default]: [case] where there is one, else the
+    default; [None] where it has neither, which no reachable switch of a
+    checked program has. *)
+val case_or_default : Ssa_ir.case option -> Ssa_ir.label option -> way option
+
+(** [known_way ~constructor_of subject cases default] is the way a
+    [Static] switch on [subject] goes on, the one way its code takes.  A
+    variable, of a type of one constructor: the first case.  A scalar
+    constant: the value case naming it.  A constructed constant: the case
+    of its constructor.  A constant object: the case of the constructor
+    [constructor_of] gives for its object number.  Where no case names
+    the subject: the default. *)
+val known_way :
   constructor_of:(int -> Core_ir.constructor) ->
   Core_ir.operand ->
   Ssa_ir.case list ->
-  Ssa_ir.case option
+  Ssa_ir.label option ->
+  way option
 
-(** [object_constructor objects id] is the constructor the constant object
-    [id] of [objects] holds. *)
-val object_constructor : Core_ir.constant_object list -> int -> Core_ir.constructor
+(** The block a way goes to. *)
+val way_target : way -> Ssa_ir.label
 
-(** [taken_targets layout ~constructor_of terminator] are the blocks
-    [terminator] can go to: a jump's target; a [Static] switch's known
-    case's block, or its default's where no case names its subject, and
-    no other, since its code is a jump there; every case's and the
-    default's of any other switch.  Liveness follows these edges and no
-    others: a value only an edge the code never takes would read is dead,
-    so a call whose continuation runs straight into a collection point
-    keeps no reference live that the collection point's map drops. *)
-val taken_targets :
-  Layout.t -> constructor_of:(int -> Core_ir.constructor) -> Ssa_ir.terminator -> Ssa_ir.label list
+(** What a terminator's code does that liveness needs: [targets], the
+    blocks it can go to, and [reads], the operands it reads before it
+    goes. *)
+type flow = { targets : Ssa_ir.label list; reads : Core_ir.operand list }
+
+(** [flow layout ~constructor_of ~parameters terminator]: a jump goes to
+    its target and reads its arguments, each only where the parameter it
+    is passed to is live there, which liveness itself decides; a tail call reads its window
+    (window_operands) and a return its operands.  A [Static] switch's
+    code is a jump along its known way (known_way), so it goes there and
+    to no other block, and reads its subject only where that way is a
+    constructor case whose target's parameters ([parameters target]) take
+    a word of the payload.  Any other switch goes to every case's block
+    and its default's, and reads its subject.  Liveness follows these
+    edges and reads and no others: a value only a way the code never
+    takes would read is dead, so a call whose continuation runs straight
+    into a collection point keeps no reference live that the collection
+    point's map drops. *)
+val flow :
+  Layout.t ->
+  constructor_of:(int -> Core_ir.constructor) ->
+  parameters:(Ssa_ir.label -> Core_name.var list) ->
+  Ssa_ir.terminator ->
+  flow
 
 (** [integer_words layout integer value]: the words of an integer constant as
     its value occupies them in slots, the low word first. *)

@@ -1065,24 +1065,76 @@ let known_case ~constructor_of (subject : Core_ir.operand) (cases : Ssa_ir.case 
       Internal_error.unlocated "selection met a switch on a constant object of no datatype"
   | Constant ((Integer _ | Float _ | Bool _ | Char _) as subject) -> value_case subject
 
-let object_constructor (objects : Core_ir.constant_object list) object_id =
-  match List.find_opt (fun (o : Core_ir.constant_object) -> o.object_id = object_id) objects with
-  | Some { contents = Construction { constructor; _ } | Singleton constructor; _ } -> constructor
-  | Some { contents = Elements _ | Closure _; _ } | None ->
-      Internal_error.unlocated "selection met a switch on a constant object of no constructor"
+module Object_map = Map.Make (Int)
+
+(* The table is built once, when [objects] is given, so that each switch
+   looks its object up in it. *)
+let object_constructor (objects : Core_ir.constant_object list) =
+  let constructors =
+    List.fold_left
+      (fun constructors (o : Core_ir.constant_object) ->
+        match o.contents with
+        | Construction { constructor; _ } | Singleton constructor ->
+            Object_map.add o.object_id constructor constructors
+        | Elements _ | Closure _ -> constructors)
+      Object_map.empty objects
+  in
+  fun object_id ->
+    match Object_map.find_opt object_id constructors with
+    | Some constructor -> constructor
+    | None ->
+        Internal_error.unlocated "selection met a switch on a constant object of no constructor"
+
+type way = Case of Ssa_ir.case | Default of Ssa_ir.label
+
+let case_or_default case default =
+  match (case, default) with
+  | Some case, _ -> Some (Case case)
+  | None, Some target -> Some (Default target)
+  | None, None -> None
+
+let known_way ~constructor_of subject cases default =
+  case_or_default (known_case ~constructor_of subject cases) default
 
 let case_target (case : Ssa_ir.case) =
   match case with
   | Value_case { target; _ } | Constructor_case { target; _ } -> target
 
-let taken_targets layout ~constructor_of (terminator : Ssa_ir.terminator) =
+let way_target way =
+  match way with
+  | Case case -> case_target case
+  | Default target -> target
+
+type flow = { targets : Ssa_ir.label list; reads : Core_ir.operand list }
+
+(* Whether going along [way] reads the switch's subject: a constructor
+   case does where its target takes a payload leaf of at least one word,
+   which emission moves or loads from the subject; a value case and a
+   default read nothing of it. *)
+let way_reads layout ~parameters way =
+  match way with
+  | Case (Constructor_case { target; _ }) ->
+      List.exists
+        (fun parameter -> Layout.count layout [ Core_name.var_type parameter ] > 0)
+        (parameters target)
+  | Case (Value_case _) | Default _ -> false
+
+let flow layout ~constructor_of ~parameters (terminator : Ssa_ir.terminator) =
   match terminator with
-  | Jump { target; _ } -> [ target ]
+  | Jump { target; arguments } -> { targets = [ target ]; reads = arguments }
   | Switch { subject; cases; default } -> (
       match switch layout subject with
       | Static -> (
-          match known_case ~constructor_of subject cases with
-          | Some case -> [ case_target case ]
-          | None -> Option.to_list default)
-      | Branch | Compare _ | Tag _ -> List.map case_target cases @ Option.to_list default)
-  | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> []
+          match known_way ~constructor_of subject cases default with
+          | Some way ->
+              {
+                targets = [ way_target way ];
+                reads = (if way_reads layout ~parameters way then [ subject ] else []);
+              }
+          | None -> { targets = []; reads = [] })
+      | Branch | Compare _ | Tag _ ->
+          { targets = List.map case_target cases @ Option.to_list default; reads = [ subject ] })
+  | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ ->
+      { targets = []; reads = window_operands (Option.get (tail_call_window terminator)) }
+  | Return operands -> { targets = []; reads = operands }
+  | Fault _ -> { targets = []; reads = [] }

@@ -164,15 +164,6 @@ let written_width layout (selection : Select.selection) result =
   | Selected selection -> max own (Select.placed selection)
   | By_convention -> own
 
-let terminator_operands (terminator : Ssa_ir.terminator) =
-  match terminator with
-  | Jump { arguments; _ } -> arguments
-  | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ ->
-      Select.window_operands (Option.get (Select.tail_call_window terminator))
-  | Switch { subject; _ } -> [ subject ]
-  | Return operands -> operands
-  | Fault _ -> []
-
 let case_target (case : Ssa_ir.case) =
   match case with
   | Value_case { target; _ } | Constructor_case { target; _ } -> target
@@ -188,7 +179,7 @@ let successors (terminator : Ssa_ir.terminator) =
    dominator.  The order follows every edge a terminator names, so every
    block of the function is in it and gets its slots, even a case's block
    that a switch whose case is known never goes to; liveness follows only
-   the edges the code can take (Select.taken_targets). *)
+   the edges the code can take (Select.flow). *)
 let reverse_postorder (blocks : Ssa_ir.block array) =
   let seen = Array.make (Array.length blocks) false in
   let order = ref [] in
@@ -204,15 +195,17 @@ let reverse_postorder (blocks : Ssa_ir.block array) =
 
 (* Liveness *)
 
-(* [terminator_uses blocks entry terminator]: the variables [terminator]
-   reads, given what is live on entry to each block ([entry]).  A jump
+(* [terminator_uses blocks entry flow terminator]: the variables
+   [terminator] reads, given what is live on entry to each block
+   ([entry]) and its [flow]: what that says it reads.  A jump
    reads an argument only where the parameter it is passed to is live
    there: passed to a dead parameter, the argument is moved nowhere, so
    it is no use: a value used last by such a jump is dead before it, so
    no root map after its last real use lists it.  Liveness is the
    least solution, so a parameter a loop only passes back to itself is
    dead. *)
-let terminator_uses (blocks : Ssa_ir.block array) entry (terminator : Ssa_ir.terminator) =
+let terminator_uses (blocks : Ssa_ir.block array) entry (flow : Select.flow)
+    (terminator : Ssa_ir.terminator) =
   match terminator with
   | Jump { target; arguments } ->
       var_set
@@ -223,17 +216,17 @@ let terminator_uses (blocks : Ssa_ir.block array) entry (terminator : Ssa_ir.ter
               blocks.(target).parameters arguments))
   | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Switch _ | Return _
   | Fault _ ->
-      var_set (terminator_operands terminator)
+      var_set flow.reads
 
-let live_before_terminator blocks entry (block : Ssa_ir.block) live_out =
-  Var_set.union live_out (terminator_uses blocks entry block.terminator)
+let live_before_terminator blocks entry flow (block : Ssa_ir.block) live_out =
+  Var_set.union live_out (terminator_uses blocks entry flow block.terminator)
 
 (* The live sets after each instruction of [block], given what is live
    on entry to each block and after [block]'s terminator. *)
-let live_after_instructions blocks entry (block : Ssa_ir.block) live_out =
+let live_after_instructions blocks entry flow (block : Ssa_ir.block) live_out =
   let instructions = Array.of_list block.instructions in
   let after = Array.make (Array.length instructions) Var_set.empty in
-  let live = ref (live_before_terminator blocks entry block live_out) in
+  let live = ref (live_before_terminator blocks entry flow block live_out) in
   for index = Array.length instructions - 1 downto 0 do
     let instruction = instructions.(index) in
     after.(index) <- !live;
@@ -244,10 +237,10 @@ let live_after_instructions blocks entry (block : Ssa_ir.block) live_out =
   done;
   (after, !live)
 
-let entry_live blocks entry (block : Ssa_ir.block) live_out =
-  snd (live_after_instructions blocks entry block live_out)
+let entry_live blocks entry flow (block : Ssa_ir.block) live_out =
+  snd (live_after_instructions blocks entry flow block live_out)
 
-let liveness taken_targets (blocks : Ssa_ir.block array) order =
+let liveness (flows : Select.flow array) (blocks : Ssa_ir.block array) order =
   let count = Array.length blocks in
   let entry = Array.make count Var_set.empty in
   let out = Array.make count Var_set.empty in
@@ -265,9 +258,9 @@ let liveness taken_targets (blocks : Ssa_ir.block array) order =
                 (Var_set.diff entry.(target)
                    (Var_set.of_list blocks.(target).parameters)))
             Var_set.empty
-            (taken_targets block.terminator)
+            flows.(label).targets
         in
-        let live_in = entry_live blocks entry block live_out in
+        let live_in = entry_live blocks entry flows.(label) block live_out in
         if not (Var_set.equal live_out out.(label) && Var_set.equal live_in entry.(label))
         then begin
           changed := true;
@@ -898,7 +891,8 @@ let use_sites layout blocks order live_after =
           arguments
     | Return operands -> add_words (fun offset -> Span_word offset) operands
     | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ ->
-        add_words (fun offset -> Span_word offset) (terminator_operands terminator)
+        add_words (fun offset -> Span_word offset)
+          (Select.window_operands (Option.get (Select.tail_call_window terminator)))
     | Switch _ | Fault _ -> ()
   in
   List.iter
@@ -934,13 +928,18 @@ let edges (blocks : Ssa_ir.block array) =
 let assign_function layout ~constructor_of (func : Ssa_ir.func) : Slots_ir.func =
   let blocks = Array.of_list func.blocks in
   let order = reverse_postorder blocks in
-  let entry_live, live_out =
-    liveness (Select.taken_targets layout ~constructor_of) blocks order
+  let parameters target = blocks.(target).Ssa_ir.parameters in
+  let flows =
+    Array.map
+      (fun (block : Ssa_ir.block) ->
+        Select.flow layout ~constructor_of ~parameters block.terminator)
+      blocks
   in
+  let entry_live, live_out = liveness flows blocks order in
   let live_after =
     Array.mapi
       (fun label block ->
-        fst (live_after_instructions blocks entry_live block live_out.(label)))
+        fst (live_after_instructions blocks entry_live flows.(label) block live_out.(label)))
       blocks
   in
   let incoming, subjects = edges blocks in

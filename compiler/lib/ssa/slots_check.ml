@@ -119,15 +119,6 @@ let operands (operation : Ssa_ir.operation) =
   | Length indexed -> [ indexed ]
   | Fault _ | Match _ | Decide _ | Region_block _ -> [])
 
-let terminator_operands (terminator : Ssa_ir.terminator) =
-  match terminator with
-  | Jump { arguments; _ } -> arguments
-  | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ ->
-      Select.window_operands (Option.get (Select.tail_call_window terminator))
-  | Switch { subject; _ } -> [ subject ]
-  | Return operands -> operands
-  | Fault _ -> []
-
 (* Liveness, by walking up from each use *)
 
 (* Marks [var] live before instruction [point] of block [label] (before
@@ -138,8 +129,9 @@ let terminator_operands (terminator : Ssa_ir.terminator) =
    before the jump only once the parameter it is passed to is live on
    entry to the target, so an argument passed to a dead parameter is
    dead there, and a parameter a loop only passes back to itself stays
-   dead.  An edge is one [successors] gives, those the code can take. *)
-let liveness successors (blocks : Ssa_ir.block array) =
+   dead.  A terminator's edges and the operands it reads are those its
+   [flows] entry gives (Select.flow): what its code can do. *)
+let liveness (flows : Select.flow array) (blocks : Ssa_ir.block array) =
   let count = Array.length blocks in
   let instructions =
     Array.map (fun (block : Ssa_ir.block) -> Array.of_list block.instructions) blocks
@@ -152,11 +144,11 @@ let liveness successors (blocks : Ssa_ir.block array) =
   let out = Array.make count Var_set.empty in
   let predecessors = Array.make count [] in
   Array.iteri
-    (fun label (block : Ssa_ir.block) ->
+    (fun label (flow : Select.flow) ->
       List.iter
         (fun target -> predecessors.(target) <- label :: predecessors.(target))
-        (List.sort_uniq Int.compare (successors block.terminator)))
-    blocks;
+        (List.sort_uniq Int.compare flow.targets))
+    flows;
   let pending = ref [] in
   let defines label index var =
     List.exists (Core_name.same_var var) instructions.(label).(index).defined
@@ -207,7 +199,7 @@ let liveness successors (blocks : Ssa_ir.block array) =
       | Fault _ ->
           List.iter
             (fun var -> before_terminator var label)
-            (vars (terminator_operands block.terminator)))
+            (vars flows.(label).reads))
     blocks;
   while !pending <> [] do
     match !pending with
@@ -584,9 +576,9 @@ let no_clobber fx =
             (Printf.sprintf "the switch of block %d" label)
             scratch
             ~avoid:
-              (set_words fx
-                 (Var_set.union fx.out.(label)
-                    (Var_set.of_list (vars (terminator_operands block.terminator)))))
+              (* What is live before the switch: what is live after it
+                 and what it reads. *)
+              (set_words fx fx.before.(label).(List.length block.instructions))
       | Jump _ | Return _ | Tail_call _ | Fault -> ())
 
 (* Operand overlap *)
@@ -807,8 +799,9 @@ let simultaneous fx =
       | Return operands, Return { first; words; moves } ->
           span fx label "the return" operands first words moves
       | (Tail_call _ | Tail_call_with_environment _ | Tail_call_value _), Tail_call { first; words; moves } ->
-          span fx label "the tail call" (terminator_operands block.terminator) first
-            words moves
+          span fx label "the tail call"
+            (Select.window_operands (Option.get (Select.tail_call_window block.terminator)))
+            first words moves
       | Switch { subject; _ }, Switch { scratch } ->
           scratch_count fx
             (Printf.sprintf "the switch of block %d" label)
@@ -901,7 +894,14 @@ let root_maps fx =
 let check_function layout ~constructor_of names (func : Ssa_ir.func) (slots : Slots_ir.func) =
   let blocks = Array.of_list func.blocks in
   let assigned = Array.of_list slots.blocks in
-  let before, out = liveness (Select.taken_targets layout ~constructor_of) blocks in
+  let parameters target = blocks.(target).Ssa_ir.parameters in
+  let flows =
+    Array.map
+      (fun (block : Ssa_ir.block) ->
+        Select.flow layout ~constructor_of ~parameters block.terminator)
+      blocks
+  in
+  let before, out = liveness flows blocks in
   let fx =
     {
       layout;
@@ -940,13 +940,13 @@ let check_function layout ~constructor_of names (func : Ssa_ir.func) (slots : Sl
 let check layout checked (slots : Slots_ir.program) =
   let program = Ssa_check.program checked in
   let names = Core_print.names program.datatypes in
+  let constructor_of = Select.object_constructor program.objects in
   let unmatched func what = raise (Broken { invariant = Shape; func; what }) in
   let rec check_all (functions : Ssa_ir.func list) (assigned : Slots_ir.func list) =
     match (functions, assigned) with
     | [], [] -> ()
     | func :: functions, slots :: assigned ->
-        check_function layout ~constructor_of:(Select.object_constructor program.objects) names
-          func slots;
+        check_function layout ~constructor_of names func slots;
         check_all functions assigned
     | func :: _, [] -> unmatched func.name "the function has no slots"
     | [], slots :: _ -> unmatched slots.name "the slots are of no function"

@@ -1687,6 +1687,35 @@ let function_value_programs : (string * Program_gen.ty * string) list =
       {|fun f (n : int, x : i16, g : u16 -> i16) : i16 =
   if n <= 0 then g 5 else f (n - 1, x, case g 1 of _ => if true then fn _ : u16 => x + 1 else g)
 fun main () : i16 = f (3, 93, fn _ : u16 => 30)|} );
+    (* A call, then a switch on a variable of a datatype of one
+       constructor whose case binds no field and allocates: the switch's
+       code is a jump that reads nothing of its subject, so the call's
+       root map must not keep the subject the reservation's map drops.
+       Once with a boxed payload, once with a function value as the
+       whole payload. *)
+    ( "a call before a switch reading nothing of a boxed one-constructor value",
+      Program_gen.Integer I16,
+      {|datatype box = Box of (u16 -> i16) * i16
+fun f (n : int, x : i16, b : box) : i16 =
+  if n <= 0 then (case b of Box (g, y) => g 5 + y)
+  else f (n - 1, x, case (case b of Box (g, _) => g 1) of _ => (case b of Box _ => Box (fn _ : u16 => x + 1, 2)))
+fun main () : i16 = f (3, 93, Box (fn _ : u16 => 30, 1))|} );
+    ( "a call before a switch reading nothing of a one-constructor function value",
+      Program_gen.Integer I16,
+      {|datatype h = H of u16 -> i16
+fun f (n : int, x : i16, h : h) : i16 =
+  if n <= 0 then (case h of H g => g 5)
+  else f (n - 1, x, case (case h of H g => g 1) of _ => (case h of H _ => H (fn _ : u16 => x + 1)))
+fun main () : i16 = f (3, 93, H (fn _ : u16 => 30))|} );
+    (* The same switch whose case reads a field: it reads its subject,
+       which stays live across the call. *)
+    ( "a call before a switch reading a field of a boxed one-constructor value",
+      Program_gen.Integer I16,
+      {|datatype box = Box of (u16 -> i16) * i16
+fun f (n : int, x : i16, b : box) : i16 =
+  if n <= 0 then (case b of Box (g, y) => g 5 + y)
+  else f (n - 1, x, case (case b of Box (g, _) => g 1) of _ => (case b of Box (_, y) => Box (fn _ : u16 => x + y, 2)))
+fun main () : i16 = f (3, 93, Box (fn _ : u16 => 30, 1))|} );
     ( "a polymorphic alias of a known function",
       int,
       "fun id x = x\nfun main () = let val f = id in f 1 end\n" );
