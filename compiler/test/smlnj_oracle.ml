@@ -47,7 +47,7 @@ let all_entries basis =
   | Ok closed -> Ok (walk ~initial:Initial.environment [] closed.environment)
 
 let is_constructor = function
-  | (_, Env.Constructor _) -> true
+  | (_, (Env.Constructor _ | Env.Constructor_value _)) -> true
   | (_, (Env.Value _ | Env.Primitive _)) -> false
 
 (* The values alone: the public bindings. *)
@@ -58,7 +58,9 @@ let entries basis =
    none of its own. *)
 let entry_body (entry : Env.entry) =
   match entry with
-  | Value { scheme; _ } | Constructor { scheme; _ } -> Some scheme.body
+  | Value { scheme; _ } | Constructor { scheme; _ } | Constructor_value { scheme; _ }
+    ->
+      Some scheme.body
   | Primitive (Named_reference named) ->
       Some (Initial.primitive_scheme named).body
   | Primitive (Overload_reference _) -> None

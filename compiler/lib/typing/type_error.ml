@@ -95,10 +95,10 @@ type problem =
   | Unbound_signature
   | Duplicate_signature_name
   | Duplicate_specification
-  | Abstract_type_specification
+  | Equality_type_not_admitted of { name : string; declared : Types.t }
   | Missing_value of string
   | Missing_type of string
-  | Specified_constructor of string
+  | Constructor_value_pattern of string
   | Value_not_matching of {
       name : string;
       specified : Types.t;
@@ -278,6 +278,10 @@ let refused_text : Equality.refused -> string = function
   | On_type_variable ->
       "a type variable, which stands for any type; pass a comparison as an \
        argument"
+  | On_abstract ->
+      "an abstract type its signature specifies with `type`; specify it \
+       with `eqtype` if its representation admits `=`, or export a \
+       comparison"
 
 (* A use, named as "this" where the diagnostic stands, else with its
    place. *)
@@ -354,7 +358,7 @@ let builtin_number : Types.builtin -> number = function
 let number_of ty =
   match Types.view ty with
   | Constructed { tycon = Builtin builtin; _ } -> builtin_number builtin
-  | Constructed { tycon = Datatype _; _ }
+  | Constructed { tycon = Datatype _ | Abstract _; _ }
   | Variable _ | Function _ | Tuple _ | Record _ ->
       Not_a_number
 
@@ -598,10 +602,12 @@ let problem_text ~here = function
       "this signature name is bound twice in one declaration"
   | Duplicate_specification ->
       "this name is specified twice in one signature"
-  | Abstract_type_specification ->
-      "this compiler does not read a type specification without a \
-       definition: specify the type with its definition, as in `type t = \
-       int`"
+  | Equality_type_not_admitted { name; declared } ->
+      Printf.sprintf
+        "the structure declares the type `%s` as %s, which `=` does not \
+         admit, and its signature specifies `eqtype %s`: specify `type %s` \
+         and a comparison function in the signature"
+        name (one_type declared) name name
   | Missing_value name ->
       Printf.sprintf
         "the structure declares no value `%s`, which its signature \
@@ -612,12 +618,13 @@ let problem_text ~here = function
         "the structure declares no type `%s`, which its signature \
          specifies"
         name
-  | Specified_constructor name ->
+  | Constructor_value_pattern name ->
       Printf.sprintf
-        "`%s` is a constructor of the structure, and this compiler \
-         matches a value specification only with a value: bind one to \
-         it in the structure, as in `val make = %s`, and specify that"
-        name name
+        "`%s` is a constructor its signature exports as a value, which \
+         builds as the constructor does but is no pattern: declare the \
+         datatype outside the structure for clients to match on, or \
+         export a function that tells its values apart"
+        name
   | Value_not_matching { name; specified; declared } ->
       let specified, declared = two_types specified declared in
       Printf.sprintf

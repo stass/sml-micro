@@ -3,8 +3,10 @@
    [sibling], [redeclarable], [equal].  Callers: Initial, Infer, and the
    stages that read the typed tree. *)
 
+type owner = Builtin of Types.builtin | Declared of Types.datatype
+
 type t = {
-  tycon : Types.tycon;
+  owner : owner;
   index : int;
   name : string;
   has_argument : bool;
@@ -23,7 +25,7 @@ let builtin_constructors : Types.builtin -> (string * bool) list = function
 let of_builtin builtin =
   List.mapi
     (fun index (name, has_argument) ->
-      { tycon = Types.Builtin builtin; index; name; has_argument })
+      { owner = Builtin builtin; index; name; has_argument })
     (builtin_constructors builtin)
 
 let initial builtin index =
@@ -51,7 +53,7 @@ let ref_cell = initial Ref 0
 
 let of_declared datatype index (declared : Types.declared_constructor) =
   {
-    tycon = Types.Datatype datatype;
+    owner = Declared datatype;
     index;
     name = declared.constructor_name;
     has_argument = declared.has_argument;
@@ -61,9 +63,9 @@ let of_datatype datatype =
   List.mapi (of_declared datatype) (Types.constructors datatype)
 
 let sibling constructor index =
-  match constructor.tycon with
+  match constructor.owner with
   | Builtin builtin -> List.nth_opt (of_builtin builtin) index
-  | Datatype datatype ->
+  | Declared datatype ->
       Option.map
         (of_declared datatype index)
         (Types.constructor_at datatype index)
@@ -71,11 +73,16 @@ let sibling constructor index =
 (* The allow-list: a declared datatype's constructors, and those of
    [option] and [result], which no typing rule names. *)
 let redeclarable constructor =
-  match constructor.tycon with
-  | Datatype _ | Builtin (Option | Result) -> true
+  match constructor.owner with
+  | Declared _ | Builtin (Option | Result) -> true
   | Builtin
       ( Bool | List | Ref | Integer _ | Float _ | Char | String | Array
       | Vector ) ->
       false
 
-let equal a b = Types.same_tycon a.tycon b.tycon && Int.equal a.index b.index
+let tycon = function
+  | Builtin builtin -> Types.Builtin builtin
+  | Declared datatype -> Types.Datatype datatype
+
+let equal a b =
+  Types.same_tycon (tycon a.owner) (tycon b.owner) && Int.equal a.index b.index

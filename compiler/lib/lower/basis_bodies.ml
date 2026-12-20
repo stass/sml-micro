@@ -30,7 +30,7 @@ let same_scheme (scheme : Types.scheme) ~variables found =
          true)
   in
   let rec same a b =
-    match (Types.view a, Types.view b) with
+    match (Types.revealed_view a, Types.revealed_view b) with
     | Variable v, Variable w -> same_variables v w
     | Constructed a, Constructed b ->
         Types.same_tycon a.tycon b.tycon && all a.args b.args

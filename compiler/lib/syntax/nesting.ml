@@ -75,7 +75,9 @@ let specification cx depth (spec : Ast.specification Ast.node) =
       List.iter
         (fun (t : Ast.type_specification Ast.node) ->
           enter cx (depth + 1) t;
-          option_iter (ty cx (depth + 2)) t.desc.spec_definition)
+          match t.desc.spec_definition with
+          | Manifest definition -> ty cx (depth + 2) definition
+          | Abstract _ -> ())
         types
 
 let signature_expression cx depth

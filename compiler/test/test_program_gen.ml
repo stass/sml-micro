@@ -34,7 +34,7 @@ let rec shape_of_type ty =
   | Constructed { tycon = Builtin (Float format); args = _ } ->
       Float_shape format
   | Constructed { tycon = Builtin Bool; args = _ } -> Bool_shape
-  | Constructed { tycon = Datatype _; args = _ } ->
+  | Constructed { tycon = Datatype _ | Abstract _; args = _ } ->
       Datatype_shape (describe_one ty)
   | Tuple components -> Tuple_shape (List.map shape_of_type components)
   | Function { domain; range } ->

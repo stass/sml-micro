@@ -46,7 +46,7 @@ let constructor_scheme (con : Constructor.t) =
         if con.has_argument then arrow (argument parameters) result
         else result)
   in
-  match con.tycon with
+  match con.owner with
   | Builtin Bool -> Types.monomorphic bool
   | Builtin List ->
       scheme ~arity:1
@@ -65,7 +65,7 @@ let constructor_scheme (con : Constructor.t) =
       scheme ~arity:1 ~argument:(one_variable Fun.id)
         ~result:(one_variable ref_type)
   | Builtin (Integer _ | Float _ | Char | String | Array | Vector)
-  | Datatype _ ->
+  | Declared _ ->
       Internal_error.unlocated "no initial constructor of this type"
 
 (* A type name of the initial environment: its type constructor applied

@@ -177,7 +177,7 @@ let rec samples cx ty =
   | Function { domain; range } -> callbacks cx domain range
   | Constructed { tycon = Datatype datatype; args = [] } ->
       constructor_names cx ty datatype
-  | Constructed { tycon = Datatype _; _ } -> unsupported ty
+  | Constructed { tycon = Datatype _ | Abstract _; _ } -> unsupported ty
   | Constructed { tycon = Builtin builtin; args } -> (
       match (builtin, args) with
       | Integer I32, _ -> i32_samples cx
@@ -261,7 +261,8 @@ and printer cx ty =
       | ( Integer (I8 | I16 | U16) | Float F32 | List | Option | Result | Ref
         | Array | Vector ), _ ->
           unsupported ty)
-  | Constructed { tycon = Datatype _; _ } | Record _ | Function _ -> unsupported ty
+  | Constructed { tycon = Datatype _ | Abstract _; _ } | Record _ | Function _ ->
+      unsupported ty
 
 (* A binding's curried arguments and its final result. *)
 let rec curried ty =

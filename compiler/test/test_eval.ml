@@ -31,7 +31,7 @@ let with_main text =
   let closed = closed_exn text in
   match Env.find closed.environment "main" with
   | Some (Value { var; scheme = _ }) -> (closed.typed, var)
-  | Some (Constructor _ | Primitive _) | None ->
+  | Some (Constructor _ | Constructor_value _ | Primitive _) | None ->
       Alcotest.fail "no value named main"
 
 (* Each binder of the program as "name = value", then the stop, if
@@ -282,7 +282,22 @@ let signatures =
        val step : int -> int end = struct fun bump x = x + 1 \
        fun step n = bump n fun twice f x = f (f x) end \
        fun main () = S.twice S.step 40",
-      "42" ) ]
+      "42" );
+    (* An abstract type runs as its representation, and a constructor met
+       by a value specification builds as itself. *)
+    ( "structure T :> sig type t val zero : t val add : t * int -> t \
+       val total : t -> int end = struct type t = int * int \
+       val zero = (0, 0) fun add ((s, c), n) = (s + n, c + 1) \
+       fun total (s, c) = s * 100 + c end \
+       structure K :> sig type t val A : t val B : int -> t \
+       val size : t -> int end = struct datatype t = A | B of int \
+       fun size A = 0 | size (B n) = n end \
+       fun main () = T.total (T.add (T.add (T.zero, 3), 4)) + K.size (K.B 5)",
+      "707" );
+    ( "structure P :> sig eqtype pin val led : pin val next : pin -> pin \
+       end = struct type pin = int val led = 13 fun next p = p + 1 end \
+       fun main () = if P.next (P.next P.led) <> P.led then 1 else 0",
+      "1" ) ]
 
 let main_case (text, expected) =
   Alcotest.test_case text `Quick (fun () ->

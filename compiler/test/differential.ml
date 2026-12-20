@@ -407,7 +407,8 @@ let oracle ~basis ty text =
   let main =
     match Env.find closed.environment "main" with
     | Some (Value { var; scheme = _ }) -> var
-    | Some (Constructor _ | Primitive _) | None -> failwith "no value main"
+    | Some (Constructor _ | Constructor_value _ | Primitive _) | None ->
+        failwith "no value main"
   in
   let outcome = Eval.program ~entry:main closed.typed in
   match (outcome.stopped, outcome.entry) with
@@ -2027,6 +2028,64 @@ fun churn (n : int, acc : int) =
     end
 fun main () = (churn (1000, 0), churn (10, 7))|} ) ]
 
+(* Programs built on opaque signatures: abstract types, one taking a
+   parameter, used at several instances and through a constructor a value
+   specification exports; and [eqtype]s, over an integer, a nullary enum
+   and another [eqtype], compared by the client. *)
+let signature_programs : (string * Program_gen.ty * string) list =
+  [ ( "abstract types",
+      int,
+      {|signature STACK =
+sig
+  type 'a stack
+  val Empty : 'a stack
+  val Push : 'a * 'a stack -> 'a stack
+  val size : 'a stack -> int
+end
+structure Stack :> STACK =
+struct
+  datatype 'a stack = Empty | Push of 'a * 'a stack
+  fun size Empty = 0
+    | size (Push (_, rest)) = 1 + size rest
+end
+structure Tally :> sig
+  type t
+  val zero : t
+  val add : t * int -> t
+  val total : t -> int
+end =
+struct
+  type t = int * int
+  val zero = (0, 0)
+  fun add ((sum, count), n) = (sum + n, count + 1)
+  fun total (sum, count) = sum * 100 + count
+end
+fun main () =
+  Stack.size (Stack.Push (true, Stack.Push (false, Stack.Empty)))
+  + 10 * Stack.size (Stack.Push (7, Stack.Empty))
+  + 1000 * Tally.total (Tally.add (Tally.add (Tally.zero, 3), 4))|} );
+    ( "equality types",
+      int,
+      {|datatype color = Red | Green
+structure Pin :> sig eqtype pin val led : pin val button : pin
+  val next : pin -> pin end =
+struct
+  type pin = int
+  val led = 13
+  val button = 2
+  fun next p = p + 1
+end
+structure Status :> sig eqtype t val ok : t val failed : t end =
+struct type t = color val ok = Red val failed = Green end
+structure Code :> sig eqtype t val of_status : Status.t -> t end =
+struct type t = Status.t fun of_status s = s end
+fun main () =
+  (if Pin.next Pin.button = Pin.led then 1 else 0)
+  + (if Pin.next (Pin.next Pin.button) <> Pin.led then 10 else 0)
+  + (if Status.ok = Status.failed then 100 else 200)
+  + (if Code.of_status Status.ok = Code.of_status Status.ok then 1000
+     else 0)|} ) ]
+
 (* Programs with chains of the combinators of Option and Result: [fn]s
    that the expanded bodies only apply, a [fun] passed by name, a [fn]
    bound to a name and passed twice, the default of [Option.withDefault]
@@ -2105,7 +2164,7 @@ let written_programs_agree runner =
           prerr_endline (Printf.sprintf "differential: %s: %s" name why);
           exit 1)
     (written_programs @ function_value_programs @ combinator_programs
-   @ stress_programs);
+   @ stress_programs @ signature_programs);
   List.iter
     (fun (name, text) ->
       match check runner ~basis:(Basis.declarations ()) (Integer I32) text with

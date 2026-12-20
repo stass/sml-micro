@@ -10,12 +10,13 @@ type refused =
   | Abstype  (** [abstype] *)
   | Fixity_declarations  (** [infix], [infixr], [nonfix] *)
   | Functors  (** [functor], [sharing] *)
-  | Equality_types  (** [eqtype], and type variables such as [''a] *)
+  | Equality_types  (** type variables such as [''a] *)
   | Vector_literals  (** [#[e1, ..., en]] *)
 
 (** A construct of SMLMicro that this compiler does not read. *)
 type unsupported =
-  | Signature_extensions  (** [include] and [where] in a signature *)
+  | Include_specification  (** [include] in a signature *)
+  | Where_type  (** [where type] after a signature *)
   | Bit_syntax  (** [<<] and [>>] *)
 
 type problem =

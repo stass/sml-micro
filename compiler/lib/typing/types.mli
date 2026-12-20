@@ -75,8 +75,13 @@ type datatype
 (** A constructor as its datatype's declaration gives it. *)
 type declared_constructor = { constructor_name : string; has_argument : bool }
 
+(** A type an opaque signature leaves abstract ([declare_abstract]): a
+    new type, equal only to itself, whose representation no operation of
+    typing reads. *)
+type abstract
+
 (** A named type constructor. *)
-type tycon = Builtin of builtin | Datatype of datatype
+type tycon = Builtin of builtin | Datatype of datatype | Abstract of abstract
 
 type t
 
@@ -103,7 +108,18 @@ type view =
           to [n] for an [n] other than one, which make the tuple type of
           [n] components, as in SML *)
 
+(** The view typing reads: an abstract type is [Constructed] with its own
+    [Abstract] constructor, never its representation. *)
 val view : t -> view
+
+(** [t] as the program builds it: while [t] is an abstract type, its
+    representation at its arguments.  Only the stages that build code
+    read it, the stages after typing and Primitive's choice of the
+    operation an admitted overload performs; inference never does. *)
+val reveal : t -> t
+
+(** [view (reveal t)]: never an [Abstract] constructor. *)
+val revealed_view : t -> view
 
 val same_variable : variable -> variable -> bool
 
@@ -294,6 +310,18 @@ val declare_datatype :
   arity:int ->
   constructors:declared_constructor list ->
   datatype
+
+(** [declare_abstract cx ~name ~admits_equality representation]: a new
+    abstract type, taking as many parameters as [representation]
+    quantifies.  It admits [=] exactly when [admits_equality]; its
+    representation only [revealed_view] reads. *)
+val declare_abstract :
+  cx -> name:string -> admits_equality:bool -> scheme -> tycon
+
+(** Whether [=] and [<>] admit [t]: [unit], a nullary enum, a scalar other
+    than a float, or an abstract type that admits them; never a type
+    variable. *)
+val admits_equality : t -> bool
 
 (** [with_inner_level cx f] runs [f] one let-nesting level deeper, for the
     definition of a binding that [close] then closes at the current

@@ -28,6 +28,11 @@ type unsupported =
   | String_type
   | Captured_polymorphic_value
 
+(* Mono reads every type through Types.revealed_view, which views an
+   abstract type as its representation, so none reaches a decision. *)
+let revealed_abstract () =
+  Internal_error.unlocated "an abstract type Mono did not reveal"
+
 type step = { instance : string; reached_at : Span.t option }
 
 type reason =
@@ -323,7 +328,7 @@ module Constant_key = struct
 
   let rec same_type assignment ty assignment' ty' =
     let same a b = same_type assignment a assignment' b in
-    match (Types.view ty, Types.view ty') with
+    match (Types.revealed_view ty, Types.revealed_view ty') with
     | Variable variable, Variable variable' ->
         Option.equal
           (List.equal Core_type.equal)
@@ -357,7 +362,7 @@ module Constant_key = struct
         let parts tag tys =
           Hashtbl.hash (tag, List.map (type_hash (depth - 1)) tys)
         in
-        match Types.view ty with
+        match Types.revealed_view ty with
         | Variable variable ->
             Hashtbl.hash
               (Option.map (List.map Core_type.hash)
@@ -705,7 +710,7 @@ let rec top_level_function var (dec : Typed_tree.dec) =
   | Val _ | Datatype _ -> None
 
 let is_unit ty =
-  match Types.view ty with
+  match Types.revealed_view ty with
   | Tuple [] -> true
   | Tuple (_ :: _) | Variable _ | Record _ | Function _ | Constructed _ ->
       false
@@ -723,7 +728,8 @@ let entry written (name : Ast.long_name) =
   in
   match found with
   | None -> refused Entry_unbound
-  | Some (Constructor _ | Primitive _) -> refused Entry_not_function
+  | Some (Constructor _ | Constructor_value _ | Primitive _) ->
+      refused Entry_not_function
   | Some (Value { var; scheme = _ }) -> (
       match
         List.find_map (top_level_function var) (Write_back.typed written)
@@ -737,7 +743,7 @@ let entry written (name : Ast.long_name) =
             | clause :: _ -> List.length clause.desc.params = 1
             | [] -> false
           in
-          match Types.view binding.function_ty with
+          match Types.revealed_view binding.function_ty with
           | Function { domain; _ } when is_unit domain && one_parameter ->
               Ok var
           | Function _ | Variable _ | Tuple _ | Record _ | Constructed _ ->
@@ -818,6 +824,7 @@ let most_instances state =
         match Tycon_map.find_opt tycon state.registry.datatypes with
         | Some declared -> named (Types.tycon_name tycon) declared.declared_at
         | None -> Types.tycon_name tycon)
+    | Declared_type (Abstract _) -> revealed_abstract ()
     | Binder var -> named (Value_var.name var) (Value_var.span var)
   in
   let counts =
@@ -886,7 +893,7 @@ let rec count_leaves assignment span tally ty =
 
 and count_view assignment span tally ty =
   let parts = List.map (count_leaves assignment span tally) in
-  match Types.view ty with
+  match Types.revealed_view ty with
   | Variable variable -> count_variable assignment span tally variable
   | Tuple components -> sum (parts components)
   | Record fields -> sum (parts (field_types fields))
@@ -942,7 +949,8 @@ let make_datatype state ~from span key =
       ~enumeration:
         (match tycon with
         | Datatype datatype -> Types.nullary_enum datatype
-        | Builtin _ -> false)
+        | Builtin _ -> false
+        | Abstract _ -> revealed_abstract ())
   in
   let instance =
     {
@@ -979,7 +987,7 @@ let datatype_instance maker span tycon arguments =
 
 (* The marks of the parameter and the result of the function type [ty]. *)
 let function_marks span ty =
-  match Types.function_marks ty with
+  match Types.function_marks (Types.reveal ty) with
   | Some marks -> marks
   | None -> Internal_error.at span "marks of a type that is no function type"
 
@@ -989,7 +997,7 @@ let function_marks span ty =
 let passes_region domain =
   Types.is_region domain
   ||
-  match Types.view domain with
+  match Types.revealed_view domain with
   | Tuple components -> List.exists Types.is_region components
   | Variable _ | Record _ | Function _ | Constructed _ -> false
 
@@ -998,7 +1006,7 @@ let passes_region domain =
    its argument holds one. *)
 let rec spread_counted maker assignment span ty : leaves =
   let parts = List.concat_map (spread_counted maker assignment span) in
-  match Types.view ty with
+  match Types.revealed_view ty with
   | Variable variable -> (stands_for assignment span variable).leaves
   | Tuple components -> parts components
   | Record fields -> parts (field_types fields)
@@ -1024,7 +1032,7 @@ and spread_marked maker assignment span ty marks =
       List.map (fun leaf -> (leaf, mark)) (spread_counted maker assignment span ty)
   | Per_component parts ->
       let components =
-        match Types.view ty with
+        match Types.revealed_view ty with
         | Tuple components -> components
         | Record fields -> field_types fields
         | Variable _ | Function _ | Constructed _ ->
@@ -1049,6 +1057,7 @@ and spread_constructed maker assignment span tycon args : leaves =
   | Builtin (List | Option | Result) | Datatype _ ->
       let arguments = List.map (spread_counted maker assignment span) args in
       [ Datatype (datatype_instance maker span tycon arguments) ]
+  | Abstract _ -> revealed_abstract ()
 
 (* The leaves a ref holds, or an array's or a vector's element: the one
    type argument of [ref], [array] and [vector], counted with the type
@@ -1080,6 +1089,7 @@ let constructors_of registry span (tycon : Types.tycon) =
       | Some declared -> declared.constructors
       | None ->
           Internal_error.at span "a datatype the program does not declare")
+  | Abstract _ -> revealed_abstract ()
 
 (* The nodes of the structure of [leaves] ([assigned]), at least one and
    at most one past [max_nodes].  Every assigned leaf list is spread from
@@ -1117,7 +1127,7 @@ let payload maker instance span
     zip_assignment span scheme.quantified instance.type_arguments
   in
   let payload_types =
-    match (con.has_argument, Types.view scheme.body) with
+    match (con.has_argument, Types.revealed_view scheme.body) with
     | false, _ -> []
     | true, Function { domain; _ } -> spread maker assignment span domain
     | true, (Variable _ | Constructed _ | Tuple _ | Record _) ->
@@ -1135,7 +1145,7 @@ let payload maker instance span
    declaration's own included, is a datatype. *)
 let exempt span constructors =
   let rec through_parameters ty =
-    match Types.view ty with
+    match Types.revealed_view ty with
     | Variable _ | Function _ -> true
     | Tuple components -> List.for_all through_parameters components
     | Record fields ->
@@ -1153,10 +1163,11 @@ let exempt span constructors =
         true
     | Constructed { tycon = Builtin (List | Option | Result) | Datatype _; _ } ->
         false
+    | Constructed { tycon = Abstract _; _ } -> revealed_abstract ()
   in
   List.for_all
     (fun ((con : Constructor.t), (scheme : Types.scheme)) ->
-      match (con.has_argument, Types.view scheme.body) with
+      match (con.has_argument, Types.revealed_view scheme.body) with
       | false, _ -> true
       | true, Function { domain; _ } -> through_parameters domain
       | true, (Variable _ | Constructed _ | Tuple _ | Record _) ->
@@ -1197,7 +1208,7 @@ let payload_type registry span tycon args (con : Constructor.t) =
   | Some (_, scheme) -> (
       match Types.apply (Types.start ()) scheme args with
       | Within ty -> (
-          match Types.view ty with
+          match Types.revealed_view ty with
           | Function { domain; _ } -> domain
           | Variable _ | Constructed _ | Tuple _ | Record _ ->
               Internal_error.at span
@@ -1209,7 +1220,7 @@ let payload_type registry span tycon args (con : Constructor.t) =
 (* [bound]: each variable of [group] that [generic] has where [at] has a
    type, first occurrence first. *)
 let rec match_type span group bound ~generic ~at =
-  match (Types.view generic, Types.view at) with
+  match (Types.revealed_view generic, Types.revealed_view at) with
   | Variable variable, _ ->
       let in_group = List.exists (Types.same_variable variable) group in
       let known =
@@ -1398,7 +1409,7 @@ let rec constant_atoms atom span ty (value : Value.t) : constant list =
       Internal_error.at span "a top-level value not of its type"
     else List.concat (List.map2 (constant_atoms atom span) types parts)
   in
-  match (value, Types.view ty) with
+  match (value, Types.revealed_view ty) with
   | Record fields, Tuple types -> parts types (Iarray.to_list fields)
   | Record fields, Record types ->
       parts (field_types types) (Iarray.to_list fields)
@@ -1535,7 +1546,7 @@ and new_constant cx span ty (value : Value.t) : constant =
   | Function { func; _ } ->
       Function (function_constant cx span ty ~applied:value func)
   | Constructed { con; arg = Some arg; _ } -> (
-      match Types.view ty with
+      match Types.revealed_view ty with
       | Constructed { tycon; args } ->
           let payload =
             atoms (payload_type cx.state.registry span tycon args con) arg
@@ -1545,7 +1556,7 @@ and new_constant cx span ty (value : Value.t) : constant =
           else Data value
       | Variable _ | Function _ | Tuple _ | Record _ -> not_its_type ())
   | Vector { elements; _ } -> (
-      match Types.view ty with
+      match Types.revealed_view ty with
       | Constructed { args = [ element ]; _ } ->
           let elements =
             List.map (atoms element) (Iarray.to_list elements :> Value.t list)
@@ -1847,7 +1858,7 @@ let signature t place span ty ~arguments =
   (* The parameters of [count] more arguments of [ty], then its results,
      and whether any of those arguments holds a region. *)
   let rec positions ty count =
-    match Types.view ty with
+    match Types.revealed_view ty with
     | Function { domain; range } ->
         let domain_marks, range_marks = function_marks span ty in
         let parameters = marked domain domain_marks in

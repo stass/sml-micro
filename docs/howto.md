@@ -376,7 +376,10 @@ each test's comment names its seed).
   (`Local_not_at_position`); arrows inference builds use `open_arrow`,
   written/built-in ones `Types.arrow` (unmarked): an unmarked arrow
   where open marks belong refuses marked callees; tests: test_typing
-  suite `marks`; marks past typing: `Types.view` drops them, stages
+  suite `marks`; post-typing view = `Types.revealed_view` (abstract type
+  -> its representation; only it + `Types.reveal` read one; Mono, Lower,
+  basis_bodies, Primitive's choice use it; typing uses `Types.view`,
+  where an abstract type stays opaque); marks past typing: `Types.view` drops them, stages
   after typing read them only via `Types.function_marks` +
   `Types.marks_view` (open = `Plain`); Mono `spread_marked` spreads a
   position's marks over its leaves (whole mark -> every leaf, a type
@@ -401,7 +404,14 @@ each test's comment names its seed).
   structure leaves no node, its body's decs stand in its place (alias:
   none; `:>` none: Infer.seal matches the env + gives the client one binding
   per spec, each value its own binder at the spec scheme; signatures =
-  `cx.signatures`, top level only); a `type` or an `open` leaves none either (typing expanded or
+  `cx.signatures` as written (`{written_in; specifications}`), top level
+  only, checked once where declared w/ placeholder abstract types, then
+  re-elaborated at each `:>` into a client view (abstract type =
+  `Types.Abstract`, new stamp per ascription, equal only to itself) + a
+  realized view matching reads; a constructor meeting a `val` spec =
+  `Env.Constructor_value` (a value; pattern naming it refused); `eqtype`
+  -> Equality's Enumerated family, plain abstract `type` refuses `=`
+  (`On_abstract`)); a `type` or an `open` leaves none either (typing expanded or
   resolved its names); `Fun` has no annotations (typing refuses them);
   infix =
   operator applied to pair; `Operation of Primitive.t` (an operator's

@@ -112,8 +112,6 @@ type datatype = {
   enum : bool;
 }
 
-type tycon = Builtin of builtin | Datatype of datatype
-
 type label = string
 
 type site =
@@ -162,6 +160,22 @@ and sighting = {
   seen_expected : bool;
 }
 
+and tycon = Builtin of builtin | Datatype of datatype | Abstract of abstract
+
+(* A type an opaque signature leaves abstract.  [abstract_stamp] is its
+   identity, drawn from the datatypes' numbering, so it is equal only to
+   itself and every comparison of types keeps it apart from its
+   representation.  [representation] is the structure's definition of the
+   type, which only [reveal] reads. *)
+and abstract = {
+  abstract_stamp : int;
+  abstract_name : string;
+  admits_equality : bool;
+  representation : scheme;
+}
+
+and scheme = { quantified : variable list; body : t }
+
 and t =
   | Var of variable
   | Con of { tycon : tycon; args : t list }
@@ -198,8 +212,6 @@ type view =
   | Function of { domain : t; range : t }
   | Tuple of t list
   | Record of field list
-
-type scheme = { quantified : variable list; body : t }
 
 type generalization = variable list
 
@@ -319,24 +331,27 @@ let builtin_rank = function
   | Array -> 17
   | Vector -> 18
 
-let same_tycon a b =
-  match (a, b) with
-  | Builtin a, Builtin b -> builtin_rank a = builtin_rank b
-  | Datatype a, Datatype b -> a.stamp = b.stamp
-  | Builtin _, Datatype _ | Datatype _, Builtin _ -> false
+(* A builtin by its rank, a datatype or an abstract type by its stamp,
+   which the two draw from one numbering. *)
+let tycon_key = function
+  | Builtin builtin -> (0, builtin_rank builtin)
+  | Datatype datatype -> (1, datatype.stamp)
+  | Abstract abstract -> (1, abstract.abstract_stamp)
 
 let compare_tycon a b =
-  match (a, b) with
-  | Builtin a, Builtin b -> Int.compare (builtin_rank a) (builtin_rank b)
-  | Datatype a, Datatype b -> Int.compare a.stamp b.stamp
-  | Builtin _, Datatype _ -> -1
-  | Datatype _, Builtin _ -> 1
+  let a_kind, a_rank = tycon_key a and b_kind, b_rank = tycon_key b in
+  match Int.compare a_kind b_kind with
+  | 0 -> Int.compare a_rank b_rank
+  | order -> order
+
+let same_tycon a b = compare_tycon a b = 0
 
 let arity = function
   | Builtin (Integer _ | Float _ | Bool | Char | String) -> 0
   | Builtin (List | Option | Ref | Array | Vector) -> 1
   | Builtin Result -> 2
   | Datatype datatype -> datatype.datatype_arity
+  | Abstract abstract -> List.length abstract.representation.quantified
 
 let integer_name = function
   | I8 -> "i8"
@@ -362,6 +377,7 @@ let tycon_name = function
   | Builtin Array -> "array"
   | Builtin Vector -> "vector"
   | Datatype datatype -> datatype.name
+  | Abstract abstract -> abstract.abstract_name
 
 let nullary_enum datatype = datatype.enum
 
@@ -499,6 +515,48 @@ let view t =
   | Product components -> Tuple components
   | Fields fields -> Record fields
 
+(* [t] with each quantified variable of [replacement_of] replaced.  The
+   walk follows [t], a representation, never the replacements; it is not
+   budgeted, so its time grows with [t] as a tree. *)
+let rec substitute replacement_of t =
+  match resolve t with
+  | Var variable as resolved -> (
+      match List.assq_opt variable replacement_of with
+      | Some replacement -> replacement
+      | None -> resolved)
+  | Con { tycon; args } ->
+      Con { tycon; args = List.map (substitute replacement_of) args }
+  | Arrow arrow ->
+      Arrow
+        {
+          arrow with
+          domain = substitute replacement_of arrow.domain;
+          range = substitute replacement_of arrow.range;
+        }
+  | Product components ->
+      Product (List.map (substitute replacement_of) components)
+  | Fields fields ->
+      Fields
+        (List.map
+           (fun field ->
+             { field with field_ty = substitute replacement_of field.field_ty })
+           fields)
+
+(* An abstract type is declared after its representation, so the chain
+   of representations [reveal] follows ends. *)
+let rec reveal t =
+  match resolve t with
+  | Con { tycon = Abstract { representation; _ }; args } ->
+      reveal
+        (substitute
+           (List.combine representation.quantified args)
+           representation.body)
+  | Var _ | Con { tycon = Builtin _ | Datatype _; _ } | Arrow _ | Product _
+  | Fields _ ->
+      t
+
+let revealed_view t = view (reveal t)
+
 (* Inference state *)
 
 let start () =
@@ -536,7 +594,8 @@ let is_region t =
   match resolve t with
   | Con { tycon = Datatype { stamp; _ }; args = _ } ->
       stamp = region_datatype.stamp
-  | Con { tycon = Builtin _; _ } | Var _ | Arrow _ | Product _ | Fields _ ->
+  | Con { tycon = Builtin _ | Abstract _; _ }
+  | Var _ | Arrow _ | Product _ | Fields _ ->
       false
 
 module Label_map = Map.Make (String)
@@ -614,6 +673,17 @@ let declare_datatype cx ~name ~arity ~constructors =
     constructors = Array.of_list constructors;
     enum;
   }
+
+let declare_abstract cx ~name ~admits_equality representation =
+  let stamp = cx.next_stamp in
+  cx.next_stamp <- stamp + 1;
+  Abstract
+    {
+      abstract_stamp = stamp;
+      abstract_name = name;
+      admits_equality;
+      representation;
+    }
 
 (* The inference that raised past this point is abandoned with its
    context, so the level needs no restoring on that path. *)
@@ -750,9 +820,19 @@ let family_of t =
   | Con { tycon = Builtin builtin; _ } -> builtin_family builtin
   | Con { tycon = Datatype datatype; _ } ->
       if datatype.enum then Some Enumerated else None
+  | Con { tycon = Abstract abstract; _ } ->
+      if abstract.admits_equality then Some Enumerated else None
   | Product [] -> Some Enumerated
   | Product (_ :: _) | Arrow _ | Fields _ -> None
   | Var _ -> Internal_error.unlocated "the family of a variable"
+
+let admits_equality t =
+  match resolve t with
+  | Var _ -> false
+  | (Con _ | Arrow _ | Product _ | Fields _) as resolved -> (
+      match family_of resolved with
+      | Some family -> List.exists (same_family family) (admitted Equality)
+      | None -> false)
 
 (* [uses] with each of [more] whose demand none of them has. *)
 let merge_uses uses more =
@@ -1389,13 +1469,14 @@ let close_variable variable =
   | Link { fixed_by = None; _ } | Generic -> ()
 
 (* Whether a value of [t] can hold a reference.  A variable stands for
-   any type, so it can; so can every datatype that is no enumeration,
+   any type, so it can; so can an abstract type, whose representation
+   typing never reads, and every datatype that is no enumeration,
    [region] included, which is more than a datatype whose arguments are
    all data needs. *)
 let rec borrows cx depth t =
   visit cx depth;
   match resolve t with
-  | Var _ | Arrow _ -> true
+  | Var _ | Arrow _ | Con { tycon = Abstract _; _ } -> true
   | Con { tycon = Builtin (Integer _ | Float _ | Bool | Char); _ } -> false
   | Con { tycon = Builtin (String | List | Ref | Array | Vector); _ } -> true
   | Con { tycon = Builtin (Option | Result); _ } -> true

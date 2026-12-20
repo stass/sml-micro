@@ -119,7 +119,9 @@ and walk_dec walk path (dec : Typed_tree.dec) =
 let rec visible_values qualifier (binding : Env.binding) =
   match binding with
   | Value_name { name; entry = Value { var; _ } } -> [ (qualifier ^ name, var) ]
-  | Value_name { entry = Constructor _ | Primitive _; _ } | Type_name _ -> []
+  | Value_name { entry = Constructor _ | Constructor_value _ | Primitive _; _ }
+  | Type_name _ ->
+      []
   | Structure_name { name; structure } ->
       List.concat_map (visible_values (qualifier ^ name ^ ".")) (Env.bindings structure)
   | Opened structure -> List.concat_map (visible_values qualifier) (Env.bindings structure)

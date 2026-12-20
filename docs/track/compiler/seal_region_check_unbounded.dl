@@ -1,0 +1,17 @@
+item(id: :seal_region_check_unbounded, title: "Sealing an exponentially large type hangs typing: the seal's region check and Types.reveal walk unbudgeted", severity: :medium) {
+  body(text: """
+    Found by the M6.4b review. At `:>`, an abstract specification met by a declared type runs
+    `Region_check.instance` over the representation; `Region_check.value_type` walks through
+    `Types.view` with no step budget and no sharing. A source that doubles a type per line
+    (`type 'a p = 'a * 'a`, `type t1 = t0 p`, ..., `type tN = t(N-1) p`) then `structure M :>
+    sig type t end = struct type t = tN end` takes 0.75 s at N=24, 5.5 s at N=27, hours at
+    N=40; a value annotated with the same type is refused at once with the step-budget
+    diagnostic. `Types.substitute`, which `Types.reveal` uses, has the same shape: no `visit`,
+    no sharing (it rebuilds the tree even at arity 0), and runs at every `revealed_view` in
+    Mono before Mono's node count can stop it. typing_bounds says every walk of a type is
+    bounded; Region_check never was. Fix: reveal with the budgeted, sharing copy (the body
+    itself at arity 0) and run the seal's region check under the same budget, or move
+    Region_check's walk into a bounded Types walk. Test first: the program above at N=40 is
+    refused with the step-budget diagnostic.
+    """).
+}

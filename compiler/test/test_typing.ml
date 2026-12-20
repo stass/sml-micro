@@ -1924,7 +1924,42 @@ let signature_cases =
       [ "int -> int" ] );
     ( "structure M :> sig val id : local 'a -> 'a end = \
        struct val id : local 'a -> 'a = fn x => x end",
-      [ "local 'a -> 'a" ] ) ]
+      [ "local 'a -> 'a" ] );
+    (* An abstract type: the structure uses its representation, a client
+       only the type, which later specifications see. *)
+    ( "structure M :> sig type t val x : t val get : t -> int end = \
+       struct type t = int val x = 4 fun get y = y end val z = M.get M.x",
+      [ "int"; "'a -> 'a"; "int" ] );
+    ( "structure M :> sig type t val x : t end = struct type t = int \
+       val x = 4 end val y = [M.x, M.x]",
+      [ "int"; "M.t list" ] );
+    ( "structure B :> sig type 'a box val box : 'a -> 'a box \
+       val unbox : 'a box -> 'a end = struct type 'a box = 'a * int \
+       fun box x = (x, 0) fun unbox (x, _) = x end \
+       fun twice f x = f (f x) val b = B.unbox (twice (fn x => x) (B.box true))",
+      [ "'a -> 'a * int"; "'a * 'b -> 'a"; "('a -> 'a) -> 'a -> 'a"; "bool" ] );
+    (* An [eqtype] admits [=] and [<>]: met by a scalar, a nullary enum,
+       or another [eqtype]. *)
+    ( "structure P :> sig eqtype pin val led : pin end = \
+       struct type pin = int val led = 13 end val same = P.led = P.led",
+      [ "int"; "bool" ] );
+    ( "datatype c = R | G structure S :> sig eqtype t val ok : t end = \
+       struct type t = c val ok = R end structure Q :> sig eqtype u \
+       val of_s : S.t -> u end = struct type u = S.t fun of_s s = s end \
+       val e = Q.of_s S.ok <> Q.of_s S.ok",
+      [ "c"; "'a -> 'a"; "bool" ] );
+    (* A constructor meets a value specification, nullary, taking an
+       argument, or at an instance of its scheme. *)
+    ( "structure M :> sig type t val A : t val B : int -> t \
+       val f : t -> int end = struct datatype t = A | B of int \
+       fun f A = 0 | f (B n) = n end val y = M.f (M.B 3) + M.f M.A",
+      [ "t -> int"; "int" ] );
+    ( "structure O :> sig type 'a t val N : 'a t val S : int -> int t end = \
+       struct datatype 'a t = N | S of 'a end val v = (O.S 1, O.N : bool O.t)",
+      [ "int O.t * bool O.t" ] );
+    ( "structure M :> sig type 'a t end = struct type 'a t = 'a list end \
+       datatype 'a u = L | N of 'a u M.t",
+      [] ) ]
 
 let signature_error_cases =
   [ ( "structure M :> S = struct end",
@@ -1963,19 +1998,111 @@ let signature_error_cases =
     ( "structure M :> sig type 'a t = 'a list end = struct type t = int end",
       "test.sml:1:25: the structure declares the type `t` with 0 type \
        parameters, and its signature specifies 1" );
+    (* A constructor meets a value specification only at an instance of
+       its own scheme. *)
     ( "datatype t = A structure M :> sig val A : t end = \
        struct datatype u = A end",
-      "test.sml:1:39: `A` is a constructor of the structure, and this \
-       compiler matches a value specification only with a value: bind one \
-       to it in the structure, as in `val make = A`, and specify that" );
+      "test.sml:1:39: the structure declares `A` with type u, and its \
+       signature specifies t, which is not an instance of it" );
     ( "structure M :> sig val x : int val x : int end = struct val x = 1 end",
       "test.sml:1:36: this name is specified twice in one signature" );
     ( "signature S = sig end and S = sig end",
       "test.sml:1:27: this signature name is bound twice in one declaration" );
-    ( "structure M :> sig type t end = struct type t = int end",
-      "test.sml:1:25: this compiler does not read a type specification \
-       without a definition: specify the type with its definition, as in \
-       `type t = int`" );
+    (* An abstract type hides its representation from every route a
+       client could take to it: arithmetic, an annotation, [=], a
+       constructor, a polymorphic function, another ascription of the same
+       signature, an application, a function representation. *)
+    ( "structure M :> sig type t val x : t end = struct type t = int val x = \
+       1 end val y = M.x + 1",
+      "test.sml:1:85: `+` does not apply to M.t" );
+    ( "structure M :> sig type t val x : t end = struct type t = int val x = \
+       1 end val y : int = M.x",
+      "test.sml:1:81: type mismatch in a `val` pattern and its definition: \
+       expected int, found M.t" );
+    ( "structure M :> sig type t val x : t end = struct type t = int val x = \
+       1 end val e = M.x = M.x",
+      "test.sml:1:85: `=` does not apply to an abstract type its signature \
+       specifies with `type`; specify it with `eqtype` if its \
+       representation admits `=`, or export a comparison" );
+    ( "structure M :> sig type t val x : t end = struct datatype t = A | B \
+       val x = A end val y = M.A",
+      "test.sml:1:91: this name is not bound" );
+    ( "structure M :> sig type t val x : t end = struct type t = int val x = \
+       1 end fun id (x : 'a) = x val y : int = id M.x",
+      "test.sml:1:101: type mismatch in a `val` pattern and its definition: \
+       expected int, found M.t" );
+    ( "signature S = sig type t val x : t val f : t -> int end structure A \
+       :> S = struct type t = int val x = 1 fun f y = y end structure B :> S \
+       = struct type t = int val x = 2 fun f y = y + 1 end val z = B.f A.x",
+      "test.sml:1:203: type mismatch in the argument of an application: \
+       expected B.t, found A.t" );
+    ( "structure M :> sig type t val f : t -> t end = struct type t = int \
+       fun f x = x end val y = M.f 3",
+      "test.sml:1:96: type mismatch in the argument of an application: \
+       expected M.t, found int" );
+    ( "structure M :> sig type t val x : t end = struct type t = int -> int \
+       val x = fn n => n end fun g (y : M.t) = y 3",
+      "test.sml:1:110: type mismatch in the applied expression, which must \
+       be a function: expected 'a -> 'b, found M.t" );
+    (* A constructor a value specification exports is no pattern, named
+       qualified, with an argument, or after [open]. *)
+    ( "structure M :> sig type t val A : t val B : int -> t end = struct \
+       datatype t = A | B of int end val y = case M.A of M.A => 1 | _ => 0",
+      "test.sml:1:117: `A` is a constructor its signature exports as a \
+       value, which builds as the constructor does but is no pattern: \
+       declare the datatype outside the structure for clients to match on, \
+       or export a function that tells its values apart" );
+    ( "structure M :> sig type t val A : t val B : int -> t end = struct \
+       datatype t = A | B of int end val f = fn M.B n => n | _ => 0",
+      "test.sml:1:108: `B` is a constructor its signature exports as a \
+       value, which builds as the constructor does but is no pattern: \
+       declare the datatype outside the structure for clients to match on, \
+       or export a function that tells its values apart" );
+    ( "structure M :> sig type t val A : t val B : int -> t end = struct \
+       datatype t = A | B of int end open M val f = fn A => 1 | _ => 0",
+      "test.sml:1:115: `A` is a constructor its signature exports as a \
+       value, which builds as the constructor does but is no pattern: \
+       declare the datatype outside the structure for clients to match on, \
+       or export a function that tells its values apart" );
+    (* [eqtype] is met only by a definition [=] admits. *)
+    ( "structure M :> sig eqtype t end = struct type t = real end",
+      "test.sml:1:27: the structure declares the type `t` as real, which `=` \
+       does not admit, and its signature specifies `eqtype t`: specify \
+       `type t` and a comparison function in the signature" );
+    ( "structure M :> sig eqtype t end = struct type t = int * int end",
+      "test.sml:1:27: the structure declares the type `t` as int * int, \
+       which `=` does not admit, and its signature specifies `eqtype t`: \
+       specify `type t` and a comparison function in the signature" );
+    ( "structure M :> sig eqtype 'a t end = struct type 'a t = 'a end",
+      "test.sml:1:27: the structure declares the type `t` as 'a, which `=` \
+       does not admit, and its signature specifies `eqtype t`: specify \
+       `type t` and a comparison function in the signature" );
+    ( "structure P :> sig type pin end = struct type pin = int end structure \
+       Q :> sig eqtype t end = struct type t = P.pin end",
+      "test.sml:1:87: the structure declares the type `t` as P.pin, which \
+       `=` does not admit, and its signature specifies `eqtype t`: specify \
+       `type t` and a comparison function in the signature" );
+    (* An abstract type is matched by arity, never by a region, and the
+       rule on regular datatypes holds through it. *)
+    ( "structure M :> sig type t end = struct type t = region end",
+      "test.sml:1:25: a type variable is instantiated here with region, \
+       which holds `region`: a polymorphic function or datatype does not \
+       take a region; write a function that takes the region as a \
+       parameter of its own" );
+    ( "structure M :> sig type 'a t end = struct type t = int end",
+      "test.sml:1:25: the structure declares the type `t` with 0 type \
+       parameters, and its signature specifies 1" );
+    ( "structure M :> sig type t end = struct end",
+      "test.sml:1:25: the structure declares no type `t`, which its \
+       signature specifies" );
+    ( "structure M :> sig type 'a t val x : int t end = struct type 'a t = \
+       'a list val x = [1] end datatype 'a u = L | N of ('a * 'a) u M.t",
+      "test.sml:1:113: this datatype is not regular: ('a * 'a) u passes the \
+       parameter 'a on inside a larger type, and the uses of the \
+       declaration's datatypes pass it back to 'a, so each instance makes a \
+       larger one and they never close; use the declaration's datatypes \
+       with their parameters unchanged, and hold a larger element in a \
+       regular datatype, such as a list of pairs" );
     (* A specification's type variables are its own: a type name in a
        specification must be bound where the signature is written. *)
     ( "signature S = sig val x : t end",

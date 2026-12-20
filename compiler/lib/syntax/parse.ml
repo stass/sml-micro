@@ -193,8 +193,8 @@ let refused_text : Lexer.refused -> string = function
       "SMLMicro 0.1 has no functors or sharing constraints: write a \
        structure for each use"
   | Equality_types ->
-      "SMLMicro has no equality types: use a type variable such as `'a` \
-       and pass the comparison as a function"
+      "SMLMicro has no equality type variables: use a type variable such \
+       as `'a` and pass the comparison as a function"
   | Vector_literals ->
       "`#[` is not SMLMicro 0.1 syntax: write `vector [e1, ..., en]`"
 
@@ -250,9 +250,13 @@ let refused_form_text : Grammar_refusal.t -> string = function
        each structure its own signature where it is declared"
 
 let unsupported_text : Lexer.unsupported -> string = function
-  | Signature_extensions ->
-      "this compiler does not read `include` or `where` in a signature: \
-       write each specification out in the signature"
+  | Include_specification ->
+      "this compiler does not read `include` in a signature: write each \
+       specification out in the signature"
+  | Where_type ->
+      "SMLMicro 0.1 has no `where type`: write the type out in the \
+       signature as a manifest specification `type t = ty`, or ascribe the \
+       signature transparently with `:` where the type is to stay visible"
   | Bit_syntax ->
       "`<<` and `>>` delimit bit syntax, which this compiler does not read; \
        shifts are named functions"

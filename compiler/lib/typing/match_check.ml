@@ -175,7 +175,7 @@ let literal_type cx ty =
         tycon =
           Builtin
             (Float _ | Bool | List | Option | Result | Ref | Array | Vector)
-        | Datatype _;
+        | Datatype _ | Abstract _;
         _;
       }
   | Variable _ | Function _ | Tuple _ | Record _ ->

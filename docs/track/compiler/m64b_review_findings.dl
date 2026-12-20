@@ -1,0 +1,26 @@
+item(id: :m64b_review_findings, title: "Low findings of the M6.4b abstract types review", severity: :low) {
+  body(text: """
+    Fixed with M6.4b: a constructor's datatype is narrowed so none names an abstract type, the
+    `''a` refusal names equality type variables, `compare_tycon` compares with `Int.compare`,
+    and the comments on seal and on the signature walk were corrected. Left:
+    (1) after `open M`, `val A = 1` naming a constructor seen as a value is refused with the
+    text advising a datatype outside the structure, while `fun A x = x + 1` shadows it; the
+    diagnostic should also offer a new name. (2) Diagnostics: `type t = region` behind `type t`
+    reports a type variable instantiated with a region (none is involved); an abstract type's
+    name is the innermost structure's (`A.B.x` prints `B.t`; two `M`s print alike);
+    Value_not_matching prints the client's form against the structure's, though the realized
+    form was compared; the eqtype refusal prints `eqtype t` for `eqtype 'a t`; `sig type t
+    type t end` reports Missing_type before Duplicate_specification; the `where type` refusal
+    recommends transparent `:`, itself refused until M8.1. (3) Ast.Type_spec can mix manifest
+    and equality specifications, which Pretty would print as `eqtype t = ty`; a separate
+    eqtype specification case makes it unrepresentable. (4) Readability: `match_value` does not
+    say `~shown` is the client form used only in diagnostics; `pick` over positional triples in
+    `elaborate_specifications` reads better as a record. (5) Tests to add: `local` marks on an
+    abstract type whose representation does not borrow (correct by review: Core drops marks on
+    leaves that do not borrow), re-ascribing or aliasing a structure holding a constructor seen
+    as a value, a parameterized eqtype at a non-equality instance, `<` on an eqtype refused,
+    `eqtype t and u` and its pretty-print round trip, eqtype over unit, bool and char.
+    """).
+  idea(name: :elaborate_signature_once, claim: "Elaborating a signature once where declared, with stand-in abstract types replaced at each seal, removes the repeated two-environment elaboration per seal and the placeholder in unrealized; settled by counting elaborations on a program with many ascriptions", verdict: :untested, evidence: "").
+  tag(name: :simplify).
+}

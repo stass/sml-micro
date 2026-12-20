@@ -15,6 +15,7 @@ type refused =
   | On_record
   | On_datatype
   | On_type_variable
+  | On_abstract
 
 let admitted_here () =
   Internal_error.unlocated "the refusal of a type `=` admits"
@@ -34,6 +35,8 @@ let refusal operand =
   | Constructed { tycon = Builtin builtin; _ } -> builtin_refusal builtin
   | Constructed { tycon = Datatype datatype; _ } ->
       if Types.nullary_enum datatype then admitted_here () else On_datatype
+  | Constructed { tycon = Abstract _; _ } ->
+      if Types.admits_equality operand then admitted_here () else On_abstract
   | Function _ -> On_function
   | Tuple (_ :: _) -> On_tuple
   | Record _ -> On_record

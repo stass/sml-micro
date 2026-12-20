@@ -150,7 +150,11 @@ and specification (s : Ast.specification Ast.node) =
               (fun (t : Ast.type_specification Ast.node) ->
                 node
                   { t.desc with
-                    spec_definition = Option.map ty t.desc.spec_definition })
+                    spec_definition =
+                      (match t.desc.spec_definition with
+                      | Manifest definition -> Manifest (ty definition)
+                      | Abstract _ as abstract -> abstract);
+                  })
               types)
       : Ast.specification)
 

@@ -155,7 +155,7 @@ and scoped_val_star span (star : Ast.val_binding Ast.node) after body =
 %token STAR EQUALS CONS
 %token AND ANDALSO AS CASE DATATYPE DO ELSE END FN FUN IF IN LET LOCAL OF
 %token AT REGION
-%token OP OPEN ORELSE REC SEAL SIG SIGNATURE STRUCT STRUCTURE THEN TYPE VAL
+%token EQTYPE OP OPEN ORELSE REC SEAL SIG SIGNATURE STRUCT STRUCTURE THEN TYPE VAL
 %token VAL_STAR WHILE
 %token WITHTYPE
 %token LPAREN RPAREN LBRACKET RBRACKET LBRACE RBRACE
@@ -529,6 +529,8 @@ specification:
       { values }
   | TYPE types = separated_nonempty_list(AND, type_specification)
       { [ node $loc (Ast.Type_spec types) ] }
+  | EQTYPE types = separated_nonempty_list(AND, equality_type_specification)
+      { [ node $loc (Ast.Type_spec types) ] }
   | DATATYPE { refuse $loc Grammar_refusal.Datatype_specification }
   | STRUCTURE { refuse $loc Grammar_refusal.Structure_specification }
 
@@ -538,9 +540,20 @@ value_specification:
 
 type_specification:
   | spec_params = tyvars spec_name = ALNUM
-    spec_definition = option(preceded(EQUALS, ty))
-      { node ($symbolstartpos, $endpos)
+    definition = option(preceded(EQUALS, ty))
+      { let spec_definition =
+          match definition with
+          | Some ty -> Ast.Manifest ty
+          | None -> Ast.Abstract { admits_equality = false }
+        in
+        node ($symbolstartpos, $endpos)
           { Ast.spec_params; spec_name; spec_definition } }
+
+equality_type_specification:
+  | spec_params = tyvars spec_name = ALNUM
+      { node ($symbolstartpos, $endpos)
+          { Ast.spec_params; spec_name;
+            spec_definition = Ast.Abstract { admits_equality = true } } }
 
 structure_expression:
   | STRUCT decs = decs END { Ast.Struct decs }

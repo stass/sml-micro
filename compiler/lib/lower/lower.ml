@@ -485,12 +485,12 @@ let literal_constant span (literal : Typed_tree.literal) : Core_ir.constant =
   | String_value _ -> Internal_error.at span "a literal Mono refused"
 
 let is_bool (con : Constructor.t) =
-  match con.tycon with
+  match con.owner with
   | Builtin Bool -> true
   | Builtin
       ( Integer _ | Float _ | Char | String | List | Option | Result | Ref
       | Array | Vector )
-  | Datatype _ ->
+  | Declared _ ->
       false
 
 let constructor_at cx span ty (con : Constructor.t) : Core_ir.constructor =
@@ -677,7 +677,7 @@ and value_constants state span nodes leaves atoms =
 (* The types of the fields of a record or tuple type, by position
    (Typed_tree.position), which is the order of its leaves. *)
 let field_types span ty =
-  match Types.view ty with
+  match Types.revealed_view ty with
   | Record fields ->
       List.map (fun (field : Types.field) -> field.field_ty) fields
   | Tuple components -> components
@@ -919,7 +919,7 @@ let rec lower_exp ?(name = "t") cx builder (exp : Typed_tree.exp) :
       lower_call ~name cx builder exp exp var []
   | Var var -> lower_var cx exp var
   | Con con -> (
-      match Types.view exp.ty with
+      match Types.revealed_view exp.ty with
       | Function { domain; range } ->
           lower_one_argument_value ~name ~code_name:con.name cx builder exp
             ~domain (fun cx builder payload ->
@@ -928,7 +928,7 @@ let rec lower_exp ?(name = "t") cx builder (exp : Typed_tree.exp) :
       | Variable _ | Tuple _ | Record _ | Constructed _ ->
           [ Constant (nullary_constant cx exp.span exp.ty con) ])
   | Operation primitive -> (
-      match Types.view exp.ty with
+      match Types.revealed_view exp.ty with
       | Function { domain; range } ->
           lower_one_argument_value ~name ~code_name:name cx builder exp
             ~domain (fun cx builder operand ->
@@ -1597,7 +1597,7 @@ and lower_function_value ~name cx builder (head : Typed_tree.exp) var callee
   let rec split ty count =
     if count = 0 then []
     else
-      match Types.view ty with
+      match Types.revealed_view ty with
       | Function { domain; range } -> (domain, range) :: split range (count - 1)
       | Variable _ | Tuple _ | Record _ | Constructed _ ->
           Internal_error.at head.span "a function of fewer arguments than it takes"
@@ -1665,7 +1665,7 @@ and lower_rule cx patterns guard body : Core_ir.rule =
    body matches it against each rule in turn. *)
 and lower_fn ~name ~placed cx builder (exp : Typed_tree.exp) rules =
   let domain =
-    match Types.view exp.ty with
+    match Types.revealed_view exp.ty with
     | Function { domain; _ } -> domain
     | Variable _ | Tuple _ | Record _ | Constructed _ ->
         Internal_error.at exp.span "a fn not of a function type"

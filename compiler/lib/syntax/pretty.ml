@@ -138,15 +138,23 @@ let type_specification (spec : Ast.type_specification Ast.node) =
   tyvars_prefix spec_params ^ spec_name
   ^
   match spec_definition with
-  | None -> ""
-  | Some definition -> " = " ^ ty_at Any definition
+  | Abstract _ -> ""
+  | Manifest definition -> " = " ^ ty_at Any definition
 
 let specification (spec : Ast.specification Ast.node) =
   match spec.desc with
   | Val_spec { value_name; value_ty } ->
       "val " ^ value_name ^ " : " ^ ty_at Any value_ty
   | Type_spec types ->
-      "type " ^ String.concat " and " (List.map type_specification types)
+      let admits_equality (t : Ast.type_specification Ast.node) =
+        match t.desc.spec_definition with
+        | Abstract { admits_equality } -> admits_equality
+        | Manifest _ -> false
+      in
+      let keyword =
+        if List.exists admits_equality types then "eqtype " else "type "
+      in
+      keyword ^ String.concat " and " (List.map type_specification types)
 
 let signature_expression (signature : Ast.signature_expression Ast.node) =
   match signature.desc with

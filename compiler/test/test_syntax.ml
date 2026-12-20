@@ -291,8 +291,8 @@ let error_cases =
       "test.sml:1:1: SMLMicro 0.1 has no functors or sharing \
        constraints: write a structure for each use" );
     ( "fun f (x : ''a) = x",
-      "test.sml:1:12: SMLMicro has no equality types: use a type \
-       variable such as `'a` and pass the comparison as a function" );
+      "test.sml:1:12: SMLMicro has no equality type variables: use a \
+       type variable such as `'a` and pass the comparison as a function" );
     ( "val v = #[1, 2]",
       "test.sml:1:9: `#[` is not SMLMicro 0.1 syntax: write `vector \
        [e1, ..., en]`" );
@@ -309,11 +309,13 @@ let error_cases =
        signature: ascribe each structure its own signature where it is \
        declared" );
     ( "signature S = sig include T end",
-      "test.sml:1:19: this compiler does not read `include` or `where` in \
-       a signature: write each specification out in the signature" );
+      "test.sml:1:19: this compiler does not read `include` in a \
+       signature: write each specification out in the signature" );
     ( "structure M :> S where type t = int = struct end",
-      "test.sml:1:18: this compiler does not read `include` or `where` in \
-       a signature: write each specification out in the signature" );
+      "test.sml:1:18: SMLMicro 0.1 has no `where type`: write the type out \
+       in the signature as a manifest specification `type t = ty`, or \
+       ascribe the signature transparently with `:` where the type is to \
+       stay visible" );
     (* A signature is declared at the top level only, as in SML. *)
     ( "structure M = struct signature S = sig end end",
       "test.sml:1:22: syntax error: `signature` is not expected here" );

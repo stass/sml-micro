@@ -22,6 +22,9 @@ type refused =
   | On_type_variable
       (** a type variable an annotation names, which stands for any type:
           a comparison passed as an argument *)
+  | On_abstract
+      (** an abstract type specified [type], not [eqtype]: the [eqtype]
+          specification or an exported comparison *)
 
 (** [refusal ty] is why [=] does not apply to [ty], a type Types refused
     for it: none of the types it admits, and no variable but one an

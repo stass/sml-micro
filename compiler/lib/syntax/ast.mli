@@ -201,13 +201,19 @@ and specification =
   | Val_spec of { value_name : string; value_ty : ty }
       (** [val x : t]; [val x : t and y : u] is two *)
   | Type_spec of type_specification node list
-      (** [type t and 'a u = ty]: one group, as a [type] declaration *)
+      (** [type t and 'a u = ty]: one group, as a [type] declaration;
+          [eqtype t and 'a u]: one group of abstract types that admit [=] *)
 
 and type_specification = {
   spec_params : string list;
   spec_name : string;
-  spec_definition : ty option;  (** [None]: an abstract type, [type t] *)
+  spec_definition : specified_type;
 }
+
+and specified_type =
+  | Manifest of ty  (** [type t = ty] *)
+  | Abstract of { admits_equality : bool }
+      (** [type t]; [eqtype t] when [admits_equality] *)
 
 and val_binding = { pattern : pat; definition : exp }
 

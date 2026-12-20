@@ -1,0 +1,14 @@
+item(id: :revealed_view_by_construction, title: "Only the stages after typing reveal abstract types, and only through revealed_view: a convention, not a construction", severity: :medium) {
+  tag(name: :simplify).
+  body(text: """
+    Found by the M6.4b review. Abstraction holds because typing never calls `Types.reveal` and
+    every stage after typing reads types through `Types.revealed_view`. Neither is enforced:
+    `reveal` is public in types.mli, and a `Types.view` added to Mono or Lower compiles; an
+    abstract type then reaches one of the internal-error arms (Mono `revealed_abstract`, the
+    arm in `Primitive.kind`) or a silently wrong branch (`Types.is_region` answers false for an
+    abstract type, used in Mono and Lower). Fix by construction: `revealed_view` returns its own
+    view whose constructed case carries only built-in and declared datatypes (deleting those
+    arms), or types are translated once at the Mono boundary; `reveal` moves to a module typing
+    does not link, or a chokepoint check guards it.
+    """).
+}

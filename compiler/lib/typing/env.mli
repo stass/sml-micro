@@ -7,6 +7,10 @@
 type entry =
   | Value of { var : Value_var.t; scheme : Types.scheme }
   | Constructor of { con : Constructor.t; scheme : Types.scheme }
+  | Constructor_value of { con : Constructor.t; scheme : Types.scheme }
+      (** a constructor an opaque signature exports as a value, at the
+          scheme the signature specifies: it builds as the constructor
+          does, and no pattern names it *)
   | Primitive of Primitive.reference
       (** a primitive the compiler computes: an overloaded initial name
           ([~], [abs]), typed at each use, or a member of the structure

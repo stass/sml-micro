@@ -93,8 +93,11 @@ type kind =
   | Enumeration_kind  (* [bool], a nullary enum *)
   | Other_kind
 
+(* The operation is chosen on the type the program builds, so an abstract
+   type is read as its representation: typing admitted the use on the
+   abstract type itself. *)
 let kind ty =
-  match Types.view ty with
+  match Types.revealed_view ty with
   | Constructed { tycon = Builtin builtin; _ } -> (
       match builtin with
       | Integer integer -> Integer_kind integer
@@ -104,6 +107,8 @@ let kind ty =
       | String | List | Option | Result | Ref | Array | Vector -> Other_kind)
   | Constructed { tycon = Datatype datatype; _ } ->
       if Types.nullary_enum datatype then Enumeration_kind else Other_kind
+  | Constructed { tycon = Abstract _; _ } ->
+      Internal_error.unlocated "an abstract type left in a revealed view"
   | Tuple [] -> Unit_kind
   | Tuple (_ :: _) | Variable _ | Function _ | Record _ -> Other_kind
 

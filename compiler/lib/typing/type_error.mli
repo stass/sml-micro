@@ -164,15 +164,15 @@ type problem =
       (** a signature name bound twice in one declaration *)
   | Duplicate_specification
       (** a value or type name specified twice in one signature *)
-  | Abstract_type_specification
-      (** [type t] in a signature, with no definition *)
+  | Equality_type_not_admitted of { name : string; declared : Types.t }
+      (** [eqtype t] met by a type, [declared], that [=] does not admit *)
   | Missing_value of string
       (** a value the signature specifies and the structure lacks *)
   | Missing_type of string
       (** a type the signature specifies and the structure lacks *)
-  | Specified_constructor of string
-      (** a value specification the structure meets with a
-          constructor *)
+  | Constructor_value_pattern of string
+      (** a pattern naming a constructor that a signature exports as a
+          value *)
   | Value_not_matching of {
       name : string;
       specified : Types.t;

@@ -4,8 +4,12 @@
     its name (Env).  Declared datatypes add their own; these are the
     constructors of the initial [bool], [list], [option] and [result]. *)
 
+(** The datatype a constructor builds: a built-in one or a declared one,
+    never an abstract type. *)
+type owner = Builtin of Types.builtin | Declared of Types.datatype
+
 type t = private {
-  tycon : Types.tycon;
+  owner : owner;
   index : int;  (** from 0, in declaration order *)
   name : string;
   has_argument : bool;

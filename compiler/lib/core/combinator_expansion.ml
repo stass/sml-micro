@@ -39,7 +39,12 @@ let of_checked switch checked =
             | Value_name { entry = Value { var; scheme = _ }; name = _ }
               when List.exists (Value_var.equal var) in_basis ->
                 Some var
-            | Value_name { entry = Value _ | Constructor _ | Primitive _; name = _ }
+            | Value_name
+                {
+                  entry =
+                    Value _ | Constructor _ | Constructor_value _ | Primitive _;
+                  name = _;
+                }
             | Type_name _ | Structure_name _ | Opened _ ->
                 None)
           (Env.bindings structure)

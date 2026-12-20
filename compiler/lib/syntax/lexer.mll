@@ -92,9 +92,9 @@ let reserved_words =
     ("nonfix", Refused_word Lexer_types.Fixity_declarations);
     ("functor", Refused_word Lexer_types.Functors);
     ("sharing", Refused_word Lexer_types.Functors);
-    ("eqtype", Refused_word Lexer_types.Equality_types);
-    ("include", Unsupported_word Lexer_types.Signature_extensions);
-    ("where", Unsupported_word Lexer_types.Signature_extensions) ]
+    ("eqtype", Keyword Parser.EQTYPE);
+    ("include", Unsupported_word Lexer_types.Include_specification);
+    ("where", Unsupported_word Lexer_types.Where_type) ]
 
 (* Runs of symbolic characters that are reserved, other than infix
    identifiers. *)
@@ -313,9 +313,9 @@ let token_kind (token : Parser.token) : token_kind =
   | UNDERSCORE -> quoted "_"
   | EOF -> "the end of the text"
   | VAL_STAR -> quoted "val*"
-  | AND | ANDALSO | AS | AT | CASE | DATATYPE | DO | ELSE | END | FN | FUN | IF
-  | IN | LET | LOCAL | OF | OP | OPEN | ORELSE | REC | REGION | SEAL | SIG
-  | SIGNATURE | STRUCT | STRUCTURE | THEN | TYPE | VAL | WHILE
+  | AND | ANDALSO | AS | AT | CASE | DATATYPE | DO | ELSE | END | EQTYPE | FN
+  | FUN | IF | IN | LET | LOCAL | OF | OP | OPEN | ORELSE | REC | REGION | SEAL
+  | SIG | SIGNATURE | STRUCT | STRUCTURE | THEN | TYPE | VAL | WHILE
   | WITHTYPE | COLON | BAR | ARROW | DARROW | HASH ->
       reserved_spelling token
 

@@ -1,0 +1,13 @@
+item(id: :constructor_value_restriction, title: "An application of a constructor seen as a value escapes the value restriction", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    Found by the M6.4b review. With `structure M :> sig type 'a t val Mk : 'a list -> 'a t end =
+    struct datatype 'a t = Mk of 'a list end`, `val x = M.Mk []` is generalized and used at
+    `int M.t` and `bool M.t`. The client sees `M.Mk` as a plain value, and in SML the
+    application of a plain value is expansive, so SML/NJ refuses the program. It is sound here
+    (applying a datatype constructor only builds a value), but it differs from the plain value
+    the client is promised, and is untested. Decide: treat `Env.Constructor_value` as a
+    variable in the nonexpansive test (as SML), or record the wider acceptance in the design;
+    add the test either way.
+    """).
+}
