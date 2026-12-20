@@ -47,6 +47,7 @@
 #include "load.h"
 #include "object.h"
 #include "object_access.h"
+#include "shape_table.h"
 #include "smlm_image.h"
 #include "smlm_sched.h"
 #include "units.h"

@@ -1617,9 +1617,12 @@ each test's comment names its seed).
   shares; seed `no_element_bound`; every size = its count's, so no size
   test); a vector's element = its array's
   (admission.c `code_element_shape`; layout of any shape =
-  `smlm_shapes_describe` (inline in admission.h over the by-value shape
-  table `smlm_shapes_t` from `smlm_code_shapes`; `smlm_code_describe` =
-  it over a code) + size from count `smlm_element_size`, the one copy
+  `smlm_shapes_describe` (inline in `shape_table.h` over the by-value shape
+  table `smlm_shapes_t` from `smlm_code_shapes`; header opened only by
+  admission.c (`SMLM_ADMISSION`, build check `shape_table_chokepoint`),
+  object.c + interp.c; seed `shapes_outside_owners`; everyone else
+  `smlm_code_describe` = it over a code, out of line) + size from count
+  `smlm_element_size`, the one copy
   admission, verifier + object.c read; the object memory holds its code
   + that table, set together by object.c `use_code`, so its descriptions
   make no call); price kind `:element` = cost +
@@ -1678,7 +1681,7 @@ each test's comment names its seed).
   ID (one pass, `shapes_admitted`), constant rule w/ optional byte offset,
   or `smlm_isa.h` reason w/
   function + PC); queries `smlm_code_*` (role, length, functions,
-  `smlm_code_shape` (inline: `smlm_shapes_find`) + `_bitmap` over the
+  `smlm_code_shape` (out of line: `smlm_shapes_find`) + `_bitmap` over the
   admitted table; no
   instruction query: tests read instructions via `test/instr.h`),
   `smlm_code_copy` (copy of admitted code, for a process),
@@ -1932,7 +1935,8 @@ each test's comment names its seed).
   they write images; `object_access_chokepoint`: any C source or build
   file but object.c + interp.c defining `SMLM_OBJECT_ACCESS`/
   `SMLM_INTERPRETER` (`#define`, `-D`, CMake definitions), tests
-  included; seeds `chokepoint_seeds/`),
+  included; `shape_table_chokepoint`: same for `SMLM_ADMISSION` but
+  admission.c; seeds `chokepoint_seeds/`),
   `link_check.rb` (link rules `static_state`, `unprefixed_global`,
   `unlisted_import` (imports beyond `link_imports.c`'s: the toolchain's
   own for float-free code; no float helper/libm/libc) + `link_seeds/`

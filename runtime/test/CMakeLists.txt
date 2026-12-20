@@ -59,7 +59,12 @@ add_test(NAME hosted_finds_libc_header COMMAND ${CMAKE_C_COMPILER}
 # the object memory's is (and object_access_chokepoint refuses a source
 # that defines the macro either asks for).  One seed for each type:
 # declaring one or writing a field of one fails for the one reason that
-# the type is incomplete.  A store takes
+# the type is incomplete.  A shape table view, whose count its decoder
+# trusts, is written by admission, the object memory and the interpreter
+# alone: no other source can include shape_table.h, where it is complete
+# (shape_table_chokepoint and object_access_chokepoint refuse a source
+# that defines one of the macros it asks for); its seed fails on the
+# header's refusal.  A store takes
 # the reference word, never a report of an object the resolver gave: passing a
 # report fails as no word.
 # Every write to an object takes a writable_t, which only the heap and
@@ -73,7 +78,8 @@ foreach(seed_expect IN ITEMS "code_declared|incomplete type"
     "store_through_report|incompatible pointer to integer conversion"
     "write_through_report|incompatible type 'writable_t'"
     "steps_outside_interpreter|interpreter's own header"
-    "objects_outside_access|object memory's own header")
+    "objects_outside_access|object memory's own header"
+    "shapes_outside_owners|admission's and the object memory's own header")
 	string(REPLACE "|" ";" seed_expect "${seed_expect}")
 	list(GET seed_expect 0 seed)
 	list(GET seed_expect 1 expect)
@@ -841,6 +847,23 @@ add_test(NAME object_access_chokepoint_seed_refused COMMAND ${SMLM_RUBY}
 set_tests_properties(object_access_chokepoint_seed_refused PROPERTIES
     PASS_REGULAR_EXPRESSION
     "src/CMakeLists.txt: defines SMLM_INTERPRETER.*src/opens_objects.c: defines SMLM_OBJECT_ACCESS.*src/seed.cmake: defines SMLM_OBJECT_ACCESS")
+
+# shape_table.h, where the shape table view is complete, opens for
+# SMLM_ADMISSION, SMLM_OBJECT_ACCESS or SMLM_INTERPRETER:
+# object_access_chokepoint guards the latter two, this check the first,
+# refusing any source or build file of the tree but admission.c that
+# defines SMLM_ADMISSION.  The compile seeds,
+# which must not compile, are exempt.  Its seed tree holds admission, which
+# may, and a source that defines it, which is refused.
+add_test(NAME shape_table_chokepoint COMMAND ${SMLM_RUBY}
+    ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_check.rb shape_table
+    ${smlm_root} runtime/src/admission.c
+    runtime/test/chokepoint_seeds runtime/test/compile_seeds)
+add_test(NAME shape_table_chokepoint_seed_refused COMMAND ${SMLM_RUBY}
+    ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_check.rb shape_table
+    ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_seeds src/admission.c)
+set_tests_properties(shape_table_chokepoint_seed_refused PROPERTIES
+    PASS_REGULAR_EXPRESSION "src/opens_shapes.c: defines SMLM_ADMISSION")
 
 # The fuzzing build (SMLM_FUZZER, runtime/CMakeLists.txt): the target as a
 # libFuzzer binary, compiled from its own source since libFuzzer supplies

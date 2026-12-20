@@ -1,0 +1,15 @@
+item(id: :interp_shape_lookup_held_table, title: "The interpreter's allocation and closure-call steps look up a shape through an out-of-line call", severity: :low) {
+  idea(name: :find_in_held_table, claim: "create_fixed, create_array and closure_callee (runtime/src/steps.h) calling smlm_shapes_find over the object memory's held table (objects->shapes, shape_table.h) instead of smlm_code_shape (out of line in admission.c) removes one call per ALLOC, ALLOCR, ALLOCN and closure call and lets clang drop the fields they never read; settled by the element-access bench procedure (records:measurements/2026-12-20-element-access-inline-mac.md@058c74b) on Storage, Queens and Bounce, before and after.",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Found by the review of the change that moved the shape table view into shape_table.h. The
+    three steps call smlm_code_shape(r->process->code, ...), which decodes all five fields of
+    the entry out of line though create_fixed and create_array read only slots. Before the
+    move they made the same one call (to smlm_code_shapes) and decoded inline; the bench showed
+    no difference between the two (Queens -0.4/+0.2/+0.3%, Storage +0.2/-2.8/+1.7% wall,
+    switch/goto/tail, Intel Mac, load 15-20). steps.h already sees shape_table.h through
+    object_access.h, and the object memory's table is set from the process's code by
+    use_code, so the held table is the same one; create_in has objects only after its NULL
+    check.
+    """).
+}

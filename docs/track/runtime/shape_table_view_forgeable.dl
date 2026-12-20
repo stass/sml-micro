@@ -12,4 +12,5 @@ item(id: :shape_table_view_forgeable, title: "A shape table view can be built fr
     the view and its decoder, opened only to admission.c and object.c by a chokepoint rule with a
     seed (as object_access); or a check that only admission.c writes a view literal.
   """).
+  closed(as: :done, note: "The view and its inline decoder moved to runtime/src/shape_table.h, which refuses an includer that has not defined SMLM_ADMISSION (admission.c), SMLM_OBJECT_ACCESS (object.c) or SMLM_INTERPRETER (interp.c, which sees the view in the object memory's layout). Build check shape_table_chokepoint refuses any other source or build file defining SMLM_ADMISSION (seed chokepoint_seeds/src/opens_shapes.c); compile seed shapes_outside_owners writes a view literal and fails to compile. smlm_code_shape and smlm_code_describe are out of line in admission.c for every other caller. smlm_constants_t has no such hole: no function takes a constants view as input, so a literal one reaches no reader that trusts it; it stays as it is.").
 }

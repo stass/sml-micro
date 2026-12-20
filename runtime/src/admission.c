@@ -38,12 +38,15 @@
  * lie at any address.
  */
 
+#define SMLM_ADMISSION
+
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
 #include "admission.h"
 #include "load.h"
+#include "shape_table.h"
 #include "smlm_image.h"
 #include "smlm_isa.h"
 #include "units.h"
@@ -307,6 +310,20 @@ smlm_code_shapes(const smlm_code_t *code)
 {
 	return ((smlm_shapes_t){ .section = code->shapes,
 	    .count = code->shape_count });
+}
+
+bool
+smlm_code_shape(const smlm_code_t *code, smlm_shape_id_t id,
+    smlm_shape_t *shape)
+{
+	return (smlm_shapes_find(smlm_code_shapes(code), id, shape));
+}
+
+bool
+smlm_code_describe(const smlm_code_t *code, smlm_shape_id_t id,
+    smlm_description_t *d)
+{
+	return (smlm_shapes_describe(smlm_code_shapes(code), id, d));
 }
 
 uint32_t

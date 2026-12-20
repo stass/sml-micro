@@ -16,6 +16,10 @@
 # SMLM_INTERPRETER first, so a source or build file that defines either
 # (#define, -D, or a CMake compile definition) opens them.
 #
+# shape_table: only admission defines SMLM_ADMISSION, which with the two
+# macros above opens shape_table.h, where the shape table view is complete
+# and a literal of one can be written; matched as object_access's are.
+#
 # What the check sees is names: a source that reads a field at a literal
 # offset, includes a source that defines the macro (#include "object.c"), or
 # defines it through a variable or a shell or Ruby harness passes it, and
@@ -24,7 +28,7 @@
 #   ruby chokepoint_check.rb RULE ROOT ALLOWED[,ALLOWED...] EXEMPT...
 #
 # Every file of the rule's set under ROOT is scanned (C-family sources; for
-# object_access also CMake files and Makefiles), except files in directories
+# object_access and shape_table also CMake files and Makefiles), except files in directories
 # whose names start with a dot (.git, .claude), the ALLOWED sources and the
 # files under each EXEMPT directory. Paths are relative to ROOT. Each ALLOWED source must
 # exist, so a renamed one fails the check instead of emptying it. Exit 0
@@ -32,6 +36,15 @@
 # otherwise.
 module ChokepointCheck
   Rule = Data.define(:files, :pattern, :verb, :guards)
+
+  # The files that can open a private header: sources and build files.
+  OPENING_FILES = "**/{*.c,*.h,*.inc,*.def,CMakeLists.txt,*.cmake,Makefile}"
+
+  # Defining SMLM_<one of names> by #define, -D or a CMake compile definition.
+  def self.defining(names)
+    /(?:\#[ \t]*define[ \t]+|-D[ \t]*|_definitions\([^)]*?\b)
+     (?<name>SMLM_(?:#{names}))\b/x
+  end
 
   RULES = {
     "container" => Rule.new(
@@ -41,11 +54,16 @@ module ChokepointCheck
       guards: "read the image header and directory"
     ),
     "object_access" => Rule.new(
-      files: "**/{*.c,*.h,*.inc,*.def,CMakeLists.txt,*.cmake,Makefile}",
-      pattern: /(?:\#[ \t]*define[ \t]+|-D[ \t]*|_definitions\([^)]*?\b)
-                (?<name>SMLM_(?:OBJECT_ACCESS|INTERPRETER))\b/x,
+      files: OPENING_FILES,
+      pattern: defining("OBJECT_ACCESS|INTERPRETER"),
       verb: "defines",
       guards: "open object_access.h and steps.h"
+    ),
+    "shape_table" => Rule.new(
+      files: OPENING_FILES,
+      pattern: defining("ADMISSION"),
+      verb: "defines",
+      guards: "open shape_table.h for admission"
     )
   }.freeze
 

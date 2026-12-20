@@ -12,5 +12,8 @@ item(id: :object_access_chokepoint_by_deps, title: "The object access chokepoint
     dependency files after the build (-MD or ninja -t deps) and refusing any translation unit
     but object.c and interp.c that depends on either header would test the property itself and
     catch every form; it needs a build-time step instead of a source scan.
+    shape_table_chokepoint (rule shape_table: only admission.c defines SMLM_ADMISSION, which
+    opens shape_table.h) scans the same way and has the same gaps; the dependency check would
+    cover it too (any unit but admission.c, object.c and interp.c depending on shape_table.h).
     """).
 }
