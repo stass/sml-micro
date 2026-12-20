@@ -1,0 +1,13 @@
+item(id: :primitive_operation_marks, title: "The marks of the core operations on refs, arrays and vectors are stated by the locality print", severity: :medium) {
+  body(text: """
+    The core IR's operations that stand for primitives (Read_ref, New_array, New_zeroed_array,
+    Freeze, Read_element, Write_element, Length) carry no function type, and the primitives'
+    types in typing carry no marks. Locality_facts prints each as a direct call of a native
+    function whose type it states itself: the object operand marked local, a written element or
+    initial value and every result unmarked, the result of a freeze marked. Design 8 makes the
+    marks of a primitive typing's fact, stated once with its type; the print should read them
+    from there (with the native functions of rule 8). spec/locality finding A9 records the
+    reading the print takes.
+    """).
+  tag(name: :design).
+}

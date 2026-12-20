@@ -1,0 +1,9 @@
+item(id: :locality_print_symbols_kept, title: "The locality print keeps no map from its symbols back to the program", severity: :medium) {
+  body(text: """
+    Locality_facts.print returns text only. The verdict check must turn a finding of
+    spec/locality, which names symbols such as v12 or c3, into a diagnostic at a variable or a
+    span, and from the text alone it would have to walk the program again numbering symbols
+    exactly as the print does: two walks kept in step. Return the rows with a table from each
+    symbol to its Core_name value or span, built by the one walk, when the verdict check needs it.
+    """).
+}

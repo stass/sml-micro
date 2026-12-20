@@ -1,0 +1,14 @@
+item(id: :local_alias_called_directly, title: "A call through an alias bound inside a function is a direct call in the core program", severity: :high) {
+  body(text: """
+    Design 5 rule 4: an alias bound inside a function is an ordinary function value, called
+    through its type (spec/locality reject_call_through_local_alias_of_known_fn). In the core
+    program of `fun f x = let val ap = apply val h = adder in ap (size, box) + h x 1 end`
+    (test_locality_facts, function values) `ap` and `h` are constant closure objects of the
+    value wrappers of `apply` and `adder`, and each call of them is a Call_with_environment of
+    the wrapper's code, so the rules read it by the code's summary (rule 3) and not by the
+    alias's type (rule 4). Where the type marks less than the code does, the verdict differs
+    from the specification's. Settle in lowering (or in the design) which calls through a value
+    bound inside a function stay calls through it.
+    """).
+  tag(name: :design).
+}

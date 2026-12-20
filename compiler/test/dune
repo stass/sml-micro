@@ -243,6 +243,14 @@
   qcheck-core
   qcheck-alcotest))
 
+; The locality facts of small programs, compared whole with rows worked
+; out by hand.
+
+(test
+ (name test_locality_facts)
+ (modules test_locality_facts)
+ (libraries syntax typing core eval lower basis_testing alcotest))
+
 (test
  (name test_match_compile)
  (modules test_match_compile)

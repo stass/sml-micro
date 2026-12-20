@@ -793,6 +793,23 @@ each test's comment names its seed).
   `Shape_section.entry`;
   `test/test_layout.ml` (vectors restated by hand: tracker
   `layout_vectors_not_generated`).
+  `Locality_facts` (lib/core; M6.5c) = the validated core program as
+  spec/locality's facts (`print layout checked`: text, one flat row per
+  line; the schema's relations, plain OCaml `Row`, no generator: only
+  OCaml writes the facts, Strata reads them as the oracle). One pass,
+  nested blocks via `Core_tree.sub_blocks`, every computation matched
+  exhaustively; tail = `One_continuation.passes_position`; boxed vs flat
+  vs singleton = `Layout.placement`; symbols `f/v/r/c/s/t<k>` by first
+  naming (region symbol = its block's id), natives `<op>_<type>`
+  (`deref`, `array`, `zeroed`, `freeze`, `sub`, `update`, `length`; marks
+  stated there: tracker `primitive_operation_marks`); a borrowing
+  constant = a fresh `standalone` value per use (+ `closure` row for a
+  closure object, so `call_env` holds its code); `Decide` refused (core
+  program only). Test `test/test_locality_facts.ml` (`FACTS=path` appends
+  each print, for working out a new case). Check a print by hand: load
+  `spec/locality/locality.dl` + the text into `Strata.program(...).database`
+  and read `check.findings` (no in-tree run yet: tracker
+  `locality_print_integrity_runs`).
   `lib/ssa/` (lib `ssa`, unwrapped, pure; M4.5a) = design 8 "SSA and
   slots": `Ssa_ir` (type-only: blocks w/ parameters, block 0 = entry,
   instructions = core leaf computations, terminators jump / switch /

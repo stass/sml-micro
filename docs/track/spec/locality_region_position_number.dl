@@ -1,0 +1,15 @@
+item(id: :locality_region_position_number, title: "spec/locality numbers a region component as a position; the core program does not", severity: :medium) {
+  body(text: """
+    spec/locality finding A1 chooses that a region component of an argument tuple takes a number
+    (Bytes.copyIn's view at position 2), and accept_first_returns_outer and the copyIn cases
+    rely on it. In the core program a region is no leaf: a function has at most one region
+    parameter apart from its parameter leaves, a function type says only whether it passes one,
+    and the region's place in the source tuple is gone. Locality_facts numbers param, call_arg
+    and type_param without it. Integrity is unaffected, but a finding that binds a position
+    (local_argument_retained) names another number than the case. Settle A1 the other way (a
+    region takes no number, matching the core IR) and renumber the affected cases, with a
+    compiler test of a borrowing parameter after a region; this must land before verdicts are
+    compared on the matrix.
+    """).
+  tag(name: :spec).
+}

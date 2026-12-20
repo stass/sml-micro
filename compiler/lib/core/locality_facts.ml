@@ -1,0 +1,634 @@
+(* Locality_facts: the validated core program as the locality rules'
+   facts.
+
+   Data flow.  [print] names every function first, so a call can name a
+   callee printed later, then reads each function once: its parameters,
+   its body block by block, its results.  Each binding is read by
+   [computation], which matches every form, and the blocks a form holds
+   are reached through Core_tree.sub_blocks alone, with the place they
+   lie in: the function, the innermost region block, and whether the
+   block's end is the last thing its region block or function does
+   (One_continuation.passes_position is the one statement of that).
+   Function types are interned by their rows and printed first, then the
+   native functions the program calls, then the rows of the functions in
+   program order.  Nothing here decides a verdict; the rows only restate
+   the program. *)
+
+(* One row of the schema, with its columns in the schema's order. *)
+module Row = struct
+  type t =
+    | Fn of string
+    | Native of { fn : string; type_ : string }
+    | Fntype of string
+    | Type_param of { type_ : string; index : int; mark : Core_type.mark }
+    | Type_result of { type_ : string; index : int; mark : Core_type.mark }
+    | Type_region of string
+    | Type_param_function of { type_ : string; index : int; of_ : string }
+    | Type_result_function of { type_ : string; index : int; of_ : string }
+    | Value of { id : string; fn : string }
+    | Function of { value : string; type_ : string }
+    | Region_param of { fn : string; id : string }
+    | Block of { id : string; fn : string }
+    | Within of { site : string; block : string }
+    | Tail of string
+    | Param of { fn : string; index : int; value : string; mark : Core_type.mark }
+    | Env of { fn : string; index : int; value : string }
+    | Heap_alloc of string
+    | Region_alloc of { value : string; region : string }
+    | Standalone of string
+    | Flow of { from : string; to_ : string }
+    | Call_result of { call : string; index : int; value : string }
+    | Block_result of { block : string; index : int; value : string; out : string }
+    | Part of { whole : string; part : string }
+    | Store of { id : string; fn : string; target : string; value : string }
+    | Closure of { value : string; code : string; type_ : string }
+    | Capture of { closure : string; index : int; value : string }
+    | Call of { id : string; fn : string }
+    | Direct of { call : string; callee : string }
+    | Indirect of { call : string; target : string }
+    | Call_arg of { call : string; index : int; value : string }
+    | Call_env of { call : string; value : string }
+    | Call_region of { call : string; region : string }
+    | Known_code of { value : string; code : string }
+    | Return of { fn : string; index : int; value : string }
+
+  let symbol name = ":" ^ name
+
+  let mark : Core_type.mark -> string = function
+    | Local -> ":local"
+    | Plain -> ":plain"
+
+  let fact relation columns =
+    relation ^ "("
+    ^ String.concat ", " (List.map (fun (column, cell) -> column ^ ": " ^ cell) columns)
+    ^ ")."
+
+  let text row =
+    let s = symbol and i = string_of_int in
+    match row with
+    | Fn id -> fact "fn" [ ("id", s id) ]
+    | Native { fn; type_ } -> fact "native" [ ("fn", s fn); ("type", s type_) ]
+    | Fntype id -> fact "fntype" [ ("id", s id) ]
+    | Type_param { type_; index; mark = m } ->
+        fact "type_param" [ ("type", s type_); ("index", i index); ("mark", mark m) ]
+    | Type_result { type_; index; mark = m } ->
+        fact "type_result" [ ("type", s type_); ("index", i index); ("mark", mark m) ]
+    | Type_region type_ -> fact "type_region" [ ("type", s type_) ]
+    | Type_param_function { type_; index; of_ } ->
+        fact "type_param_function" [ ("type", s type_); ("index", i index); ("of", s of_) ]
+    | Type_result_function { type_; index; of_ } ->
+        fact "type_result_function" [ ("type", s type_); ("index", i index); ("of", s of_) ]
+    | Value { id; fn } -> fact "value" [ ("id", s id); ("fn", s fn) ]
+    | Function { value; type_ } -> fact "function" [ ("value", s value); ("type", s type_) ]
+    | Region_param { fn; id } -> fact "region_param" [ ("fn", s fn); ("id", s id) ]
+    | Block { id; fn } -> fact "block" [ ("id", s id); ("fn", s fn) ]
+    | Within { site; block } -> fact "within" [ ("site", s site); ("block", s block) ]
+    | Tail site -> fact "tail" [ ("site", s site) ]
+    | Param { fn; index; value; mark = m } ->
+        fact "param" [ ("fn", s fn); ("index", i index); ("value", s value); ("mark", mark m) ]
+    | Env { fn; index; value } ->
+        fact "env" [ ("fn", s fn); ("index", i index); ("value", s value) ]
+    | Heap_alloc value -> fact "heap_alloc" [ ("value", s value) ]
+    | Region_alloc { value; region } ->
+        fact "region_alloc" [ ("value", s value); ("region", s region) ]
+    | Standalone value -> fact "standalone" [ ("value", s value) ]
+    | Flow { from; to_ } -> fact "flow" [ ("from", s from); ("to", s to_) ]
+    | Call_result { call; index; value } ->
+        fact "call_result" [ ("call", s call); ("index", i index); ("value", s value) ]
+    | Block_result { block; index; value; out } ->
+        fact "block_result"
+          [ ("block", s block); ("index", i index); ("value", s value); ("out", s out) ]
+    | Part { whole; part } -> fact "part" [ ("whole", s whole); ("part", s part) ]
+    | Store { id; fn; target; value } ->
+        fact "store" [ ("id", s id); ("fn", s fn); ("target", s target); ("value", s value) ]
+    | Closure { value; code; type_ } ->
+        fact "closure" [ ("value", s value); ("code", s code); ("type", s type_) ]
+    | Capture { closure; index; value } ->
+        fact "capture" [ ("closure", s closure); ("index", i index); ("value", s value) ]
+    | Call { id; fn } -> fact "call" [ ("id", s id); ("fn", s fn) ]
+    | Direct { call; callee } -> fact "direct" [ ("call", s call); ("callee", s callee) ]
+    | Indirect { call; target } -> fact "indirect" [ ("call", s call); ("target", s target) ]
+    | Call_arg { call; index; value } ->
+        fact "call_arg" [ ("call", s call); ("index", i index); ("value", s value) ]
+    | Call_env { call; value } -> fact "call_env" [ ("call", s call); ("value", s value) ]
+    | Call_region { call; region } ->
+        fact "call_region" [ ("call", s call); ("region", s region) ]
+    | Known_code { value; code } -> fact "known_code" [ ("value", s value); ("code", s code) ]
+    | Return { fn; index; value } ->
+        fact "return" [ ("fn", s fn); ("index", i index); ("value", s value) ]
+end
+
+module Var_map = Map.Make (struct
+  type t = Core_name.var
+
+  let compare = Core_name.compare_var
+end)
+
+module Func_map = Map.Make (struct
+  type t = Core_name.func
+
+  let compare = Core_name.compare_func
+end)
+
+module Region_map = Map.Make (struct
+  type t = Core_name.region
+
+  let compare = Core_name.compare_region
+end)
+
+module String_map = Map.Make (String)
+module String_set = Set.Make (String)
+
+(* Symbols of one kind, [prefix] and a count from 0. *)
+type namer = { prefix : string; mutable next : int }
+
+let fresh namer =
+  let k = namer.next in
+  namer.next <- k + 1;
+  namer.prefix ^ string_of_int k
+
+(* What one print has named so far, and its rows, each list newest
+   first. *)
+type state = {
+  layout : Layout.t;
+  checked : Core_check.t;
+  objects : Core_ir.constant_object list;
+  value_names : namer;
+  func_names : namer;
+  region_names : namer;
+  call_names : namer;
+  store_names : namer;
+  type_names : namer;
+  mutable vars : string Var_map.t;
+  mutable funcs : string Func_map.t;
+  mutable regions : string Region_map.t;
+  mutable types : string String_map.t;  (** by the text of the type's rows *)
+  mutable natives : String_set.t;
+  mutable type_rows : Row.t list;
+  mutable native_rows : Row.t list;
+  mutable rows : Row.t list;
+}
+
+(* Where a site lies: its function, the innermost region block open
+   there, and whether the end of the block it is in is the last thing
+   that region block, or the function, does. *)
+type place = { fn : string; block : string option; tail : bool }
+
+let emit st row = st.rows <- row :: st.rows
+
+let named find add namer key st_map set =
+  match find key st_map with
+  | Some name -> name
+  | None ->
+      let name = fresh namer in
+      set (add key name st_map);
+      name
+
+let var_name st v =
+  named Var_map.find_opt Var_map.add st.value_names v st.vars (fun m -> st.vars <- m)
+
+let func_name st f =
+  named Func_map.find_opt Func_map.add st.func_names f st.funcs (fun m -> st.funcs <- m)
+
+let region_name st r =
+  named Region_map.find_opt Region_map.add st.region_names r st.regions (fun m ->
+      st.regions <- m)
+
+let borrows v = Core_type.borrows (Core_name.var_type v)
+
+(* The leaf type of a constant that can borrow; [None] for a scalar. *)
+let constant_leaf (c : Core_ir.constant) : Core_type.leaf option =
+  match c with
+  | Integer _ | Float _ | Bool _ | Char _ -> None
+  | Constructed { constructor; payload = _ } -> Some (Datatype constructor.datatype)
+  | Object { object_id = _; object_type } -> Some object_type
+
+let operand_leaf (o : Core_ir.operand) =
+  match o with Var v -> Some (Core_name.var_type v) | Constant c -> constant_leaf c
+
+(* A borrowing position of a type: its number, its mark, and the type of
+   the function value it holds, if it holds one. *)
+type position = { index : int; mark : Core_type.mark; holds : string option }
+
+let rec positions st marked =
+  List.concat
+    (List.mapi
+       (fun i (leaf, mark) ->
+         match leaf with
+         | Some leaf when Core_type.borrows leaf ->
+             let holds =
+               match leaf with
+               | Core_type.Function f -> Some (function_type st f)
+               | Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ ->
+                   None
+             in
+             [ { index = i + 1; mark; holds } ]
+         | Some _ | None -> [])
+       marked)
+
+(* The rows of a function type named [id]. *)
+and type_rows id ~region ~parameters ~results =
+  let rows position ~mark ~holds =
+    mark position.index position.mark
+    :: Option.to_list (Option.map (holds position.index) position.holds)
+  in
+  (Row.Fntype id :: (if region then [ Row.Type_region id ] else []))
+  @ List.concat_map
+      (rows
+         ~mark:(fun index mark -> Row.Type_param { type_ = id; index; mark })
+         ~holds:(fun index of_ -> Row.Type_param_function { type_ = id; index; of_ }))
+      parameters
+  @ List.concat_map
+      (rows
+         ~mark:(fun index mark -> Row.Type_result { type_ = id; index; mark })
+         ~holds:(fun index of_ -> Row.Type_result_function { type_ = id; index; of_ }))
+      results
+
+(* The symbol of the type with these positions: one for each distinct
+   set of rows, printed when first named. *)
+and intern st ~region ~parameters ~results =
+  let key =
+    String.concat "\n" (List.map Row.text (type_rows "" ~region ~parameters ~results))
+  in
+  match String_map.find_opt key st.types with
+  | Some id -> id
+  | None ->
+      let id = fresh st.type_names in
+      st.types <- String_map.add key id st.types;
+      st.type_rows <-
+        List.rev_append (type_rows id ~region ~parameters ~results) st.type_rows;
+      id
+
+and function_type st (f : Core_type.function_type) =
+  let marked leaves marks = List.map2 (fun leaf mark -> (Some leaf, mark)) leaves marks in
+  let parameters = positions st (marked f.parameters f.marks.parameter_marks) in
+  let results = positions st (marked f.results f.marks.result_marks) in
+  intern st ~region:f.passes_region ~parameters ~results
+
+let within st place site =
+  Option.iter (fun block -> emit st (Within { site; block })) place.block
+
+(* The value [v] of the function of [place], with its [function] row where
+   it is a function value that is no closure; [lies] where its definition
+   is a site of its own, which a call's result and a block's [out] are
+   not. *)
+let value_row st place v ~lies ~closure =
+  let id = var_name st v in
+  emit st (Value { id; fn = place.fn });
+  if lies then within st place id;
+  (match Core_name.var_type v with
+  | Function f when not closure -> emit st (Function { value = id; type_ = function_type st f })
+  | Function _ | Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ -> ());
+  id
+
+let closure_object st (c : Core_ir.constant) =
+  match c with
+  | Object { object_id; object_type = _ } -> (
+      match
+        List.find_opt
+          (fun (o : Core_ir.constant_object) -> o.object_id = object_id)
+          st.objects
+      with
+      | Some { contents = Closure code; _ } -> Some code
+      | Some { contents = Elements _ | Construction _ | Singleton _; _ } | None -> None)
+  | Integer _ | Float _ | Bool _ | Char _ | Constructed _ -> None
+
+(* The value an operand stands for, or [None] for a data leaf.  A
+   borrowing constant is a value of its own at each use, made from
+   nothing ([standalone]); a closure object also has its [closure] row,
+   so a direct call may take its environment from it. *)
+let operand_value st place (o : Core_ir.operand) =
+  match o with
+  | Var v -> if borrows v then Some (var_name st v) else None
+  | Constant c -> (
+      match constant_leaf c with
+      | Some leaf when Core_type.borrows leaf ->
+          let id = fresh st.value_names in
+          emit st (Value { id; fn = place.fn });
+          within st place id;
+          emit st (Standalone id);
+          (match (closure_object st c, leaf) with
+          | Some code, Function f ->
+              emit st (Closure { value = id; code = func_name st code; type_ = function_type st f })
+          | None, Function f -> emit st (Function { value = id; type_ = function_type st f })
+          | _, (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _) -> ());
+          Some id
+      | Some _ | None -> None)
+
+let borrowing_value st place operand =
+  match operand_value st place operand with
+  | Some value -> value
+  | None -> invalid_arg "Locality_facts: an operand of a borrowing type"
+
+let allocation st id (placement : Core_ir.placement) =
+  match placement with
+  | Heap -> emit st (Heap_alloc id)
+  | In r -> emit st (Region_alloc { value = id; region = region_name st r })
+
+let store st place ~target value =
+  let id = fresh st.store_names in
+  emit st (Store { id; fn = place.fn; target; value });
+  within st place id
+
+(* A call of [target] with its operands, at [place], defining [defined]. *)
+let call st place ~tail ~target ~environment ~region ~arguments ~defined =
+  let id = fresh st.call_names in
+  emit st (Call { id; fn = place.fn });
+  emit st (target id);
+  Option.iter (fun value -> emit st (Call_env { call = id; value })) environment;
+  Option.iter
+    (fun r -> emit st (Call_region { call = id; region = region_name st r }))
+    region;
+  List.iteri
+    (fun i operand ->
+      Option.iter
+        (fun value -> emit st (Call_arg { call = id; index = i + 1; value }))
+        (operand_value st place operand))
+    arguments;
+  within st place id;
+  if tail then emit st (Tail id);
+  List.iteri
+    (fun i v ->
+      if borrows v then
+        let value = value_row st place v ~lies:false ~closure:false in
+        emit st (Call_result { call = id; index = i + 1; value }))
+    defined
+
+(* A direct call of the native function [name] at the type its operands,
+   its defined leaves and these marks give: one native function for each
+   name and type. *)
+let native st place ~tail ~name ~marks ~arguments ~results ~defined =
+  let parameters =
+    positions st (List.map2 (fun operand mark -> (operand_leaf operand, mark)) arguments marks)
+  in
+  let results =
+    positions st (List.map (fun v -> (Some (Core_name.var_type v), results)) defined)
+  in
+  let type_ = intern st ~region:false ~parameters ~results in
+  let fn = name ^ "_" ^ type_ in
+  if not (String_set.mem fn st.natives) then begin
+    st.natives <- String_set.add fn st.natives;
+    st.native_rows <- Row.Native { fn; type_ } :: Row.Fn fn :: st.native_rows
+  end;
+  call st place ~tail
+    ~target:(fun call -> Row.Direct { call; callee = fn })
+    ~environment:None ~region:None ~arguments ~defined
+
+let rec block st place (b : Core_ir.block) =
+  let rec bindings = function
+    | [] -> ()
+    | binding :: rest ->
+        let tail =
+          place.tail && One_continuation.passes_position ~rest binding ~result:b.result
+        in
+        computation st place ~tail binding;
+        bindings rest
+  in
+  bindings b.bindings
+
+(* The blocks [c] holds, each at its place: a guard is never the last
+   thing done, a rule's body is where the match is, and a region body is
+   the last thing of its region block. *)
+and nested st place ~tail (c : Core_ir.computation) =
+  let inside =
+    match c with
+    | Region_block { region; limit = _; body = _ } -> Some (region_name st region)
+    | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
+    | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
+    | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
+    | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ ->
+        place.block
+  in
+  List.iter
+    (fun ((role : Core_tree.role), sub) ->
+      let place =
+        match role with
+        | Guard -> { place with tail = false }
+        | Body -> { place with tail }
+        | Region_body -> { place with block = inside; tail = true }
+      in
+      block st place sub)
+    (Core_tree.sub_blocks c)
+
+and computation st place ~tail ({ defined; computation = c; span = _ } : Core_ir.binding) =
+  let plain = List.map (fun _ -> Core_type.Plain) in
+  let native = native st place ~tail ~defined in
+  match c with
+  | Operation _ | Integer_operation _ | Convert _ | Fault _ ->
+      List.iter
+        (fun v ->
+          if borrows v then
+            emit st (Standalone (value_row st place v ~lies:true ~closure:false)))
+        defined
+  | Call { callee; region; arguments } ->
+      call st place ~tail
+        ~target:(fun call -> Row.Direct { call; callee = func_name st callee })
+        ~environment:None ~region ~arguments ~defined
+  | Call_with_environment { callee; region; environment; arguments } ->
+      let environment = Some (borrowing_value st place environment) in
+      call st place ~tail
+        ~target:(fun call -> Row.Direct { call; callee = func_name st callee })
+        ~environment ~region ~arguments ~defined
+  | Call_value { callee; region; arguments } ->
+      let target = borrowing_value st place callee in
+      call st place ~tail
+        ~target:(fun call -> Row.Indirect { call; target })
+        ~environment:None ~region ~arguments ~defined
+  | Fn { code; placement; captures } ->
+      List.iter
+        (fun v ->
+          let id = value_row st place v ~lies:true ~closure:true in
+          (match Core_name.var_type v with
+          | Function f ->
+              emit st
+                (Closure { value = id; code = func_name st code; type_ = function_type st f })
+          | Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ ->
+              invalid_arg "Locality_facts: a closure is a function value");
+          (match (placement, captures) with
+          | Heap, [] -> emit st (Standalone id)
+          | Heap, _ :: _ | In _, _ -> allocation st id placement);
+          List.iteri
+            (fun i operand ->
+              Option.iter
+                (fun value -> emit st (Capture { closure = id; index = i + 1; value }))
+                (operand_value st place operand))
+            captures)
+        defined
+  | Construct { constructor; placement; payload } ->
+      List.iter
+        (fun v ->
+          if borrows v then begin
+            let id = value_row st place v ~lies:true ~closure:false in
+            let fields = List.filter_map (operand_value st place) payload in
+            (* A value that is no object has nowhere to be placed: a
+               region named on it would vanish from the print. *)
+            match
+              (Layout.placement st.layout constructor.datatype constructor.index, placement)
+            with
+            | Object_built, _ ->
+                allocation st id placement;
+                List.iter (fun part -> emit st (Part { whole = id; part })) fields
+            | (Image_singleton | In_slots), In _ ->
+                invalid_arg "Locality_facts: a value that is no object placed in a region"
+            | Image_singleton, Heap -> emit st (Standalone id)
+            | In_slots, Heap -> (
+                match fields with
+                | [] -> emit st (Standalone id)
+                | _ :: _ -> List.iter (fun from -> emit st (Flow { from; to_ = id })) fields)
+          end)
+        defined
+  | New_ref { placement; contents } ->
+      List.iter
+        (fun v ->
+          let target = value_row st place v ~lies:true ~closure:false in
+          allocation st target placement;
+          List.iter
+            (fun operand -> Option.iter (store st place ~target) (operand_value st place operand))
+            contents)
+        defined
+  | Write_ref { ref; leaf = _; value } ->
+      Option.iter
+        (fun value -> store st place ~target:(borrowing_value st place ref) value)
+        (operand_value st place value)
+  | Read_ref { ref; leaf = _ } ->
+      native ~name:"deref" ~marks:[ Local ] ~arguments:[ ref ] ~results:Plain
+  | New_array { length; initial } ->
+      native ~name:"array" ~marks:(Plain :: plain initial) ~arguments:(length :: initial)
+        ~results:Plain
+  | New_zeroed_array { length; element = _ } ->
+      native ~name:"zeroed" ~marks:[ Plain ] ~arguments:[ length ] ~results:Plain
+  | Freeze operand -> native ~name:"freeze" ~marks:[ Local ] ~arguments:[ operand ] ~results:Local
+  | Read_element { indexed; index } ->
+      native ~name:"sub" ~marks:[ Local; Plain ] ~arguments:[ indexed; index ] ~results:Plain
+  | Write_element { array; index; value } ->
+      native ~name:"update" ~marks:(Local :: Plain :: plain value)
+        ~arguments:(array :: index :: value) ~results:Plain
+  | Length operand -> native ~name:"length" ~marks:[ Local ] ~arguments:[ operand ] ~results:Plain
+  | Match { subjects; rules } ->
+      let subjects = List.map (operand_value st place) subjects in
+      let joined =
+        List.map
+          (fun v -> if borrows v then Some (value_row st place v ~lies:true ~closure:false) else None)
+          defined
+      in
+      List.iter
+        (fun ({ patterns; guard = _; body = _ } : Core_ir.rule) ->
+          List.iter2 (bound st place) subjects patterns)
+        rules;
+      nested st place ~tail c;
+      (* The results of the rules' bodies, which [nested] does not read:
+         each joins the leaf the match defines at its position. *)
+      List.iter
+        (fun ({ patterns = _; guard = _; body } : Core_ir.rule) ->
+          List.iter2
+            (fun join operand ->
+              match (join, operand_value st place operand) with
+              | Some to_, Some from -> emit st (Flow { from; to_ })
+              | Some _, None | None, _ -> ())
+            joined body.result)
+        rules
+  | Region_block { region; limit = _; body } ->
+      let r = region_name st region in
+      emit st (Block { id = r; fn = place.fn });
+      within st place r;
+      if tail then emit st (Tail r);
+      nested st place ~tail c;
+      (* The body's result, which [nested] does not read: each leaf is
+         the inner value of a block result. *)
+      let inside = { place with block = Some r; tail = true } in
+      List.iteri
+        (fun i (v, operand) ->
+          if borrows v then
+            match operand_value st inside operand with
+            | Some value ->
+                let out = value_row st place v ~lies:false ~closure:false in
+                emit st (Block_result { block = r; index = i + 1; value; out })
+            | None -> invalid_arg "Locality_facts: a block result of a borrowing type")
+        (List.combine defined body.result)
+  | Decide _ -> invalid_arg "Locality_facts: the core program holds no decision"
+
+(* A [flow] from the subject to each borrowing variable the pattern binds,
+   at any depth: a field has the provenance of the whole. *)
+and bound st place subject (pattern : Core_ir.pattern) =
+  match pattern with
+  | Pat_wildcard | Pat_constant _ -> ()
+  | Pat_constructor { constructor = _; payload } -> List.iter (bound st place subject) payload
+  | Pat_bind { var; pattern } ->
+      (match subject with
+      | Some from when borrows var ->
+          let to_ = value_row st place var ~lies:true ~closure:false in
+          emit st (Flow { from; to_ })
+      | Some _ | None -> ());
+      bound st place subject pattern
+
+(* A function's rows: its parameters (its own with their marks; a captured
+   one as an unmarked parameter of direct code, or an environment slot of
+   closure code, with its known code), its body, its results. *)
+let func st (f : Core_ir.func) =
+  let fn = func_name st f.name in
+  emit st (Fn fn);
+  Option.iter (fun r -> emit st (Region_param { fn; id = region_name st r })) f.region;
+  let place = { fn; block = None; tail = true } in
+  let own, captured =
+    match Core_check.split_by_capture f f.parameters with
+    | Some split -> split
+    | None -> invalid_arg "Locality_facts: a function of the validated program"
+  in
+  List.iteri
+    (fun i (v, mark) ->
+      if borrows v then
+        let value = value_row st place v ~lies:false ~closure:false in
+        emit st (Param { fn; index = i + 1; value; mark }))
+    (List.combine own f.marks.parameter_marks);
+  let role = Core_check.role st.checked f.name in
+  List.concat_map
+    (fun ((capture : Core_ir.capture), vars) -> List.map (fun v -> (capture, v)) vars)
+    (List.combine f.captured captured)
+  |> List.iteri (fun k ((capture : Core_ir.capture), v) ->
+         if borrows v then begin
+           let value = value_row st place v ~lies:false ~closure:false in
+           (match role with
+           | Direct ->
+               emit st (Param { fn; index = List.length own + k + 1; value; mark = Plain })
+           | Closure -> emit st (Env { fn; index = k + 1; value }));
+           Option.iter
+             (fun code -> emit st (Known_code { value; code = func_name st code }))
+             capture.known
+         end);
+  block st place f.body;
+  List.iteri
+    (fun i operand ->
+      Option.iter
+        (fun value -> emit st (Return { fn; index = i + 1; value }))
+        (operand_value st place operand))
+    f.body.result
+
+let print layout checked =
+  let program = Core_check.program checked in
+  let namer prefix = { prefix; next = 0 } in
+  let st =
+    {
+      layout;
+      checked;
+      objects = program.objects;
+      value_names = namer "v";
+      func_names = namer "f";
+      region_names = namer "r";
+      call_names = namer "c";
+      store_names = namer "s";
+      type_names = namer "t";
+      vars = Var_map.empty;
+      funcs = Func_map.empty;
+      regions = Region_map.empty;
+      types = String_map.empty;
+      natives = String_set.empty;
+      type_rows = [];
+      native_rows = [];
+      rows = [];
+    }
+  in
+  List.iter (fun (f : Core_ir.func) -> ignore (func_name st f.name)) program.functions;
+  List.iter (func st) program.functions;
+  List.rev st.type_rows @ List.rev st.native_rows @ List.rev st.rows
+  |> List.map (fun row -> Row.text row ^ "\n")
+  |> String.concat ""

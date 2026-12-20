@@ -1,0 +1,13 @@
+item(id: :locality_print_review_leftovers, title: "Review leftovers of the locality print", severity: :low) {
+  body(text: """
+    From the review of the locality print (Locality_facts). Untested forms: the freeze and the new
+    array of zeros (only Basis builder bodies make them), a fault printed as standalone, a guard
+    (never tail), a flat value whose fields are all data (standalone), known_code on an
+    environment slot, a type_result marked local. Readability: value_row takes two booleans at
+    every call where separate functions for a value and its function row would read plainer;
+    named takes six positional arguments for three wrappers. A program after match compilation
+    is refused at run time (Invalid_argument on a decision); a type only a core program has
+    would make that misuse impossible to write.
+    """).
+  tag(name: :simplify).
+}

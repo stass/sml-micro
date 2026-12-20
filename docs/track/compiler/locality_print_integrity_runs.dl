@@ -1,0 +1,13 @@
+item(id: :locality_print_integrity_runs, title: "The integrity of the locality print is not run over every test program and source case", severity: :medium) {
+  body(text: """
+    The plan row of fact emission is done when the print (Locality_facts.print) of every compiled
+    test program, and of every source case of spec/locality the compiler can build, has the
+    specification's integrity, each run by a test. Its test (test_locality_facts) compares two
+    prints whole with hand-checked rows; both were loaded into spec/locality by hand and have no
+    finding of any kind. Nothing in the tree runs Strata over a print yet. Owed: a dump of the
+    print of each program of the compiler's suites and of each buildable source case (as
+    compiler/test/layout_facts does for spec/layout), and a Ruby check that requires no finding
+    of an integrity constraint, nor Dangling or Duplicate. The verdict comparison that follows
+    shares the dump and the check.
+    """).
+}
