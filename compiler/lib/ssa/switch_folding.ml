@@ -295,4 +295,5 @@ let program switch checked =
   | Keep_switches -> Ok checked
   | Fold ->
       let program = Ssa_check.program checked in
-      Ssa_check.check { program with functions = List.map func program.functions }
+      Ssa_check.check (Ssa_check.captures_held checked)
+        { program with functions = List.map func program.functions }

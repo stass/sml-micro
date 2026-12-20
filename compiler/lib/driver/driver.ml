@@ -8,7 +8,8 @@
    arity raising (Arity_raising) and match compilation (Match_compile),
    each output validated (Core_check), the locality rules checked on
    the lowered program (Locality_check); SSA construction (Ssa_build),
-   validated (Ssa_check), and switch folding (Switch_folding), which takes
+   validated (Ssa_check), its closures held to the captures the locality
+   check read, and switch folding (Switch_folding), which takes
    that verdict and validates its own output; slot assignment
    (Slots), validated (Slots_check); emission (Emit); and the
    sections (Code_sections).  A self tail call is built as a jump to the
@@ -150,9 +151,12 @@ let validated_ssa stage (verdict : (Ssa_check.t, Ssa_check.failure) result) =
            ^ Ssa_check.invariant_name failure.invariant
            ^ ": " ^ failure.what))
 
-let ssa switches decided =
+(* The SSA form of [decided], its closures held to [captures], those of
+   the core program the locality verdict read. *)
+let ssa switches captures decided =
   let built =
-    validated_ssa "" (Ssa_check.check (Ssa_build.program Jump_to_entry decided))
+    validated_ssa ""
+      (Ssa_check.check captures (Ssa_build.program Jump_to_entry decided))
   in
   validated_ssa "after switch folding: " (Switch_folding.program switches built)
 
@@ -257,7 +261,9 @@ let compiled options ~path text =
   let expansion = Combinator_expansion.of_checked options.combinators elaborated in
   let checked, shapes = lowered expansion mono in
   let decided = decided names (raised options names layout checked) in
-  let assigned = assigned layout (ssa options.switches decided) in
+  let assigned =
+    assigned layout (ssa options.switches (Ssa_check.captures checked) decided)
+  in
   let constants = placed_constants shapes assigned in
   let emitted = emitted options layout shapes constants assigned in
   {

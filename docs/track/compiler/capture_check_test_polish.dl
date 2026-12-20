@@ -1,0 +1,16 @@
+item(id: :capture_check_test_polish, title: "Capture-check tests and interface: reason, names, line lengths", severity: :low) {
+  body(text: """
+    From the review of the capture check. (1) test_ssa `refused_at_allocation` asserts
+    `Contents` at the allocation span but not the reason; also check that `failure.what` names
+    the verdict, so a later seed whose code and allocation disagree cannot pass for one the
+    verdict refuses. (2) `Ssa_check.no_captures` is public for test programs that build no
+    closure; build their lists another way or keep it and say so in its doc. (3) In
+    `capture_added` and `region_value_captured` the verdict's lists are named `captures` while
+    `recaptured ~captures` is the code's new list: rename one (`verdict`). (4)
+    `the_allocation` nests `filter_map` in `filter` with an odd break: name the predicate.
+    (5) `held_exn` reads poorly; consider `verdict_and_ssa_exn`. (6) About 30 added lines pass
+    80 columns (ssa_check.ml `closure_code`, ssa_pipeline.ml, test_ssa.ml `held_exn`,
+    `region_value_captured`, `direct_code_closed`). (7) `capture_added` captures main's heap
+    ref, not the design's `local bytes` parameter: switch it with `size_later_test_uses_ref`.
+    """).
+}

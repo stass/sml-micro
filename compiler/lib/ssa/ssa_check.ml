@@ -49,9 +49,39 @@ type invariant =
 
 type failure = { invariant : invariant; span : Span.t; what : string }
 
-(* A program the checker accepted is the program itself; the abstract type
-   in the interface is what makes the verdict the only way to one. *)
-type t = Ssa_ir.program
+(* The types of the captured parameter leaves, in order, of each function
+   that is closure code in the core program the locality verdict read.
+   Direct code is left out: a lifted local function has captured
+   parameters too, but the verdict never read a closure of it, so a
+   closure of it is one no core program built. *)
+type captures = Core_type.leaf list Func_map.t
+
+(* A validated core program's functions all have their captured
+   parameters, so a split that fails is the core checker's bug. *)
+let captures checked =
+  List.fold_left
+    (fun captures (func : Core_ir.func) ->
+      match
+        ( Core_check.role checked func.name,
+          Core_check.split_by_capture func func.parameters )
+      with
+      | Direct, _ -> captures
+      | Closure, Some (_own, captured) ->
+          Func_map.add func.name
+            (List.map Core_name.var_type (List.concat captured))
+            captures
+      | Closure, None ->
+          Internal_error.at
+            (Core_name.func_span func.name)
+            "a function with fewer parameters than its captures' leaves")
+    Func_map.empty (Core_check.program checked).functions
+
+let no_captures = Func_map.empty
+
+(* A program the checker accepted, with the captures it held its closures
+   to; the abstract type in the interface is what makes the verdict the
+   only way to one. *)
+type t = { checked : Ssa_ir.program; held : captures }
 
 exception Violation of failure
 
@@ -80,6 +110,7 @@ type cx = {
   datatype_list : Core_ir.datatype_declaration list;
   datatypes : Core_ir.datatype_declaration Datatype_map.t;
   functions : Ssa_ir.func Func_map.t;
+  verdict : captures;
   mutable objects : Core_ir.constant_object Int_map.t;
   mutable defined : Var_set.t;
 }
@@ -468,22 +499,35 @@ let value_call cx scope span callee ~passes arguments =
     ~what:"the arguments" parameters arguments;
   results
 
+(* [closure_code cx span code]: the declaration of [code], the closure code
+   a closure at [span] names, and the types of its captures, which are
+   those the verdict read of it as closure code, in number and type
+   ([Contents]). *)
+let closure_code cx span code =
+  let declaration = callee cx span code in
+  let text = Core_name.func_text code in
+  match (declaration.role, Func_map.find_opt code cx.verdict) with
+  | Direct, _ ->
+      fail Contents span (Printf.sprintf "a closure of %s, which is direct code" text)
+  | Closure _, None ->
+      fail Contents span
+        (Printf.sprintf "a closure of %s, which the locality verdict did not read" text)
+  | Closure { captures }, Some read ->
+      let found = List.map Core_name.var_type captures in
+      let what = "the captures of " ^ text ^ " against those the verdict read" in
+      expect_count Contents span ~what ~expected:(List.length read) (List.length found);
+      List.iter2 (fun expected -> expect_type Contents span ~what ~expected) read found;
+      (declaration, found)
+
 (* [closure cx scope span code captures]: a closure allocation of [code]
    gives one operand for each capture of it, at the capture's type
    ([Contents]); its value is a closure of [code]. *)
 let closure cx scope span code captures : Core_type.leaf =
-  let declaration = callee cx span code in
-  match declaration.role with
-  | Direct ->
-      fail Contents span
-        (Printf.sprintf "a closure of %s, which is direct code"
-           (Core_name.func_text code))
-  | Closure { captures = expected } ->
-      check_operands ~count:Contents ~types:Contents cx scope span
-        ~what:("the captures of " ^ Core_name.func_text code)
-        (List.map Core_name.var_type expected)
-        captures;
-      closure_type span declaration
+  let declaration, expected = closure_code cx span code in
+  check_operands ~count:Contents ~types:Contents cx scope span
+    ~what:("the captures of " ^ Core_name.func_text code)
+    expected captures;
+  closure_type span declaration
 
 (* [check_instruction cx ~base scope instruction]: [instruction] is
    checked where [scope] is seen, and the scope after it is returned;
@@ -936,15 +980,13 @@ let declare_object cx position (constant : Core_ir.constant_object) =
   | Function _, Closure code -> (
       (* Closure code whose closure captures nothing: the header is the
          whole closure. *)
-      let declaration = callee cx span code in
-      match declaration.role with
-      | Closure { captures = [] } ->
+      match closure_code cx span code with
+      | declaration, [] ->
           expect_type Operand_type span ~what:"the constant closure"
             ~expected:(closure_type span declaration) constant.object_type
-      | Direct | Closure { captures = _ :: _ } ->
+      | _, _ :: _ ->
           fail Contents span
-            (Printf.sprintf
-               "constant object %d is a closure of %s, which is direct code or captures"
+            (Printf.sprintf "constant object %d is a closure of %s, which captures"
                constant.object_id (Core_name.func_text code)))
   | ( (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _
       | Vector _ | Function _) as other ),
@@ -954,7 +996,7 @@ let declare_object cx position (constant : Core_ir.constant_object) =
            constant.object_id (Core_type.text other)));
   cx.objects <- Int_map.add constant.object_id constant cx.objects
 
-let check_program (program : Ssa_ir.program) =
+let check_program verdict (program : Ssa_ir.program) =
   let datatypes =
     List.fold_left declare_datatype Datatype_map.empty program.datatypes
   in
@@ -966,6 +1008,7 @@ let check_program (program : Ssa_ir.program) =
       datatype_list = program.datatypes;
       datatypes;
       functions;
+      verdict;
       objects = Int_map.empty;
       defined = Var_set.empty;
     }
@@ -982,9 +1025,10 @@ let check_program (program : Ssa_ir.program) =
   List.iteri (declare_object cx) program.objects;
   List.iter (check_function cx) program.functions
 
-let check program =
-  match check_program program with
-  | () -> Ok program
+let check captures program =
+  match check_program captures program with
+  | () -> Ok { checked = program; held = captures }
   | exception Violation failure -> Error failure
 
-let program validated = validated
+let program validated = validated.checked
+let captures_held validated = validated.held

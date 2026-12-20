@@ -37,10 +37,14 @@ type invariant =
           on entry and so is entered only by a call.  The closure passed is
           checked by its type alone, not as a closure of the callee *)
   | Contents
-      (** a closure allocation ([Fn]) names closure code and gives one
-          operand for each of its captures, at the capture's type, as a
-          constructor gives its payload, so no pass adds, drops or retypes
-          a capture *)
+      (** a closure allocation ([Fn]) or a constant closure names closure
+          code whose captures are those its function had in the core
+          program the locality verdict read ([captures]), in number and
+          type, and an allocation gives one operand for each, at its
+          type, as a constructor gives its payload; so no pass adds,
+          drops or retypes a capture, in a closure or in the code that
+          reads it, and none builds a closure of code the verdict did not
+          read *)
   | Operand_type
       (** every operand, subject, case and defined leaf is at the leaf
           type its place takes *)
@@ -68,16 +72,38 @@ type invariant =
 
 type failure = { invariant : invariant; span : Span.t; what : string }
 
+(** The captures of each function of a validated core program, as the
+    types of its captured parameter leaves in order: what the locality
+    verdict read of every closure.  The passes between the verdict and
+    this checker take the program through other core programs, which
+    could change a function's captures and its closures alike; the
+    lists the checker holds closures to come from the verdict's program,
+    not from the one it checks. *)
+type captures
+
+(** [captures checked]: the captures of each function that is closure code
+    in [checked], the core program the locality verdict read; direct code
+    has none here, so a closure of it is refused. *)
+val captures : Core_check.t -> captures
+
+(** No function's captures: the lists of a program that builds no
+    closure.  A closure checked against them is refused. *)
+val no_captures : captures
+
 (** A program the checker accepted. *)
 type t
 
-(** [check program] is [program] validated, or the first invariant it
-    breaks, in the order of its declarations, its functions and, in each,
-    of reachability, then of its blocks from the entry down the dominator
-    tree. *)
-val check : Ssa_ir.program -> (t, failure) result
+(** [check captures program] is [program] validated, its closures held to
+    [captures], or the first invariant it breaks, in the order of its
+    declarations, its functions and, in each, of reachability, then of
+    its blocks from the entry down the dominator tree. *)
+val check : captures -> Ssa_ir.program -> (t, failure) result
 
 val program : t -> Ssa_ir.program
+
+(** [captures_held checked]: the captures [checked]'s closures were held
+    to, for checking a program a pass makes of it. *)
+val captures_held : t -> captures
 
 (** [invariant_name invariant] is the invariant's name in messages:
     ["one definition"], ["dominance"] and so on. *)

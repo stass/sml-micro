@@ -1204,7 +1204,7 @@ let named_fault () =
   in
   let layout = Result.get_ok (Layout.program []) in
   let checked =
-    match Ssa_check.check program with
+    match Ssa_check.check Ssa_check.no_captures program with
     | Ok checked -> checked
     | Error failure -> Alcotest.fail (Ssa_check.invariant_name failure.invariant)
   in

@@ -59,6 +59,6 @@ let compiled ?(switches = Switch_folding.Fold) self (closed : Match_check.checke
   let ssa_refused stage (failure : Ssa_check.failure) =
     "Ssa_check: " ^ stage ^ Ssa_check.invariant_name failure.invariant
   in
-  let* built = Result.map_error (ssa_refused "") (Ssa_check.check (Ssa_build.program self decided)) in
+  let* built = Result.map_error (ssa_refused "") (Ssa_check.check (Ssa_check.captures checked) (Ssa_build.program self decided)) in
   let* folded = Result.map_error (ssa_refused "after switch folding: ") (Switch_folding.program switches built) in
   Ok (Mono.layout mono, shapes, folded)

@@ -170,7 +170,7 @@ let base ?(f_blocks = f_blocks) ?(g_blocks = g_blocks)
   }
 
 let accepted () =
-  match Ssa_check.check (base ()) with
+  match Ssa_check.check Ssa_check.no_captures (base ()) with
   | Ok _ -> ()
   | Error failure ->
       Alcotest.failf "refused (%s: %s):\n%s"
@@ -178,8 +178,8 @@ let accepted () =
         failure.what
         (Ssa_print.program (base ()))
 
-let refused_by expected program () =
-  match Ssa_check.check program with
+let refused_by ~captures expected program () =
+  match Ssa_check.check captures program with
   | Ok _ ->
       Alcotest.failf "accepted:\n%s" (Ssa_print.program program)
   | Error failure ->
@@ -379,7 +379,7 @@ let call callee region =
     (Call { callee; region; arguments = [ u32 0 ]; contract = None })
 
 let region_accepted program () =
-  match Ssa_check.check program with
+  match Ssa_check.check Ssa_check.no_captures program with
   | Ok _ -> ()
   | Error failure ->
       Alcotest.failf "refused (%s: %s):\n%s"
@@ -548,8 +548,8 @@ let parse_exn text =
   | Ok program -> program
   | Error error -> Alcotest.fail (Parse.describe error)
 
-let typed text =
-  match Infer.program ~basis:[] text with
+let typed ?(basis = []) text =
+  match Infer.program ~basis text with
   | Error error -> Error (Type_error.describe error)
   | Ok closed -> (
       match Match_check.closed closed with
@@ -571,13 +571,13 @@ let verdicts checked =
     (Core_check.program checked).functions
 
 (* [built_and_folded self closed] is the core program match compilation
-   leaves of [closed], validated, its SSA form, and that form with its
+   leaves of [closed], validated, the captures the locality verdict read
+   of the program before it, its SSA form, and that form with its
    switches folded, each accepted by Ssa_check, or the stage that refused;
    [compiled self closed] leaves out the folded form.  The
    verdict of One_continuation on each function is the same before match
    compilation and after it, as the compiler requires of every lowering pass. *)
-let built_and_folded self (closed : Match_check.checked) =
-  let names = Core_name.supply () in
+let built_and_folded ?(names = Core_name.supply ()) self (closed : Match_check.checked) =
   let ( let* ) = Result.bind in
   let* written =
     Result.map_error Eval.describe_stop (Write_back.program closed)
@@ -595,6 +595,7 @@ let built_and_folded self (closed : Match_check.checked) =
     "Core_check: " ^ Core_check.invariant_name failure.invariant ^ ": " ^ failure.what
   in
   let* checked = Result.map_error core_refused (Core_check.check lowered) in
+  let verdict = Ssa_check.captures checked in
   let* () =
     Result.map_error Call_limits.describe_error
       (Call_limits.check (Mono.layout mono) checked)
@@ -623,15 +624,23 @@ let built_and_folded self (closed : Match_check.checked) =
          (Ssa_check.invariant_name failure.invariant)
          failure.what (Ssa_print.program ssa))
   in
-  match Ssa_check.check ssa with
+  match Ssa_check.check verdict ssa with
   | Error failure -> refused "the SSA form" failure
   | Ok checked -> (
       match Switch_folding.program Fold checked with
-      | Ok folded -> Ok (Core_check.program decided, ssa, Ssa_check.program folded)
+      | Ok folded -> Ok (Core_check.program decided, verdict, ssa, Ssa_check.program folded)
       | Error failure -> refused "the folding of the SSA form" failure)
 
 let compiled self closed =
-  Result.map (fun (core, ssa, _folded) -> (core, ssa)) (built_and_folded self closed)
+  Result.map (fun (core, _, ssa, _folded) -> (core, ssa)) (built_and_folded self closed)
+
+(* [held_exn text]: the supply [text]'s names were made from, the captures
+   the verdict on [text] read, and the validated SSA form of [text]. *)
+let held_exn ?basis text =
+  let names = Core_name.supply () in
+  match Result.bind (typed ?basis (parse_exn text)) (built_and_folded ~names Jump_to_entry) with
+  | Ok (_, verdict, ssa, _) -> (names, verdict, ssa)
+  | Error message -> Alcotest.fail message
 
 let compiled_exn ?(self = Ssa_build.Jump_to_entry) text =
   match typed (parse_exn text) with
@@ -977,7 +986,7 @@ let chain_against_label_order () =
   | Error failure -> Alcotest.fail failure.what
   | Ok checked -> (
       let ssa = Ssa_build.program Jump_to_entry checked in
-      match (Ssa_check.check ssa, ssa.functions) with
+      match (Ssa_check.check (Ssa_check.captures checked) ssa, ssa.functions) with
       | Error failure, _ -> Alcotest.fail failure.what
       | Ok _, [ func ] ->
           Alcotest.(check (list int))
@@ -1442,7 +1451,7 @@ let builds_and_counts self (generated : Program_gen.t) =
           (* a refusal before SSA, which the tests of lowering cover *)
           true
       | Ok _, Error message -> QCheck2.Test.fail_report message
-      | Ok (core, ssa, folded), Ok (_, again, _) -> (
+      | Ok (core, _, ssa, folded), Ok (_, _, again, _) -> (
           let names = Core_print.names ssa.datatypes in
           let trivial =
             List.concat_map
@@ -1577,10 +1586,11 @@ let function_value_forms () =
 let with_functions f (program : Ssa_ir.program) =
   { program with functions = List.map f program.functions }
 
-(* [mutated f text]: the validated SSA form [program] of [text] with each
-   instruction [i] replaced by [f program i], which must change one. *)
+(* [mutated f text]: the captures the verdict on [text] read, and the
+   validated SSA form [program] of [text] with each instruction [i]
+   replaced by [f program i], which must change one. *)
 let mutated f text =
-  let _, ssa = compiled_exn text in
+  let _, verdict, ssa = held_exn text in
   let changed = ref 0 in
   let instruction (i : Ssa_ir.instruction) =
     match f ssa i with
@@ -1603,7 +1613,13 @@ let mutated f text =
       ssa
   in
   Alcotest.(check int) "instructions changed" 1 !changed;
-  mutated
+  (verdict, mutated)
+
+(* [refused_when_seeded invariant f text]: [text]'s SSA form mutated by
+   [f] is refused by [invariant]. *)
+let refused_when_seeded invariant f text () =
+  let captures, program = mutated f text in
+  refused_by ~captures invariant program ()
 
 let known_closure =
   "fun main () =\n\
@@ -1643,7 +1659,7 @@ let seeded seed program (i : Ssa_ir.instruction) : Core_ir.computation option =
       None
 
 let capture_dropped () =
-  refused_by Contents (mutated (seeded Drop_capture) known_closure) ()
+  refused_when_seeded Contents (seeded Drop_capture) known_closure ()
 
 (* Marks are part of a closure's type: the code of a closure over a ref,
    its borrowing parameter alone marked [local] where the variable the
@@ -1651,8 +1667,8 @@ let capture_dropped () =
    keeps the closure an allocation, and main has no own parameter, so the
    closure code is the one function whose marks are exactly [Plain]. *)
 let mark_differs () =
-  let _, ssa =
-    compiled_exn
+  let _, captures, ssa =
+    held_exn
       "fun main () =\n\
       \  let val k = 5 val f = fn (x : int ref) => k in f (ref 1) end\n"
   in
@@ -1665,23 +1681,23 @@ let mark_differs () =
   in
   let mutated = with_functions mark ssa in
   Alcotest.(check int) "functions changed" 1 !changed;
-  refused_by Operand_type mutated ()
+  refused_by ~captures Operand_type mutated ()
 
 (* A closure allocation names closure code: one that names direct code
    is refused. *)
 let closure_of_direct_code () =
-  refused_by Contents (mutated (seeded Closure_of_direct_code) known_closure) ()
+  refused_when_seeded Contents (seeded Closure_of_direct_code) known_closure ()
 
 (* A call that names closure code passes a closure of it: the direct call
    with an environment made a plain call is refused. *)
 let plain_call_of_closure_code () =
-  refused_by One_entry (mutated (seeded Plain_call) known_closure) ()
+  refused_when_seeded One_entry (seeded Plain_call) known_closure ()
 
 (* No jump enters closure code's entry block, which would skip the reads
    of its captures: closure code whose return is a jump to its entry,
    passing exactly its entry block's parameters, is refused. *)
 let closure_entry_jumped_to () =
-  let _, ssa = compiled_exn known_closure in
+  let _, captures, ssa = held_exn known_closure in
   let jumped = ref 0 in
   let reentered (func : Ssa_ir.func) =
     match (func.role, func.blocks) with
@@ -1710,7 +1726,292 @@ let closure_entry_jumped_to () =
   in
   let program = with_functions reentered ssa in
   Alcotest.(check int) "returns made jumps" 1 !jumped;
-  refused_by One_entry program ()
+  refused_by ~captures One_entry program ()
+
+(* A heap closure built inside a region block, over what a ref of the
+   region holds: it captures an [int], so it holds nothing of the region
+   once the block is left. *)
+let size_later =
+  "fun sizeLater (k : int) =\n\
+  \  region r limit 128 in\n\
+  \    let val c = ref k at r val n = !c in fn () => n end\n\
+  \  end\n\
+   fun main () = sizeLater 3 ()\n"
+
+(* [allocation_of computation]: the code and captures of a closure
+   allocation. *)
+let allocation_of : Core_ir.computation -> _ = function
+  | Fn { code; placement = _; captures } -> Some (code, captures)
+  | Call_with_environment _ | Call_value _ | Operation _ | Integer_operation _
+  | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _
+  | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
+  | Length _ | Match _ | Decide _ | Region_block _ ->
+      None
+
+let var_of : Core_ir.operand -> _ = function Var var -> Some var | Constant _ -> None
+
+(* [read_of computation]: the ref variable [computation] reads, where it
+   reads one. *)
+let read_of : Core_ir.computation -> _ = function
+  | Read_ref { ref; leaf = _ } -> var_of ref
+  | Fn _ | Call_with_environment _ | Call_value _ | Operation _ | Integer_operation _
+  | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Length _ | Write_ref _
+  | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
+  | Match _ | Decide _ | Region_block _ ->
+      None
+
+(* [instructions program]: every instruction of [program]. *)
+let instructions (program : Ssa_ir.program) =
+  List.concat_map
+    (fun (func : Ssa_ir.func) ->
+      List.concat_map (fun (block : Ssa_ir.block) -> block.instructions) func.blocks)
+    program.functions
+
+(* [the_allocation program]: the code and captures of [program]'s one
+   closure allocation. *)
+let the_allocation program =
+  match List.filter_map (fun i -> allocation_of (leaf_of i)) (List.filter
+    (fun (i : Ssa_ir.instruction) ->
+      match i.operation with Compute _ -> true | Enter_region _ | Leave_region _ -> false)
+    (instructions program)) with
+  | [ allocation ] -> allocation
+  | _ -> Alcotest.fail "not one closure allocation"
+
+(* [recaptured program ~code ~captures ~entry ~allocated]: [program] as a
+   closure conversion seeded to change one closure would leave it: closure
+   code [code] reads [captures] from its closure and runs [entry] first,
+   and its one allocation gives [allocated].  Code and allocation agree. *)
+let recaptured (program : Ssa_ir.program) ~code ~captures ~entry ~allocated =
+  let changed = ref 0 in
+  let instruction (i : Ssa_ir.instruction) =
+    match i.operation with
+    | Compute computation -> (
+        match allocation_of computation with
+        | Some (found, _) when Core_name.same_func found code ->
+            incr changed;
+            {
+              i with
+              operation = Compute (Fn { code; placement = Heap; captures = allocated });
+            }
+        | Some _ | None -> i)
+    | Enter_region _ | Leave_region _ -> i
+  in
+  let recaptured (func : Ssa_ir.func) =
+    let blocks =
+      List.map
+        (fun (block : Ssa_ir.block) ->
+          { block with instructions = List.map instruction block.instructions })
+        func.blocks
+    in
+    match blocks with
+    | first :: rest when Core_name.same_func func.name code ->
+        {
+          func with
+          role = Closure { captures };
+          blocks = { first with instructions = entry @ first.instructions } :: rest;
+        }
+    | _ :: _ | [] -> { func with blocks }
+  in
+  let mutated = with_functions recaptured program in
+  Alcotest.(check int) "allocations changed" 1 !changed;
+  mutated
+
+(* [refused_at_allocation captures program]: [program] is refused for
+   [Contents] at its closure allocation. *)
+let refused_at_allocation captures program =
+  let span =
+    List.find_map
+      (fun (i : Ssa_ir.instruction) ->
+        match i.operation with
+        | Compute computation -> Option.map (fun _ -> i.span) (allocation_of computation)
+        | Enter_region _ | Leave_region _ -> None)
+      (instructions program)
+  in
+  match Ssa_check.check captures program with
+  | Ok _ -> Alcotest.failf "accepted:\n%s" (Ssa_print.program program)
+  | Error failure ->
+      Alcotest.(check string)
+        "invariant" (Ssa_check.invariant_name Contents)
+        (Ssa_check.invariant_name failure.invariant);
+      Alcotest.(check bool) "at the closure allocation" true
+        (Some failure.span = span)
+
+(* sizeLater as written passes; with its closure seeded to capture the
+   region's ref in place of what it holds, the code reading the ref when
+   called, it is refused at the closure allocation: the allocation and
+   the code agree, the region stack holds, but the closure the verdict
+   read captures an [int]. *)
+let region_value_captured () =
+  let names, captures, ssa = held_exn ~basis:(parse_exn "val ! = Primitive.deref") size_later in
+  let code, allocated = the_allocation ssa in
+  let held =
+    match List.map var_of allocated with
+    | [ Some held ] -> held
+    | [] | None :: _ | Some _ :: _ :: _ ->
+        Alcotest.fail "sizeLater's closure does not capture one variable"
+  in
+  let cell =
+    match
+      List.find_map
+        (fun (i : Ssa_ir.instruction) ->
+          match (i.defined, i.operation) with
+          | [ defined ], Compute computation when Core_name.same_var defined held ->
+              read_of computation
+          | _, (Compute _ | Enter_region _ | Leave_region _) -> None)
+        (instructions ssa)
+    with
+    | Some cell -> cell
+    | None -> Alcotest.fail "no read of a ref defines the capture"
+  in
+  let captured_held =
+    match
+      (List.find (fun (func : Ssa_ir.func) -> Core_name.same_func func.name code) ssa.functions)
+        .role
+    with
+    | Closure { captures = [ captured ] } -> captured
+    | Closure _ | Direct -> Alcotest.fail "the closure code does not capture one leaf"
+  in
+  let kept = Core_name.var names "c" (Core_name.var_type cell) (Core_name.var_span cell) in
+  refused_at_allocation captures
+    (recaptured ssa ~code ~captures:[ kept ]
+       ~entry:
+         [
+           {
+             defined = [ captured_held ];
+             operation = Compute (Read_ref { ref = Var kept; leaf = 0 });
+             span = Core_name.var_span cell;
+           };
+         ]
+       ~allocated:[ Var cell ])
+
+(* The case for arity raising: a pass seeded to put a wrapper capturing
+   [f]'s parameter [x] (a heap ref here, standing in for a local value) in
+   place of [f]'s [fn] is refused, because the [fn] the
+   verdict read lists no capture.  That [fn] captures nothing, so it is
+   the program's one constant closure, and [f] is built in [main], where
+   the ref is [x]; the seed allocates a heap closure of the [fn]'s code
+   over that ref in place of the constant, and the code reads it. *)
+let capture_added () =
+  let names, captures, ssa =
+    held_exn
+      "fun f (x : int ref) = fn (y : int) => y + 1\n\
+       fun main () = f (ref 1) 2\n"
+  in
+  let id, closure_type, code =
+    match ssa.objects with
+    | [ { object_id; object_type; contents = Closure code; span = _ } ] ->
+        (object_id, object_type, code)
+    | [ { contents = Elements _ | Construction _ | Singleton _; _ } ] | [] | _ :: _ :: _ ->
+        Alcotest.fail "f's fn is not the program's one constant closure"
+  in
+  let the_closure : Core_ir.operand -> bool = function
+    | Constant (Object { object_id; object_type = _ }) -> object_id = id
+    | Constant (Integer _ | Float _ | Bool _ | Char _ | Constructed _) | Var _ -> false
+  in
+  let main = function_named ssa "main" in
+  let x =
+    match main.blocks with
+    | { instructions = { defined = [ x ]; _ } :: _; _ } :: _ -> x
+    | _ -> Alcotest.fail "main does not begin by defining the ref"
+  in
+  let built = Core_name.var names "w" closure_type (Core_name.var_span x) in
+  let allocated (block : Ssa_ir.block) =
+    match block.terminator with
+    | Tail_call_value { callee; arguments } when the_closure callee ->
+        {
+          block with
+          instructions =
+            block.instructions
+            @ [
+                {
+                  defined = [ built ];
+                  operation = Compute (Fn { code; placement = Heap; captures = [] });
+                  span = block.span;
+                };
+              ];
+          terminator = Tail_call_value { callee = Var built; arguments };
+        }
+    | Return _ | Jump _ | Switch _ | Tail_call _ | Tail_call_with_environment _
+    | Tail_call_value _ | Fault _ ->
+        block
+  in
+  let wrapped =
+    with_functions
+      (fun (func : Ssa_ir.func) ->
+        if Core_name.same_func func.name main.name then
+          { func with blocks = List.map allocated func.blocks }
+        else func)
+      { ssa with objects = [] }
+  in
+  let captured = Core_name.var names "x" (Core_name.var_type x) (Core_name.var_span x) in
+  refused_at_allocation captures
+    (recaptured wrapped ~code ~captures:[ captured ] ~entry:[] ~allocated:[ Var x ])
+
+(* A lifted local function is direct code with a captured parameter, [x]
+   in [g].  A pass seeded to make [g] closure code over [x] and allocate a
+   closure of it before its first call is refused at the allocation: the
+   verdict read no closure of [g], though [g]'s captured parameter has the
+   allocation's count and type. *)
+let direct_code_closed () =
+  let names, captures, ssa =
+    held_exn
+      "fun outer (x : int) = let fun g (y : int) = y + x in g 1 + g 2 end\n\
+       fun main () = outer 3\n"
+  in
+  let g = function_named ssa "g" in
+  let own, captured =
+    match (g.role, g.blocks) with
+    | Direct, { parameters = [ own; captured ]; _ } :: _ -> (own, captured)
+    | (Direct | Closure _), _ -> Alcotest.fail "g is not direct code of two parameters"
+  in
+  let closure_type : Core_type.leaf =
+    Function
+      (Core_type.function_type ~passes_region:false
+         ~parameters:(List.combine [ Core_name.var_type own ] g.marks.parameter_marks)
+         ~results:(List.combine g.results g.marks.result_marks))
+  in
+  let call_of : Core_ir.computation -> _ = function
+    | Call { callee; arguments; _ } -> Some (callee, arguments)
+    | Fn _ | Call_with_environment _ | Call_value _ | Operation _ | Integer_operation _
+    | Convert _ | Fault _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _
+    | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
+    | Length _ | Match _ | Decide _ | Region_block _ ->
+        None
+  in
+  let closure_of_g (block : Ssa_ir.block) =
+    let before (i : Ssa_ir.instruction) =
+      match i.operation with
+      | Compute computation -> (
+          match call_of computation with
+          | Some (callee, [ _; x ]) when Core_name.same_func callee g.name ->
+              [
+                {
+                  i with
+                  defined = [ Core_name.var names "w" closure_type i.span ];
+                  operation =
+                    Compute (Fn { code = g.name; placement = Heap; captures = [ x ] });
+                };
+                i;
+              ]
+          | Some _ | None -> [ i ])
+      | Enter_region _ | Leave_region _ -> [ i ]
+    in
+    { block with instructions = List.concat_map before block.instructions }
+  in
+  let seeded =
+    with_functions
+      (fun (func : Ssa_ir.func) ->
+        match func.blocks with
+        | entry :: rest when Core_name.same_func func.name g.name ->
+            {
+              func with
+              role = Closure { captures = [ captured ] };
+              blocks = { entry with parameters = [ own ] } :: rest;
+            }
+        | _ :: _ | [] -> { func with blocks = List.map closure_of_g func.blocks })
+      ssa
+  in
+  refused_at_allocation captures seeded
 
 let () =
   Alcotest.run "ssa"
@@ -1719,7 +2020,8 @@ let () =
         Alcotest.test_case "the hand-built program" `Quick accepted
         :: List.map
              (fun (name, invariant, program) ->
-               Alcotest.test_case name `Quick (refused_by invariant program))
+               Alcotest.test_case name `Quick
+                 (refused_by ~captures:Ssa_check.no_captures invariant program))
              (forbidden @ region_forbidden)
         @ List.map
             (fun (name, program) ->
@@ -1776,6 +2078,14 @@ let () =
             plain_call_of_closure_code;
           Alcotest.test_case "a jump to closure code's entry" `Quick
             closure_entry_jumped_to;
+          Alcotest.test_case "sizeLater as written" `Quick (fun () ->
+              ignore (held_exn ~basis:(parse_exn "val ! = Primitive.deref") size_later));
+          Alcotest.test_case "a region value captured in place of its length"
+            `Quick region_value_captured;
+          Alcotest.test_case "a capture added to a fn that lists none" `Quick
+            capture_added;
+          Alcotest.test_case "a closure of direct code over its captured parameter" `Quick
+            direct_code_closed;
         ] );
       ( "generator",
         [

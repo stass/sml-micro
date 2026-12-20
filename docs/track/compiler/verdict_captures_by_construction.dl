@@ -1,0 +1,14 @@
+item(id: :verdict_captures_by_construction, title: "The SSA checker's capture lists can come from any validated core program", severity: :medium) {
+  body(text: """
+    `Ssa_check.captures` takes any `Core_check.t`, so the closures are held to the captures the
+    locality verdict read only because the driver passes `checked`, the program
+    `locality_checked` ran on. Passing the program after the passes (`decided`) would type-check
+    and quietly restore the rule that a pass changing a fn's captures and its allocations alike
+    passes. The test pipelines (test_ssa `built_and_folded`, ssa_pipeline.ml) take the lists
+    from a program the locality check never ran on. Fix by construction: the locality check
+    returns an abstract accepted-program token wrapping the `Core_check.t` its rules accepted,
+    and `Ssa_check.captures` takes that token; the test pipelines run the locality check to get
+    one. From the review of the capture check.
+    """).
+  tag(name: :security).
+}

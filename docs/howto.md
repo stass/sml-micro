@@ -979,7 +979,15 @@ each test's comment names its seed).
   is no tail call, and maps a function built in place's region parameter
   to the region its call passes (`passed_regions`, applied by
   `Core_tree.map_regions`)), `Ssa_check` (only way to a validated SSA
-  program; dominators by Cooper-Harvey-Kennedy; reachability first;
+  program; `check captures program`: `captures` = `Ssa_check.captures c`
+  of the `Core_check.t` the locality check ran on (driver: `checked`),
+  so every `Fn` / constant closure names code the verdict read as
+  closure code (a lifted local fun = direct code, not in the map),
+  w/ its captures equal to that fn's list in count + type, else
+  `Contents`; closure code a pass makes after the verdict is refused, so
+  a pass creating one carries its source fn's list; recheck of a pass's
+  output: `captures_held t`; a program w/o closures: `no_captures`;
+  dominators by Cooper-Harvey-Kennedy; reachability first;
   `Region_stack` = a stack of region names per block (`region_stacks`,
   function's region at the bottom, `region_step`; `entered_once`: each
   region entered at one instruction, never the region param), same stack on every
@@ -1030,8 +1038,12 @@ each test's comment names its seed).
   generator both modes w/ instruction counts + no trivial parameter left,
   in construction's output and folded;
   generator makes no `while`, but nested decisions chain against label
-  order). Trap: running a test exe from the tree
-  writes `_build/_tests` there; run via dune w/ `--build-dir`.
+  order; `held_exn text` = name supply, verdict's captures, validated
+  SSA, for seeding a capture mismatch and rechecking). Trap: running a
+  test exe from the tree
+  writes `_build/_tests` there; run via dune w/ `--build-dir`. Trap:
+  test_ssa's pipeline has no Basis: a program using `!` passes
+  `~basis:(parse_exn "val ! = Primitive.deref")`.
   Slot assignment (same lib; M4.5c): `Slots_ir` (type-only, mirrors the
   SSA program by position: per func frame size, `values` = first slot of
   each value of >= 1 word, per instruction `Compute {reservation;

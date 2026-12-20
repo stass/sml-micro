@@ -1,0 +1,10 @@
+item(id: :size_later_test_uses_ref, title: "The sizeLater closure test captures a region ref, not the design's Bytes value", severity: :low) {
+  body(text: """
+    test_ssa's "sizeLater as written" and its seeded variant (a region value captured in place
+    of its length) hold closure allocations to the captures the locality verdict read. Design 5
+    states the example over a region `Bytes` value whose length the closure captures; until
+    `Bytes` lands (M7.6) the test captures the contents of a region `ref` read with `!`
+    instead. Once `Bytes` exists, switch both tests to the design's `Bytes` form, so the seeded
+    sample is the exact escape the design names.
+    """).
+}
