@@ -1,7 +1,8 @@
 (* Tests of the locality facts (Locality_facts): the print of the core
    program of small programs, compared whole with rows worked out by hand
    from the fact schema, and the same text from two lowerings of one
-   program. *)
+   program.  And the cost of the checker that reads those rows
+   (Locality_check): how often it evaluates a function. *)
 
 let checked_exn text =
   let program =
@@ -18,10 +19,10 @@ let checked_exn text =
   | Ok checked -> checked
   | Error errors -> Alcotest.fail (String.concat "\n" (List.map Match_check.describe errors))
 
-(* The facts of [text] with the entry [fun main () = call] after it,
-   lowered with fresh names each time, [drawn] of them made and dropped
-   first so the core program numbers its names otherwise. *)
-let facts ?(drawn = 0) ~call text =
+(* The rows of the facts of [text] with the entry [fun main () = call]
+   after it, lowered with fresh names each time, [drawn] of them made and
+   dropped first so the core program numbers its names otherwise. *)
+let rows ?(drawn = 0) ~call text =
   let closed = checked_exn (text ^ "fun main () = " ^ call ^ "\n") in
   let written =
     match Write_back.program closed with
@@ -40,8 +41,10 @@ let facts ?(drawn = 0) ~call text =
       | Error error -> Alcotest.fail (Lower.describe_error error)
       | Ok program -> (
           match Core_check.check program with
-          | Ok checked -> Locality_facts.print (Mono.layout mono) checked
+          | Ok checked -> Locality_facts.rows (Mono.layout mono) checked
           | Error failure -> Alcotest.fail (Core_check.invariant_name failure.invariant)))
+
+let facts ?drawn ~call text = Locality_facts.text (rows ?drawn ~call text)
 
 (* With FACTS set, every print is appended to the file it names, the
    expected rows of a new test being worked out against it. *)
@@ -469,6 +472,35 @@ let deterministic () =
   Alcotest.(check string) "facts" (facts ~call:"f 1" regions_source)
     (facts ~drawn:5 ~call:"f 1" regions_source)
 
+(* The functions of code the rows name: every [fn] row but those of
+   native functions, which have a [native] row each. *)
+let code_functions rows =
+  let count relation =
+    String.split_on_char '\n' (Locality_facts.text rows)
+    |> List.filter (String.starts_with ~prefix:(relation ^ "("))
+    |> List.length
+  in
+  count "fn" - count "native"
+
+(* With no cycle of calls, each function is evaluated once: after every
+   function whose summary it reads. *)
+let evaluations_without_a_cycle () =
+  let rows = rows ~call:"f 1" regions_source in
+  Alcotest.(check int) "evaluations" (code_functions rows) (Locality_check.check rows).evaluations
+
+(* A function that calls itself and whose summary grows is evaluated once
+   more, to find its summary unchanged; the function that calls it, after
+   it in the worklist, only once. *)
+let evaluations_with_recursion () =
+  let rows =
+    rows ~call:"walk (Leaf, Leaf)"
+      "datatype t = Leaf | Node of t * int\n\
+       fun walk (n : t, acc : t) =\n\
+      \  case n of Leaf => acc | Node (m, k) => walk (m, Node (acc, k))\n"
+  in
+  Alcotest.(check int) "evaluations" (code_functions rows + 1)
+    (Locality_check.check rows).evaluations
+
 let () =
   Alcotest.run "locality facts"
     [
@@ -480,5 +512,12 @@ let () =
             `Quick operations;
           Alcotest.test_case "a call through an alias bound inside a function" `Quick alias;
           Alcotest.test_case "the same text from two lowerings" `Quick deterministic;
+        ] );
+      ( "check",
+        [
+          Alcotest.test_case "each function evaluated once with no cycle" `Quick
+            evaluations_without_a_cycle;
+          Alcotest.test_case "a recursive function evaluated once more" `Quick
+            evaluations_with_recursion;
         ] );
     ]

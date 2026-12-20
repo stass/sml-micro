@@ -829,6 +829,23 @@ each test's comment names its seed).
   fails the run), then runs seeded faults (a relation name, a removed
   `fn`, `param` and `direct` row) that must report what they name. A new
   case the front end accepts needs a `main` or a `DRIVERS` entry.
+  `Locality_check` (lib/core; M6.5d1) = the locality checker: `check rows`
+  over `Locality_facts.rows` (`Row.t` is private: only the printer builds
+  rows, so print and checker read one set) -> `findings` + `evaluations`.
+  Provenance per function memoized on demand (`provenance_in`), summaries
+  (`retains`, `retains_env`, `borrows` per result) by a worklist in DFS
+  postorder of "reads the summary of" (callees + closure codes built);
+  a grown summary requeues its readers. Calls of natives / through a
+  value read through type marks (`target`). Not yet: the rule 4/8 checks
+  of code built/ascribed at a type, `region_never_left`, driver wiring.
+  A finding's `text` = `label name: value, ...` in the spec constraint's
+  variable order; `labels` = what it reports. Agreement: `dump.exe` also
+  writes `NAME.findings` and `facts/labels`; `check.rb` requires them equal
+  to Strata's violations of those labels on every print (programs in
+  `test/locality_facts/programs/` make the rules fire; spec cases mostly
+  skip: no `bytes` etc. in the Basis). Counting tests: "check" group of
+  `test/test_locality_facts.ml`. Trap: the front end refuses a region that
+  is not innermost before any core program exists.
   `lib/ssa/` (lib `ssa`, unwrapped, pure; M4.5a) = design 8 "SSA and
   slots": `Ssa_ir` (type-only: blocks w/ parameters, block 0 = entry,
   instructions = core leaf computations, terminators jump / switch /

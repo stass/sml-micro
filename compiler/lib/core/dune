@@ -7,7 +7,8 @@
 ; closures (Known_closures), the calls of a clone that full applications make
 ; (Arity_raising), and match compilation (Match_compile), the pass
 ; that replaces each match by a decision, and the facts of the core program
-; for the locality rules (Locality_facts).  Pure: no I/O.
+; for the locality rules (Locality_facts) and their checker (Locality_check).
+; Pure: no I/O.
 
 (library
  (name core)

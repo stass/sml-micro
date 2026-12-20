@@ -6,12 +6,14 @@
 
    reads every PROGRAM.sml of each DIRECTORY, in name order, entered at its
    `main`.  For the program NAME of a directory DIR it writes
-   OUTPUT/DIR.NAME.facts.dl; when the front end refuses the program (parse,
+   OUTPUT/DIR.NAME.facts.dl and the findings of Locality_check on those
+   rows, one per line, to OUTPUT/DIR.NAME.findings; when the front end refuses the program (parse,
    typing, match check), the first line of the diagnostic to
    OUTPUT/DIR.NAME.skipped; when a later stage stops it, which for a program
    the front end accepted is a compiler defect or a missing entry, the first
    line to OUTPUT/DIR.NAME.failed.  check.rb decides which skips are
-   allowed and reports them. *)
+   allowed and reports them.  OUTPUT/labels lists the labels of the rules
+   Locality_check reports. *)
 
 let write path text =
   Out_channel.with_open_bin path (fun channel ->
@@ -19,7 +21,7 @@ let write path text =
 
 let first_line message = List.hd (String.split_on_char '\n' message)
 
-(* The facts of the core program of [text], or the diagnostic of the
+(* The rows of the facts of the core program of [text], or the diagnostic of the
    stage that stopped it, tagged [`Refused] by the front end and [`Failed]
    by a later stage. *)
 let facts ~path text =
@@ -52,9 +54,15 @@ let facts ~path text =
       (Lower.program (Combinator_expansion.of_checked Expand checked) mono)
   in
   match Core_check.check core with
-  | Ok validated -> Ok (Locality_facts.print (Mono.layout mono) validated)
+  | Ok validated -> Ok (Locality_facts.rows (Mono.layout mono) validated)
   | Error failure ->
       Error (`Failed, "Core_check: " ^ Core_check.invariant_name failure.invariant)
+
+(* The findings of Locality_check, one [text] per line. *)
+let findings rows =
+  (Locality_check.check rows).findings
+  |> List.map (fun finding -> Locality_check.text finding ^ "\n")
+  |> String.concat ""
 
 let dump output directory =
   Sys.readdir directory |> Array.to_list
@@ -69,7 +77,9 @@ let dump output directory =
              ^ Filename.chop_suffix file ".sml")
          in
          match facts ~path:file text with
-         | Ok printed -> write (target ^ ".facts.dl") printed
+         | Ok rows ->
+             write (target ^ ".facts.dl") (Locality_facts.text rows);
+             write (target ^ ".findings") (findings rows)
          | Error (`Refused, message) ->
              write (target ^ ".skipped") (first_line message ^ "\n")
          | Error (`Failed, message) ->
@@ -77,7 +87,10 @@ let dump output directory =
 
 let () =
   match Array.to_list Sys.argv with
-  | _ :: output :: (_ :: _ as directories) -> List.iter (dump output) directories
+  | _ :: output :: (_ :: _ as directories) ->
+      write (Filename.concat output "labels")
+        (String.concat "" (List.map (fun label -> label ^ "\n") Locality_check.labels));
+      List.iter (dump output) directories
   | _ ->
       prerr_endline "usage: dump.exe OUTPUT DIRECTORY...";
       exit 2

@@ -603,7 +603,7 @@ let func st (f : Core_ir.func) =
         (operand_value st place operand))
     f.body.result
 
-let print layout checked =
+let rows layout checked =
   let program = Core_check.program checked in
   let namer prefix = { prefix; next = 0 } in
   let st =
@@ -630,5 +630,6 @@ let print layout checked =
   List.iter (fun (f : Core_ir.func) -> ignore (func_name st f.name)) program.functions;
   List.iter (func st) program.functions;
   List.rev st.type_rows @ List.rev st.native_rows @ List.rev st.rows
-  |> List.map (fun row -> Row.text row ^ "\n")
-  |> String.concat ""
+
+let text rows = List.map (fun row -> Row.text row ^ "\n") rows |> String.concat ""
+let print layout checked = text (rows layout checked)

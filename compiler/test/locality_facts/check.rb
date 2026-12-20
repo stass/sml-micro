@@ -12,7 +12,8 @@
 # SPEC_DIR/locality.dl, each print must have no integrity finding: no
 # violation of a constraint of the integrity section, no dangling
 # reference, no duplicate. A violation of a rule is the verdict of a
-# rejected program, not a finding here.
+# rejected program: for each rule the compiler's checker reports, the
+# findings dump.exe wrote beside the print must be the specification's.
 #
 # A program of a suite must compile, and so must a case the front end
 # accepts. A case the front end refuses is skipped and listed with the
@@ -72,17 +73,44 @@ module LocalityFacts
   end
 
   Specification = Data.define(:program, :integrity) do
-    # The integrity findings of one print, as lines: a violation of an
-    # integrity constraint, a dangling reference, a duplicate, a row the
-    # schema refuses. An error of the engine is one too.
-    def problems(path)
-      database = program.database(text: [File.read(path)], name: [path])
-      database.check.findings
-              .reject { _1.is_a?(Strata::Violation) && !integrity.include?(_1.label) }
-              .map { "#{path}: #{_1}" }
+    # What the specification finds in one print: its integrity findings,
+    # as lines (a violation of an integrity constraint, a dangling
+    # reference, a duplicate, a row the schema refuses, an error of the
+    # engine), and its violations of the rules LABELS names, sorted, each
+    # as the compiler's checker writes a finding.
+    def judge(path, labels)
+      findings = program.database(text: [File.read(path)], name: [path]).check.findings
+      problems = findings.reject { _1.is_a?(Strata::Violation) && !integrity.include?(_1.label) }
+                         .map { "#{path}: #{_1}" }
+      verdicts = findings.select { _1.is_a?(Strata::Violation) && labels.include?(_1.label) }
+      [problems, verdicts.map { Specification.text(_1) }.sort]
     rescue Strata::Error => e
-      ["#{path}: #{e.message}"]
+      [["#{path}: #{e.message}"], []]
     end
+
+    def problems(path) = judge(path, []).first
+
+    # A violation as "label name: value, ...", its bindings in the
+    # constraint's order, a symbol with its colon.
+    def self.text(violation)
+      pairs = violation.bindings.map { |name, value| "#{name}: #{value.is_a?(Symbol) ? ":#{value}" : value}" }
+      "#{violation.label} #{pairs.join(", ")}"
+    end
+  end
+
+  # Where the compiler's findings on a print differ from the
+  # specification's, as a line; nil where they are equal.
+  def self.disagreement(path, specified, found)
+    return nil if specified == found
+
+    "#{path}: the specification only: #{(specified - found).inspect}; " \
+      "the compiler only: #{(found - specified).inspect}"
+  end
+
+  # The labels of every rule of the specification: its `forbid` statements
+  # that are no integrity constraint.
+  def self.rule_labels(rules, integrity)
+    File.readlines(rules, chomp: true).filter_map { _1[/\A\s*forbid (\w+)/, 1]&.to_sym }.uniq - integrity
   end
 
   # What each seeded fault does to a print, and what the run must report:
@@ -130,11 +158,23 @@ module LocalityFacts
     unbuilt = DRIVERS.keys.reject { prints.include?("facts/cases.#{_1}.facts.dl") }
     abort "drivers of cases that print nothing: #{unbuilt.join(", ")}" if unbuilt.any?
 
-    problems = prints.flat_map { specification.problems(_1) }
+    # The checker's findings on each print must be the specification's
+    # violations of the rules the checker reports, which dump.exe lists.
+    labels = File.readlines("facts/labels", chomp: true).map(&:to_sym)
+    judged = prints.map { [_1, *specification.judge(_1, labels)] }
+    problems = judged.flat_map { _2 }
     abort problems.join("\n") unless problems.empty?
+    disagreements = judged.filter_map do |path, _, specified|
+      disagreement(path, specified, File.readlines(path.sub(/\.facts\.dl\z/, ".findings"), chomp: true))
+    end
+    abort disagreements.join("\n") unless disagreements.empty?
     seeded_faults(specification, prints, "facts")
 
+    agreed = judged.sum { _3.size }
+    unchecked = rule_labels(rules, specification.integrity) - labels
     puts "locality facts: #{prints.size} programs have no integrity finding (#{skipped.size} cases skipped)"
+    puts "locality check: the compiler's #{agreed} findings are the specification's; " \
+         "rules not checked: #{unchecked.join(", ")}"
     skipped.each { puts "  skipped #{File.basename(_1, ".skipped")}: #{File.read(_1).strip}" }
   end
 end

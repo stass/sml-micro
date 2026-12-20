@@ -50,10 +50,58 @@
     Not printed: [ascribed] and [scoped], which the core program has no
     form for. *)
 
-(** [print layout checked]: the facts of the validated program
-    [checked], whose datatype instances [layout] lays out, one row per
-    line in the order of the schema's text form: every function type,
-    then every native function, then each function of the program in
-    order with its rows.  Raises [Invalid_argument] on a decision, which
-    the core program, before match compilation, holds none of. *)
+(** One row of the schema, its columns in the schema's order and named as
+    the schema names them, each symbol without its leading colon.  The
+    type is private: only this module builds rows, so the print and every
+    reader of the rows (Locality_check) read one set of facts. *)
+module Row : sig
+  type t = private
+    | Fn of string
+    | Native of { fn : string; type_ : string }
+    | Fntype of string
+    | Type_param of { type_ : string; index : int; mark : Core_type.mark }
+    | Type_result of { type_ : string; index : int; mark : Core_type.mark }
+    | Type_region of string
+    | Type_param_function of { type_ : string; index : int; of_ : string }
+    | Type_result_function of { type_ : string; index : int; of_ : string }
+    | Value of { id : string; fn : string }
+    | Function of { value : string; type_ : string }
+    | Region_param of { fn : string; id : string }
+    | Block of { id : string; fn : string }
+    | Within of { site : string; block : string }
+    | Tail of string
+    | Param of { fn : string; index : int; value : string; mark : Core_type.mark }
+    | Env of { fn : string; index : int; value : string }
+    | Heap_alloc of string
+    | Region_alloc of { value : string; region : string }
+    | Standalone of string
+    | Flow of { from : string; to_ : string }
+    | Call_result of { call : string; index : int; value : string }
+    | Block_result of { block : string; index : int; value : string; out : string }
+    | Part of { whole : string; part : string }
+    | Store of { id : string; fn : string; target : string; value : string }
+    | Closure of { value : string; code : string; type_ : string }
+    | Capture of { closure : string; index : int; value : string }
+    | Call of { id : string; fn : string }
+    | Direct of { call : string; callee : string }
+    | Indirect of { call : string; target : string }
+    | Call_arg of { call : string; index : int; value : string }
+    | Call_env of { call : string; value : string }
+    | Call_region of { call : string; region : string }
+    | Known_code of { value : string; code : string }
+    | Return of { fn : string; index : int; value : string }
+end
+
+(** [rows layout checked]: the facts of the validated program [checked],
+    whose datatype instances [layout] lays out, in the order of the
+    schema's text form: every function type, then every native function,
+    then each function of the program in order with its rows.  Raises
+    [Invalid_argument] on a decision, which the core program, before match
+    compilation, holds none of. *)
+val rows : Layout.t -> Core_check.t -> Row.t list
+
+(** [text rows]: the rows in the schema's text form, one row per line. *)
+val text : Row.t list -> string
+
+(** [print layout checked] is [text (rows layout checked)]. *)
 val print : Layout.t -> Core_check.t -> string

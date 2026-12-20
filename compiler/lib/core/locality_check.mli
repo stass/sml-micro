@@ -1,0 +1,81 @@
+(** Locality_check: the locality rules checked on the rows Locality_facts
+    builds from the validated core program, so the checker and the print
+    read one set of facts.  A pure function from the rows to a list of
+    findings.
+
+    It derives what the locality specification derives: the origins of
+    each function (its region blocks, its region parameter, each
+    parameter, strict when marked [local], and its environment), the
+    provenance of every value, and the summary of every function: the
+    parameters and the environment it may retain, and the borrow set of
+    each result position.  The summaries are the least fixpoint of the
+    whole program, computed by a worklist over functions (see
+    [evaluations]).  A call of code is read through its callee's summary;
+    a call of a native function or through a function value is read
+    through the marks of its type.
+
+    It reports where an allocation or a call names a region that is not
+    the innermost one open, a heap object holds a local value, a heap
+    closure captures one, a region closure whose code retains its
+    environment captures one, a local argument is passed at a retained
+    parameter (an array element write included), a block's result borrows
+    from the block, and a local value is stored in a mutable field.  A
+    finding binds what the specification's constraint of the same name
+    binds.
+
+    The rows must have the specification's integrity, which the print
+    keeps by construction and the integrity run checks.  Rows that lack it
+    in a way the checker meets (a value with no definition or two, a
+    definition that depends on itself, a call with no one target, blocks
+    that nest in a cycle) stop it through Internal_error. *)
+
+(** One violation, with the value, the operation and the origin it
+    names. *)
+type finding =
+  | Region_not_innermost of { site : string; fn : string; region : string }
+      (** An allocation or a call names [region], which is not the
+          innermost region open at [site]. *)
+  | Local_in_heap_object of { whole : string; part : string; origin : string }
+  | Heap_closure_captures_local of { closure : string; value : string; origin : string }
+  | Closure_retains_local_capture of {
+      closure : string;
+      value : string;
+      code : string;
+      origin : string;
+    }  (** A region closure whose [code] retains its environment. *)
+  | Local_argument_retained of { call : string; index : int; value : string; origin : string }
+  | Local_in_mutable_field of { target : string; value : string; origin : string }
+  | Block_result_borrows_block of { block : string; value : string }
+
+(** The specification's name of the constraint a finding violates. *)
+val label : finding -> string
+
+(** The names of every constraint [check] can report, in the order of
+    the specification. *)
+val labels : string list
+
+(** [text finding]: its label and its bindings, named as the
+    specification's constraint names its variables and in their order,
+    symbols with their leading colon, as ["local_in_heap_object w: :v3,
+    p: :v2, o: :r0"]. *)
+val text : finding -> string
+
+type result = {
+  findings : finding list;  (** sorted by [text], each once *)
+  evaluations : int;
+      (** How often a function was evaluated: the provenance of the
+          values its summary needs computed, each value at most once, and
+          its summary derived.  Each function is evaluated once, in an
+          order that puts first the code it calls and the code of the
+          closures it builds, and again each time a summary it read grows.
+          A summary only grows and is bounded, so the count is at most the
+          number of functions plus, for each function, its summary's
+          height (plain parameters, the environment, and one per result
+          position for each parameter, the environment and the region)
+          times the number of functions that read its summary.  With no
+          cycle among the functions each calls or builds a closure of, it
+          is the number of functions. *)
+}
+
+(** [check rows]: the findings of the program [rows] print. *)
+val check : Locality_facts.Row.t list -> result

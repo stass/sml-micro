@@ -1,0 +1,13 @@
+item(id: :locality_innermost_rule_unreachable, title: "No compiled program reaches the locality checker's innermost rule", severity: :low) {
+  tag(name: :simplify).
+  idea(name: :front_end_refuses_first, claim: "The front end refuses every allocation or call that names a region other than the innermost open one, before a core program exists, so Locality_check's Region_not_innermost never fires on a compiled program; settled when M6.5d2 either finds a program the front end accepts that the rule rejects, or removes the rule from the checker and keeps the front end's refusal as the one check (the spec keeps region_not_innermost as the statement of the rule)",
+       verdict: :untested, evidence: "spec/locality's reject_alloc_in_outer_region is refused by the front end in the integrity run, with the diagnostic naming the innermost region").
+  body(text: """
+    Locality_check reports region_not_innermost as spec/locality states it, and agrees with
+    the specification on every print of the integrity run, but none of them has the finding:
+    the source cases that break the rule stop in the front end. M6.5d2 asks for a rejected
+    program per rule and a seed that disables each rule; for this rule neither can be a
+    compiled program. A check only its own test reaches earns no place: either name the
+    program that reaches it or delete it.
+    """).
+}
