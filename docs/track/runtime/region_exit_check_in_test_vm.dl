@@ -25,8 +25,8 @@ item(id: :region_exit_check_in_test_vm, title: "A region-exit check in the test 
     capture the region bytes at the same type, so no reference-replacing pass is needed to get
     there), parts (1) and (2) of the native obligation, and Effects. Not covered: a live frame
     slot into recycled scratch, which the region stack refuses.
-    Remaining: build the assertion with the collector's stress mode and its seeded case (section
-    5, Verification); section 6 states it in the collector's contract and section 18 lists it
-    with the stress modes, neither edited by the sixth revision.
+    Remaining: the assertion's compiled seeded case (section 5, Verification; idea
+    marking_asserts_older), once the compiler lowers regions, and section 18 listing the
+    assertion with the stress modes. The collector asserts Older in marking, in every build.
     """).
 }

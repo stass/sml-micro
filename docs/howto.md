@@ -1531,7 +1531,12 @@ each test's comment names its seed).
   `_nested_regions`, `_region_left`, `test_collect_always_regions`
   (hand-assembled ENTER/ALLOCR/LEAVE programs, `two_function_fixture` +
   `map_at` at each RESERVE, at most 4 entries).
-  Seeds `no_scratch_walk`, `innermost_only`, `top_frame_only`,
+  Older asserted in marking, every build: `mark(c, word, below)`, a
+  scratch target must lie below `below` (frame slot NONE, heap holder 0,
+  scratch holder: writable 0, else its header; `scratch_unit` keeps it in
+  `collection_t.below`), else Bounds; test `test_collect_older`, seed
+  `no_older`.
+  Seeds `no_scratch_walk`, `innermost_only`, `no_older`, `top_frame_only`,
   `destination_past`, `no_walk`, `fill_dropped`,
   `move_dropped`, `header_reread`, `stretch_one`, `chunk_one`,
   `whole_payload` (test_object `test_collect_*`; units-bounded fixture

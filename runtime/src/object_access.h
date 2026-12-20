@@ -133,6 +133,9 @@ typedef enum stage {
  * field: the payload index of the object at cursor that a scratch stage
  *   or STAGE_UPDATE_HEAP examines next, NONE while its header is not yet
  *   read.
+ * below: while a scratch stage marks from the fields of the object at
+ *   cursor, the block word below which lies every scratch object they may
+ *   name (mark()).
  * base, pc, bound: the frame whose slots a frames stage visits, the slots
  *   below bound from the stack word base, its root map the one at pc.
  * map_word, slots: the next word of that root map to read, and the slots
@@ -163,6 +166,7 @@ struct collection {
 	uint32_t	walk;
 	uint32_t	cursor;
 	uint32_t	field;
+	uint32_t	below;
 	uint32_t	base;
 	uint32_t	pc;
 	uint32_t	bound;

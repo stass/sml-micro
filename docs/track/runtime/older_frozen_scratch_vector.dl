@@ -1,0 +1,13 @@
+item(id: :older_frozen_scratch_vector, title: "A scratch array frozen before a collection hides a scratch reference stored in it", severity: :low) {
+  tag(name: :residual).
+  body(text: """
+    Marking asserts Older by the kind of the holder's shape at the collection. The freeze
+    changes an array's header to its vector shape in place, and a vector is not of a writable
+    kind, so a scratch array that had a scratch reference stored into it (a break of the
+    mutable-field half of Older) and was frozen before the next collection passes, unless the
+    stored object is younger than the array. Only a path that already breaks Older is missed;
+    nothing correct is refused. The evaluator's region checks stop a region value stored into a
+    vector element on executed paths. Settling it would need the store itself checked, or the
+    freeze to check the elements it freezes.
+    """).
+}

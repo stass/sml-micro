@@ -408,7 +408,8 @@ endforeach()
 # ends at the end of the scratch passes its region's ceiling, a collector
 # that walks no scratch object loses a heap object that only a region
 # object reaches, a collector that walks only the innermost region loses
-# one that only an outer region's object reaches, and a verifier that carries
+# one that only an outer region's object reaches, a collector that does not
+# assert Older lets a heap object name a scratch object, and a verifier that carries
 # the balance past every edge target passes the allocation at a
 # conditional branch's target, a verifier that takes any image word in the
 # constant section for a start passes a reference into the middle of a
@@ -439,6 +440,7 @@ foreach(seed_case IN ITEMS
     "object|no_walk|test_object|test_collect_walk|test_object\.c:[0-9]+"
     "object|no_scratch_walk|test_object|test_collect_region_reference|test_object\.c:[0-9]+"
     "object|innermost_only|test_object|test_collect_nested_regions|test_object\.c:[0-9]+"
+    "object|no_older|test_object|test_collect_older|test_object\.c:[0-9]+"
     "object|fill_dropped|test_object|test_collect_in_steps|test_object\.c:[0-9]+"
     "object|move_dropped|test_object|test_collect_in_steps|test_object\.c:[0-9]+"
     "object|header_reread|test_object|test_collect_in_steps|test_object\.c:[0-9]+"

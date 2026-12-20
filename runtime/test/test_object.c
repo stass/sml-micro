@@ -3192,6 +3192,66 @@ test_collect_region_reference(smlm_unit_t *unit)
 }
 
 /*
+ * Marking asserts Older on each object it visits.  Under ENTER 64, ALLOCR
+ * makes X = (0x11, null) and Y = (0x22, X), and ALLOCRN a scratch array of
+ * RUN of one element (0x44, null); slot 4 holds H = (0x33, null), a heap
+ * pair, and slots 5 and 6 X and Y, since a frame slot may name any object.
+ * A RESERVE that collects, under the stress mode, finds Older kept: the
+ * program halts.  Each case then breaks it once, and the collection faults
+ * with Bounds: H names X (a heap object holding a scratch reference), X
+ * names Y (a scratch object naming one allocated after it), or the array's
+ * element names X (a writable field holding one).  Without the assertion
+ * (SMLM_OBJECT_SEED_NO_OLDER) every case halts.
+ */
+static void
+test_collect_older(smlm_unit_t *unit)
+{
+	enum { KEPT, HEAP_NAMES_SCRATCH, NAMES_YOUNGER, WRITABLE, CASES };
+	const uint32_t x = 4 * SCRATCH_AT, y = 4 * (SCRATCH_AT + 3);
+	uint32_t stack[STEP_SLOTS], callee;
+	smlm_call_t call;
+	fixture_t *f;
+
+	for (int c = KEPT; c < CASES; c++) {
+		program_t p = { .units = 0 };
+		maps_t m = { .count = 0 };
+
+		emit_enter(&p, 64);
+		emit_li(&p, 1, 0x11);
+		emit_li(&p, 2, c == NAMES_YOUNGER ? y : 0);
+		emit_allocr(&p, 5, 1, PAIR);			/* X */
+		emit_li(&p, 1, 0x22);
+		emit_li(&p, 2, x);
+		emit_allocr(&p, 6, 1, PAIR);			/* Y */
+		emit_li(&p, 7, 1);				/* length 1 */
+		emit_li(&p, 8, 0x44);
+		emit_li(&p, 9, c == WRITABLE ? x : 0);
+		emit_allocrn(&p, 10, 7, RUN);			/* from slots 7..9 */
+		emit_li(&p, 4, 4 * HEAP_AT);			/* H */
+		map_at(&m, p.units, 1u << 4 | 1u << 5 | 1u << 6);
+		emit_reserve(&p, 1);
+		emit_word(&p, SMLM_ISA_OPCODE_HALT, 4, 0);
+		callee = p.units;
+		emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);	/* function 1 */
+		f = two_function_fixture(unit, &p, callee, 1, &m);
+		smlm_objects_collect_always(f->objects);
+		SMLM_CHECK(unit, pair(unit, f, 0x33,
+		    c == HEAP_NAMES_SCRATCH ? x : 0) == 4 * HEAP_AT);
+
+		call = run_steps(unit, f, f->objects, stack);
+		if (c == KEPT)
+			SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
+			    call.value == 4 * HEAP_AT &&
+			    holds_pair(f, y, 0x22, x) &&
+			    smlm_objects_collections(f->objects).count == 1);
+		else
+			SMLM_CHECK(unit, faulted(call, SMLM_ISA_FAULT_BOUNDS) &&
+			    smlm_objects_collections(f->objects).count == 0);
+		release(f);
+	}
+}
+
+/*
  * A collection in a nested region visits the objects of every open
  * region.  The outer region holds X = (0x11, A), the inner Y = (0x22, B)
  * and Z = (0x33, X), a region-to-region reference; A = (1, null) and
@@ -4304,6 +4364,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_collect_refusals),
 	SMLM_UNIT_CASE(test_collect_always),
 	SMLM_UNIT_CASE(test_collect_region_reference),
+	SMLM_UNIT_CASE(test_collect_older),
 	SMLM_UNIT_CASE(test_collect_nested_regions),
 	SMLM_UNIT_CASE(test_collect_region_left),
 	SMLM_UNIT_CASE(test_collect_always_regions),

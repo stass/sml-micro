@@ -188,7 +188,7 @@ static unit_outcome_t end_marking(collector_t *c);
 static void	compute_unit(collector_t *c);
 static unit_outcome_t update_heap_unit(collector_t *c);
 static unit_outcome_t slide_unit(collector_t *c);
-static bool	mark(collector_t *c, uint32_t word);
+static bool	mark(collector_t *c, uint32_t word, uint32_t below);
 static void	push(collector_t *c, uint32_t at);
 static uint32_t	destination(const collector_t *c, uint32_t word);
 static writable_t collected(const collector_t *c, uint32_t at);
@@ -1243,7 +1243,7 @@ trace_unit(collector_t *c)
 	}
 	if (follow == NONE)
 		return (UNIT_MORE);
-	return (mark(c, c->objects->block[at + 1 + follow]) ? UNIT_MORE :
+	return (mark(c, c->objects->block[at + 1 + follow], 0) ? UNIT_MORE :
 	    UNIT_BOUNDS);
 }
 
@@ -1296,7 +1296,7 @@ frame_unit(collector_t *c)
 		s->slots &= s->slots - 1;
 		word = c->frames->stack + s->base + slot;
 		if (!updating(s))
-			return (mark(c, *word) ? UNIT_MORE : UNIT_BOUNDS);
+			return (mark(c, *word, NONE) ? UNIT_MORE : UNIT_BOUNDS);
 		*word = destination(c, *word);
 		return (UNIT_MORE);
 	}
@@ -1357,7 +1357,8 @@ begin_scratch(collector_t *c)
  * the frontier the scratch is a run of whole objects from its start;
  * Bounds for a size that leaves it or an object the collector's access
  * refuses, so the update, which changes no header, finds the objects that
- * marking found.
+ * marking found.  Reading a header sets the limit below which lie the
+ * scratch objects its fields may name (mark()).
  *
  * The seeded fault SMLM_OBJECT_SEED_NO_SCRATCH_WALK visits no scratch
  * object.
@@ -1388,7 +1389,11 @@ scratch_unit(collector_t *c)
 	if (size > end - at - 1 || !resolve_word(c->objects,
 	    at * SMLM_IMAGE_WORD_BYTES, &any, &o))
 		return (UNIT_BOUNDS);
-	s->field = may_hold_reference(c->objects, at, &d) ? 0 : size;
+	if (may_hold_reference(c->objects, at, &d)) {
+		s->field = 0;
+		s->below = d.writable ? 0 : at;
+	} else
+		s->field = size;
 	return (UNIT_MORE);
 }
 
@@ -1415,7 +1420,7 @@ field_unit(collector_t *c, uint32_t at)
 		}
 		index = s->field++;
 		if (!updating(s))
-			return (mark(c, c->objects->block[at + 1 + index]) ?
+			return (mark(c, c->objects->block[at + 1 + index], s->below) ?
 			    UNIT_MORE : UNIT_BOUNDS);
 		update_field(c, at, index);
 		return (UNIT_MORE);
@@ -1613,12 +1618,23 @@ slide_unit(collector_t *c)
  * its payload owed to the fill units that come next, and if it may hold a
  * reference a stack entry for it, or where the stack is full the walk it
  * owes, unless the walk under way reaches it: an object at or above the
- * end of the object that walk took.  Null, the scratch and the image need
- * nothing.
- * False for a word the collector's access refuses.
+ * end of the object that walk took.  Null and the image need nothing.
+ *
+ * A scratch object needs nothing but the invariant Older, which marking
+ * asserts in every build: the word may name only a scratch object whose
+ * header lies below block word below.  A frame slot may name any (below
+ * NONE); a heap object and an object of a writable kind none (below 0); a
+ * scratch object of another kind only one allocated before it (below its
+ * own header), which lies below it, since the scratch is allocated upward
+ * from its start and only the innermost region allocates.  So the check is
+ * one comparison, on a word that names a scratch object.  The seeded fault
+ * SMLM_OBJECT_SEED_NO_OLDER lets every word name any scratch object.
+ *
+ * False for a word the collector's access refuses or one that breaks
+ * Older; either faults the collecting process with Bounds.
  */
 static bool
-mark(collector_t *c, uint32_t word)
+mark(collector_t *c, uint32_t word, uint32_t below)
 {
 	const smlm_access_t any = { .kind = SMLM_ACCESS_COLLECTOR };
 	collection_t *s = c->s;
@@ -1626,12 +1642,15 @@ mark(collector_t *c, uint32_t word)
 	smlm_object_t o;
 	uint32_t h;
 
+#ifdef SMLM_OBJECT_SEED_NO_OLDER
+	below = NONE;
+#endif
 	if (word == 0)
 		return (true);
 	if (!resolve_word(c->objects, word, &any, &o))
 		return (false);
 	if (o.space != SMLM_SPACE_HEAP)
-		return (true);
+		return (o.space != SMLM_SPACE_SCRATCH || o.at < below);
 	h = o.at - c->objects->heap.at;
 	/* The header's bit, set here, marks the object once whatever follows. */
 	if (map_has(c->bits, h))
