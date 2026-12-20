@@ -8,7 +8,7 @@
 #       let
 #         val step = region r limit 64 in
 #                      let val tmp = Array.newIn (r, 4, 0w0 : u32) in
-#                        Histogram.maximum tmp
+#                        Array.sub (tmp, 0)
 #                      end
 #                    end
 #       in
@@ -16,8 +16,8 @@
 #       end
 #
 # `n`, `acc` and `step` are data and no values. `Array.newIn` and
-# `Histogram.maximum` are native functions; at `u32` the element of
-# `Array.newIn` is data and no position.
+# `Array.sub` are native functions; at `u32` the element of
+# `Array.newIn` is data and no position, and the index of `Array.sub` is data.
 
 # Array.newIn : region * int * u32 -> local u32 array
 fntype(id: :newIn_t) {
@@ -26,11 +26,11 @@ fntype(id: :newIn_t) {
 }
 fn(id: :newIn) { native(type: :newIn_t). }
 
-# val maximum : local u32 array -> u32
-fntype(id: :maximum_t) {
+# Array.sub : local u32 array * int -> u32
+fntype(id: :sub_t) {
   type_param(index: 1, mark: :local).
 }
-fn(id: :maximum) { native(type: :maximum_t). }
+fn(id: :sub) { native(type: :sub_t). }
 
 fn(id: :loop) {
   block(id: :r).
@@ -41,8 +41,8 @@ fn(id: :loop) {
     within(block: :r).
   }
   value(id: :tmp).
-  call(id: :c_max) {
-    direct(callee: :maximum).
+  call(id: :c_sub) {
+    direct(callee: :sub).
     call_arg(index: 1, value: :tmp).
     within(block: :r).
     tail().

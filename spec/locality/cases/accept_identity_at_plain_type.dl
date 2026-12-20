@@ -3,6 +3,11 @@
 # function, here a `fun`, is used at an unmarked function type. Accepted.
 # accept_fn_identity_at_plain_type is the `fn` form.
 #
+# `bytes`, which the program uses only as a type, is declared as a vector
+# of bytes: like the Basis type, a value of a borrowing type.
+#
+#   type bytes = u8 vector
+#
 #   fun ident x = x
 #
 #   fun applyTo (f : bytes -> bytes, x : bytes) = f x

@@ -3,6 +3,11 @@
 # from `x`, the type leaves that parameter unmarked, and the result of the
 # call through the type is global: `keep` may store it.
 #
+# `bytes`, which the program uses only as a type, is declared as a vector
+# of bytes: like the Basis type, a value of a borrowing type.
+#
+#   type bytes = u8 vector
+#
 #   fun through (f : bytes -> bytes, x : bytes) = f x
 #
 #   fun keep (cell : bytes ref, config : bytes) =

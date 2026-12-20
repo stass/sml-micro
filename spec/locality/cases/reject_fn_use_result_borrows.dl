@@ -5,6 +5,11 @@
 # result is unmarked, so a client would take a view of a local value for a
 # global one.
 #
+# `bytes`, which the program uses only as a type, is declared as a vector
+# of bytes: like the Basis type, a value of a borrowing type.
+#
+#   type bytes = u8 vector
+#
 #   signature SAME = sig
 #     val same : local bytes -> bytes
 #   end

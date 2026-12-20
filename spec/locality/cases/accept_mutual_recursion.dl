@@ -4,6 +4,11 @@
 # returns what `pong` returns. One pass over either function gives the wrong
 # summary.
 #
+# `bytes`, which the program uses only as a type, is declared as a vector
+# of bytes: like the Basis type, a value of a borrowing type.
+#
+#   type bytes = u8 vector
+#
 #   fun ping (keep, pick, n, log : bytes ref) =
 #     if n = 0 then (log := keep; pick) else pong (keep, pick, n - 1, log)
 #   and pong (keep, pick, n, log) = ping (keep, pick, n - 1, log)

@@ -3,6 +3,11 @@
 # Without the mark the same body is accepted and its summary says that it
 # retains the parameter (reject_region_value_to_inferred_retainer).
 #
+# `bytes`, which the program uses only as a type, is declared as a vector
+# of bytes: like the Basis type, a value of a borrowing type.
+#
+#   type bytes = u8 vector
+#
 #   fun note (last : bytes ref, x : local bytes) = last := x
 
 fn(id: :note) {

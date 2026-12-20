@@ -7,6 +7,11 @@
 # accepted. Were `loop` a closure in `r` that captured itself, its captures
 # would hold a value of `r` and it would be refused.
 #
+# `bytes`, which the program uses only as a type, is declared as a vector
+# of bytes: like the Basis type, a value of a borrowing type.
+#
+#   type bytes = u8 vector
+#
 #   fun f (cell : bytes ref, banner : bytes) =
 #     region r limit 64 in
 #       let

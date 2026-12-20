@@ -3,6 +3,11 @@
 # signature is ascribed. Rejected: the implementation of `stash` stores its
 # second parameter, which the specification marks `local`.
 #
+# `bytes`, which the program uses only as a type, is declared as a vector
+# of bytes: like the Basis type, a value of a borrowing type.
+#
+#   type bytes = u8 vector
+#
 #   signature STASH = sig
 #     val stash : bytes ref * local bytes -> unit
 #   end

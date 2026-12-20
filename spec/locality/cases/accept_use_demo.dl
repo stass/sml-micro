@@ -3,6 +3,11 @@
 # unmarked type makes its caller retain the argument, and the same call made
 # direct by inlining retains nothing."
 #
+# `bytes`, which the program uses only as a type, is declared as a vector
+# of bytes: like the Basis type, a value of a borrowing type.
+#
+#   type bytes = u8 vector
+#
 #   fun use (f : bytes -> bytes, x : bytes) =
 #     region r limit 64 in
 #       let

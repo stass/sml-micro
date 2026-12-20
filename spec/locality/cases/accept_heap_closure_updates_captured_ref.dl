@@ -6,6 +6,11 @@
 # parameters. The environment is an open origin: the store is allowed and
 # recorded in the summary.
 #
+# `bytes`, which the program uses only as a type, is declared as a vector
+# of bytes: like the Basis type, a value of a borrowing type.
+#
+#   type bytes = u8 vector
+#
 #   fun remember (cache : bytes ref, config : bytes) =
 #     fn () => cache := config            (* a heap closure *)
 

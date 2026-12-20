@@ -7,6 +7,11 @@
 # Rule 4 read word for word rejects it, because the environment "holds a
 # value with an open origin" (README, open point N1).
 #
+# `bytes`, which the program uses only as a type, is declared as a vector
+# of bytes: like the Basis type, a value of a borrowing type.
+#
+#   type bytes = u8 vector
+#
 #   fun const (x : bytes) : unit -> bytes = fn () => x    (* a heap closure *)
 
 # unit -> bytes
