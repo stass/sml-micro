@@ -18,7 +18,13 @@
     captures one, a region closure whose code retains its environment
     captures one, a local argument is passed at a retained
     parameter (an array element write included), a block's result borrows
-    from the block, and a local value is stored in a mutable field.  A
+    from the block, a local value is stored in a mutable field, and the
+    code of a closure has a result that can borrow from what the type it
+    is built at leaves out: an unmarked result position that borrows from
+    a marked parameter, from the region parameter, or from the environment
+    of a region closure that captures a value with any origin.  The code
+    of a closure has the marks of its type on its parameters, so a
+    retention of a marked parameter is reported in its body.  A
     finding binds what the specification's constraint of the same name
     binds.  It does not check that a region an allocation or a call names
     is the innermost one open: [Core_check] refuses a program where it is
@@ -44,6 +50,12 @@ type finding =
   | Local_argument_retained of { call : string; index : int; value : string; origin : string }
   | Local_in_mutable_field of { target : string; value : string; origin : string }
   | Block_result_borrows_block of { block : string; value : string }
+  | Fn_use_result_borrows of { code : string; type_ : string; result : int }
+      (** The [code] of a closure built at the function type [type_],
+          whose [result] position the type leaves unmarked, can borrow
+          from a marked parameter, from the region parameter, or from the
+          environment of a region closure that captures a value with an
+          origin. *)
 
 (** The specification's name of the constraint a finding violates. *)
 val label : finding -> string

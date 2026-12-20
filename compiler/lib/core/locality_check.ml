@@ -33,6 +33,7 @@ type finding =
   | Local_argument_retained of { call : string; index : int; value : string; origin : string }
   | Local_in_mutable_field of { target : string; value : string; origin : string }
   | Block_result_borrows_block of { block : string; value : string }
+  | Fn_use_result_borrows of { code : string; type_ : string; result : int }
 
 let label = function
   | Local_in_heap_object _ -> "local_in_heap_object"
@@ -41,6 +42,7 @@ let label = function
   | Local_argument_retained _ -> "local_argument_retained"
   | Local_in_mutable_field _ -> "local_in_mutable_field"
   | Block_result_borrows_block _ -> "block_result_borrows_block"
+  | Fn_use_result_borrows _ -> "fn_use_result_borrows"
 
 let labels =
   [
@@ -50,6 +52,7 @@ let labels =
     "local_argument_retained";
     "local_in_mutable_field";
     "block_result_borrows_block";
+    "fn_use_result_borrows";
   ]
 
 (* The variables of the specification's constraint, in its order. *)
@@ -67,6 +70,8 @@ let bindings finding =
   | Local_in_mutable_field { target; value; origin } ->
       [ ("t", s target); ("v", s value); ("o", s origin) ]
   | Block_result_borrows_block { block; value } -> [ ("b", s block); ("v", s value) ]
+  | Fn_use_result_borrows { code; type_; result } ->
+      [ ("g", s code); ("t", s type_); ("j", string_of_int result) ]
 
 let text finding =
   label finding ^ " "
@@ -103,7 +108,8 @@ type program = {
   values : (string, string) Hashtbl.t;  (** function -> each of its values *)
   parts : (string, string) Hashtbl.t;  (** whole -> each part *)
   captures : (string, string) Hashtbl.t;  (** closure -> each capture *)
-  closure_code : (string, string) Hashtbl.t;
+  closure_code : (string, string * string) Hashtbl.t;
+      (** closure -> its code and the type it is built at *)
   fn_type : (string, string) Hashtbl.t;
   within : (string, string) Hashtbl.t;
   blocks : (string, unit) Hashtbl.t;
@@ -202,7 +208,7 @@ let index rows =
       | Part { whole; part } -> Hashtbl.add p.parts whole part
       | Store { fn; target; value; _ } -> Hashtbl.add p.stores fn (target, value)
       | Closure { value; code; type_ } ->
-          Hashtbl.replace p.closure_code value code;
+          Hashtbl.replace p.closure_code value (code, type_);
           Hashtbl.replace p.fn_type value type_
       | Capture { closure; value; _ } -> Hashtbl.add p.captures closure value
       | Call { id; fn } ->
@@ -388,7 +394,7 @@ let sinks p read f =
       (fun c ->
         let retains_env =
           match Hashtbl.find_opt p.closure_code c with
-          | Some g -> (read g).retains_env
+          | Some (g, _) -> (read g).retains_env
           | None -> false
         in
         if (not (in_region p c)) || retains_env then all p.captures c else [])
@@ -447,7 +453,9 @@ let likely_reads p f =
       (fun call -> match target p call with Code g -> Some g | Through_type _ -> None)
       (all p.calls f)
   in
-  let built = List.filter_map (Hashtbl.find_opt p.closure_code) (all p.values f) in
+  let built =
+    List.filter_map (fun v -> Option.map fst (Hashtbl.find_opt p.closure_code v)) (all p.values f)
+  in
   List.sort_uniq String.compare (callees @ built)
 
 (* The least fixpoint of the summaries, the last provenance of each
@@ -515,7 +523,7 @@ let violations p summaries provenances =
       List.map (fun origin -> Heap_closure_captures_local { closure; value; origin }) origins
     else
       match Hashtbl.find_opt p.closure_code closure with
-      | Some code when (final code).retains_env ->
+      | Some (code, _) when (final code).retains_env ->
           List.map
             (fun origin -> Closure_retains_local_capture { closure; value; code; origin })
             origins
@@ -553,7 +561,31 @@ let violations p summaries provenances =
         else None)
       !(p.block_results)
   in
-  List.concat_map per_fn p.functions @ leaving
+  (* A closure's code held to the type it is built at: a result position
+     the type leaves unmarked borrows from no parameter the type marks, not
+     from the region parameter, and, for a region closure that captures a
+     value with any origin, not from the environment.  The captures of a
+     heap closure are sinks, so a local one is reported where it is
+     captured and an open one makes the building function retain it. *)
+  let built_at_type closure (code, type_) =
+    let marked i = mark_at (all p.type_params type_) i = Some Core_type.Local in
+    let holds_origin =
+      in_region p closure
+      && List.exists (fun v -> not (S.is_empty (provenance v))) (all p.captures closure)
+    in
+    List.filter_map
+      (fun (result, b) ->
+        let unmarked = mark_at (all p.type_results type_) result = Some Core_type.Plain in
+        let borrows =
+          List.exists marked b.from_params || b.from_region || (b.from_env && holds_origin)
+        in
+        if unmarked && borrows then Some (Fn_use_result_borrows { code; type_; result }) else None)
+      (final code).borrows
+  in
+  let closures =
+    Hashtbl.fold (fun closure built acc -> built_at_type closure built @ acc) p.closure_code []
+  in
+  List.concat_map per_fn p.functions @ leaving @ closures
 
 let check rows =
   let p = index rows in

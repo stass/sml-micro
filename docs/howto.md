@@ -848,8 +848,14 @@ each test's comment names its seed).
   (`retains`, `retains_env`, `borrows` per result) by a worklist in DFS
   postorder of "reads the summary of" (callees + closure codes built);
   a grown summary requeues its readers. Calls of natives / through a
-  value read through type marks (`target`). Not yet: the rule 4/8 checks
-  of code built/ascribed at a type, `region_never_left`, driver wiring.
+  value read through type marks (`target`). Code built at a type (a
+  closure's `fn`): `fn_use_result_borrows` in `violations`
+  (`built_at_type`), from the final summary vs the closure's type; a
+  retained marked parameter shows in the body (the code carries the
+  type's marks). Not checked: ascription (`ascribed` rows,
+  `fn_use_retains_local_param`), scoped interfaces, `region_never_left`;
+  no driver wiring. Programs not
+  named `accept_L`/`reject_L` in `programs/` join the agreement run only.
   No innermost rule: `Core_check` (`Innermost_region`) refuses it on every
   program `rows` accepts (`Core_check.t`), so a check there is unreachable
   (spec/locality finding C1; cross-checked by `VALIDATED` in check.rb).
