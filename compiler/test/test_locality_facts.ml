@@ -2,7 +2,8 @@
    program of small programs, compared whole with rows worked out by hand
    from the fact schema, and the same text from two lowerings of one
    program.  And the cost of the checker that reads those rows
-   (Locality_check): how often it evaluates a function. *)
+   (Locality_check): how often it evaluates a function and computes the
+   provenance of a value. *)
 
 let checked_exn text =
   let program =
@@ -501,6 +502,40 @@ let evaluations_with_recursion () =
   Alcotest.(check int) "evaluations" (code_functions rows + 1)
     (Locality_check.check rows).evaluations
 
+(* Each value's provenance is computed once in an evaluation, however many
+   paths of operands reach it: [grow] builds a chain of objects in its
+   region, each holding the one before twice, and returns the last, so
+   its summary reads 2^depth paths through [depth] values.  With no cycle
+   each function is evaluated once, so the visits are at most the values
+   the rows name. *)
+let visits_with_shared_operands () =
+  let depth = 16 in
+  let lines =
+    List.init depth (fun i -> Printf.sprintf "      val n%d = Two (n%d, n%d) at r\n" (i + 1) i i)
+  in
+  let source =
+    "datatype t = Leaf | Two of t * t\n\
+     fun grow (r : region, n0 : t) =\n\
+    \  let\n" ^ String.concat "" lines
+    ^ Printf.sprintf "  in n%d end\n" depth
+  in
+  let rows =
+    rows source
+      ~call:"region r limit 4096 in (case grow (r, Leaf) of Leaf => 0 | Two _ => 1) end"
+  in
+  let values =
+    String.split_on_char '\n' (Locality_facts.text rows)
+    |> List.filter (String.starts_with ~prefix:"value(")
+    |> List.length
+  in
+  let result = Locality_check.check rows in
+  Alcotest.(check int) "evaluations" (code_functions rows) result.evaluations;
+  Alcotest.(check bool)
+    (Printf.sprintf "visits %d at least the chain %d, at most the values %d" result.visits depth
+       values)
+    true
+    (result.visits >= depth && result.visits <= values)
+
 let () =
   Alcotest.run "locality facts"
     [
@@ -519,5 +554,7 @@ let () =
             evaluations_without_a_cycle;
           Alcotest.test_case "a recursive function evaluated once more" `Quick
             evaluations_with_recursion;
+          Alcotest.test_case "each value visited once however many paths reach it" `Quick
+            visits_with_shared_operands;
         ] );
     ]

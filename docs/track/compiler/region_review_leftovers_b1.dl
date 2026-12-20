@@ -2,7 +2,9 @@ item(id: :region_review_leftovers_b1, title: "Leftovers of the M6.5b1 review: re
   body(text: """
     Found by the M6.5b1 code review (findings L4, L6).
     L4: samples without a test: Region_scope for a region of the same function after its block
-    has closed; Innermost_region through a call that passes an outer region; Region_passing
+    has closed; Innermost_region through a call that passes an outer region, through a placed
+    fn and through a ref (only a constructor has one; Core_check is the one check of the rule
+    on the core program, Locality_check has none); Region_passing
     through Call_with_environment and through a function type that takes none; a Fn whose
     defined type disagrees with its code's passes_region; the limit boundary (0xFFFFFFFF
     accepted, -1 refused). Several samples also cut build's body to one binding besides the

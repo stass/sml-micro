@@ -14,14 +14,15 @@
     a call of a native function or through a function value is read
     through the marks of its type.
 
-    It reports where an allocation or a call names a region that is not
-    the innermost one open, a heap object holds a local value, a heap
-    closure captures one, a region closure whose code retains its
-    environment captures one, a local argument is passed at a retained
+    It reports where a heap object holds a local value, a heap closure
+    captures one, a region closure whose code retains its environment
+    captures one, a local argument is passed at a retained
     parameter (an array element write included), a block's result borrows
     from the block, and a local value is stored in a mutable field.  A
     finding binds what the specification's constraint of the same name
-    binds.
+    binds.  It does not check that a region an allocation or a call names
+    is the innermost one open: [Core_check] refuses a program where it is
+    not, and the rows are printed only from a program it accepted.
 
     The rows must have the specification's integrity, which the print
     keeps by construction and the integrity run checks.  Rows that lack it
@@ -32,9 +33,6 @@
 (** One violation, with the value, the operation and the origin it
     names. *)
 type finding =
-  | Region_not_innermost of { site : string; fn : string; region : string }
-      (** An allocation or a call names [region], which is not the
-          innermost region open at [site]. *)
   | Local_in_heap_object of { whole : string; part : string; origin : string }
   | Heap_closure_captures_local of { closure : string; value : string; origin : string }
   | Closure_retains_local_capture of {
@@ -75,6 +73,12 @@ type result = {
           times the number of functions that read its summary.  With no
           cycle among the functions each calls or builds a closure of, it
           is the number of functions. *)
+  visits : int;
+      (** How often the provenance of a value was computed, over every
+          evaluation and the pass that collects the findings, which reuses
+          each function's last memo: at most once per value of a
+          function for each of its evaluations, however many paths of
+          operands lead to the value. *)
 }
 
 (** [check rows]: the findings of the program [rows] print. *)

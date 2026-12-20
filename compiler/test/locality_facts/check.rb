@@ -14,6 +14,8 @@
 # reference, no duplicate. A violation of a rule is the verdict of a
 # rejected program: for each rule the compiler's checker reports, the
 # findings dump.exe wrote beside the print must be the specification's.
+# Each such rule has an accepted and a rejected program in PAIRS, which it
+# alone fires on. A rule VALIDATED names may be broken by no print.
 #
 # A program of a suite must compile, and so must a case the front end
 # accepts. A case the front end refuses is skipped and listed with the
@@ -107,6 +109,41 @@ module LocalityFacts
       "the compiler only: #{(found - specified).inspect}"
   end
 
+  # The rules that validation of the core program refuses to see broken,
+  # so the checker has no check of them: a violation on a print, read as an
+  # integrity finding, is a site validation let through.
+  VALIDATED = %i[region_not_innermost].freeze
+
+  # The suite of the rule pairs: for each rule the checker reports,
+  # accept_LABEL.sml, which breaks no rule, and reject_LABEL.sml, which
+  # breaks that rule and no other.
+  PAIRS = "programs"
+
+  # Where the pair of each rule of LABELS falls short, as lines: a program
+  # missing, a finding in the accepted one, a finding of another rule or
+  # none in the rejected one. With the agreement on every print, a rejected
+  # program the checker finds only its rule on is one the specification
+  # finds that rule on too, so the run fails when that rule is off in the
+  # checker.
+  def self.pair_problems(judged, labels)
+    printed = judged.map(&:first)
+    labels.flat_map do |label|
+      accept, reject = %w[accept reject].map { "facts/#{PAIRS}.#{_1}_#{label}.facts.dl" }
+      next ["#{label}: no #{PAIRS}/accept_#{label}.sml or reject_#{label}.sml"] unless
+        printed.include?(accept) && printed.include?(reject)
+
+      accepted, rejected = [accept, reject].map { File.readlines(findings_path(_1), chomp: true) }
+      own, other = rejected.partition { _1.start_with?("#{label} ") }
+      problems = []
+      problems << "#{accept}: findings #{accepted.inspect}" unless accepted.empty?
+      problems << "#{reject}: no finding of #{label}" if own.empty?
+      problems << "#{reject}: findings of other rules #{other.inspect}" unless other.empty?
+      problems
+    end
+  end
+
+  def self.findings_path(print) = print.sub(/\.facts\.dl\z/, ".findings")
+
   # The labels of every rule of the specification: its `forbid` statements
   # that are no integrity constraint.
   def self.rule_labels(rules, integrity)
@@ -143,7 +180,7 @@ module LocalityFacts
 
   def self.main(spec, exe, *suites)
     rules = File.join(spec, "locality.dl")
-    specification = Specification.new(Strata.program(files: [rules]), integrity_labels(rules))
+    specification = Specification.new(Strata.program(files: [rules]), integrity_labels(rules) + VALIDATED)
     write_cases(spec, "cases")
     run_dump(exe, "facts", [*suites, "cases"])
     prints = Dir["facts/*.facts.dl"].sort
@@ -165,16 +202,19 @@ module LocalityFacts
     problems = judged.flat_map { _2 }
     abort problems.join("\n") unless problems.empty?
     disagreements = judged.filter_map do |path, _, specified|
-      disagreement(path, specified, File.readlines(path.sub(/\.facts\.dl\z/, ".findings"), chomp: true))
+      disagreement(path, specified, File.readlines(findings_path(path), chomp: true))
     end
     abort disagreements.join("\n") unless disagreements.empty?
+    pairs = pair_problems(judged, labels.map(&:to_s))
+    abort pairs.join("\n") unless pairs.empty?
     seeded_faults(specification, prints, "facts")
 
     agreed = judged.sum { _3.size }
     unchecked = rule_labels(rules, specification.integrity) - labels
     puts "locality facts: #{prints.size} programs have no integrity finding (#{skipped.size} cases skipped)"
     puts "locality check: the compiler's #{agreed} findings are the specification's; " \
-         "rules not checked: #{unchecked.join(", ")}"
+         "#{labels.size} rules each fire on their rejected program and on no accepted one; " \
+         "rules no print breaks: #{VALIDATED.join(", ")}; rules not checked: #{unchecked.join(", ")}"
     skipped.each { puts "  skipped #{File.basename(_1, ".skipped")}: #{File.read(_1).strip}" }
   end
 end

@@ -838,14 +838,22 @@ each test's comment names its seed).
   a grown summary requeues its readers. Calls of natives / through a
   value read through type marks (`target`). Not yet: the rule 4/8 checks
   of code built/ascribed at a type, `region_never_left`, driver wiring.
+  No innermost rule: `Core_check` (`Innermost_region`) refuses it on every
+  program `rows` accepts (`Core_check.t`), so a check there is unreachable
+  (spec/locality finding C1; cross-checked by `VALIDATED` in check.rb).
   A finding's `text` = `label name: value, ...` in the spec constraint's
   variable order; `labels` = what it reports. Agreement: `dump.exe` also
   writes `NAME.findings` and `facts/labels`; `check.rb` requires them equal
-  to Strata's violations of those labels on every print (programs in
-  `test/locality_facts/programs/` make the rules fire; spec cases mostly
-  skip: no `bytes` etc. in the Basis). Counting tests: "check" group of
-  `test/test_locality_facts.ml`. Trap: the front end refuses a region that
-  is not innermost before any core program exists.
+  to Strata's violations of those labels on every print (spec cases mostly
+  skip: no `bytes` etc. in the Basis). Rule pairs: each label `L` needs
+  `test/locality_facts/programs/accept_L.sml` (no finding) +
+  `reject_L.sml` (findings of `L` only; `pair_problems`), so with
+  agreement a rule off fails the run (seeded by patching a rule's emission
+  out). A new rule in `labels` fails the run until its pair exists.
+  `VALIDATED` (`region_not_innermost`): a violation on any print = an
+  integrity finding (validation let a site through). Counting tests ("check" group of
+  `test/test_locality_facts.ml`): `evaluations`, and `visits` (memo misses
+  of provenance) on a chain of shared operands.
   `lib/ssa/` (lib `ssa`, unwrapped, pure; M4.5a) = design 8 "SSA and
   slots": `Ssa_ir` (type-only: blocks w/ parameters, block 0 = entry,
   instructions = core leaf computations, terminators jump / switch /

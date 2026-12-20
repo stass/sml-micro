@@ -22,7 +22,6 @@
 module S = Set.Make (String)
 
 type finding =
-  | Region_not_innermost of { site : string; fn : string; region : string }
   | Local_in_heap_object of { whole : string; part : string; origin : string }
   | Heap_closure_captures_local of { closure : string; value : string; origin : string }
   | Closure_retains_local_capture of {
@@ -36,7 +35,6 @@ type finding =
   | Block_result_borrows_block of { block : string; value : string }
 
 let label = function
-  | Region_not_innermost _ -> "region_not_innermost"
   | Local_in_heap_object _ -> "local_in_heap_object"
   | Heap_closure_captures_local _ -> "heap_closure_captures_local"
   | Closure_retains_local_capture _ -> "closure_retains_local_capture"
@@ -46,7 +44,6 @@ let label = function
 
 let labels =
   [
-    "region_not_innermost";
     "local_in_heap_object";
     "heap_closure_captures_local";
     "closure_retains_local_capture";
@@ -59,7 +56,6 @@ let labels =
 let bindings finding =
   let s name = ":" ^ name in
   match finding with
-  | Region_not_innermost { site; fn; region } -> [ ("s", s site); ("f", s fn); ("r", s region) ]
   | Local_in_heap_object { whole; part; origin } ->
       [ ("w", s whole); ("p", s part); ("o", s origin) ]
   | Heap_closure_captures_local { closure; value; origin } ->
@@ -76,7 +72,7 @@ let text finding =
   label finding ^ " "
   ^ String.concat ", " (List.map (fun (name, cell) -> name ^ ": " ^ cell) (bindings finding))
 
-type result = { findings : finding list; evaluations : int }
+type result = { findings : finding list; evaluations : int; visits : int }
 
 (* ------------------------------------------------------------------ *)
 (* The rows as tables. *)
@@ -245,17 +241,15 @@ let mark_at entries index = List.assoc_opt index entries
 
 let is_heap p v = Hashtbl.find_opt p.definitions v = Some Heap
 
-(* The region [v] is placed in, if it is placed. *)
-let placed_in p v =
+(* Whether [v] is placed in a region. *)
+let in_region p v =
   match Hashtbl.find_opt p.definitions v with
-  | Some (In_region region) -> Some region
+  | Some (In_region _) -> true
   | None
   | Some
       ( Parameter | Environment _ | Heap | Made_of_nothing | Flows _ | Result_of _ | Block_out _ )
     ->
-      None
-
-let in_region p v = Option.is_some (placed_in p v)
+      false
 
 (* [outer] is [inner], or a block that encloses the block [inner].  The
    walk up the blocks takes at most one step per block, so blocks that
@@ -306,8 +300,9 @@ let retained p read call index =
 
 (* The provenance of the values of one evaluation, as a memoized
    function, read with the summaries as they stand: a fresh memo for each
-   evaluation, so each value is visited at most once in it. *)
-let provenance_in p read =
+   evaluation, so each value is visited at most once in it.  [visits]
+   counts the values whose provenance is computed. *)
+let provenance_in p read ~visits =
   let memo = Hashtbl.create 64 and active = Hashtbl.create 16 in
   let rec provenance v =
     match Hashtbl.find_opt memo v with
@@ -315,6 +310,7 @@ let provenance_in p read =
     | None ->
         if Hashtbl.mem active v then integrity (v ^ " is defined by itself");
         Hashtbl.replace active v ();
+        incr visits;
         let origins =
           S.union (defined v)
             (S.union
@@ -461,7 +457,7 @@ let likely_reads p f =
    summary that grows sends every function that read it back to the
    worklist, so a function's last evaluation follows the last change of
    every summary it read. *)
-let fixpoint p =
+let fixpoint p ~visits =
   let summaries = Hashtbl.create 64 and provenances = Hashtbl.create 64 in
   let readers = Hashtbl.create 64 in
   let reader f g =
@@ -490,7 +486,7 @@ let fixpoint p =
     let f = Queue.pop queue in
     Hashtbl.remove queued f;
     incr evaluations;
-    let provenance = provenance_in p (reader f) in
+    let provenance = provenance_in p (reader f) ~visits in
     let summary = summarize p (reader f) f provenance in
     Hashtbl.replace provenances f provenance;
     if summary <> summary_of summaries f then begin
@@ -511,15 +507,6 @@ let violations p summaries provenances =
   in
   let final g = summary_of summaries g in
   let local v = S.elements (S.filter (Hashtbl.mem p.strict) (provenance v)) in
-  let innermost site fn =
-    match Hashtbl.find_opt p.within site with
-    | Some block -> Some block
-    | None -> Hashtbl.find_opt p.region_param fn
-  in
-  let not_innermost site fn region =
-    if innermost site fn = Some region then []
-    else [ Region_not_innermost { site; fn; region } ]
-  in
   (* A heap closure captures no local value; a region closure only when
      its code retains nothing of its environment. *)
   let capture closure value =
@@ -534,35 +521,26 @@ let violations p summaries provenances =
             origins
       | Some _ | None -> []
   in
-  let per_value fn v =
-    let placed = Option.fold ~none:[] ~some:(not_innermost v fn) (placed_in p v) in
+  let per_value v =
     let part part =
       List.map (fun origin -> Local_in_heap_object { whole = v; part; origin }) (local part)
     in
     let parts = if is_heap p v then List.concat_map part (all p.parts v) else [] in
-    placed @ parts @ List.concat_map (capture v) (all p.captures v)
+    parts @ List.concat_map (capture v) (all p.captures v)
   in
-  let per_call fn call =
-    let passed =
-      match Hashtbl.find_opt p.call_region call with
-      | Some region -> not_innermost call fn region
-      | None -> []
-    in
-    let arguments =
-      List.concat_map
-        (fun (index, value) ->
-          if retained p final call index then
-            List.map
-              (fun origin -> Local_argument_retained { call; index; value; origin })
-              (local value)
-          else [])
-        (all p.call_args call)
-    in
-    passed @ arguments
+  let per_call call =
+    List.concat_map
+      (fun (index, value) ->
+        if retained p final call index then
+          List.map
+            (fun origin -> Local_argument_retained { call; index; value; origin })
+            (local value)
+        else [])
+      (all p.call_args call)
   in
   let per_fn f =
-    List.concat_map (per_value f) (all p.values f)
-    @ List.concat_map (per_call f) (all p.calls f)
+    List.concat_map per_value (all p.values f)
+    @ List.concat_map per_call (all p.calls f)
     @ List.concat_map
         (fun (target, value) ->
           List.map (fun origin -> Local_in_mutable_field { target; value; origin }) (local value))
@@ -579,9 +557,10 @@ let violations p summaries provenances =
 
 let check rows =
   let p = index rows in
-  let summaries, provenances, evaluations = fixpoint p in
+  let visits = ref 0 in
+  let summaries, provenances, evaluations = fixpoint p ~visits in
   let findings =
     violations p summaries provenances
     |> List.sort_uniq (fun a b -> String.compare (text a) (text b))
   in
-  { findings; evaluations }
+  { findings; evaluations; visits = !visits }

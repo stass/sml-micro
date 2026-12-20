@@ -1,10 +1,12 @@
 ; The locality dump: dump.exe lowers each program of the layout dump, of
-; the end-to-end suite, of programs/ (shapes that make the locality rules
-; fire) and each source case of spec/locality that compiles, to the
-; validated core program, and writes its facts (Locality_facts) and the
-; findings of Locality_check; check.rb runs spec/locality over each print,
-; requires no integrity finding and the checker's findings equal to the
-; specification's, then proves with a seeded fault that the run bites.
+; the end-to-end suite, of programs/ (an accepted and a rejected program
+; for each rule the checker reports) and each source case of spec/locality
+; that compiles, to the validated core program, and writes its facts
+; (Locality_facts) and the findings of Locality_check; check.rb runs
+; spec/locality over each print, requires no integrity finding and the
+; checker's findings equal to the specification's and each rule to fire
+; on its rejected program alone, then proves with seeded faults that the
+; integrity run bites.
 
 (executable
  (name dump)

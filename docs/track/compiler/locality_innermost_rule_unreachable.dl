@@ -1,13 +1,16 @@
 item(id: :locality_innermost_rule_unreachable, title: "No compiled program reaches the locality checker's innermost rule", severity: :low) {
   tag(name: :simplify).
   idea(name: :front_end_refuses_first, claim: "The front end refuses every allocation or call that names a region other than the innermost open one, before a core program exists, so Locality_check's Region_not_innermost never fires on a compiled program; settled when M6.5d2 either finds a program the front end accepts that the rule rejects, or removes the rule from the checker and keeps the front end's refusal as the one check (the spec keeps region_not_innermost as the statement of the rule)",
-       verdict: :untested, evidence: "spec/locality's reject_alloc_in_outer_region is refused by the front end in the integrity run, with the diagnostic naming the innermost region").
+       verdict: :confirmed, evidence: "Two checks stand before the rows: Region_check (typing) refuses a region that is not innermost, and Core_check refuses it again on the core program (invariant Innermost_region, with Region_scope for a region of another function, which covers a lifted loop or fn naming an outer region); Locality_facts.rows takes only a Core_check.t and Row.t is private, so no compiled or validated program prints rows that break the rule (a caller could still filter or join row lists; the checker states the integrity it needs). spec/locality's reject_alloc_in_outer_region stops in typing with the innermost diagnostic").
   body(text: """
-    Locality_check reports region_not_innermost as spec/locality states it, and agrees with
-    the specification on every print of the integrity run, but none of them has the finding:
-    the source cases that break the rule stop in the front end. M6.5d2 asks for a rejected
-    program per rule and a seed that disables each rule; for this rule neither can be a
-    compiled program. A check only its own test reaches earns no place: either name the
-    program that reaches it or delete it.
+    No compiled or validated program prints rows that break region_not_innermost: they are
+    printed only from a program Core_check accepted, and Core_check refuses an allocation or a
+    call that names a region other than the innermost open one. A check only its own test
+    reaches earns no place, and testing it would need a seam that builds rows past
+    validation. So the checker does not have the rule;
+    Core_check is its one check on the core program and Region_check its diagnostic on the
+    source. spec/locality keeps the constraint as the statement of the rule (its README,
+    finding C1).
     """).
+  closed(as: :done, note: "M6.5d2 removed Region_not_innermost from Locality_check: the rule is a validation invariant of every program the rows come from (Core_check, Innermost_region), so it was unreachable by construction").
 }
