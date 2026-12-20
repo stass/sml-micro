@@ -179,8 +179,8 @@ class TestLocality < Minitest::Test
       v(:local_argument_retained, c: :c_save, i: 1, a: :sxs, o: :sr),
       v(:local_argument_retained, c: :c_save, i: 1, a: :sxs, o: :frame),
       v(:block_result_borrows_block, b: :kr, v: :kv),
-      v(:local_argument_retained, c: :c_views, i: 2, a: :vxs, o: :vr),
-      v(:local_argument_retained, c: :c_views, i: 2, a: :vxs, o: :vframe)
+      v(:local_argument_retained, c: :c_views, i: 1, a: :vxs, o: :vr),
+      v(:local_argument_retained, c: :c_views, i: 1, a: :vxs, o: :vframe)
     ],
     # `A.later tmp` on the client's side, and the ascription of `C.second`.
     "reject_later_by_arity" => [

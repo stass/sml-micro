@@ -22,7 +22,7 @@ fntype(id: :int_to_int).
 
 fntype(id: :copyIn_t) {
   type_region().
-  type_param(index: 2, mark: :local).
+  type_param(index: 1, mark: :local).
   type_result(index: 1, mark: :local).
 }
 fn(id: :copyIn) { native(type: :copyIn_t). }
@@ -56,7 +56,7 @@ fn(id: :g) {
   call(id: :c_copy) {
     direct(callee: :copyIn).
     call_region(region: :r).
-    call_arg(index: 2, value: :input).
+    call_arg(index: 1, value: :input).
     call_result(index: 1, value: :buf).
     within(block: :r).
   }

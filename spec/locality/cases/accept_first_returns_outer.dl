@@ -11,11 +11,11 @@
 #
 # `Bytes.copyIn : region * local bytes -> local bytes` is a native function.
 # Positions are numbered over the leaves of the argument tuple, so the view
-# is parameter position 2 and the region is no position (`type_region`).
+# is parameter position 1 and the region takes no number (`type_region`).
 
 fntype(id: :copyIn_t) {
   type_region().
-  type_param(index: 2, mark: :local).
+  type_param(index: 1, mark: :local).
   type_result(index: 1, mark: :local).
 }
 fn(id: :copyIn) { native(type: :copyIn_t). }
@@ -34,7 +34,7 @@ fn(id: :pick) {
   call(id: :c_copy) {
     direct(callee: :copyIn).
     call_region(region: :r).
-    call_arg(index: 2, value: :outer).
+    call_arg(index: 1, value: :outer).
     call_result(index: 1, value: :tmp).
     within(block: :r).
   }

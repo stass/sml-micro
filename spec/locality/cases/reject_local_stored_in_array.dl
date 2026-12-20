@@ -20,7 +20,7 @@
 
 fntype(id: :copyIn_t) {
   type_region().
-  type_param(index: 2, mark: :local).
+  type_param(index: 1, mark: :local).
   type_result(index: 1, mark: :local).
 }
 fn(id: :copyIn) { native(type: :copyIn_t). }
@@ -28,7 +28,7 @@ fn(id: :copyIn) { native(type: :copyIn_t). }
 # Array.newIn : region * int * bytes -> local bytes array
 fntype(id: :newIn_t) {
   type_region().
-  type_param(index: 3, mark: :plain).
+  type_param(index: 2, mark: :plain).
   type_result(index: 1, mark: :local).
 }
 fn(id: :newIn) { native(type: :newIn_t). }
@@ -47,7 +47,7 @@ fn(id: :f) {
   call(id: :c_copy) {
     direct(callee: :copyIn).
     call_region(region: :r).
-    call_arg(index: 2, value: :input).
+    call_arg(index: 1, value: :input).
     call_result(index: 1, value: :tmp).
     within(block: :r).
   }
@@ -57,7 +57,7 @@ fn(id: :f) {
   call(id: :c_new) {
     direct(callee: :newIn).
     call_region(region: :r).
-    call_arg(index: 3, value: :empty).
+    call_arg(index: 2, value: :empty).
     call_result(index: 1, value: :scratch).
     within(block: :r).
   }

@@ -23,7 +23,7 @@
 # by rule 5.
 
 # Array.newIn : region * int * u32 -> local u32 array. The count and the
-# initial element are data leaves at positions 2 and 3.
+# initial element are data leaves at positions 1 and 2.
 fntype(id: :newIn_t) {
   type_region().
   type_result(index: 1, mark: :local).

@@ -221,7 +221,7 @@ fn(id: :from_i) {
 # innermost region is `rp`.
 fn(id: :from_in_b) {
   region_param(id: :rp).
-  value(id: :pxs) { param(index: 2, mark: :plain). }
+  value(id: :pxs) { param(index: 1, mark: :plain). }
   call(id: :c_count_p) {
     direct(callee: :length_b).
     call_arg(index: 1, value: :pxs).
@@ -312,7 +312,7 @@ fn(id: :keep) {
   call(id: :c_keep) {
     direct(callee: :from_in_b).
     call_region(region: :kr).
-    call_arg(index: 2, value: :kxs).
+    call_arg(index: 1, value: :kxs).
     call_result(index: 1, value: :kv).
     within(block: :kr).
     tail().
@@ -329,7 +329,7 @@ fn(id: :views) {
   call(id: :c_views) {
     direct(callee: :from_in_b).
     call_region(region: :vr).
-    call_arg(index: 2, value: :vxs).
+    call_arg(index: 1, value: :vxs).
     call_result(index: 1, value: :vv).
     within(block: :vr).
   }
