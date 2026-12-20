@@ -1,6 +1,7 @@
 item(id: :interp_shape_lookup_held_table, title: "The interpreter's allocation and closure-call steps look up a shape through an out-of-line call", severity: :low) {
   idea(name: :find_in_held_table, claim: "create_fixed, create_array and closure_callee (runtime/src/steps.h) calling smlm_shapes_find over the object memory's held table (objects->shapes, shape_table.h) instead of smlm_code_shape (out of line in admission.c) removes one call per ALLOC, ALLOCR, ALLOCN and closure call and lets clang drop the fields they never read; settled by the element-access bench procedure (records:measurements/2026-12-20-element-access-inline-mac.md@058c74b) on Storage, Queens and Bounce, before and after.",
-       verdict: :untested, evidence: "").
+       verdict: :refuted, evidence: "records:measurements/2026-12-20-interp-shape-lookups-mac.md@696a6e4 (Mac, Xeon W-3245, clang 23.1.7, load 10 to 22, median of 5 interleaved): with the shape decoded inline from objects->shapes (and closure_callee's lookup inline), cycles change Storage -1.4 / -0.9 / -1.8%, binary-trees +0.2 / - / -1.7%, Bounce +0.6 / -1.6 / -1.0% (switch / goto / tail), while the untouched controls move as much the other way (Queens +6.2 / +0.4 / +0.9%, Tak +2.3 / - / +2.3%); geometric mean +1.5% switch, -0.3% tail. interp.c text +322 to +610 bytes host, +348 to +392 M55.").
+  closed(as: :dropped, note: "Measured, no gain above noise and a larger interpreter (records:measurements/2026-12-20-interp-shape-lookups-mac.md@696a6e4); the out-of-line smlm_code_shape lookups stay.").
   body(text: """
     Found by the review of the change that moved the shape table view into shape_table.h. The
     three steps call smlm_code_shape(r->process->code, ...), which decodes all five fields of

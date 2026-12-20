@@ -1,7 +1,8 @@
 item(id: :closure_call_decodes_shape_twice, title: "A closure call decodes its closure's shape twice", severity: :low) {
   tag(name: :simplify).
   idea(name: :resolver_reports_link, claim: "The resolver's call access reporting the closure shape's link (or the description accepts() already decoded) lets closure_callee drop its second smlm_code_shape lookup and that half of its trap; settled by a bench/ before/after of a closure-call loop and the trap's removal",
-       verdict: :untested, evidence: "").
+       verdict: :refuted, evidence: "records:measurements/2026-12-20-interp-shape-lookups-mac.md@696a6e4 (Mac, Xeon W-3245, clang 23.1.7): the closure call judged inline by a closure-shape find in accepts() and its link read inline again moves Bounce, which makes a closure call per ball per iteration, by +0.6 / -1.6 / -1.0% cycles (switch / goto / tail), within noise; interp.c grows 322 to 610 bytes on the host and 348 to 392 on the M55 with the allocation half of interp_shape_lookup_held_table. Reporting the link from the resolver would add an output to the one resolver for one access kind, for no measured gain.").
+  closed(as: :dropped, note: "Measured, no gain: the second decode and the out-of-line judgment cost nothing measurable beside a call's frame setup (records:measurements/2026-12-20-interp-shape-lookups-mac.md@696a6e4); the trap stays, held by the object memory's binding to the process's own code.").
   body(text: """
     closure_callee (runtime/src/steps.h) resolves the closure word with the call access, whose
     accepts() in object.c decodes the object's shape entry through smlm_code_describe, then
