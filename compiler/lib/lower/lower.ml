@@ -426,7 +426,7 @@ let value_type span (callee : Core_ir.operand) : Core_type.function_type =
 (* The region parameter of code whose closures or calls have type
    [signature]: a fresh region exactly where that type passes one. *)
 let region_parameter cx span (signature : Core_type.function_type) =
-  if signature.passes_region then Some (Core_name.region cx.state.names "r" span)
+  if signature.passes_region then Some (Core_name.region cx.state.names Parameter span)
   else None
 
 (* [cx] entering the body of code of its own: [env] the operands of the
@@ -1047,7 +1047,7 @@ let rec lower_exp ?(name = "t") cx builder (exp : Typed_tree.exp) :
               "a region limit still a name, which the driver refuses"
       in
       let region =
-        Core_name.region cx.state.names (Value_var.name region) exp.span
+        Core_name.region cx.state.names (Block (Value_var.name region)) exp.span
       in
       let inside = { cx with innermost = Some (opening region) } in
       define cx builder name exp.span (leaves cx exp.span exp.ty)
@@ -1902,7 +1902,7 @@ and lower_while cx builder (exp : Typed_tree.exp) ~condition ~body =
   let parameters = List.concat_map snd captured in
   let loop_region =
     Option.map
-      (fun _ -> opening (Core_name.region cx.state.names "r" exp.span))
+      (fun _ -> opening (Core_name.region cx.state.names Loop exp.span))
       cx.innermost
   in
   let taken () =

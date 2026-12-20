@@ -12,7 +12,9 @@ type var = {
 
 type func = { func_id : int; func_name : string; func_at : Span.t; func_wraps : func option }
 
-type region = { region_id : int; region_name : string; region_at : Span.t }
+type region_binder = Block of string | Parameter | Loop
+
+type region = { region_id : int; region_binder : region_binder; region_at : Span.t }
 
 type supply = { mutable next_id : int }
 
@@ -34,8 +36,8 @@ let wrapper supply name span ~wraps =
 
 let wrapped func = func.func_wraps
 
-let region supply name span =
-  { region_id = next supply; region_name = name; region_at = span }
+let region supply binder span =
+  { region_id = next supply; region_binder = binder; region_at = span }
 
 let var_type var = var.leaf
 
@@ -66,6 +68,17 @@ let same_region (a : region) b = a == b
 
 let compare_region a b = Int.compare a.region_id b.region_id
 
-let region_name region = region.region_name
+let region_binder region = region.region_binder
 
-let region_text region = Printf.sprintf "%s.%d" region.region_name region.region_id
+(* A region no block binds is called [r] in listings: a function's
+   region parameter, whose written name lowering does not keep, or the
+   region of a loop, which has none. *)
+let region_text region =
+  let name = match region.region_binder with Block name -> name | Parameter | Loop -> "r" in
+  Printf.sprintf "%s.%d" name region.region_id
+
+let region_described binder ~place =
+  match binder with
+  | Block _ -> "the region of the block at " ^ place
+  | Parameter -> "the region passed to the function at " ^ place
+  | Loop -> "the region open around the while at " ^ place

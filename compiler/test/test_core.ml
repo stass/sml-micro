@@ -1354,7 +1354,7 @@ let function_refusals =
    fun step s m = m        (closure code: a function value of it passes s)
    fun plain p = p *)
 
-let region_r = Core_name.region names "r" (at 60)
+let region_r = Core_name.region names (Block "r") (at 60)
 
 let fill_name = Core_name.func names "fill" (at 60)
 
@@ -1385,7 +1385,7 @@ let fill_placing placement : Core_ir.func =
       };
   }
 
-let region_s = Core_name.region names "s" (at 70)
+let region_s = Core_name.region names (Block "s") (at 70)
 
 let step_name = Core_name.func names "step" (at 70)
 
@@ -1421,7 +1421,7 @@ let build_name = Core_name.func names "build" (at 63)
 
 let build_n = var "n2" u32 63
 
-let region_q = Core_name.region names "q" (at 64)
+let region_q = Core_name.region names (Block "q") (at 64)
 
 let build_v = var "v" u32 64
 
@@ -1508,7 +1508,7 @@ let regions_accepted () =
 
 (* A region nested in [build]'s, on lines 72 and 73, where [Circle n2] is
    placed in the outer one. *)
-let region_q2 = Core_name.region names "q2" (at 72)
+let region_q2 = Core_name.region names (Block "q2") (at 72)
 
 let inner_v = var "inner" u32 72
 

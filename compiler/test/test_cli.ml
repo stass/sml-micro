@@ -400,6 +400,7 @@ let sum_loop_listing =
   \    24  0202            MOV r0,r2                ; p.sml:1:55\n\
   \    25  0600 fff3       JMP -13                  ; p.sml:1:55\n\
   \    27  2211            RET r1,1                 ; p.sml:1:32\n\
+   placement\n\
    size\n\
    function 0 main.0: 14 code units\n\
    function 1 sum.1: 14 code units\n\
@@ -426,6 +427,138 @@ let build_writes_a_listing () =
         Alcotest.fail "no listing to write")
     [ [ "--listing"; "p.lst"; "p.sml"; "p.img" ];
       [ "p.sml"; "p.img"; "--listing"; "p.lst" ] ]
+
+(* A program that allocates in the heap (a ref and a closure), in a
+   region (a constructor written [at r]), in a region nested in it (an
+   array of [Array.newIn]) and checked there ([Array.tryNewIn]). *)
+let placements =
+  "datatype t = Nil | Cons of int * t\n\
+   fun apply (g : int -> int, x : int) = g x\n\
+   fun f (n : int) =\n\
+  \  let val h = ref n in\n\
+  \    region r limit 256 in\n\
+  \      let val c = Cons (n, Nil) at r in\n\
+  \        region s limit 128 in\n\
+  \          let val a = Array.newIn (s, n, 1) in\n\
+  \            case Array.tryNewIn (s, n, 2) of\n\
+  \              SOME b => Array.length a + Array.length b\n\
+  \            | NONE => 0\n\
+  \          end\n\
+  \        end + (case c of Cons (x, _) => x | Nil => 0)\n\
+  \      end\n\
+  \    end + apply (fn x => x + !h, 1)\n\
+  \  end\n\
+   fun main () = f 3\n"
+
+(* The placement part of the listing of [text] built from [path]. *)
+let placement_part ~path text =
+  let outcome = run [ (path, text) ] [ "build"; "--listing"; "p.lst"; path; "p.img" ] in
+  check_outcome ~status:0 ~stdout:"" ~stderr:"" outcome;
+  match outcome.output with
+  | Image { listing = Some listing; _ } -> (
+    let lines = String.split_on_char '\n' listing.contents in
+    let rec after = function
+      | "placement" :: rest -> rest
+      | _ :: rest -> after rest
+      | [] -> Alcotest.fail "the listing has no placement part"
+    in
+    let rec before acc = function
+      | "size" :: _ -> List.rev acc
+      | line :: rest -> before (line :: acc) rest
+      | [] -> Alcotest.fail "the placement part has no end"
+    in
+    String.concat "\n" (before [] (after lines)))
+  | Image { listing = None; _ } | Nothing | File _ ->
+    Alcotest.fail "no listing to write"
+
+(* Each allocation site and closure site of [placements] by its PC, checked
+   by hand against the code part: the ref's and the closure's ALLOCs go to
+   the heap, the constructor's ALLOCR to r, the array's ALLOCRN to s and
+   the checked array's TRYALLOCRN to s; the closure is called through its
+   value in apply.  A build written twice writes the same report. *)
+let placement_report () =
+  let part = placement_part ~path:"p.sml" placements in
+  Alcotest.(check string) "placement report"
+    "     4  the heap: no region named, 8 bytes ; p.sml:4:15\n\
+    \    13  the region of the block at 5:5: named by the program, 12 bytes ; p.sml:6:19\n\
+    \    22  the region of the block at 7:9: named by the program, length computed ; p.sml:8:23\n\
+    \    28  the region of the block at 7:9: named by the program, checked, length computed \
+     ; p.sml:9:18\n\
+    \    43  the heap: no region named, 8 bytes, closure of 1 capture ; p.sml:15:18\n\
+    \    48  closure call ; p.sml:2:39"
+    part;
+  Alcotest.(check string) "the same twice" part
+    (placement_part ~path:"p.sml" placements)
+
+(* A program that allocates in the heap an array of ints and an array of
+   units, whose elements take no word; a constructor in its caller's
+   region, from a function [build] that is passed the region; a ref in a
+   region from inside a while loop; a closure built in a region; and a
+   constructor from [mk], whose int and word instances are equal and merge
+   into one.  [build] and each instance of [mk] are called twice, so no
+   call is inlined away. *)
+let more_placements =
+  "datatype t = Nil | Cons of int * t\n\
+   fun build (buf : region, n : int) = Cons (n, Nil) at buf\n\
+   fun mk (a, b) = (b, a, Cons (1, Nil))\n\
+   fun f (n : int) =\n\
+  \  let val a = Array.array (n, 1)\n\
+  \      val z = Array.array (n, ())\n\
+  \      val (i, _, c1) = mk (n, 1) val (_, _, c2) = mk (2, n)\n\
+  \      val (w, _, _) = mk (0w3, 0w4) val (_, _, _) = mk (0w5, 0w6)\n\
+  \  in\n\
+  \    region r limit 256 in\n\
+  \      let val c = build (r, n) val d = build (r, i)\n\
+  \          val k = ref 0\n\
+  \          val g = (fn y => y + n) at r\n\
+  \      in\n\
+  \        while !k < 2 do (ref 1 at r; k := !k + 1);\n\
+  \        g (Array.length a + Array.length z)\n\
+  \        + (case c of Cons (x, _) => x | Nil => 0)\n\
+  \        + (case d of Cons (x, _) => x | Nil => 0)\n\
+  \      end\n\
+  \    end + (if w = 0w3 then 1 else 0)\n\
+  \    + (case c1 of Cons (x, _) => x | Nil => 0)\n\
+  \    + (case c2 of Cons (x, _) => x | Nil => 0)\n\
+  \  end\n\
+   fun main () = f 3\n"
+
+(* Each site of [more_placements], checked by hand against the code part:
+   the arrays' ALLOCNs go to the heap, the int array's and the unit
+   array's length computed; the ref k's ALLOC to the heap; the closure's
+   ALLOCR to r's block, the one instruction both an allocation site and a
+   closure site; the while loop's ALLOCR to r's block, the loop being
+   compiled into f; mk's one ALLOC, for both of its instances; build's
+   ALLOCR to the region passed to it, described by build's line and column
+   and not by a region name the program never wrote.  Each object's bytes
+   count its header word: a ref cell has one payload word, the closure of
+   one capture one, and a constructor of two fields two. *)
+let placement_report_names_no_invented_region () =
+  Alcotest.(check string) "placement report"
+    "     4  the heap: no region named, length computed ; p.sml:5:15\n\
+    \     8  the heap: no region named, length computed ; p.sml:6:15\n\
+    \    48  the heap: no region named, 8 bytes ; p.sml:12:19\n\
+    \    53  the region of the block at 10:5: named by the program, 8 bytes, closure of \
+     1 capture ; p.sml:13:20\n\
+    \   112  the region of the block at 10:5: named by the program, 8 bytes ; p.sml:15:26\n\
+    \   168  the heap: no region named, 12 bytes ; p.sml:3:24\n\
+    \   175  the region passed to the function at 2:5: named by the program, 12 bytes \
+     ; p.sml:2:37"
+    (placement_part ~path:"p.sml" more_placements)
+
+(* A source path with control characters reaches the report escaped, as
+   every location does. *)
+let placement_report_escapes_paths () =
+  let path = "p\027[31m\n.sml" in
+  let part = placement_part ~path placements in
+  String.iter
+    (fun c ->
+      if (Char.code c < 0x20 && c <> '\n') || Char.code c > 0x7e then
+        Alcotest.failf "an unescaped byte 0x%02x in %S" (Char.code c) part)
+    part;
+  Alcotest.(check bool) "lines as many as without" true
+    (List.length (String.split_on_char '\n' part)
+     = List.length (String.split_on_char '\n' (placement_part ~path:"p.sml" placements)))
 
 let switch_stub =
   "datatype t = A of int | B of int\n\
@@ -485,6 +618,7 @@ let switch_stub_listing =
   \    29  2201            RET r0,1                 ; p.sml:2:49\n\
   \    30  0221            MOV r2,r1                ; p.sml:2:17\n\
   \    31  0600 fff5       JMP -11                  ; p.sml:2:17\n\
+   placement\n\
    size\n\
    function 0 main.0: 14 code units\n\
    function 1 f.1: 19 code units\n\
@@ -698,7 +832,17 @@ let locality_diagnostics () =
   List.iter
     (fun (name, expected, text) ->
       Alcotest.(check string) name expected (refusal (t ^ text)))
-    [ ( "local in heap object",
+    [ ( "region of a while loop",
+        "p.sml:6:24: this write stores the value at 6:30, which borrows from the region open \
+         around the while at 6:7, in the mutable field of the value at 4:11" ^ copy,
+        "fun main () =\n\
+        \  let val c = ref Leaf val k = ref 0 in\n\
+        \    region r limit 64 in\n\
+        \      while !k < 2 do (c := (Node (Leaf, 4) at r); k := !k + 1)\n\
+        \    end;\n\
+        \    size (!c)\n\
+        \  end" );
+      ( "local in heap object",
         "p.sml:5:46: this heap object holds the value at 5:17, " ^ from_block 4 3 ^ copy,
         "fun main () =\n\
         \  region r limit 64 in\n\
@@ -920,6 +1064,13 @@ let () =
             "asm refuses a source too large"
             `Quick
             asm_refuses_a_source_too_large;
+          Alcotest.test_case "the placement report" `Quick placement_report;
+          Alcotest.test_case "the placement report names no invented region" `Quick
+            placement_report_names_no_invented_region;
+          Alcotest.test_case
+            "the placement report escapes paths"
+            `Quick
+            placement_report_escapes_paths;
           Alcotest.test_case "dis prints the text" `Quick dis_prints_the_text;
           Alcotest.test_case "dis refuses bad code" `Quick dis_refuses_bad_code;
           Alcotest.test_case

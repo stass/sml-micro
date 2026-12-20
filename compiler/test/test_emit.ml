@@ -1929,6 +1929,29 @@ let merges_moving_instances () =
     ~named:[ "swap" ] ~fewer:1
     ~duplicate:(fun bytes -> all_but_one (bytes "swap"))
 
+(* A merged class reports the allocation sites of the function kept: the
+   int and word instances of [mk] build one constructor each, and merging
+   leaves one function with one site.  Seed: give the function kept the
+   sites of every member of its class, and it has two. *)
+let merged_class_keeps_one_site () =
+  let merged, every =
+    merged_and_every
+      "datatype t = Nil | Cons of int * t\n\
+       fun mk (a, b) = (b, a, Cons (1, Nil))\n\
+       fun main () =\n\
+      \  let val (i, _, _) = mk (1, 2) val (_, _, _) = mk (3, 4)\n\
+      \      val (w, _, _) = mk (0w3, 0w4) val (_, _, _) = mk (0w5, 0w6)\n\
+      \  in if w = 0w3 then i else 0 end\n"
+  in
+  let sites (emitted : Emit.program) =
+    List.concat_map
+      (fun (func : Emit.func) ->
+        if Core_name.func_name func.name = "mk" then func.allocation_sites else [])
+      emitted.functions
+  in
+  Alcotest.(check (pair int int)) "mk's allocation sites, merging off and on" (2, 1)
+    (List.length (sites every), List.length (sites merged))
+
 (* Three equal instances report the bytes of two.  Seed: count every
    member of a class, and the figure is the bytes of three. *)
 let three_equal_instances () =
@@ -2089,6 +2112,8 @@ let () =
         [
           Alcotest.test_case "instances that move their elements" `Quick merges_moving_instances;
           Alcotest.test_case "three equal instances" `Quick three_equal_instances;
+          Alcotest.test_case "a merged class keeps one allocation site" `Quick
+            merged_class_keeps_one_site;
           Alcotest.test_case "equal callers of equal callees" `Quick
             equal_callers_of_equal_callees;
           Alcotest.test_case "recursive instances" `Quick recursive_instances;

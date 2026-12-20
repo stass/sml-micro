@@ -1,0 +1,32 @@
+item(id: :placement_report_open_parts, title: "Placement report: destination fallback, Select carrying placement, array bytes, quadratic lookups", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    The placement report is the listing's placement part (compiler/lib/driver/listing.ml
+    placement_part, from Emit.func.allocation_sites and closure_sites): for each allocation
+    site by PC its destination (the heap, or the region the program names, described by
+    where it is bound, checked or not), the reason, the object's bytes with its header, or
+    "length computed", and the source chain; for each closure site its kind.
+    Decided by consult (Opus-max and Astra agreeing; not an owner fork;
+    records:reviews/2026-12-20-placement-report-consult-*.md@80b54f5): the report is a part
+    of the listing, on request, and design 8, 5 and 17 say so; design 5's "provenance" of a
+    site is its source chain, the program's choice being the only placement reason; a region
+    is described by its binder, never by a name the program did not write; fixed-shape sizes
+    are bytes with the header.
+    Left, low: (1) Emit.destination gives the heap for an operation that names no
+    placement; an option with an internal error where an allocating step meets none would
+    say so (the opcode cross-check already fails loudly). (2) Letting Select return the
+    placement with the allocating step it chose would delete destination,
+    destination_opcodes and the cross-check (tag simplify). (3) An array's size is "length
+    computed"; its header and bytes per element (count word, packed and zero-width elements)
+    would state the size formula. (4) placement_part looks sites up with List.assoc,
+    quadratic per function (host only, fine until reported slow). (5) The placement report
+    describes a while loop's region as the region open around the while only where the
+    loop's function survives with its region; in the tests the loop is compiled into its
+    enclosing function, so only the locality diagnostic pins that wording. (6) The
+    listing's slots part (Core_print, Ssa_print through Core_name.region_text) still
+    names a function's region parameter and a loop's region r.N, a spelling a program can
+    also write for a block (second review, low): a spelling no program can write, or the
+    parameter's written name kept in Core_name.Parameter, would say which is which.
+    """).
+  tag(name: :simplify).
+}

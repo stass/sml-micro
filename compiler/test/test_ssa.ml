@@ -349,8 +349,8 @@ let forbidden =
    leaves it, which Ssa_check accepts, as it accepts the ref placed outside
    any block in a function whose region parameter is r.  Each forbidden
    sample breaks the region stack one way. *)
-let region = Core_name.region names "r" (at 11)
-let inner = Core_name.region names "s" (at 15)
+let region = Core_name.region names (Block "r") (at 11)
+let inner = Core_name.region names (Block "s") (at 15)
 let cell = Core_name.var names "cell" (Ref [ Integer U32 ]) (at 12)
 let kept = Core_name.var names "kept" (Ref [ Integer U32 ]) (at 16)
 let held = Core_name.var names "held" (Integer U32) (at 17)

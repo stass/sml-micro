@@ -644,7 +644,7 @@ and copy_computation copying (computation : Core_ir.computation) :
       Internal_error.at copying.cx.at "a guard compiled before its copy"
   | Region_block { region; limit; body } ->
       let copy =
-        Core_name.region copying.cx.env.names (Core_name.region_name region)
+        Core_name.region copying.cx.env.names (Core_name.region_binder region)
           (Core_name.region_span region)
       in
       copying.regions <- (region, copy) :: copying.regions;

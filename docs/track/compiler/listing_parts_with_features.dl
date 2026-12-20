@@ -5,9 +5,9 @@ item(id: :listing_parts_with_features, title: "Listing and size report parts tha
     design 16 parts of the size report: the maximum known stack and scratch (a whole-program
     bound), effect summaries, inlining cost, native dependencies, the constant data of the
     top-level values binding by binding (design 16, with the constant-data section), the
-    float helper routines' line, and the placement report beside it. compiler/lib/driver/
-    listing.ml has the slots, code (PCs, units, text, source chains) and size (units per
-    function, code section, function table) parts. Each missing part lands in the commit that
+    float helper routines' line. compiler/lib/driver/listing.ml has the slots, code (PCs,
+    units, text, source chains), placement (allocation and closure sites by PC) and size
+    (units per function, code section, function table) parts. Each missing part lands in the commit that
     builds its mechanism; this item keeps the list so none is forgotten.
     The source chain's inlining half is such a part: Emit.origin.inlined_at is always []
     (compiler/lib/emit/emit.ml:32, :718; listing.ml:28) until an inliner exists. It lands with

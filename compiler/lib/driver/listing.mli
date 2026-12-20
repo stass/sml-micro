@@ -1,7 +1,9 @@
 (** The readable listing of a build: the
     program with its slots, each function's instructions with their PCs,
-    code units and source chains, and the size report.  Text for a reader,
-    not an interface: no tool reads it back. *)
+    code units and source chains, the placement report (each allocation
+    site's destination and size, each closure site's kind, by PC), and the
+    size report.  Text for a reader, not an interface: no tool reads it
+    back. *)
 
 (** [text checked emitted sections] is the listing of the slot
     assignment [checked], the functions emission made of it, in their

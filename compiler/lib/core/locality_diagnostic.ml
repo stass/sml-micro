@@ -49,20 +49,26 @@ let index (facts : Locality_facts.t) =
 
 (* Where [symbol] stands, said from a diagnostic at [here]: its line and
    column in the same file, or the whole of Span.describe in another. *)
-let place x ~(here : Span.t) symbol =
-  let there = span x.facts symbol in
-  if Source_text.equal_path there.file here.file then
-    Printf.sprintf "%d:%d" there.start.line there.start.column
-  else Span.describe there
+let place x ~here symbol = Span.describe_from ~here (span x.facts symbol)
 
-(* What an origin is: a region a function is passed, a region block, or a
-   parameter marked [local], the strict origins the checker reports. *)
+(* What an origin is: a region a function is passed, a region block, the
+   region open around a while loop, or a parameter marked [local], the
+   strict origins the checker reports.  A loop's region is passed to the
+   function lowering makes of the loop, which the program did not write,
+   so it is described by the loop, not by that function. *)
 let origin x ~here symbol =
   let place = place x ~here in
-  match (Hashtbl.find_opt x.passed_to symbol, x.facts.source symbol) with
-  | Some fn, _ -> "the region passed to the function at " ^ place fn
-  | None, Some (Region _) -> "the region of the block at " ^ place symbol
-  | None, (Some (Var _ | Func _ | Site _) | None) -> "the `local` parameter at " ^ place symbol
+  let binder =
+    match x.facts.source symbol with
+    | Some (Region region) -> Some (Core_name.region_binder region)
+    | Some (Var _ | Func _ | Site _) | None -> None
+  in
+  match (binder, Hashtbl.find_opt x.passed_to symbol) with
+  | Some Loop, _ -> Core_name.region_described Loop ~place:(place symbol)
+  | (Some (Block _ | Parameter) | None), Some fn ->
+      Core_name.region_described Parameter ~place:(place fn)
+  | Some binder, None -> Core_name.region_described binder ~place:(place symbol)
+  | None, None -> "the `local` parameter at " ^ place symbol
 
 (* The value [v] that borrows from [o]: the origin itself when [v] is the
    parameter it names. *)

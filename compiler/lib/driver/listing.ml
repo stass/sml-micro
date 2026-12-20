@@ -1,6 +1,6 @@
 (* Listing: the readable listing of a build.
 
-   Three parts, each headed by its name on a line of its own:
+   Four parts, each headed by its name on a line of its own:
    - [slots]: the program with its slots (Slots_print), its frames, moves,
      scratch words and root maps;
    - [code]: for each function, a line with its ID, name, entry, count of
@@ -9,6 +9,15 @@
      instruction in the one spelling the assembler reads (Dis), and after
      [;] its source chain (Emit.origin), each location as Span.describe
      writes it, the path escaped;
+   - [placement], the placement report: a line for each PC of the code
+     section at which emission recorded an allocation site or a closure
+     site (Emit.func), in PC order: where the object goes (the heap, or
+     the region the program names, described by where that region is
+     bound, and whether the allocation is checked), with the reason: an
+     allocation goes to a region only where the program names one, and to
+     the heap otherwise; the object's bytes, header included, or that its
+     length is computed; the closure site's kind; and after [;] the
+     instruction's source chain, as in [code];
    - [size]: the code units of each function, the duplicate function
      bytes (Emit.program), then the units and bytes of the code section, the words and bytes of the function table, and the
      bytes of both, measured on the sections written.
@@ -113,6 +122,71 @@ let size_part buffer (emitted : Emit.program) (sections : Code_sections.t) =
   Buffer.add_string buffer
     (Printf.sprintf "all three: %d bytes\n" (code_bytes + table_bytes + map_bytes))
 
+(* Where the object of the instruction at [origin] goes, and why.  A
+   region is described by where it is bound, said from the instruction,
+   never by its listing name, which may be one the program did not
+   write. *)
+let destination_text (origin : Emit.origin) (destination : Core_ir.array_placement) =
+  let described region =
+    Core_name.region_described (Core_name.region_binder region)
+      ~place:(Span.describe_from ~here:origin.span (Core_name.region_span region))
+  in
+  match destination with
+  | Placed Heap -> "the heap: no region named"
+  | Placed (In region) -> described region ^ ": named by the program"
+  | Checked region -> described region ^ ": named by the program, checked"
+
+(* [count n noun] is [n] and [noun], with an s unless [n] is one. *)
+let count n noun = Printf.sprintf "%d %s%s" n noun (if n = 1 then "" else "s")
+
+let bytes_text = function
+  | Some bytes -> count bytes "byte"
+  | None -> "length computed"
+
+let closure_text (site : Emit.closure_site) =
+  match site with
+  | Closure_built { captures } -> "closure of " ^ count captures "capture"
+  | Closure_call -> "closure call"
+  | Wrapper_bounce -> "wrapper bounce"
+
+(* One line for each PC that holds a site, the allocation's parts before
+   the closure's where an instruction is both, as a closure's creation
+   is.  Functions come in the order of their entries and sites in the
+   order of their PCs, so the lines are in code-section PC order. *)
+let placement_part buffer functions entries =
+  Buffer.add_string buffer "placement\n";
+  List.iter2
+    (fun entry (func : Emit.func) ->
+      let pcs =
+        List.sort_uniq Int.compare
+          (List.map fst func.allocation_sites @ List.map fst func.closure_sites)
+      in
+      List.iter
+        (fun pc ->
+          match List.assoc_opt pc func.origins with
+          | Some origin ->
+              let allocation =
+                match List.assoc_opt pc func.allocation_sites with
+                | Some (site : Emit.allocation_site) ->
+                    [ destination_text origin site.destination; bytes_text site.bytes ]
+                | None -> []
+              in
+              let closure =
+                Option.to_list (Option.map closure_text (List.assoc_opt pc func.closure_sites))
+              in
+              Buffer.add_string buffer
+                (Printf.sprintf "%6d  %s ; %s\n" (entry + pc)
+                   (String.concat ", " (allocation @ closure))
+                   (chain origin))
+          | None ->
+              Internal_error.unlocated
+                (Printf.sprintf
+                   "the placement report met a site of %s at PC %d, where \
+                    emission recorded no instruction"
+                   (Core_name.func_text func.name) pc))
+        pcs)
+    entries functions
+
 let text checked (emitted : Emit.program) sections =
   let ssa = Slots_check.program checked in
   let entries =
@@ -124,5 +198,6 @@ let text checked (emitted : Emit.program) sections =
   Buffer.add_string buffer
     (Slots_print.program ssa (Slots_check.slots checked));
   code_part buffer emitted.functions entries;
+  placement_part buffer emitted.functions entries;
   size_part buffer emitted sections;
   Buffer.contents buffer

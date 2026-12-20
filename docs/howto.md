@@ -79,8 +79,24 @@ two instances exist. Tests: `test_emit.ml` "merging" (each key part + figure,
 each test's comment names its seed).
   `Listing.text` = design 17 listing: `slots` (Slots_print), `code` (each
   function's units decoded by `Dis.instructions`, `Dis.line` text, after
-  `;` the source chain from `Emit.origin`), `size` (units per function,
-  section units/words/bytes). Text, not an interface. Source map = per
+  `;` the source chain from `Emit.origin`), `placement` (= placement
+  report of design 5: one line per code-section PC holding an
+  `Emit.func.allocation_sites` and/or `closure_sites` entry: the heap / a
+  region described by its binder (`Core_name.region_described`: block,
+  function passed it, while; never the listing name `r.N`, which may be
+  invented) named by the program / checked, object bytes incl. header
+  (`Layout.object_bytes`) or "length computed", closure kind, source
+  chain), `size` (units per function,
+  section units/words/bytes). Allocation sites recorded by emission
+  (`Emit.allocation_site`) right before the step whose opcode the ISA
+  prices `Creation`, checked there against the operation's placement
+  (heap ALLOC/ALLOCN, region ALLOCR/ALLOCRN, checked TRYALLOCRN); not in
+  the merging key (opcode decides class). Only way to get the report:
+  `smlmc build --listing`. Goldens: test_cli "the placement report", "... names no invented
+  region" (+ escaped-path case); merged class: test_emit "a merged class
+  keeps one allocation site". Region binder (`Core_name.region_binder`:
+  `Block name` / `Parameter` / `Loop`) set by lowering; Locality_diagnostic
+  describes origins through the same function. Text, not an interface. Source map = per
   instruction `Emit.func.origins` (fn-relative PC, `span` +
   `inlined_at`, always [] until an inliner); emission's one item writer
   `put ~at` takes the span (SSA instruction / block / switch span; a

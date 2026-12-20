@@ -59,17 +59,36 @@ type origin = { span : Span.t; inlined_at : Span.t list }
     function was merged into has none. *)
 type closure_site = Closure_built of { captures : int } | Closure_call | Wrapper_bounce
 
+(** What an allocating instruction ([ALLOC], [ALLOCN], [ALLOCR],
+    [ALLOCRN] or [TRYALLOCRN]) places, as the operation it was written
+    for places it: [destination] is the heap, the region the program
+    names, or that region checked ([TRYALLOCRN], which gives [NONE] where
+    the region's ceiling leaves no room); [bytes] is the size of the
+    object, its header included, where its shape fixes it, [None] for an
+    array or vector, whose length is computed.  The opcode always agrees with the
+    destination: [ALLOC] or [ALLOCN] for the heap, [ALLOCR] or [ALLOCRN]
+    for a region, [TRYALLOCRN] for a checked one. *)
+type allocation_site = {
+  destination : Core_ir.array_placement;
+  bytes : int option;
+}
+
 (** A function: its [name] in the program (with merging, the function
     kept for its class), its code, last slot and root maps; the origin of
     each instruction of its code, by the PC it starts at, counted from the
     function's entry, in order: one for every instruction; and its closure
-    sites, by the PC of their instruction, counted the same way, in order.
-    Merging keeps two functions apart when their closure sites differ. *)
+    sites and its allocation sites, each by the PC of its instruction,
+    counted the same way, in order.  Merging keeps two functions apart
+    when their closure sites differ; their allocation sites differ only
+    where their instructions do, or in the name of a region, which the
+    code does not hold, so a merged class reports the sites of the
+    function kept. *)
 type func = {
   name : Core_name.func;
   code : Code_sections.func;
   origins : (int * origin) list;
   closure_sites : (int * closure_site) list;
+  allocation_sites : (int * allocation_site) list;
 }
 
 (** How a switch that compares (Select.Compare) decides: by a search over

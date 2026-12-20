@@ -43,3 +43,8 @@ let describe span =
     (Source_text.escaped_path span.file)
     span.start.line
     span.start.column
+
+let describe_from ~here there =
+  if Source_text.equal_path there.file here.file then
+    Printf.sprintf "%d:%d" there.start.line there.start.column
+  else describe there

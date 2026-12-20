@@ -32,11 +32,17 @@ type refusal = { func : Core_name.func; span : Span.t; reason : reason }
 type origin = { span : Span.t; inlined_at : Span.t list }
 type closure_site = Closure_built of { captures : int } | Closure_call | Wrapper_bounce
 
+type allocation_site = {
+  destination : Core_ir.array_placement;
+  bytes : int option;
+}
+
 type func = {
   name : Core_name.func;
   code : Code_sections.func;
   origins : (int * origin) list;
   closure_sites : (int * closure_site) list;
+  allocation_sites : (int * allocation_site) list;
 }
 
 exception Refused of { span : Span.t; reason : reason }
@@ -73,6 +79,11 @@ module Label_map = Map.Make (struct
   let compare = compare_label
 end)
 
+(* What an instruction is a site of: a closure site, or the allocation
+   site of an allocating instruction.  A closure's creation is both, two
+   sites on its one allocation. *)
+type site = Closure of closure_site | Allocation of allocation_site
+
 type item =
   | Instruction of Instruction.t
   | Jump of label
@@ -89,9 +100,9 @@ type item =
           [words] its argument span) of [callee], which takes its function
           ID only when the code is encoded, once merging has numbered the
           functions kept *)
-  | Site of closure_site
-      (** the instruction that follows is a closure site of this kind;
-          like a label it takes no code unit *)
+  | Site of site
+      (** the instruction that follows is a site of this kind; like a
+          label it takes no code unit *)
 
 (* An edge out of a block: the moves that place what it passes, or the
    field loads that read a boxed case's payload from its subject's object
@@ -349,13 +360,65 @@ let result_slot cx (instruction : Ssa_ir.instruction) =
   in
   from 0 instruction.defined
 
+(* Where [operation] places the object it allocates, if it allocates
+   one: an operation that names no placement allocates in the heap. *)
+let destination (operation : Ssa_ir.operation) : Core_ir.array_placement =
+  match operation with
+  | Compute
+      ( Fn { placement; _ }
+      | Construct { placement; _ }
+      | New_ref { placement; _ }
+      | New_zeroed_array { placement; _ } ) ->
+      Placed placement
+  | Compute (New_array { placement; _ }) -> placement
+  | Compute
+      ( Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
+      | Call_with_environment _ | Call_value _ | Read_ref _ | Write_ref _
+      | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _
+      | Decide _ | Region_block _ )
+  | Enter_region _ | Leave_region _ ->
+      Placed Heap
+
+(* The opcodes that allocate in [destination]. *)
+let destination_opcodes : Core_ir.array_placement -> Isa.opcode list = function
+  | Placed Heap -> [ Opcode_alloc; Opcode_allocn ]
+  | Placed (In _) -> [ Opcode_allocr; Opcode_allocrn ]
+  | Checked _ -> [ Opcode_tryallocrn ]
+
+(* Whether [opcode] allocates an object: the instruction table prices
+   exactly the allocations by the object they create. *)
+let allocates opcode =
+  match (Isa.opcode_info opcode).pricing with
+  | Creation -> true
+  | Element | Table | Table_plus_count -> false
+
+(* The allocation site of [operation]'s step [opcode], an allocating one:
+   its destination, which [opcode] must allocate in, and the bytes of the
+   object, header included, where the shape it names fixes them. *)
+let allocation_site cx ~at (operation : Ssa_ir.operation)
+    ~(shape : Select.shape option) opcode =
+  let destination = destination operation in
+  if not (List.mem opcode (destination_opcodes destination)) then
+    Internal_error.at at
+      "emission met an allocation whose opcode disagrees with its placement";
+  let bytes =
+    match shape with
+    | Some (Allocated subject | Named subject) -> (
+        match (Layout.shape_of_id cx.shapes (shape_id cx subject)).description with
+        | Bitmap words -> Some (Layout.object_bytes words)
+        | Element _ | Named_array _ -> None)
+    | None -> Internal_error.at at "emission met an allocation naming no shape"
+  in
+  { destination; bytes }
+
 (* A computation: the reservation placed before it, if any (that of the
    group of allocations it opens; see [grouped]), its moves, then its
    steps.  A reservation is a collection point, and so is
    a step whose opcode the instruction table marks as one; each gets its
    root map right before it, so the map lands at its PC.  A closure's
    creation also puts its site marker before its steps, which lands on
-   its allocation. *)
+   its allocation, and each allocating step gets its allocation site
+   marker right before it. *)
 let compute cx (instruction : Ssa_ir.instruction)
     (reservation : Slots_ir.reservation option) placements scratch step_roots =
   let at = instruction.span in
@@ -382,7 +445,7 @@ let compute cx (instruction : Ssa_ir.instruction)
       (match instruction.operation with
       | Compute (Fn { captures; _ }) ->
           put cx ~at
-            (Site (Closure_built { captures = List.length captures }))
+            (Site (Closure (Closure_built { captures = List.length captures })))
       | Compute
           ( Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
           | Call_with_environment _ | Call_value _ | Construct _ | New_ref _
@@ -392,8 +455,14 @@ let compute cx (instruction : Ssa_ir.instruction)
       | Enter_region _ | Leave_region _ ->
           ());
       List.iter
-        (fun step ->
+        (fun (step : Select.step) ->
           step_map step;
+          if allocates step.opcode then
+            put cx ~at
+              (Site
+                 (Allocation
+                    (allocation_site cx ~at instruction.operation ~shape
+                       step.opcode)));
           write_step cx ~at ~result ~scratch ~shape step)
         steps;
       List.iter (write_field cx ~at ~result ~scratch) fields
@@ -418,7 +487,7 @@ let call cx (instruction : Ssa_ir.instruction) ~record placements roots =
   in
   let written ?site item =
     moves cx ~at placements;
-    Option.iter (fun site -> put cx ~at (Site site)) site;
+    Option.iter (fun site -> put cx ~at (Site (Closure site))) site;
     put cx ~at item;
     put cx ~at (Root_map { slots = roots; record = Some record })
   in
@@ -809,7 +878,7 @@ let terminator cx ~next ~parameters (block : Ssa_ir.block)
       Tail_call { first; words; moves = placements } ) ->
       moves cx ~at placements;
       if Option.exists (Core_name.same_func callee) cx.wraps then
-        put cx ~at (Site Wrapper_bounce);
+        put cx ~at (Site (Closure Wrapper_bounce));
       put cx ~at
         (Call_named
            { opcode = Opcode_tailcall; slot = span_start ~first ~words; words; callee })
@@ -822,7 +891,7 @@ let terminator cx ~next ~parameters (block : Ssa_ir.block)
               operand_not_given operand))
   | Tail_call_value _, Tail_call { first; words; moves = placements } ->
       moves cx ~at placements;
-      put cx ~at (Site Closure_call);
+      put cx ~at (Site (Closure Closure_call));
       add cx ~at
         (made Opcode_tailcallc (function
           | Slot_a -> first
@@ -1038,10 +1107,12 @@ let site_opcode site (opcode : Isa.opcode) =
   List.mem opcode named
 
 (* The code units of [items], the origin of each instruction, the root
-   maps and the closure sites by PC: the PC of each label, then each item
-   encoded, its origin the span it was written with, each root map at the
-   PC of the instruction that follows it, and each closure site at the PC
-   of that instruction, which must be the one its kind names.  An empty
+   maps, the closure sites and the allocation sites by PC: the PC of each
+   label, then each item encoded, its origin the span it was written with,
+   each root map at the PC of the instruction that follows it, and each
+   site at the PC of that instruction, which for a closure site must be
+   the one its kind names (an allocation site's agreement with its opcode
+   is checked where it is written, [allocation_site]).  An empty
    map is dropped once the maps at one PC are joined, since a PC with no
    map lists no slot. *)
 let code ~function_id span items =
@@ -1051,13 +1122,19 @@ let code ~function_id span items =
   let origins = ref [] in
   let maps = ref [] in
   let sites = ref [] in
+  let allocations = ref [] in
   let pending = ref None in
+  let pending_allocation = ref None in
   let encode (at, item) =
     match (item, resolved ~function_id span labels ~pc:!pc item) with
-    | Site site, _ ->
+    | Site (Closure site), _ ->
         if Option.is_some !pending then
           Internal_error.at at "emission met two closure sites before one instruction";
         pending := Some site
+    | Site (Allocation site), _ ->
+        if Option.is_some !pending_allocation then
+          Internal_error.at at "emission met two allocation sites before one instruction";
+        pending_allocation := Some site
     | Root_map { slots; record }, _ ->
         maps := add_map span { pc = !pc; slots = List.sort_uniq Int.compare slots; record } !maps
     | (Place _ | Instruction _ | Call_named _ | Jump _ | Jump_unless_zero _), None -> ()
@@ -1070,13 +1147,24 @@ let code ~function_id span items =
             sites := (!pc, site) :: !sites;
             pending := None)
           !pending;
+        (match !pending_allocation with
+        | Some site when allocates instruction.Instruction.opcode ->
+            allocations := (!pc, site) :: !allocations;
+            pending_allocation := None
+        | None when not (allocates instruction.Instruction.opcode) -> ()
+        | Some _ | None ->
+            Internal_error.at at
+              (Printf.sprintf
+                 "emission met an allocation site and an allocating instruction apart at PC %d"
+                 !pc));
         let units = Instruction.encode instruction in
         List.iter (Code_units.add buffer) units;
         origins := (!pc, origin at) :: !origins;
         pc := !pc + List.length units
   in
   List.iter encode items;
-  if Option.is_some !pending then Internal_error.at span "emission met a closure site with no instruction";
+  if Option.is_some !pending || Option.is_some !pending_allocation then
+    Internal_error.at span "emission met a site with no instruction";
   match Code_units.of_bytes (Buffer.contents buffer) with
   | Some units ->
       let root_maps =
@@ -1084,7 +1172,7 @@ let code ~function_id span items =
           (fun ({ pc; slots; _ } : found_map) -> { Code_sections.pc; slots })
           (List.filter (fun (map : found_map) -> map.slots <> []) !maps)
       in
-      (units, List.rev !origins, root_maps, List.rev !sites)
+      (units, List.rev !origins, root_maps, List.rev !sites, List.rev !allocations)
   | None -> raise (Refused { span; reason = Code_too_large })
 
 (* Functions *)
@@ -1260,7 +1348,7 @@ let form_of ~search ~order ~layout ~shapes ~constants ~constructor_of ~payloads
 
 let encoded ~function_id form =
   let span = Core_name.func_span form.ssa.name in
-  let units, origins, root_maps, closure_sites =
+  let units, origins, root_maps, closure_sites, allocation_sites =
     code ~function_id span form.written
   in
   {
@@ -1268,6 +1356,7 @@ let encoded ~function_id form =
     code = { Code_sections.code = units; last_slot = form.last_slot; root_maps };
     origins;
     closure_sites;
+    allocation_sites;
   }
 
 (* Keys *)
@@ -1351,7 +1440,12 @@ let add_item buffer ~callee (at, item) =
       List.iter (add_number buffer) (List.sort_uniq Int.compare slots);
       Buffer.add_char buffer '/';
       Option.iter (add_number buffer) record
-  | Site site -> (
+  | Site (Allocation _) ->
+      (* Only the item's origin goes in: the opcode decides where an
+         allocation goes, and the region it names is the source's name
+         for the innermost region open, which the code does not hold. *)
+      ()
+  | Site (Closure site) -> (
       Buffer.add_char buffer 'c';
       match site with
       | Closure_built { captures } ->

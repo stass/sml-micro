@@ -17,6 +17,13 @@ type func
 
 type region
 
+(** Where a region is bound: a region block, with the name the program
+    gives it; the region parameter of a function, the region its caller
+    passes, whose written name lowering does not keep; or the region a while loop
+    runs in, the one open around the loop, passed to the function lowering
+    makes of it. *)
+type region_binder = Block of string | Parameter | Loop
+
 (** A source of variables, functions and regions whose identities differ
     from each other, numbered in the order they are made. *)
 type supply
@@ -31,9 +38,9 @@ val var : supply -> string -> Core_type.leaf -> Span.t -> var
     declared at [span]. *)
 val func : supply -> string -> Span.t -> func
 
-(** [region supply name span] is a new region for the source name [name],
-    bound at [span]. *)
-val region : supply -> string -> Span.t -> region
+(** [region supply binder span] is a new region bound by [binder] at
+    [span]: the region block, the function or the while loop. *)
+val region : supply -> region_binder -> Span.t -> region
 
 (** [wrapper supply name span ~wraps] is a new function as [func] makes
     one, marked as the value wrapper of [wraps]: the last [fn] that lowering
@@ -79,8 +86,14 @@ val func_text : func -> string
 
 val region_span : region -> Span.t
 
-(** The source name of a region. *)
-val region_name : region -> string
+(** What binds a region. *)
+val region_binder : region -> region_binder
+
+(** [region_described binder ~place] names a region for a reader by
+    where it is bound, never by a name the program did not write: the
+    region of the block, the region passed to the function, or the region
+    open around the while, at [place], the binder's location. *)
+val region_described : region_binder -> place:string -> string
 
 (** [same_region a b]: [a] and [b] are one region, made by one call of
     [region]. *)
@@ -89,5 +102,6 @@ val same_region : region -> region -> bool
 (** Orders regions by number. *)
 val compare_region : region -> region -> int
 
-(** The name in listings: the source name and the number, as [r.4]. *)
+(** The name in listings: the block's name, or [r] for a region no block
+    names, and the number, as [r.4]. *)
 val region_text : region -> string

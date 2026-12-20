@@ -23,3 +23,8 @@ val contains : t -> t -> bool
 (** [describe span] names where the span starts, as "FILE:L:C", the file's
     name escaped (Source_text.escaped_path). *)
 val describe : t -> string
+
+(** [describe_from ~here there] is [there] said from a report at [here]:
+    its line and column, as [4:3], where it is in [here]'s file, else the
+    whole of [describe there]. *)
+val describe_from : here:t -> t -> string
