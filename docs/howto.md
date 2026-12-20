@@ -446,11 +446,27 @@ each test's comment names its seed).
   spine, nested function types still equal; a binder already
   `specified`, sealed again, meets by type equality), its marks checked by its
   summary in `Locality_check`; the client's binding is
-  `Value_var.as_specified var` (same identity, flag `specified`; only
-  `seal` makes one) = the carrier of rule 8: Write_back keeps it (no
-  alias resolution), Lower's `lower_call`/`lower_function_value` give
-  that call `Core_ir.Call.contract` = the marks of the use's type
-  (the spec's) at the `fun`'s arity, `Core_check` (`Exact_leaves`)
+  `Value_var.as_specified var ~specification` (same identity, carries
+  the spec's type, read by `Value_var.specification`; only `seal` makes
+  one) = the carrier of rule 8: Write_back keeps it (no alias
+  resolution), Lower's `lower_call`/`lower_function_value` give that
+  call `Core_ir.Call.contract` = Lower `contract`: the spec's marks at
+  the use's instance (`Types.with_spine_marks ~from:spec`), never the
+  use's own (seeded fault: test_cli `known function values`, sealed
+  case), at the `fun`'s arity; a known function used as a value:
+  `Infer.known_arguments` (a `fun` binder's arity via `cx.fun_binders`,
+  a primitive's, or `cx.aliases`, filled by `note_aliases` with
+  top-level `val h = f` of such a bare name, an alias of a sealed name
+  left out; the alias's own definition is not opened, `infer_exp
+  ~opened:false` at item level, so a `val` spec meets its marks by
+  equality) -> its instance gets `Types.open_positions ~at` on the
+  spine (ends early at an abstract result), so the expected type fixes those marks; a mark nothing meets
+  takes the declared one at close (Types `cx.mark_defaults`, applied by
+  `solve_marks` after the equations; waiting ones held until released), so `let val h = len in h s end` keeps `len`'s marks;
+  the wrapper Lower builds for the use is held to the use's type by its
+  summary; tests: test_cli `known function values`, test_mono
+  `instances by type` (instance by type arguments, not marks),
+  `Core_check` (`Exact_leaves`)
   requires one mark per argument and result of a callee w/o captures; a
   constructor meeting a `val` spec =
   `Env.Constructor_value` (a value; pattern naming it refused); `eqtype`

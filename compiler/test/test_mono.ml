@@ -198,6 +198,22 @@ let polymorphic_function () =
       "function id.4 = id [bool, int]";
     ]
 
+(* A function used as a value takes the marks expected of it, but its
+   instance is picked by its type arguments alone: uses at one type with
+   different marks share an instance. *)
+let instances_by_type () =
+  check_listing
+    "fun pair x = (x, x)\n\
+     fun main () =\n\
+    \  (fn (f : int ref -> int ref * int ref) => 0) pair\n\
+    \  + (fn (f : local int ref -> local (int ref * int ref)) => 0) pair\n\
+    \  + (fn (f : bool -> bool * bool) => 0) pair\n"
+    [
+      "function main.0 = main";
+      "function pair.1 = pair [int ref]";
+      "function pair.2 = pair [bool]";
+    ]
+
 (* A function nested in a polymorphic one has an instance inside each
    instance of it; a group's variable the use's type does not fix stands
    for unit. *)
@@ -839,6 +855,7 @@ let () =
       ( "instances",
         [
           Alcotest.test_case "polymorphic function" `Quick polymorphic_function;
+          Alcotest.test_case "instances by type" `Quick instances_by_type;
           Alcotest.test_case "nested and unfixed" `Quick nested_and_unfixed;
           Alcotest.test_case "nested siblings" `Quick nested_siblings;
           Alcotest.test_case "datatype order" `Quick datatype_order;

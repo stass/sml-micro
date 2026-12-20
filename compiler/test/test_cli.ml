@@ -809,6 +809,85 @@ let locality_diagnostics () =
         \    end\n\
         \  end" ) ]
 
+(* A known function or a primitive used as a value takes the marks of
+   the type expected of it, and the [fn] built for the use is held to
+   that type by its summary, while the call inside keeps the callee's
+   own contract: its summary, a primitive's marks, or a sealed name's
+   specification. *)
+let known_function_values () =
+  List.iter
+    (fun (name, expected, text) ->
+      Alcotest.(check string) name expected (refusal text))
+    [ ( "retaining function at a local parameter",
+        "p.sml:6:20: this call passes the `local` parameter at 6:20, to a \
+         parameter that the function it calls keeps or that its type leaves \
+         unmarked; copy that value to the heap first, or leave the `local` mark \
+         off the parameter at 6:20",
+        "fun keep (cell : int array ref, a : int array) = cell := a\n\
+         fun each (f : int array ref * local int array -> unit) =\n\
+        \  let val cell = ref (Array.fromList [0]) in\n\
+        \    f (cell, Array.fromList [1]); Array.length (!cell)\n\
+        \  end\n\
+         fun main () = each keep" );
+      ( "identity at an unmarked result",
+        "p.sml:3:35: this function's result at 3:35 can borrow from a `local` \
+         parameter, a region it is passed or what its closure captures, but the \
+         type it is used at leaves that result unmarked; copy the result to the \
+         heap before returning it",
+        "fun id a = a\n\
+         fun apply (f : local int array -> int array) = f (Array.fromList [1])\n\
+         fun main () = Array.length (apply id)" );
+      ( "region allocator at a global result",
+        "p.sml:3:19: this function's result at 3:19 can borrow from a `local` \
+         parameter, a region it is passed or what its closure captures, but the \
+         type it is used at leaves that result unmarked; copy the result to the \
+         heap before returning it",
+        "fun use (f : region * int * int -> int array) =\n\
+        \  region r limit 64 in Array.length (f (r, 2, 0)) end\n\
+         fun main () = use Array.newIn" );
+      (* The contract of a sealed name is its specification, whatever
+         the body does: [len] keeps nothing, but its specification
+         leaves the parameter unmarked. *)
+      ( "sealed function at a local parameter",
+        "p.sml:4:20: this call passes the `local` parameter at 4:20, to a \
+         parameter that the function it calls keeps or that its type leaves \
+         unmarked; copy that value to the heap first, or leave the `local` mark \
+         off the parameter at 4:20",
+        "structure S :> sig val len : int array -> int end =\n\
+        \  struct fun len a = Array.length a end\n\
+         fun each (f : local int array -> int) = f (Array.fromList [1])\n\
+         fun main () = each S.len" ) ];
+  List.iter
+    (fun (name, text) -> builds name text)
+    [ ( "primitives as unmarked functions",
+        "fun main () =\n\
+        \  List.foldl (op +) 0 (List.map ! [ref 1, ref 2])\n\
+        \  + List.foldl (op +) 0\n\
+        \      (List.map Array.length [Array.fromList [1], Array.fromList [2, 3]])" );
+      ( "a local-marked function as an unmarked one",
+        "fun len (a : local int array) = Array.length a\n\
+         fun bump (c : local int ref) = c := !c + 1\n\
+         fun main () =\n\
+        \  let val cells = [ref 1, ref 2] in\n\
+        \    List.app bump cells;\n\
+        \    List.foldl (op +) 0 (List.map len [Array.fromList [1], Array.fromList [2, 3]])\n\
+        \  end" );
+      (* The client sees one arrow of [f], which takes two: the spine
+         ends at the abstract result. *)
+      ( "a curried sealed function with an abstract result",
+        "structure S :> sig type t val f : int -> t val app : t -> int -> int end =\n\
+        \  struct type t = int -> int fun f x y = x + y fun app g n = g n end\n\
+         fun main () = S.app (S.f 1) 2" );
+      ( "an alias of a primitive",
+        "val deref = !\n\
+         fun main () = List.foldl (op +) 0 (List.map deref [ref 1, ref 2])" );
+      (* With nothing fixing its marks, an alias inside a function takes
+         [len]'s own, so it still takes a local argument. *)
+      ( "an alias keeps the declared marks",
+        "fun len (a : local int array) = Array.length a\n\
+         fun count (a : local int array) = let val h = len in h a end\n\
+         fun main () = region r limit 64 in count (Array.newIn (r, 2, 0)) end" ) ]
+
 let () =
   Alcotest.run
     "smlmc"
@@ -818,6 +897,7 @@ let () =
           Alcotest.test_case "region programs pass lowering" `Quick
             region_programs_pass_lowering;
           Alcotest.test_case "locality diagnostics" `Quick locality_diagnostics;
+          Alcotest.test_case "known function values" `Quick known_function_values;
           Alcotest.test_case "build writes the image" `Quick build_writes_the_image;
           Alcotest.test_case
             "build computes top-level values"

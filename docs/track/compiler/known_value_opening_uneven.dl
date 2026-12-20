@@ -1,0 +1,13 @@
+item(id: :known_value_opening_uneven, title: "Some ways of naming a known function as a value still need equal marks", severity: :low) {
+  body(text: """
+    Typing opens the spine marks of a known function used as a value only through Infer
+    `infer_name` (a bare name, or a top-level alias of one). Names the evaluator still writes
+    back as known functions but typing does not open keep compared by equality:
+    `val h = if c then f else g`, `val h = let in f end`, an operator taken as a value
+    (`op @`, `op ^` through `infer_operator` / `basis_function`). An annotated alias
+    `val h = (g : T)` counts as an alias (sound: write-back makes each use one of `g`, checked
+    by `g`'s summary), but then `T`'s marks bind nothing at a direct call. Stricter, not
+    unsound; the user sees differences by how a function is written. Decide whether operators
+    open like names, and whether `note_aliases` takes only a bare name.
+    """).
+}

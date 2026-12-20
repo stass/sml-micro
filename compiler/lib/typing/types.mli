@@ -446,8 +446,16 @@ val apply : cx -> scheme -> t list -> t bounded
 (** [open_positions cx t ~arguments]: [t] with marks nothing has
     determined on the parameter and result positions of a function of
     [arguments] arguments, the arrows along its spine, so that unifying it
-    fixes no mark of [t] there.  Every other part is [t]'s own. *)
-val open_positions : cx -> t -> arguments:int -> t
+    fixes no mark of [t] there.  Every other part is [t]'s own.  An opened
+    mark that nothing has met when the declaration closes takes [t]'s mark
+    there, noted at [at]. *)
+val open_positions : cx -> at:Span.t -> t -> arguments:int -> t
+
+(** [with_spine_marks ~from t ~arguments]: [t] with the marks [from] has
+    on the parameter and result positions of the arrows of a function of
+    [arguments] arguments, [t] being an instance of [from] whose marks
+    there differ. *)
+val with_spine_marks : from:t -> t -> arguments:int -> t
 
 (** [undetermined cx t] says whether [t] holds a variable that no
     generalization quantified: a type its declaration does not fix. *)

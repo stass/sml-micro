@@ -1,0 +1,17 @@
+item(id: :declared_mark_defaults_order, title: "Two declared marks meeting one open mark: the first default wins, so the verdict depends on source order", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    A known function used as a value opens the marks of its spine, and a mark nothing fixes
+    takes the declared one (Types `mark_defaults`, met by `solve_marks` after the equations,
+    `meet_whole ~default:true`). When two defaults meet one mark, the first met wins and the
+    second is skipped: with `fun f (a : local int array)` and `fun g (a : int array)`, neither
+    keeping its parameter, `let val h = if b then f else g in h x end` with `x` local is
+    accepted and the same with the branches swapped is refused at the call through `h`; before
+    the change both were refused with a clash. Not unsound (each use's wrapper is checked by
+    its summary), but the verdict of mark solving should not depend on equation order. Fix:
+    meet the ready defaults as sightings among themselves, so disagreeing defaults clash,
+    still skipping a default where a non-default equation met the mark. Design 05 rule 4
+    ("its declared marks where nothing fixes them") does not say what two declared marks
+    meeting one mark give: settle there first.
+    """).
+}

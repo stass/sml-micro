@@ -182,6 +182,11 @@ type cx = {
          arguments it is declared with: a diagnostic tells them apart from
          a [val]'s, and a signature that specifies one is read as one
          contract for a call with that many *)
+  mutable aliases : int Var_map.t;
+      (* the binders of top-level [val]s whose definition is the bare name
+         of a known function or a primitive, each with that function's
+         number of arguments: write-back makes each use of one a use of
+         that function or primitive itself *)
   mutable matched_values : matched_value list;
       (* the value specifications that matching met since the marks were
          last solved, newest first, which [close_marks] reads *)
@@ -733,6 +738,21 @@ let overload_type cx span (overload : Overload.t) =
   | Operator (Arithmetic _) -> Types.arrow ~domain:pair ~range:operand
   | Negate | Absolute -> Types.arrow ~domain:operand ~range:operand
 
+(* The number of arguments of [var] if it is a known function: a [fun]'s
+   binder, or a top-level alias of one or of a primitive.  A use of one
+   names the function itself, so wherever the use is not a call with all
+   its arguments, lowering builds the [fn] of each missing argument at the
+   use's type, and the locality check holds that [fn] to the type by its
+   summary.  So the use takes the marks of the type expected of it on the
+   arrows of its arguments, the function's own marks where nothing fixes
+   them (Types.open_positions), and a call inside keeps the function's own
+   contract.  A [val] bound to a [fn] is one closure of one type and is no
+   known function here. *)
+let known_arguments cx var =
+  match Var_map.find_opt var cx.fun_binders with
+  | Some _ as arguments -> arguments
+  | None -> Var_map.find_opt var cx.aliases
+
 (* A primitive's type at one use: an overload's, or an instance of a
    named one's scheme (Initial.primitive_scheme). *)
 let primitive_type cx span : Primitive.reference -> Types.t = function
@@ -1232,12 +1252,14 @@ let constrained span (exp : pending_exp) =
   | While _ | Case _ | Fn _ | Region_block _ | At _ ->
       exp
 
-let rec infer_exp cx env (exp : Ast.exp) : pending_exp =
+(* [opened] reaches a bare name only, never a name inside [exp]
+   (infer_name). *)
+let rec infer_exp ?opened cx env (exp : Ast.exp) : pending_exp =
   let span = exp.span in
   match exp.desc with
   | Literal literal ->
       exp_node (Literal literal) (literal_type cx span literal) span
-  | Name long_name -> infer_name cx env span long_name
+  | Name long_name -> infer_name ?opened cx env span long_name
   | Operator operator -> infer_operator cx span operator
   | Selector label -> infer_selector cx span label
   | Record fields -> infer_record cx env span fields
@@ -1285,14 +1307,29 @@ let rec infer_exp cx env (exp : Ast.exp) : pending_exp =
       infer_region cx env span region limit body
   | At { exp; region } -> infer_at cx env span exp region
 
-and infer_name cx env span long_name =
+(* A known function or a primitive named here takes the marks expected of
+   it on its spine, unless [opened] is false: the definition of a
+   top-level alias, which keeps the declared marks so that a signature
+   specifying the alias meets them by equality; each use of the alias
+   opens them instead. *)
+and infer_name ?(opened = true) cx env span long_name =
+  let open_spine ty ~arguments =
+    if opened then Types.open_positions cx.types ~at:span ty ~arguments else ty
+  in
   match lookup span env long_name with
   | Some (Value { var; scheme }) ->
-      exp_node (Var var) (instantiate cx span scheme) span
+      let ty = instantiate cx span scheme in
+      let ty =
+        match known_arguments cx var with
+        | Some arguments -> open_spine ty ~arguments
+        | None -> ty
+      in
+      exp_node (Var var) ty span
   | Some (Constructor { con; scheme } | Constructor_value { con; scheme }) ->
       exp_node (Con con) (instantiate cx span scheme) span
   | Some (Primitive primitive) ->
-      exp_node (Operation primitive) (primitive_type cx span primitive) span
+      let ty = primitive_type cx span primitive in
+      exp_node (Operation primitive) (open_spine ty ~arguments:1) span
   (* The unsigned [fromLarge], [Vector.maxLen], and [compare], [sign]
      and [fromLarge] on floats are refused by leaving them unbound, with a
      diagnostic that names the replacement (tracker
@@ -1634,13 +1671,13 @@ and infer_decs cx env decs =
 (* A declaration's node, if anything after typing reads one: a [type] or
    an [open] leaves none, as a structure leaves none (infer_structures),
    because typing expanded or resolved every name it declares. *)
-and infer_dec cx env (dec : Ast.dec) :
+and infer_dec ?(item = false) cx env (dec : Ast.dec) :
     pending_dec list * Env.binding list =
   let span = dec.span in
   let node (typed, bindings) = ([ typed ], bindings) in
   match dec.desc with
   | Val { tyvars; recursive = false; bindings } ->
-      node (infer_val cx env span (distinct_listed span tyvars) bindings)
+      node (infer_val ~item cx env span (distinct_listed span tyvars) bindings)
   | Val { tyvars; recursive = true; bindings } ->
       let functions = List.map val_rec_function bindings in
       node (infer_group cx env span (distinct_listed span tyvars) functions)
@@ -1684,16 +1721,18 @@ and infer_dec cx env (dec : Ast.dec) :
 
 (* [val p1 = e1 and p2 = e2]: each definition sees the environment before
    the declaration, and no name is bound twice across the bindings. *)
-and infer_val cx env span listed bindings =
-  let results = List.map (infer_val_binding cx env listed) bindings in
+and infer_val ~item cx env span listed bindings =
+  let results = List.map (infer_val_binding ~item cx env listed) bindings in
   let added = List.concat_map snd results in
   check_distinct_names span added;
   ({ desc = Val (List.map fst results); span }, added)
 
 (* One binding of a [val]: SML's rule for [valbind], with the value
-   restriction deciding whether the pattern's variables generalize. *)
-and infer_val_binding cx env listed ({ pattern; definition } : Ast.val_binding)
-    =
+   restriction deciding whether the pattern's variables generalize.  At
+   [item] level a definition that is a bare name keeps that name's
+   declared marks (infer_name). *)
+and infer_val_binding ~item cx env listed
+    ({ pattern; definition } : Ast.val_binding) =
   let scope = new_scope () in
   let occurring =
     Unguarded.union [ Unguarded.pat pattern; Unguarded.exp definition ]
@@ -1704,7 +1743,9 @@ and infer_val_binding cx env listed ({ pattern; definition } : Ast.val_binding)
   let bound, (pattern, definition) =
     Types.with_inner_level cx.types (fun () ->
         with_type_variables cx ~listed occurring (fun () ->
-            let definition = infer_exp cx env definition in
+            let definition =
+              infer_exp ~opened:(not item) cx env definition
+            in
             let pattern = infer_pat cx env scope pattern in
             unify cx pattern.span Val_pattern
               ~expected:pattern.ty
@@ -2183,7 +2224,7 @@ let match_value cx span name ~(declared : Types.scheme) ?arguments
   let found =
     match arguments with
     | None -> found
-    | Some arguments -> Types.open_positions cx.types found ~arguments
+    | Some arguments -> Types.open_positions cx.types ~at:span found ~arguments
   in
   unify_or cx span Annotation ~expected:specified ~found ~mismatch:(fun _ ->
       Value_not_matching
@@ -2299,7 +2340,8 @@ let seal cx env ~structure_name ~structure_span ~held signature structure =
             | None -> matching declared
             | Some arguments -> matching ~arguments declared);
             let var =
-              if by_val then var else Value_var.as_specified var
+              if by_val then var
+              else Value_var.as_specified var ~specification:scheme.body
             in
             Env.Value_name { name; entry = Value { var; scheme } }
         | Some
@@ -2404,6 +2446,37 @@ let infer_structures ~item cx env bindings =
   in
   (List.concat_map fst structures, List.map snd structures)
 
+(* Each binder of a top-level [val] whose definition is the bare name of a
+   known function or a primitive, as an alias of it (known_arguments).  A
+   name an opaque signature exports is left out: write-back makes a use of
+   its alias one of the function's own binder, which keeps no contract. *)
+let note_aliases cx (typed : pending_dec) =
+  match typed.desc with
+  | Val bindings ->
+      List.iter
+        (fun (binding : pending_val_binding) ->
+          let arguments =
+            match binding.definition.desc with
+            | Var var ->
+                if Value_var.specified var then None else known_arguments cx var
+            | Operation _ -> Some 1
+            | Literal _ | Con _ | Tuple _ | Select _ | Record _ | Sequence _
+            | List _ | Let _ | Apply _ | Andalso _ | Orelse _ | If _ | While _
+            | Case _ | Fn _ | Region_block _ | At _ ->
+                None
+          in
+          match binding.pattern.desc with
+          | Pat_bind alias ->
+              Option.iter
+                (fun arguments ->
+                  cx.aliases <- Var_map.add alias arguments cx.aliases)
+                arguments
+          | Pat_wildcard | Pat_literal _ | Pat_con _ | Pat_tuple _
+          | Pat_record _ | Pat_list _ | Pat_as _ ->
+              ())
+        bindings
+  | Fun _ | Datatype _ | Local _ -> ()
+
 (* A declaration at structure level inside a top-level [local], walked
    without closing: it closes with that [local], so the visible part can fix
    what a structure in the hidden part leaves open.  Such a [local],
@@ -2422,7 +2495,11 @@ let rec walk_item cx env (dec : Ast.dec) =
           visible
       in
       ([ local ], bindings)
-  | Val _ | Fun _ | Type _ | Datatype _ | Open _ | Signature _ ->
+  | Val _ ->
+      let typed, bindings = infer_dec ~item:true cx env dec in
+      List.iter (note_aliases cx) typed;
+      (typed, bindings)
+  | Fun _ | Type _ | Datatype _ | Open _ | Signature _ ->
       infer_dec cx env dec
 
 (* An item of the declaration sequence of a program or of a structure: a
@@ -2496,6 +2573,7 @@ let infer_program ~basis program =
       type_variables = Names.empty;
       signatures = Names.empty;
       fun_binders = Var_map.empty;
+      aliases = Var_map.empty;
       matched_values = [];
       body = { specified = Name_set.empty; binders = Names.empty };
     }

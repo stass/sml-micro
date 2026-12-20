@@ -255,6 +255,10 @@ type cx = {
   mutable mark_equations : mark_equation list;
       (* the marks unification met since the top-level declaration began,
          newest first *)
+  mutable mark_defaults : mark_equation list;
+      (* the spine positions [open_positions] opened since the top-level
+         declaration began, newest first, each with its own marks as the
+         expected side: the marks the opened ones take if nothing met them *)
   mutable unifying_at : Span.t option;
       (* the span of the unification under way, once one has begun *)
 }
@@ -621,6 +625,7 @@ let start () =
     made = [];
     made_marks = [];
     mark_equations = [];
+    mark_defaults = [];
     unifying_at = None;
   }
 
@@ -1437,25 +1442,50 @@ let apply cx definition args =
       bounded (fun () -> copy cx 0 replacement_of definition.body)
 
 (* Only the marks of the [arguments] arrows along the spine change, so a
-   function type a position holds keeps its marks, compared by equality. *)
-let open_positions cx t ~arguments =
+   function type a position holds keeps its marks, compared by equality.
+   Each opened position keeps [t]'s marks there as its default.  The spine
+   ends early where a client sees fewer arrows than the function takes,
+   its result being an abstract type a curried [fun] realizes. *)
+let open_positions cx ~at t ~arguments =
+  let opened own marks =
+    let opened = open_marks cx own in
+    cx.mark_defaults <-
+      {
+        equation_span = at;
+        equation_at = own;
+        expected_marks = marks;
+        found_marks = opened;
+      }
+      :: cx.mark_defaults;
+    opened
+  in
   let rec spine t count =
     if count = 0 then t
     else
       match resolve t with
-      | Arrow { domain; range; _ } ->
+      | Arrow { domain; range; domain_marks; range_marks } ->
+          let domain_marks = opened domain domain_marks in
+          let range_marks = opened range range_marks in
           let range = spine range (count - 1) in
-          Arrow
-            {
-              domain;
-              range;
-              domain_marks = open_marks cx domain;
-              range_marks = open_marks cx range;
-            }
-      | Var _ | Con _ | Product _ | Fields _ ->
-          Internal_error.unlocated "a function of fewer arrows than arguments"
+          Arrow { domain; range; domain_marks; range_marks }
+      | Var _ | Con _ | Product _ | Fields _ -> t
   in
   spine t arguments
+
+(* [from] and [t] are one type up to the marks of the spine, so where
+   either shows no further arrow (an abstract result) both end there. *)
+let with_spine_marks ~from t ~arguments =
+  let rec spine from t count =
+    if count = 0 then t
+    else
+      match (resolve from, resolve t) with
+      | ( Arrow { domain_marks; range_marks; range = from_range; _ },
+          Arrow { domain; range; _ } ) ->
+          let range = spine from_range range (count - 1) in
+          Arrow { domain; range; domain_marks; range_marks }
+      | (Var _ | Con _ | Product _ | Fields _ | Arrow _), _ -> t
+  in
+  spine from t arguments
 
 let undetermined cx t =
   let unbound variable =
@@ -1687,44 +1717,56 @@ let rec atoms cx depth marks found =
       List.fold_left (fun found part -> atoms cx (depth + 1) part found) found
         parts
 
+(* The atoms [both] of the two sides of [equation], met at the whole of a
+   position of type [position]: every variable becomes one mark, and every
+   mark written is a sighting of it, or of each other where no variable is
+   there. *)
+let meet_atoms clash equation position both =
+  let sightings =
+    List.filter_map
+      (function
+        | seen_expected, Written seen ->
+            Some
+              {
+                seen;
+                seen_at = position;
+                seen_span = equation.equation_span;
+                seen_expected;
+              }
+        | _, Unwritten _ -> None)
+      both
+  in
+  let variables =
+    List.filter_map
+      (function _, Unwritten variable -> Some variable | _, Written _ -> None)
+      both
+  in
+  match (variables, sightings) with
+  | root :: others, _ ->
+      List.iter (join clash root) others;
+      let through_variable = List.exists variable_typed variables in
+      List.iter (sight ~through_variable clash root) sightings
+  | [], first :: later -> List.iter (compare_sightings clash first) later
+  | [], [] -> ()
+
 (* [expected] and [found] met at the whole of a position of type
-   [position] in [equation]: if it can hold a reference, every variable
-   of either side becomes one mark, and every mark written on either side
-   is a sighting of it, or of each other where no variable is there. *)
-let meet_whole cx clash equation depth position expected found =
+   [position] in [equation], if it can hold a reference.  A [default]
+   equation meets only where no variable of [found] has met a mark: its
+   expected side is the mark [found] takes when nothing else fixes it. *)
+let meet_whole ~default cx clash equation depth position expected found =
   if borrows cx depth position then begin
     let side seen_expected marks =
       List.rev_map
         (fun atom -> (seen_expected, atom))
         (atoms cx depth marks [])
     in
-    let both = side true expected @ side false found in
-    let sightings =
-      List.filter_map
-        (function
-          | seen_expected, Written seen ->
-              Some
-                {
-                  seen;
-                  seen_at = position;
-                  seen_span = equation.equation_span;
-                  seen_expected;
-                }
-          | _, Unwritten _ -> None)
-        both
+    let found_side = side false found in
+    let met = function
+      | _, Unwritten { mark_state = Met _; _ } -> true
+      | _, Unwritten { mark_state = Open | Solved _; _ } | _, Written _ -> false
     in
-    let variables =
-      List.filter_map
-        (function _, Unwritten variable -> Some variable | _, Written _ -> None)
-        both
-    in
-    match (variables, sightings) with
-    | root :: others, _ ->
-        List.iter (join clash root) others;
-        let through_variable = List.exists variable_typed variables in
-        List.iter (sight ~through_variable clash root) sightings
-    | [], first :: later -> List.iter (compare_sightings clash first) later
-    | [], [] -> ()
+    if not (default && List.exists met found_side) then
+      meet_atoms clash equation position (side true expected @ found_side)
   end
 
 (* [expected] and [found], the two sides of [equation], at a part of its
@@ -1732,7 +1774,7 @@ let meet_whole cx clash equation depth position expected found =
    either has marks per component of a tuple or record, else at the
    whole.  Marks per component of another count than the type's are met
    at the whole too, so no shape stops solving. *)
-let rec meet cx clash equation depth position expected found =
+let rec meet ~default cx clash equation depth position expected found =
   visit cx depth;
   let expected = current_marks cx expected and found = current_marks cx found in
   let per_component = function
@@ -1752,14 +1794,15 @@ let rec meet cx clash equation depth position expected found =
           let rec each parts expected found =
             match (parts, expected, found) with
             | part :: parts, e :: expected, f :: found ->
-                meet cx clash equation (depth + 1) part e f;
+                meet ~default cx clash equation (depth + 1) part e f;
                 each parts expected found
             | _, _, _ -> ()
           in
           each parts expected found
       | None, _ | _, None ->
-          meet_whole cx clash equation depth position expected found)
-  | Some _ | None -> meet_whole cx clash equation depth position expected found
+          meet_whole ~default cx clash equation depth position expected found)
+  | Some _ | None ->
+      meet_whole ~default cx clash equation depth position expected found
 
 (* [each_marks cx f t] applies [f] to the marks of every function type in
    [t], its parameter's and its result's. *)
@@ -1786,19 +1829,33 @@ let rec each_open f marks =
   | Uniform _ -> ()
 
 (* Every equation of the declaration, oldest first; then the marks of
-   [held] wait, and each other mark variable takes the mark sighted,
-   unmarked if none was.  A waiting representative leaves [made_marks],
-   and [release] puts it back. *)
+   [held] wait; then each default [open_positions] noted, where nothing met
+   the opened marks, except one whose marks wait, kept for the close that
+   solves them, after what that declaration meets; then each other mark
+   variable takes the mark sighted, unmarked if none was.  A waiting
+   representative leaves [made_marks], and [release] puts it back. *)
 let solve_marks cx ~held =
   let clash = ref None in
-  List.iter
-    (fun equation ->
-      meet cx clash equation 0 equation.equation_at equation.expected_marks
-        equation.found_marks)
-    (List.rev cx.mark_equations);
+  let meet_each ~default equations =
+    List.iter
+      (fun equation ->
+        meet ~default cx clash equation 0 equation.equation_at
+          equation.expected_marks equation.found_marks)
+      (List.rev equations)
+  in
+  meet_each ~default:false cx.mark_equations;
   List.iter
     (each_marks cx 0 (each_open (fun variable -> variable.waits <- true)))
     held;
+  let waits equation =
+    let found = ref false in
+    each_open
+      (fun variable -> if variable.waits then found := true)
+      equation.found_marks;
+    !found
+  in
+  let waiting, ready = List.partition waits cx.mark_defaults in
+  meet_each ~default:true ready;
   List.iter
     (fun variable ->
       match variable.mark_state with
@@ -1809,6 +1866,7 @@ let solve_marks cx ~held =
     cx.made_marks;
   cx.made_marks <- [];
   cx.mark_equations <- [];
+  cx.mark_defaults <- waiting;
   !clash
 
 (* The types first, so that a variable nothing solved is [unit] when the

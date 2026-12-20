@@ -1606,12 +1606,18 @@ and lower_convert_option ~name cx builder (exp : Typed_tree.exp) result ~from
                ];
            })
 
-(* The contract of a direct call of the known function [var] with the
-   function type [called] its name has where the source wrote it: the
-   marks of that type where the name is one an opaque signature exports,
-   whose type there is the specification's. *)
-and contract var (called : Core_type.function_type) =
-  if Value_var.specified var then Some called.marks else None
+(* The contract of a direct call of the known function [var], of
+   [arguments] arguments, named at [used], the type of the name where the
+   source wrote it: where the name is one an opaque signature exports, the
+   marks of its specification at that instance.  The marks of [used] are
+   those the type expected of the name gave it, which its wrapper is held
+   to; the call inside keeps the specification's. *)
+and contract cx span var used ~arguments =
+  match Value_var.specification var with
+  | None -> None
+  | Some from ->
+      let specified = Types.with_spine_marks ~from used ~arguments in
+      Some (signature cx span specified ~arguments).marks
 
 (* A known function applied to [applied]: with all its arguments, a direct
    call that passes its own arguments, then the variables of enclosing
@@ -1647,7 +1653,7 @@ and lower_call ~name cx builder (exp : Typed_tree.exp)
              callee = Mono.func callee;
              region = passed_region cx call_node.span called;
              arguments = own @ passed;
-             contract = contract var called;
+             contract = contract cx head.span var head.ty ~arguments:arity;
            })
     in
     apply_values ~name ~written:Function_value cx builder result further
@@ -1711,7 +1717,7 @@ and lower_function_value ~name cx builder (head : Typed_tree.exp) var callee
                    callee = Mono.func callee;
                    region = passed_region inside span called;
                    arguments = operands (held @ own @ passed);
-                   contract = contract var called;
+                   contract = contract cx span var head.ty ~arguments:arity;
                  }))
     in
     push_code cx ~name:function_name ~wraps:(if j + 1 = arity then Some (Mono.func callee) else None) span ~own

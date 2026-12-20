@@ -1083,7 +1083,20 @@ let mark_cases =
       [ "local string * string -> int" ] );
     ( "val r = let val g = fn p => 0 \
        in (g : local (string * string) -> int) end",
-      [ "local (string * string) -> int" ] ) ]
+      [ "local (string * string) -> int" ] );
+    (* A known function or a primitive used as a value takes the marks
+       of the type expected of it on its spine, by its name or a
+       top-level alias of it, and its own marks where nothing fixes
+       them, so [h] below still takes a [local] argument. *)
+    ( "fun app f = f \"a\" fun len (s : local string) = 0 val r = app len",
+      [ "(string -> 'a) -> 'a"; "local string -> int"; "int" ] );
+    ( "fun app f = f (ref 1) val r = app !",
+      [ "(int ref -> 'a) -> 'a"; "int" ] );
+    ( "val deref = ! fun app f = f (ref 1) val r = app deref",
+      [ "local 'a ref -> 'a"; "(int ref -> 'a) -> 'a"; "int" ] );
+    ( "fun len (s : local string) = 0 \
+       fun use (s : local string) = let val h = len in h s end",
+      [ "local string -> int"; "local string -> int" ] ) ]
 
 (* Each refusal of a mark, with its diagnostic: two function types whose
    marks differ where the position can hold a reference, a type variable
@@ -1102,12 +1115,14 @@ let mark_error_cases =
        whether or not the value restriction generalized it. *)
     ( "val _ = (fn (f : local 'a -> unit) => ()) ((fn x => ()) : 'a -> unit)",
       "test.sml:1:45: two function types differ in a `local` mark: one has local 'a where the other has 'a, and marks must be equal wherever a type can hold a reference: write the same marks on both" );
-    ( "fun app f = f \"a\" fun len (s : local string) = 0 val r = app len",
-      "test.sml:1:62: two function types differ in a `local` mark: one has string where the other has local string, and marks must be equal wherever a type can hold a reference: write the same marks on both" );
-    (* A primitive's type states its marks: [!] takes its ref at a
-       [local] parameter, so it is a value of that type only. *)
-    ( "fun app f = f (ref 1) val r = app !",
-      "test.sml:1:35: two function types differ in a `local` mark: one has int ref where the other has local int ref, and marks must be equal wherever a type can hold a reference: write the same marks on both" );
+    (* A [val] bound to a [fn] is one closure of one type, and a function
+       type held at a position of a known function's spine keeps its
+       marks: both are compared by equality. *)
+    ( "fun app f = f \"a\" val len = fn (s : local string) => 0 val r = app len",
+      "test.sml:1:68: two function types differ in a `local` mark: one has string where the other has local string, and marks must be equal wherever a type can hold a reference: write the same marks on both" );
+    ( "fun app (f : (string -> int) -> int) = f (fn s => 0) \
+       fun twice (g : local string -> int) = g \"a\" val r = app twice",
+      "test.sml:1:110: two function types differ in a `local` mark: one has string where the other has local string, and marks must be equal wherever a type can hold a reference: write the same marks on both" );
     ("val x : local string = \"a\"", "test.sml:1:9: `local` stands only on a function type's parameter or result, or on a tuple or record component of one: for a type argument or a constructor field, mark the function's parameter instead, as in `local (string list)`; for an abbreviation, write `type t = string` and mark the function type, `local t`; for a value annotation, drop the mark, since a value's origin is inferred");
     ("val y = (\"a\" : local string)", "test.sml:1:16: `local` stands only on a function type's parameter or result, or on a tuple or record component of one: for a type argument or a constructor field, mark the function's parameter instead, as in `local (string list)`; for an abbreviation, write `type t = string` and mark the function type, `local t`; for a value annotation, drop the mark, since a value's origin is inferred");
     ("fun f (x : (local string) list) = 0", "test.sml:1:13: `local` stands only on a function type's parameter or result, or on a tuple or record component of one: for a type argument or a constructor field, mark the function's parameter instead, as in `local (string list)`; for an abbreviation, write `type t = string` and mark the function type, `local t`; for a value annotation, drop the mark, since a value's origin is inferred");
@@ -2337,10 +2352,11 @@ let signature_error_cases =
    has local string where the other has string, and marks must be \
    equal wherever a type can hold a reference: write the same marks \
    on both" );
-    (* A client sees the specification's marks. *)
-    ( "structure M :> sig val id : local string -> local string end = \
-       struct fun id x = x end val h : string -> string = M.id",
-      "test.sml:1:92: two function types differ in a `local` mark: one \
+    (* A client sees the specification's marks: a function type held at
+       a position of the spine keeps them. *)
+    ( "structure M :> sig val app : (local string -> unit) -> unit end = \
+       struct fun app f = f \"a\" end val h : (string -> unit) -> unit = M.app",
+      "test.sml:1:100: two function types differ in a `local` mark: one \
        has string where the other has local string, and marks must be \
        equal wherever a type can hold a reference: write the same marks \
        on both" );

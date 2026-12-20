@@ -1,0 +1,16 @@
+item(id: :opened_alias_set_agreement, title: "Typing's opened known names and lowering's known names are computed apart, and soundness needs the first inside the second", severity: :medium) {
+  body(text: """
+    Typing opens the spine marks of a name in `fun_binders` or `cx.aliases` (Infer
+    `known_arguments`, `note_aliases`: a syntactic set), and lowering holds the `fn` it builds
+    for a use to the use's type only for names it treats as known (Mono classify after
+    Write_back `uses_of`, driven by the evaluator). A name typing opens that lowering then
+    treats as a plain value would be passed at the opened marks with no check. The two sets
+    agree for every alias shape probed in review (plain `val h = f`, inside a top-level
+    `local`, inside a structure, annotated, chains, Basis primitive bodies), but nothing makes
+    the inclusion hold: a change to `uses_of` (as signature_contract_through_alias plans) can
+    break it silently. Fix by construction: Write_back receives typing's alias set and stops
+    with an internal error on a noted alias it did not rewrite, with a seeded fault dropping a
+    rewrite; or lowering checks by summary any value use whose spine marks differ from its
+    binder's scheme.
+    """).
+}

@@ -9,6 +9,10 @@ item(id: :signature_contract_through_alias, title: "A top-level alias of a name 
     behind the signature, where design 5 makes the contract the specification of the name the
     client wrote. Fix: give a written-back alias the `specified` flag of the name its
     definition names. Test: a client that passes a local value through such an alias to a
-    `fun` whose specification leaves the parameter unmarked is refused.
+    `fun` whose specification leaves the parameter unmarked is refused. Typing leaves such an
+    alias out of the known names whose spine it opens (Infer's note_aliases), so `h` used as a
+    value keeps its own marks and is compared by equality.
     """).
+  idea(name: :alias_retains_local, claim: "A program can retain a local value, or return one past its scope, through a top-level alias of a sealed `fun` that the call through the sealed name would refuse; settled by building probes that pass a local array through `val h = S.f` where S.f keeps it, returns it, or does neither",
+       verdict: :refuted, evidence: "smlmc build of three probes: `S.keep (cell, a) = cell := a` specified `int array ref * int array -> unit`, called through `h` with a local array, is refused (the call passes the local parameter to a parameter the function keeps); `S.id a = a` specified `int array -> int array`, called through `h` with a region array returned past its region, is refused (the region block's result borrows from its region); `S.len a = Array.length a` specified `int array -> int`, called through `h` with a local array, is accepted where `S.len` itself is refused. The summary of the body is exact for what it does, so the alias loses only the specification's stricter contract: a client's verdict depends on the implementation, never accepts an unsafe program.").
 }
