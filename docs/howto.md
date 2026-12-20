@@ -326,9 +326,8 @@ each test's comment names its seed).
   `Bytes` when the binder is top-level + its build-time value is an
   integer/word in range; the driver's `written`, after write-back,
   refuses a limit still `Named` (`Region_check.unwritten_limit`, same
-  diagnostic) + a limit above ENTER's 16-bit constant
-  (`Region_check.limit_above`, unsupported diagnostic; stopgap, tracker
-  `enter_limit_from_slot`); region programs build from there on (test_cli
+  diagnostic); any limit up to 2^32 - 1 builds (ENTER reads it from a
+  slot); region programs build from there on (test_cli
   `region limit names`, `region programs pass lowering`; differential
   `region_programs` + `region_limit_stops`; end_to_end `regions.sml`;
   the passes' own region handling = test_lower suite `regions`). Mono: `region` spreads

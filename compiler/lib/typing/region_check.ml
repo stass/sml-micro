@@ -3,7 +3,7 @@
    current function body that are open at each point, innermost first; a
    [fn] rule or a [fun] clause starts its own list from its region
    parameter.  Entry points: [known], [dec], [instance],
-   [unwritten_limit], [limit_above].  Callers: Infer, Driver.
+   [unwritten_limit].  Callers: Infer, Driver.
 
    Bounds.  A type can be exponentially larger than the program that
    spells it, held in shared parts: [int p p ... p], with
@@ -414,14 +414,3 @@ let unwritten_limit =
       | Orelse _ | If _ | While _ | Case _ | Fn _ | At _ ->
           None)
 
-(* [limit_above bound] is the first region limit above [bound] bytes. *)
-let limit_above bound =
-  first ~stop:(fun e ->
-      match e.desc with
-      | Region_block { limit = Bytes bytes; _ } ->
-          if Int64.compare bytes bound > 0 then Some e.span else None
-      | Region_block { limit = Named _; _ }
-      | Literal _ | Var _ | Con _ | Operation _ | Tuple _ | Select _
-      | Record _ | Sequence _ | List _ | Let _ | Apply _ | Andalso _
-      | Orelse _ | If _ | While _ | Case _ | Fn _ | At _ ->
-          None)

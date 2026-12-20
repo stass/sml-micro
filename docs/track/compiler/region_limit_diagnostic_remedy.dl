@@ -4,4 +4,5 @@ item(id: :region_limit_diagnostic_remedy, title: "The diagnostic for a region li
     say the limit is unsupported or that a limit of at most 65535 builds, and it runs before the
     locality checks, so it hides their diagnostics. Goes with the stopgap (enter_limit_from_slot).
     """).
+  closed(as: :dropped, note: "Moot: the compiler loads a region's limit into a slot, so the driver no longer refuses a limit above 65535 and the diagnostic is gone.").
 }

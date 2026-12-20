@@ -12,7 +12,7 @@ fun nested (x : int) =
     end
   end
 fun loop (x : int) =
-  region r limit 128 in
+  region r limit 70000 in
     let val c = ref 0 in
       while !c < x do (ref 1 at r; c := !c + 1);
       !c + count (r, 3, 0)

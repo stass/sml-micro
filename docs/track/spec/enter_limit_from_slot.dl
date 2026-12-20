@@ -11,11 +11,7 @@ item(id: :enter_limit_from_slot, title: "ENTER takes its limit as a 16-bit immed
     have to refuse a program design 5 accepts. Fix: ENTER takes operand a: :read and no trailing
     unit in spec/isa, the step reads the slot, and the verifier sample, byte fixture, decoder check
     and corpus entry follow; before lowering emits ENTER.
-    Lowering emits ENTER with the limit as its 16-bit constant: the driver refuses a region limit
-    above 65,535 bytes with an unsupported diagnostic (Region_check.limit_above), a stopgap that
-    fails safely and goes once Select reads the limit from a slot.
     """).
   tag(name: :spec).
-  tag(name: :stopgap).
-  closed(as: :done, note: "ENTER is a: :read with no trailing unit in spec/isa; the spec's region rule and the interpreter's step read slot A as an unsigned 32-bit count, clamped to the room left by smlm_region_enter. The regions case enters a region of 70,000 bytes loaded by LI and LIH; the enter_r1 sample refuses ENTER of a slot outside the frame (slot_out_of_frame); the region ceiling test runs limits of 65,540 bytes and 2^32 - 1; the cases' bytes reach the C decoder, the vectors and the fuzz seeds through the generators.").
+  closed(as: :done, note: "ENTER is a: :read with no trailing unit in spec/isa; the spec's region rule and the interpreter's step read slot A as an unsigned 32-bit count, clamped to the room left by smlm_region_enter. The regions case enters a region of 70,000 bytes loaded by LI and LIH; the enter_r1 sample refuses ENTER of a slot outside the frame (slot_out_of_frame); the region ceiling test runs limits of 65,540 bytes and 2^32 - 1; the cases' bytes reach the C decoder, the vectors and the fuzz seeds through the generators. The compiler loads a region's limit as a u32 into a scratch word and emits ENTER of that slot (Select.entered); the driver builds every limit up to 2^32 - 1 (test_cli region_limit_names \"largest count\"; differential \"a region limit above 65535 bytes\" at 65,552 bytes, whose low 16 bits fault in region_limit_stops; end_to_end regions.sml at 70,000).").
 }

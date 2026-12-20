@@ -1,0 +1,11 @@
+item(id: :region_stack_samples_name_no_rule, title: "Region_stack's forbidden samples assert only the invariant, not which of its rules refused them", severity: :low) {
+  body(text: """
+    Found by the review of the region-limit slot change (L3). About ten rules report under
+    Ssa_check's one Region_stack invariant: entered_once, a join's stacks, an exit not innermost, a
+    placement or passed region not the top, a use after exit, a return or tail call with regions
+    open. test_ssa's region_forbidden samples check only the invariant (refused_by), so a change
+    that made "a region entered twice" fail a different Region_stack rule would leave entered_once
+    untested while the test stays green. Fix: name the rules (sub-invariants), or have refused_by
+    also match a distinctive part of failure.what for these samples.
+    """).
+}

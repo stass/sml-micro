@@ -69,9 +69,7 @@ let checked closed =
 
 (* The program written back.  A region limit is read once top-level values
    are written back; one still a name is refused here, where lowering
-   cannot read it.  So is a limit above what ENTER's constant holds, which
-   the image has no encoding for: an unsupported limit, refused before any
-   stage relies on it. *)
+   cannot read it. *)
 let written checked =
   match Write_back.program checked with
   | Ok written -> (
@@ -80,17 +78,7 @@ let written checked =
       | Some span ->
           refuse
             (Type_error.describe { span; problem = Region Limit_not_count })
-      | None -> (
-          let most = (Instruction.range Constant).high in
-          match Region_check.limit_above (Int64.of_int most) tree with
-          | Some span ->
-              refuse
-                (at span
-                   (Printf.sprintf
-                      "a region limit above %d bytes, which the compiler \
-                       cannot build into an image"
-                      most))
-          | None -> written))
+      | None -> written)
   | Error stopped -> refuse (Eval.describe_stop stopped)
 
 let settled names written =

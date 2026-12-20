@@ -2330,6 +2330,8 @@ let region_programs : (string * Program_gen.ty * string) list =
        fun f x = region r limit 64 in (Box x at r; 0) end\n\
        fun main () = f (1, 2, 3, 4, 5, 6, 7, 8) + 1" );
     ("a region limit its block fits", int, region_limit_text 4096);
+    (* Its low 16 bits are the 16 bytes [region_limit_stops] faults at. *)
+    ("a region limit above 65535 bytes", int, region_limit_text 65552);
   ]
 
 (* A region whose allocations pass its limit: the VM stops with

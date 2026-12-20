@@ -119,13 +119,9 @@ let region_limit_names () =
   builds "qualified count"
     ("structure S = struct val size = 0w64 end fun f () = region r limit \
       S.size in 0 end" ^ main);
-  Alcotest.(check string)
-    "largest count"
-    "p.sml:1:41: a region limit above 65535 bytes, which the compiler \
-     cannot build into an image"
-    (refusal
-       ("val size : u32 = 0wxFFFFFFFF fun f () = region r limit size in 0 \
-         end" ^ main));
+  builds "largest count"
+    ("val size : u32 = 0wxFFFFFFFF fun f () = region r limit size in 0 end"
+    ^ main);
   List.iter
     (fun (text, expected) ->
       Alcotest.(check string) text expected (refusal (text ^ main)))

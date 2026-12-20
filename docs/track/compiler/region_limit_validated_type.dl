@@ -1,0 +1,11 @@
+item(id: :region_limit_validated_type, title: "A region limit is an Int64.t whose bound below 2^32 every producer must keep", severity: :low) {
+  body(text: """
+    Found by the review of the region-limit slot change (L4). Core_ir's Region_block limit and
+    Ssa_ir's Enter_region limit are Int64.t, documented below 2^32; Infer (a literal) and
+    Write_back (a named value) enforce it, and Select.entered checks it again with an internal
+    error, since the word it loads keeps only the low 32 bits. The check is unreachable today but
+    rests on every producer agreeing. Fix by construction: a limit type only a validating
+    constructor makes (or the u32 constant form), so Select's check can go.
+    """).
+  tag(name: :simplify).
+}
