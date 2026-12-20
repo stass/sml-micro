@@ -406,7 +406,9 @@ Runs in parallel with M1, M2 and B1.
 | M6.8b2 | After M6.8b1: `tryNewIn` in the Basis, the set of checked forms (tracker `checked_region_forms_unnamed`), and `Array.newIn` over the region allocation of computed length (`ALLOCRN`, `TRYALLOCRN`). | compiler | S |
 | M6.8b3 | After M6.8b2: `Vector.tabulateIn` and `Vector.fromListIn` over the region form of the new array of zeros (design §8 "A primitive compiled as Basis code"), with the negative tests of a vector of local values and of a region's vector that leaves its block (design §5; the same `spec/locality` case). | compiler | S |
 | M6.9 | Collector walks the open regions of the process's scratch. Tests with region-to-heap references under forced collection. | runtime | S |
-| M6.10 | Effect summaries on SSA and the three annotations, effect propagation tested on hand-built SSA where the effect representation exists. The `@nosuspend` violation paths through a waiting operation join M8.6, where `receive` arrives. | compiler | L |
+| M6.10 | Effect summaries on SSA and the three annotations, effect propagation tested on hand-built SSA where the effect representation exists. The `@nosuspend` violation paths through a waiting operation join M8.6, where `receive` arrives. Split into M6.10a and M6.10b. | compiler | L |
+| M6.10a | Effect summaries on SSA: the heap and region allocations each function may make, joined over every call it may make (a call through a function value reaches every closure code of the value's type) until stable, each with the shortest call path to the operation; the annotations checked against them, a violation reported with that path; tested on hand-built SSA. | compiler | M |
+| M6.10b | The annotations carried from the source to the SSA functions a `fun` declares, every instance of each; the typing refusal lifted; the check run in the build, with source-level tests and golden violation paths. The `@nosuspend` violation paths through a waiting operation join M8.6, where `receive` arrives. | compiler | M |
 | M6.11 | Placement report. | compiler | S |
 
 ### M7 · Binary data
