@@ -492,9 +492,11 @@ Vector.foldli pair NJ.Vector.foldli
 Vector.foldr pair NJ.Vector.foldr
 Vector.foldri pair NJ.Vector.foldri
 Vector.fromList pair NJ.Vector.fromList
+Vector.fromListIn added a vector built in a region, which SML lacks
 Vector.length pair NJ.Vector.length
 Vector.map pair NJ.Vector.map
 Vector.mapi pair NJ.Vector.mapi
 Vector.sub pair NJ.Vector.sub
 Vector.tabulate pair_small_ints NJ.Vector.tabulate
+Vector.tabulateIn added a vector built in a region, which SML lacks
 Vector.update pair NJ.Vector.update

@@ -1,0 +1,15 @@
+item(id: :region_builder_as_value, title: "A region builder used as a function value is refused at every type", severity: :low) {
+  body(text: """
+    Array.newIn, Vector.fromListIn and Vector.tabulateIn used as values (bound by a `val`,
+    passed to a function) are refused at an unmarked type by the locality check, as they
+    must be, and at a type whose result is marked `local` by typing ("two function types
+    differ in a `local` mark"), because the primitives' schemes carry no mark on their
+    result. Design 8 judges such a use by the marks of the value's type, which the body's
+    summary must fit, so a `local` result type should be accepted; only an eta-expanded
+    `fn (r : region, l) => Vector.fromListIn (r, l)` works today, and the typing
+    diagnostic misleads. Fix: give the region forms' schemes a `local` result. With it, add
+    refused end-to-end tests of a builder passed as a value whose result leaves the block
+    and of one reached through an opaque signature (probes of the M6.8b3 review: refused
+    correctly by the locality check today, untested).
+  """).
+}

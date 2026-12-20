@@ -444,6 +444,17 @@ let define cx builder name span leaves computation =
   emit builder { Core_ir.defined; computation; span };
   operands defined
 
+(* The array of zeros of [length] elements at [placement], whose element
+   is that of the array type [result] gives. *)
+let zeroed_array cx builder ~name (exp : Typed_tree.exp) result placement length =
+  match (result : Core_type.leaf list) with
+  | [ Array element ] ->
+      define cx builder name exp.span result
+        (New_zeroed_array { placement; length; element })
+  | [] | [ (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Vector _ | Function _) ]
+  | _ :: _ :: _ ->
+      Internal_error.at exp.span "an array of zeros of no array type"
+
 let declaration state span datatype =
   match Datatype_map.find_opt datatype state.declarations with
   | Some declaration -> declaration
@@ -660,7 +671,10 @@ let rec value_constant state span nodes (leaf : Core_type.leaf)
           value_constants state span nodes
             (payload_types state span constructor)
             (match arg with None -> [] | Some arg -> atoms arg))
-  | Vector element_leaves, Vector { elements; stamp } ->
+  | Vector element_leaves, Vector { elements; stamp; home } ->
+      (match home with
+      | Global -> ()
+      | Local _ -> Internal_error.at span "a top-level vector placed in a region");
       Object
         {
           object_id =
@@ -1484,13 +1498,10 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
       ignore (define cx builder name exp.span [] (Write_element { array; index; value }));
       []
   | Object_length, [ indexed ] -> define cx builder name exp.span result (Length indexed)
-  | New_zeroed_array, [ length ] -> (
-      match result with
-      | [ Array element ] ->
-          define cx builder name exp.span result (New_zeroed_array { length; element })
-      | [] | [ (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Vector _ | Function _) ]
-      | _ :: _ :: _ ->
-          Internal_error.at exp.span "an array of zeros of no array type")
+  | New_zeroed_array, [ length ] -> zeroed_array cx builder ~name exp result Heap length
+  | New_zeroed_array_in, [ length ] ->
+      (* As for [New_array_in], the region argument has no leaves. *)
+      zeroed_array cx builder ~name exp result (In (innermost cx exp.span)) length
   | Freeze, [ array ] -> define cx builder name exp.span result (Freeze array)
   | Body _, _ ->
       Internal_error.at exp.span
@@ -1517,7 +1528,7 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
       | Integer_operation _ | Negate _ | Absolute _ | Complement _ | Convert _
       | Convert_option _ | Float_sign _ | Deref | Assign | New_array
       | New_array_in | Try_new_array_in | Element_read
-      | Element_write | Object_length | New_zeroed_array | Freeze ),
+      | Element_write | Object_length | New_zeroed_array | New_zeroed_array_in | Freeze ),
       _ ) ->
       Internal_error.at exp.span "a primitive's operand of another shape"
 

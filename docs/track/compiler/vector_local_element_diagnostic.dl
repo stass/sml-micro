@@ -1,0 +1,17 @@
+item(id: :vector_local_element_diagnostic, title: "A vector of local values: the refusal does not name the element write that retains the list", severity: :low) {
+  body(text: """
+    Design 5 ("Vectors need no rule of their own") says the refusal of a vector of local
+    values, reported where the builder is applied, gives the element write in the builder's
+    body as the operation that retains it. The compiler refuses the program (end_to_end
+    refused/vector_of_local_values.sml) with the generic retained-parameter text: "to a
+    parameter that the function it calls keeps or that its type leaves unmarked", naming no
+    element write, so the user is not told that a vector holds only global elements. Either
+    the retained-parameter diagnostic gains the retaining operation of the callee's summary
+    (the element write here), or design 5 drops the sentence.
+    Also: spec/locality case reject_vector_from_list_checked_through_body cannot be compiled
+    by the locality facts check (its source names the body-only operations as
+    Primitive.zeroed, zeroedIn and freeze and elides a constant with `...`); its `keep` and
+    `views` shapes are compared with the specification through the locality facts programs
+    reject_region_vector_escapes and reject_vector_of_local_values instead.
+  """).
+}

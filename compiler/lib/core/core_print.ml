@@ -207,7 +207,8 @@ let leaf_text cx (computation : Core_ir.computation) =
   | New_array { placement = Checked region; length; initial } ->
       applied "array" (List.map (operand_text cx) (length :: initial))
       ^ " checked at " ^ Core_name.region_text region
-  | New_zeroed_array { length; element = _ } -> applied "zeroed array" [ operand_text cx length ]
+  | New_zeroed_array { placement; length; element = _ } ->
+      placed (applied "zeroed array" [ operand_text cx length ]) placement
   | Freeze array -> applied "freeze" [ operand_text cx array ]
   | Read_element { indexed; index } ->
       Printf.sprintf "element %s[%s]" (operand_text cx indexed) (operand_text cx index)

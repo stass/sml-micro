@@ -78,6 +78,7 @@ let resolve basis =
       | Integer_operation _ | Negate _ | Absolute _ | Complement _ | Convert _
       | Convert_option _ | Fault _ | Float_sign _ | Deref | Assign | New_array
       | New_array_in | Try_new_array_in | Element_read | Element_write | Object_length | New_zeroed_array
+      | New_zeroed_array_in
       | Freeze ->
           None)
     Primitive.all

@@ -398,14 +398,17 @@ let through_type st fn rows =
 (* A direct call of the native function [name] at the type its operands,
    its defined leaves and these marks give: one native function for each
    name and type. *)
-let native st place ~tail ~name ~marks ~arguments ~results ~defined =
+let native_call st place ~tail ~region ~name ~marks ~arguments ~results ~defined =
   let results = List.map (fun _ -> results) defined in
-  let type_ = call_type st ~region:false ~marks ~arguments ~results ~defined in
+  let type_ = call_type st ~region:(Option.is_some region) ~marks ~arguments ~results ~defined in
   let fn = name ^ "_" ^ type_ in
   through_type st fn (fun fn -> [ Row.Native { fn; type_ } ]);
   call st place ~tail
     ~target:(fun call -> Row.Direct { call; callee = fn })
-    ~environment:None ~region:None ~arguments ~defined
+    ~environment:None ~region ~arguments ~defined
+
+(* A call of a native function passed no region. *)
+let native st place ~tail = native_call st place ~tail ~region:None
 
 let rec block st place (b : Core_ir.block) =
   let rec bindings = function
@@ -555,8 +558,13 @@ and computation st place ~tail ({ defined; computation = c; span } : Core_ir.bin
             (fun operand -> Option.iter (store st place ~target) (operand_value st place operand))
             initial)
         defined
-  | New_zeroed_array { length; element = _ } ->
+  | New_zeroed_array { placement = Heap; length; element = _ } ->
       native ~name:"zeroed" ~marks:[ Plain ] ~arguments:[ length ] ~results:Plain
+  | New_zeroed_array { placement = In region; length; element = _ } ->
+      (* A native function passed the region, whose array is marked
+         [local]: it has the origin of the region passed. *)
+      native_call st place ~tail ~region:(Some region) ~name:"zeroed_in" ~marks:[ Plain ]
+        ~arguments:[ length ] ~results:Local ~defined
   | Freeze operand -> native ~name:"freeze" ~marks:[ Local ] ~arguments:[ operand ] ~results:Local
   | Read_element { indexed; index } ->
       native ~name:"sub" ~marks:[ Local; Plain ] ~arguments:[ indexed; index ] ~results:Plain

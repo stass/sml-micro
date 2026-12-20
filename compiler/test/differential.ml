@@ -2396,6 +2396,82 @@ let region_programs : (string * Program_gen.ty * string) list =
        fun f (n : int) = region r limit 128 in \
        let val a = fill (r, n) in Array.sub (a, 0) + Array.length a end end\n\
        fun main () = f 6" );
+    ( "a vector tabulated in a region",
+      int,
+      "fun f (n : int) =\n\
+      \  region r limit 256 in\n\
+      \    let\n\
+      \      val c = ref 0\n\
+      \      val v = Vector.tabulateIn (r, n, fn i => (c := !c * 10 + i + 1; !c))\n\
+      \    in\n\
+      \      Vector.sub (v, n - 1) + Vector.length v * 100000\n\
+      \    end\n\
+      \  end\n\
+       fun main () = f 4" );
+    ( "a vector from a list in a region",
+      int,
+      "fun f (n : int) = region r limit 256 in \
+       let val v = Vector.fromListIn (r, [n, n + 1, n + 2]) in \
+       Vector.foldl (fn (x, acc) => acc * 10 + x) 0 v end end\n\
+       fun main () = f 3" );
+    ( "empty vectors in a region",
+      int,
+      "fun f (n : int) = region r limit 64 in \
+       Vector.length (Vector.tabulateIn (r, n, fn i => i)) \
+       + Vector.length (Vector.fromListIn (r, [] : int list)) end\n\
+       fun main () = f 0" );
+    ( "a vector from a list of data in its region",
+      int,
+      "fun f (n : int) = region r limit 256 in \
+       let val l = (n :: (n + 5) :: []) at r in Vector.sub (Vector.fromListIn (r, l), 1) end end\n\
+       fun main () = f 2" );
+    ( "a vector of boxed elements in a region",
+      int,
+      list
+      ^ "fun f (n : int) = region r limit 256 in \
+         let val v = Vector.tabulateIn (r, n, fn i => Cons (i, Cons (n, Nil))) in \
+         Vector.foldl (fn (l, acc) => acc + sum l) 0 v end end\n\
+         fun main () = f 3" );
+    ( "vectors in nested regions",
+      int,
+      "fun f (n : int) =\n\
+      \  region a limit 128 in\n\
+      \    let val p = Vector.tabulateIn (a, n, fn i => i * 2) in\n\
+      \      region b limit 128 in\n\
+      \        let val q = Vector.fromListIn (b, [Vector.sub (p, n - 1), Vector.length p]) in\n\
+      \          Vector.sub (q, 0) * 10 + Vector.sub (q, 1)\n\
+      \        end\n\
+      \      end + Vector.sub (p, 1)\n\
+      \    end\n\
+      \  end\n\
+       fun main () = f 4" );
+    ( "a callback that builds a vector in a region of its own",
+      int,
+      list
+      ^ "fun inner (i : int) = region q limit 256 in \
+         Vector.foldl (fn (l, acc) => acc + sum l) 0 \
+         (Vector.tabulateIn (q, i + 1, fn j => Cons (j, Nil))) end\n\
+         fun f (n : int) = region r limit 256 in \
+         let val v = Vector.tabulateIn (r, n, inner) in \
+         Vector.foldl (fn (x, acc) => acc * 10 + x) 0 v end end\n\
+         fun main () = f 4" );
+    ( "a vector built with its region passed",
+      int,
+      "fun build (r : region, n) = Vector.tabulateIn (r, n, fn i => i + n)\n\
+       fun f (n : int) = region r limit 128 in \
+       let val v = build (r, n) in Vector.sub (v, 0) + Vector.length v end end\n\
+       fun main () = f 6" );
+    ( "a heap vector built in a region block leaves it",
+      int,
+      "fun f (n : int) =\n\
+      \  let val v = region r limit 64 in (ref n at r; Vector.fromList [n, n + 1]) end\n\
+      \  in Vector.sub (v, 1) end\n\
+       fun main () = f 8" );
+    ( "a vector of a negative length in a region",
+      int,
+      "fun f (n : int) = region r limit 64 in \
+       Vector.length (Vector.tabulateIn (r, n, fn i => i)) end\n\
+       fun main () = f ~1" );
     (* Its low 16 bits are the 16 bytes [region_room]'s ref faults at. *)
     ("a region limit above 65535 bytes", int, region_limit_text 65552);
   ]
@@ -2429,6 +2505,17 @@ let region_room_programs : (string * string * (vm -> bool)) list =
        case Array.tryNewIn (r, n, 1) of SOME a => Array.length a | NONE => 7 end\n\
        fun main () = f 100",
       function Returned [ 7 ] -> true | Returned _ | Faulted _ | Vm_no_verdict _ -> false );
+    ( "a vector past its region's limit",
+      "fun f (n : int) = region r limit 64 in \
+       Vector.length (Vector.tabulateIn (r, n, fn i => i)) end\n\
+       fun main () = f 100",
+      region_limit );
+    ( "a vector from a list past its region's limit",
+      "fun upto (n : int) = if n = 0 then [] else n :: upto (n - 1)\n\
+       fun f (n : int) = region r limit 64 in \
+       Vector.length (Vector.fromListIn (r, upto n)) end\n\
+       fun main () = f 100",
+      region_limit );
   ]
 
 let region_room runner =

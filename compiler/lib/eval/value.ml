@@ -14,7 +14,7 @@ type t =
     }
   | Ref of cell
   | Array of slots
-  | Vector of { elements : global iarray; stamp : int }
+  | Vector of { elements : global iarray; stamp : int; home : origin }
   | Function of { func : func; stamp : int; origin : origin }
   | Region of region
 
@@ -48,8 +48,9 @@ let youngest a b =
 
 let rec origin value =
   match value with
-  | Integer _ | Float _ | Char _ | String _ | Vector _ -> Global
+  | Integer _ | Float _ | Char _ | String _ -> Global
   | Array slots -> slots.home
+  | Vector { home; _ } -> home
   | Record fields ->
       Iarray.fold_left
         (fun found field -> youngest found (origin field))

@@ -159,15 +159,25 @@ let primitive_scheme : Primitive.named -> Types.scheme = function
         (one_variable (fun a -> arrow (array_type a) int))
   | Array_zeroed ->
       Types.generic_scheme ~arity:1 (one_variable (fun a -> arrow int (array_type a)))
+  | Array_zeroed_in ->
+      Types.generic_scheme ~arity:1
+        (one_variable (fun a -> arrow (pair Types.region int) (array_type a)))
   | Freeze ->
       Types.generic_scheme ~arity:1
         (one_variable (fun a -> arrow (array_type a) (vector_type a)))
   | Vector_from_list ->
       Types.generic_scheme ~arity:1
         (one_variable (fun a -> arrow (list a) (vector_type a)))
+  | Vector_from_list_in ->
+      Types.generic_scheme ~arity:1
+        (one_variable (fun a -> arrow (pair Types.region (list a)) (vector_type a)))
   | Vector_tabulate ->
       Types.generic_scheme ~arity:1
         (one_variable (fun a -> arrow (pair int (arrow int a)) (vector_type a)))
+  | Vector_tabulate_in ->
+      Types.generic_scheme ~arity:1
+        (one_variable (fun a ->
+             arrow (Types.tuple [ Types.region; int; arrow int a ]) (vector_type a)))
   | Vector_sub ->
       Types.generic_scheme ~arity:1
         (one_variable (fun a -> arrow (pair (vector_type a) int) a))

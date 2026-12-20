@@ -569,6 +569,12 @@ let is_null layout (constructor : Core_ir.constructor) =
    boxed datatype is one such: its payload has no word, so its value is
    the null word alone. *)
 
+(* The instruction that allocates an object of a computation's at
+   [placement]: ALLOCN in the heap, ALLOCRN in the innermost region. *)
+let allocation_opcode : Core_ir.placement -> Isa.opcode = function
+  | Heap -> Opcode_allocn
+  | In _ -> Opcode_allocrn
+
 let word_constant value : part =
   { operand = Constant (Integer { integer = U32; value }); words = 1 }
 
@@ -752,8 +758,7 @@ let leaf layout (computation : Core_ir.computation) =
          option, whose SOME is the array's reference itself. *)
       let opcode : Isa.opcode =
         match placement with
-        | Placed Heap -> Opcode_allocn
-        | Placed (In _) -> Opcode_allocrn
+        | Placed placed -> allocation_opcode placed
         | Checked _ -> Opcode_tryallocrn
       in
       Selected
@@ -764,11 +769,11 @@ let leaf layout (computation : Core_ir.computation) =
           shape = Some (Named (Object (Array (List.map operand_leaf initial))));
           fields = [];
         }
-  | New_zeroed_array { length; element } ->
-      (* ALLOCN as for a new array, its initial element a zero in each of
-         the element's words: every element starts as zero, or null in a
-         reference word.  The zeros are scalar constants, so ALLOCN's root
-         map lists none of their slots. *)
+  | New_zeroed_array { placement; length; element } ->
+      (* ALLOCN or ALLOCRN as for a new array, its initial element a zero
+         in each of the element's words: every element starts as zero, or
+         null in a reference word.  The zeros are scalar constants, so the
+         allocation's root map lists none of their slots. *)
       let zeros =
         List.init (Layout.count layout element) (fun _ -> word_constant Exact.zero)
       in
@@ -777,7 +782,7 @@ let leaf layout (computation : Core_ir.computation) =
           parts = whole layout length :: zeros;
           scratch = [];
           steps =
-            [ { opcode = Opcode_allocn; a = Result_word 0;
+            [ { opcode = allocation_opcode placement; a = Result_word 0;
                 second = Result_word 0 } ];
           shape = Some (Named (Object (Array element)));
           fields = [];

@@ -265,9 +265,13 @@ type computation =
           HeapLimit where the heap has no room for an array in it and
           with RegionLimit where a region's ceiling leaves none for an
           array placed there *)
-  | New_zeroed_array of { length : operand; element : Core_type.leaf list }
+  | New_zeroed_array of {
+      placement : placement;
+      length : operand;
+      element : Core_type.leaf list;
+    }
       (** a new array of [length] elements of the leaves [element], every
-          word of each zero or null; it defines one leaf, of type [Array]
+          word of each zero or null, at [placement]; it defines one leaf, of type [Array]
           of [element], and faults as [New_array] does.  Only a builder's
           body makes one, and it writes every element before the array
           leaves it *)

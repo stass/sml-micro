@@ -382,7 +382,7 @@ let vectors =
       [ "v = vector [1, 9, 3]"; "w = vector [2, 18, 6]";
         "c = vector [1, 9, 3, 2, 18, 6]"; "s = [1, 9, 3, 2, 18, 6]" ] );
     ( "val v = Vector.update (vector [1], 1, 0)",
-      [ "fault Bounds at basis/vector.sml:73:42, in the declaration at \
+      [ "fault Bounds at basis/vector.sml:101:42, in the declaration at \
          test.sml:1:1" ] ) ]
 
 (* Arrays at build time: creating one is refused with a diagnostic that names
@@ -745,7 +745,7 @@ let stamps () =
     match value with
     | Constructed { arg; stamp; _ } ->
         if met stamp value then Option.iter walk arg
-    | Vector { elements; stamp } ->
+    | Vector { elements; stamp; home = _ } ->
         if met stamp value then Iarray.iter walk (elements :> Value.t iarray)
     | Function { stamp; _ } -> ignore (met stamp value)
     | Record fields -> Iarray.iter walk fields
@@ -838,6 +838,14 @@ let regions =
       "3" );
     dangling ~name:"r"
       "fun main () = (region r limit 16 in (fn x => x + 1) at r end) 2";
+    (* A vector built in a region. *)
+    ( "fun main () = region r limit 64 in Vector.sub (Vector.tabulateIn (r, 3, \
+       fn i => i * 2), 2) + Vector.length (Vector.fromListIn (r, [1])) end",
+      "5" );
+    dangling ~name:"r"
+      "fun main () = region r limit 64 in Vector.fromListIn (r, [1, 2]) end";
+    dangling ~name:"r"
+      "fun main () = region r limit 64 in Vector.tabulateIn (r, 1, fn i => i) end";
     (* A heap closure reaches what its code names, and only that. *)
     ( tree ^ size
       ^ "fun main () = (region r limit 64 in let val t = Node (Leaf, 1, Leaf) \

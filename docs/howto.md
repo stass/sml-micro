@@ -330,13 +330,17 @@ each test's comment names its seed).
   slot); region programs build from there on (test_cli
   `region limit names`, `region programs pass lowering`; differential
   `region_programs` + `region_room` (VM-only: RegionLimit stops, a
-  checked array's NONE); end_to_end `regions.sml`, `refused/region_array_escapes.sml`;
+  checked array's NONE); end_to_end `regions.sml`, `refused/region_array_escapes.sml`,
+  `refused/region_vector_escapes.sml`, `refused/vector_of_local_values.sml`;
   the passes' own region handling = test_lower suite `regions`).
   `Array.newIn`/`tryNewIn` = primitives `arrayNewIn`/`arrayTryNewIn`
   -> core `New_array` w/ `array_placement` (`Placed` heap/region,
   `Checked` region; result = option datatype, checked in Core_check +
   Ssa_check) -> ALLOCN/ALLOCRN/TRYALLOCRN in Select; eval arrays carry
-  `home` (origin) as ref cells carry `placed`. Trap: a computation
+  `home` (origin) as ref cells carry `placed`, and so do eval vectors.
+  `Vector.fromListIn`/`tabulateIn` = builders w/ bodies
+  `vectorFromListIn`/`vectorTabulateIn`, which take `arrayZeroedIn`
+  (core `New_zeroed_array` placed `In` the innermost region -> ALLOCRN). Trap: a computation
   gaining a region must join `Core_tree.map_regions` (inlining renames
   regions there), else Ssa_check's Region_stack fails. Mono: `region` spreads
   to no leaf, a function type passes one where its domain is `region` or
@@ -656,7 +660,7 @@ each test's comment names its seed).
   `real floor ceil trunc round`; no top-level `not` yet), `array.sml`
   (`Array.array fromList tabulate sub update length` = primitives,
   `fromList tabulate` w/ bodies; rest of ARRAY in SM), `vector.sml`
-  (`Vector.fromList tabulate sub length` = primitives, top-level
+  (`Vector.fromList tabulate fromListIn tabulateIn sub length` = primitives, top-level
   `vector`; rest of VECTOR in SM; neither has `maxLen` (typing refuses
   `Vector.maxLen`: `Unbound_vector_max_len`); `collate` of each states
   SML's type by an annotation (`compare : 'a * 'a -> order`), as
@@ -672,11 +676,11 @@ each test's comment names its seed).
   `Write_back.primitive_use` = the one funnel: every use of such a
   primitive (applied, as a value, via alias) becomes a `Var` of the
   body's binder, so Mono + Lower never meet it. Body-only primitives
-  (`Primitive.body_only`: `arrayZeroed`, `freeze`; core
+  (`Primitive.body_only`: `arrayZeroed`, `arrayZeroedIn`, `freeze`; core
   `New_zeroed_array`, `Freeze`) have no eval value (`No_value` -> internal
   error), shim `Shim.bodyOnly`; `Body_only_check` (typing/, run in
   `Infer.infer_program` after the Basis) fails the build when a visible
-  name reaches one. Selection: `New_zeroed_array` = ALLOCN w/ a zero
+  name reaches one. Selection: `New_zeroed_array` = ALLOCN (ALLOCRN in a region) w/ a zero
   constant per element word (no zero in the root map), `Freeze` = the
   array's reference copied to the result + FREEZE A = result, vector
   shape; `Vector.sub`/`length` = `Read_element`/`Length` (LDE/LEN).

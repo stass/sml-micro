@@ -30,9 +30,12 @@ type named =
   | Array_update
   | Array_length
   | Array_zeroed
+  | Array_zeroed_in
   | Freeze
   | Vector_from_list
+  | Vector_from_list_in
   | Vector_tabulate
+  | Vector_tabulate_in
   | Vector_sub
   | Vector_length
   | Float_equal of Types.float_format
@@ -256,7 +259,8 @@ let all =
   @ conversions
   @ [ Char_to_u8; U8_to_char; Bounds_fault; Unreachable_fault; Deref; Assign;
       Array_make; Array_new_in; Array_try_new_in; Array_from_list; Array_tabulate; Array_sub; Array_update;
-      Array_length; Array_zeroed; Freeze; Vector_from_list; Vector_tabulate; Vector_sub; Vector_length ]
+      Array_length; Array_zeroed; Array_zeroed_in; Freeze; Vector_from_list;
+      Vector_from_list_in; Vector_tabulate; Vector_tabulate_in; Vector_sub; Vector_length ]
   @ List.concat_map
       (fun (format : Types.float_format) ->
         let other : Types.float_format =
@@ -275,12 +279,12 @@ let all =
       [ F32; F64 ]
 
 let body_only = function
-  | Array_zeroed | Freeze -> true
+  | Array_zeroed | Array_zeroed_in | Freeze -> true
   | Quotient _ | Remainder _ | Bitwise _ | Complement _ | Shift _ | Convert _
   | Char_to_u8 | U8_to_char | Bounds_fault | Unreachable_fault | Deref
   | Assign | Array_make | Array_new_in | Array_try_new_in | Array_from_list | Array_tabulate | Array_sub
-  | Array_update | Array_length | Vector_from_list | Vector_tabulate
-  | Vector_sub | Vector_length | Float_equal _ | Float_to_bits _ | Float_of_bits _ | Float_convert _
+  | Array_update | Array_length | Vector_from_list | Vector_from_list_in | Vector_tabulate
+  | Vector_tabulate_in | Vector_sub | Vector_length | Float_equal _ | Float_to_bits _ | Float_of_bits _ | Float_convert _
   | Integer_to_float _ | Float_to_integer _ ->
       false
 
@@ -327,9 +331,12 @@ let name = function
   | Array_update -> "arrayUpdate"
   | Array_length -> "arrayLength"
   | Array_zeroed -> "arrayZeroed"
+  | Array_zeroed_in -> "arrayZeroedIn"
   | Freeze -> "freeze"
   | Vector_from_list -> "vectorFromList"
+  | Vector_from_list_in -> "vectorFromListIn"
   | Vector_tabulate -> "vectorTabulate"
+  | Vector_tabulate_in -> "vectorTabulateIn"
   | Vector_sub -> "vectorSub"
   | Vector_length -> "vectorLength"
   | Float_equal format -> "equal" ^ float_name format

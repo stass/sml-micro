@@ -114,7 +114,7 @@ let own_uses (c : Core_ir.computation) =
   | Convert { from = _; into = _; misfit = _; operand } | Freeze operand | Length operand ->
       plain [ operand ]
   | Fault _ -> []
-  | New_zeroed_array { length; element = _ } -> plain [ length ]
+  | New_zeroed_array { length; element = _; placement = _ } -> plain [ length ]
   | Call { arguments; callee = _; region = _; contract = _ } -> plain arguments
   | Call_with_environment { environment; arguments; callee = _; region = _ } ->
       plain (environment :: arguments)
@@ -157,7 +157,8 @@ let map_operands f (c : Core_ir.computation) : Core_ir.computation =
   | Write_ref { ref; leaf; value } -> Write_ref { ref = f ref; leaf; value = f value }
   | New_array { placement; length; initial } ->
       New_array { placement; length = f length; initial = fs initial }
-  | New_zeroed_array { length; element } -> New_zeroed_array { length = f length; element }
+  | New_zeroed_array { placement; length; element } ->
+      New_zeroed_array { placement; length = f length; element }
   | Freeze o -> Freeze (f o)
   | Read_element { indexed; index } -> Read_element { indexed = f indexed; index = f index }
   | Write_element { array; index; value } ->
@@ -181,12 +182,13 @@ let map_regions f (c : Core_ir.computation) : Core_ir.computation =
       New_array { r with placement = Placed (placement placed) }
   | New_array ({ placement = Checked region; _ } as r) ->
       New_array { r with placement = Checked (f region) }
+  | New_zeroed_array r -> New_zeroed_array { r with placement = placement r.placement }
   | Call r -> Call { r with region = passed r.region }
   | Call_with_environment r ->
       Call_with_environment { r with region = passed r.region }
   | Call_value r -> Call_value { r with region = passed r.region }
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Read_ref _
-  | Write_ref _ | New_zeroed_array _ | Freeze _ | Read_element _
+  | Write_ref _ | Freeze _ | Read_element _
   | Write_element _ | Length _ | Match _ | Decide _ | Region_block _ ->
       c
 

@@ -3,12 +3,12 @@
    and a negative length fault with `Bounds`, where SML raises
    `Subscript` and `Size`.
 
-   The two constructors, `sub` and `length` are primitives, which the
+   The constructors, `sub` and `length` are primitives, which the
    evaluator computes itself, so build-time evaluation runs them and
    every function below that is written over them.  The compiled program
    runs each constructor as Basis code, its body below, which no name
-   this file leaves visible reaches: every use of `Vector.fromList` or
-   `Vector.tabulate`, under any name, is a use of the body.  A body
+   this file leaves visible reaches: every use of a constructor, under
+   any name, is a use of its body.  A body
    builds the vector through an array whose elements are zero or null,
    reachable from nothing but the body's frame until every element is
    written and the array is frozen, so no element is read before it is
@@ -48,6 +48,26 @@ local
       fillWith (a, 0, f);
       Primitive.freeze a
     end
+
+  (* The body of `Vector.fromListIn`: that of `Vector.fromList` with its
+     array, and so the vector, placed in region `r`. *)
+  fun vectorFromListIn (r, xs) =
+    let
+      val a = Primitive.arrayZeroedIn (r, List.length xs)
+    in
+      fillFrom (a, 0, xs);
+      Primitive.freeze a
+    end
+
+  (* The body of `Vector.tabulateIn`: that of `Vector.tabulate` with its
+     array, and so the vector, placed in region `r`. *)
+  fun vectorTabulateIn (r, n, f) =
+    let
+      val a = Primitive.arrayZeroedIn (r, n)
+    in
+      fillWith (a, 0, f);
+      Primitive.freeze a
+    end
 in
   structure Vector = struct
     (* `fromList l`: the elements of `l`, in order. *)
@@ -56,6 +76,14 @@ in
     (* `tabulate (n, f)`: `f 0`, ..., `f (n - 1)`, applied in that
        order. *)
     val tabulate = Primitive.vectorTabulate
+
+    (* `fromListIn (r, l)`: `fromList l`, placed in region `r`.  As every
+       vector's, its elements reach no region and no `local` value, so a
+       list placed in `r` may hold data but no boxed value. *)
+    val fromListIn = Primitive.vectorFromListIn
+
+    (* `tabulateIn (r, n, f)`: `tabulate (n, f)`, placed in region `r`. *)
+    val tabulateIn = Primitive.vectorTabulateIn
 
     (* `sub (v, i)`: the element at index `i`. *)
     val sub = Primitive.vectorSub

@@ -624,7 +624,8 @@ let at_build_time : Primitive.t -> build_time = function
       | Convert _ | Char_to_u8 | U8_to_char | Bounds_fault | Unreachable_fault
       | Float_equal _ | Float_to_bits _ | Float_of_bits _ | Float_convert _
       | Integer_to_float _ | Float_to_integer _ | Vector_from_list
-      | Vector_tabulate | Vector_sub | Vector_length ) ->
+      | Vector_from_list_in | Vector_tabulate | Vector_tabulate_in | Vector_sub
+      | Vector_length ) ->
       Runs
   | Named Deref -> State "reading a ref"
   | Named Assign -> State "updating a ref"
@@ -635,7 +636,7 @@ let at_build_time : Primitive.t -> build_time = function
   | Named Array_sub -> State "reading an array"
   | Named Array_update -> State "updating an array"
   | Named Array_length -> State "reading an array's length"
-  | Named (Array_zeroed | Freeze) -> No_value
+  | Named (Array_zeroed | Array_zeroed_in | Freeze) -> No_value
 
 (* [~] or [abs] at its number type: the integer operation, which may
    fault, or the float one, a bit operation on the pattern. *)
@@ -682,27 +683,50 @@ let conversion run span (into : Types.integer) (misfit : Primitive.misfit) n =
   | None_option -> option_value run (if fits then Some (Integer n) else None)
   | Keep_low_bits -> Integer (Integer_arithmetic.truncate into n)
 
+(* The region a region argument names. *)
+let region_of span : Value.t -> Value.region = function
+  | Region region -> region
+  | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _ | Ref _
+  | Array _ | Vector _ | Function _ ->
+      not_a span "a region"
+
 (* [Array.newIn (r, n, x)]: an array of [n] elements, each [x], placed in
    region [r], which a value of it reaches as a ref placed there does. *)
 let region_array run span arg : Value.t =
   match Iarray.to_list (record_fields span arg) with
-  | [ region; length; initial ] -> (
-      match region with
-      | Region region ->
-          let length = checked_length run span length in
-          Array
-            {
-              slots = Array.make length (stored span Array_slot initial);
-              home = Local region;
-            }
-      | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-      | Ref _ | Array _ | Vector _ | Function _ ->
-          not_a span "a region")
+  | [ region; length; initial ] ->
+      let region = region_of span region in
+      let length = checked_length run span length in
+      Array
+        {
+          slots = Array.make length (stored span Array_slot initial);
+          home = Local region;
+        }
   | [] | [ _ ] | [ _; _ ] | _ :: _ :: _ :: _ :: _ -> not_a span "a triple"
 
+(* [Vector.fromList] and [Vector.fromListIn]: the list's elements, in
+   order, in a vector placed at [home]. *)
+let vector_of_list run span home list : Value.t =
+  charge run span (list_length span list);
+  let elements = list_elements span list in
+  Vector
+    {
+      elements = Iarray.of_list (List.map (stored span Vector_element) elements);
+      stamp = stamp run;
+      home;
+    }
+
+(* [Vector.tabulate] and [Vector.tabulateIn]: [f] applied to each index
+   in increasing order, in a vector placed at [home]; a negative length
+   faults before [f] is applied. *)
+let tabulated_vector run ~apply span home length f : Value.t =
+  let length = checked_length run span length in
+  let element i = stored span Vector_element (apply f (Value.Integer (Exact.of_int i))) in
+  Vector { elements = Iarray.init length element; stamp = stamp run; home }
+
 (* A named primitive's value.  [apply f x] applies a function value, for
-   the primitives that take a function, [Vector.tabulate] and
-   [Array.tabulate]; a primitive
+   the primitives that take a function, [Vector.tabulate],
+   [Vector.tabulateIn] and [Array.tabulate]; a primitive
    over elements takes a step per element ([checked_length]). *)
 let named_result run ~apply span (named : Primitive.named) arg : Value.t =
   match named with
@@ -778,22 +802,21 @@ let named_result run ~apply span (named : Primitive.named) arg : Value.t =
           unit
       | _ -> not_a span "a triple")
   | Array_length -> Integer (Exact.of_int (Array.length (slots_of span arg)))
-  | Array_zeroed | Freeze ->
+  | Array_zeroed | Array_zeroed_in | Freeze ->
       Internal_error.at span "Eval: a body-only primitive past primitive_result"
-  | Vector_from_list ->
-      charge run span (list_length span arg);
-      let elements = list_elements span arg in
-      Vector
-        { elements =
-            Iarray.of_list (List.map (stored span Vector_element) elements);
-          stamp = stamp run }
+  | Vector_from_list -> vector_of_list run span Global arg
+  | Vector_from_list_in -> (
+      match Iarray.to_list (record_fields span arg) with
+      | [ region; list ] -> vector_of_list run span (Local (region_of span region)) list
+      | [] | [ _ ] | _ :: _ :: _ :: _ -> not_a span "a pair")
   | Vector_tabulate ->
       let length, f = operands span arg in
-      let length = checked_length run span length in
-      let element i =
-        stored span Vector_element (apply f (Value.Integer (Exact.of_int i)))
-      in
-      Vector { elements = Iarray.init length element; stamp = stamp run }
+      tabulated_vector run ~apply span Global length f
+  | Vector_tabulate_in -> (
+      match Iarray.to_list (record_fields span arg) with
+      | [ region; length; f ] ->
+          tabulated_vector run ~apply span (Local (region_of span region)) length f
+      | [] | [ _ ] | [ _; _ ] | _ :: _ :: _ :: _ :: _ -> not_a span "a triple")
   | Vector_sub ->
       let vector, index = operands span arg in
       let elements = elements_of span vector in

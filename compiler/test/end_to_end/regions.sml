@@ -30,4 +30,10 @@ fun arrays (n : int) =
       | NONE => 0
     end
   end
-fun main () = nested 2 + loop 3 + guarded 0 + arrays 4
+fun vectors (n : int) =
+  region r limit 256 in
+    let val v = Vector.tabulateIn (r, n, fn i => i * 3) in
+      Vector.sub (v, n - 1) + Vector.length (Vector.fromListIn (r, [n, n]))
+    end
+  end
+fun main () = nested 2 + loop 3 + guarded 0 + arrays 4 + vectors 3

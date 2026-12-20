@@ -30,6 +30,7 @@ type form =
   | Element_write
   | Object_length
   | New_zeroed_array
+  | New_zeroed_array_in
   | Freeze
   | Body of string
 
@@ -113,9 +114,12 @@ let form : Primitive.t -> form = function
   | Named Array_update -> Element_write
   | Named (Array_length | Vector_length) -> Object_length
   | Named Array_zeroed -> New_zeroed_array
+  | Named Array_zeroed_in -> New_zeroed_array_in
   | Named Freeze -> Freeze
   | Named Vector_from_list -> Body "vectorFromList"
   | Named Vector_tabulate -> Body "vectorTabulate"
+  | Named Vector_tabulate_in -> Body "vectorTabulateIn"
+  | Named Vector_from_list_in -> Body "vectorFromListIn"
   | Named (Float_equal at) -> Operation { operation = Equality Equal_to; at = Float at }
   | Named (Float_to_bits format) ->
       Convert

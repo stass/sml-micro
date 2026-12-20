@@ -351,8 +351,12 @@ let expected_types =
       "vectorFromList : 'a list -> 'a vector";
       "fillWith : 'a array * int * (int -> 'a) -> unit";
       "vectorTabulate : int * (int -> 'a) -> 'a vector";
+      "vectorFromListIn : region * 'a list -> 'a vector";
+      "vectorTabulateIn : region * int * (int -> 'a) -> 'a vector";
       "Vector.fromList : 'a list -> 'a vector";
       "Vector.tabulate : int * (int -> 'a) -> 'a vector";
+      "Vector.fromListIn : region * 'a list -> 'a vector";
+      "Vector.tabulateIn : region * int * (int -> 'a) -> 'a vector";
       "Vector.sub : 'a vector * int -> 'a";
       "Vector.length : 'a vector -> int";
       "Vector.update : 'a vector * int * 'a -> 'a vector";

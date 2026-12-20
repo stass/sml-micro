@@ -82,6 +82,10 @@ type named =
           ['a] until it is written; [Bounds] for a negative length.  Only
           a builder's body may reach it, and the evaluator has no value
           for it *)
+  | Array_zeroed_in
+      (** [region * int -> 'a array]: [Array_zeroed] in the region passed.
+          Only a builder's body may reach it, and the evaluator has no
+          value for it *)
   | Freeze
       (** ['a array -> 'a vector]: the same object, from then on a
           vector, once a builder's body has written every element.  Only
@@ -90,10 +94,16 @@ type named =
   | Vector_from_list
       (** ['a list -> 'a vector]: [Vector.fromList] and the top-level
           [vector] *)
+  | Vector_from_list_in
+      (** [region * 'a list -> 'a vector]: [Vector.fromListIn],
+          [Vector_from_list] in the region passed *)
   | Vector_tabulate
       (** [int * (int -> 'a) -> 'a vector]: [Vector.tabulate], the
           function applied to each index in increasing order; [Bounds] for
           a negative length *)
+  | Vector_tabulate_in
+      (** [region * int * (int -> 'a) -> 'a vector]: [Vector.tabulateIn],
+          [Vector_tabulate] in the region passed *)
   | Vector_sub
       (** ['a vector * int -> 'a]: [Vector.sub], the element at an
           index; [Bounds] outside the vector *)

@@ -861,8 +861,9 @@ and check_computation cx scope span ~result_types
       | Checked region ->
           check_region scope span ~what:"the checked array" region;
           check_array_option cx span ~result_types array)
-  | New_zeroed_array { length; element } ->
+  | New_zeroed_array { placement; length; element } ->
       check_operands cx scope span ~what:"the length" [ index_type ] [ length ];
+      check_placement scope span ~what:"the array of zeros" placement;
       check_gives span ~result_types [ Array element ]
   | Freeze array ->
       let element = operand_elements cx scope span ~writable:true array in

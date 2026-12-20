@@ -50,9 +50,10 @@ type t =
       (** a datatype's value; [ref v] is a [Ref], never a [Constructed] *)
   | Ref of cell
   | Array of slots
-  | Vector of { elements : global iarray; stamp : int }
-      (** an immutable vector, its elements in index order, always in the
-          heap; the evaluator builds it whole, never through an array *)
+  | Vector of { elements : global iarray; stamp : int; home : origin }
+      (** an immutable vector, its elements in index order, placed in the
+          region [home] or, [Global], in the heap; the evaluator builds it
+          whole, never through an array *)
   | Function of { func : func; stamp : int; origin : origin }
   | Region of region  (** a region's name, passed to a function *)
 

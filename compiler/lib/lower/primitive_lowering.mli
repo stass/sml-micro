@@ -72,6 +72,9 @@ type form =
   | New_zeroed_array
       (** the array of zeros a builder's body makes: one new array of its
           length, every element zero or null *)
+  | New_zeroed_array_in
+      (** [New_zeroed_array] in the innermost region, the one its region
+          argument names *)
   | Freeze  (** one freeze of the array a builder's body has filled *)
   | Body of string
       (** no computation: the Basis function of this name, the

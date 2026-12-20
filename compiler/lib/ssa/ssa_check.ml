@@ -546,8 +546,9 @@ let check_instruction cx ~base scope (instruction : Ssa_ir.instruction) =
       | Checked region ->
           expect_innermost scope span ~what:"a checked array placed in" region;
           check_array_option cx span ~defined:instruction.defined array)
-  | New_zeroed_array { length; element } ->
+  | New_zeroed_array { placement; length; element } ->
       leaves cx scope span ~what:"the length" [ Core_check.index_type ] [ length ];
+      check_placement scope span placement;
       check_gives span ~defined:instruction.defined [ Array element ]
   | Freeze array ->
       let element = elements cx scope span ~writable:true array in
