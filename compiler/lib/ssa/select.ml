@@ -745,12 +745,22 @@ let leaf layout (computation : Core_ir.computation) =
       let fields = held_fields layout ref leaf (fun word -> Store { from = from word }) in
       Selected
         { parts = []; scratch = loaded scratch; steps = []; shape = None; fields }
-  | New_array { length; initial } ->
+  | New_array { placement; length; initial } ->
+      (* In a region, ALLOCRN takes the innermost region's room and tests
+         it against the region's ceiling, faulting where it is short;
+         TRYALLOCRN writes null there instead, the NONE of the array's
+         option, whose SOME is the array's reference itself. *)
+      let opcode : Isa.opcode =
+        match placement with
+        | Placed Heap -> Opcode_allocn
+        | Placed (In _) -> Opcode_allocrn
+        | Checked _ -> Opcode_tryallocrn
+      in
       Selected
         {
           parts = List.map (whole layout) (length :: initial);
           scratch = [];
-          steps = [ { opcode = Opcode_allocn; a = Result_word 0; second = Result_word 0 } ];
+          steps = [ { opcode; a = Result_word 0; second = Result_word 0 } ];
           shape = Some (Named (Object (Array (List.map operand_leaf initial))));
           fields = [];
         }

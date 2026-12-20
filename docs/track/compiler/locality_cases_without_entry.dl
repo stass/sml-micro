@@ -1,0 +1,10 @@
+item(id: :locality_cases_without_entry, title: "Five locality spec cases have no entry, so the locality facts check fails", severity: :high) {
+  body(text: """
+    compiler/test/locality_facts/check.rb compiles each spec/locality case the front end accepts
+    with a `main` from its DRIVERS table; five cases reached the back end with none and failed with
+    "the entry main names no value": accept_alloc_in_region_param,
+    broken_inner_value_in_outer_result, broken_return_of_block_value, reject_keep_pair_datatype,
+    reject_tail_call_in_region.
+    """).
+  closed(as: :done, note: "Cause: each of the five cases calls Array.newIn, which the Basis lacked until Array.newIn and Array.tryNewIn were added; the front end refused the cases (unbound name), so check.rb skipped them. With Array.newIn bound they type-check and need an entry. Fixed in the same commit: a DRIVERS entry for each, calling the case's function. The run passes; the compiler's findings on the five prints are the specification's (block_result_borrows_block on the two broken cases and reject_keep_pair_datatype, region_never_left on reject_tail_call_in_region, none on accept_alloc_in_region_param).").
+}

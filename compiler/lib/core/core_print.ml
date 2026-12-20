@@ -202,8 +202,11 @@ let leaf_text cx (computation : Core_ir.computation) =
   | Read_ref { ref; leaf } -> Printf.sprintf "read %s.%d" (operand_text cx ref) leaf
   | Write_ref { ref; leaf; value } ->
       Printf.sprintf "write %s.%d %s" (operand_text cx ref) leaf (operand_text cx value)
-  | New_array { length; initial } ->
+  | New_array { placement = Placed placement; length; initial } ->
+      placed (applied "array" (List.map (operand_text cx) (length :: initial))) placement
+  | New_array { placement = Checked region; length; initial } ->
       applied "array" (List.map (operand_text cx) (length :: initial))
+      ^ " checked at " ^ Core_name.region_text region
   | New_zeroed_array { length; element = _ } -> applied "zeroed array" [ operand_text cx length ]
   | Freeze array -> applied "freeze" [ operand_text cx array ]
   | Read_element { indexed; index } ->

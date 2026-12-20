@@ -270,6 +270,39 @@ let check_placement scope span ~what (placement : Core_ir.placement) =
   | Heap -> ()
   | In region -> check_region scope span ~what region
 
+(* A datatype of option's shape around [array]: two constructors, one
+   with no payload, which the runtime's null stands for, and one whose
+   payload is [array] alone, so Layout gives it the nullable reference
+   whose null is the one without. *)
+let is_array_option (declaration : Core_ir.datatype_declaration)
+    (array : Core_type.leaf) =
+  match
+    List.map
+      (fun (constructor : Core_ir.constructor_declaration) ->
+        constructor.payload_types)
+      declaration.constructors
+  with
+  | [ []; [ carried ] ] | [ [ carried ]; [] ] -> Core_type.equal carried array
+  | _ -> false
+
+(* A checked new array defines one leaf of a datatype of option's shape
+   around [array]. *)
+let check_array_option cx span ~result_types (array : Core_type.leaf) =
+  let fits =
+    match result_types with
+    | [ Core_type.Datatype datatype ] ->
+        is_array_option (declaration cx span datatype) array
+    | []
+    | [ (Integer _ | Float _ | Bool | Char | Ref _ | Array _ | Vector _ | Function _) ]
+    | _ :: _ :: _ ->
+        false
+  in
+  if not fits then
+    fail Operand_type span
+      (Printf.sprintf "a checked new array gives %s, not an option of %s"
+         (String.concat ", " (List.map Core_type.text result_types))
+         (Core_type.text array))
+
 (* [check_passed_region scope span ~callee ~takes region]: a call passes
    a region exactly when [callee], which [takes] one or not, does, and
    the region it passes is its own innermost. *)
@@ -816,10 +849,18 @@ and check_computation cx scope span ~result_types
         [ held_operand_leaf cx scope span ref leaf ]
         [ value ];
       check_gives span ~result_types []
-  | New_array { length; initial } ->
+  | New_array { placement; length; initial } -> (
       check_operands cx scope span ~what:"the length" [ index_type ] [ length ];
-      check_gives span ~result_types
-        [ Array (List.map (operand_type cx scope span) initial) ]
+      let array : Core_type.leaf =
+        Array (List.map (operand_type cx scope span) initial)
+      in
+      match placement with
+      | Placed placement ->
+          check_placement scope span ~what:"the array" placement;
+          check_gives span ~result_types [ array ]
+      | Checked region ->
+          check_region scope span ~what:"the checked array" region;
+          check_array_option cx span ~result_types array)
   | New_zeroed_array { length; element } ->
       check_operands cx scope span ~what:"the length" [ index_type ] [ length ];
       check_gives span ~result_types [ Array element ]

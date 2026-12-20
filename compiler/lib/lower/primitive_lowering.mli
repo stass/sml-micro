@@ -58,6 +58,13 @@ type form =
   | Deref  (** [!]: one read of each leaf the ref holds *)
   | Assign  (** [:=]: one write of each leaf the ref holds *)
   | New_array  (** [Array.array]: one new array of its length and initial element *)
+  | New_array_in
+      (** [Array.newIn]: [New_array] in the innermost region, the one its
+          region argument names *)
+  | Try_new_array_in
+      (** [Array.tryNewIn]: [New_array_in] checked, giving [NONE] where the
+          region's ceiling leaves no room and [SOME] of the array where it
+          does *)
   | Element_read
       (** [Array.sub], [Vector.sub]: one read of the element at the index *)
   | Element_write  (** [Array.update]: one write of the element at the index *)

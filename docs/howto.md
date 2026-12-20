@@ -329,8 +329,16 @@ each test's comment names its seed).
   diagnostic); any limit up to 2^32 - 1 builds (ENTER reads it from a
   slot); region programs build from there on (test_cli
   `region limit names`, `region programs pass lowering`; differential
-  `region_programs` + `region_limit_stops`; end_to_end `regions.sml`;
-  the passes' own region handling = test_lower suite `regions`). Mono: `region` spreads
+  `region_programs` + `region_room` (VM-only: RegionLimit stops, a
+  checked array's NONE); end_to_end `regions.sml`, `refused/region_array_escapes.sml`;
+  the passes' own region handling = test_lower suite `regions`).
+  `Array.newIn`/`tryNewIn` = primitives `arrayNewIn`/`arrayTryNewIn`
+  -> core `New_array` w/ `array_placement` (`Placed` heap/region,
+  `Checked` region; result = option datatype, checked in Core_check +
+  Ssa_check) -> ALLOCN/ALLOCRN/TRYALLOCRN in Select; eval arrays carry
+  `home` (origin) as ref cells carry `placed`. Trap: a computation
+  gaining a region must join `Core_tree.map_regions` (inlining renames
+  regions there), else Ssa_check's Region_stack fails. Mono: `region` spreads
   to no leaf, a function type passes one where its domain is `region` or
   a tuple w/ a `region` component (`passes_region` in mono.ml, also ORed
   over `Mono.signature`'s arguments). Lower never reads a region's source

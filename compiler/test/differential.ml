@@ -2330,44 +2330,140 @@ let region_programs : (string * Program_gen.ty * string) list =
        fun f x = region r limit 64 in (Box x at r; 0) end\n\
        fun main () = f (1, 2, 3, 4, 5, 6, 7, 8) + 1" );
     ("a region limit its block fits", int, region_limit_text 4096);
-    (* Its low 16 bits are the 16 bytes [region_limit_stops] faults at. *)
+    ( "an array in a region",
+      int,
+      "fun f (n : int) =\n\
+      \  region r limit 256 in\n\
+      \    let val a = Array.newIn (r, n, 7) in\n\
+      \      Array.update (a, 0, 1);\n\
+      \      Array.sub (a, 0) + Array.sub (a, n - 1) * 10 + Array.length a * 100\n\
+      \    end\n\
+      \  end\n\
+       fun main () = f 5" );
+    ( "an empty array in a region",
+      int,
+      "fun f (n : int) = region r limit 64 in \
+       Array.length (Array.newIn (r, n, 1)) end\n\
+       fun main () = f 0" );
+    ( "an array of a boxed element in a region",
+      int,
+      list
+      ^ "fun f (n : int) = region r limit 256 in \
+         let val a = Array.newIn (r, n, Cons (n, Nil)) in sum (Array.sub (a, n - 1)) end end\n\
+         fun main () = f 3" );
+    ( "a checked array that fits its region",
+      int,
+      "fun f (n : int) =\n\
+      \  region r limit 256 in\n\
+      \    case Array.tryNewIn (r, n, 2) of\n\
+      \      SOME a => Array.sub (a, n - 1) + Array.length a\n\
+      \    | NONE => 0\n\
+      \  end\n\
+       fun main () = f 9" );
+    ( "arrays in nested regions",
+      int,
+      "fun f (n : int) =\n\
+      \  region a limit 128 in\n\
+      \    let val p = Array.newIn (a, n, 3) in\n\
+      \      region b limit 128 in\n\
+      \        let val q = Array.newIn (b, n + 1, Array.sub (p, 0)) in\n\
+      \          Array.length q * 10 + Array.sub (q, n)\n\
+      \        end\n\
+      \      end + Array.length p\n\
+      \    end\n\
+      \  end\n\
+       fun main () = f 4" );
+( "an array of a negative length in a region",
+  int,
+  "fun f (n : int) = region r limit 64 in \
+   Array.length (Array.newIn (r, n, 1)) end\n\
+   fun main () = f ~1" );
+( "a checked array of a negative length",
+  int,
+  "fun f (n : int) = region r limit 64 in \
+   case Array.tryNewIn (r, n, 1) of SOME a => Array.length a | NONE => 7 end\n\
+   fun main () = f ~1" );
+( "an array in a region opened by a guard",
+  int,
+  "fun f (x : int) =\n\
+  \  case x of\n\
+  \    0 if (region r limit 64 in Array.length (Array.newIn (r, 2, x)) = 2 end) => 1\n\
+  \  | _ => 3\n\
+   fun main () = f 0 * 10 + f 1" );
+    ( "an array passed with its region",
+      int,
+      "fun fill (r : region, n) = Array.newIn (r, n, n)\n\
+       fun f (n : int) = region r limit 128 in \
+       let val a = fill (r, n) in Array.sub (a, 0) + Array.length a end end\n\
+       fun main () = f 6" );
+    (* Its low 16 bits are the 16 bytes [region_room]'s ref faults at. *)
     ("a region limit above 65535 bytes", int, region_limit_text 65552);
   ]
 
-(* A region whose allocations pass its limit: the VM stops with
-   RegionLimit where the evaluator, which has no limits, gives the value,
-   the earlier stop the contract allows; the same program at a limit its
-   allocations fit agrees ([region_programs]). *)
-let region_limit_stops runner =
-  let region_limit : Isa.fault -> bool = function
-    | Region_limit -> true
-    | Overflow | Divide_by_zero | Bounds | Loan_expired | Quota | Unreachable
-    | Heap_limit | Stack_limit | Object_too_large ->
+(* Programs whose result on the VM depends on a region's room, which the
+   evaluator, having no limits, always finds: each with what the VM
+   gives.  An array or a ref past its region's limit stops it with
+   RegionLimit, the earlier stop the contract allows; a checked array
+   past it gives NONE, where the evaluator gives the SOME answer, until
+   the evaluator takes the outcome of the VM's run as an input.  The
+   same programs at a limit their allocations fit agree
+   ([region_programs]). *)
+let region_room_programs : (string * string * (vm -> bool)) list =
+  let region_limit : vm -> bool = function
+    | Faulted Region_limit -> true
+    | Faulted
+        ( Overflow | Divide_by_zero | Bounds | Loan_expired | Quota
+        | Unreachable | Heap_limit | Stack_limit | Object_too_large )
+    | Returned _ | Vm_no_verdict _ ->
         false
   in
-  let text = region_limit_text 16 in
-  let evaluator =
-    match oracle ~basis:(Basis.declarations ()) (Integer I32) text with
-    | Answer (Value _) -> []
-    | Answer (Fault _)
-    | Build_fault _ | Oracle_no_verdict _
-    | (exception Failure _) ->
-        [ "the evaluator gives no value" ]
+  [
+    ("a ref past its region's limit", region_limit_text 16, region_limit);
+    ( "an array past its region's limit",
+      "fun f (n : int) = region r limit 64 in \
+       Array.length (Array.newIn (r, n, 1)) end\n\
+       fun main () = f 100",
+      region_limit );
+    ( "a checked array past its region's limit",
+      "fun f (n : int) = region r limit 64 in \
+       case Array.tryNewIn (r, n, 1) of SOME a => Array.length a | NONE => 7 end\n\
+       fun main () = f 100",
+      function Returned [ 7 ] -> true | Returned _ | Faulted _ | Vm_no_verdict _ -> false );
+  ]
+
+let region_room runner =
+  let failures =
+    List.concat_map
+      (fun (name, text, vm_gives) ->
+        let evaluator =
+          match oracle ~basis:(Basis.declarations ()) (Integer I32) text with
+          | Answer (Value _) -> []
+          | Answer (Fault _)
+          | Build_fault _ | Oracle_no_verdict _
+          | (exception Failure _) ->
+              [ "the evaluator gives no value" ]
+        in
+        let vm =
+          match Driver.program Driver.chosen ~path:"region.sml" text with
+          | Ok compiled -> (
+              match run_vm runner compiled with
+              | outcome when vm_gives outcome -> []
+              | Returned words ->
+                  [
+                    "the VM returns "
+                    ^ String.concat " " (List.map string_of_int words)
+                    ^ ", not what its room decides";
+                  ]
+              | Faulted fault ->
+                  [ "the VM faults with " ^ (Isa.fault_info fault).name ^ ", not as its room decides" ]
+              | Vm_no_verdict why -> [ "the VM gives no verdict: " ^ why ]
+              | exception Failed why -> [ "the VM fails: " ^ why ])
+          | Error _ -> [ "the build refuses the program" ]
+        in
+        List.map (fun failure -> name ^ ": " ^ failure) (evaluator @ vm))
+      region_room_programs
   in
-  let vm =
-    match Driver.program Driver.chosen ~path:"region.sml" text with
-    | Ok compiled -> (
-        match run_vm runner compiled with
-        | Faulted fault when region_limit fault -> []
-        | Returned _ | Faulted _ | Vm_no_verdict _ | (exception Failed _) ->
-            [ "the VM does not fault with RegionLimit" ])
-    | Error _ -> [ "the build refuses the program" ]
-  in
-  let failures = evaluator @ vm in
-  List.iter
-    (fun failure ->
-      prerr_endline ("differential: a region past its limit: " ^ failure))
-    failures;
+  List.iter (fun failure -> prerr_endline ("differential: " ^ failure)) failures;
   if failures <> [] then exit 1
 
 (* Each written program gives a value, equal on both sides, and a region
@@ -2385,7 +2481,7 @@ let written_programs_agree runner =
           exit 1)
     (written_programs @ function_value_programs @ combinator_programs
    @ stress_programs @ signature_programs @ region_programs);
-  region_limit_stops runner;
+  region_room runner;
   List.iter
     (fun (name, text) ->
       match check runner ~basis:(Basis.declarations ()) (Integer I32) text with

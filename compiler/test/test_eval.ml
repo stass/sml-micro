@@ -435,7 +435,7 @@ let arrays_at_run_time =
       "(vector [0, 1, 2, 3], Array.fromList [1, 2, 3])" );
     ( "fun main () = Array.copy {src = Array.array (2, 0), dst = Array.array \
        (2, 0), di = 1}",
-      "fault Bounds at basis/array.sml:71:56, in the declaration at \
+      "fault Bounds at basis/array.sml:82:56, in the declaration at \
        test.sml:1:5" ) ]
 
 let unsupported =
@@ -750,7 +750,7 @@ let stamps () =
     | Function { stamp; _ } -> ignore (met stamp value)
     | Record fields -> Iarray.iter walk fields
     | Ref cell -> walk (cell.contents :> Value.t)
-    | Array { slots } ->
+    | Array { slots; home = _ } ->
         Array.iter (fun slot -> walk (slot : Value.global :> Value.t)) slots
     | Integer _ | Float _ | Char _ | String _ | Region _ -> ()
   in

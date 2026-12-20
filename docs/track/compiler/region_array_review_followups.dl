@@ -1,0 +1,22 @@
+item(id: :region_array_review_followups, title: "Findings left from the review of Array.newIn and Array.tryNewIn", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    From the deep review of the region array (core New_array's array_placement, TRYALLOCRN).
+    (1) The arms that list computations carrying no region (Core_tree.map_regions' fallthrough,
+    Leaf_uses) match records as `New_zeroed_array _`; naming every field there would make the next
+    field that carries a region fail to compile until someone decides, where today Ssa_check's
+    Region_stack catches it at run of the compiler. Then drop the howto trap on map_regions.
+    (2) Select relies on Layout giving TRYALLOCRN's result datatype the nullable reference whose
+    null is NONE; Core_check.is_array_option states the shape, but Select could also refuse with an
+    internal error unless Layout's representation is Nullable, where the dependency lies.
+    (3) Refused tests not yet written: SOME a from tryNewIn given as a block's result,
+    Array.update of a region value into a region array, a region array stored in a heap ref.
+    (4) Lines over 80 columns in the change: core_check.ml and ssa_check.ml check_array_option,
+    core_print.ml, locality_facts.ml, basis_bodies.ml, primitive.ml, initial.ml, differential.ml.
+    (5) Design 8 gives the region form of the zeroed array (the In builders) a result marked local
+    with the origin of the region passed; the region has no leaf, so whether locality counts the
+    region passed as the origin of a native's local result needs checking when those builders land.
+    The verifier's admission of ALLOCRN or TRYALLOCRN with no region open is
+    static_region_depth_in_verifier.
+    """).
+}

@@ -1466,7 +1466,18 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
         values;
       []
   | New_array, length :: initial ->
-      define cx builder name exp.span result (New_array { length; initial })
+      define cx builder name exp.span result
+        (New_array { placement = Placed Heap; length; initial })
+  | New_array_in, length :: initial ->
+      (* The region argument has no leaves: the array goes to the
+         innermost region, the only one typing lets the call name. *)
+      define cx builder name exp.span result
+        (New_array
+           { placement = Placed (In (innermost cx exp.span)); length; initial })
+  | Try_new_array_in, length :: initial ->
+      define cx builder name exp.span result
+        (New_array
+           { placement = Checked (innermost cx exp.span); length; initial })
   | Element_read, [ indexed; index ] ->
       define cx builder name exp.span result (Read_element { indexed; index })
   | Element_write, array :: index :: value ->
@@ -1504,7 +1515,8 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
       compute builder (reinterpret ~from:(Integer bits) ~into:(Float format) masked)
   | ( ( Operation _ | Unit_equality _ | Constructor_equality _
       | Integer_operation _ | Negate _ | Absolute _ | Complement _ | Convert _
-      | Convert_option _ | Float_sign _ | Deref | Assign | New_array | Element_read
+      | Convert_option _ | Float_sign _ | Deref | Assign | New_array
+      | New_array_in | Try_new_array_in | Element_read
       | Element_write | Object_length | New_zeroed_array | Freeze ),
       _ ) ->
       Internal_error.at exp.span "a primitive's operand of another shape"

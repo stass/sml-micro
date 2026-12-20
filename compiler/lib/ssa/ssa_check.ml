@@ -368,6 +368,25 @@ let check_gives span ~defined gives =
       expect_type Operand_type span ~what:"a leaf defined" ~expected found)
     gives defined_types
 
+(* A checked new array defines one leaf of a datatype of option's shape
+   around [array] (Core_check.is_array_option). *)
+let check_array_option cx span ~defined (array : Core_type.leaf) =
+  let found = List.map Core_name.var_type defined in
+  let fits =
+    match found with
+    | [ Core_type.Datatype datatype ] ->
+        Core_check.is_array_option (declaration cx span datatype) array
+    | []
+    | [ (Integer _ | Float _ | Bool | Char | Ref _ | Array _ | Vector _ | Function _) ]
+    | _ :: _ :: _ ->
+        false
+  in
+  if not fits then
+    fail Operand_type span
+      (Printf.sprintf "a checked new array defines %s, not an option of %s"
+         (String.concat ", " (List.map Core_type.text found))
+         (Core_type.text array))
+
 (* Instructions *)
 
 let scalar_operands (computation : Core_ir.computation) =
@@ -515,10 +534,18 @@ let check_instruction cx ~base scope (instruction : Ssa_ir.instruction) =
   | Write_ref { ref; leaf; value } ->
       leaves cx scope span ~what:"the written value" [ held cx scope span ref leaf ] [ value ];
       check_gives span ~defined:instruction.defined []
-  | New_array { length; initial } ->
+  | New_array { placement; length; initial } -> (
       leaves cx scope span ~what:"the length" [ Core_check.index_type ] [ length ];
-      check_gives span ~defined:instruction.defined
-        [ Array (List.map (operand_type cx scope span) initial) ]
+      let array : Core_type.leaf =
+        Array (List.map (operand_type cx scope span) initial)
+      in
+      match placement with
+      | Placed placement ->
+          check_placement scope span placement;
+          check_gives span ~defined:instruction.defined [ array ]
+      | Checked region ->
+          expect_innermost scope span ~what:"a checked array placed in" region;
+          check_array_option cx span ~defined:instruction.defined array)
   | New_zeroed_array { length; element } ->
       leaves cx scope span ~what:"the length" [ Core_check.index_type ] [ length ];
       check_gives span ~defined:instruction.defined [ Array element ]

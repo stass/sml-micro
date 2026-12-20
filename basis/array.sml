@@ -45,6 +45,17 @@ structure Array = struct
   (* `array (n, x)`: a new array of `n` elements, each `x`. *)
   val array = Primitive.array
 
+  (* `newIn (r, n, x)`: a new array of `n` elements, each `x`, in region
+     `r`, which must be the innermost region open; faults with
+     `RegionLimit` where the region's ceiling leaves no room for it. *)
+  val newIn = Primitive.arrayNewIn
+
+  (* `tryNewIn (r, n, x)`: `SOME` of what `newIn (r, n, x)` gives, or
+     `NONE`, with nothing allocated, where `newIn` would fault with
+     `RegionLimit`; a negative length still faults with `Bounds`, and a
+     length above an array's limit with `ObjectTooLarge`. *)
+  val tryNewIn = Primitive.arrayTryNewIn
+
   (* `sub (a, i)`: the element at index `i`. *)
   val sub = Primitive.arraySub
 

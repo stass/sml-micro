@@ -55,6 +55,12 @@ type named =
   | Array_make
       (** [int * 'a -> 'a array]: [Array.array], a new array of that many
           copies of the value; [Bounds] for a negative length *)
+  | Array_new_in
+      (** [region * int * 'a -> 'a array]: [Array.newIn], [Array_make] in
+          the region passed *)
+  | Array_try_new_in
+      (** [region * int * 'a -> 'a array option]: [Array.tryNewIn],
+          [Array_new_in] giving [NONE] where the region has no room *)
   | Array_from_list
       (** ['a list -> 'a array]: [Array.fromList], a new array of the
           list's elements in order *)

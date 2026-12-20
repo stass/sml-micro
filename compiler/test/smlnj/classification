@@ -31,8 +31,10 @@ Array.fromList pair NJ.Array.fromList
 Array.length pair NJ.Array.length
 Array.modify pair NJ.Array.modify
 Array.modifyi pair NJ.Array.modifyi
+Array.newIn added allocation in a region, which SML lacks
 Array.sub pair NJ.Array.sub
 Array.tabulate pair_small_ints NJ.Array.tabulate
+Array.tryNewIn added the checked allocation in a region, which SML lacks
 Array.update pair NJ.Array.update
 Array.vector pair NJ.Array.vector
 Bool.not pair NJ.Bool.not

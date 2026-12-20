@@ -24,6 +24,8 @@ type form =
   | Deref
   | Assign
   | New_array
+  | New_array_in
+  | Try_new_array_in
   | Element_read
   | Element_write
   | Object_length
@@ -103,6 +105,8 @@ let form : Primitive.t -> form = function
   | Named Deref -> Deref
   | Named Assign -> Assign
   | Named Array_make -> New_array
+  | Named Array_new_in -> New_array_in
+  | Named Array_try_new_in -> Try_new_array_in
   | Named Array_from_list -> Body "arrayFromList"
   | Named Array_tabulate -> Body "arrayTabulate"
   | Named (Array_sub | Vector_sub) -> Element_read

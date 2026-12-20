@@ -31,9 +31,14 @@ module LocalityFacts
   # has the call that enters it here, appended to its source; one with no
   # entry fails the run, as does an entry whose case prints nothing.
   DRIVERS = {
+    "accept_alloc_in_region_param" => "fun main () = use ()",
     "accept_count_standalone" => "fun main () = (make 1, both (1, ref 2))",
     "accept_region_points_at_heap" => "fun main () = f ()",
-    "reject_tail_call_in_nested_region" => "fun main () = drain 3"
+    "broken_inner_value_in_outer_result" => "fun main () = f ()",
+    "broken_return_of_block_value" => "fun main () = f ()",
+    "reject_keep_pair_datatype" => "fun main () = keepP (Array.array (4, 0w0 : u32))",
+    "reject_tail_call_in_nested_region" => "fun main () = drain 3",
+    "reject_tail_call_in_region" => "fun main () = pump ((), 3)"
   }.freeze
 
   # The program of a case file: the lines of the leading comment indented

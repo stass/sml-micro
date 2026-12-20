@@ -125,7 +125,7 @@ let own_uses (c : Core_ir.computation) =
   | New_ref { contents; placement = _ } -> plain contents
   | Read_ref { ref; leaf = _ } -> plain [ ref ]
   | Write_ref { ref; value; leaf = _ } -> plain [ ref; value ]
-  | New_array { length; initial } -> plain (length :: initial)
+  | New_array { length; initial; placement = _ } -> plain (length :: initial)
   | Read_element { indexed; index } -> plain [ indexed; index ]
   | Write_element { array; index; value } -> plain (array :: index :: value)
   | Match { subjects; rules = _ } -> plain subjects
@@ -155,7 +155,8 @@ let map_operands f (c : Core_ir.computation) : Core_ir.computation =
   | New_ref { placement; contents } -> New_ref { placement; contents = fs contents }
   | Read_ref { ref; leaf } -> Read_ref { ref = f ref; leaf }
   | Write_ref { ref; leaf; value } -> Write_ref { ref = f ref; leaf; value = f value }
-  | New_array { length; initial } -> New_array { length = f length; initial = fs initial }
+  | New_array { placement; length; initial } ->
+      New_array { placement; length = f length; initial = fs initial }
   | New_zeroed_array { length; element } -> New_zeroed_array { length = f length; element }
   | Freeze o -> Freeze (f o)
   | Read_element { indexed; index } -> Read_element { indexed = f indexed; index = f index }
@@ -176,12 +177,16 @@ let map_regions f (c : Core_ir.computation) : Core_ir.computation =
   | Fn r -> Fn { r with placement = placement r.placement }
   | Construct r -> Construct { r with placement = placement r.placement }
   | New_ref r -> New_ref { r with placement = placement r.placement }
+  | New_array ({ placement = Placed placed; _ } as r) ->
+      New_array { r with placement = Placed (placement placed) }
+  | New_array ({ placement = Checked region; _ } as r) ->
+      New_array { r with placement = Checked (f region) }
   | Call r -> Call { r with region = passed r.region }
   | Call_with_environment r ->
       Call_with_environment { r with region = passed r.region }
   | Call_value r -> Call_value { r with region = passed r.region }
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Read_ref _
-  | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _
+  | Write_ref _ | New_zeroed_array _ | Freeze _ | Read_element _
   | Write_element _ | Length _ | Match _ | Decide _ | Region_block _ ->
       c
 

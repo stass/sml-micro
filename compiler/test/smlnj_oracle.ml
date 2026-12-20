@@ -471,6 +471,7 @@ let primitive_value (named : Primitive.named) =
   | Deref -> "NJ.General.!"
   | Assign -> "NJ.General.:="
   | Array_make -> "NJ.Array.array"
+  | Array_new_in | Array_try_new_in -> "Shim.regionOnly"
   | Array_from_list -> "NJ.Array.fromList"
   | Array_tabulate -> "NJ.Array.tabulate"
   | Array_sub -> "NJ.Array.sub"

@@ -1,0 +1,14 @@
+item(id: :resource_outcomes_as_evaluator_input, title: "The evaluator does not take a checked allocation's outcome from the VM's run", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    Design 5 makes an operation whose result depends on a resource (tryNewIn, a send that
+    returns Full, a spawn that returns NoSlot) an input to the evaluator, taken from the
+    recorded run of the VM. Nothing records or replays it: the evaluator, which has no limits,
+    always gives SOME from Array.tryNewIn, so a program in which the VM's TRYALLOCRN gives NONE
+    has no differential verdict. The differential suite tests the NONE path VM-only
+    (region_room in compiler/test/differential.ml: the VM gives the NONE answer) and the SOME
+    path differentially. Needs: the runner reporting each checked outcome in order, the
+    evaluator reading them where it meets such an operation, and a test whose two sides agree on
+    a NONE.
+    """).
+}

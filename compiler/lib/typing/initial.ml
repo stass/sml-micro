@@ -133,6 +133,14 @@ let primitive_scheme : Primitive.named -> Types.scheme = function
   | Array_make ->
       Types.generic_scheme ~arity:1
         (one_variable (fun a -> arrow (pair int a) (array_type a)))
+  | Array_new_in ->
+      Types.generic_scheme ~arity:1
+        (one_variable (fun a ->
+             arrow (Types.tuple [ Types.region; int; a ]) (array_type a)))
+  | Array_try_new_in ->
+      Types.generic_scheme ~arity:1
+        (one_variable (fun a ->
+             arrow (Types.tuple [ Types.region; int; a ]) (option (array_type a))))
   | Array_from_list ->
       Types.generic_scheme ~arity:1
         (one_variable (fun a -> arrow (list a) (array_type a)))

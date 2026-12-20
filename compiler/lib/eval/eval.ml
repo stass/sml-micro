@@ -628,7 +628,9 @@ let at_build_time : Primitive.t -> build_time = function
       Runs
   | Named Deref -> State "reading a ref"
   | Named Assign -> State "updating a ref"
-  | Named (Array_make | Array_from_list | Array_tabulate) ->
+  | Named
+      ( Array_make | Array_new_in | Array_try_new_in | Array_from_list
+      | Array_tabulate ) ->
       State "creating an array"
   | Named Array_sub -> State "reading an array"
   | Named Array_update -> State "updating an array"
@@ -680,6 +682,24 @@ let conversion run span (into : Types.integer) (misfit : Primitive.misfit) n =
   | None_option -> option_value run (if fits then Some (Integer n) else None)
   | Keep_low_bits -> Integer (Integer_arithmetic.truncate into n)
 
+(* [Array.newIn (r, n, x)]: an array of [n] elements, each [x], placed in
+   region [r], which a value of it reaches as a ref placed there does. *)
+let region_array run span arg : Value.t =
+  match Iarray.to_list (record_fields span arg) with
+  | [ region; length; initial ] -> (
+      match region with
+      | Region region ->
+          let length = checked_length run span length in
+          Array
+            {
+              slots = Array.make length (stored span Array_slot initial);
+              home = Local region;
+            }
+      | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
+      | Ref _ | Array _ | Vector _ | Function _ ->
+          not_a span "a region")
+  | [] | [ _ ] | [ _; _ ] | _ :: _ :: _ :: _ :: _ -> not_a span "a triple"
+
 (* A named primitive's value.  [apply f x] applies a function value, for
    the primitives that take a function, [Vector.tabulate] and
    [Array.tabulate]; a primitive
@@ -723,19 +743,28 @@ let named_result run ~apply span (named : Primitive.named) arg : Value.t =
   | Array_make ->
       let length, initial = operands span arg in
       let length = checked_length run span length in
-      Array { slots = Array.make length (stored span Array_slot initial) }
+      Array
+        { slots = Array.make length (stored span Array_slot initial); home = Global }
+  | Array_new_in -> region_array run span arg
+  | Array_try_new_in ->
+      (* The evaluator has no resource limits, so the checked form always
+         finds room. *)
+      option_value run (Some (region_array run span arg))
   | Array_from_list ->
       charge run span (list_length span arg);
       let elements = list_elements span arg in
       Array
-        { slots = Array.of_list (List.map (stored span Array_slot) elements) }
+        {
+          slots = Array.of_list (List.map (stored span Array_slot) elements);
+          home = Global;
+        }
   | Array_tabulate ->
       let length, f = operands span arg in
       let length = checked_length run span length in
       let element i =
         stored span Array_slot (apply f (Value.Integer (Exact.of_int i)))
       in
-      Array { slots = Array.init length element }
+      Array { slots = Array.init length element; home = Global }
   | Array_sub ->
       let array, index = operands span arg in
       let slots = slots_of span array in

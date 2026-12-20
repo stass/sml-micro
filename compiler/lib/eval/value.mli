@@ -50,7 +50,6 @@ type t =
       (** a datatype's value; [ref v] is a [Ref], never a [Constructed] *)
   | Ref of cell
   | Array of slots
-      (** always in the heap: no operation places an array in a region *)
   | Vector of { elements : global iarray; stamp : int }
       (** an immutable vector, its elements in index order, always in the
           heap; the evaluator builds it whole, never through an array *)
@@ -80,8 +79,9 @@ and origin = Global | Local of region
 (** An array: locations, one per index, whose contents
     [Array.update] replaces.  As a ref's cell, an array is its record, so
     two arrays are the same exactly when they hold the same record, the
-    empty ones included. *)
-and slots = { slots : global array }
+    empty ones included.  [home] is the region the array was placed in,
+    or [Global] for one in the heap. *)
+and slots = { slots : global array; home : origin }
 
 (** A value that reaches no region: what a ref, an array slot and a
     vector element hold.  Only the function [global] makes one, so no

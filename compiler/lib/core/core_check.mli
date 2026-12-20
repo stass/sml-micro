@@ -146,6 +146,12 @@ val held_leaf : Core_type.leaf -> int -> (Core_type.leaf, string) result
 (** The type of an array's index and length, and of a vector's: [int]. *)
 val index_type : Core_type.leaf
 
+(** [is_array_option declaration array]: [declaration] has option's
+    shape around [array], one constructor with no payload and one whose
+    payload is [array] alone: the result a checked new array defines, whose
+    null is the constructor without a payload. *)
+val is_array_option : Core_ir.datatype_declaration -> Core_type.leaf -> bool
+
 (** [element_leaves ~writable indexed]: the leaves of an element of an
     object of type [indexed], an array or, unless [writable], a vector,
     or what is wrong where it is neither.  The one statement of an element

@@ -15,5 +15,9 @@ item(id: :checked_region_forms_unnamed, title: "The set of checked region alloca
     writes null where ALLOCRN faults with RegionLimit: the instruction behind Array.tryNewIn.
     A checked form of any other region allocation needs a row of its own or a design that
     composes it from this one.
+    Array.tryNewIn (r, n, init) : 'a array option is built: the spec names TRYALLOCRN as the
+    instruction behind it and design 5 says what it returns, so it needed no decision. What
+    stays open is the rest of the set, a question of the Basis's surface.
     """).
+  asks(question: "Which region allocations have a checked form? Options: (a) Array.tryNewIn only, the one allocation with a checked instruction, the others fault-only, which keeps the Basis and the runtime as they are; (b) Array.tryNewIn and Bytes.tryCopyIn (r, view), the copy of a peer's data, built as TRYALLOCRN plus a copy when Bytes.copyIn lands; (c) a try form of every In function, where a build or tabulate that has started either returns NONE after running callbacks or tests its room before it starts. Recommended: (b): it covers the firmware case of bounding a peer's data without a fault, costs one Basis function and no new instruction, and leaves constructors at r, receiveIn and the builders fault-only.").
 }

@@ -375,6 +375,8 @@ let expected_types =
       "arrayTabulate : int * (int -> 'a) -> 'a array";
       "arrayFromList : 'a list -> 'a array";
       "Array.array : int * 'a -> 'a array";
+      "Array.newIn : region * int * 'a -> 'a array";
+      "Array.tryNewIn : region * int * 'a -> 'a array option";
       "Array.sub : 'a array * int -> 'a";
       "Array.update : 'a array * int * 'a -> unit";
       "Array.length : 'a array -> int";

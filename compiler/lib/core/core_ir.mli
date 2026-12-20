@@ -80,6 +80,12 @@ type operand = Var of Core_name.var | Constant of constant
     region [In] names. *)
 type placement = Heap | In of Core_name.region
 
+(** Where a new array of a length and an initial value goes: [Placed] as
+    any allocation is, faulting where its room is short, or [Checked] in
+    a region, which gives the [NONE] of the array's option where the
+    region's ceiling leaves no room for it. *)
+type array_placement = Placed of placement | Checked of Core_name.region
+
 (** The integer operations of the Basis: [quot]
     truncates toward zero and faults [DivideByZero], and [Overflow] for
     the signed minimum by [~1]; [rem] is the remainder that goes with it;
@@ -245,12 +251,20 @@ type computation =
       (** stores [value] as the leaf at [leaf] of what the ref holds; it
           defines no leaf.  Assigning a ref of several leaves is one write
           of each, in leaf order. *)
-  | New_array of { length : operand; initial : operand list }
-      (** a new array of [length] elements, each the leaves [initial]; it
-          defines one leaf, of type [Array] of their types, and faults
-          with [Bounds] where [length] is negative, and in the runtime
-          with ObjectTooLarge where [length] is above its shape's limit
-          and with HeapLimit where the heap has no room for it *)
+  | New_array of {
+      placement : array_placement;
+      length : operand;
+      initial : operand list;
+    }
+      (** a new array of [length] elements, each the leaves [initial],
+          at [placement]; placed, it defines one leaf, of type [Array] of
+          their types, and checked, one leaf of a datatype of option's
+          shape whose [SOME] carries that array.  It faults with [Bounds]
+          where [length] is negative, and in the runtime with
+          ObjectTooLarge where [length] is above its shape's limit, with
+          HeapLimit where the heap has no room for an array in it and
+          with RegionLimit where a region's ceiling leaves none for an
+          array placed there *)
   | New_zeroed_array of { length : operand; element : Core_type.leaf list }
       (** a new array of [length] elements of the leaves [element], every
           word of each zero or null; it defines one leaf, of type [Array]

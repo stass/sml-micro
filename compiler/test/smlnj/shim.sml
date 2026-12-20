@@ -152,6 +152,10 @@ structure Shim = struct
      and a run that reaches one is a defect of the oracle. *)
   fun bodyOnly _ = raise Fail "a body-only primitive applied"
 
+  (* The allocations in a region: SML has no regions, so no program the
+     oracle runs names one, and these only let the Basis load. *)
+  fun regionOnly _ = raise Fail "a region primitive applied"
+
   (* binary64 through its big-endian bytes. *)
   fun f64ToBits r =
     Word8Vector.foldl

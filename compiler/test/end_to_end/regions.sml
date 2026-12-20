@@ -22,4 +22,12 @@ fun guarded (x : int) =
   case x of
     0 if (region r limit 64 in !(ref 1 at r) = 1 end) => 1
   | _ => 2
-fun main () = nested 2 + loop 3 + guarded 0
+fun arrays (n : int) =
+  region r limit 256 in
+    let val a = Array.newIn (r, n, 5) in
+      case Array.tryNewIn (r, n, 1) of
+        SOME b => Array.sub (a, n - 1) + Array.length b
+      | NONE => 0
+    end
+  end
+fun main () = nested 2 + loop 3 + guarded 0 + arrays 4

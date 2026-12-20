@@ -145,7 +145,7 @@ let operands span (operation : Ssa_ir.operation) =
   | New_ref { contents; _ } -> contents
   | Read_ref { ref; _ } -> [ ref ]
   | Write_ref { ref; value; _ } -> [ ref; value ]
-  | New_array { length; initial } -> length :: initial
+  | New_array { length; initial; placement = _ } -> length :: initial
   | New_zeroed_array { length; _ } -> [ length ]
   | Freeze array -> [ array ]
   | Read_element { indexed; index } -> [ indexed; index ]

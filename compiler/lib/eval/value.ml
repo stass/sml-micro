@@ -24,7 +24,7 @@ and region = { name : Value_var.t; entered : int; mutable ended : bool }
 
 and origin = Global | Local of region
 
-and slots = { slots : global array }
+and slots = { slots : global array; home : origin }
 
 and global = t
 
@@ -48,7 +48,8 @@ let youngest a b =
 
 let rec origin value =
   match value with
-  | Integer _ | Float _ | Char _ | String _ | Array _ | Vector _ -> Global
+  | Integer _ | Float _ | Char _ | String _ | Vector _ -> Global
+  | Array slots -> slots.home
   | Record fields ->
       Iarray.fold_left
         (fun found field -> youngest found (origin field))

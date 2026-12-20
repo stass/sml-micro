@@ -540,9 +540,21 @@ and computation st place ~tail ({ defined; computation = c; span } : Core_ir.bin
         (operand_value st place value)
   | Read_ref { ref; leaf = _ } ->
       native ~name:"deref" ~marks:[ Local ] ~arguments:[ ref ] ~results:Plain
-  | New_array { length; initial } ->
+  | New_array { placement = Placed Heap; length; initial } ->
       native ~name:"array" ~marks:(Plain :: plain initial) ~arguments:(length :: initial)
         ~results:Plain
+  | New_array { placement = Placed (In region) | Checked region; length = _; initial } ->
+      (* An array in a region holds its initial element as a ref placed
+         there holds its contents, and the option a checked one gives
+         has the array's origin. *)
+      List.iter
+        (fun v ->
+          let target = value_row st place v ~lies:true ~closure:false in
+          allocation st target (In region);
+          List.iter
+            (fun operand -> Option.iter (store st place ~target) (operand_value st place operand))
+            initial)
+        defined
   | New_zeroed_array { length; element = _ } ->
       native ~name:"zeroed" ~marks:[ Plain ] ~arguments:[ length ] ~results:Plain
   | Freeze operand -> native ~name:"freeze" ~marks:[ Local ] ~arguments:[ operand ] ~results:Local
