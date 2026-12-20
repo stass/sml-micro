@@ -86,7 +86,7 @@ let sites_of declarations bindings =
   List.concat_map
     (fun (binding : Core_ir.binding) ->
       match binding.computation with
-      | Call { callee; region = _; arguments } -> given callee arguments
+      | Call { callee; region = _; arguments; contract = _ } -> given callee arguments
       | Fn { code; placement = _; captures } -> given code captures
       | Operation _ | Integer_operation _ | Convert _ | Fault _
       | Call_with_environment _ | Call_value _ | Construct _ | New_ref _

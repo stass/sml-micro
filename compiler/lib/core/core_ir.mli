@@ -186,12 +186,18 @@ type computation =
       callee : Core_name.func;
       region : Core_name.region option;
       arguments : operand list;
+      contract : Core_type.marks option;
     }
       (** a plain direct call: the arguments are all the callee's
           parameter leaves, its own and then its captured ones, [region]
           the region it passes where the callee takes one, and it defines
           the callee's result leaves.  The callee is direct code, never
-          closure code: see [func] *)
+          closure code: see [func].  [contract] is there when the source
+          named the callee through an opaque signature that specifies it:
+          the specification's marks, one for each argument and each
+          result, which the locality rules read the call through and hold
+          the callee to, in place of its summary.  Only a name a signature
+          exports (Value_var.as_specified) makes one. *)
   | Call_with_environment of {
       callee : Core_name.func;
       region : Core_name.region option;

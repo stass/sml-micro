@@ -50,12 +50,17 @@ type finding =
   | Local_argument_retained of { call : string; index : int; value : string; origin : string }
   | Local_in_mutable_field of { target : string; value : string; origin : string }
   | Block_result_borrows_block of { block : string; value : string }
+  | Fn_use_retains_local_param of { code : string; type_ : string; index : int }
+      (** The [code] a client of an opaque signature calls through the
+          contract [type_] retains its parameter at [index], which the
+          contract marks. *)
   | Fn_use_result_borrows of { code : string; type_ : string; result : int }
-      (** The [code] of a closure built at the function type [type_],
-          whose [result] position the type leaves unmarked, can borrow
-          from a marked parameter, from the region parameter, or from the
-          environment of a region closure that captures a value with an
-          origin. *)
+      (** The [code] of a closure built at the function type [type_], or
+          that a client of an opaque signature calls through the contract
+          [type_], whose [result] position the type leaves unmarked, can
+          borrow from a marked parameter, from the region parameter, or
+          from the environment of a region closure that captures a value
+          with an origin. *)
 
 (** The specification's name of the constraint a finding violates. *)
 val label : finding -> string

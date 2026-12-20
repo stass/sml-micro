@@ -161,7 +161,7 @@ let circle_rule_calling computation : Core_ir.rule =
   }
 
 let call_twice : Core_ir.computation =
-  Call { region = None; callee = twice_name; arguments = [ Var r ] }
+  Call { contract = None; region = None; callee = twice_name; arguments = [ Var r ] }
 
 let square_rule : Core_ir.rule =
   {
@@ -665,7 +665,7 @@ let refusals =
       (Declared, 17, "constructor 5 of datatype shape.0 is not declared");
     refused "a function of another supply with a declared number"
       (with_circle_call
-         (Call { region = None; callee = lookalike_func; arguments = [ Var r ] }))
+         (Call { contract = None; region = None; callee = lookalike_func; arguments = [ Var r ] }))
       (Declared, 9, "function other.0 is not declared");
     refused "a datatype of another supply with a declared number"
       (replace_function
@@ -719,13 +719,13 @@ let refusals =
       (with_twice_bindings [ big_binding; d_binding ])
       (Scope, 4, "d.2 is used outside the scope of its definition");
     refused "a call of an undeclared function"
-      (with_circle_call (Call { region = None; callee = missing; arguments = [ Var r ] }))
+      (with_circle_call (Call { contract = None; region = None; callee = missing; arguments = [ Var r ] }))
       ( Declared,
         9,
         "function " ^ Core_name.func_text missing ^ " is not declared" );
     refused "an argument of another type"
       (with_circle_call
-         (Call { region = None; callee = twice_name; arguments = [ integer U8 1 ] }))
+         (Call { contract = None; region = None; callee = twice_name; arguments = [ integer U8 1 ] }))
       ( Operand_type,
         9,
         "the arguments: a leaf of type u8 where u32 is expected" );
@@ -797,7 +797,7 @@ let refusals =
         4,
         "the operands: a leaf of type u16 where u32 is expected" );
     refused "a call with an argument missing"
-      (with_circle_call (Call { region = None; callee = twice_name; arguments = [] }))
+      (with_circle_call (Call { contract = None; region = None; callee = twice_name; arguments = [] }))
       (Exact_leaves, 9, "the arguments: 0 leaves where its place takes 1");
     refused "a constant its type does not hold"
       (with_twice_bindings
@@ -986,7 +986,7 @@ let call_value_of callee : Core_ir.computation =
   Call_value { callee; applied = Known_name; region = None; arguments = [ integer U32 1 ] }
 
 let call_count_with closure : Core_ir.computation =
-  Call { region = None; callee = count_name; arguments = [ integer U32 2; closure ] }
+  Call { contract = None; region = None; callee = count_name; arguments = [ integer U32 2; closure ] }
 
 let call_direct_with environment : Core_ir.computation =
   Call_with_environment { region = None; callee = pick_name; environment; arguments = [ integer U32 3 ] }
@@ -1076,7 +1076,7 @@ let r0 = var "r0" u32 36
 
 (* A plain call of pick's code, passing its own leaf and its captured one. *)
 let plain_call_of_pick : Core_ir.computation =
-  Call { region = None; callee = pick_name; arguments = [ integer U32 3; Var hk ] }
+  Call { contract = None; region = None; callee = pick_name; arguments = [ integer U32 3; Var hk ] }
 
 let closure_code_called_plainly func =
   Printf.sprintf
@@ -1224,7 +1224,7 @@ let function_refusals =
          (holder_with
             ~bindings:
               [
-                bind [ r0 ] (Call { region = None; callee = pick2_name; arguments = [ integer U32 3; Var hk ] }) 36;
+                bind [ r0 ] (Call { contract = None; region = None; callee = pick2_name; arguments = [ integer U32 3; Var hk ] }) 36;
                 closure_of [ Var hk ];
                 closure_of_pick2;
                 tally_closure (Var c);
@@ -1256,7 +1256,7 @@ let function_refusals =
                      })
                   35;
                 tally_closure (Var c);
-                bind [ r0 ] (Call { region = None; callee = pick2_name; arguments = [ integer U32 3; Var hk ] }) 36;
+                bind [ r0 ] (Call { contract = None; region = None; callee = pick2_name; arguments = [ integer U32 3; Var hk ] }) 36;
               ]
             ()))
       (One_entry, 36, closure_code_called_plainly pick2_name);
@@ -1436,7 +1436,7 @@ let build_g =
 
 let build_z = var "z" u32 67
 
-let call_fill region = bind [ build_y ] (Call { callee = fill_name; region; arguments = [ Var build_n ] }) 65
+let call_fill region = bind [ build_y ] (Call { contract = None; callee = fill_name; region; arguments = [ Var build_n ] }) 65
 
 let closure_of_step =
   bind [ build_g ] (Fn { code = step_name; placement = In region_q; captures = [] }) 66
@@ -1558,7 +1558,7 @@ let region_refusals =
     refused "a call that passes a region to a function that takes none"
       (regions_program
          (build_with
-            [ bind [ build_y ] (Call { callee = plain_name; region = Some region_q; arguments = [ Var build_n ] }) 65 ]
+            [ bind [ build_y ] (Call { contract = None; callee = plain_name; region = Some region_q; arguments = [ Var build_n ] }) 65 ]
             (Var build_y)))
       ( Region_passing,
         65,

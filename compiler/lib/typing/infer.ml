@@ -106,10 +106,11 @@
    the signature names, and every mark found equal to one of them, wait
    for the matching ([hold_binders]); so a body is accepted exactly where
    it would be with each specification written as an annotation on its
-   binder.  A value's type then equals its specification, marks
-   included, a [fun]'s as a [val]'s; a clash a [val]'s own item makes is
-   refused with the ways out a [val] has, one fixed before it with where
-   ([close_marks]).
+   binder.  A [val]'s type then equals its specification, marks
+   included; a clash a [val]'s own item makes is refused with the ways out
+   a [val] has, one fixed before it with where ([close_marks]).  A [fun]
+   meets its specification modulo the marks of its own parameter and
+   result positions, which the locality check holds its summary to.
 
    Bounds: the walk recurses on the syntax tree, whose depth Parse bounds;
    every walk of a type is bounded by Types, whose bounds become
@@ -142,7 +143,7 @@ type pending_function_binding =
 
 module Name_set = Set.Make (String)
 module Names = Map.Make (String)
-module Var_set = Set.Make (Value_var)
+module Var_map = Map.Make (Value_var)
 
 type cx = {
   types : Types.cx;
@@ -176,9 +177,11 @@ type cx = {
   mutable signatures : signature Names.t;
       (* the signatures declared so far: signatures are declared only at
          the top level, in a name space of their own *)
-  mutable fun_binders : Var_set.t;
-      (* the binders of [fun] declarations, which a diagnostic tells apart
-         from a [val]'s *)
+  mutable fun_binders : int Var_map.t;
+      (* the binders of [fun] declarations, each with the number of
+         arguments it is declared with: a diagnostic tells them apart from
+         a [val]'s, and a signature that specifies one is read as one
+         contract for a call with that many *)
   mutable matched_values : matched_value list;
       (* the value specifications that matching met since the marks were
          last solved, newest first, which [close_marks] reads *)
@@ -1652,16 +1655,20 @@ and infer_dec cx env (dec : Ast.dec) :
       let typed, bindings =
         infer_group cx env span (distinct_listed span tyvars) functions
       in
-      List.iter
-        (fun (binding : Env.binding) ->
-          match binding with
-          | Value_name { entry = Value { var; _ }; _ } ->
-              cx.fun_binders <- Var_set.add var cx.fun_binders
-          | Value_name
-              { entry = Constructor _ | Constructor_value _ | Primitive _; _ }
-          | Structure_name _ | Opened _ | Type_name _ ->
-              ())
-        bindings;
+      (match typed.desc with
+      | Fun { functions; generalized = _ } ->
+          List.iter
+            (fun (binding : _ Typed_tree.function_binding_of) ->
+              match binding.clauses with
+              | clause :: _ ->
+                  cx.fun_binders <-
+                    Var_map.add binding.var
+                      (List.length clause.desc.params)
+                      cx.fun_binders
+              | [] -> ())
+            functions
+      | Val _ | Datatype _ | Local _ ->
+          Internal_error.at span "a fun declaration typed as no group");
       node (typed, bindings)
   | Type bindings ->
       check_distinct Duplicate_type_name (type_names bindings);
@@ -1885,8 +1892,8 @@ let rec check_visible cx declaration_span (binding : Env.binding) =
    one the binding fixed.  When every binder matched at the clash's
    specification was bound by [val], the diagnostic names the ways out a
    [val] has if the binder's own item fixed the mark, else where the mark
-   was fixed; a binder of [fun] is held to its specification by type
-   equality too, with the plain diagnostic. *)
+   was fixed; a clash over a binder of [fun], which can be only inside
+   the type a position holds, gets the plain diagnostic. *)
 let close_marks cx span ~held =
   let matched = cx.matched_values in
   cx.matched_values <- [];
@@ -2163,14 +2170,21 @@ let rigid_parameters cx span names =
    marks of the two types meet in the unification, solved when the
    declaration closes; the rigid variables are not generalized, and
    Types.close_declaration solves the marks at a rigid variable as at a
-   variable. *)
-let match_value cx span name ~(declared : Types.scheme) ~(shown : Types.t)
-    (scheme : Types.scheme) variables =
+   variable.  For a function declared with [arguments] arguments, the
+   marks of its parameter and result positions meet none: there the
+   specification is a contract its summary is checked against. *)
+let match_value cx span name ~(declared : Types.scheme) ?arguments
+    ~(shown : Types.t) (scheme : Types.scheme) variables =
   let specified_ty = shown and declared_ty = declared.body in
   let rigid = rigid_parameters cx span variables in
   let specified = within span (Types.apply cx.types scheme rigid) in
   let instance = List.map (fun _ -> Types.fresh cx.types) declared.quantified in
   let found = within span (Types.apply cx.types declared instance) in
+  let found =
+    match arguments with
+    | None -> found
+    | Some arguments -> Types.open_positions cx.types found ~arguments
+  in
   unify_or cx span Annotation ~expected:specified ~found ~mismatch:(fun _ ->
       Value_not_matching
         { name; specified = specified_ty; declared = declared_ty });
@@ -2246,16 +2260,23 @@ let seal cx env ~structure_name ~structure_span ~held signature structure =
   in
   let matched = function
     | Specified_value { name; scheme; realized; variables; span } -> (
-        let matching declared =
-          match_value cx span name ~declared ~shown:scheme.body realized
-            variables
+        let matching ?arguments declared =
+          match_value cx span name ~declared ?arguments ~shown:scheme.body
+            realized variables
         in
         match Env.find structure name with
         | None -> fail span (Missing_value name)
         | Some (Primitive _) ->
             Internal_error.at span "a signature specifies a primitive"
         | Some (Value { var; scheme = declared }) ->
-            let by_val = not (Var_set.mem var cx.fun_binders) in
+            let declared_arguments = Var_map.find_opt var cx.fun_binders in
+            let by_val = Option.is_none declared_arguments in
+            (* A name another signature already exports is its client's
+               view, a value of the type that specification gives: its
+               contract is that specification, met by type equality. *)
+            let by_summary =
+              if Value_var.specified var then None else declared_arguments
+            in
             (* A binder no item held is one of a body inside a top-level
                [local], whose items close with the [local], or one an
                earlier declaration bound. *)
@@ -2270,7 +2291,16 @@ let seal cx env ~structure_name ~structure_span ~held signature structure =
             in
             cx.matched_values <-
               { at = span; name; by_val; own_item } :: cx.matched_values;
-            matching declared;
+            (* A [fun] meets its specification's marks by its summary,
+               which the locality check compares with the contract each
+               client's call names, so its own marks meet none here; a
+               [val]'s type equals its specification, marks included. *)
+            (match by_summary with
+            | None -> matching declared
+            | Some arguments -> matching ~arguments declared);
+            let var =
+              if by_val then var else Value_var.as_specified var
+            in
             Env.Value_name { name; entry = Value { var; scheme } }
         | Some
             ( Constructor { con; scheme = declared }
@@ -2465,7 +2495,7 @@ let infer_program ~basis program =
       fixed = Initial.environment;
       type_variables = Names.empty;
       signatures = Names.empty;
-      fun_binders = Var_set.empty;
+      fun_binders = Var_map.empty;
       matched_values = [];
       body = { specified = Name_set.empty; binders = Names.empty };
     }

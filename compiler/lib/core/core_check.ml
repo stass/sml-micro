@@ -736,10 +736,25 @@ and check_computation cx scope span ~result_types
       check_scalar cx scope span ~result_types computation [ operand ]
   (* It never gives its leaves, so they may be of any declared type. *)
   | Fault _ -> List.iter (check_leaf cx span) result_types
-  | Call { callee = func; region; arguments } ->
+  | Call { callee = func; region; arguments; contract } ->
       let declaration = callee cx span func in
       check_passed_region scope span ~callee:(Core_name.func_text func)
         ~takes:(Option.is_some declaration.region) region;
+      (* A contract is the callee's own positions with other marks: one
+         for each argument, of a callee that captures nothing, and one for
+         each result. *)
+      Option.iter
+        (fun (marks : Core_type.marks) ->
+          if
+            declaration.captured <> []
+            || List.compare_lengths marks.parameter_marks arguments <> 0
+            || List.compare_lengths marks.result_marks declaration.results <> 0
+          then
+            fail Exact_leaves span
+              (Printf.sprintf
+                 "a call of %s through a contract that is not its positions"
+                 (Core_name.func_text func)))
+        contract;
       (match cx.role func with
       | Direct -> ()
       | Closure ->

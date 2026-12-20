@@ -1,0 +1,23 @@
+item(id: :m65e2_review_findings, title: "M6.5e2 review findings left open: the contract flag by convention, contracts unseen in core listings", severity: :low) {
+  body(text: """
+    Review of M6.5e2 (deep-reviewer, Opus). Fixed in the commit: Combinator_expansion kept a
+    call through a contract out of its expansion (a Basis structure sealed again, program
+    reject_ascribed_basis_combinator); a name another signature already exports is matched by
+    type equality, its contract that signature's specification (`structure T :> S2 = S`, the
+    reading of design 5 rule 8 that the contract of a call stays the specification of the name
+    the client wrote, T being a client of S); stale comments in Infer; the place of
+    Lower.contract; Locality_check's table of functions read through a type named
+    `through_type`; Types.open_positions stops on a spine shorter than the arguments.
+    Left open, each bounded and none accepting a program unsafely (a call that loses its
+    contract is read by the exact summary of the callee's body):
+    (1) `Value_var.as_specified` is exported, so that only Infer.seal makes one is a
+    convention, not a type; a private constructor would need Value_var to know sealing.
+    (2) Core_print does not show a call's contract, so core listings and goldens cannot tell a
+    call through a contract from a plain one.
+    (3) Arity_raising turns an application of a removed closure into a call with no contract;
+    no contract reaches there today (the closure code a client builds keeps its call inside),
+    but a pass moved before the locality check would have to keep it.
+    (4) A test of re-sealing: typing refuses `structure T :> sig val keep : local t -> int end
+    = S` where S specifies `keep : t -> int`, with the marks diagnostic.
+    """).
+}

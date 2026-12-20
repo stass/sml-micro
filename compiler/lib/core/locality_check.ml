@@ -33,6 +33,7 @@ type finding =
   | Local_argument_retained of { call : string; index : int; value : string; origin : string }
   | Local_in_mutable_field of { target : string; value : string; origin : string }
   | Block_result_borrows_block of { block : string; value : string }
+  | Fn_use_retains_local_param of { code : string; type_ : string; index : int }
   | Fn_use_result_borrows of { code : string; type_ : string; result : int }
 
 let label = function
@@ -42,6 +43,7 @@ let label = function
   | Local_argument_retained _ -> "local_argument_retained"
   | Local_in_mutable_field _ -> "local_in_mutable_field"
   | Block_result_borrows_block _ -> "block_result_borrows_block"
+  | Fn_use_retains_local_param _ -> "fn_use_retains_local_param"
   | Fn_use_result_borrows _ -> "fn_use_result_borrows"
 
 let labels =
@@ -52,6 +54,7 @@ let labels =
     "local_argument_retained";
     "local_in_mutable_field";
     "block_result_borrows_block";
+    "fn_use_retains_local_param";
     "fn_use_result_borrows";
   ]
 
@@ -70,6 +73,8 @@ let bindings finding =
   | Local_in_mutable_field { target; value; origin } ->
       [ ("t", s target); ("v", s value); ("o", s origin) ]
   | Block_result_borrows_block { block; value } -> [ ("b", s block); ("v", s value) ]
+  | Fn_use_retains_local_param { code; type_; index } ->
+      [ ("g", s code); ("t", s type_); ("i", string_of_int index) ]
   | Fn_use_result_borrows { code; type_; result } ->
       [ ("g", s code); ("t", s type_); ("j", string_of_int result) ]
 
@@ -94,15 +99,19 @@ type definition =
   | Result_of of { call : string; index : int }
   | Block_out of { block : string; inner : string }
 
-(* What a call runs: code, read through its summary, or a native function
-   or a function value, read through the marks of [type_].  A marked
+(* What a call runs: code, read through its summary, or a function read
+   through the marks of [type_]: a native function, what a client of an
+   opaque signature calls, or a function value.  A marked
    result of a call through a function value also borrows from that
    value. *)
 type target = Code of string | Through_type of { type_ : string; value : string option }
 
 type program = {
   functions : string list;  (** the functions that are code, in row order *)
-  natives : (string, string) Hashtbl.t;  (** native function -> its type *)
+  through_type : (string, string) Hashtbl.t;
+      (** native function, or what a client of an opaque signature calls -> its type *)
+  ascribed : (string, string * string) Hashtbl.t;
+      (** what a client of an opaque signature calls -> its code and type *)
   definitions : (string, definition) Hashtbl.t;
   value_fn : (string, string) Hashtbl.t;
   values : (string, string) Hashtbl.t;  (** function -> each of its values *)
@@ -147,7 +156,8 @@ let index rows =
   let p =
     {
       functions = [];
-      natives = table ();
+      through_type = table ();
+      ascribed = table ();
       definitions = table ();
       value_fn = table ();
       values = table ();
@@ -178,7 +188,10 @@ let index rows =
     (fun (row : Locality_facts.Row.t) ->
       match row with
       | Fn id -> fns := id :: !fns
-      | Native { fn; type_ } -> Hashtbl.replace p.natives fn type_
+      | Native { fn; type_ } -> Hashtbl.replace p.through_type fn type_
+      | Ascribed { fn; code; type_ } ->
+          Hashtbl.replace p.through_type fn type_;
+          Hashtbl.replace p.ascribed fn (code, type_)
       | Type_param { type_; index; mark } -> Hashtbl.add p.type_params type_ (index, mark)
       | Type_result { type_; index; mark } -> Hashtbl.add p.type_results type_ (index, mark)
       | Value { id; fn } ->
@@ -226,7 +239,7 @@ let index rows =
       | Known_code _ ->
           ())
     rows;
-  let code = List.rev !fns |> List.filter (fun f -> not (Hashtbl.mem p.natives f)) in
+  let code = List.rev !fns |> List.filter (fun f -> not (Hashtbl.mem p.through_type f)) in
   { p with functions = code }
 
 let all = Hashtbl.find_all
@@ -234,7 +247,7 @@ let all = Hashtbl.find_all
 let target p call =
   match (Hashtbl.find_opt p.direct call, Hashtbl.find_opt p.indirect call) with
   | Some callee, None -> (
-      match Hashtbl.find_opt p.natives callee with
+      match Hashtbl.find_opt p.through_type callee with
       | Some type_ -> Through_type { type_; value = None }
       | None -> Code callee)
   | None, Some value -> (
@@ -561,18 +574,12 @@ let violations p summaries provenances =
         else None)
       !(p.block_results)
   in
-  (* A closure's code held to the type it is built at: a result position
-     the type leaves unmarked borrows from no parameter the type marks, not
-     from the region parameter, and, for a region closure that captures a
-     value with any origin, not from the environment.  The captures of a
-     heap closure are sinks, so a local one is reported where it is
-     captured and an open one makes the building function retain it. *)
-  let built_at_type closure (code, type_) =
+  (* Code held to a type it is built or ascribed at: a result position the
+     type leaves unmarked borrows from no parameter the type marks, not from
+     the region parameter, and not from the environment where that holds a
+     value with an origin ([holds_origin]). *)
+  let result_borrows ~holds_origin (code, type_) =
     let marked i = mark_at (all p.type_params type_) i = Some Core_type.Local in
-    let holds_origin =
-      in_region p closure
-      && List.exists (fun v -> not (S.is_empty (provenance v))) (all p.captures closure)
-    in
     List.filter_map
       (fun (result, b) ->
         let unmarked = mark_at (all p.type_results type_) result = Some Core_type.Plain in
@@ -582,10 +589,36 @@ let violations p summaries provenances =
         if unmarked && borrows then Some (Fn_use_result_borrows { code; type_; result }) else None)
       (final code).borrows
   in
+  (* A closure's environment counts for a region closure that captures a
+     value with any origin.  The captures of a heap closure are sinks, so a
+     local one is reported where it is captured and an open one makes the
+     building function retain it. *)
+  let built_at_type closure built =
+    let holds_origin =
+      in_region p closure
+      && List.exists (fun v -> not (S.is_empty (provenance v))) (all p.captures closure)
+    in
+    result_borrows ~holds_origin built
+  in
   let closures =
     Hashtbl.fold (fun closure built acc -> built_at_type closure built @ acc) p.closure_code []
   in
-  List.concat_map per_fn p.functions @ leaving @ closures
+  (* The code a client of an opaque signature calls keeps its own marks, so
+     it is also held to retain no parameter the contract marks; it is
+     direct code, with no environment. *)
+  let ascribed_at_type (code, type_) =
+    List.filter_map
+      (fun (index, mark) ->
+        if mark = Core_type.Local && List.mem index (final code).retains then
+          Some (Fn_use_retains_local_param { code; type_; index })
+        else None)
+      (all p.type_params type_)
+    @ result_borrows ~holds_origin:false (code, type_)
+  in
+  let ascriptions =
+    Hashtbl.fold (fun _ ascribed acc -> ascribed_at_type ascribed @ acc) p.ascribed []
+  in
+  List.concat_map per_fn p.functions @ leaving @ closures @ ascriptions
 
 let check rows =
   let p = index rows in

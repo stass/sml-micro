@@ -23,6 +23,10 @@
     - a call, a call with an environment and a call through a value: a
       [call] with its target ([direct], or [indirect] through the callee's
       value), its operands and the [call_result] of each defined value;
+    - a call with a contract: a [direct] call of what a client of the
+      opaque signature calls, [ascribed] with the callee as its code at the
+      type the call's operands, defined leaves and contract give, one such
+      function for each code and type, named as [f3_t2];
     - a [Fn]: a [closure] at the closure's function type with a [capture]
       for each slot; [region_alloc] when placed, [standalone] on the heap
       when it captures nothing, [heap_alloc] otherwise;
@@ -47,8 +51,7 @@
     - a fault and an operation on scalars: [standalone] for any borrowing
       leaf they define.
 
-    Not printed: [ascribed] and [scoped], which the core program has no
-    form for. *)
+    Not printed: [scoped], which the core program has no form for. *)
 
 (** One row of the schema, its columns in the schema's order and named as
     the schema names them, each symbol without its leading colon.  The
@@ -58,6 +61,7 @@ module Row : sig
   type t = private
     | Fn of string
     | Native of { fn : string; type_ : string }
+    | Ascribed of { fn : string; code : string; type_ : string }
     | Fntype of string
     | Type_param of { type_ : string; index : int; mark : Core_type.mark }
     | Type_result of { type_ : string; index : int; mark : Core_type.mark }
@@ -94,8 +98,9 @@ end
 
 (** [rows layout checked]: the facts of the validated program [checked],
     whose datatype instances [layout] lays out, in the order of the
-    schema's text form: every function type, then every native function,
-    then each function of the program in order with its rows.  Raises
+    schema's text form: every function type, then every native function
+    and every function a client of an opaque signature calls, then each
+    function of the program in order with its rows.  Raises
     [Invalid_argument] on a decision, which the core program, before match
     compilation, holds none of. *)
 val rows : Layout.t -> Core_check.t -> Row.t list

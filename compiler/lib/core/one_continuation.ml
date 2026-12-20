@@ -55,7 +55,7 @@ let rec calls_in graph nodes ~holder ~tail ~guarded (block : Core_ir.block) =
     | (binding : Core_ir.binding) :: rest ->
         let passes = tail && passes_position ~rest binding ~result:block.result in
         (match binding.computation with
-        | Call { callee; region = _; arguments = _ }
+        | Call { callee; region = _; arguments = _; contract = _ }
         | Call_with_environment { callee; region = _; environment = _; arguments = _ } ->
             if guarded then add_edge graph root (node nodes callee)
             else if passes then add_edge graph holder (node nodes callee)

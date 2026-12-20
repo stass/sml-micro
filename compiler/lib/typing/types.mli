@@ -443,6 +443,12 @@ val instantiate : cx -> scheme -> t bounded
     argument. *)
 val apply : cx -> scheme -> t list -> t bounded
 
+(** [open_positions cx t ~arguments]: [t] with marks nothing has
+    determined on the parameter and result positions of a function of
+    [arguments] arguments, the arrows along its spine, so that unifying it
+    fixes no mark of [t] there.  Every other part is [t]'s own. *)
+val open_positions : cx -> t -> arguments:int -> t
+
 (** [undetermined cx t] says whether [t] holds a variable that no
     generalization quantified: a type its declaration does not fix. *)
 val undetermined : cx -> t -> bool bounded

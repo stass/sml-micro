@@ -428,6 +428,9 @@ let rec exp ({ bodies; uses; values } as cx) (node : Typed_tree.exp) :
     | Var var -> (
         match Binder_map.find_opt var uses with
         | Some (Primitive_value primitive) -> primitive_use bodies primitive
+        (* A name an opaque signature exports is a [fun]'s own binder,
+           whose value is itself: it stays, with the contract it names. *)
+        | Some (Function_value _) when Value_var.specified var -> node.desc
         | Some (Function_value name) -> Var name
         | Some (Constructor_value con) -> Con con
         | None -> node.desc)

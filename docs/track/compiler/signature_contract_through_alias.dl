@@ -1,0 +1,14 @@
+item(id: :signature_contract_through_alias, title: "A top-level alias of a name an opaque signature exports calls by the implementation's summary", severity: :medium) {
+  body(text: """
+    A client's call of a `fun` an opaque signature specifies names the specification as its
+    contract (Value_var.as_specified, Core_ir.Call.contract), and the locality check reads the
+    call through it. A top-level `val h = M.f` is written back as the function itself
+    (Write_back.uses_of maps `h` to the evaluator's binder of `f`), which carries no contract,
+    so `h x` is read by the summary of `f`'s body. That is exact for what `f` does, so no
+    program is accepted unsafely, but a client's verdict then depends on the implementation
+    behind the signature, where design 5 makes the contract the specification of the name the
+    client wrote. Fix: give a written-back alias the `specified` flag of the name its
+    definition names. Test: a client that passes a local value through such an alias to a
+    `fun` whose specification leaves the parameter unmarked is refused.
+    """).
+}

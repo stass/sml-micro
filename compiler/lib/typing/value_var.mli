@@ -14,6 +14,18 @@ val supply : unit -> supply
     never shown in a diagnostic. *)
 val fresh : supply -> string -> Span.t -> t
 
+(** [as_specified binder]: [binder] as a client of an opaque signature names
+    it, where the binder is a function declared with [fun] and the
+    signature specifies it: the same binder to [equal] and [compare], whose
+    calls read the specification as their contract.  Only the matching of
+    a structure with its signature makes one. *)
+val as_specified : t -> t
+
+(** [specified binder]: [binder] was made by [as_specified]. *)
+val specified : t -> bool
+
+(** [equal] and [compare] read the identity alone, so a binder and the
+    same binder [as_specified] are one. *)
 val equal : t -> t -> bool
 
 val compare : t -> t -> int

@@ -428,9 +428,19 @@ each test's comment names its seed).
   binder (`cx.fun_binders` tells `fun` binders apart, `cx.matched_values`)
   -> `Val_marks_not_matching` if the binder's own item fixed the mark,
   `Val_marks_fixed_before` (names `fixed_at` or an earlier close,
-  `Types.marks_closed`) if not, else `Marks_differ` (a `fun` with a
-  stronger written mark is refused there: stopgap
-  `signature_marks_by_type_equality`); a constructor meeting a `val` spec =
+  `Types.marks_closed`) if not, else `Marks_differ`; a `fun` binder
+  (`cx.fun_binders` maps it to its declared arguments) meets its spec
+  modulo the marks of its own positions (`Types.open_positions` on the
+  spine, nested function types still equal; a binder already
+  `specified`, sealed again, meets by type equality), its marks checked by its
+  summary in `Locality_check`; the client's binding is
+  `Value_var.as_specified var` (same identity, flag `specified`; only
+  `seal` makes one) = the carrier of rule 8: Write_back keeps it (no
+  alias resolution), Lower's `lower_call`/`lower_function_value` give
+  that call `Core_ir.Call.contract` = the marks of the use's type
+  (the spec's) at the `fun`'s arity, `Core_check` (`Exact_leaves`)
+  requires one mark per argument and result of a callee w/o captures; a
+  constructor meeting a `val` spec =
   `Env.Constructor_value` (a value; pattern naming it refused); `eqtype`
   -> Equality's Enumerated family, plain abstract `type` refuses `=`
   (`On_abstract`)); a `type` or an `open` leaves none either (typing expanded or
@@ -824,7 +834,10 @@ each test's comment names its seed).
   (`deref`, `array`, `zeroed`, `freeze`, `sub`, `update`, `length`; marks
   stated there: tracker `primitive_operation_marks`); a borrowing
   constant = a fresh `standalone` value per use (+ `closure` row for a
-  closure object, so `call_env` holds its code); `Decide` refused (core
+  closure object, so `call_env` holds its code); a `Call` w/ a
+  `contract` = a `direct` call of `<code>_<type>` (`fn` +
+  `ascribed(fn, code, type)`, type from the operands + contract, printed
+  once beside the natives, `through_type`); `Decide` refused (core
   program only). Test `test/test_locality_facts.ml` (`FACTS=path` appends
   each print, for working out a new case). Check a print by hand: load
   `spec/locality/locality.dl` + the text into `Strata.program(...).database`
@@ -852,9 +865,10 @@ each test's comment names its seed).
   closure's `fn`): `fn_use_result_borrows` in `violations`
   (`built_at_type`), from the final summary vs the closure's type; a
   retained marked parameter shows in the body (the code carries the
-  type's marks). Not checked: ascription (`ascribed` rows,
-  `fn_use_retains_local_param`), scoped interfaces, `region_never_left`;
-  no driver wiring. Programs not
+  type's marks). Ascription: an `ascribed` fn is called through its type
+  (`p.through_type`), and its code is held to the type (`ascribed_at_type`:
+  `fn_use_retains_local_param` + `result_borrows`). Not checked: scoped
+  interfaces, `region_never_left`; no driver wiring. Programs not
   named `accept_L`/`reject_L` in `programs/` join the agreement run only.
   No innermost rule: `Core_check` (`Innermost_region`) refuses it on every
   program `rows` accepts (`Core_check.t`), so a check there is unreachable

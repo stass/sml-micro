@@ -27,7 +27,9 @@ type invariant =
           fields and a block give and take exactly as many leaves as their
           place takes, and a match has a rule to give them; a function
           captures no more leaves than it takes parameters; a [Fn] gives
-          exactly its code's captured leaves (exact captures) *)
+          exactly its code's captured leaves (exact captures); a call's
+          contract has a mark for each of its arguments and results, of a
+          callee that captures nothing *)
   | Constant_range
       (** every constant is a value of its type, and a region's limit a
           count of bytes below [2^32] *)

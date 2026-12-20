@@ -1436,6 +1436,27 @@ let apply cx definition args =
       let replacement_of = List.combine definition.quantified args in
       bounded (fun () -> copy cx 0 replacement_of definition.body)
 
+(* Only the marks of the [arguments] arrows along the spine change, so a
+   function type a position holds keeps its marks, compared by equality. *)
+let open_positions cx t ~arguments =
+  let rec spine t count =
+    if count = 0 then t
+    else
+      match resolve t with
+      | Arrow { domain; range; _ } ->
+          let range = spine range (count - 1) in
+          Arrow
+            {
+              domain;
+              range;
+              domain_marks = open_marks cx domain;
+              range_marks = open_marks cx range;
+            }
+      | Var _ | Con _ | Product _ | Fields _ ->
+          Internal_error.unlocated "a function of fewer arrows than arguments"
+  in
+  spine t arguments
+
 let undetermined cx t =
   let unbound variable =
     match variable.state with

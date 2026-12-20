@@ -24,4 +24,5 @@ item(id: :signature_marks_by_type_equality, title: "A fun behind an opaque signa
     summary. The driver refuses every program that uses a region until M6.8b, which waits
     for M6.5e, so no compiled program holds a local value before the summary check.
     """).
+  closed(as: :done, note: "M6.5e2: a fun meets its specification modulo the marks of its own positions, and the locality check holds its summary to the contract each client's call names (ascribed, fn_use_retains_local_param, fn_use_result_borrows); the listed tests flipped, and fun id x = x behind local 'a -> 'a is refused by the locality check (reject_ascribed_result_borrows).").
 }

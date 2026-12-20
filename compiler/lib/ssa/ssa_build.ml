@@ -220,7 +220,7 @@ let rec bindings fx block span continuation (rest : Core_ir.binding list)
       let passes = One_continuation.passes_position ~rest binding ~result in
       refuse_regions span binding.computation;
       match binding.computation with
-      | Call { callee; region = _; arguments } as computation -> (
+      | Call { callee; region = _; arguments; contract = _ } as computation -> (
           (match fx.role callee with
           | Direct -> ()
           | Closure ->

@@ -2054,20 +2054,37 @@ let signature_cases =
        struct val id = fn x => x end \
        val h : local string -> local string = M.id",
       [ "local 'a -> local 'a"; "local string -> local string" ] );
+    (* A [fun] keeps the marks of its declaration, and a client sees the
+       specification's. *)
     ( "structure M :> sig val id : local string -> local string end = \
        struct fun id x = x end \
        val h : local string -> local string = M.id",
-      [ "local 'a -> local 'a"; "local string -> local string" ] );
-    (* A type written on a parameter states its type, not its mark. *)
+      [ "'a -> 'a"; "local string -> local string" ] );
+    (* A type written on a parameter states its type, not its mark, and
+       the specification gives a [fun] no mark of its own. *)
     ( "structure M :> sig val f : local int list -> int end = \
        struct fun f (l : int list) = 0 end",
-      [ "local int list -> int" ] );
+      [ "int list -> int" ] );
     ( "structure M :> sig val f : local ('a * int) -> int end = \
        struct fun f (p : 'a * int) = 0 end",
-      [ "local 'a * int -> int" ] );
+      [ "'a * int -> int" ] );
+    (* A [fun] meets the marks of its specification by its summary, which
+       the locality check holds to them, so typing compares none of the
+       marks of its parameters and result.  This one is refused by the
+       locality check: its result borrows from the parameter the
+       specification marks, and the specification leaves the result
+       unmarked. *)
     ( "structure M :> sig val id : local 'a -> 'a end = \
        struct fun id x = x end",
-      [ "local 'a -> 'a" ] );
+      [ "'a -> 'a" ] );
+    (* A [local] the [fun] writes where its specification has none is a
+       stronger promise, which the locality check accepts. *)
+    ( "structure M :> sig val f : string -> int end = \
+       struct fun f (b : local string) = 0 end",
+      [ "local string -> int" ] );
+    ( "structure M :> sig val f : 'b -> 'c -> 'c end = \
+       struct fun f _ (x : local 'a) = x end",
+      [ "'a -> local 'b -> 'b" ] );
     (* A binder the signature names is the last one of its name: an
        earlier binder of the name meets no specification. *)
     ( "structure M :> sig val f : local string -> local string end = \
@@ -2079,7 +2096,7 @@ let signature_cases =
     (* Inside a [local], as outside it. *)
     ( "local structure M :> sig val f : local int list -> int end = \
        struct fun f (l : int list) = 0 end in end",
-      [ "local int list -> int" ] );
+      [ "int list -> int" ] );
     (* An abstract type: the structure uses its representation, a client
        only the type, which later specifications see. *)
     ( "structure M :> sig type t val x : t val get : t -> int end = \
@@ -2353,23 +2370,6 @@ let signature_error_cases =
        struct fun id x = x end val h : string -> string = M.id",
       "test.sml:1:92: two function types differ in a `local` mark: one \
        has string where the other has local string, and marks must be \
-       equal wherever a type can hold a reference: write the same marks \
-       on both" );
-    (* A [fun] is held to its specification by type equality here, so a
-       [local] it writes where the specification has none is refused with
-       the plain diagnostic, which names a specification's variables as
-       written; the summary check that admits the stronger promise reads
-       the core program. *)
-    ( "structure M :> sig val f : string -> int end = \
-       struct fun f (b : local string) = 0 end",
-      "test.sml:1:24: two function types differ in a `local` mark: one \
-       has string where the other has local string, and marks must be \
-       equal wherever a type can hold a reference: write the same marks \
-       on both" );
-    ( "structure M :> sig val f : 'b -> 'c -> 'c end = \
-       struct fun f _ (x : local 'a) = x end",
-      "test.sml:1:24: two function types differ in a `local` mark: one \
-       has 'c where the other has local 'c, and marks must be \
        equal wherever a type can hold a reference: write the same marks \
        on both" );
     ( "structure M :> sig type 'a t = local 'a -> unit end = \

@@ -73,7 +73,7 @@ let counts program =
     (fun (closures, calls) (computation : Core_ir.computation) ->
       match computation with
       | Fn _ -> (closures + 1, calls)
-      | Call { callee; region = _; arguments = _ } when is_basis callee -> (closures, calls + 1)
+      | Call { callee; region = _; arguments = _; contract = _ } when is_basis callee -> (closures, calls + 1)
       | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
       | Call_with_environment _ | Call_value _ | Construct _ | New_ref _
       | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _

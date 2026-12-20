@@ -176,7 +176,7 @@ let callees (block : Core_ir.block) =
   List.concat_map
     (fun (b : Core_ir.binding) ->
       match b.computation with
-      | Call { callee; region = _; arguments = _ } -> [ callee ]
+      | Call { callee; region = _; arguments = _; contract = _ } -> [ callee ]
       | Call_with_environment { callee; region = _; environment = _; arguments = _ } ->
           [ callee ]
       | Operation _ | Integer_operation _ | Convert _ | Fault _ | Fn _
@@ -309,7 +309,7 @@ and rewrite state once removed reversed (b : Core_ir.binding) =
     | [] | [ _ ] | _ :: _ :: _ -> (removed, kept () :: reversed)
   in
   match b.computation with
-  | Call { callee; region = None; arguments } ->
+  | Call { callee; region = None; arguments; contract = _ } ->
       remove_or_keep (find state callee) arguments (fun () -> b)
   | Call_value { callee; applied = _; region = None; arguments } -> (
       match removed_at removed callee with
@@ -317,11 +317,11 @@ and rewrite state once removed reversed (b : Core_ir.binding) =
       | Some closure ->
           let code, arguments = applied state closure arguments in
           remove_or_keep (find state code) arguments (fun () ->
-              { b with computation = Call { callee = clone_of state code; region = None; arguments } }))
+              { b with computation = Call { callee = clone_of state code; region = None; arguments; contract = None } }))
   (* A call that passes a region is kept: removing it would remove the
      passing of a region, and a closure it applies is one of code that
      takes a region, which is never cloned. *)
-  | Call { region = Some _; callee = _; arguments = _ }
+  | Call { region = Some _; callee = _; arguments = _; contract = _ }
   | Call_value { region = Some _; callee = _; applied = _; arguments = _ }
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call_with_environment _
   | Fn _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _

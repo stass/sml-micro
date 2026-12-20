@@ -1583,6 +1583,13 @@ and lower_convert_option ~name cx builder (exp : Typed_tree.exp) result ~from
                ];
            })
 
+(* The contract of a direct call of the known function [var] with the
+   function type [called] its name has where the source wrote it: the
+   marks of that type where the name is one an opaque signature exports,
+   whose type there is the specification's. *)
+and contract var (called : Core_type.function_type) =
+  if Value_var.specified var then Some called.marks else None
+
 (* A known function applied to [applied]: with all its arguments, a direct
    call that passes its own arguments, then the variables of enclosing
    functions it uses, and applies the value it answers to the rest; with
@@ -1608,16 +1615,16 @@ and lower_call ~name cx builder (exp : Typed_tree.exp)
     in
     let own = List.concat (lower_each cx builder (List.map snd call_args)) in
     let passed = pass_captures cx head.span captured in
+    let called = signature cx head.span head.ty ~arguments:arity in
     let result =
       define cx builder name call_node.span
         (leaves cx call_node.span call_node.ty)
         (Call
            {
              callee = Mono.func callee;
-             region =
-               passed_region cx call_node.span
-                 (signature cx head.span head.ty ~arguments:arity);
+             region = passed_region cx call_node.span called;
              arguments = own @ passed;
+             contract = contract var called;
            })
     in
     apply_values ~name ~written:Function_value cx builder result further
@@ -1681,6 +1688,7 @@ and lower_function_value ~name cx builder (head : Typed_tree.exp) var callee
                    callee = Mono.func callee;
                    region = passed_region inside span called;
                    arguments = operands (held @ own @ passed);
+                   contract = contract var called;
                  }))
     in
     push_code cx ~name:function_name ~wraps:(if j + 1 = arity then Some (Mono.func callee) else None) span ~own
@@ -1887,7 +1895,13 @@ and lower_while cx builder (exp : Typed_tree.exp) ~condition ~body =
       {
         defined = [];
         computation =
-          Call { callee = loop; region = taken (); arguments = operands parameters };
+          Call
+            {
+              callee = loop;
+              region = taken ();
+              arguments = operands parameters;
+              contract = None;
+            };
         span = exp.span;
       };
     []
@@ -1927,6 +1941,7 @@ and lower_while cx builder (exp : Typed_tree.exp) ~condition ~body =
             callee = loop;
             region = Option.map (fun _ -> innermost cx exp.span) region;
             arguments = passed;
+            contract = None;
           };
       span = exp.span;
     };

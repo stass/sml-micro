@@ -118,12 +118,14 @@ let rec block cx substitution (block : Core_ir.block) : Core_ir.block =
    before [reversed], and what the walk after it reads. *)
 and binding cx substitution reversed (b : Core_ir.binding) =
   match b.computation with
-  | Call { callee; region; arguments } -> (
+  | Call { callee; region; arguments; contract } -> (
       let arguments = List.map (operand substitution) arguments in
       (* A call that passes a region is kept: its expansion would have to
-         stand the passed region for the callee's region parameter. *)
-      match (region, expansion cx callee) with
-      | None, Some func ->
+         stand the passed region for the callee's region parameter.  So is
+         one through a contract, which the locality rules read in place of
+         the callee's body. *)
+      match (region, contract, expansion cx callee) with
+      | None, None, Some func ->
           let inner =
             { cx with open_calls = func.name :: cx.open_calls; copying = true }
           in
@@ -136,9 +138,9 @@ and binding cx substitution reversed (b : Core_ir.binding) =
           ( bind_all ~what:"results and defined leaves" substitution b.defined
               body.result,
             List.rev_append body.bindings reversed )
-      | Some _, (Some _ | None) | None, None ->
+      | Some _, _, _ | None, Some _, _ | None, None, None ->
           let substitution, defined = define_all cx substitution b.defined in
-          (substitution, { b with defined; computation = Call { callee; region; arguments } } :: reversed))
+          (substitution, { b with defined; computation = Call { callee; region; arguments; contract } } :: reversed))
   | Operation _ | Integer_operation _ | Convert _ | Fault _
   | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
   | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
@@ -302,7 +304,7 @@ and direct_binding applied (b : Core_ir.binding) =
             {
               b with
               computation =
-                Call { callee = a.code; region; arguments = arguments @ a.captures };
+                Call { callee = a.code; region; arguments = arguments @ a.captures; contract = None };
             }
       | None -> Some b)
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
@@ -316,7 +318,7 @@ let combinator_arguments combinators body =
   List.concat_map
     (fun (b : Core_ir.binding) ->
       match b.computation with
-      | Call { callee; region = _; arguments }
+      | Call { callee; region = _; arguments; contract = _ }
         when List.exists
                (fun (func : Core_ir.func) -> Core_name.same_func func.name callee)
                combinators ->

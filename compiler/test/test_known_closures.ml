@@ -65,7 +65,7 @@ let holder ?(applied = Core_ir.Known_name) name ~own bindings : Core_ir.func =
 
 (* A binding calling [callee] with [arguments], its result unused. *)
 let call callee arguments =
-  bind [ var "s" u32 ] (Call { callee; region = None; arguments })
+  bind [ var "s" u32 ] (Call { callee; region = None; arguments; contract = None })
 
 (* The entry: a closure of each of [codes], then [calls closures]. *)
 let main name codes calls : Core_ir.func =

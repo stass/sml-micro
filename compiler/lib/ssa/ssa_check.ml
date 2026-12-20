@@ -368,7 +368,7 @@ let check_instruction cx scope (instruction : Ssa_ir.instruction) =
       check_leaf cx span at;
       check_scalar cx scope span instruction
   | Integer_operation _ | Convert _ -> check_scalar cx scope span instruction
-  | Call { callee; region = _; arguments } ->
+  | Call { callee; region = _; arguments; contract = _ } ->
       gives (direct_call cx scope span callee ~environment:None arguments)
   | Call_with_environment { callee; region = _; environment; arguments } ->
       gives

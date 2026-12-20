@@ -167,7 +167,7 @@ let leaf_text cx (computation : Core_ir.computation) =
       Printf.sprintf "%s@%s>%s %s" name (Core_type.text from)
         (Core_type.text into) (operand_text cx operand)
   | Fault fault -> "fault " ^ fault_name fault
-  | Call { callee; region; arguments } ->
+  | Call { callee; region; arguments; contract = _ } ->
       passing
         (Printf.sprintf "call %s %s" (Core_name.func_text callee)
            (operands_text cx arguments))

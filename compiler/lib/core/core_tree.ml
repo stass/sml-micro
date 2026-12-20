@@ -115,7 +115,7 @@ let own_uses (c : Core_ir.computation) =
       plain [ operand ]
   | Fault _ -> []
   | New_zeroed_array { length; element = _ } -> plain [ length ]
-  | Call { arguments; callee = _; region = _ } -> plain arguments
+  | Call { arguments; callee = _; region = _; contract = _ } -> plain arguments
   | Call_with_environment { environment; arguments; callee = _; region = _ } ->
       plain (environment :: arguments)
   | Fn { captures; code = _; placement = _ } -> plain captures
@@ -141,7 +141,8 @@ let map_operands f (c : Core_ir.computation) : Core_ir.computation =
       Integer_operation { operation; at; left = f left; right = f right }
   | Convert { from; into; misfit; operand } -> Convert { from; into; misfit; operand = f operand }
   | Fault _ -> c
-  | Call { callee; region; arguments } -> Call { callee; region; arguments = fs arguments }
+  | Call { callee; region; arguments; contract } ->
+      Call { callee; region; arguments = fs arguments; contract }
   | Call_with_environment { callee; region; environment; arguments } ->
       Call_with_environment
         { callee; region; environment = f environment; arguments = fs arguments }

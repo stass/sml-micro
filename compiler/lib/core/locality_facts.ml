@@ -19,6 +19,7 @@ module Row = struct
   type t =
     | Fn of string
     | Native of { fn : string; type_ : string }
+    | Ascribed of { fn : string; code : string; type_ : string }
     | Fntype of string
     | Type_param of { type_ : string; index : int; mark : Core_type.mark }
     | Type_result of { type_ : string; index : int; mark : Core_type.mark }
@@ -68,6 +69,8 @@ module Row = struct
     match row with
     | Fn id -> fact "fn" [ ("id", s id) ]
     | Native { fn; type_ } -> fact "native" [ ("fn", s fn); ("type", s type_) ]
+    | Ascribed { fn; code; type_ } ->
+        fact "ascribed" [ ("fn", s fn); ("code", s code); ("type", s type_) ]
     | Fntype id -> fact "fntype" [ ("id", s id) ]
     | Type_param { type_; index; mark = m } ->
         fact "type_param" [ ("type", s type_); ("index", i index); ("mark", mark m) ]
@@ -354,22 +357,33 @@ let call st place ~tail ~target ~environment ~region ~arguments ~defined =
         emit st (Call_result { call = id; index = i + 1; value }))
     defined
 
-(* A direct call of the native function [name] at the type its operands,
-   its defined leaves and these marks give: one native function for each
-   name and type. *)
-let native st place ~tail ~name ~marks ~arguments ~results ~defined =
+(* The type a call's operands and defined leaves give, with these marks
+   on its arguments and on each of its results. *)
+let call_type st ~region ~marks ~arguments ~results ~defined =
   let parameters =
     positions st (List.map2 (fun operand mark -> (operand_leaf operand, mark)) arguments marks)
   in
   let results =
-    positions st (List.map (fun v -> (Some (Core_name.var_type v), results)) defined)
+    positions st (List.map2 (fun v mark -> (Some (Core_name.var_type v), mark)) defined results)
   in
-  let type_ = intern st ~region:false ~parameters ~results in
-  let fn = name ^ "_" ^ type_ in
+  intern st ~region ~parameters ~results
+
+(* A function read through a type, named [fn], with its rows [rows fn]
+   printed once. *)
+let through_type st fn rows =
   if not (String_set.mem fn st.natives) then begin
     st.natives <- String_set.add fn st.natives;
-    st.native_rows <- Row.Native { fn; type_ } :: Row.Fn fn :: st.native_rows
-  end;
+    st.native_rows <- rows fn @ (Row.Fn fn :: st.native_rows)
+  end
+
+(* A direct call of the native function [name] at the type its operands,
+   its defined leaves and these marks give: one native function for each
+   name and type. *)
+let native st place ~tail ~name ~marks ~arguments ~results ~defined =
+  let results = List.map (fun _ -> results) defined in
+  let type_ = call_type st ~region:false ~marks ~arguments ~results ~defined in
+  let fn = name ^ "_" ^ type_ in
+  through_type st fn (fun fn -> [ Row.Native { fn; type_ } ]);
   call st place ~tail
     ~target:(fun call -> Row.Direct { call; callee = fn })
     ~environment:None ~region:None ~arguments ~defined
@@ -420,9 +434,23 @@ and computation st place ~tail ({ defined; computation = c; span = _ } : Core_ir
           if borrows v then
             emit st (Standalone (value_row st place v ~lies:true ~closure:false)))
         defined
-  | Call { callee; region; arguments } ->
+  | Call { callee; region; arguments; contract = None } ->
       call st place ~tail
         ~target:(fun call -> Row.Direct { call; callee = func_name st callee })
+        ~environment:None ~region ~arguments ~defined
+  (* What a client of an opaque signature calls: one function for each
+     code and contract, read through the contract's type, with the code
+     held to that type. *)
+  | Call { callee; region; arguments; contract = Some marks } ->
+      let type_ =
+        call_type st ~region:(Option.is_some region) ~marks:marks.parameter_marks ~arguments
+          ~results:marks.result_marks ~defined
+      in
+      let code = func_name st callee in
+      let fn = code ^ "_" ^ type_ in
+      through_type st fn (fun fn -> [ Row.Ascribed { fn; code; type_ } ]);
+      call st place ~tail
+        ~target:(fun call -> Row.Direct { call; callee = fn })
         ~environment:None ~region ~arguments ~defined
   | Call_with_environment { callee; region; environment; arguments } ->
       let environment = Some (borrowing_value st place environment) in

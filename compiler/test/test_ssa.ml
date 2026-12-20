@@ -709,7 +709,7 @@ let chain_against_label_order () =
     { defined = [ defined ]; computation; span = at line }
   in
   let call argument : Core_ir.computation =
-    Call { callee = loop; region = None; arguments = [ Var argument ] }
+    Call { callee = loop; region = None; arguments = [ Var argument ]; contract = None }
   in
   let func name parameter binding result : Core_ir.func =
     {
@@ -1403,7 +1403,7 @@ let seeded seed program (i : Ssa_ir.instruction) : Core_ir.computation option =
   | Closure_of_direct_code, Fn { code = _; placement; captures } ->
       Some (Fn { code = direct_code program; placement; captures })
   | Plain_call, Call_with_environment { callee; region; environment = _; arguments } ->
-      Some (Call { callee; region; arguments })
+      Some (Call { callee; region; arguments; contract = None })
   | ( (Drop_capture | Closure_of_direct_code | Plain_call),
       ( Fn _ | Call_with_environment _ | Call_value _ | Operation _ | Integer_operation _
       | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _
