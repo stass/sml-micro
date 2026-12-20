@@ -17,7 +17,8 @@
     validated program a value of that type holds a closure of one of them
     and of nothing else.  So a function has an effect exactly when the
     call graph leads from it to an operation with that effect, and its
-    witness is the shortest such chain of calls.
+    witness is a shortest such chain of calls.  A chain through a function
+    value names the closure code the call enters.
 
     A computation is classified by an exhaustive match, so a computation
     added to the core IR is classified where it is added.  Opening a
@@ -47,8 +48,22 @@ type t
     validated program SSA construction takes, the very value. *)
 val program : Layout.t -> Core_check.t -> t
 
+(** [edges t] is the size of the call graph the summaries keep: one edge
+    per call the program makes and one per closure code, since a call
+    through a function value enters one node for the value's type, which
+    enters each closure code of the type.  [visits t] is the number of
+    calls the backward walks took, at most each call once per kind of
+    effect.  Counting tests hold both to those figures, so many calls
+    through values of a type with many codes cost their sum, never their
+    product. *)
+val edges : t -> int
+
+val visits : t -> int
+
 (** [witness t func kind] is why [func] has [kind], where it has it:
-    the shortest chain of calls to an operation with it.  [func] is a
+    a shortest chain of calls to an operation with it, among chains as
+    short the one the walk reaches first, taking the calls of each
+    function in the order the program makes them.  [func] is a
     function of the summarized program. *)
 val witness : t -> Core_name.func -> kind -> witness option
 

@@ -1,0 +1,14 @@
+item(id: :core_type_hash_long_types, title: "Core_type.hash: long function types share buckets", severity: :low) {
+  tag(name: :security).
+  body(text: """
+    Core_type.hash (compiler/lib/core/core_type.ml) feeds Hashtbl.hash, which looks at only
+    its first few meaningful values, so function types that agree on their first parameters
+    (a flattened tuple of many leaves) land in one bucket. With K such types, each lookup in
+    Effect_summary's tables by function-value type costs about K comparisons of whole types,
+    calls times K over a program, on untrusted source; each call through a value also hashes
+    its whole type. Inferred, not measured. Fix: hash with Hashtbl.hash_param and a larger
+    limit, or intern types to ids once. From the deep review of the effect summaries' value
+    type node (LOW).
+    """).
+  idea(name: :hash_long_types, claim: "A program with many function types alike in their first parameters makes Effect_summary's type lookups linear in the number of types; settled by timing the summary of such a generated program before and after a wider hash", verdict: :untested, evidence: "").
+}

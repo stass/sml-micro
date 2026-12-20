@@ -14,5 +14,5 @@ item(id: :effect_summary_review_followups, title: "Effect_summary: one source fo
     (4) built_in_place in test_effects checks the SSA shape on the pipeline with arity kept and
     the summary on the one with arity raised: two programs, alike only because it has no fn.
     """).
-  idea(name: :value_type_node, claim: "One graph node per function-value type, between the calls through values of that type and its closure codes, makes the call graph sites + codes instead of sites x codes; settled by counting edges on the Basis plus the corpus", verdict: :untested, evidence: "").
+  idea(name: :value_type_node, claim: "One graph node per function-value type, between the calls through values of that type and its closure codes, makes the call graph sites + codes instead of sites x codes; settled by counting edges on the Basis plus the corpus", verdict: :implemented, evidence: "Effect_summary builds that graph; the counting test edges of calls through values in test_effects (300 calls through one type, 200 codes) counts 500 edges and 300 visits, where the edge-per-code graph counted 60000 edges. The count on the Basis and corpus waits on annotations reaching the driver, which builds no summary without them.").
 }

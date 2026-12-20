@@ -3,7 +3,9 @@
    chain of calls and the shorter of two, self and mutual recursion with
    and without an allocation, a closure built but not called, on the heap
    and in a region, calls through a function value reaching the closure
-   codes of its type alone, arrays, calls passing an environment); the
+   codes of its type alone, two chains as short taken in the order of the
+   program's calls, arrays, calls passing an environment); a counting test
+   of the edges calls through values make; the
    annotations checked against them, with the text of a violation, and
    one on an absent function refused; and small source programs, for the
    constructors whose values the layout builds as objects and the ones it
@@ -205,6 +207,64 @@ let calls_through_values () =
   (* its own closure comes first: the shortest witness *)
   expect summary builds_and_calls ~heap:"a closure of pure at 92" ~region:"none"
 
+(* Of two chains as short from [top] to [heavy], one through a value (in
+   [through]) and one passing an environment (in [direct]), the walk takes
+   [heavy]'s callers in the order of the program's calls, so [top] is
+   reached through the one the program declares first, in either order. *)
+let ties_in_call_order () =
+  let program ~through_first =
+    let heavy = named "heavy" in
+    let through = named "through" and direct = named "direct" and top = named "top" in
+    let environment, build = closure 121 heavy Heap in
+    let through_func =
+      func ~parameter:value_type through (fun f -> [ call_value 122 (Var f) (one 1) ])
+    and direct_func =
+      func ~parameter:value_type direct (fun _ ->
+          [
+            build;
+            bind 123 [ fresh "r" u32 ]
+              (Call_with_environment
+                 { callee = heavy; region = None; environment = Var environment; arguments = [ one 1 ] });
+          ])
+    in
+    let callers = if through_first then [ through_func; direct_func ] else [ direct_func; through_func ] in
+    let summary =
+      summary
+        ((plain heavy [ region_ref 120 ] :: callers)
+        @ [ func ~parameter:value_type top (fun f -> [ call 124 direct (Var f); call 125 through (Var f) ]) ])
+    in
+    (summary, top)
+  in
+  let summary, top = program ~through_first:true in
+  expect summary top ~heap:"direct -> a closure of heavy at 121"
+    ~region:"through -> heavy -> a ref at 120";
+  let summary, top = program ~through_first:false in
+  expect summary top ~heap:"direct -> a closure of heavy at 121"
+    ~region:"direct -> heavy -> a ref at 120"
+
+(* Counting test: [calls] calls through values of one type with [codes]
+   closure codes of it make a graph of [calls + codes] edges, the codes
+   built by one function that calls nothing.  Every code allocates on the
+   heap, so the heap walk reaches each, yet takes each call once: [calls]
+   visits in all, as nothing allocates in a region.  The witness names
+   the code the walk reached first. *)
+let value_call_edges () =
+  let calls = 300 and codes = 200 in
+  let code_names = List.init codes (fun i -> named (Printf.sprintf "code%d" i)) in
+  let code _ name = plain name [ new_ref 130 Heap (one 1) ] in
+  let builds = named "builds" and applies = named "applies" in
+  let summary =
+    summary
+      (List.mapi code code_names
+      @ [
+          plain builds (List.map (fun name -> snd (closure 131 name Heap)) code_names);
+          func ~parameter:value_type applies (fun f -> List.init calls (fun _ -> call_value 132 (Var f) (one 1)));
+        ])
+  in
+  Alcotest.(check int) "edges" (calls + codes) (Effect_summary.edges summary);
+  Alcotest.(check int) "visits" calls (Effect_summary.visits summary);
+  expect summary applies ~heap:"code0 -> a ref at 130" ~region:"none"
+
 let obligation func annotation line : Effect_summary.obligation =
   { func; annotation; span = at line }
 
@@ -391,6 +451,8 @@ let () =
           Alcotest.test_case "mutual recursion" `Quick mutual_recursion;
           Alcotest.test_case "closures" `Quick closures;
           Alcotest.test_case "calls through values" `Quick calls_through_values;
+          Alcotest.test_case "ties in the order of calls" `Quick ties_in_call_order;
+          Alcotest.test_case "edges of calls through values" `Quick value_call_edges;
           Alcotest.test_case "arrays and environments" `Quick arrays_and_environments;
         ] );
       ( "annotations",

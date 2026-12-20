@@ -1,4 +1,5 @@
 item(id: :effect_summary_value_call_edges, title: "Effect summaries: calls through values make sites x codes edges, unbounded", severity: :medium) {
+  closed(as: :done, note: "Effect_summary's call graph has one node per function-value type: a call through a value is one edge to its type's node, which has one edge to each closure code of the type, and the backward walk passes through the node, so a witness still names the closure code a value call enters and every path and verdict is as before (calls of one callee taken in the order of the program's calls, merging those that name it with those through its type). Effect_summary.edges exposes the count; the counting test in test_effects (300 calls through one type with 200 codes) holds it to 500 edges and 300 calls visited, where the edge-per-code graph made 60000 edges; each backward walk takes the calls through a type once, when it first reaches a code of the type.").
   tag(name: :security).
   body(text: """
     Effect_summary (compiler/lib/core/effect_summary.ml) records, for each call through a

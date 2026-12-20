@@ -3,16 +3,24 @@
    them (see the interface).
 
    Each function is walked once, its nested blocks included, for its
-   operations that have an effect
-   and for the calls it may make, a call through a function value standing
-   for a call of every closure code of the value's type.  Then, for each
-   effect, one breadth-first walk over the calls backwards, from every
-   function that runs such an operation itself, reaches exactly the
-   functions that have the effect, each first through one of its shortest
-   chains of calls.  The walk records, for each function it reaches, the
-   call it was reached through; a witness follows those records from a
-   function down to the operation, and an annotation is broken where its
-   function has an effect the annotation forbids.
+   operations that have an effect and for the calls it may make.  The
+   calls make a graph with a node per function and a node per function
+   value type: a call naming a function is an edge to that function, a
+   call through a function value an edge to the node of the value's type,
+   and that node has an edge to every closure code of the type.  So the
+   graph holds one edge per call and one per closure code, however many
+   calls go through values of a type with many codes.
+
+   Then, for each effect, one breadth-first walk over the edges backwards,
+   from every function that runs such an operation itself, reaches
+   exactly the functions that have the effect, each first through one of
+   its shortest chains of calls.  A type's node is passed through, not
+   stopped at: reaching a closure code reaches the calls through values of
+   its type at once, as calls of that code, so a chain counts calls and
+   names functions alone.  The walk records, for each function it
+   reaches, the call it was reached through; a witness follows those
+   records from a function down to the operation, and an annotation is
+   broken where its function has an effect the annotation forbids.
 
    Entry points: [program], [witness], [check], [describe]. *)
 
@@ -53,36 +61,51 @@ type built =
   | Ref_cell
   | Array_object
 
+(* What a call enters: the function it names, or the node of the type of
+   the function value it goes through. *)
+type target = Named of Core_name.func | Value_of of Core_type.leaf
+
 (* What one operation does, as the summary sees it: builds [built] with
-   [kind], may enter [Enters] (a call), or neither. *)
-type step =
-  | Allocates of { kind : kind; built : built }
-  | Enters of Core_name.func list
-  | Plain
+   [kind], enters [target] (a call), or neither. *)
+type step = Allocates of { kind : kind; built : built } | Enters of target | Plain
 
 (* An operation of a function's own with an effect, at [span]. *)
 type own = { kind : kind; built : built; span : Span.t }
 
+(* A call a function makes, of [target], at [span]. *)
+type outgoing = { target : target; span : Span.t }
+
 (* What the walk of one function finds, each in the order it runs. *)
-type walked = { func : Core_name.func; owns : own list; calls : call list }
+type walked = { func : Core_name.func; owns : own list; calls : outgoing list }
 
 (* Why the backward walk reached a function: it runs [own] itself, or it
    makes [call] of a function reached before it. *)
 type source = Runs of own | Calls of call
 
-(* A call of the function whose callers these are, made in [caller]. *)
-type site = { caller : Core_name.func; span : Span.t }
+(* A call made in [caller] at [span], the [program_order]th of the
+   program's calls, counted in the order of its functions and, in each, of
+   its calls. *)
+type site = { caller : Core_name.func; span : Span.t; program_order : int }
+
+(* The call graph backwards: [named] the calls naming each function,
+   [through] the calls through a value of each function type, and
+   [code_type] the type of each closure code, whose node has an edge to
+   it.  [edges] counts the sites stored and the codes. *)
+type graph = {
+  named : site list Func_map.t;
+  through : site list Type_table.t;
+  code_type : Core_type.leaf Func_map.t;
+  edges : int;
+}
 
 type t = {
   layout : Layout.t;
   functions : Func_set.t;  (** every function of the program *)
   heap : source Func_map.t;
   region : source Func_map.t;
+  edges : int;
+  visits : int;  (** the sites both backward walks took *)
 }
-
-(* The walk's context: the layout, and the closure codes of each function
-   value type, in the order of the program's functions. *)
-type context = { layout : Layout.t; codes : Core_name.func list Type_table.t }
 
 let placed (placement : Core_ir.placement) =
   match placement with Heap -> Heap_allocation | In _ -> Region_allocation
@@ -93,8 +116,8 @@ let array_placed (placement : Core_ir.array_placement) =
 (* A constructor builds an object only where its value is one built from
    its payload; any other lies in the value's slots or is the image's
    singleton. *)
-let constructed (cx : context) (constructor : Core_ir.constructor) placement =
-  match Layout.placement cx.layout constructor.datatype constructor.index with
+let constructed layout (constructor : Core_ir.constructor) placement =
+  match Layout.placement layout constructor.datatype constructor.index with
   | Object_built -> Allocates { kind = placed placement; built = Constructed constructor }
   | In_slots | Image_singleton -> Plain
 
@@ -106,23 +129,18 @@ let value_type span (callee : Core_ir.operand) =
   | Constant (Integer _ | Float _ | Bool _ | Char _ | Constructed _) ->
       Internal_error.at span "effect summaries met a call through a constant that is no closure"
 
-let entered cx span callee =
-  match Type_table.find_opt cx.codes (value_type span callee) with
-  | Some codes -> codes
-  | None -> []
-
-let computation_step cx span (computation : Core_ir.computation) =
+let computation_step layout span (computation : Core_ir.computation) =
   match computation with
   | Fn { code; placement; captures = _ } ->
       Allocates { kind = placed placement; built = Closure code }
-  | Construct { constructor; placement; payload = _ } -> constructed cx constructor placement
+  | Construct { constructor; placement; payload = _ } -> constructed layout constructor placement
   | New_ref { placement; contents = _ } -> Allocates { kind = placed placement; built = Ref_cell }
   | New_array { placement; length = _; initial = _ } ->
       Allocates { kind = array_placed placement; built = Array_object }
   | New_zeroed_array { placement; length = _; element = _ } ->
       Allocates { kind = placed placement; built = Array_object }
-  | Call { callee; _ } | Call_with_environment { callee; _ } -> Enters [ callee ]
-  | Call_value { callee; _ } -> Enters (entered cx span callee)
+  | Call { callee; _ } | Call_with_environment { callee; _ } -> Enters (Named callee)
+  | Call_value { callee; _ } -> Enters (Value_of (value_type span callee))
   | Operation _ | Integer_operation _ | Convert _ | Read_ref _ | Write_ref _ | Freeze _
   | Read_element _ | Write_element _ | Length _ | Fault _ ->
       Plain
@@ -132,46 +150,67 @@ let computation_step cx span (computation : Core_ir.computation) =
 
 (* The operations with an effect and the calls of [func], in the order of
    its bindings, each before the ones nested in it. *)
-let walk cx (func : Core_ir.func) =
+let walk layout (func : Core_ir.func) =
   let owns = ref [] and calls = ref [] in
   let record (binding : Core_ir.binding) =
     let span = binding.span in
-    match computation_step cx span binding.computation with
+    match computation_step layout span binding.computation with
     | Plain -> ()
     | Allocates { kind; built } -> owns := { kind; built; span } :: !owns
-    | Enters callees ->
-        calls := List.rev_append (List.map (fun callee -> { callee; span }) callees) !calls
+    | Enters target -> calls := { target; span } :: !calls
   in
   List.iter record (Core_tree.bindings func.body);
   { func = func.name; owns = List.rev !owns; calls = List.rev !calls }
 
-(* The closure codes of the program by the type of their closures, each
-   list in the order of the program's functions. *)
-let closure_codes decided =
-  let codes = Type_table.create 64 in
-  let add (func : Core_ir.func) =
+(* The type of the closures of each closure code of the program. *)
+let code_types decided =
+  let add types (func : Core_ir.func) =
     match Core_check.role decided func.name with
-    | Direct -> ()
-    | Closure ->
-        let value = Core_check.closure_type decided func in
-        let known = Option.value (Type_table.find_opt codes value) ~default:[] in
-        Type_table.replace codes value (func.name :: known)
+    | Direct -> types
+    | Closure -> Func_map.add func.name (Core_check.closure_type decided func) types
   in
-  List.iter add (List.rev (Core_check.program decided).functions);
-  codes
+  List.fold_left add Func_map.empty (Core_check.program decided).functions
 
-(* For each function, the calls of it, in the order of the program's
-   functions and, in each, of its calls. *)
-let callers walks =
-  let add_call caller callers (call : call) =
-    Func_map.update call.callee
-      (fun sites -> Some ({ caller; span = call.span } :: Option.value sites ~default:[]))
-      callers
+(* The graph of [walks]' calls, each list of sites in the order of the
+   program's calls. *)
+let graph decided walks =
+  let named = ref Func_map.empty and through = Type_table.create 64 and order = ref 0 in
+  let add_call caller (outgoing : outgoing) =
+    let site = { caller; span = outgoing.span; program_order = !order } in
+    incr order;
+    match outgoing.target with
+    | Named callee ->
+        named :=
+          Func_map.update callee
+            (fun sites -> Some (site :: Option.value sites ~default:[]))
+            !named
+    | Value_of value ->
+        let sites = Option.value (Type_table.find_opt through value) ~default:[] in
+        Type_table.replace through value (site :: sites)
   in
-  let add_function callers (walked : walked) =
-    List.fold_left (add_call walked.func) callers walked.calls
+  List.iter (fun (walked : walked) -> List.iter (add_call walked.func) walked.calls) walks;
+  Type_table.filter_map_inplace (fun _ sites -> Some (List.rev sites)) through;
+  let named = Func_map.map List.rev !named and code_type = code_types decided in
+  let stored sites count = count + List.length sites in
+  let edges =
+    Func_map.fold (fun _ sites count -> stored sites count) named
+      (Type_table.fold (fun _ sites count -> stored sites count) through
+         (Func_map.cardinal code_type))
   in
-  Func_map.map List.rev (List.fold_left add_function Func_map.empty walks)
+  { named; through; code_type; edges }
+
+(* Two lists of sites, each in program order, as one in program order;
+   tail-recursive, since a closure code can have as many callers as the
+   program has calls. *)
+let merge_in_order named through =
+  let rec merge merged (named : site list) (through : site list) =
+    match (named, through) with
+    | [], rest | rest, [] -> List.rev_append merged rest
+    | n :: named', t :: through' ->
+        if n.program_order < t.program_order then merge (n :: merged) named' through
+        else merge (t :: merged) named through'
+  in
+  merge [] named through
 
 let has kind (own : own) =
   match (kind, own.kind) with
@@ -180,9 +219,29 @@ let has kind (own : own) =
 
 (* The functions that have [kind], each with why: breadth first from the
    functions that run an operation with it themselves, backwards over the
-   calls, so each is reached first through a shortest chain. *)
-let reach walks callers kind =
-  let sources = ref Func_map.empty and queue = Queue.create () in
+   calls, so each is reached first through a shortest chain.  Among the
+   calls of one callee, the walk takes them in the order of the program's
+   calls, whether they name it or go through a value.  Also the number of
+   sites the walk took.
+
+   The first closure code of a type the walk reaches takes the calls
+   through values of that type out of [unentered], the walk's own copy of
+   them: those calls reach their callers then, so a later code of the type
+   has nothing more to take, and each call is taken once. *)
+let reach walks graph kind =
+  let sources = ref Func_map.empty and queue = Queue.create () and visits = ref 0 in
+  let unentered = Type_table.copy graph.through in
+  let take_through value =
+    let sites = Option.value (Type_table.find_opt unentered value) ~default:[] in
+    Type_table.remove unentered value;
+    sites
+  in
+  let sites_entering callee =
+    let named = Option.value (Func_map.find_opt callee graph.named) ~default:[] in
+    match Func_map.find_opt callee graph.code_type with
+    | Some value -> merge_in_order named (take_through value)
+    | None -> named
+  in
   let seed walked =
     match List.find_opt (has kind) walked.owns with
     | None -> ()
@@ -198,22 +257,28 @@ let reach walks callers kind =
   List.iter seed walks;
   while not (Queue.is_empty queue) do
     let callee = Queue.pop queue in
-    let sites = Option.value (Func_map.find_opt callee callers) ~default:[] in
+    let sites = sites_entering callee in
+    visits := !visits + List.length sites;
     List.iter (reach_caller callee) sites
   done;
-  !sources
+  (!sources, !visits)
 
 let program layout decided =
-  let program = Core_check.program decided in
-  let cx = { layout; codes = closure_codes decided } in
-  let walks = List.map (walk cx) program.functions in
-  let callers = callers walks in
+  let walks = List.map (walk layout) (Core_check.program decided).functions in
+  let graph = graph decided walks in
+  let heap, heap_visits = reach walks graph Heap_allocation in
+  let region, region_visits = reach walks graph Region_allocation in
   {
     layout;
     functions = Func_set.of_list (List.map (fun (walked : walked) -> walked.func) walks);
-    heap = reach walks callers Heap_allocation;
-    region = reach walks callers Region_allocation;
+    heap;
+    region;
+    edges = graph.edges;
+    visits = heap_visits + region_visits;
   }
+
+let edges (t : t) = t.edges
+let visits (t : t) = t.visits
 
 let sources (t : t) kind =
   match kind with Heap_allocation -> t.heap | Region_allocation -> t.region
