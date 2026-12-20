@@ -311,7 +311,7 @@ and rewrite state once removed reversed (b : Core_ir.binding) =
   match b.computation with
   | Call { callee; region = None; arguments } ->
       remove_or_keep (find state callee) arguments (fun () -> b)
-  | Call_value { callee; region = None; arguments } -> (
+  | Call_value { callee; applied = _; region = None; arguments } -> (
       match removed_at removed callee with
       | None -> (removed, b :: reversed)
       | Some closure ->
@@ -322,7 +322,7 @@ and rewrite state once removed reversed (b : Core_ir.binding) =
      passing of a region, and a closure it applies is one of code that
      takes a region, which is never cloned. *)
   | Call { region = Some _; callee = _; arguments = _ }
-  | Call_value { region = Some _; callee = _; arguments = _ }
+  | Call_value { region = Some _; callee = _; applied = _; arguments = _ }
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call_with_environment _
   | Fn _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _
   | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _

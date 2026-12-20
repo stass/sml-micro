@@ -119,7 +119,8 @@ let own_uses (c : Core_ir.computation) =
   | Call_with_environment { environment; arguments; callee = _; region = _ } ->
       plain (environment :: arguments)
   | Fn { captures; code = _; placement = _ } -> plain captures
-  | Call_value { callee; arguments; region = _ } -> (callee, true) :: plain arguments
+  | Call_value { callee; arguments; applied = _; region = _ } ->
+      (callee, true) :: plain arguments
   | Construct { payload; constructor = _; placement = _ } -> plain payload
   | New_ref { contents; placement = _ } -> plain contents
   | Read_ref { ref; leaf = _ } -> plain [ ref ]
@@ -145,8 +146,9 @@ let map_operands f (c : Core_ir.computation) : Core_ir.computation =
       Call_with_environment
         { callee; region; environment = f environment; arguments = fs arguments }
   | Fn { code; placement; captures } -> Fn { code; placement; captures = fs captures }
-  | Call_value { callee; region; arguments } ->
-      Call_value { callee = f callee; region; arguments = fs arguments }
+  | Call_value { callee; applied; region; arguments } ->
+      Call_value
+        { callee = f callee; applied; region; arguments = fs arguments }
   | Construct { constructor; placement; payload } ->
       Construct { constructor; placement; payload = fs payload }
   | New_ref { placement; contents } -> New_ref { placement; contents = fs contents }

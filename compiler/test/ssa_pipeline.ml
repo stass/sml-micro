@@ -1,7 +1,8 @@
 (* The stages before slot assignment, as the tests of Slots and Emit run
    them: typing and the match check, the evaluator's write-back,
    monomorphization, lowering with the verdict on the limits of a call,
-   match compilation and SSA construction, each checked where the compiler
+   every call through a known closure made direct, match compilation and SSA
+   construction, each checked where the compiler
    checks it. *)
 
 let typed ?(basis = false) text =
@@ -44,10 +45,15 @@ let compiled self (closed : Match_check.checked) =
     Result.map_error Layout.describe_too_large_object
       (Layout.shapes (Mono.layout mono) checked)
   in
+  let* direct =
+    Result.map_error core_refused
+      (Core_check.check
+         (Known_closures.program All (Core_check.program checked)))
+  in
   let* decided =
     Result.map_error Match_compile.describe_error
       (Match_compile.program names Heuristic ~limit:Match_compile.max_work
-         checked)
+         direct)
   in
   let* decided = Result.map_error core_refused (Core_check.check decided) in
   let ssa = Ssa_build.program self decided in

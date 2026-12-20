@@ -811,6 +811,70 @@ let integer_negation_steps () =
     "negations above their figure" []
     (List.filter_map above_figure [ ("int", 2); ("i64", 3); ("i8", 3) ])
 
+(* Calls through aliases of known functions bound inside a function, [ap]
+   of [apply] and [h] of [adder], compiled by the driver: each is a call
+   through its type when the locality rules read it, and a direct call of
+   the closure's code once the core program is validated, so [f] calls
+   [apply]'s and [adder]'s value code directly (CALL), and only the
+   closure [h x] answers is called through its value (CALLC). *)
+let alias_calls () =
+  let text =
+    "datatype t = Leaf | Node of t * int\n\
+     fun size (n : local t) = case n of Leaf => 0 | Node (_, k) => k\n\
+     fun apply (g : local t -> int, v : local t) = g v\n\
+     fun adder (n : int) = fn (m : int) => n + m\n\
+     fun f (x : int) =\n\
+    \  let val box = Node (Leaf, x)\n\
+    \      val ap = apply\n\
+    \      val h = adder\n\
+    \  in ap (size, box) + h x 1 end\n\
+     fun main () = f 1 + f 2\n"
+  in
+  (* The code lines of [f] in the listing: from its heading to the next
+     function's. *)
+  let code_of_f listing =
+    let rec from_heading = function
+      | [] -> []
+      | line :: rest ->
+          if String.starts_with ~prefix:"function 1 f.1:" line then until_next rest
+          else from_heading rest
+    and until_next = function
+      | [] -> []
+      | line :: rest ->
+          if String.starts_with ~prefix:"function" line then [] else line :: until_next rest
+    in
+    from_heading (String.split_on_char '\n' listing)
+  in
+  match Driver.program Driver.chosen ~path:"test.sml" text with
+  | Error (Internal message) -> Alcotest.fail message
+  | Error (Refused messages) -> Alcotest.fail (String.concat "\n" messages)
+  | Ok compiled -> (
+      match Driver.listing compiled with
+      | Error _ -> Alcotest.fail "no listing"
+      | Ok listing ->
+          Alcotest.(check (list string))
+            "f"
+            [
+              "    10  3400 0003       RESERVE 3                ; test.sml:6:17";
+              "    12  0140 0000       LI r4,0                  ; test.sml:6:17";
+              "    14  0250            MOV r5,r0                ; test.sml:6:17";
+              "    15  3544 0004       ALLOC r4,r4,4            ; test.sml:6:17";
+              "    17  0120 0000       LI r2,0                  ; test.sml:9:6";
+              "    19  c620 8000       LIH r2,32768             ; test.sml:9:6";
+              "    21  0130 0008       LI r3,8                  ; test.sml:9:6";
+              "    23  c630 8000       LIH r3,32768             ; test.sml:9:6";
+              "    25  2010 0002       CALL r1,2                ; test.sml:9:6";
+              "    27  0140 0004       LI r4,4                  ; test.sml:9:23";
+              "    29  c640 8000       LIH r4,32768             ; test.sml:9:23";
+              "    31  0250            MOV r5,r0                ; test.sml:9:23";
+              "    32  2030 0003       CALL r3,3                ; test.sml:9:23";
+              "    34  0150 0001       LI r5,1                  ; test.sml:9:23";
+              "    36  2330            CALLC r3                 ; test.sml:9:23";
+              "    37  1124            ADDO r2,r4               ; test.sml:9:6";
+              "    38  2221            RET r2,1                 ; test.sml:9:6";
+            ]
+            (code_of_f listing))
+
 (* A language fault.  No source
    program reaches one: only Basis list code applies
    Primitive.boundsFault, and slot assignment refuses its boxed lists.  So
@@ -1760,6 +1824,8 @@ let () =
             sign_operation_steps;
           Alcotest.test_case "the steps of an integer negation" `Quick
             integer_negation_steps;
+          Alcotest.test_case "calls through aliases bound inside a function" `Quick
+            alias_calls;
           Alcotest.test_case "a named language fault" `Quick named_fault;
           Alcotest.test_case "the constant section" `Quick constant_section_bytes;
           Alcotest.test_case "a boxed element of a constant object" `Quick

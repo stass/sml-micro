@@ -1,0 +1,13 @@
+item(id: :known_name_applied_checked, title: "Whether a call applies a known name is trusted from lowering, unchecked", severity: :low) {
+  body(text: """
+    `Core_ir.applied` decides whether the locality facts read a call by a code's summary
+    (`Known_name`) or through the value's type (`Function_value`). Lowering sets it from the
+    source in one place (`Lower.applied_head`), and nothing in the core program checks it:
+    an alias of a known function holds the same closure as the function's own name, so no
+    check on the core program can tell the two apart. What a check could catch is the other
+    direction: a `Known_name` call that is still a `Call_value` in the validated program,
+    read through its type although the source named a known function.
+    """).
+  idea(name: :known_name_carries_code, claim: "`Known_name` carrying the known function's code name, with Core_check refusing a `Known_name` call whose callee it cannot judge a closure of that code, removes a way to read a call wrongly; settled by a seeded fault (lowering tagging an alias of another code `Known_name`) that the check refuses, and by the cost of giving lowering the code of every known name, captured ones included.", verdict: :untested, evidence: "Not built: lowering knows no code for a known name reached through a capture parameter, and the check cannot catch an alias of the same function, which is the reading the locality rules turn on.").
+  idea(name: :validated_program_has_no_known_name_call, claim: "Core_check refusing any `Known_name` `Call_value` left in a validated program pins that every call of a known function is direct before the locality facts are read; settled by the compiler test suites passing with the check, and a seeded fault (Known_closures skipped in lowering) that it refuses.", verdict: :untested, evidence: "").
+}

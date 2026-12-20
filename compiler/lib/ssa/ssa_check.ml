@@ -374,7 +374,8 @@ let check_instruction cx scope (instruction : Ssa_ir.instruction) =
       gives
         (direct_call cx scope span callee ~environment:(Some environment)
            arguments)
-  | Call_value { callee; region = _; arguments } -> gives (value_call cx scope span callee arguments)
+  | Call_value { callee; applied = _; region = _; arguments } ->
+      gives (value_call cx scope span callee arguments)
   | Fn { code; placement = _; captures } -> gives [ closure cx scope span code captures ]
   | Construct { constructor; placement = _; payload } ->
       leaves cx scope span ~what:"the payload"

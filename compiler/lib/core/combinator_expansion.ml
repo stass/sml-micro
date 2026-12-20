@@ -290,7 +290,7 @@ and direct_binding applied (b : Core_ir.binding) =
   match b.computation with
   | Fn _ when List.exists (fun var -> Option.is_some (find_applied applied var)) b.defined ->
       None
-  | Call_value { callee; region; arguments } -> (
+  | Call_value { callee; applied = _; region; arguments } -> (
       let through =
         match callee with
         | Var var -> find_applied applied var

@@ -1,0 +1,15 @@
+item(id: :direct_calls_from_validated_marks, title: "The calls made direct after validation recompute the known captures Core_check just validated", severity: :medium) {
+  body(text: """
+    The driver runs Known_closures a second time, in its mode that makes every call through a
+    known closure direct, on the validated program. That run settles the whole fixpoint again,
+    ignores the captures' validated `known` marks, and finds constant closures by a linear scan
+    of the program's objects that repeats Core_check's own lookup; with tens of thousands of
+    constant objects the scan runs for each constant operand in each round. Nothing in its
+    type says it runs after validation, so a locality reading moved after it would read alias
+    calls by a code's summary again. A pass taking `Core_check.t`, rewriting every
+    `Call_value` whose callee `Core_check.closure_code` resolves with the validated marks and
+    Core_check's object lookup, would drop the mode, the second fixpoint and the duplicate
+    lookup, and make "after validation" a fact of its type.
+    """).
+  tag(name: :simplify).
+}

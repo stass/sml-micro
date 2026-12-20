@@ -772,7 +772,7 @@ and check_computation cx scope span ~result_types
         captures;
       check_known_captures cx span declaration captures;
       check_gives span ~result_types [ closure_type span declaration ]
-  | Call_value { callee; region; arguments } -> (
+  | Call_value { callee; applied = _; region; arguments } -> (
       match operand_type cx scope span callee with
       | Function { passes_region; parameters; results; _ } ->
           check_passed_region scope span ~callee:"the function value"

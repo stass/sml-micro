@@ -983,7 +983,7 @@ let closure_of_pick2 = bind [ c2 ] (Fn { placement = Heap; code = pick2_name; ca
 let tally_closure captured = bind [ cc ] (Fn { placement = Heap; code = tally_name; captures = [ captured ] }) 35
 
 let call_value_of callee : Core_ir.computation =
-  Call_value { callee; region = None; arguments = [ integer U32 1 ] }
+  Call_value { callee; applied = Known_name; region = None; arguments = [ integer U32 1 ] }
 
 let call_count_with closure : Core_ir.computation =
   Call { region = None; callee = count_name; arguments = [ integer U32 2; closure ] }
@@ -1326,7 +1326,7 @@ let function_refusals =
     refused "a call through a value with an argument too many"
       (closures
          (holder_with
-            ~call_value:(Call_value { region = None; callee = Var c; arguments = [ integer U32 1; integer U32 1 ] })
+            ~call_value:(Call_value { region = None; callee = Var c; applied = Known_name; arguments = [ integer U32 1; integer U32 1 ] })
             ()))
       (Exact_leaves, 37, "the arguments: 2 leaves where its place takes 1");
     refused "a direct call with an environment and the captured leaves too"
@@ -1442,7 +1442,7 @@ let closure_of_step =
   bind [ build_g ] (Fn { code = step_name; placement = In region_q; captures = [] }) 66
 
 let call_g region =
-  bind [ build_z ] (Call_value { callee = Var build_g; region; arguments = [ Var build_y ] }) 67
+  bind [ build_z ] (Call_value { callee = Var build_g; applied = Function_value; region; arguments = [ Var build_y ] }) 67
 
 (* [build_with ?limit bindings result]: [build], its body one region block
    of [bindings] that gives [result]. *)

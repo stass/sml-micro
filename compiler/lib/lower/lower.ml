@@ -87,7 +87,8 @@ end)
 
 (* [uses]: the values it names; [calls]: the known functions it names;
    [binds]: the values its patterns bind, nested functions' included;
-   [nested]: the functions of the [fun] groups inside it. *)
+   [nested]: the functions of the [fun] groups inside it;
+   [known_names]: the values bound by [val] directly to a [fn]. *)
 type tally = {
   mono : Mono.t;
   mutable uses : Var_set.t;
@@ -95,6 +96,7 @@ type tally = {
   mutable binds : Var_set.t;
   mutable nested : Typed_tree.function_binding list;
   binder_types : Types.t Var_map.t ref;
+  known_names : Var_set.t ref;
 }
 
 let rec tally_exp tally (exp : Typed_tree.exp) =
@@ -158,7 +160,13 @@ and tally_dec tally (dec : Typed_tree.dec) =
       List.iter
         (fun (binding : Typed_tree.val_binding) ->
           tally_exp tally binding.definition;
-          tally_pat tally binding.pattern)
+          tally_pat tally binding.pattern;
+          match binding.pattern.desc with
+          | Pat_bind var when is_fn binding.definition ->
+              tally.known_names := Var_set.add var !(tally.known_names)
+          | Pat_bind _ | Pat_as _ | Pat_con _ | Pat_wildcard | Pat_literal _
+          | Pat_tuple _ | Pat_list _ | Pat_record _ ->
+              ())
         bindings
   | Fun { functions; _ } ->
       tally.nested <- tally.nested @ functions;
@@ -173,7 +181,17 @@ and tally_clauses tally (binding : Typed_tree.function_binding) =
       List.iter (tally_exp tally) (Typed_tree_walk.clause_exps clause.desc))
     binding.clauses
 
-let new_tally mono binder_types =
+(* Whether [exp] is a [fn], placed or not. *)
+and is_fn (exp : Typed_tree.exp) =
+  match exp.desc with
+  | Fn _ -> true
+  | At { exp = placed; region = _ } -> is_fn placed
+  | Var _ | Literal _ | Con _ | Operation _ | Tuple _ | Select _ | Record _
+  | Sequence _ | List _ | Let _ | Apply _ | Andalso _ | Orelse _ | If _
+  | While _ | Case _ | Region_block _ ->
+      false
+
+let new_tally mono binder_types known_names =
   {
     mono;
     uses = Var_set.empty;
@@ -181,6 +199,7 @@ let new_tally mono binder_types =
     binds = Var_set.empty;
     nested = [];
     binder_types;
+    known_names;
   }
 
 (* The variables of enclosing functions that every function uses *)
@@ -189,10 +208,13 @@ let new_tally mono binder_types =
    with its type; a value used and not among them is a top-level value.
    [captures]: for each function, the values bound outside its text and
    inside an enclosing function that it uses, itself or through the
-   nested functions it calls. *)
+   nested functions it calls.  [known_names]: every value bound by [val]
+   directly to a [fn] in the text of a lowered function, whose
+   applications are calls of a known function. *)
 type scope = {
   binder_types : Types.t Var_map.t;
   captures : Var_set.t Var_map.t;
+  known_names : Var_set.t;
 }
 
 (* The captures of a piece of text that [tally] read, given the captures
@@ -213,15 +235,15 @@ let captured_by binder_types captures tally =
 
 (* The tally of every function binding in the text of [bindings], each
    once, nested ones found in the text of the ones that hold them. *)
-let rec tally_all mono binder_types tallies = function
+let rec tally_all mono binder_types known_names tallies = function
   | [] -> tallies
   | (binding : Typed_tree.function_binding) :: rest ->
       if Var_map.mem binding.var tallies then
-        tally_all mono binder_types tallies rest
+        tally_all mono binder_types known_names tallies rest
       else
-        let tally = new_tally mono binder_types in
+        let tally = new_tally mono binder_types known_names in
         tally_clauses tally binding;
-        tally_all mono binder_types
+        tally_all mono binder_types known_names
           (Var_map.add binding.var tally tallies)
           (tally.nested @ rest)
 
@@ -234,8 +256,9 @@ let rec settle_captures binder_types tallies captures =
 
 let scope_of mono =
   let binder_types = ref Var_map.empty in
+  let known_names = ref Var_set.empty in
   let tallies =
-    tally_all mono binder_types Var_map.empty
+    tally_all mono binder_types known_names Var_map.empty
       (List.map Mono.binding (Mono.functions mono))
   in
   let binder_types = !binder_types in
@@ -243,7 +266,7 @@ let scope_of mono =
     settle_captures binder_types tallies
       (Var_map.map (fun _ -> Var_set.empty) tallies)
   in
-  { binder_types; captures }
+  { binder_types; captures; known_names = !known_names }
 
 (* Lowering *)
 
@@ -1105,14 +1128,30 @@ and lower_apply ~name cx builder (exp : Typed_tree.exp) =
   | (Con _ | Operation _), (first, _) :: (_ :: _ as further) ->
       (* A constructor or primitive takes one argument; the rest apply the
          function value it answers. *)
-      apply_values ~name cx builder (lower_apply ~name cx builder first) further
+      apply_values ~name ~written:Core_ir.Function_value cx builder
+        (lower_apply ~name cx builder first) further
   | (Con _ | Operation _), [] ->
       Internal_error.at exp.span "an application of another arity"
   | ( ( Var _ | Literal _ | Tuple _ | Select _ | Record _
       | Sequence _ | List _ | Let _ | Apply _ | Andalso _ | Orelse _ | If _
       | While _ | Case _ | Fn _ | Region_block _ | At _ ),
       _ ) ->
-      apply_values ~name cx builder (lower_exp cx builder head) applied
+      apply_values ~name ~written:(applied_head cx head) cx builder
+        (lower_exp cx builder head) applied
+
+(* How the locality rules read an application of [head], which is no
+   [fun]: a [fn], placed or not, applied where it stands, or a name bound
+   by [val] directly to one, is a call of a known function; anything else,
+   an alias bound inside a function among them, is a call through a
+   function value. *)
+and applied_head cx (head : Typed_tree.exp) : Core_ir.applied =
+  match head.desc with
+  | Var var when Var_set.mem var cx.state.scope.known_names -> Known_name
+  | (Fn _ | At _) when is_fn head -> Known_name
+  | Var _ | Literal _ | Con _ | Operation _ | Tuple _ | Select _ | Record _
+  | Sequence _ | List _ | Let _ | Apply _ | Andalso _ | Orelse _ | If _
+  | While _ | Case _ | Fn _ | Region_block _ | At _ ->
+      Function_value
 
 (* [exp], which typing admits under [at] only as a [fn] or a constructor
    applied, [ref] included, with the object it builds placed at
@@ -1324,11 +1363,13 @@ and closure_of ~name ~placed cx builder span ty code passed =
   define cx builder name span (leaves cx span ty)
     (Fn { code; placement = placed; captures = passed })
 
-(* The function value [callee] applied to each of [applied] in turn, each
-   argument evaluated after the value it is applied to: a call through the
-   value, which Known_closures makes a direct call where the value is a
-   closure of known code. *)
-and apply_values ~name cx builder callee applied =
+(* The function value [callee], which the source wrote as [written],
+   applied to each of [applied] in turn, each argument evaluated after the
+   value it is applied to: a call through the value, which Known_closures
+   makes a direct call where the value is a closure of known code, before
+   the core program is validated only for a known name.  The value each
+   application answers is applied as a [Function_value]. *)
+and apply_values ~name ~written cx builder callee applied =
   match applied with
   | [] -> callee
   | ((node : Typed_tree.exp), arg) :: rest ->
@@ -1339,6 +1380,7 @@ and apply_values ~name cx builder callee applied =
             Call_value
               {
                 callee;
+                applied = written;
                 region = passed_region cx node.span (value_type node.span callee);
                 arguments;
               }
@@ -1349,7 +1391,7 @@ and apply_values ~name cx builder callee applied =
         define cx builder name node.span (leaves cx node.span node.ty)
           computation
       in
-      apply_values ~name cx builder result rest
+      apply_values ~name ~written:Function_value cx builder result rest
 
 (* A primitive applied to [found], the leaves of its operand, of type
    [arg_ty]: the computations Primitive_lowering states for it, at the
@@ -1578,7 +1620,7 @@ and lower_call ~name cx builder (exp : Typed_tree.exp)
              arguments = own @ passed;
            })
     in
-    apply_values ~name cx builder result further
+    apply_values ~name ~written:Function_value cx builder result further
 
 (* The known function [callee] used as a value, applied to [applied], fewer
    arguments than it takes, [captured] the variables of enclosing functions
@@ -1670,7 +1712,7 @@ and lower_fn ~name ~placed cx builder (exp : Typed_tree.exp) rules =
     | Variable _ | Tuple _ | Record _ | Constructed _ ->
         Internal_error.at exp.span "a fn not of a function type"
   in
-  let tally = new_tally cx.state.mono (ref Var_map.empty) in
+  let tally = new_tally cx.state.mono (ref Var_map.empty) (ref Var_set.empty) in
   List.iter (tally_rule tally) rules;
   let captured =
     capture_parameters cx
@@ -1812,7 +1854,7 @@ and bind_patterns cx builder ~whole bound continue =
    that names a region, and the self call and the loop's [region] field
    read the flag after the condition and the body are lowered. *)
 and lower_while cx builder (exp : Typed_tree.exp) ~condition ~body =
-  let tally = new_tally cx.state.mono (ref Var_map.empty) in
+  let tally = new_tally cx.state.mono (ref Var_map.empty) (ref Var_set.empty) in
   List.iter (tally_exp tally) [ condition; body ];
   let captured =
     capture_parameters cx
@@ -1983,9 +2025,10 @@ let lower_function state instance : Core_ir.func =
 (* The program with every [Fn] whose code captures nothing replaced by the
    one constant closure of that code: the variable the [Fn] defined reads
    that constant wherever it is used, so no such closure is built at run
-   time.  Run after Known_closures has made the calls through known
-   closures direct, so it sees each closure as the variable a [Fn]
-   defines. *)
+   time.  Run after Known_closures has judged the captures, which it does
+   with each closure still the variable a [Fn] defines; a call left
+   through such a variable becomes a call through the constant, made
+   direct once the core program is validated. *)
 let constant_closures state (program : Core_ir.program) : Core_ir.program =
   let closures =
     List.fold_left
@@ -2058,7 +2101,7 @@ let unreachable_value_calls (state : state) (program : Core_ir.program) :
     { block with bindings = List.map binding block.bindings }
   and binding (binding : Core_ir.binding) =
     match binding.computation with
-    | Call_value { callee; region = _; arguments = _ }
+    | Call_value { callee; applied = _; region = _; arguments = _ }
       when not (Call_limits.value_call_fits layout (callee_type callee)) ->
         { binding with computation = Fault Unreachable }
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
@@ -2114,7 +2157,7 @@ let program expansion mono =
       Ok
         (unreachable_value_calls state
            (constant_closures state
-              (Known_closures.program
+              (Known_closures.program Known_names
                  (Combinator_expansion.program expansion state.names combinators
                     {
                       Core_ir.datatypes = Mono.datatypes mono;

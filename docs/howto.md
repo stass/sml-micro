@@ -1189,10 +1189,21 @@ each test's comment names its seed).
   takes a body of no binding resulting in a constant closure as a builder). Lowering: a use as a value = closure of the `fn` of the
   first missing arg (`lower_function_value`), constructor/primitive =
   `lower_one_argument_value`; lowering marks no capture known and emits
-  every application of a value as `Call_value`; `Known_closures`
-  (compiler/lib/core, run at the end of `Lower.program`) derives known
-  captures as a fixpoint over the whole program and rewrites calls
-  through known closures to `Call_with_environment` (a polymorphic
+  every application of a value as `Call_value`, w/ `applied` =
+  `Known_name` (a `fn` applied where it stands, or a name `val`-bound
+  directly to a `fn`: `Lower.applied_head`, from `tally_dec`'s
+  `known_names`) or `Function_value` (anything else, a local alias of a
+  known function incl.; Core_print: `call known` / `call value`);
+  `Known_closures` (compiler/lib/core) derives known captures as a
+  fixpoint over the whole program and rewrites calls through known
+  closures to `Call_with_environment`, in two modes: `Known_names` (end
+  of `Lower.program`, before validation: only `Known_name` calls, so the
+  locality facts read every other call through its type) and `All`
+  (driver, after `Core_check.program`, before `Arity_raising`: every
+  call, a constant callee incl.; emitted code = as if all were direct).
+  Trap: test pipelines (test/ssa_pipeline.ml, test_ssa.ml,
+  test_arity_raising.ml) repeat the driver's stages, so a
+  new driver step must be added there too (a polymorphic
   local `val` is lowered once per value instance, each w/ its own
   instances of the funs nested in its definition, so each sees closures
   of one code). Before it, `Combinator_expansion`
@@ -1209,8 +1220,8 @@ each test's comment names its seed).
   `combinators` of `Driver.options`; differential reruns it where code differs. Counting
   test `test/test_combinator_expansion.ml` (closures + combinator calls
   of `f`, on + off). `Arity_raising` (compiler/lib/core; driver runs it
-  on the checked core program after `Call_limits`, then `Core_check`
-  again): a func whose whole body is one `Fn` of code `g` (= `fun f a =
+  on the checked core program after `Call_limits` and `Known_closures
+  All`, then `Core_check` again): a func whose whole body is one `Fn` of code `g` (= `fun f a =
   fn b => ...`, `val f = fn a => fn b => ...`) + a `Call f` whose
   answer's one use is a `Call_value` callee -> both become one plain
   `Call g'` (value args @ the Fn's captures w/ f's params := call's

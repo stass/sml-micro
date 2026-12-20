@@ -43,9 +43,9 @@ let code name : Core_ir.func =
   }
 
 (* A function [name] of own parameters [own] and one capture [c], a
-   closure: its body is [bindings c], then a call through [c] whose result
-   it gives. *)
-let holder name ~own bindings : Core_ir.func =
+   closure: its body is [bindings c], then a call through [c], written as
+   [applied] (a known name unless said), whose result it gives. *)
+let holder ?(applied = Core_ir.Known_name) name ~own bindings : Core_ir.func =
   let c = var "c" closure and r = var "r" u32 in
   {
     name;
@@ -58,7 +58,7 @@ let holder name ~own bindings : Core_ir.func =
       {
         bindings =
           bindings c
-          @ [ bind [ r ] (Call_value { region = None; callee = Var c; arguments = [ one ] }) ];
+          @ [ bind [ r ] (Call_value { region = None; callee = Var c; applied; arguments = [ one ] }) ];
         result = [ Var r ];
       };
   }
@@ -88,9 +88,10 @@ let main name codes calls : Core_ir.func =
       };
   }
 
-(* [program] through Known_closures, then validated. *)
-let derived (program : Core_ir.program) =
-  match Core_check.check (Known_closures.program program) with
+(* [program] through Known_closures, making direct the calls [calls] names
+   (those of a known name unless said), then validated. *)
+let derived ?(calls = Known_closures.Known_names) (program : Core_ir.program) =
+  match Core_check.check (Known_closures.program calls program) with
   | Ok validated -> Core_check.program validated
   | Error failure ->
       Alcotest.failf "refused: %s: %s"
@@ -151,6 +152,45 @@ let one_code () =
            holder user ~own:[] (fun _ -> []);
            code pick;
          ])
+  in
+  expect_marks p user [ Core_name.func_text pick; direct_of_pick ]
+
+(* A call through a known closure that the source wrote as a function
+   value, an alias bound inside a function: the capture is known, and
+   the call is made direct only once every call is. *)
+let function_value () =
+  let main_name = func "main" and user = func "user" in
+  let built calls =
+    derived ~calls
+      (program ~entries:[ main_name ]
+         [
+           main main_name [ pick ] (fun ks ->
+               List.map (fun k -> call user [ Var k ]) ks);
+           holder ~applied:Function_value user ~own:[] (fun _ -> []);
+           code pick;
+         ])
+  in
+  expect_marks (built Known_names) user
+    [ Core_name.func_text pick; "call through a value" ];
+  expect_marks (built All) user [ Core_name.func_text pick; direct_of_pick ]
+
+(* The one site gives [user] the constant closure of [pick]: known, and
+   the call direct. *)
+let constant_closure () =
+  let main_name = func "main" and user = func "user" in
+  let p =
+    derived ~calls:All
+      {
+        (program ~entries:[ main_name ]
+           [
+             main main_name [] (fun _ ->
+                 [ call user [ Constant (Object { object_id = 0; object_type = closure }) ] ]);
+             holder ~applied:Function_value user ~own:[] (fun _ -> []);
+             code pick;
+           ])
+        with
+        objects = [ { object_id = 0; object_type = closure; contents = Closure pick; span = at } ];
+      }
   in
   expect_marks p user [ Core_name.func_text pick; direct_of_pick ]
 
@@ -228,6 +268,9 @@ let () =
       ( "captures",
         [
           Alcotest.test_case "one code reaching it: known" `Quick one_code;
+          Alcotest.test_case "a call through a function value: direct only for all" `Quick
+            function_value;
+          Alcotest.test_case "a constant closure reaching it: known" `Quick constant_closure;
           Alcotest.test_case "two codes: not known" `Quick two_codes;
           Alcotest.test_case "unreached: not known, nor what it reaches"
             `Quick unreached_capture;

@@ -429,7 +429,7 @@ and computation st place ~tail ({ defined; computation = c; span = _ } : Core_ir
       call st place ~tail
         ~target:(fun call -> Row.Direct { call; callee = func_name st callee })
         ~environment ~region ~arguments ~defined
-  | Call_value { callee; region; arguments } ->
+  | Call_value { callee; applied = _; region; arguments } ->
       let target = borrowing_value st place callee in
       call st place ~tail
         ~target:(fun call -> Row.Indirect { call; target })

@@ -1,12 +1,14 @@
 (* Known_closures: the known captures of a core program as a fixpoint, and
-   the calls through known closures made direct.
+   the calls through known closures made direct: before the core program
+   is validated those that apply a known name, after it every one.
 
    Data flow.  The program is read once into its bindings, nested blocks
    included.  From them come [fn_codes], the code each variable a [Fn]
    defines is a closure of, and the sites: each value a plain [Call] or a
    [Fn] gives the parameter of a capture of one leaf.  [settle] then
    joins, for each such parameter, what every site gives it, until
-   nothing changes; [program] marks the captures and rewrites the calls.
+   nothing changes; [program] marks the captures and rewrites the calls
+   its [calls] names.
    Which values are closures of which code, and which arguments go to
    which capture, are Core_check's rules, used here as it states them.
 
@@ -98,15 +100,12 @@ let sites_of declarations bindings =
    Core_check judges it one of, where the parameters whose knowledge is a
    closure count as known; still unreached where it is a parameter no
    site has reached yet; anything else otherwise. *)
-let judge fn_codes knowledge (value : Core_ir.operand) =
+let judge fn_codes closure_object knowledge (value : Core_ir.operand) =
   let known var =
     match (Var_map.find_opt var fn_codes, Var_map.find_opt var knowledge) with
     | Some code, _ | None, Some (Closure_of code) -> Some code
     | None, (Some (Unreached | Unknown) | None) -> None
   in
-  (* Lowering makes the constant closures after this pass, so the program
-     here holds none. *)
-  let closure_object _ = None in
   match (Core_check.closure_code ~known ~closure_object value, value) with
   | Some code, _ -> Closure_of code
   | None, Var var -> (
@@ -117,46 +116,59 @@ let judge fn_codes knowledge (value : Core_ir.operand) =
 
 (* Joins what every site gives each parameter into [knowledge] until
    nothing changes. *)
-let rec settle fn_codes sites knowledge =
+let rec settle fn_codes closure_object sites knowledge =
   let next =
     List.fold_left
       (fun next (parameter, value) ->
         Var_map.update parameter
           (Option.map (fun held ->
-               join held (judge fn_codes knowledge value)))
+               join held (judge fn_codes closure_object knowledge value)))
           next)
       knowledge sites
   in
   if Var_map.equal same_knowledge next knowledge then knowledge
-  else settle fn_codes sites next
+  else settle fn_codes closure_object sites next
 
-let rec rewrite_block known (block : Core_ir.block) : Core_ir.block =
+type calls = Known_names | All
+
+let made_direct calls (applied : Core_ir.applied) =
+  match (calls, applied) with
+  | All, (Known_name | Function_value) | Known_names, Known_name -> true
+  | Known_names, Function_value -> false
+
+let rec rewrite_block calls code_of (block : Core_ir.block) : Core_ir.block =
   {
     block with
     bindings =
       List.map
         (fun (binding : Core_ir.binding) ->
-          { binding with computation = rewrite known binding.computation })
+          {
+            binding with
+            computation = rewrite calls code_of binding.computation;
+          })
         block.bindings;
   }
 
-(* A call through a known closure becomes a direct call of its code. *)
-and rewrite known (computation : Core_ir.computation) : Core_ir.computation =
+(* A call [calls] names, through a closure of code [code_of] knows,
+   becomes a direct call of that code. *)
+and rewrite calls code_of (computation : Core_ir.computation) :
+    Core_ir.computation =
   match computation with
-  | Call_value { callee = Var var as environment; region; arguments } -> (
-      match Var_map.find_opt var known with
+  | Call_value { callee = environment; applied; region; arguments }
+    when made_direct calls applied -> (
+      match code_of environment with
       | Some code ->
           Call_with_environment { callee = code; region; environment; arguments }
       | None -> computation)
-  | Call_value { callee = Constant _; region = _; arguments = _ }
+  | Call_value _
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
   | Call_with_environment _ | Fn _ | Construct _ | New_ref _ | Read_ref _
   | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
   | Read_element _ | Write_element _ | Length _ | Match _ | Decide _
   | Region_block _ ->
-      Core_tree.map_sub_blocks (rewrite_block known) computation
+      Core_tree.map_sub_blocks (rewrite_block calls code_of) computation
 
-let program (program : Core_ir.program) =
+let program calls (program : Core_ir.program) =
   let declarations =
     List.fold_left
       (fun declarations (func : Core_ir.func) ->
@@ -169,6 +181,14 @@ let program (program : Core_ir.program) =
       program.functions
   in
   let fn_codes = fn_codes_of bindings in
+  let closure_object object_id =
+    List.find_map
+      (fun ({ object_id = id; contents; _ } : Core_ir.constant_object) ->
+        match contents with
+        | Closure code when id = object_id -> Some code
+        | Closure _ | Elements _ | Construction _ | Singleton _ -> None)
+      program.objects
+  in
   let sites = sites_of declarations bindings in
   (* The parameter of each capture of one leaf, unreached; those of an
      entry's captures unknown from the start, as an entry's arguments come
@@ -187,12 +207,12 @@ let program (program : Core_ir.program) =
           (List.filter_map Fun.id (one_leaf func func.parameters)))
       Var_map.empty program.functions
   in
-  let reached = settle fn_codes sites start in
+  let reached = settle fn_codes closure_object sites start in
   (* A parameter still unreached is given nothing but its own unreached
      values: no value ever reaches it, and it is not known.  Settling again
      with it unknown spreads that to the parameters it gives values to. *)
   let settled =
-    settle fn_codes sites
+    settle fn_codes closure_object sites
       (Var_map.map
          (function Unreached -> Unknown | (Closure_of _ | Unknown) as k -> k)
          reached)
@@ -225,7 +245,12 @@ let program (program : Core_ir.program) =
           {
             func with
             captured = mark func;
-            body = rewrite_block known func.body;
+            body =
+              rewrite_block calls
+                (Core_check.closure_code
+                   ~known:(fun var -> Var_map.find_opt var known)
+                   ~closure_object)
+                func.body;
           })
         program.functions;
   }

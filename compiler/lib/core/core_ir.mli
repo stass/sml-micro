@@ -117,6 +117,28 @@ type misfit =
   | Nearest_float
   | Rounded of Float_rounding.rounding
 
+(** What the source applied in a [Call_value], which decides whether the
+    locality rules read it as a direct call where its value is a closure of
+    known code.
+
+    Lowering sets it from the source alone, and nothing in the core
+    program can check it: an alias of a known function holds the same
+    closure as the function's own name.  Its invariant is that a
+    [Known_name] call applies a known function as the source wrote it, so
+    that the validated program reads a call by a code's summary only where
+    the source named that code. *)
+type applied =
+  | Known_name
+      (** a [fn], placed or not, applied where it stands, or a name bound
+          by [val] directly to one, applied in its scope, itself or
+          through the parameter that lifting or a capturing [fn] adds for
+          it: a call of a known function, made direct (Known_closures)
+          before the core program is validated *)
+  | Function_value
+      (** any other expression of function type, an alias bound inside a
+          function among them: a call through the value's type until the
+          core program is validated, made direct only after *)
+
 type computation =
   | Operation of {
       operation : Infix.operation;
@@ -192,13 +214,14 @@ type computation =
           allocates the closure at [placement] *)
   | Call_value of {
       callee : operand;
+      applied : applied;
       region : Core_name.region option;
       arguments : operand list;
     }
-      (** a call through the function value [callee]: the arguments are
-          the leaves of its type's parameters, [region] the region it
-          passes where the type passes one, and it defines the leaves of
-          its results *)
+      (** a call through the function value [callee], which the source
+          wrote as [applied]: the arguments are the leaves of its type's
+          parameters, [region] the region it passes where the type passes
+          one, and it defines the leaves of its results *)
   | Construct of {
       constructor : constructor;
       placement : placement;

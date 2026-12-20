@@ -1,0 +1,9 @@
+item(id: :direct_value_calls_off_switch, title: "Calls through known closures made direct after validation have no off switch", severity: :low) {
+  body(text: """
+    After validation the driver makes every call through a closure of known code a direct
+    call, the calls the locality rules read through a value's type among them. That is an
+    optional optimization, and every optional optimization is disableable with the
+    differential suite run off and on; `Driver.options` has no field for it. Add one (a match
+    in the driver), or record why it is exempt.
+    """).
+}

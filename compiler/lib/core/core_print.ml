@@ -183,9 +183,12 @@ let leaf_text cx (computation : Core_ir.computation) =
         (Printf.sprintf "fn %s %s" (Core_name.func_text code)
            (operands_text cx captures))
         placement
-  | Call_value { callee; region; arguments } ->
+  | Call_value { callee; applied; region; arguments } ->
+      let through =
+        match applied with Known_name -> "known" | Function_value -> "value"
+      in
       passing
-        (Printf.sprintf "call value %s %s" (operand_text cx callee)
+        (Printf.sprintf "call %s %s %s" through (operand_text cx callee)
            (operands_text cx arguments))
         region
   | Construct { constructor; placement; payload } ->

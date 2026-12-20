@@ -163,12 +163,16 @@ type options = {
 let chosen =
   { search = Search_tree; merging = Merge_equal; combinators = Expand; arity = Raise }
 
-(* The core program with each full application of a function that only
+(* The core program, after the verdict on the limits of a call, with every
+   call through a known closure made a direct call of its code, the calls
+   through a value the locality rules read by its type among them
+   (Known_closures), then each full application of a function that only
    builds a closure made a call of the closure's code (Arity_raising),
-   after the verdict on the limits of a call, validated again. *)
+   validated again. *)
 let raised options names layout checked =
   validated_core
-    (Arity_raising.program options.arity names layout (Core_check.program checked))
+    (Arity_raising.program options.arity names layout
+       (Known_closures.program All (Core_check.program checked)))
 
 let emitted options layout shapes constants assigned =
   match Emit.program options.search options.merging layout shapes constants assigned with

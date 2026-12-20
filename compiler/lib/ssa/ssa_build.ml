@@ -244,7 +244,8 @@ let rec bindings fx block span continuation (rest : Core_ir.binding list)
             (fun exit -> decision fx block span exit joins tree)
       | Fn _ as computation ->
           instruction fx block span continuation binding computation rest result
-      | Call_value { callee; region = _; arguments } as computation ->
+      | Call_value
+          { callee; applied = _; region = _; arguments } as computation ->
           if returning_tail continuation ~passes then
             finish fx block span (Tail_call_value { callee; arguments })
           else instruction fx block span continuation binding computation rest result

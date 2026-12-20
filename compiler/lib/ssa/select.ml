@@ -815,7 +815,8 @@ type window = { closure : Core_ir.operand option; arguments : Core_ir.operand li
 let call_window (computation : Core_ir.computation) =
   match computation with
   | Call { arguments; _ } -> Some { closure = None; arguments }
-  | Call_value { callee; region = _; arguments } -> Some { closure = Some callee; arguments }
+  | Call_value { callee; applied = _; region = _; arguments } ->
+      Some { closure = Some callee; arguments }
   | Call_with_environment { environment; arguments; _ } ->
       Some { closure = Some environment; arguments }
   | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _

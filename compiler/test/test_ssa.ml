@@ -379,6 +379,11 @@ let compiled self (closed : Match_check.checked) =
     Result.map_error Call_limits.describe_error
       (Call_limits.check (Mono.layout mono) checked)
   in
+  let* checked =
+    Result.map_error core_refused
+      (Core_check.check
+         (Known_closures.program All (Core_check.program checked)))
+  in
   let* decided =
     Result.map_error Match_compile.describe_error
       (Match_compile.program names Heuristic ~limit:Match_compile.max_work

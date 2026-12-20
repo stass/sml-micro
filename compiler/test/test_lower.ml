@@ -119,7 +119,7 @@ let marks_of_a_curried_fun () =
       "fun f.1 (x.4 : int) : (int) =";
       "  let p.9 : (local int ref -> int) = fn add.8 (x.4)";
       "  let t.10 : int ref = ref (x.4)";
-      "  let t.11 : int = call add.8 with p.9 (t.10)";
+      "  let t.11 : int = call value p.9 (t.10)";
       "  in (t.11)";
       "fun add.8 (arg.5 : int ref, arg.6 : int) : (int) =";
       "  let add.7 : int = call add.2 (arg.6, arg.5)";
@@ -139,7 +139,7 @@ let marks_of_a_val_rec_member () =
       "  in (t.3)";
       "fun f.1 (x.4 : int) : (int) =";
       "  let t.9 : int ref = ref (x.4)";
-      "  let t.10 : int = call get.7 with object 0:(local int ref -> int) (t.9)";
+      "  let t.10 : int = call value object 0:(local int ref -> int) (t.9)";
       "  in (t.10)";
       "fun get.7 (arg.5 : int ref) : (int) =";
       "  let get.6 : int = call get.2 (arg.5)";
@@ -163,7 +163,7 @@ let marks_dropped_on_an_enumeration () =
       "  let t.3 : color.0 = call f.1 (1:int)";
       "  in (t.3)";
       "fun f.1 (x.4 : int) : (color.0) =";
-      "  let t.9 : color.0 = call pick.7 with object 0:(color.0 -> color.0) (Red)";
+      "  let t.9 : color.0 = call value object 0:(color.0 -> color.0) (Red)";
       "  in (t.9)";
       "fun pick.7 (arg.5 : color.0) : (color.0) =";
       "  let pick.6 : color.0 = call pick.2 (arg.5)";
@@ -686,6 +686,12 @@ let function_values () =
   roles ~call:"f 1" "fun f (x : int) = (fn y => y + x) 2\n"
     ~forms:[ "fn "; " with " ]
     [ "main.0 direct"; "f.1 direct"; "t.7 closure" ];
+  (* So is a placed one. *)
+  roles ~call:"f 1"
+    "fun f (x : int) =\n\
+    \  region r limit 64 in ((fn (y : int) => y + x) at r) 2 end\n"
+    ~forms:[ "fn "; " with " ]
+    [ "main.0 direct"; "f.1 direct"; "t.8 closure" ];
   (* A known binding of a [fn] is called directly, with the binding as its
      environment. *)
   roles ~call:"f 1" "fun f (x : int) = let val g = fn y => y + x in g 2 end\n"
@@ -729,13 +735,13 @@ let function_values () =
     [ "main.0 direct"; "f.1 direct"; "inc.8 closure"; "app.2 direct";
       "inc.3 direct" ];
   (* A partial application builds one closure over the argument given, of
-     the [fn] of the missing one; applied where it is bound, it is called
-     directly. *)
+     the [fn] of the missing one; bound by [val] to no [fn], it is called
+     through its value. *)
   roles ~call:"f 1"
     "fun add (x : int) (y : int) = x + y\n\
      fun f (x : int) = let val g = add x in g 2 end\n"
     ~forms:
-      [ "fn add.8 (x.4)"; "call add.8 with g.9 (2:int)";
+      [ "fn add.8 (x.4)"; "call value g.9 (2:int)";
         "call add.2 (arg.6, arg.5)" ]
     [ "main.0 direct"; "f.1 direct"; "add.8 closure"; "add.2 direct" ];
   (* A type constraint ends an application: [add x] builds the closure,
@@ -744,7 +750,7 @@ let function_values () =
     "fun add (x : int) (y : int) = x + y\n\
      fun f (x : int) = (add x : int -> int) 2\n"
     ~forms:
-      [ "fn add.8 (x.4)"; "call add.8 with t.9 (2:int)";
+      [ "fn add.8 (x.4)"; "call value t.9 (2:int)";
         "call add.2 (arg.6, arg.5)" ]
     [ "main.0 direct"; "f.1 direct"; "add.8 closure"; "add.2 direct" ];
   (* Of three arguments, one given: the code of the second argument's [fn]
@@ -754,7 +760,7 @@ let function_values () =
     "fun add3 (x : int) (y : int) (z : int) = x + y + z\n\
      fun f (x : int) = let val g = add3 x in g 2 3 end\n"
     ~forms:
-      [ "fn add3.13 (x.4)"; "call add3.13 with g.14 (2:int)";
+      [ "fn add3.13 (x.4)"; "call value g.14 (2:int)";
         "fn add3.11 (arg.6, arg.5)"; "call add3.2 (arg.8, arg.9, arg.7)";
         "call value t.15 (3:int)" ]
     [ "main.0 direct"; "f.1 direct"; "add3.11 closure"; "add3.13 closure";
@@ -2828,10 +2834,10 @@ let function_types_passing_a_region () =
       "fun f.1 (x.5 : int) : (int) =";
       "  let t.28 : int = region r.6 limit 64";
       "    let h.22 : (region -> int) = fn twice.21 (x.5)";
-      "    let t.23 : int = call cell.10 with object 0:((region * int) -> int) (x.5) passing r.6";
+      "    let t.23 : int = call value object 0:((region * int) -> int) (x.5) passing r.6";
       "    let t.24 : int = call g.16 with object 1:((region * int) -> int) (x.5) passing r.6";
       "    let t.25 : int = add@int t.23 t.24";
-      "    let t.26 : int = call twice.21 with h.22 () passing r.6";
+      "    let t.26 : int = call value h.22 () passing r.6";
       "    let t.27 : int = add@int t.25 t.26";
       "    in (t.27)";
       "  in (t.28)";

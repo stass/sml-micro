@@ -223,8 +223,7 @@ let functions () =
       "standalone(value: :v3).";
       "closure(value: :v3, code: :f3, type: :t2).";
       "call(id: :c2, fn: :f1).";
-      "direct(call: :c2, callee: :f3).";
-      "call_env(call: :c2, value: :v3).";
+      "indirect(call: :c2, target: :v3).";
       "value(id: :v4, fn: :f1).";
       "standalone(value: :v4).";
       "closure(value: :v4, code: :f5, type: :t1).";
@@ -234,8 +233,7 @@ let functions () =
       "standalone(value: :v5).";
       "closure(value: :v5, code: :f4, type: :t4).";
       "call(id: :c3, fn: :f1).";
-      "direct(call: :c3, callee: :f4).";
-      "call_env(call: :c3, value: :v5).";
+      "indirect(call: :c3, target: :v5).";
       "value(id: :v6, fn: :f1).";
       "function(value: :v6, type: :t3).";
       "call_result(call: :c3, index: 1, value: :v6).";
@@ -420,6 +418,53 @@ let operations () =
       "return(fn: :f2, index: 1, value: :v14).";
     ]
 
+(* A name bound to a [fn] inside a function is known code, so [g 1] is a
+   direct call of its closure; [h], an alias of it bound inside the
+   function, is a function value, so [h 2] is a call through its type, as
+   is the call through [h] inside [twice], which takes [h] as a captured
+   parameter. *)
+let alias_source =
+  "fun f (x : int) =\n\
+  \  let val g = fn (y : int) => y + x\n\
+  \      val h = g\n\
+  \      fun twice n = if n = 0 then h 3 else twice (n - 1)\n\
+  \  in g 1 + h 2 + twice 1 end\n"
+
+let alias () =
+  check_facts ~call:"f 1" alias_source
+    [
+      "fntype(id: :t0).";
+      "fn(id: :f0).";
+      "call(id: :c0, fn: :f0).";
+      "direct(call: :c0, callee: :f1).";
+      "tail(site: :c0).";
+      "fn(id: :f1).";
+      "value(id: :v0, fn: :f1).";
+      "closure(value: :v0, code: :f2, type: :t0).";
+      "heap_alloc(value: :v0).";
+      "call(id: :c1, fn: :f1).";
+      "direct(call: :c1, callee: :f2).";
+      "call_env(call: :c1, value: :v0).";
+      "call(id: :c2, fn: :f1).";
+      "indirect(call: :c2, target: :v0).";
+      "call(id: :c3, fn: :f1).";
+      "direct(call: :c3, callee: :f3).";
+      "call_arg(call: :c3, index: 2, value: :v0).";
+      "fn(id: :f2).";
+      "fn(id: :f3).";
+      "value(id: :v1, fn: :f3).";
+      "function(value: :v1, type: :t0).";
+      "param(fn: :f3, index: 2, value: :v1, mark: :plain).";
+      "known_code(value: :v1, code: :f2).";
+      "call(id: :c4, fn: :f3).";
+      "indirect(call: :c4, target: :v1).";
+      "tail(site: :c4).";
+      "call(id: :c5, fn: :f3).";
+      "direct(call: :c5, callee: :f3).";
+      "call_arg(call: :c5, index: 2, value: :v1).";
+      "tail(site: :c5).";
+    ]
+
 let deterministic () =
   Alcotest.(check string) "facts" (facts ~call:"f 1" regions_source)
     (facts ~drawn:5 ~call:"f 1" regions_source)
@@ -433,6 +478,7 @@ let () =
           Alcotest.test_case "function values, marks and known code" `Quick functions;
           Alcotest.test_case "operations on refs and arrays, a flat value, a tail call in a block"
             `Quick operations;
+          Alcotest.test_case "a call through an alias bound inside a function" `Quick alias;
           Alcotest.test_case "the same text from two lowerings" `Quick deterministic;
         ] );
     ]
