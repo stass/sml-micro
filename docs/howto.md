@@ -883,12 +883,21 @@ each test's comment names its seed).
   source from its leading comment (`#` + 3 spaces; `DRIVERS` appends a
   `main` where a case needs one), loads each print into locality.dl and
   requires no integrity finding (the `forbid`s of the integrity section,
-  Dangling, Duplicate; a rule violation is a reject case's verdict), lists
-  every case the front end refuses as skipped (a later stage stopping a
-  case, a case with no `main`, or a `DRIVERS` entry that prints nothing
-  fails the run), then runs seeded faults (a relation name, a removed
-  `fn`, `param` and `direct` row) that must report what they name. A new
-  case the front end accepts needs a `main` or a `DRIVERS` entry.
+  Dangling, Duplicate; a rule violation is a reject case's verdict). Every
+  case is built or deferred, nothing skipped: compiled, its findings equal
+  by `shape` (label, numeric bindings, each name as the order of its first
+  binding: compiler ids differ) to the spec's
+  on the case's own facts; or refused by the front end w/ the diagnostic
+  of its one rule (`FRONT_END`: region_not_innermost); or in `DEFERRED`
+  w/ the item bringing what it uses (`Bytes` M7.6 for most). A deferred
+  case the front end accepts fails the run: its item landed, so add a
+  `DRIVERS` entry and drop the entry. A later stage stopping a case, a case
+  w/ no `main`, or a `DRIVERS` entry that prints nothing fails the run.
+  Seeded faults: a relation name, a removed `fn`, `param` and `direct`
+  row; a deferred case left out, a built case named deferred, a built
+  reject case's findings dropped. A case using `bytes` only as a type
+  declares `type bytes = u8 vector` in its program. A new case needs a
+  `main` (`DRIVERS`) or a `DEFERRED` entry.
   `Locality_check` (lib/core; M6.5d1) = the locality checker: `check rows`
   over `Locality_facts.rows` (`Row.t` is private: only the printer builds
   rows, so print and checker read one set) -> `findings` + `evaluations`.

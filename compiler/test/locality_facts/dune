@@ -5,8 +5,9 @@
 ; (Locality_facts) and the findings of Locality_check; check.rb runs
 ; spec/locality over each print, requires no integrity finding and the
 ; checker's findings equal to the specification's and each rule to fire
-; on its rejected program alone, then proves with seeded faults that the
-; integrity run bites.
+; on its rejected program alone, requires every case to be built with its
+; own findings or named as deferred, then proves with seeded faults that
+; the integrity run and the coverage bite.
 
 (executable
  (name dump)

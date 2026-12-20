@@ -18,4 +18,5 @@ item(id: :locality_case_sources_as_files, title: "spec/locality case sources are
     interim_unit_entry), so the 3 carry a driver in check.rb. The verdict comparison needs every case
     built and entered; reading the sources from files replaces the extraction.
     """).
+  closed(as: :dropped, note: "Sources as files are not needed: the extraction from the comments suffices, and compiler/test/locality_facts/check.rb builds every case or names it deferred, failing on any other. Of the 61: 17 compiled with the case's findings (compared by shape), 2 refused by the front end for region_not_innermost, 2 broken_ compiled and checked on their print alone, 40 deferred, each with the item that brings what its program uses (Bytes for most). Ten cases that use `bytes` only as a type declare it as a vector of bytes in their program; accept_call_after_block reads its array with Array.sub.").
 }

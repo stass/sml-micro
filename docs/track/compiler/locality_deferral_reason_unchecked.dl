@@ -1,0 +1,13 @@
+item(id: :locality_deferral_reason_unchecked, title: "The locality agreement run does not check that a deferred case is refused for the construct its entry names", severity: :medium) {
+  body(text: """
+    compiler/test/locality_facts/check.rb accepts a deferred case whenever the front end refuses
+    it, for any reason. Four deferred cases are refused at a line that declares a native by its
+    specification (`val later : ...`, `val withFrame : ...`), which is no source, and
+    accept_writer_used_in_callback at its bit syntax: when the item their entry names lands they
+    stay refused, and nothing says so. Fix: give each entry the token the refusal must point at
+    (the word at the diagnostic's line and column of the program: `bytes`, `Bytes`, `Tx`, `val`,
+    `<<`) and check it, or write the programs so the first refusal is the construct named.
+    The seeded faults of the coverage seed no change to the front-end verdict path (a refused case
+    whose expected rule differs) and none to a number in a finding's shape.
+    """).
+}
