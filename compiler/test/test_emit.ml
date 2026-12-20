@@ -182,6 +182,74 @@ let loop_as_tail_call () =
       "RET r1,1";
     ]
 
+(* A nested match whose inner switch reaches blocks that come before its
+   own in SSA order: block 0 switches on the tree (Empty falls into block
+   3, which returns 0), block 4 on its left subtree (Empty falls into
+   block 1, which returns 1; Node branches to block 5, which only goes on
+   to block 2, the recursive case).  After the chain of blocks 0 and 3,
+   the next starts at block 4, the first block no block goes on to, so
+   block 1 follows it; block 5, the other, starts the last chain and block
+   2 follows it, and block 5 writes nothing: no JMP but the Node payload
+   stub's. *)
+let nested_match_text =
+  "datatype tree = Empty | Node of tree * tree\n\
+   fun check (Node (Empty, _)) = 1\n\
+  \  | check (Node (left, right)) = 1 + check left + check right\n\
+  \  | check Empty = 0\n\
+   fun main () = check (Node (Node (Empty, Empty), Node (Empty, Empty))) + \
+   check (Node (Empty, Empty))\n"
+
+let nested_match_listing () =
+  check_function (emitted_exn nested_match_text) "check"
+    [
+      "last slot 4";
+      "JNZ r0,+18";
+      "LI r0,0";
+      "RET r0,1";
+      "JNZ r1,+3";
+      "LI r0,1";
+      "RET r0,1";
+      "MOV r4,r1";
+      "CALL r3,1";
+      "LI r0,1";
+      "ADDO r0,r4";
+      "CALL r1,1";
+      "ADDO r0,r2";
+      "RET r0,1";
+      "LDF r1,r0,4,0";
+      "LDF r2,r0,4,1";
+      "JMP -23";
+    ]
+
+(* The off switch keeps SSA order: block 0 jumps over blocks 1 and 2 to
+   block 3, and blocks 1 and 2 come before block 4, so block 4's Empty
+   case jumps back to block 1 and its Node case branches to block 5,
+   which jumps back to block 2. *)
+let nested_match_in_ssa_order () =
+  check_function (emitted_exn ~order:Ssa_order nested_match_text) "check"
+    [
+      "last slot 4";
+      "JNZ r0,+24";
+      "JMP +13";
+      "LI r0,1";
+      "RET r0,1";
+      "MOV r4,r1";
+      "CALL r3,1";
+      "LI r0,1";
+      "ADDO r0,r4";
+      "CALL r1,1";
+      "ADDO r0,r2";
+      "RET r0,1";
+      "LI r0,0";
+      "RET r0,1";
+      "JNZ r1,+2";
+      "JMP -20";
+      "JMP -19";
+      "LDF r1,r0,4,0";
+      "LDF r2,r0,4,1";
+      "JMP -14";
+    ]
+
 (* x is live across the call, so the record is slot 1; a = x + 1 and
    b = x + 2 load their constants into their places in the window (2 and
    3), the commutative constant first, and add x; the call moves nothing;
@@ -1831,6 +1899,9 @@ let () =
           Alcotest.test_case "a loop" `Quick loop_listing;
           Alcotest.test_case "a loop by tail call" `Quick loop_as_tail_call;
           Alcotest.test_case "a loop with its blocks in SSA order" `Quick loop_in_ssa_order;
+          Alcotest.test_case "a nested match" `Quick nested_match_listing;
+          Alcotest.test_case "a nested match with its blocks in SSA order" `Quick
+            nested_match_in_ssa_order;
           Alcotest.test_case "a call chain" `Quick call_chain;
           Alcotest.test_case "a value switch" `Quick value_switch;
           Alcotest.test_case "a search over five signed keys" `Quick

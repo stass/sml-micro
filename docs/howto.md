@@ -2523,8 +2523,13 @@ Run from repo root.
   PC`) give what a change to jumps could remove: e.g.
   `records:measurements/2026-12-20-jump-threading-mac/threadable.rb` (JMPs
   a branch targets, JMP to JMP) and `measure.rb` there (per-iteration
-  counts, interleaved timing). Trap: under `Chained` every executed JMP
-  on the five benchmarks is backward.
+  counts, interleaved timing);
+  `records:measurements/2026-12-20-loop-rotation-mac/backjumps.rb` lists
+  each executed backward JMP w/ the test it jumps to + that test's JNZ
+  polarity. Traps: under `Chained` every executed JMP on the five
+  benchmarks is backward, but not every one is a loop back edge (a
+  payload stub jumps back too); no JZ, so a loop whose top test exits on
+  nonzero cannot be rotated w/o an extra instruction.
 * **Time the benchmark set on a host** (`bench/run.rb`): after the steps
   above plus `cmake --build $BUILD/runtime/plain --target
   bench_runner_switch bench_runner_goto bench_runner_tail`, on the Mac

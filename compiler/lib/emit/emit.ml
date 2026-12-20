@@ -881,33 +881,45 @@ let goes_on_to cx (block : Ssa_ir.block) =
 (* The order of a function's blocks in its code, the entry block first.
    [Chained], the compiler's choice: each block is followed by the block
    its code goes on to while that one is not yet placed, so the code
-   falls into it with no jump; where a chain stops, the first block in SSA
-   order not yet placed starts the next.  A branch is then one JNZ to its
-   nonzero case, falling into its zero case, where SSA order often puts
-   the nonzero case next and the branch is a JNZ over a JMP.  [Ssa_order],
-   the off switch: SSA order.  Either way each block is written once; a
-   target outside the function is not followed, and layout reports its
-   unplaced label. *)
+   falls into it with no jump, and a branch is one JNZ to its nonzero
+   case, falling into its zero case, where SSA order often puts the
+   nonzero case next and the branch is a JNZ over a JMP.  The entry block
+   starts the first chain; each later chain starts at the next block in
+   SSA order that no block goes on to, since a chain started at a block
+   another goes on to would leave that one a jump back.  A chain reaches
+   every block another goes on to with that one, so such a block is left
+   unplaced only on a cycle of them, which the first of its blocks in SSA
+   order starts last.  [Ssa_order], the off switch: SSA order.  Either way
+   each block is written once; a target outside the function is not
+   followed, and layout reports its unplaced label. *)
 let block_order cx order (blocks : Ssa_ir.block array) =
   let count = Array.length blocks in
   match order with
   | Ssa_order -> List.init count Fun.id
   | Chained ->
+      let goes_on_to_within block =
+        match goes_on_to cx block with
+        | Some target when target >= 0 && target < count -> Some target
+        | Some _ | None -> None
+      in
+      let successor = Array.map goes_on_to_within blocks in
+      let fallen_into = Array.make count false in
+      Array.iter (Option.iter (fun target -> fallen_into.(target) <- true)) successor;
       let placed = Array.make count false in
-      let rec chain block written =
-        placed.(block) <- true;
-        let written = block :: written in
-        match goes_on_to cx blocks.(block) with
-        | Some next when next >= 0 && next < count && not placed.(next) ->
-            chain next written
-        | Some _ | None -> written
+      let rec chain written block =
+        if placed.(block) then written
+        else (
+          placed.(block) <- true;
+          let written = block :: written in
+          match successor.(block) with
+          | Some target -> chain written target
+          | None -> written)
       in
-      let rec from first written =
-        if first = count then List.rev written
-        else if placed.(first) then from (first + 1) written
-        else from (first + 1) (chain first written)
+      let every = List.init count Fun.id in
+      let starts =
+        (0 :: List.filter (fun block -> not fallen_into.(block)) every) @ every
       in
-      from 0 []
+      if count = 0 then [] else List.rev (List.fold_left chain [] starts)
 
 (* Layout *)
 

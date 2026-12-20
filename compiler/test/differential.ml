@@ -2870,6 +2870,32 @@ let block_order_counts_hold runner =
       chained in_ssa_order;
     exit 1)
 
+(* The counting test of where a chain of blocks starts.  check's inner
+   switch, on the left subtree, reaches two blocks that come before its
+   own in SSA order (its listing in test_emit): the Empty case's, and the
+   recursive case's, through a block that only goes on to it.  Chains
+   started at the first unplaced block would put both before it, and each
+   of the four calls would take one jump back: to the Empty case in the
+   three calls on Node (Empty, Empty), to the recursive case in the one on
+   the outer tree, 56 instructions in all.  Started at the inner switch's
+   block, which no block goes on to, both cases follow their predecessors
+   and the run is 52. *)
+let chain_start_counts_hold runner =
+  let text =
+    "datatype tree = Empty | Node of tree * tree\n\
+     fun check (Node (Empty, _)) = 1\n\
+    \  | check (Node (left, right)) = 1 + check left + check right\n\
+    \  | check Empty = 0\n\
+     fun main () = check (Node (Node (Empty, Empty), Node (Empty, Empty))) + \
+     check (Node (Empty, Empty))\n"
+  in
+  let _, started = counted_run runner Driver.chosen ~what:"chain start" text in
+  let executed = List.fold_left (fun total (_, n) -> total + n) 0 started in
+  if executed <> 52 then (
+    Printf.eprintf
+      "differential: the nested match ran %d instructions; expected 52\n" executed;
+    exit 1)
+
 (* The counting test of the closure rule.  A loop calling a known closure
    builds it once, before the loop, and calls through no closure.  A
    partial application of a closed function whose first argument has one
@@ -3013,6 +3039,7 @@ let () =
     exit 1);
   closure_counts_hold { path = runner; work_dir };
   block_order_counts_hold { path = runner; work_dir };
+  chain_start_counts_hold { path = runner; work_dir };
   float_programs_hold { path = runner; work_dir }
     ~seeded_nan:{ path = seeded_nan; work_dir } ~vectors_file;
   math_programs_hold { path = runner; work_dir } ~math_file;
