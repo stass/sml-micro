@@ -358,9 +358,10 @@ let build_refuses_inputs () =
 (* The listing of [sum_loop].  Its size report
    checked by hand against the code part: main.0 is four LIs and two
    CALLs of two units each, an ADDO and a RET of one, 14 units; sum.1 is
-   16 units (LI 2, EQ 1, JNZ 2, JMP 2, RET 1, MOV 1, LI 2, SUBO 1, ADDO 1,
-   MOV 1, JMP 2); the code section 30 units of 2 bytes, 60 bytes; the
-   function table 2 words of 4 bytes, 8 bytes; both 68.  Every instruction
+   14 units (LI 2, EQ 1, JNZ 2, then the recursive arm the test falls
+   into, MOV 1, LI 2, SUBO 1, ADDO 1, MOV 1, JMP 2, then the return, RET
+   1); the code section 28 units of 2 bytes, 56 bytes; the function table
+   2 words of 4 bytes, 8 bytes; both 64.  Every instruction
    has its source chain, one location until an inliner exists. *)
 let sum_loop_listing =
   "slots\n\
@@ -398,26 +399,25 @@ let sum_loop_listing =
   \    10  2020 0001       CALL r2,1                ; p.sml:2:28\n\
   \    12  1113            ADDO r1,r3               ; p.sml:2:15\n\
   \    13  2211            RET r1,1                 ; p.sml:2:15\n\
-   function 1 sum.1: entry 14, 16 units, last slot 3\n\
+   function 1 sum.1: entry 14, 14 units, last slot 3\n\
   \    14  0120 0000       LI r2,0                  ; p.sml:1:35\n\
   \    16  0c20            EQ r2,r0                 ; p.sml:1:35\n\
-  \    17  0520 0002       JNZ r2,+2                ; p.sml:1:32\n\
-  \    19  0600 0001       JMP +1                   ; p.sml:1:32\n\
-  \    21  2211            RET r1,1                 ; p.sml:1:32\n\
-  \    22  0220            MOV r2,r0                ; p.sml:1:60\n\
-  \    23  0130 0001       LI r3,1                  ; p.sml:1:60\n\
-  \    25  1223            SUBO r2,r3               ; p.sml:1:60\n\
-  \    26  1110            ADDO r1,r0               ; p.sml:1:67\n\
-  \    27  0202            MOV r0,r2                ; p.sml:1:55\n\
-  \    28  0600 fff0       JMP -16                  ; p.sml:1:55\n\
+  \    17  0520 0008       JNZ r2,+8                ; p.sml:1:32\n\
+  \    19  0220            MOV r2,r0                ; p.sml:1:60\n\
+  \    20  0130 0001       LI r3,1                  ; p.sml:1:60\n\
+  \    22  1223            SUBO r2,r3               ; p.sml:1:60\n\
+  \    23  1110            ADDO r1,r0               ; p.sml:1:67\n\
+  \    24  0202            MOV r0,r2                ; p.sml:1:55\n\
+  \    25  0600 fff3       JMP -13                  ; p.sml:1:55\n\
+  \    27  2211            RET r1,1                 ; p.sml:1:32\n\
    size\n\
    function 0 main.0: 14 code units\n\
-   function 1 sum.1: 16 code units\n\
+   function 1 sum.1: 14 code units\n\
    duplicate function bytes: 0\n\
-   code section: 30 code units, 60 bytes\n\
+   code section: 28 code units, 56 bytes\n\
    function table: 2 words, 8 bytes\n\
    root-map table: 0 entries, 0 bytes\n\
-   all three: 68 bytes\n"
+   all three: 64 bytes\n"
 
 (* The listing goes to LISTING, wherever the option stands, and asking
    for it changes no byte of the sections. *)

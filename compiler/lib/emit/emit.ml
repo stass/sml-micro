@@ -2,16 +2,17 @@
 
    [program] walks each function of the SSA program beside its slots,
    which Slots_check accepted, so the n-th block and instruction of one
-   describe the n-th of the other.  It writes the blocks in their order as
-   a list of items: instructions the generated encoder made, branches to
-   labels, and the labels.  A label is a block, an edge stub or the
-   upper half of a switch's search: a switch edge that moves payload
-   words into its target's parameters is written after the function's
-   blocks, as its moves and a jump to the target, and the switch branches
-   to it; a switch that compares splits a long run of its sorted keys by
-   one test that branches to the run's upper half, written after its
-   lower half.  A jump, or the last edge of a switch, to the block
-   written next is no instruction.
+   describe the n-th of the other.  It writes the blocks, in the order
+   [block_order] gives (each followed where it can be by the block its
+   code goes on to), as a list of items: instructions the generated
+   encoder made, branches to labels, and the labels.  A label is a
+   block, an edge stub or the upper half of a switch's search: a switch
+   edge that moves payload words into its target's parameters is
+   written after the function's blocks, as its moves and a jump to the
+   target, and the switch branches to it; a switch that compares splits
+   a long run of its sorted keys by one test that branches to the run's
+   upper half, written after its lower half.  A jump, or the last edge
+   of a switch, to the block written next is no instruction.
 
    [code] then lays the items out.  An instruction's length depends only
    on its operands (a WIDE prefix where one is above 15, the trailing unit
@@ -53,6 +54,7 @@ module Func_map = Map.Make (struct
 end)
 
 type switch_search = Search_tree | Compare_chain
+type block_order = Chained | Ssa_order
 
 (* A place in a function's code: the start of a block, of the stub of a
    switch edge, or of the upper half of a run of a switch's search, the
@@ -445,15 +447,15 @@ let branch_label cx ~at edge =
       cx.stubs <- (stub, at, edge) :: cx.stubs;
       Stub stub
 
-(* [edge] written where the code goes on: its moves, then a jump unless
-   its target is the block written next. *)
 let transfer cx ~at edge =
   moves cx ~at edge.moves;
   List.iter (add cx ~at) edge.loads
 
-let continue_along cx ~at ~label edge =
+(* [edge] written where the code goes on: its moves, then a jump unless
+   its target is [next], the block written next ([None] after the last). *)
+let continue_along cx ~at ~next edge =
   transfer cx ~at edge;
-  if edge.target <> label + 1 then jump cx ~at (Block edge.target)
+  if next <> Some edge.target then jump cx ~at (Block edge.target)
 
 (* A constructor case's edge: each word of each payload leaf its target
    reads, into the target's parameters: a move from the subject's words,
@@ -603,7 +605,12 @@ let nonzero cx (case : Ssa_ir.case) =
   | Constructor_case { constructor; _ } ->
       not (Select.is_null cx.layout constructor)
 
-let branch_switch cx ~label ~parameters (switch : switch) =
+(* The case of a branch taken when its subject's word is zero, which its
+   code falls into. *)
+let zero_case cx (switch : switch) =
+  List.find_opt (fun case -> not (nonzero cx case)) switch.cases
+
+let branch_switch cx ~next ~parameters (switch : switch) =
   let subject =
     match switch.subject with
     | Var var -> first cx var
@@ -611,14 +618,11 @@ let branch_switch cx ~label ~parameters (switch : switch) =
         Internal_error.at switch.span "emission met a branch on a constant"
   in
   let taken = List.find_opt (nonzero cx) switch.cases in
-  let fallen =
-    List.find_opt (fun case -> not (nonzero cx case)) switch.cases
-  in
   let taken = edge_or_default cx ~parameters switch taken in
-  let fallen = edge_or_default cx ~parameters switch fallen in
+  let fallen = edge_or_default cx ~parameters switch (zero_case cx switch) in
   let at = switch.span in
   jump_unless_zero cx ~at subject (branch_label cx ~at taken);
-  continue_along cx ~at ~label fallen
+  continue_along cx ~at ~next fallen
 
 (* The number a case compares its subject's word or words with. *)
 let case_key cx (case : Ssa_ir.case) =
@@ -668,7 +672,7 @@ let test cx ~at tests opcode key target =
    no test, is where the code goes on: with [last], the switch's code ends
    here and goes on as any block's does; otherwise the next run follows,
    so it moves and jumps. *)
-let run cx ~label ~parameters (switch : switch) tests cases ~last =
+let run cx ~next ~parameters (switch : switch) tests cases ~last =
   let at = switch.span in
   let compared, fallen =
     match (switch.default, List.rev cases) with
@@ -686,7 +690,7 @@ let run cx ~label ~parameters (switch : switch) tests cases ~last =
       test cx ~at tests tests.equal (case_key cx case)
         (branch_label cx ~at edge))
     compared;
-  if last then continue_along cx ~at ~label fallen
+  if last then continue_along cx ~at ~next fallen
   else begin
     transfer cx ~at fallen;
     jump cx ~at (Block fallen.target)
@@ -700,10 +704,10 @@ let longest_run = 3
 (* The search over [cases], sorted by value: a run longer than
    [longest_run] tests whether the subject is above its lower half's last
    key, branching to its upper half, written after the lower half. *)
-let rec search cx ~label ~parameters (switch : switch) tests cases ~last =
+let rec search cx ~next ~parameters (switch : switch) tests cases ~last =
   let count = List.length cases in
   if count <= longest_run then
-    run cx ~label ~parameters switch tests cases ~last
+    run cx ~next ~parameters switch tests cases ~last
   else begin
     let at = switch.span in
     let half = (count + 1) / 2 in
@@ -715,9 +719,9 @@ let rec search cx ~label ~parameters (switch : switch) tests cases ~last =
     | highest :: _ ->
         test cx ~at tests tests.below (case_key cx highest) upper_label
     | [] -> Internal_error.at at "emission split a run with no lower half");
-    search cx ~label ~parameters switch tests lower ~last:false;
+    search cx ~next ~parameters switch tests lower ~last:false;
     put cx ~at (Place upper_label);
-    search cx ~label ~parameters switch tests upper ~last
+    search cx ~next ~parameters switch tests upper ~last
   end
 
 let subject_slot cx (switch : switch) =
@@ -728,21 +732,21 @@ let subject_slot cx (switch : switch) =
 
 (* The tests of a switch that compares: by the search over its keys, or
    with the search off by the chain of its cases in their order. *)
-let compare_cases cx ~label ~parameters (switch : switch) tests =
+let compare_cases cx ~next ~parameters (switch : switch) tests =
   match cx.switch_search with
   | Compare_chain ->
-      run cx ~label ~parameters switch tests switch.cases ~last:true
+      run cx ~next ~parameters switch tests switch.cases ~last:true
   | Search_tree ->
       let sorted =
         List.stable_sort
           (fun a b -> Exact.compare (case_value a) (case_value b))
           switch.cases
       in
-      search cx ~label ~parameters switch tests sorted ~last:true
+      search cx ~next ~parameters switch tests sorted ~last:true
 
-let compare_switch cx ~label ~parameters (switch : switch) ~equal ~below
+let compare_switch cx ~next ~parameters (switch : switch) ~equal ~below
     (scratch : Slots_ir.scratch) =
-  compare_cases cx ~label ~parameters switch
+  compare_cases cx ~next ~parameters switch
     { subject_slot = subject_slot cx switch; scratch; equal; below }
 
 (* A switch that reads its subject's tag: with [null], a branch on the
@@ -751,7 +755,7 @@ let compare_switch cx ~label ~parameters (switch : switch) ~equal ~below
    the first scratch word, compared as an unsigned word with each other
    case's constructor number loaded into the second.  The cases compared
    keep the switch's subject, from whose object their edges load. *)
-let tag_switch cx ~label ~parameters (switch : switch) ~null
+let tag_switch cx ~next ~parameters (switch : switch) ~null
     (scratch : Slots_ir.scratch) =
   let at = switch.span in
   let subject = subject_slot cx switch in
@@ -769,7 +773,7 @@ let tag_switch cx ~label ~parameters (switch : switch) ~null
   end;
   let tag = scratch.first in
   add cx ~at (slot_pair Opcode_tag tag subject);
-  compare_cases cx ~label ~parameters
+  compare_cases cx ~next ~parameters
     { switch with cases = List.filter (fun case -> not (is_null_case case)) switch.cases }
     {
       subject_slot = tag;
@@ -778,16 +782,17 @@ let tag_switch cx ~label ~parameters (switch : switch) ~null
       below = Opcode_ltu;
     }
 
-let write_switch cx ~label ~parameters (switch : switch)
+let write_switch cx ~next ~parameters (switch : switch)
     (scratch : Slots_ir.scratch option) =
   match (Select.switch cx.layout switch.subject, scratch) with
   | Static, _ ->
-      continue_along cx ~at:switch.span ~label
+      continue_along cx ~at:switch.span ~next
         (edge_or_default cx ~parameters switch (known_case cx switch))
-  | Branch, _ -> branch_switch cx ~label ~parameters switch
+  | Branch, _ -> branch_switch cx ~next ~parameters switch
   | Compare { equal; below }, Some scratch ->
-      compare_switch cx ~label ~parameters switch ~equal ~below scratch
-  | Tag { null }, Some scratch -> tag_switch cx ~label ~parameters switch ~null scratch
+      compare_switch cx ~next ~parameters switch ~equal ~below scratch
+  | Tag { null }, Some scratch ->
+      tag_switch cx ~next ~parameters switch ~null scratch
   | (Compare _ | Tag _), None ->
       Internal_error.at switch.span
         "emission met a comparison with no scratch words"
@@ -797,14 +802,14 @@ let write_switch cx ~label ~parameters (switch : switch)
 (* A return's or a tail call's span: no word names no slot, so A is 0. *)
 let span_start ~first ~words = if words = 0 then 0 else first
 
-let terminator cx ~label ~parameters (block : Ssa_ir.block)
+let terminator cx ~next ~parameters (block : Ssa_ir.block)
     (slots : Slots_ir.terminator) =
   let at = block.span in
   match (block.terminator, slots) with
   | Jump { target; _ }, Jump { moves } ->
-      continue_along cx ~at ~label { target; moves; loads = [] }
+      continue_along cx ~at ~next { target; moves; loads = [] }
   | Switch { subject; cases; default }, Switch { scratch } ->
-      write_switch cx ~label ~parameters
+      write_switch cx ~next ~parameters
         { subject; cases; default; span = at }
         scratch
   | Return _, Return { first; words; moves = placements } ->
@@ -844,6 +849,65 @@ let terminator cx ~label ~parameters (block : Ssa_ir.block)
       | Tail_call_value _ | Fault _ ),
       (Jump _ | Switch _ | Return _ | Tail_call _ | Fault) ) ->
       Internal_error.at block.span "emission met slots of another terminator"
+
+(* Block order *)
+
+(* The block [block]'s code goes on to where no branch is taken: a jump's
+   target, a known switch's case, the case a branch takes on zero, the
+   default of a switch that compares (its last test's edge, whichever
+   search).  [None] after a return, a tail call or a fault, and after a
+   switch that compares with no default: its code falls into the last
+   case it tests, which this does not follow, so that edge keeps its
+   jump. *)
+let goes_on_to cx (block : Ssa_ir.block) =
+  let target_of (switch : switch) (case : Ssa_ir.case option) =
+    match case with
+    | Some (Value_case { target; _ } | Constructor_case { target; _ }) ->
+        Some target
+    | None -> switch.default
+  in
+  match block.terminator with
+  | Jump { target; _ } -> Some target
+  | Switch { subject; cases; default } -> (
+      let switch = { subject; cases; default; span = block.span } in
+      match Select.switch cx.layout subject with
+      | Static -> target_of switch (known_case cx switch)
+      | Branch -> target_of switch (zero_case cx switch)
+      | Compare _ | Tag _ -> default)
+  | Return _ | Tail_call _ | Tail_call_with_environment _
+  | Tail_call_value _ | Fault _ ->
+      None
+
+(* The order of a function's blocks in its code, the entry block first.
+   [Chained], the compiler's choice: each block is followed by the block
+   its code goes on to while that one is not yet placed, so the code
+   falls into it with no jump; where a chain stops, the first block in SSA
+   order not yet placed starts the next.  A branch is then one JNZ to its
+   nonzero case, falling into its zero case, where SSA order often puts
+   the nonzero case next and the branch is a JNZ over a JMP.  [Ssa_order],
+   the off switch: SSA order.  Either way each block is written once; a
+   target outside the function is not followed, and layout reports its
+   unplaced label. *)
+let block_order cx order (blocks : Ssa_ir.block array) =
+  let count = Array.length blocks in
+  match order with
+  | Ssa_order -> List.init count Fun.id
+  | Chained ->
+      let placed = Array.make count false in
+      let rec chain block written =
+        placed.(block) <- true;
+        let written = block :: written in
+        match goes_on_to cx blocks.(block) with
+        | Some next when next >= 0 && next < count && not placed.(next) ->
+            chain next written
+        | Some _ | None -> written
+      in
+      let rec from first written =
+        if first = count then List.rev written
+        else if placed.(first) then from (first + 1) written
+        else from (first + 1) (chain first written)
+      in
+      from 0 []
 
 (* Layout *)
 
@@ -1142,7 +1206,8 @@ let capture_loads cx ~at code captures =
    from it and the function ID of each callee. *)
 type form = { ssa : Ssa_ir.func; last_slot : int; written : (Span.t * item) list }
 
-let form_of ~search ~layout ~shapes ~constants ~payloads (func : Ssa_ir.func)
+let form_of ~search ~order ~layout ~shapes ~constants ~payloads
+    (func : Ssa_ir.func)
     (slots : Slots_ir.func) =
   let span = Core_name.func_span func.name in
   let firsts =
@@ -1174,15 +1239,21 @@ let form_of ~search ~layout ~shapes ~constants ~payloads (func : Ssa_ir.func)
   (match func.role with
   | Direct -> ()
   | Closure { captures } -> capture_loads cx ~at:span func.name captures);
-  let label = ref 0 in
-  zip "blocks" ~span
-    (fun (block : Ssa_ir.block) (block_slots : Slots_ir.block) ->
-      put cx ~at:block.span (Place (Block !label));
-      zip "instructions" ~span (write_instruction cx) block.instructions
-        (grouped cx ~span block.instructions block_slots.instructions);
-      terminator cx ~label:!label ~parameters block block_slots.terminator;
-      incr label)
-    func.blocks slots.blocks;
+  let block_slots = Array.of_list slots.blocks in
+  if Array.length block_slots <> Array.length blocks then
+    Internal_error.at span "emission met slots of another count of blocks";
+  let rec write = function
+    | [] -> ()
+    | label :: rest ->
+        let block = blocks.(label) and slots = block_slots.(label) in
+        put cx ~at:block.span (Place (Block label));
+        zip "instructions" ~span (write_instruction cx) block.instructions
+          (grouped cx ~span block.instructions slots.instructions);
+        let next = match rest with next :: _ -> Some next | [] -> None in
+        terminator cx ~next ~parameters block slots.terminator;
+        write rest
+  in
+  write (block_order cx order blocks);
   List.iter
     (fun (stub, at, edge) ->
       put cx ~at (Place (Stub stub));
@@ -1354,7 +1425,7 @@ let duplicate_bytes kept written =
     (0, Int_set.empty) written
   |> fst
 
-let program search merging layout shapes constants checked =
+let program search order merging layout shapes constants checked =
   let ssa = Slots_check.program checked in
   let slots = Slots_check.slots checked in
   if List.compare_lengths ssa.functions slots.functions <> 0 then
@@ -1362,7 +1433,7 @@ let program search merging layout shapes constants checked =
   let forms =
     Array.of_list
       (List.map2
-         (form_of ~search ~layout ~shapes ~constants ~payloads:ssa.datatypes)
+         (form_of ~search ~order ~layout ~shapes ~constants ~payloads:ssa.datatypes)
          ssa.functions slots.functions)
   in
   let numbers = numbered ssa.functions in

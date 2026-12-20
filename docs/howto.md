@@ -59,7 +59,7 @@ M0 in progress (repo + skeletons). Today:
   two of source (`stat`), outputs + partials (`lstat`) = one file (dev + inode;
   `named_twice`) refused, the source before anything is written; a
   stale partial named by role (`Cli.role`); a failed write = exit 1).
-  `lib/driver/` (lib `driver`, pure; M4.6c) = `Driver.program Driver.chosen ~path text` (`Driver.options` = `search` + `merging` + `combinators` + `arity` + `value_calls`, each w/ its off switch: `Compare_chain`, `Emit_every`, `Keep_calls`, `Keep_arity`, `Known_names`)
+  `lib/driver/` (lib `driver`, pure; M4.6c) = `Driver.program Driver.chosen ~path text` (`Driver.options` = `search` + `order` + `merging` + `combinators` + `arity` + `value_calls`, each w/ its off switch: `Compare_chain`, `Ssa_order`, `Emit_every`, `Keep_calls`, `Keep_arity`, `Known_names`)
   = source -> abstract `Driver.t` (`Driver.sections`; `Driver.listing`,
   made only on request, M4.9), every stage in order (Basis first, entry
   `main`, self tail call `Jump_to_entry`, `Heuristic` columns), each
@@ -134,7 +134,7 @@ each test's comment names its seed).
   subnormals; w/ Basis, each <= 12 result words = a call's limit, else
   refused): evaluator (`Eval.program ~entry:main`, `main` from the env: `main ()` at run time,
   `~basis:[]`; written: `Basis.declarations ()`) vs
-  `Driver.program`, both `Emit.switch_search`es, both `Emit.merging`s + `Keep_calls` + `Keep_arity` + `Known_names` of `value_calls` (each off switch run only where its `runner_input` differs: all five sections the runner gets, compared by `same_runner_input`, never `Driver.sections` alone (shape links + constant bytes would be missed); seed `rerun_decision_bites`; an off switch's no verdict (resource stop, or refusal under `Keep_calls` = kept call meets `Call_limits`) where the chosen build agreed = the program's no verdict, kind prefixed by the switch, in the 10% share; written programs fail on it; merged build's duplicate bytes must be 0, unmerged sum printed) -> runner `FUNCTIONS CODE SHAPES CONSTANTS ROOT_MAPS 0` (main = function 0; SHAPES empty when none).
+  `Driver.program`, both `Emit.switch_search`es, both `Emit.block_order`s, both `Emit.merging`s + `Keep_calls` + `Keep_arity` + `Known_names` of `value_calls` (each off switch run only where its `runner_input` differs: all five sections the runner gets, compared by `same_runner_input`, never `Driver.sections` alone (shape links + constant bytes would be missed); seed `rerun_decision_bites`; an off switch's no verdict (resource stop, or refusal under `Keep_calls` = kept call meets `Call_limits`) where the chosen build agreed = the program's no verdict, kind prefixed by the switch, in the 10% share; written programs fail on it; merged build's duplicate bytes must be 0, unmerged sum printed) -> runner `FUNCTIONS CODE SHAPES CONSTANTS ROOT_MAPS 0` (main = function 0; SHAPES empty when none).
   Words decoded by main's result type via a `Layout` the harness builds
   from the generator's datatypes (never lowering's constants); floats
   as bit patterns (`real` low word first), compared bit for bit;
@@ -1068,8 +1068,8 @@ each test's comment names its seed).
   `FAULT n`, n = `(Isa.fault_info f).number`) or a refusal
   (`Branch_out_of_reach`: delta past
   16 bits, no long form; `Code_too_large`; `Too_many_functions`, checked
-  before any ID is encoded). Review residuals: tracker `emit_review_residuals`. Blocks in SSA order, jump to
-  next block elided; a branched constructor case that moves payload words
+  before any ID is encoded). Review residuals: tracker `emit_review_residuals`. Block order `Emit.block_order` (`Chained`: from the entry, each block followed by the one its code goes on to (`goes_on_to`: jump target, known case, branch zero case, compare default; none for a compare w/o default) while unplaced, so a bool branch = one JNZ falling into its zero case; off switch `Ssa_order`; counting test `block_order_counts_hold`); jump to
+  the block written next elided; a branched constructor case that moves payload words
   goes through a stub after the blocks; a compare switch w/o default
   doesn't compare its last case; a compare switch searches its sorted keys (runs > 3 split by LT/LTU against the lower half's last key, `Upper` label; off switch `Compare_chain`). Items + labels, then two passes (lengths
   never depend on a delta). Root maps: item `Root_map slots` (zero

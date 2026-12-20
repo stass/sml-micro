@@ -23,8 +23,9 @@
    - a fault of the evaluator in a top-level value: the build refuses such
      a program, so [Driver.program] must refuse it.
 
-   Each program is compiled both ways a switch can search its keys
-   (Emit.switch_search) and run the second way too where its code
+   Each program is compiled under each off switch too (a switch tested
+   as a chain, its blocks in SSA order, every function emitted, the
+   combinators kept as calls, the arity of every function kept) and run that way too where its code
    differs; that run must agree with the evaluator as the first must,
    and may give no verdict, as when it stops earlier on a limit.
 
@@ -604,6 +605,9 @@ let main_result (generated : Program_gen.t) =
 (* The programs run a second time, with every switch a chain. *)
 let chain_runs = ref 0
 
+(* The programs run again with their blocks in SSA order. *)
+let ssa_order_runs = ref 0
+
 (* The programs run again with every function emitted, and the duplicate
    function bytes they hold: zero for each merged build, and the sum over
    the builds with merging off, what merging saves in code. *)
@@ -663,7 +667,8 @@ let check runner ~basis ty text =
   | Answer answer, Ok compiled ->
       let verdict = compare_answers (layouts_of ty) ty answer (run_vm runner compiled) in
       (* The off switches: the same program with every switch a chain,
-         with every function emitted, with every combinator of Option and
+         with its blocks in SSA order, with every function emitted, with
+         every combinator of Option and
          Result called and every [fn] given to one built, and with every
          full application of a function that builds a closure two calls,
          and with every call through a value left a call through it.
@@ -676,6 +681,11 @@ let check runner ~basis ty text =
         again runner ty answer compiled
           { Driver.chosen with search = Compare_chain }
           ~refusal:Refusal_fails ~text ~what:"with every switch a chain" ~runs:chain_runs
+      in
+      let _, ssa_order_stop =
+        again runner ty answer compiled
+          { Driver.chosen with order = Ssa_order }
+          ~refusal:Refusal_fails ~text ~what:"with its blocks in SSA order" ~runs:ssa_order_runs
       in
       let unmerged, unmerged_stop =
         again runner ty answer compiled
@@ -710,7 +720,8 @@ let check runner ~basis ty text =
       in
       (* The first off switch that gave no verdict names the program's. *)
       let stops =
-        [ chain_stop; unmerged_stop; kept_stop; unraised_stop; indirect_stop ]
+        [ chain_stop; ssa_order_stop; unmerged_stop; kept_stop; unraised_stop;
+          indirect_stop ]
       in
       (match (verdict, List.filter_map Fun.id stops) with
        | Agreed _, why :: _ -> No_verdict why
@@ -2781,17 +2792,19 @@ type closure_counts = {
   bounces : int;
 }
 
-let closure_counts runner text =
+(* [text] compiled under [options] and run once, with the instructions
+   the run started at each PC, as the runner counts them. *)
+let counted_run runner options ~what text =
   let compiled =
-    match Driver.program Driver.chosen ~path:"counted.sml" text with
+    match Driver.program options ~path:"counted.sml" text with
     | Ok compiled -> compiled
-    | Error _ -> failwith "a counted closure program does not compile"
+    | Error _ -> fail "a counted %s program does not compile" what
   in
   let counts = Filename.concat runner.work_dir "program.counts" in
   (match run_vm ~counts runner compiled with
   | Returned _ -> ()
-  | Faulted fault -> fail "a counted closure program faulted: %s" (Core_print.fault_name fault)
-  | Vm_no_verdict line -> fail "a counted closure program gave no verdict: %s" line);
+  | Faulted fault -> fail "a counted %s program faulted: %s" what (Core_print.fault_name fault)
+  | Vm_no_verdict line -> fail "a counted %s program gave no verdict: %s" what line);
   let started =
     In_channel.with_open_text counts In_channel.input_lines
     |> List.map (fun line ->
@@ -2799,6 +2812,10 @@ let closure_counts runner text =
            | [ Some pc; Some count ] -> (pc, count)
            | _ -> fail "the runner's count line is unreadable: %S" line)
   in
+  (compiled, started)
+
+let closure_counts runner text =
+  let compiled, started = counted_run runner Driver.chosen ~what:"closure" text in
   let add_built captures n histogram =
     let had = Option.value ~default:0 (List.assoc_opt captures histogram) in
     (captures, had + n) :: List.remove_assoc captures histogram
@@ -2826,6 +2843,32 @@ let show_closure_counts counts =
     (String.concat "; "
        (List.map (fun (leaves, n) -> Printf.sprintf "%d leaves: %d" leaves n) counts.captures))
     counts.calls counts.bounces
+
+(* The counting test of the block order.  sum's branch falls into its
+   zero case, the recursive arm, so with the blocks chained an iteration
+   is 9 instructions (its listing in test_emit) and one JNZ decides it;
+   in SSA order the then arm follows the JNZ and the recursive arm pays a
+   JMP besides.  The two runs, of 100 and 50 iterations, start exactly 150
+   instructions fewer with the blocks chained, and the whole run is
+   1,366: 9 for each of the 150 recursive iterations, LI, EQ, JNZ and
+   RET for each of the two final calls, 8 in main. *)
+let block_order_counts_hold runner =
+  let text =
+    "fun sum (n : int, acc : int) = if n = 0 then acc else sum (n - 1, acc + n)\n\
+     fun main () = sum (100, 0) + sum (50, 0)\n"
+  in
+  let executed options =
+    let _, started = counted_run runner options ~what:"block order" text in
+    List.fold_left (fun total (_, n) -> total + n) 0 started
+  in
+  let chained = executed Driver.chosen in
+  let in_ssa_order = executed { Driver.chosen with order = Ssa_order } in
+  if chained <> 1366 || in_ssa_order - chained <> 150 then (
+    Printf.eprintf
+      "differential: the block order's loop ran %d instructions chained, %d in SSA order; \
+       expected 1366 and 150 more\n"
+      chained in_ssa_order;
+    exit 1)
 
 (* The counting test of the closure rule.  A loop calling a known closure
    builds it once, before the loop, and calls through no closure.  A
@@ -2969,6 +3012,7 @@ let () =
        constant rule";
     exit 1);
   closure_counts_hold { path = runner; work_dir };
+  block_order_counts_hold { path = runner; work_dir };
   float_programs_hold { path = runner; work_dir }
     ~seeded_nan:{ path = seeded_nan; work_dir } ~vectors_file;
   math_programs_hold { path = runner; work_dir } ~math_file;
@@ -2992,6 +3036,7 @@ let () =
         (total no_verdict) (100. *. share) (100. *. max_no_verdict_share);
       print_counts no_verdict;
       Printf.printf "%d run again with every switch a chain\n" !chain_runs;
+      Printf.printf "%d run again with the blocks in SSA order\n" !ssa_order_runs;
       Printf.printf "%d run again with every function emitted\n" !unmerged_runs;
       Printf.printf "%d duplicate function bytes with merging off, 0 with it on\n"
         !unmerged_duplicate_bytes;

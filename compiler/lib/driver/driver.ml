@@ -155,6 +155,7 @@ let assigned layout checked =
 
 type options = {
   search : Emit.switch_search;
+  order : Emit.block_order;
   merging : Emit.merging;
   combinators : Combinator_expansion.switch;
   arity : Arity_raising.switch;
@@ -162,11 +163,14 @@ type options = {
 }
 
 let chosen =
-  { search = Search_tree;
+  {
+    search = Search_tree;
+    order = Chained;
     merging = Merge_equal;
     combinators = Expand;
     arity = Raise;
-    value_calls = All }
+    value_calls = All;
+  }
 
 (* The core program, after the verdict on the limits of a call, with the
    calls through a value of known code made direct as [options.value_calls]
@@ -181,7 +185,10 @@ let raised options names layout checked =
        (Known_closures.program options.value_calls (Core_check.program checked)))
 
 let emitted options layout shapes constants assigned =
-  match Emit.program options.search options.merging layout shapes constants assigned with
+  match
+    Emit.program options.search options.order options.merging layout shapes
+      constants assigned
+  with
   | Ok program -> program
   | Error refusal -> refuse (Emit.describe refusal)
 

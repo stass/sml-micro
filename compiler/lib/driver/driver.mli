@@ -29,6 +29,8 @@ type t
 (** The compiler's optional optimizations, each with its off switch,
     which the differential test also runs: [search] is how a switch that
     compares decides ([Search_tree], or its off switch [Compare_chain]),
+    [order] how a function's blocks are laid out ([Chained], or its off
+    switch [Ssa_order]),
     [merging] whether functions with equal keys are one function
     ([Merge_equal], or its off switch [Emit_every]), and [combinators]
     whether the functions of [Option] and [Result] are expanded where
@@ -42,14 +44,15 @@ type t
     the source makes through a function value calls through it). *)
 type options = {
   search : Emit.switch_search;
+  order : Emit.block_order;
   merging : Emit.merging;
   combinators : Combinator_expansion.switch;
   arity : Arity_raising.switch;
   value_calls : Known_closures.calls;
 }
 
-(** The compiler's choice of each option: [Search_tree], [Merge_equal],
-    [Expand], [Raise] and [All]. *)
+(** The compiler's choice of each option: [Search_tree], [Chained],
+    [Merge_equal], [Expand], [Raise] and [All]. *)
 val chosen : options
 
 (** [program options ~path text] is the program [text] spells, compiled

@@ -1,13 +1,23 @@
-item(id: :emission_block_order, title: "Emission writes blocks in SSA order, which costs jumps a layout could save", severity: :low) {
-  idea(name: :fall_through_layout_pays, claim: "Placing each block after the predecessor whose branch falls through to it, and a branched edge's payload moves in line where its target follows, removes most executed JMPs without lengthening code; the count of JMP steps run over the M4 corpus and generator programs under smlm, SSA order against such a layout, settles it", verdict: :untested, evidence: "").
+item(id: :emission_block_order, title: "Emission's block layout leaves jumps a layout could save", severity: :low) {
+  idea(name: :fall_through_layout_pays, claim: "Placing each block after the predecessor whose branch falls through to it, and a branched edge's payload moves in line where its target follows, removes most executed JMPs without lengthening code; the count of JMP steps run over the M4 corpus and generator programs under smlm, SSA order against such a layout, settles it", verdict: :implemented, evidence: "The block layout part: Emit.block_order Chained (off switch Ssa_order). Executed JMPs per iteration, SSA order to chained: Bounce 65,454 to 8,314, Queens 41,435 to 12,062, Storage 13,654 to 5,462, Tak 975.5 M to 325.2 M per run; no other instruction count changed; records:measurements/2026-12-20-branch-over-jump-mac.md@d6f50a1. The in-line payload moves are not done (body).").
   body(text: """
-    Emit (compiler/lib/emit) writes a function's blocks in the SSA program's order, and a jump to
-    the block written next is no instruction. Three shapes still take a JMP: a branch on a bool
-    whose false target is not the next block (the sum loop of compiler/test/test_emit.ml runs
-    JNZ, then JMP over the then arm, every iteration: one of about nine steps); a value switch
-    whose default block is not next; and a branched constructor case that moves payload words,
-    which runs a stub after the blocks and jumps back. Measure with the M4.8 harness, as
-    two_address_mov_share and constant_operand_steps do.
+    Emit (compiler/lib/emit) writes each block after a block whose code falls
+    into it (Emit.block_order, goes_on_to): a jump's target, a known switch's
+    case, a branch's zero case, a compare or tag switch's default. Shapes that
+    still take a JMP:
+
+    - a switch that compares with no default (an exhaustive datatype match)
+      falls into the last case it tests (the last in list order under the
+      chain, the highest key under the search, the null case left out of a
+      tag switch), but goes_on_to does not follow it: the g of
+      flat_constructor_and_switch in compiler/test/test_emit.ml still runs
+      MOV and JMP +1 over block 1's RET. One helper giving the list a compare
+      switch tests, shared by compare_cases, tag_switch and goes_on_to, would
+      remove it; a Chained listing of a compare switch (no test pins one)
+      lands with it;
+    - a branched constructor case that moves payload words runs a stub after
+      the blocks and jumps back;
+    - a jump to a block that only jumps (tracker jump_threading).
 
     OCaml's bytecode compiler tests a while loop at the bottom, one branch per iteration
     (bytegen.ml:844-851 of its 5.3.0 tree), and removes a NOT before a branch by inverting it

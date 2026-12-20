@@ -1,0 +1,16 @@
+item(id: :jump_threading, title: "A jump to a block that only jumps runs two JMPs", severity: :low) {
+  body(text: """
+    Emission writes a JMP to a block whose code is only a JMP (an empty join
+    block, the moves of an edge with none), so the path runs both. Before the
+    fall-through block layout such JMPs were 1.1% of Bounce's executed
+    instructions; after it JMPs are 2.7% of Bounce's, 4.1% of Queens', 1.9% of
+    Storage's and 4.3% of Tak's, some of them threadable. Retargeting a jump
+    or branch to the final target of a chain of empty jumps, at emission or as
+    an SSA pass that removes empty blocks, removes them; the pass needs a
+    design sentence naming where it sits, and an off switch the differential
+    suite runs.
+    """).
+  idea(name: :threading_removes_jumps,
+       claim: "Threading jumps through blocks that only jump removes at least 1% of executed instructions on Bounce and Queens; settled by the per-PC counts per iteration (records' counting runner) before and after",
+       verdict: :untested, evidence: "").
+}

@@ -51,17 +51,17 @@ let placed_constants shapes checked =
   | Error refusal -> Alcotest.fail (Constant_section.describe refusal)
 
 (* [checked] emitted with every function kept, its constants placed. *)
-let emit_every ?(search = Emit.Search_tree) layout shapes checked =
-  Emit.program search Emit_every layout shapes
+let emit_every ?(search = Emit.Search_tree) ?(order = Emit.Chained) layout shapes checked =
+  Emit.program search order Emit_every layout shapes
     (placed_constants shapes checked)
     checked
 
 (* The code and last slot of each emitted function. *)
 let codes functions = List.map (fun (func : Emit.func) -> func.code) functions
 
-let emitted_exn ?basis ?self ?(search = Emit.Search_tree) text =
+let emitted_exn ?basis ?self ?(search = Emit.Search_tree) ?order text =
   let layout, shapes, checked = assigned_exn ?basis ?self text in
-  match emit_every ~search layout shapes checked with
+  match emit_every ~search ?order layout shapes checked with
   | Ok emitted -> (checked, codes emitted.functions)
   | Error refusal -> Alcotest.fail (Emit.describe refusal)
 
@@ -106,12 +106,14 @@ let loop_text =
   "fun sum (n : int, acc : int) = if n = 0 then acc else sum (n - 1, acc + n)\n\
    fun main () = sum (3, 0) + sum (4, 0)\n"
 
-(* The slots of test_slots.ml's loop listing, written in order.  Block 0:
-   0 loaded into the comparison's place, EQ with n; the branch on it goes
-   to block 1 (acc, the then arm) when it holds, else jumps over block 1
-   to block 2.  Block 2: n copied to slot 2, 1 into the scratch word 3, SUB, ADD
-   into acc's slot, the jump's move of n - 1 to n's slot, and the jump to
-   the entry, 16 units back from its own end. *)
+(* The slots of test_slots.ml's loop listing.  Block 0: 0 loaded into the
+   comparison's place, EQ with n; the branch on it is one JNZ to block 1
+   (acc, the then arm) when it holds, and falls into block 2, which the
+   block order places next because the branch's code goes on to it.
+   Block 2: n copied to slot 2, 1 into the scratch word 3, SUB, ADD into
+   acc's slot, the jump's move of n - 1 to n's slot, and the jump to the
+   entry, 13 units back from its own end.  Block 1 comes last.  An
+   iteration runs 9 instructions. *)
 let loop_listing () =
   let emitted = emitted_exn loop_text in
   check_function emitted "main"
@@ -127,6 +129,25 @@ let loop_listing () =
       "RET r1,1";
     ];
   check_function emitted "sum"
+    [
+      "last slot 3";
+      "LI r2,0";
+      "EQ r2,r0";
+      "JNZ r2,+8";
+      "MOV r2,r0";
+      "LI r3,1";
+      "SUBO r2,r3";
+      "ADDO r1,r0";
+      "MOV r0,r2";
+      "JMP -13";
+      "RET r1,1";
+    ]
+
+(* The off switch of the block order: the blocks in SSA order, so the
+   branch is a JNZ over block 0's jump to block 2, past block 1, and an
+   iteration runs 10 instructions. *)
+let loop_in_ssa_order () =
+  check_function (emitted_exn ~order:Ssa_order loop_text) "sum"
     [
       "last slot 3";
       "LI r2,0";
@@ -151,15 +172,14 @@ let loop_as_tail_call () =
       "last slot 3";
       "LI r2,0";
       "EQ r2,r0";
-      "JNZ r2,+2";
-      "JMP +1";
-      "RET r1,1";
+      "JNZ r2,+8";
       "MOV r2,r0";
       "LI r3,1";
       "SUBO r2,r3";
       "ADDO r1,r0";
       "MOV r0,r2";
       "TAILCALL r0,2,1";
+      "RET r1,1";
     ]
 
 (* x is live across the call, so the record is slot 1; a = x + 1 and
@@ -188,10 +208,12 @@ let call_chain () =
     ]
 
 (* Each case's constant into the scratch word, EQ with x, a branch to
-   its block; the default where the code goes on. *)
+   its block; the default where the code goes on.  The switch listings
+   lay the blocks out in SSA order, the cases' blocks after the tests in
+   the order the source writes them, the default last. *)
 let value_switch () =
   let emitted =
-    emitted_exn
+    emitted_exn ~order:Ssa_order
       "fun f (x : int) = case x of 1 => 10 | 2 => 20 | 3 => 30 | _ => 0\n\
        fun main () = f 3 + f 4\n"
   in
@@ -226,7 +248,7 @@ let value_switch () =
    words. *)
 let five_signed_keys () =
   let emitted =
-    emitted_exn
+    emitted_exn ~order:Ssa_order
       "fun f (x : int) = case x of 7 => 4 | ~40 => 1 | 900 => 5 | ~3 => 2 | 0 => 3 | _ => 0\n\
        fun main () = f 3 + f 4\n"
   in
@@ -277,7 +299,7 @@ let five_signed_keys () =
    splits again, and the runs of two test each key. *)
 let eight_unsigned_keys () =
   let emitted =
-    emitted_exn
+    emitted_exn ~order:Ssa_order
       "fun g (x : word) = case x of 0w1 => 1 | 0w5 => 2 | 0w9 => 3 | 0w100 => 4\n\
       \  | 0w1000 => 5 | 0w70000 => 6 | 0wx80000000 => 7 | 0wxFFFFFFFF => 8 | _ => 0\n\
        fun main () = g 0w3 + g 0w4\n"
@@ -517,7 +539,7 @@ let search_payload_moves () =
    pair. *)
 let five_wide_keys () =
   let emitted =
-    emitted_exn
+    emitted_exn ~order:Ssa_order
       "fun f (x : i64) = case x of ~4294967296 => 1 | ~1 => 2 | 0 => 3\n\
       \  | 4294967296 => 4 | 9223372036854775807 => 5 | _ => 0\n\
        fun main () = f 3 + f 4\n"
@@ -616,9 +638,9 @@ let flat_constructor_and_switch () =
    has a leaf of z but no word, so Empty is null although it has a
    payload.  A list's N is null too, and the switch of len decides
    without reading its object.  JNZ skips the null case's LI (two units)
-   and RET (one).  In u the null constructor Gone is the second: h's JNZ
-   skips the JMP (two units) to Here's case, and the JMP goes over Here's
-   case to Gone's.  In main each argument, Empty Z, N or Gone Z, is the
+   and RET (one).  In u the null constructor Gone is the second, but the
+   block order still places its case right after h's JNZ, which skips it
+   (three units) to Here's case.  In main each argument, Empty Z, N or Gone Z, is the
    null word, a zero loaded into the call's window. *)
 let null_constructor_switch () =
   let emitted =
@@ -636,11 +658,10 @@ let null_constructor_switch () =
   check_function emitted "h"
     [
       "last slot 0";
-      "JNZ r0,+2";
-      "JMP +3";
-      "LI r0,2";
-      "RET r0,1";
+      "JNZ r0,+3";
       "LI r0,1";
+      "RET r0,1";
+      "LI r0,2";
       "RET r0,1";
     ];
   check_function emitted "g"
@@ -1657,7 +1678,7 @@ let merged_and_every text =
   let layout, shapes, checked = assigned_exn ~basis:true text in
   let constants = placed_constants shapes checked in
   let emitted merging =
-    match Emit.program Search_tree merging layout shapes constants checked with
+    match Emit.program Search_tree Chained merging layout shapes constants checked with
     | Ok emitted -> emitted
     | Error refusal -> Alcotest.fail (Emit.describe refusal)
   in
@@ -1809,6 +1830,7 @@ let () =
         [
           Alcotest.test_case "a loop" `Quick loop_listing;
           Alcotest.test_case "a loop by tail call" `Quick loop_as_tail_call;
+          Alcotest.test_case "a loop with its blocks in SSA order" `Quick loop_in_ssa_order;
           Alcotest.test_case "a call chain" `Quick call_chain;
           Alcotest.test_case "a value switch" `Quick value_switch;
           Alcotest.test_case "a search over five signed keys" `Quick

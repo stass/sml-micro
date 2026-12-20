@@ -1,15 +1,17 @@
 item(id: :branch_over_jump, title: "Conditional code compiles to a JNZ over an unconditional JMP", severity: :medium) {
   body(text: """
-    The emitted code for an if tests the condition with JNZ +2 over a JMP to
-    the else block, so the common fall-through path runs both. Executed JMPs
-    right after a JNZ +2 are 7.5% of Bounce's instructions, 7.0% of Queens',
+    The emitted code for an if tested the condition with JNZ +2 over a JMP to
+    the else block, so the common fall-through path ran both. Executed JMPs
+    right after a JNZ +2 were 7.5% of Bounce's instructions, 7.0% of Queens',
     8.0% of Tak's and 0.9% of Storage's; a JMP to a JMP is another 1.1% of
-    Bounce's. Each JMP also ends a paid run (check_point_pending_call). A
-    branch on the inverted condition (a JZ, or block layout that falls into the
-    likely successor) and jump threading remove them; design 8's pipeline
-    places such a pass, and a new opcode needs spec/isa first.
+    Bounce's (tracker jump_threading). Each JMP also ends a paid run
+    (check_point_pending_call). The instruction set has only JNZ and JMP, no
+    branch on zero; the saving comes from block layout: emission writes each
+    block after the block falling into it, so a branch is one JNZ to its
+    nonzero case and falls into its zero case.
     """).
   idea(name: :inverted_branch_removes_jumps,
        claim: "Inverted branches and jump threading remove 7 to 9% of executed instructions on Bounce, Queens and Tak, and 5 to 8% of their host cycles at the current step cost; settled by the runtime per-PC counts and cycles per iteration before and after",
-       verdict: :untested, evidence: "records:measurements/2026-12-19-host-bench-diagnosis-mac.md@f5d384b").
+       verdict: :confirmed, evidence: "Fall-through block layout alone, no new opcode: instructions per iteration -15.6% Bounce, -9.1% Queens, -2.8% Storage, -2.3% binary-trees (whole run), -8.0% Tak, only JMPs removed; host wall time (median of 5, interleaved) geomean -8.1% over Bounce, Queens, Storage, binary-trees and Tak under switch and tail dispatch (-15.6% Bounce switch, -9.1% Tak switch); records:measurements/2026-12-20-branch-over-jump-mac.md@d6f50a1").
+  closed(as: :done, note: "Emission writes each block after the block falling into it (Emit.block_order, off switch Ssa_order, rerun by the differential suite; counting test block_order_counts_hold). Jump threading is tracker jump_threading.").
 }
