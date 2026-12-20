@@ -752,6 +752,16 @@ let locality_diagnostics () =
         "fun main () =\n\
         \  let val own = region r limit 64 in Node (Leaf, 3) at r end\n\
         \  in size own end" );
+      (* The marked result of a primitive, as its type states it: the
+         vector the builder freezes borrows from the array of zeros, which
+         lives in the region passed. *)
+      ( "primitive result borrows block",
+        "p.sml:4:15: the result of this region block, the value at 4:37, borrows \
+         from the block's own region; copy that value to the heap, or to a region \
+         that encloses the block, before the block ends",
+        "fun main () =\n\
+        \  let val v = region r limit 256 in Vector.tabulateIn (r, 3, fn i => i) end\n\
+        \  in Vector.length v end" );
       ( "fn use retains local param",
         "p.sml:4:7: this function keeps its parameter at 4:19, which the signature \
          it is used through marks `local`; copy that parameter to the heap before \
@@ -776,12 +786,28 @@ let locality_diagnostics () =
         \    if n = 0 then 0 else drain (n - 1)\n\
         \  end\n\
          fun main () = drain 3" ) ];
-  match
-    Driver.program Driver.chosen ~path:"p.sml"
-      (t ^ "fun first (n : local t) = size n\nfun main () = first (Node (Leaf, 2))")
-  with
-  | Ok _ -> ()
-  | Error _ -> Alcotest.fail "the driver refused a program whose `local` marks hold"
+  List.iter
+    (fun (name, text) ->
+      match Driver.program Driver.chosen ~path:"p.sml" (t ^ text) with
+      | Ok _ -> ()
+      | Error _ -> Alcotest.failf "the driver refused %s, whose `local` marks hold" name)
+    [ ( "a local parameter",
+        "fun first (n : local t) = size n\nfun main () = first (Node (Leaf, 2))" );
+      (* The primitives on refs, arrays and vectors take the object at a
+         parameter their type marks `local`, so they apply to objects in
+         a region. *)
+      ( "primitives on region objects",
+        "fun main () =\n\
+        \  region r limit 512 in\n\
+        \    let val a = Array.newIn (r, 4, 0)\n\
+        \        val c = ref 7 at r\n\
+        \        val v = Vector.tabulateIn (r, 3, fn i => i * 2)\n\
+        \    in\n\
+        \      Array.update (a, 1, !c);\n\
+        \      Array.sub (a, 1) + Array.length a + Vector.sub (v, 2) + Vector.length v\n\
+        \      + List.foldl (op +) 0 (List.map (fn x => !x) [ref 1])\n\
+        \    end\n\
+        \  end" ) ]
 
 let () =
   Alcotest.run

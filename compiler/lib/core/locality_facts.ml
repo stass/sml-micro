@@ -395,20 +395,67 @@ let through_type st fn rows =
     st.native_rows <- rows fn @ (Row.Fn fn :: st.native_rows)
   end
 
-(* A direct call of the native function [name] at the type its operands,
-   its defined leaves and these marks give: one native function for each
-   name and type. *)
-let native_call st place ~tail ~region ~name ~marks ~arguments ~results ~defined =
-  let results = List.map (fun _ -> results) defined in
+(* Whether the primitive [named] takes a region, and the marks typing
+   states on its type: one for each component of its parameter that is
+   no region, or one for a parameter of any other type, and one for its
+   result.  A primitive marks each such position as a whole. *)
+let primitive_marks named =
+  let refuse () = invalid_arg ("Locality_facts: the marks of " ^ Primitive.name named) in
+  let type_ = (Initial.primitive_scheme named).body in
+  let whole marks =
+    match Types.marks_view marks with Whole mark -> mark | Per_component _ -> refuse ()
+  in
+  match (Types.revealed_view type_, Types.function_marks type_) with
+  | Function { domain; range = _ }, Some (parameter, result) ->
+      let components =
+        match Types.revealed_view domain with
+        | Tuple components -> components
+        | Variable _ | Record _ | Function _ | Constructed _ -> [ domain ]
+      in
+      let marks =
+        match Types.marks_view parameter with
+        | Whole mark -> List.map (fun _ -> mark) components
+        | Per_component parts -> List.map whole parts
+      in
+      let operand_marks =
+        List.filter_map
+          (fun (component, mark) -> if Types.is_region component then None else Some mark)
+          (List.combine components marks)
+      in
+      (List.exists Types.is_region components, operand_marks, whole result)
+  | (Variable _ | Tuple _ | Record _ | Constructed _ | Function _), _ -> refuse ()
+
+(* A direct call of the primitive [named], a native function read
+   through the marks of its type: [operands] holds the operands of each
+   component of its parameter that is no region, in order, each marked
+   as its component is, and [region] the region it is passed, exactly
+   when its type takes one.  One native function for each primitive and
+   type. *)
+let native st place ~tail ~defined ?region named operands =
+  let takes_region, operand_marks, result = primitive_marks named in
+  if takes_region <> Option.is_some region then
+    invalid_arg ("Locality_facts: the region of " ^ Primitive.name named);
+  let marks =
+    List.concat
+      (List.map2 (fun mark group -> List.map (fun _ -> mark) group) operand_marks operands)
+  in
+  let arguments = List.concat operands in
+  let results = List.map (fun _ -> result) defined in
   let type_ = call_type st ~region:(Option.is_some region) ~marks ~arguments ~results ~defined in
-  let fn = name ^ "_" ^ type_ in
+  let fn = Primitive.name named ^ "_" ^ type_ in
   through_type st fn (fun fn -> [ Row.Native { fn; type_ } ]);
   call st place ~tail
     ~target:(fun call -> Row.Direct { call; callee = fn })
     ~environment:None ~region ~arguments ~defined
 
-(* A call of a native function passed no region. *)
-let native st place ~tail = native_call st place ~tail ~region:None
+(* Of the primitives on arrays and vectors, the one at the type of the
+   object [operand]. *)
+let on_object operand ~array ~vector : Primitive.named =
+  match operand_leaf operand with
+  | Some (Array _) -> array
+  | Some (Vector _) -> vector
+  | Some (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Function _) | None ->
+      invalid_arg "Locality_facts: an element operation on no array or vector"
 
 let rec block st place (b : Core_ir.block) =
   let rec bindings = function
@@ -448,7 +495,6 @@ and nested st place ~tail (c : Core_ir.computation) =
 
 and computation st place ~tail ({ defined; computation = c; span } : Core_ir.binding) =
   let place = { place with site = span } in
-  let plain = List.map (fun _ -> Core_type.Plain) in
   let native = native st place ~tail ~defined in
   match c with
   | Operation _ | Integer_operation _ | Convert _ | Fault _ ->
@@ -541,11 +587,9 @@ and computation st place ~tail ({ defined; computation = c; span } : Core_ir.bin
       Option.iter
         (fun value -> store st place ~target:(borrowing_value st place ref) value)
         (operand_value st place value)
-  | Read_ref { ref; leaf = _ } ->
-      native ~name:"deref" ~marks:[ Local ] ~arguments:[ ref ] ~results:Plain
+  | Read_ref { ref; leaf = _ } -> native Deref [ [ ref ] ]
   | New_array { placement = Placed Heap; length; initial } ->
-      native ~name:"array" ~marks:(Plain :: plain initial) ~arguments:(length :: initial)
-        ~results:Plain
+      native Array_make [ [ length ]; initial ]
   | New_array { placement = Placed (In region) | Checked region; length = _; initial } ->
       (* An array in a region holds its initial element as a ref placed
          there holds its contents, and the option a checked one gives
@@ -558,20 +602,15 @@ and computation st place ~tail ({ defined; computation = c; span } : Core_ir.bin
             (fun operand -> Option.iter (store st place ~target) (operand_value st place operand))
             initial)
         defined
-  | New_zeroed_array { placement = Heap; length; element = _ } ->
-      native ~name:"zeroed" ~marks:[ Plain ] ~arguments:[ length ] ~results:Plain
+  | New_zeroed_array { placement = Heap; length; element = _ } -> native Array_zeroed [ [ length ] ]
   | New_zeroed_array { placement = In region; length; element = _ } ->
-      (* A native function passed the region, whose array is marked
-         [local]: it has the origin of the region passed. *)
-      native_call st place ~tail ~region:(Some region) ~name:"zeroed_in" ~marks:[ Plain ]
-        ~arguments:[ length ] ~results:Local ~defined
-  | Freeze operand -> native ~name:"freeze" ~marks:[ Local ] ~arguments:[ operand ] ~results:Local
+      native ~region Array_zeroed_in [ [ length ] ]
+  | Freeze operand -> native Freeze [ [ operand ] ]
   | Read_element { indexed; index } ->
-      native ~name:"sub" ~marks:[ Local; Plain ] ~arguments:[ indexed; index ] ~results:Plain
-  | Write_element { array; index; value } ->
-      native ~name:"update" ~marks:(Local :: Plain :: plain value)
-        ~arguments:(array :: index :: value) ~results:Plain
-  | Length operand -> native ~name:"length" ~marks:[ Local ] ~arguments:[ operand ] ~results:Plain
+      native (on_object indexed ~array:Array_sub ~vector:Vector_sub) [ [ indexed ]; [ index ] ]
+  | Write_element { array; index; value } -> native Array_update [ [ array ]; [ index ]; value ]
+  | Length operand ->
+      native (on_object operand ~array:Array_length ~vector:Vector_length) [ [ operand ] ]
   | Match { subjects; rules } ->
       let subjects = List.map (operand_value st place) subjects in
       let joined =

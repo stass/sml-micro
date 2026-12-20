@@ -1,0 +1,16 @@
+item(id: :primitive_value_marks_refuse_sml_idioms, title: "A primitive's marks refuse it as a value where an unmarked function is expected: List.map ! refs", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    The type of each primitive on refs, arrays and vectors states its `local` marks, and marks
+    are compared by type equality, so `List.map ! refs` and `List.map Array.length arrays` are
+    refused by typing ("two function types differ in a `local` mark ... write the same marks on
+    both"), as `app len` is for a `fun len (s : local string)`. Writing `fn r => !r` at the use
+    is accepted. The diagnostic's advice names marks the programmer cannot write on a Basis name;
+    for a known function used as a value, `fn x => f x` is the fix. Options: (a) keep the
+    refusal and have the diagnostic name `fn x => f x` when one side is a known function or a
+    primitive; (b) give a known function or primitive used as a value the marks of the type it
+    is expected at, and have the `fn` lowering builds for it held to that type by its summary,
+    as a `fun` behind a signature is.
+    """).
+  asks(question: "Keep refusing `List.map ! refs` with a diagnostic that suggests `fn r => !r` (a), or type a known function used as a value at the marks it is expected at, checked by its summary (b)?").
+}

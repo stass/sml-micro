@@ -38,7 +38,11 @@ val constructor_scheme : Constructor.t -> Types.scheme
 (** [primitive_scheme named] is the type of a named primitive: [quotI32]
     is [i32 * i32 -> i32], [i32ToU8Option] is [i32 -> u8 option], a shift
     takes a [word] count, and [boundsFault] and [unreachableFault] are
-    [unit -> 'a]. *)
+    [unit -> 'a].  A primitive on refs, arrays and vectors states its
+    [local] marks, which the locality facts read it through:
+    [arraySub] is [local 'a array * int -> 'a], [freeze] is
+    [local 'a array -> local 'a vector], and one that takes a region marks
+    its result, which lives there. *)
 val primitive_scheme : Primitive.named -> Types.scheme
 
 (** [environment], with the structure [Primitive], whose members are the

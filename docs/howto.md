@@ -844,9 +844,14 @@ each test's comment names its seed).
   nested blocks via `Core_tree.sub_blocks`, every computation matched
   exhaustively; tail = `One_continuation.passes_position`; boxed vs flat
   vs singleton = `Layout.placement`; symbols `f/v/r/c/s/t<k>` by first
-  naming (region symbol = its block's id), natives `<op>_<type>`
-  (`deref`, `array`, `zeroed`, `freeze`, `sub`, `update`, `length`; marks
-  stated there: tracker `primitive_operation_marks`); a borrowing
+  naming (region symbol = its block's id), natives `<primitive>_<type>`
+  (`Primitive.name`: `deref`, `array`, `arrayZeroed(In)`, `freeze`,
+  `arraySub`/`vectorSub`, `arrayUpdate`, `arrayLength`/`vectorLength`,
+  by the object's leaf type) at the marks typing states on the
+  primitive's type (`Initial.primitive_scheme`, read by `primitive_marks`;
+  a region component has no operand; the print states no mark of its
+  own). Trap: a mark there is part of the public type (`!` is
+  `local 'a ref -> 'a`), so it changes typing too; a borrowing
   constant = a fresh `standalone` value per use (+ `closure` row for a
   closure object, so `call_env` holds its code); a `Call` w/ a
   `contract` = a `direct` call of `<code>_<type>` (`fn` +

@@ -29,6 +29,24 @@ let vector_type element = Types.constructed (Builtin Vector) [ element ]
 
 let arrow domain range = Types.arrow ~domain ~range
 
+(* The marks a primitive's type states, as the locality rules read a
+   native function and a use of the primitive as a value: [local] on an
+   array, vector or ref the operation reads or writes an element of in
+   place, and on a result that borrows from a marked argument or lives in
+   the region passed; every other position unmarked.  A primitive that
+   allocates in a region or has a Basis body is read through its marks
+   only where it is used as a value. *)
+let local = Types.written_marks Types.Local
+
+let plain = Types.unmarked
+
+let marked domain range = Types.marked_arrow ~domain ~range
+
+(* A function type whose tuple parameter has one mark per component. *)
+let marked_tuple components range =
+  let types, marks = List.split components in
+  marked (Types.tuple types, Types.component_marks marks) range
+
 let one_variable build = function
   | [ a ] -> build a
   | _ -> Internal_error.unlocated "initial scheme of the wrong arity"
@@ -126,7 +144,8 @@ let primitive_scheme : Primitive.named -> Types.scheme = function
   | Bounds_fault | Unreachable_fault ->
       Types.generic_scheme ~arity:1 (one_variable (arrow unit))
   | Deref ->
-      Types.generic_scheme ~arity:1 (one_variable (fun a -> arrow (ref_type a) a))
+      Types.generic_scheme ~arity:1
+        (one_variable (fun a -> marked (ref_type a, local) (a, plain)))
   | Assign ->
       Types.generic_scheme ~arity:1
         (one_variable (fun a -> arrow (pair (ref_type a) a) unit))
@@ -136,11 +155,13 @@ let primitive_scheme : Primitive.named -> Types.scheme = function
   | Array_new_in ->
       Types.generic_scheme ~arity:1
         (one_variable (fun a ->
-             arrow (Types.tuple [ Types.region; int; a ]) (array_type a)))
+             marked (Types.tuple [ Types.region; int; a ], plain)
+               (array_type a, local)))
   | Array_try_new_in ->
       Types.generic_scheme ~arity:1
         (one_variable (fun a ->
-             arrow (Types.tuple [ Types.region; int; a ]) (option (array_type a))))
+             marked (Types.tuple [ Types.region; int; a ], plain)
+               (option (array_type a), local)))
   | Array_from_list ->
       Types.generic_scheme ~arity:1
         (one_variable (fun a -> arrow (list a) (array_type a)))
@@ -149,41 +170,49 @@ let primitive_scheme : Primitive.named -> Types.scheme = function
         (one_variable (fun a -> arrow (pair int (arrow int a)) (array_type a)))
   | Array_sub ->
       Types.generic_scheme ~arity:1
-        (one_variable (fun a -> arrow (pair (array_type a) int) a))
+        (one_variable (fun a ->
+             marked_tuple [ (array_type a, local); (int, plain) ] (a, plain)))
   | Array_update ->
       Types.generic_scheme ~arity:1
         (one_variable (fun a ->
-             arrow (Types.tuple [ array_type a; int; a ]) unit))
+             marked_tuple
+               [ (array_type a, local); (int, plain); (a, plain) ]
+               (unit, plain)))
   | Array_length ->
       Types.generic_scheme ~arity:1
-        (one_variable (fun a -> arrow (array_type a) int))
+        (one_variable (fun a -> marked (array_type a, local) (int, plain)))
   | Array_zeroed ->
       Types.generic_scheme ~arity:1 (one_variable (fun a -> arrow int (array_type a)))
   | Array_zeroed_in ->
       Types.generic_scheme ~arity:1
-        (one_variable (fun a -> arrow (pair Types.region int) (array_type a)))
+        (one_variable (fun a ->
+             marked (pair Types.region int, plain) (array_type a, local)))
   | Freeze ->
       Types.generic_scheme ~arity:1
-        (one_variable (fun a -> arrow (array_type a) (vector_type a)))
+        (one_variable (fun a ->
+             marked (array_type a, local) (vector_type a, local)))
   | Vector_from_list ->
       Types.generic_scheme ~arity:1
         (one_variable (fun a -> arrow (list a) (vector_type a)))
   | Vector_from_list_in ->
       Types.generic_scheme ~arity:1
-        (one_variable (fun a -> arrow (pair Types.region (list a)) (vector_type a)))
+        (one_variable (fun a ->
+             marked (pair Types.region (list a), plain) (vector_type a, local)))
   | Vector_tabulate ->
       Types.generic_scheme ~arity:1
         (one_variable (fun a -> arrow (pair int (arrow int a)) (vector_type a)))
   | Vector_tabulate_in ->
       Types.generic_scheme ~arity:1
         (one_variable (fun a ->
-             arrow (Types.tuple [ Types.region; int; arrow int a ]) (vector_type a)))
+             marked (Types.tuple [ Types.region; int; arrow int a ], plain)
+               (vector_type a, local)))
   | Vector_sub ->
       Types.generic_scheme ~arity:1
-        (one_variable (fun a -> arrow (pair (vector_type a) int) a))
+        (one_variable (fun a ->
+             marked_tuple [ (vector_type a, local); (int, plain) ] (a, plain)))
   | Vector_length ->
       Types.generic_scheme ~arity:1
-        (one_variable (fun a -> arrow (vector_type a) int))
+        (one_variable (fun a -> marked (vector_type a, local) (int, plain)))
   | Float_equal format ->
       Types.monomorphic (arrow (pair (float format) (float format)) bool)
   | Float_to_bits format ->

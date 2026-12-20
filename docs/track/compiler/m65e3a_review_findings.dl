@@ -1,0 +1,13 @@
+item(id: :m65e3a_review_findings, title: "Review lows of the primitive marks read from typing", severity: :low) {
+  body(text: """
+    (1) Assign's ref is unmarked while Array_update's array is marked `local`: nothing reads
+    Assign's marks (a write of a ref is a store), but `op :=` as a value is stricter than
+    `Array.update` as a value; mark it or say why not, together with
+    primitive_value_marks_refuse_sml_idioms. (2) Locality_facts maps each core operation back
+    to the primitive it stands for (`on_object` and the operation cases), an inverse of
+    Primitive_lowering.form; a region New_array is still read as an allocation and stores, not
+    through Array_new_in's marks. A primitive that lowered to an existing operation with other
+    marks would be read at the wrong marks; the operation could carry the primitive lowering
+    applied instead.
+    """).
+}

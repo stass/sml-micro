@@ -38,10 +38,10 @@
       write of a ref: a [store];
     - the operations on refs, arrays and vectors that are no store (a read
       of a ref, a new array, a new array of zeros, a freeze, a read and a
-      write of an element, a length): a direct call of a native function
-      with its type.  The object operand is marked [local], a written
-      element or initial value and every result unmarked, but for the
-      result of a freeze, which is marked;
+      write of an element, a length): a direct call of the native
+      function of the primitive the operation stands for, named after the
+      primitive and its type, at the marks typing states on the
+      primitive's type, a region component having no operand;
     - a match: a [flow] from its subject to each variable a pattern binds,
       and from each rule's result to the leaf the match defines there;
     - a region block: a [block] and a [block_result] for each result

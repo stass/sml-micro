@@ -10,4 +10,5 @@ item(id: :primitive_operation_marks, title: "The marks of the core operations on
     reading the print takes.
     """).
   tag(name: :design).
+  closed(as: :done, note: "Initial.primitive_scheme states the marks on the type of each primitive on refs, arrays and vectors (the object local, a region builder's and the freeze's result local, every other position unmarked); Locality_facts prints each operation as a direct call of the primitive it stands for, at the marks of that type, and states none of its own.").
 }
