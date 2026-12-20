@@ -1,4 +1,5 @@
 item(id: :equality_through_opaque_types, title: "Whether `=` applies to an abstract type whose representation is a scalar", severity: :medium) {
+  closed(as: :done, note: "Decided by the owner (19 December 2026, after consultation, records:reviews/2026-12-19-signature-questions-consult.md@3645fa9): eqtype t is a specification form admitting = at every instance, met only by a definition = admits; an abstract type t never admits =, whatever its representation (design 4, Signatures paragraph). Plan row M6.4b builds it and changes the lexer's refusal of eqtype, which advises 'a.").
   tag(name: :design).
   body(text: """
     Found by the design review of the fixed-operator meanings. Design 4 lets `=` and `<>` compare

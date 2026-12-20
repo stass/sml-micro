@@ -1,4 +1,5 @@
 item(id: :signature_specification_forms, title: "Which specification forms a 0.1 signature reads", severity: :medium) {
+  closed(as: :done, note: "Decided by the owner (19 December 2026, after consultation, records:reviews/2026-12-19-signature-questions-consult.md@3645fa9): a signature holds val, abstract, manifest and eqtype type specifications, datatype and structure specifications and include; where type is refused until functors, its diagnostic naming transparent ascription or a manifest specification written out. Design 4 Signatures paragraph states the forms; plan rows M6.4b (eqtype, constructors meeting values) and M8.1 (datatype, structure, include) build them.").
   tag(name: :design).
   tag(name: :question).
   body(text: """

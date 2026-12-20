@@ -1,5 +1,5 @@
 item(id: :signature_constructor_as_value, title: "A value specification met by a constructor is refused", severity: :low) {
-  needs(on: :signature_specification_forms).
+  closed(as: :superseded, note: "Superseded by plan row M6.4b: the owner decided (19 December 2026, after consultation, records:reviews/2026-12-19-signature-questions-consult.md@3645fa9) that a constructor may meet a value specification, as in SML, the client seeing a plain value and never a pattern (design 4, Signatures paragraph).").
   body(text: """
     SML matches `val A : t` with a constructor `A` of the structure, and the client then sees `A`
     as a plain value, never a pattern. The compiler refuses the match, and the diagnostic names

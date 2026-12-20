@@ -1,5 +1,5 @@
 item(id: :opaque_val_type_equality, title: "A val-bound fn behind an opaque signature: type equality or the summary check", severity: :medium) {
-  needs(on: :g5_locality).
+  closed(as: :done, note: "Decided by the owner (19 December 2026, after consultation, records:reviews/2026-12-19-signature-questions-consult.md@3645fa9): through an opaque signature a val, a fn included, is matched by type equality, marks included, and a fun by the summary check; the added rejection's diagnostic names the marks written, no type written, and fun (design 5 rule 8 and its alternatives considered; plan row M6.4c builds it).").
   tag(name: :design).
   body(text: """
     Section 5 gives two readings (records:reviews/2026-12-16-gpt-6.3-astra-g5-round3.md@61ca12d H5).
