@@ -916,7 +916,9 @@ each test's comment names its seed).
   `main` (`DRIVERS`) or a `DEFERRED` entry.
   `Locality_check` (lib/core; M6.5d1) = the locality checker: `check rows`
   over `Locality_facts.rows` (`Row.t` is private: only the printer builds
-  rows, so print and checker read one set) -> `findings` + `evaluations`.
+  rows, so print and checker read one set) -> `findings` + `evaluations`;
+  `verdict layout checked` = facts + check on a `Core_check.t` -> `Ok
+  accepted` (token for `Ssa_check.captures`) or `Error (facts, findings)`.
   Provenance per function memoized on demand (`provenance_in`), summaries
   (`retains`, `retains_env`, `borrows` per result) by a worklist in DFS
   postorder of "reads the summary of" (callees + closure codes built);
@@ -979,8 +981,12 @@ each test's comment names its seed).
   is no tail call, and maps a function built in place's region parameter
   to the region its call passes (`passed_regions`, applied by
   `Core_tree.map_regions`)), `Ssa_check` (only way to a validated SSA
-  program; `check captures program`: `captures` = `Ssa_check.captures c`
-  of the `Core_check.t` the locality check ran on (driver: `checked`),
+  program; `check captures program`: `captures` = `Ssa_check.captures a`
+  of `a : Locality_check.accepted`, the abstract token only
+  `Locality_check.verdict layout checked` makes (wraps the very
+  `Core_check.t` it checked; `Locality_check.program a` gives it back;
+  driver `locality_checked`; test pipelines run the verdict too; a
+  `Core_check.t` won't type: `test/negative/captures_of_any_core_program.ml`),
   so every `Fn` / constant closure names code the verdict read as
   closure code (a lifted local fun = direct code, not in the map),
   w/ its captures equal to that fn's list in count + type, else

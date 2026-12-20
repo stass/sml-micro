@@ -571,8 +571,8 @@ let verdicts checked =
     (Core_check.program checked).functions
 
 (* [built_and_folded self closed] is the core program match compilation
-   leaves of [closed], validated, the captures the locality verdict read
-   of the program before it, its SSA form, and that form with its
+   leaves of [closed], validated, the captures of the program the locality
+   verdict accepted before it, its SSA form, and that form with its
    switches folded, each accepted by Ssa_check, or the stage that refused;
    [compiled self closed] leaves out the folded form.  The
    verdict of One_continuation on each function is the same before match
@@ -595,7 +595,15 @@ let built_and_folded ?(names = Core_name.supply ()) self (closed : Match_check.c
     "Core_check: " ^ Core_check.invariant_name failure.invariant ^ ": " ^ failure.what
   in
   let* checked = Result.map_error core_refused (Core_check.check lowered) in
-  let verdict = Ssa_check.captures checked in
+  let locality_refused (_facts, findings) =
+    "Locality_check: "
+    ^ String.concat "; " (List.map Locality_check.text findings)
+  in
+  let* accepted =
+    Result.map_error locality_refused
+      (Locality_check.verdict (Mono.layout mono) checked)
+  in
+  let verdict = Ssa_check.captures accepted in
   let* () =
     Result.map_error Call_limits.describe_error
       (Call_limits.check (Mono.layout mono) checked)
@@ -986,7 +994,7 @@ let chain_against_label_order () =
   | Error failure -> Alcotest.fail failure.what
   | Ok checked -> (
       let ssa = Ssa_build.program Jump_to_entry checked in
-      match (Ssa_check.check (Ssa_check.captures checked) ssa, ssa.functions) with
+      match (Ssa_check.check Ssa_check.no_captures ssa, ssa.functions) with
       | Error failure, _ -> Alcotest.fail failure.what
       | Ok _, [ func ] ->
           Alcotest.(check (list int))

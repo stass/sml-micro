@@ -99,31 +99,29 @@ let validated_core program =
            ^ Core_check.invariant_name failure.invariant
            ^ ": " ^ failure.what))
 
-(* The locality rules checked on the validated core program: a program
-   that breaks one is refused with a diagnostic for each finding. *)
+(* The locality rules checked on the validated core program: the verdict's
+   token, or a refusal with a diagnostic for each finding. *)
 let locality_checked layout checked =
-  let facts =
-    match Locality_facts.facts layout checked with
-    | facts -> facts
-    | exception Invalid_argument what -> Internal_error.unlocated what
-  in
-  match (Locality_check.check facts.rows).findings with
-  | [] -> ()
-  | findings ->
+  match Locality_check.verdict layout checked with
+  | Ok accepted -> accepted
+  | Error (facts, findings) ->
       refuse_each
         (List.map
            (fun (span, text) -> at span text)
            (Locality_diagnostic.diagnostics facts findings))
+  | exception Invalid_argument what -> Internal_error.unlocated what
 
-(* The core program, validated and its locality checked, its verdict on
-   the limits of a call, which no later stage changes, and the shapes of
-   its objects. *)
+(* The core program the locality rules accepted, after its verdict on the
+   limits of a call, which no later stage changes, and the shapes of its
+   objects. *)
 let lowered expansion mono =
   match Lower.program expansion mono with
   | Error error -> refuse (at error.span (Lower.describe_error error))
   | Ok lowered -> (
-      let checked = validated_core lowered in
-      locality_checked (Mono.layout mono) checked;
+      let accepted =
+        locality_checked (Mono.layout mono) (validated_core lowered)
+      in
+      let checked = Locality_check.program accepted in
       match Call_limits.check (Mono.layout mono) checked with
       | Error error -> refuse (at error.span (Call_limits.describe_error error))
       | Ok () -> (
@@ -131,7 +129,7 @@ let lowered expansion mono =
           | Error too_large ->
               refuse
                 (at too_large.span (Layout.describe_too_large_object too_large))
-          | Ok shapes -> (checked, shapes)))
+          | Ok shapes -> (accepted, shapes)))
 
 let decided names checked =
   match
@@ -259,10 +257,13 @@ let compiled options ~path text =
   let mono = settled names program in
   let layout = Mono.layout mono in
   let expansion = Combinator_expansion.of_checked options.combinators elaborated in
-  let checked, shapes = lowered expansion mono in
-  let decided = decided names (raised options names layout checked) in
+  let accepted, shapes = lowered expansion mono in
+  let decided =
+    decided names
+      (raised options names layout (Locality_check.program accepted))
+  in
   let assigned =
-    assigned layout (ssa options.switches (Ssa_check.captures checked) decided)
+    assigned layout (ssa options.switches (Ssa_check.captures accepted) decided)
   in
   let constants = placed_constants shapes assigned in
   let emitted = emitted options layout shapes constants assigned in

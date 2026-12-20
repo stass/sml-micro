@@ -78,13 +78,15 @@ type failure = { invariant : invariant; span : Span.t; what : string }
     this checker take the program through other core programs, which
     could change a function's captures and its closures alike; the
     lists the checker holds closures to come from the verdict's program,
-    not from the one it checks. *)
+    not from the one it checks.  The lists of a core program are read
+    only from the verdict's token, which no other core program can stand
+    in for. *)
 type captures
 
-(** [captures checked]: the captures of each function that is closure code
-    in [checked], the core program the locality verdict read; direct code
+(** [captures accepted]: the captures of each function that is closure
+    code in the core program the locality verdict [accepted]; direct code
     has none here, so a closure of it is refused. *)
-val captures : Core_check.t -> captures
+val captures : Locality_check.accepted -> captures
 
 (** No function's captures: the lists of a program that builds no
     closure.  A closure checked against them is refused. *)

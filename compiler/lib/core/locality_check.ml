@@ -8,7 +8,8 @@
    functions that read it back to the worklist.  [violations] then reads
    the last provenance of each function and the final summaries, and
    [never_left] the shape of the program alone: where its calls stand and
-   which functions they reach.
+   which functions they reach.  [verdict] runs all of it on the rows of one
+   core program and wraps that program as the token of its acceptance.
 
    Why the fixpoint is least and ends.  Every summary starts empty.  The
    provenance of a value grows with the summaries of the functions it
@@ -738,3 +739,13 @@ let check rows =
     |> List.sort_uniq (fun a b -> String.compare (text a) (text b))
   in
   { findings; evaluations; visits = !visits }
+
+type accepted = Core_check.t
+
+let verdict layout checked =
+  let facts = Locality_facts.facts layout checked in
+  match (check facts.rows).findings with
+  | [] -> Ok checked
+  | findings -> Error (facts, findings)
+
+let program accepted = accepted

@@ -1,7 +1,9 @@
 (** Locality_check: the locality rules checked on the rows Locality_facts
     builds from the validated core program, so the checker and the print
     read one set of facts.  A pure function from the rows to a list of
-    findings.
+    findings; [verdict] builds the rows of a validated core program, checks
+    them and, if nothing is found, gives the one token from which the SSA
+    checker reads the captures its closures are held to.
 
     It derives what the locality specification derives: the origins of
     each function (its region blocks, its region parameter, each
@@ -111,3 +113,20 @@ type result = {
 
 (** [check rows]: the findings of the program [rows] print. *)
 val check : Locality_facts.Row.t list -> result
+
+(** A core program the locality rules accepted.  Only [verdict] makes one,
+    from the program it checked, so a stage that reads the program's
+    closures from it reads those the rules held, not those of a program a
+    later pass made. *)
+type accepted
+
+(** [verdict layout checked]: [checked] accepted, or the facts it was
+    checked on and their findings.  Raises [Invalid_argument] where
+    [Locality_facts.facts] does. *)
+val verdict :
+  Layout.t ->
+  Core_check.t ->
+  (accepted, Locality_facts.t * finding list) Stdlib.result
+
+(** [program accepted]: the core program the rules accepted. *)
+val program : accepted -> Core_check.t

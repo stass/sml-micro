@@ -1,8 +1,8 @@
 (* The stages before slot assignment, as the tests of Slots and Emit run
    them: typing and the match check, the evaluator's write-back,
-   monomorphization, lowering with the verdict on the limits of a call,
-   every call through a known closure made direct, match compilation and SSA
-   construction, each checked where the compiler
+   monomorphization, lowering with the locality verdict and the verdict on
+   the limits of a call, every call through a known closure made direct,
+   match compilation and SSA construction, each checked where the compiler
    checks it. *)
 
 let typed ?(basis = false) text =
@@ -37,6 +37,14 @@ let compiled ?(switches = Switch_folding.Fold) self (closed : Match_check.checke
     ^ ": " ^ failure.what
   in
   let* checked = Result.map_error core_refused (Core_check.check lowered) in
+  let locality_refused (_facts, findings) =
+    "Locality_check: "
+    ^ String.concat "; " (List.map Locality_check.text findings)
+  in
+  let* accepted =
+    Result.map_error locality_refused
+      (Locality_check.verdict (Mono.layout mono) checked)
+  in
   let* () =
     Result.map_error Call_limits.describe_error
       (Call_limits.check (Mono.layout mono) checked)
@@ -59,6 +67,6 @@ let compiled ?(switches = Switch_folding.Fold) self (closed : Match_check.checke
   let ssa_refused stage (failure : Ssa_check.failure) =
     "Ssa_check: " ^ stage ^ Ssa_check.invariant_name failure.invariant
   in
-  let* built = Result.map_error (ssa_refused "") (Ssa_check.check (Ssa_check.captures checked) (Ssa_build.program self decided)) in
+  let* built = Result.map_error (ssa_refused "") (Ssa_check.check (Ssa_check.captures accepted) (Ssa_build.program self decided)) in
   let* folded = Result.map_error (ssa_refused "after switch folding: ") (Switch_folding.program switches built) in
   Ok (Mono.layout mono, shapes, folded)

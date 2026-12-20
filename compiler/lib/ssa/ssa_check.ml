@@ -58,7 +58,8 @@ type captures = Core_type.leaf list Func_map.t
 
 (* A validated core program's functions all have their captured
    parameters, so a split that fails is the core checker's bug. *)
-let captures checked =
+let captures accepted =
+  let checked = Locality_check.program accepted in
   List.fold_left
     (fun captures (func : Core_ir.func) ->
       match

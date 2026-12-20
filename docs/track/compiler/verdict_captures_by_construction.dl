@@ -11,4 +11,5 @@ item(id: :verdict_captures_by_construction, title: "The SSA checker's capture li
     one. From the review of the capture check.
     """).
   tag(name: :security).
+  closed(as: :done, note: "Locality_check.verdict runs the locality rules on a Core_check.t and returns the abstract token Locality_check.accepted, which only it makes; Ssa_check.captures takes that token, so a program a pass made after the verdict cannot supply the lists. The driver and the test pipelines (ssa_pipeline.ml, test_ssa built_and_folded) run the verdict to get one; a hand-built program without closures uses no_captures. Negative compile test: compiler/test/negative/captures_of_any_core_program.ml.").
 }
