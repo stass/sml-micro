@@ -3,8 +3,13 @@ item(id: :peer_data_bound_user_docs, title: "User documentation: data kept from 
     Heap allocation is fault-only in 0.1 (checked_allocation_outcomes, design section 6), so a
     process that keeps whatever a peer sends grows until HeapLimit ends it. The user documentation,
     once written, tells programmers to bound in the program the data they keep from a peer, to
-    build variable-sized input in a region (tryNewIn, receiveIn), and that HeapLimit is a sizing
-    bug that restart and monitors handle, at the cost of the process's state and queued messages
-    (design section 12). The tree has no user documentation, so this item holds the obligation.
+    build variable-sized input in a region (Array.tryNewIn, receiveIn), and that HeapLimit is a
+    sizing bug that restart and monitors handle, at the cost of the process's state and queued
+    messages (design section 12). Array.tryNewIn, the one checked allocation, returns NONE only
+    for a region without room: it still faults with Bounds on a negative length and with
+    ObjectTooLarge above the limit of the shape (design section 6, "Object layout"), so the
+    documentation says that a length from a peer is compared with the program's own bound before
+    it reaches Array.tryNewIn. The tree has no user documentation, so this item holds the
+    obligation.
     """).
 }
