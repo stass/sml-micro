@@ -1,0 +1,20 @@
+item(id: :test_primitive_for_locality, title: "How a test program names a test primitive that stands for send or a scoped operation", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    The locality check reads `send` and every scoped operation as native functions through
+    their marks, and checks the three properties of a scoped interface where it reads one. None
+    of them exists in the compiler before M8.6 (`send`) and M9b (scoped calls), and the plan has
+    a test primitive stand in for them until then (M6.5e3b; M6.10 has a test scoped call for the
+    same reason). The closed set of primitives is visible only where the Basis is elaborated, and
+    each primitive needs typing's type, the evaluator's value and lowering's form. Nothing
+    states how a test program reaches such a primitive, what the evaluator gives for it, or what
+    it lowers to: a primitive lowering refused never reaches the core program the locality facts
+    print. Options: (a) test primitives in the closed set, visible as a structure only to
+    programs a test build compiles, lowered to a call of a stub that faults; (b) a primitive's
+    marks and scoped callback type stated in a test of Locality_facts on a hand-built core
+    program, with no typing, evaluator or lowering; (c) wait for M8.6 and M9b. (b) tests the
+    print and the checker without a new mechanism, but no program reaches them; (a) is one
+    mechanism M6.10 can share.
+    """).
+  asks(question: "Which way does a test program reach a test primitive for send and a scoped operation: (a) test-only primitives in the closed set, (b) hand-built core programs in the facts test, or (c) wait for M8.6 and M9b?").
+}
