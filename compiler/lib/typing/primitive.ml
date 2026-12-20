@@ -95,9 +95,10 @@ type kind =
 
 (* The operation is chosen on the type the program builds, so an abstract
    type is read as its representation: typing admitted the use on the
-   abstract type itself. *)
+   abstract type itself.  Only its head decides the kind, and Decide
+   asks during typing, so the representation is never built. *)
 let kind ty =
-  match Types.revealed_view ty with
+  match Types.revealed_head ty with
   | Constructed { tycon = Builtin builtin; _ } -> (
       match builtin with
       | Integer integer -> Integer_kind integer

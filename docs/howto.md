@@ -306,7 +306,15 @@ each test's comment names its seed).
   `Region_check` (typing/) holds the rules on region names + types:
   Infer records each polymorphic use's type args (`cx.instances`) and,
   at a top-level dec's close after Decide, runs `Region_check.instance`
-  on them and `Region_check.dec` on the decided dec. A type constraint
+  on them and `Region_check.dec` on the decided dec. Trap: every walk of
+  a `Types.t` during typing spends the budget (`Types.visit` inside
+  Types; `Types.charge` + `Types.max_depth` outside, as Regular and
+  Region_check do); an unbudgeted `Types.view` recursion hangs on a type
+  doubled per declaration and sealed. A walk that must accept such a type
+  remembers parts by physical identity (Regular, Region_check
+  `recalled`). Typing reads an abstract type's representation only through
+  `Types.revealed_head` or the budgeted `Types.apply`, never `reveal`. A
+  type constraint
   ends an application: Infer (`constrained`) gives a constrained
   non-constructor application the form `Let { decs = []; body }`, so the
   spine walks (Lower `spine`, Mono `walk_head`, Region_check

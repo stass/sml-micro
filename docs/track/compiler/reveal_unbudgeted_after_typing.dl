@@ -1,0 +1,14 @@
+item(id: :reveal_unbudgeted_after_typing, title: "Types.reveal at arity > 0 rebuilds the representation as a tree at every revealed_view, with no budget", severity: :medium) {
+  body(text: """
+    Typing never reveals (Primitive.kind reads `Types.revealed_head`), but Mono and Lower read
+    every type through `Types.revealed_view`, and `Types.reveal` of an abstract type with
+    parameters runs `Types.substitute` over the representation's body as a tree, without a
+    budget and without remembering the result. The seal applies the representation to its
+    parameters under the typing budget, so one substitution is bounded by about 20M nodes,
+    but each `revealed_view` repeats it (mono.ml same_type and walk, Lower): an abstract type
+    whose representation holds 2^24 leaves at its parameter, used K times, costs about
+    K * 16M allocations, minutes to hours. Fix: remember substituted parts by identity within
+    one `reveal`, or reveal each type once at the Mono boundary (see
+    revealed_view_by_construction). Found by the review of the bounded region check.
+    """).
+}

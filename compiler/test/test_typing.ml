@@ -1168,7 +1168,11 @@ let mark_solving_error_cases =
       "test.sml:1:35: two function types differ in a `local` mark: one has string where the other has local string, and a parameter or result whose type is a type variable has one mark at every use, so write a tuple pattern or tuple type on the parameter to give each component its own mark, write `fn x => g x` at the use, or write `local (string * string)` when every component may be promised" ) ]
 
 let region_first_use () =
-  let first text = Region_check.first_use (typed_exn text) in
+  let first text =
+    match Region_check.first_use (typed_exn text) with
+    | Ok found -> found
+    | Error error -> Alcotest.fail (Type_error.describe error)
+  in
   Alcotest.(check bool) "no region" true (first "fun f x = x + 1" = None);
   List.iter
     (fun text -> Alcotest.(check bool) text true (first text <> None))
@@ -1253,6 +1257,96 @@ let doubling_parameterized_abbreviations () =
     diagnostic
     true
     (String.ends_with ~suffix:"a type grows too large" diagnostic)
+
+(* [count] abbreviations, each pairing the one before with itself through
+   a parameterized abbreviation, then [use]: the last abbreviation stands
+   for a tree of 2^count leaves held in [count] shared parts. *)
+let doubling_through_pair count use =
+  let buffer = Buffer.create 2048 in
+  Buffer.add_string buffer "type 'a p = 'a * 'a\ntype t0 = int\n";
+  for index = 1 to count do
+    Printf.bprintf buffer "type t%d = t%d p\n" index (index - 1)
+  done;
+  Buffer.add_string buffer use;
+  Buffer.contents buffer
+
+(* [check ()], which fails if it takes over two seconds of processor time,
+   [what] naming it. *)
+let within_two_seconds what check =
+  let start = Sys.time () in
+  check ();
+  let seconds = Sys.time () -. start in
+  if seconds > 2.0 then Alcotest.failf "%s took %.1f s" what seconds
+
+(* Sealing such a type behind an abstract one checks its representation
+   against the rules on regions.  The check reads each shared part once,
+   so the 2^40 leaves cost the time of 41 parts; reading the type as a
+   tree takes hours. *)
+let doubling_sealed () =
+  within_two_seconds "sealing a doubled type" (fun () ->
+      ignore
+        (typed_exn
+           (doubling_through_pair 40
+              "structure M :> sig type t end = struct type t = t40 end\n")))
+
+(* A constructor's argument type is checked against the same rules. *)
+let doubling_constructor_argument () =
+  within_two_seconds "a constructor of a doubled type" (fun () ->
+      ignore (typed_exn (doubling_through_pair 40 "datatype d = D of t40\n")))
+
+(* A type nested deeper than any walk of a type may go, made of one
+   abbreviation per level and sealed: the seal's check refuses it at the
+   specification it meets instead of walking past the depth the native
+   stack is sized for. *)
+let deep_sealed () =
+  let depth = Types.max_depth + 10 in
+  let buffer = Buffer.create 65536 in
+  Buffer.add_string buffer "type t0 = int\n";
+  for index = 1 to depth do
+    Printf.bprintf buffer "type t%d = t%d list\n" index (index - 1)
+  done;
+  Printf.bprintf buffer
+    "structure M :> sig type t end = struct type t = t%d end\n" depth;
+  Alcotest.(check string)
+    "refused"
+    (Printf.sprintf
+       "test.sml:%d:25: a type here is nested more than %d deep"
+       (depth + 2) Types.max_depth)
+    (error_of (Buffer.contents buffer))
+
+(* [first_use] reads the type of every node and every constructor.  A
+   constructor of a doubled type, which typing accepts, costs the time of
+   its 41 parts, not of its 2^40 leaves.  (A pattern of such a type binds
+   a variable to it, which typing's own budget refuses first.) *)
+let first_use_shared () =
+  let program =
+    typed_exn (doubling_through_pair 40 "datatype d = D of t40 | E of t40\n")
+  in
+  within_two_seconds "looking for a region in doubled types" (fun () ->
+      match Region_check.first_use program with
+      | Ok None -> ()
+      | Ok (Some _) -> Alcotest.fail "found a region"
+      | Error error -> Alcotest.fail (Type_error.describe error))
+
+(* An eqtype whose representation, at its parameter, holds 2^18 leaves:
+   each [=] on it chooses its operation from the head of the
+   representation alone, never building the tree. *)
+let doubling_eqtype_equality () =
+  let representation =
+    "'a" ^ String.concat "" (List.init 18 (fun _ -> " p")) ^ " e"
+  in
+  let uses = String.concat ", " (List.init 1000 (fun _ -> "M.x = M.x")) in
+  let text =
+    Printf.sprintf
+      "type 'a p = 'a * 'a\n\
+       datatype 'a e = A | B\n\
+       structure M :> sig eqtype 'a t val x : int t end =\n\
+      \  struct type 'a t = %s val x = A end\n\
+       val b = (%s)\n"
+      representation uses
+  in
+  within_two_seconds "equality on a doubled eqtype" (fun () ->
+      ignore (typed_exn text))
 
 (* A datatype of many parameters and many constructors: its constructors
    share the parameters, so typing takes time in proportion to the
@@ -1815,7 +1909,7 @@ let open_bound () =
   in
   Alcotest.(check string)
     "refused"
-    "test.sml:1:96886: the types of this program take more than \
+    "test.sml:1:96872: the types of this program take more than \
      20000000 steps to check: a type grows too large"
     refusal
 
@@ -2200,6 +2294,13 @@ let () =
             doubling_abbreviations;
           Alcotest.test_case "doubling parameterized abbreviations" `Quick
             doubling_parameterized_abbreviations;
+          Alcotest.test_case "doubling sealed" `Quick doubling_sealed;
+          Alcotest.test_case "doubling constructor argument" `Quick
+            doubling_constructor_argument;
+          Alcotest.test_case "deep sealed" `Quick deep_sealed;
+          Alcotest.test_case "first use shared" `Quick first_use_shared;
+          Alcotest.test_case "doubling eqtype equality" `Quick
+            doubling_eqtype_equality;
           Alcotest.test_case "wide datatype" `Quick wide_datatype;
           Alcotest.test_case "wide record" `Quick wide_record;
           Alcotest.test_case "long type variable list" `Quick

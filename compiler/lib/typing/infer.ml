@@ -2005,7 +2005,7 @@ let match_value cx span name ~(declared : Types.scheme) ~(shown : Types.t)
     fail span
       (Value_not_generalized
          { name; specified = specified_ty; declared = declared_ty });
-  match Region_check.instance span instance with
+  match Region_check.instance cx.types span instance with
   | Ok () -> ()
   | Error error -> raise (Failed error)
 
@@ -2054,7 +2054,7 @@ let seal cx env ~structure_name signature structure =
     let representation = within span (Types.apply cx.types declared rigid) in
     if admits_equality && not (Types.admits_equality representation) then
       fail span (Equality_type_not_admitted { name; declared = declared.body });
-    (match Region_check.instance span [ representation ] with
+    (match Region_check.instance cx.types span [ representation ] with
     | Ok () -> ()
     | Error error -> raise (Failed error));
     let tycon =
@@ -2114,10 +2114,13 @@ let close_top_dec cx span walk =
     | Error error -> raise (Failed error)
   in
   List.iter
-    (fun (span, args) -> region_checked (Region_check.instance span args))
+    (fun (span, args) ->
+      region_checked (Region_check.instance cx.types span args))
     (List.rev cx.instances);
   cx.instances <- [];
-  List.iter (fun d -> region_checked (Region_check.dec cx.regions d)) decided;
+  List.iter
+    (fun d -> region_checked (Region_check.dec cx.types cx.regions d))
+    decided;
   List.iter (check_visible cx span) bindings;
   close_marks cx span;
   (decided, bindings)

@@ -14,4 +14,22 @@ item(id: :seal_region_check_unbounded, title: "Sealing an exponentially large ty
     Region_check's walk into a bounded Types walk. Test first: the program above at N=40 is
     refused with the step-budget diagnostic.
     """).
+  closed(as: :done, note: """
+    Every check of a type in Region_check spends the typing budget (a step per part, depth
+    at most `Types.max_depth`) and remembers by physical identity the parts it found to be
+    value types (free of `region`, for `first_use`), keeping the 16 last found per
+    `Hashtbl.hash` key, so a doubled type costs its shared parts, not its leaves; a refusal
+    past a bound names the checked construct. `first_use` runs on a budget of its own and
+    returns the bound's refusal. `Primitive.kind` reads `Types.revealed_head`, which follows
+    the chain of representations without substituting, so typing never reveals;
+    `substitute` and `copy` return the part itself when nothing changed. Accepted rather than
+    refused, as Regular accepts such declarations on purpose: the program above at N=40
+    takes 0.05 s through typing and `first_use` (`smlmc build`, Mac, before the missing-entry
+    refusal), where it took 0.75 s at N=24, 5.5 s at N=27 and over 30 s (killed) at N=40.
+    Tests in test_typing bounds: doubling sealed, doubling constructor argument, deep sealed,
+    first use shared, doubling eqtype equality (1,000 `=` on an eqtype whose representation
+    holds 2^18 leaves at its parameter: 46.0 s with `revealed_view` in `Primitive.kind`,
+    0.34 s with `revealed_head`). `reveal` in the stages after typing stays
+    unbudgeted at arity > 0: reveal_unbudgeted_after_typing.
+    """).
 }

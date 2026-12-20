@@ -1,0 +1,15 @@
+item(id: :type_part_identity, title: "Tables of type parts key on Hashtbl.hash, which collides on parts alike in shape", severity: :low) {
+  body(text: """
+    Regular and Region_check remember type parts by physical identity in tables keyed by
+    `Hashtbl.hash`, which reads only the top of a part: parts alike in shape share a key,
+    and a copied tree (an abstract type's representation applied to its parameters, an
+    instantiated scheme) holds many of them apart in memory. Regular charges a budget step
+    per comparison in a bucket, so a declaration with many separately built parts of one
+    shape costs about N^2 / 2 steps and is refused past about 6,000 such parts.
+    Region_check keeps only the 16 parts last found per key, so each search is bounded, but a
+    type built to push its shared parts out of the table is read again and refused by the
+    budget rather than checked in time linear in its parts. A stamp on each node Types builds
+    would make both tables exact (idea types_part_stamp under regular_part_hash_collisions).
+    """).
+  idea(name: :type_node_stamp, claim: "a stamp per Types node lets Regular and Region_check key their tables exactly, with no per-comparison charge and no cap; settled by a counting test over 10,000 separately built `int * int` parts and a doubled type whose shared parts collide", verdict: :untested, evidence: "").
+}

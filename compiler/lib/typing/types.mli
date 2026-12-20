@@ -113,13 +113,21 @@ type view =
 val view : t -> view
 
 (** [t] as the program builds it: while [t] is an abstract type, its
-    representation at its arguments.  Only the stages that build code
-    read it, the stages after typing and Primitive's choice of the
-    operation an admitted overload performs; inference never does. *)
+    representation at its arguments.  It reads a representation with
+    parameters as a tree, outside the typing budget, so only the stages
+    after typing call it; typing reads [revealed_head]. *)
 val reveal : t -> t
 
 (** [view (reveal t)]: never an [Abstract] constructor. *)
 val revealed_view : t -> view
+
+(** The outermost constructor of [reveal t] without building it: its tag,
+    its type constructor, and the count of its components or the labels
+    of its fields are those of [revealed_view t], but its parts may name
+    the parameters of a representation, so only the head may be read.
+    Its time grows with the chain of abstract types, not with their
+    representations. *)
+val revealed_head : t -> view
 
 val same_variable : variable -> variable -> bool
 

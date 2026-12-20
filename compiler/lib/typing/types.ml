@@ -166,7 +166,7 @@ and tycon = Builtin of builtin | Datatype of datatype | Abstract of abstract
    identity, drawn from the datatypes' numbering, so it is equal only to
    itself and every comparison of types keeps it apart from its
    representation.  [representation] is the structure's definition of the
-   type, which only [reveal] reads. *)
+   type, which only [reveal] and [revealed_head] read. *)
 and abstract = {
   abstract_stamp : int;
   abstract_name : string;
@@ -515,37 +515,54 @@ let view t =
   | Product components -> Tuple components
   | Fields fields -> Record fields
 
-(* [t] with each quantified variable of [replacement_of] replaced.  The
-   walk follows [t], a representation, never the replacements; it is not
-   budgeted, so its time grows with [t] as a tree. *)
+(* [t] with each quantified variable of [replacement_of] replaced, [t]
+   itself where it holds none, so every such part stays shared.  The walk
+   follows [t], a representation, never the replacements.  It is not
+   budgeted and reads [t] as a tree, so only the stages after typing call
+   it (through [reveal]); typing reads an abstract type's representation
+   through [revealed_head] or the budgeted [apply]. *)
 let rec substitute replacement_of t =
+  let each = List.map (substitute replacement_of) in
   match resolve t with
-  | Var variable as resolved -> (
+  | Var variable -> (
       match List.assq_opt variable replacement_of with
       | Some replacement -> replacement
-      | None -> resolved)
+      | None -> t)
   | Con { tycon; args } ->
-      Con { tycon; args = List.map (substitute replacement_of) args }
-  | Arrow arrow ->
-      Arrow
-        {
-          arrow with
-          domain = substitute replacement_of arrow.domain;
-          range = substitute replacement_of arrow.range;
-        }
+      let substituted = each args in
+      if List.equal ( == ) substituted args then t
+      else Con { tycon; args = substituted }
+  | Arrow ({ domain; range; _ } as arrow) ->
+      let domain_substituted = substitute replacement_of domain in
+      let range_substituted = substitute replacement_of range in
+      if domain_substituted == domain && range_substituted == range then t
+      else
+        Arrow
+          { arrow with domain = domain_substituted; range = range_substituted }
   | Product components ->
-      Product (List.map (substitute replacement_of) components)
+      let substituted = each components in
+      if List.equal ( == ) substituted components then t
+      else Product substituted
   | Fields fields ->
-      Fields
-        (List.map
-           (fun field ->
-             { field with field_ty = substitute replacement_of field.field_ty })
-           fields)
+      let substituted =
+        List.map
+          (fun field ->
+            { field with field_ty = substitute replacement_of field.field_ty })
+          fields
+      in
+      if List.equal (fun a b -> a.field_ty == b.field_ty) substituted fields
+      then t
+      else Fields substituted
 
 (* An abstract type is declared after its representation, so the chain
-   of representations [reveal] follows ends. *)
+   of representations [reveal] follows ends.  A representation without
+   parameters is its body itself, which no walk needs to read. *)
 let rec reveal t =
   match resolve t with
+  | Con
+      { tycon = Abstract { representation = { quantified = []; body }; _ }; _ }
+    ->
+      reveal body
   | Con { tycon = Abstract { representation; _ }; args } ->
       reveal
         (substitute
@@ -556,6 +573,35 @@ let rec reveal t =
       t
 
 let revealed_view t = view (reveal t)
+
+(* The chain [reveal] follows, without substituting: [head env t] reads
+   [t] where [env] gives each parameter of the representations entered so
+   far its argument, with the [env] that argument is read in.  Each step
+   enters a representation declared before its abstract type or returns
+   to an argument written outside it, so the walk ends, in time growing
+   with the chain of declarations. *)
+type argument_in = { parameter : variable; argument : t; env : argument_in list }
+
+let revealed_head t =
+  let rec head env t =
+    match resolve t with
+    | Var variable -> (
+        match List.find_opt (fun given -> given.parameter == variable) env with
+        | Some given -> head given.env given.argument
+        | None -> view t)
+    | Con
+        { tycon = Abstract { representation = { quantified; body }; _ }; args }
+      ->
+        head
+          (List.map2
+             (fun parameter argument -> { parameter; argument; env })
+             quantified args)
+          body
+    | Con { tycon = Builtin _ | Datatype _; _ } | Arrow _ | Product _
+    | Fields _ ->
+        view t
+  in
+  head [] t
 
 (* Inference state *)
 
@@ -1317,25 +1363,25 @@ let close cx ~generalizable types =
 
 (* Instantiation *)
 
-(* A copy shares every part of [t] that holds no quantified variable, so
-   instantiation allocates only along the paths to those variables. *)
+(* A copy is [t] itself where [t] holds no quantified variable, so every
+   such part stays shared and instantiation allocates only along the
+   paths to those variables. *)
 let rec copy cx depth fresh_of t =
   visit cx depth;
-  let resolved = resolve t in
-  match resolved with
-  | Var variable -> copy_variable cx depth fresh_of variable resolved
+  match resolve t with
+  | Var variable -> copy_variable cx depth fresh_of variable t
   | Con { tycon; args } ->
       let copies = List.map (copy cx (depth + 1) fresh_of) args in
-      if List.equal ( == ) copies args then resolved
+      if List.equal ( == ) copies args then t
       else Con { tycon; args = copies }
   | Arrow ({ domain; range; _ } as arrow) ->
       let domain_copy = copy cx (depth + 1) fresh_of domain in
       let range_copy = copy cx (depth + 1) fresh_of range in
-      if domain_copy == domain && range_copy == range then resolved
+      if domain_copy == domain && range_copy == range then t
       else Arrow { arrow with domain = domain_copy; range = range_copy }
   | Product components ->
       let copies = List.map (copy cx (depth + 1) fresh_of) components in
-      if List.equal ( == ) copies components then resolved
+      if List.equal ( == ) copies components then t
       else Product copies
   | Fields fields ->
       let copies =
@@ -1345,15 +1391,15 @@ let rec copy cx depth fresh_of t =
             { field with field_ty })
           fields
       in
-      if List.equal (fun a b -> a.field_ty == b.field_ty) copies fields then
-        resolved
+      if List.equal (fun a b -> a.field_ty == b.field_ty) copies fields then t
       else Fields copies
 
-(* The replacement of [variable], if the scheme quantifies it; each
-   comparison is a step of the budget, as a scheme may quantify many. *)
-and copy_variable cx depth fresh_of variable resolved =
+(* The replacement of [variable], which [t] resolves to, if the scheme
+   quantifies it, else [t]; each comparison is a step of the budget, as a
+   scheme may quantify many. *)
+and copy_variable cx depth fresh_of variable t =
   let rec find = function
-    | [] -> resolved
+    | [] -> t
     | (quantified, replacement) :: rest ->
         visit cx depth;
         if quantified == variable then replacement else find rest

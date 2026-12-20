@@ -15,6 +15,10 @@
     region, so it is refused too.  Together these keep a region name
     from being stored, returned or captured.
 
+    A check of a type past the typing budget, or deeper than
+    [Types.max_depth], refuses the declaration with that bound's
+    diagnostic; [dec] and [instance] spend the budget of [cx].
+
     Entry points: [known], [dec], [instance], [unwritten_limit],
     [first_use].  Callers: Infer, Driver. *)
 
@@ -25,18 +29,19 @@ type known
 
 val known : unit -> known
 
-(** [dec known d] checks the decided top-level declaration [d], whose
+(** [dec cx known d] checks the decided top-level declaration [d], whose
     types are final, and records its known functions in [known]. *)
-val dec : known -> Typed_tree.dec -> (unit, Type_error.t) result
+val dec : Types.cx -> known -> Typed_tree.dec -> (unit, Type_error.t) result
 
-(** [instance span args] checks the types that one use of a polymorphic
+(** [instance cx span args] checks the types that one use of a polymorphic
     name at [span] instantiates its type variables with. *)
-val instance : Span.t -> Types.t list -> (unit, Type_error.t) result
+val instance :
+  Types.cx -> Span.t -> Types.t list -> (unit, Type_error.t) result
 
 (** [first_use program]: the span of the first region block, [at] or
     type that mentions [region] in [program], if any; for the stages that
     do not compile regions, which refuse such a program whole. *)
-val first_use : Typed_tree.program -> Span.t option
+val first_use : Typed_tree.program -> (Span.t option, Type_error.t) result
 
 (** [unwritten_limit program]: the span of the first region limit in
     [program] that is still a name once top-level values are written

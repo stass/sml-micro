@@ -76,7 +76,10 @@ let written checked =
       | Some span ->
           refuse
             (Type_error.describe { span; problem = Region Limit_not_count })
-      | None -> (written, Region_check.first_use tree))
+      | None -> (
+          match Region_check.first_use tree with
+          | Ok first -> (written, first)
+          | Error error -> refuse (Type_error.describe error)))
   | Error stopped -> refuse (Eval.describe_stop stopped)
 
 let settled names written =
