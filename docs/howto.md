@@ -867,8 +867,15 @@ each test's comment names its seed).
   retained marked parameter shows in the body (the code carries the
   type's marks). Ascription: an `ascribed` fn is called through its type
   (`p.through_type`), and its code is held to the type (`ascribed_at_type`:
-  `fn_use_retains_local_param` + `result_borrows`). Not checked: scoped
-  interfaces, `region_never_left`; no driver wiring. Programs not
+  `fn_use_retains_local_param` + `result_borrows`). Tail-call build error
+  (`region_never_left`, M6.7a) = `never_left`, called from `check` beside
+  `violations`: shape only (`tail` rows, `last_blocks` memoized), no
+  provenance; spec `reaches(g, f)` = g, f in one strongly connected
+  component of direct calls (`components`, Tarjan; linear). Its
+  `accept_` program holds one function per condition, so each seeded off
+  fails the run. Not checked:
+  scoped interfaces; no driver wiring (tracker
+  `locality_findings_refusal_row`). Programs not
   named `accept_L`/`reject_L` in `programs/` join the agreement run only.
   No innermost rule: `Core_check` (`Innermost_region`) refuses it on every
   program `rows` accepts (`Core_check.t`), so a check there is unreachable

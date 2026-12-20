@@ -22,8 +22,10 @@
     code of a closure has a result that can borrow from what the type it
     is built at leaves out: an unmarked result position that borrows from
     a marked parameter, from the region parameter, or from the environment
-    of a region closure that captures a value with any origin.  The code
-    of a closure has the marks of its type on its parameters, so a
+    of a region closure that captures a value with any origin.  It also
+    reports the tail-call build error: a direct call that closes a cycle of
+    direct calls from inside a region block that the call leaves open.
+    The code of a closure has the marks of its type on its parameters, so a
     retention of a marked parameter is reported in its body.  A
     finding binds what the specification's constraint of the same name
     binds.  It does not check that a region an allocation or a call names
@@ -61,6 +63,12 @@ type finding =
           borrow from a marked parameter, from the region parameter, or
           from the environment of a region closure that captures a value
           with an origin. *)
+  | Region_never_left of { call : string; fn : string; block : string; callee : string }
+      (** The direct [call] of [callee] is the last thing [block] does,
+          [block] is the last thing [fn] does, directly or through blocks
+          that are each last, and [callee] leads back to [fn] through
+          direct calls: each turn of the cycle opens one more region and
+          leaves none. *)
 
 (** The specification's name of the constraint a finding violates. *)
 val label : finding -> string

@@ -6,7 +6,9 @@
    function's values on demand from the summaries known so far and
    deriving the function's summary from it; a summary that grew sends the
    functions that read it back to the worklist.  [violations] then reads
-   the last provenance of each function and the final summaries.
+   the last provenance of each function and the final summaries, and
+   [never_left] the shape of the program alone: where its calls stand and
+   which functions they reach.
 
    Why the fixpoint is least and ends.  Every summary starts empty.  The
    provenance of a value grows with the summaries of the functions it
@@ -35,6 +37,7 @@ type finding =
   | Block_result_borrows_block of { block : string; value : string }
   | Fn_use_retains_local_param of { code : string; type_ : string; index : int }
   | Fn_use_result_borrows of { code : string; type_ : string; result : int }
+  | Region_never_left of { call : string; fn : string; block : string; callee : string }
 
 let label = function
   | Local_in_heap_object _ -> "local_in_heap_object"
@@ -45,6 +48,7 @@ let label = function
   | Block_result_borrows_block _ -> "block_result_borrows_block"
   | Fn_use_retains_local_param _ -> "fn_use_retains_local_param"
   | Fn_use_result_borrows _ -> "fn_use_result_borrows"
+  | Region_never_left _ -> "region_never_left"
 
 let labels =
   [
@@ -56,6 +60,7 @@ let labels =
     "block_result_borrows_block";
     "fn_use_retains_local_param";
     "fn_use_result_borrows";
+    "region_never_left";
   ]
 
 (* The variables of the specification's constraint, in its order. *)
@@ -77,6 +82,8 @@ let bindings finding =
       [ ("g", s code); ("t", s type_); ("i", string_of_int index) ]
   | Fn_use_result_borrows { code; type_; result } ->
       [ ("g", s code); ("t", s type_); ("j", string_of_int result) ]
+  | Region_never_left { call; fn; block; callee } ->
+      [ ("c", s call); ("f", s fn); ("b", s block); ("g", s callee) ]
 
 let text finding =
   label finding ^ " "
@@ -121,6 +128,7 @@ type program = {
       (** closure -> its code and the type it is built at *)
   fn_type : (string, string) Hashtbl.t;
   within : (string, string) Hashtbl.t;
+  tails : (string, unit) Hashtbl.t;  (** each site that is the last thing its block or function does *)
   blocks : (string, unit) Hashtbl.t;
   strict : (string, unit) Hashtbl.t;  (** the strict origins *)
   region_param : (string, string) Hashtbl.t;
@@ -166,6 +174,7 @@ let index rows =
       closure_code = table ();
       fn_type = table ();
       within = table ();
+      tails = table ();
       blocks = table ();
       strict = table ();
       region_param = table ();
@@ -205,6 +214,7 @@ let index rows =
           Hashtbl.replace p.blocks id ();
           Hashtbl.replace p.strict id ()
       | Within { site; block } -> Hashtbl.replace p.within site block
+      | Tail site -> Hashtbl.replace p.tails site ()
       | Param { fn; index; value; mark } ->
           Hashtbl.add p.params fn (index, value, mark);
           if mark = Core_type.Local then Hashtbl.replace p.strict value ();
@@ -233,10 +243,9 @@ let index rows =
       | Call_region { call; region } -> Hashtbl.replace p.call_region call region
       | Return { fn; index; value } -> Hashtbl.add p.returns fn (index, value)
       (* Rows no rule here reads: the function-position rows are read by
-         integrity alone, a tail by the tail-call build error, known code
-         by the identity check of a call's environment. *)
-      | Fntype _ | Type_region _ | Type_param_function _ | Type_result_function _ | Tail _
-      | Known_code _ ->
+         integrity alone, known code by the identity check of a call's
+         environment. *)
+      | Fntype _ | Type_region _ | Type_param_function _ | Type_result_function _ | Known_code _ ->
           ())
     rows;
   let code = List.rev !fns |> List.filter (fun f -> not (Hashtbl.mem p.through_type f)) in
@@ -284,6 +293,103 @@ let encloses p ~outer inner =
       | None -> false
   in
   up 0 inner
+
+(* The strongly connected component of each function, named by one of
+   its members: Tarjan's algorithm over the direct calls, from every
+   function that is code, so in time linear in the calls.  A native
+   function or what a client calls through a contract has no call, so it
+   is a component of its own. *)
+let components p =
+  let callees f = List.filter_map (Hashtbl.find_opt p.direct) (all p.calls f) in
+  let order = Hashtbl.create 64 and low = Hashtbl.create 64 in
+  let component = Hashtbl.create 64 and on_stack = Hashtbl.create 64 in
+  let stack = ref [] in
+  let lower f n = Hashtbl.replace low f (min (Hashtbl.find low f) n) in
+  let rec visit f =
+    let n = Hashtbl.length order in
+    Hashtbl.replace order f n;
+    Hashtbl.replace low f n;
+    stack := f :: !stack;
+    Hashtbl.replace on_stack f ();
+    List.iter
+      (fun g ->
+        if not (Hashtbl.mem order g) then (
+          visit g;
+          lower f (Hashtbl.find low g))
+        else if Hashtbl.mem on_stack g then lower f (Hashtbl.find order g))
+      (callees f);
+    (* [f] is the first member of its component visited: pop the
+       component, which lies on the stack above and including [f]. *)
+    if Hashtbl.find low f = n then
+      let rec pop = function
+        | [] ->
+            Internal_error.unlocated
+              "Locality_check: a component's first member is off the stack"
+        | g :: rest ->
+            Hashtbl.remove on_stack g;
+            Hashtbl.replace component g f;
+            if String.equal g f then rest else pop rest
+      in
+      stack := pop !stack
+  in
+  List.iter (fun f -> if not (Hashtbl.mem order f) then visit f) p.functions;
+  component
+
+(* Whether a block is the last thing its function does: it is last in the
+   block that encloses it, which is itself such a block, or no block
+   encloses it and it is last in the function.  Each answer is kept; a
+   walk up takes at most one step per block, as in [encloses]. *)
+let last_blocks p =
+  let known = Hashtbl.create 16 in
+  let rec last steps block =
+    match Hashtbl.find_opt known block with
+    | Some answer -> answer
+    | None ->
+        if steps > Hashtbl.length p.blocks then integrity (block ^ " nests in a cycle");
+        let answer =
+          Hashtbl.mem p.blocks block && Hashtbl.mem p.tails block
+          &&
+          match Hashtbl.find_opt p.within block with
+          | Some parent -> last (steps + 1) parent
+          | None -> true
+        in
+        Hashtbl.replace known block answer;
+        answer
+  in
+  last 0
+
+(* The tail-call build error.  A direct call of [callee] in [fn] is
+   reported when all three hold:
+   - the call is the last thing the region block it stands in does;
+   - that block is the last thing [fn] does, directly or as the last
+     thing of an enclosing block that is itself last;
+   - [callee] leads back to [fn] through one or more direct calls.
+   Each turn of the cycle then enters one more region before it leaves
+   any.  The rule reads the shape of the program and no provenance.
+
+   The call is itself an edge from [fn] to [callee], so [callee] leads
+   back to [fn] exactly when both lie in one strongly connected component
+   of the graph of direct calls ([callee] = [fn] included).  With the
+   components computed once and each block's answer kept, the rule takes
+   time linear in the rows. *)
+let never_left p =
+  let component = components p and last_block = last_blocks p in
+  (* Every code function is a root of [components] and every callee is
+     reached from its caller, so both have a component. *)
+  let component_of f =
+    match Hashtbl.find_opt component f with
+    | Some c -> c
+    | None -> integrity (f ^ " is in no component of the direct calls")
+  in
+  let cycle fn callee = String.equal (component_of fn) (component_of callee) in
+  let per_call fn call =
+    match (Hashtbl.find_opt p.within call, Hashtbl.find_opt p.direct call) with
+    | Some block, Some callee
+      when Hashtbl.mem p.tails call && last_block block && cycle fn callee ->
+        Some (Region_never_left { call; fn; block; callee })
+    | Some _, Some _ | None, _ | _, None -> None
+  in
+  List.concat_map (fun fn -> List.filter_map (per_call fn) (all p.calls fn)) p.functions
 
 (* ------------------------------------------------------------------ *)
 (* Summaries. *)
@@ -625,7 +731,7 @@ let check rows =
   let visits = ref 0 in
   let summaries, provenances, evaluations = fixpoint p ~visits in
   let findings =
-    violations p summaries provenances
+    violations p summaries provenances @ never_left p
     |> List.sort_uniq (fun a b -> String.compare (text a) (text b))
   in
   { findings; evaluations; visits = !visits }
