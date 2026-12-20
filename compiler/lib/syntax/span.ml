@@ -24,6 +24,14 @@ let of_lexing ((start : Lexing.position), stop) =
 
 let equal_position a b = Int.equal a.line b.line && Int.equal a.column b.column
 
+let before_or_at a b =
+  a.line < b.line || (Int.equal a.line b.line && a.column <= b.column)
+
+let contains outer inner =
+  Source_text.equal_path outer.file inner.file
+  && before_or_at outer.start inner.start
+  && before_or_at inner.stop outer.stop
+
 let equal a b =
   Source_text.equal_path a.file b.file
   && equal_position a.start b.start

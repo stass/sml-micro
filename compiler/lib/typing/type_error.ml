@@ -139,6 +139,19 @@ type problem =
       found_mark : Types.mark;
       variable_typed : bool;
     }
+  | Val_marks_not_matching of {
+      name : string;
+      position : Types.t;
+      specified_mark : Types.mark;
+      binding_mark : Types.mark;
+    }
+  | Val_marks_fixed_before of {
+      name : string;
+      position : Types.t;
+      specified_mark : Types.mark;
+      binding_mark : Types.mark;
+      fixed_at : Span.t option;
+    }
   | Unsupported of unsupported
 
 type t = { span : Span.t; problem : problem }
@@ -715,6 +728,36 @@ let problem_text ~here = function
          else
            "marks must be equal wherever a type can hold a reference: write \
             the same marks on both")
+  | Val_marks_not_matching { name; position; specified_mark; binding_mark } ->
+      Printf.sprintf
+        "the signature specifies `%s` with %s where its `val` binding has \
+         %s, and a `val` meets its specification only with equal marks: \
+         write the specification's marks in the binding's type, write no \
+         type and the specification gives the marks, or declare `%s` with \
+         `fun`"
+        name
+        (Types.describe_marked specified_mark position)
+        (Types.describe_marked binding_mark position)
+        name
+  | Val_marks_fixed_before
+      { name; position; specified_mark; binding_mark; fixed_at } ->
+      let fixed, there =
+        match fixed_at with
+        | Some span ->
+            (Printf.sprintf "fixed at %s" (Span.describe span), "there")
+        | None ->
+            ( "fixed when an earlier declaration it names closed",
+              "in that declaration" )
+      in
+      Printf.sprintf
+        "the signature specifies `%s` with %s where its `val` binding has \
+         %s, %s, and a `val` meets its specification only with equal \
+         marks: write the specification's marks %s, or declare `%s` with \
+         `fun`"
+        name
+        (Types.describe_marked specified_mark position)
+        (Types.describe_marked binding_mark position)
+        fixed there name
   | Unsupported what ->
       Printf.sprintf "typing does not support %s" (unsupported_text what)
 

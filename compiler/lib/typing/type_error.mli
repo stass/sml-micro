@@ -248,6 +248,25 @@ type problem =
           type [position] that can hold a reference; [variable_typed] when
           the mark is also that of a position whose own type is a type
           variable, which has one mark at every use *)
+  | Val_marks_not_matching of {
+      name : string;
+      position : Types.t;
+      specified_mark : Types.mark;
+      binding_mark : Types.mark;
+    }
+      (** a value bound by [val] whose type a signature's specification
+          of [name] does not equal in a mark, at a position of type
+          [position] that can hold a reference, the mark fixed by the
+          binding's own item *)
+  | Val_marks_fixed_before of {
+      name : string;
+      position : Types.t;
+      specified_mark : Types.mark;
+      binding_mark : Types.mark;
+      fixed_at : Span.t option;
+    }
+      (** the same, the binding's mark fixed before its item: at
+          [fixed_at], or when an earlier declaration it names closed *)
   | Unsupported of unsupported
 
 type t = { span : Span.t; problem : problem }

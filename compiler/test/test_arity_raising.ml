@@ -294,6 +294,37 @@ let shared_descendant_over_the_limits_kept () =
         (List.length within.functions))
     [ ("direct", direct); ("deeper", deeper) ]
 
+(* A signature hides types, not the number of arguments a function is
+   declared with: through [M :> S], [f] applies [add] fully in one call
+   and [v] applies it partially, the closure built on its side, exactly
+   as without the signature.  [pick] is declared with one argument and
+   specified with two, so [g] calls it with one and the function it
+   returns through its value: the signature adds no argument. *)
+let through_a_signature () =
+  let program seal =
+    {|structure M |} ^ seal
+    ^ {| = struct
+fun add (a : int) = fn (b : int) => a + b
+fun pick (a : int) = if a > 0 then (fn (b : int) => a) else (fn (b : int) => b)
+end
+fun f (k : int) = M.add k 1
+fun g (k : int) = M.pick k 4
+fun v (k : int) = let val h = M.add k in h 1 + h 2 end
+fun main () = f 3 + g 4 + v 5
+|}
+  in
+  let sealed =
+    raised Raise
+      (program ":> sig val add : int -> int -> int val pick : int -> int -> int end")
+  and plain = raised Raise (program "") in
+  List.iter
+    (fun (name, expected) ->
+      Alcotest.(check (pair int int)) (name ^ ", sealed") expected
+        (counts (function_named sealed name));
+      Alcotest.(check (pair int int)) (name ^ ", without the signature") expected
+        (counts (function_named plain name)))
+    [ ("f", (0, 0)); ("g", (0, 1)); ("v", (0, 2)) ]
+
 let () =
   Alcotest.run "arity_raising"
     [
@@ -305,6 +336,7 @@ let () =
             callee_over_the_limits_kept;
           Alcotest.test_case "shared descendant over the limits kept" `Quick
             shared_descendant_over_the_limits_kept;
+          Alcotest.test_case "through a signature" `Quick through_a_signature;
           Alcotest.test_case "wrapper seeded refused" `Quick wrapper_seeded_refused;
         ] );
     ]

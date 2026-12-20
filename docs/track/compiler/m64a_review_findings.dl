@@ -2,10 +2,9 @@ item(id: :m64a_review_findings, title: "Low findings of the M6.4a signatures rev
   body(text: """
     The HIGH and MEDIUM findings and the cheap LOW ones were fixed with M6.4a. Left:
     value specifications read alphanumeric names only (accept SYMBOLIC); inside a `local` an
-    overload still open is fixed by the specification while at the top level it has defaulted,
-    and so is a binder's open `local` mark (`local structure M :> sig val f : local int list ->
-    int end = struct fun f (l : int list) = 0 end in end` is accepted, refused outside the
-    `local`; state it); Value_not_generalized names the value restriction where, inside a
+    overload still open is fixed by the specification while at the top level it has defaulted
+    (state it; a binder's open `local` mark is fixed by the specification inside and outside a
+    `local` alike); Value_not_generalized names the value restriction where, inside a
     `local`, a selection's record type still pending is the cause; an entry point reached through a signature over a polymorphic binder is refused
     with Entry_polymorphic; a signature is a case of Ast.dec_desc that only the grammar keeps at
     the top level, and signatures live in cx.signatures beside Env's three name spaces.

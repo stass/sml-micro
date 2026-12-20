@@ -401,13 +401,15 @@ val unify_position :
 (** Two different marks that met at a position of type [position], in the
     unification at [clash_span]; [variable_typed] when the mark is also
     that of a position whose own type is a type variable, one mark for the
-    whole of it at every use. *)
+    whole of it at every use; [fixed_at] the unification that met the
+    mark first, when it is another one. *)
 type mark_clash = private {
   clash_span : Span.t;
   position : t;
   expected_mark : mark;
   found_mark : mark;
   variable_typed : bool;
+  fixed_at : Span.t option;
 }
 
 (** What [close] decided for one binding: the variables it quantified.
@@ -470,7 +472,7 @@ type settling =
     uses are all [=] or that is a pending record type. *)
 val settle_pending : cx -> settling
 
-(** [close_declaration cx] ends a top-level declaration, after its
+(** [close_declaration cx ~held] ends a top-level declaration, after its
     refusals: each variable made since the last call that no scheme
     quantifies and nothing solved, which no binder can reach any more,
     becomes [unit], and the [=] that fixed a type is
@@ -479,12 +481,24 @@ val settle_pending : cx -> settling
     type known, so the order of those unifications decides no verdict;
     a rigid variable stands for every type, so it becomes [unit] only
     after, and a mark at it is a mark at a variable:
-    each open mark takes the mark it met, unmarked if none.  The result is
+    each open mark takes the mark it met, unmarked if none, except the
+    marks the types [held] hold and every mark found equal to one of
+    them: those wait, for a later declaration to meet them, until
+    [release] lets them go.  The result is
     the first mark clash of the declaration at a position that can hold a
     reference: a variable or a type that can reach one, every datatype
     with an argument included; a clash at a position of data is no
     clash. *)
-val close_declaration : cx -> mark_clash option bounded
+val close_declaration : cx -> held:t list -> mark_clash option bounded
+
+(** [release cx types]: the marks [types] hold, and every mark found equal
+    to one of them, stop waiting, and the next [close_declaration] solves
+    them. *)
+val release : cx -> t list -> unit bounded
+
+(** [marks_closed cx t]: whether a mark of [t] was left open by inference
+    and is solved, so an earlier declaration's close fixed it. *)
+val marks_closed : cx -> t -> bool bounded
 
 (** [describe types] writes each type in SML syntax, naming variables
     ['a], ['b], ... in order of first appearance across all of [types], so

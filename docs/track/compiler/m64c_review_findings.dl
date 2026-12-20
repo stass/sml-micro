@@ -1,0 +1,56 @@
+item(id: :m64c_review_findings, title: "M6.4c review findings left open: marks of a shadowed binder, val diagnostic gaps", severity: :medium) {
+  body(text: """
+    Review of M6.4c (deep-reviewer, Opus). Answered: the declaration whose close defaults an
+    unfixed mark is each item of a structure body, sealed or not (design 4 "Top-level
+    declarations"; design 5 rule 8 names the item), and the specification is the expected type
+    of its binder in that item. Astra and Opus agreed in the consult
+    (records:reviews/2026-12-20-m64c-marks-at-seal-consult.md), so HIGH 1 (a later sibling item
+    fixing an earlier item's open mark inside a sealed body) is fixed by closing marks per item:
+    only the marks of the binders a value specification names, with every mark found equal to
+    one of them, wait for the matching (Types.close_declaration ~held). The review's example is
+    refused sealed and unsealed, and `val id = I.id` behind a nested structure is refused like
+    `val id = g`. HIGH 2 (quadratic sealed body) stays fixed, pinned by the large sealed body
+    work test. MEDIUM 3 fixed for the cases named: a mark fixed before the binder's item is
+    named where it was fixed (Val_marks_fixed_before). `~inside_seal` is gone.
+    Left open, each bounded:
+    (1) A named binder that a later item shadows has its marks let go at the shadowing item,
+    not at its own: an item between the two can still fix them through the binder or an alias
+    of it, so `val f = fn x => x val h : local string -> local string = f val f = ...` behind
+    a specification of `f` is accepted sealed and refused unsealed. Exact per the design needs
+    to know, when the item closes, that a later item rebinds the name.
+    (2) MEDIUM 3 remainder: a `val` naming a value whose type an earlier declaration wrote with
+    its marks (`structure I = struct val id : string -> string = fn x => x end val id = I.id`)
+    still gets the three-way advice, since written marks keep no record of where they were
+    written; Types.marks_closed sees only marks inference left open.
+    (3) A clash at a specification whose mark is that of a position typed by a type variable
+    falls back to Marks_differ with its advice for polymorphic uses, even when a sibling item
+    fixed the mark (`val f = fn x => x val h : local string -> local string = f` behind
+    `val f : string -> string`).
+    (4) The diagnostics do not say parameter or result (Marks_differ has the same gap); two
+    ascriptions of one named signature in one declaration share specification spans and fall
+    back to the plain text when a `fun` is among the binders, and neither text names the
+    structure; a clash between a specification and a binder can be noted at an earlier span
+    through `join` and then gets the plain text.
+    (5) Tests to add: an alias `structure M :> S = N` with open marks, a `val rec` behind a
+    specification, `structure A :> S = ... and B :> T = ...`, two binders of one item sharing
+    a mark with one later shadowed.
+    Second review (deep-reviewer, Opus) of the per-item rework. HIGH fixed in the commit: a
+    binder held and then shadowed within the same item (a `local`'s visible part, or an
+    `open` after it) kept its marks waiting with no release to reach them; only the binders
+    still current after the item are held now (case in test_typing, signatures).
+    (6) MEDIUM: `waits` has no owner, so letting go of one holder lets go of every holder
+    sharing the mark. A nested sealed structure that names an alias of an outer named binder
+    at a type that holds no reference (`val f = fn x => x structure I :> sig val g : int ->
+    int end = struct val g = f end` behind `val f : local 'a -> 'a`) defaults the outer
+    binder's mark at the close of I, and shadowing one of two binders of one item that share a
+    mark (`val (f, g) = ...` then `val f = 0`) defaults the other's. Both are refusals the
+    annotation reading accepts, never acceptances. Fix: `waits` becomes the depth of the
+    outermost body holding the mark (join keeps the minimum, release at depth d frees only
+    marks owned at d), and a shadowing release holds again the surviving binders of the
+    shadowed binder's item.
+    (7) LOW: the earlier-close verdict is per binder, not per mark: a binder with any mark
+    closed earlier reports every clash as fixed before, even at a component its own item
+    wrote; and a clash fixed by another specification (two specified binders sharing a mark)
+    gets the advice to write the marks there, pointing at the signature.
+    """).
+}

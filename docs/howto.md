@@ -418,7 +418,19 @@ each test's comment names its seed).
   only, checked once where declared w/ placeholder abstract types, then
   re-elaborated at each `:>` into a client view (abstract type =
   `Types.Abstract`, new stamp per ascription, equal only to itself) + a
-  realized view matching reads; a constructor meeting a `val` spec =
+  realized view matching reads; marks: every item of a structure body
+  closes on its own (types + marks), except the marks of binders a value
+  spec of the body's signature names (`cx.body`, `hold_binders` ->
+  `Types.close_declaration ~held`, waiting marks flagged `waits`, joins
+  carry it), let go after matching (`Types.release` in `infer_structure`)
+  or when a later item rebinds the name; so a spec fixes marks its binder
+  left open, a sibling's never; a clash at a spec's span over a `val`
+  binder (`cx.fun_binders` tells `fun` binders apart, `cx.matched_values`)
+  -> `Val_marks_not_matching` if the binder's own item fixed the mark,
+  `Val_marks_fixed_before` (names `fixed_at` or an earlier close,
+  `Types.marks_closed`) if not, else `Marks_differ` (a `fun` with a
+  stronger written mark is refused there: stopgap
+  `signature_marks_by_type_equality`); a constructor meeting a `val` spec =
   `Env.Constructor_value` (a value; pattern naming it refused); `eqtype`
   -> Equality's Enumerated family, plain abstract `type` refuses `=`
   (`On_abstract`)); a `type` or an `open` leaves none either (typing expanded or

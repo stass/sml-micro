@@ -1,16 +1,27 @@
-item(id: :signature_marks_by_type_equality, title: "Signature matching compares local marks by type equality until marks are checked at ascription", severity: :medium) {
+item(id: :signature_marks_by_type_equality, title: "A fun behind an opaque signature is matched by type equality until its summary is checked at ascription", severity: :medium) {
   tag(name: :stopgap).
   body(text: """
     Matching a structure with its signature unifies each specified value's type with an
-    instance of the declared scheme, so `local` marks are compared as everywhere else: equal or
-    refused with the marks diagnostic. For a `val`, a `fn` included, that is the design's reading
-    (design 5 rule 8, decided by the owner, opaque_val_type_equality); M6.4c gives its refusal the
-    diagnostic naming the three ways out. For a `fun`, design 5 rule 8 checks the function's summary against the
-    specification's marks instead, so a `fun` declared with a written `local` parameter behind a
-    specification without one (a stronger promise than the specification asks) is accepted by
-    the design and refused here. The refusal is safe (no program the design refuses is
-    accepted). Plan row M6.4c replaces it; locality rule 8 at ascription follows in M6.5.
-    Test to add with M6.4c: `structure M :> sig val f : bytes -> int end = struct fun f (b :
-    local bytes) = Bytes.length b end` is accepted.
+    instance of the declared scheme, so `local` marks are compared by type equality. Each item
+    of a sealed body closes on its own, and the marks of the binders a specification names wait
+    for the matching, so the specification fixes every mark of its binder no written type
+    fixes. For a `val`, a `fn` included, that is the design's reading
+    (design 5 rule 8, decided by the owner); M6.4c built it, with the refusal naming the three
+    ways out (`Val_marks_not_matching`). For a `fun`, design 5 rule 8 checks the function's
+    summary against the specification's marks instead, and summaries are computed by the
+    locality checker on the core program, after lowering: that half is plan row M6.5e.
+    Until then a `fun` is held to its specification by type equality too: (1) a `fun` declared
+    with a written `local` parameter behind a specification without one (a stronger promise) is
+    accepted by the design and refused here, with the plain marks diagnostic, which is safe;
+    (2) a `fun` whose open marks the specification fixes is accepted here whatever its body
+    does, as every program is before the locality checker, so `fun id x = x` behind
+    `val id : local 'a -> 'a` (its result borrows from the marked parameter, which the
+    specification leaves unmarked) is accepted by typing and must be refused by the summary
+    check.
+    Tests to flip with M6.5e (compiler/test/test_typing.ml, signatures): `structure M :> sig val
+    f : string -> int end = struct fun f (b : local string) = 0 end` and the `'b -> 'c -> 'c`
+    case become accepted; add the refusal of `fun id x = x` behind `local 'a -> 'a` by its
+    summary. The driver refuses every program that uses a region until M6.8b, which waits
+    for M6.5e, so no compiled program holds a local value before the summary check.
     """).
 }

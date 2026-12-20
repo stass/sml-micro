@@ -99,7 +99,17 @@
    meeting a value specification is bound as a value no pattern names.
    The marks the matching's unifications met are solved when the
    declaration closes ([infer_item]), a specification's type variables
-   as variables (Types.close_declaration).
+   as variables (Types.close_declaration).  The specification is the
+   type expected of the binding it names, so a mark no written type
+   fixes is the specification's.  Each item of a body closes on its own,
+   as every top-level declaration does, except that the marks of a binder
+   the signature names, and every mark found equal to one of them, wait
+   for the matching ([hold_binders]); so a body is accepted exactly where
+   it would be with each specification written as an annotation on its
+   binder.  A value's type then equals its specification, marks
+   included, a [fun]'s as a [val]'s; a clash a [val]'s own item makes is
+   refused with the ways out a [val] has, one fixed before it with where
+   ([close_marks]).
 
    Bounds: the walk recurses on the syntax tree, whose depth Parse bounds;
    every walk of a type is bounded by Types, whose bounds become
@@ -132,6 +142,7 @@ type pending_function_binding =
 
 module Name_set = Set.Make (String)
 module Names = Map.Make (String)
+module Var_set = Set.Make (Value_var)
 
 type cx = {
   types : Types.cx;
@@ -165,6 +176,42 @@ type cx = {
   mutable signatures : signature Names.t;
       (* the signatures declared so far: signatures are declared only at
          the top level, in a name space of their own *)
+  mutable fun_binders : Var_set.t;
+      (* the binders of [fun] declarations, which a diagnostic tells apart
+         from a [val]'s *)
+  mutable matched_values : matched_value list;
+      (* the value specifications that matching met since the marks were
+         last solved, newest first, which [close_marks] reads *)
+  mutable body : body;
+      (* the structure body whose items are typed, or the program *)
+}
+
+(* A value specification matched with a binder of the structure: a mark
+   clash noted at [at], the specification's span, sets the
+   specification's mark against one the binding fixed.  [own_item]:
+   the span of the binder's own item, when no earlier declaration's close
+   fixed a mark of its type. *)
+and matched_value = {
+  at : Span.t;
+  name : string;
+  by_val : bool;
+  own_item : Span.t option;
+}
+
+(* The names of the values the signature ascribed to a structure body
+   specifies, none for a body ascribed none and for the program, and the
+   binder of each that the body's items have bound so far, whose marks
+   wait for the matching ([hold_binders]). *)
+and body = { specified : Name_set.t; mutable binders : held Names.t }
+
+(* A binder held: its type, the span of the item that bound it, and
+   whether a mark of its type was fixed when an earlier declaration
+   closed, before the item. *)
+and held = {
+  held_var : Value_var.t;
+  held_ty : Types.t;
+  item : Span.t;
+  closed_before : bool;
 }
 
 (* A signature as written: its specifications, elaborated in
@@ -1602,7 +1649,20 @@ and infer_dec cx env (dec : Ast.dec) :
           (fun clauses -> fun_function span clauses)
           functions
       in
-      node (infer_group cx env span (distinct_listed span tyvars) functions)
+      let typed, bindings =
+        infer_group cx env span (distinct_listed span tyvars) functions
+      in
+      List.iter
+        (fun (binding : Env.binding) ->
+          match binding with
+          | Value_name { entry = Value { var; _ }; _ } ->
+              cx.fun_binders <- Var_set.add var cx.fun_binders
+          | Value_name
+              { entry = Constructor _ | Constructor_value _ | Primitive _; _ }
+          | Structure_name _ | Opened _ | Type_name _ ->
+              ())
+        bindings;
+      node (typed, bindings)
   | Type bindings ->
       check_distinct Duplicate_type_name (type_names bindings);
       ([], List.map (abbreviation cx env) bindings)
@@ -1709,10 +1769,12 @@ and group_member cx env source =
   let result_ty = fresh cx in
   let param_marks = List.map (Types.open_marks cx.types) param_tys in
   let result_marks = Types.open_marks cx.types result_ty in
+  let member_var =
+    new_binder cx env source.function_span source.function_name
+  in
   {
     source;
-    member_var =
-      new_binder cx env source.function_span source.function_name;
+    member_var;
     param_tys;
     param_marks;
     result_ty;
@@ -1815,15 +1877,109 @@ let rec check_visible cx declaration_span (binding : Env.binding) =
   | Type_name _ ->
       ()
 
-(* The marks the unifications since the last close met, solved: the
-   first clash is refused. *)
-let close_marks cx span =
-  match within span (Types.close_declaration cx.types) with
+(* The marks the unifications since the last close met, solved, those
+   [held] holds left open for a later close: the first clash is refused.
+   Matching unifies a specification's type, expected, with its binder's,
+   and comes after every unification the structure's items made, so a
+   clash noted at a specification sets the specification's mark against
+   one the binding fixed.  When every binder matched at the clash's
+   specification was bound by [val], the diagnostic names the ways out a
+   [val] has if the binder's own item fixed the mark, else where the mark
+   was fixed; a binder of [fun] is held to its specification by type
+   equality too, with the plain diagnostic. *)
+let close_marks cx span ~held =
+  let matched = cx.matched_values in
+  cx.matched_values <- [];
+  match within span (Types.close_declaration cx.types ~held) with
   | None -> ()
-  | Some { clash_span; position; expected_mark; found_mark; variable_typed } ->
-      fail
-        clash_span
-        (Marks_differ { position; expected_mark; found_mark; variable_typed })
+  | Some
+      {
+        clash_span;
+        position;
+        expected_mark;
+        found_mark;
+        variable_typed;
+        fixed_at;
+      } ->
+      let at_clash =
+        List.filter (fun matched -> Span.equal matched.at clash_span) matched
+      in
+      let fixed_by_own_item = function
+        | Some item -> Option.fold ~none:true ~some:(Span.contains item) fixed_at
+        | None -> false
+      in
+      let problem : Type_error.problem =
+        match at_clash with
+        | { name; own_item; _ } :: _
+          when (not variable_typed)
+               && List.for_all (fun matched -> matched.by_val) at_clash ->
+            let specified_mark = expected_mark and binding_mark = found_mark in
+            if fixed_by_own_item own_item then
+              Val_marks_not_matching
+                { name; position; specified_mark; binding_mark }
+            else
+              Val_marks_fixed_before
+                { name; position; specified_mark; binding_mark; fixed_at }
+        | _ ->
+            Marks_differ { position; expected_mark; found_mark; variable_typed }
+      in
+      fail clash_span problem
+
+(* The binders among an item's [bindings] that the body's signature
+   names, held: their marks wait for the matching, as the specification
+   is the type expected of the binding it names.  A binding of a name the
+   body holds lets the earlier binder's marks go, since that binder meets
+   no specification. *)
+let hold_binders cx span bindings =
+  let body = cx.body in
+  let let_go = ref [] in
+  let shadow name =
+    match Names.find_opt name body.binders with
+    | Some earlier ->
+        let_go := earlier.held_ty :: !let_go;
+        body.binders <- Names.remove name body.binders
+    | None -> ()
+  in
+  let hold name var ty =
+    let closed_before = within span (Types.marks_closed cx.types ty) in
+    body.binders <-
+      Names.add name
+        { held_var = var; held_ty = ty; item = span; closed_before }
+        body.binders;
+    (name, var, ty)
+  in
+  let candidates =
+    List.filter_map
+      (fun (binding : Env.binding) ->
+        match binding with
+        | Value_name { name; entry } -> (
+            shadow name;
+            match entry with
+            | Value { var; scheme } when Name_set.mem name body.specified ->
+                Some (hold name var scheme.body)
+            | Value _ | Constructor _ | Constructor_value _ | Primitive _ ->
+                None)
+        | Opened structure ->
+            Names.iter
+              (fun name _ ->
+                if Option.is_some (Env.find structure name) then shadow name)
+              body.binders;
+            None
+        | Structure_name _ | Type_name _ -> None)
+      bindings
+  in
+  (* A later binding of the same item, in a [local]'s visible part, can
+     shadow a binder held before it: only the binders still current wait. *)
+  let held =
+    List.filter_map
+      (fun (name, var, ty) ->
+        match Names.find_opt name body.binders with
+        | Some binder when Value_var.equal binder.held_var var -> Some ty
+        | Some _ | None -> None)
+      candidates
+  in
+  within span (Types.release cx.types !let_go);
+  held
 
 (* Signatures.  A signature is elaborated at each opaque ascription
    ([seal]), since each of its abstract types is a new one there, and
@@ -1933,6 +2089,28 @@ let signature_of cx env (signature : Ast.signature_expression Ast.node) =
       | Some declared -> declared
       | None -> fail signature.span Unbound_signature)
 
+(* The names of the values the signature [seal] ascribes specifies, none
+   for no signature; an unbound signature name is refused when the body
+   is matched, after its items. *)
+let specified_values cx seal =
+  let values specifications =
+    List.fold_left
+      (fun names (specification : Ast.specification Ast.node) ->
+        match specification.desc with
+        | Val_spec { value_name; value_ty = _ } -> Name_set.add value_name names
+        | Type_spec _ -> names)
+      Name_set.empty specifications
+  in
+  match seal with
+  | None -> Name_set.empty
+  | Some (signature : Ast.signature_expression Ast.node) -> (
+      match signature.desc with
+      | Sig specifications -> values specifications
+      | Signature_name name -> (
+          match Names.find_opt name cx.signatures with
+          | Some { specifications; _ } -> values specifications
+          | None -> Name_set.empty))
+
 (* An abstract type of a signature checked where it is declared: a new
    type for both environments.  Its representation is never read, since
    what this elaboration makes is only checked, then dropped. *)
@@ -2034,7 +2212,7 @@ let match_type cx span name ~(declared : Types.scheme)
    named, the one at its declaration; written inline, [env], the one
    before the structure's declaration), and the result binds exactly what
    the signature specifies. *)
-let seal cx env ~structure_name signature structure =
+let seal cx env ~structure_name ~structure_span ~held signature structure =
   let { written_in; specifications } = signature_of cx env signature in
   let declared_type span name =
     match Env.find_type structure name with
@@ -2077,6 +2255,21 @@ let seal cx env ~structure_name signature structure =
         | Some (Primitive _) ->
             Internal_error.at span "a signature specifies a primitive"
         | Some (Value { var; scheme = declared }) ->
+            let by_val = not (Var_set.mem var cx.fun_binders) in
+            (* A binder no item held is one of a body inside a top-level
+               [local], whose items close with the [local], or one an
+               earlier declaration bound. *)
+            let own_item =
+              match Names.find_opt name held with
+              | Some binder when Value_var.equal binder.held_var var ->
+                  if binder.closed_before then None else Some binder.item
+              | Some _ | None ->
+                  if within span (Types.marks_closed cx.types declared.body)
+                  then None
+                  else Some structure_span
+            in
+            cx.matched_values <-
+              { at = span; name; by_val; own_item } :: cx.matched_values;
             matching declared;
             Env.Value_name { name; entry = Value { var; scheme } }
         | Some
@@ -2122,7 +2315,7 @@ let close_top_dec cx span walk =
     (fun d -> region_checked (Region_check.dec cx.types cx.regions d))
     decided;
   List.iter (check_visible cx span) bindings;
-  close_marks cx span;
+  close_marks cx span ~held:(hold_binders cx span bindings);
   (decided, bindings)
 
 (* A declaration sequence, each declaration walked by [item] in the
@@ -2133,24 +2326,38 @@ let item_sequence ~item cx env decs =
 
 (* A structure means what its body bound, its items walked by [item], or
    the structure it names.  The environment a body made is the one place
-   a structure comes into being, so it is added to cx.declared here. *)
-let infer_structure ~item cx env (binding : Ast.structure_binding Ast.node)
-    =
+   a structure comes into being, so it is added to cx.declared here.  A
+   body holds the binders its signature names while its items are typed;
+   once matched, it lets their marks go, to be solved with the
+   declaration that holds the structure. *)
+let infer_structure ~item cx env (binding : Ast.structure_binding Ast.node) =
   let name = binding.desc.structure_name in
-  let body, structure =
+  let outer = cx.body in
+  let body, structure, held =
     match binding.desc.structure_body with
     | Struct decs ->
+        cx.body <-
+          { specified = specified_values cx binding.desc.seal;
+            binders = Names.empty };
         let body, bindings = item_sequence ~item cx env decs in
+        let held = cx.body.binders in
+        cx.body <- outer;
         let structure = Env.extend Env.empty bindings in
         cx.declared <- structure :: cx.declared;
-        (body, structure)
-    | Alias path -> ([], structure_at binding.span env path)
+        (body, structure, held)
+    | Alias path -> ([], structure_at binding.span env path, Names.empty)
   in
-  match binding.desc.seal with
-  | None -> (body, Env.Structure_name { name; structure })
-  | Some signature ->
-      let structure = seal cx env ~structure_name:name signature structure in
-      (body, Env.Structure_name { name; structure })
+  let structure =
+    match binding.desc.seal with
+    | None -> structure
+    | Some signature ->
+        seal cx env ~structure_name:name ~structure_span:binding.span ~held
+          signature structure
+  in
+  within binding.span
+    (Types.release cx.types
+       (Names.fold (fun _ binder types -> binder.held_ty :: types) held []));
+  (body, Env.Structure_name { name; structure })
 
 (* [structure A = ... and B = ...].  A structure leaves no node: its
    body's items take its place in the typed tree, so the tree lists every
@@ -2162,7 +2369,9 @@ let infer_structures ~item cx env bindings =
        (fun (binding : Ast.structure_binding Ast.node) ->
          (binding.desc.structure_name, binding.span))
        bindings);
-  let structures = List.map (infer_structure ~item cx env) bindings in
+  let structures =
+    List.map (infer_structure ~item cx env) bindings
+  in
   (List.concat_map fst structures, List.map snd structures)
 
 (* A declaration at structure level inside a top-level [local], walked
@@ -2191,12 +2400,13 @@ let rec walk_item cx env (dec : Ast.dec) =
    top-level declaration, closed on its own.  A top-level [local] is one
    item, whatever structures it declares.  The marks that matching a
    structure with its signature met are solved once the declaration's
-   structures are matched, as any declaration's are when it closes. *)
+   structures are matched, as any declaration's are when it closes, with
+   the marks of the binders their bodies held. *)
 let rec infer_item cx env (dec : Ast.dec) =
   match dec.desc with
   | Structure bindings ->
       let structures = infer_structures ~item:infer_item cx env bindings in
-      close_marks cx dec.span;
+      close_marks cx dec.span ~held:[];
       structures
   | Signature bindings ->
       close_top_dec cx dec.span (fun () ->
@@ -2255,6 +2465,9 @@ let infer_program ~basis program =
       fixed = Initial.environment;
       type_variables = Names.empty;
       signatures = Names.empty;
+      fun_binders = Var_set.empty;
+      matched_values = [];
+      body = { specified = Name_set.empty; binders = Names.empty };
     }
   in
   let basis, basis_bindings =

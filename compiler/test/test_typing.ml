@@ -1386,6 +1386,29 @@ let wide_record () =
   if seconds > 2.0 then
     Alcotest.failf "typing a record of %d fields took %.1f s" count seconds
 
+(* Typing a body ascribed a signature takes time near linear in its
+   items: each item closes on its own, and the marks of the binders the
+   signature names wait for the matching without being visited again.
+   20,000 items, each named by the signature (the source under its 1 MiB
+   bound), with the Basis, type within two seconds of processor time.  A
+   close per item that rescans what the body made before it took about a
+   minute for 40,000 items. *)
+let large_sealed_body () =
+  let count = 20_000 in
+  let each format = String.concat " " (List.init count format) in
+  let text =
+    Printf.sprintf "structure M :> sig %s end = struct %s end"
+      (each (Printf.sprintf "val v%d : 'a -> 'a"))
+      (each (Printf.sprintf "val v%d = fn x => x"))
+  in
+  let start = Sys.time () in
+  let binders = List.length (types_of text) in
+  let seconds = Sys.time () -. start in
+  Alcotest.(check int) "binders" count binders;
+  if seconds > 2.0 then
+    Alcotest.failf "typing a sealed body of %d items took %.1f s" count
+      seconds
+
 (* [val ('a0, ..., 'a<n-1>) x0 = 1 and ... and x<k-1> = 1]. *)
 let listed_declaration ~names ~bindings =
   Printf.sprintf "val (%s) %s"
@@ -2019,6 +2042,44 @@ let signature_cases =
     ( "structure M :> sig val id : local 'a -> 'a end = \
        struct val id : local 'a -> 'a = fn x => x end",
       [ "local 'a -> 'a" ] );
+    (* The specification is the type expected of the binding it names: a
+       mark no written type fixes is the specification's, for a [val]
+       with the marks written, a [val] with no type written and a [fun]
+       alike, and a client sees the specification's marks. *)
+    ( "structure M :> sig val id : local string -> local string end = \
+       struct val id : local string -> local string = fn x => x end \
+       val h : local string -> local string = M.id",
+      [ "local string -> local string"; "local string -> local string" ] );
+    ( "structure M :> sig val id : local string -> local string end = \
+       struct val id = fn x => x end \
+       val h : local string -> local string = M.id",
+      [ "local 'a -> local 'a"; "local string -> local string" ] );
+    ( "structure M :> sig val id : local string -> local string end = \
+       struct fun id x = x end \
+       val h : local string -> local string = M.id",
+      [ "local 'a -> local 'a"; "local string -> local string" ] );
+    (* A type written on a parameter states its type, not its mark. *)
+    ( "structure M :> sig val f : local int list -> int end = \
+       struct fun f (l : int list) = 0 end",
+      [ "local int list -> int" ] );
+    ( "structure M :> sig val f : local ('a * int) -> int end = \
+       struct fun f (p : 'a * int) = 0 end",
+      [ "local 'a * int -> int" ] );
+    ( "structure M :> sig val id : local 'a -> 'a end = \
+       struct fun id x = x end",
+      [ "local 'a -> 'a" ] );
+    (* A binder the signature names is the last one of its name: an
+       earlier binder of the name meets no specification. *)
+    ( "structure M :> sig val f : local string -> local string end = \
+       struct val f = fn x => x val f = fn y => y end",
+      [ "'a -> 'a"; "local 'a -> local 'a" ] );
+    ( "structure M :> sig val f : int end = struct local val u = 0 in \
+       val f = fn (x : string) => x val s = f \"a\" val f = 1 end end",
+      [ "int"; "string -> string"; "string"; "int" ] );
+    (* Inside a [local], as outside it. *)
+    ( "local structure M :> sig val f : local int list -> int end = \
+       struct fun f (l : int list) = 0 end in end",
+      [ "local int list -> int" ] );
     (* An abstract type: the structure uses its representation, a client
        only the type, which later specifications see. *)
     ( "structure M :> sig type t val x : t val get : t -> int end = \
@@ -2213,37 +2274,102 @@ let signature_error_cases =
        region, which holds `region`: a polymorphic function or \
        datatype does not take a region; write a function that takes \
        the region as a parameter of its own" );
-    (* Marks at a seal must be equal where a type can hold a reference,
-       a specification's type variable included, in both directions. *)
-    ( "structure M :> sig val f : local int list -> int end = \
-       struct fun f (l : int list) = 0 end",
-      "test.sml:1:24: two function types differ in a `local` mark: one \
-       has local int list where the other has int list, and marks must be \
+(* A [val]'s type equals its specification, marks included, where a
+   type can hold a reference: a mark its own written type fixes
+   contradicting the specification is refused with the ways out a
+   [val] has, a specification's type variable included, in both
+   directions. *)
+( "structure M :> sig val id : local string -> local string end = \
+   struct val id : string -> string = fn x => x end",
+  "test.sml:1:24: the signature specifies `id` with local string where \
+   its `val` binding has string, and a `val` meets its specification \
+   only with equal marks: write the specification's marks in the \
+   binding's type, write no type and the specification gives the \
+   marks, or declare `id` with `fun`" );
+( "structure M :> sig val id : 'a -> 'a end = \
+   struct val id : local 'a -> 'a = fn x => x end",
+  "test.sml:1:24: the signature specifies `id` with 'a where its `val` \
+   binding has local 'a, and a `val` meets its specification only with \
+   equal marks: write the specification's marks in the binding's type, \
+   write no type and the specification gives the marks, or declare \
+   `id` with `fun`" );
+(* A mark fixed before the binder's item is named where it was fixed:
+   when a declaration the item names closed, a function or a value of
+   a structure inside the body alike, or by a later item through the
+   binder, before the matching. *)
+( "fun g x = x structure M :> sig val id : local string -> local string \
+   end = struct val id = g end",
+  "test.sml:1:36: the signature specifies `id` with local string where \
+   its `val` binding has string, fixed when an earlier declaration it \
+   names closed, and a `val` meets its specification only with equal \
+   marks: write the specification's marks in that declaration, or \
+   declare `id` with `fun`" );
+( "structure O :> sig val id : local string -> local string end = \
+   struct structure I = struct val id = fn x => x end val id = I.id end",
+  "test.sml:1:24: the signature specifies `id` with local string where \
+   its `val` binding has string, fixed when an earlier declaration it \
+   names closed, and a `val` meets its specification only with equal \
+   marks: write the specification's marks in that declaration, or \
+   declare `id` with `fun`" );
+( "structure M :> sig val f : string -> string end = struct val f = \
+   fn (x : string) => x val h : local string -> local string = f end",
+  "test.sml:1:24: the signature specifies `f` with string where its \
+   `val` binding has local string, fixed at test.sml:1:91, and a `val` \
+   meets its specification only with equal marks: write the \
+   specification's marks there, or declare `f` with `fun`" );
+(* Each item of a body closes on its own, sealed or not: a later item
+   never fixes a mark an earlier one left open that no specification
+   names, and an earlier binder of a name the signature specifies,
+   shadowed by a binding or an [open], meets no specification. *)
+( "structure M :> sig val n : int end = struct val f = fn x => x \
+   val h : local string -> local string = f val n = 1 end",
+  "test.sml:1:67: two function types differ in a `local` mark: one \
+   has local string where the other has string, and marks must be \
+   equal wherever a type can hold a reference: write the same marks \
+   on both" );
+( "structure M = struct val f = fn x => x \
+   val h : local string -> local string = f val n = 1 end",
+  "test.sml:1:44: two function types differ in a `local` mark: one \
+   has local string where the other has string, and marks must be \
+   equal wherever a type can hold a reference: write the same marks \
+   on both" );
+( "structure M :> sig val f : local string -> local string end = \
+   struct val f = fn x => x val g = f val f = fn y => y \
+   val h : local string -> local string = g end",
+  "test.sml:1:120: two function types differ in a `local` mark: one \
+   has local string where the other has string, and marks must be \
+   equal wherever a type can hold a reference: write the same marks \
+   on both" );
+( "structure N = struct val f = fn (x : string) => x end \
+   structure M :> sig val f : string -> string end = struct \
+   val f = fn x => x val g = f open N \
+   val h : local string -> local string = g end",
+  "test.sml:1:151: two function types differ in a `local` mark: one \
+   has local string where the other has string, and marks must be \
+   equal wherever a type can hold a reference: write the same marks \
+   on both" );
+    (* A client sees the specification's marks. *)
+    ( "structure M :> sig val id : local string -> local string end = \
+       struct fun id x = x end val h : string -> string = M.id",
+      "test.sml:1:92: two function types differ in a `local` mark: one \
+       has string where the other has local string, and marks must be \
        equal wherever a type can hold a reference: write the same marks \
        on both" );
-    ( "structure M :> sig val id : local 'a -> 'a end = \
-       struct fun id x = x end",
+    (* A [fun] is held to its specification by type equality here, so a
+       [local] it writes where the specification has none is refused with
+       the plain diagnostic, which names a specification's variables as
+       written; the summary check that admits the stronger promise reads
+       the core program. *)
+    ( "structure M :> sig val f : string -> int end = \
+       struct fun f (b : local string) = 0 end",
       "test.sml:1:24: two function types differ in a `local` mark: one \
-       has local 'a where the other has 'a, and marks must be \
+       has string where the other has local string, and marks must be \
        equal wherever a type can hold a reference: write the same marks \
        on both" );
-    ( "structure M :> sig val id : 'a -> 'a end = \
-       struct val id : local 'a -> 'a = fn x => x end",
+    ( "structure M :> sig val f : 'b -> 'c -> 'c end = \
+       struct fun f _ (x : local 'a) = x end",
       "test.sml:1:24: two function types differ in a `local` mark: one \
-       has 'a where the other has local 'a, and marks must be \
-       equal wherever a type can hold a reference: write the same marks \
-       on both" );
-    (* The diagnostic names a specification's variables as written. *)
-    ( "structure M :> sig val f : 'b -> local 'c -> 'c end = \
-       struct fun f _ x = x end",
-      "test.sml:1:24: two function types differ in a `local` mark: one \
-       has local 'c where the other has 'c, and marks must be \
-       equal wherever a type can hold a reference: write the same marks \
-       on both" );
-    ( "structure M :> sig val f : local ('a * int) -> int end = \
-       struct fun f (p : 'a * int) = 0 end",
-      "test.sml:1:24: two function types differ in a `local` mark: one \
-       has local 'a where the other has 'a, and marks must be \
+       has 'c where the other has local 'c, and marks must be \
        equal wherever a type can hold a reference: write the same marks \
        on both" );
     ( "structure M :> sig type 'a t = local 'a -> unit end = \
@@ -2254,10 +2380,11 @@ let signature_error_cases =
        on both" );
     ( "local structure M :> sig val id : local 'a -> 'a end = \
        struct val id : 'a -> 'a = fn x => x end in end",
-      "test.sml:1:30: two function types differ in a `local` mark: one \
-       has local 'a where the other has 'a, and marks must be \
-       equal wherever a type can hold a reference: write the same marks \
-       on both" ) ]
+      "test.sml:1:30: the signature specifies `id` with local 'a where its \
+       `val` binding has 'a, and a `val` meets its specification only with \
+       equal marks: write the specification's marks in the binding's type, \
+       write no type and the specification gives the marks, or declare \
+       `id` with `fun`" ) ]
 
 
 let () =
@@ -2303,6 +2430,7 @@ let () =
             doubling_eqtype_equality;
           Alcotest.test_case "wide datatype" `Quick wide_datatype;
           Alcotest.test_case "wide record" `Quick wide_record;
+          Alcotest.test_case "large sealed body" `Quick large_sealed_body;
           Alcotest.test_case "long type variable list" `Quick
             long_type_variable_list;
           Alcotest.test_case "listed type variables bound" `Quick

@@ -16,6 +16,10 @@ val of_lexing : Lexing.position * Lexing.position -> t
     file, start and stop. *)
 val equal : t -> t -> bool
 
+(** [contains outer inner] is true when [inner] lies within [outer], in
+    the same file. *)
+val contains : t -> t -> bool
+
 (** [describe span] names where the span starts, as "FILE:L:C", the file's
     name escaped (Source_text.escaped_path). *)
 val describe : t -> string

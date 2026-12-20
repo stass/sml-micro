@@ -69,7 +69,9 @@
    whatever their order; it reports the first clash whose position can
    hold a reference ([borrows]) and makes every mark nothing determined
    unmarked, so a mark is generalized never and determined by nothing
-   later.
+   later; the exception is a mark held by a binder that a later
+   specification names ([close_declaration] ~held), which waits, with every mark
+   found equal to it, until [release] lets it go.
 
    Naming what fixed a type.  A variable whose uses include an [=], or a
    pending record variable, once bound to a type that is no variable, keeps
@@ -141,8 +143,13 @@ type marks =
    function type they were made for; an instance of that function type
    holds the same variable at an instance of [own].  While marks are
    solved, every variable an equation meets has passed [current_marks],
-   so a representative is never [Solved]. *)
-and mark_variable = { own : t; mutable mark_state : mark_state }
+   so a representative is never [Solved].  [waits] on a representative:
+   its mark is left to a later close ([close_declaration]). *)
+and mark_variable = {
+  own : t;
+  mutable mark_state : mark_state;
+  mutable waits : bool;
+}
 
 (* [Open]: nothing has met the variable.  [Met]: while its declaration's
    marks are solved, the representative of the variables found to be one
@@ -224,6 +231,7 @@ type mark_clash = {
   expected_mark : mark;
   found_mark : mark;
   variable_typed : bool;
+  fixed_at : Span.t option;
 }
 
 (* The marks of one position, of type [equation_at], that the unification
@@ -617,7 +625,7 @@ let start () =
   }
 
 let open_marks cx own =
-  let variable = { own; mark_state = Open } in
+  let variable = { own; mark_state = Open; waits = false } in
   cx.made_marks <- variable :: cx.made_marks;
   Undetermined variable
 
@@ -1562,10 +1570,17 @@ let components t =
    component. *)
 let current_marks cx marks =
   match solved_marks marks with
-  | Undetermined ({ own; mark_state = Open } as variable) -> (
+  | Undetermined ({ own; mark_state = Open; waits = _ } as variable) -> (
       match components own with
       | Some parts ->
-          let split = Components (List.map (open_marks cx) parts) in
+          let part own =
+            let marks = open_marks cx own in
+            (match marks with
+            | Undetermined made -> made.waits <- variable.waits
+            | Uniform _ | Components _ -> ());
+            marks
+          in
+          let split = Components (List.map part parts) in
           variable.mark_state <- Solved split;
           split
       | None -> Undetermined variable)
@@ -1608,6 +1623,9 @@ let compare_sightings ?(through_variable = false) clash first later =
           expected_mark;
           found_mark;
           variable_typed = through_variable && not (is_variable later.seen_at);
+          fixed_at =
+            (if Span.equal first.seen_span later.seen_span then None
+             else Some first.seen_span);
         }
   end
 
@@ -1630,6 +1648,7 @@ let join clash root variable =
           in
           sight ~through_variable clash root sighting
       | Open | Solved _ -> ());
+      if variable.waits then root.waits <- true;
       variable.mark_state <- Solved (Undetermined root)
   | Undetermined _ | Uniform _ | Components _ -> ()
 
@@ -1721,9 +1740,35 @@ let rec meet cx clash equation depth position expected found =
           meet_whole cx clash equation depth position expected found)
   | Some _ | None -> meet_whole cx clash equation depth position expected found
 
-(* Every equation of the declaration, oldest first; then each mark
-   variable takes the mark sighted, unmarked if none was. *)
-let solve_marks cx =
+(* [each_marks cx f t] applies [f] to the marks of every function type in
+   [t], its parameter's and its result's. *)
+let rec each_marks cx depth f t =
+  visit cx depth;
+  match resolve t with
+  | Var _ -> ()
+  | Con { args = parts; _ } | Product parts ->
+      List.iter (each_marks cx (depth + 1) f) parts
+  | Fields fields ->
+      List.iter (fun field -> each_marks cx (depth + 1) f field.field_ty) fields
+  | Arrow { domain; range; domain_marks; range_marks } ->
+      f domain_marks;
+      f range_marks;
+      each_marks cx (depth + 1) f domain;
+      each_marks cx (depth + 1) f range
+
+(* [f] applied to the representative of each mark variable in [marks]
+   that is not solved. *)
+let rec each_open f marks =
+  match solved_marks marks with
+  | Undetermined variable -> f variable
+  | Components parts -> List.iter (each_open f) parts
+  | Uniform _ -> ()
+
+(* Every equation of the declaration, oldest first; then the marks of
+   [held] wait, and each other mark variable takes the mark sighted,
+   unmarked if none was.  A waiting representative leaves [made_marks],
+   and [release] puts it back. *)
+let solve_marks cx ~held =
   let clash = ref None in
   List.iter
     (fun equation ->
@@ -1731,8 +1776,12 @@ let solve_marks cx =
         equation.found_marks)
     (List.rev cx.mark_equations);
   List.iter
+    (each_marks cx 0 (each_open (fun variable -> variable.waits <- true)))
+    held;
+  List.iter
     (fun variable ->
       match variable.mark_state with
+      | (Open | Met _) when variable.waits -> ()
       | Open -> variable.mark_state <- Solved unmarked
       | Met { seen; _ } -> variable.mark_state <- Solved (Uniform seen)
       | Solved _ -> ())
@@ -1750,7 +1799,7 @@ let solve_marks cx =
    whether or not anything generalized its variables.  After a clash the
    declaration is refused, and the rigid variables stay as they are, so
    the diagnostic names them as written. *)
-let close_declaration cx =
+let close_declaration cx ~held =
   bounded (fun () ->
       let rigid, others =
         List.partition
@@ -1761,10 +1810,41 @@ let close_declaration cx =
           cx.made
       in
       List.iter close_variable others;
-      let clash = solve_marks cx in
+      let clash = solve_marks cx ~held in
       if Option.is_none clash then List.iter close_variable rigid;
       cx.made <- [];
       clash)
+
+let release cx types =
+  bounded (fun () ->
+      List.iter
+        (each_marks cx 0
+           (each_open (fun variable ->
+                if variable.waits then begin
+                  variable.waits <- false;
+                  cx.made_marks <- variable :: cx.made_marks
+                end)))
+        types)
+
+(* Whether a mark variable of [marks] is solved: a variable a split made is
+   not, a variable [solve_marks] solved is. *)
+let rec solved_variable marks =
+  match marks with
+  | Undetermined _ -> (
+      match solved_marks marks with
+      | Undetermined _ -> false
+      | Uniform _ -> true
+      | Components parts -> List.exists solved_variable parts)
+  | Components parts -> List.exists solved_variable parts
+  | Uniform _ -> false
+
+let marks_closed cx t =
+  bounded (fun () ->
+      let found = ref false in
+      each_marks cx 0
+        (fun marks -> if solved_variable marks then found := true)
+        t;
+      !found)
 
 (* Printing *)
 
