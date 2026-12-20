@@ -966,6 +966,7 @@ let chain_against_label_order () =
       captured = [];
       results = [ Integer U32 ];
       marks = Core_type.{ parameter_marks = [ Plain ]; result_marks = [ Plain ] };
+      annotations = [];
       body = { bindings = [ binding ]; result = [ Var result ] };
     }
   in

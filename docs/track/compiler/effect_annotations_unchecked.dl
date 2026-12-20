@@ -1,4 +1,5 @@
 item(id: :effect_annotations_unchecked, title: "The refusal of an effect annotation names plan milestone M6.10 in a user diagnostic", severity: :low) {
+  closed(as: :done, note: "Typing no longer refuses @noheap, @noalloc or @nosuspend (Type_error.Unsupported is gone with its only case); the build checks each on the core program SSA construction takes. @nosuspend forbids receive, which does not exist yet, so it holds for every function. The milestone wording left with the refusal; test_typing's refusal cases are now typing cases.").
   body(text: """
     @noheap, @noalloc and @nosuspend parse and reach Typed_tree.Fun.annotations (infer.ml
     ~1049-1055, typed_tree.mli ~88); Mono, Lower and Eval match them with `_`, so `smlmc build`

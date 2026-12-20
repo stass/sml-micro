@@ -80,7 +80,7 @@ let datatype visit
     constructors
 
 let func visit
-    ({ name; region = _; parameters; captured = _; results; marks = _; body } : Core_ir.func) =
+    ({ name; region = _; parameters; captured = _; results; marks = _; annotations = _; body } : Core_ir.func) =
   let span = Core_name.func_span name in
   List.iter (fun leaf -> visit leaf span) results;
   List.iter (var visit) parameters;

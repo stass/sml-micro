@@ -174,10 +174,10 @@ and val_binding
   { pattern; definition = exp definition; generalized }
 
 and function_binding
-    ({ var; function_ty; clauses } :
+    ({ var; function_ty; clauses; annotations } :
       (Primitive.reference, Ast.literal, Ast.label) function_binding_of) :
     Typed_tree.function_binding =
-  { var; function_ty; clauses = List.map clause clauses }
+  { var; function_ty; clauses = List.map clause clauses; annotations }
 
 and clause
     (node : (Primitive.reference, Ast.literal, Ast.label) clause_of Ast.node) :

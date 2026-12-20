@@ -1,0 +1,14 @@
+item(id: :effect_golden_exact_refusals, title: "Effect goldens check a refusal is present, not that no other function is refused", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    The end-to-end runner checks only that stderr contains a refused program's first-line text,
+    so annotations wrongly put on closure code or loop code (Lower's push_code, lower_while)
+    would refuse extra functions and every test would pass: effect_partial_application.sml
+    says add is not reported, effect_polymorphic_instance.sml that only the int instance is,
+    and neither is checked. No test holds an annotated function whose while loop allocates. Do:
+    pin the exact refusal lists of those two cases in test_cli, as effect_verdict_and_arity
+    does, and add a golden with an allocating while loop under @noheap. Also: a polymorphic
+    outer function prints one identical line per instance for its local annotated fun. From the
+    deep review of M6.10b (LOW).
+    """).
+}

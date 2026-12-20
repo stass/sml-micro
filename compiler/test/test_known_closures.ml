@@ -39,6 +39,7 @@ let code name : Core_ir.func =
     captured = [];
     results = [ u32 ];
     marks = Core_type.{ parameter_marks = [ Plain ]; result_marks = [ Plain ] };
+    annotations = [];
     body = { bindings = []; result = [ Var n ] };
   }
 
@@ -54,6 +55,7 @@ let holder ?(applied = Core_ir.Known_name) name ~own bindings : Core_ir.func =
     captured = [ { variable = "c"; leaves = 1; known = None } ];
     results = [ u32 ];
     marks = Core_type.unmarked ~parameters:own ~results:[ u32 ];
+    annotations = [];
     body =
       {
         bindings =
@@ -77,6 +79,7 @@ let main name codes calls : Core_ir.func =
     captured = [];
     results = [ u32 ];
     marks = Core_type.{ parameter_marks = []; result_marks = [ Plain ] };
+    annotations = [];
     body =
       {
         bindings =

@@ -1,0 +1,13 @@
+item(id: :effect_path_code_names, title: "Effect violation paths name closure code by lowering's internal names", severity: :low) {
+  body(text: """
+    An effect violation path names each function it enters by its core name. Two read poorly:
+    the code of a `fn` is named "t" ("add is annotated @noheap, but add -> a closure of t
+    allocates on the heap at a.sml:1:29"), and the wrapper code that passes a known function's
+    arguments on when it is used as a value carries that function's name, so it shows twice
+    ("apply -> boxed -> boxed -> a ref"). The location still points at the operation, so the
+    diagnostic is usable. Do: name a `fn`'s code by its place ("the fn at a.sml:1:29") and
+    leave a wrapper out of the path or mark it as the value ("boxed, as a value"). Found
+    building the source goldens of M6.10b (end_to_end/refused/effect_raised_arity.sml,
+    effect_polymorphic_instance.sml).
+    """).
+}

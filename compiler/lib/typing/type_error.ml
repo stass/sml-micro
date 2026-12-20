@@ -25,9 +25,6 @@ type role =
   | Selected_record
   | At_region
 
-type unsupported =
-  | Effect_annotation of Annotation.t
-
 type float_name = Float_compare | Float_sign | Float_from_large
 
 type region_problem =
@@ -152,7 +149,6 @@ type problem =
       binding_mark : Types.mark;
       fixed_at : Span.t option;
     }
-  | Unsupported of unsupported
 
 type t = { span : Span.t; problem : problem }
 
@@ -179,12 +175,6 @@ let role_text = function
   | Annotation -> "a type annotation"
   | Selected_record -> "the record a field selector applies to"
   | At_region -> "the name after `at`, which is a region"
-
-let unsupported_text = function
-  | Effect_annotation annotation ->
-      Printf.sprintf
-        "the annotation `%s`, which is checked from M6.10 on"
-        (Annotation.spelling annotation)
 
 let region_text one_type = function
   | Limit_not_count ->
@@ -758,8 +748,6 @@ let problem_text ~here = function
         (Types.describe_marked specified_mark position)
         (Types.describe_marked binding_mark position)
         fixed there name
-  | Unsupported what ->
-      Printf.sprintf "typing does not support %s" (unsupported_text what)
 
 let describe { span; problem } =
   Printf.sprintf

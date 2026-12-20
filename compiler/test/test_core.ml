@@ -102,6 +102,7 @@ let twice : Core_ir.func =
     parameters = [ x ];
     results = [ u32; Bool ];
     marks = Core_type.{ parameter_marks = [ Plain ]; result_marks = [ Plain; Plain ] };
+    annotations = [];
     body =
       { bindings = [ d_binding; big_binding ]; result = [ Var d; Var big ] };
   }
@@ -209,6 +210,7 @@ let area_with ~circle_call ~result : Core_ir.func =
     parameters = [ s ];
     results = [ u32 ];
     marks = Core_type.{ parameter_marks = [ Plain ]; result_marks = [ Plain ] };
+    annotations = [];
     body =
       {
         bindings = [ bind [ a ] (Match { subjects = [ Var s ]; rules }) 6 ];
@@ -233,6 +235,7 @@ let unit_square : Core_ir.func =
     parameters = [];
     results = [ Datatype shape ];
     marks = Core_type.{ parameter_marks = []; result_marks = [ Plain ] };
+    annotations = [];
     body =
       {
         bindings = [ square_binding [ integer U32 1; integer U32 1 ] ];
@@ -274,6 +277,7 @@ let first_letter : Core_ir.func =
     parameters = [ c; b ];
     results = [ Bool ];
     marks = Core_type.{ parameter_marks = [ Plain; Plain ]; result_marks = [ Plain ] };
+    annotations = [];
     body =
       {
         bindings =
@@ -317,6 +321,7 @@ let is_red_with bindings : Core_ir.func =
     parameters = [ k ];
     results = [ Bool; Datatype shape ];
     marks = Core_type.{ parameter_marks = [ Plain ]; result_marks = [ Plain; Plain ] };
+    annotations = [];
     body = { bindings; result = [ Var t; Constant square_constant ] };
   }
 
@@ -853,6 +858,7 @@ let pick : Core_ir.func =
     captured = [ { variable = "k"; leaves = 1; known = None } ];
     results = [ u32 ];
     marks = Core_type.{ parameter_marks = [ Plain ]; result_marks = [ Plain ] };
+    annotations = [];
     body =
       {
         bindings =
@@ -881,6 +887,7 @@ let count_with environment : Core_ir.func =
     captured = [ { variable = "pick"; leaves = 1; known = Some pick_name } ];
     results = [ u32 ];
     marks = Core_type.{ parameter_marks = [ Plain ]; result_marks = [ Plain ] };
+    annotations = [];
     body =
       {
         bindings =
@@ -913,6 +920,7 @@ let tally : Core_ir.func =
     captured = [ { variable = "pick"; leaves = 1; known = Some pick_name } ];
     results = [ u32 ];
     marks = Core_type.{ parameter_marks = [ Plain ]; result_marks = [ Plain ] };
+    annotations = [];
     body =
       {
         bindings =
@@ -1008,6 +1016,7 @@ let holder_with
     captured = [];
     results = [ u32; u32; u32 ];
     marks = Core_type.{ parameter_marks = [ Plain; Plain ]; result_marks = [ Plain; Plain; Plain ] };
+    annotations = [];
     body =
       {
         bindings =
@@ -1140,6 +1149,7 @@ let keep_ref marks : Core_ir.func =
     captured = [];
     results = [ u32 ];
     marks;
+    annotations = [];
     body =
       {
         bindings = [ bind [ kept_contents ] (Read_ref { ref = Var kept; leaf = 0 }) 51 ];
@@ -1165,6 +1175,7 @@ let ref_closure_program parameter_marks : Core_ir.program =
           captured = [];
           results = [];
           marks = Core_type.unmarked ~parameters:[] ~results:[];
+          annotations = [];
           body =
             {
               bindings = [ bind [ ref_closure ] (Fn { placement = Heap; code = keep_ref_name; captures = [] }) 53 ];
@@ -1372,6 +1383,7 @@ let fill_placing placement : Core_ir.func =
     captured = [];
     results = [ u32 ];
     marks = Core_type.unmarked ~parameters:[ () ] ~results:[ () ];
+    annotations = [];
     body =
       {
         bindings =
@@ -1399,6 +1411,7 @@ let step : Core_ir.func =
     captured = [];
     results = [ u32 ];
     marks = Core_type.unmarked ~parameters:[ () ] ~results:[ () ];
+    annotations = [];
     body = { bindings = []; result = [ Var step_m ] };
   }
 
@@ -1414,6 +1427,7 @@ let plain : Core_ir.func =
     captured = [];
     results = [ u32 ];
     marks = Core_type.unmarked ~parameters:[ () ] ~results:[ () ];
+    annotations = [];
     body = { bindings = []; result = [ Var plain_p ] };
   }
 
@@ -1454,6 +1468,7 @@ let build_with ?(limit = 64L) bindings result : Core_ir.func =
     captured = [];
     results = [ u32 ];
     marks = Core_type.unmarked ~parameters:[ () ] ~results:[ () ];
+    annotations = [];
     body =
       {
         bindings =

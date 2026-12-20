@@ -64,6 +64,12 @@ let type_cases =
     ("val u = ()", [ "unit" ]);
     ("val id = fn x => x", [ "'a -> 'a" ]);
     ("fun id x = x", [ "'a -> 'a" ]);
+    (* Effect annotations type as the declaration without them; the build
+       holds the functions to them. *)
+    ("@noheap fun f x = x", [ "'a -> 'a" ]);
+    ("val y = 1\n@noalloc fun f x = x", [ "int"; "'a -> 'a" ]);
+    ("fun g x = let @nosuspend fun f y = y in f x end", [ "'a -> 'a" ]);
+    ("@noheap @nosuspend fun f x = x and g y = f y", [ "'a -> 'a"; "'a -> 'a" ]);
     ("fun k x y = x", [ "'a -> 'b -> 'a" ]);
     ("val l = [1, 2]", [ "int list" ]);
     ("val e = []", [ "'a list" ]);
@@ -867,19 +873,7 @@ let error_cases =
     ( "val s = \"a\" ^ \"b\"",
       "test.sml:1:9: `^` names the Basis function `String.append`, \
        which the Basis does not provide" );
-    (* Effect annotations parse but are typing does not check them. *)
-    ( "@noheap fun f x = x",
-      "test.sml:1:1: typing does not support the annotation `@noheap`, \
-       which is checked from M6.10 on" );
-    ( "val y = 1\n@noalloc fun f x = x",
-      "test.sml:2:1: typing does not support the annotation `@noalloc`, \
-       which is checked from M6.10 on" );
-    ( "val y = let @nosuspend fun f x = x in f end",
-      "test.sml:1:13: typing does not support the annotation \
-       `@nosuspend`, which is checked from M6.10 on" );
-    ( "@noheap @nosuspend fun f x = x",
-      "test.sml:1:1: typing does not support the annotation `@noheap`, \
-       which is checked from M6.10 on" ) ]
+  ]
 
 let error_test (text, expected) =
   Alcotest.test_case text `Quick (fun () ->

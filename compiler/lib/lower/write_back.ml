@@ -59,6 +59,7 @@ let fn_function (binding : Typed_tree.val_binding) =
                var;
                function_ty = binding.pattern.ty;
                clauses = clauses_of_rules rules;
+               annotations = [];
              }
               : Typed_tree.function_binding)
       | Literal _ | Var _ | Con _ | Operation _ | Tuple _ | Select _
@@ -202,7 +203,7 @@ let rec lift_exp lifting generalized (exp : Typed_tree.exp) : Typed_tree.exp =
     | Fn rules when reads_only_top_level lifting.top_level rules ->
         let var = Value_var.fresh lifting.binders "fn" exp.span in
         let func : Typed_tree.function_binding =
-          { var; function_ty = exp.ty; clauses = clauses_of_rules rules }
+          { var; function_ty = exp.ty; clauses = clauses_of_rules rules; annotations = [] }
         in
         lifting.lifted <-
           { desc = Fun { functions = [ func ]; generalized }; span = exp.span }

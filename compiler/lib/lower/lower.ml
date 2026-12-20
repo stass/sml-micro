@@ -1366,6 +1366,7 @@ and push_code cx ~name ~wraps span ~own ~captured ~captures
       captured = captures;
       results = signature.results;
       marks = signature.marks;
+      annotations = [];
       body;
     }
     :: cx.state.inner_functions;
@@ -1955,6 +1956,7 @@ and lower_while cx builder (exp : Typed_tree.exp) ~condition ~body =
       results = [];
       (* Every parameter of a loop is captured: it has no position to mark. *)
       marks = Core_type.unmarked ~parameters:[] ~results:[];
+      annotations = [];
       body = loop_body;
     }
     :: cx.state.inner_functions;
@@ -2063,6 +2065,11 @@ let lower_function state instance : Core_ir.func =
     captured = records;
     results;
     marks = signature.marks;
+    annotations =
+      List.map
+        (fun ({ desc; span } : Annotation.t Ast.node) : Core_ir.effect_annotation ->
+          { annotation = desc; span })
+        binding.annotations;
     body;
   }
 

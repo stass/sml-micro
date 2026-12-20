@@ -146,6 +146,7 @@ let clone names (code : Core_ir.func) name : Core_ir.func =
     captured = code.captured;
     results = code.results;
     marks = code.marks;
+    annotations = code.annotations;
     body = copy names renaming code.body;
   }
 

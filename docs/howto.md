@@ -488,7 +488,9 @@ each test's comment names its seed).
   `Env.Constructor_value` (a value; pattern naming it refused); `eqtype`
   -> Equality's Enumerated family, plain abstract `type` refuses `=`
   (`On_abstract`)); a `type` or an `open` leaves none either (typing expanded or
-  resolved its names); `Fun` has no annotations (typing refuses them);
+  resolved its names); the `Fun` node holds none; each `function_binding`
+  of a `fun` group carries the group's (`annotations`, `[]` from `val rec`
+  + Write_back);
   infix =
   operator applied to pair; `Operation of Primitive.t` (an operator's
   operation, `~`, `abs` at the type typing decided, a closed type per
@@ -1457,16 +1459,25 @@ each test's comment names its seed).
   `Closure` code whose `Core_check.closure_type` equals the value's
   type), then per kind one backward BFS over callers from the functions
   that allocate themselves: reached = has the kind; recorded call =
-  shortest witness (`witness`). `check` holds `obligation`s (func,
-  `Annotation.t`, span) to it: `@noheap` forbids heap, `@noalloc` heap +
-  region, `@nosuspend` nothing yet (no core computation waits); an
-  obligation on a function absent from the program = `Internal_error`;
-  `describe` = `f is annotated @noheap, but f -> g -> the constructor
-  Node allocates on the heap at FILE:L:C`. Driver passes no obligation
-  (typing refuses annotations), so nothing is summarized. Tests:
+  shortest witness (`witness`). `check layout decided` holds each
+  function's own `Core_ir.func.annotations` to it (summarizes only if one
+  carries any): `@noheap` forbids heap, `@noalloc` heap + region,
+  `@nosuspend` nothing yet (no core computation waits); `describe` = `f is
+  annotated @noheap, but f -> g -> the constructor Node allocates on the
+  heap at FILE:L:C`, refused at the annotation. Annotation path: parser
+  `Ast.Fun.annotations` -> Infer (`source_annotations`, every function of
+  the group) -> `Typed_tree.function_binding.annotations` -> Mono instance
+  -> `Lower.lower_function` puts them on each instance's `Core_ir.func`
+  (closure code, loops: `[]`; `Arity_raising.clone` copies its code's).
+  Traps: a new pass making a `Core_ir.func` by record literal must say
+  whose annotations it carries; a wrapper code named for its known
+  function shows twice in a path (`apply -> boxed -> boxed`); arity
+  raising changes a caller's verdict (Keep_arity refuses `@noheap fun main
+  () = add 1 2` over `fun add a = fn b => ...`). Tests:
   `test/test_effects.ml` (hand-built core programs; source programs via
-  `Ssa_pipeline.decided`, arity raised as the driver does: constructors,
-  a function built in place, an instance no call reaches).
+  `Ssa_pipeline.decided`), `test_cli` (verdict under Keep_arity),
+  `end_to_end/refused/effect_*.sml` (CLI goldens), differential "effect
+  annotations held" (runs).
   `Core_type.Ref`/`Array`/`Vector` carry the held leaves, `Function`
   its parameter + result leaves; `Layout` =
   one `Reference` word; step 1 does not look through them. Tests: no

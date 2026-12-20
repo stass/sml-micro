@@ -1,0 +1,15 @@
+item(id: :effect_instances_kept_to_check, title: "Nothing stops a pass before the effect check from dropping an annotated function", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    Effect_summary.check reads the annotations from the functions of the program SSA
+    construction takes, so an instance lowering made carries its obligation by construction.
+    But a pass between lowering and the check (Known_closures, Arity_raising, Match_compile,
+    Combinator_expansion, Lower's own rewrites) that deleted or inlined away an annotated
+    function would drop its obligation silently. Every such pass maps functions one to one
+    today (Arity_raising only appends clones), and design 8 forbids removing an instance an
+    entry reaches; a planned pass that removes unreachable declarations or inlines small
+    wrappers would break it. Do: derive the set of annotated function names from Lower's output
+    and have check stop with Internal_error if one is missing from the program it checks, or
+    state the rule in each pass interface. From the deep review of M6.10b (MEDIUM).
+    """).
+}

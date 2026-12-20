@@ -1115,6 +1115,25 @@ let builder_under_every_name () =
       builds name accepted)
     forms
 
+(* A caller's effect verdict depends on arity raising: raised, main's
+   full application of add calls a version of add that builds no
+   closure; with the arity of every function kept, main calls add, which
+   builds one.  The verdict on add's own body does not change. *)
+let effect_verdict_and_arity () =
+  let text = "fun add (a : int) = fn (b : int) => a + b\n@noheap fun main () = add 1 2\n" in
+  builds "arity raised" text;
+  match Driver.program { Driver.chosen with arity = Arity_raising.Keep_arity } ~path:"p.sml" text with
+  | Error (Refused lines) ->
+      Alcotest.(check (list string))
+        "arity kept"
+        [
+          "p.sml:2:1: main is annotated @noheap, but main -> add -> a closure of t allocates on \
+           the heap at p.sml:1:21";
+        ]
+        lines
+  | Error (Internal text) -> Alcotest.fail ("internal: " ^ text)
+  | Ok _ -> Alcotest.fail "arity kept: main's closure passed"
+
 let () =
   Alcotest.run
     "smlmc"
@@ -1125,6 +1144,7 @@ let () =
             region_programs_pass_lowering;
           Alcotest.test_case "locality diagnostics" `Quick locality_diagnostics;
           Alcotest.test_case "known function values" `Quick known_function_values;
+          Alcotest.test_case "effect verdict and arity" `Quick effect_verdict_and_arity;
           Alcotest.test_case "a builder under every name" `Quick builder_under_every_name;
           Alcotest.test_case "build writes the image" `Quick build_writes_the_image;
           Alcotest.test_case

@@ -31,13 +31,6 @@ type role =
   | Selected_record  (** a field selector's argument and its record type *)
   | At_region  (** the name after [at], a region *)
 
-(** A construct the typing of SMLMicro has but this typing does not yet
-    handle; each is refused rather than typed wrongly. *)
-type unsupported =
-  | Effect_annotation of Annotation.t
-      (** checked once effect summaries exist; accepted
-          unchecked it would promise what the build does not keep *)
-
 (** The names of SML's REAL that SMLMicro refuses in a float structure:
     [compare] and [sign] fail only on a NaN, where [compareReal] cannot
     fail; [fromLarge] takes a rounding mode, and only rounding to nearest
@@ -267,7 +260,6 @@ type problem =
     }
       (** the same, the binding's mark fixed before its item: at
           [fixed_at], or when an earlier declaration it names closed *)
-  | Unsupported of unsupported
 
 type t = { span : Span.t; problem : problem }
 

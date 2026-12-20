@@ -66,6 +66,7 @@ let func ?(parameter = u32) name bindings : Core_ir.func =
     captured = [];
     results = [ u32 ];
     marks = Core_type.unmarked ~parameters:[ parameter ] ~results:[ u32 ];
+    annotations = [];
     body = { bindings = bindings p; result = [ one 1 ] };
   }
 
@@ -265,39 +266,58 @@ let value_call_edges () =
   Alcotest.(check int) "visits" calls (Effect_summary.visits summary);
   expect summary applies ~heap:"code0 -> a ref at 130" ~region:"none"
 
-let obligation func annotation line : Effect_summary.obligation =
-  { func; annotation; span = at line }
+(* [functions] with each function [annotated] names carrying its
+   annotations, each written at its line. *)
+let annotating annotated (functions : Core_ir.func list) =
+  List.map
+    (fun (func : Core_ir.func) ->
+      match List.assoc_opt (Core_name.func_name func.name) annotated with
+      | None -> func
+      | Some written ->
+          {
+            func with
+            annotations =
+              List.map
+                (fun (annotation, line) -> { Core_ir.annotation; span = at line })
+                written;
+          })
+    functions
 
-let violations summary obligations =
-  List.map Effect_summary.describe (Effect_summary.check summary obligations)
+let checked layout decided = List.map Effect_summary.describe (Effect_summary.check layout decided)
+
+(* The violations of the annotations [annotated] puts on [functions]. *)
+let violations annotated functions =
+  match Layout.program [] with
+  | Ok layout -> checked layout (validated (annotating annotated functions))
+  | Error _ -> Alcotest.fail "no layout"
 
 let annotations () =
   let both = named "both" and regional = named "regional" in
-  let summary =
-    summary
-      (chain ()
-      @ [ plain regional [ region_ref 100 ]; plain both [ new_ref 101 Heap (one 1); region_ref 102 ] ])
+  let functions =
+    chain () @ [ plain regional [ region_ref 100 ]; plain both [ new_ref 101 Heap (one 1); region_ref 102 ] ]
   in
-  let check = Alcotest.(check (list string)) in
+  let check name expected annotated = Alcotest.(check (list string)) name expected (violations annotated functions) in
   check "@noheap through a chain"
     [ "d is annotated @noheap, but d -> b -> c -> a ref allocates on the heap at test.sml:30:1" ]
-    (violations summary [ obligation d Noheap 1 ]);
-  check "@noheap allows a region" [] (violations summary [ obligation regional Noheap 2 ]);
+    [ ("d", [ (Annotation.Noheap, 1) ]) ];
+  check "@noheap allows a region" [] [ ("regional", [ (Annotation.Noheap, 2) ]) ];
   check "@noalloc forbids a region"
     [ "regional is annotated @noalloc, but regional -> a ref allocates in a region at test.sml:100:1" ]
-    (violations summary [ obligation regional Noalloc 3 ]);
+    [ ("regional", [ (Annotation.Noalloc, 3) ]) ];
   check "@noalloc: both kinds, in order"
     [
       "both is annotated @noalloc, but both -> a ref allocates on the heap at test.sml:101:1";
       "both is annotated @noalloc, but both -> a ref allocates in a region at test.sml:102:1";
     ]
-    (violations summary [ obligation both Noalloc 4 ]);
-  check "@nosuspend: no computation waits" [] (violations summary [ obligation both Nosuspend 5 ]);
-  check "in the order of the obligations"
-    [ "c"; "b" ]
-    (List.map
-       (fun (violation : Effect_summary.violation) -> Core_name.func_name violation.obligation.func)
-       (Effect_summary.check summary [ obligation c Noheap 6; obligation regional Noheap 7; obligation b Noheap 8 ]))
+    [ ("both", [ (Annotation.Noalloc, 4) ]) ];
+  check "@nosuspend: no computation waits" [] [ ("both", [ (Annotation.Nosuspend, 5) ]) ];
+  check "in the order of the functions, each kind once"
+    [
+      "b is annotated @noalloc, but b -> c -> a ref allocates on the heap at test.sml:30:1";
+      "c is annotated @noheap, but c -> a ref allocates on the heap at test.sml:30:1";
+    ]
+    [ ("c", [ (Annotation.Noheap, 6) ]); ("regional", [ (Annotation.Noheap, 7) ]);
+      ("b", [ (Annotation.Noalloc, 8); (Annotation.Noheap, 9) ]) ]
 
 (* Arrays at each placement, and a direct call that passes a closure as
    the environment: building the closure is the caller's heap allocation,
@@ -335,14 +355,6 @@ let arrays_and_environments () =
   expect summary placed_array ~heap:"none" ~region:"an array at 111";
   expect summary zeroed ~heap:"an array at 113" ~region:"none";
   expect summary with_environment ~heap:"a closure of body at 112" ~region:"body -> a ref at 115"
-
-(* An annotation on a function the program does not hold stops the
-   compiler rather than passing. *)
-let absent_function () =
-  let summary = summary (chain ()) in
-  match Effect_summary.check summary [ obligation (named "absent") Noheap 120 ] with
-  | _ -> Alcotest.fail "an annotation on an absent function passed"
-  | exception Internal_error.Stop _ -> ()
 
 (* Source programs *)
 
@@ -403,7 +415,7 @@ let built_in_place () =
       "datatype list = Nil | Cons of int * list\n\
        fun double xs = case xs of Nil => Nil | Cons (x, r) => Cons (x * 2, double r)\n\
        fun decode xs = double xs\n\
-       fun rx xs = case decode xs of Nil => 0 | Cons (x, _) => x\n\
+       @noheap fun rx xs = case decode xs of Nil => 0 | Cons (x, _) => x\n\
        fun main () = rx (Cons (1, Nil))\n"
   in
   (match Ssa_pipeline.compiled Ssa_build.Jump_to_entry closed with
@@ -416,26 +428,29 @@ let built_in_place () =
       in
       Alcotest.(check (list string)) "construction builds rx and decode in place" []
         (List.filter (fun name -> name = "rx" || name = "decode") ssa_names));
-  let decided, summary = decided closed in
-  let rx = function_named decided "rx" in
-  Alcotest.(check (list string)) "rx's violation names decode"
-    [
-      "rx is annotated @noheap, but rx -> decode -> double -> the constructor Cons allocates on \
-       the heap at test.sml:2:56";
-    ]
-    (violations summary [ obligation rx Noheap 4 ])
+  match Ssa_pipeline.decided closed with
+  | Error message -> Alcotest.fail message
+  | Ok (layout, decided) ->
+      Alcotest.(check (list string)) "rx's violation names decode"
+        [
+          "rx is annotated @noheap, but rx -> decode -> double -> the constructor Cons allocates on \
+           the heap at test.sml:2:56";
+        ]
+        (checked layout decided)
 
 (* Every call of [add] supplies both arguments, so arity raising makes
-   each a call of a clone and no call of [add] is left; its obligation
+   each a call of a clone and no call of [add] is left; its annotation
    still holds it to the closure it builds. *)
 let unreached_instance () =
-  let decided, summary =
-    decided
-      (typed "fun add (a : int) = fn (b : int) => a + b\nfun main () = add 1 2 + add 3 4\n")
+  let text = "@noheap fun add (a : int) = fn (b : int) => a + b\nfun main () = add 1 2 + add 3 4\n" in
+  let layout, decided =
+    match Ssa_pipeline.decided (typed text) with
+    | Ok pair -> pair
+    | Error message -> Alcotest.fail message
   in
+  let summary = Effect_summary.program layout decided in
   expect summary (function_named decided "main") ~heap:"none" ~region:"none";
-  let add = function_named decided "add" in
-  match violations summary [ obligation add Noheap 1 ] with
+  match checked layout decided with
   | [ text ] ->
       let prefix = "add is annotated @noheap, but add -> a closure of " in
       Alcotest.(check string) "add's closure" prefix (String.sub text 0 (String.length prefix))
@@ -458,7 +473,6 @@ let () =
       ( "annotations",
         [
           Alcotest.test_case "violations" `Quick annotations;
-          Alcotest.test_case "an absent function" `Quick absent_function;
         ] );
       ( "source",
         [

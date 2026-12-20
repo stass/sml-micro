@@ -975,7 +975,23 @@ let written_programs : (string * Program_gen.ty * string) list =
      [real], assigned whole; a ref of a list, of a boxed datatype; a ref of
      a ref; a ref of [unit], whose read and write move nothing; and an
      assignment of constants, loaded into scratch words first. *)
-  [ (* A function of 13 argument words entered only by tail calls on the
+  [ (* Effect annotations the build holds: a region allocation under
+       @noheap, a partial application of an annotated function built by
+       its unannotated caller, a function no entry reaches that would
+       break its annotation, and a self-recursive sum under @noalloc and @nosuspend.
+       Every off switch keeps these verdicts. *)
+    ( "effect annotations held",
+      int,
+      {|datatype list = Nil | Cons of int * list
+@noheap fun first (n : int) =
+  region r limit 64 in case Cons (n, Nil) at r of Nil => 0 | Cons (x, _) => x end
+@noheap fun add (a : int) (b : int) = a + b
+fun apply (f : int -> int) = f 2
+@noheap fun unused (n : int) = !(ref n)
+@noalloc @nosuspend fun sum (n : int, acc : int) = if n = 0 then acc else sum (n - 1, acc + n)
+fun main () = first 5 + apply (add 1) + sum (3, 0)
+|} );
+    (* A function of 13 argument words entered only by tail calls on the
        paths of a curried function's [fn], directly or one call deeper,
        so built in place there; a full application of the curried
        function must not make it a call. *)

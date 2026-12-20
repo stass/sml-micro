@@ -217,6 +217,11 @@ and ('operation, 'literal, 'label) function_binding_of = {
   var : Value_var.t;
   function_ty : Types.t;
   clauses : ('operation, 'literal, 'label) clause_of Ast.node list;
+  annotations : Annotation.t Ast.node list;
+      (** the effect annotations written before the [fun] that declares
+          it, each at its place, which every function of the group
+          carries; none for a function a [val rec] declares or one
+          Write_back makes from a [val] *)
 }
 
 and ('operation, 'literal, 'label) clause_of = {

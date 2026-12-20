@@ -267,6 +267,7 @@ type source_function = {
   function_span : Span.t;
   arity : int;
   source_clauses : source_clause Ast.node list;
+  source_annotations : Annotation.t Ast.node list;
 }
 
 and source_clause = {
@@ -295,8 +296,6 @@ type group_member = {
 }
 
 let fail span problem = raise (Failed { Type_error.span; problem })
-
-let unsupported span what = fail span (Unsupported what)
 
 let exp_node desc ty span : pending_exp = { desc; ty; span }
 
@@ -1109,9 +1108,9 @@ let check_distinct_functions functions =
   check_distinct Duplicate_binder
     (List.map (fun f -> (f.function_name, f.function_span)) functions)
 
-(* One function of a [fun]: every clause names it and takes as many
-   parameters as the first. *)
-let fun_function span (clauses : Ast.clause Ast.node list) =
+(* One function of a [fun] whose effect annotations are [annotations]:
+   every clause names it and takes as many parameters as the first. *)
+let fun_function span annotations (clauses : Ast.clause Ast.node list) =
   match clauses with
   | [] -> Internal_error.at span "a function with no clause"
   | first :: _ ->
@@ -1138,6 +1137,7 @@ let fun_function span (clauses : Ast.clause Ast.node list) =
         function_span = first.span;
         arity;
         source_clauses = List.map source_clause clauses;
+        source_annotations = annotations;
       }
 
 (* One function of a [val rec]: a name bound to [fn] rules, each a clause
@@ -1178,6 +1178,7 @@ let val_rec_function ({ pattern; definition } : Ast.val_binding) =
     function_span = pattern.span;
     arity = 1;
     source_clauses = List.map source_clause rules;
+    source_annotations = [];
   }
 
 (* Expressions and declarations *)
@@ -1681,14 +1682,8 @@ and infer_dec ?(item = false) cx env (dec : Ast.dec) :
   | Val { tyvars; recursive = true; bindings } ->
       let functions = List.map val_rec_function bindings in
       node (infer_group cx env span (distinct_listed span tyvars) functions)
-  | Fun { annotations = { desc; span } :: _; _ } ->
-      unsupported span (Effect_annotation desc)
-  | Fun { annotations = []; tyvars; functions } ->
-      let functions =
-        List.map
-          (fun clauses -> fun_function span clauses)
-          functions
-      in
+  | Fun { annotations; tyvars; functions } ->
+      let functions = List.map (fun_function span annotations) functions in
       let typed, bindings =
         infer_group cx env span (distinct_listed span tyvars) functions
       in
@@ -1837,6 +1832,7 @@ and infer_function cx env member : pending_function_binding =
     function_ty = member.member_ty;
     clauses =
       List.map (infer_clause cx env member) member.source.source_clauses;
+    annotations = member.source.source_annotations;
   }
 
 (* A clause: its parameters bind distinct variables, each parameter has

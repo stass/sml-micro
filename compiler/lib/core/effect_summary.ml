@@ -30,13 +30,12 @@ type call = { callee : Core_name.func; span : Span.t }
 
 type witness = { calls : call list; operation : string; span : Span.t }
 
-type obligation = {
+type violation = {
   func : Core_name.func;
-  annotation : Annotation.t;
-  span : Span.t;
+  annotation : Core_ir.effect_annotation;
+  kind : kind;
+  witness : witness;
 }
-
-type violation = { obligation : obligation; kind : kind; witness : witness }
 
 module Func_order = struct
   type t = Core_name.func
@@ -45,7 +44,6 @@ module Func_order = struct
 end
 
 module Func_map = Map.Make (Func_order)
-module Func_set = Set.Make (Func_order)
 
 module Type_table = Hashtbl.Make (struct
   type t = Core_type.leaf
@@ -100,7 +98,6 @@ type graph = {
 
 type t = {
   layout : Layout.t;
-  functions : Func_set.t;  (** every function of the program *)
   heap : source Func_map.t;
   region : source Func_map.t;
   edges : int;
@@ -270,7 +267,6 @@ let program layout decided =
   let region, region_visits = reach walks graph Region_allocation in
   {
     layout;
-    functions = Func_set.of_list (List.map (fun (walked : walked) -> walked.func) walks);
     heap;
     region;
     edges = graph.edges;
@@ -323,30 +319,42 @@ let forbidden (annotation : Annotation.t) =
   | Noalloc -> [ Heap_allocation; Region_allocation ]
   | Nosuspend -> []
 
-(* An obligation on a function the program does not hold would pass
-   unchecked, so it stops the compiler. *)
-let check t obligations =
-  let broken obligation kind =
-    Option.map (fun witness -> { obligation; kind; witness }) (witness t obligation.func kind)
-  in
-  let violations (obligation : obligation) =
-    if not (Func_set.mem obligation.func t.functions) then
-      Internal_error.at obligation.span
-        ("effect summaries met an annotation on " ^ Core_name.func_text obligation.func
-       ^ ", which the program does not hold")
-    else List.filter_map (broken obligation) (forbidden obligation.annotation)
-  in
-  List.concat_map violations obligations
+(* The annotations are read from the functions that carry them, so no
+   instance of an annotated function goes unchecked; with none, no
+   summary is needed.  Each kind a function has is reported once, at the
+   first of its annotations that forbids it, so repeated annotations
+   add no diagnostic: at most one per function and kind. *)
+let check layout decided =
+  let functions = (Core_check.program decided).functions in
+  let annotated (func : Core_ir.func) = func.annotations <> [] in
+  if not (List.exists annotated functions) then []
+  else
+    let t = program layout decided in
+    let violation (func : Core_ir.func) kind =
+      let forbids (annotation : Core_ir.effect_annotation) =
+        List.mem kind (forbidden annotation.annotation)
+      in
+      match List.find_opt forbids func.annotations with
+      | None -> None
+      | Some annotation ->
+          Option.map
+            (fun witness -> { func = func.name; annotation; kind; witness })
+            (witness t func.name kind)
+    in
+    List.concat_map
+      (fun func ->
+        List.filter_map (violation func) [ Heap_allocation; Region_allocation ])
+      functions
 
 let kind_text kind =
   match kind with
   | Heap_allocation -> "allocates on the heap"
   | Region_allocation -> "allocates in a region"
 
-let describe { obligation; kind; witness } =
-  let name = Core_name.func_name obligation.func in
+let describe { func; annotation; kind; witness } =
+  let name = Core_name.func_name func in
   let path = name :: List.map (fun (call : call) -> Core_name.func_name call.callee) witness.calls in
   Printf.sprintf "%s is annotated %s, but %s -> %s %s at %s" name
-    (Annotation.spelling obligation.annotation)
+    (Annotation.spelling annotation.annotation)
     (String.concat " -> " path) witness.operation (kind_text kind)
     (Span.describe witness.span)

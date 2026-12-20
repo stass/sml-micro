@@ -67,23 +67,24 @@ val visits : t -> int
     function of the summarized program. *)
 val witness : t -> Core_name.func -> kind -> witness option
 
-(** An annotation [annotation], written at [span], on [func], one instance
-    of a function the annotated declaration binds. *)
-type obligation = {
+(** An annotation broken: [func] carries [annotation] in its
+    [Core_ir.func.annotations] and has [kind], which the annotation
+    forbids, because of [witness]. *)
+type violation = {
   func : Core_name.func;
-  annotation : Annotation.t;
-  span : Span.t;
+  annotation : Core_ir.effect_annotation;
+  kind : kind;
+  witness : witness;
 }
 
-(** [obligation] broken: its function has [kind], which its annotation
-    forbids, because of [witness]. *)
-type violation = { obligation : obligation; kind : kind; witness : witness }
-
-(** [check t obligations] is every violation of [obligations], in their
-    order and, for one obligation, in the order of [kind].  An obligation
-    on a function the program does not hold would pass unchecked, so it is
-    a compiler error (Internal_error), never a pass. *)
-val check : t -> obligation list -> violation list
+(** [check layout decided] is every violation of the annotations the
+    functions of [decided] carry, as [program] takes its arguments: in the
+    order of the functions, then of [kind], each kind a function has
+    reported once, at the first of its annotations that forbids it.  Each function holds its own annotations, so every instance
+    lowering made of an annotated function is checked, and nothing else
+    is.  [decided] is summarized only when one of its functions carries an
+    annotation. *)
+val check : Layout.t -> Core_check.t -> violation list
 
 (** [describe violation] is the diagnostic without its location, which is
     the annotation's: the annotation, then the path of calls from its

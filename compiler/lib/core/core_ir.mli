@@ -385,6 +385,10 @@ type capture = {
   known : Core_name.func option;
 }
 
+(** An effect annotation a function carries: [annotation], written at
+    [span] before the [fun] that declares the function. *)
+type effect_annotation = { annotation : Annotation.t; span : Span.t }
+
 (** A function: its parameter leaves, the types of its result leaves and
     its body.  Every function is closed: it uses only its parameters and
     what its body defines.  Its last parameters stand for the variables of
@@ -403,7 +407,10 @@ type capture = {
     arrow and the results' from the last arrow's result.  [region] is its
     region parameter, at most one, which no leaf stands for: its body
     begins with it as the innermost open region, and every call of it
-    passes one. *)
+    passes one.  [annotations] are the effect annotations of the [fun]
+    whose function it is an instance of, which its effect summary must
+    keep; code lowering makes on its own (closure code, a loop) carries
+    none, and a copy of a function carries those of what it copies. *)
 type func = {
   name : Core_name.func;
   region : Core_name.region option;
@@ -411,6 +418,7 @@ type func = {
   captured : capture list;
   results : Core_type.leaf list;
   marks : Core_type.marks;
+  annotations : effect_annotation list;
   body : block;
 }
 
