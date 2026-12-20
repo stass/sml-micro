@@ -1,0 +1,14 @@
+item(id: :bench_runs_not_interleaved, title: "bench/run.rb runs each implementation's samples back to back instead of interleaved", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    bench/run.rb runs one warm-up and then five consecutive runs per cell, one
+    implementation at a time, so a load change during a sweep shifts one
+    implementation's median against another's. The host sweeps of 19 and 20
+    December 2026 ran this way (records:measurements/2026-12-20-host-bench-mac.md@c8ee432),
+    so they compare like for like, but a cross-implementation ratio carries the
+    drift of the minutes between cells. Interleaving the runs of one benchmark
+    across implementations (round robin, one warm-up each) puts every
+    implementation under the same load.
+    """).
+  idea(name: :round_robin_runs, claim: "Round-robin runs across implementations of one benchmark narrow the spread of cross-implementation ratios between two sweeps at equal load; settled by two sweeps each way and the ratio spread compared.", verdict: :untested, evidence: "").
+}
