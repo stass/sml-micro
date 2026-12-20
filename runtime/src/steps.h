@@ -180,7 +180,7 @@ struct smlm_hot {
 
 /*
  * The meaning of one instruction, meaning_<mnemonic>() below: what a step of
- * it does once paid for.  *o holds the operands that decode() found at the
+ * it does once paid for.  *o holds the operands that take_step() read at the
  * PC, and end is the PC just past the instruction.  It answers one of three
  * things: SMLM_STEP_GO_ON when it commits and goes on, having moved the PC
  * itself if the step is not plain; SMLM_STEP_YIELDED when it yields, the PC
@@ -217,29 +217,37 @@ static bool	view_byte(const smlm_process_t *process, const uint32_t *view,
     uint32_t k, uint32_t *byte);
 
 /*
- * The instruction at pc, which admission found to be a whole instruction
- * start: its opcode is the result, and *o its operands, read by the reader
- * admission judged them with (load.h).
- */
-static inline smlm_isa_opcode_t
-decode(const uint8_t *code, uint32_t pc, smlm_operands_t *o)
-{
-	smlm_operands_at(code, pc, o);
-	return ((smlm_isa_opcode_t)o->op);
-}
-
-/*
- * The opcode byte of the instruction at pc, as a dispatch table indexes it:
- * every value of the byte has an entry, so no instruction can index past
- * a table.
+ * The opcode byte of the unit at pc, which a strategy selects the step by:
+ * an opcode, or the WIDE prefix, whose entry selects again by
+ * prefixed_opcode_byte().  The byte alone selects; the step reads the
+ * operands once selected (take_step()), so selection reads one unit and
+ * extracts no operand.  Every value of the byte has an entry in each
+ * table, so no unit can index past one.
  */
 static inline uint8_t
 opcode_byte(const uint8_t *code, uint32_t pc)
 {
-	smlm_operands_t o;
+	return ((uint8_t)smlm_unit_field(smlm_code_unit_at(code, pc),
+	    SMLM_ISA_WORD_FIELD_OP));
+}
 
-	smlm_operands_at(code, pc, &o);
-	return ((uint8_t)o.op);
+/*
+ * The opcode byte of the instruction whose WIDE prefix is at pc: the byte
+ * of the word after the prefix.  The PC stays at the prefix, the start of
+ * the instruction, so a prefixed and an unprefixed form run as one step.
+ * A second prefix names no step; admission lets none through, and only a
+ * broken loan (interp.c) reaches the trap, which keeps a prefix entry from
+ * selecting itself forever.
+ */
+static inline uint8_t
+prefixed_opcode_byte(const uint8_t *code, uint32_t pc)
+{
+	uint8_t byte;
+
+	byte = opcode_byte(code, pc + 1);
+	if (byte == SMLM_ISA_WIDE_PREFIX)
+		__builtin_trap();
+	return (byte);
 }
 
 /*
@@ -273,7 +281,7 @@ check_point(smlm_hot_t *r)
 }
 
 /*
- * A step of op, the instruction at the PC whose operands decode() found as
+ * A step of op, the instruction at the PC whose operands take_step() read as
  * *o, paid by payment: the one definition around every instruction's
  * meaning.  meaning is op's meaning_<mnemonic>(), which a strategy passes
  * with op from one entry of the generated list of opcodes.  step(), after()
@@ -342,6 +350,23 @@ after(smlm_payment_t payment, smlm_isa_opcode_t op, const smlm_operands_t *o,
 		r->left += r->advances[r->pc] -
 		    smlm_price(r->process->code, op, o);
 	return (next);
+}
+
+/*
+ * The step of op, the instruction at the PC, paid by payment, and where
+ * control goes after it: what each strategy runs once it has selected op.
+ * The operands are read here, after the selection, by the reader admission
+ * judged them with (load.h), whether the selection came through a WIDE
+ * prefix or not, so every opcode has one step for both forms.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+take_step(smlm_payment_t payment, smlm_isa_opcode_t op,
+    smlm_meaning_t *meaning, smlm_hot_t *r)
+{
+	smlm_operands_t o;
+
+	smlm_operands_at(r->code, r->pc, &o);
+	return (after(payment, op, &o, step(payment, op, meaning, r, &o), r));
 }
 
 /*

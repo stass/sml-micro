@@ -1,0 +1,12 @@
+item(id: :goto_hot_state_in_frame, title: "The computed-goto strategy keeps hot state in the stack frame, and clang merges its indirect jumps", severity: :low) {
+  tag(name: :hypothesis).
+  body(text: """
+    In the host x86-64 disassembly of goto_call() (runtime/src/interp.c, clang 23 -O2), the hot
+    state the steps share (smlm_hot_t h) lives partly in the stack frame, loaded and stored
+    around steps, and clang merges the per-label indirect jumps of GOTO_NEXT into a few shared
+    jump sites, which gives up the per-opcode branch prediction that computed goto exists for.
+    Seen while measuring decoding after dispatch (records:measurements/2026-12-20-decode-after-dispatch-mac.md@fec6632); not measured.
+    """).
+  idea(name: :goto_jumps_kept_apart, claim: "Keeping one indirect jump per label (by -fno-jump-tables-style options, tail duplication or the shape of the dispatch macro) and the hot fields in registers lowers cycles per VM instruction under computed goto; host instructions retired per VM instruction on the five benchmarks and B1.6b cycles per step on the E8 settle it",
+       verdict: :untested, evidence: "").
+}

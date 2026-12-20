@@ -2651,6 +2651,54 @@ test_fault_in_run(smlm_unit_t *unit)
 }
 
 /*
+ * Prefixed steps in paid runs: a frame of 256 slots, so that every operand
+ * naming slot 200 takes a WIDE prefix, and a loop of three rounds.  LI
+ * r200,3 (prefixed, the first step at the entry's check point) and LI r1,1;
+ * then NOP, SUB r200,r1 (prefixed, inside the run) and JNZ r200 back to the
+ * NOP (prefixed, the run's last step); then HALT r200 (prefixed): twelve
+ * steps of price 1.  Under every first quantum from 0 to 13, the price plus
+ * one, so that the last first call ends the program, then quanta of
+ * MAXSTEP, every call in every mode of a lineup agrees with the single-step
+ * reference by the fuel left and by the fuel work.  A prefix entry of a
+ * paid table that led to the per-step steps would charge the prefixed
+ * step, and every step after it in the call, once more.
+ */
+static void
+test_wide_in_paid_run(smlm_unit_t *unit)
+{
+	interp_t in = { .run = honest };
+	smlm_sections_t sections;
+	program_t program;
+	verdict_t v;
+	uint32_t i, q, quanta[5];
+
+	begin(&program, MAX_FRAME - 1);
+	emit(&program, SMLM_ISA_OPCODE_LI, 200, 0, 3);
+	emit(&program, SMLM_ISA_OPCODE_LI, 1, 0, 1);
+	/* The NOP is at PC 5, and the JNZ of three units ends at PC 11. */
+	emit(&program, SMLM_ISA_OPCODE_NOP, 0, 0, 0);
+	emit(&program, SMLM_ISA_OPCODE_SUB, 200, 1, 0);
+	emit(&program, SMLM_ISA_OPCODE_JNZ, 200, 0, (uint32_t)(5 - 11));
+	emit(&program, SMLM_ISA_OPCODE_HALT, 200, 0, 0);
+	sections = sections_of(&program);
+	for (q = 0; q <= 13; q++) {
+		quanta[0] = q;
+		for (i = 1; i < COUNT(quanta); i++)
+			quanta[i] = SMLM_ISA_MAXSTEP;
+		v = run_against_reference(&in, "prefixed steps in paid runs", 0,
+		    &sections, 0, NULL, quanta, COUNT(quanta));
+		if (v.breach.promise == NULL && !v.ended)
+			v.breach = breach(NULL, NULL, "the program did not end");
+		if (v.breach.promise != NULL) {
+			fprintf(stderr, "test_schedules: prefixed steps, first "
+			    "quantum %u, call %u, %s: %s\n", q, v.calls,
+			    v.breach.culprit, v.breach.promise);
+			SMLM_CHECK(unit, false);
+		}
+	}
+}
+
+/*
  * A run whose advance exceeds what an entry holds: 44 NOPs, ENTER 0 and LEAVE
  * (2 each), 252 NOPs and a
  * HALT cost 301.  The advance at the LEAVE is 255, the most an entry
@@ -2762,6 +2810,7 @@ static const smlm_unit_case_t once[] = {
 	SMLM_UNIT_CASE(test_exact_work_seeded_failure),
 	SMLM_UNIT_CASE(test_hostile_owner),
 	SMLM_UNIT_CASE(test_fault_in_run),
+	SMLM_UNIT_CASE(test_wide_in_paid_run),
 };
 
 int

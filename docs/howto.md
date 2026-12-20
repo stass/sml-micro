@@ -1689,10 +1689,16 @@ each test's comment names its seed).
   control goes after a step; give-back on an end in a paid run) shared
   by every strategy;
   `interp.c` = the dispatch strategies (design 9 "Dispatch
-  strategies"), each `<s>_call(home)` running a call to its end:
-  `switch_call` (switch from generated `SMLM_ISA_OPCODE_LIST`),
+  strategies"), each `<s>_call(home)` running a call to its end; each
+  selects by `opcode_byte()` alone, WIDE has its own entry per table
+  (switch case, goto `<table>_wide`, tail `tail_<payment>_wide`) that
+  reselects by `prefixed_opcode_byte()` (traps on a second prefix), and
+  `take_step()` (`steps.h`) = the one place a step reads its operands,
+  after selection: `switch_call` (switch from generated
+  `SMLM_ISA_OPCODE_LIST`),
   `goto_call` (one function, a label table per payment from
-  `SMLM_ISA_OPCODE_BY_NUMBER`, 256 entries, trap for non-opcodes;
+  `SMLM_ISA_OPCODE_BY_NUMBER`, 256 entries, WIDE -> the table's prefix
+  label, other non-opcodes trap;
   labels as values cannot be inlined, so one function holds both
   payments), `tail_call` (step functions `tail_<payment>_<mnemonic>`
   ending in `[[clang::musttail]]` through a table per payment; hot state in

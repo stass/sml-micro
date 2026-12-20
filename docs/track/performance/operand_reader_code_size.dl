@@ -1,0 +1,17 @@
+item(id: :operand_reader_code_size, title: "Reading operands in each step grows the switch and computed-goto interpreters by 9 to 11 KB on the M55", severity: :medium) {
+  tag(name: :hypothesis).
+  body(text: """
+    Each step reads its operands after the strategy selected it (take_step() in
+    runtime/src/steps.h), so the operand reader of runtime/src/load.h is inlined into every
+    step of both payments, prefixed branch included, where the strategies used to read once
+    before selecting. Text of interp.c compiled alone per strategy, clang 23 -O2: host x86-64
+    switch 38,500 -> 48,144 bytes (+25%), computed goto 33,376 -> 48,208 (+44%), tail calls
+    81,167 -> 78,074 (-4%); M55 (Arm Toolchain for Embedded 23.1.0) switch 31,466 -> 40,338
+    (+8.9 KB), computed goto 28,482 -> 39,742 (+11.3 KB), tail calls 65,388 -> 61,598 (-3.8 KB).
+    Record: records:measurements/2026-12-20-decode-after-dispatch-mac.md@fec6632.
+    """).
+  idea(name: :cold_prefixed_reader, claim: "Moving the prefixed branch of the operand reader into one cold, never-inlined function shrinks every strategy and keeps the speed of the inline reader; interp.c text per strategy on host and M55 and the five-benchmark host bench against the inline reader settle it",
+       verdict: :refuted, evidence: "records:measurements/2026-12-20-decode-after-dispatch-mac.md@fec6632: M55 switch 40,338 -> 38,394, computed goto 39,742 -> 36,914, but tail calls 61,598 -> 63,530 and host tail calls 78,074 -> 88,938: the call makes each tail-call step function save four callee-saved registers on its hot path, and tail calls ran 2 to 4% slower on four benchmarks while switch and computed goto ran 1 to 6% faster; the inline reader was kept").
+  idea(name: :size_matters_on_e8, claim: "The growth costs the E8 speed through instruction-cache misses in flash, or it does not; B1.6b cycles per step with the interpreter in flash and in TCM, with and without decoding after dispatch, settle whether the bytes need winning back",
+       verdict: :untested, evidence: "").
+}

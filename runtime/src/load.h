@@ -129,26 +129,32 @@ smlm_word_at(const uint8_t *code, uint32_t pc)
  * of A and B.  The word after a prefix is read as an instruction word
  * whatever it holds; that a second prefix there is no opcode is the
  * caller's to judge.
+ *
+ * An instruction without a prefix, the common case, takes its operands
+ * from its one unit and returns; only a prefixed one reads a second unit
+ * and joins the nibbles.  So an unprefixed step of the interpreter pays
+ * for the prefix only by one test of its opcode byte.
  */
 static inline void
 smlm_operands_at(const uint8_t *code, uint32_t pc, smlm_operands_t *o)
 {
-	uint32_t first, prefix, word;
+	uint32_t first, word;
 
 	first = smlm_code_unit_at(code, pc);
 	o->word_at = smlm_word_at(code, pc);
-	prefix = 0;
-	word = first;
 	/* The word lies past pc exactly when pc holds a prefix. */
-	if (o->word_at != pc) {
-		prefix = first;
-		word = smlm_code_unit_at(code, o->word_at);
+	if (o->word_at == pc) {
+		o->op = smlm_unit_field(first, SMLM_ISA_WORD_FIELD_OP);
+		o->a = smlm_unit_field(first, SMLM_ISA_WORD_FIELD_A);
+		o->b = smlm_unit_field(first, SMLM_ISA_WORD_FIELD_B);
+		return;
 	}
+	word = smlm_code_unit_at(code, o->word_at);
 	o->op = smlm_unit_field(word, SMLM_ISA_WORD_FIELD_OP);
-	o->a = smlm_unit_field(prefix, SMLM_ISA_WORD_FIELD_A) <<
+	o->a = smlm_unit_field(first, SMLM_ISA_WORD_FIELD_A) <<
 	    smlm_unit_field_width(SMLM_ISA_WORD_FIELD_A) |
 	    smlm_unit_field(word, SMLM_ISA_WORD_FIELD_A);
-	o->b = smlm_unit_field(prefix, SMLM_ISA_WORD_FIELD_B) <<
+	o->b = smlm_unit_field(first, SMLM_ISA_WORD_FIELD_B) <<
 	    smlm_unit_field_width(SMLM_ISA_WORD_FIELD_B) |
 	    smlm_unit_field(word, SMLM_ISA_WORD_FIELD_B);
 }

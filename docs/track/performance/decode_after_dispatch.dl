@@ -1,17 +1,17 @@
 item(id: :decode_after_dispatch, title: "Every strategy reads the operand fields before it selects the step", severity: :medium) {
   tag(name: :hypothesis).
-  idea(name: :prefix_in_table, claim: "Fetching only the opcode unit, giving the WIDE prefix its own table entry and letting each step call the one operand reader removes the WIDE test and the A/B extraction from the path of every unprefixed step, and lowers cycles per step on the E8 under each strategy by a margin B1.6b states; the M55 -O2 disassembly of the dispatch sequence of each strategy and cycles per step on the sum-down loop with and without the change settle it", verdict: :untested, evidence: "").
-  idea(name: :decode_cost_per_strategy, claim: "The share of a step's native instructions spent on the WIDE test and field extraction before the step is chosen is the same under switch, computed goto and tail calls, so one change serves all three; counting the instructions from the three disassemblies settles it", verdict: :untested, evidence: "").
+  idea(name: :prefix_in_table, claim: "Fetching only the opcode unit, giving the WIDE prefix its own table entry and letting each step call the one operand reader removes the A/B extraction and the second unit read from the path of every unprefixed step (one WIDE test per step remains, inside the step), and lowers cycles per step on the E8 under each strategy by a margin B1.6b states; the M55 -O2 disassembly of the dispatch sequence of each strategy and cycles per step on the sum-down loop with and without the change settle it",
+       verdict: :confirmed, evidence: "records:measurements/2026-12-20-decode-after-dispatch-mac.md@fec6632: on the x86-64 Mac host, median wall time over Bounce, Queens, Storage, binary-trees and Tak fell under all three strategies (geomean of wall time -4.2% switch, -5.6% computed goto, -6.4% tail calls, -5.4% over all fifteen); the E8 part is untested and moves to operand_reader_code_size, idea size_matters_on_e8, which measures it with the code growth").
+  idea(name: :decode_cost_per_strategy, claim: "The share of a step's native instructions spent on the WIDE test and field extraction before the step is chosen is the same under switch, computed goto and tail calls, so one change serves all three; counting the instructions from the three disassemblies settles it",
+       verdict: :refuted, evidence: "records:measurements/2026-12-20-decode-after-dispatch-mac.md@fec6632: the tail-call strategy already selected the next step by the opcode byte without extracting operands; its cost was decoding inside each step function, not before the selection, so the share differs by strategy; one change still served all three").
   body(text: """
-    All three strategies run smlm_operands_at (the WIDE test and the A/B extraction) before they
-    select the step (runtime/src/interp.c:182, 228-231; runtime/src/load.h:114-118, 138-146).
-    OCaml fetches operands inside each handler and dispatches on the opcode alone, one indirect
-    jump with no table load (interp.c:65 of its 5.3.0 tree); its instructions mostly carry no
-    operand. The tail strategy additionally decodes again after the step before it chose the
-    next one (dispatch_strategy_per_platform, idea tail_decodes_once); this item asks the same
-    of all three and keeps the instruction set and the image unchanged, so it needs no opcode and
-    no spec row. Obligation: every step still reaches the operand reader through one function, so
-    a prefixed and an unprefixed form stay one logical step (design 9, "Operands and prices").
+    All three strategies ran smlm_operands_at (the WIDE test and the A/B extraction) before they
+    selected the step. OCaml fetches operands inside each handler and dispatches on the opcode
+    alone, one indirect jump with no table load (interp.c:65 of its 5.3.0 tree); its
+    instructions mostly carry no operand. This item asked the same of all three strategies and
+    keeps the instruction set and the image unchanged, so it needs no opcode and no spec row.
+    Obligation: every step still reaches the operand reader through one function, so a
+    prefixed and an unprefixed form stay one logical step (design 9, "Operands and prices").
     Cost to weigh: a second table entry for WIDE and one more dispatch for every prefixed step,
     which wide_prefix_share (dynamic share) prices.
     Source: OCaml bytecode lessons, records:reviews/2026-12-17-ocaml-bytecode-lessons.md@5ef4e62,
@@ -20,5 +20,6 @@ item(id: :decode_after_dispatch, title: "Every strategy reads the operand fields
   needs(on: :wide_prefix_share).
   idea(name: :decode_head_share_on_tak,
        claim: "The paid-run path decodes every instruction in about 25 x86 instructions before the jump table (WIDE test twice, A and B extraction, four operand stores to the frame); Tak runs 57 x86 instructions per VM instruction; decoding after dispatch saves 10 to 15 of them, 15 to 25% of Tak cycles; settled by instructions retired and cycles per VM instruction on Tak (runtime per-PC counts for the denominator) before and after",
-       verdict: :untested, evidence: "records:measurements/2026-12-19-host-bench-diagnosis-mac.md@f5d384b").
+       verdict: :refuted, evidence: "records:measurements/2026-12-20-decode-after-dispatch-mac.md@fec6632: decoding after dispatch saved 6% of Tak's cycles on the host, not 15 to 25% (records:measurements/2026-12-19-host-bench-diagnosis-mac.md@f5d384b for the claim)").
+  closed(as: :done, note: "The strategies select by the opcode byte alone, WIDE has its own entry per table, and take_step() reads the operands once selected; host gain and code size in records:measurements/2026-12-20-decode-after-dispatch-mac.md@fec6632; the E8 part is operand_reader_code_size, idea size_matters_on_e8").
 }

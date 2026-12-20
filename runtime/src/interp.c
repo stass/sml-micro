@@ -25,15 +25,18 @@
  * A call gives the answers its contract lists.  interpret() keeps the hot state
  * of the call (smlm_hot_t) and hands it to one dispatch strategy, which runs
  * the steps from the PC to the end of the call and writes the hot state back.
- * A strategy adds only the passing of control: it fetches the next opcode, runs
- * its step by passing step() the opcode and its meaning from the list of
- * opcodes generated from spec/isa, and goes where after() says, so it names no
- * opcode and decides nothing about fuel.  Each strategy instantiates its
- * dispatch once for each payment of smlm_payment_t, with the payment a
- * constant.  Code with advances starts at a check point and goes from paid run
- * to check point while each run fits; code without them, and the first check
- * point that cannot pay its run, go to the per-step path, which runs to the end
- * of the call.
+ * A strategy adds only the passing of control: it selects the next step by
+ * the opcode byte of the unit at the PC alone, the WIDE prefix having an
+ * entry of its own that selects by the byte of the word after it; it runs
+ * the step by passing take_step() the opcode and its meaning from the list
+ * of opcodes generated from spec/isa, and take_step() reads the operands
+ * once the step is selected; and it goes where take_step() says, so it
+ * names no opcode and decides nothing about fuel.  Each strategy
+ * instantiates its dispatch once for each payment of smlm_payment_t, with
+ * the payment a constant.  Code with advances starts at a check point and
+ * goes from paid run to check point while each run fits; code without
+ * them, and the first check point that cannot pay its run, go to the
+ * per-step path, which runs to the end of the call.
  *
  * - switch_call(): a loop that selects the step with a switch.
  * - goto_call(): each step ends by jumping through a table of label
@@ -48,7 +51,8 @@
  * build compiles all three and adds smlm_interpret_by(), which names the
  * strategy per call, so that one test run compares them call by call.
  * Each table of the goto and tail-call strategies has an entry for every
- * value of the opcode byte, a trap for a byte that names no opcode, as the
+ * value of the opcode byte: the WIDE prefix's leads to the prefix entry of
+ * the same table, and any other byte that names no opcode to a trap, as the
  * switch traps after its cases: admission lets no such byte through, and
  * only a broken loan of the code or of the process storage reaches one.
  */
@@ -152,24 +156,32 @@ smlm_process_start(const smlm_start_t *start, smlm_process_storage_t *storage,
 
 #ifdef SMLM_BUILD_SWITCH
 
-/* The step of opcode op: a case for each member of the generated list. */
+/* The step of an opcode: a case for each member of the generated list. */
 #define	SWITCH_CASE(opcode, name)					\
 	case opcode:							\
-		return (step(payment, opcode, meaning_##name, r, o));
+		return (take_step(payment, opcode, meaning_##name, r));
 
 /*
- * The step of opcode op, paid by payment.  No default: admission lets no
- * other opcode through, and -Wswitch-enum makes a missing case an error.
+ * Runs the step at the PC, paid by payment, selected by byte, the opcode
+ * byte at the PC.  The WIDE case selects once more by the byte of the word
+ * after the prefix, which prefixed_opcode_byte() traps on if it is a
+ * prefix too, so the loop turns at most twice.  The cases come from the
+ * generated list, so none can be missing; no default: admission lets no
+ * other byte through.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-switch_step(smlm_payment_t payment, smlm_isa_opcode_t op, smlm_hot_t *r,
-    const smlm_operands_t *o)
+switch_step(smlm_payment_t payment, uint8_t byte, smlm_hot_t *r)
 {
-	switch (op) {
-	SMLM_ISA_OPCODE_LIST(SWITCH_CASE)
+	for (;;) {
+		switch (byte) {
+		SMLM_ISA_OPCODE_LIST(SWITCH_CASE)
+		case SMLM_ISA_WIDE_PREFIX:
+			byte = prefixed_opcode_byte(r->code, r->pc);
+			continue;
+		}
+		/* Not reached but by a broken loan (see the top of the file). */
+		__builtin_trap();
 	}
-	/* Not reached but by a broken loan (see the top of the file). */
-	__builtin_trap();
 }
 
 #undef SWITCH_CASE
@@ -181,14 +193,11 @@ switch_step(smlm_payment_t payment, smlm_isa_opcode_t op, smlm_hot_t *r,
 [[gnu::always_inline]] static inline smlm_step_next_t
 switch_steps(smlm_payment_t payment, smlm_hot_t *r)
 {
-	smlm_isa_opcode_t op;
-	smlm_operands_t o;
 	smlm_step_next_t next;
 
-	do {
-		op = decode(r->code, r->pc, &o);
-		next = after(payment, op, &o, switch_step(payment, op, r, &o), r);
-	} while (next == SMLM_STEP_GO_ON);
+	do
+		next = switch_step(payment, opcode_byte(r->code, r->pc), r);
+	while (next == SMLM_STEP_GO_ON);
 	return (next);
 }
 
@@ -224,18 +233,20 @@ switch_call(smlm_hot_t *home)
 /*
  * One label per payment and opcode, per_step_name and paid_name, and a
  * table of their addresses per payment, per_step and paid, indexed by the
- * opcode byte.  Labels as values and the indirect goto are clang
+ * opcode byte.  A byte that names no opcode leads to no_opcode, but the
+ * WIDE prefix's, which leads to the payment's prefix label, per_step_wide
+ * or paid_wide.  Labels as values and the indirect goto are clang
  * extensions that -Wpedantic flags; they are used in goto_call() alone.
  */
 #define	GOTO_PER_STEP_LABEL(opcode, name)	&&per_step_##name,
 #define	GOTO_PAID_LABEL(opcode, name)		&&paid_##name,
-#define	GOTO_NO_OPCODE(byte)			&&no_opcode,
+#define	GOTO_NONE(table, byte)						\
+	(byte) == SMLM_ISA_WIDE_PREFIX ? &&table##_wide : &&no_opcode,
+#define	GOTO_PER_STEP_NONE(byte)	GOTO_NONE(per_step, byte)
+#define	GOTO_PAID_NONE(byte)		GOTO_NONE(paid, byte)
 
-/* Decodes the instruction at the PC and jumps to its label in table. */
-#define	GOTO_NEXT(table) do {						\
-	(void)decode(h.code, h.pc, &o);					\
-	goto *table[(uint8_t)o.op];					\
-} while (0)
+/* Jumps to the label in table of the opcode byte at the PC. */
+#define	GOTO_NEXT(table)	goto *table[opcode_byte(h.code, h.pc)]
 
 /*
  * The block of opcode paid by payment: its step, then where after() sends
@@ -243,8 +254,7 @@ switch_call(smlm_hot_t *home)
  */
 #define	GOTO_STEP(table, payment, opcode, name)				\
 table##_##name:								\
-	next = after(payment, opcode, &o,				\
-	    step(payment, opcode, meaning_##name, &h, &o), &h);		\
+	next = take_step(payment, opcode, meaning_##name, &h);		\
 	if (next == SMLM_STEP_GO_ON)					\
 		GOTO_NEXT(table);					\
 	if (next == SMLM_STEP_CHECK_POINT)				\
@@ -256,6 +266,14 @@ table##_##name:								\
 #define	GOTO_PAID(opcode, name)						\
 	GOTO_STEP(paid, SMLM_PAID_RUN, opcode, name)
 
+/*
+ * The prefix label of table: jumps to the label in table of the opcode of
+ * the word after the WIDE prefix at the PC.
+ */
+#define	GOTO_WIDE(table)						\
+table##_wide:								\
+	goto *table[prefixed_opcode_byte(h.code, h.pc)];
+
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wgnu-label-as-value"
 
@@ -263,16 +281,16 @@ static smlm_step_next_t
 goto_call(smlm_hot_t *home)
 {
 	static const void *const per_step[] = {
-		SMLM_ISA_OPCODE_BY_NUMBER(GOTO_PER_STEP_LABEL, GOTO_NO_OPCODE)
+		SMLM_ISA_OPCODE_BY_NUMBER(GOTO_PER_STEP_LABEL,
+		    GOTO_PER_STEP_NONE)
 	};
 	static const void *const paid[] = {
-		SMLM_ISA_OPCODE_BY_NUMBER(GOTO_PAID_LABEL, GOTO_NO_OPCODE)
+		SMLM_ISA_OPCODE_BY_NUMBER(GOTO_PAID_LABEL, GOTO_PAID_NONE)
 	};
 	static_assert(sizeof(per_step) == 256 * sizeof(per_step[0]) &&
 	    sizeof(paid) == 256 * sizeof(paid[0]),
 	    "a label table has no entry for some opcode byte");
 	smlm_hot_t h;
-	smlm_operands_t o;
 	smlm_step_next_t next;
 
 	h = *home;
@@ -286,6 +304,9 @@ at_check_point:
 	SMLM_ISA_OPCODE_LIST(GOTO_PER_STEP)
 	SMLM_ISA_OPCODE_LIST(GOTO_PAID)
 
+	GOTO_WIDE(per_step)
+	GOTO_WIDE(paid)
+
 no_opcode:
 	/* Not reached but by a broken loan (see the top of the file). */
 	__builtin_trap();
@@ -298,11 +319,14 @@ out:
 
 #undef GOTO_PER_STEP_LABEL
 #undef GOTO_PAID_LABEL
-#undef GOTO_NO_OPCODE
+#undef GOTO_NONE
+#undef GOTO_PER_STEP_NONE
+#undef GOTO_PAID_NONE
 #undef GOTO_NEXT
 #undef GOTO_STEP
 #undef GOTO_PER_STEP
 #undef GOTO_PAID
+#undef GOTO_WIDE
 
 #endif /* SMLM_BUILD_GOTO */
 
@@ -329,25 +353,32 @@ typedef smlm_step_next_t smlm_tail_t(smlm_hot_t *home, const uint8_t *code,
 
 /*
  * One step function per payment and opcode, tail_per_step_name and
- * tail_paid_name.
+ * tail_paid_name.  A byte that names no opcode leads to tail_no_opcode,
+ * but the WIDE prefix's, which leads to the payment's prefix function,
+ * tail_per_step_wide or tail_paid_wide.
  */
 #define	TAIL_DECLARE(opcode, name)					\
 	static smlm_tail_t tail_per_step_##name;			\
 	static smlm_tail_t tail_paid_##name;
 #define	TAIL_PER_STEP_ENTRY(opcode, name)	tail_per_step_##name,
 #define	TAIL_PAID_ENTRY(opcode, name)		tail_paid_##name,
-#define	TAIL_NO_OPCODE(byte)			tail_no_opcode,
+#define	TAIL_NONE(table, byte)						\
+	(byte) == SMLM_ISA_WIDE_PREFIX ? table##_wide : tail_no_opcode,
+#define	TAIL_PER_STEP_NONE(byte)	TAIL_NONE(tail_per_step, byte)
+#define	TAIL_PAID_NONE(byte)		TAIL_NONE(tail_paid, byte)
 
 SMLM_ISA_OPCODE_LIST(TAIL_DECLARE)
+static smlm_tail_t tail_per_step_wide;
+static smlm_tail_t tail_paid_wide;
 static smlm_tail_t tail_check_point;
 static smlm_tail_t tail_no_opcode;
 
 /* The step functions of each payment, indexed by the opcode byte. */
 static smlm_tail_t *const tail_per_step[] = {
-	SMLM_ISA_OPCODE_BY_NUMBER(TAIL_PER_STEP_ENTRY, TAIL_NO_OPCODE)
+	SMLM_ISA_OPCODE_BY_NUMBER(TAIL_PER_STEP_ENTRY, TAIL_PER_STEP_NONE)
 };
 static smlm_tail_t *const tail_paid[] = {
-	SMLM_ISA_OPCODE_BY_NUMBER(TAIL_PAID_ENTRY, TAIL_NO_OPCODE)
+	SMLM_ISA_OPCODE_BY_NUMBER(TAIL_PAID_ENTRY, TAIL_PAID_NONE)
 };
 static_assert(sizeof(tail_per_step) == 256 * sizeof(tail_per_step[0]) &&
     sizeof(tail_paid) == 256 * sizeof(tail_paid[0]),
@@ -399,13 +430,10 @@ static smlm_step_next_t							\
 table##_##name(TAIL_PARAMS)						\
 {									\
 	smlm_hot_t r;							\
-	smlm_operands_t o;						\
 	smlm_step_next_t next;						\
 									\
 	r = tail_hot(home, code, slots, pc, left);			\
-	(void)decode(code, pc, &o);					\
-	next = after(payment, opcode, &o,				\
-	    step(payment, opcode, meaning_##name, &r, &o), &r);		\
+	next = take_step(payment, opcode, meaning_##name, &r);		\
 	if (next == SMLM_STEP_GO_ON)					\
 		TAIL_NEXT(table);					\
 	if (next == SMLM_STEP_CHECK_POINT) {				\
@@ -424,6 +452,21 @@ table##_##name(TAIL_PARAMS)						\
 
 SMLM_ISA_OPCODE_LIST(TAIL_PER_STEP)
 SMLM_ISA_OPCODE_LIST(TAIL_PAID)
+
+/*
+ * The function of a WIDE prefix in table: passes control to the step
+ * function in table of the opcode of the word after the prefix.
+ */
+#define	TAIL_WIDE(table)						\
+static smlm_step_next_t							\
+table##_wide(TAIL_PARAMS)						\
+{									\
+	[[clang::musttail]] return (table[prefixed_opcode_byte(code,	\
+	    pc)](home, code, slots, pc, left));				\
+}
+
+TAIL_WIDE(tail_per_step)
+TAIL_WIDE(tail_paid)
 
 /* A check point, then the step at the PC paid as it chooses. */
 static smlm_step_next_t
@@ -463,11 +506,14 @@ tail_call(smlm_hot_t *home)
 #undef TAIL_DECLARE
 #undef TAIL_PER_STEP_ENTRY
 #undef TAIL_PAID_ENTRY
-#undef TAIL_NO_OPCODE
+#undef TAIL_NONE
+#undef TAIL_PER_STEP_NONE
+#undef TAIL_PAID_NONE
 #undef TAIL_NEXT
 #undef TAIL_STEP
 #undef TAIL_PER_STEP
 #undef TAIL_PAID
+#undef TAIL_WIDE
 
 #endif /* SMLM_BUILD_TAIL */
 
