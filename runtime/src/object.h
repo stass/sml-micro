@@ -518,7 +518,10 @@ bool		smlm_collection_begin(smlm_objects_t *objects,
 bool		smlm_collection_step(smlm_objects_t *objects, smlm_owner_t owner,
     uint32_t units, uint32_t *used, smlm_room_outcome_t *ended);
 
-/* True while a collection is the pending operation. */
+/*
+ * True while a collection is the pending operation of objects, an object
+ * memory or NULL.
+ */
 bool		smlm_collection_pending(const smlm_objects_t *objects);
 
 /*

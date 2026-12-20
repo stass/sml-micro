@@ -244,6 +244,19 @@ map_has(const uint32_t *map, uint32_t bit)
 }
 
 /*
+ * Whether a collection is under way in objects, an object memory or NULL:
+ * its pending operation is a collection.  smlm_collection_pending() gives
+ * it to the callers that see smlm_objects_t opaque; the interpreter's
+ * steps ask it here, inline, at every check point and collection point.
+ */
+[[gnu::always_inline]] static inline bool
+collection_pending(const smlm_objects_t *objects)
+{
+	return (objects != NULL &&
+	    objects->pending.owner.kind == SMLM_PENDING_COLLECTION);
+}
+
+/*
  * Whether objects, an object memory or NULL, refuses every change but the
  * collector's: true while a collection is under way.  The three funnels of
  * change ask it: smlm_create_begin() for every creation, writable_of() for
@@ -258,8 +271,7 @@ changes_refused(const smlm_objects_t *objects)
 	(void)objects;
 	return (false);
 #else
-	return (objects != NULL &&
-	    objects->pending.owner.kind == SMLM_PENDING_COLLECTION);
+	return (collection_pending(objects));
 #endif
 }
 

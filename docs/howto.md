@@ -1562,9 +1562,12 @@ each test's comment names its seed).
   ALLOCN's words from `smlm_create_words`). Collection state =
   `collection_t` in `smlm_objects_t` (stage + cursors + a copy of the
   frames taken at begin, so no step walks other frames than marking
-  checked; reset when it ends). While `stage != STAGE_NONE` only the
-  collector changes the object memory: `changes_refused` (object.c, the
-  one predicate) refuses `smlm_create_begin` (BUSY), `writable_of` (every
+  checked; reset when it ends). While the pending operation is a
+  collection (`pending.owner.kind`) only the collector changes the object
+  memory. One predicate, `collection_pending`
+  (object_access.h, inline; out of line = `smlm_collection_pending` for
+  callers seeing `smlm_objects_t` opaque): every check point asks it inline
+  (no advance while pending), and `changes_refused` (built on it) refuses `smlm_create_begin` (BUSY), `writable_of` (every
   store, element store, freeze) and `smlm_region_enter`/`_leave` (via
   `smlm_regions_t.bound`, set by `smlm_objects_bind`); a new mutating
   entry asks it first; seed `change_mid_collection`, test

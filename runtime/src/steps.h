@@ -268,8 +268,7 @@ check_point(smlm_hot_t *r)
 	 * test, so a pending collection's steps are paid by the advance.
 	 */
 #ifndef SMLM_STEPS_SEED_ADVANCE_MID_COLLECTION
-	if (r->process->objects != NULL &&
-	    smlm_collection_pending(r->process->objects))
+	if (collection_pending(r->process->objects))
 		return (SMLM_PER_STEP);
 #endif
 	advance = r->advances[r->pc];
@@ -819,7 +818,7 @@ collection_point(smlm_hot_t *r, uint32_t words, smlm_isa_fault_t *refused)
 	smlm_room_outcome_t outcome;
 	uint32_t used;
 
-	if (!smlm_collection_pending(objects)) {
+	if (!collection_pending(objects)) {
 		if (smlm_collection_begin(objects, owner, &frames, words,
 		    &outcome))
 			return (POINT_COLLECTING);
@@ -979,7 +978,7 @@ create_in(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end,
 	 * The collection that this collection point began, which hands the
 	 * creation over as it ends: its first chunk is the step after.
 	 */
-	if (smlm_collection_pending(objects))
+	if (collection_pending(objects))
 		switch (collection_point(r, 0, &refused)) {
 		case POINT_THERE:
 		case POINT_COLLECTING:

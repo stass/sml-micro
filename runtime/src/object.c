@@ -996,14 +996,14 @@ smlm_collection_step(smlm_objects_t *objects, smlm_owner_t owner,
 bool
 smlm_collection_pending(const smlm_objects_t *objects)
 {
-	return (objects->pending.owner.kind == SMLM_PENDING_COLLECTION);
+	return (collection_pending(objects));
 }
 
 bool
 smlm_collection_phase(const smlm_objects_t *objects,
     smlm_sched_collector_step_t *phase)
 {
-	if (!smlm_collection_pending(objects))
+	if (!collection_pending(objects))
 		return (false);
 	*phase = phase_of(objects->pending.collection.stage);
 	return (true);

@@ -1,4 +1,5 @@
 item(id: :check_point_pending_call, title: "Every check point calls smlm_collection_pending out of line", severity: :medium) {
+  closed(as: :done, note: "The pending test is collection_pending() in object_access.h, inline: smlm_collection_pending(), changes_refused() and the interpreter's check point, collection point and creation path use it, so the rule keeps one definition and no flag copies the state. Median cycles on the Mac host: geomean -2.9% switch, -6.7% tail over Bounce, Queens, Storage, binary-trees and Tak; Tak -4.1% switch, -11.5% tail; Bounce -3.2% goto. Fuel, values and collections unchanged. Record records:measurements/2026-12-20-check-point-pending-mac.md@ee007e2.").
   body(text: """
     check_point() in runtime/src/steps.h asks smlm_collection_pending()
     (object.c) through r->process->objects before it reads the advance, and
@@ -11,5 +12,5 @@ item(id: :check_point_pending_call, title: "Every check point calls smlm_collect
     """).
   idea(name: :inline_pending_test,
        claim: "An inline pending test saves 5 to 8% of Tak cycles and 2 to 4% of Bounce on the host; settled by cycles per iteration before and after",
-       verdict: :untested, evidence: "records:measurements/2026-12-19-host-bench-diagnosis-mac.md@f5d384b").
+       verdict: :confirmed, evidence: "records:measurements/2026-12-20-check-point-pending-mac.md@ee007e2: Tak -4.1% switch, -11.5% tail; Bounce -5.4% switch, -3.2% goto, -6.1% tail (median cycles, interleaved, five runs)").
 }
