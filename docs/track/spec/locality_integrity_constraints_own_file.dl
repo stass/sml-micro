@@ -1,0 +1,13 @@
+item(id: :locality_integrity_constraints_own_file, title: "Which constraints of spec/locality are integrity is read from comment markers, in two places", severity: :low) {
+  tag(name: :spec).
+  tag(name: :simplify).
+  body(text: """
+    The integrity run (compiler/test/locality_facts/check.rb) takes the labels of the integrity
+    constraints as the forbid statements between the header "Integrity of the facts" and the next
+    separator line of locality.dl; test_locality.rb keeps its own list of the same labels, read
+    with other markers. A separator added inside the section, or a forbid written over two lines,
+    would make the run treat later integrity constraints as verdicts and drop them without an
+    error. Put the integrity constraints in their own file (integrity.dl) loaded with locality.dl:
+    a finding is an integrity finding when its location is that file, and both users share it.
+    """).
+}

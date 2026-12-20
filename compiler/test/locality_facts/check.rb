@@ -1,0 +1,142 @@
+# frozen_string_literal: true
+
+# The integrity run of the locality dump: spec/locality over the facts the
+# compiler prints.
+#
+#   ruby -I tools/strata/lib check.rb SPEC_DIR DUMP_EXE PROGRAM_DIR...
+#
+# SPEC_DIR is spec/locality. DUMP_EXE (dump.exe) prints the facts of every
+# program of the PROGRAM_DIRs, which are programs of the compiler's suites,
+# and of every source case of SPEC_DIR/cases: the program a case's comment
+# gives, with the driver DRIVERS names when it needs one. Loaded into
+# SPEC_DIR/locality.dl, each print must have no integrity finding: no
+# violation of a constraint of the integrity section, no dangling
+# reference, no duplicate. A violation of a rule is the verdict of a
+# rejected program, not a finding here.
+#
+# A program of a suite must compile, and so must a case the front end
+# accepts. A case the front end refuses is skipped and listed with the
+# first line of the diagnostic. Then seeded faults, each a
+# print with one thing corrupted, must fail the same run.
+
+require "fileutils"
+require "strata"
+
+module LocalityFacts
+  # The compiler enters a program only at a `main` that takes unit, and a
+  # case is written as functions of arguments. A case the front end accepts
+  # has the call that enters it here, appended to its source; one with no
+  # entry fails the run, as does an entry whose case prints nothing.
+  DRIVERS = {
+    "accept_count_standalone" => "fun main () = (make 1, both (1, ref 2))",
+    "accept_region_points_at_heap" => "fun main () = f ()",
+    "reject_tail_call_in_nested_region" => "fun main () = drain 3"
+  }.freeze
+
+  # The program of a case file: the lines of the leading comment indented
+  # by three spaces, blank comment lines between them kept, then the
+  # driver. Nil for a case with no source program.
+  def self.case_source(path)
+    lines = File.readlines(path, chomp: true).take_while { _1.start_with?("#") }
+    source = lines.filter_map { _1[/\A#   (.*)/, 1] || (_1 == "#" ? "" : nil) }
+    source.shift while source.first == ""
+    source.pop while source.last == ""
+    return nil if source.empty?
+
+    [*source, "", DRIVERS.fetch(File.basename(path, ".dl"), "")].join("\n") << "\n"
+  end
+
+  def self.write_cases(spec, directory)
+    FileUtils.mkdir_p(directory)
+    Dir[File.join(spec, "cases", "*.dl")].sort.each do |path|
+      source = case_source(path)
+      File.write(File.join(directory, File.basename(path, ".dl") + ".sml"), source) if source
+    end
+  end
+
+  def self.run_dump(exe, output, directories)
+    FileUtils.rm_rf(output)
+    FileUtils.mkdir_p(output)
+    system(exe, output, *directories) || abort("#{exe}: failed")
+  end
+
+  # The labels of the constraints of the specification's integrity section:
+  # the `forbid` statements between its header and the next section.
+  def self.integrity_labels(rules)
+    lines = File.readlines(rules, chomp: true)
+    start = lines.index { _1.start_with?("# Integrity of the facts") } || abort("#{rules}: no integrity section")
+    body = lines.drop(start + 1)
+    body = body.drop_while { !_1.start_with?("# ----") }.drop(1)
+    labels = body.take_while { !_1.start_with?("# ----") }.filter_map { _1[/\A\s*forbid (\w+)/, 1]&.to_sym }
+    labels.empty? ? abort("#{rules}: no integrity constraint") : labels
+  end
+
+  Specification = Data.define(:program, :integrity) do
+    # The integrity findings of one print, as lines: a violation of an
+    # integrity constraint, a dangling reference, a duplicate, a row the
+    # schema refuses. An error of the engine is one too.
+    def problems(path)
+      database = program.database(text: [File.read(path)], name: [path])
+      database.check.findings
+              .reject { _1.is_a?(Strata::Violation) && !integrity.include?(_1.label) }
+              .map { "#{path}: #{_1}" }
+    rescue Strata::Error => e
+      ["#{path}: #{e.message}"]
+    end
+  end
+
+  # What each seeded fault does to a print, and what the run must report:
+  # a relation name the schema does not have (an engine error), a function's
+  # row removed (a dangling reference), and two rows removed that an
+  # integrity constraint reads, which must report that constraint by name.
+  FAULTS = {
+    "a relation name" => [->(text) { text.sub(/^fn\(/, "fn_corrupt(") }, "fn_corrupt"],
+    "a function's row" => [->(text) { text.sub(/^fn\([^\n]*\n/, "") }, "no row of fn begins"],
+    "a parameter's row" => [->(text) { text.sub(/^param\([^\n]*\n/, "") }, "constraint value_undefined holds"],
+    "a direct call's row" => [->(text) { text.sub(/^direct\([^\n]*\n/, "") }, "constraint call_target holds"]
+  }.freeze
+
+  # Each fault must make the run report what it names, on a print that has
+  # a call and a parameter.
+  def self.seeded_faults(specification, prints, directory)
+    path = prints.find { (text = File.read(_1)).match?(/^call\(/) && text.match?(/^param\(/) } ||
+           abort("facts: no print has a call and a parameter")
+    text = File.read(path)
+    fault = File.join(directory, "seeded_fault.facts.dl")
+    FAULTS.each do |name, (corrupt, reported)|
+      File.write(fault, corrupt.call(text))
+      found = specification.problems(fault)
+      next if found.any? { _1.downcase.include?(reported) }
+
+      abort "seeded fault: #{name} corrupted in #{path} does not report #{reported}: #{found.inspect}"
+    end
+    FileUtils.rm_f(fault)
+  end
+
+  def self.main(spec, exe, *suites)
+    rules = File.join(spec, "locality.dl")
+    specification = Specification.new(Strata.program(files: [rules]), integrity_labels(rules))
+    write_cases(spec, "cases")
+    run_dump(exe, "facts", [*suites, "cases"])
+    prints = Dir["facts/*.facts.dl"].sort
+    skipped = Dir["facts/*.skipped"].sort
+    suite_names = suites.map { File.basename(_1) }
+    refused = skipped.select { suite_names.include?(File.basename(_1).split(".").first) }
+    # A program the front end accepted must compile to its print: a stop
+    # after the front end is a compiler defect, or a case with no `main`.
+    stopped = refused + Dir["facts/*.failed"].sort
+    abort stopped.map { "#{_1}: #{File.read(_1)}" }.join if stopped.any?
+    abort "facts: no print" if prints.empty?
+    unbuilt = DRIVERS.keys.reject { prints.include?("facts/cases.#{_1}.facts.dl") }
+    abort "drivers of cases that print nothing: #{unbuilt.join(", ")}" if unbuilt.any?
+
+    problems = prints.flat_map { specification.problems(_1) }
+    abort problems.join("\n") unless problems.empty?
+    seeded_faults(specification, prints, "facts")
+
+    puts "locality facts: #{prints.size} programs have no integrity finding (#{skipped.size} cases skipped)"
+    skipped.each { puts "  skipped #{File.basename(_1, ".skipped")}: #{File.read(_1).strip}" }
+  end
+end
+
+LocalityFacts.main(*ARGV) if $PROGRAM_NAME == __FILE__

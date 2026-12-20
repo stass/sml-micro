@@ -1,0 +1,11 @@
+item(id: :core_pipeline_one_entry_for_tests, title: "Four test copies of the pipeline from source to the validated core program", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    compiler/test/locality_facts/dump.ml, compiler/test/layout_facts/program_shapes.ml, the facts
+    helper of compiler/test/test_locality_facts.ml and compiler/test/ssa_pipeline.ml each run parse,
+    typing, match check, write-back, Mono, lowering and Core_check by hand, and Driver has them
+    again. One Driver entry returning the layout and the validated core program, or a refusal of
+    either kind, would replace the copies and make each print be of the program the compiler
+    builds.
+    """).
+}

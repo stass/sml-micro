@@ -11,5 +11,11 @@ item(id: :locality_case_sources_as_files, title: "spec/locality case sources are
     Third G5 revision: the Walker field, reject_fn_use_retains_local_param as an ascription, mutual
     recursion reaching its store, the scoped marked result moved to integrity; new sources leak, save,
     bump, through, the later structures, a two-capture closure, Err (fn ...), make and use.
+    The integrity run (compiler/test/locality_facts) reads each case source from the leading comment and
+    builds 3 of the 61: the rest name types and structures the Basis lacks (bytes, u32, Bytes,
+    Array.newIn; 43 of the 58), bind no name the case needs, or are not source (`...`, a
+    bare comment block, `<<`). It enters a case only at a `main` of unit type (tracker
+    interim_unit_entry), so the 3 carry a driver in check.rb. The verdict comparison needs every case
+    built and entered; reading the sources from files replaces the extraction.
     """).
 }

@@ -1,0 +1,32 @@
+; The locality dump: dump.exe lowers each program of the layout dump and of
+; the end-to-end suite, and each source case of spec/locality that
+; compiles, to the validated core program and writes its facts
+; (Locality_facts); check.rb runs spec/locality over each print and
+; requires no finding, then proves with a seeded fault that the run bites.
+
+(executable
+ (name dump)
+ (libraries syntax typing core eval lower basis_testing))
+
+(rule
+ (alias runtest)
+ (deps
+  dump.exe
+  check.rb
+  (glob_files ../layout_facts/*.sml)
+  (glob_files ../end_to_end/*.sml)
+  %{workspace_root}/spec/locality/locality.dl
+  (glob_files %{workspace_root}/spec/locality/cases/*.dl)
+  (source_tree %{workspace_root}/tools/strata/lib))
+ (action
+  (progn
+   (run rm -rf facts cases)
+   (run
+    %{env:RUBY=ruby}
+    -I
+    %{workspace_root}/tools/strata/lib
+    check.rb
+    %{workspace_root}/spec/locality
+    ./dump.exe
+    ../layout_facts
+    ../end_to_end))))

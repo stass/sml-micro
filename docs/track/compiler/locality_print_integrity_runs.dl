@@ -10,4 +10,5 @@ item(id: :locality_print_integrity_runs, title: "The integrity of the locality p
     of an integrity constraint, nor Dangling or Duplicate. The verdict comparison that follows
     shares the dump and the check.
     """).
+  closed(as: :done, note: "compiler/test/locality_facts (dune runtest, make check-compiler): dump.exe prints each program of test/layout_facts and test/end_to_end and each source case that compiles; check.rb loads each print into spec/locality and requires no integrity finding, then runs seeded faults. 18 prints (15 programs, 3 cases) have none; 58 of the 61 source cases do not compile and are listed as skipped (tracker locality_case_sources_as_files).").
 }

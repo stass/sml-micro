@@ -816,8 +816,19 @@ each test's comment names its seed).
   program only). Test `test/test_locality_facts.ml` (`FACTS=path` appends
   each print, for working out a new case). Check a print by hand: load
   `spec/locality/locality.dl` + the text into `Strata.program(...).database`
-  and read `check.findings` (no in-tree run yet: tracker
-  `locality_print_integrity_runs`).
+  and read `check.findings`. In-tree run: `test/locality_facts/` (dune
+  runtest, so `make check-compiler`): `dump.exe` writes the print of each
+  program of `test/layout_facts` and `test/end_to_end` (entered at `main`)
+  and of each source case of spec/locality, `check.rb` extracts a case's
+  source from its leading comment (`#` + 3 spaces; `DRIVERS` appends a
+  `main` where a case needs one), loads each print into locality.dl and
+  requires no integrity finding (the `forbid`s of the integrity section,
+  Dangling, Duplicate; a rule violation is a reject case's verdict), lists
+  every case the front end refuses as skipped (a later stage stopping a
+  case, a case with no `main`, or a `DRIVERS` entry that prints nothing
+  fails the run), then runs seeded faults (a relation name, a removed
+  `fn`, `param` and `direct` row) that must report what they name. A new
+  case the front end accepts needs a `main` or a `DRIVERS` entry.
   `lib/ssa/` (lib `ssa`, unwrapped, pure; M4.5a) = design 8 "SSA and
   slots": `Ssa_ir` (type-only: blocks w/ parameters, block 0 = entry,
   instructions = core leaf computations, terminators jump / switch /
