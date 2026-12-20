@@ -138,7 +138,8 @@ host_release_signals(void)
 int
 host_signal(void)
 {
-	return (caught);
+	/* sig_atomic_t is long on some hosts; it holds a signal number. */
+	return ((int)caught);
 }
 
 host_step_t
