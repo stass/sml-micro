@@ -1,0 +1,11 @@
+item(id: :trivial_parameter_cycles, title: "Trivial parameter removal leaves a cycle of parameters that are all copies of one value", severity: :low) {
+  body(text: """
+    The removal of trivial block parameters (Trivial_parameters, run by SSA construction and again
+    by switch folding) takes a parameter whose incoming operands other than itself are one operand.
+    A cycle of parameters that are all copies of one value, none trivial (a loop entry H(a, b)
+    entered with H(x, x) whose back edge passes H(b, a)), is not removed (Braun et al. remove it as
+    a redundant phi SCC); it cannot arise while a lowered while passes its own parameters back, and
+    the first change that lets loops carry changing variables decides it.
+    """).
+  tag(name: :design).
+}
