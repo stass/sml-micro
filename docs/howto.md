@@ -1445,6 +1445,28 @@ each test's comment names its seed).
   fails). `value_calls` (see `Known_closures` above): differential
   reruns it; test_emit `alias_calls_kept`. Counting test `test/test_arity_raising.ml`. `Core_tree.uses`
   = operands a block reads (+ whether a `Call_value` callee).
+  Effect summaries (`lib/core/effect_summary.ml`): `program layout
+  decided` on the very `Core_check.t` `Ssa_build.program` takes (driver
+  `effects_held`, same binding `decided`; before construction, so a
+  function built in place in SSA is still a function, checked + named in
+  paths). Walks each function's `Core_tree.bindings` once (own
+  allocations: `Fn`, `New_ref`, arrays, a `Construct` only where
+  `Layout.placement` = `Object_built`; kind from placement: `Heap` vs
+  region; `Region_block`/`Decide`/`Match` = no effect, their nested
+  bindings walked; a `Call_value` enters every `Core_check.role` =
+  `Closure` code whose `Core_check.closure_type` equals the value's
+  type), then per kind one backward BFS over callers from the functions
+  that allocate themselves: reached = has the kind; recorded call =
+  shortest witness (`witness`). `check` holds `obligation`s (func,
+  `Annotation.t`, span) to it: `@noheap` forbids heap, `@noalloc` heap +
+  region, `@nosuspend` nothing yet (no core computation waits); an
+  obligation on a function absent from the program = `Internal_error`;
+  `describe` = `f is annotated @noheap, but f -> g -> the constructor
+  Node allocates on the heap at FILE:L:C`. Driver passes no obligation
+  (typing refuses annotations), so nothing is summarized. Tests:
+  `test/test_effects.ml` (hand-built core programs; source programs via
+  `Ssa_pipeline.decided`, arity raised as the driver does: constructors,
+  a function built in place, an instance no call reaches).
   `Core_type.Ref`/`Array`/`Vector` carry the held leaves, `Function`
   its parameter + result leaves; `Layout` =
   one `Reference` word; step 1 does not look through them. Tests: no

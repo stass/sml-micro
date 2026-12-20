@@ -1,0 +1,78 @@
+(** Effect_summary: what each function of the validated core program SSA
+    construction takes may do, and the effect annotations held to it.
+
+    That program is where the summaries are taken because every function
+    lowering made is still a function there, a function construction
+    builds into its caller's blocks included, and no later pass adds an
+    allocation or a call or moves an allocation between the heap and a
+    region; later passes only remove them.  So a summary holds for the
+    emitted code, and a violation names the functions the source declares.
+
+    An effect is a kind of operation a function may run, in its own body,
+    its nested blocks included, or in a function it may call, directly or
+    through a chain of calls.  The summary is conservative: every call a
+    function may make counts, whether or not it runs.  A call through a
+    function value may enter every closure code whose closure type
+    ([Core_check.closure_type]) equals the value's type, since in a
+    validated program a value of that type holds a closure of one of them
+    and of nothing else.  So a function has an effect exactly when the
+    call graph leads from it to an operation with that effect, and its
+    witness is the shortest such chain of calls.
+
+    A computation is classified by an exhaustive match, so a computation
+    added to the core IR is classified where it is added.  Opening a
+    region, calls and every computation that builds no object have no
+    effect of their own. *)
+
+(** [Heap_allocation]: an object built in the collected heap: a closure,
+    a constructor whose value is an object built from its payload, a ref
+    or an array.  [Region_allocation]: one of those placed in a region. *)
+type kind = Heap_allocation | Region_allocation
+
+(** A call of [callee], made by the binding at [span]. *)
+type call = { callee : Core_name.func; span : Span.t }
+
+(** Why a function has an effect: the calls from it, each made in the
+    function the call before it enters (the first in the function itself),
+    to the operation that has the effect, which [operation] describes (as
+    ["the constructor ::"]) and [span] locates.  [calls] is empty where the
+    function runs the operation itself. *)
+type witness = { calls : call list; operation : string; span : Span.t }
+
+(** The summaries of a program. *)
+type t
+
+(** [program layout decided] is the summary of every function of
+    [decided], whose datatypes [layout] lays out.  [decided] is the
+    validated program SSA construction takes, the very value. *)
+val program : Layout.t -> Core_check.t -> t
+
+(** [witness t func kind] is why [func] has [kind], where it has it:
+    the shortest chain of calls to an operation with it.  [func] is a
+    function of the summarized program. *)
+val witness : t -> Core_name.func -> kind -> witness option
+
+(** An annotation [annotation], written at [span], on [func], one instance
+    of a function the annotated declaration binds. *)
+type obligation = {
+  func : Core_name.func;
+  annotation : Annotation.t;
+  span : Span.t;
+}
+
+(** [obligation] broken: its function has [kind], which its annotation
+    forbids, because of [witness]. *)
+type violation = { obligation : obligation; kind : kind; witness : witness }
+
+(** [check t obligations] is every violation of [obligations], in their
+    order and, for one obligation, in the order of [kind].  An obligation
+    on a function the program does not hold would pass unchecked, so it is
+    a compiler error (Internal_error), never a pass. *)
+val check : t -> obligation list -> violation list
+
+(** [describe violation] is the diagnostic without its location, which is
+    the annotation's: the annotation, then the path of calls from its
+    function to the operation, and the operation's location, as in
+    ["rx is annotated @noheap, but rx -> decode -> map -> the
+    constructor :: allocates on the heap at a.sml:3:9"]. *)
+val describe : violation -> string

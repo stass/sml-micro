@@ -1188,3 +1188,8 @@ let check program =
 let program validated = validated.program
 
 let role validated = validated.roles
+
+(* A function of a validated program has as many marks as parameters and
+   results, so [closure_type] cannot fail on it. *)
+let closure_type (_ : t) (func : Core_ir.func) =
+  closure_type (Core_name.func_span func.name) func

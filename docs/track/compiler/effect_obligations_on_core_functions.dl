@@ -1,0 +1,13 @@
+item(id: :effect_obligations_on_core_functions, title: "Effect obligations carried on the core functions, not as a separate list", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    Effect_summary.check (compiler/lib/core/effect_summary.ml) takes a list of obligations keyed
+    by function. Its internal error catches an obligation on a function the program does not
+    hold, but nothing catches a missing one: if M6.10b forgets an instance (a second
+    monomorphized instance of a polymorphic annotated fun, a local fun inside one), that
+    instance is never checked and the build passes. Correctness rests on a list. Proposal for
+    M6.10b: lowering puts each instance's annotations on its Core_ir.func, from the declaration
+    it instantiates, and check reads them from the program, so a missing instance cannot be
+    written and the absent-function case goes away. From the deep review of M6.10a (MEDIUM).
+    """).
+}

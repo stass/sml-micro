@@ -90,6 +90,14 @@ val program : t -> Core_ir.program
     reader of the program takes it from here. *)
 val role : t -> Core_name.func -> role
 
+(** [closure_type validated func] is the type of a closure of [func], a
+    function of the validated program: its own parameters to its results,
+    passing a region where [func] takes one.  The checker holds every
+    [Fn] of closure code and every closure object to it, so a call through
+    a function value can enter only closure code whose closure type equals
+    the value's type ([Core_type.equal]). *)
+val closure_type : t -> Core_ir.func -> Core_type.leaf
+
 (** What a closure of known code is: the one statement of the rule
     [Known_closure] judges by, which Known_closures derives the known
     captures with. *)

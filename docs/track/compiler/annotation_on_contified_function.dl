@@ -1,0 +1,18 @@
+item(id: :annotation_on_contified_function, title: "What an effect annotation checks on a function built into its caller", severity: :medium) {
+  tag(name: :design).
+  tag(name: :question).
+  body(text: """
+    SSA construction builds a function with one continuation (called from one place) as blocks
+    of the function its calls return to, with no off switch (Ssa_build), and a function no
+    entry reaches is not built at all. An annotation on such a `fun` has no SSA function to
+    name, so the obligations M6.10b derives from the source cannot all name SSA functions.
+    Effect_summary.check stops with an internal error on an obligation whose function the
+    program does not hold, so a missed function is loud, never a silent pass. To settle before
+    M6.10b: check the blocks the function became inside its host (a summary per block range),
+    keep an annotated function out of line, or summarize the core program before construction.
+    A function never built cannot break its obligation in this program; whether it is checked
+    anyway (as a library would want) is part of the question. From the review of the effect
+    summaries.
+    """).
+  closed(as: :done, note: "Decided by the owner after consultation (Opus-max, Astra, Fable): the summaries are taken and the annotations checked on the core program SSA construction takes, where every function lowering made is still a function, so a function built into its caller is checked and named in a path (design 8 step 4, design 20); an annotation holds for every instance of each function its declaration binds, whether or not a call of it survives optimization, and a function no entry reaches has no instance (design 4). Effect_summary lives in compiler/lib/core; test_effects checks a function built in place and an instance no call reaches. Source: records:reviews/2026-12-20-effect-annotations-consult-*.md@308743c.").
+}

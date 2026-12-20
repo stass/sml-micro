@@ -139,6 +139,22 @@ let decided names checked =
   | Ok decided -> validated_core decided
   | Error error -> refuse (at error.span (Match_compile.describe_error error))
 
+(* The effect annotations [obligations] held to the summaries of
+   [decided], the program SSA construction takes, every violation refused
+   with its path.  With no obligation there is nothing to summarize. *)
+let effects_held layout decided obligations =
+  match obligations with
+  | [] -> ()
+  | _ :: _ -> (
+      match Effect_summary.check (Effect_summary.program layout decided) obligations with
+      | [] -> ()
+      | violations ->
+          refuse_each
+            (List.map
+               (fun (violation : Effect_summary.violation) ->
+                 at violation.obligation.span (Effect_summary.describe violation))
+               violations))
+
 let validated_ssa stage (verdict : (Ssa_check.t, Ssa_check.failure) result) =
   match verdict with
   | Ok checked -> checked
@@ -262,6 +278,8 @@ let compiled options ~path text =
     decided names
       (raised options names layout (Locality_check.program accepted))
   in
+  (* Typing refuses every annotation, so no function carries one. *)
+  effects_held layout decided [];
   let assigned =
     assigned layout (ssa options.switches (Ssa_check.captures accepted) decided)
   in

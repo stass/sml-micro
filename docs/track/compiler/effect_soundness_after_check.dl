@@ -1,0 +1,19 @@
+item(id: :effect_soundness_after_check, title: "Passes after the effect check say they add no allocation or call, and a derived check holds them to it", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    The effect summaries are sound only because no pass after the check (SSA construction,
+    trivial parameters, switch folding, slot assignment, selection, emission, merging) adds an
+    allocation, a call or a waiting operation, or moves an allocation between heap and region.
+    The deep review of M6.10a read each of those passes and found the rule true today
+    (Ssa_build changes regions only region to region; Select allocates a Construct exactly
+    where Layout.placement is Object_built, ALLOC or ALLOCR by placement; emit refuses an
+    opcode that disagrees with its placement). The rule is stated in the design only; no pass
+    interface repeats it, so a later pass (cursor fusion, a kernel call, boxing) could add an
+    allocation and every annotation it breaks would still pass. Do: state the rule in each of
+    those interfaces; consider a derived check that each emitted function's allocations and
+    calls fall within the joined summaries of the core functions it hosts. From the deep
+    review of M6.10a (MEDIUM) and the Fable consult,
+    records:reviews/2026-12-20-effect-annotations-consult-fable.md@308743c.
+    """).
+  idea(name: :emitted_within_summaries, claim: "A check after emission that each emitted function's allocation kinds and callees lie within the joined summaries of the core functions built into it catches a later pass adding an effect; settled by a seeded pass that adds an ALLOC and the check failing", verdict: :untested, evidence: "").
+}

@@ -1,0 +1,15 @@
+item(id: :effect_summary_value_call_edges, title: "Effect summaries: calls through values make sites x codes edges, unbounded", severity: :medium) {
+  tag(name: :security).
+  body(text: """
+    Effect_summary (compiler/lib/core/effect_summary.ml) records, for each call through a
+    function value, one edge to every closure code of the value's type. A valid source with N
+    closure codes of one function type and M calls through values of it makes N*M edges: at
+    20,000 each, 4*10^8 records, and the compiler dies of memory exhaustion instead of
+    refusing the program, while source is untrusted input with bounded time and memory. Not
+    reachable while the driver passes no obligation (no summary is built); the first
+    annotation M6.10b carries exposes it, so it is settled before M6.10b lands. Fix: one graph
+    node per function-value type between the calls through it and its codes (idea
+    value_type_node on effect_summary_review_followups), the witness skipping that node when it
+    prints a path. From the deep review of M6.10a (MEDIUM).
+    """).
+}

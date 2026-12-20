@@ -5,7 +5,9 @@
 ; program names (Leaf_uses), the verdict on the limits of a call and on
 ; elements (Call_limits), the known captures and direct calls through known
 ; closures (Known_closures), the calls of a clone that full applications make
-; (Arity_raising), and match compilation (Match_compile), the pass
+; (Arity_raising), the effects each function may have with the effect
+; annotations checked against them (Effect_summary), and match
+; compilation (Match_compile), the pass
 ; that replaces each match by a decision, and the facts of the core program
 ; for the locality rules (Locality_facts), their checker (Locality_check)
 ; and its findings as diagnostics (Locality_diagnostic).

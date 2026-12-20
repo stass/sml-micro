@@ -18,7 +18,9 @@ let typed ?(basis = false) text =
           Error
             (String.concat "\n" (List.map Match_check.describe errors)))
 
-let compiled ?(switches = Switch_folding.Fold) self (closed : Match_check.checked) =
+(* The stages through the core program SSA construction takes, with the
+   arity of known functions raised as [arity] says. *)
+let core arity (closed : Match_check.checked) =
   let names = Core_name.supply () in
   let ( let* ) = Result.bind in
   let* written =
@@ -56,7 +58,8 @@ let compiled ?(switches = Switch_folding.Fold) self (closed : Match_check.checke
   let* direct =
     Result.map_error core_refused
       (Core_check.check
-         (Known_closures.program All (Core_check.program checked)))
+         (Arity_raising.program arity names (Mono.layout mono)
+            (Known_closures.program All (Core_check.program checked))))
   in
   let* decided =
     Result.map_error Match_compile.describe_error
@@ -64,9 +67,17 @@ let compiled ?(switches = Switch_folding.Fold) self (closed : Match_check.checke
          direct)
   in
   let* decided = Result.map_error core_refused (Core_check.check decided) in
+  Ok (Mono.layout mono, shapes, accepted, decided)
+
+let decided ?(arity = Arity_raising.Raise) closed =
+  Result.map (fun (layout, _, _, decided) -> (layout, decided)) (core arity closed)
+
+let compiled ?(switches = Switch_folding.Fold) self closed =
+  let ( let* ) = Result.bind in
+  let* layout, shapes, accepted, decided = core Keep_arity closed in
   let ssa_refused stage (failure : Ssa_check.failure) =
     "Ssa_check: " ^ stage ^ Ssa_check.invariant_name failure.invariant
   in
   let* built = Result.map_error (ssa_refused "") (Ssa_check.check (Ssa_check.captures accepted) (Ssa_build.program self decided)) in
   let* folded = Result.map_error (ssa_refused "after switch folding: ") (Switch_folding.program switches built) in
-  Ok (Mono.layout mono, shapes, folded)
+  Ok (layout, shapes, folded)

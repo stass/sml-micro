@@ -1,0 +1,18 @@
+item(id: :effect_summary_review_followups, title: "Effect_summary: one source for a callee value's type, names in paths, checked array placement", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    From the review of the effect summaries (compiler/lib/core/effect_summary.ml):
+    (1) value_type restates the type of a function-value operand (a variable's type or a
+    closure object's), which Core_check also derives; export one function from Core_check
+    (the closure codes a callee operand can enter, or the operand's type) and use it.
+    (2) describe names functions by Core_name.func_name, which two local functions can share,
+    and a symbolic name reads badly beside the ` -> ` separator; settle with M6.10b's goldens.
+    (3) Untested: New_array's Checked placement (a region allocation; needs a hand-built
+    datatype of option's shape); closure code entered only through a constant closure object
+    or a known capture (the Constant Object branch of value_type); function types that differ
+    only in marks kept apart; bindings in a Decide's guard blocks.
+    (4) built_in_place in test_effects checks the SSA shape on the pipeline with arity kept and
+    the summary on the one with arity raised: two programs, alike only because it has no fn.
+    """).
+  idea(name: :value_type_node, claim: "One graph node per function-value type, between the calls through values of that type and its closure codes, makes the call graph sites + codes instead of sites x codes; settled by counting edges on the Basis plus the corpus", verdict: :untested, evidence: "").
+}

@@ -1,0 +1,407 @@
+(* Tests of Effect_summary: hand-built core programs whose effects and
+   witnesses are worked out by hand (an operation of a function's own, a
+   chain of calls and the shorter of two, self and mutual recursion with
+   and without an allocation, a closure built but not called, on the heap
+   and in a region, calls through a function value reaching the closure
+   codes of its type alone, arrays, calls passing an environment); the
+   annotations checked against them, with the text of a violation, and
+   one on an absent function refused; and small source programs, for the
+   constructors whose values the layout builds as objects and the ones it
+   does not, a function called from one place, which SSA construction
+   builds into its caller, and a function whose every call arity raising
+   rewrites. *)
+
+let at line =
+  { Span.file = Source_text.path "test.sml";
+    start = { line; column = 1 };
+    stop = { line; column = 2 } }
+
+let names = Core_name.supply ()
+let u32 : Core_type.leaf = Integer U32
+let one n = Core_ir.Constant (Integer { integer = U32; value = Exact.of_int n })
+let fresh name leaf = Core_name.var names name leaf (at 1)
+
+(* The type of a function value of one [u32] to one [u32]. *)
+let value_type : Core_type.leaf =
+  Function (Core_type.unmarked_function ~parameters:[ u32 ] ~results:[ u32 ])
+
+let bind line defined computation : Core_ir.binding = { defined; computation; span = at line }
+
+(* A new ref holding [operand], placed at [placement], at [line]. *)
+let new_ref line placement operand =
+  bind line [ fresh "cell" (Ref [ u32 ]) ] (New_ref { placement; contents = [ operand ] })
+
+(* A call of [callee] passing [argument], at [line], whose result is
+   dropped. *)
+let call line callee argument =
+  bind line [ fresh "r" u32 ] (Call { callee; region = None; arguments = [ argument ]; contract = None })
+
+let call_value line callee argument =
+  bind line [ fresh "r" u32 ]
+    (Call_value { callee; applied = Function_value; region = None; arguments = [ argument ] })
+
+(* A closure of [code], of type [leaf], built at [placement] at [line]. *)
+let closure ?(leaf = value_type) line code placement =
+  let value = fresh "closure" leaf in
+  (value, bind line [ value ] (Fn { code; placement; captures = [] }))
+
+(* A region opened at [line] around [inner region]. *)
+let in_region line inner =
+  let region = Core_name.region names (Block "r") (at line) in
+  bind line [] (Region_block { region; limit = 64L; body = { bindings = inner region; result = [] } })
+
+(* A ref placed in a region opened around it. *)
+let region_ref line = in_region line (fun region -> [ new_ref line (In region) (one 1) ])
+
+(* A function of one parameter leaf of [parameter] type and one [u32]
+   result: [bindings], then the result [1]. *)
+let func ?(parameter = u32) name bindings : Core_ir.func =
+  let p = fresh "p" parameter in
+  {
+    name;
+    region = None;
+    parameters = [ p ];
+    captured = [];
+    results = [ u32 ];
+    marks = Core_type.unmarked ~parameters:[ parameter ] ~results:[ u32 ];
+    body = { bindings = bindings p; result = [ one 1 ] };
+  }
+
+(* A function that ignores its parameter. *)
+let plain ?parameter name bindings = func ?parameter name (fun _ -> bindings)
+
+let validated functions =
+  let program : Core_ir.program = { datatypes = []; functions; entries = []; objects = [] } in
+  match Core_check.check program with
+  | Ok decided -> decided
+  | Error failure ->
+      Alcotest.failf "refused (%s: %s):\n%s"
+        (Core_check.invariant_name failure.invariant)
+        failure.what (Core_print.program program)
+
+let summary functions =
+  match Layout.program [] with
+  | Ok layout -> Effect_summary.program layout (validated functions)
+  | Error _ -> Alcotest.fail "no layout"
+
+(* A witness as the names of the functions its calls enter, then the
+   operation and its line, or "none". *)
+let witness_text summary func kind =
+  match Effect_summary.witness summary func kind with
+  | None -> "none"
+  | Some { calls; operation; span } ->
+      let entered = List.map (fun (call : Effect_summary.call) -> Core_name.func_name call.callee) calls in
+      Printf.sprintf "%s%s at %d"
+        (String.concat "" (List.map (fun name -> name ^ " -> ") entered))
+        operation span.start.line
+
+let expect summary func ~heap ~region =
+  let name = Core_name.func_name func in
+  Alcotest.(check string) (name ^ " on the heap") heap
+    (witness_text summary func Heap_allocation);
+  Alcotest.(check string) (name ^ " in a region") region
+    (witness_text summary func Region_allocation)
+
+let named name = Core_name.func names name (at 1)
+
+(* c allocates; b calls c; a calls b, then c; d calls b. *)
+let a = named "a"
+let b = named "b"
+let c = named "c"
+let d = named "d"
+
+let chain () =
+  [
+    plain a [ call 10 b (one 1); call 11 c (one 1) ];
+    plain b [ call 20 c (one 1) ];
+    plain c [ new_ref 30 Heap (one 1) ];
+    plain d [ call 40 b (one 1) ];
+  ]
+
+let shortest_chain () =
+  let summary = summary (chain ()) in
+  expect summary c ~heap:"a ref at 30" ~region:"none";
+  expect summary b ~heap:"c -> a ref at 30" ~region:"none";
+  expect summary a ~heap:"c -> a ref at 30" ~region:"none";
+  expect summary d ~heap:"b -> c -> a ref at 30" ~region:"none"
+
+let recursion () =
+  let loop = named "loop" and grow = named "grow" in
+  let summary =
+    summary
+      [
+        plain loop [ call 49 loop (one 1) ];
+        plain grow [ new_ref 50 Heap (one 1); call 51 grow (one 1) ];
+      ]
+  in
+  expect summary loop ~heap:"none" ~region:"none";
+  expect summary grow ~heap:"a ref at 50" ~region:"none"
+
+let mutual_recursion () =
+  let even = named "even" and odd = named "odd" and leaf = named "leaf" in
+  let ping = named "ping" and pong = named "pong" in
+  let summary =
+    summary
+      [
+        plain even [ call 59 odd (one 1) ];
+        plain odd [ call 60 leaf (one 1); call 62 even (one 1) ];
+        plain leaf [ region_ref 61 ];
+        plain ping [ call 70 pong (one 1) ];
+        plain pong [ call 71 ping (one 1) ];
+      ]
+  in
+  expect summary even ~heap:"none" ~region:"odd -> leaf -> a ref at 61";
+  expect summary odd ~heap:"none" ~region:"leaf -> a ref at 61";
+  expect summary ping ~heap:"none" ~region:"none";
+  expect summary pong ~heap:"none" ~region:"none"
+
+(* Building a closure allocates it, at its placement, and does not run its
+   code. *)
+let closures () =
+  let body = named "body" and builds = named "builds" and placed = named "placed" in
+  let _, on_heap = closure 80 body Heap in
+  let summary =
+    summary
+      [
+        plain body [ new_ref 82 Heap (one 1) ];
+        plain builds [ on_heap ];
+        plain placed [ in_region 81 (fun region -> [ snd (closure 81 body (In region)) ]) ];
+      ]
+  in
+  expect summary builds ~heap:"a closure of body at 80" ~region:"none";
+  expect summary placed ~heap:"none" ~region:"a closure of body at 81"
+
+(* A call through a function value may enter every closure code of the
+   value's type and no other: [heavy] and [pure] are closure code of its
+   type; [other] (which allocates in a region) is closure code of another
+   type, and [lone] (which allocates in a region too) is of the value's
+   type but only ever called directly. *)
+let calls_through_values () =
+  let heavy = named "heavy" and pure = named "pure" and other = named "other" in
+  let lone = named "lone" and makes = named "makes" in
+  let apply = named "apply" and builds_and_calls = named "builds_and_calls" in
+  let other_type : Core_type.leaf =
+    Function (Core_type.unmarked_function ~parameters:[ Bool ] ~results:[ u32 ])
+  in
+  let built, build = closure 92 pure Heap in
+  let summary =
+    summary
+      [
+        plain pure [];
+        plain heavy [ new_ref 90 Heap (one 1) ];
+        plain ~parameter:Bool other [ region_ref 91 ];
+        plain lone [ region_ref 96 ];
+        plain makes
+          [
+            snd (closure 97 heavy Heap);
+            snd (closure ~leaf:other_type 97 other Heap);
+            call 97 lone (one 1);
+          ];
+        func ~parameter:value_type apply (fun f -> [ call_value 93 (Var f) (one 1) ]);
+        plain builds_and_calls [ build; call_value 95 (Var built) (one 1) ];
+      ]
+  in
+  expect summary apply ~heap:"heavy -> a ref at 90" ~region:"none";
+  (* its own closure comes first: the shortest witness *)
+  expect summary builds_and_calls ~heap:"a closure of pure at 92" ~region:"none"
+
+let obligation func annotation line : Effect_summary.obligation =
+  { func; annotation; span = at line }
+
+let violations summary obligations =
+  List.map Effect_summary.describe (Effect_summary.check summary obligations)
+
+let annotations () =
+  let both = named "both" and regional = named "regional" in
+  let summary =
+    summary
+      (chain ()
+      @ [ plain regional [ region_ref 100 ]; plain both [ new_ref 101 Heap (one 1); region_ref 102 ] ])
+  in
+  let check = Alcotest.(check (list string)) in
+  check "@noheap through a chain"
+    [ "d is annotated @noheap, but d -> b -> c -> a ref allocates on the heap at test.sml:30:1" ]
+    (violations summary [ obligation d Noheap 1 ]);
+  check "@noheap allows a region" [] (violations summary [ obligation regional Noheap 2 ]);
+  check "@noalloc forbids a region"
+    [ "regional is annotated @noalloc, but regional -> a ref allocates in a region at test.sml:100:1" ]
+    (violations summary [ obligation regional Noalloc 3 ]);
+  check "@noalloc: both kinds, in order"
+    [
+      "both is annotated @noalloc, but both -> a ref allocates on the heap at test.sml:101:1";
+      "both is annotated @noalloc, but both -> a ref allocates in a region at test.sml:102:1";
+    ]
+    (violations summary [ obligation both Noalloc 4 ]);
+  check "@nosuspend: no computation waits" [] (violations summary [ obligation both Nosuspend 5 ]);
+  check "in the order of the obligations"
+    [ "c"; "b" ]
+    (List.map
+       (fun (violation : Effect_summary.violation) -> Core_name.func_name violation.obligation.func)
+       (Effect_summary.check summary [ obligation c Noheap 6; obligation regional Noheap 7; obligation b Noheap 8 ]))
+
+(* Arrays at each placement, and a direct call that passes a closure as
+   the environment: building the closure is the caller's heap allocation,
+   and the call enters [body], which allocates in a region. *)
+let arrays_and_environments () =
+  let heap_array = named "heap_array" and placed_array = named "placed_array" in
+  let zeroed = named "zeroed" and body = named "body" in
+  let with_environment = named "with_environment" in
+  let length = Core_ir.Constant (Integer { integer = I32; value = Exact.of_int 4 }) in
+  let new_array line placement =
+    bind line [ fresh "array" (Array [ u32 ]) ] (New_array { placement; length; initial = [ one 1 ] })
+  in
+  let environment, build = closure 112 body Heap in
+  let summary =
+    summary
+      [
+        plain heap_array [ new_array 110 (Placed Heap) ];
+        plain placed_array [ in_region 111 (fun region -> [ new_array 111 (Placed (In region)) ]) ];
+        plain zeroed
+          [
+            bind 113 [ fresh "array" (Array [ u32 ]) ]
+              (New_zeroed_array { placement = Heap; length; element = [ u32 ] });
+          ];
+        plain body [ region_ref 115 ];
+        plain with_environment
+          [
+            build;
+            bind 116 [ fresh "r" u32 ]
+              (Call_with_environment
+                 { callee = body; region = None; environment = Var environment; arguments = [ one 1 ] });
+          ];
+      ]
+  in
+  expect summary heap_array ~heap:"an array at 110" ~region:"none";
+  expect summary placed_array ~heap:"none" ~region:"an array at 111";
+  expect summary zeroed ~heap:"an array at 113" ~region:"none";
+  expect summary with_environment ~heap:"a closure of body at 112" ~region:"body -> a ref at 115"
+
+(* An annotation on a function the program does not hold stops the
+   compiler rather than passing. *)
+let absent_function () =
+  let summary = summary (chain ()) in
+  match Effect_summary.check summary [ obligation (named "absent") Noheap 120 ] with
+  | _ -> Alcotest.fail "an annotation on an absent function passed"
+  | exception Internal_error.Stop _ -> ()
+
+(* Source programs *)
+
+let typed text =
+  match Parse.program ~path:"test.sml" text with
+  | Error error -> Alcotest.fail (Parse.describe error)
+  | Ok parsed -> (
+      match Ssa_pipeline.typed parsed with
+      | Error message -> Alcotest.fail message
+      | Ok closed -> closed)
+
+let decided closed =
+  match Ssa_pipeline.decided closed with
+  | Ok (layout, decided) -> (decided, Effect_summary.program layout decided)
+  | Error message -> Alcotest.fail message
+
+(* The one function of [functions] named [name]. *)
+let one_named functions name_of name print =
+  match List.filter (fun func -> Core_name.func_name (name_of func) = name) functions with
+  | [ func ] -> name_of func
+  | found -> Alcotest.failf "%d functions %s:\n%s" (List.length found) name (print ())
+
+let function_named decided name =
+  let program = Core_check.program decided in
+  one_named program.functions
+    (fun (func : Core_ir.func) -> func.name)
+    name
+    (fun () -> Core_print.program program)
+
+(* [Node] is built as an object; [Leaf], a boxed datatype's null, and a
+   tuple, spread into leaves, are not. *)
+let constructors () =
+  let decided, summary =
+    decided
+      (typed
+         "datatype tree = Leaf | Node of tree * int\n\
+          fun node (t, n) = Node (t, n)\n\
+          fun leaf (n : int) = if n > 0 then Leaf else Leaf\n\
+          fun pair (n : int) = (n, n + 1)\n\
+          fun build n = size (node (leaf n, #1 (pair n))) + size (node (Leaf, n))\n\
+          and size t = case t of Leaf => 0 | Node (_, n) => n\n\
+          fun main () = build 3 + build 4 + size (leaf 5) + #2 (pair 6)\n")
+  in
+  let expect name heap = expect summary (function_named decided name) ~heap ~region:"none" in
+  expect "node" "the constructor Node at 2";
+  expect "leaf" "none";
+  expect "pair" "none";
+  expect "size" "none";
+  expect "build" "node -> the constructor Node at 2";
+  expect "main" "build -> node -> the constructor Node at 2"
+
+(* [decode] and [rx] are each called from one place, so SSA construction
+   builds them into their callers' blocks; the summaries, taken before,
+   still check them and name them in a path. *)
+let built_in_place () =
+  let closed =
+    typed
+      "datatype list = Nil | Cons of int * list\n\
+       fun double xs = case xs of Nil => Nil | Cons (x, r) => Cons (x * 2, double r)\n\
+       fun decode xs = double xs\n\
+       fun rx xs = case decode xs of Nil => 0 | Cons (x, _) => x\n\
+       fun main () = rx (Cons (1, Nil))\n"
+  in
+  (match Ssa_pipeline.compiled Ssa_build.Jump_to_entry closed with
+  | Error message -> Alcotest.fail message
+  | Ok (_, _, checked) ->
+      let ssa_names =
+        List.map
+          (fun (func : Ssa_ir.func) -> Core_name.func_name func.name)
+          (Ssa_check.program checked).functions
+      in
+      Alcotest.(check (list string)) "construction builds rx and decode in place" []
+        (List.filter (fun name -> name = "rx" || name = "decode") ssa_names));
+  let decided, summary = decided closed in
+  let rx = function_named decided "rx" in
+  Alcotest.(check (list string)) "rx's violation names decode"
+    [
+      "rx is annotated @noheap, but rx -> decode -> double -> the constructor Cons allocates on \
+       the heap at test.sml:2:56";
+    ]
+    (violations summary [ obligation rx Noheap 4 ])
+
+(* Every call of [add] supplies both arguments, so arity raising makes
+   each a call of a clone and no call of [add] is left; its obligation
+   still holds it to the closure it builds. *)
+let unreached_instance () =
+  let decided, summary =
+    decided
+      (typed "fun add (a : int) = fn (b : int) => a + b\nfun main () = add 1 2 + add 3 4\n")
+  in
+  expect summary (function_named decided "main") ~heap:"none" ~region:"none";
+  let add = function_named decided "add" in
+  match violations summary [ obligation add Noheap 1 ] with
+  | [ text ] ->
+      let prefix = "add is annotated @noheap, but add -> a closure of " in
+      Alcotest.(check string) "add's closure" prefix (String.sub text 0 (String.length prefix))
+  | texts -> Alcotest.failf "violations: %s" (String.concat "; " texts)
+
+let () =
+  Alcotest.run "effects"
+    [
+      ( "propagation",
+        [
+          Alcotest.test_case "the shortest chain" `Quick shortest_chain;
+          Alcotest.test_case "recursion" `Quick recursion;
+          Alcotest.test_case "mutual recursion" `Quick mutual_recursion;
+          Alcotest.test_case "closures" `Quick closures;
+          Alcotest.test_case "calls through values" `Quick calls_through_values;
+          Alcotest.test_case "arrays and environments" `Quick arrays_and_environments;
+        ] );
+      ( "annotations",
+        [
+          Alcotest.test_case "violations" `Quick annotations;
+          Alcotest.test_case "an absent function" `Quick absent_function;
+        ] );
+      ( "source",
+        [
+          Alcotest.test_case "constructors" `Quick constructors;
+          Alcotest.test_case "a function built in place" `Quick built_in_place;
+          Alcotest.test_case "an instance no call reaches" `Quick unreached_instance;
+        ] );
+    ]

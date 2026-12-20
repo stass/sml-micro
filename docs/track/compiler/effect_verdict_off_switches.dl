@@ -1,0 +1,13 @@
+item(id: :effect_verdict_off_switches, title: "An effect verdict depends on the arity-raising off switch", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    With arity raising off (Keep_arity), `@noheap fun main () = add 1 2` where
+    `fun add a = fn b => ...` is refused (main -> add -> a closure); with it on, the call is a
+    call of a clone and main allocates nothing. The verdict on an annotated function's own body
+    and callees does not change, but a caller's does. The consultation accepted that the
+    verdict depends on step-3 off switches, a refusal under an off switch read as no verdict.
+    For M6.10b: the differential suite, which reruns programs with each optimization off,
+    treats such a refusal as no verdict, and the golden tests cover both switches. From the
+    deep review of M6.10a (LOW), records:reviews/2026-12-20-effect-annotations-consult-opus-max.md@308743c.
+    """).
+}

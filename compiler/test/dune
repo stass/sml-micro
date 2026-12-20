@@ -285,6 +285,15 @@
   qcheck-core
   qcheck-alcotest))
 
+; The effect summaries: hand-built core programs and small source programs
+; whose effects and witnesses are worked out by hand, and the annotations
+; checked against them.
+
+(test
+ (name test_effects)
+ (modules test_effects)
+ (libraries syntax typing scalar exact core ssa ssa_testing alcotest))
+
 ; The stages before slot assignment (Ssa_pipeline), for the tests of slot
 ; assignment and emission.
 
