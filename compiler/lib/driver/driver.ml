@@ -63,25 +63,20 @@ let checked closed =
   | Ok checked -> checked
   | Error errors -> refuse_each (List.map Match_check.describe errors)
 
+(* The program written back, and the span of its first use of a region, if
+   any: the stages after the core program is validated do not compile regions,
+   so [lowered] refuses such a program once the core program is
+   validated.  A region limit is read once top-level values are written
+   back; one still a name is refused here, where lowering cannot read it. *)
 let written checked =
   match Write_back.program checked with
   | Ok written -> (
-      (* A region limit is read once top-level values are written back;
-         the stages after this one do not compile regions, so a program
-         that uses one stops here. *)
       let tree = Write_back.typed written in
       match Region_check.unwritten_limit tree with
       | Some span ->
           refuse
             (Type_error.describe { span; problem = Region Limit_not_count })
-      | None -> (
-          match Region_check.first_use tree with
-          | None -> written
-          | Some span ->
-              refuse
-                (at span
-                   "a region block, `at` or the `region` type, which the \
-                    compiler builds from M6.8 on")))
+      | None -> (written, Region_check.first_use tree))
   | Error stopped -> refuse (Eval.describe_stop stopped)
 
 let settled names written =
@@ -102,12 +97,21 @@ let validated_core program =
            ^ ": " ^ failure.what))
 
 (* The core program, validated, its verdict on the limits of a
-   call, which no later stage changes, and the shapes of its objects. *)
-let lowered expansion mono =
+   call, which no later stage changes, and the shapes of its objects.  A
+   program that uses a region stops once the core program is validated:
+   the stages after it do not compile regions. *)
+let lowered region_use expansion mono =
   match Lower.program expansion mono with
   | Error error -> refuse (at error.span (Lower.describe_error error))
   | Ok lowered -> (
       let checked = validated_core lowered in
+      (match region_use with
+      | Some span ->
+          refuse
+            (at span
+               "a region block, `at` or the `region` type, which the \
+                compiler builds from M6.8 on")
+      | None -> ());
       match Call_limits.check (Mono.layout mono) checked with
       | Error error -> refuse (at error.span (Call_limits.describe_error error))
       | Ok () -> (
@@ -210,10 +214,11 @@ type t = {
 let compiled options ~path text =
   let names = Core_name.supply () in
   let elaborated = checked (typed (parsed ~path text)) in
-  let mono = settled names (written elaborated) in
+  let program, region_use = written elaborated in
+  let mono = settled names program in
   let layout = Mono.layout mono in
   let expansion = Combinator_expansion.of_checked options.combinators elaborated in
-  let checked, shapes = lowered expansion mono in
+  let checked, shapes = lowered region_use expansion mono in
   let constants = placed_constants shapes checked in
   let decided = decided names (raised options names layout checked) in
   let assigned = assigned layout (ssa decided) in

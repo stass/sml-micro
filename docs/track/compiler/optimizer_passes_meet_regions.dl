@@ -3,8 +3,8 @@ item(id: :optimizer_passes_meet_regions, title: "Passes after validation refuse 
     The core IR carries regions (a Region_block, a placement on Construct, New_ref and Fn, the
     region of a call, a function's region parameter), and every pass after validation carries
     them through unchanged or refuses with an internal error. No program reaches those passes
-    with a region yet: the driver refuses a program that uses one before the core program is
-    built, and after M6.5b3 just after it is validated. Before M6.8b selects region
+    with a region yet: the driver refuses a program that uses one just after the core program is
+    validated. Before M6.8b selects region
     instructions, each of these must treat regions:
     - Ssa_build refuses any region (refuse_regions, and a function that takes one): SSA needs a
       region operand on allocations and calls, region entry and exit, tail calls that pass the
@@ -17,6 +17,9 @@ item(id: :optimizer_passes_meet_regions, title: "Passes after validation refuse 
     - Match_compile refuses a guard copy that holds a Region_block: the copy needs fresh
       regions, as it makes fresh variables.
     - Select refuses an allocation placed in a region.
+    - Ssa_build's guard on a region block is an invalid_arg, which Driver.caught does not handle: a
+      pipeline path that skipped the driver's refusal would crash instead of reporting an internal
+      error; route it through Internal_error, or make the output of lowering region-free by type.
     What breaks without this: M6.8b's region programs stop at an internal error.
     """).
 }

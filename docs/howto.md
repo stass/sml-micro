@@ -318,9 +318,11 @@ each test's comment names its seed).
   `Bytes` when the binder is top-level + its build-time value is an
   integer/word in range; the driver's `written`, after write-back,
   refuses a limit still `Named` (`Region_check.unwritten_limit`, same
-  diagnostic), then any program `Region_check.first_use` finds, so
-  region programs reach Mono + Lower only from tests (test_lower suite
-  `regions`, through `Lower.program` directly). Mono: `region` spreads
+  diagnostic) + returns the span `Region_check.first_use` finds; the
+  driver's `lowered` refuses a program with a use right after
+  `validated_core`, before Call_limits, Layout, the optimizer passes +
+  SSA (test_cli `region programs pass lowering`; the passes' own region
+  handling = test_lower suite `regions`, through `Lower.program`). Mono: `region` spreads
   to no leaf, a function type passes one where its domain is `region` or
   a tuple w/ a `region` component (`passes_region` in mono.ml, also ORed
   over `Mono.signature`'s arguments). Lower never reads a region's source

@@ -85,18 +85,20 @@ let sections text =
       (image (build_text text));
     (sections.function_table, sections.code_section)
 
+(* The driver's refusal of [text], which uses a region and so builds no
+   image, as one text. *)
+let refusal text =
+  match Driver.program Driver.chosen ~path:"p.sml" text with
+  | Error (Refused lines) -> String.concat "\n" lines
+  | Error (Internal text) -> Alcotest.fail ("internal: " ^ text)
+  | Ok _ -> Alcotest.fail "the driver built a program with a region"
+
 (* A region limit named by a top-level value is read once top-level values
    are written back: a count of bytes passes to the refusal of regions
    that the later stages do not compile, and a local name, a negative
    value or a value that is no integer is refused at the name, which
    fails when the check is skipped or reads the name before write-back. *)
 let region_limit_names () =
-  let refusal text =
-    match Driver.program Driver.chosen ~path:"p.sml" text with
-    | Error (Refused lines) -> String.concat "\n" lines
-    | Error (Internal text) -> Alcotest.fail ("internal: " ^ text)
-    | Ok _ -> Alcotest.fail "the driver built a program with a region"
-  in
   let limit_text =
     "the limit of a `region` block is a count of bytes from 0 to \
      4294967295, written as an integer literal or as the name of a \
@@ -135,6 +137,48 @@ let region_limit_names () =
         "p.sml:1:43: " ^ limit_text );
       ( "fun f () = let val n = 64 in region r limit n in 0 end end",
         "p.sml:1:45: " ^ limit_text ) ]
+
+(* A program that uses a region passes typing, Mono and Lower, and is
+   refused once the core program is validated: a refusal of an earlier
+   stage comes first, and so does lowering's, which places no object
+   that has no storage of its own. *)
+let region_programs_pass_lowering () =
+  let no_object constructor instance =
+    Printf.sprintf
+      "`%s` of the datatype instance %s builds no object: its values fill \
+       slots or are one object of the image, so they have no storage of \
+       their own and need no placement; write the expression without `at`"
+      constructor instance
+  in
+  let unlowered =
+    "p.sml:2:11: a region block, `at` or the `region` type, which the \
+     compiler builds from M6.8 on"
+  in
+  let eight = "(1, 2, 3, 4, 5, 6, 7, 8)" in
+  let box = "datatype 'a box = Box of 'a | Empty\n" in
+  let place = "fun f x = region r limit 64 in (Box x at r; 0) end\n" in
+  List.iter
+    (fun (name, expected, text) ->
+      Alcotest.(check string) name expected (refusal text))
+    [ ( "no entry",
+        "the entry main names no value",
+        "fun f (x : int) = region r limit 64 in x end" );
+      ( "a constructor of a unit payload",
+        "p.sml:2:41: " ^ no_object "Sentinel" "s",
+        "datatype s = Sentinel of unit | Big of int * int\n\
+         fun f (x : int) = region r limit 64 in (Sentinel () at r; x) end\n\
+         fun main () = f 1" );
+      ( "a flat constructor",
+        "p.sml:2:41: " ^ no_object "A" "t",
+        "datatype t = A of int | B of int\n\
+         fun f (x : int) = region r limit 64 in (A x at r; x) end\n\
+         fun main () = f 1" );
+      ( "a polymorphic function at a boxed instance",
+        unlowered,
+        box ^ place ^ "fun main () = f " ^ eight );
+      ( "the same function at a flat instance",
+        "p.sml:2:33: " ^ no_object "Box" "box [int]",
+        box ^ place ^ "fun main () = f " ^ eight ^ " + f 1" ) ]
 
 let build_writes_the_image () =
   let read, last_limit = reader [ ("p.sml", sum_loop) ] in
@@ -649,6 +693,8 @@ let () =
     [ ( "cli",
         [ Alcotest.test_case "stub names its item" `Quick stub_names_its_item;
           Alcotest.test_case "region limit names" `Quick region_limit_names;
+          Alcotest.test_case "region programs pass lowering" `Quick
+            region_programs_pass_lowering;
           Alcotest.test_case "build writes the image" `Quick build_writes_the_image;
           Alcotest.test_case
             "build computes top-level values"

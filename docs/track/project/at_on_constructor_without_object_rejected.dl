@@ -10,9 +10,10 @@ item(id: :at_on_constructor_without_object_rejected, title: "at on a constructor
     instance and refused at a flat one, the diagnostic naming the instance.
     Lowering refuses it: Lower.construction refuses a placement in a region on a constructor that
     is an image singleton or fills slots, naming the constructor and its datatype instance, with
-    the test Sentinel () at r (test_lower suite regions). Still open: the driver refuses region
-    programs before Mono until M6.5b3, so the diagnostic is not yet reached from smlmc; the
-    negative tests of a flat constructor at r and of a polymorphic function accepted at a boxed
-    instance and refused at a flat one.
+    the tests Sentinel () at r (test_lower suite regions) and, through the driver, Sentinel () at r,
+    a flat constructor at r, and a polymorphic function accepted at a boxed instance (an
+    eight-tuple) and refused at a flat one (int), the diagnostic naming the instance (test_cli
+    region programs pass lowering).
     """).
+  closed(as: :done, note: "Lowering refuses the placement, naming the instance; the driver reaches it and the negative tests pass through it.").
 }
