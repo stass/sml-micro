@@ -913,7 +913,15 @@ each test's comment names its seed).
   row; a deferred case left out, a built case named deferred, a built
   reject case's findings dropped. A case using `bytes` only as a type
   declares `type bytes = u8 vector` in its program. A new case needs a
-  `main` (`DRIVERS`) or a `DEFERRED` entry.
+  `main` (`DRIVERS`) or a `DEFERRED` entry. Trap: a region component of an
+  argument tuple takes no position number (spec/locality README A1, as the
+  core IR has no leaf for it): `f (r, xs)` has `xs` at position 1 in
+  facts and findings. A builder w/ a body (`Vector.fromList`) never reaches
+  `Locality_facts` as a primitive (Write_back makes every use, under any
+  name, a use of the body; Lower refuses a `Body` primitive), so its marks
+  in `Initial` never judge a call; verdicts of the name forms pinned in test_cli "a builder
+  under every name"; `programs/vector_from_list_names.sml` pins only
+  print/spec agreement (a print by marks would agree too).
   `Locality_check` (lib/core; M6.5d1) = the locality checker: `check rows`
   over `Locality_facts.rows` (`Row.t` is private: only the printer builds
   rows, so print and checker read one set) -> `findings` + `evaluations`;

@@ -1032,6 +1032,89 @@ let known_function_values () =
          fun count (a : local int array) = let val h = len in h a end\n\
          fun main () = region r limit 64 in count (Array.newIn (r, 2, 0)) end" ) ]
 
+(* A builder compiled as Basis code is checked through its body under
+   every name: through a top-level alias, a structure that renames
+   [Vector], a binding in a structure, a [val] inside a function and a
+   value passed to a function (the public name itself, applied directly, is
+   covered by the locality agreement run).  A list of integers in a region is accepted, as
+   the body retains nothing at [int], which the primitive's unmarked
+   parameter would refuse; a list holding a [local] vector is refused, as
+   the body's element write retains it, which a [local] mark on the
+   primitive's parameter would hide.  Applied where it is named, the
+   application is refused; used as a value, the function built for the
+   use, held to its [local] parameter. *)
+let builder_under_every_name () =
+  let bytes_list = "type bytes = u8 vector\n" in
+  let applied (decl, name) =
+    ( bytes_list ^ decl
+      ^ "fun f (frame : local bytes) =\n\
+        \  region r limit 64 in Vector.length (" ^ name ^ " ((frame :: []) at r)) end\n\
+         fun main () = f (Vector.fromList [0w1 : u8])",
+      decl
+      ^ "fun f () = region r limit 64 in Vector.length (" ^ name ^ " ((1 :: []) at r)) end\n\
+         fun main () = f ()" )
+  in
+  (* The application at 4:39, its list at 4:[column]. *)
+  let retained column =
+    Printf.sprintf
+      "p.sml:4:39: this call passes the value at 4:%d, which borrows from the \
+       `local` parameter at 3:8, to a parameter that the function it calls keeps \
+       or that its type leaves unmarked; copy that value to the heap first, or \
+       leave the `local` mark off the parameter at 3:8\n\
+       p.sml:4:39: this call passes the value at 4:%d, which borrows from the \
+       region of the block at 4:3, to a parameter that the function it calls \
+       keeps or that its type leaves unmarked; build that value on the heap \
+       instead of in the region, or copy it to the heap first"
+      column column
+  in
+  (* The function built for the use at [line]:[column]. *)
+  let held line column =
+    Printf.sprintf
+      "p.sml:%d:%d: this call passes the `local` parameter at %d:%d, to a \
+       parameter that the function it calls keeps or that its type leaves \
+       unmarked; copy that value to the heap first, or leave the `local` mark \
+       off the parameter at %d:%d"
+      line column line column line column
+  in
+  let forms =
+    [ ("a top-level alias", applied ("val make = Vector.fromList\n", "make"), retained 46);
+      ( "a structure renaming Vector",
+        applied ("structure V = Vector\n", "V.fromList"),
+        retained 52 );
+      ( "a binding in a structure",
+        applied ("structure Build = struct val vector = Vector.fromList end\n", "Build.vector"),
+        retained 54 );
+      ( "a val inside a function",
+        ( bytes_list
+          ^ "fun f (frame : local bytes) =\n\
+            \  let val h : local bytes list -> bytes vector = Vector.fromList\n\
+            \  in region r limit 64 in Vector.length (h ((frame :: []) at r)) end end\n\
+             fun main () = f (Vector.fromList [0w1 : u8])",
+          "fun f () =\n\
+          \  let val h : local int list -> int vector = Vector.fromList\n\
+          \  in region r limit 64 in Vector.length (h ((1 :: []) at r)) end end\n\
+           fun main () = f ()" ),
+        held 3 50 );
+      ( "a value passed to a function",
+        ( bytes_list
+          ^ "fun apply (f : local bytes list -> bytes vector, xs : local bytes list) = f xs\n\
+             fun g (frame : local bytes) =\n\
+            \  region r limit 64 in\n\
+            \    Vector.length (apply (Vector.fromList, (frame :: []) at r))\n\
+            \  end\n\
+             fun main () = g (Vector.fromList [0w1 : u8])",
+          "fun apply (f : local int list -> int vector, xs : local int list) = f xs\n\
+           fun g () =\n\
+          \  region r limit 64 in Vector.length (apply (Vector.fromList, (1 :: []) at r)) end\n\
+           fun main () = g ()" ),
+        held 5 27 ) ]
+  in
+  List.iter
+    (fun (name, (refused, accepted), expected) ->
+      Alcotest.(check string) name expected (refusal refused);
+      builds name accepted)
+    forms
+
 let () =
   Alcotest.run
     "smlmc"
@@ -1042,6 +1125,7 @@ let () =
             region_programs_pass_lowering;
           Alcotest.test_case "locality diagnostics" `Quick locality_diagnostics;
           Alcotest.test_case "known function values" `Quick known_function_values;
+          Alcotest.test_case "a builder under every name" `Quick builder_under_every_name;
           Alcotest.test_case "build writes the image" `Quick build_writes_the_image;
           Alcotest.test_case
             "build computes top-level values"

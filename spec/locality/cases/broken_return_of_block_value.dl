@@ -8,7 +8,7 @@
 #   fun f () = region r limit 64 in Array.newIn (r, 4, 0) end
 
 # Array.newIn at int: region * int * int -> local int array. The element is
-# a data leaf, so position 3 has no row.
+# a data leaf, so position 2 has no row.
 fntype(id: :newIn_t) {
   type_region().
   type_result(index: 1, mark: :local).

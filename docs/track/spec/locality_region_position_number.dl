@@ -12,4 +12,5 @@ item(id: :locality_region_position_number, title: "spec/locality numbers a regio
     compared on the matrix.
     """).
   tag(name: :spec).
+  closed(as: :done, note: "Choice A1 now follows the core program: a region component takes no number. The cases are renumbered, and the compiled case reject_vector_from_list_checked_through_body checks a borrowing position after a region (c_views at position 1).").
 }

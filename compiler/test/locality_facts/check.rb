@@ -58,7 +58,9 @@ module LocalityFacts
     "reject_keep_pair_datatype" => "fun main () = keepP (Array.array (4, 0w0 : u32))",
     "reject_local_param_stored" => "fun main () = let val b = Vector.fromList [0w1 : u8] in note (ref b, b) end",
     "reject_tail_call_in_nested_region" => "fun main () = drain 3",
-    "reject_tail_call_in_region" => "fun main () = pump ((), 3)"
+    "reject_tail_call_in_region" => "fun main () = pump ((), 3)",
+    "reject_vector_from_list_checked_through_body" =>
+      "fun main () = (table (), save hello, ints (), keep [hello], views hello)"
   }.freeze
 
   # The source cases the compiler cannot build yet, each with what its
@@ -112,8 +114,6 @@ module LocalityFacts
     "reject_region_value_to_abstract_function" => BYTES,
     "reject_region_value_to_inferred_retainer" => BYTES,
     "reject_through_escape" => BYTES,
-    "reject_vector_from_list_checked_through_body" =>
-      "`...` and Primitive.zeroed, which are no source: M6.5g",
     "reject_writer_escapes_callback" => SCOPED,
     "reject_writer_returned_in_err" => SCOPED
   }.freeze

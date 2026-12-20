@@ -44,7 +44,7 @@
 # body names: the new array whose every element is zero or null, in the heap
 # and in the region passed, and the freeze.
 #
-# At the instance `bytes` the element write retains the element, being a
+# At the instance `bytes` the element write retains the element, which is a
 # field of the list and one value with it, so `fill` retains its list and so
 # does each body. Inside a body the list has an open origin and the write is
 # allowed; the caller's strict origin is what is refused, at the application.

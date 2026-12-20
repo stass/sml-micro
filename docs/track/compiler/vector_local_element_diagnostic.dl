@@ -8,10 +8,14 @@ item(id: :vector_local_element_diagnostic, title: "A vector of local values: the
     element write, so the user is not told that a vector holds only global elements. Either
     the retained-parameter diagnostic gains the retaining operation of the callee's summary
     (the element write here), or design 5 drops the sentence.
-    Also: spec/locality case reject_vector_from_list_checked_through_body cannot be compiled
-    by the locality facts check (its source names the body-only operations as
-    Primitive.zeroed, zeroedIn and freeze and elides a constant with `...`); its `keep` and
-    `views` shapes are compared with the specification through the locality facts programs
-    reject_region_vector_escapes and reject_vector_of_local_values instead.
+    The same generic text refuses each name form of Vector.fromList (test_cli "a builder
+    under every name") and the applications of the spec/locality case
+    reject_vector_from_list_checked_through_body. Where the builder is a value held to a
+    `local` parameter, the refusal names the expression `Vector.fromList` as "the `local`
+    parameter" and as a call, where the user wrote neither; the mark is in the expected type.
+    Untested name forms (each worked when probed): a builder held in a constant
+    (`val pair = (Vector.fromList, 0)`, the second path into the write-back), and
+    `Vector.fromListIn` under an alias or a structure binding; each would need its
+    int-list-in-region accepted half.
   """).
 }

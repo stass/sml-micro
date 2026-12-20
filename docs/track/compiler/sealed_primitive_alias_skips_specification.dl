@@ -1,0 +1,22 @@
+item(id: :sealed_primitive_alias_skips_specification, title: "A primitive bound in an opaquely sealed structure is judged by the primitive, not by the specification its client sees", severity: :medium) {
+  body(text: """
+    Design 5 rule 8, and design 8 for the builders, judge a client of a structure sealed by
+    an opaque signature by the specification it sees. A `val` of the sealed structure bound
+    to a primitive is written back as the primitive, or as its body for a builder, at every
+    use, so the client's application keeps no contract of the specification:
+      structure S :> sig val make : int list -> int vector end =
+        struct val make = Vector.fromList end
+      fun f () = region r limit 64 in Vector.length (S.make ((1 :: []) at r)) end
+    passes the locality check (the body retains nothing at int), where the specification's
+    unmarked parameter takes global values only and refuses the list of the region. Sealing
+    with a `local` parameter is refused at signature matching (a `val` meets its
+    specification only with equal marks), so no retention is hidden: with the primitive's
+    marks seeded as a `local` list, that sealing matches and the application is still
+    refused through the body. The verdict is more permissive than the design's, and the
+    client depends on the body behind the seal. Fix where Write_back replaces a sealed name:
+    keep the specification as the call's contract, as Lower does for a sealed `fun`. The
+    same holds for any `val` alias behind an opaque signature, of a plain `fun` as well
+    (`struct val make = count end`): a sealed by-val name is never given its specification.
+    Test: the int list of a region through `S.make` refused.
+  """).
+}
