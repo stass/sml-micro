@@ -12,4 +12,5 @@ item(id: :qemu_suite_on_freebsd, title: "The QEMU suite cannot run on the FreeBS
     the M55 from pinned sources on the gate host. Recommendation: the Linux release's
     target libraries, checked against the Mac's by SHA-256.
   """).
+  closed(as: :done, note: "The FreeBSD gate host runs check-qemu (14 of 14 tests pass under clang 23, lld and QEMU there) with the multilib directory of release 23.1.0's Darwin package, copied from the Mac and verified there by SHA-256 against a manifest of its 190 files, so the two hosts link the same bytes. Arm's Linux x86_64 package (ATfE-23.1.0-Linux-x86_64.tar.xz, SHA-256 a7be511613af15151c93961ad39c8cf9ae6889a453c8b547f42f4051a416dc8e, Arm's published value) has the same 190 files except libc.a, whose 1,053 members are identical and differ only in order (no symbol is defined twice), so the Linux release is an equivalent source too.").
 }
