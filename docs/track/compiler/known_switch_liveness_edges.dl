@@ -1,0 +1,16 @@
+item(id: :known_switch_liveness_edges, title: "Liveness followed a known switch's untaken edges, so a call's continuation map kept what the collection point after it drops", severity: :high) {
+  body(text: """
+    Found by the program generator: compiling a loop that calls through a function value, reads
+    the result only by a case, then switches on the constant `true` and builds a closure in the
+    taken case while passing the function value on in the other stopped with the internal error
+    "emission met a call continuation at PC n whose map below its record is not within the
+    collection point's there". A switch whose case is known (Select.Static: a constant subject,
+    or a variable of one constructor) is emitted as a jump to that case, so with the jump elided
+    the call's continuation and the closure's reservation share a PC. Slot assignment and its
+    check computed liveness over every case of the switch, so the call's root map listed the
+    function value, live only along the case the code never takes, while the reservation's map
+    did not. Every off switch of the driver gave the same error on the reduced program; under
+    Ssa_order the generated one passed only by its layout.
+    """).
+  closed(as: :done, note: "Select.taken_targets gives the edges a terminator can take: a known switch's known case's block (or its default's) only, decided by Select.known_case, which emission's static switch also uses, so the edge liveness follows is the jump the code makes. Slots and Slots_check compute liveness over these edges; the block order still follows every edge, so every block keeps its slots. The emission check is unchanged. Regression: the differential program \"a call before a switch on a constant that allocates\" (compiler/test/differential.ml), an internal error before, agreeing with the evaluator after.").
+}

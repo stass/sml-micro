@@ -1026,3 +1026,63 @@ let switch_words switch =
   | Compare { equal; _ } -> (Isa.operand_info (Isa.opcode_info equal).a).reads
   | Tag _ -> 1 + (Isa.operand_info (Isa.opcode_info Opcode_eq).a).reads
   | Static | Branch -> 0
+
+(* Whether a value case of [value] names the scalar constant [subject].
+   The checked program puts every case of a switch at its subject's type,
+   and typing refuses a switch on a float. *)
+let names_scalar (value : Core_ir.constant) (subject : Core_ir.constant) =
+  match (value, subject) with
+  | Integer a, Integer b -> Exact.compare a.value b.value = 0
+  | Bool a, Bool b -> Bool.equal a b
+  | Char a, Char b -> Source_text.compare_character a b = 0
+  | (Integer _ | Float _ | Bool _ | Char _ | Constructed _ | Object _), _ ->
+      Internal_error.unlocated
+        "selection met a known switch on a float or of a case of another kind"
+
+let known_case ~constructor_of (subject : Core_ir.operand) (cases : Ssa_ir.case list) =
+  let constructor_case (subject : Core_ir.constructor) =
+    List.find_opt
+      (fun (case : Ssa_ir.case) ->
+        match case with
+        | Constructor_case { constructor; _ } -> constructor.index = subject.index
+        | Value_case _ -> false)
+      cases
+  in
+  let value_case subject =
+    List.find_opt
+      (fun (case : Ssa_ir.case) ->
+        match case with
+        | Value_case { value; _ } -> names_scalar value subject
+        | Constructor_case _ -> false)
+      cases
+  in
+  match subject with
+  | Var _ -> List.nth_opt cases 0
+  | Constant (Constructed { constructor; _ }) -> constructor_case constructor
+  | Constant (Object { object_id; object_type = Datatype _ }) ->
+      constructor_case (constructor_of object_id)
+  | Constant (Object { object_type = Integer _ | Float _ | Bool | Char | Ref _ | Array _ | Vector _ | Function _; _ }) ->
+      Internal_error.unlocated "selection met a switch on a constant object of no datatype"
+  | Constant ((Integer _ | Float _ | Bool _ | Char _) as subject) -> value_case subject
+
+let object_constructor (objects : Core_ir.constant_object list) object_id =
+  match List.find_opt (fun (o : Core_ir.constant_object) -> o.object_id = object_id) objects with
+  | Some { contents = Construction { constructor; _ } | Singleton constructor; _ } -> constructor
+  | Some { contents = Elements _ | Closure _; _ } | None ->
+      Internal_error.unlocated "selection met a switch on a constant object of no constructor"
+
+let case_target (case : Ssa_ir.case) =
+  match case with
+  | Value_case { target; _ } | Constructor_case { target; _ } -> target
+
+let taken_targets layout ~constructor_of (terminator : Ssa_ir.terminator) =
+  match terminator with
+  | Jump { target; _ } -> [ target ]
+  | Switch { subject; cases; default } -> (
+      match switch layout subject with
+      | Static -> (
+          match known_case ~constructor_of subject cases with
+          | Some case -> [ case_target case ]
+          | None -> Option.to_list default)
+      | Branch | Compare _ | Tag _ -> List.map case_target cases @ Option.to_list default)
+  | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> []

@@ -185,7 +185,10 @@ let successors (terminator : Ssa_ir.terminator) =
   | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> []
 
 (* Blocks in reverse postorder from the entry, so a block follows its
-   dominator. *)
+   dominator.  The order follows every edge a terminator names, so every
+   block of the function is in it and gets its slots, even a case's block
+   that a switch whose case is known never goes to; liveness follows only
+   the edges the code can take (Select.taken_targets). *)
 let reverse_postorder (blocks : Ssa_ir.block array) =
   let seen = Array.make (Array.length blocks) false in
   let order = ref [] in
@@ -244,7 +247,7 @@ let live_after_instructions blocks entry (block : Ssa_ir.block) live_out =
 let entry_live blocks entry (block : Ssa_ir.block) live_out =
   snd (live_after_instructions blocks entry block live_out)
 
-let liveness (blocks : Ssa_ir.block array) order =
+let liveness taken_targets (blocks : Ssa_ir.block array) order =
   let count = Array.length blocks in
   let entry = Array.make count Var_set.empty in
   let out = Array.make count Var_set.empty in
@@ -262,7 +265,7 @@ let liveness (blocks : Ssa_ir.block array) order =
                 (Var_set.diff entry.(target)
                    (Var_set.of_list blocks.(target).parameters)))
             Var_set.empty
-            (successors block.terminator)
+            (taken_targets block.terminator)
         in
         let live_in = entry_live blocks entry block live_out in
         if not (Var_set.equal live_out out.(label) && Var_set.equal live_in entry.(label))
@@ -928,10 +931,12 @@ let edges (blocks : Ssa_ir.block array) =
     blocks;
   (Array.map List.rev incoming, Array.map List.rev subjects)
 
-let assign_function layout (func : Ssa_ir.func) : Slots_ir.func =
+let assign_function layout ~constructor_of (func : Ssa_ir.func) : Slots_ir.func =
   let blocks = Array.of_list func.blocks in
   let order = reverse_postorder blocks in
-  let entry_live, live_out = liveness blocks order in
+  let entry_live, live_out =
+    liveness (Select.taken_targets layout ~constructor_of) blocks order
+  in
   let live_after =
     Array.mapi
       (fun label block ->
@@ -976,15 +981,17 @@ let assign_function layout (func : Ssa_ir.func) : Slots_ir.func =
   }
 
 let program layout checked =
+  let ssa = Ssa_check.program checked in
+  let constructor_of = Select.object_constructor ssa.objects in
   let rec assign assigned (functions : Ssa_ir.func list) =
     match functions with
     | [] -> Ok { Slots_ir.functions = List.rev assigned }
     | func :: rest -> (
-        match assign_function layout func with
+        match assign_function layout ~constructor_of func with
         | slots -> assign (slots :: assigned) rest
         | exception Refused reason -> Error { func = func.name; reason })
   in
-  assign [] (Ssa_check.program checked).functions
+  assign [] ssa.functions
 
 let describe { func; reason } =
   match reason with

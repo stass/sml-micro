@@ -565,42 +565,13 @@ let edge_or_default cx ~parameters (switch : switch) case =
       Internal_error.at switch.span
         "emission met a switch with no edge for a value"
 
-(* A switch whose case is known (Select.Static): a subject of one
-   constructor, whose case is its first, or a constant, a constant
-   object's case the one of the constructor it holds. *)
+(* The case a switch whose case is known (Select.Static) takes: the one
+   Select.known_case names, whose edge is the only one liveness follows. *)
 let known_case cx (switch : switch) =
-  let constructor_case (subject : Core_ir.constructor) =
-    List.find_opt
-      (fun (case : Ssa_ir.case) ->
-        match case with
-        | Constructor_case { constructor; _ } ->
-            constructor.index = subject.index
-        | Value_case _ -> false)
-      switch.cases
+  let constructor_of object_id =
+    fst (Constant_section.construction cx.constants object_id)
   in
-  let value_case subject =
-    let words = constant_words cx subject in
-    List.find_opt
-      (fun (case : Ssa_ir.case) ->
-        match case with
-        | Value_case { value; _ } ->
-            List.equal Int.equal (constant_words cx value) words
-        | Constructor_case _ -> false)
-      switch.cases
-  in
-  match switch.subject with
-  | Var _ -> List.nth_opt switch.cases 0
-  | Constant (Constructed { constructor; _ }) -> constructor_case constructor
-  | Constant (Object { object_id; object_type } as subject) -> (
-      match object_type with
-      | Datatype _ ->
-          constructor_case
-            (fst (Constant_section.construction cx.constants object_id))
-      | Integer _ | Float _ | Bool | Char | Ref _ | Array _ | Vector _
-      | Function _ ->
-          value_case subject)
-  | Constant ((Integer _ | Float _ | Bool _ | Char _) as subject) ->
-      value_case subject
+  Select.known_case ~constructor_of switch.subject switch.cases
 
 (* Whether a case of a branch is taken when its subject's word is not
    zero: [true] of a bool, or any constructor but the null one, which
@@ -1025,8 +996,10 @@ type found_map = { pc : int; slots : int list; record : int option }
    frame suspended at the call is read only below its record slot, and
    there the continuation's map must already be within the collection
    point's, which is checked: slot assignment counts a jump's argument as
-   live only where the parameter it is passed to is, so nothing the call
-   keeps below its record dies on the way to the collection point. *)
+   live only where the parameter it is passed to is, and follows only the
+   edge a switch whose case is known takes (Select.taken_targets), so
+   nothing the call keeps below its record dies on the way to the
+   collection point. *)
 let add_map span map = function
   | last :: before when last.pc = map.pc -> (
       let joined ~point ~continuation ~record =

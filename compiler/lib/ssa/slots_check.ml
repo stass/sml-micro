@@ -128,18 +128,6 @@ let terminator_operands (terminator : Ssa_ir.terminator) =
   | Return operands -> operands
   | Fault _ -> []
 
-let successors (terminator : Ssa_ir.terminator) =
-  match terminator with
-  | Jump { target; _ } -> [ target ]
-  | Switch { cases; default; _ } ->
-      List.map
-        (fun (case : Ssa_ir.case) ->
-          match case with
-          | Value_case { target; _ } | Constructor_case { target; _ } -> target)
-        cases
-      @ Option.to_list default
-  | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> []
-
 (* Liveness, by walking up from each use *)
 
 (* Marks [var] live before instruction [point] of block [label] (before
@@ -150,8 +138,8 @@ let successors (terminator : Ssa_ir.terminator) =
    before the jump only once the parameter it is passed to is live on
    entry to the target, so an argument passed to a dead parameter is
    dead there, and a parameter a loop only passes back to itself stays
-   dead. *)
-let liveness (blocks : Ssa_ir.block array) =
+   dead.  An edge is one [successors] gives, those the code can take. *)
+let liveness successors (blocks : Ssa_ir.block array) =
   let count = Array.length blocks in
   let instructions =
     Array.map (fun (block : Ssa_ir.block) -> Array.of_list block.instructions) blocks
@@ -910,10 +898,10 @@ let root_maps fx =
 
 (* The function and the program *)
 
-let check_function layout names (func : Ssa_ir.func) (slots : Slots_ir.func) =
+let check_function layout ~constructor_of names (func : Ssa_ir.func) (slots : Slots_ir.func) =
   let blocks = Array.of_list func.blocks in
   let assigned = Array.of_list slots.blocks in
-  let before, out = liveness blocks in
+  let before, out = liveness (Select.taken_targets layout ~constructor_of) blocks in
   let fx =
     {
       layout;
@@ -957,7 +945,8 @@ let check layout checked (slots : Slots_ir.program) =
     match (functions, assigned) with
     | [], [] -> ()
     | func :: functions, slots :: assigned ->
-        check_function layout names func slots;
+        check_function layout ~constructor_of:(Select.object_constructor program.objects) names
+          func slots;
         check_all functions assigned
     | func :: _, [] -> unmatched func.name "the function has no slots"
     | [], slots :: _ -> unmatched slots.name "the slots are of no function"

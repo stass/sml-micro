@@ -1,0 +1,13 @@
+item(id: :constant_switch_jumps_at_build, title: "A switch on a constant survives to emission, with blocks only its untaken edges reach", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    From the code review of the fix of known_switch_liveness_edges. A switch on a constant
+    (from `if true`, or from trivial-parameter removal substituting a constant into a switch's
+    subject) stays a switch through slot assignment; Switch_folding folds only jumps of a
+    constant into a block that switches on its parameter, and its reachability follows every
+    edge, so blocks only an untaken edge reaches are emitted as dead code. Rewriting every
+    switch on a constant to a jump to its known case (payload constants as arguments) wherever
+    one arises, then dropping the unreachable blocks, would make the edges exactly the taken
+    ones: liveness would need no Select knowledge and the image no dead blocks.
+    """).
+}

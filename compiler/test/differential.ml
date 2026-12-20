@@ -1676,7 +1676,18 @@ let function_value_programs : (string * Program_gen.ty * string) list =
      where it stands: an alias, a fn calling a known function, a nested
      function, a nested polymorphic value, each used at int, bool, a
      tuple and real. *)
-  [ ( "a polymorphic alias of a known function",
+  [ (* A loop's call through its function value whose result only a case
+       on it reads, then a switch on [true] that builds a closure in the
+       case it takes and passes the function value on in the case it
+       never takes: the call's continuation is the closure's reservation,
+       so its root map must not keep the function value the reservation's
+       map drops. *)
+    ( "a call before a switch on a constant that allocates",
+      Program_gen.Integer I16,
+      {|fun f (n : int, x : i16, g : u16 -> i16) : i16 =
+  if n <= 0 then g 5 else f (n - 1, x, case g 1 of _ => if true then fn _ : u16 => x + 1 else g)
+fun main () : i16 = f (3, 93, fn _ : u16 => 30)|} );
+    ( "a polymorphic alias of a known function",
       int,
       "fun id x = x\nfun main () = let val f = id in f 1 end\n" );
     ( "a polymorphic fn calling a known function",

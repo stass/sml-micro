@@ -1,0 +1,21 @@
+item(id: :known_switch_one_source, title: "A known switch's taken edge and the operands it reads come from more than one place", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    From the code review of the fix of known_switch_liveness_edges. (1) The fallback "the known
+    case, else the default" is written in Select.taken_targets and again in emission's
+    edge_or_default and goes_on_to; the constructor of a constant object comes from the SSA
+    program's objects for liveness and from the constant section for emission. They agree
+    because every pass copies the objects unchanged; if they diverged, liveness would follow
+    one edge while the code takes another, and neither Slots_check nor the emission map check
+    would notice. Fix: one Select function gives a known switch's target label and emission
+    builds its edge from it, the constructor of an object from one source. (2) Unverified:
+    liveness counts a switch's subject as read before the terminator, but a known switch on a
+    variable of one constructor whose case reads no field reads nothing; a variable live across
+    a call followed by such a switch into a reservation could raise the same internal error.
+    Settle with a differential program; if it fails, Select gives the operands a terminator
+    reads along with its edges, and Slots, Slots_check and emission all use that one
+    description. (3) taken_targets is recomputed on every round of the liveness fixed point,
+    with a list search for an object subject; a per-function successor array removes it.
+    """).
+  idea(name: :variable_known_switch_probe, claim: "A variable of a one-constructor datatype live across a call, then switched on by a case that reads no field and whose block reserves, raises the call-continuation map error; settled by a differential program of that shape", verdict: :untested, evidence: "").
+}
