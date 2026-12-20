@@ -149,7 +149,7 @@ Tests: in `let val* a = first b val* c = second a in Ok (a, c) end`, an `Err` fr
 
 ## Effect annotations
 
-The compiler infers a conservative effect summary for every function and closure after lowering, when boxing, closure conversion and instrumentation have made every allocation visible. Summaries join over all possible callees until stable. An annotation is a build-time obligation on that summary.
+The compiler infers a conservative effect summary for every function and closure after lowering, when boxing and closure conversion have made every allocation visible. Summaries join over all possible callees until stable. An annotation is a build-time obligation on that summary. It holds for every instance the build makes of each function the declaration binds, local functions included, whether or not a call of it survives optimization. A function no entry reaches has no instance and is not checked. A closure that a partial application or a use as a value builds is an effect of the code that builds it, not of the function it is a closure of.
 
 ```sml
 @noalloc @nosuspend
@@ -160,7 +160,7 @@ fun filter (sample : u16, previous : u16) : u16 =
 | Annotation | Obligation |
 |---|---|
 | `@noheap` | No collected allocation, including hidden closures and temporary boxes. Region allocation is permitted. |
-| `@noalloc` | Also no region allocation, pool acquisition, process creation or implicit copy into new storage. Fixed frame use is reported separately. |
+| `@noalloc` | Also no region allocation, pool acquisition, process creation or implicit copy into new storage. A call's frame is not an allocation: it lies in the process's frame stack, whose size is fixed when the process is made (section 9). The listing gives each function's frame (section 17), and the planning report gives each call chain's frame cost (section 16). |
 | `@nosuspend` | No `receive`, which is the only operation that waits. Fuel preemption remains possible. |
 
 **Written form.** An annotation is `@` followed directly by one of the three names, with no blank between them, and `noheap`, `noalloc` and `nosuspend` are reserved words. One or more annotations stand before a `fun` declaration and mark every function it declares. Every other `@` is SML's list append, so `xs @ ys` and `xs @ys` both append. The rule is lexical, one rule everywhere, and needs no knowledge of where a declaration may start; SML has no annotation syntax, so it is SMLMicro's own. An annotation anywhere else is refused: in an expression, as in `xs @noheap`, or before any declaration other than `fun`, such as a `val` that binds a `fn`. Its diagnostic says that an annotation stands only before `fun`, and that `@` followed by a blank appends; a reserved name used as an identifier is refused with a diagnostic that names the annotation and asks for another name. User impact: a program ported from SML renames a value called `noheap`, `noalloc` or `nosuspend`, and an annotated function bound with `val … = fn` is written as a `fun`.
