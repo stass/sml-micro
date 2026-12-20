@@ -16,5 +16,5 @@ item(id: :test_primitive_for_locality, title: "How a test program names a test p
     print and the checker without a new mechanism, but no program reaches them; (a) is one
     mechanism M6.10 can share.
     """).
-  asks(question: "Which way does a test program reach a test primitive for send and a scoped operation: (a) test-only primitives in the closed set, (b) hand-built core programs in the facts test, or (c) wait for M8.6 and M9b?").
+  closed(as: :dropped, note: "Option (c), decided under the consulting rule with Opus-max and Astra agreeing (records:reviews/2026-12-20-primitive-marks-consult-*.md@5449ed4): no stand-in. A test primitive would test a form the real operations do not have and add a test-only surface, a second way in. `send` is a native function with one marked parameter, read by the native path with no new code, and spec/locality case accept_send_local joins the agreement run at M8.6; the scoped-callback cases are compiled by M9b.2a once M9b.2 decides the scoped call's form; M6.10 tests effect propagation on hand-built SSA and the @nosuspend violation paths move to M8.6; M6.5f names the deferred source cases.").
 }
