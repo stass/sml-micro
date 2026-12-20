@@ -59,7 +59,7 @@ M0 in progress (repo + skeletons). Today:
   two of source (`stat`), outputs + partials (`lstat`) = one file (dev + inode;
   `named_twice`) refused, the source before anything is written; a
   stale partial named by role (`Cli.role`); a failed write = exit 1).
-  `lib/driver/` (lib `driver`, pure; M4.6c) = `Driver.program Driver.chosen ~path text` (`Driver.options` = `search` + `order` + `merging` + `combinators` + `arity` + `value_calls`, each w/ its off switch: `Compare_chain`, `Ssa_order`, `Emit_every`, `Keep_calls`, `Keep_arity`, `Known_names`)
+  `lib/driver/` (lib `driver`, pure; M4.6c) = `Driver.program Driver.chosen ~path text` (`Driver.options` = `search` + `order` + `merging` + `combinators` + `arity` + `value_calls` + `switches`, each w/ its off switch: `Compare_chain`, `Ssa_order`, `Emit_every`, `Keep_calls`, `Keep_arity`, `Known_names`, `Keep_switches`)
   = source -> abstract `Driver.t` (`Driver.sections`; `Driver.listing`,
   made only on request, M4.9), every stage in order (Basis first, entry
   `main`, self tail call `Jump_to_entry`, `Heuristic` columns), each
@@ -134,7 +134,7 @@ each test's comment names its seed).
   subnormals; w/ Basis, each <= 12 result words = a call's limit, else
   refused): evaluator (`Eval.program ~entry:main`, `main` from the env: `main ()` at run time,
   `~basis:[]`; written: `Basis.declarations ()`) vs
-  `Driver.program`, both `Emit.switch_search`es, both `Emit.block_order`s, both `Emit.merging`s + `Keep_calls` + `Keep_arity` + `Known_names` of `value_calls` (each off switch run only where its `runner_input` differs: all five sections the runner gets, compared by `same_runner_input`, never `Driver.sections` alone (shape links + constant bytes would be missed); seed `rerun_decision_bites`; an off switch's no verdict (resource stop, or refusal under `Keep_calls` = kept call meets `Call_limits`) where the chosen build agreed = the program's no verdict, kind prefixed by the switch, in the 10% share; written programs fail on it; merged build's duplicate bytes must be 0, unmerged sum printed) -> runner `FUNCTIONS CODE SHAPES CONSTANTS ROOT_MAPS 0` (main = function 0; SHAPES empty when none).
+  `Driver.program`, both `Emit.switch_search`es, both `Emit.block_order`s, both `Emit.merging`s + `Keep_calls` + `Keep_arity` + `Known_names` of `value_calls` + `Keep_switches` (each off switch run only where its `runner_input` differs: all five sections the runner gets, compared by `same_runner_input`, never `Driver.sections` alone (shape links + constant bytes would be missed); seed `rerun_decision_bites`; an off switch's no verdict (resource stop, or refusal under `Keep_calls` = kept call meets `Call_limits`) where the chosen build agreed = the program's no verdict, kind prefixed by the switch, in the 10% share; written programs fail on it; merged build's duplicate bytes must be 0, unmerged sum printed) -> runner `FUNCTIONS CODE SHAPES CONSTANTS ROOT_MAPS 0` (main = function 0; SHAPES empty when none).
   Words decoded by main's result type via a `Layout` the harness builds
   from the generator's datatypes (never lowering's constants); floats
   as bit patterns (`real` low word first), compared bit for bit;
@@ -929,16 +929,31 @@ each test's comment names its seed).
   `Lazy.t`, reserved when first reached, so code that never ends (a
   fault) names no successor + `Ssa_check`'s reachability holds; join
   points reached through no guard (`sure_joins`) reserved first, in join
-  order (keeps block layout); at the end, per function, `without_trivial` removes every
+  order (keeps block layout); at the end, per function,
+  `Trivial_parameters.removed` removes every
   trivial block parameter (Braun et al.; work list, chains resolved;
-  entry + constructor-case targets never), so an unchanged loop variable
+  entry + switch targets never), so an unchanged loop variable
   or a join passed one operand is no parameter; no `Ssa_check` invariant
-  for it: tracker `ssa_passes_trivial_parameters`). Tests:
+  for it: every SSA pass editing edges/operands reruns
+  `Trivial_parameters.removed` on its result), `Switch_folding` (takes
+  `Ssa_check.t`, returns `Ssa_check.check` of its output: driver +
+  `Ssa_pipeline` check construction, fold, check again; `Keep_switches`
+  returns the first verdict; a jump of an int/bool/char
+  constant into a block that only switches on its one parameter, read
+  once, goes to the case (each such block's cases indexed once in a map),
+  unreachable blocks dropped + renumbered, then trivial parameters
+  removed; a switch on a
+  `<=`/`>=`/`<>` read once tests `>`/`<`/`=`, cases exchanged, never at a
+  float; off switch `Keep_switches` = `Driver.options.switches`; this is
+  what removes a contified `not`; `test_emit` "what switch folding leaves
+  alone", differential pinned "switch folding through an entry and a loop
+  header"). Tests:
   `test/test_ssa.ml` (hand-built
   program + each invariant broken once, a loop listing, `while` in place
   / nested / continuing / in tail, trivial parameters (match join,
   constant into a loop, a hand-built chain against label order),
-  generator both modes w/ instruction counts + no trivial parameter left;
+  generator both modes w/ instruction counts + no trivial parameter left,
+  in construction's output and folded;
   generator makes no `while`, but nested decisions chain against label
   order). Trap: running a test exe from the tree
   writes `_build/_tests` there; run via dune w/ `--build-dir`.

@@ -1,0 +1,289 @@
+(* Switch_folding: a switch on a scalar constant that a jump already knows,
+   or on a negated comparison, folded away (see the interface).
+
+   Per function: count each variable's reads; put each comparison that only
+   a switch reads in its plain form and exchange that switch's cases; index
+   the cases of each block that only switches on its parameter; send each
+   jump of a constant into such a block to the case's block; drop the
+   blocks no edge reaches and renumber the rest; remove the trivial
+   parameters a join left with one incoming edge has. *)
+
+type switch = Fold | Keep_switches
+
+module Var_map = Map.Make (struct
+  type t = Core_name.var
+
+  let compare = Core_name.compare_var
+end)
+
+(* The operands [terminator] reads. *)
+let terminator_operands (terminator : Ssa_ir.terminator) =
+  match terminator with
+  | Jump { target = _; arguments } -> arguments
+  | Switch { subject; cases = _; default = _ } -> [ subject ]
+  | Return operands -> operands
+  | Tail_call { callee = _; arguments } -> arguments
+  | Tail_call_with_environment { callee = _; environment; arguments } ->
+      environment :: arguments
+  | Tail_call_value { callee; arguments } -> callee :: arguments
+  | Fault _ -> []
+
+(* How many times each variable of [func] is read, by its instructions
+   and its terminators.  An instruction is a leaf computation, so the
+   operands Core_tree.map_operands visits are all it reads. *)
+let reads (func : Ssa_ir.func) =
+  let counts = ref Var_map.empty in
+  let read (operand : Core_ir.operand) =
+    match operand with
+    | Var var ->
+        counts :=
+          Var_map.update var (fun n -> Some (1 + Option.value n ~default:0)) !counts
+    | Constant _ -> ()
+  in
+  List.iter
+    (fun (block : Ssa_ir.block) ->
+      List.iter
+        (fun (instruction : Ssa_ir.instruction) ->
+          ignore
+            (Core_tree.map_operands
+               (fun operand ->
+                 read operand;
+                 operand)
+               instruction.computation
+              : Core_ir.computation))
+        block.instructions;
+      List.iter read (terminator_operands block.terminator))
+    func.blocks;
+  !counts
+
+let read_once counts var = Var_map.find_opt var counts = Some 1
+
+(* The plain form of a negated comparison: [>] for [<=], [<] for [>=] and
+   [=] for [<>], at any type but a float, where a NaN operand makes a
+   comparison and the negation of its complement differ. *)
+let plain (computation : Core_ir.computation) : Core_ir.computation option =
+  match computation with
+  | Operation { operation; at; left; right } -> (
+      let complement : Infix.operation option =
+        match at with
+        | Float _ -> None
+        | Integer _ | Char | Bool | Datatype _ | Ref _ | Array _ | Vector _ | Function _ -> (
+            match operation with
+            | Ordering Less_or_equal -> Some (Ordering Greater_than)
+            | Ordering Greater_or_equal -> Some (Ordering Less_than)
+            | Equality Not_equal_to -> Some (Equality Equal_to)
+            | Ordering (Less_than | Greater_than) | Equality Equal_to | Arithmetic _ -> None)
+      in
+      Option.map (fun operation -> Core_ir.Operation { operation; at; left; right }) complement)
+  | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _ | Fn _
+  | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
+  | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _
+  | Decide _ | Region_block _ ->
+      None
+
+(* The cases of a switch on a bool, each naming the other value. *)
+let exchanged cases =
+  List.map
+    (fun (case : Ssa_ir.case) : Ssa_ir.case ->
+      match case with
+      | Value_case { value = Bool value; target } ->
+          Value_case { value = Bool (not value); target }
+      | Value_case { value = Integer _ | Float _ | Char _ | Constructed _ | Object _; target = _ }
+      | Constructor_case _ ->
+          Internal_error.unlocated "switch folding met a comparison switched on by a case of no bool")
+    cases
+
+(* The variable [terminator] switches on, with the switch's cases and
+   default, where it is a switch on a variable. *)
+let switch_on (terminator : Ssa_ir.terminator) =
+  match terminator with
+  | Switch { subject = Var var; cases; default } -> Some (var, cases, default)
+  | Switch { subject = Constant _; cases = _; default = _ }
+  | Jump _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ ->
+      None
+
+(* [func] with each comparison that only a switch reads in its plain form
+   and that switch's cases exchanged. *)
+let plain_comparisons counts (func : Ssa_ir.func) =
+  let plain_forms =
+    List.fold_left
+      (fun forms (block : Ssa_ir.block) ->
+        List.fold_left
+          (fun forms (instruction : Ssa_ir.instruction) ->
+            match (instruction.defined, plain instruction.computation) with
+            | [ var ], Some computation -> Var_map.add var computation forms
+            | _ -> forms)
+          forms block.instructions)
+      Var_map.empty func.blocks
+  in
+  let switched =
+    List.fold_left
+      (fun switched (block : Ssa_ir.block) ->
+        match switch_on block.terminator with
+        | Some (var, _, _) when read_once counts var && Var_map.mem var plain_forms ->
+            Var_map.add var (Var_map.find var plain_forms) switched
+        | Some _ | None -> switched)
+      Var_map.empty func.blocks
+  in
+  let instruction (instruction : Ssa_ir.instruction) =
+    match instruction.defined with
+    | [ var ] when Var_map.mem var switched ->
+        { instruction with computation = Var_map.find var switched }
+    | _ -> instruction
+  in
+  let block (block : Ssa_ir.block) =
+    let terminator : Ssa_ir.terminator =
+      match switch_on block.terminator with
+      | Some (var, cases, default) when Var_map.mem var switched ->
+          Switch { subject = Var var; cases = exchanged cases; default }
+      | Some _ | None -> block.terminator
+    in
+    { block with instructions = List.map instruction block.instructions; terminator }
+  in
+  { func with blocks = List.map block func.blocks }
+
+(* The integer, [bool] and character constants of one switch's value
+   cases, in order.  The checked program puts every case of a switch, and
+   every constant passed to its subject, at the subject's type. *)
+module Scalar_map = Map.Make (struct
+  type t = Core_ir.constant
+
+  let compare (a : t) (b : t) =
+    match (a, b) with
+    | Integer a, Integer b -> Exact.compare a.value b.value
+    | Bool a, Bool b -> Bool.compare a b
+    | Char a, Char b -> Source_text.compare_character a b
+    | (Integer _ | Float _ | Bool _ | Char _ | Constructed _ | Object _), _ ->
+        Internal_error.unlocated "switch folding compared constants of two kinds"
+end)
+
+(* Where a switch sends each integer, [bool] or character constant: the
+   case naming it, or else the default. *)
+type known = { named : int Scalar_map.t; default : int option }
+
+(* The index of a switch with [cases] and [default], where every case is a
+   value case naming an integer, a [bool] or a character.  A switch with a
+   constructor case is left alone: a datatype constant can be an object of
+   the image, whose constructor only the object says.  A value case naming
+   any other constant is one the checker refuses. *)
+let known_of cases default =
+  let add named (case : Ssa_ir.case) =
+    match case with
+    | Value_case { value = (Integer _ | Bool _ | Char _) as value; target } ->
+        Option.map (Scalar_map.add value target) named
+    | Value_case { value = Float _ | Constructed _ | Object _; target = _ } | Constructor_case _ ->
+        None
+  in
+  Option.map (fun named -> { named; default }) (List.fold_left add (Some Scalar_map.empty) cases)
+
+(* [skippable counts func]: for each block of [func], the index of its
+   switch where the block runs nothing and only switches on its one
+   parameter, read nowhere else, so a jump passing it a constant can go
+   straight to that switch's case. *)
+let skippable counts (func : Ssa_ir.func) =
+  Array.of_list
+    (List.map
+       (fun (block : Ssa_ir.block) ->
+         match (block.parameters, block.instructions, switch_on block.terminator) with
+         | [ parameter ], [], Some (subject, cases, default)
+           when Core_name.compare_var parameter subject = 0 && read_once counts parameter ->
+             known_of cases default
+         | _ -> None)
+       func.blocks)
+
+(* The block [known] sends [constant] to, where [constant] is an integer, a
+   [bool] or a character. *)
+let known_target known (constant : Core_ir.constant) =
+  match constant with
+  | Integer _ | Bool _ | Char _ -> (
+      match Scalar_map.find_opt constant known.named with
+      | Some target -> Some target
+      | None -> known.default)
+  | Float _ | Constructed _ | Object _ -> None
+
+(* [func] with each jump of a constant into a skippable block sent to the
+   case that block's switch takes for it. *)
+let known_cases counts (func : Ssa_ir.func) =
+  let skippable = skippable counts func in
+  let block (block : Ssa_ir.block) =
+    let sent target (arguments : Core_ir.operand list) =
+      match (skippable.(target), arguments) with
+      | Some known, [ Constant constant ] -> known_target known constant
+      | Some _, ([ Var _ ] | [] | _ :: _ :: _) | None, _ -> None
+    in
+    match block.terminator with
+    | Jump { target; arguments } -> (
+        match sent target arguments with
+        | Some known -> { block with terminator = Jump { target = known; arguments = [] } }
+        | None -> block)
+    | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ ->
+        block
+  in
+  { func with blocks = List.map block func.blocks }
+
+let successors (terminator : Ssa_ir.terminator) =
+  match terminator with
+  | Jump { target; arguments = _ } -> [ target ]
+  | Switch { subject = _; cases; default } ->
+      List.map
+        (fun (case : Ssa_ir.case) ->
+          match case with
+          | Value_case { value = _; target } | Constructor_case { constructor = _; fields = _; target } ->
+              target)
+        cases
+      @ Option.to_list default
+  | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> []
+
+let relabeled label_of (terminator : Ssa_ir.terminator) : Ssa_ir.terminator =
+  match terminator with
+  | Jump { target; arguments } -> Jump { target = label_of target; arguments }
+  | Switch { subject; cases; default } ->
+      let case (case : Ssa_ir.case) : Ssa_ir.case =
+        match case with
+        | Value_case { value; target } -> Value_case { value; target = label_of target }
+        | Constructor_case { constructor; fields; target } ->
+            Constructor_case { constructor; fields; target = label_of target }
+      in
+      Switch { subject; cases = List.map case cases; default = Option.map label_of default }
+  | (Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _) as
+    terminator ->
+      terminator
+
+(* [func] without the blocks the entry does not reach, the others
+   renumbered in their order. *)
+let reachable_only (func : Ssa_ir.func) =
+  let blocks = Array.of_list func.blocks in
+  let reached = Array.make (Array.length blocks) false in
+  let rec visit = function
+    | [] -> ()
+    | label :: rest when reached.(label) -> visit rest
+    | label :: rest ->
+        reached.(label) <- true;
+        visit (successors blocks.(label).terminator @ rest)
+  in
+  visit [ 0 ];
+  let labels = Array.make (Array.length blocks) (-1) in
+  let next = ref 0 in
+  Array.iteri
+    (fun label is_reached ->
+      if is_reached then (
+        labels.(label) <- !next;
+        incr next))
+    reached;
+  let kept = List.filteri (fun label _ -> reached.(label)) func.blocks in
+  let block (block : Ssa_ir.block) =
+    { block with terminator = relabeled (fun label -> labels.(label)) block.terminator }
+  in
+  { func with blocks = List.map block kept }
+
+let func (func : Ssa_ir.func) =
+  let counts = reads func in
+  let folded = reachable_only (known_cases counts (plain_comparisons counts func)) in
+  { folded with blocks = Trivial_parameters.removed folded.blocks }
+
+let program switch checked =
+  match switch with
+  | Keep_switches -> Ok checked
+  | Fold ->
+      let program = Ssa_check.program checked in
+      Ssa_check.check { program with functions = List.map func program.functions }

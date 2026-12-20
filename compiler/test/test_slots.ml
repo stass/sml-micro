@@ -248,9 +248,10 @@ let loop_in_place () =
 (* A [while] that reads x, which is live after it: the loop's entry takes
    no parameter, so x and b keep their slots, one each, and nothing moves
    on entry, per iteration or on the return from slot 0.  The comparison
-   and the [andalso]'s join share the third slot, and its [false] is the
-   one move, on the way out of the loop.  The 0 of x < 0, LT's second
-   operand, is loaded into a scratch word above those three: frame 4. *)
+   takes the third slot; the [andalso]'s [false], which its join only
+   tests, goes straight out of the loop (Switch_folding), so it moves
+   nothing either.  The 0 of x < 0, LT's second operand, is loaded into
+   a scratch word above those three: frame 4. *)
 let while_keeps_slots () =
   let _, _, slots =
     assigned_exn
@@ -258,7 +259,7 @@ let while_keeps_slots () =
        fun main () = f (1, false) + f (2, true)\n"
   in
   let f = function_named slots "f" in
-  Alcotest.(check (pair int int)) "moves and frame of f" (1, 4) (move_count f, f.frame)
+  Alcotest.(check (pair int int)) "moves and frame of f" (0, 4) (move_count f, f.frame)
 
 (* A [while] inside a [while]: the inner loop is entered once per outer
    iteration; both read b, and x is live across them: each takes one slot

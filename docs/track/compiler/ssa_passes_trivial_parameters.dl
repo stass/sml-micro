@@ -10,4 +10,5 @@ item(id: :ssa_passes_trivial_parameters, title: "The first SSA pass that edits e
     parameters back, and the first change that lets loops carry changing variables decides it.
     """).
   tag(name: :design).
+  closed(as: :done, note: "Switch folding, the first SSA pass that edits edges, reruns the removal: the removal moved from Ssa_build to Trivial_parameters, which construction and switch folding both run, and test_ssa's generator test finds no trivial parameter in the folded program either (it fails with the rerun dropped). The cycle case moved to trivial_parameter_cycles.").
 }

@@ -2,11 +2,8 @@ item(id: :select_review_residuals, title: "Instruction selection: findings of it
   tag(name: :residual).
   body(text: """
     From the code review of Select and the constant-operand slots (design 8, "SSA and slots").
-    (1) Branch polarity: a <=, >= or <> whose bool only feeds its block's switch still takes the
-    XOR with 1, one load, one step and one scratch word; design 9 ("Derived operations take no
-    opcode") makes it the same comparison under a branch of the other polarity. Fix in SSA
-    construction (plain comparison, switch targets exchanged) so Select needs no context, and
-    narrow design 8's "the 1 that negates a comparison" to where a value is needed.
+    (1) Branch polarity: done by switch folding on the SSA program (Switch_folding): a <=, >=
+    or <> that only a switch reads is tested as >, < or = with the cases exchanged.
     (3) Coverage: frame size and no-clobber hold for every computation and switch Select
     selects; a boxed constant other than null is a reference to a constant object, placed
     like any constant word. Emission writing LI or MOV only by interpreting Slots_ir moves and

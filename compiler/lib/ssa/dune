@@ -1,7 +1,10 @@
 ; The SSA form: the program
 ; (Ssa_ir, type-only), the checker of its invariants (Ssa_check), its
-; printer (Ssa_print), and its construction from the program match
-; compilation leaves, with tail calls selected as it walks (Ssa_build).
+; printer (Ssa_print), its construction from the program match
+; compilation leaves, with tail calls selected as it walks (Ssa_build),
+; the removal of trivial block parameters construction and every pass
+; editing edges run (Trivial_parameters), and switch folding
+; (Switch_folding).
 ; Pure: no I/O.
 
 (library

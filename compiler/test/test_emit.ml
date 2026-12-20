@@ -29,16 +29,16 @@ let slotted layout shapes checked =
           Error ("Slots_check: " ^ Slots_check.invariant_name failure.invariant))
 
 (* The checked slots of [program], or the stage that refused it. *)
-let assigned ?basis self program =
+let assigned ?basis ?switches self program =
   match Ssa_pipeline.typed ?basis program with
   | Error message -> Error message
   | Ok closed -> (
-      match Ssa_pipeline.compiled self closed with
+      match Ssa_pipeline.compiled ?switches self closed with
       | Error message -> Error message
       | Ok (layout, shapes, checked) -> slotted layout shapes checked)
 
-let assigned_exn ?basis ?(self = Ssa_build.Jump_to_entry) text =
-  match assigned ?basis self (parse_exn text) with
+let assigned_exn ?basis ?switches ?(self = Ssa_build.Jump_to_entry) text =
+  match assigned ?basis ?switches self (parse_exn text) with
   | Ok pair -> pair
   | Error message -> Alcotest.fail message
 
@@ -59,8 +59,8 @@ let emit_every ?(search = Emit.Search_tree) ?(order = Emit.Chained) layout shape
 (* The code and last slot of each emitted function. *)
 let codes functions = List.map (fun (func : Emit.func) -> func.code) functions
 
-let emitted_exn ?basis ?self ?(search = Emit.Search_tree) ?order text =
-  let layout, shapes, checked = assigned_exn ?basis ?self text in
+let emitted_exn ?basis ?switches ?self ?(search = Emit.Search_tree) ?order text =
+  let layout, shapes, checked = assigned_exn ?basis ?switches ?self text in
   match emit_every ~search ?order layout shapes checked with
   | Ok emitted -> (checked, codes emitted.functions)
   | Error refusal -> Alcotest.fail (Emit.describe refusal)
@@ -162,6 +162,133 @@ let loop_in_ssa_order () =
       "MOV r0,r2";
       "JMP -16";
     ]
+
+(* A branch on a negation.  [not], called once, is built as blocks of f
+   that give true or false to a block switching on it; switch folding sends
+   each straight to that switch's case, so f is the comparison and one JNZ,
+   to b's return where a < b, falling into a's.  [a >= b] is the same: the
+   switch on it tests a < b with its cases exchanged. *)
+let negation_text condition =
+  Printf.sprintf
+    "fun f (a : int, b : int) = if %s then a else b\n\
+     fun main () = f (1, 2) + f (3, 4)\n"
+    condition
+
+let folded_branch =
+  [ "last slot 2"; "MOV r2,r0"; "LT r2,r1"; "JNZ r2,+1"; "RET r0,1"; "RET r1,1" ]
+
+let negated_branch_listing () =
+  check_function (emitted_exn ~basis:true (negation_text "not (a < b)")) "f" folded_branch
+
+let greater_or_equal_listing () =
+  check_function (emitted_exn (negation_text "a >= b")) "f" folded_branch
+
+(* The off switch keeps the SSA program as its construction made it: the
+   bool of [not] built in two blocks (LI 1 or LI 0, the second with a JMP
+   back) and tested again, and [>=] as LT and an exclusive or with 1. *)
+let negations_unfolded () =
+  check_function
+    (emitted_exn ~basis:true ~switches:Keep_switches (negation_text "not (a < b)"))
+    "f"
+    [
+      "last slot 2";
+      "MOV r2,r0";
+      "LT r2,r1";
+      "JNZ r2,+5";
+      "LI r2,1";
+      "JNZ r2,+5";
+      "RET r1,1";
+      "LI r2,0";
+      "JMP -7";
+      "RET r0,1";
+    ];
+  check_function
+    (emitted_exn ~switches:Keep_switches (negation_text "a >= b"))
+    "f"
+    [
+      "last slot 3";
+      "MOV r2,r0";
+      "LI r3,1";
+      "LT r2,r1";
+      "XOR r2,r3";
+      "JNZ r2,+1";
+      "RET r1,1";
+      "RET r0,1";
+    ]
+
+(* The cost of a negation before a branch: a function branching on each
+   negated condition has no more instructions than the same function
+   branching on the plain condition with its arms exchanged; it fails
+   above that figure.  A float [>=] keeps its FLE, which a NaN operand
+   tells apart from the negation of FLT. *)
+let negated_branch_counts () =
+  let count condition ~then_ ~else_ =
+    let text =
+      Printf.sprintf
+        "fun f (a : int, b : int) = if %s then %s else %s\n\
+         fun main () = f (1, 2) + f (3, 4)\n"
+        condition then_ else_
+    in
+    let code = text_of (function_named (emitted_exn ~basis:true text) "f") in
+    List.length (String.split_on_char '\n' (String.trim code))
+  in
+  let above_figure (negated, plain) =
+    let steps = count negated ~then_:"a" ~else_:"b"
+    and figure = count plain ~then_:"b" ~else_:"a" in
+    if steps <= figure then None
+    else Some (Printf.sprintf "%s: %d instructions, figure %d" negated steps figure)
+  in
+  Alcotest.(check (list string))
+    "negations above their figure" []
+    (List.filter_map above_figure
+       [
+         ("not (a < b)", "a < b");
+         ("a >= b", "a < b");
+         ("a <= b", "a > b");
+         ("a <> b", "a = b");
+         ("not (a = b)", "a = b");
+       ]);
+  let real_ge =
+    text_of
+      (function_named
+         (emitted_exn
+            "fun f (a : real, b : real) = if a >= b then a else b\n\
+             fun main () = f (1.0, 2.0) + f (3.0, 4.0)\n")
+         "f")
+  in
+  Alcotest.(check bool) "a float >= keeps FLE" true
+    (List.exists (String.starts_with ~prefix:"FLE") (String.split_on_char '\n' real_ge))
+
+(* What switch folding must leave alone.  A [>=] whose bool is also the
+   result is read twice: it keeps its LT and exclusive or.  A datatype
+   constant the image holds as an object (A 1, boxed) passed to a switch on
+   its constructor is not decided at build time, and neither is a constant
+   passed to a block whose parameter something besides its switch reads:
+   f's code is the same with the pass on and off. *)
+let folding_left_alone () =
+  let read_twice =
+    "fun f (a : int, b : int) = let val c = a >= b in if c then c else false end\n\
+     fun main () = if f (1, 2) then f (3, 4) else false\n"
+  in
+  let text = text_of (function_named (emitted_exn read_twice) "f") in
+  Alcotest.(check bool) "a >= b read twice keeps XOR" true
+    (List.exists (String.starts_with ~prefix:"XOR") (String.split_on_char '\n' text));
+  let boxed =
+    "datatype t = A of int | B of int | C\n\
+     fun f (c : bool) = case (if c then A 1 else C) of A n => n | _ => 0\n\
+     fun main () = f true + f false\n"
+  in
+  let code text switches = text_of (function_named (emitted_exn ~switches text) "f") in
+  Alcotest.(check string) "a boxed constant's switch" (code boxed Keep_switches) (code boxed Fold);
+  (* f's self tail call passes false to its entry, which switches on b, but
+     the return of the else arm reads b too: sent straight to that arm it
+     would return the b f was entered with, true for f true. *)
+  let entry_read_twice =
+    "fun f b = if b then f false else b\n\
+     fun main () = if f true then 1 else if f false then 2 else 3\n"
+  in
+  Alcotest.(check string) "an entry whose parameter is read twice"
+    (code entry_read_twice Keep_switches) (code entry_read_twice Fold)
 
 (* With the self tail call kept a TAILCALL, block 2 computes n - 1 and
    acc + n in place and moves both words to slot 0 itself: no jump back. *)
@@ -1899,6 +2026,11 @@ let () =
           Alcotest.test_case "a loop" `Quick loop_listing;
           Alcotest.test_case "a loop by tail call" `Quick loop_as_tail_call;
           Alcotest.test_case "a loop with its blocks in SSA order" `Quick loop_in_ssa_order;
+          Alcotest.test_case "a branch on not" `Quick negated_branch_listing;
+          Alcotest.test_case "a branch on >=" `Quick greater_or_equal_listing;
+          Alcotest.test_case "negations under the off switch" `Quick negations_unfolded;
+          Alcotest.test_case "the steps of a negated branch" `Quick negated_branch_counts;
+          Alcotest.test_case "what switch folding leaves alone" `Quick folding_left_alone;
           Alcotest.test_case "a nested match" `Quick nested_match_listing;
           Alcotest.test_case "a nested match with its blocks in SSA order" `Quick
             nested_match_in_ssa_order;

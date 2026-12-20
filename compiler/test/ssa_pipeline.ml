@@ -18,7 +18,7 @@ let typed ?(basis = false) text =
           Error
             (String.concat "\n" (List.map Match_check.describe errors)))
 
-let compiled self (closed : Match_check.checked) =
+let compiled ?(switches = Switch_folding.Fold) self (closed : Match_check.checked) =
   let names = Core_name.supply () in
   let ( let* ) = Result.bind in
   let* written =
@@ -56,8 +56,9 @@ let compiled self (closed : Match_check.checked) =
          direct)
   in
   let* decided = Result.map_error core_refused (Core_check.check decided) in
-  let ssa = Ssa_build.program self decided in
-  match Ssa_check.check ssa with
-  | Ok checked -> Ok (Mono.layout mono, shapes, checked)
-  | Error failure ->
-      Error ("Ssa_check: " ^ Ssa_check.invariant_name failure.invariant)
+  let ssa_refused stage (failure : Ssa_check.failure) =
+    "Ssa_check: " ^ stage ^ Ssa_check.invariant_name failure.invariant
+  in
+  let* built = Result.map_error (ssa_refused "") (Ssa_check.check (Ssa_build.program self decided)) in
+  let* folded = Result.map_error (ssa_refused "after switch folding: ") (Switch_folding.program switches built) in
+  Ok (Mono.layout mono, shapes, folded)

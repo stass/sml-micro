@@ -1,0 +1,9 @@
+item(id: :ssa_terminator_helpers, title: "One module for the successors and operands of an SSA terminator", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    The successors of an Ssa_ir terminator are computed four times, alike (Ssa_check,
+    Slots_check, Slots, Switch_folding), and the operands it reads three times (Slots_check,
+    Slots, Switch_folding; Slots' and Slots_check's differ in tail-call windows). An Ssa_tree
+    module beside Ssa_ir, as Core_tree is beside Core_ir, would hold them once.
+  """).
+}

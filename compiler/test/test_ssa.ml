@@ -352,11 +352,13 @@ let verdicts checked =
       | Unreached -> "unreached")
     (Core_check.program checked).functions
 
-(* [compiled self closed] is the core program match compilation leaves of
-   [closed], validated, and its SSA form, or the stage that refused.  The
+(* [built_and_folded self closed] is the core program match compilation
+   leaves of [closed], validated, its SSA form, and that form with its
+   switches folded, each accepted by Ssa_check, or the stage that refused;
+   [compiled self closed] leaves out the folded form.  The
    verdict of One_continuation on each function is the same before match
    compilation and after it, as the compiler requires of every lowering pass. *)
-let compiled self (closed : Match_check.checked) =
+let built_and_folded self (closed : Match_check.checked) =
   let names = Core_name.supply () in
   let ( let* ) = Result.bind in
   let* written =
@@ -395,13 +397,23 @@ let compiled self (closed : Match_check.checked) =
     else Error "One_continuation: match compilation changed a verdict"
   in
   let ssa = Ssa_build.program self decided in
+  (* [refused stage failure] names the program [stage] gave Ssa_check: the
+     SSA form, or the folding of that form, which is listed. *)
+  let refused stage (failure : Ssa_check.failure) =
+    Error
+      (Printf.sprintf "Ssa_check refuses %s (%s: %s):\n%s" stage
+         (Ssa_check.invariant_name failure.invariant)
+         failure.what (Ssa_print.program ssa))
+  in
   match Ssa_check.check ssa with
-  | Ok _ -> Ok (Core_check.program decided, ssa)
-  | Error failure ->
-      Error
-        (Printf.sprintf "Ssa_check refuses (%s: %s):\n%s"
-           (Ssa_check.invariant_name failure.invariant)
-           failure.what (Ssa_print.program ssa))
+  | Error failure -> refused "the SSA form" failure
+  | Ok checked -> (
+      match Switch_folding.program Fold checked with
+      | Ok folded -> Ok (Core_check.program decided, ssa, Ssa_check.program folded)
+      | Error failure -> refused "the folding of the SSA form" failure)
+
+let compiled self closed =
+  Result.map (fun (core, ssa, _folded) -> (core, ssa)) (built_and_folded self closed)
 
 let compiled_exn ?(self = Ssa_build.Jump_to_entry) text =
   match typed (parse_exn text) with
@@ -1202,7 +1214,7 @@ let builds_and_counts self (generated : Program_gen.t) =
            (Eval.program (Match_check.closed_program closed).typed).stopped ->
       true
   | Ok closed -> (
-      match (compiled self closed, compiled self closed) with
+      match (built_and_folded self closed, built_and_folded self closed) with
       | Error message, _
         when String.starts_with ~prefix:"Ssa_check" message
              || String.starts_with ~prefix:"Core_check" message
@@ -1212,7 +1224,7 @@ let builds_and_counts self (generated : Program_gen.t) =
           (* a refusal before SSA, which the tests of lowering cover *)
           true
       | Ok _, Error message -> QCheck2.Test.fail_report message
-      | Ok (core, ssa), Ok (_, again) -> (
+      | Ok (core, ssa, folded), Ok (_, again, _) -> (
           let names = Core_print.names ssa.datatypes in
           let trivial =
             List.concat_map
@@ -1220,6 +1232,7 @@ let builds_and_counts self (generated : Program_gen.t) =
                 incr functions_built;
                 trivial_parameters names func)
               ssa.functions
+            @ List.concat_map (trivial_parameters names) folded.functions
           in
           let expected, fault = expected_instructions core in
           let found =
@@ -1229,9 +1242,9 @@ let builds_and_counts self (generated : Program_gen.t) =
           | _ when Ssa_print.program ssa <> Ssa_print.program again ->
               QCheck2.Test.fail_report "two builds differ"
           | _ :: _ ->
-              QCheck2.Test.fail_reportf "trivial parameters %s:\n%s"
+              QCheck2.Test.fail_reportf "trivial parameters %s:\n%s\nfolded:\n%s"
                 (String.concat ", " (List.map Core_name.var_text trivial))
-                (Ssa_print.program ssa)
+                (Ssa_print.program ssa) (Ssa_print.program folded)
           | [] ->
               if (fault && found <= expected) || found = expected then true
               else

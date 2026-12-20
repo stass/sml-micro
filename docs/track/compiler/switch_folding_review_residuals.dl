@@ -1,0 +1,25 @@
+item(id: :switch_folding_review_residuals, title: "Switch folding: findings of its code review left open", severity: :low) {
+  tag(name: :residual).
+  body(text: """
+    From the code reviews of Switch_folding (compiler/lib/ssa) and its Astra review.
+    (1) The known case is decided only for integer, bool and character constants; a datatype
+    constant (a nullary constructor, or an object of the image) is left to its switch. Deciding
+    it needs one function giving the case a constant subject takes, shared with emission's
+    switch on a constant (Emit, Constant_section.construction), so the decision has one source.
+    (2) No trivial parameter rests on each SSA pass that edits edges calling
+    Trivial_parameters.removed, and test_ssa's generator test checks construction's output and
+    the folded program by name; a new pass that forgets the call fails no test (a cost, not
+    wrong code). Fix: check the program the pipeline hands to slot assignment, or route every
+    SSA pass's result through one function that removes, then checks.
+    (3) Trivial_parameters.removals has no stated bound: resolve does no path compression and
+    recheck lists are appended, so a chain against label order costs about its length squared;
+    design 8's cost sentence names the removal without a bound. Settle with a hostile chain.
+    (4) Design 8 step 4 lists tail-call selection after switch folding; construction selects
+    tail calls as it walks, before folding.
+    (5) New lines in switch_folding.ml, driver.ml and ssa_pipeline.ml run past 80 columns.
+    Resolved: the pass takes Ssa_check.t and its output is checked again (unchecked input);
+    test_emit "what switch folding leaves alone" bites on a dropped read_once guard of the known
+    case, and the differential pinned program "switch folding through an entry and a loop header"
+    sends a self tail call past block 0 of e and a back edge past a loop header.
+    """).
+}

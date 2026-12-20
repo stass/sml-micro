@@ -25,7 +25,8 @@
 
    Each program is compiled under each off switch too (a switch tested
    as a chain, its blocks in SSA order, every function emitted, the
-   combinators kept as calls, the arity of every function kept) and run that way too where its code
+   combinators kept as calls, the arity of every function kept, every
+   switch kept unfolded) and run that way too where its code
    differs; that run must agree with the evaluator as the first must,
    and may give no verdict, as when it stops earlier on a limit.
 
@@ -623,6 +624,9 @@ let unraised_runs = ref 0
 (* The programs run again with every call through a value left one. *)
 let indirect_runs = ref 0
 
+(* The programs run again with every switch kept as SSA construction built it. *)
+let unfolded_runs = ref 0
+
 (* How a rerun reads a refusal of its build: as a failure, where the off
    switch compiles every program the compiler's choices compile, or as
    no verdict, where a call the off switch keeps can meet the limits of
@@ -671,7 +675,9 @@ let check runner ~basis ty text =
          every combinator of Option and
          Result called and every [fn] given to one built, and with every
          full application of a function that builds a closure two calls,
-         and with every call through a value left a call through it.
+         with every call through a value left a call through it, and
+         with every switch on a known constant or a negated comparison
+         kept unfolded.
          An off switch does more work at run time, so its build can stop
          at a limit the chosen build did not reach, or be refused by one;
          a program the chosen build gives a verdict on then gives none,
@@ -718,10 +724,16 @@ let check runner ~basis ty text =
           ~refusal:Refusal_fails ~text ~what:"with the calls through a value kept"
           ~runs:indirect_runs
       in
+      let _, unfolded_stop =
+        again runner ty answer compiled
+          { Driver.chosen with switches = Keep_switches }
+          ~refusal:Refusal_fails ~text ~what:"with every switch kept unfolded"
+          ~runs:unfolded_runs
+      in
       (* The first off switch that gave no verdict names the program's. *)
       let stops =
         [ chain_stop; ssa_order_stop; unmerged_stop; kept_stop; unraised_stop;
-          indirect_stop ]
+          indirect_stop; unfolded_stop ]
       in
       (match (verdict, List.filter_map Fun.id stops) with
        | Agreed _, why :: _ -> No_verdict why
@@ -922,6 +934,23 @@ fun main () = choose true 1 + 100 * choose false 2 + 10000 * deeper false 3|} );
        inside another's guard and one reached on several paths of the
        decision tree; and [fun] clauses whose guard or body compares with
        [=] in parentheses, one with a result type before its guard. *)
+    (* Switch folding at the edges it must handle: a self tail call
+       passing a constant to the entry of e, a function of its own since
+       main calls it twice, which switches on it and reads it nowhere else
+       (the jump goes to the case; the entry stays block 0);
+       the same where the else arm reads it too (left alone: sent to the
+       arm, f true would return true); and a loop whose back edge passes
+       its header a constant (the back edge goes to the case, and the
+       header, left with one incoming edge, loses its parameter). *)
+    ( "switch folding through an entry and a loop header",
+      int,
+      {|fun e b = if b then e false else 7
+fun f b = if b then f false else b
+fun g (n : int) =
+  let fun loop b = if b then loop false else n in loop (n > 0) end
+fun main () =
+  e true + e false + 10 * (if f true then 1 else if f false then 2 else 3)
+  + 100 * g 4|} );
     ( "guards in order",
       int,
       {|fun tick (c : int ref, b : bool) = (c := !c + 1; b)
@@ -3070,6 +3099,7 @@ let () =
       Printf.printf "%d run again with the combinators kept as calls\n" !kept_runs;
       Printf.printf "%d run again with the arity of every function kept\n" !unraised_runs;
       Printf.printf "%d run again with the calls through a value kept\n" !indirect_runs;
+      Printf.printf "%d run again with every switch kept unfolded\n" !unfolded_runs;
       if share > max_no_verdict_share then (
         prerr_endline "differential: too many programs without a verdict";
         exit 1)

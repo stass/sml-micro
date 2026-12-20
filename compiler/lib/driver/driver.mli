@@ -41,7 +41,11 @@ type t
     [value_calls] whether every call through a closure of known code is
     made a direct call after the core program is validated ([All], see
     Known_closures, or its off switch [Known_names], which leaves the calls
-    the source makes through a function value calls through it). *)
+    the source makes through a function value calls through it), and
+    [switches] whether a switch on an integer, [bool] or character
+    constant a jump already knows, or on a negated comparison, is
+    folded ([Fold], see Switch_folding, or
+    its off switch [Keep_switches]). *)
 type options = {
   search : Emit.switch_search;
   order : Emit.block_order;
@@ -49,10 +53,11 @@ type options = {
   combinators : Combinator_expansion.switch;
   arity : Arity_raising.switch;
   value_calls : Known_closures.calls;
+  switches : Switch_folding.switch;
 }
 
 (** The compiler's choice of each option: [Search_tree], [Chained],
-    [Merge_equal], [Expand], [Raise] and [All]. *)
+    [Merge_equal], [Expand], [Raise], [All] and [Fold]. *)
 val chosen : options
 
 (** [program options ~path text] is the program [text] spells, compiled

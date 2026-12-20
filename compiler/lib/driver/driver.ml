@@ -7,8 +7,10 @@
    (Write_back); monomorphization from the entry (Mono); lowering (Lower),
    arity raising (Arity_raising) and match compilation (Match_compile),
    each output validated (Core_check), the locality rules checked on
-   the lowered program (Locality_check); SSA construction (Ssa_build), validated (Ssa_check); slot
-   assignment (Slots), validated (Slots_check); emission (Emit); and the
+   the lowered program (Locality_check); SSA construction (Ssa_build),
+   validated (Ssa_check), and switch folding (Switch_folding), which takes
+   that verdict and validates its own output; slot assignment
+   (Slots), validated (Slots_check); emission (Emit); and the
    sections (Code_sections).  A self tail call is built as a jump to the
    function's entry and a match compiled by the column heuristic, the
    compiler's choices; the other settings are tests' off switches.  How a
@@ -153,15 +155,21 @@ let decided names checked =
   | Ok decided -> validated_core decided
   | Error error -> refuse (at error.span (Match_compile.describe_error error))
 
-let ssa decided =
-  match Ssa_check.check (Ssa_build.program Jump_to_entry decided) with
+let validated_ssa stage (verdict : (Ssa_check.t, Ssa_check.failure) result) =
+  match verdict with
   | Ok checked -> checked
   | Error failure ->
       internal
         (at failure.span
-           ("Ssa_check: "
+           ("Ssa_check: " ^ stage
            ^ Ssa_check.invariant_name failure.invariant
            ^ ": " ^ failure.what))
+
+let ssa switches decided =
+  let built =
+    validated_ssa "" (Ssa_check.check (Ssa_build.program Jump_to_entry decided))
+  in
+  validated_ssa "after switch folding: " (Switch_folding.program switches built)
 
 let validated_slots layout checked slots =
   match Slots_check.check layout checked slots with
@@ -181,6 +189,7 @@ type options = {
   combinators : Combinator_expansion.switch;
   arity : Arity_raising.switch;
   value_calls : Known_closures.calls;
+  switches : Switch_folding.switch;
 }
 
 let chosen =
@@ -191,6 +200,7 @@ let chosen =
     combinators = Expand;
     arity = Raise;
     value_calls = All;
+    switches = Fold;
   }
 
 (* The core program, after the verdict on the limits of a call, with the
@@ -262,7 +272,7 @@ let compiled options ~path text =
   let checked, shapes = lowered region_use expansion mono in
   let constants = placed_constants shapes checked in
   let decided = decided names (raised options names layout checked) in
-  let assigned = assigned layout (ssa decided) in
+  let assigned = assigned layout (ssa options.switches decided) in
   let emitted = emitted options layout shapes constants assigned in
   {
     assigned;

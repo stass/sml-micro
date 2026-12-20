@@ -9,9 +9,11 @@ val typed :
 
 (** [compiled self closed] is the layout of [closed], the shapes of its
     objects and its validated SSA form, a self tail call built as [self]
-    says, or the stage before slot assignment that refused it, its name first ("Ssa_check: ..." for the
+    says and its switches folded as [switches] says (default [Fold], the
+    compiler's choice), or the stage before slot assignment that refused it, its name first ("Ssa_check: ..." for the
     SSA checker). *)
 val compiled :
+  ?switches:Switch_folding.switch ->
   Ssa_build.self_tail_call ->
   Match_check.checked ->
   (Layout.t * Layout.shapes * Ssa_check.t, string) result
