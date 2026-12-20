@@ -616,6 +616,9 @@ let kept_runs = ref 0
 
 let unraised_runs = ref 0
 
+(* The programs run again with every call through a value left one. *)
+let indirect_runs = ref 0
+
 (* How a rerun reads a refusal of its build: as a failure, where the off
    switch compiles every program the compiler's choices compile, or as
    no verdict, where a call the off switch keeps can meet the limits of
@@ -662,7 +665,8 @@ let check runner ~basis ty text =
       (* The off switches: the same program with every switch a chain,
          with every function emitted, with every combinator of Option and
          Result called and every [fn] given to one built, and with every
-         full application of a function that builds a closure two calls.
+         full application of a function that builds a closure two calls,
+         and with every call through a value left a call through it.
          An off switch does more work at run time, so its build can stop
          at a limit the chosen build did not reach, or be refused by one;
          a program the chosen build gives a verdict on then gives none,
@@ -698,8 +702,16 @@ let check runner ~basis ty text =
           ~refusal:Refusal_fails ~text ~what:"with the arity of every function kept"
           ~runs:unraised_runs
       in
+      let _, indirect_stop =
+        again runner ty answer compiled
+          { Driver.chosen with value_calls = Known_names }
+          ~refusal:Refusal_fails ~text ~what:"with the calls through a value kept"
+          ~runs:indirect_runs
+      in
       (* The first off switch that gave no verdict names the program's. *)
-      let stops = [ chain_stop; unmerged_stop; kept_stop; unraised_stop ] in
+      let stops =
+        [ chain_stop; unmerged_stop; kept_stop; unraised_stop; indirect_stop ]
+      in
       (match (verdict, List.filter_map Fun.id stops) with
        | Agreed _, why :: _ -> No_verdict why
        | (Agreed _ | No_verdict _), _ -> verdict)
@@ -2985,6 +2997,7 @@ let () =
         !unmerged_duplicate_bytes;
       Printf.printf "%d run again with the combinators kept as calls\n" !kept_runs;
       Printf.printf "%d run again with the arity of every function kept\n" !unraised_runs;
+      Printf.printf "%d run again with the calls through a value kept\n" !indirect_runs;
       if share > max_no_verdict_share then (
         prerr_endline "differential: too many programs without a verdict";
         exit 1)

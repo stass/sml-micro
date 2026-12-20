@@ -35,16 +35,21 @@ type t
     called ([Expand], see Combinator_expansion, or its off switch
     [Keep_calls]), and [arity] whether a full application of a function
     that only builds a closure calls a clone of the closure's code
-    ([Raise], see Arity_raising, or its off switch [Keep_arity]). *)
+    ([Raise], see Arity_raising, or its off switch [Keep_arity]), and
+    [value_calls] whether every call through a closure of known code is
+    made a direct call after the core program is validated ([All], see
+    Known_closures, or its off switch [Known_names], which leaves the calls
+    the source makes through a function value calls through it). *)
 type options = {
   search : Emit.switch_search;
   merging : Emit.merging;
   combinators : Combinator_expansion.switch;
   arity : Arity_raising.switch;
+  value_calls : Known_closures.calls;
 }
 
 (** The compiler's choice of each option: [Search_tree], [Merge_equal],
-    [Expand] and [Raise]. *)
+    [Expand], [Raise] and [All]. *)
 val chosen : options
 
 (** [program options ~path text] is the program [text] spells, compiled

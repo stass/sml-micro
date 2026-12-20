@@ -6,4 +6,5 @@ item(id: :direct_value_calls_off_switch, title: "Calls through known closures ma
     differential suite run off and on; `Driver.options` has no field for it. Add one (a match
     in the driver), or record why it is exempt.
     """).
+  closed(as: :done, note: "Driver.options has the field value_calls (All, or its off switch Known_names, which keeps the calls the source makes through a function value after validation); the differential suite reruns it, and test_emit alias_calls_kept checks the calls stay CALLC.").
 }

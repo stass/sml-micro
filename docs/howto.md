@@ -59,7 +59,7 @@ M0 in progress (repo + skeletons). Today:
   two of source (`stat`), outputs + partials (`lstat`) = one file (dev + inode;
   `named_twice`) refused, the source before anything is written; a
   stale partial named by role (`Cli.role`); a failed write = exit 1).
-  `lib/driver/` (lib `driver`, pure; M4.6c) = `Driver.program Driver.chosen ~path text` (`Driver.options` = `search` + `merging` + `combinators` + `arity`, each w/ its off switch: `Compare_chain`, `Emit_every`, `Keep_calls`, `Keep_arity`)
+  `lib/driver/` (lib `driver`, pure; M4.6c) = `Driver.program Driver.chosen ~path text` (`Driver.options` = `search` + `merging` + `combinators` + `arity` + `value_calls`, each w/ its off switch: `Compare_chain`, `Emit_every`, `Keep_calls`, `Keep_arity`, `Known_names`)
   = source -> abstract `Driver.t` (`Driver.sections`; `Driver.listing`,
   made only on request, M4.9), every stage in order (Basis first, entry
   `main`, self tail call `Jump_to_entry`, `Heuristic` columns), each
@@ -134,7 +134,7 @@ each test's comment names its seed).
   subnormals; w/ Basis, each <= 12 result words = a call's limit, else
   refused): evaluator (`Eval.program ~entry:main`, `main` from the env: `main ()` at run time,
   `~basis:[]`; written: `Basis.declarations ()`) vs
-  `Driver.program`, both `Emit.switch_search`es, both `Emit.merging`s + `Keep_calls` + `Keep_arity` (each off switch run only where its `runner_input` differs: all five sections the runner gets, compared by `same_runner_input`, never `Driver.sections` alone (shape links + constant bytes would be missed); seed `rerun_decision_bites`; an off switch's no verdict (resource stop, or refusal under `Keep_calls` = kept call meets `Call_limits`) where the chosen build agreed = the program's no verdict, kind prefixed by the switch, in the 10% share; written programs fail on it; merged build's duplicate bytes must be 0, unmerged sum printed) -> runner `FUNCTIONS CODE SHAPES CONSTANTS ROOT_MAPS 0` (main = function 0; SHAPES empty when none).
+  `Driver.program`, both `Emit.switch_search`es, both `Emit.merging`s + `Keep_calls` + `Keep_arity` + `Known_names` of `value_calls` (each off switch run only where its `runner_input` differs: all five sections the runner gets, compared by `same_runner_input`, never `Driver.sections` alone (shape links + constant bytes would be missed); seed `rerun_decision_bites`; an off switch's no verdict (resource stop, or refusal under `Keep_calls` = kept call meets `Call_limits`) where the chosen build agreed = the program's no verdict, kind prefixed by the switch, in the 10% share; written programs fail on it; merged build's duplicate bytes must be 0, unmerged sum printed) -> runner `FUNCTIONS CODE SHAPES CONSTANTS ROOT_MAPS 0` (main = function 0; SHAPES empty when none).
   Words decoded by main's result type via a `Layout` the harness builds
   from the generator's datatypes (never lowering's constants); floats
   as bit patterns (`real` low word first), compared bit for bit;
@@ -1254,7 +1254,9 @@ each test's comment names its seed).
   of `Lower.program`, before validation: only `Known_name` calls, so the
   locality facts read every other call through its type) and `All`
   (driver, after `Core_check.program`, before `Arity_raising`: every
-  call, a constant callee incl.; emitted code = as if all were direct).
+  call, a constant callee incl.; emitted code = as if all were direct;
+  off switch = `Driver.options` field `value_calls`, `Known_names` there:
+  the calls the source makes through a function value stay `CALLC`).
   Trap: test pipelines (test/ssa_pipeline.ml, test_ssa.ml,
   test_arity_raising.ml) repeat the driver's stages, so a
   new driver step must be added there too (a polymorphic
@@ -1274,8 +1276,8 @@ each test's comment names its seed).
   `combinators` of `Driver.options`; differential reruns it where code differs. Counting
   test `test/test_combinator_expansion.ml` (closures + combinator calls
   of `f`, on + off). `Arity_raising` (compiler/lib/core; driver runs it
-  on the checked core program after `Call_limits` and `Known_closures
-  All`, then `Core_check` again): a func whose whole body is one `Fn` of code `g` (= `fun f a =
+  on the checked core program after `Call_limits` and `Known_closures`
+  per `value_calls`, then `Core_check` again): a func whose whole body is one `Fn` of code `g` (= `fun f a =
   fn b => ...`, `val f = fn a => fn b => ...`) + a `Call f` whose
   answer's one use is a `Call_value` callee -> both become one plain
   `Call g'` (value args @ the Fn's captures w/ f's params := call's
@@ -1287,7 +1289,8 @@ each test's comment names its seed).
   in-place callee at any depth can turn Own); codes whose clones reach
   one declined, pass redone; nothing to decline -> input kept. `f` + `g` stay (value uses). Off switch
   `Keep_arity` = field `arity`; differential reruns it (a refusal there
-  fails). Counting test `test/test_arity_raising.ml`. `Core_tree.uses`
+  fails). `value_calls` (see `Known_closures` above): differential
+  reruns it; test_emit `alias_calls_kept`. Counting test `test/test_arity_raising.ml`. `Core_tree.uses`
   = operands a block reads (+ whether a `Call_value` callee).
   `Core_type.Ref`/`Array`/`Vector` carry the held leaves, `Function`
   its parameter + result leaves; `Layout` =
