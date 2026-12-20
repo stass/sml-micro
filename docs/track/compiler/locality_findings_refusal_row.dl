@@ -15,5 +15,5 @@ item(id: :locality_findings_refusal_row, title: "No plan row names where the dri
     program the checker disagrees with the specification on would be refused before M6.5f
     shows the matrix agrees.
     """).
-  asks(question: "Which plan row makes the driver refuse a program on locality findings: M6.7b with the diagnostics (recommended), M6.8b when it lifts the region refusal, or M6.5f with the verdict comparison?").
+  closed(as: :done, note: "Option (a): M6.7b makes the driver refuse a program on the checker's findings, with the diagnostics that print them, after core validation and before the refusal of regions. Coordinator's decision: a refusal without a rendered diagnostic would print checker-internal symbols; M6.8b already assumes the summary check refuses; no compiled program can hold a local value until M6.8b, so nothing is unsafe meanwhile. The plan's M6.7b and M6.8b rows say so.").
 }

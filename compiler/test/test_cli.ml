@@ -85,13 +85,13 @@ let sections text =
       (image (build_text text));
     (sections.function_table, sections.code_section)
 
-(* The driver's refusal of [text], which uses a region and so builds no
-   image, as one text. *)
+(* The driver's refusal of [text], which uses a region or breaks a
+   locality rule and so builds no image, as one text. *)
 let refusal text =
   match Driver.program Driver.chosen ~path:"p.sml" text with
   | Error (Refused lines) -> String.concat "\n" lines
   | Error (Internal text) -> Alcotest.fail ("internal: " ^ text)
-  | Ok _ -> Alcotest.fail "the driver built a program with a region"
+  | Ok _ -> Alcotest.fail "the driver built a program it must refuse"
 
 (* A region limit named by a top-level value is read once top-level values
    are written back: a count of bytes passes to the refusal of regions
@@ -109,20 +109,20 @@ let region_limit_names () =
   Alcotest.(check string)
     "named count"
     "p.sml:1:32: a region block, `at` or the `region` type, which the \
-     compiler builds from M6.8 on"
+     compiler checks but does not build into an image"
     (refusal
        ("val size = 4 * 1024 fun f () = region r limit size in 0 end" ^ main));
   Alcotest.(check string)
     "qualified count"
     "p.sml:1:53: a region block, `at` or the `region` type, which the \
-     compiler builds from M6.8 on"
+     compiler checks but does not build into an image"
     (refusal
        ("structure S = struct val size = 0w64 end fun f () = region r limit \
          S.size in 0 end" ^ main));
   Alcotest.(check string)
     "largest count"
     "p.sml:1:41: a region block, `at` or the `region` type, which the \
-     compiler builds from M6.8 on"
+     compiler checks but does not build into an image"
     (refusal
        ("val size : u32 = 0wxFFFFFFFF fun f () = region r limit size in 0 \
          end" ^ main));
@@ -152,7 +152,7 @@ let region_programs_pass_lowering () =
   in
   let unlowered =
     "p.sml:2:11: a region block, `at` or the `region` type, which the \
-     compiler builds from M6.8 on"
+     compiler checks but does not build into an image"
   in
   let eight = "(1, 2, 3, 4, 5, 6, 7, 8)" in
   let box = "datatype 'a box = Box of 'a | Empty\n" in
@@ -687,6 +687,112 @@ let unknown_answer_ignores_words =
       && String.equal answer.stderr reference.stderr
       && Option.is_none !last_limit)
 
+(* Each finding of the locality check refuses the program with its one
+   diagnostic, in full: at the operation that keeps the value, naming the
+   value and its origin by line and column, and where to copy it.  The
+   programs that use a region get the locality diagnostic, not the refusal
+   of regions, which comes after the check.  A program whose `local` marks
+   hold builds. *)
+let locality_diagnostics () =
+  let t =
+    "datatype t = Leaf | Node of t * int\n\
+     fun size (n : t) = case n of Leaf => 0 | Node (_, k) => k\n"
+  in
+  let copy =
+    "; build that value on the heap instead of in the region, or copy it to the \
+     heap first"
+  in
+  let from_block line column =
+    Printf.sprintf "which borrows from the region of the block at %d:%d" line column
+  in
+  List.iter
+    (fun (name, expected, text) ->
+      Alcotest.(check string) name expected (refusal (t ^ text)))
+    [ ( "local in heap object",
+        "p.sml:5:46: this heap object holds the value at 5:17, " ^ from_block 4 3 ^ copy,
+        "fun main () =\n\
+        \  region r limit 64 in\n\
+        \    let val n = Node (Leaf, 2) at r in size (Node (n, 3)) end\n\
+        \  end" );
+      ( "heap closure captures local",
+        "p.sml:6:17: this closure, built on the heap, captures the value at 5:17, "
+        ^ from_block 4 3 ^ copy,
+        "fun main () =\n\
+        \  region r limit 64 in\n\
+        \    let val n = Node (Leaf, 2) at r\n\
+        \        val g = fn (y : int) => size n + y\n\
+        \    in g 1 end\n\
+        \  end" );
+      ( "closure retains local capture",
+        "p.sml:7:20: this closure, built in a region, captures the value at 6:19, "
+        ^ from_block 5 5 ^ ", and its code keeps what the closure captures" ^ copy,
+        "fun main () =\n\
+        \  let val c = ref Leaf in\n\
+        \    region r limit 64 in\n\
+        \      let val n = Node (Leaf, 2) at r\n\
+        \          val g = (fn (y : int) => (c := n; y)) at r\n\
+        \      in g 3 end\n\
+        \    end\n\
+        \  end" );
+      ( "local argument retained",
+        "p.sml:5:30: this call passes the value at 5:36, " ^ from_block 5 3
+        ^ ", to a parameter that the function it calls keeps or that its type leaves \
+           unmarked" ^ copy,
+        "fun wrap (n : t) = Node (n, 0)\n\
+         fun main () =\n\
+        \  region r limit 64 in size (wrap (Node (Leaf, 2) at r)) end" );
+      ( "local in mutable field",
+        "p.sml:5:36: this write stores the value at 5:42, " ^ from_block 5 15
+        ^ ", in the mutable field of the value at 4:15" ^ copy,
+        "fun main () =\n\
+        \  let val c = ref Leaf\n\
+        \      val _ = region r limit 64 in c := (Node (Leaf, 4) at r) end\n\
+        \  in size (!c) end" );
+      ( "a region parameter as the origin",
+        "p.sml:3:36: this write stores the value at 3:42, which borrows from the \
+         region passed to the function at 3:5, in the mutable field of the value \
+         at 3:23" ^ copy,
+        "fun keep (r : region, c : t ref) = c := (Node (Leaf, 1) at r)\n\
+         fun main () =\n\
+        \  let val c = ref Leaf in region r limit 64 in keep (r, c) end; size (!c) end" );
+      ( "block result borrows block",
+        "p.sml:4:17: the result of this region block, the value at 4:38, borrows \
+         from the block's own region; copy that value to the heap, or to a region \
+         that encloses the block, before the block ends",
+        "fun main () =\n\
+        \  let val own = region r limit 64 in Node (Leaf, 3) at r end\n\
+        \  in size own end" );
+      ( "fn use retains local param",
+        "p.sml:4:7: this function keeps its parameter at 4:19, which the signature \
+         it is used through marks `local`; copy that parameter to the heap before \
+         keeping it",
+        "structure Stash :> sig val keep : t ref * local t -> int end = struct\n\
+        \  fun keep (cell, x) = (cell := x; 0)\n\
+         end\n\
+         fun main () = Stash.keep (ref Leaf, Node (Leaf, 2))" );
+      ( "fn use result borrows",
+        "p.sml:4:22: this function's result at 4:25 can borrow from a `local` \
+         parameter, a region it is passed or what its closure captures, but the \
+         type it is used at leaves that result unmarked; copy the result to the \
+         heap before returning it",
+        "fun apply (f : local t -> t, n : local t) = size (f n)\n\
+         fun main () = apply (fn x => x, Node (Leaf, 2))" );
+      ( "region never left",
+        "p.sml:5:26: this call is the last thing the region block at 4:3 does and \
+         leads back to the function at 3:5, so each turn opens one more region and \
+         leaves none; end the block, then call",
+        "fun drain n =\n\
+        \  region r limit 64 in\n\
+        \    if n = 0 then 0 else drain (n - 1)\n\
+        \  end\n\
+         fun main () = drain 3" ) ];
+  match
+    Driver.program Driver.chosen ~path:"p.sml"
+      (t ^ "fun first (n : local t) = size n\nfun main () = first (Node (Leaf, 2))")
+  with
+  | Ok _ -> ()
+  | Error _ -> Alcotest.fail "the driver refused a program whose `local` marks hold"
+
 let () =
   Alcotest.run
     "smlmc"
@@ -695,6 +801,7 @@ let () =
           Alcotest.test_case "region limit names" `Quick region_limit_names;
           Alcotest.test_case "region programs pass lowering" `Quick
             region_programs_pass_lowering;
+          Alcotest.test_case "locality diagnostics" `Quick locality_diagnostics;
           Alcotest.test_case "build writes the image" `Quick build_writes_the_image;
           Alcotest.test_case
             "build computes top-level values"

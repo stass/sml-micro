@@ -1,0 +1,19 @@
+item(id: :locality_diagnostic_structure, title: "Locality diagnostics: merged duplicate stores, a second derivation of origin kinds, an unenforced mint funnel", severity: :low) {
+  body(text: """
+    Three structural weaknesses of the locality diagnostics, none wrong on today's programs.
+    (1) Locality_check.check removes duplicate findings by `text`, which leaves out the
+    `store` of local_in_mutable_field, so two writes of one local value into one ref give one
+    diagnostic; dedupe structurally and let the agreement run dedupe by text. (2)
+    Locality_diagnostic tells a region parameter, a region block and a `local` parameter apart
+    from its own index and the symbol's source, while the checker derives the strict origins
+    from Region_param, Block and Local Param rows: two derivations of one fact; index the
+    three row kinds and stop with Internal_error on anything else, a missing parameter or
+    result position included (it falls back to the function's place today). (3)
+    Locality_facts.mint is the funnel that records each symbol's source, but `fresh` still
+    takes any namer, so a later `fresh st.value_names` would compile and make a symbol with no
+    source; give the sourced namers a type only `mint` consumes, and the type symbols their
+    own counter. Also: Locality_facts raises Invalid_argument where Internal_error is the
+    compiler's funnel (the driver converts it).
+    """).
+  tag(name: :simplify).
+}

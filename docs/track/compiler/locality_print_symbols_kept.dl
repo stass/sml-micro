@@ -6,4 +6,5 @@ item(id: :locality_print_symbols_kept, title: "The locality print keeps no map f
     exactly as the print does: two walks kept in step. Return the rows with a table from each
     symbol to its Core_name value or span, built by the one walk, when the verdict check needs it.
     """).
+  closed(as: :done, note: "Locality_facts.facts returns the rows with the source of each symbol (a variable, function, region or binding span), recorded by the one walk as it mints the symbol; Locality_diagnostic reads them.").
 }

@@ -96,13 +96,37 @@ module Row : sig
     | Return of { fn : string; index : int; value : string }
 end
 
-(** [rows layout checked]: the facts of the validated program [checked],
-    whose datatype instances [layout] lays out, in the order of the
-    schema's text form: every function type, then every native function
-    and every function a client of an opaque signature calls, then each
-    function of the program in order with its rows.  Raises
+(** What a symbol of the rows stands for in the program, recorded by the
+    walk that names it when it names it: a variable ([v<k>] of a variable),
+    a function ([f<k>]), a region ([r<k>], a region block's or a region
+    parameter's), or the span of
+    the binding a site belongs to: a call ([c<k>]), a store ([s<k>]) or a
+    borrowing constant, a value of its own at each use ([v<k>]).  A
+    function type ([t<k>]) stands for no place in the program, and a
+    native function or what a client of an opaque signature calls is
+    named after its type, so neither has a source. *)
+module Source : sig
+  type t =
+    | Var of Core_name.var
+    | Func of Core_name.func
+    | Region of Core_name.region
+    | Site of Span.t
+end
+
+(** The facts of one program: its rows, and the source of each of their
+    symbols that has one, the two made by one walk. *)
+type t = { rows : Row.t list; source : string -> Source.t option }
+
+(** [facts layout checked]: the facts of the validated program [checked],
+    whose datatype instances [layout] lays out, the rows in the order of
+    the schema's text form: every function type, then every native
+    function and every function a client of an opaque signature calls,
+    then each function of the program in order with its rows.  Raises
     [Invalid_argument] on a decision, which the core program, before match
     compilation, holds none of. *)
+val facts : Layout.t -> Core_check.t -> t
+
+(** [rows layout checked] is [(facts layout checked).rows]. *)
 val rows : Layout.t -> Core_check.t -> Row.t list
 
 (** [text rows]: the rows in the schema's text form, one row per line. *)

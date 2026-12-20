@@ -874,8 +874,18 @@ each test's comment names its seed).
   component of direct calls (`components`, Tarjan; linear). Its
   `accept_` program holds one function per condition, so each seeded off
   fails the run. Not checked:
-  scoped interfaces; no driver wiring (tracker
-  `locality_findings_refusal_row`). Programs not
+  scoped interfaces. Driver (`locality_checked` in `driver.ml`, M6.7b):
+  `Locality_facts.facts` (rows + `source` of each symbol, recorded by
+  `mint` as the walk names it: never a second walk or table) ->
+  `check` -> `Locality_diagnostic.diagnostics` (span at the retaining
+  operation + text; places in the same file as `L:C`, others via
+  `Span.describe`; no source names: Lower makes temporaries `t`, `arg`)
+  -> `refuse_each`; runs after core validation, before the region
+  refusal, so `local` marks w/o regions are checked. A finding field the
+  spec's constraint does not bind (`store` of `local_in_mutable_field`)
+  stays out of `text`. Goldens: `locality_diagnostics` in
+  `test/test_cli.ml`; end to end `local_marks.sml` +
+  `refused/local_parameter_kept.sml`. Programs not
   named `accept_L`/`reject_L` in `programs/` join the agreement run only.
   No innermost rule: `Core_check` (`Innermost_region`) refuses it on every
   program `rows` accepts (`Core_check.t`), so a check there is unreachable

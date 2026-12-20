@@ -6,7 +6,8 @@
    the one way to the evaluator's write-back of the top-level values
    (Write_back); monomorphization from the entry (Mono); lowering (Lower),
    arity raising (Arity_raising) and match compilation (Match_compile),
-   each output validated (Core_check); SSA construction (Ssa_build), validated (Ssa_check); slot
+   each output validated (Core_check), the locality rules checked on
+   the lowered program (Locality_check); SSA construction (Ssa_build), validated (Ssa_check); slot
    assignment (Slots), validated (Slots_check); emission (Emit); and the
    sections (Code_sections).  A self tail call is built as a jump to the
    function's entry and a match compiled by the column heuristic, the
@@ -16,8 +17,9 @@
 
    A stage that refuses the program stops with [Refused] and its
    diagnostics, one line each: one for each refusal of Match_check, which
-   reports every match the program gets wrong, and one from any other
-   stage, which stops at the first problem.  A validator that refuses a
+   reports every match the program gets wrong, one for each finding of the
+   locality check, and one from any other stage, which stops at the first
+   problem.  A validator that refuses a
    stage's output, or the compiler's internal-error funnel
    (Internal_error), stops with
    [Internal]: the program may be correct, the compiler is not.  [program]
@@ -99,21 +101,40 @@ let validated_core program =
            ^ Core_check.invariant_name failure.invariant
            ^ ": " ^ failure.what))
 
+(* The locality rules checked on the validated core program: a program
+   that breaks one is refused with a diagnostic for each finding. *)
+let locality_checked layout checked =
+  let facts =
+    match Locality_facts.facts layout checked with
+    | facts -> facts
+    | exception Invalid_argument what -> Internal_error.unlocated what
+  in
+  match (Locality_check.check facts.rows).findings with
+  | [] -> ()
+  | findings ->
+      refuse_each
+        (List.map
+           (fun (span, text) -> at span text)
+           (Locality_diagnostic.diagnostics facts findings))
+
 (* The core program, validated, its verdict on the limits of a
    call, which no later stage changes, and the shapes of its objects.  A
-   program that uses a region stops once the core program is validated:
-   the stages after it do not compile regions. *)
+   program that uses a region stops once the core program is validated
+   and its locality checked, so a region program that breaks a locality
+   rule gets that rule's diagnostic: the stages after it do not compile
+   regions. *)
 let lowered region_use expansion mono =
   match Lower.program expansion mono with
   | Error error -> refuse (at error.span (Lower.describe_error error))
   | Ok lowered -> (
       let checked = validated_core lowered in
+      locality_checked (Mono.layout mono) checked;
       (match region_use with
       | Some span ->
           refuse
             (at span
                "a region block, `at` or the `region` type, which the \
-                compiler builds from M6.8 on")
+                compiler checks but does not build into an image")
       | None -> ());
       match Call_limits.check (Mono.layout mono) checked with
       | Error error -> refuse (at error.span (Call_limits.describe_error error))

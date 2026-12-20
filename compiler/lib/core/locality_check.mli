@@ -50,7 +50,10 @@ type finding =
       origin : string;
     }  (** A region closure whose [code] retains its environment. *)
   | Local_argument_retained of { call : string; index : int; value : string; origin : string }
-  | Local_in_mutable_field of { target : string; value : string; origin : string }
+  | Local_in_mutable_field of { store : string; target : string; value : string; origin : string }
+      (** The [store] that writes [value] into [target], which the
+          specification's constraint does not bind: the site a diagnostic
+          names. *)
   | Block_result_borrows_block of { block : string; value : string }
   | Fn_use_retains_local_param of { code : string; type_ : string; index : int }
       (** The [code] a client of an opaque signature calls through the

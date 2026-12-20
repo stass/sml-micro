@@ -142,6 +142,14 @@ end)
 module String_map = Map.Make (String)
 module String_set = Set.Make (String)
 
+module Source = struct
+  type t =
+    | Var of Core_name.var
+    | Func of Core_name.func
+    | Region of Core_name.region
+    | Site of Span.t
+end
+
 (* Symbols of one kind, [prefix] and a count from 0. *)
 type namer = { prefix : string; mutable next : int }
 
@@ -167,35 +175,46 @@ type state = {
   mutable regions : string Region_map.t;
   mutable types : string String_map.t;  (** by the text of the type's rows *)
   mutable natives : String_set.t;
+  mutable sources : Source.t String_map.t;  (** what each symbol but a type's stands for *)
   mutable type_rows : Row.t list;
   mutable native_rows : Row.t list;
   mutable rows : Row.t list;
 }
 
 (* Where a site lies: its function, the innermost region block open
-   there, and whether the end of the block it is in is the last thing
-   that region block, or the function, does. *)
-type place = { fn : string; block : string option; tail : bool }
+   there, whether the end of the block it is in is the last thing that
+   region block, or the function, does, and the span of the binding it
+   belongs to. *)
+type place = { fn : string; block : string option; tail : bool; site : Span.t }
 
 let emit st row = st.rows <- row :: st.rows
 
-let named find add namer key st_map set =
+(* A new symbol of [namer] for what [source] names in the program: the one
+   way a symbol other than a type's is made, so each has its source. *)
+let mint st namer source =
+  let name = fresh namer in
+  st.sources <- String_map.add name source st.sources;
+  name
+
+let named st find add namer key source st_map set =
   match find key st_map with
   | Some name -> name
   | None ->
-      let name = fresh namer in
+      let name = mint st namer source in
       set (add key name st_map);
       name
 
 let var_name st v =
-  named Var_map.find_opt Var_map.add st.value_names v st.vars (fun m -> st.vars <- m)
+  named st Var_map.find_opt Var_map.add st.value_names v (Source.Var v) st.vars (fun m ->
+      st.vars <- m)
 
 let func_name st f =
-  named Func_map.find_opt Func_map.add st.func_names f st.funcs (fun m -> st.funcs <- m)
+  named st Func_map.find_opt Func_map.add st.func_names f (Source.Func f) st.funcs (fun m ->
+      st.funcs <- m)
 
 let region_name st r =
-  named Region_map.find_opt Region_map.add st.region_names r st.regions (fun m ->
-      st.regions <- m)
+  named st Region_map.find_opt Region_map.add st.region_names r (Source.Region r) st.regions
+    (fun m -> st.regions <- m)
 
 let borrows v = Core_type.borrows (Core_name.var_type v)
 
@@ -306,7 +325,7 @@ let operand_value st place (o : Core_ir.operand) =
   | Constant c -> (
       match constant_leaf c with
       | Some leaf when Core_type.borrows leaf ->
-          let id = fresh st.value_names in
+          let id = mint st st.value_names (Source.Site place.site) in
           emit st (Value { id; fn = place.fn });
           within st place id;
           emit st (Standalone id);
@@ -329,13 +348,13 @@ let allocation st id (placement : Core_ir.placement) =
   | In r -> emit st (Region_alloc { value = id; region = region_name st r })
 
 let store st place ~target value =
-  let id = fresh st.store_names in
+  let id = mint st st.store_names (Source.Site place.site) in
   emit st (Store { id; fn = place.fn; target; value });
   within st place id
 
 (* A call of [target] with its operands, at [place], defining [defined]. *)
 let call st place ~tail ~target ~environment ~region ~arguments ~defined =
-  let id = fresh st.call_names in
+  let id = mint st st.call_names (Source.Site place.site) in
   emit st (Call { id; fn = place.fn });
   emit st (target id);
   Option.iter (fun value -> emit st (Call_env { call = id; value })) environment;
@@ -424,7 +443,8 @@ and nested st place ~tail (c : Core_ir.computation) =
       block st place sub)
     (Core_tree.sub_blocks c)
 
-and computation st place ~tail ({ defined; computation = c; span = _ } : Core_ir.binding) =
+and computation st place ~tail ({ defined; computation = c; span } : Core_ir.binding) =
+  let place = { place with site = span } in
   let plain = List.map (fun _ -> Core_type.Plain) in
   let native = native st place ~tail ~defined in
   match c with
@@ -596,7 +616,7 @@ let func st (f : Core_ir.func) =
   let fn = func_name st f.name in
   emit st (Fn fn);
   Option.iter (fun r -> emit st (Region_param { fn; id = region_name st r })) f.region;
-  let place = { fn; block = None; tail = true } in
+  let place = { fn; block = None; tail = true; site = Core_name.func_span f.name } in
   let own, captured =
     match Core_check.split_by_capture f f.parameters with
     | Some split -> split
@@ -631,7 +651,9 @@ let func st (f : Core_ir.func) =
         (operand_value st place operand))
     f.body.result
 
-let rows layout checked =
+type t = { rows : Row.t list; source : string -> Source.t option }
+
+let facts layout checked : t =
   let program = Core_check.program checked in
   let namer prefix = { prefix; next = 0 } in
   let st =
@@ -650,6 +672,7 @@ let rows layout checked =
       regions = Region_map.empty;
       types = String_map.empty;
       natives = String_set.empty;
+      sources = String_map.empty;
       type_rows = [];
       native_rows = [];
       rows = [];
@@ -657,7 +680,13 @@ let rows layout checked =
   in
   List.iter (fun (f : Core_ir.func) -> ignore (func_name st f.name)) program.functions;
   List.iter (func st) program.functions;
-  List.rev st.type_rows @ List.rev st.native_rows @ List.rev st.rows
+  let sources = st.sources in
+  {
+    rows = List.rev st.type_rows @ List.rev st.native_rows @ List.rev st.rows;
+    source = (fun symbol -> String_map.find_opt symbol sources);
+  }
+
+let rows layout checked = (facts layout checked).rows
 
 let text rows = List.map (fun row -> Row.text row ^ "\n") rows |> String.concat ""
 let print layout checked = text (rows layout checked)

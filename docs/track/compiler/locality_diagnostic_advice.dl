@@ -1,0 +1,20 @@
+item(id: :locality_diagnostic_advice, title: "Locality diagnostics give advice by origin, not by the value's type or the actual cause", severity: :medium) {
+  body(text: """
+    Locality_diagnostic chooses its advice from the kind of origin alone: for a region, build
+    the value on the heap or copy it there; for a `local` parameter, copy it to the heap or
+    leave the mark off. Copying is not always possible or meaningful: only flat data has a
+    copy (`Bytes.copyHeap`, `Bytes.copyIn`), a closure has none, a ref or an array copied
+    changes what the program means, and a boxed datatype needs a hand-written deep copy. The
+    texts also stay general where the checker knows more: local_argument_retained says the
+    callee keeps the parameter "or its type leaves it unmarked" because the finding does not
+    say which (the callee's summary or the marks of a native or function type);
+    fn_use_result_borrows lists a `local` parameter, a region or the closure's captures
+    instead of the one its summary found; fn_use_retains_local_param and
+    fn_use_result_borrows could suggest the mark change (drop `local` from the
+    specification, mark the result `local`); block_result_borrows_block suggests an enclosing
+    region even where none encloses the block. Fix: carry the cause as finding fields the
+    specification does not bind (as `store` of local_in_mutable_field is), and choose the
+    advice from the value's leaf type (Source.Var gives Core_name.var_type), naming a copy
+    function only for flat data.
+    """).
+}

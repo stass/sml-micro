@@ -33,7 +33,7 @@ type finding =
       origin : string;
     }
   | Local_argument_retained of { call : string; index : int; value : string; origin : string }
-  | Local_in_mutable_field of { target : string; value : string; origin : string }
+  | Local_in_mutable_field of { store : string; target : string; value : string; origin : string }
   | Block_result_borrows_block of { block : string; value : string }
   | Fn_use_retains_local_param of { code : string; type_ : string; index : int }
   | Fn_use_result_borrows of { code : string; type_ : string; result : int }
@@ -75,7 +75,7 @@ let bindings finding =
       [ ("c", s closure); ("v", s value); ("g", s code); ("o", s origin) ]
   | Local_argument_retained { call; index; value; origin } ->
       [ ("c", s call); ("i", string_of_int index); ("a", s value); ("o", s origin) ]
-  | Local_in_mutable_field { target; value; origin } ->
+  | Local_in_mutable_field { store = _; target; value; origin } ->
       [ ("t", s target); ("v", s value); ("o", s origin) ]
   | Block_result_borrows_block { block; value } -> [ ("b", s block); ("v", s value) ]
   | Fn_use_retains_local_param { code; type_; index } ->
@@ -140,7 +140,8 @@ type program = {
   call_args : (string, int * string) Hashtbl.t;  (** call -> each *)
   call_env : (string, string) Hashtbl.t;
   call_region : (string, string) Hashtbl.t;
-  stores : (string, string * string) Hashtbl.t;  (** function -> each target and value *)
+  stores : (string, string * string * string) Hashtbl.t;
+      (** function -> each store, its target and its value *)
   block_results : (string * string) list ref;  (** each block and inner value *)
   type_params : (string, int * Core_type.mark) Hashtbl.t;  (** type -> each *)
   type_results : (string, int * Core_type.mark) Hashtbl.t;  (** type -> each *)
@@ -229,7 +230,7 @@ let index rows =
           define p out (Block_out { block; inner = value });
           p.block_results := (block, value) :: !(p.block_results)
       | Part { whole; part } -> Hashtbl.add p.parts whole part
-      | Store { fn; target; value; _ } -> Hashtbl.add p.stores fn (target, value)
+      | Store { id; fn; target; value } -> Hashtbl.add p.stores fn (id, target, value)
       | Closure { value; code; type_ } ->
           Hashtbl.replace p.closure_code value (code, type_);
           Hashtbl.replace p.fn_type value type_
@@ -519,7 +520,7 @@ let sinks p read f =
         if (not (in_region p c)) || retains_env then all p.captures c else [])
       own
   in
-  let stored = List.map snd (all p.stores f) in
+  let stored = List.map (fun (_, _, value) -> value) (all p.stores f) in
   let arguments =
     List.concat_map
       (fun call ->
@@ -669,8 +670,10 @@ let violations p summaries provenances =
     List.concat_map per_value (all p.values f)
     @ List.concat_map per_call (all p.calls f)
     @ List.concat_map
-        (fun (target, value) ->
-          List.map (fun origin -> Local_in_mutable_field { target; value; origin }) (local value))
+        (fun (store, target, value) ->
+          List.map
+            (fun origin -> Local_in_mutable_field { store; target; value; origin })
+            (local value))
         (all p.stores f)
   in
   let leaving =
