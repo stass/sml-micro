@@ -186,7 +186,7 @@ Decisions every reader needs:
 
 - Switch folding is the pass of step 4 that runs on the SSA program right after its construction and before the checker. It removes the work a negation costs before a branch: `if not c` tests `c` with its two outcomes exchanged, and `if a >= b` tests `a < b` the same way, so no `bool` is built only to be tested and no comparison is negated only to be branched on.
 - It works on the SSA program because that is where the shape appears: a function with one continuation, such as `not` called from one place, is a call in the core program and becomes blocks of its caller only at SSA construction.
-- **Known case through a join.** A jump that passes a constant to a block that does nothing but switch on its one parameter, which nothing else reads, goes straight to the block that switch sends the constant to. A block no edge reaches any more is dropped and the blocks after it renumbered. The contified body of `not`, and a `case` whose rules give constants that another `case` then tests, are this shape.
+- **Known case through a join.** A jump that passes an integer, `bool` or character constant to a block that does nothing but switch on its one parameter, which nothing else reads, goes straight to the block that switch sends the constant to. A block no edge reaches any more is dropped and the blocks after it renumbered. The contified body of `not`, and a `case` whose rules give such constants that another `case` then tests, are this shape. A datatype constant is left to its switch: it can be an object of the image, whose constructor only the object holds.
 - **A comparison in its plain form.** A switch whose subject is a `<=`, `>=` or `<>` that nothing else reads switches on `>`, `<` or `=` of the same operands instead, each case naming the other `bool` (section 9, "Derived operations take no opcode"). A comparison at a float type is left as it is: with a NaN operand `a >= b` and `not (a < b)` differ.
 
 **Invariants.**
@@ -194,7 +194,7 @@ Decisions every reader needs:
 - *Same work, same order.* The block a jump now skips runs no instruction, and the switch it ended with has no effect, so every instruction of the program runs as before, in the same order; a comparison has no effect either, so testing its plain form changes only which case is taken for which outcome, and the exchange of the cases undoes that.
 - *Definitions still dominate their uses.* The skipped block defines only its parameter, which nothing else reads; every other value the new target reads is defined above the skipped block, so on every path into the jump's block too. The checker refuses an undominated use and an unreachable block.
 
-**Off switch.** `Keep_switches` leaves the SSA program as its construction made it; the differential test runs both, and the evaluator stays the oracle. **Costs.** One count of each variable's uses and one walk over the blocks of each function. A counting test checks that `if not (a < b)` and `if a >= b` each run one comparison and one branch and no constant load or exclusive or.
+**Off switch.** `Keep_switches` leaves the SSA program as its construction made it; the differential test runs both, and the evaluator stays the oracle. **Costs.** A few linear walks over the blocks of each function, one of them counting each variable's uses. A counting test checks that `if not (a < b)` and `if a >= b` each run one comparison and one branch and no constant load or exclusive or.
 
 **Alternatives considered.**
 
