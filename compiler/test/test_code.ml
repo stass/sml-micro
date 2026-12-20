@@ -85,9 +85,9 @@ let wide_programs () =
     ~units:[ 0x0B0F; 0x0000; 0x0700 ];
   check_program
     ~name:"the finite-run programs"
-    ~text:"ENTER 64\nLEAVE\nLI r0,7\nYIELD\nJMP +0\n"
+    ~text:"ENTER r0\nLEAVE\nLI r0,7\nYIELD\nJMP +0\n"
     ~units:
-      [ 0x0900; 0x0040; 0x0A00; 0x0100; 0x0007; 0x0800; 0x0600; 0x0000 ];
+      [ 0x0900; 0x0A00; 0x0100; 0x0007; 0x0800; 0x0600; 0x0000 ];
   (* Rows of the integers in spec/isa's cases: immediates in B (31 with a
      prefix), the load of a high half, slot operands in both fields. *)
   check_program

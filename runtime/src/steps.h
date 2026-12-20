@@ -594,15 +594,16 @@ meaning_ret(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 }
 
 /*
- * ENTER k: a mark saves the region state, and the ceiling becomes the
- * smaller of the old ceiling and the bump offset plus k
- * (smlm_region_enter).  RegionLimit when every mark is in use; the
- * refusal while the object memory collects never meets a running process.
+ * ENTER A: a mark saves the region state, and the ceiling becomes the
+ * smaller of the old ceiling and the bump offset plus the count of bytes
+ * in A, any word (smlm_region_enter, which keeps the sum from wrapping).
+ * RegionLimit when every mark is in use; the refusal while the object
+ * memory collects never meets a running process.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_enter(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 {
-	if (!smlm_region_enter(r->process->regions, trailing(r, o)))
+	if (!smlm_region_enter(r->process->regions, r->slots[o->a]))
 		return (fault(r, SMLM_ISA_FAULT_REGION_LIMIT));
 	return (SMLM_STEP_GO_ON);
 }

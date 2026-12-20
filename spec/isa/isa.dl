@@ -212,7 +212,7 @@ opcode(number: 0x05, mnemonic: "JNZ",   trailing: :s, a: :read, b: :none, low: 0
 opcode(number: 0x06, mnemonic: "JMP",   trailing: :s, a: :none, b: :none, low: 0, high: 0, flow: :jump, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0x07, mnemonic: "HALT",  trailing: :none, a: :read, b: :none, low: 0, high: 0, flow: :end, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 1).
 opcode(number: 0x08, mnemonic: "YIELD", trailing: :none, a: :none, b: :none, low: 0, high: 0, flow: :pause, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x09, mnemonic: "ENTER", trailing: :k, a: :none, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x09, mnemonic: "ENTER", trailing: :none, a: :read, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0x0A, mnemonic: "LEAVE", trailing: :none, a: :none, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0x0B, mnemonic: "GET8",  trailing: :k, a: :write, b: :view, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0x0C, mnemonic: "EQ",    trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
@@ -2573,13 +2573,15 @@ forbid return_not_to_its_call if
   process(id: x, prog: p), d = b - nb - 1, not call_site(prog: p, end: npc, a: d).
 
 # Region state: no region open and a ceiling equal to the scratch size at the
-# start. ENTER k saves the ceiling in a new mark and lowers the ceiling to at
-# most k; LEAVE restores it from the innermost mark.
+# start. ENTER A saves the ceiling in a new mark and sets the ceiling to the
+# smaller of the old ceiling and the count of bytes in slot A, any word; LEAVE
+# restores it from the innermost mark.
 region(proc: x, spent: 0, depth: 0, ceiling: n) if
   point(proc: x, spent: 0), process(id: x, scratch: n).
 region(proc: x, spent: sp + k, depth: d + 1, ceiling: min(ce, e)) if
-  ex(proc: x, spent: sp, mnemonic: "ENTER", imm: e, cost: k),
+  ex(proc: x, spent: sp, mnemonic: "ENTER", a: a, cost: k),
   outcome(proc: x, spent: sp, effect: :commit),
+  slot(proc: x, spent: sp, slot: a, value: e),
   region(proc: x, spent: sp, depth: d, ceiling: ce).
 mark(proc: x, spent: sp + k, level: d + 1, ceiling: ce) if
   ex(proc: x, spent: sp, mnemonic: "ENTER", cost: k),

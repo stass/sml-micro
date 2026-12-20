@@ -153,6 +153,9 @@ module IsaSamples
     # HALT r16 in a frame of 16 slots, in an app: slot_out_of_frame and
     # test_only_in_app.
     halt_r16_15_app: ["refusals", :halt_r16_15, [[:rerole, :app]]],
+    # ENTER r1 in a frame whose last slot is 0: the slot its limit is read
+    # from lies outside the frame.
+    enter_r1: ["enter_first", :enter_first, [[:recode, 0, 0x0910]]],
     # The golden program without its HALT and with the JNZ delta -5: at PC 8
     # branch_target_not_start and runs_off_end.
     golden_cut_9_into_li: ["golden", :golden, [[:cut, 10], [:recode, 9, 0xFFFB]]],

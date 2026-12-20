@@ -13,4 +13,5 @@ item(id: :enter_limit_from_slot, title: "ENTER takes its limit as a 16-bit immed
     and corpus entry follow; before lowering emits ENTER.
     """).
   tag(name: :spec).
+  closed(as: :done, note: "ENTER is a: :read with no trailing unit in spec/isa; the spec's region rule and the interpreter's step read slot A as an unsigned 32-bit count, clamped to the room left by smlm_region_enter. The regions case enters a region of 70,000 bytes loaded by LI and LIH; the enter_r1 sample refuses ENTER of a slot outside the frame (slot_out_of_frame); the region ceiling test runs limits of 65,540 bytes and 2^32 - 1; the cases' bytes reach the C decoder, the vectors and the fuzz seeds through the generators.").
 }

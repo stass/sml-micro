@@ -36,7 +36,7 @@ class TestIsa < Minitest::Test
       "process(id: :x, prog: :#{name}, entry: 0, scratch: 0).\n"
   end
 
-  ENTER_FIRST = %w[0x0900 0x0040 0x0A00 0x0700].freeze
+  ENTER_FIRST = %w[0x0900 0x0A00 0x0700].freeze
   LEAVE_UNOPENED = %w[0x0A00 0x0700].freeze
 
   # isa.dl with pieces of its own text changed. A rules source's rows cannot
@@ -1708,14 +1708,14 @@ class TestIsa < Minitest::Test
     assert_equal 7, m.fetch(:halt_value, proc: :alu).value
   end
 
-  # ENTER 64, LEAVE, HALT r0 under finite schedules.
+  # ENTER r0, LEAVE, HALT r0 under finite schedules.
   def test_enter_first
     m = model("enter_first")
     assert_equal [[:out_of_fuel, 1, 2, 0]] * 64, calls(m, :enter_first, "u1")
     assert_equal [[:out_of_fuel, 0, 2, 2], [:out_of_fuel, 0, 1, 4], [:halted, 1, 0, 5]], calls(m, :enter_first, "twos")
     assert_equal [[:out_of_fuel, 0, 2, 0], [:out_of_fuel, 0, 2, 2], [:out_of_fuel, 0, 1, 4], [:halted, 0, 0, 5]],
                  calls(m, :enter_first, "zero_twos_one")
-    assert_equal [[0, 0, :ready], [2, 2, :ready], [4, 3, :ready], [5, 3, :halted]], points(m, :enter_first)
+    assert_equal [[0, 0, :ready], [2, 1, :ready], [4, 2, :ready], [5, 2, :halted]], points(m, :enter_first)
     assert_equal 0, m.fetch(:halt_value, proc: :enter_first).value
   end
 
@@ -1754,26 +1754,31 @@ class TestIsa < Minitest::Test
   def test_regions_and_marks
     m = model("regions")
     state = ->(sp) { m.rows(:region, proc: :regions, spent: sp).map { [_1.depth, _1.ceiling] } }
-    assert_equal [[[0, 256]], [[1, 64]], [[2, 16]], [[3, 16]], [[2, 16]], [[1, 64]], [[0, 256]], [[0, 256]]],
-                 [0, 2, 4, 6, 8, 10, 12, 13].map { state.(_1) }
+    assert_equal [[[0, 262_144]], [[1, 70_000]], [[2, 16]], [[3, 16]], [[2, 16]], [[1, 70_000]], [[0, 262_144]], [[0, 262_144]]],
+                 [0, 4, 7, 10, 12, 14, 16, 17].map { state.(_1) }
     marks = ->(sp) { m.rows(:mark, proc: :regions, spent: sp).sort_by(&:level).map { [_1.level, _1.ceiling] } }
-    assert_equal [[1, 256], [2, 64], [3, 16]], marks.(6)
-    assert_equal [[1, 256]], marks.(10)
-    assert_equal [], marks.(12)
-    assert_equal [13, 9, :halted], ending(m, :regions)
-    assert_equal 0, m.fetch(:halt_value, proc: :regions).value
+    assert_equal [[1, 262_144], [2, 70_000], [3, 16]], marks.(10)
+    assert_equal [[1, 262_144]], marks.(14)
+    assert_equal [], marks.(16)
+    assert_equal [17, 14, :halted], ending(m, :regions)
+    assert_equal 128, m.fetch(:halt_value, proc: :regions).value
   end
 
   # The seventeenth ENTER finds every mark in use; with sixteen it halts.
   def test_region_marks_full
     m = model("region_marks_full")
-    assert_equal [34, 32, :faulted], ending(m, :full)
+    assert_equal [34, 16, :faulted], ending(m, :full)
     assert_equal :region_limit, m.fetch(:fault_name, proc: :full).fault
     assert_equal [[16, 0]], [32, 34].flat_map { |sp| m.rows(:region, proc: :full, spent: sp).map { [_1.depth, _1.ceiling] } }.uniq
     assert_equal [16, 16], [32, 34].map { m.rows(:mark, proc: :full, spent: _1).count }
-    sixteen = recode(cut(db("region_marks_full"), :full, 33, 34), :full, 32, 0x0700).check!
-    assert_equal [33, 32, :halted], ending(sixteen, :full)
+    sixteen = recode(cut(db("region_marks_full"), :full, 17), :full, 16, 0x0700).check!
+    assert_equal [33, 16, :halted], ending(sixteen, :full)
     assert_equal 0, sixteen.fetch(:halt_value, proc: :full).value
+  end
+
+  # ENTER reads its limit from slot A, which must lie in the frame.
+  def test_enter_limit_slot_in_frame
+    assert_refused(sample(:enter_r1), :enter_first, [[0, 1, 0, :slot_out_of_frame]], [0, 0, :slot_out_of_frame])
   end
 
   # One program, three processes: the owner word 7 means a different object
@@ -1966,7 +1971,7 @@ class TestIsa < Minitest::Test
     rules = patched("  q = sp + k, live(proc: x, spent: q, level: lv)." => "  q = sp + k, live(proc: x, spent: q, level: lv), lv > 1.")
     assert_equal [[:missing, :region, { proc: :x, spent: 5 }], [:missing, :region, { proc: :x, spent: 6 }],
                   [:missing, :mark, { proc: :x, spent: 3, level: 1 }]],
-                 findings(rules.database(text: one(:p, 0, %w[0x0900 0x0040 0x0000 0x0A00 0x0700])))
+                 findings(rules.database(text: one(:p, 0, %w[0x0900 0x0000 0x0A00 0x0700])))
   end
 
   def test_variant_halt_value_lost

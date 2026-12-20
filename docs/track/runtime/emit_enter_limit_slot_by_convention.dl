@@ -1,0 +1,11 @@
+item(id: :emit_enter_limit_slot_by_convention, title: "test_object.c's emit_enter reserves slot 15 by a comment only", severity: :low) {
+  body(text: """
+    emit_enter(p, limit) in runtime/test/test_object.c loads the limit into LIMIT_SLOT (15) and
+    then emits ENTER LIMIT_SLOT, so a program that enters a region must keep slot 15 free. Only a
+    comment states it: a test that held a value in r15 across emit_enter would have it overwritten
+    silently and assert something else. Every current program keeps r15 free. Fix by subtraction:
+    emit_enter takes the slot as an argument, so each test names the slot it gives up. Found by
+    the code review of the change that made ENTER read its limit from a slot.
+    """).
+  tag(name: :simplify).
+}

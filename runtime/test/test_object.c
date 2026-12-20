@@ -1334,12 +1334,22 @@ emit_tryallocrn(program_t *p, uint32_t a, uint32_t b, uint32_t shape)
 	emit_unit(p, shape);
 }
 
-/* ENTER k. */
+/*
+ * ENTER with a limit of limit bytes: LI LIMIT_SLOT, plus LIH LIMIT_SLOT
+ * from 2^16 up, then ENTER LIMIT_SLOT.  No program that enters a region
+ * uses LIMIT_SLOT for anything else.
+ */
+enum { LIMIT_SLOT = 15 };
+
 static void
-emit_enter(program_t *p, uint32_t k)
+emit_enter(program_t *p, uint32_t limit)
 {
-	emit_word(p, SMLM_ISA_OPCODE_ENTER, 0, 0);
-	emit_unit(p, k);
+	emit_li(p, LIMIT_SLOT, limit & 0xFFFF);
+	if (limit > 0xFFFF) {
+		emit_word(p, SMLM_ISA_OPCODE_LIH, LIMIT_SLOT, 0);
+		emit_unit(p, limit >> 16);
+	}
+	emit_word(p, SMLM_ISA_OPCODE_ENTER, LIMIT_SLOT, 0);
 }
 
 static bool
@@ -1867,12 +1877,15 @@ test_step_region_allocation(smlm_unit_t *unit)
 
 /*
  * ALLOCRN tests its room against the region's ceiling, in whole words:
- * under ENTER 28 an array of 3 RUN elements, 7 words,
- * fits exactly; under ENTER 27 and ENTER 24 it faults with RegionLimit,
+ * under a limit of 28 bytes an array of 3 RUN elements, 7 words,
+ * fits exactly; under limits of 27 and 24 bytes it faults with RegionLimit,
  * the bump offset unchanged and no word written, though the scratch has
- * room.  Under ENTER 65535 an array larger than the scratch faults with
- * RegionLimit and leaves the scratch's start map alone: the ceiling never
- * passes the scratch.  A negative length faults with Bounds first.
+ * room.  A limit of 65,540 bytes, whose low half alone would refuse it,
+ * makes room for the array: the step reads the whole word.  Under limits
+ * of 65,535 and of 2^32 - 1 bytes an array larger than the scratch faults
+ * with RegionLimit and leaves the scratch's start map alone: the ceiling
+ * never passes the scratch, and the largest limit does not wrap it.  A
+ * negative length faults with Bounds first.
  */
 static void
 test_step_region_ceiling(smlm_unit_t *unit)
@@ -1886,6 +1899,8 @@ test_step_region_ceiling(smlm_unit_t *unit)
 		{ .limit = 28, .length = 3, .fits = true },
 		/* 41 words: past the scratch, under a limit far beyond it. */
 		{ 0xFFFF, 20, false, SMLM_ISA_FAULT_REGION_LIMIT },
+		{ .limit = 0x10004, .length = 3, .fits = true },
+		{ UINT32_MAX, 20, false, SMLM_ISA_FAULT_REGION_LIMIT },
 		{ 27, 3, false, SMLM_ISA_FAULT_REGION_LIMIT },
 		{ 24, 3, false, SMLM_ISA_FAULT_REGION_LIMIT },
 		{ 0, 1, false, SMLM_ISA_FAULT_BOUNDS },
@@ -1925,9 +1940,41 @@ test_step_region_ceiling(smlm_unit_t *unit)
 }
 
 /*
+ * A limit of 2^32 - 1 bytes above a bump offset that is not zero keeps the
+ * old ceiling and does not wrap: under a limit of 64 bytes an array of 3
+ * RUN elements, 7 words, moves the bump offset to 28; two nested ENTERs of
+ * the largest limit leave the ceiling at 64, so a second such array fits
+ * and a third faults with RegionLimit.  A sum that wrapped would set the
+ * ceiling to 27, below the bump offset, and refuse the second array.
+ */
+static void
+test_step_region_limit_no_wrap(smlm_unit_t *unit)
+{
+	program_t p = { .units = 0 };
+	uint32_t stack[STEP_SLOTS];
+	smlm_call_t call;
+	fixture_t *f;
+
+	emit_enter(&p, 64);
+	emit_li(&p, 1, 3);
+	emit_allocrn(&p, 0, 1, RUN);
+	emit_enter(&p, UINT32_MAX);
+	emit_enter(&p, UINT32_MAX);
+	emit_allocrn(&p, 4, 1, RUN);
+	emit_allocrn(&p, 5, 1, RUN);
+	emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);
+	f = step_fixture(unit, &p);
+	call = run_steps(unit, f, f->objects, stack);
+	SMLM_CHECK(unit, faulted(call, SMLM_ISA_FAULT_REGION_LIMIT) &&
+	    smlm_frontier(f->objects, SMLM_SPACE_SCRATCH) == SCRATCH_AT + 14);
+	release(f);
+}
+
+/*
  * ALLOCR places a PAIR, 3 words, in the innermost region: its fields read
  * back, the scratch's frontier moves past it and the heap's does not move,
- * since a region allocation takes nothing from the heap.  Under ENTER 11,
+ * since a region allocation takes nothing from the heap.  Under a limit of
+ * 11 bytes,
  * two whole words, it faults with RegionLimit, the frontier unchanged and
  * no word written; with no object memory, RegionLimit.
  */
@@ -1984,11 +2031,12 @@ test_step_region_fixed(smlm_unit_t *unit)
 }
 
 /*
- * TRYALLOCRN is ALLOCRN, checked: under ENTER 28 an array of 3 RUN
- * elements, 7 words, is created; under ENTER 27 its slot A becomes null,
+ * TRYALLOCRN is ALLOCRN, checked: under a limit of 28 bytes an array of 3 RUN
+ * elements, 7 words, is created; under a limit of 27 bytes its slot A
+ * becomes null,
  * the NONE, and the process goes on, the frontier unchanged and no word or
  * start bit written; a negative length faults with Bounds even under
- * ENTER 0, where there is no room either.
+ * a limit of 0 bytes, where there is no room either.
  */
 static void
 test_step_region_checked(smlm_unit_t *unit)
@@ -3192,7 +3240,8 @@ test_collect_region_reference(smlm_unit_t *unit)
 }
 
 /*
- * Marking asserts Older on each object it visits.  Under ENTER 64, ALLOCR
+ * Marking asserts Older on each object it visits.  Under a limit of 64
+ * bytes, ALLOCR
  * makes X = (0x11, null) and Y = (0x22, X), and ALLOCRN a scratch array of
  * RUN of one element (0x44, null); slot 4 holds H = (0x33, null), a heap
  * pair, and slots 5 and 6 X and Y, since a frame slot may name any object.
@@ -4377,6 +4426,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_shadow_empty_payload),
 	SMLM_UNIT_CASE(test_shadow_element_input),
 	SMLM_UNIT_CASE(test_step_region_allocation),
+	SMLM_UNIT_CASE(test_step_region_limit_no_wrap),
 	SMLM_UNIT_CASE(test_step_region_ceiling),
 	SMLM_UNIT_CASE(test_step_region_nested),
 	SMLM_UNIT_CASE(test_step_region_fixed),

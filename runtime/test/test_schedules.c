@@ -2102,13 +2102,13 @@ test_large_quanta(smlm_unit_t *unit)
 		    { { 0 } }, {
 			{ .quantum = UINT32_MAX,
 			    .result = SMLM_ISA_RESULT_HALTED, .payload = 0,
-			    .left = UINT32_MAX - 5, .pc = 3 },
+			    .left = UINT32_MAX - 5, .pc = 2 },
 		} },
 		{ "enter_first under 2^31", "isa/enter_first/enter_first",
 		    { { 0 } }, {
 			{ .quantum = UINT32_C(1) << 31,
 			    .result = SMLM_ISA_RESULT_HALTED, .payload = 0,
-			    .left = (UINT32_C(1) << 31) - 5, .pc = 3 },
+			    .left = (UINT32_C(1) << 31) - 5, .pc = 2 },
 		} },
 		{ "golden under 12, the seeded failure", "isa/golden/golden",
 		    { { 0 } }, {
@@ -2126,11 +2126,10 @@ test_large_quanta(smlm_unit_t *unit)
  * 3; it is ready there, and the next call spends 1 and halts.  Under 1 and
  * then 0 the YIELD is pending, out of fuel needing 1, not yielded.  With the
  * YIELD changed to a NOP the first call halts.  The full program's
- * seventeenth ENTER, at PC 32 after 32 fuel, is out of fuel needing 2 under
+ * seventeenth ENTER, at PC 16 after 32 fuel, is out of fuel needing 2 under
  * 33, and a call of 2 pays for it and faults with RegionLimit, leaving the
  * saved state but the status as it was.  With HALT r0 in place of that ENTER
- * (and a NOP in place of its k, never reached) the program halts with 0
- * after 33.
+ * the program halts with 0 after 33.
  */
 static void
 test_yield_and_fault(smlm_unit_t *unit)
@@ -2156,15 +2155,15 @@ test_yield_and_fault(smlm_unit_t *unit)
 		{ "full under 33 and 2", "isa/region_marks_full/full",
 		    { { 0 } }, {
 			{ .quantum = 33, .result = SMLM_ISA_RESULT_OUT_OF_FUEL,
-			    .payload = 2, .left = 1, .pc = 32 },
+			    .payload = 2, .left = 1, .pc = 16 },
 			{ .quantum = 2, .result = SMLM_ISA_RESULT_FAULTED,
 			    .payload = SMLM_ISA_FAULT_REGION_LIMIT, .left = 0,
-			    .pc = 32 },
+			    .pc = 16 },
 		} },
 		{ "full with sixteen ENTERs", "isa/region_marks_full/full",
-		    { { 32, 0x0900, 0x0700 }, { 33, 0x0001, 0x0000 } }, {
+		    { { 16, 0x0900, 0x0700 } }, {
 			{ .quantum = 64, .result = SMLM_ISA_RESULT_HALTED,
-			    .payload = 0, .left = 31, .pc = 32 },
+			    .payload = 0, .left = 31, .pc = 16 },
 		} },
 	};
 
@@ -2699,8 +2698,8 @@ test_wide_in_paid_run(smlm_unit_t *unit)
 }
 
 /*
- * A run whose advance exceeds what an entry holds: 44 NOPs, ENTER 0 and LEAVE
- * (2 each), 252 NOPs and a
+ * A run whose advance exceeds what an entry holds: 44 NOPs, ENTER r0 and
+ * LEAVE (2 each), 252 NOPs and a
  * HALT cost 301.  The advance at the LEAVE is 255, the most an entry
  * holds, and is kept; none before it is: the one at the ENTER would be
  * 257.  A call of 1,000 halts leaving 699, and one of 300 runs out of fuel

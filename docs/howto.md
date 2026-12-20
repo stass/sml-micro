@@ -1653,6 +1653,11 @@ each test's comment names its seed).
   (opaque; process holds its storage, `smlm_objects_bind` links it): the
   bump offset IS the scratch frontier (`frontier()`), ENTER/LEAVE =
   `smlm_region_enter`/`_leave`, so LEAVE frees the region's objects.
+  ENTER A reads its limit (u32 bytes, any value; the new ceiling is
+  clamped to the room left, no wrap) from slot A, no trailing unit: a
+  limit is loaded first (LI, + LIH from 2^16 up). test_object.c's
+  `emit_enter(p, limit)` loads it into `LIMIT_SLOT` (15), so a program
+  that enters a region keeps slot 15 free; a zero slot = limit 0.
   Ceiling clamped to the scratch at bind; an unbound scratch has no room
   (test fixtures bind one; seed `scratch_end`).
   Element width = ONE function, `smlm_element_slots` (admission.h: a

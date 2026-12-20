@@ -1,0 +1,12 @@
+item(id: :isa_region_bump_offset_unmodeled, title: "spec/isa fixes the bump offset at zero, so it is no oracle for ENTER's clamp to the room left", severity: :low) {
+  body(text: """
+    spec/isa's region rule sets the ceiling after ENTER A to the smaller of the old ceiling and the
+    count in slot A, because no instruction of the slice it models allocates and the bump offset
+    stays zero. The runtime's rule is the bump offset plus the smaller of the count and the room
+    left, which keeps a limit of up to 2^32 - 1 from wrapping; only the runtime's code and
+    test_step_region_limit_no_wrap (runtime/test/test_object.c) state it. When spec/isa models
+    region allocation, the region rule gains the bump offset and a case of a large limit above a
+    nonzero one. Found by the code review of the change that made ENTER read its limit from a slot.
+    """).
+  tag(name: :spec).
+}

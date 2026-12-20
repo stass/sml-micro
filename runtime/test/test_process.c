@@ -532,15 +532,17 @@ test_runs(smlm_unit_t *unit)
 
 /*
  * A seeded failure of the specification runs: the regions process with
- * its second ENTER opening 17 bytes in place of 16, run under the
- * schedule u2, matches the model's first call (ENTER 64) and differs at
- * the second, the edited ENTER, so the comparison can fail.
+ * the limit of its second region loaded as 17 bytes in place of 16, run
+ * under the schedule u2, matches the model's first two calls (LI and LIH,
+ * then the first ENTER) and differs at the third, whose edited LI leaves
+ * 17 in r0 before the second ENTER waits for fuel, so the comparison can
+ * fail.
  */
 static void
 test_runs_seed(smlm_unit_t *unit)
 {
-	/* The trailing unit of ENTER 16 at PC 2. */
-	static const smlm_vector_edit_t edit = { 3, 0x0010, 0x0011 };
+	/* The trailing unit of LI r0,16 at PC 5. */
+	static const smlm_vector_edit_t edit = { 6, 0x0010, 0x0011 };
 	const smlm_process_vector_t *p;
 	smlm_process_vector_t seeded;
 	smlm_vector_t edited;
@@ -556,7 +558,7 @@ test_runs_seed(smlm_unit_t *unit)
 			continue;
 		SMLM_CHECK(unit, !run_matches(&seeded, &seeded.runs[i],
 		    &calls));
-		SMLM_CHECK(unit, calls == 1);
+		SMLM_CHECK(unit, calls == 2);
 		return;
 	}
 	SMLM_CHECK(unit, false);
