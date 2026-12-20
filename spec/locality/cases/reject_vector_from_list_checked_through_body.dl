@@ -4,24 +4,16 @@
 # of `Vector.fromList` or `Vector.fromListIn` is a direct call of its body,
 # read by the body's summary and never by the marks of the primitive.
 #
-#   fun length xs = case xs of [] => 0 | _ :: rest => 1 + length rest
+# The body of `Vector.fromList` walks its list for the length, makes the
+# array whose every element is zero or null (`zeroed`), writes each element
+# of the list into it in a second walk (`fill`) and freezes it; the body of
+# `Vector.fromListIn` takes the region first and makes its array there
+# (`zeroedIn`). The facts below are those bodies, at each instance the
+# program reaches.
 #
-#   fun fill (a, i, xs) =
-#     case xs of
-#       [] => ()
-#     | x :: rest => (Array.update (a, i, x); fill (a, i + 1, rest))
+#   type bytes = u8 vector
 #
-#   (* the body of Vector.fromList *)
-#   fun fromList xs =
-#     let val a = Primitive.zeroed (length xs)
-#     in fill (a, 0, xs); Primitive.freeze a end
-#
-#   (* the body of Vector.fromListIn *)
-#   fun fromListIn (rp, xs) =
-#     let val a = Primitive.zeroedIn (rp, length xs)
-#     in fill (a, 0, xs); Primitive.freeze a end
-#
-#   val hello : bytes = ...
+#   val hello : bytes = Vector.fromList [0w104 : u8]
 #
 #   fun table () =
 #     region r limit 256 in
@@ -52,7 +44,7 @@
 # body names: the new array whose every element is zero or null, in the heap
 # and in the region passed, and the freeze.
 #
-# At the instance `bytes` the element write retains `x`, an element being a
+# At the instance `bytes` the element write retains the element, being a
 # field of the list and one value with it, so `fill` retains its list and so
 # does each body. Inside a body the list has an open origin and the write is
 # allowed; the caller's strict origin is what is refused, at the application.
