@@ -50,6 +50,24 @@
    are typed after it.  Without [~objects:true] the generator draws
    exactly as it would with no object in it.
 
+   With objects the programs use regions too: [region q limit n in e
+   end] blocks, nested ones among them; objects placed in the innermost
+   region ([x :: xs at q], [ref x at q], a constructor of a boxed datatype
+   at [q], [(fn x => e) at q], [Array.newIn] and [Vector.fromListIn]);
+   a [while] that places in it a few times; and functions taking a region
+   first, called with the innermost one.  The locality check accepts them
+   by construction, as one rule keeps every value that may borrow from a
+   region inside its block: such a value is bound only to a local
+   ([cx.locals]), and a local is used only as the object a reader reads
+   ([!], [sub], [length], a [case] subject whose variables are locals in
+   turn, a write into it, a closure applied for a data result, a list's
+   tail placed in a region).  So no result of a block or a function, no
+   argument, no stored value and no heap closure's capture is a local, and
+   what a block gives is a heap value or data.  A [fn]'s or a [fun]'s body
+   starts with no region innermost: nothing in it is placed in a region
+   opened outside it, and it calls a function taking a region only inside
+   a block it opens itself.
+
    Five rules keep the programs well typed and finite:
    - A literal of a type other than [int] carries a constraint naming its
      type, since a literal nothing else fixes defaults to [int], unless
@@ -112,16 +130,19 @@ type objects = No_objects | Without_functions | With_functions
 
 type binder_ty =
   | Value_ty of ty
-  | Function_ty of { params : ty list; result : ty }
+  | Function_ty of { region : bool; params : ty list; result : ty }
 
 type binder = { binder_name : string; binder_ty : binder_ty }
 
 type t = { program : Ast.program; binders : binder list }
 
 (* A function in scope.  A [fueled] function takes a fuel parameter of
-   type [int] before [params]. *)
+   type [int] before [params], and a [region] one takes a region before
+   both, which its calls pass the innermost region for. *)
 type signature = {
   function_name : string;
+  region : bool;
+  at_top_level : bool;  (** declared at top level, capturing nothing *)
   params : ty list;
   result : ty;
   fueled : bool;
@@ -138,6 +159,14 @@ type cx = {
   typed_by_context : bool;
   floats : bool;  (** whether a float type may be drawn *)
   objects : objects;  (** which object types may be drawn *)
+  region : string option;
+      (** the innermost region, which a placement names and a call of a
+          function taking a region passes; none in a [fn]'s body, which
+          may run inside a block opened after the [fn] was built *)
+  locals : (string * ty) list;
+      (** the variables whose values may borrow from a region in scope,
+          which only a reader takes as its object: never a result, an
+          argument, a stored value or a heap closure's capture *)
 }
 
 (* Syntax *)
@@ -558,16 +587,58 @@ and constructor_cover_gen depth constructor =
    [leaf_gen] could not read a variable at the type of another. *)
 let add_values cx bindings =
   let hidden (name, _) = List.mem_assoc name bindings in
-  let kept = List.filter (fun binding -> not (hidden binding)) cx.values in
-  { cx with values = bindings @ kept }
+  let kept bound = List.filter (fun binding -> not (hidden binding)) bound in
+  { cx with values = bindings @ kept cx.values; locals = kept cx.locals }
+
+(* Whether a value of [ty] can hold a reference.  A value of any other type
+   borrows from nothing, whatever it was computed from, so it is never
+   local. *)
+let borrows ty = not (allowed No_objects ty)
+
+(* [cx] with [bindings] in scope that may borrow from a region in scope:
+   those of a type that borrows are locals, the rest plain values. *)
+let add_locals cx bindings =
+  let borrowing, data = List.partition (fun (_, ty) -> borrows ty) bindings in
+  let cx = add_values cx data in
+  let hidden (name, _) = List.mem_assoc name borrowing in
+  let kept bound = List.filter (fun binding -> not (hidden binding)) bound in
+  { cx with values = kept cx.values; locals = borrowing @ kept cx.locals }
+
+(* [cx] for the body of code that runs when it is called, a [fn] or a
+   [fun]: no region is innermost there, so the body places nothing in a
+   region opened outside it.  A heap closure captures no local, so its
+   body sees none.  A [fn] placed in a region ([~placed:true]) keeps them,
+   for its readers: its environment is one origin, local when the [fn]
+   captures a local, so every captured value that may borrow is a local
+   there, which only a reader takes, and the body neither gives one nor
+   stores, passes or captures one.  A local function is called with its
+   captures, so none is in scope there; a top-level one captures
+   nothing. *)
+let closure_cx ~placed cx =
+  if not placed then { cx with region = None; locals = [] }
+  else
+    let borrowing, data =
+      List.partition (fun (_, ty) -> borrows ty) cx.values
+    in
+    let at_top_level signature = signature.at_top_level in
+    { cx with
+      region = None;
+      values = data;
+      locals = borrowing @ cx.locals;
+      functions = List.filter at_top_level cx.functions }
 
 let fixed cx = { cx with typed_by_context = true }
 
 let unfixed cx = { cx with typed_by_context = false }
 
+(* The name of a region opened, or taken as a parameter, at [level]: no
+   variable's name, so a region never hides one. *)
+let region_name level = Printf.sprintf "q%d" level
+
 (* The parameters as one pattern, each with its type: a tuple of them, or
-   the one alone. *)
-let parameter_pattern_gen parameters =
+   the one alone; after a parameter of type [region] named [region] when
+   given. *)
+let parameter_pattern_gen ?region parameters =
   let+ pats =
     Gen.flatten_list
       (List.map
@@ -577,7 +648,46 @@ let parameter_pattern_gen parameters =
              (ast_ty_gen ty))
          parameters)
   in
+  let pats =
+    match region with
+    | None -> pats
+    | Some name ->
+        node
+          (Ast.Pat_constraint { pat = name_pat name; ty = named_ty "region" })
+        :: pats
+  in
   match pats with [ single ] -> single | _ -> node (Ast.Pat_tuple pats)
+
+(* The limits a generated block states, read as unsigned 32-bit counts of
+   bytes: each far above what a block places, one above 65535 so that the
+   limit is loaded in two halves.  A run that still passes a limit, or the
+   runner's scratch, which bounds every region, stops with RegionLimit, the
+   earlier stop the contract allows. *)
+let region_limits = [ 1_024; 4_096; 70_000 ]
+
+(* The constructors of [datatype] that build an object, which [at] may
+   then place: those whose payload is a tuple holding two 64-bit scalars,
+   more than three slots, which makes the datatype boxed and the payload
+   fill words.  Some constructors that build an object are left out, and
+   are never placed. *)
+let placeable_constructors datatype =
+  let wide = function
+    | Integer (I64 | U64) | Float F64 -> true
+    | Integer (I8 | I16 | I32 | U8 | U16 | U32) | Float F32 | Bool | Tuple _
+    | Data _ | List _ | Ref _ | Array _ | Vector _ | Arrow _ ->
+        false
+  in
+  List.filter
+    (fun { argument; _ } ->
+      match argument with
+      | Some (Tuple components) ->
+          List.length (List.filter wide components) >= 2
+      | Some
+          ( Integer _ | Float _ | Bool | Data _ | List _ | Ref _ | Array _
+          | Vector _ | Arrow _ )
+      | None ->
+          false)
+    datatype.constructors
 
 (* The domain and range of a function type. *)
 let arrow = function
@@ -645,6 +755,10 @@ type form =
       (** a variable of function type applied to one argument or, curried,
           to two *)
   | Update  (** [:=] or [Array.update] of a variable, then an expression *)
+  | Region_block  (** [region q limit n in e end] *)
+  | Region_loop of string
+      (** a [while] that places in the innermost region, named, a few
+          times, then an expression *)
 
 let shaped_forms = function
   | Integer _ -> [ (5, Arithmetic) ]
@@ -661,7 +775,8 @@ let shaped_forms = function
 (* A variable in scope that [Update] writes, by its element type. *)
 type mutable_value = Ref_cell of ty | Array_cells of ty
 
-(* The variables in scope that hold a ref or an array. *)
+(* The variables in scope that hold a ref or an array, locals too: a
+   write stores into the object, never the object itself. *)
 let mutable_values cx =
   List.filter_map
     (fun (name, ty) ->
@@ -671,7 +786,7 @@ let mutable_values cx =
       | Integer _ | Float _ | Bool | Tuple _ | Data _ | List _ | Vector _
       | Arrow _ ->
           None)
-    cx.values
+    (cx.values @ cx.locals)
 
 (* The forms over objects that give a value of [ty]: reading an object
    back, or writing a ref or an array in scope before an expression. *)
@@ -685,18 +800,33 @@ let object_forms cx ty =
     let update = if mutable_values cx = [] then [] else [ (1, Update) ] in
     [ (1, Application); (1, Subscript) ] @ mutable_element @ length @ update
 
+(* Whether a call of [signature] can be written in [cx]: one taking a
+   region only where a region is innermost, which it passes. *)
+let callable (cx : cx) (signature : signature) =
+  (not signature.region) || Option.is_some cx.region
+
+(* The region a call of [signature] passes before its other arguments:
+   the innermost, where [callable] holds. *)
+let region_arguments (cx : cx) (signature : signature) =
+  match (signature.region, cx.region) with
+  | false, _ -> []
+  | true, Some region -> [ name_exp region ]
+  | true, None -> invalid_arg "Program_gen: a call taking a region outside one"
+
 let forms cx ty =
   let calls =
     List.filter_map
       (fun signature ->
-        if signature.result = ty then Some (2, Call signature) else None)
+        if signature.result = ty && callable cx signature then
+          Some (2, Call signature)
+        else None)
       cx.functions
   in
   let full_calls =
     List.filter_map
       (fun signature ->
         match arrow signature.result with
-        | Some (last, range) when range = ty ->
+        | Some (last, range) when range = ty && callable cx signature ->
             Some (4, Full_call { signature; last })
         | Some _ | None -> None)
       cx.functions
@@ -723,13 +853,27 @@ let forms cx ty =
             once @ twice)
       cx.values
   in
+  let regions =
+    if cx.objects = No_objects then []
+    else
+      (1, Region_block)
+      :: Option.fold ~none:[]
+           ~some:(fun region -> [ (1, Region_loop region) ])
+           cx.region
+  in
   [ (2, Leaf); (2, If); (2, Let); (2, Case); (1, Constrained) ]
   @ calls @ full_calls @ value_applications
   @ shaped_forms ty
   @ object_forms cx ty
+  @ regions
 
 (* What a [let] declares. *)
-type let_kind = Let_value | Let_tuple | Let_function | Let_curried
+type let_kind =
+  | Let_value
+  | Let_tuple
+  | Let_function
+  | Let_curried
+  | Let_placed of string  (** a local: an object placed in the region named *)
 
 let arithmetic_operators = [ Infix.Plus; Minus; Times; Div; Mod ]
 
@@ -747,11 +891,14 @@ let construct_gen argument_gen constructor =
 
 (* The functions in scope, declared without fuel, that are values of
    [ty]: a fueled one is never a value, as its fuel would come from
-   outside the literals that bound its recursion. *)
+   outside the literals that bound its recursion, nor one taking a region,
+   whose call passes the region the caller names. *)
 let function_values cx ty =
   List.filter_map
     (fun signature ->
-      if (not signature.fueled) && value_ty signature = ty then
+      if (not signature.fueled) && (not signature.region)
+         && value_ty signature = ty
+      then
         Some signature.function_name
       else None)
     cx.functions
@@ -899,7 +1046,7 @@ and form_gen cx depth ty form =
         (inner (List element))
   | Fn_form { domain; range } ->
       let name = binder_name depth 0 in
-      let fn_cx = add_values cx [ (name, domain) ] in
+      let fn_cx = add_values (closure_cx ~placed:false cx) [ (name, domain) ] in
       let+ domain_ty = ast_ty_gen domain
       and+ guarded =
         Gen.option ~ratio:0.25 (guarded_gen fn_cx (depth - 1) range)
@@ -915,7 +1062,10 @@ and form_gen cx depth ty form =
            | None -> [ rule ]
            | Some (guard, body) ->
                [ { Ast.pat; guard = Some guard; body }; rule ]))
-  | Deref -> Gen.map (fun exp -> apply "!" [ exp ]) (inner (Ref ty))
+  | Deref ->
+      Gen.map
+        (fun exp -> apply "!" [ exp ])
+        (subject_gen cx (depth - 1) (Ref ty))
   | Subscript ->
       let* use_array =
         if allowed Without_functions ty then Gen.bool else Gen.return false
@@ -923,14 +1073,15 @@ and form_gen cx depth ty form =
       let structure, container =
         if use_array then ("Array", Array ty) else ("Vector", Vector ty)
       in
-      let+ container = inner container and+ index = index_gen in
+      let+ container = subject_gen cx (depth - 1) container
+      and+ index = index_gen in
       apply_basis structure "sub" [ container; int_literal index ]
   | Length ->
       (* Nothing fixes the element's type but the container itself. *)
       let* element =
         ty_gen ~floats:cx.floats ~objects:Without_functions cx.datatypes 0
       in
-      let container = exp_gen (unfixed cx) (depth - 1) in
+      let container = subject_gen (unfixed cx) (depth - 1) in
       let length structure container_ty =
         Gen.map
           (fun exp -> apply_basis structure "length" [ exp ])
@@ -942,7 +1093,9 @@ and form_gen cx depth ty form =
           length "Vector" (Vector element) ]
   | Application ->
       let* domain = cx_ty_gen cx 0 in
-      let+ func = inner (Arrow { domain; range = ty })
+      (* A local closure's result may borrow from what it captured. *)
+      let func = if borrows ty then inner else subject_gen cx (depth - 1) in
+      let+ func = func (Arrow { domain; range = ty })
       and+ arg = exp_gen (unfixed cx) (depth - 1) domain in
       node (Ast.Apply { func; arg })
   | Full_call { signature; last } ->
@@ -972,9 +1125,130 @@ and form_gen cx depth ty form =
       in
       let+ body = inner ty in
       node (Ast.Sequence [ write; body ])
+  | Region_block ->
+      let region = region_name depth in
+      let block_cx = { cx with region = Some region } in
+      let+ limit = Gen.oneof_list region_limits
+      and+ body =
+        Gen.oneof
+          [ exp_gen block_cx (depth - 1) ty;
+            let_gen ~kind:(Let_placed region) block_cx depth ty ]
+      in
+      node (Ast.Region { region; limit = int_literal limit; body })
+  | Region_loop region ->
+      (* [let val i = ref 0 in while !i < count do (placed; i := !i + 1);
+         e end], the counter on the heap. *)
+      let counter = name_exp (binder_name depth 0) in
+      let read = apply "!" [ counter ] in
+      let* placed_ty = placed_ty_gen cx ty in
+      let+ count = Gen.int_range 0 3
+      and+ placed = placed_gen (unfixed cx) (depth - 1) region placed_ty
+      and+ body = inner ty in
+      let step =
+        infix Infix.Assign counter (infix Infix.Plus read (int_literal 1))
+      in
+      let loop =
+        node
+          (Ast.While
+             { condition = infix Infix.Less read (int_literal count);
+               body = node (Ast.Sequence [ placed; step ]) })
+      in
+      node
+        (Ast.Let
+           { decs =
+               [ val_dec (name_pat (binder_name depth 0))
+                   (apply "ref" [ int_literal 0 ]) ];
+             body = node (Ast.Sequence [ loop; body ]) })
 
-and let_gen cx depth ty =
-  let* dec, body_cx = let_dec_gen cx depth ty in
+(* The object a reader reads, of type [ty]: now and then a local of that
+   type, which only a reader takes, as the value it gives borrows from
+   nothing the local does (a ref's contents, an array's or a vector's
+   element, a length, a data result).  Without a local of [ty] it draws as
+   [exp_gen] does. *)
+and subject_gen cx depth ty =
+  match
+    List.filter_map
+      (fun (name, t) -> if t = ty then Some name else None)
+      cx.locals
+  with
+  | [] -> exp_gen cx depth ty
+  | names ->
+      Gen.oneof_weighted
+        [
+          (2, Gen.map name_exp (Gen.oneof_list names));
+          (1, exp_gen cx depth ty);
+        ]
+
+(* A type an object placed in a region may have, for a [let] whose body
+   is of type [body_ty]: half the time built around [body_ty], so that a
+   reader of the local gives the body's type. *)
+and placed_ty_gen cx body_ty =
+  let* element = Gen.oneof [ Gen.return body_ty; cx_ty_gen cx 1 ] in
+  let* domain = cx_ty_gen cx 0 in
+  let mutable_types =
+    if allowed Without_functions element then [ Ref element; Array element ]
+    else []
+  in
+  let functions =
+    if cx.objects = With_functions then [ Arrow { domain; range = element } ]
+    else []
+  in
+  let datatypes =
+    List.filter_map
+      (fun datatype ->
+        if
+          placeable_constructors datatype <> []
+          && allowed cx.objects (Data datatype)
+        then Some (Data datatype)
+        else None)
+      cx.datatypes
+  in
+  [ List element; Vector element ] @ mutable_types @ functions @ datatypes
+  |> Gen.oneof_list
+
+(* An object of [ty] placed in [region]: [x :: xs at q], [ref x at q], a
+   constructor of a boxed datatype at [q], [(fn x => e) at q],
+   [Array.newIn (q, n, x)] or [Vector.fromListIn (q, xs)].  What it stores
+   is global, as a mutable object's contents must be; a list's tail may be
+   a local, as a region's object may hold one.  A placed [fn] may read
+   the locals it captures, but runs where no region is innermost. *)
+and placed_gen cx depth region ty =
+  let at exp = node (Ast.At { exp; region }) in
+  let stored = exp_gen cx (depth - 1) in
+  match ty with
+  | List element ->
+      let+ head = stored element and+ tail = subject_gen cx (depth - 1) ty in
+      at (infix Infix.Cons head tail)
+  | Ref element ->
+      Gen.map (fun exp -> at (apply "ref" [ exp ])) (stored element)
+  | Data datatype ->
+      let carrying =
+        placeable_constructors datatype
+      in
+      let* constructor = Gen.oneof_list carrying in
+      Gen.map at (construct_gen (exp_gen (fixed cx) (depth - 1)) constructor)
+  | Arrow { domain; range } ->
+      let name = binder_name depth 0 in
+      let fn_cx = add_values (closure_cx ~placed:true cx) [ (name, domain) ] in
+      let+ domain_ty = ast_ty_gen domain
+      and+ body = exp_gen fn_cx (depth - 1) range in
+      let pat =
+        node (Ast.Pat_constraint { pat = name_pat name; ty = domain_ty })
+      in
+      at (node (Ast.Fn [ { Ast.pat; guard = None; body } ]))
+  | Array element ->
+      let+ size = length_gen and+ initial = stored element in
+      apply_basis "Array" "newIn" [ name_exp region; int_literal size; initial ]
+  | Vector element ->
+      Gen.map
+        (fun list ->
+          apply_basis "Vector" "fromListIn" [ name_exp region; list ])
+        (stored (List element))
+  | Integer _ | Float _ | Bool | Tuple _ ->
+      invalid_arg "Program_gen.placed_gen: a type that builds no object"
+
+and let_gen ?kind cx depth ty =
+  let* dec, body_cx = let_dec_gen ?kind cx depth ty in
   let+ body = exp_gen body_cx (depth - 1) ty in
   node (Ast.Let { decs = [ dec ]; body })
 
@@ -982,15 +1256,29 @@ and let_gen cx depth ty =
    scope after it: a value, a tuple taken apart, a local function, or,
    with functions among the objects, a function value taking its
    arguments curried, for the body to apply. *)
-and let_dec_gen cx depth body_ty =
+and let_dec_gen ?kind cx depth body_ty =
   let curried =
     if cx.objects = With_functions then [ (1, Let_curried) ] else []
   in
+  let placed =
+    Option.fold ~none:[]
+      ~some:(fun region -> [ (2, Let_placed region) ])
+      cx.region
+  in
   let* kind =
-    Gen.oneof_list_weighted
-      ([ (3, Let_value); (1, Let_tuple); (1, Let_function) ] @ curried)
+    match kind with
+    | Some kind -> Gen.return kind
+    | None ->
+        Gen.oneof_list_weighted
+          ([ (3, Let_value); (1, Let_tuple); (1, Let_function) ]
+          @ curried @ placed)
   in
   match kind with
+  | Let_placed region ->
+      let* ty = placed_ty_gen cx body_ty in
+      let+ definition = placed_gen (unfixed cx) (depth - 1) region ty in
+      let name = binder_name depth 0 in
+      (val_dec (name_pat name) definition, add_locals cx [ (name, ty) ])
   | Let_value ->
       (* Two levels with objects, so that an object holds objects (a
          vector of refs, a list of lists). *)
@@ -1037,7 +1325,9 @@ and curried_value_gen cx depth range =
     let first_name = binder_name depth 1
     and second_name = binder_name depth 2 in
     let body_cx =
-      unfixed (add_values cx [ (first_name, first); (second_name, second) ])
+      unfixed
+        (add_values (closure_cx ~placed:false cx)
+           [ (first_name, first); (second_name, second) ])
     in
     let+ first_ty = ast_ty_gen first
     and+ second_ty = ast_ty_gen second
@@ -1052,7 +1342,10 @@ and curried_value_gen cx depth range =
   let named =
     List.filter_map
       (fun signature ->
-        if signature.fueled || arrow signature.result = None then None
+        if
+          signature.fueled || signature.region
+          || arrow signature.result = None
+        then None
         else
           Some
             (Gen.return (name_exp signature.function_name, value_ty signature)))
@@ -1061,7 +1354,8 @@ and curried_value_gen cx depth range =
   let applied =
     List.filter_map
       (fun signature ->
-        if arrow signature.result = None then None
+        if arrow signature.result = None || not (callable cx signature)
+        then None
         else
           Some
             (Gen.map
@@ -1076,17 +1370,34 @@ and curried_value_gen cx depth range =
   Gen.oneof_weighted ((2, fresh) :: weighted 1 named @ weighted 1 applied)
 
 and case_gen cx depth ty =
-  let* subject_ty = cx_ty_gen cx 1 in
-  let* subject = exp_gen (unfixed cx) (depth - 1) subject_ty in
-  let* patterns = cover_gen 2 subject_ty in
-  let+ rules = Gen.flatten_list (List.map (rules_gen cx depth ty) patterns) in
-  node (Ast.Case { subject; rules = List.concat rules })
+  let rules_of subject_ty subject ~add =
+    let* patterns = cover_gen 2 subject_ty in
+    let+ rules =
+      Gen.flatten_list (List.map (rules_gen cx ~add depth ty) patterns)
+    in
+    node (Ast.Case { subject; rules = List.concat rules })
+  in
+  let drawn =
+    let* subject_ty = cx_ty_gen cx 1 in
+    let* subject = exp_gen (unfixed cx) (depth - 1) subject_ty in
+    rules_of subject_ty subject ~add:add_values
+  in
+  (* A local subject's variables borrow from it, so they are locals too.
+     Without locals the draws are those of a case with none. *)
+  match cx.locals with
+  | [] -> drawn
+  | locals ->
+      let local =
+        let* name, subject_ty = Gen.oneof_list locals in
+        rules_of subject_ty (name_exp name) ~add:add_locals
+      in
+      Gen.oneof_weighted [ (2, drawn); (1, local) ]
 
 (* The rule of [pattern], at random after a guarded copy of it whose guard
    and body see the pattern's variables. *)
-and rules_gen cx depth ty pattern =
+and rules_gen cx ~add depth ty pattern =
   let pat, bindings = ast_pattern depth [] pattern in
-  let rule_cx = add_values cx bindings in
+  let rule_cx = add cx bindings in
   let+ guarded = Gen.option ~ratio:0.25 (guarded_gen rule_cx (depth - 1) ty)
   and+ body = exp_gen rule_cx (depth - 1) ty in
   let rule = { Ast.pat; guard = None; body } in
@@ -1108,13 +1419,15 @@ and call_gen cx depth signature =
     Gen.flatten_list
       (List.map (exp_gen (fixed cx) (depth - 1)) signature.params)
   in
-  apply signature.function_name (fuel_arguments @ arguments)
+  apply signature.function_name
+    (region_arguments cx signature @ fuel_arguments @ arguments)
 
 (* A function declaration named [function_name], its binders named
    [level], its body nested [depth] levels at most; and its signature.
    With functions among the objects, one declared without fuel may be
    curried instead. *)
 and function_gen cx ~function_name ~level depth =
+  let cx = closure_cx ~placed:false cx in
   let* params =
     Gen.list_size
       (Gen.int_range 1 3)
@@ -1122,44 +1435,67 @@ and function_gen cx ~function_name ~level depth =
   in
   let* result = cx_ty_gen cx 1 in
   let* fueled = Gen.bool in
-  let named =
-    List.mapi (fun index ty -> (binder_name level index, ty)) params
-  in
-  let uncurried =
-    let signature = { function_name; params; result; fueled } in
-    let parameters =
-      if fueled then (fuel_name level, Integer I32) :: named else named
+  (* A region parameter is drawn only with objects, which a region holds,
+     so that without them the draws stay those of a function without one. *)
+  let declared region =
+    let named =
+      List.mapi (fun index ty -> (binder_name level index, ty)) params
     in
-    let body_cx = fixed (add_values cx parameters) in
-    let+ clause_body =
-      if fueled then recursive_body_gen body_cx ~level depth signature
-      else exp_gen body_cx depth result
-    and+ guarded = Gen.option ~ratio:0.25 (guarded_gen body_cx depth result)
-    and+ param = parameter_pattern_gen parameters
-    and+ result_ty = ast_ty_gen result in
-    ( function_dec ~function_name ~params:[ param ] ~result_ty ~guarded
-        clause_body,
-      signature )
+    let uncurried =
+      let signature =
+        {
+          function_name;
+          region = Option.is_some region;
+          at_top_level = level = top_level;
+          params;
+          result;
+          fueled;
+        }
+      in
+      let parameters =
+        if fueled then (fuel_name level, Integer I32) :: named else named
+      in
+      let body_cx = fixed (add_values { cx with region } parameters) in
+      let+ clause_body =
+        if fueled then recursive_body_gen body_cx ~level depth signature
+        else exp_gen body_cx depth result
+      and+ guarded = Gen.option ~ratio:0.25 (guarded_gen body_cx depth result)
+      and+ param = parameter_pattern_gen ?region parameters
+      and+ result_ty = ast_ty_gen result in
+      ( function_dec ~function_name ~params:[ param ] ~result_ty ~guarded
+          clause_body,
+        signature )
+    in
+    (* Drawn only when a curried shape may be, so that without objects the
+       draws stay those of an uncurried function. *)
+    if fueled || Option.is_some region || cx.objects <> With_functions
+    then uncurried
+    else
+      let* last = cx_ty_gen cx 0 in
+      let signature =
+        { function_name;
+          region = false;
+          at_top_level = level = top_level;
+          params;
+          result = Arrow { domain = last; range = result };
+          fueled }
+      in
+      let body_cx = fixed (add_values cx named) in
+      Gen.oneof_weighted
+        [ (1, uncurried);
+          ( 1,
+            curried_clause_gen body_cx ~level depth signature ~named ~last
+              ~range:result );
+          (2, curried_fn_gen body_cx depth signature ~named ~last ~range:result)
+        ]
   in
-  (* Drawn only when a curried shape may be, so that without objects the
-     draws stay those of an uncurried function. *)
-  if fueled || cx.objects <> With_functions then uncurried
+  if cx.objects = No_objects then declared None
   else
-    let* last = cx_ty_gen cx 0 in
-    let signature =
-      { function_name;
-        params;
-        result = Arrow { domain = last; range = result };
-        fueled }
+    let* region =
+      Gen.oneof_weighted
+        [ (3, Gen.return None); (1, Gen.return (Some (region_name level))) ]
     in
-    let body_cx = fixed (add_values cx named) in
-    Gen.oneof_weighted
-      [ (1, uncurried);
-        ( 1,
-          curried_clause_gen body_cx ~level depth signature ~named ~last
-            ~range:result );
-        (2, curried_fn_gen body_cx depth signature ~named ~last ~range:result)
-      ]
+    declared region
 
 (* [fun f params last = e], where [cx] holds the first group of
    parameters [named].  It lowers to one function taking both groups, so
@@ -1205,7 +1541,8 @@ and recursive_body_gen cx ~level depth signature =
   let fuel = name_exp (fuel_name level) in
   let call =
     apply signature.function_name
-      (infix Infix.Minus fuel (int_literal 1) :: arguments)
+      (region_arguments cx signature
+       @ (infix Infix.Minus fuel (int_literal 1) :: arguments))
   in
   node
     (Ast.If
@@ -1301,7 +1638,10 @@ let function_item_gen cx index =
   { dec;
     binder =
       { binder_name = signature.function_name;
-        binder_ty = Function_ty { params; result = signature.result } };
+        binder_ty =
+          Function_ty
+            { region = signature.region; params; result = signature.result }
+      };
     after = { cx with functions = signature :: cx.functions } }
 
 (* The app's entry, [fun main () = e]: what [e] computes runs on the VM,
@@ -1341,7 +1681,7 @@ let main_item_gen cx =
         (Ast.Fun { annotations = []; tyvars = []; functions = [ [ clause ] ] });
     binder =
       { binder_name = "main";
-        binder_ty = Function_ty { params = []; result = ty } };
+        binder_ty = Function_ty { region = false; params = []; result = ty } };
     after = cx }
 
 (* [count] declarations, then the entry [main]; [items] are the earlier
@@ -1372,7 +1712,9 @@ let generate ~floats ~objects =
         datatypes;
         typed_by_context = false;
         floats;
-        objects = object_kinds }
+        objects = object_kinds;
+        region = None;
+        locals = [] }
       []
       item_count
   in

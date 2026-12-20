@@ -1,0 +1,17 @@
+item(id: :generated_region_coverage, title: "The differential suite's generated region programs leave shapes out", severity: :low) {
+  body(text: """
+    Program_gen writes region programs whose locality holds by construction, and leaves
+    out shapes the locality check accepts. A constructor is placed in a region only when
+    its payload is a tuple holding two 64-bit scalars (placeable_constructors), so a
+    boxed datatype with a narrower payload, a recursive one or one whose payload holds
+    an object is never placed. A fn placed in a region reads what it captures only as a
+    reader's object (closure_cx ~placed:true): the locality check refuses such a fn that
+    gives a captured heap value as its result, as its environment is one local origin,
+    so the generator never writes that shape. Fix: draw the other constructor shapes once
+    the generator can tell which of them build an object; a placed fn that gives a
+    captured value is a locality check question first. Also: differential.ml counts the
+    programs that use a region by searching the printed text for the reserved word
+    (uses_region); reading the program's structure needs an expression walk Program_gen
+    or Ast does not offer yet.
+    """).
+}

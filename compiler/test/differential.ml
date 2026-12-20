@@ -17,11 +17,15 @@
    - a language fault: the same fault (Isa.fault, the evaluator's own
      type).  A resource fault of the VM (RegionLimit, HeapLimit,
      StackLimit, ObjectTooLarge) where the evaluator ended otherwise is the
-     stop earlier the contract allows, but the runner's limits are far
-     above the generator's needs, so it counts as no verdict, under the
-     share below;
+     stop earlier the contract allows, but the runner's limits, and the
+     limits the generator's region blocks state, are far above the
+     generator's needs, so it counts as no verdict, under the share
+     below;
    - a fault of the evaluator in a top-level value: the build refuses such
-     a program, so [Driver.program] must refuse it.
+     a program, so [Driver.program] must refuse it;
+   - the evaluator stopping at a region's object used after its block or
+     stored where it outlives it: the locality check refuses such a
+     program, so [Driver.program] must not compile it.
 
    Each program is compiled under each off switch too (a switch tested
    as a chain, its blocks in SSA order, every function emitted, the
@@ -44,8 +48,10 @@
    result, which stays words the runner's one line holds.
 
    Some programs give no verdict and are counted: the evaluator's
-   [Too_deep], [Step_bound] or [Unsupported]; a program the compiler
-   refuses (a construct not compiled yet); a run past the runner's fuel cap;
+   [Too_deep], [Step_bound] or [Unsupported]; a written program the compiler
+   refuses (a construct not compiled yet), where a generated one the build
+   refuses fails the run, as the generator writes only programs the front
+   end and the locality check accept; a run past the runner's fuel cap;
    a result type whose words hold a reference, which the runner's one line
    cannot follow.  The run fails when they exceed [max_no_verdict_share].
 
@@ -383,10 +389,13 @@ type answer = Value of observed | Fault of Isa.fault
 
 (* What the evaluator says of the program: the answer of [main ()], which
    it applies as the program runs (Eval.program's entry); a fault in a
-   top-level value, which the build refuses; or no verdict. *)
+   top-level value, which the build refuses; a region's object used after
+   its block or a local stored where it would outlive it, which the
+   locality check refuses; or no verdict. *)
 type oracle =
   | Answer of answer
   | Build_fault of string
+  | Region_stop of string
   | Oracle_no_verdict of string
 
 (* [oracle ~basis ty text]: the program after the declarations [basis],
@@ -416,8 +425,16 @@ let oracle ~basis ty text =
   match (outcome.stopped, outcome.entry) with
   | Some ({ stop = Fault _; _ } as stopped), _ ->
       Build_fault (Eval.describe_stop stopped)
-  | Some ({ stop = Too_deep | Step_bound _ | Unsupported _ | Region_ended _ | Region_stored _; _ } as stopped), _
-  | None, Some (Error ({ stop = Too_deep | Step_bound _ | Unsupported _ | Region_ended _ | Region_stored _; _ } as stopped)) ->
+  | Some ({ stop = Region_ended _ | Region_stored _; _ } as stopped), _
+  | None,
+    Some (Error ({ stop = Region_ended _ | Region_stored _; _ } as stopped))
+    ->
+      Region_stop (Eval.describe_stop stopped)
+  | Some ({ stop = Too_deep | Step_bound _ | Unsupported _; _ } as stopped), _
+  | None,
+    Some
+      (Error ({ stop = Too_deep | Step_bound _ | Unsupported _; _ } as stopped))
+    ->
       Oracle_no_verdict (Eval.describe_stop stopped)
   | None, Some (Ok value) -> Answer (Value (of_value ty value))
   | None, Some (Error { stop = Fault fault; _ }) -> Answer (Fault fault)
@@ -595,7 +612,8 @@ let main_result (generated : Program_gen.t) =
     List.find_map
       (fun (binder : Program_gen.binder) ->
         match binder.binder_ty with
-        | Function_ty { params = []; result } when binder.binder_name = "main" ->
+        | Function_ty { region = false; params = []; result }
+          when binder.binder_name = "main" ->
             Some result
         | Function_ty _ | Value_ty _ -> None)
       generated.binders
@@ -658,15 +676,25 @@ let again runner ty answer compiled options ~refusal ~text ~what ~runs =
       end
 
 (* [check runner ~basis ty text]: the program [text], whose [main]
-   gives a value of type [ty], on both sides. *)
-let check runner ~basis ty text =
+   gives a value of type [ty], on both sides.  [refusal] reads a refusal of
+   the build: a generated program is written so that the front end and the
+   locality check accept it, and every construct it uses compiles, so its
+   refusal fails.  A program the evaluator stops at a region's end that
+   the build compiles fails either way: the locality check missed it. *)
+let check ?(refusal = Refusal_no_verdict) runner ~basis ty text =
   let oracle = oracle ~basis ty text in
   match (oracle, Driver.program Driver.chosen ~path:"generated.sml" text) with
   | _, Error (Internal why) -> fail "internal error of the compiler: %s" why
   | Build_fault _, Error (Refused _) -> Agreed "refused at build"
-  | Build_fault why, Ok _ -> fail "the build compiled a program the evaluator stops: %s" why
-  | _, Error (Refused why) ->
-      No_verdict ("not compiled: " ^ String.concat "; " why)
+  | Build_fault why, Ok _ ->
+      fail "the build compiled a program the evaluator stops: %s" why
+  | Region_stop why, Ok _ ->
+      fail "the build compiled a program that outlives a region: %s" why
+  | _, Error (Refused why) -> (
+      let why = String.concat "; " why in
+      match refusal with
+      | Refusal_no_verdict -> No_verdict ("not compiled: " ^ why)
+      | Refusal_fails -> fail "the build refuses a generated program: %s" why)
   | Oracle_no_verdict why, Ok _ -> No_verdict why
   | Answer answer, Ok compiled ->
       let verdict = compare_answers (layouts_of ty) ty answer (run_vm runner compiled) in
@@ -758,15 +786,49 @@ let print_counts table =
   Hashtbl.to_seq table |> List.of_seq |> List.sort compare
   |> List.iter (fun (kind, n) -> Printf.printf "  %5d  %s\n" n kind)
 
+(* The generated programs that use a region, those of them that agreed, and
+   how many runs under an off switch they took. *)
+let region_programs_drawn = ref 0
+
+let region_programs_agreed = ref 0
+
+let region_program_reruns = ref 0
+
+let reruns () =
+  !chain_runs + !ssa_order_runs + !unmerged_runs + !kept_runs + !unraised_runs
+  + !indirect_runs + !unfolded_runs
+
+(* Whether a generated program uses a region: [region] is a reserved word,
+   and no name the generator writes holds it, so it is in the text exactly
+   where a block opens or a parameter takes a region. *)
+let uses_region text =
+  let word = "region" in
+  let last = String.length text - String.length word in
+  let rec from i =
+    i <= last
+    && (String.sub text i (String.length word) = word || from (i + 1))
+  in
+  from 0
+
 let property runner ~basis (generated : Program_gen.t) =
+  let text = Pretty.program generated.program in
+  let region = uses_region text in
+  let before = reruns () in
+  let counted () =
+    if region then (
+      incr region_programs_drawn;
+      region_program_reruns := !region_program_reruns + reruns () - before)
+  in
   match
-    check runner ~basis (main_result generated)
-      (Pretty.program generated.program)
+    check ~refusal:Refusal_fails runner ~basis (main_result generated) text
   with
   | Agreed kind ->
+      counted ();
       count agreed kind;
+      if region then incr region_programs_agreed;
       true
   | No_verdict why ->
+      counted ();
       count no_verdict why;
       true
   | exception Failed why -> QCheck2.Test.fail_report why
@@ -2276,6 +2338,33 @@ let region_programs : (string * Program_gen.ty * string) list =
       "fun f (x : int) = region r limit 64 in \
        let val c = ref x at r in !c + 1 end end\n\
        fun main () = f 41" );
+    (* A generated shape: a [fn] placed in a region reads the heap list it
+       captures, in a recursive call's argument. *)
+    ( "a placed fn reading a captured heap list",
+      int,
+      "fun f (n : int, xs : u16 list) : int =\n\
+      \  if n <= 0 then 0\n\
+      \  else\n\
+      \    let val r = f (n - 1, region q limit 1024 in\n\
+      \      let val g =\n\
+      \        (fn b : bool => case xs of [] => b | _ :: _ => not b) at q\n\
+      \      in if g true then [] else xs end\n\
+      \    end)\n\
+      \    in r + 1 end\n\
+       fun main () = f (3, [81 : u16, 65534 : u16])" );
+    (* A generated shape: a constructor whose payload holds two 64-bit
+       scalars, placed in a region and read back. *)
+    ( "a wide-payload constructor placed in a region",
+      int,
+      "datatype d = A | B of i64 * real * int\n\
+       fun f (x : i64) : int = region q limit 1024 in\n\
+      \  let val v = B (x, 2.5, 7) at q in\n\
+      \    case v of\n\
+      \      A => 0\n\
+      \    | B (y, _, k) => k + (if y > (40 : i64) then 1 else 0)\n\
+      \  end\n\
+       end\n\
+       fun main () = f 41" );
     ( "a constructor placed in a region",
       int,
       list
@@ -2566,7 +2655,7 @@ let region_room runner =
           match oracle ~basis:(Basis.declarations ()) (Integer I32) text with
           | Answer (Value _) -> []
           | Answer (Fault _)
-          | Build_fault _ | Oracle_no_verdict _
+          | Build_fault _ | Region_stop _ | Oracle_no_verdict _
           | (exception Failure _) ->
               [ "the evaluator gives no value" ]
         in
@@ -2674,6 +2763,8 @@ let float_program_failures runner ~basis (program : Float_programs.program) =
           ~run_time:"the evaluator's call in main" program got
     | Answer (Fault fault) -> [ "the evaluator faults " ^ fault_text fault ]
     | Build_fault why -> [ "the evaluator stops a top-level value: " ^ why ]
+    | Region_stop why ->
+        [ "the evaluator stops at a region's end: " ^ why ]
     | Oracle_no_verdict why -> [ "the evaluator gives no verdict: " ^ why ]
     | exception Failure why -> [ "the evaluator refuses the program: " ^ why ]
   in
@@ -2710,7 +2801,10 @@ let faulting_failures runner (vector : Float_programs.vector) =
   let evaluator =
     match oracle ~basis (Integer I32) in_main with
     | Answer (Fault fault) when overflow fault -> []
-    | Answer (Value _ | Fault _) | Build_fault _ | Oracle_no_verdict _ | (exception Failure _) -> [ "the evaluator does not fault with Overflow in main" ]
+    | Answer (Value _ | Fault _)
+    | Build_fault _ | Region_stop _ | Oracle_no_verdict _
+    | (exception Failure _) ->
+        [ "the evaluator does not fault with Overflow in main" ]
   in
   let vm =
     match Driver.program Driver.chosen ~path:"float.sml" in_main with
@@ -2726,7 +2820,8 @@ let faulting_failures runner (vector : Float_programs.vector) =
         Driver.program Driver.chosen ~path:"float.sml" at_top )
     with
     | Build_fault _, Error (Refused _) -> []
-    | (Answer _ | Build_fault _ | Oracle_no_verdict _), (Ok _ | Error (Internal _ | Refused _))
+    | ( (Answer _ | Build_fault _ | Region_stop _ | Oracle_no_verdict _),
+        (Ok _ | Error (Internal _ | Refused _)) )
     | (exception Failure _) ->
         [ "the build does not refuse the top-level value" ]
   in
@@ -3006,7 +3101,8 @@ let field_seed_caught runner ~(opcode : Isa.opcode) seeded_field_text =
   let answer =
     match oracle ~basis int seeded_field_text with
     | Answer answer -> answer
-    | Build_fault _ | Oracle_no_verdict _ -> failwith "the seeded field program has no answer"
+    | Build_fault _ | Region_stop _ | Oracle_no_verdict _ ->
+        failwith "the seeded field program has no answer"
   in
   let sections = Driver.sections compiled in
   let code = sections.code_section in
@@ -3492,6 +3588,8 @@ let () =
       Printf.printf "%d run again with the arity of every function kept\n" !unraised_runs;
       Printf.printf "%d run again with the calls through a value kept\n" !indirect_runs;
       Printf.printf "%d run again with every switch kept unfolded\n" !unfolded_runs;
+      Printf.printf "%d use a region, %d of them agreed, run again %d times\n"
+        !region_programs_drawn !region_programs_agreed !region_program_reruns;
       if share > max_no_verdict_share then (
         prerr_endline "differential: too many programs without a verdict";
         exit 1)

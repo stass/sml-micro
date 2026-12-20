@@ -20,6 +20,7 @@ type shape =
   | Function_shape of { domain : shape; range : shape }
   | Container_shape of { container : string; element : shape }
       (** a list, a ref, an array or a vector *)
+  | Region_shape
   | Other_shape of string  (** a type the generator never intends *)
 
 let describe_one ty =
@@ -28,6 +29,8 @@ let describe_one ty =
   | _ -> Alcotest.fail "describe answered the wrong count"
 
 let rec shape_of_type ty =
+  if Types.is_region ty then Region_shape
+  else
   match Types.view ty with
   | Constructed { tycon = Builtin (Integer integer); args = _ } ->
       Integer_shape integer
@@ -79,11 +82,12 @@ and container_shape_of_ty container element =
 
 let shape_of_binder : Program_gen.binder_ty -> shape = function
   | Value_ty ty -> shape_of_ty ty
-  | Function_ty { params; result } ->
+  | Function_ty { region; params; result } ->
+      let params =
+        (if region then [ Region_shape ] else []) @ List.map shape_of_ty params
+      in
       let domain =
-        match params with
-        | [ single ] -> shape_of_ty single
-        | _ -> Tuple_shape (List.map shape_of_ty params)
+        match params with [ single ] -> single | _ -> Tuple_shape params
       in
       Function_shape { domain; range = shape_of_ty result }
 
@@ -181,7 +185,9 @@ let property ~objects name law =
 
 let rec has_float = function
   | Float_shape _ -> true
-  | Integer_shape _ | Bool_shape | Datatype_shape _ | Other_shape _ -> false
+  | Integer_shape _ | Bool_shape | Datatype_shape _ | Region_shape
+  | Other_shape _ ->
+      false
   | Tuple_shape components -> List.exists has_float components
   | Function_shape { domain; range } -> has_float domain || has_float range
   | Container_shape { element; _ } -> has_float element

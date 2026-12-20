@@ -1425,8 +1425,27 @@ each test's comment names its seed).
   (`Let_curried`: `fn` of `fn` = a known closure, which the pass leaves;
   a curried `fun` as value; first group applied) applied
   (`Value_application`); `main` takes such a function's range half the
-  time (else full calls are rare). Trap: QCheck2 `let*`/`and+` split the
-  random state even over `Gen.return`, so a draw added only w/ objects
+  time (else full calls are rare); regions (objects only): `Region_block`
+  (limit from `region_limits`, all far above a block's needs; scratch of
+  the runner 4096 B still bounds them -> RegionLimit = no verdict),
+  `Let_placed` (`::`/`ref`/`fn` `at q`, a constructor only w/ a payload of
+  two 64-bit scalars (`placeable_constructors`), `Array.newIn`,
+  `Vector.fromListIn`), `Region_loop` (`while` placing a few times),
+  `fun f (q : region, ...)` called w/ innermost region (`callable`,
+  `region_arguments`; never a value, never curried). Locality by
+  construction: placed values bound only in `cx.locals`, read only as a
+  reader's object (`subject_gen`, `case` on a local -> binders local);
+  `fn`/`fun` bodies: `closure_cx` (no region innermost: nothing placed in
+  a region opened outside the body, only in a block it opens; heap
+  closure drops locals; `~placed:true` = `fn ... at q`: captures that may
+  borrow become locals, local functions out of scope). Probe what the
+  check accepts: `smlmc build F.sml OUT` ("cannot run smlm-verify" =
+  passed the front end + locality). Generated program refused by the
+  build = failure (`check ~refusal:Refusal_fails`), not no verdict;
+  evaluator `Region_ended`/`Region_stored` (`Region_stop`) on a program
+  the build compiles = failure, any program; `differential` prints how
+  many use a region + their off-switch reruns. Trap: QCheck2
+  `let*`/`and+` split the random state even over `Gen.return`, so a draw added only w/ objects
   must sit in a branch the no-objects path never enters;
   names the Basis -> type it after the Basis; top-level `val` +
   `main` result types reach no object (`allowed No_objects`), so results

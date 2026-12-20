@@ -24,10 +24,11 @@ and constructor = { constructor_name : string; argument : ty option }
 
 (** The intended type of a top-level binder: a value's, or a function's,
     whose parameters are in order, a fuel parameter of type [int] first
-    when the function recurses. *)
+    when the function recurses, after a parameter of type [region] when
+    [region] holds. *)
 type binder_ty =
   | Value_ty of ty
-  | Function_ty of { params : ty list; result : ty }
+  | Function_ty of { region : bool; params : ty list; result : ty }
 
 type binder = { binder_name : string; binder_ty : binder_ty }
 
@@ -40,6 +41,8 @@ type t = { program : Ast.program; binders : binder list }
     shrinks to smaller programs that are well typed as well.  With
     [~floats:true] the programs compute with [real] and [f32] as well;
     with [~objects:true] they build objects and read them back, and are
-    typed after the Basis, whose functions they name.  The type of a
+    typed after the Basis, whose functions they name, and they open
+    regions, place objects in them and pass them to functions taking one,
+    so that typing and the locality check accept them.  The type of a
     top-level value and of [main]'s result reaches no object either way. *)
 val generate : floats:bool -> objects:bool -> t QCheck2.Gen.t
