@@ -1616,9 +1616,13 @@ each test's comment names its seed).
   then `element_at`: index < count from `element_count`, which LEN
   shares; seed `no_element_bound`; every size = its count's, so no size
   test); a vector's element = its array's
-  (admission.c `code_element_shape`; layout of any shape = admission.c
-  `smlm_code_describe` + size from count `smlm_element_size`, the one copy
-  admission, verifier + object.c read); price kind `:element` = cost +
+  (admission.c `code_element_shape`; layout of any shape =
+  `smlm_shapes_describe` (inline in admission.h over the by-value shape
+  table `smlm_shapes_t` from `smlm_code_shapes`; `smlm_code_describe` =
+  it over a code) + size from count `smlm_element_size`, the one copy
+  admission, verifier + object.c read; the object memory holds its code
+  + that table, set together by object.c `use_code`, so its descriptions
+  make no call); price kind `:element` = cost +
   `smlm_code_element_words`; A's span = admission `shape_operand_breach`
   (seed `no_element_rule`). Element bound = spec/layout `element_words`
   (12); spec/image `shape_too_large` refuses a longer array run; spec/isa
@@ -1674,7 +1678,8 @@ each test's comment names its seed).
   ID (one pass, `shapes_admitted`), constant rule w/ optional byte offset,
   or `smlm_isa.h` reason w/
   function + PC); queries `smlm_code_*` (role, length, functions,
-  `smlm_code_shape` + `_bitmap` over the admitted table; no
+  `smlm_code_shape` (inline: `smlm_shapes_find`) + `_bitmap` over the
+  admitted table; no
   instruction query: tests read instructions via `test/instr.h`),
   `smlm_code_copy` (copy of admitted code, for a process),
   `smlm_code_bytes` (code section, for the interpreter); block charging

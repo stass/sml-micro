@@ -1,4 +1,5 @@
 item(id: :element_description_per_access, title: "Each element access and LEN still reads the shape table out of line", severity: :medium) {
+  closed(as: :done, note: "The shape-table decoder is inline in admission.h over smlm_shapes_t; the object memory holds its code with that table and every describe in object.c reads it, so LDE, STE and LEN make no call into admission. Queens -4.8/-6.6/-8.0% wall (switch/goto/tail), Storage -5.8/-3.6/-4.3%, Bounce -5.1/-4.9/-3.9%; geomean over Queens and Storage -5.5% (records:measurements/2026-12-20-element-access-inline-mac.md@058c74b).").
   body(text: """
     After object_access_inline_path, LDE, STE and LEN describe the object's shape through
     smlm_code_describe (admission.c, out of line; two shape lookups for a vector) to learn the
@@ -8,5 +9,5 @@ item(id: :element_description_per_access, title: "Each element access and LEN st
     property of the instruction's shape operand, which admission has already read.
   """).
   idea(name: :element_layout_inline, claim: "Reading the element layout of the operand's shape through an inline lookup, or once at admission, cuts Queens' per-access cost toward Bounce's (host cycles per VM instruction, switch runner)",
-       verdict: :untested, evidence: "").
+       verdict: :implemented, evidence: "Queens cycles per VM instruction 24.63 -> 23.43 (switch), at most 17.5 cycles saved per LDE/STE, about 50 -> about 33; the upper bound, with the struct of admitted code made complete, was within about two points of the kept form (records:measurements/2026-12-20-element-access-inline-mac.md@058c74b)").
 }

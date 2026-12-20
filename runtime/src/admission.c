@@ -180,16 +180,11 @@ static void	refuse_instruction(smlm_refusal_t *refusal,
     smlm_code_units_t pc);
 static void	refuse_shape(smlm_refusal_t *refusal,
     smlm_image_shape_rule_t rule, bool names_shape, smlm_shape_id_t shape);
-static void	shape_at(const smlm_code_t *code, uint32_t x,
-    smlm_shape_t *shape);
 static smlm_image_shape_rule_t shape_breach(const smlm_code_t *code,
     uint32_t x);
-static uint32_t	shape_entry_bytes(void);
 static void	shape_operand_breach(smlm_isa_reason_t *least,
     const smlm_code_t *code, const smlm_decoded_t *decoded,
     uint32_t last_slot);
-static uint32_t	shape_field(uint32_t word, smlm_image_word_field_t field);
-static uint32_t	shape_word_bytes(smlm_image_word_t word);
 static bool	shapes_admitted(const smlm_sections_t *sections,
     smlm_code_t *code, smlm_refusal_t *refusal);
 static bool	second_pass(const smlm_code_t *code,
@@ -307,6 +302,13 @@ smlm_code_constants(const smlm_code_t *code)
 	    .starts = code->starts, .words = code->constant_words });
 }
 
+smlm_shapes_t
+smlm_code_shapes(const smlm_code_t *code)
+{
+	return ((smlm_shapes_t){ .section = code->shapes,
+	    .count = code->shape_count });
+}
+
 uint32_t
 smlm_code_root_bits(const smlm_code_t *code, smlm_code_units_t pc,
     uint32_t window, uint32_t bound)
@@ -396,46 +398,6 @@ root_map_key(const smlm_code_t *code, uint32_t entry)
 {
 	return (smlm_load_le(code->root_maps + (size_t)entry *
 	    SMLM_IMAGE_ROOT_MAP_ENTRY_BYTES, SMLM_IMAGE_WORD_BYTES));
-}
-
-bool
-smlm_code_describe(const smlm_code_t *code, smlm_shape_id_t id,
-    smlm_description_t *d)
-{
-	smlm_image_shape_kind_info_t kind = { .writable = false };
-	smlm_shape_t shape;
-	smlm_shape_id_t stated_by = id;
-
-	if (id.raw == SMLM_IMAGE_BUILTIN_SHAPE_BYTE_STRING ||
-	    id.raw == SMLM_IMAGE_BUILTIN_SHAPE_BIT_STRING) {
-		*d = (smlm_description_t){ .element = true, .count_word = true,
-		    .element_bits = id.raw ==
-		    SMLM_IMAGE_BUILTIN_SHAPE_BYTE_STRING ? 8 : 1 };
-		return (true);
-	}
-	if (!smlm_code_shape(code, id, &shape))
-		return (false);
-	(void)smlm_image_shape_kind_lookup((uint8_t)shape.kind, &kind);
-	/* Admission: a vector names an array shape of the table. */
-	if (shape.kind == SMLM_IMAGE_SHAPE_KIND_VECTOR) {
-		stated_by = smlm_shape_id(shape.link);
-		if (!smlm_code_shape(code, stated_by, &shape))
-			return (false);
-	}
-	*d = (smlm_description_t){
-		.shape = shape,
-		.stated_by = stated_by,
-		.table = true,
-		.element = shape.kind == SMLM_IMAGE_SHAPE_KIND_ARRAY,
-		.writable = kind.writable,
-		.slots = shape.slots,
-	};
-	if (d->element) {
-		d->element_bits = 8 * shape.width;
-		/* A packed array, or one whose elements occupy no slot. */
-		d->count_word = shape.width > 0 || shape.slots == 0;
-	}
-	return (true);
 }
 
 bool
@@ -671,17 +633,6 @@ smlm_code_function_at(const smlm_code_t *code, smlm_code_units_t pc,
 	return (true);
 }
 
-bool
-smlm_code_shape(const smlm_code_t *code, smlm_shape_id_t id,
-    smlm_shape_t *shape)
-{
-	if (id.raw < SMLM_IMAGE_BUILTIN_SHAPES ||
-	    id.raw - SMLM_IMAGE_BUILTIN_SHAPES >= code->shape_count)
-		return (false);
-	shape_at(code, id.raw - SMLM_IMAGE_BUILTIN_SHAPES, shape);
-	return (true);
-}
-
 /*
  * An array is created by an allocation of computed length, whose length is
  * a slot's value, so every step of it pays for a whole chunk.  A bitmap
@@ -748,7 +699,7 @@ smlm_code_shape_bitmap(const smlm_code_t *code, smlm_shape_id_t id,
 		return (0);
 	/* Admission kept every bit of the shape's bitmap inside the section. */
 	word = smlm_load_le(code->shapes + SMLM_IMAGE_SHAPE_HEAD_SIZE +
-	    (size_t)code->shape_count * shape_entry_bytes() +
+	    (size_t)code->shape_count * smlm_shape_entry_bytes() +
 	    ((size_t)shape.bitmap_index + index) * SMLM_IMAGE_WORD_BYTES,
 	    SMLM_IMAGE_WORD_BYTES);
 	/* The last word's bits past the slots are no slots: clear them. */
@@ -1461,7 +1412,7 @@ shapes_admitted(const smlm_sections_t *sections, smlm_code_t *code,
 	    SMLM_IMAGE_SHAPE_HEAD_SHAPE_COUNT_SIZE);
 	/* The count is tested against its bound before the end is computed. */
 	end = count > SMLM_IMAGE_MAX_TABLE_SHAPES ? 0 :
-	    SMLM_IMAGE_SHAPE_HEAD_SIZE + (size_t)count * shape_entry_bytes();
+	    SMLM_IMAGE_SHAPE_HEAD_SIZE + (size_t)count * smlm_shape_entry_bytes();
 	if (count > SMLM_IMAGE_MAX_TABLE_SHAPES || end > bytes) {
 		refuse_shape(refusal, SMLM_IMAGE_SHAPE_RULE_SHAPE_SECTION_SIZE,
 		    false, smlm_shape_id(0));
@@ -1504,9 +1455,10 @@ shape_breach(const smlm_code_t *code, uint32_t x)
 {
 	smlm_image_kind_fields_info_t uses = { .width = false };
 	smlm_image_shape_kind_info_t kind = { .writable = false };
-	smlm_shape_t s, target;
+	smlm_shape_t s = { .slots = 0 }, target;
 
-	shape_at(code, x, &s);
+	(void)smlm_shapes_find(smlm_code_shapes(code),
+	    smlm_shape_id(x + SMLM_IMAGE_BUILTIN_SHAPES), &s);
 	if (!smlm_image_shape_kind_lookup((uint8_t)s.kind, &kind) ||
 	    !smlm_image_kind_fields_lookup((uint8_t)s.kind, &uses))
 		return (SMLM_IMAGE_SHAPE_RULE_SHAPE_KIND_UNKNOWN);
@@ -1541,64 +1493,12 @@ shape_breach(const smlm_code_t *code, uint32_t x)
 	    s.link >= code->functions)
 		return (SMLM_IMAGE_SHAPE_RULE_CLOSURE_FUNCTION_MISSING);
 	if (s.kind == SMLM_IMAGE_SHAPE_KIND_VECTOR) {
-		if (s.link < SMLM_IMAGE_BUILTIN_SHAPES ||
-		    s.link - SMLM_IMAGE_BUILTIN_SHAPES >= code->shape_count)
-			return (SMLM_IMAGE_SHAPE_RULE_VECTOR_NAMES_NO_ARRAY);
-		shape_at(code, s.link - SMLM_IMAGE_BUILTIN_SHAPES, &target);
-		if (target.kind != SMLM_IMAGE_SHAPE_KIND_ARRAY)
+		if (!smlm_shapes_find(smlm_code_shapes(code),
+		    smlm_shape_id(s.link), &target) ||
+		    target.kind != SMLM_IMAGE_SHAPE_KIND_ARRAY)
 			return (SMLM_IMAGE_SHAPE_RULE_VECTOR_NAMES_NO_ARRAY);
 	}
 	return (NO_SHAPE_BREACH);
-}
-
-/* The entry at index x of the table, which the table holds, decoded. */
-static void
-shape_at(const smlm_code_t *code, uint32_t x, smlm_shape_t *shape)
-{
-	const uint8_t *entry;
-	uint32_t form, form_bytes, names;
-
-	form_bytes = shape_word_bytes(SMLM_IMAGE_WORD_SHAPE_FORM);
-	entry = code->shapes + SMLM_IMAGE_SHAPE_HEAD_SIZE +
-	    (size_t)x * shape_entry_bytes();
-	form = smlm_load_le(entry, form_bytes);
-	names = smlm_load_le(entry + form_bytes,
-	    shape_word_bytes(SMLM_IMAGE_WORD_SHAPE_NAMES));
-	*shape = (smlm_shape_t){
-		.kind = (smlm_image_shape_kind_t)shape_field(form,
-		    SMLM_IMAGE_WORD_FIELD_KIND),
-		.width = shape_field(form, SMLM_IMAGE_WORD_FIELD_WIDTH),
-		.bitmap_index = shape_field(form,
-		    SMLM_IMAGE_WORD_FIELD_BITMAP_INDEX),
-		.slots = shape_field(names, SMLM_IMAGE_WORD_FIELD_SLOTS),
-		.link = shape_field(names, SMLM_IMAGE_WORD_FIELD_LINK),
-	};
-}
-
-static uint32_t
-shape_field(uint32_t word, smlm_image_word_field_t field)
-{
-	smlm_image_word_field_info_t info = { .width = 0 };
-
-	(void)smlm_image_word_field_lookup(field, &info);
-	return (smlm_bits(word, info.shift, info.width));
-}
-
-static uint32_t
-shape_word_bytes(smlm_image_word_t word)
-{
-	smlm_image_word_info_t info = { .bytes = 0 };
-
-	(void)smlm_image_word_lookup(word, &info);
-	return (info.bytes);
-}
-
-/* The bytes of an entry: its form word and its names word. */
-static uint32_t
-shape_entry_bytes(void)
-{
-	return (shape_word_bytes(SMLM_IMAGE_WORD_SHAPE_FORM) +
-	    shape_word_bytes(SMLM_IMAGE_WORD_SHAPE_NAMES));
 }
 
 static void

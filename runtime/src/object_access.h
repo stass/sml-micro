@@ -200,7 +200,9 @@ struct pending {
 
 struct smlm_objects {
 	uint32_t		*block;
+	/* The code and its shape table, set together (use_code()). */
 	const smlm_code_t	*code;
+	smlm_shapes_t		 shapes;
 	space_t			 heap;
 	space_t			 scratch;
 	uint32_t		 heap_frontier;
@@ -312,9 +314,10 @@ located(const smlm_objects_t *objects, const space_t *s, uint32_t end,
  * and outside the constant section, which holds no writable shape, and a
  * field store never reaches a count word.  An element access describes the
  * shape after this compare (smlm_object_length() and the element load and
- * store), and its count word is not an element: the index is bounded by
- * the count.  The owner lookup and the collector read no description
- * either; every other access does.
+ * store), inline from the shape table the object memory holds, and its
+ * count word is not an element: the index is bounded by the count.  The
+ * owner lookup and the collector read no description either; every other
+ * access does.
  */
 [[gnu::always_inline]] static inline bool
 accepts(const smlm_objects_t *objects, const smlm_access_t *access,

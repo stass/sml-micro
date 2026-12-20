@@ -1,0 +1,15 @@
+item(id: :shape_table_view_forgeable, title: "A shape table view can be built from bytes admission never checked", severity: :medium) {
+  tag(name: :security).
+  body(text: """
+    smlm_shapes_t (runtime/src/admission.h) is a by-value view of an admitted shape section,
+    with public fields, so that its decoder (smlm_shapes_find, smlm_shapes_describe) is inline
+    for the object memory's element accesses. Its contract says callers take it from
+    smlm_code_shapes() alone, but a literal (smlm_shapes_t){ .section = p, .count = n } compiles
+    in any includer of admission.h, and the decoder then trusts n to bound p. Nothing builds one
+    today but admission.c's smlm_code_shapes. smlm_constants_t is the same shape of view. The
+    property the negative compile seed code_declared pins for admitted code (none made outside
+    admission from unchecked bytes) does not hold for these views. Options: a private header for
+    the view and its decoder, opened only to admission.c and object.c by a chokepoint rule with a
+    seed (as object_access); or a check that only admission.c writes a view literal.
+  """).
+}

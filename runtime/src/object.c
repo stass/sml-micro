@@ -163,7 +163,7 @@ static smlm_create_outcome_t validate(const smlm_objects_t *objects,
     uint32_t source_words, creation_t *c);
 static bool	placed(const smlm_objects_t *objects, creation_t *c);
 static smlm_sched_collector_step_t phase_of(stage_t stage);
-static smlm_create_outcome_t measure(const smlm_code_t *code,
+static smlm_create_outcome_t measure(smlm_shapes_t shapes,
     smlm_space_kind_t space, smlm_shape_id_t shape, int32_t count,
     uint32_t source_words, smlm_description_t *d, uint32_t *size);
 static void	count_collection(smlm_objects_t *objects, uint32_t live);
@@ -193,6 +193,7 @@ static void	push(collector_t *c, uint32_t at);
 static uint32_t	destination(const collector_t *c, uint32_t word);
 static writable_t collected(const collector_t *c, uint32_t at);
 static void	update_field(collector_t *c, uint32_t at, uint32_t index);
+static void	use_code(smlm_objects_t *objects, const smlm_code_t *code);
 
 bool
 smlm_header_make(smlm_shape_id_t shape, uint32_t size, smlm_header_t *header)
@@ -311,7 +312,7 @@ smlm_objects_bind(smlm_objects_t *objects, const smlm_code_t *copy,
 	/* Below 2^31: the block is (smlm_objects_init). */
 	uint32_t scratch_bytes = objects->scratch.words * SMLM_IMAGE_WORD_BYTES;
 
-	objects->code = copy;
+	use_code(objects, copy);
 	/* A region state names the one object memory bound to it, if any. */
 	if (objects->regions != NULL)
 		objects->regions->bound = NULL;
@@ -325,6 +326,17 @@ smlm_objects_bind(smlm_objects_t *objects, const smlm_code_t *copy,
 	 * it; a collection so dropped counts nothing.
 	 */
 	objects->pending.owner.kind = PENDING_NONE;
+}
+
+/*
+ * Makes code the code of objects, with its shape table, which every
+ * description of an object reads.
+ */
+static void
+use_code(smlm_objects_t *objects, const smlm_code_t *code)
+{
+	objects->code = code;
+	objects->shapes = smlm_code_shapes(code);
 }
 
 bool
@@ -374,7 +386,6 @@ smlm_objects_init(smlm_objects_storage_t *storage, uint32_t *block,
 	o = (smlm_objects_t *)(void *)storage;
 	*o = (smlm_objects_t){
 		.block = block,
-		.code = code,
 		.heap = { .at = l.heap_at, .words = l.heap_words,
 		    .map_at = l.heap_map_at },
 		.scratch = { .at = l.scratch_at, .words = l.scratch_words,
@@ -385,6 +396,7 @@ smlm_objects_init(smlm_objects_storage_t *storage, uint32_t *block,
 		.mark_stack_at = l.mark_stack_at,
 		.mark_stack_entries = l.mark_stack_entries,
 	};
+	use_code(o, code);
 	*objects = o;
 	return (true);
 }
@@ -483,7 +495,8 @@ smlm_create_without_objects(const smlm_code_t *code,
 	smlm_description_t d;
 	uint32_t size;
 
-	measured = measure(code, space, shape, count, source_words, &d, &size);
+	measured = measure(smlm_code_shapes(code), space, shape, count,
+	    source_words, &d, &size);
 	return (measured != SMLM_CREATE_STARTED ? measured :
 	    SMLM_CREATE_NO_ROOM);
 }
@@ -504,7 +517,7 @@ validate(const smlm_objects_t *objects, smlm_space_kind_t space,
 	smlm_header_t header;
 	uint32_t size;
 
-	measured = measure(objects->code, space, shape, count, source_words,
+	measured = measure(objects->shapes, space, shape, count, source_words,
 	    &d, &size);
 	if (measured != SMLM_CREATE_STARTED)
 		return (measured);
@@ -546,19 +559,19 @@ placed(const smlm_objects_t *objects, creation_t *c)
 
 /*
  * The description and payload size of the object a creation of shape of
- * code in space would make, for smlm_create_begin() and
+ * the shape table shapes in space would make, for smlm_create_begin() and
  * smlm_create_without_objects(): SMLM_CREATE_STARTED with both filled, or
  * the refusal that comes before any room is tested.
  */
 static smlm_create_outcome_t
-measure(const smlm_code_t *code, smlm_space_kind_t space,
+measure(smlm_shapes_t shapes, smlm_space_kind_t space,
     smlm_shape_id_t shape, int32_t count, uint32_t source_words,
     smlm_description_t *d, uint32_t *size)
 {
 	uint32_t unit;
 
 	if ((space != SMLM_SPACE_HEAP && space != SMLM_SPACE_SCRATCH) ||
-	    !smlm_code_describe(code, shape, d))
+	    !smlm_shapes_describe(shapes, shape, d))
 		return (SMLM_CREATE_REFUSED);
 	/* What one read of the source gives: an element, or the payload. */
 	unit = d->element && d->element_bits > 0 ? 1 : d->slots;
@@ -713,7 +726,7 @@ smlm_object_store(smlm_objects_t *objects, uint32_t word,
 	smlm_description_t d;
 
 	/* Off the interpreter, the shape is no admitted operand: judge it. */
-	if (!smlm_code_describe(objects->code, shape, &d) || !d.table ||
+	if (!smlm_shapes_describe(objects->shapes, shape, &d) || !d.table ||
 	    !d.writable || d.count_word)
 		return (false);
 	return (store_field(objects, word, shape, index, value));
@@ -728,7 +741,7 @@ smlm_object_tag(const smlm_objects_t *objects, uint32_t word, uint32_t *tag)
 
 	/* The resolver passes a constructor shape of the table only. */
 	if (!resolve_word(objects, word, &access, &o) ||
-	    !smlm_code_describe(objects->code, o.shape, &d))
+	    !smlm_shapes_describe(objects->shapes, o.shape, &d))
 		return (false);
 	*tag = d.shape.link;
 	return (true);
@@ -743,7 +756,7 @@ smlm_object_length(const smlm_objects_t *objects, uint32_t word,
 	smlm_object_t o;
 
 	return (resolve_word(objects, word, &access, &o) &&
-	    smlm_code_describe(objects->code, o.shape, &d) && d.table &&
+	    smlm_shapes_describe(objects->shapes, o.shape, &d) && d.table &&
 	    d.element && element_count(objects, &o, &d, count));
 }
 
@@ -1052,7 +1065,7 @@ may_hold_reference(const smlm_objects_t *objects, uint32_t at,
 {
 	smlm_header_t header = { .raw = objects->block[at] };
 
-	return (smlm_code_describe(objects->code, smlm_header_shape(header),
+	return (smlm_shapes_describe(objects->shapes, smlm_header_shape(header),
 	    d) && !(d->element && (d->element_bits > 0 || d->slots == 0)));
 }
 
@@ -1755,7 +1768,7 @@ smlm_accepts_described(const smlm_objects_t *objects,
 	smlm_description_t d;
 	smlm_shape_t named;
 
-	if (!smlm_code_describe(objects->code, object->shape, &d) || !d.table)
+	if (!smlm_shapes_describe(objects->shapes, object->shape, &d) || !d.table)
 		return (false);
 	switch (access->kind) {
 	case SMLM_ACCESS_TAG:
@@ -1778,7 +1791,7 @@ smlm_accepts_described(const smlm_objects_t *objects,
 		(void)named;
 		return (true);
 #else
-		return (smlm_code_shape(objects->code, access->shape, &named) &&
+		return (smlm_shapes_find(objects->shapes, access->shape, &named) &&
 		    named.kind == SMLM_IMAGE_SHAPE_KIND_VECTOR &&
 		    object->shape.raw == named.link);
 #endif
@@ -1826,15 +1839,17 @@ element_count(const smlm_objects_t *objects, const smlm_object_t *object,
  * the one the count gives: a run's index times its slots plus its slots
  * is at most the size, and a packed element's bit lies below the count's
  * bits, which fit the payload, so neither product wraps.  The seeded fault
- * SMLM_OBJECT_SEED_NO_ELEMENT_BOUND drops the index test.
+ * SMLM_OBJECT_SEED_NO_ELEMENT_BOUND drops the index test.  Always
+ * inlined into the element load and store, so the description stays in
+ * registers and describing makes no call.
  */
-static bool
+[[gnu::always_inline]] static inline bool
 element_at(const smlm_objects_t *objects, const smlm_object_t *object,
     uint32_t index, smlm_description_t *d)
 {
 	uint32_t count;
 
-	if (!smlm_code_describe(objects->code, object->shape, d) ||
+	if (!smlm_shapes_describe(objects->shapes, object->shape, d) ||
 	    !d->table || !d->element ||
 	    !element_count(objects, object, d, &count))
 		return (false);

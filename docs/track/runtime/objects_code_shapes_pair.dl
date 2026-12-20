@@ -1,0 +1,11 @@
+item(id: :objects_code_shapes_pair, title: "The object memory keeps its code and that code's shape table as a pair", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    struct smlm_objects (runtime/src/object_access.h) holds code and shapes, the table
+    smlm_code_shapes(code) gave, so that a describe makes no call. Both are written only by
+    object.c use_code() (init and bind). Dropping use_code from smlm_objects_bind would pass every
+    test, since bind's argument is a copy of the same code sharing the section. If bind ever takes
+    code with another table, add a test that describes through the new one; or make the pair one
+    value set once.
+  """).
+}

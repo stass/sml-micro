@@ -39,8 +39,9 @@ Imported code keeps upstream style. No formatter.
   leg `resolve_word()` + `located()`, `accepts()`, `writable_of()`,
   `payload_word()`, `load_field()`, `store_field()` + their helpers
   `map_has()`, `changes_refused()`, `put_word()`, so a heap field access
-  in a step makes no call + LOAD/STORE fold to one shape compare), on the
-  definition; clang-only
+  in a step makes no call + LOAD/STORE fold to one shape compare; object.c
+  `element_at()`, so the element load + store keep the description in
+  registers + describe w/o a call), on the definition; clang-only
   RT. Labels as values + computed goto (GNU extensions;
   `-Wgnu-label-as-value` silenced by a
   `#pragma clang diagnostic` around the one function using them) and
