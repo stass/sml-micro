@@ -67,11 +67,11 @@ let checked closed =
   | Ok checked -> checked
   | Error errors -> refuse_each (List.map Match_check.describe errors)
 
-(* The program written back, and the span of its first use of a region, if
-   any: the stages after the core program is validated do not compile regions,
-   so [lowered] refuses such a program once the core program is
-   validated.  A region limit is read once top-level values are written
-   back; one still a name is refused here, where lowering cannot read it. *)
+(* The program written back.  A region limit is read once top-level values
+   are written back; one still a name is refused here, where lowering
+   cannot read it.  So is a limit above what ENTER's constant holds, which
+   the image has no encoding for: an unsupported limit, refused before any
+   stage relies on it. *)
 let written checked =
   match Write_back.program checked with
   | Ok written -> (
@@ -81,9 +81,16 @@ let written checked =
           refuse
             (Type_error.describe { span; problem = Region Limit_not_count })
       | None -> (
-          match Region_check.first_use tree with
-          | Ok first -> (written, first)
-          | Error error -> refuse (Type_error.describe error)))
+          let most = (Instruction.range Constant).high in
+          match Region_check.limit_above (Int64.of_int most) tree with
+          | Some span ->
+              refuse
+                (at span
+                   (Printf.sprintf
+                      "a region limit above %d bytes, which the compiler \
+                       cannot build into an image"
+                      most))
+          | None -> written))
   | Error stopped -> refuse (Eval.describe_stop stopped)
 
 let settled names written =
@@ -119,25 +126,15 @@ let locality_checked layout checked =
            (fun (span, text) -> at span text)
            (Locality_diagnostic.diagnostics facts findings))
 
-(* The core program, validated, its verdict on the limits of a
-   call, which no later stage changes, and the shapes of its objects.  A
-   program that uses a region stops once the core program is validated
-   and its locality checked, so a region program that breaks a locality
-   rule gets that rule's diagnostic: the stages after it do not compile
-   regions. *)
-let lowered region_use expansion mono =
+(* The core program, validated and its locality checked, its verdict on
+   the limits of a call, which no later stage changes, and the shapes of
+   its objects. *)
+let lowered expansion mono =
   match Lower.program expansion mono with
   | Error error -> refuse (at error.span (Lower.describe_error error))
   | Ok lowered -> (
       let checked = validated_core lowered in
       locality_checked (Mono.layout mono) checked;
-      (match region_use with
-      | Some span ->
-          refuse
-            (at span
-               "a region block, `at` or the `region` type, which the \
-                compiler checks but does not build into an image")
-      | None -> ());
       match Call_limits.check (Mono.layout mono) checked with
       | Error error -> refuse (at error.span (Call_limits.describe_error error))
       | Ok () -> (
@@ -265,11 +262,11 @@ type t = {
 let compiled options ~path text =
   let names = Core_name.supply () in
   let elaborated = checked (typed (parsed ~path text)) in
-  let program, region_use = written elaborated in
+  let program = written elaborated in
   let mono = settled names program in
   let layout = Mono.layout mono in
   let expansion = Combinator_expansion.of_checked options.combinators elaborated in
-  let checked, shapes = lowered region_use expansion mono in
+  let checked, shapes = lowered expansion mono in
   let constants = placed_constants shapes checked in
   let decided = decided names (raised options names layout checked) in
   let assigned = assigned layout (ssa options.switches decided) in

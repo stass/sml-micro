@@ -22,4 +22,5 @@ item(id: :optimizer_passes_meet_regions, title: "Passes after validation refuse 
       error; route it through Internal_error, or make the output of lowering region-free by type.
     What breaks without this: M6.8b's region programs stop at an internal error.
     """).
+  closed(as: :done, note: "M6.8b1: Ssa_build builds a region block as the region's entry, its body and its exit; Select gives a placed allocation ALLOCR and the region steps ENTER and LEAVE; Match_compile copies a guard's region block with a fresh region and renames what the copy places in it or passes; Ssa_build has no region refusal left. Arity_raising and Combinator_expansion still clone no code that takes or opens a region, which is correct and only forgoes an optimization: region_code_not_cloned.").
 }

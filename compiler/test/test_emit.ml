@@ -1193,6 +1193,7 @@ let named_fault () =
       role = Direct;
       results = [ Integer U32 ];
       marks = Core_type.{ parameter_marks = [ Plain ]; result_marks = [ Plain ] };
+      region = None;
       blocks =
         [ { parameters = [ n ]; instructions = []; terminator = Fault fault;
             span = at line } ];

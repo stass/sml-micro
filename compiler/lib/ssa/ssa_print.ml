@@ -12,6 +12,15 @@ let line out depth text =
 let operands names operands =
   parenthesized (List.map (Core_print.operand names) operands)
 
+let operation names (operation : Ssa_ir.operation) =
+  match operation with
+  | Compute computation -> Core_print.computation names computation
+  | Enter_region { region; limit } ->
+      Printf.sprintf "enter region %s limit %Lu"
+        (Core_name.region_text region)
+        limit
+  | Leave_region { region } -> "leave region " ^ Core_name.region_text region
+
 let instruction names out (instruction : Ssa_ir.instruction) =
   let defined =
     match instruction.defined with
@@ -20,7 +29,7 @@ let instruction names out (instruction : Ssa_ir.instruction) =
   in
   line out 2
     (Printf.sprintf "let %s = %s" defined
-       (Core_print.computation names instruction.computation))
+       (operation names instruction.operation))
 
 let case names out (case : Ssa_ir.case) =
   match case with

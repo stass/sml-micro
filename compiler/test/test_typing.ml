@@ -1026,9 +1026,6 @@ let region_error_cases =
        component of the argument tuple, of a function type: bind the \
        region to a name of its own") ]
 
-(* The stages after typing see no program that uses a region: the driver
-   refuses one where [first_use] finds a use, which fails when the walk
-   misses a region block, an [at] or a type that holds [region]. *)
 (* Marks *)
 
 (* Programs with [local] marks that typing accepts, and the types of
@@ -1167,21 +1164,6 @@ let mark_solving_error_cases =
     ( "val r = let val g = fn p => 0 in (g : local string * string -> int) end",
       "test.sml:1:35: two function types differ in a `local` mark: one has string where the other has local string, and a parameter or result whose type is a type variable has one mark at every use, so write a tuple pattern or tuple type on the parameter to give each component its own mark, write `fn x => g x` at the use, or write `local (string * string)` when every component may be promised" ) ]
 
-let region_first_use () =
-  let first text =
-    match Region_check.first_use (typed_exn text) with
-    | Ok found -> found
-    | Error error -> Alcotest.fail (Type_error.describe error)
-  in
-  Alcotest.(check bool) "no region" true (first "fun f x = x + 1" = None);
-  List.iter
-    (fun text -> Alcotest.(check bool) text true (first text <> None))
-    [ "fun f () = region r limit 8 in 0 end";
-      "fun f (r : region) = 0";
-      "val g = fn (k : region -> int) => 0";
-      "datatype t = T of region -> int";
-      box ^ "fun f () = region r limit 8 in Box (1, 1) at r end" ]
-
 (* Bounds *)
 
 (* [count] declarations, each a list of the one before: the last type is
@@ -1313,20 +1295,6 @@ let deep_sealed () =
        "test.sml:%d:25: a type here is nested more than %d deep"
        (depth + 2) Types.max_depth)
     (error_of (Buffer.contents buffer))
-
-(* [first_use] reads the type of every node and every constructor.  A
-   constructor of a doubled type, which typing accepts, costs the time of
-   its 41 parts, not of its 2^40 leaves.  (A pattern of such a type binds
-   a variable to it, which typing's own budget refuses first.) *)
-let first_use_shared () =
-  let program =
-    typed_exn (doubling_through_pair 40 "datatype d = D of t40 | E of t40\n")
-  in
-  within_two_seconds "looking for a region in doubled types" (fun () ->
-      match Region_check.first_use program with
-      | Ok None -> ()
-      | Ok (Some _) -> Alcotest.fail "found a region"
-      | Error error -> Alcotest.fail (Type_error.describe error))
 
 (* An eqtype whose representation, at its parameter, holds 2^18 leaves:
    each [=] on it chooses its operation from the head of the
@@ -2406,8 +2374,7 @@ let () =
       ("errors", List.map error_test error_cases);
       ( "regions",
         List.map type_test region_cases
-        @ List.map error_test region_error_cases
-        @ [ Alcotest.test_case "first use" `Quick region_first_use ] );
+        @ List.map error_test region_error_cases );
       ( "marks",
         List.map type_test mark_cases
         @ List.map error_test mark_error_cases
@@ -2425,7 +2392,6 @@ let () =
           Alcotest.test_case "doubling constructor argument" `Quick
             doubling_constructor_argument;
           Alcotest.test_case "deep sealed" `Quick deep_sealed;
-          Alcotest.test_case "first use shared" `Quick first_use_shared;
           Alcotest.test_case "doubling eqtype equality" `Quick
             doubling_eqtype_equality;
           Alcotest.test_case "wide datatype" `Quick wide_datatype;

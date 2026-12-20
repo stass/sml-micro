@@ -29,8 +29,9 @@ let terminator_operands (terminator : Ssa_ir.terminator) =
   | Fault _ -> []
 
 (* How many times each variable of [func] is read, by its instructions
-   and its terminators.  An instruction is a leaf computation, so the
-   operands Core_tree.map_operands visits are all it reads. *)
+   and its terminators.  An instruction computes a leaf computation, whose
+   operands Core_tree.map_operands visits, or enters or leaves a region,
+   which reads no variable. *)
 let reads (func : Ssa_ir.func) =
   let counts = ref Var_map.empty in
   let read (operand : Core_ir.operand) =
@@ -44,13 +45,16 @@ let reads (func : Ssa_ir.func) =
     (fun (block : Ssa_ir.block) ->
       List.iter
         (fun (instruction : Ssa_ir.instruction) ->
-          ignore
-            (Core_tree.map_operands
-               (fun operand ->
-                 read operand;
-                 operand)
-               instruction.computation
-              : Core_ir.computation))
+          match instruction.operation with
+          | Compute computation ->
+              ignore
+                (Core_tree.map_operands
+                   (fun operand ->
+                     read operand;
+                     operand)
+                   computation
+                  : Core_ir.computation)
+          | Enter_region _ | Leave_region _ -> ())
         block.instructions;
       List.iter read (terminator_operands block.terminator))
     func.blocks;
@@ -110,9 +114,12 @@ let plain_comparisons counts (func : Ssa_ir.func) =
       (fun forms (block : Ssa_ir.block) ->
         List.fold_left
           (fun forms (instruction : Ssa_ir.instruction) ->
-            match (instruction.defined, plain instruction.computation) with
-            | [ var ], Some computation -> Var_map.add var computation forms
-            | _ -> forms)
+            match (instruction.defined, instruction.operation) with
+            | [ var ], Compute computation -> (
+                match plain computation with
+                | Some computation -> Var_map.add var computation forms
+                | None -> forms)
+            | _, (Compute _ | Enter_region _ | Leave_region _) -> forms)
           forms block.instructions)
       Var_map.empty func.blocks
   in
@@ -128,7 +135,7 @@ let plain_comparisons counts (func : Ssa_ir.func) =
   let instruction (instruction : Ssa_ir.instruction) =
     match instruction.defined with
     | [ var ] when Var_map.mem var switched ->
-        { instruction with computation = Var_map.find var switched }
+        { instruction with operation = Compute (Var_map.find var switched) }
     | _ -> instruction
   in
   let block (block : Ssa_ir.block) =
@@ -179,7 +186,9 @@ let known_of cases default =
 (* [skippable counts func]: for each block of [func], the index of its
    switch where the block runs nothing and only switches on its one
    parameter, read nowhere else, so a jump passing it a constant can go
-   straight to that switch's case. *)
+   straight to that switch's case.  Entering or leaving a region is an
+   instruction, so a block that does either runs something and is never
+   skipped. *)
 let skippable counts (func : Ssa_ir.func) =
   Array.of_list
     (List.map

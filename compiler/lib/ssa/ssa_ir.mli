@@ -18,15 +18,32 @@
     0; block 0 is the entry. *)
 type label = int
 
-(** An instruction defines [defined] by one leaf computation of the core
-    IR: an operation, an integer operation, a conversion, a direct call
-    (with an environment where its callee is closure code), a closure
+(** What an instruction does.  [Compute] is one leaf computation of the
+    core IR: an operation, an integer operation, a conversion, a direct
+    call (with an environment where its callee is closure code), a closure
     allocation ([Fn]), a call through a function value, a constructor or
-    an operation on an object (Ssa_check refuses a match, a decision or a fault here:
-    a fault is a terminator).  [span] locates it in the source. *)
+    an operation on an object (Ssa_check refuses a match, a decision, a
+    region block or a fault here: a fault is a terminator).  [Enter_region]
+    opens [region] with a ceiling of [limit] bytes, which is from then on
+    the innermost open region, and [Leave_region] leaves [region], the
+    innermost one, releasing every object placed in it: a region block of
+    the core IR is the one, its body, then the other.  A region has no
+    value at run time: an allocation placed in a region is placed in the
+    innermost one open, and a call that passes a region passes nothing,
+    since the region it passes is the innermost one open at the call and
+    so at the callee's entry.  So a region stays a name here, and
+    Ssa_check holds every placement, passed region and exit to naming the
+    innermost open region (its [Region_stack]). *)
+type operation =
+  | Compute of Core_ir.computation
+  | Enter_region of { region : Core_name.region; limit : Int64.t }
+  | Leave_region of { region : Core_name.region }
+
+(** An instruction defines [defined] by [operation]; [span] locates it in
+    the source. *)
 type instruction = {
   defined : Core_name.var list;
-  computation : Core_ir.computation;
+  operation : operation;
   span : Span.t;
 }
 
@@ -106,6 +123,10 @@ type func = {
   marks : Core_type.marks;
       (** of its own parameters and its results, as the core program's
           function has them *)
+  region : Core_name.region option;
+      (** the core program's function's region parameter, which its type
+          says and no leaf stands for: the innermost open region at its
+          entry *)
   blocks : block list;
 }
 

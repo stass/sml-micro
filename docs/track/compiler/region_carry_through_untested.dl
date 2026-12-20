@@ -10,4 +10,5 @@ item(id: :region_carry_through_untested, title: "No test runs a region program t
     output accepted by Core_check with the regions still in its listing, and one test that
     Ssa_build refuses it; seed the Known_closures drop to show it bites.
     """).
+  closed(as: :done, note: "M6.8b1: the differential suite's region programs run every pass after validation on regions (a block, at on a constructor, a ref and a fn, region parameters passed on and in a tail call, a known closure taking a region, nested blocks, a while, a guard that opens a region) and compare with the evaluator; Core_check refuses a call that drops the region its callee takes, so a dropped region in Known_closures stops the build with an internal error the suite reports.").
 }

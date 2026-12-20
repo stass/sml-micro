@@ -12,6 +12,14 @@
    program (no copy, no binding dropped or doubled) and no trivial block
    parameter (no value with a second name). *)
 
+(* The leaf computation of an instruction these tests build or read; none
+   of them meets a region's entry or exit. *)
+let leaf_of (instruction : Ssa_ir.instruction) =
+  match instruction.operation with
+  | Compute computation -> computation
+  | Enter_region _ | Leave_region _ ->
+      Alcotest.fail "an instruction of a region"
+
 let at line =
   { Span.file = Source_text.path "test.sml";
     start = { line; column = 1 };
@@ -38,7 +46,7 @@ let block ?(parameters = []) ?(instructions = []) terminator : Ssa_ir.block =
   { parameters; instructions; terminator; span = at 9 }
 
 let instruction defined computation : Ssa_ir.instruction =
-  { defined; computation; span = at 10 }
+  { defined; operation = Compute computation; span = at 10 }
 
 let f_blocks =
   [
@@ -142,8 +150,22 @@ let base ?(f_blocks = f_blocks) ?(g_blocks = g_blocks)
       ];
     functions =
       [
-        { name = f; role = Direct; results = [ Integer U32 ]; marks = one_to_one; blocks = f_blocks };
-        { name = g; role = Direct; results = [ Integer U32 ]; marks = one_to_one; blocks = g_blocks };
+        {
+          name = f;
+          role = Direct;
+          results = [ Integer U32 ];
+          marks = one_to_one;
+          region = None;
+          blocks = f_blocks;
+        };
+        {
+          name = g;
+          role = Direct;
+          results = [ Integer U32 ];
+          marks = one_to_one;
+          region = None;
+          blocks = g_blocks;
+        };
       ];
   }
 
@@ -323,6 +345,202 @@ let forbidden =
       base ~f_blocks:(f_blocks @ [ block (Return [ u32 2 ]) ]) () );
   ]
 
+(* Regions: f's return arm opens a region r, places a ref in it and
+   leaves it, which Ssa_check accepts, as it accepts the ref placed outside
+   any block in a function whose region parameter is r.  Each forbidden
+   sample breaks the region stack one way. *)
+let region = Core_name.region names "r" (at 11)
+let inner = Core_name.region names "s" (at 15)
+let cell = Core_name.var names "cell" (Ref [ Integer U32 ]) (at 12)
+let kept = Core_name.var names "kept" (Ref [ Integer U32 ]) (at 16)
+let held = Core_name.var names "held" (Integer U32) (at 17)
+
+let enter_region region : Ssa_ir.instruction =
+  {
+    defined = [];
+    operation = Enter_region { region; limit = 64L };
+    span = at 13;
+  }
+
+let leave_region region : Ssa_ir.instruction =
+  { defined = []; operation = Leave_region { region }; span = at 14 }
+
+let enter = enter_region region
+let leave = leave_region region
+let placed_in region =
+  instruction [ cell ] (New_ref { placement = In region; contents = [ u32 1 ] })
+let placed_ref = placed_in region
+let read_cell = instruction [ held ] (Read_ref { ref = Var cell; leaf = 0 })
+let returning instructions = block ~instructions (Return [ u32 1 ])
+
+(* [call callee region]: a call of [callee] passing [region] and 0. *)
+let call callee region =
+  instruction [ held ]
+    (Call { callee; region; arguments = [ u32 0 ]; contract = None })
+
+let region_accepted program () =
+  match Ssa_check.check program with
+  | Ok _ -> ()
+  | Error failure ->
+      Alcotest.failf "refused (%s: %s):\n%s"
+        (Ssa_check.invariant_name failure.invariant)
+        failure.what (Ssa_print.program program)
+
+(* [taking_region names program]: [program] with each function in [names]
+   taking the region r. *)
+let taking_region taking (program : Ssa_ir.program) =
+  { program with
+    functions =
+      List.map
+        (fun (func : Ssa_ir.func) ->
+          if List.exists (Core_name.same_func func.name) taking then
+            { func with region = Some region }
+          else func)
+        program.functions }
+
+(* f's return arm opens r and jumps to a new block 3, passing [passed];
+   block 3 takes it as [kept], leaves r, then runs [after]. *)
+let exit_block ~passed after =
+  base
+    ~f_blocks:
+      (replace 1
+         (block ~instructions:[ enter; placed_ref ]
+            (Jump { target = 3; arguments = [ passed ] }))
+         f_blocks
+      @ [
+          block ~parameters:[ kept ] ~instructions:(leave :: after)
+            (Return [ u32 1 ]);
+        ])
+    ()
+
+(* f's arms 1 and 2 each open a region, [first] and [second], and jump to
+   a new block 3, which leaves [first]. *)
+let joined first second =
+  base
+    ~f_blocks:
+      (replace 1
+         (block
+            ~instructions:[ enter_region first ]
+            (Jump { target = 3; arguments = [] }))
+         (replace 2
+            (block
+               ~instructions:[ enter_region second ]
+               (Jump { target = 3; arguments = [] }))
+            f_blocks)
+      @ [ block ~instructions:[ leave_region first ] (Return [ u32 1 ]) ])
+    ()
+
+let in_g_block instructions =
+  base
+    ~g_blocks:(replace 1 { (List.nth g_blocks 1) with instructions } g_blocks)
+    ()
+
+let region_programs =
+  [
+    ( "a balanced region block",
+      with_f_block 1 (returning [ enter; placed_ref; leave ]) );
+    ( "a placement outside a block in a function taking a region",
+      taking_region [ f; g ] (with_f_block 1 (returning [ placed_ref ])) );
+    ( "nested region blocks, each placement in the innermost",
+      with_f_block 1
+        (returning
+           [
+             enter;
+             enter_region inner;
+             placed_in inner;
+             leave_region inner;
+             leave;
+           ]) );
+    ( "a scalar read in a region used after its exit",
+      with_f_block 1
+        (block
+           ~instructions:[ enter; placed_ref; read_cell; leave ]
+           (Return [ Var held ])) );
+    ( "a reference passed to the block that leaves its region",
+      exit_block ~passed:(Var cell)
+        [ instruction [ held ] (Read_ref { ref = Var kept; leaf = 0 }) ] );
+    ( "a tail call passing the function's region",
+      taking_region [ f; g ] (base ()) );
+    ( "a call passing the innermost region",
+      in_g_block
+        [ enter_region inner; call f (Some inner); leave_region inner ]
+      |> taking_region [ f; g ] );
+  ]
+
+let region_forbidden =
+  [
+    ( "a join reached inside a region and outside it",
+      Ssa_check.Region_stack,
+      with_f_block 2
+        { (f_block 2) with instructions = enter :: (f_block 2).instructions } );
+    ( "a join reached inside two regions at the same depth",
+      Region_stack,
+      joined region inner );
+    ( "a return inside a region",
+      Region_stack,
+      with_f_block 1 (returning [ enter; placed_ref ]) );
+    ( "a tail call inside a region",
+      Region_stack,
+      base
+        ~g_blocks:
+          (replace 1
+             { (List.nth g_blocks 1) with instructions = [ enter ] }
+             g_blocks)
+        () );
+    ( "a region's exit with none open",
+      Region_stack,
+      with_f_block 1 (returning [ leave ]) );
+    ( "an exit of the function's region parameter",
+      Region_stack,
+      taking_region [ f; g ] (with_f_block 1 (returning [ leave ])) );
+    ( "an exit of a region that is not the innermost",
+      Region_stack,
+      with_f_block 1
+        (returning [ enter; enter_region inner; leave; leave_region inner ]) );
+    ( "a region entered twice",
+      Region_stack,
+      with_f_block 1 (returning [ enter; leave; enter; leave ]) );
+    ( "one region entered on each of two edges into a join",
+      Region_stack,
+      joined region region );
+    ( "an entry of the function's region parameter",
+      Region_stack,
+      taking_region [ f; g ] (with_f_block 1 (returning [ enter; leave ])) );
+    ( "a placement outside a block in a function taking no region",
+      Region_stack,
+      with_f_block 1 (returning [ placed_ref ]) );
+    ( "a placement in a region already left",
+      Region_stack,
+      with_f_block 1
+        (returning
+           [ enter_region inner; enter; leave; placed_ref; leave_region inner ])
+    );
+    ( "a placement in an outer region",
+      Region_stack,
+      with_f_block 1
+        (returning
+           [ enter; enter_region inner; placed_ref; leave_region inner; leave ])
+    );
+    ( "a reference used after its region's exit",
+      Region_stack,
+      exit_block ~passed:(Var cell)
+        [ instruction [ held ] (Read_ref { ref = Var cell; leaf = 0 }) ] );
+    ( "a call passing no region to a callee that takes one",
+      Region_stack,
+      in_g_block [ call f None ] |> taking_region [ f; g ] );
+    ( "a call passing a region to a callee that takes none",
+      Region_stack,
+      in_g_block [ call f (Some region) ] |> taking_region [ g ] );
+    ( "a call passing a region that is not the innermost",
+      Region_stack,
+      in_g_block
+        [ enter_region inner; call f (Some region); leave_region inner ]
+      |> taking_region [ f; g ] );
+    ( "a tail call of a callee taking a region from a function taking none",
+      Region_stack,
+      taking_region [ f ] (base ()) );
+  ]
+
 (* The pipeline from source *)
 
 let parse_exn text =
@@ -485,7 +703,7 @@ let self_jump () =
           (fun (block : Ssa_ir.block) ->
             List.filter
               (fun (instruction : Ssa_ir.instruction) ->
-                match instruction.computation with
+                match (leaf_of instruction) with
                 | Call { callee; _ } -> Core_name.same_func callee sum.name
                 | Fn _ | Call_value _ | Call_with_environment _ ->
                     invalid_arg "Test_ssa: a function value is not compiled yet"
@@ -641,7 +859,7 @@ let calls (func : Ssa_ir.func) =
         List.length
           (List.filter
              (fun (instruction : Ssa_ir.instruction) ->
-               match instruction.computation with
+               match (leaf_of instruction) with
                | Call _ -> true
                | Fn _ | Call_value _ | Call_with_environment _ ->
                    invalid_arg "Test_ssa: a function value is not compiled yet"
@@ -976,7 +1194,7 @@ let instruction_calls (func : Ssa_ir.func) =
        (fun (block : Ssa_ir.block) ->
          List.filter
            (fun (instruction : Ssa_ir.instruction) ->
-             match instruction.computation with
+             match (leaf_of instruction) with
              | Call _ -> true
              | Fn _ | Call_value _ | Call_with_environment _ ->
                  invalid_arg "Test_ssa: a function value is not compiled yet"
@@ -1286,7 +1504,7 @@ let all_terminators (program : Ssa_ir.program) =
 type form = Allocation | Value_call | Environment_call | Value_tail | Environment_tail
 
 let instruction_form (i : Ssa_ir.instruction) =
-  match i.computation with
+  match (leaf_of i) with
   | Fn _ -> Some Allocation
   | Call_value _ -> Some Value_call
   | Call_with_environment _ -> Some Environment_call
@@ -1368,7 +1586,7 @@ let mutated f text =
     match f ssa i with
     | Some computation ->
         incr changed;
-        { i with computation }
+        { i with operation = Compute computation }
     | None -> i
   in
   let mutated =
@@ -1410,7 +1628,7 @@ type seed = Drop_capture | Closure_of_direct_code | Plain_call
 (* [seeded seed program instruction]: [instruction]'s computation with the
    fault [seed] planted, where it applies. *)
 let seeded seed program (i : Ssa_ir.instruction) : Core_ir.computation option =
-  match (seed, i.computation) with
+  match (seed, (leaf_of i)) with
   | Drop_capture, Fn { code; placement; captures = _ :: _ as captures } ->
       Some (Fn { code; placement; captures = List.rev (List.tl (List.rev captures)) })
   | Closure_of_direct_code, Fn { code = _; placement; captures } ->
@@ -1502,7 +1720,11 @@ let () =
         :: List.map
              (fun (name, invariant, program) ->
                Alcotest.test_case name `Quick (refused_by invariant program))
-             forbidden );
+             (forbidden @ region_forbidden)
+        @ List.map
+            (fun (name, program) ->
+              Alcotest.test_case name `Quick (region_accepted program))
+            region_programs );
       ( "build",
         [
           Alcotest.test_case "listing of a loop" `Quick loop_listing;

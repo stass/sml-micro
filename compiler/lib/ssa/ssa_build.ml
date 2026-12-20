@@ -24,6 +24,12 @@
 
 type self_tail_call = Jump_to_entry | Tail_call
 
+module Region_map = Map.Make (struct
+  type t = Core_name.region
+
+  let compare = Core_name.compare_region
+end)
+
 module Func_map = Map.Make (struct
   type t = Core_name.func
 
@@ -53,14 +59,16 @@ type continuation =
 (* The function being built: its name, the role of every function of the
    program (Core_check.role), the self-tail-call switch, the
    program's functions with one continuation, the entry block of each
-   one built in this function so far, and its blocks by label, each
-   filled once. *)
+   one built in this function so far, the region parameter of each one
+   built so far that takes one, mapped to the region its call passes, and
+   its blocks by label, each filled once. *)
 type fx = {
   name : Core_name.func;
   role : Core_name.func -> Core_check.role;
   self : self_tail_call;
   in_place : Core_ir.func Func_map.t;
   mutable entries : Ssa_ir.label Func_map.t;
+  mutable passed_regions : Core_name.region Region_map.t;
   blocks : Ssa_ir.block option Dynarray.t;
 }
 
@@ -186,27 +194,13 @@ let rec sure_joins (tree : Core_ir.tree) =
       @ Option.fold ~none:[] ~some:sure_joins default
   | Guard _ -> []
 
-(* Conversion to SSA meets no region: a region block, an allocation
-   placed in a region and a call that passes one are refused here, on the
-   one way into SSA, so no later pass reads a region's operation as the
-   heap's or drops the region a call passes. *)
-let refuse_regions span (computation : Core_ir.computation) =
-  let refuse what = Internal_error.at span (what ^ ", which conversion to SSA does not meet") in
-  match computation with
-  | Region_block _ -> refuse "a region block"
-  | Construct { placement = In _; _ } | New_ref { placement = In _; _ } | Fn { placement = In _; _ } ->
-      refuse "an allocation placed in a region"
-  | Call { region = Some _; _ }
-  | Call_with_environment { region = Some _; _ }
-  | Call_value { region = Some _; _ } ->
-      refuse "a call that passes a region"
-  | Construct { placement = Heap; _ } | New_ref { placement = Heap; _ } | Fn { placement = Heap; _ }
-  | Call { region = None; _ } | Call_with_environment { region = None; _ }
-  | Call_value { region = None; _ }
-  | Operation _ | Integer_operation _ | Convert _ | Fault _ | Read_ref _ | Write_ref _
-  | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-  | Match _ | Decide _ ->
-      ()
+(* [passed_region fx region]: the region [region] stands for in the
+   function being built.  A function built in place is entered under the
+   regions of its host, so its region parameter stands for the region its
+   call passes, as each of its parameters stands for its argument; any
+   other region stands for itself. *)
+let passed_region fx region =
+  Option.value (Region_map.find_opt region fx.passed_regions) ~default:region
 
 (* [bindings fx block span continuation bindings result] fills [block]
    with the rest of a core block: [bindings], then [result] given to
@@ -218,9 +212,8 @@ let rec bindings fx block span continuation (rest : Core_ir.binding list)
   | binding :: rest -> (
       let span = binding.span in
       let passes = One_continuation.passes_position ~rest binding ~result in
-      refuse_regions span binding.computation;
       match binding.computation with
-      | Call { callee; region = _; arguments; contract = _ } as computation -> (
+      | Call { callee; region; arguments; contract = _ } as computation -> (
           (match fx.role callee with
           | Direct -> ()
           | Closure ->
@@ -231,7 +224,7 @@ let rec bindings fx block span continuation (rest : Core_ir.binding list)
           | Enter entry -> finish fx block span (Jump { target = entry; arguments })
           | Build_here func ->
               end_with fx span continuation binding ~passes rest result
-                (fun exit -> in_place fx block span exit func arguments)
+                (fun exit -> in_place fx block span exit func region arguments)
           | Tail -> finish fx block span (tail_call fx callee arguments)
           | Instruction ->
               instruction fx block span continuation binding computation rest result)
@@ -256,7 +249,9 @@ let rec bindings fx block span continuation (rest : Core_ir.binding list)
           else instruction fx block span continuation binding computation rest result
       | Match _ ->
           invalid_arg "Ssa_build: a match is left after match compilation"
-      | Region_block _ -> invalid_arg "Ssa_build: a region block is refused before")
+      | Region_block { region; limit; body } ->
+          region_block fx block span continuation binding region limit body rest
+            result)
 
 (* [instruction fx block span continuation binding computation rest
    result]: [binding] is an instruction of [block], and the rest of the
@@ -264,8 +259,36 @@ let rec bindings fx block span continuation (rest : Core_ir.binding list)
 and instruction fx block span continuation (binding : Core_ir.binding)
     computation rest result =
   block.instructions <-
-    { defined = binding.defined; computation; span } :: block.instructions;
+    {
+      defined = binding.defined;
+      operation =
+        Compute (Core_tree.map_regions (passed_region fx) computation);
+      span;
+    }
+    :: block.instructions;
   bindings fx block span continuation rest result
+
+(* [region_block fx block span continuation binding region limit body
+   rest result]: [block] enters the region, [body] follows, and every way out
+   of it jumps to a new block, made only if the body reaches it, that
+   takes the leaves [binding] defines and leaves the region before the
+   rest of the core block.  The body's result never goes straight to
+   [continuation], even where [binding] passes on its block's position:
+   the region must still be left, so a call the body ends with is no tail
+   call, as One_continuation already counts it. *)
+and region_block fx block span continuation (binding : Core_ir.binding) region
+    limit (body : Core_ir.block) rest result =
+  block.instructions <-
+    { defined = []; operation = Enter_region { region; limit }; span }
+    :: block.instructions;
+  let exit = lazy (reserve fx) in
+  bindings fx block span (Continue exit) body.bindings body.result;
+  if Lazy.is_val exit then begin
+    let after = start (Lazy.force exit) binding.defined in
+    after.instructions <-
+      [ { defined = []; operation = Leave_region { region }; span } ];
+    bindings fx after span continuation rest result
+  end
 
 (* [end_with fx span continuation binding ~passes rest result build]:
    [build exit] ends the open block with [binding], a decision or a call
@@ -284,14 +307,27 @@ and end_with fx span continuation (binding : Core_ir.binding) ~passes rest
         (start (Lazy.force label) binding.defined)
         span continuation rest result
 
-(* [in_place fx block span exit func arguments]: [block] ends with the
-   first call reached of [func], a function with one continuation,
-   passing [arguments]: a jump to a new entry block with [func]'s
-   parameters, where [func]'s body follows, and [func]'s result goes to
-   [exit]. *)
-and in_place fx block span exit (func : Core_ir.func) arguments =
+(* [in_place fx block span exit func region arguments]: [block] ends with
+   the first call reached of [func], a function with one continuation,
+   passing [region] and [arguments]: a jump to a new entry block with
+   [func]'s parameters, where [func]'s body follows, its region parameter
+   standing for [region], and [func]'s result goes to [exit]. *)
+and in_place fx block span exit (func : Core_ir.func) region arguments =
   let entry = reserve fx in
   fx.entries <- Func_map.add func.name entry fx.entries;
+  (match (func.region, region) with
+  | Some parameter, Some passed ->
+      fx.passed_regions <-
+        Region_map.add parameter (passed_region fx passed) fx.passed_regions
+  | None, None -> ()
+  | Some _, None ->
+      Internal_error.at span
+        ("a call of " ^ Core_name.func_text func.name
+       ^ " that passes no region where it takes one")
+  | None, Some _ ->
+      Internal_error.at span
+        ("a call of " ^ Core_name.func_text func.name
+       ^ " that passes a region where it takes none"));
   finish fx block span (Jump { target = entry; arguments });
   bindings fx (start entry func.parameters) span (Leave exit)
     func.body.bindings func.body.result
@@ -401,15 +437,10 @@ let func self role in_place (func : Core_ir.func) : Ssa_ir.func =
       self;
       in_place;
       entries = Func_map.empty;
+      passed_regions = Region_map.empty;
       blocks = Dynarray.create ();
     }
   in
-  if Option.is_some func.region then
-    Internal_error.at
-      (Core_name.func_span func.name)
-      "a function that takes a region, which conversion to SSA does not meet";
-  (* A function built in place never comes here; the call that enters it
-     passes its region, which [refuse_regions] refuses. *)
   let ssa_role, parameters = entry_role (role func.name) func in
   let entry = start (reserve fx) parameters in
   bindings fx entry
@@ -427,6 +458,7 @@ let func self role in_place (func : Core_ir.func) : Ssa_ir.func =
     role = ssa_role;
     results = func.results;
     marks = func.marks;
+    region = func.region;
     blocks = Trivial_parameters.removed blocks;
   }
 

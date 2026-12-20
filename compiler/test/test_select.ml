@@ -131,7 +131,9 @@ let selection_text (selection : Select.selection) =
 let check_rows name rows =
   List.iter
     (fun (computation, expected) ->
-      Alcotest.(check string) name expected (selection_text (Select.computation layout computation)))
+      Alcotest.(check string)
+        name expected
+        (selection_text (Select.computation layout (Compute computation))))
     rows
 
 (* Conversions: each pair of integer types, faulting and keeping the low

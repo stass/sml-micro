@@ -1,0 +1,10 @@
+item(id: :region_code_not_cloned, title: "Arity raising and combinator expansion skip code that takes or opens a region", severity: :low) {
+  body(text: """
+    Arity_raising clones no function that takes a region or opens a region block, and
+    Combinator_expansion expands no combinator that opens one: a clone would define the region
+    twice. Region programs compile and run correctly; they only forgo the two optimizations. A
+    clone needs fresh regions, with the callee's region parameter replaced by the region the call
+    passes, as Match_compile's guard copy makes fresh regions for a copied region block.
+    """).
+  idea(name: :clone_with_fresh_regions, claim: "Cloning region code with fresh regions removes calls a region program's hot loop makes, measured by counting calls on a region-heavy bench program", verdict: :untested, evidence: "").
+}

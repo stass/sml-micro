@@ -1,0 +1,13 @@
+item(id: :ssa_check_region_entered_once, title: "Ssa_check judges a region live by name but never checks a function enters each region once", severity: :medium) {
+  body(text: """
+    Found by the M6.8b1 review (M2). Region_stack's use-after-exit rule compares region names: a
+    value borrowing r may be used where r is on the stack. With one Enter_region per region in a
+    function, dominance makes that sound; with two (enter r; cell = new_ref in r; leave r; enter r;
+    read cell; leave r) a read of a released object is admitted. No producer emits a second
+    Enter_region for one region (Match_compile gives a guard's copy a fresh region), so nothing
+    miscompiles, but a cloning pass (region_code_not_cloned, optimizer_passes_meet_regions) would
+    break the unstated premise. Fix: region_stacks refuses a second Enter_region of one region in a
+    function, with a forbidden sample.
+    """).
+  closed(as: :done, note: "Ssa_check.entered_once, under Region_stack: a function enters each region at one instruction and never its own region parameter; test_ssa forbidden samples a region entered twice and an entry of the function's region parameter.").
+}

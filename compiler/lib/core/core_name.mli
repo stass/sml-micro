@@ -79,6 +79,9 @@ val func_text : func -> string
 
 val region_span : region -> Span.t
 
+(** The source name of a region. *)
+val region_name : region -> string
+
 (** [same_region a b]: [a] and [b] are one region, made by one call of
     [region]. *)
 val same_region : region -> region -> bool

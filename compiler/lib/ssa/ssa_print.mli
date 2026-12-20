@@ -21,3 +21,8 @@
     A constructor case lists the payload leaves it reads by index, as
     [| Cons {0, 1} => block 3]; a tail call is [tailcall g.5 (m.4)]. *)
 val program : Ssa_ir.program -> string
+
+(** [operation names operation] is how an instruction's operation reads
+    in a listing: a leaf computation as the core IR prints it, a region's
+    entry as [enter region 256] and its exit as [leave region]. *)
+val operation : Core_print.names -> Ssa_ir.operation -> string

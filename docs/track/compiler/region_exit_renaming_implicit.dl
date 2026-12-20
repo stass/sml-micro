@@ -1,0 +1,15 @@
+item(id: :region_exit_renaming_implicit, title: "A region's exit renames the values its body gives only by being a block that begins with Leave_region", severity: :medium) {
+  body(text: """
+    Found by the M6.8b1 review (H1). A region block's body jumps to an exit block whose parameters
+    rename the values it gives, so their uses after the exit name no value defined while the region
+    was open; Ssa_check's Region_stack admits them only as the parameters of a block that begins by
+    leaving the region. A pass that removes or merges such a parameter turns a legal program into an
+    internal error: Ssa_build's trivial-parameter removal did so for a region block giving a heap
+    list, a heap ref or a call's heap result (fixed by excluding region exits from its candidates,
+    with differential programs for the three). The obligation stays implicit: every later SSA pass
+    must know a block beginning with Leave_region is special. Fix the class: Leave_region takes the
+    body's result operands and defines the leaves, so the renaming is an instruction no pass can
+    dissolve and Ssa_check's exception becomes "the values a Leave_region defines".
+    """).
+  tag(name: :simplify).
+}

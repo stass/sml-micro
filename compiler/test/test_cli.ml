@@ -85,19 +85,27 @@ let sections text =
       (image (build_text text));
     (sections.function_table, sections.code_section)
 
-(* The driver's refusal of [text], which uses a region or breaks a
-   locality rule and so builds no image, as one text. *)
+(* The driver's refusal of [text], which breaks a rule the driver checks
+   and so builds no image, as one text. *)
 let refusal text =
   match Driver.program Driver.chosen ~path:"p.sml" text with
   | Error (Refused lines) -> String.concat "\n" lines
   | Error (Internal text) -> Alcotest.fail ("internal: " ^ text)
   | Ok _ -> Alcotest.fail "the driver built a program it must refuse"
 
+(* [builds name text]: the driver builds [text]. *)
+let builds name text =
+  match Driver.program Driver.chosen ~path:"p.sml" text with
+  | Ok _ -> ()
+  | Error (Refused lines) ->
+      Alcotest.failf "%s: refused: %s" name (String.concat "\n" lines)
+  | Error (Internal text) -> Alcotest.failf "%s: internal: %s" name text
+
 (* A region limit named by a top-level value is read once top-level values
-   are written back: a count of bytes passes to the refusal of regions
-   that the later stages do not compile, and a local name, a negative
-   value or a value that is no integer is refused at the name, which
-   fails when the check is skipped or reads the name before write-back. *)
+   are written back: a count of bytes builds, up to the largest limit an
+   image can hold, and a local name, a negative value or a value that is no
+   integer is refused at the name, which fails when the check is skipped or
+   reads the name before write-back. *)
 let region_limit_names () =
   let limit_text =
     "the limit of a `region` block is a count of bytes from 0 to \
@@ -106,23 +114,15 @@ let region_limit_names () =
      top-level `val`"
   in
   let main = " fun main () = f ()" in
-  Alcotest.(check string)
-    "named count"
-    "p.sml:1:32: a region block, `at` or the `region` type, which the \
-     compiler checks but does not build into an image"
-    (refusal
-       ("val size = 4 * 1024 fun f () = region r limit size in 0 end" ^ main));
-  Alcotest.(check string)
-    "qualified count"
-    "p.sml:1:53: a region block, `at` or the `region` type, which the \
-     compiler checks but does not build into an image"
-    (refusal
-       ("structure S = struct val size = 0w64 end fun f () = region r limit \
-         S.size in 0 end" ^ main));
+  builds "named count"
+    ("val size = 4 * 1024 fun f () = region r limit size in 0 end" ^ main);
+  builds "qualified count"
+    ("structure S = struct val size = 0w64 end fun f () = region r limit \
+      S.size in 0 end" ^ main);
   Alcotest.(check string)
     "largest count"
-    "p.sml:1:41: a region block, `at` or the `region` type, which the \
-     compiler checks but does not build into an image"
+    "p.sml:1:41: a region limit above 65535 bytes, which the compiler \
+     cannot build into an image"
     (refusal
        ("val size : u32 = 0wxFFFFFFFF fun f () = region r limit size in 0 \
          end" ^ main));
@@ -138,10 +138,9 @@ let region_limit_names () =
       ( "fun f () = let val n = 64 in region r limit n in 0 end end",
         "p.sml:1:45: " ^ limit_text ) ]
 
-(* A program that uses a region passes typing, Mono and Lower, and is
-   refused once the core program is validated: a refusal of an earlier
-   stage comes first, and so does lowering's, which places no object
-   that has no storage of its own. *)
+(* A program that uses a region passes typing, Mono and Lower and builds,
+   unless a stage refuses it: the entry's absence, or lowering, which
+   places no object that has no storage of its own. *)
 let region_programs_pass_lowering () =
   let no_object constructor instance =
     Printf.sprintf
@@ -149,10 +148,6 @@ let region_programs_pass_lowering () =
        slots or are one object of the image, so they have no storage of \
        their own and need no placement; write the expression without `at`"
       constructor instance
-  in
-  let unlowered =
-    "p.sml:2:11: a region block, `at` or the `region` type, which the \
-     compiler checks but does not build into an image"
   in
   let eight = "(1, 2, 3, 4, 5, 6, 7, 8)" in
   let box = "datatype 'a box = Box of 'a | Empty\n" in
@@ -173,12 +168,11 @@ let region_programs_pass_lowering () =
         "datatype t = A of int | B of int\n\
          fun f (x : int) = region r limit 64 in (A x at r; x) end\n\
          fun main () = f 1" );
-      ( "a polymorphic function at a boxed instance",
-        unlowered,
-        box ^ place ^ "fun main () = f " ^ eight );
       ( "the same function at a flat instance",
         "p.sml:2:33: " ^ no_object "Box" "box [int]",
-        box ^ place ^ "fun main () = f " ^ eight ^ " + f 1" ) ]
+        box ^ place ^ "fun main () = f " ^ eight ^ " + f 1" ) ];
+  builds "a polymorphic function at a boxed instance"
+    (box ^ place ^ "fun main () = f " ^ eight)
 
 let build_writes_the_image () =
   let read, last_limit = reader [ ("p.sml", sum_loop) ] in

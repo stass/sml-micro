@@ -130,13 +130,16 @@ let vars operands =
 
 let var_set operands = Var_set.of_list (vars operands)
 
-let operands span (computation : Core_ir.computation) =
+let operands span (operation : Ssa_ir.operation) =
+  match operation with
+  | Enter_region _ | Leave_region _ -> []
+  | Compute computation -> (
   match computation with
   | Operation { left; right; _ } | Integer_operation { left; right; _ } ->
       [ left; right ]
   | Convert { operand; _ } -> [ operand ]
   | Call _ | Call_value _ | Call_with_environment _ ->
-      Select.window_operands (Option.get (Select.call_window computation))
+      Select.window_operands (Option.get (Select.call_window operation))
   | Fn { captures; _ } -> captures
   | Construct { payload; _ } -> payload
   | New_ref { contents; _ } -> contents
@@ -149,7 +152,8 @@ let operands span (computation : Core_ir.computation) =
   | Write_element { array; index; value } -> array :: index :: value
   | Length indexed -> [ indexed ]
   | Fault _ | Match _ | Decide _ | Region_block _ ->
-      Internal_error.at span "slot assignment met an instruction that is not a leaf computation"
+      Internal_error.at span
+        "slot assignment met an instruction that is not a leaf computation")
 
 (* The words an instruction writes from its result's first slot: the result's
    own, or the words of its selection's parts placed there when more (a
@@ -232,7 +236,7 @@ let live_after_instructions blocks entry (block : Ssa_ir.block) live_out =
     after.(index) <- !live;
     live :=
       Var_set.union
-        (var_set (operands instruction.span instruction.computation))
+        (var_set (operands instruction.span instruction.operation))
         (Var_set.diff !live (Var_set.of_list instruction.defined))
   done;
   (after, !live)
@@ -505,7 +509,7 @@ let place_run cx ~avoid defined =
 (* A result avoids what is live after its instruction and every operand
    but a shared first one; several results are one run. *)
 let place_results cx (instruction : Ssa_ir.instruction) selection ~live_after =
-  let operands = operands instruction.span instruction.computation in
+  let operands = operands instruction.span instruction.operation in
   let shared_var = shared_first cx selection live_after in
   let defined = Var_set.of_list instruction.defined in
   let operand_vars =
@@ -574,7 +578,8 @@ let compute cx (instruction : Ssa_ir.instruction) (selection : Select.t) ~live_a
       ~avoid:
         (Int_set.union result_words
            (words cx
-              (Var_set.union across (var_set (operands span instruction.computation)))))
+              (Var_set.union across
+                 (var_set (operands span instruction.operation)))))
       (Select.scratch_words cx.layout selection)
   in
   let into first sources =
@@ -603,7 +608,9 @@ let compute cx (instruction : Ssa_ir.instruction) (selection : Select.t) ~live_a
         {
           words;
           roots =
-            reference_slots cx (Var_set.union across (var_set (operands span instruction.computation)));
+            reference_slots cx
+              (Var_set.union across
+                 (var_set (operands span instruction.operation)));
         })
       (Select.reserved selection)
   in
@@ -682,13 +689,17 @@ let place_call cx (instruction : Ssa_ir.instruction) ~live_after window :
 let place_instruction cx label index (instruction : Ssa_ir.instruction) :
     Slots_ir.instruction =
   let live_after = cx.live_after.(label).(index) in
-  match instruction.computation with
-  | Call _ | Call_value _ | Call_with_environment _ ->
+  match instruction.operation with
+  | Compute (Call _ | Call_value _ | Call_with_environment _) ->
       place_call cx instruction ~live_after
-        (Option.get (Select.call_window instruction.computation))
-  | Fn _ | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _
-  | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Fault _ | Match _ | Decide _ | Region_block _ -> (
-      match Select.computation cx.layout instruction.computation with
+        (Option.get (Select.call_window instruction.operation))
+  | Compute
+      ( Fn _ | Operation _ | Integer_operation _ | Convert _ | Construct _
+      | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _
+      | Freeze _ | Read_element _ | Write_element _ | Length _ | Fault _
+      | Match _ | Decide _ | Region_block _ )
+  | Enter_region _ | Leave_region _ -> (
+      match Select.computation cx.layout instruction.operation with
       | Selected selection ->
           place_results cx instruction selection ~live_after;
           compute cx instruction selection ~live_after
@@ -856,16 +867,21 @@ let use_sites layout blocks order live_after =
          0 operands)
   in
   let add_instruction label index (instruction : Ssa_ir.instruction) =
-    match instruction.computation with
-    | Call _ | Call_value _ | Call_with_environment _ ->
+    match instruction.operation with
+    | Compute (Call _ | Call_value _ | Call_with_environment _) ->
         let across =
           Var_set.diff live_after.(label).(index)
             (Var_set.of_list instruction.defined)
         in
         add_words (fun offset -> Window { across; offset })
-          (Select.window_operands (Option.get (Select.call_window instruction.computation)))
-    | Fn _ | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _
-    | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Fault _ | Match _ | Decide _ | Region_block _ ->
+          (Select.window_operands
+             (Option.get (Select.call_window instruction.operation)))
+    | Compute
+        ( Fn _ | Operation _ | Integer_operation _ | Convert _ | Construct _
+        | New_ref _ | Read_ref _ | Write_ref _ | New_array _
+        | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
+        | Length _ | Fault _ | Match _ | Decide _ | Region_block _ )
+    | Enter_region _ | Leave_region _ ->
         ()
   in
   let add_terminator (terminator : Ssa_ir.terminator) =

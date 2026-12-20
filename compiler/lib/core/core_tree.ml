@@ -166,6 +166,25 @@ let map_operands f (c : Core_ir.computation) : Core_ir.computation =
   | Decide { joins; tree } -> Decide { joins; tree = map_tree_operands f tree }
   | Region_block { region = _; limit = _; body = _ } -> c
 
+let map_regions f (c : Core_ir.computation) : Core_ir.computation =
+  let placement : Core_ir.placement -> Core_ir.placement = function
+    | Heap -> Heap
+    | In region -> In (f region)
+  in
+  let passed = Option.map f in
+  match c with
+  | Fn r -> Fn { r with placement = placement r.placement }
+  | Construct r -> Construct { r with placement = placement r.placement }
+  | New_ref r -> New_ref { r with placement = placement r.placement }
+  | Call r -> Call { r with region = passed r.region }
+  | Call_with_environment r ->
+      Call_with_environment { r with region = passed r.region }
+  | Call_value r -> Call_value { r with region = passed r.region }
+  | Operation _ | Integer_operation _ | Convert _ | Fault _ | Read_ref _
+  | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _
+  | Write_element _ | Length _ | Match _ | Decide _ | Region_block _ ->
+      c
+
 let rec uses (block : Core_ir.block) =
   List.concat_map
     (fun (b : Core_ir.binding) ->

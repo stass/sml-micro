@@ -1,0 +1,15 @@
+item(id: :region_ssa_review_leftovers, title: "Low findings of the review of regions in SSA", severity: :low) {
+  body(text: """
+    Found by the M6.8b1 review (L3 to L5). (1) A jump to a function already built in place and a
+    tail call drop the region the core call passed, so only Core_check compares it with the
+    innermost: Ssa_build could assert the passed region (after passed_region) is the stack top, or
+    tail calls could carry it. (2) Ssa_check's direct_call and value_call take ~passes as a function
+    so tail calls can compute their region; three call sites build a closure ignoring its argument,
+    where a region option resolved by the caller reads more directly. (3) Ssa_check's region_step
+    repeats the guard on the stack depth in two arms; one match on the stack and the depth reads
+    clearer. (4) No forbidden sample for a call through a function value whose passed region does
+    not match its type; no positive SSA sample from Ssa_build with a region exit parameter that can
+    hold a reference (the differential programs cover the latter end to end).
+    """).
+  tag(name: :simplify).
+}

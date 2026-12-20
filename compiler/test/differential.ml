@@ -2203,7 +2203,173 @@ fun main () =
   in Option.withDefault 0 (inc (SOME 1)) + Option.withDefault 0 (inc NONE) end|} );
   ]
 
-(* Each written program gives a value, equal on both sides. *)
+(* Programs that use regions: a block, [at] on a constructor, a ref and a
+   [fn], region parameters (tupled, curried, passed on and in a tail call of
+   a function that takes one), a known closure taking a region, nested
+   blocks, a [while] whose body places in its function's region, a block
+   entered once per iteration of a loop, a
+   call at the end of a block's body, which is no tail call since the block
+   leaves its region after it, a guard that opens a region (copied where
+   the match tries it), and a polymorphic function placing a boxed
+   instance.  Each region's limit holds what its block places. *)
+let region_limit_text limit =
+  Printf.sprintf
+    "fun f (n : int) =\n\
+    \  region r limit %d in\n\
+    \    let val c = ref 0 in\n\
+    \      while !c < n do (ref 1 at r; c := !c + 1);\n\
+    \      !c\n\
+    \    end\n\
+    \  end\n\
+     fun main () = f 100\n"
+    limit
+
+let region_programs : (string * Program_gen.ty * string) list =
+  let int = Program_gen.Integer I32 in
+  let list =
+    "datatype l = Nil | Cons of int * l\n\
+     fun sum l = case l of Cons (a, t) => a + sum t | Nil => 0\n"
+  in
+  [
+    ( "a region block",
+      int,
+      "fun f (x : int) = region r limit 64 in \
+       let val c = ref x at r in !c + 1 end end\n\
+       fun main () = f 41" );
+    ( "a constructor placed in a region",
+      int,
+      list
+      ^ "fun f (x : int) = region r limit 64 in \
+         sum (Cons (x, Cons (x + 1, Nil) at r) at r) end\n\
+         fun main () = f 20" );
+    ( "a region block giving a heap list",
+      int,
+      list
+      ^ "fun f (x : int) =\n\
+         let val l = region r limit 64 in (ref x at r; Cons (x, Nil)) end\n\
+         in sum l end\n\
+         fun main () = f 7" );
+    ( "a region block giving a call's heap result",
+      int,
+      list
+      ^ "fun mk n = Cons (n, Cons (n + 1, Nil))\n\
+         fun f (x : int) =\n\
+         let val l = region r limit 64 in (ref x at r; mk x) end\n\
+         in sum l end\n\
+         fun main () = f 7" );
+    ( "a region block giving a heap ref",
+      int,
+      "fun f (x : int) =\n\
+       let val c = region r limit 64 in (ref x at r; ref (x + 1)) end\n\
+       in !c end\n\
+       fun main () = f 7" );
+    ( "a fn placed in a region",
+      int,
+      "fun f (x : int) = region r limit 64 in \
+       let val g = (fn y => y + x) at r in g 2 end end\n\
+       fun main () = f 40" );
+    ( "region parameters",
+      int,
+      list
+      ^ "fun mk (r : region, n) = Cons (n, Cons (n, Nil) at r) at r\n\
+         fun copy r x = Cons (x, Cons (x + 1, Nil) at r) at r\n\
+         fun twice (r : region, n) = sum (mk (r, n)) + sum (copy r n)\n\
+         fun count (r : region, n, acc) = if n = 0 then acc else \
+         (ref n at r; count (r, n - 1, acc + n))\n\
+         fun f (x : int) = \
+         region r limit 256 in twice (r, x) + count (r, 5, 0) end\n\
+         fun main () = f 10" );
+    ( "a known closure taking a region",
+      int,
+      "fun f (x : int) =\n\
+      \  region r limit 64 in \
+       let val g = fn (q : region) => !(ref x at q) + 1 in g r end end\n\
+       fun main () = f 41" );
+    ( "nested region blocks",
+      int,
+      "fun f (x : int) =\n\
+      \  region a limit 64 in\n\
+      \    let val p = ref x at a in\n\
+      \      region b limit 64 in \
+       let val q = ref (!p + 1) at b in !q + !p end end\n\
+      \    end\n\
+      \  end\n\
+       fun main () = f 10" );
+    ( "a while placing in its function's region",
+      int,
+      "fun f (x : int) =\n\
+      \  region r limit 128 in\n\
+      \    let val c = ref 0 in\n\
+      \      while !c < x do (ref 1 at r; c := !c + 1);\n\
+      \      while !c > x do c := !c - 1;\n\
+      \      !c\n\
+      \    end\n\
+      \  end\n\
+       fun main () = f 3" );
+    ( "a region block in a loop",
+      int,
+      "fun loop (n, acc) = if n = 0 then acc else \
+       loop (n - 1, acc + region r limit 16 in !(ref n at r) end)\n\
+       fun main () = loop (1000, 0)" );
+    ( "a call at the end of a region block",
+      int,
+      "fun g (x : int) = x + 1\n\
+       fun f (x : int) = region r limit 64 in (ref x at r; g x) end\n\
+       fun main () = f 1 + f 2" );
+    ( "a guard that opens a region",
+      int,
+      "fun f (x : int) =\n\
+      \  case x of\n\
+      \    0 if (region r limit 64 in !(ref 1 at r) = 1 end) => 1\n\
+      \  | 1 if (region r limit 64 in !(ref 2 at r) = 3 end) => 2\n\
+      \  | _ => 3\n\
+       fun main () = f 0 * 10 + f 1" );
+    ( "a polymorphic function placing a boxed instance",
+      int,
+      "datatype 'a box = Box of 'a | Empty\n\
+       fun f x = region r limit 64 in (Box x at r; 0) end\n\
+       fun main () = f (1, 2, 3, 4, 5, 6, 7, 8) + 1" );
+    ("a region limit its block fits", int, region_limit_text 4096);
+  ]
+
+(* A region whose allocations pass its limit: the VM stops with
+   RegionLimit where the evaluator, which has no limits, gives the value,
+   the earlier stop the contract allows; the same program at a limit its
+   allocations fit agrees ([region_programs]). *)
+let region_limit_stops runner =
+  let region_limit : Isa.fault -> bool = function
+    | Region_limit -> true
+    | Overflow | Divide_by_zero | Bounds | Loan_expired | Quota | Unreachable
+    | Heap_limit | Stack_limit | Object_too_large ->
+        false
+  in
+  let text = region_limit_text 16 in
+  let evaluator =
+    match oracle ~basis:(Basis.declarations ()) (Integer I32) text with
+    | Answer (Value _) -> []
+    | Answer (Fault _)
+    | Build_fault _ | Oracle_no_verdict _
+    | (exception Failure _) ->
+        [ "the evaluator gives no value" ]
+  in
+  let vm =
+    match Driver.program Driver.chosen ~path:"region.sml" text with
+    | Ok compiled -> (
+        match run_vm runner compiled with
+        | Faulted fault when region_limit fault -> []
+        | Returned _ | Faulted _ | Vm_no_verdict _ | (exception Failed _) ->
+            [ "the VM does not fault with RegionLimit" ])
+    | Error _ -> [ "the build refuses the program" ]
+  in
+  let failures = evaluator @ vm in
+  List.iter
+    (fun failure ->
+      prerr_endline ("differential: a region past its limit: " ^ failure))
+    failures;
+  if failures <> [] then exit 1
+
+(* Each written program gives a value, equal on both sides, and a region
+   past its limit stops the VM. *)
 let written_programs_agree runner =
   List.iter
     (fun (name, ty, text) ->
@@ -2216,7 +2382,8 @@ let written_programs_agree runner =
           prerr_endline (Printf.sprintf "differential: %s: %s" name why);
           exit 1)
     (written_programs @ function_value_programs @ combinator_programs
-   @ stress_programs @ signature_programs);
+   @ stress_programs @ signature_programs @ region_programs);
+  region_limit_stops runner;
   List.iter
     (fun (name, text) ->
       match check runner ~basis:(Basis.declarations ()) (Integer I32) text with

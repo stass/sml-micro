@@ -366,7 +366,7 @@ let compute cx (instruction : Ssa_ir.instruction)
               operand_not_given operand)))
     reservation;
   moves cx ~at placements;
-  match Select.computation cx.layout instruction.computation with
+  match Select.computation cx.layout instruction.operation with
   | Selected { steps; shape; fields; _ } ->
       (* A write defines no leaf, and reads no result's place. *)
       let result () = result_slot cx instruction in
@@ -376,12 +376,17 @@ let compute cx (instruction : Ssa_ir.instruction)
           | Some roots -> put cx ~at (Root_map { slots = roots; record = None })
           | None -> Internal_error.at at "emission met a step that collects with no root map"
       in
-      (match instruction.computation with
-      | Fn { captures; _ } -> put cx ~at (Site (Closure_built { captures = List.length captures }))
-      | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _
-      | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
-      | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _
-      | Decide _ | Region_block _ ->
+      (match instruction.operation with
+      | Compute (Fn { captures; _ }) ->
+          put cx ~at
+            (Site (Closure_built { captures = List.length captures }))
+      | Compute
+          ( Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
+          | Call_with_environment _ | Call_value _ | Construct _ | New_ref _
+          | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _
+          | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _
+          | Decide _ | Region_block _ )
+      | Enter_region _ | Leave_region _ ->
           ());
       List.iter
         (fun step ->
@@ -414,12 +419,16 @@ let call cx (instruction : Ssa_ir.instruction) ~record placements roots =
     put cx ~at item;
     put cx ~at (Root_map { slots = roots; record = Some record })
   in
-  match instruction.computation with
-  | Call { callee; _ } | Call_with_environment { callee; _ } -> written (direct callee)
-  | Call_value _ -> written ~site:Closure_call through_value
-  | Fn _ | Operation _ | Integer_operation _ | Convert _ | Fault _ | Construct _ | New_ref _
-  | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _ | Decide _
-  | Region_block _ ->
+  match instruction.operation with
+  | Compute (Call { callee; _ } | Call_with_environment { callee; _ }) ->
+      written (direct callee)
+  | Compute (Call_value _) -> written ~site:Closure_call through_value
+  | Compute
+      ( Fn _ | Operation _ | Integer_operation _ | Convert _ | Fault _
+      | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
+      | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
+      | Length _ | Match _ | Decide _ | Region_block _ )
+  | Enter_region _ | Leave_region _ ->
       Internal_error.at instruction.span "emission met a call slot of no call"
 
 let write_instruction cx (instruction : Ssa_ir.instruction)
@@ -1136,7 +1145,7 @@ let role cx (instruction : Ssa_ir.instruction) (slots : Slots_ir.instruction) :
   | Call _ -> Ends
   | Compute { reservation; _ } -> (
       let effects =
-        match Select.computation cx.layout instruction.computation with
+        match Select.computation cx.layout instruction.operation with
         | Selected { steps; fields; _ } ->
             List.map (fun (step : Select.step) -> step.opcode) steps
             @ List.map

@@ -1,0 +1,7 @@
+item(id: :region_limit_diagnostic_remedy, title: "The diagnostic for a region limit above 65535 names no remedy", severity: :low) {
+  body(text: """
+    Found by the M6.8b1 review (L3). The driver's refusal of a limit above ENTER's constant does not
+    say the limit is unsupported or that a limit of at most 65535 builds, and it runs before the
+    locality checks, so it hides their diagnostics. Goes with the stopgap (enter_limit_from_slot).
+    """).
+}

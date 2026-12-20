@@ -1,0 +1,10 @@
+item(id: :region_collection_untested, title: "No differential program collects while a region is open", severity: :medium) {
+  body(text: """
+    Found by the M6.8b1 review (M2). No region program places a heap reference in a region object
+    or keeps a reference to a region object in a frame slot live across a heap reservation, the two
+    places the collector meets region objects (roots in the scratch, a scratch address in a slot).
+    Fix: two differential programs, a region ref holding a heap list across heap churn, and a region
+    ref live across heap allocations then read, run in the checked mode that collects at every
+    reservation.
+    """).
+}

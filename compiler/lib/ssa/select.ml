@@ -666,6 +666,34 @@ let packed_extension layout indexed =
           | Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Function _ -> [])
         leaves
 
+(* An allocation at [placement]: on the heap, the heap's selection; in a
+   region, the same parts and step with ALLOCR for ALLOC, which takes the
+   innermost region's room and tests it against the region's ceiling, so
+   no reservation goes before it and its shape is named, not allocated.
+   The type checker refuses a placement on what allocates no object. *)
+let at_placement (placement : Core_ir.placement) selection =
+  let refuse () =
+    Internal_error.unlocated
+      "selection met a placement in a region of what allocates no object"
+  in
+  match placement with
+  | Heap -> selection
+  | In _ -> (
+      match selection with
+      | Selected
+          ({ steps = [ step ]; shape = Some (Allocated subject); _ } as t) ->
+          (* An allocated shape is ALLOC's alone. *)
+          Selected
+            {
+              t with
+              steps = [ { step with opcode = Opcode_allocr } ];
+              shape = Some (Named subject);
+            }
+      | Selected { steps = [] | _ :: _ :: _; _ }
+      | Selected { shape = Some (Named _) | None; _ }
+      | By_convention ->
+          refuse ())
+
 (* An object of a fixed payload, a ref's cell or a closure, created from
    [contents] placed at the result's place, as a boxed constructor's is.
    An object of no payload word: ALLOC reads none, and admission wants
@@ -682,7 +710,7 @@ let created layout subject contents =
       fields = [];
     }
 
-let computation layout (computation : Core_ir.computation) =
+let leaf layout (computation : Core_ir.computation) =
   let scratch = { layout; loaded = []; words = 0 } in
   match computation with
   | Operation { operation = infix; at; left; right } ->
@@ -700,12 +728,15 @@ let computation layout (computation : Core_ir.computation) =
           let step = { opcode; a = Result_word 0; second = second scratch opcode operand 0 } in
           Selected { parts = []; scratch = loaded scratch; steps = [ step ]; shape = None; fields = [] }
       | Fault_overflow | Keep_low_bits -> Selected (conversion ~from ~into misfit operand))
-  | Construct { constructor; placement = Heap; payload } -> construction layout constructor payload
-  | New_ref { placement = Heap; contents } ->
-      created layout (Object (Ref (List.map operand_leaf contents))) contents
-  | Fn { code; placement = Heap; captures } -> created layout (Closure code) captures
-  | Construct { placement = In _; _ } | New_ref { placement = In _; _ } | Fn { placement = In _; _ } ->
-      Internal_error.unlocated "selection met an allocation placed in a region"
+  | Construct { constructor; placement; payload } ->
+      at_placement placement (construction layout constructor payload)
+  | New_ref { placement; contents } ->
+      at_placement placement
+        (created layout
+           (Object (Ref (List.map operand_leaf contents)))
+           contents)
+  | Fn { code; placement; captures } ->
+      at_placement placement (created layout (Closure code) captures)
   | Read_ref { ref; leaf } ->
       let fields = held_fields layout ref leaf (fun word -> Load { word }) in
       Selected { parts = []; scratch = []; steps = []; shape = None; fields }
@@ -810,9 +841,47 @@ let computation layout (computation : Core_ir.computation) =
   | Fault _ | Match _ | Decide _ | Region_block _ ->
       Internal_error.unlocated "selection met a computation that is not a leaf"
 
+(* A region's entry is ENTER, which reads the region's limit, a 32-bit
+   unsigned count of bytes, from the scratch word the limit is loaded
+   into; its exit is LEAVE, which reads no slot.  The type checker refuses
+   a limit no word holds. *)
+let entered limit =
+  if Int64.unsigned_compare limit 0xFFFF_FFFFL > 0 then
+    Internal_error.unlocated "selection met a region limit no word holds"
+  else
+    let word : Core_ir.operand =
+      Constant (Integer { integer = U32; value = Exact.of_unsigned_int64 limit })
+    in
+    Selected
+      {
+        parts = [];
+        scratch = [ word ];
+        steps =
+          [ { opcode = Opcode_enter; a = Scratch 0; second = Immediate 0 } ];
+        shape = None;
+        fields = [];
+      }
+
+let left =
+  Selected
+    {
+      parts = [];
+      scratch = [];
+      steps =
+        [ { opcode = Opcode_leave; a = Immediate 0; second = Immediate 0 } ];
+      shape = None;
+      fields = [];
+    }
+
+let computation layout (operation : Ssa_ir.operation) =
+  match operation with
+  | Compute computation -> leaf layout computation
+  | Enter_region { region = _; limit } -> entered limit
+  | Leave_region _ -> left
+
 type window = { closure : Core_ir.operand option; arguments : Core_ir.operand list }
 
-let call_window (computation : Core_ir.computation) =
+let leaf_window (computation : Core_ir.computation) =
   match computation with
   | Call { arguments; _ } -> Some { closure = None; arguments }
   | Call_value { callee; applied = _; region = _; arguments } ->
@@ -823,6 +892,11 @@ let call_window (computation : Core_ir.computation) =
   | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _
   | Write_element _ | Length _ | Fn _ | Fault _ | Match _ | Decide _ | Region_block _ ->
       None
+
+let call_window (operation : Ssa_ir.operation) =
+  match operation with
+  | Compute computation -> leaf_window computation
+  | Enter_region _ | Leave_region _ -> None
 
 let tail_call_window (terminator : Ssa_ir.terminator) =
   match terminator with

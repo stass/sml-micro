@@ -44,7 +44,8 @@ type field = { cell : Layout.subject; ref : Core_name.var; index : int; access :
     parts are placed (a collection point); [Named] for a step that names
     the shape of an object it creates of a computed length (ALLOCN, which
     tests its own room), reads or writes (LDE, STE, LEN) or freezes
-    (FREEZE). *)
+    (FREEZE), and for a step that creates an object of a fixed payload
+    in a region (ALLOCR, which tests its own room). *)
 type shape = Allocated of Layout.subject | Named of Layout.subject
 
 (** A leaf computation in two-address form: its [parts]
@@ -99,12 +100,17 @@ type selection =
   | Selected of t
   | By_convention  (** a call: its operands go where the calling convention puts them *)
 
-(** [computation layout computation] is the selection of an operation, an
+(** [computation layout operation] is the selection of an operation, an
     integer operation, a conversion (a fit, an
     extension, a widening into the result's high word, or nothing) or a
     constructor, or a closure allocation; [By_convention] for a call of
-    any kind. *)
-val computation : Layout.t -> Core_ir.computation -> selection
+    any kind.  An allocation placed in a region is its heap selection with
+    ALLOCR for ALLOC, under a [Named] shape: it tests its own room against
+    the region's ceiling, so nothing is reserved before it and it is no
+    collection point.  A region's entry is the one step ENTER, reading
+    its limit from the one scratch word it is loaded into, and its exit
+    the one step LEAVE. *)
+val computation : Layout.t -> Ssa_ir.operation -> selection
 
 (** What a call places in its window, from the slot above its record
     upward, and a tail call in the span it moves to slot 0: [closure], one
@@ -115,9 +121,10 @@ val computation : Layout.t -> Core_ir.computation -> selection
     counts [arguments] alone. *)
 type window = { closure : Core_ir.operand option; arguments : Core_ir.operand list }
 
-(** [call_window computation] is the window of a call of any kind; none
-    for a computation that is no call. *)
-val call_window : Core_ir.computation -> window option
+(** [call_window operation] is the window of a call of any kind; none
+    for an operation that is no call, a region's entry and exit
+    included. *)
+val call_window : Ssa_ir.operation -> window option
 
 (** [tail_call_window terminator] is the span of a tail call of any kind;
     none for a terminator that is no tail call. *)

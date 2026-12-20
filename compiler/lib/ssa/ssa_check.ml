@@ -45,6 +45,7 @@ type invariant =
   | Constant_range
   | Total_switch
   | Reachable
+  | Region_stack
 
 type failure = { invariant : invariant; span : Span.t; what : string }
 
@@ -68,6 +69,7 @@ let invariant_name = function
   | Constant_range -> "constant range"
   | Total_switch -> "total switch"
   | Reachable -> "reachable"
+  | Region_stack -> "region stack"
 
 let fail invariant span what = raise (Violation { invariant; span; what })
 
@@ -82,9 +84,15 @@ type cx = {
   mutable defined : Var_set.t;
 }
 
-(* The values in scope at a point: those its dominators define, each found
-   only as the very value its definition made. *)
-type scope = Core_name.var Var_map.t
+(* What a point of a function sees: the values in scope, those its
+   dominators define, each found only as the very value its definition made
+   and with the regions open at its definition; and the regions open at the
+   point, innermost first, the function's region parameter at the bottom
+   where it takes one. *)
+type scope = {
+  values : (Core_name.var * Core_name.region list) Var_map.t;
+  regions : Core_name.region list;
+}
 
 (* Guards on types and counts *)
 
@@ -180,14 +188,94 @@ let closure_type span (func : Ssa_ir.func) : Core_type.leaf =
            (Core_name.func_text func.name))
     else List.combine leaves marks
   in
-  (* A function of the SSA program takes no region: conversion to SSA
-     refuses one. *)
   Function
-    (Core_type.function_type ~passes_region:false
+    (Core_type.function_type ~passes_region:(Option.is_some func.region)
        ~parameters:
          (pair "own parameters" (parameter_types span func)
             func.marks.parameter_marks)
        ~results:(pair "results" func.results func.marks.result_marks))
+
+(* Regions *)
+
+(* [still_open regions ~at]: every region of the stack [regions] is open
+   at the stack [at], which is then [regions] with others pushed on it. *)
+let still_open regions ~at =
+  let pushed = List.length at - List.length regions in
+  pushed >= 0
+  && List.equal Core_name.same_region
+       (List.filteri (fun index _ -> index >= pushed) at)
+       regions
+
+(* [expect_innermost scope span ~what region]: [region], which [what]
+   names, is the innermost open region. *)
+let expect_innermost scope span ~what region =
+  let named = Core_name.region_text region in
+  match scope.regions with
+  | top :: _ when Core_name.same_region top region -> ()
+  | top :: _ ->
+      fail Region_stack span
+        (Printf.sprintf "%s %s where the innermost open region is %s" what
+           named (Core_name.region_text top))
+  | [] ->
+      fail Region_stack span
+        (Printf.sprintf "%s %s where no region is open" what named)
+
+let check_placement scope span (placement : Core_ir.placement) =
+  match placement with
+  | Heap -> ()
+  | In region ->
+      expect_innermost scope span ~what:"an allocation placed in" region
+
+(* [check_passed scope span ~callee ~takes region]: a call of [callee]
+   passes [region] exactly where the callee [takes] one, and that region
+   is the innermost open. *)
+let check_passed scope span ~callee ~takes region =
+  match (takes, region) with
+  | true, Some region ->
+      expect_innermost scope span ~what:"a call passing" region
+  | false, None -> ()
+  | true, None ->
+      fail Region_stack span
+        (Printf.sprintf "a call of %s, which takes a region, passing none"
+           callee)
+  | false, Some _ ->
+      fail Region_stack span
+        (Printf.sprintf "a call of %s, which takes no region, passing one"
+           callee)
+
+(* [tail_passes scope ~takes]: the region a tail call passes where its
+   callee [takes] one: the innermost open, which is the function's own,
+   since a tail call stands where the function has left every region it
+   entered ([region_stacks]). *)
+let tail_passes scope ~takes =
+  match scope.regions with
+  | innermost :: _ when takes -> Some innermost
+  | _ :: _ | [] -> None
+
+(* [region_step ~base regions instruction]: the regions open after
+   [instruction], where [regions] are open before it: an entry pushes its
+   region, and an exit pops its own, which must be the innermost and one
+   the function entered, not its region parameter [base]. *)
+let region_step ~base regions (instruction : Ssa_ir.instruction) =
+  match instruction.operation with
+  | Compute _ -> regions
+  | Enter_region { region; limit = _ } -> region :: regions
+  | Leave_region { region } -> (
+      let named = Core_name.region_text region in
+      match regions with
+      | top :: outer
+        when List.length regions > List.length base
+             && Core_name.same_region top region ->
+          outer
+      | top :: _ when List.length regions > List.length base ->
+          fail Region_stack instruction.span
+            (Printf.sprintf
+               "an exit of %s where the innermost open region is %s" named
+               (Core_name.region_text top))
+      | _ :: _ | [] ->
+          fail Region_stack instruction.span
+            (Printf.sprintf
+               "an exit of %s where the function has entered no region" named))
 
 (* Definitions and uses *)
 
@@ -197,7 +285,7 @@ let define cx span scope var =
       (Printf.sprintf "%s is defined twice" (Core_name.var_text var));
   check_leaf cx span (Core_name.var_type var);
   cx.defined <- Var_set.add var cx.defined;
-  Var_map.add var var scope
+  { scope with values = Var_map.add var (var, scope.regions) scope.values }
 
 let rec constant_type cx span (constant : Core_ir.constant) : Core_type.leaf
     =
@@ -237,13 +325,25 @@ let operand_type cx (scope : scope) span (operand : Core_ir.operand) =
   match operand with
   | Constant constant -> constant_type cx span constant
   | Var var ->
-      (match Var_map.find_opt var scope with
-      | Some defined when Core_name.same_var defined var -> ()
+      let leaf = Core_name.var_type var in
+      (match Var_map.find_opt var scope.values with
+      | Some (defined, regions) when Core_name.same_var defined var ->
+          (* the objects of the regions left since its definition are
+             released, and a reference into one would dangle *)
+          if
+            Core_type.borrows leaf
+            && not (still_open regions ~at:scope.regions)
+          then
+            fail Region_stack span
+              (Printf.sprintf
+                 "%s, which can hold a reference, is used after a region open \
+                  at its definition is left"
+                 (Core_name.var_text var))
       | Some _ | None ->
           fail Dominance span
             (Printf.sprintf "%s is used where its definition does not dominate"
                (Core_name.var_text var)));
-      Core_name.var_type var
+      leaf
 
 (* [check_operands ~count ~types cx scope span ~what expected operands]:
    the operands are exactly the leaves [expected] gives the types of; a
@@ -281,8 +381,7 @@ let scalar_operands (computation : Core_ir.computation) =
 
 (* An operation, an integer operation or a conversion, judged by the one
    statement of its types the core IR's checker judges it by. *)
-let check_scalar cx scope span (instruction : Ssa_ir.instruction) =
-  let computation = instruction.computation in
+let check_scalar cx scope span (instruction : Ssa_ir.instruction) computation =
   match Core_check.operand_and_result_types cx.datatype_list computation with
   | Some (Ok (operand_types, gives)) ->
       check_operands ~count:Exact_leaves ~types:Operand_type cx scope span
@@ -306,10 +405,10 @@ let elements cx scope span ~writable indexed =
   | Ok element -> element
   | Error what -> fail Operand_type span what
 
-(* The parameter and result types of the function value [operand]. *)
-let value_type cx scope span operand =
+(* The function type of the function value [operand]. *)
+let value_type cx scope span operand : Core_type.function_type =
   match operand_type cx scope span operand with
-  | Function { parameters; results; _ } -> (parameters, results)
+  | Function function_type -> function_type
   | (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _) as found
     ->
       fail Operand_type span
@@ -317,11 +416,15 @@ let value_type cx scope span operand =
            (Core_type.text found))
 
 (* [direct_call cx scope span func ~environment arguments]: a call that
-   names [func], passing the closure [environment] where it has one, and
-   [arguments]; its results are [func]'s. *)
-let direct_call cx scope span func ~environment arguments =
+   names [func], passing the closure [environment] where it has one, the
+   region [passes] gives for whether [func] takes one, and [arguments];
+   its results are [func]'s. *)
+let direct_call cx scope span func ~passes ~environment arguments =
   let declaration = callee cx span func in
   expect_role span ~closure:(Option.is_some environment) declaration;
+  let takes = Option.is_some declaration.region in
+  check_passed scope span ~callee:(Core_name.func_text func) ~takes
+    (passes ~takes);
   Option.iter
     (fun environment ->
       expect_type Operand_type span ~what:"the environment"
@@ -334,10 +437,14 @@ let direct_call cx scope span func ~environment arguments =
     arguments;
   declaration.results
 
-(* A call through the function value [callee], passing [arguments]; its
-   results are the value's. *)
-let value_call cx scope span callee arguments =
-  let parameters, results = value_type cx scope span callee in
+(* A call through the function value [callee], passing the region
+   [passes] gives for whether the value's type passes one, and
+   [arguments]; its results are the value's. *)
+let value_call cx scope span callee ~passes arguments =
+  let { Core_type.passes_region = takes; parameters; results; marks = _ } =
+    value_type cx scope span callee
+  in
+  check_passed scope span ~callee:"a function value" ~takes (passes ~takes);
   check_operands ~count:Exact_leaves ~types:Operand_type cx scope span
     ~what:"the arguments" parameters arguments;
   results
@@ -359,31 +466,48 @@ let closure cx scope span code captures : Core_type.leaf =
         captures;
       closure_type span declaration
 
-let check_instruction cx scope (instruction : Ssa_ir.instruction) =
+(* [check_instruction cx ~base scope instruction]: [instruction] is
+   checked where [scope] is seen, and the scope after it is returned;
+   [base] is the function's region parameter. *)
+let check_instruction cx ~base scope (instruction : Ssa_ir.instruction) =
   let span = instruction.span in
   let leaves = check_operands ~count:Exact_leaves ~types:Operand_type in
   let gives = check_gives span ~defined:instruction.defined in
-  (match instruction.computation with
+  (match instruction.operation with
+  | Enter_region _ | Leave_region _ -> gives []
+  | Compute computation -> (
+  match computation with
   | Operation { at; _ } ->
       check_leaf cx span at;
-      check_scalar cx scope span instruction
-  | Integer_operation _ | Convert _ -> check_scalar cx scope span instruction
-  | Call { callee; region = _; arguments; contract = _ } ->
-      gives (direct_call cx scope span callee ~environment:None arguments)
-  | Call_with_environment { callee; region = _; environment; arguments } ->
+      check_scalar cx scope span instruction computation
+  | Integer_operation _ | Convert _ ->
+      check_scalar cx scope span instruction computation
+  | Call { callee; region; arguments; contract = _ } ->
       gives
-        (direct_call cx scope span callee ~environment:(Some environment)
+        (direct_call cx scope span callee
+           ~passes:(fun ~takes:_ -> region)
+           ~environment:None arguments)
+  | Call_with_environment { callee; region; environment; arguments } ->
+      gives
+        (direct_call cx scope span callee
+           ~passes:(fun ~takes:_ -> region)
+           ~environment:(Some environment) arguments)
+  | Call_value { callee; applied = _; region; arguments } ->
+      gives
+        (value_call cx scope span callee ~passes:(fun ~takes:_ -> region)
            arguments)
-  | Call_value { callee; applied = _; region = _; arguments } ->
-      gives (value_call cx scope span callee arguments)
-  | Fn { code; placement = _; captures } -> gives [ closure cx scope span code captures ]
-  | Construct { constructor; placement = _; payload } ->
+  | Fn { code; placement; captures } ->
+      check_placement scope span placement;
+      gives [ closure cx scope span code captures ]
+  | Construct { constructor; placement; payload } ->
+      check_placement scope span placement;
       leaves cx scope span ~what:"the payload"
         (constructor_payload cx span constructor)
         payload;
       check_gives span ~defined:instruction.defined
         [ Datatype constructor.datatype ]
-  | New_ref { placement = _; contents } ->
+  | New_ref { placement; contents } ->
+      check_placement scope span placement;
       check_gives span ~defined:instruction.defined
         [ Ref (List.map (operand_type cx scope span) contents) ]
   | Read_ref { ref; leaf } ->
@@ -415,8 +539,10 @@ let check_instruction cx scope (instruction : Ssa_ir.instruction) =
       check_gives span ~defined:instruction.defined [ Core_check.index_type ]
   | Match _ | Decide _ | Fault _ | Region_block _ ->
       fail Leaf_computation span
-        "a match, a decision, a fault or a region block is not an instruction");
-  List.fold_left (define cx span) scope instruction.defined
+        "a match, a decision, a fault or a region block is not an \
+         instruction"));
+  let scope = List.fold_left (define cx span) scope instruction.defined in
+  { scope with regions = region_step ~base scope.regions instruction }
 
 (* Terminators *)
 
@@ -555,13 +681,16 @@ let check_terminator cx scope blocks (func : Ssa_ir.func) (block : Ssa_ir.block)
       check_total cx span ~subject cases default
   | Return results -> leaves cx scope span ~what:"the result" func.results results
   | Tail_call { callee; arguments } ->
-      tail_results (direct_call cx scope span callee ~environment:None arguments)
+      tail_results
+        (direct_call cx scope span callee ~passes:(tail_passes scope)
+           ~environment:None arguments)
   | Tail_call_with_environment { callee; environment; arguments } ->
       tail_results
-        (direct_call cx scope span callee ~environment:(Some environment)
-           arguments)
+        (direct_call cx scope span callee ~passes:(tail_passes scope)
+           ~environment:(Some environment) arguments)
   | Tail_call_value { callee; arguments } ->
-      tail_results (value_call cx scope span callee arguments)
+      tail_results
+        (value_call cx scope span callee ~passes:(tail_passes scope) arguments)
   | Fault _ -> ()
 
 (* The graph *)
@@ -587,12 +716,102 @@ let dominators (blocks : Ssa_ir.block array) =
     dominators.idom;
   dominators
 
+(* The region stacks *)
+
+(* [stack_text regions]: the stack [regions], innermost first, for a
+   diagnostic. *)
+let stack_text regions =
+  match regions with
+  | [] -> "no region"
+  | _ :: _ -> String.concat " in " (List.map Core_name.region_text regions)
+
+(* [entered_once func blocks]: [func] enters each region at one
+   instruction, and never its own region parameter, so a region's name
+   stands for one opening of it: a value placed in a region is then live
+   exactly where the region's name is on the stack, which the rule on uses
+   after an exit relies on. *)
+let entered_once (func : Ssa_ir.func) (blocks : Ssa_ir.block array) =
+  let enter entered (instruction : Ssa_ir.instruction) =
+    match instruction.operation with
+    | Enter_region { region; limit = _ } ->
+        if List.exists (Core_name.same_region region) entered then
+          fail Region_stack instruction.span
+            (Printf.sprintf
+               "an entry of %s, which the function already has open or \
+                entered"
+               (Core_name.region_text region))
+        else region :: entered
+    | Compute _ | Leave_region _ -> entered
+  in
+  ignore
+    (Array.fold_left
+       (fun entered (block : Ssa_ir.block) ->
+         List.fold_left enter entered block.instructions)
+       (Option.to_list func.region) blocks
+      : Core_name.region list)
+
+(* [region_stacks func blocks]: the regions open where each block of
+   [func] begins, innermost first.  The entry begins with the function's
+   region parameter, where it takes one; [region_step] gives the stack
+   after each instruction; every edge into a block arrives with the same
+   stack, and a return and a tail call stand where it is the entry's
+   again.  Every target is a block and every block is reachable
+   ([dominators] checked both), so each block has its stack. *)
+let region_stacks (func : Ssa_ir.func) (blocks : Ssa_ir.block array) =
+  entered_once func blocks;
+  let base = Option.to_list func.region in
+  let stacks = Array.make (Array.length blocks) None in
+  let rec visit label regions =
+    let block = blocks.(label) in
+    match stacks.(label) with
+    | Some known when List.equal Core_name.same_region known regions -> ()
+    | Some known ->
+        fail Region_stack block.span
+          (Printf.sprintf "block %d is entered with %s open and with %s"
+             label (stack_text known) (stack_text regions))
+    | None -> (
+        stacks.(label) <- Some regions;
+        let regions =
+          List.fold_left (region_step ~base) regions block.instructions
+        in
+        match block.terminator with
+        | ( Return _ | Tail_call _ | Tail_call_with_environment _
+          | Tail_call_value _ )
+          when List.length regions <> List.length base ->
+            fail Region_stack block.span
+              (Printf.sprintf
+                 "a return or a tail call with %d regions the function \
+                  entered open"
+                 (List.length regions - List.length base))
+        | Jump _ | Switch _ | Return _ | Tail_call _
+        | Tail_call_with_environment _ | Tail_call_value _ | Fault _ ->
+            List.iter
+              (fun target -> visit target regions)
+              (successors block.terminator))
+  in
+  visit 0 base;
+  Array.map (Option.value ~default:base) stacks
+
+(* [after_exits regions instructions]: the regions open once the exits
+   [instructions] begin with have run, where [regions] are open before
+   them ([region_stacks] checked each exit). *)
+let rec after_exits regions (instructions : Ssa_ir.instruction list) =
+  match (regions, instructions) with
+  | _ :: outer, { operation = Leave_region _; _ } :: rest ->
+      after_exits outer rest
+  | [], _
+  | _ :: _, []
+  | _ :: _, { operation = Compute _ | Enter_region _; _ } :: _ ->
+      regions
+
 let check_function cx (func : Ssa_ir.func) =
   let span = Core_name.func_span func.name in
   ignore (entry span func);
   List.iter (check_leaf cx span) func.results;
   let blocks = Array.of_list func.blocks in
   let { Dominators.order; idom } = dominators blocks in
+  let stacks = region_stacks func blocks in
+  let base = Option.to_list func.region in
   let children = Array.make (Array.length blocks) [] in
   List.iter
     (fun label ->
@@ -600,8 +819,18 @@ let check_function cx (func : Ssa_ir.func) =
     (List.rev order);
   let rec walk scope label =
     let block : Ssa_ir.block = blocks.(label) in
-    let scope = List.fold_left (define cx block.span) scope block.parameters in
-    let scope = List.fold_left (check_instruction cx) scope block.instructions in
+    (* a block that begins by leaving regions is the exit of each: its
+       parameters are the result the exit names, defined once it has run *)
+    let scope =
+      List.fold_left (define cx block.span)
+        { scope with regions = after_exits stacks.(label) block.instructions }
+        block.parameters
+    in
+    let scope =
+      List.fold_left (check_instruction cx ~base)
+        { scope with regions = stacks.(label) }
+        block.instructions
+    in
     check_terminator cx scope blocks func block;
     List.iter (walk scope) children.(label)
   in
@@ -611,7 +840,11 @@ let check_function cx (func : Ssa_ir.func) =
   let captures =
     match func.role with Direct -> [] | Closure { captures } -> captures
   in
-  walk (List.fold_left (define cx span) Var_map.empty captures) 0
+  walk
+    (List.fold_left (define cx span)
+       { values = Var_map.empty; regions = base }
+       captures)
+    0
 
 (* The program *)
 

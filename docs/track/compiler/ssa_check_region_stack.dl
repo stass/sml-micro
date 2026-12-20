@@ -1,0 +1,16 @@
+item(id: :ssa_check_region_stack, title: "Ssa_check tracks a region depth where SSA regions need a named stack", severity: :high) {
+  body(text: """
+    Found by the M6.8b1 review (H1). Enter_region and Leave_region carry no region, and Ssa_check's
+    region balance counts open regions, so it cannot check that a placement or a passed region names
+    the innermost open region, that every edge into a block arrives with the same stack of regions,
+    or that a value placed in a region is not used after its exit. A pass that moved an ALLOCR at r1
+    under a sibling block r2 at the same depth would pass the check, and the object would be freed
+    at r2's exit while locality treats it as r1's; the verifier does not catch it. Ssa_build maps the
+    validated core program faithfully, so no known program miscompiles. Fix: Enter_region and
+    Leave_region carry their region; the check keeps a stack of names per block, the function's own
+    region at the bottom where it takes one, compares each placement and passed region with the top
+    and the stacks on every edge; the use after an exit is checked or the design changed first; a
+    forbidden sample for each.
+    """).
+  closed(as: :done, note: "M6.8b1: Enter_region and Leave_region carry their region and an SSA function its region parameter; Ssa_check's Region_stack keeps a stack of region names per block, the function's region at the bottom, and refuses a join whose stacks differ (by name at one depth too), an exit of a region that is not the innermost or of the function's own, a placement or passed region that is not the innermost, a reference used after a region open at its definition is left (except as a parameter of the block that leaves it), and a return or tail call with an entered region open, each with a forbidden sample in test_ssa. Ssa_build maps a function built in place's region parameter to the region its call passes.").
+}

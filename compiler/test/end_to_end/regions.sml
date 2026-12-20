@@ -1,0 +1,25 @@
+datatype l = Nil | Cons of int * l
+fun mk (r : region, n) = Cons (n, Cons (n, Nil) at r) at r
+fun sum l = case l of Cons (a, t) => a + sum t | Nil => 0
+fun count (r : region, n, acc) =
+  if n = 0 then acc else (ref n at r; count (r, n - 1, acc + n))
+fun nested (x : int) =
+  region a limit 64 in
+    let val p = ref x at a in
+      region b limit 64 in
+        let val g = (fn y => y + !p) at b in g 1 + sum (mk (b, x)) end
+      end
+    end
+  end
+fun loop (x : int) =
+  region r limit 128 in
+    let val c = ref 0 in
+      while !c < x do (ref 1 at r; c := !c + 1);
+      !c + count (r, 3, 0)
+    end
+  end
+fun guarded (x : int) =
+  case x of
+    0 if (region r limit 64 in !(ref 1 at r) = 1 end) => 1
+  | _ => 2
+fun main () = nested 2 + loop 3 + guarded 0

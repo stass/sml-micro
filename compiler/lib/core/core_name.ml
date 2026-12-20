@@ -66,4 +66,6 @@ let same_region (a : region) b = a == b
 
 let compare_region a b = Int.compare a.region_id b.region_id
 
+let region_name region = region.region_name
+
 let region_text region = Printf.sprintf "%s.%d" region.region_name region.region_id

@@ -8,7 +8,10 @@
    parameter leaves its block's parameters and every jump's arguments, and
    each use names the operand it stood for.  The entry's parameters are the
    function's and a switch's target is passed nothing or the payload reads, so
-   neither is a candidate. *)
+   neither is a candidate.  Nor is a block that leaves a region: its
+   parameters are the values the region's body gives, renamed so their uses
+   after the exit name no value defined while the region was open, which
+   Ssa_check refuses where it can hold a reference. *)
 
 module Var_map = Map.Make (struct
   type t = Core_name.var
@@ -101,8 +104,23 @@ let add_edge edges (parameter, (operand : Core_ir.operand)) =
   in
   { edges with incoming = add_to parameter operand edges.incoming; receivers }
 
+(* [region_exits blocks] are the labels of the blocks that begin by
+   leaving a region. *)
+let region_exits (blocks : Ssa_ir.block array) =
+  Label_set.of_list
+    (List.concat
+       (List.mapi
+          (fun label (block : Ssa_ir.block) ->
+            match block.instructions with
+            | { operation = Leave_region _; _ } :: _ -> [ label ]
+            | { operation = Compute _ | Enter_region _; _ } :: _ | [] -> [])
+          (Array.to_list blocks)))
+
 let edges (blocks : Ssa_ir.block array) =
-  let excluded = Label_set.add 0 (switch_targets blocks) in
+  let excluded =
+    Label_set.add 0
+      (Label_set.union (switch_targets blocks) (region_exits blocks))
+  in
   let candidates =
     List.concat
       (List.mapi
@@ -188,7 +206,13 @@ let rewritten (blocks : Ssa_ir.block array) removed =
     | Fault _ -> terminator
   in
   let instruction (instruction : Ssa_ir.instruction) =
-    { instruction with computation = Core_tree.map_operands operand instruction.computation }
+    match instruction.operation with
+    | Compute computation ->
+        {
+          instruction with
+          operation = Compute (Core_tree.map_operands operand computation);
+        }
+    | Enter_region _ | Leave_region _ -> instruction
   in
   List.map
     (fun (block : Ssa_ir.block) ->

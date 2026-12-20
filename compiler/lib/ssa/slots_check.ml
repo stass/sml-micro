@@ -95,7 +95,10 @@ let vars operands =
       match operand with Var var -> Some var | Constant _ -> None)
     operands
 
-let operands (computation : Core_ir.computation) =
+let operands (operation : Ssa_ir.operation) =
+  match operation with
+  | Enter_region _ | Leave_region _ -> []
+  | Compute computation -> (
   match computation with
   | Operation { left; right; _ } | Integer_operation { left; right; _ } ->
       [ left; right ]
@@ -114,7 +117,7 @@ let operands (computation : Core_ir.computation) =
   | Read_element { indexed; index } -> [ indexed; index ]
   | Write_element { array; index; value } -> array :: index :: value
   | Length indexed -> [ indexed ]
-  | Fault _ | Match _ | Decide _ | Region_block _ -> []
+  | Fault _ | Match _ | Decide _ | Region_block _ -> [])
 
 let terminator_operands (terminator : Ssa_ir.terminator) =
   match terminator with
@@ -208,7 +211,7 @@ let liveness (blocks : Ssa_ir.block array) =
         (fun index (instruction : Ssa_ir.instruction) ->
           List.iter
             (fun var -> pending := (var, label, index) :: !pending)
-            (vars (operands instruction.computation)))
+            (vars (operands instruction.operation)))
         instructions.(label);
       match block.terminator with
       | Jump _ -> ()
@@ -359,7 +362,7 @@ let call_parts computation = Option.map Select.window_operands (Select.call_wind
 let allocation_kind words = Printf.sprintf "an allocation reserving %d words" words
 
 let instruction_kind layout (instruction : Ssa_ir.instruction) =
-  match Select.computation layout instruction.computation with
+  match Select.computation layout instruction.operation with
   | By_convention -> "a call"
   | Selected selection -> (
       match Select.reserved selection with
@@ -464,7 +467,7 @@ let frame_bound fx (values : Slots_ir.value list) =
       | Constant_word _ -> ())
     (all_moves fx);
   iter_instructions fx (fun _ _ instruction (slots : Slots_ir.instruction) ->
-      match (slots, call_parts instruction.computation) with
+      match (slots, call_parts instruction.operation) with
       | Call { record; _ }, Some arguments ->
           let window =
             max (total_width fx arguments)
@@ -537,7 +540,7 @@ let written fx (instruction : Ssa_ir.instruction) result =
       Int_set.of_list
         (List.init
            (Slots.written_width fx.layout
-              (Select.computation fx.layout instruction.computation)
+              (Select.computation fx.layout instruction.operation)
               result)
            (fun offset -> first + offset))
 
@@ -582,7 +585,8 @@ let no_clobber fx =
                  (fun avoid result -> Int_set.union avoid (written fx instruction result))
                  (set_words fx
                     (Var_set.union across
-                       (Var_set.of_list (vars (operands instruction.computation)))))
+                       (Var_set.of_list
+                          (vars (operands instruction.operation)))))
                  instruction.defined)
       | Call _ -> ());
   iter_terminators fx (fun label (block : Ssa_ir.block) (slots : Slots_ir.terminator) ->
@@ -601,13 +605,15 @@ let no_clobber fx =
 
 let operand_overlap fx =
   iter_instructions fx (fun label index (instruction : Ssa_ir.instruction) _ ->
-      let operand_vars = Var_set.of_list (vars (operands instruction.computation)) in
+      let operand_vars =
+        Var_set.of_list (vars (operands instruction.operation))
+      in
       let live_after = fx.before.(label).(index + 1) in
       (* The result may take the first slot of its selection's first
          operand, the two-address form's, where the instruction is its
          last use. *)
       let first =
-        match Select.computation fx.layout instruction.computation with
+        match Select.computation fx.layout instruction.operation with
         | Selected selection -> Select.first selection
         | By_convention -> None
       in
@@ -620,7 +626,7 @@ let operand_overlap fx =
             Var_set.remove first operand_vars
         | Some _ | None -> operand_vars
       in
-      match call_parts instruction.computation with
+      match call_parts instruction.operation with
       | Some _ -> ()
       | None ->
           List.iter
@@ -744,7 +750,7 @@ let scratch_count fx what (scratch : Slots_ir.scratch option) needed =
    its steps still read. *)
 let compute_placement fx label index (instruction : Ssa_ir.instruction) moves scratch =
   let what = Printf.sprintf "instruction %d of block %d" index label in
-  let selection = Select.computation fx.layout instruction.computation in
+  let selection = Select.computation fx.layout instruction.operation in
   scratch_count fx what scratch
     (match selection with
     | Selected selection -> Select.scratch_words fx.layout selection
@@ -788,7 +794,7 @@ let compute_placement fx label index (instruction : Ssa_ir.instruction) moves sc
 let simultaneous fx =
   iter_instructions fx
     (fun label index (instruction : Ssa_ir.instruction) (slots : Slots_ir.instruction) ->
-      match (slots, call_parts instruction.computation) with
+      match (slots, call_parts instruction.operation) with
       | Call { record; moves; _ }, Some arguments ->
           let across =
             Var_set.diff fx.before.(label).(index + 1)
@@ -878,7 +884,7 @@ let root_maps fx =
       | Compute { reservation = Some { roots; _ }; _ } ->
           same_map fx what (reference_slots fx fx.before.(label).(index)) roots);
       let collects =
-        match Select.computation fx.layout instruction.computation with
+        match Select.computation fx.layout instruction.operation with
         | Selected selection when Select.collects selection -> Some selection
         | Selected _ | By_convention -> None
       in

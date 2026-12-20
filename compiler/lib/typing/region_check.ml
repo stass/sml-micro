@@ -3,7 +3,7 @@
    current function body that are open at each point, innermost first; a
    [fn] rule or a [fun] clause starts its own list from its region
    parameter.  Entry points: [known], [dec], [instance],
-   [unwritten_limit], [first_use].  Callers: Infer, Driver.
+   [unwritten_limit], [limit_above].  Callers: Infer, Driver.
 
    Bounds.  A type can be exponentially larger than the program that
    spells it, held in shared parts: [int p p ... p], with
@@ -23,8 +23,7 @@
    meets, and goes no deeper than [Types.max_depth] (the walk recurses on
    the native stack).  Past either, the declaration is refused with that
    bound's diagnostic at the span the check was made for.  [dec] and
-   [instance] spend the inference's budget; [first_use] runs after typing
-   on a budget of its own for the whole program. *)
+   [instance] spend the inference's budget. *)
 
 open Typed_tree
 module Var_map = Map.Make (Value_var)
@@ -354,39 +353,13 @@ let instance cx span args =
       Error { Type_error.span; problem = Region (Instance_holds_region ty) }
   | exception Refused error -> Error error
 
-(* Whether no part of [t] is [region]. *)
-let rec region_free walk depth t =
-  step walk depth;
-  (not (Types.is_region t))
-  &&
-  let free_parts parts =
-    recalled walk t (fun () -> List.for_all (region_free walk (depth + 1)) parts)
-  in
-  match Types.view t with
-  | Variable _ | Constructed { args = []; _ } | Tuple [] -> true
-  | Constructed { args = parts; _ } | Tuple parts -> free_parts parts
-  | Record fields -> free_parts (field_types fields)
-  | Function { domain; range } -> free_parts [ domain; range ]
-
 exception Found of Span.t
 
 (* The first span in [program], in source order, of an expression for
-   which [stop] answers one or of a node or declared type whose type
-   [check_type] answers true for. *)
-let first ~check_type ~(stop : exp -> Span.t option) program =
+   which [stop] answers one. *)
+let first ~(stop : exp -> Span.t option) program =
   let found span = raise (Found span) in
-  let check_type span ty = if check_type span ty then found span in
-  let rec pat (p : pat) =
-    check_type p.span p.ty;
-    match p.desc with
-    | Pat_wildcard | Pat_literal _ | Pat_bind _ -> ()
-    | Pat_as { pat = p; _ } -> pat p
-    | Pat_con { arg; _ } -> Option.iter pat arg
-    | Pat_tuple ps | Pat_list ps -> List.iter pat ps
-    | Pat_record fields -> List.iter (fun (f : _ field) -> pat f.value) fields
-  in
   let rec exp (e : exp) =
-    check_type e.span e.ty;
     Option.iter found (stop e);
     match e.desc with
     | Literal _ | Var _ | Con _ | Operation _ -> ()
@@ -409,61 +382,45 @@ let first ~check_type ~(stop : exp -> Span.t option) program =
         List.iter rule rules
     | Fn rules -> List.iter rule rules
     | Region_block { body = inner; _ } | At { exp = inner; _ } -> exp inner
-  and rule (r : rule) =
-    pat r.pat;
-    List.iter exp (Typed_tree_walk.rule_exps r)
+  and rule (r : rule) = List.iter exp (Typed_tree_walk.rule_exps r)
   and dec (d : dec) =
     match d.desc with
     | Val bindings ->
         List.iter
-          (fun (b : val_binding) ->
-            pat b.pattern;
-            exp b.definition)
+          (fun (b : val_binding) -> exp b.definition)
           bindings
     | Fun { functions; generalized = _ } ->
         List.iter
           (fun (f : function_binding) ->
-            check_type (Value_var.span f.var) f.function_ty;
             List.iter
               (fun (c : clause Ast.node) ->
-                List.iter pat c.desc.params;
                 List.iter exp (Typed_tree_walk.clause_exps c.desc))
               f.clauses)
           functions
-    | Datatype declarations ->
-        List.iter
-          (fun (declaration : datatype_declaration) ->
-            List.iter
-              (fun (_, (scheme : Types.scheme)) ->
-                check_type d.span scheme.body)
-              declaration.constructors)
-          declarations
+    | Datatype _ -> ()
     | Local { hidden; visible } -> List.iter dec (hidden @ visible)
   in
   match List.iter dec program with
   | () -> None
   | exception Found span -> Some span
 
-let first_use program =
-  let cx = Types.start () in
-  let mentions_region span ty = not (region_free (walk cx span) 0 ty) in
-  match
-    first ~check_type:mentions_region program ~stop:(fun e ->
-        match e.desc with
-        | Region_block _ | At _ -> Some e.span
-        | Literal _ | Var _ | Con _ | Operation _ | Tuple _ | Select _
-        | Record _ | Sequence _ | List _ | Let _ | Apply _ | Andalso _
-        | Orelse _ | If _ | While _ | Case _ | Fn _ ->
-            None)
-  with
-  | found -> Ok found
-  | exception Refused error -> Error error
-
 let unwritten_limit =
-  first ~check_type:(fun _ _ -> false) ~stop:(fun e ->
+  first ~stop:(fun e ->
       match e.desc with
       | Region_block { limit = Named { span; _ }; _ } -> Some span
       | Region_block { limit = Bytes _; _ }
+      | Literal _ | Var _ | Con _ | Operation _ | Tuple _ | Select _
+      | Record _ | Sequence _ | List _ | Let _ | Apply _ | Andalso _
+      | Orelse _ | If _ | While _ | Case _ | Fn _ | At _ ->
+          None)
+
+(* [limit_above bound] is the first region limit above [bound] bytes. *)
+let limit_above bound =
+  first ~stop:(fun e ->
+      match e.desc with
+      | Region_block { limit = Bytes bytes; _ } ->
+          if Int64.compare bytes bound > 0 then Some e.span else None
+      | Region_block { limit = Named _; _ }
       | Literal _ | Var _ | Con _ | Operation _ | Tuple _ | Select _
       | Record _ | Sequence _ | List _ | Let _ | Apply _ | Andalso _
       | Orelse _ | If _ | While _ | Case _ | Fn _ | At _ ->

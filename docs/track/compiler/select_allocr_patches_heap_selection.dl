@@ -1,0 +1,11 @@
+item(id: :select_allocr_patches_heap_selection, title: "Select makes ALLOCR by rewriting the heap allocation's selection", severity: :low) {
+  body(text: """
+    Found by the M6.8b1 review (L1). Select.at_placement rewrites a selected ALLOC into ALLOCR and
+    an Allocated shape into Named, with a refusal branch for states that cannot occur, and its
+    comment names the type checker where Lower refuses a placement on what builds no object. Fix:
+    pass the placement into the allocation's selection and choose opcode and shape kind there,
+    deleting at_placement and its refusal. Also: one classifier over Ssa_ir.operation in place of
+    the Enter_region | Leave_region chains in Slots, Slots_check, Emit and Ssa_check; re-indent the
+    nested matches; region_step's placeholder A operand.
+    """).
+}

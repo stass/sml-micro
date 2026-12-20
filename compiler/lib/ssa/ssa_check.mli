@@ -50,6 +50,21 @@ type invariant =
       (** a switch's cases are distinct, and it has a default unless they
           name every value of a [bool] or a datatype instance *)
   | Reachable  (** every block is reachable from the entry *)
+  | Region_stack
+      (** every point of a function has a stack of open regions, by name:
+          the function's region parameter, where it takes one, at the
+          bottom; an entry pushes its region and an exit pops it.  A
+          function enters each region at one instruction, never its own
+          region parameter, so a name stands for one opening.  Every
+          edge into a block arrives with the same stack; an exit, an
+          allocation placed in a region and a call passing one name the
+          top; a call passes a region exactly where its callee takes one,
+          a tail call passing the function's own; a value that can hold a
+          reference, defined while a region was open, is not used once
+          that region is left, except as a parameter of the block that
+          leaves it, which is the result its exit names; and a return or
+          a tail call stands where every region the function entered is
+          left, so the caller's innermost region is its own again *)
 
 type failure = { invariant : invariant; span : Span.t; what : string }
 

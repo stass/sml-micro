@@ -8,7 +8,10 @@
     its variable is bound to, a continuation reached by one join body, or a
     join that a pass left with one incoming edge.  The entry's parameters
     are the function's, and a switch's target is passed nothing or the
-    payload leaves it reads, so neither is a candidate.  A chain resolves
+    payload leaves it reads, so neither is a candidate.  Nor is a block
+    that begins by leaving a region: its parameters rename the values the
+    region's body gives, so no use after the exit names a value defined
+    while the region was open.  A chain resolves
     to the operand at its root.  A cycle of parameters that are all copies
     of one value, none of them trivial, stays. *)
 

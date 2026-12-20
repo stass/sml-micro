@@ -8,4 +8,5 @@ item(id: :ssa_check_admits_region_fields, title: "Ssa_check admits region fields
     predicate Ssa_build uses, with a forbidden sample, until SSA represents regions, so
     region-freedom follows from the type Slots takes rather than from who builds the program.
     """).
+  closed(as: :done, note: "M6.8b1: SSA represents regions by name (Enter_region, Leave_region, a function's region parameter), and Ssa_check's Region_stack invariant checks the stack of open regions: the same stack on every edge, each exit, placement and passed region naming the innermost, a call passing a region exactly where its callee takes one, no reference used after its region is left, and no return or tail call with an entered region open; each failure has a forbidden sample in test_ssa.").
 }

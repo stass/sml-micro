@@ -1,0 +1,12 @@
+item(id: :ssa_check_call_region, title: "Ssa_check does not match a call's region with what its callee takes", severity: :medium) {
+  body(text: """
+    Found by the M6.8b1 review (M1). check_instruction reads region = _ on calls, and tail calls
+    carry no region, so a hand-built or transformed program with a call passing no region to a
+    callee that takes one, a tail call of such a callee from a function that takes none, or a
+    Call_value with no region through a type that passes one is admitted; Select and Emit ignore the
+    field, so the callee's allocations land in another region. Fix: direct_call and value_call
+    require a region exactly where the callee or the function type takes one, a tail call of a
+    callee that takes a region stands only in a function that takes one; a forbidden sample each.
+    """).
+  closed(as: :done, note: "M6.8b1: Ssa_check's Region_stack requires a direct call and a call through a function value to pass a region exactly where the callee or the value's type takes one, and a tail call of a callee taking a region to stand in a function taking one (it passes the function's own), with forbidden samples for a call passing none, a call passing one to a callee taking none, a passed region that is not the innermost, and the tail call.").
+}

@@ -326,11 +326,12 @@ each test's comment names its seed).
   `Bytes` when the binder is top-level + its build-time value is an
   integer/word in range; the driver's `written`, after write-back,
   refuses a limit still `Named` (`Region_check.unwritten_limit`, same
-  diagnostic) + returns the span `Region_check.first_use` finds; the
-  driver's `lowered` refuses a program with a use right after
-  `validated_core`, before Call_limits, Layout, the optimizer passes +
-  SSA (test_cli `region programs pass lowering`; the passes' own region
-  handling = test_lower suite `regions`, through `Lower.program`). Mono: `region` spreads
+  diagnostic) + a limit above ENTER's 16-bit constant
+  (`Region_check.limit_above`, unsupported diagnostic; stopgap, tracker
+  `enter_limit_from_slot`); region programs build from there on (test_cli
+  `region limit names`, `region programs pass lowering`; differential
+  `region_programs` + `region_limit_stops`; end_to_end `regions.sml`;
+  the passes' own region handling = test_lower suite `regions`). Mono: `region` spreads
   to no leaf, a function type passes one where its domain is `region` or
   a tuple w/ a `region` component (`passes_region` in mono.ml, also ORed
   over `Mono.signature`'s arguments). Lower never reads a region's source
@@ -729,9 +730,11 @@ each test's comment names its seed).
   Passes after validation carry region fields unchanged or refuse w/
   Internal_error: Arity_raising never clones code w/ a region nor
   removes a call passing one; Combinator_expansion keeps such calls and
-  `fn ... at r`; a copy of a `Region_block` (clone, guard copy,
-  expansion) and `Ssa_build` (one funnel, `refuse_regions`) refuse
-  (tracker `optimizer_passes_meet_regions`),
+  `fn ... at r`; neither clones nor expands code that takes or opens a
+  region (tracker `region_code_not_cloned`); Match_compile's guard copy
+  gives a copied `Region_block` a fresh region + renames placements and
+  passed regions in it (`Core_tree.map_regions`, also
+  Ssa_build's in-place rename),
   `Core_check` (the one checker = design 5 validation; named invariants
   `One_definition`, `Scope`, `Declared`, `Operand_type`,
   `Operation_type`, `Exact_leaves`, `Constant_range`, `Total_switch`,
@@ -911,8 +914,22 @@ each test's comment names its seed).
   closure on entry, before block 0, so no jump may target block 0 of
   closure code, `One_entry`; `Fn` / `Call_value` /
   `Call_with_environment` = instructions; `Ssa_build` raises an internal
-  error on a plain call of closure code), `Ssa_check` (only way to a validated SSA
-  program; dominators by Cooper-Harvey-Kennedy; reachability first),
+  error on a plain call of closure code; regions erased: an instruction's
+  `operation` = `Compute` | `Enter_region {region; limit}` |
+  `Leave_region {region}`, `func.region` (its region parameter); a
+  placement / passed region = the innermost open; Ssa_build builds a block
+  as Enter, body, Leave in the exit block, so a call ending a region body
+  is no tail call, and maps a function built in place's region parameter
+  to the region its call passes (`passed_regions`, applied by
+  `Core_tree.map_regions`)), `Ssa_check` (only way to a validated SSA
+  program; dominators by Cooper-Harvey-Kennedy; reachability first;
+  `Region_stack` = a stack of region names per block (`region_stacks`,
+  function's region at the bottom, `region_step`; `entered_once`: each
+  region entered at one instruction, never the region param), same stack on every
+  edge, exit / placement / passed region = the top, call region iff the
+  callee takes one, no borrowing value used after its region is left
+  except as a param of the block that leaves it (`after_exits`), stack =
+  base at return / tail call),
   `Ssa_print`, `Ssa_build` (decision-form `Core_check.t` -> SSA; tail
   calls selected while walking; `Jump_to_entry` / `Tail_call` = off
   switch for self tail calls; every function `One_continuation` (in
@@ -932,7 +949,8 @@ each test's comment names its seed).
   order (keeps block layout); at the end, per function,
   `Trivial_parameters.removed` removes every
   trivial block parameter (Braun et al.; work list, chains resolved;
-  entry + switch targets never), so an unchanged loop variable
+  entry, switch targets + region exits never: an exit's parameters
+  rename the region body's values for `Region_stack`), so an unchanged loop variable
   or a join passed one operand is no parameter; no `Ssa_check` invariant
   for it: every SSA pass editing edges/operands reruns
   `Trivial_parameters.removed` on its result), `Switch_folding` (takes
@@ -988,7 +1006,10 @@ each test's comment names its seed).
   in-place (self) moves, or the temporary can land on a word in place;
   the temporary is sought only when a cycle needs one.
   `Select` (same lib) = the one instruction selection, shared w/ emission:
-  `Select.computation` -> `Selected t` / `By_convention` (call).
+  `Select.computation` -> `Selected t` / `By_convention` (call); a placed
+  allocation = ALLOCR under a Named shape (no RESERVE, no collection
+  point), `Enter_region` = `ENTER rA` w/ the u32 limit loaded into one
+  scratch word (`Select.entered`), `Leave_region` = `LEAVE`.
   `t.parts` = operands placed one after another
   at the result (`Select.first` = shareable first part, `Select.placed` =
   their words), the `scratch` constants, and steps whose B comes from

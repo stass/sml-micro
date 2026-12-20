@@ -9,6 +9,14 @@
    every program of the generator (Program_gen), both ways a self tail call is
    built, assigned, accepted by Slots_check and the same each time. *)
 
+(* The leaf computation of an instruction these tests build or read; none
+   of them meets a region's entry or exit. *)
+let leaf_of (instruction : Ssa_ir.instruction) =
+  match instruction.operation with
+  | Compute computation -> computation
+  | Enter_region _ | Leave_region _ ->
+      Alcotest.fail "an instruction of a region"
+
 let parse_exn text =
   match Parse.program ~path:"test.sml" text with
   | Ok program -> program
@@ -1053,7 +1061,7 @@ let constructors (ssa : Ssa_ir.program) =
         (fun count (block : Ssa_ir.block) ->
           List.fold_left
             (fun count (instruction : Ssa_ir.instruction) ->
-              match instruction.computation with
+              match leaf_of instruction with
               | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
               | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
               | Length _ ->

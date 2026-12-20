@@ -33,7 +33,7 @@ let scratch_text (scratch : Slots_ir.scratch option) =
 let instruction names firsts buffer
     ((instruction : Ssa_ir.instruction), (slots : Slots_ir.instruction)) =
   let defined = String.concat ", " (List.map (value firsts) instruction.defined) in
-  let computation = Core_print.computation names instruction.computation in
+  let computation = Ssa_print.operation names instruction.operation in
   match slots with
   | Compute { reservation; moves; scratch; step_roots } ->
       Option.iter

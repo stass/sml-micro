@@ -20,7 +20,7 @@
     diagnostic; [dec] and [instance] spend the budget of [cx].
 
     Entry points: [known], [dec], [instance], [unwritten_limit],
-    [first_use].  Callers: Infer, Driver. *)
+    [limit_above].  Callers: Infer, Driver. *)
 
 (** The known functions ([fun]) declared so far whose region parameter is
     not their last, with the number of parameters each declares.  One per
@@ -38,13 +38,12 @@ val dec : Types.cx -> known -> Typed_tree.dec -> (unit, Type_error.t) result
 val instance :
   Types.cx -> Span.t -> Types.t list -> (unit, Type_error.t) result
 
-(** [first_use program]: the span of the first region block, [at] or
-    type that mentions [region] in [program], if any; for the stages that
-    do not compile regions, which refuse such a program whole. *)
-val first_use : Typed_tree.program -> (Span.t option, Type_error.t) result
-
 (** [unwritten_limit program]: the span of the first region limit in
     [program] that is still a name once top-level values are written
     back, so that no top-level value that is a count of bytes stands
     behind it; the build refuses it. *)
 val unwritten_limit : Typed_tree.program -> Span.t option
+
+(** [limit_above bound program]: the span of the first region limit in
+    [program] written as a count of bytes above [bound], if any. *)
+val limit_above : Int64.t -> Typed_tree.program -> Span.t option
