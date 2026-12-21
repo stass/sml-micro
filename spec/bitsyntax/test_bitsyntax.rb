@@ -25,7 +25,8 @@ class TestBitsyntax < Minitest::Test
     pin_names_own_binder: %i[l j], pin_not_in_scope: %i[l j], pin_type_differs: %i[l j],
     binder_shadows_integer_variable: %i[l j], binder_reuses_other_integer_type: %i[l j],
     size_forward_reference: %i[l j x], size_names_enclosing_variable: %i[l j x], size_names_non_integer: %i[l j x],
-    term_type_differs: %i[l j], static_size_invalid: %i[l j], static_misaligned: %i[l j],
+    term_type_differs: %i[l j], max_not_constant: %i[l j], size_literal_out_of_int: %i[l n],
+    static_size_invalid: %i[l j], static_misaligned: %i[l j],
     static_end_beyond_int: %i[l j], static_not_whole: %i[l], owner_not_hex: %i[v], view_outside_owner: %i[v],
     input_not_bytes: %i[x], input_of_builder: %i[l], parse_differs: %i[x], binding_differs: %i[x],
     build_of_pattern: %i[l], build_differs: %i[c], action_unknown: %i[o], writer_differs: %i[w],
@@ -125,7 +126,13 @@ class TestBitsyntax < Minitest::Test
       [:size_names_non_integer, :non_integer, 1, :d], [:binder_repeated, :repeated, :a],
       [:pin_names_own_binder, :pin_own, 1], [:pin_not_in_scope, :pin_unbound, 0], [:pin_type_differs, :pin_wide, 0],
       [:binder_shadows_integer_variable, :same_type, 0], [:binder_reuses_other_integer_type, :other_type, 0],
-      [:term_type_differs, :term_type, 0]
+      [:term_type_differs, :term_type, 0], [:binder_shadows_integer_variable, :int_binder, 0],
+      [:segment_refused, :word_signed, 0, :word_literal_on_signed_field],
+      [:segment_refused, :real_term, 0, :real_literal_term], [:segment_refused, :char_term, 0, :char_literal_term],
+      [:literal_out_of_field, :word_wide, 0], [:size_literal_out_of_int, :lit_static, :a],
+      [:size_literal_out_of_int, :lit_static, :b], [:size_literal_out_of_int, :lit_dynamic, :b], [:max_not_constant, :max_binder, 2],
+      [:max_not_constant, :max_variable, 0],
+      [:size_literal_out_of_int, :max_wide, :mx], [:max_not_constant, :max_expr, 0]
     ], database("refused")
   end
 

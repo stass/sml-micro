@@ -18,7 +18,7 @@ expect_fault(build: :xy13d, fault: :overflow).
 
 # <<d:bytes(n)>>: the end is checked before the length.
 builder(id: :dn, dest: :bytes_in).
-variable(layout: :dn, name: :d, type: :bytes). variable(layout: :dn, name: :n, type: :int).
+variable(layout: :dn, name: :d, type: :bytes). variable(layout: :dn, name: :n, type: :i32).
 seg(layout: :dn, ord: 0, kind: :bytes, term: :name). seg_name(layout: :dn, ord: 0, name: :d). seg_size(layout: :dn, ord: 0, node: :s). size_ref(layout: :dn, node: :s, name: :n).
 build(id: :dn2, layout: :dn). given(context: :dn2, name: :n, value: 2). operand(build: :dn2, ord: 0, view: :dn2_d). view(id: :dn2_d, owner: "10 20 30", at: 0, bits: 24).
 expect_fault(build: :dn2, fault: :bounds).
@@ -31,7 +31,7 @@ expect_fault(build: :dnbig, fault: :overflow).
 # the first phase, before a negative size is checked.
 builder(id: :ab, dest: :bytes_in).
 variable(layout: :ab, name: :a, type: :bytes). variable(layout: :ab, name: :b, type: :bytes).
-variable(layout: :ab, name: :m, type: :int). variable(layout: :ab, name: :n, type: :int).
+variable(layout: :ab, name: :m, type: :i32). variable(layout: :ab, name: :n, type: :i32).
 seg(layout: :ab, ord: 0, kind: :bytes, term: :name). seg_name(layout: :ab, ord: 0, name: :a). seg_size(layout: :ab, ord: 0, node: :s). size_ref(layout: :ab, node: :s, name: :m).
 seg(layout: :ab, ord: 1, kind: :bytes, term: :name). seg_name(layout: :ab, ord: 1, name: :b). seg_size(layout: :ab, ord: 1, node: :t).
 size_op(layout: :ab, node: :t, fn: :add, left: :x, right: :y). size_ref(layout: :ab, node: :x, name: :n). size_lit(layout: :ab, node: :y, value: 1).
@@ -48,7 +48,7 @@ expect_fault(build: :ab_zero, fault: :bounds).
 # first phase.
 builder(id: :au, dest: :bytes_in).
 variable(layout: :au, name: :a, type: :bytes). variable(layout: :au, name: :b, type: :bytes).
-variable(layout: :au, name: :m, type: :int). variable(layout: :au, name: :u, type: :u32).
+variable(layout: :au, name: :m, type: :i32). variable(layout: :au, name: :u, type: :u32).
 seg(layout: :au, ord: 0, kind: :bytes, term: :name). seg_name(layout: :au, ord: 0, name: :a). seg_size(layout: :au, ord: 0, node: :s). size_ref(layout: :au, node: :s, name: :m).
 seg(layout: :au, ord: 1, kind: :bytes, term: :name). seg_name(layout: :au, ord: 1, name: :b). seg_size(layout: :au, ord: 1, node: :t). size_ref(layout: :au, node: :t, name: :u).
 build(id: :au1, layout: :au). given(context: :au1, name: :m, value: -1). given(context: :au1, name: :u, value: 3000000000).
@@ -59,7 +59,7 @@ expect_fault(build: :au1, fault: :overflow).
 # <<a:bytes(m), b:bytes(n div z)>>.
 builder(id: :az, dest: :bytes_in).
 variable(layout: :az, name: :a, type: :bytes). variable(layout: :az, name: :b, type: :bytes).
-variable(layout: :az, name: :m, type: :int). variable(layout: :az, name: :n, type: :int). variable(layout: :az, name: :z, type: :int).
+variable(layout: :az, name: :m, type: :i32). variable(layout: :az, name: :n, type: :i32). variable(layout: :az, name: :z, type: :i32).
 seg(layout: :az, ord: 0, kind: :bytes, term: :name). seg_name(layout: :az, ord: 0, name: :a). seg_size(layout: :az, ord: 0, node: :s). size_ref(layout: :az, node: :s, name: :m).
 seg(layout: :az, ord: 1, kind: :bytes, term: :name). seg_name(layout: :az, ord: 1, name: :b). seg_size(layout: :az, ord: 1, node: :t).
 size_op(layout: :az, node: :t, fn: :div, left: :x, right: :y). size_ref(layout: :az, node: :x, name: :n). size_ref(layout: :az, node: :y, name: :z).
@@ -70,13 +70,13 @@ expect_fault(build: :az1, fault: :divide_by_zero).
 
 # <<_:pad(n mod d)>> and <<_:pad(n div d)>> with the signed minimum and -1.
 builder(id: :pm, dest: :bytes_in).
-variable(layout: :pm, name: :n, type: :int). variable(layout: :pm, name: :d, type: :int).
+variable(layout: :pm, name: :n, type: :i32). variable(layout: :pm, name: :d, type: :i32).
 seg(layout: :pm, ord: 0, kind: :pad, term: :skip). seg_size(layout: :pm, ord: 0, node: :s).
 size_op(layout: :pm, node: :s, fn: :mod, left: :x, right: :y). size_ref(layout: :pm, node: :x, name: :n). size_ref(layout: :pm, node: :y, name: :d).
 build(id: :pm1, layout: :pm). given(context: :pm1, name: :n, value: -2147483648). given(context: :pm1, name: :d, value: -1).
 expect_built(build: :pm1, view: :pm1_out). view(id: :pm1_out, owner: "", at: 0, bits: 0).
 builder(id: :pd, dest: :bytes_in).
-variable(layout: :pd, name: :n, type: :int). variable(layout: :pd, name: :d, type: :int).
+variable(layout: :pd, name: :n, type: :i32). variable(layout: :pd, name: :d, type: :i32).
 seg(layout: :pd, ord: 0, kind: :pad, term: :skip). seg_size(layout: :pd, ord: 0, node: :s).
 size_op(layout: :pd, node: :s, fn: :div, left: :x, right: :y). size_ref(layout: :pd, node: :x, name: :n). size_ref(layout: :pd, node: :y, name: :d).
 build(id: :pd1, layout: :pd). given(context: :pd1, name: :n, value: -2147483648). given(context: :pd1, name: :d, value: -1).
@@ -85,7 +85,7 @@ expect_fault(build: :pd1, fault: :overflow).
 # <<f:u5, _:pad(3), d:bytes(n)>> and <<d:bytes(n), f:u5, _:pad(3)>>: the
 # first field's failure comes first.
 builder(id: :fd, dest: :bytes_in).
-variable(layout: :fd, name: :f, type: :u8). variable(layout: :fd, name: :d, type: :bytes). variable(layout: :fd, name: :n, type: :int).
+variable(layout: :fd, name: :f, type: :u8). variable(layout: :fd, name: :d, type: :bytes). variable(layout: :fd, name: :n, type: :i32).
 seg(layout: :fd, ord: 0, kind: :uint, term: :name). int_format(layout: :fd, ord: 0, width: 5, endian: :be). seg_name(layout: :fd, ord: 0, name: :f).
 seg(layout: :fd, ord: 1, kind: :pad, term: :skip). seg_size(layout: :fd, ord: 1, node: :s). size_lit(layout: :fd, node: :s, value: 3).
 seg(layout: :fd, ord: 2, kind: :bytes, term: :name). seg_name(layout: :fd, ord: 2, name: :d). seg_size(layout: :fd, ord: 2, node: :t). size_ref(layout: :fd, node: :t, name: :n).
@@ -93,7 +93,7 @@ build(id: :fd1, layout: :fd). given(context: :fd1, name: :f, value: 40). given(c
 operand(build: :fd1, ord: 2, view: :fd1_d). view(id: :fd1_d, owner: "01", at: 0, bits: 8).
 expect_fault(build: :fd1, fault: :overflow).
 builder(id: :df, dest: :bytes_in).
-variable(layout: :df, name: :f, type: :u8). variable(layout: :df, name: :d, type: :bytes). variable(layout: :df, name: :n, type: :int).
+variable(layout: :df, name: :f, type: :u8). variable(layout: :df, name: :d, type: :bytes). variable(layout: :df, name: :n, type: :i32).
 seg(layout: :df, ord: 0, kind: :bytes, term: :name). seg_name(layout: :df, ord: 0, name: :d). seg_size(layout: :df, ord: 0, node: :t). size_ref(layout: :df, node: :t, name: :n).
 seg(layout: :df, ord: 1, kind: :uint, term: :name). int_format(layout: :df, ord: 1, width: 5, endian: :be). seg_name(layout: :df, ord: 1, name: :f).
 seg(layout: :df, ord: 2, kind: :pad, term: :skip). seg_size(layout: :df, ord: 2, node: :s). size_lit(layout: :df, node: :s, value: 3).
@@ -149,7 +149,7 @@ build(id: :ex1, layout: :ex). expect_fault(build: :ex1, fault: :overflow).
 
 # Bytes.buildIn of <<h:bits(w)>> with 3 bits: not whole bytes.
 builder(id: :hw, dest: :bytes_in).
-variable(layout: :hw, name: :h, type: :bits). variable(layout: :hw, name: :w, type: :int).
+variable(layout: :hw, name: :h, type: :bits). variable(layout: :hw, name: :w, type: :i32).
 seg(layout: :hw, ord: 0, kind: :bits, term: :name). seg_name(layout: :hw, ord: 0, name: :h). seg_size(layout: :hw, ord: 0, node: :s). size_ref(layout: :hw, node: :s, name: :w).
 build(id: :hw1, layout: :hw). given(context: :hw1, name: :w, value: 3). operand(build: :hw1, ord: 0, view: :hw1_h). view(id: :hw1_h, owner: "A0", at: 0, bits: 3).
 expect_fault(build: :hw1, fault: :bounds).
@@ -168,7 +168,7 @@ expect_built(build: :hu2, view: :hu2_out). view(id: :hu2_out, owner: "A7", at: 0
 # before the end.
 builder(id: :hd, dest: :bytes_in).
 variable(layout: :hd, name: :h, type: :bits). variable(layout: :hd, name: :d, type: :bytes).
-variable(layout: :hd, name: :w, type: :int). variable(layout: :hd, name: :n, type: :int).
+variable(layout: :hd, name: :w, type: :i32). variable(layout: :hd, name: :n, type: :i32).
 seg(layout: :hd, ord: 0, kind: :bits, term: :name). seg_name(layout: :hd, ord: 0, name: :h). seg_size(layout: :hd, ord: 0, node: :s). size_ref(layout: :hd, node: :s, name: :w).
 seg(layout: :hd, ord: 1, kind: :bytes, term: :name). seg_name(layout: :hd, ord: 1, name: :d). seg_size(layout: :hd, ord: 1, node: :t). size_ref(layout: :hd, node: :t, name: :n).
 build(id: :hd1, layout: :hd). given(context: :hd1, name: :w, value: 3). given(context: :hd1, name: :n, value: 1).
@@ -182,7 +182,7 @@ expect_fault(build: :hd2, fault: :bounds).
 
 # <<_:pad(w), x:u8>>: an end beyond int.
 builder(id: :pe, dest: :bytes_in).
-variable(layout: :pe, name: :w, type: :int). variable(layout: :pe, name: :x, type: :u8).
+variable(layout: :pe, name: :w, type: :i32). variable(layout: :pe, name: :x, type: :u8).
 seg(layout: :pe, ord: 0, kind: :pad, term: :skip). seg_size(layout: :pe, ord: 0, node: :s). size_ref(layout: :pe, node: :s, name: :w).
 seg(layout: :pe, ord: 1, kind: :uint, term: :name). int_format(layout: :pe, ord: 1, width: 8, endian: :be). seg_name(layout: :pe, ord: 1, name: :x).
 build(id: :pe1, layout: :pe). given(context: :pe1, name: :w, value: 2147483647). given(context: :pe1, name: :x, value: 0).
@@ -192,16 +192,21 @@ expect_fault(build: :pe1, fault: :overflow).
 # (U16.fromInt n):u16be, t:i16le, data:bytes(n max 512)>>.
 builder(id: :emit, dest: :writer).
 variable(layout: :emit, name: :flags, type: :u8). variable(layout: :emit, name: :t, type: :i16).
-variable(layout: :emit, name: :data, type: :bytes). variable(layout: :emit, name: :n, type: :int).
+variable(layout: :emit, name: :data, type: :bytes). variable(layout: :emit, name: :n, type: :i32).
 seg(layout: :emit, ord: 0, kind: :uint, term: :literal). int_format(layout: :emit, ord: 0, width: 8, endian: :be). seg_literal(layout: :emit, ord: 0, value: 167).
 seg(layout: :emit, ord: 1, kind: :uint, term: :literal). int_format(layout: :emit, ord: 1, width: 3, endian: :be). seg_literal(layout: :emit, ord: 1, value: 1).
 seg(layout: :emit, ord: 2, kind: :uint, term: :name). int_format(layout: :emit, ord: 2, width: 5, endian: :be). seg_name(layout: :emit, ord: 2, name: :flags).
 seg(layout: :emit, ord: 3, kind: :uint, term: :expr). int_format(layout: :emit, ord: 3, width: 16, endian: :be). seg_literal(layout: :emit, ord: 3, value: 3).
 seg(layout: :emit, ord: 4, kind: :sint, term: :name). int_format(layout: :emit, ord: 4, width: 16, endian: :le). seg_name(layout: :emit, ord: 4, name: :t).
-seg(layout: :emit, ord: 5, kind: :bytes, term: :name). seg_name(layout: :emit, ord: 5, name: :data). seg_size(layout: :emit, ord: 5, node: :s). size_ref(layout: :emit, node: :s, name: :n). seg_max(layout: :emit, ord: 5, value: 512).
+seg(layout: :emit, ord: 5, kind: :bytes, term: :name). seg_name(layout: :emit, ord: 5, name: :data). seg_size(layout: :emit, ord: 5, node: :s). size_ref(layout: :emit, node: :s, name: :n). seg_max(layout: :emit, ord: 5, node: :mx). size_lit(layout: :emit, node: :mx, value: 512).
 build(id: :emit1, layout: :emit). given(context: :emit1, name: :flags, value: 21). given(context: :emit1, name: :t, value: -2). given(context: :emit1, name: :n, value: 3).
 operand(build: :emit1, ord: 5, view: :emit1_d). view(id: :emit1_d, owner: "10 20 30", at: 0, bits: 24).
 expect_built(build: :emit1, view: :emit1_out). view(id: :emit1_out, owner: "A7 35 00 03 FE FF 10 20 30", at: 0, bits: 72).
 build(id: :emit2, layout: :emit). given(context: :emit2, name: :flags, value: 40). given(context: :emit2, name: :t, value: -2). given(context: :emit2, name: :n, value: 3).
 operand(build: :emit2, ord: 5, view: :emit2_d). view(id: :emit2_d, owner: "10 20 30", at: 0, bits: 24).
 expect_fault(build: :emit2, fault: :overflow).
+
+# <<0wx7E:u8>> into Bytes.buildIn: a word literal writes its value.
+builder(id: :wb, dest: :bytes_in).
+seg(layout: :wb, ord: 0, kind: :uint, term: :word). int_format(layout: :wb, ord: 0, width: 8, endian: :be). seg_literal(layout: :wb, ord: 0, value: 126).
+build(id: :wb1, layout: :wb). expect_built(build: :wb1, view: :wb1_out). view(id: :wb1_out, owner: "7E", at: 0, bits: 8).

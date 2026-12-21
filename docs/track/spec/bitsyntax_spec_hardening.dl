@@ -3,7 +3,8 @@ item(id: :bitsyntax_spec_hardening, title: "spec/bitsyntax: per-body samples, in
     Review of spec/bitsyntax (MEDIUM and LOW, not fixed in its commit). (1) The shape constraints
     are sampled by one combined case checked with any?, and the seeds by assert_includes; several
     constraints with many bodies (binding_differs, build_differs, writer_differs,
-    segment_incomplete) have a sample for only some bodies. Give each body a sample that breaks
+    segment_incomplete, node_undefined, whose bodies for a max node and a word literal term have
+    none) have a sample for only some bodies. Give each body a sample that breaks
     only it, with the complete findings list. (2) A pin with no given value and no constant, and a
     builder name term with no given value, leave required or term_value underived, so the vector
     passes silently; given.context is not checked against an input or build. Add shape
@@ -17,7 +18,14 @@ item(id: :bitsyntax_spec_hardening, title: "spec/bitsyntax: per-body samples, in
     stated per layout while the pin key ^x assumes every clause of a match shares one scope, so a
     case can give two clauses different variables named x whose pins are identified. Add a
     clause_of_builder constraint and derive one scope per match or refuse clauses of one match
-    with different variable facts.
+    with different variable facts. (8) A constant shadowed by a variable or a binder: max_constant
+    refuses it, but size_names_enclosing_variable, dynamic_length, name_value and the pin's
+    required key only on constant_name, so a pattern size naming a variable k that shadows a
+    constant k is accepted and a builder size reads the constant's value. Derive one
+    constant_in_scope relation and use it in all five, with a refused case and a vector.
+    (9) node_undefined checks only the root node of a max, not its subtree. (10) The term
+    :literal means an integer literal beside :word, :real and :char; rename it :integer.
+    (11) A max on a pad field is accepted; add a shape constraint.
     """).
   tag(name: :simplify).
 }

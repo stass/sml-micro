@@ -7,7 +7,7 @@ pattern(id: :pinned). variable(layout: :pinned, name: :magic, type: :u8).
 seg(layout: :pinned, ord: 0, kind: :uint, term: :pin). int_format(layout: :pinned, ord: 0, width: 8, endian: :be). seg_name(layout: :pinned, ord: 0, name: :magic).
 pattern(id: :renamed). variable(layout: :renamed, name: :magic, type: :u8).
 seg(layout: :renamed, ord: 0, kind: :uint, term: :name). int_format(layout: :renamed, ord: 0, width: 8, endian: :be). seg_name(layout: :renamed, ord: 0, name: :m).
-pattern(id: :shadow). variable(layout: :shadow, name: :rest, type: :int).
+pattern(id: :shadow). variable(layout: :shadow, name: :rest, type: :i32).
 seg(layout: :shadow, ord: 0, kind: :uint, term: :name). int_format(layout: :shadow, ord: 0, width: 8, endian: :be). seg_name(layout: :shadow, ord: 0, name: :a).
 seg(layout: :shadow, ord: 1, kind: :bytes, term: :name). seg_name(layout: :shadow, ord: 1, name: :rest).
 pattern(id: :other). variable(layout: :other, name: :data, type: :bytes).
@@ -19,6 +19,12 @@ seg(layout: :skips, ord: 0, kind: :bytes, term: :skip). seg_size(layout: :skips,
 seg(layout: :skips, ord: 1, kind: :uint, term: :skip). int_format(layout: :skips, ord: 1, width: 8, endian: :be).
 seg(layout: :skips, ord: 2, kind: :pad, term: :skip). seg_size(layout: :skips, ord: 2, node: :t). size_lit(layout: :skips, node: :t, value: 8).
 
+# int is i32: an int variable pinned on a field that binds i32, and written
+# to a builder field that binds i32.
+pattern(id: :int_pin). variable(layout: :int_pin, name: :n, type: :i32).
+seg(layout: :int_pin, ord: 0, kind: :sint, term: :pin). int_format(layout: :int_pin, ord: 0, width: 32, endian: :be). seg_name(layout: :int_pin, ord: 0, name: :n).
+builder(id: :int_term, dest: :bytes_in). variable(layout: :int_term, name: :n, type: :i32).
+seg(layout: :int_term, ord: 0, kind: :sint, term: :name). int_format(layout: :int_term, ord: 0, width: 32, endian: :be). seg_name(layout: :int_term, ord: 0, name: :n).
 # Matches. A match states its subject's type. A wildcard clause is a pattern
 # of one unsized remainder _, which admits every length and makes no free
 # test.

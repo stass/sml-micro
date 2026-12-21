@@ -1,6 +1,6 @@
 # Refused forms: each layout breaks exactly one rule.
 
-constant(name: :k, type: :int, value: 1).
+constant(name: :k, type: :i32, value: 1).
 
 # Static checks.
 pattern(id: :mis1).
@@ -13,7 +13,7 @@ seg(layout: :mis2, ord: 1, kind: :bytes, term: :name). seg_name(layout: :mis2, o
 seg(layout: :mis2, ord: 2, kind: :uint, term: :name). int_format(layout: :mis2, ord: 2, width: 1, endian: :be). seg_name(layout: :mis2, ord: 2, name: :x).
 seg(layout: :mis2, ord: 3, kind: :bytes, term: :name). seg_name(layout: :mis2, ord: 3, name: :b). seg_size(layout: :mis2, ord: 3, node: :t). size_lit(layout: :mis2, node: :t, value: 2).
 pattern(id: :above_max).
-seg(layout: :above_max, ord: 0, kind: :bytes, term: :name). seg_name(layout: :above_max, ord: 0, name: :p). seg_size(layout: :above_max, ord: 0, node: :s). size_lit(layout: :above_max, node: :s, value: 3). seg_max(layout: :above_max, ord: 0, value: 2).
+seg(layout: :above_max, ord: 0, kind: :bytes, term: :name). seg_name(layout: :above_max, ord: 0, name: :p). seg_size(layout: :above_max, ord: 0, node: :s). size_lit(layout: :above_max, node: :s, value: 3). seg_max(layout: :above_max, ord: 0, node: :mx). size_lit(layout: :above_max, node: :mx, value: 2).
 pattern(id: :negative).
 seg(layout: :negative, ord: 0, kind: :bits, term: :name). seg_name(layout: :negative, ord: 0, name: :h). seg_size(layout: :negative, ord: 0, node: :s).
 size_op(layout: :negative, node: :s, fn: :sub, left: :x, right: :y). size_ref(layout: :negative, node: :x, name: :k). size_lit(layout: :negative, node: :y, value: 2).
@@ -51,6 +51,13 @@ seg(layout: :expr_term, ord: 0, kind: :uint, term: :expr). int_format(layout: :e
 builder(id: :literal_bytes, dest: :bytes_in).
 seg(layout: :literal_bytes, ord: 0, kind: :bytes, term: :literal). seg_literal(layout: :literal_bytes, ord: 0, value: 7). seg_size(layout: :literal_bytes, ord: 0, node: :s). size_lit(layout: :literal_bytes, node: :s, value: 1).
 
+# A word literal on a signed field; a real and a character literal term.
+pattern(id: :word_signed).
+seg(layout: :word_signed, ord: 0, kind: :sint, term: :word). int_format(layout: :word_signed, ord: 0, width: 8, endian: :be). seg_literal(layout: :word_signed, ord: 0, value: 126).
+builder(id: :real_term, dest: :bytes_in).
+seg(layout: :real_term, ord: 0, kind: :uint, term: :real). int_format(layout: :real_term, ord: 0, width: 8, endian: :be).
+pattern(id: :char_term).
+seg(layout: :char_term, ord: 0, kind: :uint, term: :char). int_format(layout: :char_term, ord: 0, width: 8, endian: :be).
 # Formats.
 pattern(id: :unsized_first).
 seg(layout: :unsized_first, ord: 0, kind: :bytes, term: :name). seg_name(layout: :unsized_first, ord: 0, name: :d).
@@ -61,16 +68,46 @@ pattern(id: :le12).
 seg(layout: :le12, ord: 0, kind: :uint, term: :name). int_format(layout: :le12, ord: 0, width: 12, endian: :le). seg_name(layout: :le12, ord: 0, name: :a).
 seg(layout: :le12, ord: 1, kind: :uint, term: :name). int_format(layout: :le12, ord: 1, width: 4, endian: :be). seg_name(layout: :le12, ord: 1, name: :b).
 
+# <<0wx1FF:u8>>: a word literal outside its field.
+pattern(id: :word_wide).
+seg(layout: :word_wide, ord: 0, kind: :uint, term: :word). int_format(layout: :word_wide, ord: 0, width: 8, endian: :be). seg_literal(layout: :word_wide, ord: 0, value: 511).
 # Sizes.
 pattern(id: :forward).
 seg(layout: :forward, ord: 0, kind: :bytes, term: :name). seg_name(layout: :forward, ord: 0, name: :p). seg_size(layout: :forward, ord: 0, node: :s). size_ref(layout: :forward, node: :s, name: :n).
 seg(layout: :forward, ord: 1, kind: :uint, term: :name). int_format(layout: :forward, ord: 1, width: 8, endian: :be). seg_name(layout: :forward, ord: 1, name: :n).
-pattern(id: :enclosing). variable(layout: :enclosing, name: :len, type: :int).
+pattern(id: :enclosing). variable(layout: :enclosing, name: :len, type: :i32).
 seg(layout: :enclosing, ord: 0, kind: :bytes, term: :name). seg_name(layout: :enclosing, ord: 0, name: :p). seg_size(layout: :enclosing, ord: 0, node: :s). size_ref(layout: :enclosing, node: :s, name: :len).
 pattern(id: :non_integer).
 seg(layout: :non_integer, ord: 0, kind: :bytes, term: :name). seg_name(layout: :non_integer, ord: 0, name: :d). seg_size(layout: :non_integer, ord: 0, node: :s). size_lit(layout: :non_integer, node: :s, value: 2).
 seg(layout: :non_integer, ord: 1, kind: :bytes, term: :name). seg_name(layout: :non_integer, ord: 1, name: :p). seg_size(layout: :non_integer, ord: 1, node: :t). size_ref(layout: :non_integer, node: :t, name: :d).
 
+# A literal outside int, in a static size, <<x:bits(4294967296 - 4294967295)>>,
+# and in a dynamic one, <<d:bytes(n + 3000000000)>>.
+pattern(id: :lit_static).
+seg(layout: :lit_static, ord: 0, kind: :bits, term: :name). seg_name(layout: :lit_static, ord: 0, name: :x). seg_size(layout: :lit_static, ord: 0, node: :s).
+size_op(layout: :lit_static, node: :s, fn: :sub, left: :a, right: :b). size_lit(layout: :lit_static, node: :a, value: 4294967296). size_lit(layout: :lit_static, node: :b, value: 4294967295).
+builder(id: :lit_dynamic, dest: :bytes_in). variable(layout: :lit_dynamic, name: :n, type: :i32). variable(layout: :lit_dynamic, name: :d, type: :bytes).
+seg(layout: :lit_dynamic, ord: 0, kind: :bytes, term: :name). seg_name(layout: :lit_dynamic, ord: 0, name: :d). seg_size(layout: :lit_dynamic, ord: 0, node: :s).
+size_op(layout: :lit_dynamic, node: :s, fn: :add, left: :a, right: :b). size_ref(layout: :lit_dynamic, node: :a, name: :n). size_lit(layout: :lit_dynamic, node: :b, value: 3000000000).
+
+# A max that is not a constant: a binder of the pattern, <<m:u8, n:u8,
+# p:bytes(n max m)>>, and a variable of the builder, <<d:bytes(n max n)>>.
+pattern(id: :max_binder).
+seg(layout: :max_binder, ord: 0, kind: :uint, term: :name). int_format(layout: :max_binder, ord: 0, width: 8, endian: :be). seg_name(layout: :max_binder, ord: 0, name: :m).
+seg(layout: :max_binder, ord: 1, kind: :uint, term: :name). int_format(layout: :max_binder, ord: 1, width: 8, endian: :be). seg_name(layout: :max_binder, ord: 1, name: :n).
+seg(layout: :max_binder, ord: 2, kind: :bytes, term: :name). seg_name(layout: :max_binder, ord: 2, name: :p). seg_size(layout: :max_binder, ord: 2, node: :s). size_ref(layout: :max_binder, node: :s, name: :n).
+seg_max(layout: :max_binder, ord: 2, node: :mx). size_ref(layout: :max_binder, node: :mx, name: :m).
+builder(id: :max_variable, dest: :bytes_in). variable(layout: :max_variable, name: :n, type: :i32). variable(layout: :max_variable, name: :d, type: :bytes).
+seg(layout: :max_variable, ord: 0, kind: :bytes, term: :name). seg_name(layout: :max_variable, ord: 0, name: :d). seg_size(layout: :max_variable, ord: 0, node: :s). size_ref(layout: :max_variable, node: :s, name: :n).
+seg_max(layout: :max_variable, ord: 0, node: :mx). size_ref(layout: :max_variable, node: :mx, name: :n).
+# A max literal outside int, <<p:bytes(2 max 4294967296)>>, and a max that
+# is an expression, <<p:bytes(2 max (k * 2))>>.
+pattern(id: :max_wide).
+seg(layout: :max_wide, ord: 0, kind: :bytes, term: :name). seg_name(layout: :max_wide, ord: 0, name: :p). seg_size(layout: :max_wide, ord: 0, node: :s). size_lit(layout: :max_wide, node: :s, value: 2).
+seg_max(layout: :max_wide, ord: 0, node: :mx). size_lit(layout: :max_wide, node: :mx, value: 4294967296).
+pattern(id: :max_expr).
+seg(layout: :max_expr, ord: 0, kind: :bytes, term: :name). seg_name(layout: :max_expr, ord: 0, name: :p). seg_size(layout: :max_expr, ord: 0, node: :s). size_lit(layout: :max_expr, node: :s, value: 2).
+seg_max(layout: :max_expr, ord: 0, node: :mx). size_op(layout: :max_expr, node: :mx, fn: :mul, left: :a, right: :b). size_ref(layout: :max_expr, node: :a, name: :k). size_lit(layout: :max_expr, node: :b, value: 2).
 # Names, pins and binders.
 pattern(id: :repeated).
 seg(layout: :repeated, ord: 0, kind: :uint, term: :name). int_format(layout: :repeated, ord: 0, width: 8, endian: :be). seg_name(layout: :repeated, ord: 0, name: :a).
@@ -84,8 +121,12 @@ pattern(id: :pin_wide). variable(layout: :pin_wide, name: :w16, type: :u16).
 seg(layout: :pin_wide, ord: 0, kind: :uint, term: :pin). int_format(layout: :pin_wide, ord: 0, width: 8, endian: :be). seg_name(layout: :pin_wide, ord: 0, name: :w16).
 pattern(id: :same_type). variable(layout: :same_type, name: :magic, type: :u8).
 seg(layout: :same_type, ord: 0, kind: :uint, term: :name). int_format(layout: :same_type, ord: 0, width: 8, endian: :be). seg_name(layout: :same_type, ord: 0, name: :magic).
-pattern(id: :other_type). variable(layout: :other_type, name: :magic, type: :int).
+pattern(id: :other_type). variable(layout: :other_type, name: :magic, type: :i32).
 seg(layout: :other_type, ord: 0, kind: :uint, term: :name). int_format(layout: :other_type, ord: 0, width: 8, endian: :be). seg_name(layout: :other_type, ord: 0, name: :magic).
 builder(id: :term_type, dest: :bytes_in). variable(layout: :term_type, name: :f, type: :u16).
 seg(layout: :term_type, ord: 0, kind: :uint, term: :name). int_format(layout: :term_type, ord: 0, width: 5, endian: :be). seg_name(layout: :term_type, ord: 0, name: :f).
 seg(layout: :term_type, ord: 1, kind: :pad, term: :skip). seg_size(layout: :term_type, ord: 1, node: :s). size_lit(layout: :term_type, node: :s, value: 3).
+# int is i32: the binder of a field that binds i32 reusing the name of an
+# int variable is told to pin it, not to convert it.
+pattern(id: :int_binder). variable(layout: :int_binder, name: :magic, type: :i32).
+seg(layout: :int_binder, ord: 0, kind: :sint, term: :name). int_format(layout: :int_binder, ord: 0, width: 32, endian: :be). seg_name(layout: :int_binder, ord: 0, name: :magic).

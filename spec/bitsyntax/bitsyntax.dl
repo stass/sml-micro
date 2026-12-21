@@ -10,7 +10,8 @@
 #
 # A layout is stated as facts: seg gives each segment its format kind and
 # term kind, and the other segment relations give what the kind needs. A
-# size is a tree of nodes: size_lit, size_ref (a name) and size_op.
+# size is a tree of nodes: size_lit, size_ref (a name) and size_op, and so
+# is a max.
 #
 # A vector runs a layout on stated values: a parse of an input, a build of
 # operands, the appends of a writer, a reassembly decision. Each states the
@@ -55,23 +56,35 @@ endian(id: :be).
 endian(id: :le).
 
 # The term of a segment as written: a plain name (a binder in a pattern, a
-# variable in a builder), _, an integer literal, a pin ^name, a
-# parenthesized expression, a byte-string literal.
+# variable in a builder), _, an integer literal, a word literal (0wx7E), a
+# real literal, a character literal, a pin ^name, a parenthesized
+# expression, a byte-string literal. These are every term the grammar can
+# write.
 relation term(id: symbol).
 
 term(id: :name).
 term(id: :skip).
 term(id: :literal).
+term(id: :word).
+term(id: :real).
+term(id: :char).
 term(id: :pin).
 term(id: :expr).
 term(id: :string).
 
+# The literal terms other than a byte string, which has its own verdict.
+relation literal_term(id: term).
+
+literal_term(id: :literal).
+literal_term(id: :word).
+literal_term(id: :real).
+literal_term(id: :char).
+
 # The types a name in scope can have. The integer field types are those a
 # field binds: the smallest of 8, 16, 32 and 64 bits that holds its width,
-# with its signedness.
+# with its signedness. int is i32: one type, named :i32 here.
 relation type(id: symbol).
 
-type(id: :int).
 type(id: :bytes).
 type(id: :bits).
 type(id: t) if field_type(id: t).
@@ -89,7 +102,6 @@ field_type(id: :i64, bits: 64, signed: 1).
 
 relation integer_type(id: type).
 
-integer_type(id: :int).
 integer_type(id: t) if field_type(id: t).
 
 # A subject's type, and the unit its length is a whole number of.
@@ -137,43 +149,53 @@ fault(id: :divide_by_zero).
 # ---------------------------------------------------------------- segment pairs
 #
 # The legal pairs of a format and a term. In a pattern a term is a binder,
-# _, an integer literal or a pin; in a builder a variable, a parenthesized
-# expression or an integer literal, and _ only with pad. pad takes only _.
+# _, a literal or a pin; in a builder a variable, a parenthesized
+# expression or a literal, and _ only with pad. pad takes only _. A literal
+# is an integer literal, or a word literal on an unsigned field.
 relation legal(form: form, kind: kind, term: term).
 
 legal(form: :pattern, kind: k, term: :name) if kind(id: k), k != :pad.
 legal(form: :pattern, kind: k, term: :skip) if kind(id: k).
 legal(form: :pattern, kind: :uint, term: :literal).
 legal(form: :pattern, kind: :sint, term: :literal).
+legal(form: :pattern, kind: :uint, term: :word).
 legal(form: :pattern, kind: :uint, term: :pin).
 legal(form: :pattern, kind: :sint, term: :pin).
 legal(form: :builder, kind: k, term: :name) if kind(id: k), k != :pad.
 legal(form: :builder, kind: k, term: :expr) if kind(id: k), k != :pad.
 legal(form: :builder, kind: :uint, term: :literal).
 legal(form: :builder, kind: :sint, term: :literal).
+legal(form: :builder, kind: :uint, term: :word).
 legal(form: :builder, kind: :pad, term: :skip).
 
 # The verdict on every other pair: the diagnostic that names the form to
 # write. A pin on a bytes or bits field: bind it and compare in the body. A
 # pin on pad: change the format. A pin in a builder: write the name. A
 # byte-string literal: integer literals in a pattern, the literal in
-# parentheses in a builder.
+# parentheses in a builder. A word literal on a signed field, and a real or
+# character literal on an integer field, is a type error: write an integer
+# literal. A bytes or bits field takes no literal, and pad only _.
 relation refusal(form: form, kind: kind, term: term, diagnostic: symbol) lone per (form, kind, term).
 
 refusal(form: :pattern, kind: k, term: :expr, diagnostic: :expression_in_pattern) if kind(id: k).
 refusal(form: f, kind: k, term: :string, diagnostic: :byte_string_literal) if form(id: f), kind(id: k).
-refusal(form: f, kind: :bytes, term: :literal, diagnostic: :literal_on_bytes_field) if form(id: f).
-refusal(form: f, kind: :bits, term: :literal, diagnostic: :literal_on_bytes_field) if form(id: f).
+refusal(form: f, kind: :bytes, term: t, diagnostic: :literal_on_bytes_field) if form(id: f), literal_term(id: t).
+refusal(form: f, kind: :bits, term: t, diagnostic: :literal_on_bytes_field) if form(id: f), literal_term(id: t).
+refusal(form: f, kind: :sint, term: :word, diagnostic: :word_literal_on_signed_field) if form(id: f).
+refusal(form: f, kind: :uint, term: :real, diagnostic: :real_literal_term) if form(id: f).
+refusal(form: f, kind: :sint, term: :real, diagnostic: :real_literal_term) if form(id: f).
+refusal(form: f, kind: :uint, term: :char, diagnostic: :char_literal_term) if form(id: f).
+refusal(form: f, kind: :sint, term: :char, diagnostic: :char_literal_term) if form(id: f).
 refusal(form: :pattern, kind: :bytes, term: :pin, diagnostic: :pin_on_bytes_field).
 refusal(form: :pattern, kind: :bits, term: :pin, diagnostic: :pin_on_bytes_field).
 refusal(form: :pattern, kind: :pad, term: :pin, diagnostic: :pin_on_pad).
 refusal(form: :pattern, kind: :pad, term: :name, diagnostic: :pad_takes_skip).
-refusal(form: :pattern, kind: :pad, term: :literal, diagnostic: :pad_takes_skip).
+refusal(form: :pattern, kind: :pad, term: t, diagnostic: :pad_takes_skip) if literal_term(id: t).
 refusal(form: :builder, kind: k, term: :pin, diagnostic: :pin_in_builder) if kind(id: k).
 refusal(form: :builder, kind: k, term: :skip, diagnostic: :skip_in_builder) if kind(id: k), k != :pad.
 refusal(form: :builder, kind: :pad, term: :name, diagnostic: :pad_takes_skip).
 refusal(form: :builder, kind: :pad, term: :expr, diagnostic: :pad_takes_skip).
-refusal(form: :builder, kind: :pad, term: :literal, diagnostic: :pad_takes_skip).
+refusal(form: :builder, kind: :pad, term: t, diagnostic: :pad_takes_skip) if literal_term(id: t).
 
 # Every pair has exactly one verdict.
 forbid pair_unjudged if
@@ -204,7 +226,7 @@ relation int_format(layout: layout, ord: integer, width: integer, endian: endian
 relation seg_name(layout: layout, ord: integer, name: symbol) lone per (layout, ord).
 relation seg_literal(layout: layout, ord: integer, value: integer) lone per (layout, ord).
 relation seg_size(layout: layout, ord: integer, node: symbol) lone per (layout, ord).
-relation seg_max(layout: layout, ord: integer, value: integer) lone per (layout, ord).
+relation seg_max(layout: layout, ord: integer, node: symbol) lone per (layout, ord).
 relation size_lit(layout: layout, node: symbol, value: integer) lone per (layout, node).
 relation size_ref(layout: layout, node: symbol, name: symbol) lone per (layout, node).
 relation size_op(layout: layout, node: symbol, fn: op_fn, left: symbol, right: symbol) lone per (layout, node).
@@ -215,17 +237,20 @@ relation variable(layout: layout, name: symbol, type: type) lone per (layout, na
 relation given(context: symbol, name: symbol, value: integer) lone per (context, name).
 relation constant(name: symbol, type: type, value: integer) lone per name.
 
-# An expression term (parenthesized) is stated by the value it computes.
+# An expression term (parenthesized) is stated by the value it computes, a
+# word literal by its value. A max is a node, as a size is.
 
 # The facts that state a segment are complete: an integer format for an
-# integer, a name for a name or pin, a value for a literal or expression,
-# a size for pad, a node for every name in a size.
+# integer, a name for a name or pin, a value for an integer or word literal
+# or an expression, a size for pad and for a max, a node for every name in
+# a size and for a max.
 forbid segment_incomplete if seg(layout: l, ord: j, kind: :uint), not int_format(layout: l, ord: j).
 forbid segment_incomplete if seg(layout: l, ord: j, kind: :sint), not int_format(layout: l, ord: j).
 forbid segment_incomplete if int_format(layout: l, ord: j), not int_field(layout: l, ord: j).
 forbid segment_incomplete if seg(layout: l, ord: j, term: :name), not seg_name(layout: l, ord: j).
 forbid segment_incomplete if seg(layout: l, ord: j, term: :pin), not seg_name(layout: l, ord: j).
 forbid segment_incomplete if seg(layout: l, ord: j, term: :literal), not seg_literal(layout: l, ord: j).
+forbid segment_incomplete if seg(layout: l, ord: j, term: :word), not seg_literal(layout: l, ord: j).
 forbid segment_incomplete if seg(layout: l, ord: j, term: :expr), not seg_literal(layout: l, ord: j).
 forbid segment_incomplete if seg(layout: l, ord: j, kind: :pad), not seg_size(layout: l, ord: j).
 forbid segment_incomplete if seg_size(layout: l, ord: j), int_field(layout: l, ord: j).
@@ -235,6 +260,9 @@ forbid segment_incomplete if seg(layout: l, ord: j), not layout(id: l).
 forbid node_undefined if
   in_size(layout: l, ord: j, node: n), not size_lit(layout: l, node: n),
   not size_ref(layout: l, node: n), not size_op(layout: l, node: n).
+forbid node_undefined if
+  seg_max(layout: l, node: n), not size_lit(layout: l, node: n), not size_ref(layout: l, node: n),
+  not size_op(layout: l, node: n).
 
 relation int_field(layout: layout, ord: integer, width: integer, signed: 0..1, endian: endian) lone per (layout, ord).
 
@@ -291,19 +319,24 @@ forbid segment_refused if
   seg(layout: l, ord: j, kind: k, term: t), form_of(layout: l, form: f),
   refusal(form: f, kind: k, term: t, diagnostic: r).
 
+# The value an integer or word literal term gives its field.
+relation field_literal(layout: layout, ord: integer, value: integer) lone per (layout, ord).
+
+field_literal(layout: l, ord: j, value: v) if seg(layout: l, ord: j, term: :literal), seg_literal(layout: l, ord: j, value: v).
+field_literal(layout: l, ord: j, value: v) if seg(layout: l, ord: j, term: :word), seg_literal(layout: l, ord: j, value: v).
+
 # A literal outside its field.
 forbid literal_out_of_field if
-  seg(layout: l, ord: j, term: :literal), seg_literal(layout: l, ord: j, value: v),
-  int_field(layout: l, ord: j, width: w, signed: 0), v < 0.
+  field_literal(layout: l, ord: j, value: v), int_field(layout: l, ord: j, width: w, signed: 0), v < 0.
 forbid literal_out_of_field if
-  seg(layout: l, ord: j, term: :literal), seg_literal(layout: l, ord: j, value: v),
-  int_field(layout: l, ord: j, width: w, signed: 0), h = shl(1, w - 1), v - h >= h.
+  field_literal(layout: l, ord: j, value: v), int_field(layout: l, ord: j, width: w, signed: 0),
+  h = shl(1, w - 1), v - h >= h.
 forbid literal_out_of_field if
-  seg(layout: l, ord: j, term: :literal), seg_literal(layout: l, ord: j, value: v),
-  int_field(layout: l, ord: j, width: w, signed: 1), v < 0 - shl(1, w - 1).
+  field_literal(layout: l, ord: j, value: v), int_field(layout: l, ord: j, width: w, signed: 1),
+  v < 0 - shl(1, w - 1).
 forbid literal_out_of_field if
-  seg(layout: l, ord: j, term: :literal), seg_literal(layout: l, ord: j, value: v),
-  int_field(layout: l, ord: j, width: w, signed: 1), v >= shl(1, w - 1).
+  field_literal(layout: l, ord: j, value: v), int_field(layout: l, ord: j, width: w, signed: 1),
+  v >= shl(1, w - 1).
 
 # A bytes field needs a bytes subject.
 forbid bytes_field_over_bits_subject if
@@ -440,9 +473,13 @@ phase(context: c, ord: k, at: (p + n) mod b) if
   phase(context: c, ord: j, at: p), context(id: c, layout: l), seg(layout: l, ord: j, kind: :pad),
   flen(context: c, ord: j, bits: n), k = j + 1, byte_bits(n: b).
 
+# A static size is invalid when it computes out of range or fails. One
+# with neither holds a literal outside int, which size_literal_out_of_int
+# refuses at the literal.
 forbid static_size_invalid if
-  has_check(layout: l, ord: j, check: :size), not dynamic_length(layout: l, ord: j),
-  not size_ok(context: l, ord: j).
+  has_check(layout: l, ord: j, check: :size), not dynamic_length(layout: l, ord: j), size_out(context: l, ord: j).
+forbid static_size_invalid if
+  has_check(layout: l, ord: j, check: :size), not dynamic_length(layout: l, ord: j), size_fail(context: l, ord: j).
 forbid static_misaligned if has_check(layout: l, ord: j, check: :start), phase(context: l, ord: j, at: p), p != 0.
 forbid static_end_beyond_int if
   has_check(layout: l, ord: j, check: :end), fend(context: l, ord: j, at: e), int_range(hi: h), e > h.
@@ -454,8 +491,10 @@ forbid static_not_whole if
 #
 # A size is computed in int. It is valid when every name's value fits int,
 # no operation overflows or divides by zero (div and mod floor), and the
-# result is neither negative nor above its max. A context is a layout (its
-# static context), a parse input or a build.
+# result is neither negative nor above its max. A literal in a size or a
+# max is an int literal: one outside int is refused at the literal, static
+# or not, and gives no value. A context is a layout (its static context), a
+# parse input or a build.
 relation context(id: symbol, layout: layout) lone per id.
 
 context(id: l, layout: l) if layout(id: l).
@@ -473,7 +512,11 @@ name_value(context: c, name: x, value: v) if
 relation nval(context: symbol, node: symbol, value: integer) lone per (context, node).
 relation nfail(context: symbol, node: symbol, fault: fault) lone per (context, node).
 
-nval(context: c, node: n, value: v) if context(id: c, layout: l), size_lit(layout: l, node: n, value: v).
+forbid size_literal_out_of_int if size_lit(layout: l, node: n, value: v), int_range(lo:), v < lo.
+forbid size_literal_out_of_int if size_lit(layout: l, node: n, value: v), int_range(hi:), v > hi.
+
+nval(context: c, node: n, value: v) if
+  context(id: c, layout: l), size_lit(layout: l, node: n, value: v), int_range(lo:, hi:), v >= lo, v <= hi.
 nval(context: c, node: n, value: v) if
   context(id: c, layout: l), size_ref(layout: l, node: n, name: x), name_value(context: c, name: x, value: v),
   int_range(lo:, hi:), v >= lo, v <= hi.
@@ -544,19 +587,40 @@ size_value(context: c, ord: j, value: v) if
 size_fail(context: c, ord: j, fault: f) if
   context(id: c, layout: l), seg_size(layout: l, ord: j, node: n), nfail(context: c, node: n, fault: f).
 
+# A max is a constant in both forms: an integer literal, or the name of a
+# constant that no binder of the pattern and no variable in scope shadows.
+relation max_constant(layout: layout, ord: integer).
+
+max_constant(layout: l, ord: j) if seg_max(layout: l, ord: j, node: n), size_lit(layout: l, node: n).
+max_constant(layout: l, ord: j) if
+  seg_max(layout: l, ord: j, node: n), size_ref(layout: l, node: n, name: x), constant_name(name: x),
+  not binder(layout: l, name: x), not variable(layout: l, name: x).
+
+forbid max_not_constant if seg_max(layout: l, ord: j), not max_constant(layout: l, ord: j).
+
+# The value of a max, the same in every context. A max that is refused
+# gives none, and its size is read as unbounded.
+relation max_value(layout: layout, ord: integer, value: integer) lone per (layout, ord).
+
+max_value(layout: l, ord: j, value: v) if
+  seg_max(layout: l, ord: j, node: n), size_lit(layout: l, node: n, value: v), int_range(lo:, hi:), v >= lo, v <= hi.
+max_value(layout: l, ord: j, value: v) if
+  max_constant(layout: l, ord: j), seg_max(layout: l, ord: j, node: n), size_ref(layout: l, node: n, name: x),
+  constant(name: x, value: v).
+
 # A computed size that is negative or above its max.
 relation size_out(context: symbol, ord: integer).
 
 size_out(context: c, ord: j) if size_value(context: c, ord: j, value: v), v < 0.
 size_out(context: c, ord: j) if
-  size_value(context: c, ord: j, value: v), context(id: c, layout: l), seg_max(layout: l, ord: j, value: m), v > m.
+  size_value(context: c, ord: j, value: v), context(id: c, layout: l), max_value(layout: l, ord: j, value: m), v > m.
 
 relation size_ok(context: symbol, ord: integer, value: integer) lone per (context, ord).
 
 size_ok(context: c, ord: j, value: v) if
-  size_value(context: c, ord: j, value: v), v >= 0, context(id: c, layout: l), seg_max(layout: l, ord: j, value: m), v <= m.
+  size_value(context: c, ord: j, value: v), v >= 0, context(id: c, layout: l), max_value(layout: l, ord: j, value: m), v <= m.
 size_ok(context: c, ord: j, value: v) if
-  size_value(context: c, ord: j, value: v), v >= 0, context(id: c, layout: l), not seg_max(layout: l, ord: j).
+  size_value(context: c, ord: j, value: v), v >= 0, context(id: c, layout: l), not max_value(layout: l, ord: j).
 
 # ---------------------------------------------------------------- positions
 #
@@ -708,7 +772,7 @@ fvalue(context: x, ord: j, value: r - h - h) if
 relation required(input: input, ord: integer, value: integer) lone per (input, ord).
 
 required(input: x, ord: j, value: v) if
-  input(id: x, layout: l), seg(layout: l, ord: j, term: :literal), seg_literal(layout: l, ord: j, value: v).
+  input(id: x, layout: l), field_literal(layout: l, ord: j, value: v).
 required(input: x, ord: j, value: v) if
   input(id: x, layout: l), pin(layout: l, ord: j, name: y), given(context: x, name: y, value: v).
 required(input: x, ord: j, value: v) if
@@ -1109,10 +1173,10 @@ seg_text(layout: l, ord: j, text: cat(string(k), string(w), string(e))) if
   seg(layout: l, ord: j, kind: k), int_format(layout: l, ord: j, width: w, endian: e).
 seg_text(layout: l, ord: j, text: cat(string(k), "(", t, ")")) if
   seg(layout: l, ord: j, kind: k), seg_size(layout: l, ord: j, node: n), node_text(layout: l, node: n, text: t),
-  not seg_max(layout: l, ord: j).
+  not max_value(layout: l, ord: j).
 seg_text(layout: l, ord: j, text: cat(string(k), "(", t, " max ", string(m), ")")) if
   seg(layout: l, ord: j, kind: k), seg_size(layout: l, ord: j, node: n), node_text(layout: l, node: n, text: t),
-  seg_max(layout: l, ord: j, value: m).
+  max_value(layout: l, ord: j, value: m).
 seg_text(layout: l, ord: j, text: string(k)) if seg(layout: l, ord: j, kind: k), unsized(layout: l, ord: j).
 
 relation piece(layout: layout, ord: integer, text: string) lone per (layout, ord).
@@ -1129,8 +1193,7 @@ free_test(layout: l, text: cat("present ", t)) if
   clause_layout(layout: l), prefix(layout: l, ord: j, text: t), not remainder(layout: l, ord: j),
   not fend(context: l, ord: j).
 free_test(layout: l, text: cat("content ", t, " = ", string(v))) if
-  clause_layout(layout: l), prefix(layout: l, ord: j, text: t), seg(layout: l, ord: j, term: :literal),
-  seg_literal(layout: l, ord: j, value: v).
+  clause_layout(layout: l), prefix(layout: l, ord: j, text: t), field_literal(layout: l, ord: j, value: v).
 free_test(layout: l, text: cat("content ", t, " = ^", string(x))) if
   clause_layout(layout: l), prefix(layout: l, ord: j, text: t), pin(layout: l, ord: j, name: x).
 free_test(layout: l, text: cat(string(c), " ", t)) if

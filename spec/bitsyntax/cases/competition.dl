@@ -7,7 +7,7 @@ seg(layout: :r, ord: 0, kind: :uint, term: :name). int_format(layout: :r, ord: 0
 seg(layout: :r, ord: 1, kind: :pad, term: :skip). seg_size(layout: :r, ord: 1, node: :a). size_lit(layout: :r, node: :a, value: 4).
 seg(layout: :r, ord: 2, kind: :uint, term: :name). int_format(layout: :r, ord: 2, width: 4, endian: :be). seg_name(layout: :r, ord: 2, name: :w).
 seg(layout: :r, ord: 3, kind: :bits, term: :name). seg_name(layout: :r, ord: 3, name: :head). seg_size(layout: :r, ord: 3, node: :b). size_ref(layout: :r, node: :b, name: :w).
-seg(layout: :r, ord: 4, kind: :bytes, term: :name). seg_name(layout: :r, ord: 4, name: :body). seg_size(layout: :r, ord: 4, node: :c). seg_max(layout: :r, ord: 4, value: 8).
+seg(layout: :r, ord: 4, kind: :bytes, term: :name). seg_name(layout: :r, ord: 4, name: :body). seg_size(layout: :r, ord: 4, node: :c). seg_max(layout: :r, ord: 4, node: :mx). size_lit(layout: :r, node: :mx, value: 8).
 size_op(layout: :r, node: :c, fn: :sub, left: :d, right: :e). size_ref(layout: :r, node: :d, name: :n). size_lit(layout: :r, node: :e, value: 1).
 
 input(id: :r_none, layout: :r, type: :bytes, view: :r_none). view(id: :r_none, owner: "", at: 0, bits: 0).
@@ -43,7 +43,7 @@ expect_parse(input: :r_0900, outcome: :need, n: 64, reason: :none).
 pattern(id: :s).
 seg(layout: :s, ord: 0, kind: :uint, term: :name). int_format(layout: :s, ord: 0, width: 8, endian: :be). seg_name(layout: :s, ord: 0, name: :w).
 seg(layout: :s, ord: 1, kind: :bits, term: :name). seg_name(layout: :s, ord: 1, name: :head). seg_size(layout: :s, ord: 1, node: :a). size_ref(layout: :s, node: :a, name: :w).
-seg(layout: :s, ord: 2, kind: :bytes, term: :name). seg_name(layout: :s, ord: 2, name: :body). seg_size(layout: :s, ord: 2, node: :b). size_ref(layout: :s, node: :b, name: :w). seg_max(layout: :s, ord: 2, value: 2).
+seg(layout: :s, ord: 2, kind: :bytes, term: :name). seg_name(layout: :s, ord: 2, name: :body). seg_size(layout: :s, ord: 2, node: :b). size_ref(layout: :s, node: :b, name: :w). seg_max(layout: :s, ord: 2, node: :mx). size_lit(layout: :s, node: :mx, value: 2).
 
 input(id: :s_03, layout: :s, type: :bytes, view: :s_03). view(id: :s_03, owner: "03", at: 0, bits: 8).
 expect_parse(input: :s_03, outcome: :bad, n: 0, reason: :length).
@@ -60,7 +60,7 @@ seg(layout: :t, ord: 0, kind: :uint, term: :name). int_format(layout: :t, ord: 0
 seg(layout: :t, ord: 1, kind: :uint, term: :literal). int_format(layout: :t, ord: 1, width: 8, endian: :be). seg_literal(layout: :t, ord: 1, value: 0).
 seg(layout: :t, ord: 2, kind: :bits, term: :name). seg_name(layout: :t, ord: 2, name: :h). seg_size(layout: :t, ord: 2, node: :a). size_ref(layout: :t, node: :a, name: :n).
 seg(layout: :t, ord: 3, kind: :uint, term: :name). int_format(layout: :t, ord: 3, width: 16, endian: :le). seg_name(layout: :t, ord: 3, name: :x).
-seg(layout: :t, ord: 4, kind: :bytes, term: :name). seg_name(layout: :t, ord: 4, name: :y). seg_size(layout: :t, ord: 4, node: :b). size_ref(layout: :t, node: :b, name: :n). seg_max(layout: :t, ord: 4, value: 1).
+seg(layout: :t, ord: 4, kind: :bytes, term: :name). seg_name(layout: :t, ord: 4, name: :y). seg_size(layout: :t, ord: 4, node: :b). size_ref(layout: :t, node: :b, name: :n). seg_max(layout: :t, ord: 4, node: :mx). size_lit(layout: :t, node: :mx, value: 1).
 
 input(id: :t_none, layout: :t, type: :bytes, view: :t_none). view(id: :t_none, owner: "", at: 0, bits: 0).
 expect_parse(input: :t_none, outcome: :need, n: 16, reason: :none).
