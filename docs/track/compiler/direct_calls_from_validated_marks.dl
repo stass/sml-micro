@@ -1,4 +1,5 @@
 item(id: :direct_calls_from_validated_marks, title: "The calls made direct after validation recompute the known captures Core_check just validated", severity: :medium) {
+  closed(as: :done, note: "Known_closures.direct_calls takes the Core_check.t and rewrites from the identities it carries (Core_check.known_closure: Fn variables, known captured parameters, constant objects by number); the fixpoint runs once, in lowering (Known_closures.program, Known_name calls only). The applied flag, the value_calls switch and the distinct pre- and post-locality policies stay. Same images, listings and diagnostics as before on the 81 .sml programs of compiler/test and bench. Tests: test_known_closures 'the rewrite reads the validated marks'. Decided by consult (records:reviews/2026-12-20-m6-design-questions-consult-astra.md and -opus-max.md@c3d9945, Q3).").
   body(text: """
     The driver runs Known_closures a second time, in its mode that makes every call through a
     known closure direct, on the validated program. That run settles the whole fixpoint again,

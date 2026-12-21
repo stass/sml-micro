@@ -643,8 +643,7 @@ let built_and_folded ?(names = Core_name.supply ()) self (closed : Match_check.c
   in
   let* checked =
     Result.map_error core_refused
-      (Core_check.check
-         (Known_closures.program All (Core_check.program checked)))
+      (Core_check.check (Known_closures.direct_calls All checked))
   in
   let* decided =
     Result.map_error Match_compile.describe_error

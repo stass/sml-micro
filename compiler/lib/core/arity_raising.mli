@@ -40,9 +40,17 @@ type switch = Raise | Keep_arity
 
 (** [program switch names layout p]: [p] with the full applications
     above rewritten, each clone made after the functions of [p], in the
-    order the walk first calls it; new names from [names].  The clone's
-    known captures are its code's: a call passes for each the value the
-    removed call passed the function for it, which Known_closures already
-    found to be a closure of that code.  Pure but for [names]. *)
+    order the walk first calls it; new names from [names]; validated, or
+    the first invariant it breaks, a compiler error.  The validation that
+    judged the attempt kept is the one returned, so a caller validates
+    nothing again; under [Keep_arity] it is [p]'s.  The clone's known
+    captures are its code's: a call passes for each the value the removed
+    call passed the function for it, which Known_closures already found to
+    be a closure of that code.  Pure but for [names] and Core_check's
+    count of validations. *)
 val program :
-  switch -> Core_name.supply -> Layout.t -> Core_ir.program -> Core_ir.program
+  switch ->
+  Core_name.supply ->
+  Layout.t ->
+  Core_ir.program ->
+  (Core_check.t, Core_check.failure) result

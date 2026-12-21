@@ -109,6 +109,12 @@ type result = {
           each function's last memo: at most once per value of a
           function for each of its evaluations, however many paths of
           operands lead to the value. *)
+  components : int;
+      (** How many functions the strongly connected components of the
+          direct calls were computed over, for the tail-call rule
+          ([Region_never_left]): none in a program without a region
+          block, where no call can stand in one; otherwise each code
+          function and each function it calls, once. *)
 }
 
 (** [check rows]: the findings of the program [rows] print. *)

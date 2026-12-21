@@ -65,9 +65,8 @@ let core arity closed =
   in
   let* direct =
     Result.map_error core_refused
-      (Core_check.check
-         (Arity_raising.program arity names (Mono.layout mono)
-            (Known_closures.program All (Core_check.program checked))))
+      (Arity_raising.program arity names (Mono.layout mono)
+         (Known_closures.direct_calls All checked))
   in
   let* decided =
     Result.map_error Match_compile.describe_error

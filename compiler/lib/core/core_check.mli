@@ -81,6 +81,19 @@ val check : Core_ir.program -> (t, failure) result
 
 val program : t -> Core_ir.program
 
+(** [checks_run ()]: how many programs [check] has judged in this process,
+    accepted or not; the counting tests read how many validations one
+    build takes from it. *)
+val checks_run : unit -> int
+
+(** [known_closure validated operand] is [Some c] when [operand], a value
+    of the validated program, is a closure of code [c] on every path by the
+    rule [Known_closure] ([closure_code]), read from the identities the
+    checker accepted: a variable a [Fn] of [c] defines, a captured
+    parameter whose capture is known to hold a closure of [c], or a
+    constant closure of [c]; [None] otherwise. *)
+val known_closure : t -> Core_ir.operand -> Core_name.func option
+
 (** [role validated func] is the role of [func], a function of the
     validated program: closure code where some reference names it in a
     closure role, as the code of a [Fn], as the code a capture is known to

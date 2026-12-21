@@ -46,9 +46,11 @@ let raised_with_layout switch text =
       | Error error -> Alcotest.fail (Lower.describe_error error)
       | Ok program ->
           let layout = Mono.layout mono in
-          ( layout,
-            checked_exn
-              (Arity_raising.program switch names layout (checked_exn program)) ))
+          (match Arity_raising.program switch names layout (checked_exn program) with
+          | Ok raised -> (layout, Core_check.program raised)
+          | Error failure ->
+              Alcotest.fail
+                (Core_check.invariant_name failure.invariant ^ ": " ^ failure.what)))
 
 (* The core program of [text] raised under [switch]. *)
 let raised switch text = snd (raised_with_layout switch text)
@@ -325,6 +327,25 @@ fun main () = f 3 + g 4 + v 5
         (counts (function_named plain name)))
     [ ("f", (0, 0)); ("g", (0, 1)); ("v", (0, 2)) ]
 
+(* The validations of one build of [program], whose arity is raised in one
+   attempt: the lowered program, the attempt, which is the raised program's
+   only one, and the program its matches compiled; none skipped, none run
+   twice.  Under [Keep_arity] the pass validates its input in the attempt's
+   place.  The known-closure rewrite between lowering and the pass reads
+   the validated program and validates nothing itself. *)
+let validations_counted () =
+  let validations arity =
+    let before = Core_check.checks_run () in
+    match
+      Driver.program { Driver.chosen with arity } ~path:"p.sml" program
+    with
+    | Ok _ -> Core_check.checks_run () - before
+    | Error (Refused texts) -> Alcotest.fail (String.concat "\n" texts)
+    | Error (Internal text) -> Alcotest.fail text
+  in
+  Alcotest.(check int) "raised" 3 (validations Raise);
+  Alcotest.(check int) "kept" 3 (validations Keep_arity)
+
 let () =
   Alcotest.run "arity_raising"
     [
@@ -338,5 +359,6 @@ let () =
             shared_descendant_over_the_limits_kept;
           Alcotest.test_case "through a signature" `Quick through_a_signature;
           Alcotest.test_case "wrapper seeded refused" `Quick wrapper_seeded_refused;
+          Alcotest.test_case "validations counted" `Quick validations_counted;
         ] );
     ]

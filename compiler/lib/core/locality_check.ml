@@ -90,7 +90,12 @@ let text finding =
   label finding ^ " "
   ^ String.concat ", " (List.map (fun (name, cell) -> name ^ ": " ^ cell) (bindings finding))
 
-type result = { findings : finding list; evaluations : int; visits : int }
+type result = {
+  findings : finding list;
+  evaluations : int;
+  visits : int;
+  components : int;
+}
 
 (* ------------------------------------------------------------------ *)
 (* The rows as tables. *)
@@ -373,8 +378,11 @@ let last_blocks p =
    back to [fn] exactly when both lie in one strongly connected component
    of the graph of direct calls ([callee] = [fn] included).  With the
    components computed once and each block's answer kept, the rule takes
-   time linear in the rows. *)
-let never_left p =
+   time linear in the rows.  With no region block no call stands in one,
+   so nothing is reported and the components are not computed.  The
+   findings come with the number of functions the components were
+   computed over. *)
+let never_left_in_blocks p =
   let component = components p and last_block = last_blocks p in
   (* Every code function is a root of [components] and every callee is
      reached from its caller, so both have a component. *)
@@ -391,7 +399,12 @@ let never_left p =
         Some (Region_never_left { call; fn; block; callee })
     | Some _, Some _ | None, _ | _, None -> None
   in
-  List.concat_map (fun fn -> List.filter_map (per_call fn) (all p.calls fn)) p.functions
+  ( List.concat_map (fun fn -> List.filter_map (per_call fn) (all p.calls fn)) p.functions,
+    Hashtbl.length component )
+
+let never_left p =
+  let has_region_block = Hashtbl.length p.blocks > 0 in
+  if has_region_block then never_left_in_blocks p else ([], 0)
 
 (* ------------------------------------------------------------------ *)
 (* Summaries. *)
@@ -727,11 +740,12 @@ let check rows =
   let p = index rows in
   let visits = ref 0 in
   let summaries, provenances, evaluations = fixpoint p ~visits in
+  let never_left, components = never_left p in
   let findings =
-    violations p summaries provenances @ never_left p
+    violations p summaries provenances @ never_left
     |> List.sort_uniq (fun a b -> String.compare (text a) (text b))
   in
-  { findings; evaluations; visits = !visits }
+  { findings; evaluations; visits = !visits; components }
 
 type accepted = Core_check.t
 

@@ -3,7 +3,9 @@
    parameters and body, a block's bindings in order, after one pass that
    derives each function's role ([roles]).  Every check is a
    guard that raises the module's one exception, [Violation], at the first
-   failure; the entry point [check] catches it and answers a result.
+   failure; the entry point [check] catches it and answers a result.  Its
+   one piece of process state, [checks], counts the programs judged for
+   the counting tests and never affects a verdict.
 
    Scope is passed down the walk: a map from a variable's number to the
    variable defined with it, and the regions open, innermost first.  A
@@ -96,9 +98,17 @@ let fail invariant span what = raise (Violation { invariant; span; what })
 
 type role = Direct | Closure
 
-(* A validated program with the roles the checker derived for its
-   functions, which every later reader takes from here. *)
-type t = { program : Core_ir.program; roles : Core_name.func -> role }
+(* A validated program with what the checker derived for it, which every
+   later reader takes from here: the roles of its functions, the code of
+   the closure each variable known to hold one holds ([closure_vars]:
+   every variable a [Fn] defines, every captured parameter whose capture
+   is known), and its constant objects by number. *)
+type t = {
+  program : Core_ir.program;
+  roles : Core_name.func -> role;
+  closure_vars : Core_name.func Var_map.t;
+  numbered_objects : Core_ir.constant_object Int_map.t;
+}
 
 module Func_set = Set.Make (struct
   type t = Core_name.func
@@ -1178,16 +1188,35 @@ let check_program (program : Core_ir.program) =
              (Core_name.func_text entry)))
     program.entries;
   List.iter (check_function cx) program.functions;
-  cx.role
+  cx
+
+(* How many programs [check] has judged in this process. *)
+let checks = Atomic.make 0
+
+let checks_run () = Atomic.get checks
 
 let check program =
+  Atomic.incr checks;
   match check_program program with
-  | roles -> Ok { program; roles }
+  | cx ->
+      Ok
+        {
+          program;
+          roles = cx.role;
+          closure_vars = cx.known;
+          numbered_objects = cx.objects;
+        }
   | exception Violation failure -> Error failure
 
 let program validated = validated.program
 
 let role validated = validated.roles
+
+let known_closure validated operand =
+  closure_code
+    ~known:(fun var -> Var_map.find_opt var validated.closure_vars)
+    ~closure_object:(closure_object validated.numbered_objects)
+    operand
 
 (* A function of a validated program has as many marks as parameters and
    results, so [closure_type] cannot fail on it. *)

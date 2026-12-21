@@ -1,12 +1,12 @@
-item(id: :unchanged_program_passes_redo_work, title: "Combinator expansion, switch folding and the tail-call error rebuild or recheck a program they did not change", severity: :low) {
+item(id: :unchanged_program_passes_redo_work, title: "Combinator expansion and switch folding rebuild or recheck a program they did not change", severity: :low) {
   tag(name: :simplify).
   body(text: """
     With no eligible combinator instance, expansion still reconstructs every function and collects
     uses before and after (core/combinator_expansion.ml:316-410; core/core_tree.ml:195-220).
     Switch folding rebuilds functions, computes reachability, renumbers blocks, removes trivial
     parameters and rechecks the program even when nothing folded (ssa/switch_folding.ml:111-150,
-    257-299). The tail-call error computes strongly connected components even with no region block
-    (core/locality_check.ml:377-394).
+    257-299). The tail-call error computes no strongly connected components without a region
+    block (idea tail_call_components_without_regions).
     Change: return the input at once when nothing applies; derive "changed" from the rewrite itself;
     have switch folding keep unchanged functions and return the original checked program when no
     rewrite happened; use a binding fold for consumers that only test existence or count. Removes
@@ -16,6 +16,8 @@ item(id: :unchanged_program_passes_redo_work, title: "Combinator expansion, swit
     Risk: low.
     Source: M6 exit simplicity review, Astra 8 (records:reviews/2026-12-20-m6-exit-simplicity-gpt-6.3-astra.md@6889d7b).
     """).
-  idea(name: :unchanged_program_cost, claim: "These three passes cost a measurable share of compile time on a program they leave unchanged; settled by timing combinator expansion, switch folding and the tail-call error on the generated large program with no combinators, no foldable switch and no region block",
+  idea(name: :unchanged_program_cost, claim: "These two passes cost a measurable share of compile time on a program they leave unchanged; settled by timing combinator expansion and switch folding on the generated large program with no combinators and no foldable switch",
        verdict: :untested, evidence: "").
+  idea(name: :tail_call_components_without_regions, claim: "The tail-call error needs no strongly connected components in a program without a region block, since no call can stand in one; settled by a counting test that a region-free program computes none while a program with a recursive tail call in a region block is still refused",
+       verdict: :implemented, evidence: "Locality_check.never_left returns at once without a Block row; Locality_check.result.components counts the functions the components were computed over; test_locality_facts 'components of the calls only with a region block' (0 without a region, the region_never_left finding with one; seeding the fast path off gives 2). Not timed: decided by consult (records:reviews/2026-12-20-m6-design-questions-consult-astra.md and -opus-max.md@c3d9945, Q7).").
 }

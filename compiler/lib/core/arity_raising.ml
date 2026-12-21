@@ -401,23 +401,22 @@ let reaching (raised : Core_ir.program) clones over =
    attempt is judged whole, as the verdict judges [p]; the codes whose
    clones reach a function over the limits are declined and the pass made
    again, so each attempt clones fewer codes, and with none to decline [p]
-   is kept as it is. *)
+   is kept as it is.  The validation that judged the kept attempt is the
+   result, so the output is validated once. *)
 let program switch names layout (p : Core_ir.program) =
   match switch with
-  | Keep_arity -> p
+  | Keep_arity -> Core_check.check p
   | Raise ->
       let rec within_limits declined =
         let raised, clones = attempt names p declined in
         match Core_check.check raised with
-        | Error _ ->
-            (* Refused again where the pass's output is validated. *)
-            raised
-        | Ok checked -> (
+        | Error _ as refused -> refused
+        | Ok checked as accepted -> (
             match Call_limits.over_limits layout checked with
-            | [] -> raised
+            | [] -> accepted
             | over ->
                 let codes = reaching raised clones over in
-                if Func_set.is_empty codes then p
+                if Func_set.is_empty codes then Core_check.check p
                 else within_limits (Func_set.union declined codes))
       in
       within_limits Func_set.empty

@@ -1,4 +1,5 @@
 item(id: :arity_raising_validated_result, title: "Arity raising validates its candidate and the driver validates the result again; Core_check runs three times per build", severity: :low) {
+  closed(as: :done, note: "Arity_raising.program returns the Core_check verdict of the attempt it keeps (Keep_arity: its input's verdict) and the driver takes it as the validated program; the failure path returns the failure, never an invalid program. A build validates three times: the lowered program, the kept attempt and the program after match compilation (one more for each attempt arity raising declines). Counting test: test_arity_raising 'validations counted' (3 Core_check.checks_run per build of a raised program; 4 with the old second validation seeded back). Decided by consult (records:reviews/2026-12-20-m6-design-questions-consult-astra.md and -opus-max.md@c3d9945, Q3).").
   tag(name: :simplify).
   body(text: """
     Arity raising calls Core_check.check on a candidate to judge it against the call limits

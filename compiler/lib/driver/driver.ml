@@ -8,8 +8,9 @@
    validated (Core_check), and on the lowered program the locality rules
    (Locality_check), the limits of a call (Call_limits) and the effect
    annotations (Effect_summary), before any optimization; calls through
-   known closures made direct (Known_closures) and arity raising
-   (Arity_raising), validated together, and match compilation
+   known closures made direct (Known_closures), from the closure
+   identities the validated program carries, and arity raising
+   (Arity_raising), which validates its output, and match compilation
    (Match_compile), validated; SSA construction (Ssa_build),
    validated (Ssa_check), its closures held to the captures the locality
    check read, and switch folding (Switch_folding), which takes
@@ -92,8 +93,8 @@ let settled names written =
   | Error (Walk walk as error) ->
       refuse (at walk.span (Mono.describe_error error))
 
-let validated_core program =
-  match Core_check.check program with
+let validated (verdict : (Core_check.t, Core_check.failure) result) =
+  match verdict with
   | Ok checked -> checked
   | Error failure ->
       internal
@@ -138,7 +139,7 @@ let lowered expansion mono =
   | Error error -> refuse (at error.span (Lower.describe_error error))
   | Ok lowered -> (
       let accepted =
-        locality_checked (Mono.layout mono) (validated_core lowered)
+        locality_checked (Mono.layout mono) (validated (Core_check.check lowered))
       in
       let checked = Locality_check.program accepted in
       match Call_limits.check (Mono.layout mono) checked with
@@ -156,7 +157,7 @@ let decided names checked =
     Match_compile.program names Heuristic ~limit:Match_compile.max_work
       checked
   with
-  | Ok decided -> validated_core decided
+  | Ok decided -> validated (Core_check.check decided)
   | Error error -> refuse (at error.span (Match_compile.describe_error error))
 
 let validated_ssa stage (verdict : (Ssa_check.t, Ssa_check.failure) result) =
@@ -209,17 +210,19 @@ let chosen =
     switches = Fold;
   }
 
-(* The core program, after the verdict on the limits of a call, with the
-   calls through a value of known code made direct as [options.value_calls]
-   says (Known_closures): under [All] every one, the calls the locality
-   rules read through a value's type among them, under [Known_names] only
-   the calls lowering made direct; then each full application of a function
+(* The validated core program, after the verdict on the limits of a call,
+   with the calls through a value of known code made direct as
+   [options.value_calls] says (Known_closures): under [All] every one, the
+   calls the locality rules read through a value's type among them, under
+   [Known_names] only the calls lowering made direct; each read from the
+   closure identities [checked] carries, which lowering's fixpoint marked,
+   so nothing is solved again.  Then each full application of a function
    that only builds a closure made a call of the closure's code
-   (Arity_raising), validated again. *)
+   (Arity_raising), whose own validation of its output is the one taken. *)
 let raised options names layout checked =
-  validated_core
+  validated
     (Arity_raising.program options.arity names layout
-       (Known_closures.program options.value_calls (Core_check.program checked)))
+       (Known_closures.direct_calls options.value_calls checked))
 
 let emitted options layout shapes constants assigned =
   match

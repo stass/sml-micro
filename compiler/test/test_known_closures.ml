@@ -91,15 +91,22 @@ let main name codes calls : Core_ir.func =
       };
   }
 
-(* [program] through Known_closures, making direct the calls [calls] names
-   (those of a known name unless said), then validated. *)
-let derived ?(calls = Known_closures.Known_names) (program : Core_ir.program) =
-  match Core_check.check (Known_closures.program calls program) with
-  | Ok validated -> Core_check.program validated
+let validated_exn program =
+  match Core_check.check program with
+  | Ok validated -> validated
   | Error failure ->
       Alcotest.failf "refused: %s: %s"
         (Core_check.invariant_name failure.invariant)
         failure.what
+
+(* [program] as the driver takes it: marked by Known_closures as lowering
+   ends, validated, then the calls [calls] names (those of a known name
+   unless said) made direct from the validated identities, validated
+   again. *)
+let derived ?(calls = Known_closures.Known_names) (program : Core_ir.program) =
+  let lowered = validated_exn (Known_closures.program program) in
+  Core_check.program
+    (validated_exn (Known_closures.direct_calls calls lowered))
 
 let declaration (program : Core_ir.program) name =
   List.find
@@ -265,6 +272,33 @@ let entry_capture () =
   in
   expect_marks p user [ "unknown"; "call through a value" ]
 
+(* The rewrite after validation reads the identities the validated program
+   carries and solves nothing again: [user]'s capture, which the fixpoint
+   would find known, was left unmarked here, as a valid program may leave
+   it, so the call through it stays a call through a value; with the mark
+   the fixpoint gives, it becomes direct. *)
+let reads_validated_marks () =
+  let main_name = func "main" and user = func "user" in
+  let source =
+    program ~entries:[ main_name ]
+      [
+        main main_name [ pick ] (fun ks ->
+            List.map (fun k -> call user [ Var k ]) ks);
+        holder ~applied:Function_value user ~own:[] (fun _ -> []);
+        code pick;
+      ]
+  in
+  let rewritten validated =
+    Core_check.program
+      (validated_exn (Known_closures.direct_calls All validated))
+  in
+  expect_marks (rewritten (validated_exn source)) user
+    [ "unknown"; "call through a value" ];
+  expect_marks
+    (rewritten (validated_exn (Known_closures.program source)))
+    user
+    [ Core_name.func_text pick; direct_of_pick ]
+
 let () =
   Alcotest.run "known_closures"
     [
@@ -280,5 +314,7 @@ let () =
           Alcotest.test_case "passed on to itself: known" `Quick
             self_passing_capture;
           Alcotest.test_case "of an entry: not known" `Quick entry_capture;
+          Alcotest.test_case "the rewrite reads the validated marks" `Quick
+            reads_validated_marks;
         ] );
     ]

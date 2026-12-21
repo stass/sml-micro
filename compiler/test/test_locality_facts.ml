@@ -483,6 +483,31 @@ let code_functions rows =
   in
   count "fn" - count "native"
 
+(* The tail-call rule computes the components of the direct calls only
+   where a region block exists: a recursive program without one computes
+   none and is accepted; one whose recursive call is the last thing its
+   region block does computes them over every function and is refused. *)
+let components_only_with_a_region () =
+  let region_free =
+    rows ~call:"walk (Leaf, Leaf)"
+      "datatype t = Leaf | Node of t * int\n\
+       fun walk (n : t, acc : t) =\n\
+      \  case n of Leaf => acc | Node (m, k) => walk (m, Node (acc, k))\n"
+  in
+  let result = Locality_check.check region_free in
+  Alcotest.(check int) "components without a region" 0 result.components;
+  Alcotest.(check (list string)) "findings without a region" []
+    (List.map Locality_check.label result.findings);
+  let in_a_region =
+    rows ~call:"loop 3"
+      "fun loop (n : int) : int =\n\
+      \  region r limit 64 in if n = 0 then 0 else loop (n - 1) end\n"
+  in
+  let result = Locality_check.check in_a_region in
+  Alcotest.(check bool) "components with a region" true (result.components > 0);
+  Alcotest.(check (list string)) "findings with a region" [ "region_never_left" ]
+    (List.map Locality_check.label result.findings)
+
 (* With no cycle of calls, each function is evaluated once: after every
    function whose summary it reads. *)
 let evaluations_without_a_cycle () =
@@ -640,6 +665,8 @@ let () =
             evaluations_with_recursion;
           Alcotest.test_case "each value visited once however many paths reach it" `Quick
             visits_with_shared_operands;
+          Alcotest.test_case "components of the calls only with a region block" `Quick
+            components_only_with_a_region;
         ] );
       ( "retention",
         List.concat_map

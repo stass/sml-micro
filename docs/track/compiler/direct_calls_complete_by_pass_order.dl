@@ -1,0 +1,18 @@
+item(id: :direct_calls_complete_by_pass_order, title: "Known_closures.direct_calls finds every known call only while no lowering step after the fixpoint adds a site", severity: :low) {
+  body(text: """
+    The rewrite after validation reads the marks lowering's fixpoint wrote
+    (Known_closures.program, then Lower.constant_closures and
+    Lower.unreachable_value_calls, lower/lower.ml:2206-2218). Those two steps add or remove no
+    plain Call or Fn site, so the marks equal what a second fixpoint on the validated program
+    would find, and the direct calls are the same. A later lowering step placed after the
+    fixpoint that adds a site, or makes a value a known closure, would leave calls through a
+    closure value: slower code, never wrong code (the rewrite reads only identities Core_check
+    accepted), and no test fails.
+    Change: run Known_closures.program last in Lower.program, after unreachable_value_calls (a
+    Known_name call of a type over the limits cannot exist in a program Call_limits accepts;
+    check before relying on it), so the order holds by construction; or a test asserting, over
+    the lowered corpus, that the validated marks equal Known_closures.program run on the
+    validated program.
+    Source: deep review of the commit that made the rewrite read validated identities (L2).
+    """).
+}

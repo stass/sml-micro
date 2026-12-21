@@ -1,14 +1,16 @@
 (* Known_closures: the known captures of a core program as a fixpoint, and
    the calls through known closures made direct: before the core program
-   is validated those that apply a known name, after it every one.
+   is validated those that apply a known name, after it the ones the
+   driver's [calls] names, read from the validated program.
 
-   Data flow.  The program is read once into its bindings, nested blocks
-   included.  From them come [fn_codes], the code each variable a [Fn]
-   defines is a closure of, and the sites: each value a plain [Call] or a
-   [Fn] gives the parameter of a capture of one leaf.  [settle] then
+   Data flow.  [program] reads the program once into its bindings, nested
+   blocks included.  From them come [fn_codes], the code each variable a
+   [Fn] defines is a closure of, and the sites: each value a plain [Call]
+   or a [Fn] gives the parameter of a capture of one leaf.  [settle] then
    joins, for each such parameter, what every site gives it, until
-   nothing changes; [program] marks the captures and rewrites the calls
-   its [calls] names.
+   nothing changes; [program] marks the captures and makes the calls of a
+   known name direct.  [direct_calls] solves nothing: it reads the closure
+   identities the validated program carries, which are these marks.
    Which values are closures of which code, and which arguments go to
    which capture, are Core_check's rules, used here as it states them.
 
@@ -168,7 +170,7 @@ and rewrite calls code_of (computation : Core_ir.computation) :
   | Region_block _ ->
       Core_tree.map_sub_blocks (rewrite_block calls code_of) computation
 
-let program calls (program : Core_ir.program) =
+let program (program : Core_ir.program) =
   let declarations =
     List.fold_left
       (fun declarations (func : Core_ir.func) ->
@@ -246,11 +248,28 @@ let program calls (program : Core_ir.program) =
             func with
             captured = mark func;
             body =
-              rewrite_block calls
+              rewrite_block Known_names
                 (Core_check.closure_code
                    ~known:(fun var -> Var_map.find_opt var known)
                    ~closure_object)
                 func.body;
+          })
+        program.functions;
+  }
+
+(* The identities Core_check accepted are the fixpoint's marks it
+   validated, so the rewrite reads them instead of solving again. *)
+let direct_calls calls validated =
+  let program = Core_check.program validated in
+  {
+    program with
+    functions =
+      List.map
+        (fun (func : Core_ir.func) ->
+          {
+            func with
+            body =
+              rewrite_block calls (Core_check.known_closure validated) func.body;
           })
         program.functions;
   }

@@ -2208,7 +2208,7 @@ let program expansion mono =
       Ok
         (unreachable_value_calls state
            (constant_closures state
-              (Known_closures.program Known_names
+              (Known_closures.program
                  (Combinator_expansion.program state.names combinators
                     {
                       Core_ir.datatypes = Mono.datatypes mono;

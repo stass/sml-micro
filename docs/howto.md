@@ -1416,14 +1416,19 @@ each test's comment names its seed).
   `known_names`) or `Function_value` (anything else, a local alias of a
   known function incl.; Core_print: `call known` / `call value`);
   `Known_closures` (compiler/lib/core) derives known captures as a
-  fixpoint over the whole program and rewrites calls through known
-  closures to `Call_with_environment`, in two modes: `Known_names` (end
-  of `Lower.program`, before validation: only `Known_name` calls, so the
-  locality facts read every other call through its type) and `All`
-  (driver, after `Core_check.program`, before `Arity_raising`: every
-  call, a constant callee incl.; emitted code = as if all were direct;
-  off switch = `Driver.options` field `value_calls`, `Known_names` there:
-  the calls the source makes through a function value stay `CALLC`).
+  fixpoint over the whole program, solved once: `Known_closures.program`
+  (end of `Lower.program`, before validation) marks captures + makes
+  only `Known_name` calls `Call_with_environment`, so the locality facts
+  read every other call through its type. After the verdicts the driver
+  runs `Known_closures.direct_calls value_calls validated` (before
+  `Arity_raising`): no fixpoint; reads the identities `Core_check.t`
+  carries (`Core_check.known_closure`: `Fn` vars, known captured params,
+  constant closures); `All` = every call, a constant callee incl.;
+  emitted code = as if all were direct; off switch = `Driver.options`
+  field `value_calls`, `Known_names` there: the calls the source makes
+  through a function value stay `CALLC`. Test
+  `reads_validated_marks` (test_known_closures: unmarked validated
+  program -> call stays through a value).
   Trap: test pipelines (test/ssa_pipeline.ml, test_ssa.ml,
   test_arity_raising.ml) repeat the driver's stages, so a
   new driver step must be added there too (a polymorphic
@@ -1446,7 +1451,10 @@ each test's comment names its seed).
   test `test/test_combinator_expansion.ml` (closures + combinator calls
   of `f`; shadowing cases). `Arity_raising` (compiler/lib/core; driver runs it
   on the checked core program after `Call_limits` and `Known_closures`
-  per `value_calls`, then `Core_check` again): a func whose whole body is one `Fn` of code `g` (= `fun f a =
+  per `value_calls`; returns its own `Core_check` verdict of the kept
+  attempt, `Keep_arity` = its input checked, so the driver validates
+  nothing again; counting test `validations counted` in
+  test_arity_raising: 3 `Core_check.checks_run` per build): a func whose whole body is one `Fn` of code `g` (= `fun f a =
   fn b => ...`, `val f = fn a => fn b => ...`) + a `Call f` whose
   answer's one use is a `Call_value` callee -> both become one plain
   `Call g'` (value args @ the Fn's captures w/ f's params := call's
