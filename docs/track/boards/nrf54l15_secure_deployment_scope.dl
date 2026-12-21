@@ -1,5 +1,4 @@
 item(id: :nrf54l15_secure_deployment_scope, title: "Whether any release offers the nRF54L15's all-secure single-image deployment", severity: :high) {
-  tag(name: :question).
   tag(name: :security).
   body(text: """
     Design 14 puts the engine in the non-secure world on a TrustZone-M target and keeps an
@@ -7,15 +6,16 @@ item(id: :nrf54l15_secure_deployment_scope, title: "Whether any release offers t
     state with no non-secure world (design 24, "Security"): the whole device is one trust
     domain, and a native defect, the runtime's included, has Secure firmware's authority over
     every peripheral, the key management unit and the security configuration; Engineering B
-    cannot lock SPU settings against Secure code anyway (erratum 10). Design 24 states it as the
-    board's development and test configuration, with no secret on the board, which leaves
-    design 14 unchanged. Options: (a) keep it a development and test configuration; (b) widen
-    design 14 to admit an all-secure single image on TrustZone-M cores with stated trust
-    assumptions, a weakened security commitment; (c) section 14's split on this chip, the
-    engine as a non-secure image against secure firmware, a port of its own. Recommendation:
-    one answer for this item, nrf54l15_release_scope and nrf54l15_debug_open_at_boot,
-    "development and test only in 0.1", which is (a); (c) when a product needs device
-    secrets. Blocks no N1 work.
+    cannot lock SPU settings against Secure code anyway (erratum 10). Options were: (a) keep it
+    a development and test configuration; (b) widen design 14 to admit an all-secure single
+    image on TrustZone-M cores with stated trust assumptions, a weakened security commitment;
+    (c) section 14's split on this chip, the engine as a non-secure image against secure
+    firmware, a port of its own. Answered by the owner, 21 December 2026, with
+    nrf54l15_release_scope: the port is development only for now, so the all-secure image stays
+    a development and test configuration and design 14 is unchanged, which is (a). Which
+    deployment a release offers, all-secure with stated trust or a non-secure port of its own,
+    is part of the release configuration designed before the port becomes a release target
+    (nrf54l15_debug_open_at_boot).
     """).
-  asks(question: "nRF54L15 deployment: answered with nrf54l15_release_scope. Recommendation: development and test only in 0.1, so the all-secure image stays a development configuration and design 14 is unchanged; a product needing isolation gets a non-secure port of its own later.").
+  closed(as: :done, note: "Owner, 21 December 2026: development only for now; the all-secure image stays a development and test configuration, design 14 unchanged. The deployment of a later release configuration moves to nrf54l15_debug_open_at_boot.").
 }

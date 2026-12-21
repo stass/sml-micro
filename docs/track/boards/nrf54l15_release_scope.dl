@@ -1,17 +1,16 @@
-item(id: :nrf54l15_release_scope, title: "Whether the 0.1 release names the nRF54L15 port", severity: :medium) {
-  tag(name: :question).
+item(id: :nrf54l15_release_scope, title: "The nRF54L15 port becomes a release target once functional and vetted", severity: :medium) {
+  needs(on: :nrf54l15_debug_open_at_boot).
   body(text: """
     The owner made the nRF54L15 a supported port and an interim board (design section 20, 21
-    December 2026). Open: whether the 0.1 release names it, and for what. Options: (a) name it
-    as a supported bare-metal port for products, with functional evidence from make board and
-    numbers labeled nRF54L15; (b) development and test only in 0.1: the board make board and
-    the board checks run on, its numbers published labeled nRF54L15 and never as release
-    targets, and no release image of the port. Recommendation (b), with both simplicity
-    advisors (Opus, Astra) and the external review's security pass. It settles two other
-    asks with one answer: the all-secure image stays a development and test configuration,
-    design 14 unchanged (nrf54l15_secure_deployment_scope), and no release image needs a debug
-    policy in 0.1 (nrf54l15_debug_open_at_boot, which keeps the release-image options for
-    later). (a) needs both decided first and the release configuration designed.
+    December 2026). Answered by the owner, 21 December 2026: "Both rp2040 and nrf should be
+    supported release targets, but only after they are functional and vetted, development only
+    for now." The port is development and test only: the board make board and the board checks
+    run on, its numbers published labeled nRF54L15 and never as release targets, and no release
+    image of the port. It becomes a supported release target once it is functional and vetted.
+    The plan holds no row that makes a board port a release target, so this item keeps the
+    owner's condition until the plan states the evidence and reviews that vet the port. Before
+    then the port's release configuration is designed: debug at boot and its deployment
+    (nrf54l15_debug_open_at_boot). The answer also settles nrf54l15_secure_deployment_scope for
+    now: the all-secure image stays a development and test configuration, design 14 unchanged.
     """).
-  asks(question: "nRF54L15 in 0.1: development and test only (the board make board runs on, numbers labeled nRF54L15, no release image; recommended, and it also answers nrf54l15_secure_deployment_scope and nrf54l15_debug_open_at_boot), or a supported port for products, which needs a release configuration designed first?").
 }

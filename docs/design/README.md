@@ -144,8 +144,8 @@ macOS, Linux and FreeBSD on 64-bit processors are targets of 0.1 as well, throug
 | 32-bit Linux | A test build: the same behavior with 32-bit pointers and sizes, as on the M55 | Tests only |
 | Bare metal on QEMU `mps3-an547` | Architectural checks: integer execution, interrupt handoff, reset paths. No timing claims. [H2] | 0.1 |
 | Bare metal on a physical M55 board | All timing, memory and energy measurements. Reference: Alif E8 on the E8-AK board. | 0.1 |
-| Bare metal on the RP2040 (Adafruit KB2040) | A supported port and a real board until an E8 is at hand: `make board`, functional checks, and measurements labeled RP2040 that never stand for the E8's (section 23) | Supported port; whether 0.1 names it is open (section 23) |
-| Bare metal on the nRF54L15 (Nordic nRF54L15-PDK) | A supported port and a real board until an E8 is at hand: `make board` through the on-board debugger, functional checks, and measurements labeled nRF54L15 that never stand for the E8's (section 24) | Supported port; whether 0.1 names it is open (section 24) |
+| Bare metal on the RP2040 (Adafruit KB2040) | A supported port and a real board until an E8 is at hand: `make board`, functional checks, and measurements labeled RP2040 that never stand for the E8's (section 23) | Development and test; a supported release target once functional and vetted (section 23) |
+| Bare metal on the nRF54L15 (Nordic nRF54L15-PDK) | A supported port and a real board until an E8 is at hand: `make board` through the on-board debugger, functional checks, and measurements labeled nRF54L15 that never stand for the E8's (section 24) | Development and test; a supported release target once functional and vetted (section 24) |
 | Zephyr on the Alif E8 | Same engine behind the port interface of section 14, in one engine thread. Functional parity with bare metal; its timings are reported beside the bare-metal ones. | 0.1 |
 | FreeRTOS | Same engine behind the port interface of section 14. | Later |
 

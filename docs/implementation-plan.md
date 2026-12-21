@@ -628,9 +628,6 @@ Decided by the project owner on 15 December 2026: the name SMLMicro; the BSD-2-C
 | The E8-AK board's revision, memory map and toolchain, read from the board and Alif's documents (tracker item `reference_board_details`) | B1.1 |
 | The release of Alif's Zephyr SDK for the E8 to pin (`alif_zephyr_sdk_version`) | B1.5 |
 | Whether the Zephyr build carries the release targets (`zephyr_build_release_targets`) | Z1 |
-| The KB2040's debug path and unattended hardware control (`rp2040_no_swd_kb2040`, `rp2040_unattended_recovery`) | R1.5 |
-| The nRF54L15-PDK's Board Configurator settings (`nrf54l15_board_configurator`) | N1.2 |
-| The debug state of nRF54L15 release images (`nrf54l15_debug_open_at_boot`) and whether 0.1 names the port (`nrf54l15_release_scope`) | M10 |
 | Review of each gate's decisions in its design file | Each gate |
 
 ## 7 After 0.1

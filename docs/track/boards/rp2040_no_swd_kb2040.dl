@@ -1,9 +1,7 @@
 item(id: :rp2040_no_swd_kb2040, title: "The KB2040 exposes no SWD: choose the RP2040 debug path", severity: :medium) {
-  serves(criterion: "inputs for R1").
-  tag(name: :question).
   tag(name: :hypothesis).
   idea(name: :uart0_console, claim: "A 3.3 V USB-serial adapter on D0/D1 and a polled UART0 transmit, usable before USB enumerates and with interrupts masked, gives the program counter of an M0+-only fault (an unaligned access) from the HardFault handler with no state kept across a reset; settled when an unaligned-load test firmware prints the program counter that its link map names for the load",
-       verdict: :untested, evidence: "Gated on the owner attaching an adapter; not in R1 (design 23, \"Alternatives considered\").").
+       verdict: :untested, evidence: "Gated on an M0+-only fault that needs its program counter, and on an adapter attached then (none attached; owner, 21 December 2026); not in R1 (design 23, \"Alternatives considered\").").
   body(text: """
     Design 23. SWCLK and SWDIO of the RP2040 belong to no net of the KB2040's schematic or board
     file (design reference H21), so there is no debugger, no Debug Probe and no rescue access
@@ -15,9 +13,9 @@ item(id: :rp2040_no_swd_kb2040, title: "The KB2040 exposes no SWD: choose the RP
     USB-serial adapter on D0/D1 for a UART0 console that prints the fault's program counter
     (idea uart0_console); (c) an SWD-capable RP2040 board (for example a Raspberry Pi Pico with
     its debug pads) and a Raspberry Pi Debug Probe, driven by OpenOCD (GPL-2.0-or-later, a
-    subprocess only). Recommendation: (a) for R1; (b) when an M0+-only fault needs its program
-    counter, since it is cheap and keeps no state; (c) when an interpreter bug on the board needs
-    a debugger.
+    subprocess only). Answered by the owner, 21 December 2026: (a), USB only, for R1; (b) when an
+    M0+-only fault needs its program counter; no adapter is attached now. What remains open is
+    idea uart0_console, for when such a fault arrives; (c) stays an option for an interpreter
+    bug on the board that needs a debugger.
     """).
-  asks(question: "RP2040 debug path: the KB2040 has no SWD and R1 reports no fault cause. Stay USB-only for R1 (recommended), attach a 3.3 V USB-serial adapter to D0/D1 for a UART0 console that prints a fault's program counter (recommended when an M0+-only fault needs one), or add a Pico-class board with SWD plus a Debug Probe? Is either available?").
 }

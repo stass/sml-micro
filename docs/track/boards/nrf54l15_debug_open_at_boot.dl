@@ -1,14 +1,16 @@
-item(id: :nrf54l15_debug_open_at_boot, title: "What an nRF54L15 release image does with debug access", severity: :high) {
-  tag(name: :question).
+item(id: :nrf54l15_debug_open_at_boot, title: "The nRF54L15 release configuration: debug access at boot and the deployment", severity: :high) {
   tag(name: :security).
+  tag(name: :design).
   body(text: """
     Every power-on, brownout, pin reset and tamper reset closes the nRF54L15's debug access until
     firmware opens it through TAMPC (datasheet 7.8.6.5, 9.2; nan_047 page 14). Development images
     open it in SystemInit at every boot, so make board can always reach the core; anyone with
     physical access to SWD or to the on-board probe's USB can then read and write all memory
-    (design section 24, "Security"). If the owner answers nrf54l15_release_scope with
-    "development and test only in 0.1", as recommended, no release image exists in 0.1 and
-    this item holds the options for a later release configuration:
+    (design section 24, "Security"). Answered by the owner, 21 December 2026, with
+    nrf54l15_release_scope: the port is development only for now, so no release image exists
+    and none needs a debug policy now. Before the port becomes a release target, its release
+    configuration is designed, and this item holds what it decides.
+    Debug state at boot, the options:
     (a) the same as development: debug open;
     (b) debug closed: the release image opens none of the ordinary, secure or coprocessor debug
         accesses (nrfx opens each separately), UICR left erased; erase-all, which wipes RRAM,
@@ -21,9 +23,12 @@ item(id: :nrf54l15_debug_open_at_boot, title: "What an nRF54L15 release image do
     (c) (b) plus UICR's erase protection: erasable through the debug port only by the
         datasheet's cooperative mechanism the running firmware must permit (9.6.2.1); product
         provisioning, not the port's.
-    For such a release, (b) with its provisioning check, stated in the product's board
-    manifest. The same configuration decides the voltage glitch detector, which nrfx's
-    SystemInit disables by default when present (system_nrf54l.c 311-318; datasheet 7.8.2).
+    The owner agreed with (b), with its provisioning check stated in the product's board
+    manifest, for a later release configuration. The same configuration decides the voltage
+    glitch detector, which nrfx's SystemInit disables by default when present (system_nrf54l.c
+    311-318; datasheet 7.8.2), and the deployment (from nrf54l15_secure_deployment_scope): the
+    all-secure single image with its trust assumptions stated, which widens design 14, or
+    section 14's split, the engine as a non-secure image against the product's secure firmware,
+    a port of its own.
     """).
-  asks(question: "nRF54L15 release-image debug state: answered with nrf54l15_release_scope. Recommendation: development and test only in 0.1, so no release image needs a debug policy now; for a later release configuration, close every debug access at boot with UICR erased, guaranteed by provisioning (option (b) in this item).").
 }

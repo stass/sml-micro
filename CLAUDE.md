@@ -24,7 +24,7 @@ one file per section `NN-name.md`); roadmap [docs/implementation-plan.md](docs/i
 Tree: `docs/` (design, plan, `gates/`, `track/`, style
 guides, howto); `spec/` (DL specs, `tla/` models); `compiler/` (OCaml,
 dune); `runtime/` (C23, CMake + Ninja; `include/smlmicro.h`; ports
-`posix`, `an547`, `e8`, `zephyr`); `basis/` (lib in SM); `examples/`;
+`posix`, `an547`, `e8`, `zephyr`, `rp2040`, `nrf54l15`); `basis/` (lib in SM); `examples/`;
 `bench/`; `tools/` (`smlm`, `smlm-verify`, `smlm-inspect`, generators,
 `track`, imported `strata/` + `strata-track/`).
 
