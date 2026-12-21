@@ -417,7 +417,10 @@ The corpus for this milestone's gate is the telemetry parser, the frame builder 
 
 | ID | Item | Track | Size |
 |---|---|---|---|
-| M7.1 | Parsing and typing of bit patterns, builders and `parse`, including the size expression rules and the order in which dependent sizes are validated (design §7, G9). | compiler | M |
+| M7.1 | Parsing and typing of bit patterns, builders and `parse`, including the size expression rules and the order in which dependent sizes are validated (design §7, G9). Split into M7.1a to M7.1c. | compiler | M |
+| M7.1a | Lexing and parsing of `<<…>>` in patterns and expressions (segments, terms, formats, sizes with `max`), and the layout check: the verdict of `spec/bitsyntax` on every layout (segment pairs, formats, names, pins and binders, sizes, static checks), a function of a parsed layout, its form and subject type and the types of the names in scope. Tested by walking every pattern and builder layout of the specification's cases. Typing refuses bit syntax as unsupported until M7.1b. | compiler | M |
+| M7.1b | Typing of bit patterns in `case` and `fn` clauses and of builders as the argument of a build function: the `bytes` and `bits` types, the subject's type, the types binders take, the layout check over the scope's types, the typed tree's bit patterns and builders (later stages refuse them as unsupported until M7.2 and M7.3); the layout walk of M7.1a run through the front end. | compiler | M |
+| M7.1c | `parse e with <<layout>> of Done used => … \| Need k => … \| Bad (reason, offset) => …`: the form, its three arms with the programmer's binders, the layout's binders in scope in the `Done` arm only. | compiler | S |
 | M7.2 | Bit-exact evaluator semantics for matching, prefix parsing and building, with the error precedence of G9. | compiler | M |
 | M7.3 | Views as three-slot values with owner shapes. Lowering of whole-value patterns to scalar cursor operations, window loads and decision trees that make the checks of shared fields once (design §7). | both | L |
 | M7.4 | Lowering of `parse`: staged checks, `Need` and `Bad`. | compiler | M |

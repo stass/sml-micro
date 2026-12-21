@@ -1,0 +1,13 @@
+item(id: :parse_word_reserved, title: "Whether parse is a reserved word is not stated", severity: :low) {
+  body(text: """
+    Design section 4 lists `parse` among the added forms and section 7 gives its form,
+    `parse e with <<layout>> of Done used => ... | Need k => ... | Bad (reason, offset) => ...`,
+    but neither says whether `parse` is a reserved word, as `case` is, or a word that only its
+    position makes a keyword, as `limit` is after `region r`. `parse` begins an expression, so
+    it cannot be read from its position alone: `parse e` is also an application of a function
+    named parse. `with` is a refused SML word (abstype) and becomes a keyword of the form.
+    Recommendation: reserve `parse`, as `region` and `at` are, with the refusal of its use as
+    a name saying that it begins the parse form. To settle by the consultation before M7.1c.
+    """).
+  asks(question: "Is parse a reserved word (recommended), or is the parse form recognized some other way?").
+}
