@@ -1,9 +1,10 @@
-item(id: :m1_test_byte_object_stopgap, title: "Replace M1's one test byte object behind GET8's owner function", severity: :low) {
+item(id: :m1_test_byte_object_stopgap, title: "Replace M1's one test byte object behind the owner function of binary loads", severity: :low) {
   tag(name: :stopgap).
   body(text: """
-    GET8 reads bytes through one test byte object that its owner function returns (design 9,
-    "Bring-up instruction slice"). Replace it with real byte objects when G4 and M5 define
-    their layout.
+    The interpreter's binary load reads bytes through one test byte object that its owner
+    function returns (design 9, "The window load", the owner function). The interpreter's
+    load is GET8, which design 9 deletes; M7.3c replaces it with the window load and the
+    test object with the owner lookup of design 6 for byte and bit strings.
     Bound to one process at its start (smlm_test_object_t, given to smlm_process_start in
     runtime/src/interp.h) and not written while it lives; the replacement keeps a
     per-process lookup that gives only initialized bytes the process was given.

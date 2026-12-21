@@ -5,10 +5,10 @@ item(id: :design9_slice_enumerations_stale, title: "Design 9 lists the slice's i
     records:reviews/2026-12-17-ocaml-bytecode-lessons.md@5ef4e62; the same prose count,
     "All sixteen", in finding 1 of spec/isa/README.md goes too: refer to the table and to
     properties derived from it, never to a number), ~129 leaves FAULT out of
-    the steps that are not plain, ~174 and test_fault_in_run (test_schedules.c ~2587-2590) name
+    the steps that are not plain, and test_fault_in_run (test_schedules.c ~2587-2590) names
     only ENTER, LEAVE and GET8 as able to fault inside a run (ADDO, QUOT, DIV and the 64-bit
-    forms are missing). State the rule (a step whose row says it can fault) and have the test
-    draw its faulting steps from the generated rows. Found by drift review 2
+    forms are missing). Design 9's test of a fault in a run states the rule (every opcode whose
+    row says its step can fault); the test draws its faulting steps from the generated rows. Found by drift review 2
     (records:reviews/2026-12-17-opus-drift-review-2.md).
     """).
   tag(name: :design).

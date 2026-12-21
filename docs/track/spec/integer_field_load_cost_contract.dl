@@ -1,24 +1,19 @@
-item(id: :integer_field_load_cost_contract, title: "The instruction that loads a window of integer fields with one owner resolution is not specified", severity: :medium) {
+item(id: :integer_field_load_cost_contract, title: "spec/isa has no rows for design 9's window load and byte reversal", severity: :medium) {
   tag(name: :spec).
   body(text: """
-    Design section 7 (Two bounds, Windows; Work per step; Costs) reads the integer fields of a
-    pattern through windows of at most 64 consecutive bits: one load per window, in one step,
-    with one resolution of the subject's owner and one range test on exactly the window's bits;
-    each field is then cut out of the loaded value, or compared, with no access to the subject.
-    The cost is stated per window, not per field. GET8 cannot serve: it needs a byte-aligned
-    offset and a whole byte, and a 64-bit field that starts at bit 1 spans nine bytes. Section
-    9's row for the matching family names the read of an integer and no more, and spec/isa has
-    no row for a binary load but GET8. That row also names a begin match, a demand of bits, a
-    slice, a commit and a restore, operations that hold matching state in the VM, while section
-    7 lowers a whole-value pattern to scalar cursor operations on slots, window loads and
-    decision trees: the revision keeps only the operations the lowering needs, and says whether
-    GET8 stays or becomes the 8-bit case of the window load. M7 settles in section 9 and spec/isa the form of the
-    window load (it resolves the owner once, tests the range of bits it reads under section 7's
-    two bounds, touches no byte that holds none of them, and gives the window's bits) and how a
-    field is cut out with its width, signedness and byte order; the spec/isa rows and their
-    costs follow at that alignment. The same image makes the same loads on a 32-bit core and a
-    64-bit host, so the counting tests carry one figure and run in both suites; the cycles on a
-    32-bit core are window_load_cycles_on_32_bit_core.
+    Design section 9 ("The window load"; "Integers") states the one instruction that reads
+    binary data: a load of 1 to 64 bits at a constant displacement from a base (an owner word
+    and a bit offset in two slots), in one step, with one resolution of the owner for the
+    executing process and one range test of exactly the bits it reads, giving the bits as an
+    unsigned big-endian value in one slot or two, faulting only with Bounds, of the table
+    pricing kind. Fields are cut out of it by the integer family, which gains a byte reversal of
+    the low n bytes (n from 2 to 4, and to 8 in the 64-bit form) for the le format. GET8 and the
+    rest of the old 40-4F row are deleted. spec/isa lags: the two rows (the load's destination
+    span derived from its width, its base a slot operand of two slots read, its trailing kind
+    encoded so that every value names a width from 1 to 64 and a displacement), the reversal's
+    immediate range, GET8's removal with its cases (get8, zero_view) moved to the window load,
+    and the provisional prices (window_load_cycles_on_32_bit_core). M7.3c aligns the spec with
+    the instruction family; the counting tests of design 7 and 9 settle the idea below.
     Sources: records:reviews/2026-12-17-gpt-6.3-astra-g9-cross.md@08c905c (A4);
     records:studies/2026-12-18-otp-binary-matching-vs-design7.md@00d3879 (R1, K1, K4).
     """).
