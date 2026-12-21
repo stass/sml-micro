@@ -18,10 +18,15 @@ let typed ?(basis = false) text =
           Error
             (String.concat "\n" (List.map Match_check.describe errors)))
 
-(* The stages through the core program SSA construction takes, with the
-   arity of known functions raised as [arity] says. *)
-let core arity (closed : Match_check.checked) =
-  let names = Core_name.supply () in
+let core_refused (failure : Core_check.failure) =
+  "Core_check: "
+  ^ Core_check.invariant_name failure.invariant
+  ^ ": " ^ failure.what
+
+(* The stages through the core program the locality rules accepted and
+   the verdict on the limits of a call: the program the effect check
+   reads, before any optimization. *)
+let through_acceptance names (closed : Match_check.checked) =
   let ( let* ) = Result.bind in
   let* written =
     Result.map_error Eval.describe_stop (Write_back.program closed)
@@ -33,11 +38,6 @@ let core arity (closed : Match_check.checked) =
   let* lowered = Result.map_error Lower.describe_error (Lower.program
           (Combinator_expansion.of_checked closed)
           mono) in
-  let core_refused (failure : Core_check.failure) =
-    "Core_check: "
-    ^ Core_check.invariant_name failure.invariant
-    ^ ": " ^ failure.what
-  in
   let* checked = Result.map_error core_refused (Core_check.check lowered) in
   let locality_refused (_facts, findings) =
     "Locality_check: "
@@ -51,6 +51,14 @@ let core arity (closed : Match_check.checked) =
     Result.map_error Call_limits.describe_error
       (Call_limits.check (Mono.layout mono) checked)
   in
+  Ok (mono, checked, accepted)
+
+(* The stages through the core program SSA construction takes, with the
+   arity of known functions raised as [arity] says. *)
+let core arity closed =
+  let names = Core_name.supply () in
+  let ( let* ) = Result.bind in
+  let* mono, checked, accepted = through_acceptance names closed in
   let* shapes =
     Result.map_error Layout.describe_too_large_object
       (Layout.shapes (Mono.layout mono) checked)
@@ -68,6 +76,11 @@ let core arity (closed : Match_check.checked) =
   in
   let* decided = Result.map_error core_refused (Core_check.check decided) in
   Ok (Mono.layout mono, shapes, accepted, names, decided)
+
+let accepted closed =
+  Result.map
+    (fun (mono, _, accepted) -> (Mono.layout mono, Locality_check.program accepted))
+    (through_acceptance (Core_name.supply ()) closed)
 
 let decided ?(arity = Arity_raising.Raise) closed =
   Result.map (fun (layout, _, _, _, decided) -> (layout, decided)) (core arity closed)

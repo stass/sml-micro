@@ -5,9 +5,12 @@
    program (Parse, Basis, Infer); its matches are checked (Match_check),
    the one way to the evaluator's write-back of the top-level values
    (Write_back); monomorphization from the entry (Mono); lowering (Lower),
-   arity raising (Arity_raising) and match compilation (Match_compile),
-   each output validated (Core_check), the locality rules checked on
-   the lowered program (Locality_check); SSA construction (Ssa_build),
+   validated (Core_check), and on the lowered program the locality rules
+   (Locality_check), the limits of a call (Call_limits) and the effect
+   annotations (Effect_summary), before any optimization; calls through
+   known closures made direct (Known_closures) and arity raising
+   (Arity_raising), validated together, and match compilation
+   (Match_compile), validated; SSA construction (Ssa_build),
    validated (Ssa_check), its closures held to the captures the locality
    check read, and switch folding (Switch_folding), which takes
    that verdict and validates its own output; slot assignment
@@ -111,9 +114,25 @@ let locality_checked layout checked =
            (Locality_diagnostic.diagnostics facts findings))
   | exception Invalid_argument what -> Internal_error.unlocated what
 
-(* The core program the locality rules accepted, after its verdict on the
-   limits of a call, which no later stage changes, and the shapes of its
-   objects. *)
+(* Refuses each violation of an annotation that a function of [checked],
+   the core program the locality rules accepted, carries: at the
+   annotation, with its path.  The check runs before every optimization,
+   so no optimization or off switch of one changes its verdict; no later
+   stage gives a function an effect its summary lacks, so the verdict
+   holds for the emitted code. *)
+let effects_held layout checked =
+  match Effect_summary.check layout checked with
+  | [] -> ()
+  | violations ->
+      refuse_each
+        (List.map
+           (fun (violation : Effect_summary.violation) ->
+             at violation.annotation.span (Effect_summary.describe violation))
+           violations)
+
+(* The core program the locality rules accepted, after its verdicts on the
+   limits of a call and on the effect annotations, which no later stage
+   changes, and the shapes of its objects. *)
 let lowered expansion mono =
   match Lower.program expansion mono with
   | Error error -> refuse (at error.span (Lower.describe_error error))
@@ -125,6 +144,7 @@ let lowered expansion mono =
       match Call_limits.check (Mono.layout mono) checked with
       | Error error -> refuse (at error.span (Call_limits.describe_error error))
       | Ok () -> (
+          effects_held (Mono.layout mono) checked;
           match Layout.shapes (Mono.layout mono) checked with
           | Error too_large ->
               refuse
@@ -138,19 +158,6 @@ let decided names checked =
   with
   | Ok decided -> validated_core decided
   | Error error -> refuse (at error.span (Match_compile.describe_error error))
-
-(* Refuses each violation of an annotation that a function of
-   [decided], the program SSA construction takes, carries: at the
-   annotation, with its path. *)
-let effects_held layout decided =
-  match Effect_summary.check layout decided with
-  | [] -> ()
-  | violations ->
-      refuse_each
-        (List.map
-           (fun (violation : Effect_summary.violation) ->
-             at violation.annotation.span (Effect_summary.describe violation))
-           violations)
 
 let validated_ssa stage (verdict : (Ssa_check.t, Ssa_check.failure) result) =
   match verdict with
@@ -274,7 +281,6 @@ let compiled options ~path text =
     decided names
       (raised options names layout (Locality_check.program accepted))
   in
-  effects_held layout decided;
   let assigned =
     assigned layout
       (ssa options.switches names (Ssa_check.captures accepted) decided)

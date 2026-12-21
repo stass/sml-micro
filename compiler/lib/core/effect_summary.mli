@@ -1,12 +1,16 @@
-(** Effect_summary: what each function of the validated core program SSA
-    construction takes may do, and the effect annotations held to it.
+(** Effect_summary: what each function of the core program the locality
+    rules accepted may do, and the effect annotations held to it.
 
-    That program is where the summaries are taken because every function
-    lowering made is still a function there, a function construction
-    builds into its caller's blocks included, and no later pass adds an
-    allocation or a call or moves an allocation between the heap and a
-    region; later passes only remove them.  So a summary holds for the
-    emitted code, and a violation names the functions the source declares.
+    That program, lowering's output before any optimization, is where the
+    summaries are taken because every function lowering made is a
+    function there, a function construction later builds into its
+    caller's blocks included, and no later pass adds an allocation or a
+    call of other code or moves an allocation between the heap and a
+    region; later passes only remove them or make a call more exact.  So
+    a summary holds for the emitted code and a violation names the
+    functions the source declares; and since the summaries are taken
+    before any optimization, no optimization or off switch of one changes
+    a verdict.
 
     An effect is a kind of operation a function may run, in its own body,
     its nested blocks included, or in a function it may call, directly or
@@ -43,9 +47,9 @@ type witness = { calls : call list; operation : string; span : Span.t }
 (** The summaries of a program. *)
 type t
 
-(** [program layout decided] is the summary of every function of
-    [decided], whose datatypes [layout] lays out.  [decided] is the
-    validated program SSA construction takes, the very value. *)
+(** [program layout checked] is the summary of every function of
+    [checked], whose datatypes [layout] lays out.  [checked] is the
+    validated program the locality rules accepted, the very value. *)
 val program : Layout.t -> Core_check.t -> t
 
 (** [edges t] is the size of the call graph the summaries keep: one edge
@@ -77,12 +81,12 @@ type violation = {
   witness : witness;
 }
 
-(** [check layout decided] is every violation of the annotations the
-    functions of [decided] carry, as [program] takes its arguments: in the
+(** [check layout checked] is every violation of the annotations the
+    functions of [checked] carry, as [program] takes its arguments: in the
     order of the functions, then of [kind], each kind a function has
     reported once, at the first of its annotations that forbids it.  Each function holds its own annotations, so every instance
     lowering made of an annotated function is checked, and nothing else
-    is.  [decided] is summarized only when one of its functions carries an
+    is.  [checked] is summarized only when one of its functions carries an
     annotation. *)
 val check : Layout.t -> Core_check.t -> violation list
 

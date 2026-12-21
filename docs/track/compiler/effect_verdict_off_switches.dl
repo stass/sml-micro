@@ -25,4 +25,5 @@ item(id: :effect_verdict_off_switches, title: "An effect verdict depends on the 
     "effect verdict and arity" refusing the curried program under both switches, and design 4's
     seeded placement.
     """).
+  closed(as: :done, note: "Effect summaries and the annotation check run in the driver on the core program the locality verdict reads, before known-closure calls, arity raising and every other optimization, so no off switch changes an effect verdict and the differential needs no reading of an effect refusal. test_cli \"effect verdict and arity\" refuses the curried program with the same path under Raise and Keep_arity and accepts fun add a b under both; with the check placed after arity raising it fails (the curried program is accepted with the pass on).").
 }

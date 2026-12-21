@@ -1462,10 +1462,11 @@ each test's comment names its seed).
   reruns it; test_emit `alias_calls_kept`. Counting test `test/test_arity_raising.ml`. `Core_tree.uses`
   = operands a block reads (+ whether a `Call_value` callee).
   Effect summaries (`lib/core/effect_summary.ml`): `program layout
-  decided` on the very `Core_check.t` `Ssa_build.program` takes (driver
-  `effects_held`, same binding `decided`; before construction, so a
-  function built in place in SSA is still a function, checked + named in
-  paths). Walks each function's `Core_tree.bindings` once (own
+  checked` on the very `Core_check.t` the locality verdict reads (driver
+  `effects_held` in `lowered`, after `Call_limits`, before
+  `Known_closures`, `Arity_raising`, `Match_compile` and every other
+  optimization, so no off switch changes a verdict; a function built in
+  place in SSA is still a function, checked + named in paths). Walks each function's `Core_tree.bindings` once (own
   allocations: `Fn`, `New_ref`, arrays, a `Construct` only where
   `Layout.placement` = `Object_built`; kind from placement: `Heap` vs
   region; `Region_block`/`Decide`/`Match` = no effect, their nested
@@ -1473,7 +1474,7 @@ each test's comment names its seed).
   `Closure` code whose `Core_check.closure_type` equals the value's
   type), then per kind one backward BFS over callers from the functions
   that allocate themselves: reached = has the kind; recorded call =
-  shortest witness (`witness`). `check layout decided` holds each
+  shortest witness (`witness`). `check layout checked` holds each
   function's own `Core_ir.func.annotations` to it (summarizes only if one
   carries any): `@noheap` forbids heap, `@noalloc` heap + region,
   `@nosuspend` nothing yet (no core computation waits); `describe` = `f is
@@ -1485,11 +1486,13 @@ each test's comment names its seed).
   (closure code, loops: `[]`; `Arity_raising.clone` copies its code's).
   Traps: a new pass making a `Core_ir.func` by record literal must say
   whose annotations it carries; a wrapper code named for its known
-  function shows twice in a path (`apply -> boxed -> boxed`); arity
-  raising changes a caller's verdict (Keep_arity refuses `@noheap fun main
-  () = add 1 2` over `fun add a = fn b => ...`). Tests:
+  function shows twice in a path (`apply -> boxed -> boxed`); a curried
+  full application is judged as written (`@noheap fun main () = add 1 2`
+  over `fun add a = fn b => ...` refused under every switch, `fun add a b`
+  accepted). Seed: `effects_held` on `decided` makes test_cli's "effect
+  verdict and arity" fail. Tests:
   `test/test_effects.ml` (hand-built core programs; source programs via
-  `Ssa_pipeline.decided`), `test_cli` (verdict under Keep_arity),
+  `Ssa_pipeline.accepted`), `test_cli` (verdict under chosen, Keep_arity, Known_names),
   `end_to_end/refused/effect_*.sml` (CLI goldens), differential "effect
   annotations held" (runs).
   `Core_type.Ref`/`Array`/`Vector` carry the held leaves, `Function`

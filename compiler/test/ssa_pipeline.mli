@@ -7,6 +7,13 @@
 val typed :
   ?basis:bool -> Ast.program -> (Match_check.checked, string) result
 
+(** [accepted closed] is the layout of [closed] and the validated core
+    program the locality rules accepted, before any optimization: the one
+    the effect annotations are checked on.  Or the stage that refused
+    [closed], its name first. *)
+val accepted :
+  Match_check.checked -> (Layout.t * Core_check.t, string) result
+
 (** [decided closed] is the layout of [closed] and the validated core
     program SSA construction takes, the arity of known functions raised as
     [arity] says (default [Raise], the compiler's choice), or the stage

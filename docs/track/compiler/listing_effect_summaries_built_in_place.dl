@@ -1,13 +1,16 @@
 item(id: :listing_effect_summaries_built_in_place, title: "Where the listing prints the effect summary of a function built into its caller", severity: :low) {
   tag(name: :tooling).
   body(text: """
-    Effect summaries are taken on the core program SSA construction takes
-    (compiler/lib/core/effect_summary.ml), so every function lowering made has one, a function
-    construction builds into its caller's blocks included. The listing's parts are per emitted
-    function (compiler/lib/driver/listing.ml), and such a function has no entry of its own.
-    When the listing gains its effect summaries part (listing_parts_with_features, M6.11 or
-    later), it says where a built-in-place function's summary goes: under its own name beside
-    the host's entry, or in a part of its own keyed by core function. From the Fable consult on
+    Effect summaries are taken on the core program the locality verdict reads, before any
+    optimization (compiler/lib/core/effect_summary.ml), so every function lowering made has
+    one, a function construction builds into its caller's blocks included, and so does a
+    function an optimization later removes (the closure code of a curried function whose every
+    call arity raising makes a call of a clone); a clone arity raising makes has none. The
+    listing's parts are per emitted function (compiler/lib/driver/listing.ml), and a function
+    built in place has no entry of its own. When the listing gains its effect summaries part
+    (listing_parts_with_features, M6.11 or later), it says where such a summary goes: under its
+    own name beside the host's entry, or in a part of its own keyed by core function, and what a
+    clone shows (its code's summary). From the Fable consult on
     effect annotations, records:reviews/2026-12-20-effect-annotations-consult-fable.md@308743c.
     """).
 }

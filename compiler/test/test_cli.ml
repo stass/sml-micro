@@ -1115,24 +1115,38 @@ let builder_under_every_name () =
       builds name accepted)
     forms
 
-(* A caller's effect verdict depends on arity raising: raised, main's
-   full application of add calls a version of add that builds no
-   closure; with the arity of every function kept, main calls add, which
-   builds one.  The verdict on add's own body does not change. *)
+(* An effect verdict does not depend on arity raising: main's full
+   application of the curried add calls add and applies the closure add's
+   fn builds, so main is refused with the same path whether or not the
+   arity of add is raised, which compiles the call with no closure, and
+   whatever calls through values are made direct.
+   Declaring both arguments makes the full application one call that
+   builds nothing, accepted both ways. *)
 let effect_verdict_and_arity () =
-  let text = "fun add (a : int) = fn (b : int) => a + b\n@noheap fun main () = add 1 2\n" in
-  builds "arity raised" text;
-  match Driver.program { Driver.chosen with arity = Arity_raising.Keep_arity } ~path:"p.sml" text with
-  | Error (Refused lines) ->
-      Alcotest.(check (list string))
-        "arity kept"
-        [
-          "p.sml:2:1: main is annotated @noheap, but main -> add -> a closure of t allocates on \
-           the heap at p.sml:1:21";
-        ]
-        lines
-  | Error (Internal text) -> Alcotest.fail ("internal: " ^ text)
-  | Ok _ -> Alcotest.fail "arity kept: main's closure passed"
+  let curried = "fun add (a : int) = fn (b : int) => a + b\n@noheap fun main () = add 1 2\n" in
+  let declared = "fun add (a : int) (b : int) = a + b\n@noheap fun main () = add 1 2\n" in
+  List.iter
+    (fun (name, options) ->
+      (match Driver.program options ~path:"p.sml" curried with
+      | Error (Refused lines) ->
+          Alcotest.(check (list string))
+            name
+            [
+              "p.sml:2:1: main is annotated @noheap, but main -> add -> a closure of t allocates on \
+               the heap at p.sml:1:21";
+            ]
+            lines
+      | Error (Internal text) -> Alcotest.fail ("internal: " ^ text)
+      | Ok _ -> Alcotest.fail (name ^ ": main's closure passed"));
+      match Driver.program options ~path:"p.sml" declared with
+      | Ok _ -> ()
+      | Error (Refused lines) -> Alcotest.fail (name ^ ": " ^ String.concat "; " lines)
+      | Error (Internal text) -> Alcotest.fail ("internal: " ^ text))
+    [
+      ("arity raised", Driver.chosen);
+      ("arity kept", { Driver.chosen with arity = Keep_arity });
+      ("known names only", { Driver.chosen with value_calls = Known_names });
+    ]
 
 let () =
   Alcotest.run

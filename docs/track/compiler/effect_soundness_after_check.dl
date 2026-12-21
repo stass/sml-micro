@@ -22,6 +22,19 @@ item(id: :effect_soundness_after_check, title: "Passes after the effect check sa
     with the functions carrying an obligation (the closure-counter join of design 5 has the pieces),
     so an added allocation fails a test. Opus rated it medium; it is the test form of this item's
     derived check.
+
+    With the check on the program the locality verdict reads, the passes after it also include
+    known-closure calls, arity raising and match compilation, and the core passes design 8
+    plans (unreachable declarations, wrapper inlining, lifting, closure conversion). The deep
+    review of the placement read the three that exist and found none adds an effect
+    (Known_closures only makes Call_value a Call_with_environment; an arity-raising clone copies
+    a closure code its callers already reach by type, and builds_closure refuses an Fn placed in
+    a region; Match_compile copies guards whole and adds only join points), and proposed a test
+    oracle (idea core_summaries_hold_after_optimization). Arity_raising.clone copies its code's
+    annotations and core_ir.mli says a copy carries those of what it copies; nothing after the
+    check reads them, so that rule has a consumer only if the oracle reads the clones'
+    annotations: keep it for the oracle, or drop the copy and the clause when this item closes.
     """).
   idea(name: :emitted_within_summaries, claim: "A check after emission that each emitted function's allocation kinds and callees lie within the joined summaries of the core functions built into it catches a later pass adding an effect; settled by a seeded pass that adds an ALLOC and the check failing", verdict: :untested, evidence: "").
+  idea(name: :core_summaries_hold_after_optimization, claim: "For every program the differential and end-to-end corpora build, Effect_summary.check on the program SSA construction takes reports nothing where it reports nothing on the accepted program, so a core pass after the check that adds an effect fails a test; settled by planting an Fn in an arity-raising clone and the test failing", verdict: :untested, evidence: "").
 }

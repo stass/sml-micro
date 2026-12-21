@@ -647,8 +647,8 @@ let unfolded_runs = ref 0
    rerun gave no verdict, if it gave none.  The harness assumes an off
    switch compiles every program the compiler's choices compile, so a
    refusal of its build fails, as an internal error does.  An effect
-   annotation is the known exception (Known_names and Keep_arity can
-   change its verdict); no program the harness runs carries one. *)
+   verdict is taken before every switch, so an annotated program keeps
+   it under each. *)
 let again runner ty answer compiled options ~text ~what ~runs =
   match Driver.program options ~path:"generated.sml" text with
   | Error (Internal why) -> fail "%s, internal error: %s" what why

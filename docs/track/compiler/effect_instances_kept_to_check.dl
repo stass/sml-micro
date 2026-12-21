@@ -12,4 +12,5 @@ item(id: :effect_instances_kept_to_check, title: "Nothing stops a pass before th
     and have check stop with Internal_error if one is missing from the program it checks, or
     state the rule in each pass interface. From the deep review of M6.10b (MEDIUM).
     """).
+  closed(as: :done, note: "Dissolved by the check placement: the effect check reads the program lowering made, validated and accepted by the locality rules; the rewrites inside lowering (combinator expansion, which keeps the combinators, calls of known names made direct, constant closures, which remove Fn bindings but no code, and unreachable value calls made faults) each keep every function, so every instance lowering made carries its annotations to the check (deep review of the placement). Passes that may drop or inline a function (known-closure calls, arity raising, match compilation, a later removal of unreachable declarations or inlining of wrappers) run after the verdict and cannot change it.").
 }

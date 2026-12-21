@@ -1,6 +1,6 @@
-(* Effect_summary: the effects each function of the core program SSA
-   construction takes may have, and the effect annotations checked against
-   them (see the interface).
+(* Effect_summary: the effects each function of the core program the
+   locality rules accepted may have, and the effect annotations checked
+   against them (see the interface).
 
    Each function is walked once, its nested blocks included, for its
    operations that have an effect and for the calls it may make.  The
@@ -160,17 +160,17 @@ let walk layout (func : Core_ir.func) =
   { func = func.name; owns = List.rev !owns; calls = List.rev !calls }
 
 (* The type of the closures of each closure code of the program. *)
-let code_types decided =
+let code_types checked =
   let add types (func : Core_ir.func) =
-    match Core_check.role decided func.name with
+    match Core_check.role checked func.name with
     | Direct -> types
-    | Closure -> Func_map.add func.name (Core_check.closure_type decided func) types
+    | Closure -> Func_map.add func.name (Core_check.closure_type checked func) types
   in
-  List.fold_left add Func_map.empty (Core_check.program decided).functions
+  List.fold_left add Func_map.empty (Core_check.program checked).functions
 
 (* The graph of [walks]' calls, each list of sites in the order of the
    program's calls. *)
-let graph decided walks =
+let graph checked walks =
   let named = ref Func_map.empty and through = Type_table.create 64 and order = ref 0 in
   let add_call caller (outgoing : outgoing) =
     let site = { caller; span = outgoing.span; program_order = !order } in
@@ -187,7 +187,7 @@ let graph decided walks =
   in
   List.iter (fun (walked : walked) -> List.iter (add_call walked.func) walked.calls) walks;
   Type_table.filter_map_inplace (fun _ sites -> Some (List.rev sites)) through;
-  let named = Func_map.map List.rev !named and code_type = code_types decided in
+  let named = Func_map.map List.rev !named and code_type = code_types checked in
   let stored sites count = count + List.length sites in
   let edges =
     Func_map.fold (fun _ sites count -> stored sites count) named
@@ -260,9 +260,9 @@ let reach walks graph kind =
   done;
   (!sources, !visits)
 
-let program layout decided =
-  let walks = List.map (walk layout) (Core_check.program decided).functions in
-  let graph = graph decided walks in
+let program layout checked =
+  let walks = List.map (walk layout) (Core_check.program checked).functions in
+  let graph = graph checked walks in
   let heap, heap_visits = reach walks graph Heap_allocation in
   let region, region_visits = reach walks graph Region_allocation in
   {
@@ -324,12 +324,12 @@ let forbidden (annotation : Annotation.t) =
    summary is needed.  Each kind a function has is reported once, at the
    first of its annotations that forbids it, so repeated annotations
    add no diagnostic: at most one per function and kind. *)
-let check layout decided =
-  let functions = (Core_check.program decided).functions in
+let check layout checked =
+  let functions = (Core_check.program checked).functions in
   let annotated (func : Core_ir.func) = func.annotations <> [] in
   if not (List.exists annotated functions) then []
   else
-    let t = program layout decided in
+    let t = program layout checked in
     let violation (func : Core_ir.func) kind =
       let forbids (annotation : Core_ir.effect_annotation) =
         List.mem kind (forbidden annotation.annotation)

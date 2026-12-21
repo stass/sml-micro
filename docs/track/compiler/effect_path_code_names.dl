@@ -7,7 +7,7 @@ item(id: :effect_path_code_names, title: "Effect violation paths name closure co
     ("apply -> boxed -> boxed -> a ref"). The location still points at the operation, so the
     diagnostic is usable. Do: name a `fn`'s code by its place ("the fn at a.sml:1:29") and
     leave a wrapper out of the path or mark it as the value ("boxed, as a value"). Found
-    building the source goldens of M6.10b (end_to_end/refused/effect_raised_arity.sml,
+    building the source goldens of M6.10b (end_to_end/refused/effect_curried_application.sml,
     effect_polymorphic_instance.sml).
     """).
 }

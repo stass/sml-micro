@@ -10,8 +10,9 @@
    one on an absent function refused; and small source programs, for the
    constructors whose values the layout builds as objects and the ones it
    does not, a function called from one place, which SSA construction
-   builds into its caller, and a function whose every call arity raising
-   rewrites. *)
+   builds into its caller, and a curried function fully applied, whose
+   closure its caller is held to whatever arity raising later makes of
+   the call, beside a function no entry reaches, which is not checked. *)
 
 let at line =
   { Span.file = Source_text.path "test.sml";
@@ -76,7 +77,7 @@ let plain ?parameter name bindings = func ?parameter name (fun _ -> bindings)
 let validated functions =
   let program : Core_ir.program = { datatypes = []; functions; entries = []; objects = [] } in
   match Core_check.check program with
-  | Ok decided -> decided
+  | Ok checked -> checked
   | Error failure ->
       Alcotest.failf "refused (%s: %s):\n%s"
         (Core_check.invariant_name failure.invariant)
@@ -283,7 +284,7 @@ let annotating annotated (functions : Core_ir.func list) =
           })
     functions
 
-let checked layout decided = List.map Effect_summary.describe (Effect_summary.check layout decided)
+let checked layout program = List.map Effect_summary.describe (Effect_summary.check layout program)
 
 (* The violations of the annotations [annotated] puts on [functions]. *)
 let violations annotated functions =
@@ -366,9 +367,11 @@ let typed text =
       | Error message -> Alcotest.fail message
       | Ok closed -> closed)
 
-let decided closed =
-  match Ssa_pipeline.decided closed with
-  | Ok (layout, decided) -> (decided, Effect_summary.program layout decided)
+(* The program the effect check reads, which the locality rules accepted,
+   and its summary. *)
+let accepted closed =
+  match Ssa_pipeline.accepted closed with
+  | Ok (layout, accepted) -> (accepted, Effect_summary.program layout accepted)
   | Error message -> Alcotest.fail message
 
 (* The one function of [functions] named [name]. *)
@@ -377,8 +380,8 @@ let one_named functions name_of name print =
   | [ func ] -> name_of func
   | found -> Alcotest.failf "%d functions %s:\n%s" (List.length found) name (print ())
 
-let function_named decided name =
-  let program = Core_check.program decided in
+let function_named checked name =
+  let program = Core_check.program checked in
   one_named program.functions
     (fun (func : Core_ir.func) -> func.name)
     name
@@ -387,8 +390,8 @@ let function_named decided name =
 (* [Node] is built as an object; [Leaf], a boxed datatype's null, and a
    tuple, spread into leaves, are not. *)
 let constructors () =
-  let decided, summary =
-    decided
+  let accepted, summary =
+    accepted
       (typed
          "datatype tree = Leaf | Node of tree * int\n\
           fun node (t, n) = Node (t, n)\n\
@@ -398,7 +401,7 @@ let constructors () =
           and size t = case t of Leaf => 0 | Node (_, n) => n\n\
           fun main () = build 3 + build 4 + size (leaf 5) + #2 (pair 6)\n")
   in
-  let expect name heap = expect summary (function_named decided name) ~heap ~region:"none" in
+  let expect name heap = expect summary (function_named accepted name) ~heap ~region:"none" in
   expect "node" "the constructor Node at 2";
   expect "leaf" "none";
   expect "pair" "none";
@@ -428,32 +431,36 @@ let built_in_place () =
       in
       Alcotest.(check (list string)) "construction builds rx and decode in place" []
         (List.filter (fun name -> name = "rx" || name = "decode") ssa_names));
-  match Ssa_pipeline.decided closed with
+  match Ssa_pipeline.accepted closed with
   | Error message -> Alcotest.fail message
-  | Ok (layout, decided) ->
+  | Ok (layout, accepted) ->
       Alcotest.(check (list string)) "rx's violation names decode"
         [
           "rx is annotated @noheap, but rx -> decode -> double -> the constructor Cons allocates on \
            the heap at test.sml:2:56";
         ]
-        (checked layout decided)
+        (checked layout accepted)
 
-(* Every call of [add] supplies both arguments, so arity raising makes
-   each a call of a clone and no call of [add] is left; its annotation
-   still holds it to the closure it builds. *)
-let unreached_instance () =
-  let text = "@noheap fun add (a : int) = fn (b : int) => a + b\nfun main () = add 1 2 + add 3 4\n" in
-  let layout, decided =
-    match Ssa_pipeline.decided (typed text) with
+(* [main]'s full application of the curried [add] calls [add] and applies
+   the closure its [fn] builds, so [main] is held to that closure, whatever
+   arity raising later makes of the call.  [unused] would break its
+   annotation, but no entry reaches it, so it has no instance and is not
+   checked. *)
+let curried_application () =
+  let text =
+    "fun add (a : int) = fn (b : int) => a + b\n\
+     @noheap fun main () = add 1 2\n\
+     @noheap fun unused (n : int) = fn (m : int) => n + m\n"
+  in
+  let layout, accepted =
+    match Ssa_pipeline.accepted (typed text) with
     | Ok pair -> pair
     | Error message -> Alcotest.fail message
   in
-  let summary = Effect_summary.program layout decided in
-  expect summary (function_named decided "main") ~heap:"none" ~region:"none";
-  match checked layout decided with
+  match checked layout accepted with
   | [ text ] ->
-      let prefix = "add is annotated @noheap, but add -> a closure of " in
-      Alcotest.(check string) "add's closure" prefix (String.sub text 0 (String.length prefix))
+      let prefix = "main is annotated @noheap, but main -> add -> a closure of " in
+      Alcotest.(check string) "main's closure" prefix (String.sub text 0 (String.length prefix))
   | texts -> Alcotest.failf "violations: %s" (String.concat "; " texts)
 
 let () =
@@ -478,6 +485,6 @@ let () =
         [
           Alcotest.test_case "constructors" `Quick constructors;
           Alcotest.test_case "a function built in place" `Quick built_in_place;
-          Alcotest.test_case "an instance no call reaches" `Quick unreached_instance;
+          Alcotest.test_case "a curried function fully applied" `Quick curried_application;
         ] );
     ]
