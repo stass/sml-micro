@@ -23,7 +23,9 @@ item(id: :parse_form_grammar_gaps, title: "The parse form's grammar fixes its ar
     cannot complete). (7) The `with` text joins two clauses with "and": split them. (8) No
     span test of the form, its layout or its binders; ast_gen generates no Parse tree (nor
     Region or Bits), so its round trip rests on two cases in test_syntax.
+    Answered (20 December 2026, after consultation, both advisors agreeing): the arms stand
+    in any order, each exactly once, all three required, with targeted refusals for an
+    unknown word, a wrong binder shape, a repeated arm and a missing arm (design 4, 7, 20).
     """).
-  asks(question: "The parse form's arms: accept them in any order, each once (recommended; design 7 says only that each is written once), or keep the fixed order Done, Need, Bad and state it in design 4 as a rejection with its reason?").
   tag(name: :design).
 }

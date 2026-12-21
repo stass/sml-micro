@@ -15,8 +15,13 @@ item(id: :parse_form_typing, title: "The parse form is parsed but not typed: the
     of the grammar found: an arm binder that names a constructor (`Done NONE`, `Bad (Bad,
     Bad)`), the two binders of Bad alike (`Bad (r, r)`), and a Done binder that shadows a
     binder of the layout (`<<x:u8>> of Done x => ...`). The arm order is parse_form_grammar_gaps.
+    Answered (the owner, 20 December 2026, after consultation; Astra's option, Opus-max
+    dissenting for an unqualified parseError in the initial environment): the reason is the
+    datatype failure (Literal, Length, Alignment) of a Basis structure Parse, written
+    Parse.Length; the form's typing takes it from the Basis whatever a program binds to Parse.
+    The arm binders bind by the rules of a pattern's variables, the Done binder and the
+    layout's as one pattern's (design 4, 7, 20).
     """).
-  asks(question: "Which type holds the reason of a parse form's Bad arm, and where is it declared? Recommended: datatype parse_failure = Literal | Length | Alignment in the initial environment beside result (design 7 names the constructors, no type). Consult (Opus-max, Astra) first.").
   needs(on: :parse_word_reserved).
   tag(name: :design).
 }
