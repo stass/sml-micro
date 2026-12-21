@@ -40,15 +40,24 @@ let rec walk ~initial prefix env =
     (Env.bindings env)
 
 (* Every value and constructor the Basis [basis] binds, qualified, with
-   its entry. *)
+   its entry.  A build function is neither: it has no value to compare
+   with SML/NJ, which has no builders. *)
 let all_entries basis =
+  let comparable (_, entry) =
+    match (entry : Env.entry) with
+    | Build _ -> false
+    | Value _ | Constructor _ | Constructor_value _ | Primitive _ -> true
+  in
   match Infer.program ~basis [] with
   | Error error -> Error (Type_error.describe error)
-  | Ok closed -> Ok (walk ~initial:Initial.environment [] closed.environment)
+  | Ok closed ->
+      Ok
+        (List.filter comparable
+           (walk ~initial:Initial.environment [] closed.environment))
 
 let is_constructor = function
   | (_, (Env.Constructor _ | Env.Constructor_value _)) -> true
-  | (_, (Env.Value _ | Env.Primitive _)) -> false
+  | (_, (Env.Value _ | Env.Primitive _ | Env.Build _)) -> false
 
 (* The values alone: the public bindings. *)
 let entries basis =
@@ -63,7 +72,7 @@ let entry_body (entry : Env.entry) =
       Some scheme.body
   | Primitive (Named_reference named) ->
       Some (Initial.primitive_scheme named).body
-  | Primitive (Overload_reference _) -> None
+  | Primitive (Overload_reference _) | Build _ -> None
 
 let entry_type entry =
   match entry_body entry with

@@ -10,7 +10,7 @@
 # written as one record:
 #
 #   layout FILE ID
-#   form pattern | form builder whole | form builder any
+#   form pattern | form builder DEST    (DEST the builder's destination)
 #   subject bytes | subject bits        (a pattern whose subject is stated)
 #   variable NAME TYPE                  (each name in scope)
 #   constant NAME TYPE VALUE            (each top-level val of the case)
@@ -154,7 +154,7 @@ module BitLayouts
     builder = facts.one(:builder, id: layout)
     return "pattern" unless builder
 
-    builder[:dest] == :bits_in ? "builder any" : "builder whole"
+    "builder #{builder[:dest]}"
   end
 
   # The case's violations of the rules the layout check makes. Every

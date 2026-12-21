@@ -279,14 +279,54 @@ let environment =
             })
         Overload.named)
 
-(* The structure [Primitive]: every named primitive under its name. *)
+(* The build functions, each in the substructure of [Primitive] that the
+   Basis structure of its name opens, so that the Basis gives them the
+   scope of every name: [Bytes.buildIn], [Bits.buildIn], [Bytes.buildHeap]
+   and [Buffer.buildInto].  [Buffer] also holds the writer type and
+   [buildError] with its constructors. *)
+let build_structures =
+  let build name destination =
+    Env.Value_name { name; entry = Build destination }
+  in
+  let constructors =
+    List.map
+      (fun (con : Constructor.t) ->
+        Env.Value_name
+          {
+            name = con.name;
+            entry =
+              Constructor
+                { con; scheme = Types.monomorphic Types.build_error };
+          })
+      (Constructor.of_datatype Types.build_error_datatype)
+  in
+  let structure name bindings =
+    Env.Structure_name { name; structure = Env.extend Env.empty bindings }
+  in
+  [ structure "Bytes"
+      [ build "buildIn" (Bytes_in ()); build "buildHeap" Bytes_heap ];
+    structure "Bits" [ build "buildIn" (Bits_in ()) ];
+    structure "Buffer"
+      ([ build "buildInto" (Writer ());
+         Env.Type_name
+           { name = "writer"; definition = Types.monomorphic Types.writer };
+         Env.Type_name
+           {
+             name = "buildError";
+             definition = Types.monomorphic Types.build_error;
+           } ]
+      @ constructors) ]
+
+(* The structure [Primitive]: every named primitive under its name, and
+   the structures of the build functions. *)
 let primitives =
   Env.extend Env.empty
     (List.map
        (fun named ->
          Env.Value_name
            { name = Primitive.name named; entry = Primitive (Named_reference named) })
-       Primitive.all)
+       Primitive.all
+    @ build_structures)
 
 let basis_environment =
   Env.extend environment

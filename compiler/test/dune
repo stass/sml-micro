@@ -415,4 +415,4 @@
  (name test_bit_layout)
  (modules test_bit_layout)
  (deps bit_layouts.txt)
- (libraries syntax typing alcotest))
+ (libraries syntax typing basis_testing alcotest))

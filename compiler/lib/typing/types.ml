@@ -657,13 +657,49 @@ let region_datatype =
 
 let region = Con { tycon = Datatype region_datatype; args = [] }
 
-let is_region t =
+(* A writer, like a region, has no value a program can build; the
+   operation that acquires a block gives one to its callback. *)
+let writer_datatype =
+  {
+    stamp = -2;
+    name = "writer";
+    datatype_arity = 0;
+    constructors = [||];
+    enum = false;
+  }
+
+let writer = Con { tycon = Datatype writer_datatype; args = [] }
+
+(* The two failures of an append to a writer: the value never fits the
+   block, or it does not fit the room left. *)
+let build_error_datatype =
+  {
+    stamp = -3;
+    name = "buildError";
+    datatype_arity = 0;
+    constructors =
+      [|
+        { constructor_name = "TooLarge"; has_argument = false };
+        { constructor_name = "Full"; has_argument = false };
+      |];
+    enum = true;
+  }
+
+let build_error = Con { tycon = Datatype build_error_datatype; args = [] }
+
+(* [t] is the datatype [datatype], one the compiler makes. *)
+let is_made datatype t =
   match resolve t with
-  | Con { tycon = Datatype { stamp; _ }; args = _ } ->
-      stamp = region_datatype.stamp
+  | Con { tycon = Datatype { stamp; _ }; args = _ } -> stamp = datatype.stamp
   | Con { tycon = Builtin _ | Abstract _; _ }
   | Var _ | Arrow _ | Product _ | Fields _ ->
       false
+
+let is_region = is_made region_datatype
+
+let is_output t =
+  let t = reveal t in
+  is_made writer_datatype t || is_made build_error_datatype t
 
 module Label_map = Map.Make (String)
 

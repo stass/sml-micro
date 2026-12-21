@@ -30,7 +30,10 @@
    %{workspace_root}/basis/vector.sml
    %{workspace_root}/basis/array.sml
    %{workspace_root}/basis/math.sml
-   %{workspace_root}/basis/real.sml))
+   %{workspace_root}/basis/real.sml
+   %{workspace_root}/basis/bytes.sml
+   %{workspace_root}/basis/bits.sml
+   %{workspace_root}/basis/buffer.sml))
  (action
   (with-stdout-to
    %{target}

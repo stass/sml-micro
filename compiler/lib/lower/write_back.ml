@@ -62,7 +62,7 @@ let fn_function (binding : Typed_tree.val_binding) =
               : Typed_tree.function_binding)
       | Literal _ | Var _ | Con _ | Operation _ | Tuple _ | Select _
       | Record _ | Sequence _ | List _ | Let _ | Apply _ | Andalso _
-      | Orelse _ | If _ | While _ | Case _ | Region_block _ | At _ ->
+      | Orelse _ | If _ | While _ | Case _ | Region_block _ | At _ | Build _ ->
           None)
   | Pat_wildcard | Pat_literal _ | Pat_as _ | Pat_con _ | Pat_tuple _
   | Pat_list _ | Pat_record _ | Pat_bits _ ->
@@ -140,6 +140,11 @@ let rec scan_exp scan (exp : Typed_tree.exp) =
   | At { exp = placed; region } ->
       scan.used <- Binder_map.add region () scan.used;
       walk [ placed ]
+  | Build { destination; segments } ->
+      List.iter
+        (fun var -> scan.used <- Binder_map.add var () scan.used)
+        (Typed_tree_walk.build_size_vars segments);
+      walk (Typed_tree_walk.build_exps destination segments)
 
 and scan_rule scan (rule : Typed_tree.rule) =
   scan.bound <- pattern_binders scan.bound rule.pat;
@@ -251,6 +256,11 @@ let rec lift_exp lifting generalized (exp : Typed_tree.exp) : Typed_tree.exp =
     | Region_block { region; limit; body } ->
         Region_block { region; limit = lift limit; body = lift body }
     | At { exp = placed; region } -> At { exp = lift placed; region }
+    | Build { destination; segments } ->
+        let destination, segments =
+          Typed_tree_walk.map_build lift destination segments
+        in
+        Build { destination; segments }
   in
   { exp with desc }
 
@@ -446,6 +456,11 @@ let rec exp ({ bodies; uses } as cx) (node : Typed_tree.exp) :
         let limit = exp limit in
         Region_block { region; limit; body = exp body }
     | At { exp = placed; region } -> At { exp = exp placed; region }
+    | Build { destination; segments } ->
+        let destination, segments =
+          Typed_tree_walk.map_build exp destination segments
+        in
+        Build { destination; segments }
   in
   { node with desc }
 

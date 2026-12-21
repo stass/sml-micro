@@ -204,6 +204,22 @@ val region : t
 (** [is_region t]: [t] is [region]. *)
 val is_region : t -> bool
 
+(** [writer]: the type of a writer, an output block a build appends to.
+    Like a region it has no value a program can build: a datatype with no
+    constructors, one that [declare_datatype] never makes. *)
+val writer : t
+
+(** [build_error_datatype]: [buildError], the failures of an append to a
+    writer, [TooLarge] and [Full] in that order; [build_error] is its
+    type. *)
+val build_error_datatype : datatype
+
+val build_error : t
+
+(** [is_output t]: [t] is [writer] or [buildError], the types of writing
+    to an output block, also behind an abstract type. *)
+val is_output : t -> bool
+
 (** [tuple components] is the tuple type of [components], which are none
     (the type [unit]) or two or more. *)
 val tuple : t list -> t

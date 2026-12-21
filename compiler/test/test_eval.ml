@@ -31,7 +31,7 @@ let with_main text =
   let closed = closed_exn text in
   match Env.find closed.environment "main" with
   | Some (Value { var; scheme = _ }) -> (closed.typed, var)
-  | Some (Constructor _ | Constructor_value _ | Primitive _) | None ->
+  | Some (Constructor _ | Constructor_value _ | Primitive _ | Build _) | None ->
       Alcotest.fail "no value named main"
 
 (* Each binder of the program as "name = value", then the stop, if
@@ -336,6 +336,14 @@ let refs_at_build_time =
             run" ^ state_replacement) ] );
     ( "fun incr r = r := !r + 1 val v = if true then 1 else !(ref 2)",
       [ "incr = fn"; "v = 1" ] ) ]
+
+(* A build is typed and refused where the evaluator meets it. *)
+let builds_at_build_time =
+  [ ( "val b = Bytes.buildHeap <<1:u8>>",
+      [ at ~line:1 ~column:9 ~declaration:1
+          "unsupported: a build, which this evaluator does not run" ] );
+    ( "fun f (x : u8) = Bytes.buildHeap <<x:u8>> val n = 1",
+      [ "f = fn"; "n = 1" ] ) ]
 
 (* Refs as the program runs them: one cell per [ref], shared by every
    value that names it, [:=] after both operands, a closure that keeps
@@ -1123,6 +1131,11 @@ let retarget renames (program : Typed_tree.program) =
                 | None -> Alcotest.failf "no region block %s around the at" into)
           in
           At { exp = exp blocks placed; region }
+      | Build { destination; segments } ->
+          let destination, segments =
+            Typed_tree_walk.map_build (exp blocks) destination segments
+          in
+          Build { destination; segments }
     in
     { e with desc }
   and rule blocks (r : Typed_tree.rule) =
@@ -1215,6 +1228,7 @@ let () =
       ("order", List.map case order);
       ("unsupported", List.map case unsupported);
       ("refs at build time", List.map case refs_at_build_time);
+      ("builds at build time", List.map case builds_at_build_time);
       ("refs at run time", List.map main_case refs_at_run_time);
       ("vectors", List.map case vectors);
       ("arrays at build time", List.map case arrays_at_build_time);

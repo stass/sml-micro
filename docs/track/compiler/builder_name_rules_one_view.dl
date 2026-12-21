@@ -1,0 +1,13 @@
+item(id: :builder_name_rules_one_view, title: "A builder reads names under three rules that one view could state", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    In Infer.infer_builder a name whose type is still open is read at no type by the layout
+    check, then a size name is unified with int after the check, and an unbound or build-function
+    size name is refused there because the check skips it; a pattern reads the same open name as
+    int. One named helper, a builder's view of a name, used by both the check and the size
+    typing, would let a reader hold one rule. Mono's refusal of a bytes or bits build also says
+    "a bytes or bits value ... is not compiled yet" rather than naming the build, since the
+    node's type is refused first; the refusal is right, only the wording is less precise (code
+    review of the build forms).
+    """).
+}

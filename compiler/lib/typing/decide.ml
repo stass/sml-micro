@@ -144,6 +144,11 @@ let rec exp (node : pending_exp) : Typed_tree.exp =
         let limit = exp limit in
         Region_block { region; limit; body = exp body }
     | At { exp = placed; region } -> At { exp = exp placed; region }
+    | Build { destination; segments } ->
+        let destination, segments =
+          Typed_tree_walk.map_build exp destination segments
+        in
+        Build { destination; segments }
   in
   { node with desc }
 

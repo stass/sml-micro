@@ -34,6 +34,12 @@ type role =
   | Bit_layout_name
       (** a variable a pin of a bit pattern names, whose type was still
           open, and the type the field binds *)
+  | Build_target
+      (** the region or writer a build names, and the type its
+          destination takes *)
+  | Builder_term
+      (** a builder's term and the type its field binds, or a size name
+          whose type was still open and [int] *)
 
 (** The names of SML's REAL that SMLMicro refuses in a float structure:
     [compare] and [sign] fail only on a NaN, where [compareReal] cannot
@@ -118,8 +124,15 @@ type problem =
   | Clause_arity_differs
   | Val_rec_not_variable
   | Val_rec_not_fn
-  | Builder_untyped
-      (** a builder, which this compiler parses and does not type *)
+  | Stray_builder
+      (** a builder that is not the argument of a build function *)
+  | Build_function_misused of {
+      name : string;  (** as written *)
+      destination : unit Build_form.destination;
+    }
+      (** a build function anywhere but at the head of a build with its
+          builder shape: as a value, given another argument, or applied
+          to part of its argument *)
   | Parse_untyped
       (** the parse form, which this compiler parses and does not type *)
   | Bit_layout of Bit_layout_check.finding list

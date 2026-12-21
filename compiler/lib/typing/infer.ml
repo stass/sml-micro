@@ -604,7 +604,7 @@ let check_constructor_names env (datatypes : Ast.datatype_binding Ast.node list)
       | Some (Constructor { con; _ }) ->
           if not (Constructor.redeclarable con) then
             fail constructor.span Initial_constructor_rebound
-      | Some (Value _ | Constructor_value _ | Primitive _) | None -> ())
+      | Some (Value _ | Constructor_value _ | Primitive _ | Build _) | None -> ())
     constructors;
   check_distinct Duplicate_constructor
     (List.map
@@ -773,6 +773,10 @@ let pattern_literal_type cx span (literal : Ast.literal) =
 let lookup span env (long_name : Ast.long_name) =
   Env.find (qualifying span env long_name) long_name.name
 
+(* [long_name] as the source spells it. *)
+let spelled (long_name : Ast.long_name) =
+  String.concat "." (long_name.qualifiers @ [ long_name.name ])
+
 (* An overloaded primitive at an overloaded variable that carries this
    use.  An operation takes a pair of one operand type: arithmetic gives
    the operand type, [=] and ordering [bool]; [~] and [abs] take and give
@@ -820,7 +824,7 @@ let basis_function cx span operator ~structure ~name =
   match declared with
   | Some (Value { var; scheme }) ->
       exp_node (Var var) (instantiate cx span scheme) span
-  | Some (Constructor _ | Constructor_value _ | Primitive _) | None ->
+  | Some (Constructor _ | Constructor_value _ | Primitive _ | Build _) | None ->
       fail span (Undeclared_basis_function { operator; structure; name })
 
 (* The operator as a value, with its fixed meaning. *)
@@ -846,7 +850,7 @@ let infer_operator cx span operator : pending_exp =
 let new_binder cx env span name =
   (match Env.find env name with
   | Some (Constructor _) -> fail span Constructor_rebound
-  | Some (Value _ | Constructor_value _ | Primitive _) | None -> ());
+  | Some (Value _ | Constructor_value _ | Primitive _ | Build _) | None -> ());
   Value_var.fresh cx.vars name span
 
 let bind_variable cx env scope span name ty =
@@ -905,7 +909,7 @@ let layout_lookup cx env name : Bit_layout_check.scope_name option =
              else layout_type scheme.body);
           constant = Var_map.find_opt var cx.constants;
         }
-  | Some (Constructor _ | Constructor_value _ | Primitive _) ->
+  | Some (Constructor _ | Constructor_value _ | Primitive _ | Build _) ->
       Some { name_type = Other; constant = None }
   | None -> None
 
@@ -917,7 +921,7 @@ let layout_var env earlier span name =
   | None -> (
       match Env.find env name with
       | Some (Value { var; _ }) -> var
-      | Some (Constructor _ | Constructor_value _ | Primitive _) | None ->
+      | Some (Constructor _ | Constructor_value _ | Primitive _ | Build _) | None ->
           Internal_error.at span "an accepted layout reads no variable")
 
 (* The type of a variable in scope that an accepted pin reads, if still
@@ -928,7 +932,7 @@ let fix_open cx env span name expected =
   | Some (Value { scheme; _ }) ->
       if open_monomorphic scheme then
         unify cx span Bit_layout_name ~expected ~found:scheme.body
-  | Some (Constructor _ | Constructor_value _ | Primitive _) | None -> ()
+  | Some (Constructor _ | Constructor_value _ | Primitive _ | Build _) | None -> ()
 
 (* A size literal of an accepted layout, which fits [int]. *)
 let size_value ~negative magnitude =
@@ -1039,7 +1043,7 @@ let applied_constructor span env long_name =
       (con, scheme)
   | Some (Constructor_value _) ->
       fail span (Constructor_value_pattern long_name.name)
-  | Some (Value _ | Primitive _) | None -> fail span Not_a_constructor
+  | Some (Value _ | Primitive _ | Build _) | None -> fail span Not_a_constructor
 
 (* The fields of a record pattern, each typed by [field], in source
    order. *)
@@ -1201,7 +1205,7 @@ and infer_pat_name cx env scope span long_name =
       pat_node (Pat_con { con; arg = None }) (instantiate cx span scheme) span
   | Some (Constructor_value _) ->
       fail span (Constructor_value_pattern long_name.name)
-  | Some (Value _ | Primitive _) | None ->
+  | Some (Value _ | Primitive _ | Build _) | None ->
       if long_name.qualifiers <> [] then fail span Qualified_variable;
       let ty = fresh cx in
       let var = bind_variable cx env scope span long_name.name ty in
@@ -1254,7 +1258,7 @@ let is_value_constructor (exp : pending_exp) =
   | Con con -> builds_value con
   | Literal _ | Var _ | Operation _ | Tuple _ | Select _
   | Record _ | Sequence _ | List _ | Let _ | Apply _ | Andalso _ | Orelse _
-  | If _ | While _ | Case _ | Fn _ | Region_block _ | At _ ->
+  | If _ | While _ | Case _ | Fn _ | Region_block _ | At _ | Build _ ->
       false
 
 (* SML '97's non-expansive expressions (Definition, section 4.7), those
@@ -1277,7 +1281,7 @@ let rec nonexpansive (exp : pending_exp) =
         fields
   | Apply { func; arg } -> is_value_constructor func && nonexpansive arg
   | Sequence _ | Let _ | Andalso _ | Orelse _ | If _ | While _ | Case _
-  | Region_block _ | At _ ->
+  | Region_block _ | At _ | Build _ ->
       false
 
 let close cx span ~generalizable types =
@@ -1508,7 +1512,7 @@ let is_construction (exp : pending_exp) =
   | Apply { func = { desc = Con _; _ }; _ } -> true
   | Literal _ | Var _ | Con _ | Operation _ | Tuple _ | Select _ | Record _
   | Sequence _ | List _ | Let _ | Apply _ | Andalso _ | Orelse _ | If _
-  | While _ | Case _ | Fn _ | Region_block _ | At _ ->
+  | While _ | Case _ | Fn _ | Region_block _ | At _ | Build _ ->
       false
 
 (* [exp] under a type constraint, which leaves no node of its own but
@@ -1524,7 +1528,7 @@ let constrained span (exp : pending_exp) =
       exp_node (Let { decs = []; body = exp }) exp.ty span
   | Literal _ | Var _ | Con _ | Operation _ | Tuple _ | Select _ | Record _
   | Sequence _ | List _ | Let _ | Apply _ | Andalso _ | Orelse _ | If _
-  | While _ | Case _ | Fn _ | Region_block _ | At _ ->
+  | While _ | Case _ | Fn _ | Region_block _ | At _ | Build _ ->
       exp
 
 (* [opened] reaches a bare name only, never a name inside [exp]
@@ -1557,10 +1561,15 @@ let rec infer_exp ?opened cx env (exp : Ast.exp) : pending_exp =
       infer_val_star cx env span pattern definition rest
   | Apply { func = { desc = Selector label; span = selector_span }; arg } ->
       infer_selection cx env span ~selector_span label arg
-  | Apply { func; arg } ->
-      let func = infer_exp cx env func in
-      let arg = infer_exp cx env arg in
-      infer_apply cx span func arg
+  | Apply { func = { desc = Name long_name; span = name_span } as func; arg }
+    -> (
+      match lookup name_span env long_name with
+      | Some (Build destination) ->
+          infer_build cx env span ~name:(spelled long_name) destination arg
+      | Some (Value _ | Constructor _ | Constructor_value _ | Primitive _)
+      | None ->
+          infer_application cx env span func arg)
+  | Apply { func; arg } -> infer_application cx env span func arg
   | Infix { operator; left; right } ->
       infer_infix cx env span operator left right
   | Andalso { left; right } ->
@@ -1581,8 +1590,133 @@ let rec infer_exp ?opened cx env (exp : Ast.exp) : pending_exp =
   | Region { region; limit; body } ->
       infer_region cx env span region limit body
   | At { exp; region } -> infer_at cx env span exp region
-  | Bits _ -> fail span Builder_untyped
+  | Bits _ -> fail span Stray_builder
   | Parse _ -> fail span Parse_untyped
+
+and infer_application cx env span func arg =
+  let func = infer_exp cx env func in
+  let arg = infer_exp cx env arg in
+  infer_apply cx span func arg
+
+(* A build: [name], as written, means [destination], and [arg] must be its
+   builder shape, the region or writer first where the destination takes
+   one.  The whole application is one node; no other shape, and no other
+   use of the name, has a meaning. *)
+and infer_build cx env span ~name destination (arg : Ast.exp) =
+  let target expected place =
+    let (place : pending_exp) = infer_exp cx env place in
+    unify cx place.span Build_target ~expected ~found:place.ty;
+    place
+  in
+  let misused () = fail span (Build_function_misused { name; destination }) in
+  let builder_of (builder : Ast.exp) =
+    match builder.desc with
+    | Bits segments -> (builder.span, segments)
+    | Literal _ | Name _ | Operator _ | Selector _ | Tuple _ | Sequence _
+    | List _ | Record _ | Let _ | Val_star _ | Apply _ | Infix _
+    | Constraint _ | Andalso _ | Orelse _ | If _ | While _ | Case _ | Fn _
+    | Region _ | At _ | Parse _ ->
+        misused ()
+  in
+  (* The place and the builder of a destination that takes a place. *)
+  let placed make expected =
+    match arg.desc with
+    | Tuple [ place; builder ] ->
+        let builder = builder_of builder in
+        (make (target expected place), builder)
+    | Tuple _ | Literal _ | Name _ | Operator _ | Selector _ | Sequence _
+    | List _ | Record _ | Let _ | Val_star _ | Apply _ | Infix _
+    | Constraint _ | Andalso _ | Orelse _ | If _ | While _ | Case _ | Fn _
+    | Region _ | At _ | Bits _ | Parse _ ->
+        misused ()
+  in
+  let typed, (builder_span, segments) =
+    match destination with
+    | Bytes_heap -> (Build_form.Bytes_heap, builder_of arg)
+    | Bytes_in () -> placed (fun r -> Build_form.Bytes_in r) Types.region
+    | Bits_in () -> placed (fun r -> Build_form.Bits_in r) Types.region
+    | Writer () -> placed (fun w -> Build_form.Writer w) Types.writer
+  in
+  let segments =
+    infer_builder cx env builder_span
+      ~whole_bytes:(Build_form.whole_bytes destination)
+      segments
+  in
+  let ty =
+    match typed with
+    | Bytes_in _ | Bytes_heap -> Initial.bytes
+    | Bits_in _ -> Initial.bits
+    | Writer _ -> Initial.result Initial.unit Types.build_error
+  in
+  exp_node (Build { destination = typed; segments }) ty span
+
+(* The segments of a builder at [span], each term typed as the type its
+   field binds in a pattern and each size name as [int] where inference
+   has not fixed its type yet.  The layout check reads each name in scope
+   at its type; it reads a name whose type is still open, and a build
+   function's, at no type, so that typing the term or size here fixes the
+   one and refuses the other with its own diagnostic. *)
+and infer_builder cx env span ~whole_bytes segments =
+  let lookup name =
+    match Env.find env name with
+    | Some (Value { scheme; _ }) when open_monomorphic scheme -> None
+    | Some (Build _) -> None
+    | Some (Value _ | Constructor _ | Constructor_value _ | Primitive _) | None
+      ->
+        layout_lookup cx env name
+  in
+  fail_layout
+    (Bit_layout_check.check (Builder { whole_bytes }) ~lookup ~span segments);
+  let rec fix_size (size : Ast.size) =
+    match size.desc with
+    | Size_literal _ -> ()
+    | Size_name name -> (
+        match Env.find env name with
+        | Some (Value { scheme; _ }) when open_monomorphic scheme ->
+            unify cx size.span Builder_term ~expected:Initial.int
+              ~found:scheme.body
+        | Some (Value _ | Constructor _ | Constructor_value _ | Primitive _) ->
+            ()
+        | Some (Build destination) ->
+            fail size.span (Build_function_misused { name; destination })
+        | None -> fail size.span Unbound_name)
+    | Size_operation { left; right; _ } ->
+        fix_size left;
+        fix_size right
+  in
+  let segment (segment : Ast.exp Ast.segment) : pending_exp Typed_tree.build_segment =
+    let operand_span = segment.term.span in
+    let operand (e : Ast.exp) =
+      let (e : pending_exp) = infer_exp cx env e in
+      (match Bit_layout_check.field_type segment with
+      | Some expected -> unify cx e.span Builder_term ~expected ~found:e.ty
+      | None -> Internal_error.at operand_span "an operand of a pad field");
+      Typed_tree.Build_operand e
+    in
+    let operand =
+      match segment.term.desc with
+      | Term_name name ->
+          operand { desc = Name { qualifiers = []; name }; span = operand_span }
+      | Term_expression e -> operand e
+      | Term_literal (Integer_term { negative; magnitude }) ->
+          Build_literal { negative; magnitude }
+      | Term_literal (Word_term magnitude) ->
+          Build_literal { negative = false; magnitude }
+      | Term_skip -> Build_zeros
+      | Term_literal (Real_term _ | Char_term _) | Term_pin _ | Term_string ->
+          Internal_error.at operand_span "an accepted builder term is no term"
+    in
+    (match segment.format.desc with
+    | Run_format { size; _ } -> Option.iter fix_size size
+    | Integer_format _ -> ());
+    {
+      operand;
+      field_format = bit_format cx env [] segment.format.desc;
+      operand_span;
+      field_format_span = segment.format.span;
+    }
+  in
+  List.map segment segments
 
 (* A known function or a primitive named here takes the marks expected of
    it on its spine, unless [opened] is false: the definition of a
@@ -1607,6 +1741,8 @@ and infer_name ?(opened = true) cx env span long_name =
   | Some (Primitive primitive) ->
       let ty = primitive_type cx span primitive in
       exp_node (Operation primitive) (open_spine ty ~arguments:1) span
+  | Some (Build destination) ->
+      fail span (Build_function_misused { name = spelled long_name; destination })
   (* The unsigned [fromLarge], [Vector.maxLen], and [compare], [sign]
      and [fromLarge] on floats are refused by leaving them unbound, with a
      diagnostic that names the replacement (tracker
@@ -1703,7 +1839,7 @@ and value_span (exp : pending_exp) =
   | Region_block { body; _ } -> value_span body
   | Literal _ | Var _ | Con _ | Operation _ | Tuple _ | Select _ | Record _
   | List _ | Apply _ | Andalso _ | Orelse _ | If _ | While _ | Case _ | Fn _
-  | At _ ->
+  | At _ | Build _ ->
       exp.span
 
 (* [val* p = e] and what it scopes over, [rest], checked as written, so each
@@ -1864,14 +2000,14 @@ and infer_at cx env span exp region =
   | Apply _ when is_construction placed -> ()
   | Literal _ | Var _ | Con _ | Operation _ | Tuple _ | Select _ | Record _
   | Sequence _ | List _ | Let _ | Apply _ | Andalso _ | Orelse _ | If _
-  | While _ | Case _ | Region_block _ | At _ ->
+  | While _ | Case _ | Region_block _ | At _ | Build _ ->
       fail span (Region At_no_object));
   match Env.find env region with
   | Some (Value { var; scheme }) ->
       unify cx span At_region ~expected:Types.region
         ~found:(instantiate cx span scheme);
       exp_node (At { exp = placed; region = var }) placed.ty span
-  | Some (Constructor _ | Constructor_value _ | Primitive _) | None ->
+  | Some (Constructor _ | Constructor_value _ | Primitive _ | Build _) | None ->
       fail span (Region (At_not_region region))
 
 and infer_case cx env span subject rules =
@@ -2184,7 +2320,8 @@ let rec check_visible cx declaration_span (binding : Env.binding) =
         charge (Env.size structure);
         List.iter (check_visible cx declaration_span) (Env.bindings structure)
       end
-  | Value_name { entry = Constructor _ | Constructor_value _ | Primitive _; _ }
+  | Value_name
+      { entry = Constructor _ | Constructor_value _ | Primitive _ | Build _; _ }
   | Type_name _ ->
       ()
 
@@ -2268,7 +2405,8 @@ let hold_binders cx span bindings =
             match entry with
             | Value { var; scheme } when Name_set.mem name body.specified ->
                 Some (hold name var scheme.body)
-            | Value _ | Constructor _ | Constructor_value _ | Primitive _ ->
+            | Value _ | Constructor _ | Constructor_value _ | Primitive _
+            | Build _ ->
                 None)
         | Opened structure ->
             Names.iter
@@ -2879,6 +3017,8 @@ let seal cx env ~ascription ~structure_name ~structure_span ~held signature
         | None -> fail span (Missing_value shown)
         | Some (Primitive _) ->
             Internal_error.at span "a signature specifies a primitive"
+        | Some (Build destination) ->
+            fail span (Build_function_misused { name; destination })
         | Some (Value { var; scheme = declared }) ->
             let declared_arguments = Var_map.find_opt var cx.fun_binders in
             let by_val = Option.is_none declared_arguments in
@@ -3059,7 +3199,7 @@ let note_aliases cx (typed : pending_dec) =
             | Operation _ -> Some 1
             | Literal _ | Con _ | Tuple _ | Select _ | Record _ | Sequence _
             | List _ | Let _ | Apply _ | Andalso _ | Orelse _ | If _ | While _
-            | Case _ | Fn _ | Region_block _ | At _ ->
+            | Case _ | Fn _ | Region_block _ | At _ | Build _ ->
                 None
           in
           match binding.pattern.desc with
@@ -3142,7 +3282,8 @@ let rec refuse_primitive_export (binding : Env.binding) =
       {
         entry =
           Value _ | Constructor _ | Constructor_value _
-          | Primitive (Overload_reference _);
+          | Primitive (Overload_reference _)
+          | Build _;
         _;
       }
   | Type_name _ ->

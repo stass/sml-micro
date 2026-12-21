@@ -15,6 +15,9 @@ type entry =
       (** a primitive the compiler computes: an overloaded initial name
           ([~], [abs]), typed at each use, or a member of the structure
           [Primitive] the Basis is elaborated with *)
+  | Build of unit Build_form.destination
+      (** a build function, which is no value: it stands only as the head
+          of a build, applied to its destination's builder shape *)
 
 type t
 

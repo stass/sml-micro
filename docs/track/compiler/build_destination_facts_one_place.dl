@@ -1,0 +1,10 @@
+item(id: :build_destination_facts_one_place, title: "A build destination's facts are stated in three places", severity: :medium) {
+  tag(name: :simplify).
+  body(text: """
+    A destination's place type (region or writer) and its result type are two matches in
+    Infer.infer_build, while whole_bytes and the spelling of the complete call are in
+    Build_form. A new destination means editing them in step, and only the exhaustive matches
+    flag it. One function in or beside Build_form that gives a destination's place type, result
+    type and whole-bytes rule would hold them together (code review of the build forms).
+    """).
+}

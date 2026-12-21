@@ -1,0 +1,14 @@
+item(id: :build_locality_rules, title: "No pass judges the locality of a build yet", severity: :medium) {
+  tag(name: :residual).
+  body(text: """
+    Typing types a build (a build function applied to its builder) as one node and refuses a
+    region that is not the innermost one open, but monomorphization refuses every build before
+    the locality check runs, so nothing yet judges where a built value lives: a build into a
+    region gives a value of that region, a heap build a value that may escape, a writer is a
+    local value of its callback that a build only appends to, and the operands are only read.
+    When M7.5 lowers builds, the locality check judges a build as an application of a native
+    function whose marks its destination fixes (four rows, no new rule), with a test per
+    destination, including a writer that would escape its callback. Until then a writer comes
+    only from a parameter written in source, since nothing acquires a block.
+    """).
+}

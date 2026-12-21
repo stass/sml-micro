@@ -26,6 +26,8 @@ type role =
   | At_region
   | Region_limit
   | Bit_layout_name
+  | Build_target
+  | Builder_term
 
 type float_name = Float_compare | Float_sign | Float_from_large
 
@@ -75,7 +77,11 @@ type problem =
   | Clause_arity_differs
   | Val_rec_not_variable
   | Val_rec_not_fn
-  | Builder_untyped
+  | Stray_builder
+  | Build_function_misused of {
+      name : string;
+      destination : unit Build_form.destination;
+    }
   | Parse_untyped
   | Bit_layout of Bit_layout_check.finding list
   | Bit_subject_open
@@ -192,6 +198,9 @@ let role_text = function
   | Region_limit -> "the limit of a `region` block, a count of bytes"
   | Bit_layout_name ->
       "a variable a pin names and the type its field binds"
+  | Build_target ->
+      "the place a build writes to, a region or a writer"
+  | Builder_term -> "a builder's term or size and the type it takes"
 
 let region_text one_type = function
   | At_no_object ->
@@ -573,7 +582,18 @@ let problem_text ~here = function
        of its function"
   | Val_rec_not_variable -> "`val rec` binds a name, not a pattern"
   | Val_rec_not_fn -> "`val rec` binds a `fn` expression"
-  | Builder_untyped -> "this compiler parses builders but does not type them"
+  | Stray_builder ->
+      "a builder stands only as the argument of a build function: \
+       `Bytes.buildIn (r, <<...>>)`, `Bits.buildIn (r, <<...>>)`, \
+       `Bytes.buildHeap <<...>>` or `Buffer.buildInto (w, <<...>>)`"
+  | Build_function_misused { name; destination } ->
+      Printf.sprintf
+        "`%s` is a build function, not a value: it stands only applied to \
+         its builder, as in `%s`; for a function, write a `fn` around one \
+         build, as `fn x => %s`"
+        name
+        (Build_form.call name destination ~builder:"<<...>>")
+        (Build_form.call name destination ~builder:"<<x:u8>>")
   | Parse_untyped ->
       "this compiler parses the parse form but does not type it"
   | Bit_layout [] -> Internal_error.unlocated "a bit layout with no finding"

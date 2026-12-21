@@ -1,0 +1,12 @@
+item(id: :compiler_made_datatypes_in_mono, title: "Mono refuses writer and buildError by a list of two types", severity: :medium) {
+  tag(name: :simplify).
+  body(text: """
+    Types.is_output names the two compiler-made datatypes Mono cannot find in its registry,
+    writer and buildError, and Mono refuses a value of either as not compiled. A new
+    compiler-made datatype would crash Mono with an internal error until it joins the list.
+    buildError is an ordinary nullary enum: if Mono registered compiler-made datatypes as it
+    registers declared ones, its values would compile and only writer, which has no values,
+    would need a refusal; otherwise mark "not compiled" on the datatype itself so Mono reads one
+    property (code review of the build forms).
+    """).
+}

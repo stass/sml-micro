@@ -94,6 +94,8 @@ and walk_exp walk path (exp : Typed_tree.exp) =
   | Fn rules -> each (List.concat_map Typed_tree_walk.rule_exps rules)
   | Region_block { limit; body; region = _ } -> each [ limit; body ]
   | At { exp; _ } -> each [ exp ]
+  | Build { destination; segments } ->
+      each (Typed_tree_walk.build_exps destination segments)
 
 (* A declaration nested in an expression is part of it. *)
 and walk_dec walk path (dec : Typed_tree.dec) =
@@ -120,7 +122,8 @@ and walk_dec walk path (dec : Typed_tree.dec) =
 let rec visible_values qualifier (binding : Env.binding) =
   match binding with
   | Value_name { name; entry = Value { var; _ } } -> [ (qualifier ^ name, var) ]
-  | Value_name { entry = Constructor _ | Constructor_value _ | Primitive _; _ }
+  | Value_name
+      { entry = Constructor _ | Constructor_value _ | Primitive _ | Build _; _ }
   | Type_name _ ->
       []
   | Structure_name { name; structure } ->

@@ -953,12 +953,136 @@ let bit_error_cases =
        then 1 else 0)",
       "test.sml:1:66: type mismatch in the condition of `if`: expected bool, \
        found int" );
-    ( "val b = <<1:u8>>",
-      "test.sml:1:9: this compiler parses builders but does not type them" );
     ( "fun f b = parse b with <<x:u8>> of Done n => n | Need k => k | Bad \
        (_, i) => i",
       "test.sml:1:11: this compiler parses the parse form but does not type \
        it" ) ]
+
+(* Builds: each build function is a name found by the scope rules, which
+   stands only applied to its builder shape; a builder's term has the type
+   its field binds in a pattern, and a size name inference has not fixed is
+   an int. *)
+let build_type_cases =
+  [ ("fun f (x : u8) = Bytes.buildHeap <<x:u8, 1:u8>>", [ "u8 -> bytes" ]);
+    ("fun f x = Bytes.buildHeap <<x:u16le>>", [ "u16 -> bytes" ]);
+    ("fun f x = Bytes.buildHeap <<(x + 1):i8>>", [ "i8 -> bytes" ]);
+    ( "fun f (x : int) = Bytes.buildHeap <<x:i32, x:i24, 0:u8>>",
+      [ "int -> bytes" ] );
+    ( "val b = Bytes.buildHeap <<0wx7E:u8, ~1:i8, 0:u4, _:pad(4)>>",
+      [ "bytes" ] );
+    ( "fun f (p, n) = Bytes.buildHeap <<n:u8, p:bytes(n)>>",
+      [ "bytes * u8 -> bytes" ] );
+    ("fun f (p, n) = Bytes.buildHeap <<p:bytes(n)>>", [ "bytes * int -> bytes" ]);
+    ("fun f (p : bits) = Bytes.buildHeap <<p:bits, 0:u5>>", [ "bits -> bytes" ]);
+    ( "fun f (r : region, x) = Bytes.buildIn (r, <<x:u8>>)",
+      [ "region * u8 -> bytes" ] );
+    (* Only a bit string may end inside a byte. *)
+    ( "fun f (r : region, x) = Bits.buildIn (r, <<x:u3>>)",
+      [ "region * u8 -> bits" ] );
+    ( "fun f (w : Buffer.writer, x : int) = Buffer.buildInto (w, <<x:i32le>>)",
+      [ "writer * int -> (unit, buildError) result" ] );
+    ( "fun f w = case Buffer.buildInto (w, <<1:u8>>) of Ok () => 0 | Err \
+       Buffer.TooLarge => 1 | Err Buffer.Full => 2",
+      [ "writer -> int" ] );
+    (* The names follow the scope rules: open, an alias, a local open. *)
+    ("open Bytes fun f (x : u8) = buildHeap <<x:u8>>", [ "u8 -> bytes" ]);
+    ( "structure B = Bytes fun f (x : u8) = B.buildHeap <<x:u8>>",
+      [ "u8 -> bytes" ] );
+    ( "local open Bits in fun f (r : region) = buildIn (r, <<1:u1>>) end",
+      [ "region -> bits" ] );
+    (* A program's own binding of the name is an ordinary value. *)
+    ( "structure Bytes = struct fun buildHeap (x : int) = x + 1 end val n = \
+       Bytes.buildHeap 2",
+      [ "int -> int"; "int" ] );
+    ( "open Bytes fun buildHeap x = x + 1 val n = buildHeap 2",
+      [ "int -> int"; "int" ] ) ]
+
+let build_misused name call =
+  Printf.sprintf
+    "`%s` is a build function, not a value: it stands only applied to its \
+     builder, as in `%s`; for a function, write a `fn` around one build, as \
+     `fn x => %s`"
+    name
+    (Printf.sprintf call "<<...>>")
+    (Printf.sprintf call "<<x:u8>>")
+
+let stray_builder =
+  "a builder stands only as the argument of a build function: \
+   `Bytes.buildIn (r, <<...>>)`, `Bits.buildIn (r, <<...>>)`, \
+   `Bytes.buildHeap <<...>>` or `Buffer.buildInto (w, <<...>>)`"
+
+let not_whole =
+  "the value built is not whole bytes: add `pad` to the next byte boundary, \
+   or build with `Bits.buildIn`"
+
+let build_error_cases =
+  [ ("val b = <<1:u8>>", "test.sml:1:9: " ^ stray_builder);
+    ( "fun f c = if c then <<1:u8>> else <<2:u8>>",
+      "test.sml:1:21: " ^ stray_builder );
+    (* A program's own function of the name takes no builder. *)
+    ( "structure Bytes = struct fun buildHeap (x : int) = x end val b = \
+       Bytes.buildHeap <<1:u8>>",
+      "test.sml:1:82: " ^ stray_builder );
+    ( "val f = Bytes.buildHeap",
+      "test.sml:1:9: "
+      ^ build_misused "Bytes.buildHeap" "Bytes.buildHeap %s" );
+    ( "fun g xs = List.map Bytes.buildHeap xs",
+      "test.sml:1:21: "
+      ^ build_misused "Bytes.buildHeap" "Bytes.buildHeap %s" );
+    ( "val f = Bits.buildIn",
+      "test.sml:1:9: " ^ build_misused "Bits.buildIn" "Bits.buildIn (r, %s)" );
+    ( "val f = Buffer.buildInto",
+      "test.sml:1:9: "
+      ^ build_misused "Buffer.buildInto" "Buffer.buildInto (w, %s)" );
+    (* A build function's name as a term or a size is no value. *)
+    ( "open Bytes val b = Bytes.buildHeap <<buildHeap:u8>>",
+      "test.sml:1:38: " ^ build_misused "buildHeap" "buildHeap %s" );
+    ( "open Bytes fun f p = Bytes.buildHeap <<p:bytes(buildIn)>>",
+      "test.sml:1:48: " ^ build_misused "buildIn" "buildIn (r, %s)" );
+    ( "open Bytes val f = buildIn",
+      "test.sml:1:20: " ^ build_misused "buildIn" "buildIn (r, %s)" );
+    ( "fun f (r : region) = Bytes.buildIn r",
+      "test.sml:1:22: "
+      ^ build_misused "Bytes.buildIn" "Bytes.buildIn (r, %s)" );
+    ( "val b = Bytes.buildIn <<1:u8>>",
+      "test.sml:1:9: "
+      ^ build_misused "Bytes.buildIn" "Bytes.buildIn (r, %s)" );
+    ( "fun f (r : region) = Bytes.buildHeap (r, <<1:u8>>)",
+      "test.sml:1:22: "
+      ^ build_misused "Bytes.buildHeap" "Bytes.buildHeap %s" );
+    ( "fun f (x : bytes) = Bytes.buildHeap x",
+      "test.sml:1:21: "
+      ^ build_misused "Bytes.buildHeap" "Bytes.buildHeap %s" );
+    ( "fun f (w : Buffer.writer) = Buffer.buildInto (w, <<1:u8>>, 2)",
+      "test.sml:1:29: "
+      ^ build_misused "Buffer.buildInto" "Buffer.buildInto (w, %s)" );
+    ( "structure S :> sig val buildHeap : int end = struct open Bytes end",
+      "test.sml:1:24: "
+      ^ build_misused "buildHeap" "buildHeap %s" );
+    ( "val b = Bytes.buildIn (5, <<1:u8>>)",
+      "test.sml:1:24: type mismatch in the place a build writes to, a region \
+       or a writer: expected region, \
+       found int" );
+    ( "fun f (r : region) = Buffer.buildInto (r, <<1:u8>>)",
+      "test.sml:1:40: type mismatch in the place a build writes to, a region \
+       or a writer: expected writer, \
+       found region" );
+    ( "fun f (x : i8) = Bytes.buildHeap <<(x):u8>>",
+      "test.sml:1:37: type mismatch in a builder's term or size and the type \
+       it takes: expected u8, found i8" );
+    ( "fun f (x : bool) = Bytes.buildHeap <<x:u8>>",
+      "test.sml:1:38: `x` has another type than the field takes: convert \
+       it, as in `(U16.fromInt n)`" );
+    ("val b = Bytes.buildHeap <<1:u3>>", "test.sml:1:25: " ^ not_whole);
+    ( "fun f (r : region) = Bytes.buildIn (r, <<1:u3, 0:u4>>)",
+      "test.sml:1:40: " ^ not_whole );
+    ( "fun f p = Bytes.buildHeap <<p:bytes(zz)>>",
+      "test.sml:1:37: this name is not bound" );
+    ( "fun f x = region a limit 64 in region b limit 64 in Bytes.buildIn (a, \
+       <<x:u8>>) end end",
+      "test.sml:1:68: `a` is not the innermost region open here, `b` is: an \
+       object placed in an outer region while an inner one is open would be \
+       freed with the inner one; allocate in `b`, or end its block first" ) ]
 
 let error_test (text, expected) =
   Alcotest.test_case text `Quick (fun () ->
@@ -1668,7 +1792,7 @@ let head (exp : Typed_tree.exp) =
       Option.value ~default:"another operation"
         (List.assoc_opt operation named_operations)
   | Literal _ | Select _ | Tuple _ | Record _ | Sequence _ | List _ | Let _
-  | Apply _ | Andalso _ | Orelse _ | If _ | While _ | Case _ | Fn _ | Region_block _ | At _ ->
+  | Apply _ | Andalso _ | Orelse _ | If _ | While _ | Case _ | Fn _ | Region_block _ | At _ | Build _ ->
       "another expression"
 
 let application (exp : Typed_tree.exp) =
@@ -1676,7 +1800,7 @@ let application (exp : Typed_tree.exp) =
   | Apply { func; arg } -> (func, arg)
   | Literal _ | Var _ | Con _ | Operation _ | Select _ | Tuple _
   | Record _ | Sequence _ | List _ | Let _ | Andalso _ | Orelse _
-  | If _ | While _ | Case _ | Fn _ | Region_block _ | At _ ->
+  | If _ | While _ | Case _ | Fn _ | Region_block _ | At _ | Build _ ->
       Alcotest.fail "not an application"
 
 (* An infix application is the operator's fixed meaning, at its type,
@@ -1730,6 +1854,9 @@ and exp_part_types : Typed_tree.exp_desc -> Types.t list = function
   | Fn rules -> List.concat_map rule_types rules
   | Region_block { body; _ } -> exp_types body
   | At { exp; _ } -> exp_types exp
+  | Build { destination; segments } ->
+      List.concat_map exp_types
+        (Typed_tree_walk.build_exps destination segments)
 
 and rule_types ({ pat; guard; body } : Typed_tree.rule) =
   pat_types pat
@@ -1954,7 +2081,7 @@ let append_ignores_user_list () =
             (Value_var.equal var basis_append)
       | Literal _ | Con _ | Operation _ | Select _ | Tuple _ | Record _
       | Sequence _ | List _ | Let _ | Apply _ | Andalso _ | Orelse _ | If _
-      | While _ | Case _ | Fn _ | Region_block _ | At _ ->
+      | While _ | Case _ | Fn _ | Region_block _ | At _ | Build _ ->
           Alcotest.fail "not a binder")
   | [], _ | _, None -> Alcotest.fail "no declarations, or no Basis append"
 
@@ -2694,7 +2821,9 @@ let () =
     [ ("types", List.map type_test type_cases);
       ( "bit patterns",
         List.map type_test bit_type_cases
-        @ List.map error_test bit_error_cases );
+        @ List.map error_test bit_error_cases
+        @ List.map type_test build_type_cases
+        @ List.map error_test build_error_cases );
       ( "structures",
         List.map type_test structure_cases
         @ List.map error_test structure_error_cases

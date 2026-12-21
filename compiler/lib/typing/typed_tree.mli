@@ -60,7 +60,8 @@ type ('label, 'value) field = { label : 'label; value : 'value }
 type bit_size =
   | Bit_size_literal of int
   | Bit_size_var of Value_var.t
-      (** a binder of an earlier field of the pattern, or a constant *)
+      (** in a pattern, a binder of an earlier field or a constant; in a
+          build, a variable in scope *)
   | Bit_size_operation of {
       operator : Ast.size_operator;
       left : bit_size;
@@ -87,6 +88,25 @@ type bit_field = {
   format : bit_format;
   term_span : Span.t;
   format_span : Span.t;
+}
+
+(** A builder's term as typing leaves it, once the layout check has
+    accepted the builder. *)
+type 'exp build_term =
+  | Build_operand of 'exp
+      (** a variable or a parenthesized expression, of the type the same
+          field binds in a pattern *)
+  | Build_literal of { negative : bool; magnitude : Int64.t }
+      (** an integer or word literal, which fits its field *)
+  | Build_zeros  (** [_], the term of a [pad] field, which writes zeros *)
+
+(** A segment of a build.  A size names variables in scope; its literals
+    are [int] values and a [max] the value of its constant. *)
+type 'exp build_segment = {
+  operand : 'exp build_term;
+  field_format : bit_format;
+  operand_span : Span.t;
+  field_format_span : Span.t;
 }
 
 type ('literal, 'label) pat_of = ('literal, 'label) pat_desc_of node
@@ -190,6 +210,16 @@ and ('operation, 'literal, 'label) exp_desc_of =
     }
       (** [e at r]: the object [exp] builds, placed in [region]; its type
           is [exp]'s *)
+  | Build of {
+      destination :
+        ('operation, 'literal, 'label) exp_of Build_form.destination;
+          (** with the region or writer, which is evaluated first *)
+      segments : ('operation, 'literal, 'label) exp_of build_segment list;
+          (** in source order, each term before its size *)
+    }
+      (** a build function applied to its builder: the node's type is
+          [bytes] in a region or on the heap, [bits] in a region, and
+          [(unit, buildError) result] into a writer *)
 
 (** What the source wrote for a [Case]: Match_check names it in its
     diagnostics, and no other stage reads it. *)

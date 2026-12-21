@@ -150,7 +150,7 @@ let shape (e : exp) =
   | Tuple components -> Components components
   | Literal _ | Con _ | Operation _ | Select _ | Record _ | Sequence _
   | List _ | Let _ | Andalso _ | Orelse _ | If _ | While _ | Case _ | Fn _
-  | Region_block _ | At _ ->
+  | Region_block _ | At _ | Build _ ->
       Other
 
 let region_var (e : exp) =
@@ -242,7 +242,15 @@ let rec exp cx known regions (e : exp) =
       | At { exp = placed; region } ->
           named regions e.span region;
           exp cx known regions placed
-      | Apply _ -> application cx known regions e)
+      | Apply _ -> application cx known regions e
+      | Build { destination; segments } ->
+          (* A build's region stands as a region argument does: it must
+             be the innermost region open. *)
+          (match destination with
+          | Bytes_in region | Bits_in region -> argument cx known regions region
+          | Writer writer -> exp cx known regions writer
+          | Bytes_heap -> ());
+          each (Typed_tree_walk.build_operands segments))
 
 (* [f a1 ... ak], one spine: a region may stand as an argument or a
    component of one. *)

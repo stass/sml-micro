@@ -716,6 +716,9 @@ let rec check_exp state (exp : Typed_tree.exp) =
       check_exp state limit;
       check_exp state body
   | At { exp; _ } -> check_exp state exp
+  | Build { destination; segments } ->
+      List.iter (check_exp state)
+        (Typed_tree_walk.build_exps destination segments)
 
 and check_field state (field : (_, Typed_tree.exp) Typed_tree.field) =
   check_exp state field.value

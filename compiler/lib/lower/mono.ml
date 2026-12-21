@@ -27,6 +27,7 @@
 type unsupported =
   | String_type
   | Bit_strings
+  | Builds
   | Captured_polymorphic_value
 
 (* Mono reads every type through Types.revealed_view, which views an
@@ -488,6 +489,7 @@ let unsupported_text = function
   | String_type -> "a string value is not compiled yet"
   | Bit_strings ->
       "a `bytes` or `bits` value or a bit pattern is not compiled yet"
+  | Builds -> "a build, a writer or a `Buffer.buildError` is not compiled yet"
   | Captured_polymorphic_value ->
       "a polymorphic value used inside a nested function or loop its val \
        does not stand in is not compiled yet"
@@ -682,6 +684,8 @@ and register_exp within registry (exp : Typed_tree.exp) =
       register_exps (inner_within exp within) registry (rule_bodies rules)
   | Region_block { limit; body; region = _ } -> exps registry [ limit; body ]
   | At { exp = placed; region = _ } -> exps registry [ placed ]
+  | Build { destination; segments } ->
+      exps registry (Typed_tree_walk.build_exps destination segments)
 
 and register_exps within registry exps =
   List.fold_left (register_exp within) registry exps
@@ -733,7 +737,7 @@ let entry written (name : Ast.long_name) =
   in
   match found with
   | None -> refused Entry_unbound
-  | Some (Constructor _ | Constructor_value _ | Primitive _) ->
+  | Some (Constructor _ | Constructor_value _ | Primitive _ | Build _) ->
       refused Entry_not_function
   | Some (Value { var; scheme = _ }) -> (
       match
@@ -1016,6 +1020,8 @@ let rec spread_counted maker assignment span ty : leaves =
   | Tuple components -> parts components
   | Record fields -> parts (field_types fields)
   | Constructed _ when Types.is_region ty -> []
+  | Constructed _ when Types.is_output ty ->
+      refuse maker (Unsupported Builds) span
   | Function { domain; range } ->
       let domain_marks, range_marks = function_marks span ty in
       [
@@ -1478,7 +1484,8 @@ let rec walk_exp cx (exp : Typed_tree.exp) =
       walk [ subject ];
       List.iter (walk_rule cx) rules
   | Region_block { limit; body; region = _ } -> walk [ limit; body ]
-  | At { exp = placed; region = _ } -> walk [ placed ]);
+  | At { exp = placed; region = _ } -> walk [ placed ]
+  | Build _ -> refuse (maker cx) (Unsupported Builds) exp.span);
   spread_node cx exp.span exp.ty
 
 (* The function position of an application.  An inner application's
@@ -1494,7 +1501,7 @@ and walk_head cx (head : Typed_tree.exp) =
   | Operation _ | Con _ -> ()
   | Literal _ | Tuple _ | Select _ | Record _ | Sequence _ | List _ | Let _
   | Andalso _ | Orelse _ | If _ | While _ | Case _ | Fn _ | Region_block _
-  | At _ ->
+  | At _ | Build _ ->
       walk_exp cx head
 
 (* A name in function position: a call of a known function, or a function
@@ -1595,7 +1602,7 @@ and function_constant cx span ty ~applied func =
       | Con _ | Operation _ -> Applies { applied; use; at = cx.place }
       | Literal _ | Tuple _ | Select _ | Record _ | Sequence _ | List _
       | Let _ | Apply _ | Andalso _ | Orelse _ | If _ | While _ | Case _
-      | Fn _ | Region_block _ | At _ ->
+      | Fn _ | Region_block _ | At _ | Build _ ->
           Internal_error.at span
             "a function value that is no function, constructor or primitive")
     (Write_back.function_use cx.state.written func)

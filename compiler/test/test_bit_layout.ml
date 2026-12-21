@@ -7,14 +7,19 @@
    and the verdict on every pairing of a form, a format and a term.  Each
    layout is parsed by the compiler's grammar and checked, and its
    findings must be exactly the specification's; the pairings must agree
-   with the table.  A few diagnostics are compared whole, with their
-   spans. *)
+   with the table.  Every layout is also read by the whole front end, a
+   pattern as the pattern of a match and a builder as the argument of the
+   build function of its destination.  A few diagnostics are compared
+   whole, with their spans. *)
 
 open Bit_layout_check
 
 type record = {
   id : string;
   form : form;
+  destination : string;
+      (** a builder's destination as the specification names it, as
+          [bytes_heap]; empty for a pattern *)
   scope : (string * scope_name) list;
   written_scope : (string * string * string option) list;
       (** each name in scope as the data writes it: its type's name and,
@@ -42,8 +47,8 @@ let name_type = function
 let data = "bit_layouts.txt"
 
 let empty =
-  { id = ""; form = Pattern { subject = None }; scope = []; written_scope = [];
-    source = ""; expected = [] }
+  { id = ""; form = Pattern { subject = None }; destination = ""; scope = [];
+    written_scope = []; source = ""; expected = [] }
 
 (* One line of the data read into the record being read. *)
 let read_record_line current line =
@@ -57,8 +62,10 @@ let read_record_line current line =
   match String.split_on_char ' ' line with
   | [ "layout"; file; id ] -> { empty with id = file ^ "/" ^ id }
   | [ "form"; "pattern" ] -> { current with form = Pattern { subject = None } }
-  | [ "form"; "builder"; whole ] ->
-      { current with form = Builder { whole_bytes = whole = "whole" } }
+  | [ "form"; "builder"; destination ] ->
+      { current with
+        form = Builder { whole_bytes = destination <> "bits_in" };
+        destination }
   | [ "subject"; subject ] ->
       let subject = if subject = "bits" then Subject_bits else Subject_bytes in
       { current with form = Pattern { subject = Some subject } }
@@ -232,23 +239,23 @@ let pairs () =
    use passes it a [bytes] value, so that its type is still open when the
    pattern is typed.  The pattern stands in a pair with [true], so that the
    match has a rule after it that is never redundant. *)
+let constant (name, ty, value) =
+  match value with
+  | None -> []
+  | Some value ->
+      let value =
+        if String.starts_with ~prefix:"-" value then
+          "~" ^ String.sub value 1 (String.length value - 1)
+        else value
+      in
+      [ Printf.sprintf "val %s : %s = %s" name ty value ]
+
+let parameter (name, ty, value) =
+  match value with
+  | None -> [ Printf.sprintf "(%s : %s)" name ty ]
+  | Some _ -> []
+
 let pattern_program record subject =
-  let constant (name, ty, value) =
-    match value with
-    | None -> []
-    | Some value ->
-        let value =
-          if String.starts_with ~prefix:"-" value then
-            "~" ^ String.sub value 1 (String.length value - 1)
-          else value
-        in
-        [ Printf.sprintf "val %s : %s = %s" name ty value ]
-  in
-  let parameter (name, ty, value) =
-    match value with
-    | None -> [ Printf.sprintf "(%s : %s)" name ty ]
-    | Some _ -> []
-  in
   let parameters =
     String.concat " " (List.concat_map parameter record.written_scope)
   in
@@ -272,58 +279,93 @@ let pattern_program record subject =
   String.concat "\n"
     (List.concat_map constant record.written_scope @ [ test ])
 
-(* The findings on a pattern layout through the front end: none if the
-   program types, the layout check's if typing refuses the layout. *)
-let front_end_findings record subject =
-  let text = pattern_program record subject in
+(* A builder layout as a program the whole front end reads: each constant
+   a top-level [val], and the builder the argument of the build function of
+   its destination, in a function whose parameters are the region or the
+   writer, then each variable. *)
+let builder_program record =
+  let place, build =
+    match record.destination with
+    | "bytes_in" -> ("(the_region : region)", "Bytes.buildIn (the_region, ")
+    | "bits_in" -> ("(the_region : region)", "Bits.buildIn (the_region, ")
+    | "bytes_heap" -> ("()", "Bytes.buildHeap (")
+    | "writer" -> ("(the_writer : Buffer.writer)", "Buffer.buildInto (the_writer, ")
+    | other -> Alcotest.failf "%s: no destination %S" record.id other
+  in
+  let parameters =
+    String.concat " " (place :: List.concat_map parameter record.written_scope)
+  in
+  String.concat "\n"
+    (List.concat_map constant record.written_scope
+    @ [ Printf.sprintf "fun the_test %s = %s%s)" parameters build record.source ])
+
+(* The findings on a layout through the front end: none if the program
+   types, the layout check's if typing refuses the layout.  The program is
+   elaborated after the Basis, which binds the build functions. *)
+let front_end_findings record text =
   let ast =
     match Parse.program ~path:"layout.sml" text with
     | Ok ast -> ast
     | Error error -> Alcotest.failf "%s: %s" record.id (Parse.describe error)
   in
   (* Any problem but the layout check's fails the test, whatever it is. *)
-  match[@warning "-fragile-match"] Infer.program ~basis:[] ast with
+  match[@warning "-fragile-match"] Basis_fixture.closed ast with
   | Ok _ -> []
   | Error { problem = Bit_layout findings; _ } -> findings
   | Error error ->
       Alcotest.failf "%s: %s\n%s" record.id (Type_error.describe error) text
 
-(* Every pattern layout of the specification's cases gets exactly the
-   specification's findings when the whole front end reads it. *)
-let front_end_patterns () =
+(* Every layout of the specification's cases, of each destination, gets
+   exactly the specification's findings when the whole front end reads
+   it. *)
+let front_end_layouts () =
   let records, _ = read data in
   let differs record =
-    match record.form with
-    | Builder _ -> None
-    | Pattern { subject } ->
-        let got =
-          List.sort_uniq compare
-            (List.map key (front_end_findings record subject))
-        in
-        let expected = List.sort_uniq compare record.expected in
-        if got = expected then None
-        else
-          Some
-            (Printf.sprintf "%s %s: specification [%s], front end [%s]"
-               record.id record.source
-               (String.concat "; " expected)
-               (String.concat "; " got))
+    let text =
+      match record.form with
+      | Builder _ -> builder_program record
+      | Pattern { subject } -> pattern_program record subject
+    in
+    let got =
+      List.sort_uniq compare (List.map key (front_end_findings record text))
+    in
+    let expected = List.sort_uniq compare record.expected in
+    if got = expected then None
+    else
+      Some
+        (Printf.sprintf "%s %s: specification [%s], front end [%s]" record.id
+           record.source
+           (String.concat "; " expected)
+           (String.concat "; " got))
   in
   Alcotest.check
     Alcotest.(list string)
-    "pattern layouts whose findings differ" []
+    "layouts whose findings differ" []
     (List.filter_map differs records);
+  let refused form =
+    List.exists (fun r -> r.expected <> [] && form r.form) records
+  in
   Alcotest.check Alcotest.bool "the cases hold refused patterns" true
-    (List.exists
-       (fun r ->
-         r.expected <> []
-         && match r.form with Pattern _ -> true | Builder _ -> false)
-       records)
+    (refused (function Pattern _ -> true | Builder _ -> false));
+  Alcotest.check Alcotest.bool "the cases hold refused builders" true
+    (refused (function Builder _ -> true | Pattern _ -> false));
+  Alcotest.check
+    Alcotest.(list string)
+    "the destinations of the builders"
+    [ "bits_in"; "bytes_heap"; "bytes_in"; "writer" ]
+    (List.sort_uniq compare
+       (List.filter_map
+          (fun r ->
+            match r.form with
+            | Builder _ -> Some r.destination
+            | Pattern _ -> None)
+          records))
 
 (* Diagnostics, whole, with where they point. *)
 let diagnostic form scope source =
   let record =
-    { id = "golden"; form; scope; written_scope = []; source; expected = [] }
+    { id = "golden"; form; destination = ""; scope; written_scope = [];
+      source; expected = [] }
   in
   List.map (fun f -> Span.describe f.span ^ ": " ^ text f) (findings record)
 
@@ -398,6 +440,6 @@ let () =
     [ ( "specification",
         [ Alcotest.test_case "every layout of the cases" `Quick spec_layouts;
           Alcotest.test_case "every pairing" `Quick pairs;
-          Alcotest.test_case "every pattern layout through the front end"
-            `Quick front_end_patterns ] );
+          Alcotest.test_case "every layout through the front end" `Quick
+            front_end_layouts ] );
       ("diagnostics", [ Alcotest.test_case "goldens" `Quick goldens ]) ]

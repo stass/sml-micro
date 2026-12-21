@@ -46,7 +46,8 @@ let of_checked checked =
             | Value_name
                 {
                   entry =
-                    Value _ | Constructor _ | Constructor_value _ | Primitive _;
+                    ( Value _ | Constructor _ | Constructor_value _ | Primitive _
+                    | Build _ );
                   name = _;
                 }
             | Type_name _ | Structure_name _ | Opened _ ->

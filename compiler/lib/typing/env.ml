@@ -14,6 +14,7 @@ type entry =
   | Constructor of { con : Constructor.t; scheme : Types.scheme }
   | Constructor_value of { con : Constructor.t; scheme : Types.scheme }
   | Primitive of Primitive.reference
+  | Build of unit Build_form.destination
 
 type t = {
   values : entry Names.t;
