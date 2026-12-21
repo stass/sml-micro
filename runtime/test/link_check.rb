@@ -43,6 +43,7 @@
 # the rule bites.
 require "minitest/autorun"
 require "open3"
+require "tmpdir"
 
 module LinkCheck
   Error = Class.new(StandardError)
@@ -93,10 +94,24 @@ module LinkCheck
       (helpers - referenced).map { |name| Finding.new(rule: :unused_helper, symbol: name, section: UNDEFINED) }
   end
 
+  # The run-time ABI's floating-point helpers: arithmetic, comparisons and
+  # conversions of f32 (f) and real (d). A list can name only these, so it
+  # never admits an atomic function, a math function or another import.
+  FLOAT_HELPER = /\A__aeabi_(?:[fd](?:add|sub|rsub|mul|div|cmp[a-z]+|2[a-z]+)|u?[il]2[fd]|ul2[fd])\z/
+  QUALIFICATIONS = %w[qualified unqualified].freeze
+
   # The helpers a list file names: the first word of each line that is not
-  # blank or a comment.
+  # blank or a comment, each a floating-point helper followed by its
+  # qualification.
   def self.helpers(path)
-    File.readlines(path, chomp: true).filter_map { |line| line.sub(/#.*/, "").split.first }
+    File.readlines(path, chomp: true).filter_map do |line|
+      name, qualification = line.sub(/#.*/, "").split
+      next if name.nil?
+      raise Error, "#{path}: #{name} is not a floating-point helper" unless FLOAT_HELPER.match?(name)
+      raise Error, "#{path}: #{name} has no qualification" unless QUALIFICATIONS.include?(qualification)
+
+      name
+    end
   end
 
   # Each symbol of each member of archive, with the member's object format.
@@ -198,6 +213,16 @@ class TestLinkCheck < Minitest::Test
   def test_extra_helper_breaks_unused_helper
     assert_equal [[:unused_helper, "__aeabi_unreferenced"]],
                  rules_broken("SMLM_RUNTIME", helpers: HELPERS + ["__aeabi_unreferenced"])
+  end
+
+  # A list naming an atomic function, which would admit it, is refused.
+  def test_list_admits_only_float_helpers
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "helpers.txt")
+      File.write(path, "__aeabi_fadd qualified\n__atomic_fetch_add_4 unqualified\n")
+      error = assert_raises(LinkCheck::Error) { LinkCheck.helpers(path) }
+      assert_match(/__atomic_fetch_add_4 is not a floating-point helper/, error.message)
+    end
   end
 
   # On a build whose port supplies the shared words' access functions, a

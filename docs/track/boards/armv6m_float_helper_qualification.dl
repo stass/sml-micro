@@ -16,5 +16,13 @@ item(id: :armv6m_float_helper_qualification, title: "The 24 float helpers the Ar
     float steps runs on the RP2040 until each is qualified or replaced by the runtime's own
     routine; the square root is the runtime's own (SMLM_NO_FPU). QEMU 11.1.2's only Armv6-M
     machine is microbit; mps2-an385 and lm3s6965evb refuse -cpu cortex-m0.
+    Plan R1.1 and design 23 ask that the symbol check admit only qualified helpers; the link
+    check reads each line's qualification (qualified or unqualified, nothing else) and admits
+    both, so R1.1 stays open (armv6m_runtime_constraints) until each line says qualified and
+    the check then refuses unqualified. The list is the one the build's CC references (clang
+    23.1.7 on the Mac); another clang may reference other helper names, a false failure on
+    that host, never a false pass. test_process_no_fpu shows the own square root only
+    indirectly: the Armv6-M archive referencing no sqrt or sqrtf shows SMLM_NO_FPU reaches
+    steps.h on that build.
     """).
 }

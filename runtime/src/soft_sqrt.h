@@ -34,6 +34,17 @@
  * The root of the significand m, which the caller scaled to below
  * 2^(bits + 1) with an even exponent: bits + 1 bits of it, the last the
  * rounding bit, rounded to nearest at that bit.
+ *
+ * The root q gains bit r each step where it fits.  Instead of shifting the
+ * root right, the loop shifts the remainder m left, so every quantity is in
+ * units of the current bit: before each step m is twice the remainder of
+ * the radicand over q squared, and s is twice q, the partial root.  Bit r
+ * fits when (q + r)^2 does not exceed the radicand, which in those units is
+ * s + r <= m; taking it subtracts s + r from m and adds 2r to s.  The first
+ * doubling of m puts the radicand in those units before the first step.
+ *
+ * The callers add the halved exponent less one to the bias: the root's
+ * leading bit, at the bit of the implicit one, adds the one back.
  */
 static inline uint64_t
 smlm_soft_sqrt_root(uint64_t m, unsigned bits)

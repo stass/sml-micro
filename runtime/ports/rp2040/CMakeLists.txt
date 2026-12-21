@@ -3,8 +3,7 @@
 # The RP2040's build: the runtime archive as toolchain.cmake builds it for
 # the Cortex-M0+, with the link check on it and the refusal of the shared
 # words' assertion.  Configured by the top-level Makefile's check-rp2040
-# with toolchain.cmake and SMLM_PORT=rp2040.  The port's firmware is built
-# here as well once the port exists.
+# with toolchain.cmake and SMLM_PORT=rp2040.  It builds no firmware.
 
 if(NOT SMLM_NO_FPU OR NOT SMLM_PORT_SHARED_WORDS)
 	message(FATAL_ERROR "The RP2040's core has no FPU and no exclusive "

@@ -51,6 +51,15 @@ add_test(NAME freestanding_refuses_libc_header COMMAND ${CMAKE_COMMAND}
 add_test(NAME hosted_finds_libc_header COMMAND ${CMAKE_C_COMPILER}
     ${SMLM_C_STANDARD} -fsyntax-only ${libc_header})
 
+# The shared words are lock-free here, so a build that states its port
+# supplies their access functions is refused: it would declare functions
+# nothing calls.  The Armv6-M build checks the other half.
+add_test(NAME shared_words_lock_free_refuse_port COMMAND ${CMAKE_COMMAND}
+    "-DCOMMAND=${syntax_check}|${freestanding_flags}|-DSMLM_PORT_SHARED_WORDS|-I${PROJECT_SOURCE_DIR}/include|-I${PROJECT_SOURCE_DIR}/src|-I${smlm_tables_dir}"
+    -DSOURCE=${PROJECT_SOURCE_DIR}/src/ring.c
+    "-DEXPECT=lock-free, or the port's access functions"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_compile_error.cmake)
+
 # Admitted code is made by admission alone, a process by the interpreter
 # alone, and the object memory (object.h) by object.c alone, whose
 # accesses the interpreter inlines: outside admission.c, interp.c and
@@ -564,6 +573,11 @@ if(NOT SMLM_NO_FPU)
 		    SMLM_TEST_X87_PRECISION=53)
 	endif()
 	add_test(NAME test_process_no_fpu COMMAND test_process_no_fpu)
+	# The host's reference root of a real, rounded once with SSE2 and
+	# never twice through the x87.
+	if(SMLM_X86_32)
+		target_compile_options(test_soft_sqrt PRIVATE -msse2 -mfpmath=sse)
+	endif()
 	if(SMLM_SANITIZE)
 		set_tests_properties(test_process_no_fpu PROPERTIES
 		    ENVIRONMENT "${sanitizer_env}")
