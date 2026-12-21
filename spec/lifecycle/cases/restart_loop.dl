@@ -8,10 +8,9 @@ script(at: 5, kind: :tranche, slot: :app, how: :none, retires: 0).
 script(at: 6, kind: :cleanup, slot: :s1, how: :none, retires: 0).
 script(at: 7, kind: :cleanup, slot: :s2, how: :none, retires: 0).
 script(at: 8, kind: :app_wait, slot: :app, how: :none, retires: 0).
-script(at: 9, kind: :start, slot: :app, how: :none, retires: 0).
-script(at: 10, kind: :end, slot: :s1, how: :fault, retires: 0).
+script(at: 9, kind: :end, slot: :s1, how: :fault, retires: 0).
+script(at: 10, kind: :tranche, slot: :app, how: :none, retires: 0).
 script(at: 11, kind: :tranche, slot: :app, how: :none, retires: 0).
 script(at: 12, kind: :tranche, slot: :app, how: :none, retires: 0).
-script(at: 13, kind: :tranche, slot: :app, how: :none, retires: 0).
-script(at: 14, kind: :cleanup, slot: :s1, how: :none, retires: 0).
-script(at: 15, kind: :cleanup, slot: :s2, how: :none, retires: 0).
+script(at: 13, kind: :cleanup, slot: :s1, how: :none, retires: 0).
+script(at: 14, kind: :cleanup, slot: :s2, how: :none, retires: 0).

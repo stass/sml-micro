@@ -1,5 +1,5 @@
 # s1 restarts the app, and the halt tranche that ends s2 retires it while the
-# restart waits: the app stops, so steps 8 and 9 are refused.
+# restart waits: the app stops, so step 8 is refused.
 script(at: 1, kind: :start, slot: :app, how: :none, retires: 0).
 script(at: 2, kind: :end, slot: :s1, how: :fault, retires: 0).
 script(at: 3, kind: :tranche, slot: :app, how: :none, retires: 0).
@@ -8,4 +8,3 @@ script(at: 5, kind: :tranche, slot: :app, how: :none, retires: 0).
 script(at: 6, kind: :cleanup, slot: :s1, how: :none, retires: 0).
 script(at: 7, kind: :cleanup, slot: :s2, how: :none, retires: 0).
 script(at: 8, kind: :app_wait, slot: :app, how: :none, retires: 0).
-script(at: 9, kind: :start, slot: :app, how: :none, retires: 0).

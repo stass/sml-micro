@@ -12,4 +12,3 @@ script(at: 8, kind: :tranche, slot: :app, how: :none, retires: 0).
 script(at: 9, kind: :cleanup, slot: :s1, how: :none, retires: 0).
 script(at: 10, kind: :cleanup, slot: :s2, how: :none, retires: 0).
 script(at: 11, kind: :app_wait, slot: :app, how: :none, retires: 0).
-script(at: 12, kind: :start, slot: :app, how: :none, retires: 0).

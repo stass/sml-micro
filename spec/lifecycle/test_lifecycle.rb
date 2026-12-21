@@ -54,22 +54,22 @@ class TestLifecycle < Minitest::Test
   # and the app's state then. Where the script is longer, its next step is
   # one the design refuses.
   ENDS = {
-    "backoff_sibling" => [11, :stopped],
-    "pending_restart_canceled" => [10, :running],
+    "backoff_sibling" => [10, :stopped],
+    "pending_restart_canceled" => [9, :running],
     "reach_ended" => [2, :running],
     "reach_halted" => [2, :restarting],
-    "restart_loop" => [15, :stopped],
+    "restart_loop" => [14, :stopped],
     "retired_before_decision" => [8, :stopped],
     "retired_during_halt" => [7, :stopped],
-    "retired_spawned_slot" => [12, :running],
-    "sibling_expiry" => [10, :running],
-    "spawned_cleanup_pending" => [9, :restarting],
-    "spawned_sibling" => [11, :running],
+    "retired_spawned_slot" => [11, :running],
+    "sibling_expiry" => [9, :running],
+    "spawned_cleanup_pending" => [8, :restarting],
+    "spawned_sibling" => [10, :running],
     "stop_after_start" => [7, :stopped],
     "stop_during_cleanup" => [8, :stopped],
     "stop_during_traversal" => [8, :stopped],
-    "stop_during_wait" => [9, :stopped],
-    "stopped_sibling" => [10, :running],
+    "stop_during_wait" => [8, :stopped],
+    "stopped_sibling" => [9, :running],
   }.freeze
 
   # Each variant: the one constraint it breaks, and the scenarios that catch
@@ -91,6 +91,7 @@ class TestLifecycle < Minitest::Test
     stop_ends_traversal: [:traversal_incomplete, %w[stop_during_traversal]],
     stop_keeps_restart: [:stopped_app_starts, %w[stop_during_cleanup stop_during_traversal stop_during_wait]],
     stop_restarts_traversal: [:slot_visited_twice, %w[stop_during_traversal]],
+    wait_spent_in_cleanup: [:lifecycle_restart_liveness, %w[spawned_cleanup_pending]],
     wake_while_halted: [:halted_slot_made_live, []],
   }.freeze
 
@@ -118,8 +119,8 @@ class TestLifecycle < Minitest::Test
   # slot is reached, each halt bound included.
   def test_exploration_covers_the_bounds
     model = model()
-    assert_equal 2471, model.rows(:st).count
-    assert_equal 6315, model.rows(:step).count
+    assert_equal 2391, model.rows(:st).count
+    assert_equal 6107, model.rows(:step).count
     assert_equal model.rows(:kind).map(&:name).sort, model.rows(:step).map(&:kind).uniq.sort
     assert_equal model.rows(:app_state).map(&:name).sort, model.rows(:st).map(&:app).uniq.sort
     assert_equal model.rows(:slot_state).map(&:name).sort, model.rows(:view).map(&:k).uniq.sort

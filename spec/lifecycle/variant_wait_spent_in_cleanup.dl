@@ -1,0 +1,21 @@
+# Broken variant: the wait of an app restart runs from the halt that decides
+# it, so it can pass while a cleanup is pending. Its unit then finds a slot
+# not empty and does nothing, and its entry is spent: once the last cleanup
+# is done, nothing makes the start change.
+#
+# Loaded after lifecycle.dl. It adds the wait that passes during a cleanup.
+#
+# Expected: lifecycle_restart_liveness (case spawned_cleanup_pending, and the
+# exploration).
+
+next(from: s, kind: :app_wait, slot: :app, how: :none, retires: 0, n: n2,
+     app: :restarting, cur: c, w: 1, lost:, hn:, hs:,
+     k1:, r1:, p1:, x1:, h1:, q1:, v1:, g1:,
+     k2:, r2:, p2:, x2:, h2:, q2:, v2:, g2:,
+     k3:, r3:, p3:, x3:, h3:, q3:, v3:, g3:) if
+  st(id: s, n:, app: :restarting, cur: c, w: 0, lost:, hn:, hs:,
+     k1:, r1:, p1:, x1:, h1:, q1:, v1:, g1:,
+     k2:, r2:, p2:, x2:, h2:, q2:, v2:, g2:,
+     k3:, r3:, p3:, x3:, h3:, q3:, v3:, g3:),
+  idle_cur(c:), view(id: s, k: :ending),
+  go(n:, kind: :app_wait, slot: :app, how: :none, retires: 0, next: n2).

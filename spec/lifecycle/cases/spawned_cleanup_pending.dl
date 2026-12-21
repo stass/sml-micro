@@ -1,12 +1,16 @@
-# as spawned_sibling, but the start is tried while the spawned slot is still
-# in its cleanup after the wait has passed: the design refuses step 10.
+# as spawned_sibling, but the wait of the app restart is tried while the
+# spawned slot is still in its cleanup: it has not started, so the design
+# refuses step 9. Under wait_spent_in_cleanup, step 9 spends the wait, step
+# 10 empties the last slot, and nothing then starts the app (step 11
+# refused); under start_when_started_prepared, step 9 is the start.
 script(at: 1, kind: :start, slot: :app, how: :none, retires: 0).
 script(at: 2, kind: :spawn, slot: :p, how: :none, retires: 0).
 script(at: 3, kind: :end, slot: :s1, how: :fault, retires: 0).
 script(at: 4, kind: :tranche, slot: :app, how: :none, retires: 0).
 script(at: 5, kind: :tranche, slot: :app, how: :none, retires: 0).
 script(at: 6, kind: :tranche, slot: :app, how: :none, retires: 0).
-script(at: 7, kind: :app_wait, slot: :app, how: :none, retires: 0).
-script(at: 8, kind: :cleanup, slot: :s1, how: :none, retires: 0).
-script(at: 9, kind: :cleanup, slot: :s2, how: :none, retires: 0).
-script(at: 10, kind: :start, slot: :app, how: :none, retires: 0).
+script(at: 7, kind: :cleanup, slot: :s1, how: :none, retires: 0).
+script(at: 8, kind: :cleanup, slot: :s2, how: :none, retires: 0).
+script(at: 9, kind: :app_wait, slot: :app, how: :none, retires: 0).
+script(at: 10, kind: :cleanup, slot: :p, how: :none, retires: 0).
+script(at: 11, kind: :app_wait, slot: :app, how: :none, retires: 0).

@@ -1,5 +1,5 @@
 # a host stop after the traversal of an app restart, before the cleanups:
-# the restart is canceled for good, so steps 9 and 10 are refused.
+# the restart is canceled for good, so step 9 is refused.
 script(at: 1, kind: :start, slot: :app, how: :none, retires: 0).
 script(at: 2, kind: :end, slot: :s1, how: :fault, retires: 0).
 script(at: 3, kind: :tranche, slot: :app, how: :none, retires: 0).
@@ -9,4 +9,3 @@ script(at: 6, kind: :stop, slot: :app, how: :none, retires: 0).
 script(at: 7, kind: :cleanup, slot: :s1, how: :none, retires: 0).
 script(at: 8, kind: :cleanup, slot: :s2, how: :none, retires: 0).
 script(at: 9, kind: :app_wait, slot: :app, how: :none, retires: 0).
-script(at: 10, kind: :start, slot: :app, how: :none, retires: 0).

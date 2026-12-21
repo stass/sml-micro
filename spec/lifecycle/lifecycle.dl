@@ -155,12 +155,13 @@ start_finds(name: :retired) if not replaced(rule: :retired_is_empty).
 relation start_map(k: slot_state, becomes: slot_state, r: 0..1).
 start_map(k: :empty, becomes: :live, r: 1) if not replaced(rule: :one_start).
 
-# The app states from which the start change is made, and whether the wait of
-# the restart rule must have passed: the first start, and an app restart once
-# its wait has passed.
-relation may_start(app: app_state, w: 0..1).
-may_start(app: :admitted, w: 0).
-may_start(app: :restarting, w: 1).
+# The app states from which the start change is made, and the step that makes
+# it: the first start, and an app restart at the end of its wait. The wait
+# starts at the cleanup that leaves every slot empty, so the step in which it
+# passes is the start change.
+relation start_change(app: app_state, kind: kind) lone per app.
+start_change(app: :admitted,   kind: :start).
+start_change(app: :restarting, kind: :app_wait).
 
 # The halt cursor's value after the last slot: one past the slot count.
 relation past_last(c: 0..4) one.
@@ -263,7 +264,10 @@ go(n: j - 1, kind: kd, slot: z, how: hw, retires: t, next: j) if
 #   app                the app's state
 #   cur                the halt traversal's next slot (1..3), 0 before any
 #                      halt, 4 after the last slot
-#   w                  1 when the wait of a pending app restart has passed
+#   w                  1 once the wait of a pending app restart has passed
+#                      without the start change, its entry spent; the
+#                      design's wait passes only once every slot is empty,
+#                      so it never does
 #   lost               1 when a started slot has been retired: the record
 #                      the retirement leaves on its app
 #   hn, hs             ghosts: halts so far; 1 after a host stop
@@ -393,31 +397,34 @@ next(from: "", kind: :admit, slot: :app, how: :none, retires: 0, n: 0,
 # The app starts in one change that makes every started slot live and ready
 # together. One condition governs every start, the first and each restart
 # alike: every slot of the app is empty, each cleanup done, a spawned slot's
-# included. An app restart makes the change once that holds and the wait of
-# the restart rule has passed. It does no work per slot beyond the change, and
-# starts no traversal, so the visit marks of the last one are cleared.
+# included. An app restart's wait starts at the cleanup that leaves every slot
+# empty, and the end of the wait makes the change: a timer, so ordinary work,
+# which waits while a traversal is under way. The change does no work per
+# slot, and starts no traversal, so the visit marks of the last one are
+# cleared.
 #
 # The condition, apart from the script, so that a constraint can ask whether
 # a state may start.
 relation may_start_now(id: string).
 may_start_now(id: s) if
-  st(id: s, app: a, cur: c, w:, k1:, k2:, k3:),
-  may_start(app: a, w:), idle_cur(c:),
+  st(id: s, app: a, cur: c, w: 0, k1:, k2:, k3:),
+  start_change(app: a), idle_cur(c:),
   start_map(k: k1), start_map(k: k2), start_finds(name: k3).
 
-next(from: s, kind: :start, slot: :app, how: :none, retires: 0, n: n2,
+next(from: s, kind: kd, slot: :app, how: :none, retires: 0, n: n2,
      app: :running, cur: 0, w: 0, lost:, hn:, hs:,
      k1: j1, r1: m1, p1:, x1:, h1:, q1:, v1: 0, g1:,
      k2: j2, r2: m2, p2:, x2:, h2:, q2:, v2: 0, g2:,
      k3:, r3:, p3:, x3:, h3:, q3:, v3: 0, g3:) if
   may_start_now(id: s),
-  st(id: s, n:, lost:, hn:, hs:,
+  st(id: s, n:, app: a, lost:, hn:, hs:,
      k1:, p1:, x1:, h1:, q1:, g1:,
      k2:, p2:, x2:, h2:, q2:, g2:,
      k3:, r3:, p3:, x3:, h3:, q3:, g3:),
+  start_change(app: a, kind: kd),
   start_map(k: k1, becomes: j1, r: m1), start_map(k: k2, becomes: j2, r: m2),
   not replaced(rule: :start),
-  go(n:, kind: :start, slot: :app, how: :none, retires: 0, next: n2).
+  go(n:, kind: kd, slot: :app, how: :none, retires: 0, next: n2).
 
 # --- the host stop ----------------------------------------------------------------
 # `smlm_stop` halts a running app at the call, in one change of its state and
@@ -448,21 +455,6 @@ next(from: s, kind: :stop, slot: :app, how: :none, retires: 0, n: n2,
      k3:, r3:, p3:, x3:, h3:, q3:, v3:, g3:),
   not replaced(rule: :stop_cancels),
   go(n:, kind: :stop, slot: :app, how: :none, retires: 0, next: n2).
-
-# --- the wait of an app restart ---------------------------------------------
-# The wait before a restart. A timer, so ordinary work, which waits
-# while a traversal is under way.
-next(from: s, kind: :app_wait, slot: :app, how: :none, retires: 0, n: n2,
-     app: :restarting, cur: c, w: 1, lost:, hn:, hs:,
-     k1:, r1:, p1:, x1:, h1:, q1:, v1:, g1:,
-     k2:, r2:, p2:, x2:, h2:, q2:, v2:, g2:,
-     k3:, r3:, p3:, x3:, h3:, q3:, v3:, g3:) if
-  st(id: s, n:, app: :restarting, cur: c, w: 0, lost:, hn:, hs:,
-     k1:, r1:, p1:, x1:, h1:, q1:, v1:, g1:,
-     k2:, r2:, p2:, x2:, h2:, q2:, v2:, g2:,
-     k3:, r3:, p3:, x3:, h3:, q3:, v3:, g3:),
-  idle_cur(c:),
-  go(n:, kind: :app_wait, slot: :app, how: :none, retires: 0, next: n2).
 
 # --- a process's own steps ------------------------------------------------
 # A process made live holds registrations from its first step on: the model
@@ -643,10 +635,17 @@ forbid reached_after_end if
 forbid registration_outlives_cleanup if
   view(id: s, pos: i, k:, r: 1), at_rest(name: k).
 
+# A start: a step into a running app from one that is not, whichever step
+# makes it.
+relation starts(id: string).
+starts(id: s) if
+  step(from: s, to: t), app_view(id: s, app: a), a != :running,
+  app_view(id: t, app: :running).
+
 # Nothing the host stopped runs again on its own. The model has no host start
 # (README), so every start after a host stop is one on its own.
 forbid stopped_app_starts if
-  step(from: s, kind: :start), st(id: s, hs: 1).
+  starts(id: s), st(id: s, hs: 1).
 
 # A detachment while halted "asks for no restart and is charged to no
 # history".
@@ -682,15 +681,15 @@ forbid halted_slot_made_live if
 # One condition governs every start: every slot of the app is empty, each
 # cleanup done, a spawned slot's included.
 forbid start_before_empty if
-  step(from: s, kind: :start), view(id: s, pos: i, k:), busy(name: k).
+  starts(id: s), view(id: s, pos: i, k:), busy(name: k).
 
-# An app restart makes the change once every slot of the app is empty and the
-# wait of the restart rule has passed; a halt cancels every pending process
-# restart. So an app waiting to restart, its traversal done, no slot in its
-# cleanup and its wait passed, may make the start change: nothing else can end
-# the wait.
+# A halt cancels every pending process restart, so once the traversal is done
+# and no slot is in its cleanup, every slot of an app waiting to restart is
+# empty; its wait starts then, and its end is the one thing that makes the
+# start change. So a restarting app with every slot empty has a step that
+# starts it.
 forbid lifecycle_restart_liveness if
-  st(id: s, app: :restarting, cur: c, w: 1), past_last(c:),
+  st(id: s, app: :restarting, cur: c), past_last(c:),
   not view(id: s, k: :ending), not may_start_now(id: s).
 
 # A restart that would need a retired started slot is not made. A process
