@@ -1,6 +1,7 @@
 item(id: :nrf54l15_startup_quiescence_case, title: "The nRF54L15's Startup quiescence board case and its UARTE seed", severity: :high) {
   serves(criterion: "inputs for N1").
   tag(name: :residual).
+  idea(name: :uarte_reentry_observable, claim: "A receive the first life leaves running is observable in the second life after the reset path, so the seed without the receive's stop fails the case; settled by a probe that re-enters the reset path with a receive armed into .noinit, with and without the stop", verdict: :confirmed, evidence: "Probe on the PDK (records:measurements/2026-12-21-nrf54l15-scripted-and-uarte-probe-pdk.md): the disable ends the EasyDMA transfer either way (no byte reaches the buffer, END never fires); with the stop, AMOUNT reads 0 after re-entry and runner bytes raise nothing; without it, AMOUNT keeps the previous transaction's 32 and bytes the runner sends after re-entry raise ERRORSRC.OVERRUN. The case's UARTE check: ERRORSRC and RXDRDY cleared in the second life, a runner byte after a line asking for it, then no OVERRUN and no RXDRDY; AMOUNT 0 is the check needing no runner byte, indirect.").
   body(text: """
     Owed by the port's time and host loop: the first life leaves a GRTC compare pending with
     its interrupt enabled and a UARTE receive and transmit outstanding, masks interrupts and

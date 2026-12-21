@@ -10,7 +10,7 @@ Part 1, the format: section 23, "Starting a run" and "What `make board` does on 
 
 | Relation | Content |
 |---|---|
-| `constant` | The reader's bounds (`line_bytes`, `block_bytes`, `run_bytes`), the longest progress point, CRC-32's parameters and check value, and, derived, `runner_line_bytes`, the one length of the runner's lines |
+| `constant` | The reader's bounds (`line_bytes`, `block_bytes`, `run_bytes`), the longest progress point, CRC-32's parameters and check value, and, derived, `runner_line_bytes`, the one length of the runner's lines, and `record_bytes`, the most bytes of a trace record one line carries |
 | `form`, `hex_digit` | The forms of a field: hex of an exact count of lower-case digits (64-bit identifiers, 32-bit words), a flag, a result's or refusal's word, a progress point's name, printable text to the line's end, a trace record's bytes in hex |
 | `result`, `refusal` | The end line's results, with whether the status is the firmware's own; the firmware's reasons to refuse the runner's line |
 | `direction`, `place`, `line_kind` | Each line's tag, who writes it, and where it stands: a boot's own line, the line that opens or closes a block, a line of a block's body, a line the runner sends |
@@ -54,3 +54,4 @@ The checksum's value: a case says only whether an end line's checksum is the blo
 4. **The fault block before the start line.** Design 24's fault handler writes a fault block that "ends with the execution identifier" only after a start line, so before it there is no end line. Resolved: before the start line the fault record is lines of the body's kinds outside any block, which the reader keeps as evidence; after it, the record is in the block and the end line says `faulted`.
 5. **Which block counts.** Design 24 reads "the first block after the start line" and lists "a stale block before the right one" among the runner's cases without saying its reading. Resolved: the first block decides, and a stale one gives no result (`other_execution`).
 6. **Widths.** Neither design gives the identifiers' widths or encodings. Chosen here: lower-case hex, 16 digits for an execution identifier and a reset value, 8 for the build identifier, reset reasons, a status and a checksum.
+7. **A trace record past the line's bound.** Design 24 makes a trace record of the scripted mode a line of hex digits within the block, and the format bounds every line by `line_bytes`, so a record past 127 bytes has no line; neither design said what such a record is. Resolved: `record_bytes` states the most a line carries, a firmware's build refuses an engine whose longest record (spec/trace's `fixed_record_bytes`, and an event record with its event) passes it, and a record line past the bound is read as any line past it (`long_record`).

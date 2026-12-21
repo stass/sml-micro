@@ -248,7 +248,8 @@ line_open(smlm_run_line_kind_t kind)
 
 /*
  * The field's form, when it is the next field of the line being built;
- * else the line is marked not well formed.
+ * else the line is marked not well formed.  A space parts the field from
+ * what is before it; an untagged line's first field starts the line.
  */
 static smlm_run_form_info_t
 open_field(line_t *line, smlm_run_line_field_t field, smlm_run_form_t *form)
@@ -264,7 +265,8 @@ open_field(line_t *line, smlm_run_line_field_t field, smlm_run_form_t *form)
 	}
 	line->fields++;
 	*form = info.form;
-	put(line, ' ');
+	if (line->length > 0)
+		put(line, ' ');
 	return (form_info);
 }
 
@@ -397,6 +399,23 @@ smlm_nrf54l15_write_out(const char *text)
 	line_t line = line_open(SMLM_RUN_LINE_KIND_OUT);
 
 	put_text(&line, SMLM_RUN_LINE_FIELD_OUT_TEXT, text);
+	return (line_send(&line));
+}
+
+bool
+smlm_nrf54l15_write_trace(const uint8_t *record, size_t count)
+{
+	static const char digits[] = "0123456789abcdef";
+	smlm_run_form_t form = 0;
+	line_t line = line_open(SMLM_RUN_LINE_KIND_TRACE);
+
+	(void)open_field(&line, SMLM_RUN_LINE_FIELD_TRACE_RECORD, &form);
+	if (!line.ok || form != SMLM_RUN_FORM_RECORD || count == 0)
+		return (false);
+	for (size_t i = 0; i < count; i++) {
+		put(&line, digits[record[i] >> 4]);
+		put(&line, digits[record[i] & 0xfu]);
+	}
 	return (line_send(&line));
 }
 

@@ -17,6 +17,7 @@ Part 1, the format: section 17, "The recorder and the replay trace"; the members
 | `layout`, `field` | The header and each kind's payload: fields in the order they are written, each a scalar, octets or, last, the `:bytes` a kind carries |
 | `kind`, `role` | The 23 kinds of section 17's table, coded from 1 in its order, each an input, an output or the end |
 | `constant` `ceiling_figures` | Derived: the bits of an entry's set of ceilings, one for each of `spec/budget`'s figures |
+| `constant` `fixed_record_bytes` | Derived: the most bytes of a record whose payload is its fields alone, its header included, which a port that writes each record as a line of bounded length checks its bound against |
 | `carry` | The bytes a kind carries, and the field of `init` that gives their length (`record`: `event_bytes`) |
 | `enum_value` | The codes of `verdict.verdict`, `turn_end.cause` and `tranche.kind`, of `load.selection` (`given`, `null`) and `entry.required` (`false`, `true`), from 0; and, derived from the shared facts, `policy_item.list` (`spec/budget`'s lists), `policy_item.target_kind` (its binding kinds) and `storage.held` (`image`, then `spec/image`'s storage rules at their ranks) |
 | `field` of `entry` (derived) | After the five stated fields, one ceiling for each figure at index 5 plus its code, then one count for each list at index 5 plus the figures plus its code |

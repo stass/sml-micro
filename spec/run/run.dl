@@ -179,6 +179,12 @@ fixed_bytes(kind: k, bytes: b) if
 constant(name: :runner_line_bytes, value: b) if
   b = max(x) { line_kind(name: k, from: :runner), fixed_bytes(kind: k, bytes: x) }.
 
+# The most bytes of a trace record that one line carries: its line is two
+# hex digits a byte and the newline, with no tag. A record past it has no
+# line; a firmware's build refuses an engine that could write one.
+constant(name: :record_bytes, value: (m - 1) / 2) if
+  constant(name: :line_bytes, value: m).
+
 # ---------------------------------------------------------------- the format's rules
 
 # A tag is lower-case letters with one that no hex digit is, so no trace

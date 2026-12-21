@@ -114,7 +114,7 @@ endfunction()
 
 set(smlm_nrf54l15_memory ${CMAKE_CURRENT_SOURCE_DIR}/nrf54l15.ld)
 foreach(case IN ITEMS pass restart early_reset watchdog fault fault_outside
-    stack_limit)
+    stack_limit trace_line)
 	smlm_nrf54l15_firmware(nrf54l15_${case} test_boot.c ${case} plain
 	    ${smlm_nrf54l15_memory})
 endforeach()
@@ -172,6 +172,49 @@ endforeach()
 # The link check's seed: the pass firmware linked with RAM starting at the
 # key push area, which the sections script refuses.  It is built only by
 # its test, which expects the refusal.
+# The scripted mode (ports/scripted, shared with the other bare-metal
+# ports): one firmware per schedule of ports/scripted/schedules/, which
+# test_script.c links in by #embed, the ones the AN547 replays; and its
+# seed, the follow schedule with one record changed (the clock its first
+# observation reads), whose trace the runner finds differs from smlm's of
+# the follow schedule.  The runner compares each block's trace with smlm's.
+set(smlm_scripted ${PROJECT_SOURCE_DIR}/ports/scripted)
+add_library(smlm_nrf54l15_scripted STATIC scripted_port.c
+    ${smlm_scripted}/scripted.c)
+target_compile_options(smlm_nrf54l15_scripted PRIVATE ${SMLM_FREESTANDING}
+    -ffunction-sections -fdata-sections)
+target_include_directories(smlm_nrf54l15_scripted PRIVATE
+    ${PROJECT_SOURCE_DIR}/src PUBLIC ${smlm_scripted})
+target_link_libraries(smlm_nrf54l15_scripted PUBLIC smlm_nrf54l15_plain
+    smlm_trace_readers PRIVATE smlm_tables)
+file(READ ${smlm_scripted}/schedules/follow.sched smlm_follow)
+string(REPLACE "observe at=0 clock=3" "observe at=0 clock=4" smlm_changed
+    "${smlm_follow}")
+if(smlm_changed STREQUAL smlm_follow)
+	message(FATAL_ERROR "The scripted mode's seed changes the follow "
+	    "schedule's first observation, which it no longer has")
+endif()
+set(smlm_changed_schedule ${CMAKE_CURRENT_BINARY_DIR}/seed_changed.sched)
+file(WRITE ${smlm_changed_schedule} "${smlm_changed}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    ${smlm_scripted}/schedules/follow.sched)
+function(smlm_nrf54l15_script name schedule)
+	smlm_nrf54l15_firmware(nrf54l15_script_${name} test_script.c script plain
+	    ${smlm_nrf54l15_memory} SMLM_NRF54L15_SCHEDULE="${schedule}")
+	target_link_libraries(nrf54l15_script_${name} PRIVATE
+	    smlm_nrf54l15_scripted)
+endfunction()
+set(smlm_schedules follow malformed ring_full diverge load)
+list(TRANSFORM smlm_schedules PREPEND ${smlm_scripted}/schedules/
+    OUTPUT_VARIABLE smlm_schedule_files)
+list(TRANSFORM smlm_schedule_files APPEND .sched)
+set_source_files_properties(test_script.c PROPERTIES OBJECT_DEPENDS
+    "${smlm_schedule_files};${smlm_changed_schedule}")
+foreach(name IN LISTS smlm_schedules)
+	smlm_nrf54l15_script(${name} ${smlm_scripted}/schedules/${name}.sched)
+endforeach()
+smlm_nrf54l15_script(seed_changed ${smlm_changed_schedule})
+
 smlm_nrf54l15_firmware(nrf54l15_seed_key_push test_boot.c pass plain
     ${CMAKE_CURRENT_SOURCE_DIR}/seed_key_push.ld)
 set_target_properties(nrf54l15_seed_key_push PROPERTIES

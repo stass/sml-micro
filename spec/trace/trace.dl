@@ -305,6 +305,14 @@ fixed_bytes(layout: l, bytes: n) if
 relation max_payload(bytes: integer).
 max_payload(bytes: m) if
   field(layout: :header, name: :length, type: y), scalar_max(type: y, value: m).
+# The most bytes of a record whose payload is its fields alone, its header
+# included: every kind's but one that carries bytes, whose record is that
+# many and what it carries. A port that renders each record as a line of
+# bounded length checks its line against it.
+constant(name: :fixed_record_bytes, value: h + m) if
+  constant(name: :header_bytes, value: h),
+  m = max(b) { kind(name: l), fixed_bytes(layout: l, bytes: b) }.
+
 relation max_carry(layout: layout, bytes: integer) lone per layout.
 max_carry(layout: l, bytes: m - n) if
   carry(layout: l), fixed_bytes(layout: l, bytes: n), max_payload(bytes: m).

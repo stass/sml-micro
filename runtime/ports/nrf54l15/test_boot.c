@@ -32,12 +32,16 @@
  *                  the guard is intact.  Built with
  *                  SMLM_NRF54L15_SEED_NO_STACK_LIMIT, the limit register
  *                  is cleared instead, the pushes overwrite the guard, and
- *                  the test fails.
+ *                  the test fails;
+ *   trace_line     writes a trace record of the most bytes a line carries,
+ *                  then one of a byte more, which the writer refuses with
+ *                  nothing sent, and passes when both did as they should.
  */
 
 #include <stdint.h>
 
 #include "nrf54l15.h"
+#include "smlm_run.h"
 
 #ifndef SMLM_NRF54L15_BUILD
 #error "SMLM_NRF54L15_BUILD names the build on the ready line"
@@ -179,6 +183,20 @@ smlm_nrf54l15_main(void)
 	overrun();
 	report_guard();
 	smlm_nrf54l15_run_end(SMLM_RUN_RESULT_FAILED, 1);
+#elif defined(SMLM_NRF54L15_CASE_trace_line)
+	{
+		static uint8_t record[SMLM_RUN_RECORD_BYTES + 1];
+		bool longest, past;
+
+		for (size_t i = 0; i < sizeof(record); i++)
+			record[i] = (uint8_t)i;
+		longest = smlm_nrf54l15_write_trace(record,
+		    SMLM_RUN_RECORD_BYTES);
+		past = smlm_nrf54l15_write_trace(record, sizeof(record));
+		if (longest && !past)
+			smlm_nrf54l15_run_end(SMLM_RUN_RESULT_PASSED, 0);
+		smlm_nrf54l15_run_end(SMLM_RUN_RESULT_FAILED, 1);
+	}
 #else
 #error "no SMLM_NRF54L15_CASE_ for this build"
 #endif

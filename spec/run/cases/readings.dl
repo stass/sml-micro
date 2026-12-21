@@ -238,6 +238,19 @@ got(run: :long_line, ord: 2, kind: :out).
 value(run: :long_line, ord: 2, field: :text, text: "a line of forty-two bytes, newline in it").
 expected(run: :long_line, outcome: :line_too_long).
 
+# A trace record one byte past the most a line carries, with the line's
+# bound lowered to 41 bytes, which carries 20: its 21 bytes take 43, and the
+# run ends there as for any line past the bound.
+run(id: :long_record, build: "1234abcd", execution: "00112233445566ff").
+limit(run: :long_record, name: :line_bytes, value: 41).
+got(run: :long_record, ord: 1, kind: :begin).
+value(run: :long_record, ord: 1, field: :build, text: "1234abcd").
+value(run: :long_record, ord: 1, field: :execution, text: "00112233445566ff").
+value(run: :long_record, ord: 1, field: :reasons, text: "00000004").
+got(run: :long_record, ord: 2, kind: :trace).
+value(run: :long_record, ord: 2, field: :record, text: "000102030405060708090a0b0c0d0e0f1011121314").
+expected(run: :long_record, outcome: :line_too_long).
+
 # The run ends inside the block, in the middle of a line.
 run(id: :interrupted, build: "1234abcd", execution: "00112233445566ff").
 got(run: :interrupted, ord: 1, kind: :begin).

@@ -2673,13 +2673,24 @@ Run from repo root.
   `src` + `smlm_tables` to the firmware (`CMakeLists.txt`, an547_post).
   Scripted logical-time mode (shared: `runtime/ports/scripted/scripted.c`
   + `scripted.h`, `smlm_scripted`; port-neutral, reaches its port only via
-  `smlm_scripted_{write,arena,init,quiesce}`, which each port defines in its
-  `scripted_port.c`; the port lib compiles `scripted.c`; design 15
+  `smlm_scripted_{record,say,arena,init,quiesce}`, which each port defines in its
+  `scripted_port.c`; `record` + `say` render the port's own line forms
+  (AN547: "trace HEX" + raw text lines; nRF54L15: untagged trace + `out`
+  lines in the block via `smlm_nrf54l15_write_trace`/`_write_out`);
+  the AN547 port lib compiles `scripted.c`, the nRF54L15 its own
+  `smlm_nrf54l15_scripted` lib; design 15
   "Logical time on the bare-metal ports"): firmware links a schedule
   (either form) by C23 `#embed` (`test_script.c`, macro
-  `SMLM_AN547_SCHEDULE`); reads it whole first (refusal -> "schedule:
-  refused at record N: RULE", status 2), then replays streaming, one
-  record held; trace = "trace HEX" console lines; diverged = status 4.
+  `SMLM_AN547_SCHEDULE` / `SMLM_NRF54L15_SCHEDULE`); reads it whole first
+  (refusal -> "schedule: refused at record N: RULE", status 2), then
+  replays streaming, one record held; diverged = status 4. Line bound:
+  `SMLM_RUN_RECORD_BYTES` (spec/run) vs `SMLM_TRACE_FIXED_RECORD_BYTES`
+  (spec/trace) asserted in nRF54L15 `scripted_port.c`; board case
+  `nrf54l15_trace_line`. nRF54L15 firmwares `nrf54l15_script_{follow,
+  malformed,ring_full,diverge,load,seed_changed}` (seed = follow w/ first
+  observe clock 3 -> 4, written by CMake); no in-tree board runner yet:
+  compare the block's trace lines (hex-packed) w/ `smlm --schedule F
+  --trace T` (host smlm: `BUILD/runtime/an547-host/smlm`).
   Engine via `smlm_an547_init_scripted` (alarm IRQ stays off). Add a case:
   `ports/scripted/schedules/NAME.sched` + `smlm_an547_script(NAME fw-status
   smlm-status)` in `CMakeLists.txt`; `script_check.rb` runs QEMU + host

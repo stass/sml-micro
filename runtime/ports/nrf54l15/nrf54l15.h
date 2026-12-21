@@ -91,6 +91,14 @@ bool	smlm_nrf54l15_write_ready(uint32_t build, smlm_nrf54l15_boot_t boot);
 bool	smlm_nrf54l15_write_out(const char *text);
 
 /*
+ * A body line of one trace record, its count bytes in hex: false, with
+ * nothing sent, when the record is empty or its line would pass the run
+ * format's line bound (more than SMLM_RUN_RECORD_BYTES bytes), or when its
+ * transmit failed.
+ */
+bool	smlm_nrf54l15_write_trace(const uint8_t *record, size_t count);
+
+/*
  * Stops whatever transfer is running, as console_stop does, and reports
  * whether a transmit was in flight, so a fault record that interrupted
  * one can start on a line of its own.

@@ -7,7 +7,7 @@
 /*
  * The scripted logical-time mode of the bare-metal ports (scripted.c): one
  * replay of a schedule the firmware links in, which any port builds, behind
- * the four calls below that the port defines.
+ * the five calls below that the port defines.
  */
 
 #ifndef SMLM_SCRIPTED_H
@@ -21,8 +21,12 @@
 /*
  * What the port gives the mode.
  *
- * smlm_scripted_write sends length bytes of text to the port's console,
- * waiting until the console has taken them.
+ * smlm_scripted_record writes one record of the engine's trace, its count
+ * bytes in the binary form, to the port's console in the port's own form
+ * of a trace line, waiting until the console has taken it; false, with
+ * nothing written, when the console has no line for it.  smlm_scripted_say
+ * writes one line of the mode's own text, printable ASCII without its
+ * newline, in the port's own form of a text line.
  *
  * smlm_scripted_arena returns the arena the port's link places for a memory
  * class: its base and its size in bytes, zero when the port places none of
@@ -35,7 +39,8 @@
  * smlm_init()'s result.  smlm_scripted_quiesce makes the machine quiet again
  * and forgets that engine.
  */
-void		smlm_scripted_write(const char *text, size_t length);
+bool		smlm_scripted_record(const uint8_t *record, size_t count);
+void		smlm_scripted_say(const char *line);
 smlm_arena_t	smlm_scripted_arena(smlm_memory_class memory_class);
 smlm_err	smlm_scripted_init(smlm_engine_t **out,
 		    const smlm_arena_t arenas[], size_t count,
@@ -49,10 +54,11 @@ void		smlm_scripted_quiesce(void);
  * and runs nothing of one they refuse; then it makes the engine of its init
  * in the arenas the port places, makes the schedule's host calls in order
  * and answers every intake from the schedule.  Each record of the trace the
- * engine writes goes to the console as it is written, one line "trace "
- * followed by the record's bytes in lowercase hex.  Every other line it
- * writes starts "schedule: "; none holds a byte of the schedule.  Returns one
- * of the statuses below.
+ * engine writes goes to smlm_scripted_record as it is written; a record the
+ * port refuses is one the engine's sink refused, which the engine reports
+ * by its overflow record.  Every line of its own text starts "schedule: "
+ * and goes to smlm_scripted_say; none holds a byte of the schedule.
+ * Returns one of the statuses below.
  */
 enum {
 	SMLM_SCRIPTED_FOLLOWED = 0,	/* followed to its end */

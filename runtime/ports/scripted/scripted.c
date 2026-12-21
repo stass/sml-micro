@@ -6,7 +6,7 @@
 
 /*
  * The scripted logical-time mode of the bare-metal ports (scripted.h),
- * which reaches its port only through the four calls scripted.h names.
+ * which reaches its port only through the five calls scripted.h names.
  *
  * A schedule is untrusted input even when the firmware links it in.  The
  * mode reads it twice with the runtime's readers (trace_reader.h), which
@@ -30,9 +30,9 @@
  *
  * The mode's state is one static object: the reader of the text form holds
  * a record of up to 64 KiB, too large for the stack, and a port may hold
- * statics.  Everything the mode prints is its own text,
- * numbers and generated rule names, and the trace in hex, so no byte of
- * the schedule reaches the console.
+ * statics.  Everything the mode says is its own text, numbers and generated
+ * rule names, and what it writes besides is the engine's trace, so no byte
+ * of the schedule reaches the console.
  */
 
 #include <stdbool.h>
@@ -86,26 +86,29 @@ static script_t script;
 static_assert(SMLM_TRACE_RECORD_EVENT_OFFSET == SMLM_TRACE_RECORD_SIZE,
     "the event follows the record's fixed fields");
 
+/*
+ * A line of the mode's text being built, at most this many bytes with its
+ * terminator; its longest, a refusal by the longest rule name, is shorter,
+ * and a byte past the bound would be dropped, never written over.
+ */
+#define	SAY_BYTES	((size_t)160)
+
+typedef struct say {
+	char	text[SAY_BYTES];
+	size_t	length;
+} say_t;
+
 /* Counted here: a freestanding port's C library need not give strlen. */
 static void
-put_text(const char *text)
+say_text(say_t *line, const char *text)
 {
-	size_t length = 0;
-
-	while (text[length] != '\0')
-		length++;
-	smlm_scripted_write(text, length);
+	for (; *text != '\0'; text++)
+		if (line->length < SAY_BYTES - 1)
+			line->text[line->length++] = *text;
 }
 
 static void
-say(const char *text)
-{
-	put_text("schedule: ");
-	put_text(text);
-}
-
-static void
-put_decimal(uint64_t value)
+say_decimal(say_t *line, uint64_t value)
 {
 	char digits[20];
 	size_t n = 0;
@@ -114,18 +117,46 @@ put_decimal(uint64_t value)
 		digits[n++] = (char)('0' + value % 10);
 		value /= 10;
 	} while (value != 0);
-	while (n > 0)
-		smlm_scripted_write(&digits[--n], 1);
+	while (n > 0 && line->length < SAY_BYTES - 1)
+		line->text[line->length++] = digits[--n];
+}
+
+/* A line "schedule: <text>". */
+static say_t
+say_open(const char *text)
+{
+	say_t line = { .length = 0 };
+
+	say_text(&line, "schedule: ");
+	say_text(&line, text);
+	return line;
+}
+
+static void
+say_close(say_t *line)
+{
+	line->text[line->length] = '\0';
+	smlm_scripted_say(line->text);
+}
+
+static void
+say(const char *text)
+{
+	say_t line = say_open(text);
+
+	say_close(&line);
 }
 
 /* "schedule: <what> at record <sequence><rest>". */
 static void
 say_at(const char *what, uint32_t sequence, const char *rest)
 {
-	say(what);
-	put_text(" at record ");
-	put_decimal(sequence);
-	put_text(rest);
+	say_t line = say_open(what);
+
+	say_text(&line, " at record ");
+	say_decimal(&line, sequence);
+	say_text(&line, rest);
+	say_close(&line);
 }
 
 /*
@@ -327,21 +358,12 @@ script_poll(void *ctx, uint32_t spent)
 	}
 }
 
-/* The trace sink: each record to the console as it is written, in hex. */
+/* The trace sink: each record to the port's console as it is written. */
 static bool
 script_trace(void *ctx, const void *bytes, size_t count)
 {
-	static const char hex[] = "0123456789abcdef";
-	const uint8_t *b = bytes;
-
 	(void)ctx;
-	put_text("trace ");
-	for (size_t i = 0; i < count; i++) {
-		smlm_scripted_write(&hex[b[i] >> 4], 1);
-		smlm_scripted_write(&hex[b[i] & 0xf], 1);
-	}
-	put_text("\n");
-	return true;
+	return smlm_scripted_record(bytes, count);
 }
 
 /*
@@ -354,32 +376,35 @@ check(script_t *s, const uint8_t *bytes, size_t size)
 {
 	const char *rule;
 	uint32_t sequence;
+	say_t line;
 
 	open_reading(s, bytes, size);
 	for (advance(s); s->status == SMLM_TRACE_STATUS_RECORD; advance(s)) {
 		if (s->rec.kind == SMLM_TRACE_KIND_LOAD) {
 			say_at("refused", s->rec.sequence, ": it loads an "
 			    "image, which this build does not run "
-			    "(unsupported)\n");
+			    "(unsupported)");
 			return false;
 		}
 		if (s->rec.kind == SMLM_TRACE_KIND_STOP_APP) {
 			say_at("refused", s->rec.sequence, ": it stops an app, "
-			    "which this build does not run (unsupported)\n");
+			    "which this build does not run (unsupported)");
 			return false;
 		}
 	}
 	if (s->status == SMLM_TRACE_STATUS_COMPLETE)
 		return true;
 	if (s->status != SMLM_TRACE_STATUS_REFUSED) {
-		say("refused: the reading did not complete\n");
+		say("refused: the reading did not complete");
 		return false;
 	}
 	rule = smlm_trace_refusal_name(smlm_trace_refusal(
 	    smlm_trace_either_reader(&s->reader), &sequence));
-	say_at("refused", sequence, ": ");
-	put_text(rule != NULL ? rule : "a rule with no name");
-	put_text("\n");
+	line = say_open("refused at record ");
+	say_decimal(&line, sequence);
+	say_text(&line, ": ");
+	say_text(&line, rule != NULL ? rule : "a rule with no name");
+	say_close(&line);
 	return false;
 }
 
@@ -412,26 +437,29 @@ follow(script_t *s, const uint8_t *bytes, size_t size)
 	advance(s);
 	/* The first reading accepted these bytes: init comes first. */
 	if (!next_is(s, SMLM_TRACE_KIND_INIT)) {
-		say("refused: the second reading differs (a bug)\n");
+		say("refused: the second reading differs (a bug)");
 		return SMLM_SCRIPTED_REFUSED;
 	}
 	smlm_trace_init_config(s->rec.payload, &cfg, &port.tick_hz, &classes);
 	if (!arenas_of(&cfg, classes, arenas, &count)) {
 		say("refused: the configuration needs arenas this port does "
-		    "not place\n");
+		    "not place");
 		return SMLM_SCRIPTED_REFUSED;
 	}
 	advance(s);
 	err = smlm_scripted_init(&engine, arenas, count, &cfg, &port);
 	if (err == SMLM_ERR_PORT) {
-		say("the port is not quiet or already serves an engine\n");
+		say("the port is not quiet or already serves an engine");
 		return SMLM_SCRIPTED_REFUSED;
 	}
 	if (err != SMLM_OK) {
 		/* The replay stops at a refused init. */
-		say("the engine refused the schedule's configuration (error ");
-		put_decimal(err);
-		put_text(")\n");
+		say_t line = say_open("the engine refused the schedule's "
+		    "configuration (error ");
+
+		say_decimal(&line, err);
+		say_text(&line, ")");
+		say_close(&line);
 		return SMLM_SCRIPTED_REFUSED;
 	}
 	s->engine = engine;
@@ -464,17 +492,17 @@ follow(script_t *s, const uint8_t *bytes, size_t size)
 		break;
 	case REFUSED:
 		say_at("refused", s->at, ": the ring has no room for the "
-		    "admission (malformed)\n");
+		    "admission (malformed)");
 		return SMLM_SCRIPTED_REFUSED;
 	case DIVERGED:
-		say_at("the run departed from the schedule", s->at, "\n");
+		say_at("the run departed from the schedule", s->at, "");
 		return SMLM_SCRIPTED_DIVERGED;
 	}
 	if (s->status != SMLM_TRACE_STATUS_COMPLETE) {
-		say("refused: the second reading differs (a bug)\n");
+		say("refused: the second reading differs (a bug)");
 		return SMLM_SCRIPTED_REFUSED;
 	}
-	say("followed\n");
+	say("followed");
 	return SMLM_SCRIPTED_FOLLOWED;
 }
 
