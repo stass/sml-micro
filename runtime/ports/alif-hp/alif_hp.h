@@ -50,7 +50,7 @@
 /*
  * The exception numbers CMSIS-Core's functions take: the system exceptions
  * of Armv8-M below zero, the device's interrupt lines from zero.  The port
- * drives no device interrupt yet, so the enumeration names none.
+ * drives no device interrupt, so the enumeration names none.
  */
 typedef enum IRQn {
 	NonMaskableInt_IRQn = -14,

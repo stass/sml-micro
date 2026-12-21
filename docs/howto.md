@@ -2759,8 +2759,10 @@ Run from repo root.
   record at DTCM `smlm_alif_hp_skeleton`: `SKEL`, copied word, CPACR,
   CCR, FPSCR). Each gets `<name>.bin` (objcopy) beside the ELF. Build
   checks: `store_check.rb` (no store whose base register holds a
-  constant in MRAM 0x8000_0000-0x82FF_FFFF; follows movw/movt, mov #imm,
-  literal-pool ldr per function; seed `alif_hp_seed_store`) and
+  through a register the function ever sets to a constant in MRAM
+  0x8000_0000-0x82FF_FFFF, order-insensitive; movw/movt, mov #imm,
+  literal-pool ldr; `<unknown>` refused; every `.a`/`.elf` of the build
+  but `alif_hp_seed_*`; seeds `alif_hp_seed_store_{movt,literal}`) and
   `include_check.rb` (every header in `ninja -t deps` of every target not
   named `alif_hp_seed_*` lies under runtime include/src/test, the port
   dir, CMSIS-Core, the clang resource dir or `gen/`; seed
@@ -3149,7 +3151,7 @@ Run from repo root.
   `DIR/runtime/alif-hp/ports/alif-hp/`), its SHA-256 written down.
   1. In the toolkit's own settings, set its serial port to the board's
      Secure Enclave UART, the first channel of the board's USB bridge
-     (on the bench Mac `/dev/cu.usbmodem2201`; the console is the
+     (the host's local notes name its device; the console is the
      second). Check: the toolkit's read-only device query answers and
      names part `AE302F80F55D5LE` and life-cycle state DM. Its first
      command after the Enclave sat idle may get no answer; the next
@@ -3172,7 +3174,7 @@ Run from repo root.
   5. Cold-boot the board (power cycle, or one J16 reset pulse). Check:
      the toolkit's boot-table read lists the one entry, loaded and
      booted on the M55-HP.
-  6. Setup check (until the runner's own exists, by hand): J-Link over
+  6. Setup check, by hand, as the runner's setup check makes it: J-Link over
      SWD, `-USB <probe serial>`, the HP device and its setup file, with
      a command file of `connect`, `halt`, `regs`, `savebin <file> 0x0
      <park size in hex>`, `go`, `exit` (no `loadbin`, no `r`). Compare

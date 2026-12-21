@@ -103,20 +103,26 @@ smlm_alif_hp_firmware(alif_hp_skeleton SOURCES skeleton.c
     LIBRARIES smlm_alif_hp)
 target_link_options(alif_hp_skeleton PRIVATE -Wl,--entry=smlm_alif_hp_reset)
 
-# No code stores to the MRAM range (store_check.rb), in the runtime
-# archive, the port library or a firmware.  Its seed: a library whose one
-# function stores a word to MRAM through a constant address, refused.
+# No code stores to the MRAM range through a constant address
+# (store_check.rb), in any archive or firmware of the build but the seeds.
+# Its seeds: a library whose two functions store a word and a double to
+# MRAM, built with movw and movt and again with literal pools, each
+# refused for both.
 add_test(NAME alif_hp_store_check COMMAND ${SMLM_RUBY}
     ${CMAKE_CURRENT_SOURCE_DIR}/store_check.rb ${CMAKE_OBJDUMP}
-    $<TARGET_FILE:smlmicro> $<TARGET_FILE:smlm_alif_hp>
-    $<TARGET_FILE:alif_hp_park> $<TARGET_FILE:alif_hp_skeleton>)
-add_library(alif_hp_seed_store STATIC seed_mram_store.c)
-target_compile_options(alif_hp_seed_store PRIVATE ${SMLM_FREESTANDING})
-add_test(NAME alif_hp_seed_store COMMAND ${SMLM_RUBY}
-    ${CMAKE_CURRENT_SOURCE_DIR}/store_check.rb ${CMAKE_OBJDUMP}
-    $<TARGET_FILE:alif_hp_seed_store>)
-set_tests_properties(alif_hp_seed_store PROPERTIES PASS_REGULAR_EXPRESSION
-    "smlm_alif_hp_seed_store at 0x[0-9a-f]+: str[^ ]* stores to 0x80001000, in the MRAM range")
+    --build ${CMAKE_BINARY_DIR} alif_hp_seed_)
+foreach(variant IN ITEMS movt literal)
+	add_library(alif_hp_seed_store_${variant} STATIC seed_mram_store.c)
+	target_compile_options(alif_hp_seed_store_${variant} PRIVATE
+	    ${SMLM_FREESTANDING})
+	add_test(NAME alif_hp_seed_store_${variant} COMMAND ${SMLM_RUBY}
+	    ${CMAKE_CURRENT_SOURCE_DIR}/store_check.rb ${CMAKE_OBJDUMP}
+	    $<TARGET_FILE:alif_hp_seed_store_${variant}>)
+	set_tests_properties(alif_hp_seed_store_${variant} PROPERTIES
+	    PASS_REGULAR_EXPRESSION
+	    "smlm_alif_hp_seed_store at 0x[0-9a-f]+: str[^ ]* stores through .*smlm_alif_hp_seed_store_double at 0x[0-9a-f]+: vstr[^ ]* stores through")
+endforeach()
+target_compile_options(alif_hp_seed_store_literal PRIVATE -mno-movt)
 
 # The build reads no header from outside its named inputs
 # (include_check.rb), so no file of Alif's device pack: the allowed roots

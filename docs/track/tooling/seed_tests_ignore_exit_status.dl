@@ -1,0 +1,12 @@
+item(id: :seed_tests_ignore_exit_status, title: "Seed tests that match a refusal's text pass even when the check exits 0", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    Found by the review of the A1.1 commit. CTest's PASS_REGULAR_EXPRESSION ignores the exit
+    status, so a seed test (alif_hp_seed_store_movt, alif_hp_seed_store_literal,
+    alif_hp_seed_pack_include, and the same pattern elsewhere, e.g. nrf54l15_seed_key_push and
+    the chokepoint seeds) passes for a check that prints the finding and still exits 0. A
+    check that exits 1 on findings and prints them is the contract each relies on. Fix once for
+    the tree: one small wrapper or CMake function that asserts both the exit status and the
+    text, used by every seed test.
+    """).
+}

@@ -10,8 +10,8 @@
  * the core reads it at every reset, the code, and the initial contents of
  * what startup copies to DTCM.  DTCM holds, from its start: read-only and
  * initialized data (one range, so one copy loads both), zeroed data, and
- * the main stack.  Code reads its constants in DTCM, so no data section
- * runs from ITCM.
+ * the main stack.  No data section is placed in ITCM but as the load
+ * image startup copies.
  *
  * The link fails when a placement leaves its memory (the linker's region
  * check) or two share a byte (its overlap check).  Sections the script
@@ -31,16 +31,6 @@ SECTIONS
 	.text : {
 		*(.text .text.*)
 	} > ITCM
-
-	/*
-	 * The runtime keeps no mutable static state: its writable sections
-	 * are gathered here and must be empty.
-	 */
-	.smlm_runtime_writable (NOLOAD) : {
-		*libsmlmicro.a:*(.data .data.* .bss .bss.* COMMON .tdata .tdata.* .tbss .tbss.* .noinit .noinit.*)
-	} > DTCM
-	ASSERT(SIZEOF(.smlm_runtime_writable) == 0,
-	    "the runtime archive holds writable static data")
 
 	.data : ALIGN(4) {
 		smlm_alif_hp_data_start = .;

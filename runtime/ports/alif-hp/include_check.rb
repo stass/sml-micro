@@ -1,11 +1,13 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # frozen_string_literal: true
 
-# The HP port's check that its build reads no file of Alif's device pack,
-# nor any other header from outside the inputs it names: every header that
-# the compiler read for an object of the build lies under one of the
-# allowed roots, which are the runtime's own sources, CMSIS-Core's headers,
-# the compiler's own headers and the build directory.  The headers read are
+# The HP port's check that its build compiles no header of Alif's device
+# pack, nor any other from outside the inputs it names: every source and
+# header that the compiler read for an object of the build lies under one
+# of the allowed roots, which the caller gives: the runtime's own sources,
+# CMSIS-Core's headers, the compiler's own headers and the generated
+# sources.  Link inputs (scripts, libraries) are not checked here; the
+# link's are named in the port's CMakeLists.txt alone.  The headers read are
 # the compiler's record of them, as Ninja keeps it, not a reading of the
 # sources' #include lines, so a header reached through any path, macro or
 # include directory counts.

@@ -1,0 +1,14 @@
+item(id: :alif_mram_store_by_construction, title: "The Alif HP port's no-MRAM-write rule rests on a disassembly check, not on construction", severity: :medium) {
+  tag(name: :portability).
+  body(text: """
+    Found by the review of the A1.1 commit. Design 25's invariant 5 (no firmware and no run
+    writes MRAM) is checked by runtime/ports/alif-hp/store_check.rb, which refuses a store
+    through a register the function sets to a constant in MRAM's range. It does not follow an
+    address computed from data, and it exempts the constant 0x8000_0000, which is also
+    INT32_MIN and which the runtime's tail-call archive builds and then reuses the register as a
+    pointer: a store to MRAM's first word through it is not found. A Secure MPU region set at
+    startup that maps MRAM read-only would make the invariant hold for every store, computed or
+    constant, and would let the check shrink or go. Settle in design 25 (its "Startup" and
+    invariant 5), then implement in the port's startup with a fault case and its seed.
+    """).
+}

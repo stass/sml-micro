@@ -61,6 +61,11 @@ extern uint32_t smlm_alif_hp_bss_end[];
 /* CPACR's fields for coprocessors 10 and 11: full access to both. */
 #define	SMLM_ALIF_HP_CPACR_FP	((3u << 20) | (3u << 22))
 
+/* The NVIC's enable and pending words that hold every line, one bit each. */
+#define	SMLM_ALIF_HP_NVIC_WORDS	((SMLM_ALIF_HP_IRQ_LINES + 31) / 32)
+static_assert(SMLM_ALIF_HP_NVIC_WORDS <= sizeof NVIC->ICER / sizeof NVIC->ICER[0],
+    "the device has more interrupt lines than CMSIS-Core's NVIC holds");
+
 typedef void (*smlm_alif_hp_vector)(void);
 
 /*
@@ -88,7 +93,7 @@ static void
 quiesce(void)
 {
 	SysTick->CTRL = 0;
-	for (uint32_t i = 0; i < SMLM_ALIF_HP_IRQ_LINES / 32; i++) {
+	for (uint32_t i = 0; i < SMLM_ALIF_HP_NVIC_WORDS; i++) {
 		NVIC->ICER[i] = UINT32_MAX;
 		NVIC->ICPR[i] = UINT32_MAX;
 	}
