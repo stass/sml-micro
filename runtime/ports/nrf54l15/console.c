@@ -33,6 +33,7 @@
 #include "run_line.h"
 #include "smlm_run.h"
 
+#include "dma.h"
 #include "nrf54l15.h"
 
 /* The linked RAM, the range every EasyDMA transfer must lie in. */

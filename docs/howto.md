@@ -2755,9 +2755,10 @@ Run from repo root.
   hard-fp multilib's helpers move operands through FPU registers.
 * nRF54L15 firmware (`check-nrf54l15`, needs `make fetch` for nrfx +
   CMSIS-Core): `test_boot.c` (one ELF per `SMLM_NRF54L15_CASE_<name>`:
-  pass, restart, early_reset, watchdog, fault, fault_outside, stack_limit;
+  pass, restart, early_reset, watchdog, fault, fault_outside, stack_limit,
+  trace_line, dma, upper_ram;
   seeds `nrf54l15_seed_{frame_range,frame_own_stack,line_unchecked,
-  no_stack_limit}`) over `smlm_nrf54l15_<variant>` (startup.c, console.c,
+  no_stack_limit,ram_lost}`) over `smlm_nrf54l15_<variant>` (startup.c, console.c,
   run.c, nrfx `system_nrf54l.c` w/ `-w`; vendor include dirs PRIVATE to it;
   a variant per seeded fault). Run frame (run.c): `run_begin(build)` arms
   the one RX DMA of `SMLM_RUN_RUNNER_LINE_BYTES` into .bss, writes ready,
@@ -2791,7 +2792,10 @@ Run from repo root.
   CC[2] on GRTC_3, armed only inside the masked WFI), `nrf54l15_grtc.h`
   (port-private channel/IRQ/INTEN names, `TIMEOUT > WAKETIME + 1`),
   `grtc.h` (pure: halves -> count w/ overflow/busy; time -> compare halves
-  or disarm at >= 2^52). Host tests `nrf54l15_grtc_{plain,SEED_*}` from
+  or disarm at >= 2^52), `dma.h` (pure: EasyDMA range wholly in the
+  linked RAM, checked before any register write; console.c's
+  `receive_arm` + `transmit` its only callers). Host tests
+  `nrf54l15_{grtc,dma}_{plain,SEED_*}` (`smlm_nrf54l15_host_test`) from
   `ports/nrf54l15/host_tests.cmake`, which `runtime/CMakeLists.txt` globs
   as `ports/*/host_tests.cmake` in the host build (check-runtime). Board
   firmware `test_port.c` (`clock`, `loop`, `post`, `quiet`; seeds
@@ -2829,7 +2833,13 @@ Run from repo root.
   raw; opening asserts DTR; open it before the reset. A capture opened
   right after a load can lose bytes; the next boot reads whole. probe-rs
   `reset` = SYSRESETREQ: ready line reasons `00000040`; lockup `00000080`.
-  FICR: `probe-rs read --chip nRF54L15 --probe P b32 0x00FFC300 12`. Never
+  FICR: `probe-rs read --chip nRF54L15 --probe P b32 0x00FFC300 12`
+  (INFO: CONFIGID, DEVICEID[2], UUID[4], PART, VARIANT, PACKAGE, RAM KB,
+  RRAM KB). Board case `dma`: runner sends `0123456789abcdef` after
+  `out dma send` (scratch mode `dma`); fed nothing -> `failed 00000004`
+  at its 2 s deadline. `upper_ram`: run twice, second w/o load; second
+  must report `kept N` = first's `wrote N` (pattern 0x20030000 to
+  0x2003FDFF, above the link; survives SYSRESETREQ + a load). Never
   touch the KB2040's port. Trap (fault path): w/o the FPCCR.LSPACT clear
   before lowering MSPLIM, fault_outside locked up after its first record
   line (reboot loop, reasons `00000080`); cause open (tracker

@@ -117,7 +117,7 @@ endfunction()
 
 set(smlm_nrf54l15_memory ${CMAKE_CURRENT_SOURCE_DIR}/nrf54l15.ld)
 foreach(case IN ITEMS pass restart early_reset watchdog fault fault_outside
-    stack_limit trace_line)
+    stack_limit trace_line dma upper_ram)
 	smlm_nrf54l15_firmware(nrf54l15_${case} test_boot.c ${case} plain
 	    ${smlm_nrf54l15_memory})
 endforeach()
@@ -157,8 +157,12 @@ foreach(seed IN ITEMS high_first cut_time)
 endforeach()
 smlm_nrf54l15_firmware(nrf54l15_seed_keep_receive test_port.c quiet
     seed_keep_receive ${smlm_nrf54l15_memory})
-# The quiet case reads UARTE20's registers itself.
-foreach(name IN ITEMS quiet seed_keep_receive)
+# The upper RAM case's seed: the pattern's last word changed after its
+# read-back, which the run after finds.
+smlm_nrf54l15_firmware(nrf54l15_seed_ram_lost test_boot.c upper_ram plain
+    ${smlm_nrf54l15_memory} SMLM_NRF54L15_SEED_RAM_LOST)
+# The quiet and dma cases read UARTE20's registers themselves.
+foreach(name IN ITEMS quiet seed_keep_receive dma)
 	target_compile_definitions(nrf54l15_${name} PRIVATE
 	    NRF54L15_XXAA NRF_APPLICATION NRF_CONFIG_CPU_FREQ_MHZ=128)
 	target_include_directories(nrf54l15_${name} SYSTEM PRIVATE

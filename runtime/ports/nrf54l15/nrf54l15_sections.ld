@@ -29,6 +29,8 @@
 SMLM_NRF54L15_RRAM_END = 0x0017D000;
 SMLM_NRF54L15_KEY_PUSH_END = 0x20000060;
 SMLM_NRF54L15_CONTEXT_START = 0x2003FE00;
+/* The saved context's start, for a test of the RAM above the link. */
+smlm_nrf54l15_context_start = SMLM_NRF54L15_CONTEXT_START;
 
 /* The stacks: fixed sizes, the main stack's limit in MSPLIM (startup.c). */
 SMLM_NRF54L15_STACK_BYTES = 8K;

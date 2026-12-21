@@ -1,5 +1,7 @@
 item(id: :static_stack_check, title: "The runtime's stack bound and recursion rule have no build check until the first port's static stack check", severity: :medium) {
   tag(name: :tooling).
+  idea(name: :clang_outputs_on_m33, claim: "Homebrew clang 23.1.7 gives the check its inputs for the Cortex-M33 target (-mcpu=cortex-m33 -mfloat-abi=hard -mfpu=fpv5-sp-d16 -O2): per-function stack sizes and call edges; settled by compiling a probe with a 200-byte frame, a musttail self-call, an ordinary call in tail position and an indirect call, and reading the outputs",
+       verdict: :confirmed, evidence: "Probe on 21 December 2026 (scratch, not kept): -fstack-usage wrote big 200 static, next 0 static, call_indirect 8 static; -fstack-size-section emitted .stack_sizes; -fexperimental-call-graph-section emitted .llvm.callgraph (contents not decoded). The disassembly shows the trap for the musttail question: the ordinary call in tail position compiled as a jump (b.w) as a musttail call does, and the musttail self-call became a loop with no call or jump at all; so a jump is not evidence of musttail, and the check must take a jump to another function as an edge whose frame is released before it, whichever kind it was.").
   body(text: """
     docs/c-style.md allows recursion in the runtime only through musttail tail calls, so its stack
     has a static bound, and defers the -Wstack-usage limit to that bound. Code review holds the

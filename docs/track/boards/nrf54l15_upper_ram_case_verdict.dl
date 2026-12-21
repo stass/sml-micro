@@ -1,0 +1,22 @@
+item(id: :nrf54l15_upper_ram_case_verdict, title: "The nRF54L15 upper_ram case passes on a wholly lost pattern; the kept verdict is the runner's comparison", severity: :medium) {
+  serves(criterion: "inputs for N1").
+  body(text: """
+    Board case upper_ram (runtime/ports/nrf54l15/test_boot.c) fails only when a pattern header
+    survived and a later word differs. A run that finds no header reports "upper ram fresh",
+    writes generation 1 and passes, so a whole loss of the range across the reset between two
+    runs passes both runs; only a reader comparing the second run's "kept N" with the first
+    run's "wrote N" sees it (the scratch board driver's transcripts did, for the evidence in
+    nrf54l15_ram_extent). Its seed ram_lost changes the last word only, so it exercises partial
+    loss, not whole loss. The board gives a run no channel to say "a pattern should be here":
+    every test boot reports a soft reset alone, after a load as after a run. Fix direction: a
+    writer firmware and a checker firmware, the checker failing on a missing header, with a
+    whole-loss seed (the writer clearing the header after its read-back); or the in-tree runner
+    comparing kept with wrote as a case of its own. Review finding (medium) of the commit adding
+    the case.
+
+    Also from that review (low): the case's hex formatting (write_hex) is a fourth copy of "text
+    plus eight hex digits as an out line" beside test_port.c's test_fail, startup.c's fault_word
+    and console.c's own; each truncates a long prefix silently. One console function for an out
+    line of a text and a word, refusing an over-long text, would replace them.
+    """).
+}

@@ -49,20 +49,6 @@ typedef struct smlm_nrf54l15_arenas {
 
 smlm_nrf54l15_arenas_t	smlm_nrf54l15_arenas(void);
 
-/*
- * Whether the bytes [address, address + bytes) lie wholly within
- * [ram_start, ram_end), the range EasyDMA may be pointed at.  An empty
- * range is refused: no transfer of nothing is ever armed.  Pure, so the
- * check runs before any register is written.
- */
-static inline bool
-smlm_nrf54l15_dma_range_ok(uintptr_t address, size_t bytes,
-    uintptr_t ram_start, uintptr_t ram_end)
-{
-	return (bytes != 0 && address >= ram_start && address < ram_end &&
-	    bytes <= ram_end - address);
-}
-
 /* The console: UARTE20 on the debugger's serial port 1, 115200 baud. */
 void	smlm_nrf54l15_console_init(void);
 
