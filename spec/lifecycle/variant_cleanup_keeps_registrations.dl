@@ -1,16 +1,12 @@
 # Broken variant: the cleanup empties the slot and leaves its registrations
 # as they are.
 #
-# Loaded after lifecycle.dl. It replaces the cleanup.
+# Loaded after lifecycle.dl. It replaces what the cleanup does to the
+# registrations.
 #
 # Expected: registration_outlives_cleanup (case stopped_sibling, and the
 # exploration).
 
-replaced(rule: :cleanup).
+replaced(rule: :cleanup_clears).
 
-move(from: s, kind: :cleanup, label: z, pos: i, how: :none, retires: 0,
-     app: a, cur: c, w:, lost: l, hn:,
-     k: k2, r:, p: 0, x: 0, h:, q:, v:, g:) if
-  view(id: s, pos: i, k: :ending, r:, p:, x:, h:, q:, v:, g:),
-  app_view(id: s, app: a, cur: c, w:, lost: l, hn:), idle_cur(c:),
-  cleanup_ends(app: a, p:, x:, becomes: k2), slot(name: z, pos: i).
+clears(r:, becomes: r) if bit(i: r).

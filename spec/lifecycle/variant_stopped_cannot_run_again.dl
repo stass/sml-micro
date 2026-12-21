@@ -1,0 +1,13 @@
+# Broken variant: a stopped app cannot run again whatever its slots, so it
+# reads as finished and quiet while a live process waits for its halt
+# tranche, whose detachment then leaves a cleanup outstanding.
+#
+# Loaded after lifecycle.dl. It replaces the rule that a live process lets
+# the app run again.
+#
+# Expected: cleanup_after_settled (case stop_after_start, and the
+# exploration).
+
+replaced(rule: :live_runs).
+
+can_run_again(id: s) if view(id: s, k: :live), app_view(id: s, app: a), a != :stopped.

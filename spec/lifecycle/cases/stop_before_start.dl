@@ -1,0 +1,4 @@
+# a host stop before the first start leaves the app out of the start: it is
+# stopped, cannot run again and is quiet, so step 2 is refused.
+script(at: 1, kind: :stop, slot: :app, how: :none, retires: 0).
+script(at: 2, kind: :start, slot: :app, how: :none, retires: 0).

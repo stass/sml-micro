@@ -15,8 +15,12 @@ kind(name: :begin, own: 1).
 start_map(k: :empty, becomes: :starting, r: 0).
 
 move(from: s, kind: :begin, label: z, pos: i, how: :none, retires: 0,
-     app: :running, cur: c, w:, lost: l, hn:,
+     app: :running, cur: c, w:, lost: l, ag:, hn:,
      k: :live, r: 1, p:, x:, h:, q:, v:, g:) if
   view(id: s, pos: i, k: :starting, p:, x:, h:, q:, v:, g:),
-  app_view(id: s, app: :running, cur: c, w:, lost: l, hn:),
+  app_view(id: s, app: :running, cur: c, w:, lost: l, ag:, hn:),
   slot(name: z, pos: i).
+
+# A slot waiting for its start unit is a start pending: the app can run
+# again.
+can_run_again(id: s) if app_view(id: s, app: :running), view(id: s, k: :starting).

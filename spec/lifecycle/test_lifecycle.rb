@@ -55,6 +55,7 @@ class TestLifecycle < Minitest::Test
   # one the design refuses.
   ENDS = {
     "backoff_sibling" => [10, :stopped],
+    "generation_exhausted" => [8, :stopped],
     "pending_restart_canceled" => [9, :running],
     "reach_ended" => [2, :running],
     "reach_halted" => [2, :restarting],
@@ -66,6 +67,7 @@ class TestLifecycle < Minitest::Test
     "spawned_cleanup_pending" => [8, :restarting],
     "spawned_sibling" => [10, :running],
     "stop_after_start" => [7, :stopped],
+    "stop_before_start" => [1, :stopped],
     "stop_during_cleanup" => [8, :stopped],
     "stop_during_traversal" => [8, :stopped],
     "stop_during_wait" => [8, :stopped],
@@ -81,16 +83,22 @@ class TestLifecycle < Minitest::Test
     cleanup_only_running: [:halted_cleanup_withheld, %w[stop_after_start]],
     halted_cleanup_waits: [:lifecycle_restart_liveness, %w[pending_restart_canceled]],
     halted_expiry_decides: [:halted_end_decides, %w[sibling_expiry]],
+    quiet_from_traversal: [:cleanup_after_settled, %w[stop_after_start]],
     reach_halted_app: [:reached_after_end, %w[reach_halted]],
     reach_ended_slot: [:reached_after_end, %w[reach_ended]],
+    restart_at_last_generation: [:last_generation_runs, %w[generation_exhausted]],
     restart_skips_retired: [:restart_waits_on_retired, %w[retired_before_decision retired_during_halt]],
     retired_not_empty: [:lifecycle_restart_liveness, %w[retired_spawned_slot]],
     retirement_forgotten: [:retired_slot_used, %w[retired_before_decision retired_during_halt]],
+    run_again_from_slots: [:finished_app_runs, %w[stopped_sibling]],
+    run_again_while_running: [:host_waits_forever, []],
+    start_ignores_stop: [:stopped_app_starts, %w[stop_before_start]],
     start_slot_by_slot: [:ready_lost, %w[stop_after_start]],
     start_when_started_prepared: [:start_before_empty, %w[spawned_cleanup_pending]],
     stop_ends_traversal: [:traversal_incomplete, %w[stop_during_traversal]],
     stop_keeps_restart: [:stopped_app_starts, %w[stop_during_cleanup stop_during_traversal stop_during_wait]],
     stop_restarts_traversal: [:slot_visited_twice, %w[stop_during_traversal]],
+    stopped_cannot_run_again: [:cleanup_after_settled, %w[stop_after_start]],
     wait_spent_in_cleanup: [:lifecycle_restart_liveness, %w[spawned_cleanup_pending]],
     wake_while_halted: [:halted_slot_made_live, []],
   }.freeze
@@ -119,8 +127,8 @@ class TestLifecycle < Minitest::Test
   # slot is reached, each halt bound included.
   def test_exploration_covers_the_bounds
     model = model()
-    assert_equal 2391, model.rows(:st).count
-    assert_equal 6107, model.rows(:step).count
+    assert_equal 4542, model.rows(:st).count
+    assert_equal 12076, model.rows(:step).count
     assert_equal model.rows(:kind).map(&:name).sort, model.rows(:step).map(&:kind).uniq.sort
     assert_equal model.rows(:app_state).map(&:name).sort, model.rows(:st).map(&:app).uniq.sort
     assert_equal model.rows(:slot_state).map(&:name).sort, model.rows(:view).map(&:k).uniq.sort
@@ -129,6 +137,8 @@ class TestLifecycle < Minitest::Test
     # stop of an app waiting to restart does not add to.
     assert_equal 2, model.rows(:st).map(&:hn).max
     assert(model.rows(:st).any? { _1.app == :restarting && _1.hs.zero? && _1.k2 == :backoff })
+    # Every nearness of the generation, the last value reached by a halt.
+    assert_equal model.rows(:generation).map(&:g).sort, model.rows(:st).map(&:ag).uniq.sort
   end
 
   def test_an_app_restart_is_charged_to_the_slot_that_asked_for_it
@@ -160,6 +170,39 @@ class TestLifecycle < Minitest::Test
       state = last(scenario)
       assert_equal [1, :retired], [state.lost, state.k2], scenario
     end
+  end
+
+  # The state a scenario reaches after its step n, and the two facts the
+  # health report derives from it: whether the app can run again and whether
+  # it is quiet.
+  def at(scenario, n) = model(scenario).rows(:st).find { _1.n == n }
+
+  def health(scenario, n)
+    id = at(scenario, n).id
+    %i[can_run_again quiet].map { |fact| model(scenario).rows(fact).any? { _1.id == id } }
+  end
+
+  def test_an_app_waiting_for_its_restart_can_run_again_until_a_stop
+    state = at("stop_during_wait", 7)
+    assert_equal [:restarting, :empty, :empty, :empty], [state.app, state.k1, state.k2, state.k3]
+    assert_equal [true, true], health("stop_during_wait", 7)
+    assert_equal [false, true], health("stop_during_wait", 8)
+  end
+
+  def test_a_stopped_app_is_quiet_once_its_cleanups_are_done
+    expected = [[true, true], [true, false], [false, false], [false, false], [false, false], [false, true]]
+    assert_equal expected, (2..7).map { health("stop_after_start", _1) }
+  end
+
+  def test_a_stop_before_the_start_leaves_the_app_out_of_it
+    state = last("stop_before_start")
+    assert_equal [:stopped, 0, 0], [state.app, state.cur, state.hn]
+    assert_equal [false, true], health("stop_before_start", 1)
+  end
+
+  def test_a_halt_at_the_last_generation_is_an_escalation
+    state = last("generation_exhausted")
+    assert_equal [:stopped, 2, 0], [state.app, state.ag, state.h1]
   end
 
   # ---- The variants --------------------------------------------------------

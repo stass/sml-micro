@@ -8,11 +8,12 @@
 replaced(rule: :app_restart).
 
 move(from: s, kind: kd, label: z, pos: i, how: hw, retires: t,
-     app: :restarting, cur: 1, w: 0, lost: max(l, t * sd), hn: hn + 1,
+     app: :restarting, cur: 1, w: 0, lost: max(l, t * sd), ag: a2, hn: hn + 1,
      k: :ending, r:, p: 0, x: t, h:, q: q + 1, v:, g: max(g, t)) if
   view(id: s, pos: i, k: :live, r:, h:, q:, v:, g:),
-  app_view(id: s, app: :running, w:, lost: l, hn:),
+  app_view(id: s, app: :running, lost: l, ag:, hn:),
   running_end(kind: kd, how: hw), may_retire(id: s, retires: t),
   slot(name: z, pos: i, started: sd), asks(slot: z, how: hw, does: :restart_app),
   allowed(slot: z, h:), not needs_retired(does: :restart_app, retires: t, lost: l),
-  halt_bound(n: b), hn < b, w = 0.
+  restart_generation(ag:), halt_generation(ag:, becomes: a2),
+  halt_bound(n: b), hn < b.

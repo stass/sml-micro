@@ -1,0 +1,9 @@
+# Broken variant: a running app can always run again, so an app whose every
+# process has returned, with nothing pending, holds its host forever.
+#
+# Loaded after lifecycle.dl. It adds the running app to those that can run
+# again.
+#
+# Expected: host_waits_forever (the exploration).
+
+can_run_again(id: s) if st(id: s, app: :running).

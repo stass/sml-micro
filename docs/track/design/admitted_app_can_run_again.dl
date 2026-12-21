@@ -1,0 +1,17 @@
+item(id: :admitted_app_can_run_again, title: "Design 10 leaves whether an app can run again to reading for an admitted app and a stopped app before its tranches", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    spec/lifecycle finding 5. Design 10, "What the host learns", says an app can run again while
+    a process is live or a process restart or an app restart is pending, and cannot once none
+    is and none can be; design 14, "Health and the watchdog", repeats only the first half.
+    (1) An app admitted and not yet started: the first half reads false, the second leaves it
+    true, since smlm_start can still start it. spec/lifecycle takes true. (2) A stopped app
+    whose halt tranche has not yet ended a process: the process is live, so spec/lifecycle takes
+    true and the host waits for the tranche and its cleanup (variant stopped_cannot_run_again);
+    the other consistent reading is that a stopped app cannot run again and quiet counts a live
+    slot of a halted app as owing a cleanup. (3) Design 10 says only that a stop before
+    smlm_start leaves the app out of the start; spec/lifecycle reads it as no halt. Closed by
+    design 10 (and 14) stating each, with spec/lifecycle aligned. A host such as smlm starts its
+    apps before it waits, so (1) matters only to an embedder that reads the report earlier.
+    """).
+}

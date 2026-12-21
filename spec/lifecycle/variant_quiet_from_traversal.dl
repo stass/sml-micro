@@ -1,0 +1,11 @@
+# Broken variant: quiet is read from the app's state alone: a halted app
+# whose traversal is done reads as quiet while its cleanups are outstanding.
+#
+# Loaded after lifecycle.dl. It replaces quiet.
+#
+# Expected: cleanup_after_settled (case stop_after_start, and the
+# exploration).
+
+replaced(rule: :quiet).
+
+quiet(id: s) if app_view(id: s, app: a, cur: c), halted(name: a), past_last(c:).

@@ -3,17 +3,54 @@
 # not empty and does nothing, and its entry is spent: once the last cleanup
 # is done, nothing makes the start change.
 #
-# Loaded after lifecycle.dl. It adds the wait that passes during a cleanup.
+# Loaded after lifecycle.dl. It replaces the app restart, which starts the
+# wait, the wait's start at the last cleanup, and the start change, which
+# tests the slots at the end of the wait.
 #
 # Expected: lifecycle_restart_liveness (case spawned_cleanup_pending, and the
 # exploration).
 
+replaced(rule: :app_restart).
+replaced(rule: :wait_at_last_cleanup).
+replaced(rule: :start).
+
+arms_wait(app: :restarting, on: 0).
+
+move(from: s, kind: kd, label: z, pos: i, how: hw, retires: t,
+     app: :restarting, cur: 1, w: 1, lost: max(l, t * sd), ag: a2, hn: hn + 1,
+     k: :ending, r:, p: 0, x: t, h: h + 1, q: q + 1, v:, g: max(g, t)) if
+  view(id: s, pos: i, k: :live, r:, h:, q:, v:, g:),
+  app_view(id: s, app: :running, lost: l, ag:, hn:),
+  running_end(kind: kd, how: hw), may_retire(id: s, retires: t),
+  slot(name: z, pos: i, started: sd), asks(slot: z, how: hw, does: :restart_app),
+  allowed(slot: z, h:), not needs_retired(does: :restart_app, retires: t, lost: l),
+  restart_generation(ag:), halt_generation(ag:, becomes: a2),
+  halt_bound(n: b), hn < b.
+
+# The start change, as the design's, but only when every slot is empty.
+next(from: s, kind: kd, slot: :app, how: :none, retires: 0, n: n2,
+     app: :running, cur: 0, w: 0, lost:, ag:, hn:, hs:,
+     k1: j1, r1: m1, p1:, x1:, h1:, q1:, v1: 0, g1:,
+     k2: j2, r2: m2, p2:, x2:, h2:, q2:, v2: 0, g2:,
+     k3:, r3:, p3:, x3:, h3:, q3:, v3: 0, g3:) if
+  may_start_now(id: s),
+  st(id: s, n:, app: a, lost:, ag:, hn:, hs:,
+     k1:, p1:, x1:, h1:, q1:, g1:,
+     k2:, p2:, x2:, h2:, q2:, g2:,
+     k3:, r3:, p3:, x3:, h3:, q3:, g3:),
+  start_finds(name: k1), start_finds(name: k2), start_finds(name: k3),
+  start_change(app: a, kind: kd),
+  start_map(k: k1, becomes: j1, r: m1), start_map(k: k2, becomes: j2, r: m2),
+  go(n:, kind: kd, slot: :app, how: :none, retires: 0, next: n2).
+
+# The end of the wait while a slot is still ending: nothing starts, and the
+# entry is spent.
 next(from: s, kind: :app_wait, slot: :app, how: :none, retires: 0, n: n2,
-     app: :restarting, cur: c, w: 1, lost:, hn:, hs:,
+     app: :restarting, cur: c, w: 0, lost:, ag:, hn:, hs:,
      k1:, r1:, p1:, x1:, h1:, q1:, v1:, g1:,
      k2:, r2:, p2:, x2:, h2:, q2:, v2:, g2:,
      k3:, r3:, p3:, x3:, h3:, q3:, v3:, g3:) if
-  st(id: s, n:, app: :restarting, cur: c, w: 0, lost:, hn:, hs:,
+  st(id: s, n:, app: :restarting, cur: c, w: 1, lost:, ag:, hn:, hs:,
      k1:, r1:, p1:, x1:, h1:, q1:, v1:, g1:,
      k2:, r2:, p2:, x2:, h2:, q2:, v2:, g2:,
      k3:, r3:, p3:, x3:, h3:, q3:, v3:, g3:),

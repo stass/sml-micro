@@ -1,0 +1,11 @@
+# Broken variant: an app restart is decided whatever the app's generation, so
+# a halt that takes it to its last value restarts the app, which then runs
+# with that value, and the next halt would wrap it.
+#
+# Loaded after lifecycle.dl. It adds the generation that the halt takes to
+# its last value to those from which an app may restart.
+#
+# Expected: last_generation_runs (case generation_exhausted, and the
+# exploration).
+
+restart_generation(ag: 1).

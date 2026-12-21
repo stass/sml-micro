@@ -11,5 +11,7 @@
 # retired_during_halt, and the exploration).
 
 replaced(rule: :retired_escalates).
+replaced(rule: :one_start).
 
+start_map(k:, becomes: :live, r: 1) if slot_state(name: k), k != :retired.
 start_map(k: :retired, becomes: :retired, r: 0).

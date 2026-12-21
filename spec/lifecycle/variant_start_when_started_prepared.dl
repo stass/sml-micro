@@ -1,12 +1,16 @@
-# Broken variant: the start condition looks at the started slots alone, so
-# an app restart starts while a spawned slot is live, ending or waiting.
+# Broken variant: the start condition looks at the started slots alone. The
+# cleanup that starts the wait of an app restart counts the spawned slot as
+# empty whatever its state, so the wait can start, and the start change come,
+# while the spawned slot is still in its cleanup.
 #
-# Loaded after lifecycle.dl. It widens what the start condition admits
-# for the spawned slot.
+# Loaded after lifecycle.dl. It replaces which slots the last cleanup counts.
 #
 # Expected: start_before_empty (case spawned_cleanup_pending, and the
 # exploration).
 
-start_finds(name: :live).
-start_finds(name: :ending).
-start_finds(name: :backoff).
+replaced(rule: :every_slot_counts).
+
+slot_clear(pos: j, k:, c: 0) if
+  slot(pos: j, started: 1), slot_state(name: k), not start_finds(name: k).
+slot_clear(pos: j, k:, c: 1) if
+  slot(pos: j, started: 0), slot_state(name: k), not start_finds(name: k).

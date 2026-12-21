@@ -1,0 +1,10 @@
+# Broken variant: whether the app can run again is derived from its slots
+# alone, so an app waiting for its restart, every slot empty, reads as
+# finished, and then starts.
+#
+# Loaded after lifecycle.dl. It replaces the rule that a pending app restart
+# lets the app run again.
+#
+# Expected: finished_app_runs (case stopped_sibling, and the exploration).
+
+replaced(rule: :app_restart_pending).

@@ -1,0 +1,11 @@
+item(id: :due_times_unload_wording, title: "Design 12 Due times speaks of an unload that the engine does not have", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    spec/lifecycle finding 6. Design 12, "Due times", says the entries belong to the app's slots,
+    "so the unload that releases the slots takes them out of the order". Design 10, "Catalog,
+    load and activation", says an engine never unloads an app, its slots living from the load
+    until the engine ends, and design 12, "Failure and supervision", retires a slot for the
+    engine's life. Closed by rewording the sentence: the entries are reserved with the slots at
+    admission and leave the order only with the engine, or by the step that removes them.
+    """).
+}

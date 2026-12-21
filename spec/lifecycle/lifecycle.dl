@@ -80,7 +80,8 @@ slot_state(name: :backoff).
 slot_state(name: :retired).
 
 # Admitted (loaded, not yet started), running, halted with a restart pending
-# ("restarting"), halted for good ("stopped").
+# ("restarting"), halted for good ("stopped"). An app left out at load is no
+# app and has none of these states: the load's report alone names it.
 relation app_state(name: symbol).
 app_state(name: :admitted).
 app_state(name: :running).
@@ -109,11 +110,20 @@ relation restart_policy(name: policy).
 restart_policy(name: :restart).
 restart_policy(name: :restart_app).
 
+# How near its last value the app's generation is: 0 far from it, 1 when the
+# next halt takes it there, 2 at it.
+relation generation(g: 0..2).
+generation(g: 0).
+generation(g: 1).
+generation(g: 2).
+
 # The kinds of step. `own` is 1 for a unit of the app's own turns (a step of
 # the process, its cleanup), 0 for a host call, the engine's start change, a
-# timer, mandatory work and the probe.
+# timer, mandatory work, the probe and the step that brings the app's
+# generation near its last value.
 relation kind(name: symbol, own: 0..1) lone per name.
 kind(name: :admit,    own: 0).
+kind(name: :near_last, own: 0).
 kind(name: :start,    own: 0).
 kind(name: :stop,     own: 0).
 kind(name: :app_wait, own: 0).
@@ -142,26 +152,42 @@ ready_state(name: :ending).
 relation waiting(name: slot_state).
 waiting(name: :backoff).
 
-# What the start condition admits for the spawned slot: empty, or retired,
+# The slot states the start condition counts as empty: empty, and retired,
 # since a retired slot is an empty slot that nothing makes live (every slot of
 # the app is empty, a spawned slot's and a retired slot's included).
 relation start_finds(name: slot_state).
 start_finds(name: :empty).
 start_finds(name: :retired) if not replaced(rule: :retired_is_empty).
 
-# What the one start change does to a started slot (it makes every started
-# slot live and ready together), and whether the slot then holds a
-# registration: a live process does (below, "a process's own steps").
-relation start_map(k: slot_state, becomes: slot_state, r: 0..1).
-start_map(k: :empty, becomes: :live, r: 1) if not replaced(rule: :one_start).
+# What the one start change writes into a started slot: it makes every
+# started slot live and ready together, and the slot then holds a
+# registration, as a live process does (below, "a process's own steps"). The
+# change reads no slot: the map is keyed by the state it overwrites only so
+# that a broken variant can keep a slot as it is.
+relation start_map(k: slot_state, becomes: slot_state, r: 0..1) lone per k.
+start_map(k:, becomes: :live, r: 1) if
+  slot_state(name: k), not replaced(rule: :one_start).
 
-# The app states from which the start change is made, and the step that makes
-# it: the first start, and an app restart at the end of its wait. The wait
-# starts at the cleanup that leaves every slot empty, so the step in which it
-# passes is the start change.
-relation start_change(app: app_state, kind: kind) lone per app.
-start_change(app: :admitted,   kind: :start).
-start_change(app: :restarting, kind: :app_wait).
+# The app states from which the start change is made, the step that makes it
+# and the value of `w` it needs: the first start, which needs nothing, since
+# admission prepared every slot and nothing has run; and an app restart at the
+# end of its wait, which starts at the cleanup that leaves every slot empty,
+# so the step in which it passes is the start change.
+relation start_change(app: app_state, kind: kind, w: 0..1) lone per app.
+start_change(app: :admitted,   kind: :start,    w: 0).
+start_change(app: :restarting, kind: :app_wait, w: 1).
+
+# What a halt does to the app's generation: it advances it, which the model
+# sees only when the halt takes it to its last value.
+relation halt_generation(ag: generation, becomes: generation) lone per ag.
+halt_generation(ag: 0, becomes: 0).
+halt_generation(ag: 1, becomes: 2).
+
+# The generations from which a halt may restart the app: one the halt does not
+# take to its last value. A halt that does is decided as a stop, so no
+# incarnation runs with the last value and the generation never wraps.
+relation restart_generation(ag: generation).
+restart_generation(ag: 0).
 
 # The halt cursor's value after the last slot: one past the slot count.
 relation past_last(c: 0..4) one.
@@ -201,13 +227,19 @@ needs_retired(does: :restart_app, retires: t, lost: l) if
   bit(i: t), bit(i: l), t + l > 0, not replaced(rule: :retired_escalates).
 
 # A restart past the allowance stops the app and is reported as an escalation;
-# a restart that would need a retired started slot stops the app instead.
+# a restart that would need a retired started slot stops the app instead, and
+# so does an app restart whose halt takes the app's generation to its last
+# value.
 relation escalates(slot: started_slot, does: restart_policy, h: 0..3,
-                   retires: 0..1, lost: 0..1).
-escalates(slot: z, does: d, h: j, retires: t, lost: l) if
-  spent(slot: z, h: j), restart_policy(name: d), bit(i: t), bit(i: l).
-escalates(slot: z, does: d, h: j, retires: t, lost: l) if
-  restart_limit(slot: z), count_num(i: j), needs_retired(does: d, retires: t, lost: l).
+                   retires: 0..1, lost: 0..1, ag: generation).
+escalates(slot: z, does: d, h: j, retires: t, lost: l, ag: a) if
+  spent(slot: z, h: j), restart_policy(name: d), bit(i: t), bit(i: l), generation(g: a).
+escalates(slot: z, does: d, h: j, retires: t, lost: l, ag: a) if
+  restart_limit(slot: z), count_num(i: j), needs_retired(does: d, retires: t, lost: l),
+  generation(g: a).
+escalates(slot: z, does: :restart_app, h: j, retires: t, lost: l, ag: a) if
+  restart_limit(slot: z), count_num(i: j), bit(i: t), bit(i: l),
+  generation(g: a), not restart_generation(ag: a).
 
 # The app state after a detachment while halted, a tranche's or an expiry's,
 # from the app's record of a retirement: a halted app waiting to restart whose
@@ -264,12 +296,14 @@ go(n: j - 1, kind: kd, slot: z, how: hw, retires: t, next: j) if
 #   app                the app's state
 #   cur                the halt traversal's next slot (1..3), 0 before any
 #                      halt, 4 after the last slot
-#   w                  1 once the wait of a pending app restart has passed
-#                      without the start change, its entry spent; the
-#                      design's wait passes only once every slot is empty,
-#                      so it never does
+#   w                  1 from the cleanup that leaves every slot of an app
+#                      waiting to restart empty, which starts its wait, until
+#                      the start change; it acts only on an app still
+#                      restarting
 #   lost               1 when a started slot has been retired: the record
 #                      the retirement leaves on its app
+#   ag                 how near its last value the app's generation is
+#                      (`generation`)
 #   hn, hs             ghosts: halts so far; 1 after a host stop
 #   k r p x h q v g    per slot, suffixed 1..3 in slot order:
 #     k                its state
@@ -283,7 +317,7 @@ go(n: j - 1, kind: kd, slot: z, how: hw, retires: t, next: j) if
 # ---------------------------------------------------------------------------
 
 relation st(id: string, n: 0..15,
-            app: app_state, cur: 0..4, w: 0..1, lost: 0..1, hn: 0..7, hs: 0..1,
+            app: app_state, cur: 0..4, w: 0..1, lost: 0..1, ag: generation, hn: 0..7, hs: 0..1,
             k1: slot_state, r1: 0..1, p1: 0..1, x1: 0..1, h1: 0..3, q1: 0..3, v1: 0..1, g1: 0..1,
             k2: slot_state, r2: 0..1, p2: 0..1, x2: 0..1, h2: 0..3, q2: 0..3, v2: 0..1, g2: 0..1,
             k3: slot_state, r3: 0..1, p3: 0..1, x3: 0..1, h3: 0..3, q3: 0..3, v3: 0..1, g3: 0..1)
@@ -293,7 +327,7 @@ relation st(id: string, n: 0..15,
 # enters, column by column.
 relation next(from: string, kind: kind, slot: actor, how: how, retires: 0..1,
               n: 0..15,
-              app: app_state, cur: 0..4, w: 0..1, lost: 0..1, hn: 0..7, hs: 0..1,
+              app: app_state, cur: 0..4, w: 0..1, lost: 0..1, ag: generation, hn: 0..7, hs: 0..1,
               k1: slot_state, r1: 0..1, p1: 0..1, x1: 0..1, h1: 0..3, q1: 0..3, v1: 0..1, g1: 0..1,
               k2: slot_state, r2: 0..1, p2: 0..1, x2: 0..1, h2: 0..3, q2: 0..3, v2: 0..1, g2: 0..1,
               k3: slot_state, r3: 0..1, p3: 0..1, x3: 0..1, h3: 0..3, q3: 0..3, v3: 0..1, g3: 0..1).
@@ -302,33 +336,34 @@ relation next(from: string, kind: kind, slot: actor, how: how, retires: 0..1,
 relation step(from: string, kind: kind, slot: actor, how: how, retires: 0..1, to: string).
 
 st(id: cat(string(n), " ", string(app), " ", string(cur), string(w), string(lost),
-           string(hn), string(hs), " ",
+           string(ag), string(hn), string(hs), " ",
            string(k1), string(r1), string(p1), string(x1), string(h1), string(q1), string(v1), string(g1), " ",
            string(k2), string(r2), string(p2), string(x2), string(h2), string(q2), string(v2), string(g2), " ",
            string(k3), string(r3), string(p3), string(x3), string(h3), string(q3), string(v3), string(g3)),
-   n:, app:, cur:, w:, lost:, hn:, hs:,
+   n:, app:, cur:, w:, lost:, ag:, hn:, hs:,
    k1:, r1:, p1:, x1:, h1:, q1:, v1:, g1:,
    k2:, r2:, p2:, x2:, h2:, q2:, v2:, g2:,
    k3:, r3:, p3:, x3:, h3:, q3:, v3:, g3:) if
-  next(n:, app:, cur:, w:, lost:, hn:, hs:,
+  next(n:, app:, cur:, w:, lost:, ag:, hn:, hs:,
        k1:, r1:, p1:, x1:, h1:, q1:, v1:, g1:,
        k2:, r2:, p2:, x2:, h2:, q2:, v2:, g2:,
        k3:, r3:, p3:, x3:, h3:, q3:, v3:, g3:).
 
 step(from:, kind:, slot:, how:, retires:, to: t) if
-  next(from:, kind:, slot:, how:, retires:, n:, app:, cur:, w:, lost:, hn:, hs:,
+  next(from:, kind:, slot:, how:, retires:, n:, app:, cur:, w:, lost:, ag:, hn:, hs:,
        k1:, r1:, p1:, x1:, h1:, q1:, v1:, g1:,
        k2:, r2:, p2:, x2:, h2:, q2:, v2:, g2:,
        k3:, r3:, p3:, x3:, h3:, q3:, v3:, g3:),
-  st(id: t, n:, app:, cur:, w:, lost:, hn:, hs:,
+  st(id: t, n:, app:, cur:, w:, lost:, ag:, hn:, hs:,
      k1:, r1:, p1:, x1:, h1:, q1:, v1:, g1:,
      k2:, r2:, p2:, x2:, h2:, q2:, v2:, g2:,
      k3:, r3:, p3:, x3:, h3:, q3:, v3:, g3:).
 
 # The app's columns and each slot's columns of a state, for rules that act on
 # one slot.
-relation app_view(id: string, app: app_state, cur: 0..4, w: 0..1, lost: 0..1, hn: 0..7).
-app_view(id: s, app:, cur:, w:, lost:, hn:) if st(id: s, app:, cur:, w:, lost:, hn:).
+relation app_view(id: string, app: app_state, cur: 0..4, w: 0..1, lost: 0..1, ag: generation,
+                       hn: 0..7).
+app_view(id: s, app:, cur:, w:, lost:, ag:, hn:) if st(id: s, app:, cur:, w:, lost:, ag:, hn:).
 
 relation view(id: string, pos: 1..3, k: slot_state, r: 0..1, p: 0..1, x: 0..1,
               h: 0..3, q: 0..3, v: 0..1, g: 0..1).
@@ -349,34 +384,34 @@ view(id: s, pos: 3, k:, r:, p:, x:, h:, q:, v:, g:) if
 # ---------------------------------------------------------------------------
 
 relation move(from: string, kind: kind, label: actor, pos: 1..3, how: how, retires: 0..1,
-              app: app_state, cur: 0..4, w: 0..1, lost: 0..1, hn: 0..7,
+              app: app_state, cur: 0..4, w: 0..1, lost: 0..1, ag: generation, hn: 0..7,
               k: slot_state, r: 0..1, p: 0..1, x: 0..1, h: 0..3, q: 0..3, v: 0..1, g: 0..1).
 
-next(from: s, kind:, slot: z, how:, retires:, n: n2, app:, cur:, w:, lost:, hn:, hs:,
+next(from: s, kind:, slot: z, how:, retires:, n: n2, app:, cur:, w:, lost:, ag:, hn:, hs:,
      k1: k, r1: r, p1: p, x1: x, h1: h, q1: q, v1: v, g1: g,
      k2:, r2:, p2:, x2:, h2:, q2:, v2:, g2:,
      k3:, r3:, p3:, x3:, h3:, q3:, v3:, g3:) if
-  move(from: s, kind:, label: z, pos: 1, how:, retires:, app:, cur:, w:, lost:, hn:,
+  move(from: s, kind:, label: z, pos: 1, how:, retires:, app:, cur:, w:, lost:, ag:, hn:,
        k:, r:, p:, x:, h:, q:, v:, g:),
   st(id: s, n:, hs:, k2:, r2:, p2:, x2:, h2:, q2:, v2:, g2:,
      k3:, r3:, p3:, x3:, h3:, q3:, v3:, g3:),
   go(n:, kind:, slot: z, how:, retires:, next: n2).
 
-next(from: s, kind:, slot: z, how:, retires:, n: n2, app:, cur:, w:, lost:, hn:, hs:,
+next(from: s, kind:, slot: z, how:, retires:, n: n2, app:, cur:, w:, lost:, ag:, hn:, hs:,
      k1:, r1:, p1:, x1:, h1:, q1:, v1:, g1:,
      k2: k, r2: r, p2: p, x2: x, h2: h, q2: q, v2: v, g2: g,
      k3:, r3:, p3:, x3:, h3:, q3:, v3:, g3:) if
-  move(from: s, kind:, label: z, pos: 2, how:, retires:, app:, cur:, w:, lost:, hn:,
+  move(from: s, kind:, label: z, pos: 2, how:, retires:, app:, cur:, w:, lost:, ag:, hn:,
        k:, r:, p:, x:, h:, q:, v:, g:),
   st(id: s, n:, hs:, k1:, r1:, p1:, x1:, h1:, q1:, v1:, g1:,
      k3:, r3:, p3:, x3:, h3:, q3:, v3:, g3:),
   go(n:, kind:, slot: z, how:, retires:, next: n2).
 
-next(from: s, kind:, slot: z, how:, retires:, n: n2, app:, cur:, w:, lost:, hn:, hs:,
+next(from: s, kind:, slot: z, how:, retires:, n: n2, app:, cur:, w:, lost:, ag:, hn:, hs:,
      k1:, r1:, p1:, x1:, h1:, q1:, v1:, g1:,
      k2:, r2:, p2:, x2:, h2:, q2:, v2:, g2:,
      k3: k, r3: r, p3: p, x3: x, h3: h, q3: q, v3: v, g3: g) if
-  move(from: s, kind:, label: z, pos: 3, how:, retires:, app:, cur:, w:, lost:, hn:,
+  move(from: s, kind:, label: z, pos: 3, how:, retires:, app:, cur:, w:, lost:, ag:, hn:,
        k:, r:, p:, x:, h:, q:, v:, g:),
   st(id: s, n:, hs:, k1:, r1:, p1:, x1:, h1:, q1:, v1:, g1:,
      k2:, r2:, p2:, x2:, h2:, q2:, v2:, g2:),
@@ -387,7 +422,7 @@ next(from: s, kind:, slot: z, how:, retires:, n: n2, app:, cur:, w:, lost:, hn:,
 # initial state is the target of a step from "", so that one rule names every
 # state.
 next(from: "", kind: :admit, slot: :app, how: :none, retires: 0, n: 0,
-     app: :admitted, cur: 0, w: 0, lost: 0, hn: 0, hs: 0,
+     app: :admitted, cur: 0, w: 0, lost: 0, ag: 0, hn: 0, hs: 0,
      k1: :empty, r1: 0, p1: 0, x1: 0, h1: 0, q1: 0, v1: 0, g1: 0,
      k2: :empty, r2: 0, p2: 0, x2: 0, h2: 0, q2: 0, v2: 0, g2: 0,
      k3: :empty, r3: 0, p3: 0, x3: 0, h3: 0, q3: 0, v3: 0, g3: 0) if
@@ -397,27 +432,28 @@ next(from: "", kind: :admit, slot: :app, how: :none, retires: 0, n: 0,
 # The app starts in one change that makes every started slot live and ready
 # together. One condition governs every start, the first and each restart
 # alike: every slot of the app is empty, each cleanup done, a spawned slot's
-# included. An app restart's wait starts at the cleanup that leaves every slot
-# empty, and the end of the wait makes the change: a timer, so ordinary work,
-# which waits while a traversal is under way. The change does no work per
-# slot, and starts no traversal, so the visit marks of the last one are
-# cleared.
+# and a retired slot's included. The change does not test it, and visits no
+# slot: it holds by construction. At the first start (`smlm_start`) admission
+# has prepared every slot and nothing has run. An app restart's wait starts at
+# the cleanup that leaves every slot empty (`w`), and the end of the wait makes
+# the change: a timer, so ordinary work, which waits while a traversal is under
+# way. The change starts no traversal, so the visit marks of the last one are
+# cleared. The host's start is made once: from an app that is not admitted, a
+# second `smlm_start` does nothing, so it is no step.
 #
-# The condition, apart from the script, so that a constraint can ask whether
-# a state may start.
+# Whether a state may make the change, apart from the script, so that a
+# constraint can ask it.
 relation may_start_now(id: string).
 may_start_now(id: s) if
-  st(id: s, app: a, cur: c, w: 0, k1:, k2:, k3:),
-  start_change(app: a), idle_cur(c:),
-  start_map(k: k1), start_map(k: k2), start_finds(name: k3).
+  st(id: s, app: a, cur: c, w:), start_change(app: a, w:), idle_cur(c:).
 
 next(from: s, kind: kd, slot: :app, how: :none, retires: 0, n: n2,
-     app: :running, cur: 0, w: 0, lost:, hn:, hs:,
+     app: :running, cur: 0, w: 0, lost:, ag:, hn:, hs:,
      k1: j1, r1: m1, p1:, x1:, h1:, q1:, v1: 0, g1:,
      k2: j2, r2: m2, p2:, x2:, h2:, q2:, v2: 0, g2:,
      k3:, r3:, p3:, x3:, h3:, q3:, v3: 0, g3:) if
   may_start_now(id: s),
-  st(id: s, n:, app: a, lost:, hn:, hs:,
+  st(id: s, n:, app: a, lost:, ag:, hn:, hs:,
      k1:, p1:, x1:, h1:, q1:, g1:,
      k2:, p2:, x2:, h2:, q2:, g2:,
      k3:, r3:, p3:, x3:, h3:, q3:, g3:),
@@ -426,30 +462,61 @@ next(from: s, kind: kd, slot: :app, how: :none, retires: 0, n: n2,
   not replaced(rule: :start),
   go(n:, kind: kd, slot: :app, how: :none, retires: 0, next: n2).
 
-# --- the host stop ----------------------------------------------------------------
-# `smlm_stop` halts a running app at the call, in one change of its state and
-# nothing per process.
-next(from: s, kind: :stop, slot: :app, how: :none, retires: 0, n: n2,
-     app: :stopped, cur: 1, w: 0, lost:, hn: hn + 1, hs: 1,
+# --- the app generation ---------------------------------------------------------
+# Every halt advances the app's generation; the model keeps only how near its
+# last value it is (`ag`). This step stands for the halts of a long life that
+# the exploration does not take: after it, the next halt takes the generation
+# to its last value. A running app may take it, once on a path.
+next(from: s, kind: :near_last, slot: :app, how: :none, retires: 0, n: n2,
+     app: :running, cur:, w:, lost:, ag: 1, hn:, hs:,
      k1:, r1:, p1:, x1:, h1:, q1:, v1:, g1:,
      k2:, r2:, p2:, x2:, h2:, q2:, v2:, g2:,
      k3:, r3:, p3:, x3:, h3:, q3:, v3:, g3:) if
-  st(id: s, n:, app: :running, w:, lost:, hn:,
+  st(id: s, n:, app: :running, cur:, w:, lost:, ag: 0, hn:, hs:,
      k1:, r1:, p1:, x1:, h1:, q1:, v1:, g1:,
      k2:, r2:, p2:, x2:, h2:, q2:, v2:, g2:,
      k3:, r3:, p3:, x3:, h3:, q3:, v3:, g3:),
-  w = 0, halt_bound(n: b), hn < b,
+  go(n:, kind: :near_last, slot: :app, how: :none, retires: 0, next: n2).
+
+# --- the host stop ----------------------------------------------------------------
+# `smlm_stop` halts a running app at the call, in one change of its state and
+# generation and nothing per process.
+next(from: s, kind: :stop, slot: :app, how: :none, retires: 0, n: n2,
+     app: :stopped, cur: 1, w: 0, lost:, ag: a2, hn: hn + 1, hs: 1,
+     k1:, r1:, p1:, x1:, h1:, q1:, v1:, g1:,
+     k2:, r2:, p2:, x2:, h2:, q2:, v2:, g2:,
+     k3:, r3:, p3:, x3:, h3:, q3:, v3:, g3:) if
+  st(id: s, n:, app: :running, lost:, ag:, hn:,
+     k1:, r1:, p1:, x1:, h1:, q1:, v1:, g1:,
+     k2:, r2:, p2:, x2:, h2:, q2:, v2:, g2:,
+     k3:, r3:, p3:, x3:, h3:, q3:, v3:, g3:),
+  halt_generation(ag:, becomes: a2), halt_bound(n: b), hn < b,
+  go(n:, kind: :stop, slot: :app, how: :none, retires: 0, next: n2).
+
+# A stop before `smlm_start` leaves the app out of the start: it is stopped.
+# Nothing has run, so the stop ends no process and begins no traversal, and it
+# is no halt.
+next(from: s, kind: :stop, slot: :app, how: :none, retires: 0, n: n2,
+     app: :stopped, cur:, w:, lost:, ag:, hn:, hs: 1,
+     k1:, r1:, p1:, x1:, h1:, q1:, v1:, g1:,
+     k2:, r2:, p2:, x2:, h2:, q2:, v2:, g2:,
+     k3:, r3:, p3:, x3:, h3:, q3:, v3:, g3:) if
+  st(id: s, n:, app: :admitted, cur:, w:, lost:, ag:, hn:,
+     k1:, r1:, p1:, x1:, h1:, q1:, v1:, g1:,
+     k2:, r2:, p2:, x2:, h2:, q2:, v2:, g2:,
+     k3:, r3:, p3:, x3:, h3:, q3:, v3:, g3:),
+  not replaced(rule: :stop_before_start),
   go(n:, kind: :stop, slot: :app, how: :none, retires: 0, next: n2).
 
 # A host stop while an app waits to restart cancels the restart for good; the
 # halt traversal under way continues where it is and is never begun again. A
 # stop of a stopped app changes nothing, so it is no step.
 next(from: s, kind: :stop, slot: :app, how: :none, retires: 0, n: n2,
-     app: :stopped, cur:, w:, lost:, hn:, hs: 1,
+     app: :stopped, cur:, w:, lost:, ag:, hn:, hs: 1,
      k1:, r1:, p1:, x1:, h1:, q1:, v1:, g1:,
      k2:, r2:, p2:, x2:, h2:, q2:, v2:, g2:,
      k3:, r3:, p3:, x3:, h3:, q3:, v3:, g3:) if
-  st(id: s, n:, app: :restarting, cur:, w:, lost:, hn:,
+  st(id: s, n:, app: :restarting, cur:, w:, lost:, ag:, hn:,
      k1:, r1:, p1:, x1:, h1:, q1:, v1:, g1:,
      k2:, r2:, p2:, x2:, h2:, q2:, v2:, g2:,
      k3:, r3:, p3:, x3:, h3:, q3:, v3:, g3:),
@@ -464,11 +531,11 @@ next(from: s, kind: :stop, slot: :app, how: :none, retires: 0, n: n2,
 # `spawn`, by a live process of a running app, makes an empty slot of a
 # spawned class live.
 move(from: s, kind: :spawn, label: z, pos: i, how: :none, retires: 0,
-     app: :running, cur: c, w:, lost:, hn:,
+     app: :running, cur: c, w:, lost:, ag:, hn:,
      k: :live, r: 1, p:, x:, h:, q:, v:, g:) if
   view(id: s, pos: i, k: :empty, p:, x:, h:, q:, v:, g:),
   slot(name: z, pos: i, started: 0),
-  app_view(id: s, app: :running, cur: c, w:, lost:, hn:),
+  app_view(id: s, app: :running, cur: c, w:, lost:, ag:, hn:),
   view(id: s, pos: j, k: :live), slot(pos: j, started: 1).
 
 # The probe: a send, a firing, a host post or a service resolution that
@@ -480,10 +547,10 @@ reaches(id: s, pos: i) if
   not replaced(rule: :reach).
 
 move(from: s, kind: :reach, label: z, pos: i, how: :none, retires: 0,
-     app: a, cur: c, w:, lost:, hn:, k:, r:, p:, x:, h:, q:, v:, g:) if
+     app: a, cur: c, w:, lost:, ag:, hn:, k:, r:, p:, x:, h:, q:, v:, g:) if
   reaches(id: s, pos: i),
   view(id: s, pos: i, k:, r:, p:, x:, h:, q:, v:, g:),
-  app_view(id: s, app: a, cur: c, w:, lost:, hn:),
+  app_view(id: s, app: a, cur: c, w:, lost:, ag:, hn:),
   slot(name: z, pos: i).
 
 # Whether a detachment may exhaust its slot. The exploration lets one
@@ -503,20 +570,20 @@ may_retire(id: s, retires: 1) if st(id: s, g1: 0, g2: 0, g3: 0).
 #
 # The policy asks to stop.
 move(from: s, kind: kd, label: z, pos: i, how: hw, retires: t,
-     app: :running, cur: c, w:, lost: max(l, t * sd), hn:,
+     app: :running, cur: c, w:, lost: max(l, t * sd), ag:, hn:,
      k: :ending, r:, p: 0, x: t, h:, q:, v:, g: max(g, t)) if
   view(id: s, pos: i, k: :live, r:, h:, q:, v:, g:),
-  app_view(id: s, app: :running, cur: c, w:, lost: l, hn:),
+  app_view(id: s, app: :running, cur: c, w:, lost: l, ag:, hn:),
   running_end(kind: kd, how: hw), may_retire(id: s, retires: t),
   slot(name: z, pos: i, started: sd), asks(slot: z, how: hw, does: :stop).
 
 # A process restart within the allowance (every restart that the slot's own
 # policy asks for counts).
 move(from: s, kind: kd, label: z, pos: i, how: hw, retires: t,
-     app: :running, cur: c, w:, lost: max(l, t * sd), hn:,
+     app: :running, cur: c, w:, lost: max(l, t * sd), ag:, hn:,
      k: :ending, r:, p: 1, x: t, h: h + 1, q: q + 1, v:, g: max(g, t)) if
   view(id: s, pos: i, k: :live, r:, h:, q:, v:, g:),
-  app_view(id: s, app: :running, cur: c, w:, lost: l, hn:),
+  app_view(id: s, app: :running, cur: c, w:, lost: l, ag:, hn:),
   running_end(kind: kd, how: hw), may_retire(id: s, retires: t),
   slot(name: z, pos: i, started: sd), asks(slot: z, how: hw, does: :restart),
   allowed(slot: z, h:), not needs_retired(does: :restart, retires: t, lost: l).
@@ -525,36 +592,40 @@ move(from: s, kind: kd, label: z, pos: i, how: hw, retires: t,
 # that begins the traversal, and the restart "is charged once, to the started
 # slot whose `on_fault` asked for it, and to no other".
 move(from: s, kind: kd, label: z, pos: i, how: hw, retires: t,
-     app: :restarting, cur: 1, w: 0, lost: max(l, t * sd), hn: hn + 1,
+     app: :restarting, cur: 1, w: 0, lost: max(l, t * sd), ag: a2, hn: hn + 1,
      k: :ending, r:, p: 0, x: t, h: h + 1, q: q + 1, v:, g: max(g, t)) if
   view(id: s, pos: i, k: :live, r:, h:, q:, v:, g:),
-  app_view(id: s, app: :running, w:, lost: l, hn:),
+  app_view(id: s, app: :running, lost: l, ag:, hn:),
   running_end(kind: kd, how: hw), may_retire(id: s, retires: t),
   slot(name: z, pos: i, started: sd), asks(slot: z, how: hw, does: :restart_app),
   allowed(slot: z, h:), not needs_retired(does: :restart_app, retires: t, lost: l),
-  halt_bound(n: b), hn < b, w = 0, not replaced(rule: :app_restart).
+  restart_generation(ag:), halt_generation(ag:, becomes: a2),
+  halt_bound(n: b), hn < b, not replaced(rule: :app_restart).
 
 # An escalation: the app halts and stays stopped (an escalation leaves nothing
-# pending).
+# pending). A restart past the allowance, one that would need a retired started
+# slot and an app restart whose halt takes the app's generation to its last
+# value are each decided so (`escalates`); the halt advances the generation as
+# every halt does.
 move(from: s, kind: kd, label: z, pos: i, how: hw, retires: t,
-     app: :stopped, cur: 1, w: 0, lost: max(l, t * sd), hn: hn + 1,
+     app: :stopped, cur: 1, w: 0, lost: max(l, t * sd), ag: a2, hn: hn + 1,
      k: :ending, r:, p: 0, x: t, h:, q:, v:, g: max(g, t)) if
   view(id: s, pos: i, k: :live, r:, h:, q:, v:, g:),
-  app_view(id: s, app: :running, w:, lost: l, hn:),
+  app_view(id: s, app: :running, lost: l, ag:, hn:),
   running_end(kind: kd, how: hw), may_retire(id: s, retires: t),
   slot(name: z, pos: i, started: sd), asks(slot: z, how: hw, does: d),
-  escalates(slot: z, does: d, h:, retires: t, lost: l),
-  halt_bound(n: b), hn < b, w = 0.
+  escalates(slot: z, does: d, h:, retires: t, lost: l, ag:),
+  halt_generation(ag:, becomes: a2), halt_bound(n: b), hn < b.
 
 # The expiry of a scope held by a process of a halted app, which takes
 # precedence as every expiry does: a detachment while halted "asks for no
 # restart and is charged to no history". Mandatory work, so it may come during
 # the traversal.
 move(from: s, kind: :expire, label: z, pos: i, how: :fault, retires: t,
-     app: a2, cur: c, w:, lost: l2, hn:,
+     app: a2, cur: c, w:, lost: l2, ag:, hn:,
      k: :ending, r:, p: 0, x: t, h:, q:, v:, g: max(g, t)) if
   view(id: s, pos: i, k: :live, r:, h:, q:, v:, g:),
-  app_view(id: s, app: a, cur: c, w:, lost: l, hn:), halted(name: a),
+  app_view(id: s, app: a, cur: c, w:, lost: l, ag:, hn:), halted(name: a),
   may_retire(id: s, retires: t), slot(name: z, pos: i, started: sd),
   l2 = max(l, t * sd), settle(app: a, lost: l2, becomes: a2),
   not replaced(rule: :halted_expiry).
@@ -566,18 +637,18 @@ move(from: s, kind: :expire, label: z, pos: i, how: :fault, retires: t,
 # halted app's state. A process the tranche ends is detached while halted: no
 # decision, no charge.
 move(from: s, kind: :tranche, label: :app, pos: c, how: :none, retires: t,
-     app: a2, cur: c + 1, w:, lost: l2, hn:,
+     app: a2, cur: c + 1, w:, lost: l2, ag:, hn:,
      k: :ending, r:, p: 0, x: t, h:, q:, v: 1, g: max(g, t)) if
   view(id: s, pos: c, k: :live, r:, h:, q:, g:),
-  app_view(id: s, app: a, cur: c, w:, lost: l, hn:), halted(name: a),
+  app_view(id: s, app: a, cur: c, w:, lost: l, ag:, hn:), halted(name: a),
   may_retire(id: s, retires: t), slot(pos: c, started: sd),
   l2 = max(l, t * sd), settle(app: a, lost: l2, becomes: a2).
 
 move(from: s, kind: :tranche, label: :app, pos: c, how: :none, retires: 0,
-     app: a, cur: c + 1, w:, lost: l, hn:,
+     app: a, cur: c + 1, w:, lost: l, ag:, hn:,
      k: k2, r:, p:, x:, h:, q:, v: 1, g:) if
   view(id: s, pos: c, k:, r:, p:, x:, h:, q:, g:),
-  app_view(id: s, app: a, cur: c, w:, lost: l, hn:), halted(name: a),
+  app_view(id: s, app: a, cur: c, w:, lost: l, ag:, hn:), halted(name: a),
   tranche_leaves(k:, becomes: k2).
 
 # --- cleanup and restart of a process ---------------------------------------
@@ -585,22 +656,56 @@ move(from: s, kind: :tranche, label: :app, pos: c, how: :none, retires: 0,
 # "an ended slot stays ready with its cleanup pending whatever its app's
 # state, so a halted app is dispatched for its cleanups and for nothing else".
 # A unit of its app's turns, so it waits while a traversal is under way.
+#
+# The wait of a pending app restart starts at the cleanup that leaves every
+# slot of its app empty, which knows it is the last in constant work: the
+# engine keeps what it needs on the app, so the cleanup visits no other slot.
+# The model reads the other two slots instead (`others`), and `slot_clear`
+# says whether a slot in a state counts as empty for it (1) or not (0); its
+# position lets a broken variant count some slots only.
+relation others(pos: 1..3, a: 1..3, b: 1..3) lone per pos.
+others(pos: 1, a: 2, b: 3).
+others(pos: 2, a: 1, b: 3).
+others(pos: 3, a: 1, b: 2).
+
+relation slot_clear(pos: 1..3, k: slot_state, c: 0..1) lone per (pos, k).
+slot_clear(pos: j, k:, c: 1) if slot(pos: j), start_finds(name: k).
+slot_clear(pos: j, k:, c: 0) if
+  slot(pos: j), slot_state(name: k), not start_finds(name: k),
+  not replaced(rule: :every_slot_counts).
+
+# Whether a cleanup in an app of this state may start the wait: only an app
+# restart has one.
+relation arms_wait(app: app_state, on: 0..1) lone per app.
+arms_wait(app: :restarting, on: 1) if not replaced(rule: :wait_at_last_cleanup).
+arms_wait(app: a, on: 0) if app_state(name: a), a != :restarting.
+
+# The cleanup runs in any state of its app and clears the registrations.
+relation cleanup_in(app: app_state).
+cleanup_in(app: a) if app_state(name: a), not replaced(rule: :cleanup_in_any_state).
+
+relation clears(r: 0..1, becomes: 0..1) lone per r.
+clears(r:, becomes: 0) if bit(i: r), not replaced(rule: :cleanup_clears).
+
 move(from: s, kind: :cleanup, label: z, pos: i, how: :none, retires: 0,
-     app: a, cur: c, w:, lost: l, hn:,
-     k: k2, r: 0, p: 0, x: 0, h:, q:, v:, g:) if
-  view(id: s, pos: i, k: :ending, p:, x:, h:, q:, v:, g:),
-  app_view(id: s, app: a, cur: c, w:, lost: l, hn:), idle_cur(c:),
+     app: a, cur: c, w: max(w, o * ca * cb * ci), lost: l, ag:, hn:,
+     k: k2, r: r2, p: 0, x: 0, h:, q:, v:, g:) if
+  view(id: s, pos: i, k: :ending, r:, p:, x:, h:, q:, v:, g:),
+  app_view(id: s, app: a, cur: c, w:, lost: l, ag:, hn:), idle_cur(c:),
+  cleanup_in(app: a), clears(r:, becomes: r2),
   cleanup_ends(app: a, p:, x:, becomes: k2), slot(name: z, pos: i),
-  not replaced(rule: :cleanup).
+  others(pos: i, a: ja, b: jb), view(id: s, pos: ja, k: ka), view(id: s, pos: jb, k: kb),
+  slot_clear(pos: ja, k: ka, c: ca), slot_clear(pos: jb, k: kb, c: cb),
+  slot_clear(pos: i, k: k2, c: ci), arms_wait(app: a, on: o).
 
 # The wait of a process restart passes: the slot becomes live. The timer
 # reaches only a slot of a running app, so a halted app's waiting slot stays
 # as it is for its tranche.
 move(from: s, kind: :wake, label: z, pos: i, how: :none, retires: 0,
-     app: :running, cur: c, w:, lost: l, hn:,
+     app: :running, cur: c, w:, lost: l, ag:, hn:,
      k: :live, r: 1, p:, x:, h:, q:, v:, g:) if
   view(id: s, pos: i, k: :backoff, p:, x:, h:, q:, v:, g:),
-  app_view(id: s, app: :running, cur: c, w:, lost: l, hn:),
+  app_view(id: s, app: :running, cur: c, w:, lost: l, ag:, hn:),
   slot(name: z, pos: i).
 
 # ---------------------------------------------------------------------------
@@ -642,8 +747,8 @@ starts(id: s) if
   step(from: s, to: t), app_view(id: s, app: a), a != :running,
   app_view(id: t, app: :running).
 
-# Nothing the host stopped runs again on its own. The model has no host start
-# (README), so every start after a host stop is one on its own.
+# After a host stop the app never starts again, by any step: not on its own,
+# and not by `smlm_start`, which leaves a stopped app out.
 forbid stopped_app_starts if
   starts(id: s), st(id: s, hs: 1).
 
@@ -727,8 +832,8 @@ forbid ready_lost if
   step(from: s, kind: kd, to: t), kind(name: kd, own: 0),
   ready_count(id: s, c: m), m > 0, ready_count(id: t, c: 0).
 
-# A slot whose generation is exhausted is retired until the app is admitted
-# again; exhaustion of the reply serial retires the slot too.
+# A slot whose generation is exhausted is retired for the life of the engine;
+# exhaustion of the reply serial retires the slot too.
 forbid retired_slot_used if
   view(id: s, pos: i, k:, g: 1), reusable(name: k).
 
@@ -740,3 +845,61 @@ cleans(id: s, pos: i) if move(from: s, kind: :cleanup, pos: i).
 forbid halted_cleanup_withheld if
   app_view(id: s, app: a, cur: c), halted(name: a), idle_cur(c:),
   view(id: s, pos: i, k: :ending), not cleans(id: s, pos: i).
+
+# No incarnation runs with the last value of the app's generation, so it
+# never wraps: an app at that value is stopped.
+forbid last_generation_runs if
+  app_view(id: s, app: a, ag: 2), a != :stopped.
+
+# What the health report gives for the app besides its state, derived from
+# the app's state and its slots. The app can run again while a process is
+# live or a process restart or an app restart is pending, and while it is
+# admitted, since its start can still come; it cannot once none is and none
+# can be. A halt cancels every process restart pending in its app, so a
+# process restart is pending only in a running app: a slot waiting, or ending
+# with its restart decided.
+relation can_run_again(id: string).
+can_run_again(id: s) if st(id: s, app: :admitted).
+can_run_again(id: s) if
+  st(id: s, app: :restarting), not replaced(rule: :app_restart_pending).
+can_run_again(id: s) if view(id: s, k: :live), not replaced(rule: :live_runs).
+can_run_again(id: s) if app_view(id: s, app: :running), view(id: s, k: :backoff).
+can_run_again(id: s) if app_view(id: s, app: :running), view(id: s, k: :ending, p: 1).
+
+# Quiet: no cleanup outstanding.
+relation quiet(id: string).
+quiet(id: s) if st(id: s), not view(id: s, k: :ending), not replaced(rule: :quiet).
+
+# A host that waits for its program to finish waits until the app cannot run
+# again; one that ends in order waits for quiet as well, and then owes the app
+# nothing.
+relation settled(id: string).
+settled(id: s) if quiet(id: s), not can_run_again(id: s).
+
+# An app that cannot run again never runs again: the host ends its program
+# there.
+forbid finished_app_runs if
+  step(from: s, to: t), st(id: s), not can_run_again(id: s), can_run_again(id: t).
+
+# An app that can run again has a step of its own, of the engine or the
+# host's start, so a host that waits for it, doing nothing itself, does not
+# wait forever. A probe, a host stop and the step that brings the generation
+# near its last value do not count. A script limits the steps, so this is
+# checked on the exploration alone. For an app waiting to restart it overlaps
+# lifecycle_restart_liveness and halted_cleanup_withheld, which check that
+# app's steps in scenarios too, so it leaves that app to them.
+relation passive(kind: kind).
+passive(kind: :reach).
+passive(kind: :stop).
+passive(kind: :near_last).
+
+relation acts(id: string).
+acts(id: s) if step(from: s, kind: kd), not passive(kind: kd).
+
+forbid host_waits_forever if
+  can_run_again(id: s), app_view(id: s, app: a), a != :restarting,
+  not acts(id: s), not script().
+
+# A settled app owes no cleanup: no step from it leaves a slot ending.
+forbid cleanup_after_settled if
+  settled(id: s), step(from: s, to: t), view(id: t, k: :ending).
