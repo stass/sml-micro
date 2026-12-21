@@ -26,6 +26,7 @@ Under AWFY's rules (`docs/core-language.md`, `docs/guidelines.md`):
 
 ## Sizes and check value
 
+- Harness: unit iteration, check 720.
 - Problem size: AWFY's, the permutations of seven elements; 8,660 calls,
   checksum 720, the check value.
 - Inner iterations: `innerIterations` in `permute.sml`, the first argument

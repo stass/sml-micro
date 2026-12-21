@@ -35,6 +35,7 @@
 
 ## Sizes and check value
 
+- Harness: unit node, sizes 4 and 14.
 - Problem size: `n` in `binary_trees.sml`, the first argument of
   `binary_trees.c` (default 10, a smaller size than the game's 21, as the
   set asks). At 10 the checks are: stretch tree 4095, 1024 trees of depth

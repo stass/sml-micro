@@ -1,7 +1,9 @@
 item(id: :bench_runs_not_interleaved, title: "bench/run.rb runs each implementation's samples back to back instead of interleaved", severity: :low) {
   tag(name: :tooling).
   body(text: """
-    bench/run.rb runs one warm-up and then five consecutive runs per cell, one
+    bench/run.rb interleaves (rounds over every implementation) and has a host layout probe
+    (noise floor 1.3% to 3.7% per program on the Mac, records:measurements/2026-12-21-host-bench-mac.md@b985046); open: the board procedure
+    (ideas below). Before that, bench/run.rb ran one warm-up and then five consecutive runs per cell, one
     implementation at a time, so a load change during a sweep shifts one
     implementation's median against another's. The host sweeps of 19 and 20
     December 2026 ran this way (records:measurements/2026-12-20-host-bench-mac.md@c8ee432),
@@ -10,7 +12,7 @@ item(id: :bench_runs_not_interleaved, title: "bench/run.rb runs each implementat
     across implementations (round robin, one warm-up each) puts every
     implementation under the same load.
     """).
-  idea(name: :round_robin_runs, claim: "Round-robin runs across implementations of one benchmark narrow the spread of cross-implementation ratios between two sweeps at equal load; settled by two sweeps each way and the ratio spread compared.", verdict: :untested, evidence: "").
+  idea(name: :round_robin_runs, claim: "Round-robin runs across implementations of one benchmark narrow the spread of cross-implementation ratios between two sweeps at equal load; settled by two sweeps each way and the ratio spread compared.", verdict: :implemented, evidence: "bench/run.rb runs rounds over every implementation in turn, median and spread reported; records:measurements/2026-12-21-host-bench-mac.md@b985046; the two-sweep comparison was not run").
   idea(name: :board_alternating_rounds, claim: "On a board, alternating rounds (A B A B, at least three each) with medians and each image's round spread reported bring the round-to-round spread under 0.05%, so a geometric-mean change above it is real; design 16 'Benchmark protocol' states the procedure; R1.6 and N1.5 runs reporting the spread settle it", verdict: :untested, evidence: "").
   idea(name: :layout_probe_pair, claim: "Where code or bytecode is read through a cache (nRF54L15 RRAM, RP2040 XIP images, M55 code left in MRAM), an unrelated change moves hot code between cache sets and swings single programs by several percent while the geometric mean stays flat; building the bench image twice, differing only in a padding function outside the hot path, gives each program's layout noise floor, which every later per-program claim on that board must exceed; the probe pair at R1.6 and N1.5 settles it", verdict: :untested, evidence: "").
 }

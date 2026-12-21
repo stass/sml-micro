@@ -16,6 +16,20 @@ license and what the port changed. A port keeps the copyright notice of the
 program it is derived from. The protocol workloads of tier 5 that have no
 outside source have no `ORIGIN.md`.
 
+The section "Sizes and check value" of a ported benchmark's `ORIGIN.md`
+opens with the one line the host timing harness `bench/run.rb` reads for
+the benchmark's unit of work and check value:
+
+- `- Harness: unit iteration, check V.` The count is a number of
+  iterations, each the same work, and every count returns V.
+- `- Harness: unit node, sizes S and L.` The count is a tree depth (only
+  binary-trees), the work is the number of nodes built, which is also the
+  check value, and every implementation runs at sizes S and L.
+
+`layout_pad.c` is the padding object of the harness's layout probe: a
+second build of the bench runners links it ahead of everything else, so
+the two builds differ only in where the code sits.
+
 ## Sources
 
 | Suite | Pinned revision | License |

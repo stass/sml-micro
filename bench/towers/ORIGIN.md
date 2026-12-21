@@ -29,6 +29,7 @@ Under AWFY's rules (`docs/core-language.md`, `docs/guidelines.md`):
 
 ## Sizes and check value
 
+- Harness: unit iteration, check 8191.
 - Problem size: AWFY's, 13 disks; 8,191 moves, the check value.
 - Inner iterations: `innerIterations` in `towers.sml`, the first argument
   of `towers.c` (default 1). AWFY's `rebench.conf` runs 600.

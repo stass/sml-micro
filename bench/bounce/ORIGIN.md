@@ -33,6 +33,7 @@ Under AWFY's rules (`docs/core-language.md`, `docs/guidelines.md`):
 
 ## Sizes and check value
 
+- Harness: unit iteration, check 1331.
 - Problem size: AWFY's, 100 balls for 50 steps; 1,331 bounces, the check
   value.
 - Inner iterations: `innerIterations` in `bounce.sml`, the first argument

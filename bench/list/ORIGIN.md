@@ -28,6 +28,7 @@ Under AWFY's rules (`docs/core-language.md`, `docs/guidelines.md`):
 
 ## Sizes and check value
 
+- Harness: unit iteration, check 65.
 - Problem size: AWFY's, lists of 15, 10 and 6; 2,809 calls of `tak`, and
   the result's length plus its sum is 65, the check value.
 - Inner iterations: `innerIterations` in `list.sml`, the first argument of

@@ -3,15 +3,25 @@ item(id: :bench_harness_residuals, title: "Open points of the host timing harnes
   tag(name: :question).
   tag(name: :residual).
   idea(name: :bench_counts_per_implementation, claim: "Counts tuned for SMLMicro at about one second leave native C, wasm and AOT runs of the AWFY micro benchmarks at 7 to 100 ms, of which about 4 to 10 ms is process startup, so their ratios to SMLMicro are understated; a run at counts where every implementation runs at least a second, compared per iteration, settles how much",
-       verdict: :untested, evidence: "").
+       verdict: :confirmed, evidence: "records:measurements/2026-12-21-host-bench-mac.md@b985046: per-unit time by difference, counts found per implementation; SMLMicro best over c-native on bounce 144x against 45x from whole-process times at SMLMicro's count (2026-12-20 record), over wamr-aot 143x; over iwasm-fast 7.4 against 6.0; binary-trees unchanged at 0.46").
   body(text: """
-    Left open by the harness's code review (records:measurements/2026-12-19-host-bench-interim-mac.md@00a1299
-    used it): each benchmark's check value is written in BENCHMARKS beside the copies in its .c,
-    .sml and ORIGIN.md, and the count reaches the three kinds of program by three paths (C
-    argument, rewritten SML constant, AWFY inner iterations), so a change of size or check
-    edits them in step; one source per benchmark (for example a line of ORIGIN.md the harness
-    reads) would remove the copy. Two harness runs on one BUILD share BUILD/bench-run and
-    clobber each other's AWFY tree and logs.
+    The harness takes each benchmark's unit and check value from the one harness line of its
+    ORIGIN.md and runs each invocation in its own BUILD/bench-run/run-* directory. Left open by
+    its code review (records:measurements/2026-12-21-host-bench-mac.md@b985046 used it):
+    (M1) a large-count run no slower than the small one is reported as a number (tak under
+    wamr-aot gave 592 us per iteration because the AOT module hoists the repeated pure call):
+    refuse a non-positive difference, and stop the doubling on t(N) - t(1), not t(N);
+    (M2) a probe runner finds its own counts instead of its plain runner's, and a probe build
+    identical to the plain one (same SHA-256) is not refused;
+    (M3) an error after the first benchmark (a count constant defined twice, a program that
+    cannot be spawned) ends the run with no results written: validate constants at startup and
+    make a spawn failure that implementation's Failed;
+    (L) a build that passes its deadline shows as failed, not timed out; empty --impls or --only
+    crashes; --min-seconds at or above --timeout is accepted; the node sizes have no upper
+    bound; native, wasm and AOT artifacts are built even when no selected implementation runs
+    them; results.json carries local absolute paths; several functions take three or more
+    positional arguments, measure returns positional pairs, and table builds six tables in one
+    literal.
 
     Owner, 2026-12-19: keep the QuickJS shim (about 30 lines of JavaScript embedded in
     bench/run.rb; recorded in the plan's toolchain table).

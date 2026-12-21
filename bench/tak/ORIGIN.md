@@ -22,6 +22,7 @@
 
 ## Sizes and check value
 
+- Harness: unit iteration, check 22.
 - Problem size: `tak (33, 22, 11)`, MLton's, which makes 650,352,389 calls
   and returns 22, the check value.
 - Iterations: `iterations` in `tak.sml`, the first argument of `tak.c`

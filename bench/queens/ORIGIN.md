@@ -28,6 +28,7 @@ Under AWFY's rules (`docs/core-language.md`, `docs/guidelines.md`):
 
 ## Sizes and check value
 
+- Harness: unit iteration, check 20884.
 - Problem size: AWFY's, eight queens solved ten times per run; 1,130 calls
   of `placeQueen`, checksum 20884, the check value.
 - Inner iterations: `innerIterations` in `queens.sml`, the first argument

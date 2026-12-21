@@ -3229,15 +3229,31 @@ Run from repo root.
   /usr/local/bin/wasm-ld --wamr-bin T/bin --awfy
   /Volumes/Optaine/smlmicro-sources/bench/dl/awfy-8443f81.tar.gz --lua
   /usr/local/opt/lua@5.4/bin/lua < /dev/null` (`T` = baselines dir below;
-  `--runs N` default 5 after one warm-up, `--timeout SECS` per run, `--only
-  a,b`). Builds under `$BUILD/bench-run/<b>/` (run logs there too), writes
-  only `OUT/table.md` + `OUT/results.json` (OUT outside the tree: records
-  repo). One count per benchmark in `BENCHMARKS` (SMLMicro about 1 s; Tak
-  fixed at 1 = about 40 s on SMLMicro), used by every implementation: C
-  argument, build copy of the `.sml` count constant, AWFY harness inner
-  iterations. AWFY archive SHA-256 checked before unpacking; QuickJS runs
-  AWFY's JS through a CommonJS shim in `run.rb`. Full set, all 11
-  implementations: about 30 min on the Mac.
+  `--awfy` optional (w/o it the AWFY ports = unsupported); `--rounds N`
+  default 5, `--min-seconds S` default 1, `--timeout SECS` per run,
+  `--only a,b`, `--impls a,b`, `--probe-build P`). Reports time per unit
+  of work by difference: (t(large) - t(small)) / (W(large) - W(small)), so
+  startup + image load cancel; unit + check value = the `- Harness:` line
+  of `bench/<b>/ORIGIN.md` (format: `bench/README.md` Layout; never a copy
+  in `run.rb`). Iteration benchmarks: counts 1 and a power of two found by
+  doubling per implementation (large run >= min-seconds); binary-trees:
+  every implementation at the line's two sizes. Warm-up at count 1 first
+  (trap: on macOS a new executable's first launch takes about 0.3 s, so
+  w/o it the doubling stops early). Rounds run every implementation in turn
+  (small, large), median over rounds + spread (max/min). Each invocation
+  gets its own `$BUILD/bench-run/run-*/` (artifacts, one SMLMicro image
+  per count, run logs); writes only `OUT/table.md` + `OUT/results.json`
+  (OUT outside the tree: records repo). Statuses: ok, failed, timed out,
+  unsupported (missing tool, input or AWFY port). AWFY archive SHA-256
+  checked before unpacking; QuickJS runs AWFY's JS through a CommonJS shim
+  in `run.rb`. **Layout probe**: `clang -O2 -c bench/layout_pad.c -o
+  P/layout_pad.o`, configure `P/runtime/plain` as for BUILD plus
+  `-DCMAKE_EXE_LINKER_FLAGS=P/layout_pad.o` (CMake puts it ahead of the
+  objects: every function moves, 0x850 bytes on the Mac), build the three
+  `bench_runner_*`, pass `--probe-build P`: `smlmicro-<s>-probe` columns +
+  a noise-floor table (probe / plain median). Script that does both
+  builds + a sweep:
+  `records:measurements/2026-12-21-host-bench-mac/scripts/`.
 * **Update imported Strata/strata-track.** Both together: `git archive`
   of the paths `ORIGIN.md` lists, replace dir, rerun all specs +
   `tools/track`, rewrite both `ORIGIN.md` (revision, archive SHA-256,

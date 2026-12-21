@@ -29,6 +29,7 @@ Under AWFY's rules (`docs/core-language.md`, `docs/guidelines.md`):
 
 ## Sizes and check value
 
+- Harness: unit iteration, check 22420.
 - Problem size: AWFY's, a tree of depth 7; 5,461 arrays, leaf lengths
   summing to 22420, the check value.
 - Inner iterations: `innerIterations` in `storage.sml`, the first argument
