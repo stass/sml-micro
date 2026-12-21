@@ -24,4 +24,5 @@ item(id: :empty_ring_takes_full_record, title: "An empty mailbox ring must take 
     message enters, and a padding variant firing empty_area_refuses alone; the C ring follows.
     spec/mailbox README, Findings 4.
     """).
+  closed(as: :done, note: "Decided by consultation: a record that reaches the ring's end continues at its start (design 12 Arrival order, Alternatives; design 20 Decisions recorded). spec/mailbox needs no ring positions (README, Findings 4 closed); spec/budget Open 4 and Findings 25 closed. The C ring test obligation, with the padding ring as seeded fault, is in design 12 Verification. Sources records:reviews/2026-12-20-mailbox-ring-end-consult-opus-max.md@a9fb925 and records:reviews/2026-12-20-mailbox-ring-end-consult-astra.md@a9fb925.").
 }
