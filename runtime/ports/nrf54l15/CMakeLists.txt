@@ -63,7 +63,8 @@ set_source_files_properties(${smlm_nrfx_mdk}/nrf54l/system_nrf54l.c
     PROPERTIES COMPILE_OPTIONS "-w")
 foreach(variant IN ITEMS plain seed_frame_range seed_frame_own_stack
     seed_line_unchecked seed_high_first seed_cut_time)
-	add_library(smlm_nrf54l15_${variant} STATIC startup.c console.c run.c clock.c idle.c
+	add_library(smlm_nrf54l15_${variant} STATIC startup.c console.c run.c
+	    clock.c counter.c idle.c
 	    ${smlm_nrfx_mdk}/nrf54l/system_nrf54l.c)
 	target_compile_options(smlm_nrf54l15_${variant} PRIVATE
 	    ${SMLM_FREESTANDING} -ffunction-sections -fdata-sections)
@@ -147,6 +148,20 @@ endforeach()
 foreach(seed IN ITEMS high_first cut_time)
 	smlm_nrf54l15_firmware(nrf54l15_seed_${seed} test_port.c clock
 	    seed_${seed} ${smlm_nrf54l15_memory})
+endforeach()
+# The test device of the loop and post cases, a GRTC channel playing a
+# device: outside the port library, so no other firmware links it.
+add_library(smlm_nrf54l15_test_device STATIC test_device.c)
+target_compile_options(smlm_nrf54l15_test_device PRIVATE
+    ${SMLM_FREESTANDING} -ffunction-sections -fdata-sections)
+target_compile_definitions(smlm_nrf54l15_test_device PRIVATE
+    NRF54L15_XXAA NRF_APPLICATION NRF_CONFIG_CPU_FREQ_MHZ=128)
+target_include_directories(smlm_nrf54l15_test_device SYSTEM PRIVATE
+    ${smlm_nrfx_mdk} ${smlm_nrfx_mdk}/nrf54l
+    ${SMLM_CMSIS}/CMSIS/Core/Include)
+target_link_libraries(smlm_nrf54l15_test_device PRIVATE smlm_nrf54l15_plain)
+foreach(case IN ITEMS loop post)
+	target_link_libraries(nrf54l15_${case} PRIVATE smlm_nrf54l15_test_device)
 endforeach()
 foreach(name IN ITEMS clock loop post seed_high_first seed_cut_time)
 	target_include_directories(nrf54l15_${name} PRIVATE

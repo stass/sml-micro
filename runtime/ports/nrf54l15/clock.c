@@ -10,9 +10,9 @@
  *
  * The clock is the GRTC's system counter: 52 bits of microseconds, which
  * only a power-on, a brownout, a pin reset or the clear task return to
- * zero.  The port starts it once at boot and never clears or stops it, so
- * the count stays below 2^52 while the device can be powered (142 years)
- * and is the engine's clock zero-extended, with no state of its own.
+ * zero.  The port starts it once at boot (counter.c) and never clears or
+ * stops it, so the count stays below 2^52 while the device can be powered
+ * (142 years) and is the engine's clock zero-extended, with no state of its own.
  *
  * A reading follows the counter's protocol on the Secure register set: the
  * active request, the low half, the high half with its busy and overflow
@@ -74,29 +74,6 @@ port_alarm(void *ctx, uint64_t at)
 {
 	(void)ctx;
 	smlm_nrf54l15_alarm(at);
-}
-
-void
-smlm_nrf54l15_clock_start(void)
-{
-	/*
-	 * The datasheet asks for a sleep timeout longer than the wake time
-	 * plus a guard of at least one cycle of the 32.768 kHz clock; the
-	 * reset values (0 and 1) do not hold that.
-	 */
-	static_assert(SMLM_NRF54L15_GRTC_TIMEOUT >
-	    SMLM_NRF54L15_GRTC_WAKETIME + 1, "sleep timeout too short");
-
-	NRF_GRTC_S->WAKETIME = SMLM_NRF54L15_GRTC_WAKETIME;
-	NRF_GRTC_S->TIMEOUT = SMLM_NRF54L15_GRTC_TIMEOUT;
-	NRF_GRTC_S->MODE = (GRTC_MODE_SYSCOUNTEREN_Enabled <<
-	    GRTC_MODE_SYSCOUNTEREN_Pos) | (GRTC_MODE_AUTOEN_CpuActive <<
-	    GRTC_MODE_AUTOEN_Pos);
-	NRF_GRTC_S->TASKS_START = 1;
-	NVIC_SetPriority(SMLM_NRF54L15_IRQ_ALARM, 0);
-	NVIC_SetPriority(SMLM_NRF54L15_IRQ_DEVICE, 1);
-	NVIC_SetPriority(SMLM_NRF54L15_IRQ_WAKE, 2);
-	__DSB();
 }
 
 uint64_t
@@ -317,52 +294,4 @@ smlm_nrf54l15_quiesce(void)
 		NVIC->ICPR[w] = 0xffffffffu;
 	atomic_signal_fence(memory_order_seq_cst);
 	atomic_store_explicit(&served, NULL, memory_order_relaxed);
-}
-
-/*
- * The test firmware's device: channel DEVICE raising its event at at, its
- * interrupt on a line of its own below the alarm's priority.
- */
-void
-smlm_nrf54l15_device_at(uint64_t at)
-{
-	volatile NRF_GRTC_CC_Type *cc = &NRF_GRTC_S->CC[SMLM_NRF54L15_CC_DEVICE];
-	smlm_nrf54l15_compare_t compare = smlm_nrf54l15_compare(at,
-	    SMLM_NRF54L15_GRTC_LIMIT);
-
-	cc->CCL = compare.low;
-	smlm_nrf54l15_compare_clear(SMLM_NRF54L15_CC_DEVICE,
-	    SMLM_NRF54L15_IRQ_DEVICE);
-	NRF_GRTC_S->SMLM_NRF54L15_INTENSET_DEVICE =
-	    1u << SMLM_NRF54L15_CC_DEVICE;
-	NVIC_EnableIRQ(SMLM_NRF54L15_IRQ_DEVICE);
-	if (compare.armed)
-		cc->CCH = compare.high;
-	__DSB();
-	__ISB();
-}
-
-bool
-smlm_nrf54l15_device_fired(void)
-{
-	if (NRF_GRTC_S->EVENTS_COMPARE[SMLM_NRF54L15_CC_DEVICE] == 0)
-		return (false);
-	NRF_GRTC_S->EVENTS_COMPARE[SMLM_NRF54L15_CC_DEVICE] = 0;
-	(void)NRF_GRTC_S->EVENTS_COMPARE[SMLM_NRF54L15_CC_DEVICE];
-	__DSB();
-	return (true);
-}
-
-void
-smlm_nrf54l15_device_off(void)
-{
-	NRF_GRTC_S->CC[SMLM_NRF54L15_CC_DEVICE].CCEN =
-	    GRTC_CC_CCEN_ACTIVE_Disable << GRTC_CC_CCEN_ACTIVE_Pos;
-	NRF_GRTC_S->SMLM_NRF54L15_INTENCLR_DEVICE =
-	    1u << SMLM_NRF54L15_CC_DEVICE;
-	NVIC_DisableIRQ(SMLM_NRF54L15_IRQ_DEVICE);
-	__DSB();
-	__ISB();
-	smlm_nrf54l15_compare_clear(SMLM_NRF54L15_CC_DEVICE,
-	    SMLM_NRF54L15_IRQ_DEVICE);
 }

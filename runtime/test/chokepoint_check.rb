@@ -20,6 +20,16 @@
 # macros above opens shape_table.h, where the shape table view is complete
 # and a literal of one can be written; matched as object_access's are.
 #
+# counter: only the nRF54L15 port's one start of the GRTC's system counter
+# (runtime/ports/nrf54l15/counter.c) names the counter's enable (the GRTC's
+# MODE register or its SYSCOUNTEREN field) or its clear or stop task, and
+# no source names the RRAM controller's write configuration: the engine's
+# clock never wraps only while the counter is never cleared or stopped, and
+# an image in RRAM stays unchanged while an engine lives only while no
+# firmware path programs RRAM.  Names of the device headers only; the
+# vendor's driver library, which has functions of its own for both, is not
+# compiled.
+#
 # What the check sees is names: a source that reads a field at a literal
 # offset, includes a source that defines the macro (#include "object.c"), or
 # defines it through a variable or a shell or Ruby harness passes it, and
@@ -58,6 +68,14 @@ module ChokepointCheck
       pattern: defining("OBJECT_ACCESS|INTERPRETER"),
       verb: "defines",
       guards: "open object_access.h and steps.h"
+    ),
+    "counter" => Rule.new(
+      files: "**/*.{c,h,inc,def}",
+      pattern: /(?<name>NRF_GRTC\w*[ \t]*->[ \t]*(?:MODE|TASKS_CLEAR|TASKS_STOP)\b|
+                \bGRTC_(?:MODE_SYSCOUNTEREN|TASKS_CLEAR|TASKS_STOP)\w*|
+                NRF_RRAMC\w*[ \t]*->[ \t]*CONFIG\b|\bRRAMC_CONFIG_WEN\w*)/x,
+      verb: "names",
+      guards: "name the GRTC counter's enable, clear or stop or RRAM's write enable"
     ),
     "shape_table" => Rule.new(
       files: OPENING_FILES,

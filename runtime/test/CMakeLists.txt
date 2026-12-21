@@ -949,6 +949,21 @@ add_test(NAME shape_table_chokepoint_seed_refused COMMAND ${SMLM_RUBY}
 set_tests_properties(shape_table_chokepoint_seed_refused PROPERTIES
     PASS_REGULAR_EXPRESSION "src/opens_shapes.c: defines SMLM_ADMISSION")
 
+# The nRF54L15's engine clock never wraps because nothing clears or stops
+# the GRTC's counter, and an image in RRAM stays unchanged because nothing
+# enables RRAM writes: the check refuses any C source of the tree but the
+# port's one start of the counter that names the counter's enable, clear or
+# stop, or the RRAM controller's write configuration.  Its seed tree holds
+# the start, which may, and a source that stops the counter, refused.
+add_test(NAME counter_chokepoint COMMAND ${SMLM_RUBY}
+    ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_check.rb counter ${smlm_root}
+    runtime/ports/nrf54l15/counter.c runtime/test/chokepoint_seeds)
+add_test(NAME counter_chokepoint_seed_refused COMMAND ${SMLM_RUBY}
+    ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_check.rb counter
+    ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_seeds ports/counter.c)
+set_tests_properties(counter_chokepoint_seed_refused PROPERTIES
+    PASS_REGULAR_EXPRESSION "ports/stops_counter.c: names NRF_GRTC_S->TASKS_STOP")
+
 # The fuzzing build (SMLM_FUZZER, runtime/CMakeLists.txt): the target as a
 # libFuzzer binary, compiled from its own source since libFuzzer supplies
 # main, and the soak run, soak.rb, which make soak starts.  The run takes

@@ -2336,7 +2336,8 @@ each test's comment names its seed).
   file but object.c + interp.c defining `SMLM_OBJECT_ACCESS`/
   `SMLM_INTERPRETER` (`#define`, `-D`, CMake definitions), tests
   included; `shape_table_chokepoint`: same for `SMLM_ADMISSION` but
-  admission.c; seeds `chokepoint_seeds/`),
+  admission.c; `counter_chokepoint`: any C source naming the GRTC's MODE/
+  SYSCOUNTEREN/clear/stop or RRAMC CONFIG/WEN but nrf54l15/counter.c; seeds `chokepoint_seeds/`),
   `link_check.rb` (link rules `static_state`, `unprefixed_global`,
   `unlisted_import` (imports beyond `link_imports.c`'s: the toolchain's
   own for float-free code; no float helper/libm/libc) + `link_seeds/`
@@ -2761,7 +2762,9 @@ Run from repo root.
 * nRF54L15 time + host loop: `clock.c` (GRTC counter via
   `SYSCOUNTER[GRTC_IRQ_GROUP]` = 2, masked active-request read; alarm =
   CC[1] on GRTC_2 IRQ; engine pointer; `post`; `init`/`init_scripted`/
-  `quiesce`; test device = CC[3] on GRTC_1), `idle.c` (doorbell; wake =
+  `quiesce`), `counter.c` (the counter's one start: MODE + START; build
+  check `counter_chokepoint`), `test_device.c` + `test_device.h` (test-only
+  device = CC[3] on GRTC_1; own library, linked only into loop + post), `idle.c` (doorbell; wake =
   CC[2] on GRTC_3, armed only inside the masked WFI), `nrf54l15_grtc.h`
   (port-private channel/IRQ/INTEN names, `TIMEOUT > WAKETIME + 1`),
   `grtc.h` (pure: halves -> count w/ overflow/busy; time -> compare halves
@@ -2772,7 +2775,8 @@ Run from repo root.
   `nrf54l15_seed_{high_first,cut_time}`), linked w/ `smlmicro` +
   `smlm_tables`. Trap: a test that arms a passed time in a loop hides the
   high-half-first seed (the second arming enables the first's low half):
-  arm once over a prior future value. Startup quiesce order: GRTC off,
+  arm once over a prior future value. Trap: a test ending w/ a time still
+  armed leaves a stop the next test's first poll takes: disarm, then poll once. Startup quiesce order: GRTC off,
   UARTE stopped, NVIC ICER, then ICPR (a still-driven line re-pends).
 * PDK board commands (probe `1366:1069:001057752740`, `--chip nRF54L15`;
   auto-detect fails; a J-Link firmware update can change the

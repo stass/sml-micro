@@ -258,20 +258,6 @@ void		smlm_nrf54l15_idle_until(uint64_t wake);
 void		smlm_nrf54l15_alarm_irq(void);
 void		smlm_nrf54l15_wake_irq(void);
 
-/*
- * A device for the test firmware: device_at makes a GRTC channel raise its
- * interrupt at at (at once for a passed time) on a line of its own,
- * between the alarm's priority and the wake's; device_fired, from its
- * handler, clears its event and reports whether it had fired; device_off
- * disables it, its interrupt and its line.  The handler,
- * smlm_nrf54l15_device_irq, is the firmware's; without one, the device's
- * interrupt is a fault.
- */
-void		smlm_nrf54l15_device_at(uint64_t at);
-bool		smlm_nrf54l15_device_fired(void);
-void		smlm_nrf54l15_device_off(void);
-void		smlm_nrf54l15_device_irq(void);
-
 /* The firmware's code, run by the reset path once the machine is ready. */
 [[noreturn]] void	smlm_nrf54l15_main(void);
 

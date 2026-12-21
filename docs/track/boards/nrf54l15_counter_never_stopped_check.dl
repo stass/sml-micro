@@ -1,6 +1,7 @@
 item(id: :nrf54l15_counter_never_stopped_check, title: "Build check: nothing but the port's one start touches the GRTC's clear, stop or enable", severity: :medium) {
   serves(criterion: "inputs for N1").
   tag(name: :residual).
+  closed(as: :done, note: "Built as chokepoint_check.rb rule counter (test counter_chokepoint over the tree, counter_chokepoint_seed_refused over a seed tree whose second source stops the counter): only runtime/ports/nrf54l15/counter.c, which now holds the start alone, may name the GRTC counter's MODE, SYSCOUNTEREN, clear or stop task, or the RRAM controller's CONFIG or WEN. A clear planted in clock.c failed the check. Gap: counter.c itself is not checked for the RRAM names.").
   body(text: """
     The engine's clock on the nRF54L15 needs no extension only because the GRTC's counter is
     never cleared or stopped, and RRAM stays unchanged while an engine lives only because no

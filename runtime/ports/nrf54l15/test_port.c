@@ -32,6 +32,9 @@
 
 #include "nrf54l15.h"
 #include "smlmicro.h"
+#if !defined(SMLM_NRF54L15_CASE_clock)
+#include "test_device.h"
+#endif
 #if defined(SMLM_NRF54L15_CASE_post)
 #include "engine.h"
 #include "ring.h"
@@ -129,12 +132,27 @@ poll_stop(void)
 }
 
 /*
+ * Disarms, then consumes with one poll a stop the last time armed may have
+ * requested between the caller's last poll and the disarm, so the next
+ * test starts with no stop pending.
+ */
+static void
+disarm(void)
+{
+	smlm_nrf54l15_alarm(SMLM_NEVER);
+	(void)poll_stop();
+}
+
+/*
  * Polls, arming at before each, until a stop or until NEVER_BOUND past
  * at; reports whether a stop came, and when the clock was read after it.
  */
 static bool
 wait_stop(uint64_t at, uint64_t *seen)
 {
+	uint64_t deadline = at < SMLM_NEVER - NEVER_BOUND ? at + NEVER_BOUND :
+	    SMLM_NEVER;
+
 	for (;;) {
 		bool stopped;
 
@@ -143,8 +161,7 @@ wait_stop(uint64_t at, uint64_t *seen)
 		*seen = smlm_nrf54l15_now();
 		if (stopped)
 			return (true);
-		if (*seen >= (at < SMLM_NEVER - NEVER_BOUND ? at : *seen) +
-		    NEVER_BOUND)
+		if (*seen >= deadline)
 			return (false);
 	}
 }
@@ -175,7 +192,7 @@ test_readings_never_decrease(void)
 			    (uint32_t)(prev - reading)));
 		prev = reading;
 	}
-	smlm_nrf54l15_alarm(SMLM_NEVER);
+	disarm();
 	if (firings < 100)
 		return (test_fail(name, "too few firings", firings));
 	return (true);
@@ -200,7 +217,7 @@ test_passed_time_stops(void)
 	smlm_nrf54l15_alarm(now - 1);
 	while (!stopped && smlm_nrf54l15_now() < now + NEVER_BOUND)
 		stopped = poll_stop();
-	smlm_nrf54l15_alarm(SMLM_NEVER);
+	disarm();
 	if (!stopped)
 		return (test_fail(name, "no stop", 0));
 	return (true);
@@ -215,7 +232,7 @@ test_not_early(void)
 
 	if (!wait_stop(at, &seen))
 		return (test_fail(name, "never fired", 0));
-	smlm_nrf54l15_alarm(SMLM_NEVER);
+	disarm();
 	if (seen < at)
 		return (test_fail(name, "fired early, ticks before",
 		    (uint32_t)(at - seen)));
@@ -248,7 +265,7 @@ test_replaced_after_firing(void)
 		return (test_fail(name, "the replaced value stopped", 0));
 	if (!wait_stop(later, &seen))
 		return (test_fail(name, "the new time never fired", 0));
-	smlm_nrf54l15_alarm(SMLM_NEVER);
+	disarm();
 	if (seen < later)
 		return (test_fail(name, "stopped before the new time",
 		    (uint32_t)(later - seen)));
@@ -264,7 +281,7 @@ never_fires(const char *name, const char *what, uint64_t at)
 	while (smlm_nrf54l15_now() < end) {
 		smlm_nrf54l15_alarm(at);
 		if (poll_stop()) {
-			smlm_nrf54l15_alarm(SMLM_NEVER);
+			disarm();
 			return (test_fail(name, what, 0));
 		}
 	}
