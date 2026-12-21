@@ -6,6 +6,7 @@
 #
 #   ruby -I STRATA_LIB render.rb SPEC_DIR > OUT
 #   ruby -I STRATA_LIB render.rb SPEC_DIR vectors > OUT
+#   ruby -I STRATA_LIB render.rb SPEC_DIR matches > OUT
 #
 # Every pattern and builder of every case file of SPEC_DIR/cases is
 # written as one record:
@@ -50,6 +51,17 @@
 #   expect OUTCOME N REASON             (an input's parse: done, need, bad)
 #   value NAME VALUE | view NAME AT BITS  (what Done binds)
 #   fault FAULT | built HEX BITS        (a build's fault or its value)
+#   end
+#
+# With `matches`, it writes instead every match of the cases, with the
+# names in scope of its clauses' layouts, each clause's layout as source
+# text in clause order, and the specification's complete verdicts on it:
+#
+#   match FILE ID TYPE                  (TYPE the subject's: bytes or bits)
+#   variable ... / constant ...         (as above, each name once)
+#   clause SOURCE                       (each clause, in order from 0)
+#   redundant ORD                       (each clause found redundant)
+#   not_exhaustive                      (when the match is found so)
 #   end
 #
 # Nothing here judges a layout or runs one; it only writes the
@@ -322,6 +334,64 @@ module BitLayouts
     end
   end
 
+  MATCH_RULES = %i[clause_redundant match_not_exhaustive].freeze
+
+  # The specification's verdicts on match ID among a case's findings.
+  def verdict_lines(findings, id)
+    findings
+      .select { MATCH_RULES.include?(_1.label) && _1.bindings[:m] == id }
+      .map do |finding|
+        if finding.label == :clause_redundant
+          "redundant #{finding.bindings.fetch(:b)}"
+        else
+          "not_exhaustive"
+        end
+      end
+      .uniq.sort
+  end
+
+  def match_record(out, file, facts, findings, match)
+    id = match[:id]
+    clauses = facts.all(:clause, match: id).sort_by { _1[:ord] }
+    unless clauses.map { _1[:ord] } == (0...clauses.size).to_a
+      raise Error, "#{file}: the clauses of match #{id} are not numbered from 0"
+    end
+
+    out.puts "match #{file} #{id} #{match[:type]}"
+    layouts = clauses.map { _1[:layout] }
+    layouts.flat_map { facts.all(:variable, layout: _1) }
+           .uniq { _1[:name] }.each do |variable|
+      out.puts "variable #{variable[:name]} #{variable[:type]}"
+    end
+    facts.all(:constant).each do |constant|
+      out.puts "constant #{constant[:name]} #{constant[:type]} #{constant[:value]}"
+    end
+    layouts.each { out.puts "clause #{source(facts, _1)}" }
+    verdict_lines(findings, id).each { out.puts _1 }
+    out.puts "end"
+  end
+
+  # Every match of the cases, in file and id order. A case with a match
+  # has no finding of the layout check.
+  def render_matches(spec_dir, out)
+    program = Strata.program(files: [File.join(spec_dir, "bitsyntax.dl")])
+    Dir[File.join(spec_dir, "cases", "*.dl")].sort.each do |path|
+      file = File.basename(path, ".dl")
+      database = program.database(text: case_text(path), name: file)
+      facts = Facts.new(program, database)
+      next if facts.all(:match).empty?
+
+      findings = database.check.findings
+      compared(findings, file).each do |violation|
+        raise Error, "#{file}: a case with matches and the finding " \
+                     "#{violation.label}"
+      end
+      facts.all(:match).sort_by { _1[:id] }.each do |match|
+        match_record(out, file, facts, findings, match)
+      end
+    end
+  end
+
   def case_text(path)
     File.read(path).gsub(/ZEROS(\d+)/) do
       (["00"] * Integer(Regexp.last_match(1))).join(" ")
@@ -377,7 +447,8 @@ if $PROGRAM_NAME == __FILE__
     case ARGV
     in [spec_dir] then BitLayouts.render(spec_dir, $stdout)
     in [spec_dir, "vectors"] then BitLayouts.render_vectors(spec_dir, $stdout)
-    else abort "usage: render.rb SPEC_DIR [vectors]"
+    in [spec_dir, "matches"] then BitLayouts.render_matches(spec_dir, $stdout)
+    else abort "usage: render.rb SPEC_DIR [vectors | matches]"
     end
   rescue BitLayouts::Error => e
     abort "render.rb: #{e.message}"

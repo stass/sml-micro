@@ -127,6 +127,7 @@
 (test
  (name test_match_check)
  (modules test_match_check)
+ (deps bit_matches.txt)
  (libraries
   syntax
   typing
@@ -432,6 +433,28 @@
     bit_layouts/render.rb
     %{workspace_root}/spec/bitsyntax
     vectors))))
+
+; The matches of the bit-syntax specification's cases, each with its
+; clauses' layouts and the specification's verdicts on it; test_match_check
+; replays them through the match check.
+
+(rule
+ (targets bit_matches.txt)
+ (deps
+  bit_layouts/render.rb
+  %{workspace_root}/spec/bitsyntax/bitsyntax.dl
+  (glob_files %{workspace_root}/spec/bitsyntax/cases/*.dl)
+  (source_tree %{workspace_root}/tools/strata/lib))
+ (action
+  (with-stdout-to
+   bit_matches.txt
+   (run
+    %{env:RUBY=ruby}
+    -I
+    %{workspace_root}/tools/strata/lib
+    bit_layouts/render.rb
+    %{workspace_root}/spec/bitsyntax
+    matches))))
 
 (test
  (name test_bit_layout)

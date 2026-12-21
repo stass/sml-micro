@@ -1,0 +1,19 @@
+item(id: :bit_match_check_followups, title: "Match check over bit patterns: the column classifier, the spec's test names, diagnostics", severity: :low) {
+  body(text: """
+    Found by the code review of the match check over bit patterns. (1) useful_any decides a
+    bit column by an option search (List.find_map bit_cell) before the signature path, the
+    try-next-option shape; one classifier of the column (bit column of a unit, or heads)
+    would say it once, and bit_cell answers None for a short row where bit_row raises. (2)
+    The same-test relation (Bit_test.within) is checked against the specification only
+    through the verdicts of its 19 matches and through clause pairs that differ in one part
+    of a test's name; render.rb could also write the specification's free_test texts for
+    every clause layout, and a test assert that Bit_test partitions the tests as text
+    equality does, before match compilation merges tests by it. (3) A clause that no
+    length of its subject's type reaches is refused with the redundant-rule text ("the rules
+    before it match every value it matches"), true but vacuous: a text naming the lengths it
+    admits would say why. (4) Head_bit_value carries diagnostic data (tested, its unit) in
+    the pattern algebra of the check.
+    """).
+  tag(name: :simplify).
+  idea(name: :free_test_texts, claim: "Rendering the specification's free_test texts and comparing Bit_test's partition with them catches a same-test fault that drops any part of a format (signedness, endianness, run kind, max)", verdict: :untested, evidence: "").
+}

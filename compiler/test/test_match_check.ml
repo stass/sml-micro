@@ -199,6 +199,195 @@ let refused_test (text, expected) =
   Alcotest.test_case text `Quick (fun () ->
       Alcotest.(check string) text expected (diagnostic text))
 
+(* Bit patterns: a subject's length is read exactly, and every other check
+   that is not static may pass or fail, the same test alike in every
+   clause. *)
+
+let over_bytes rules = "fun f (b : bytes) = case b of " ^ rules
+let over_bits rules = "fun f (b : bits) = case b of " ^ rules
+let loop = "<<x:u8, rest:bytes>> => 0 | <<>> => 1"
+
+let tested_note =
+  " (the patterns that admit its length test what it holds or a size read \
+   from it, and such a test may fail: a last rule such as `_` covers it)"
+
+(* Two clauses that differ in one part of what names a test: each makes a
+   test the other does not, so neither is redundant.  Were the same-test
+   relation to ignore that part, the second would be. *)
+let differing_tests =
+  [ ("<<x:u8, 0:u8, r:bytes>>", "<<x:i8, 0:u8, r:bytes>>");
+    ("<<x:u16, 0:u8, r:bytes>>", "<<x:u16le, 0:u8, r:bytes>>");
+    ("<<x:u8, 0:u8, r:bytes>>", "<<x:u4, y:u4, 0:u8, r:bytes>>");
+    ("<<n:u8, p:bits(n), r:bits>>", "<<n:u8, _:pad(n), r:bits>>");
+    ("<<n:u8, p:bytes(n max 4), r:bytes>>", "<<n:u8, p:bytes(n), r:bytes>>");
+    ("<<~1:i8, r:bytes>>", "<<1:i8, r:bytes>>");
+    ("<<^pa:u8, r:bytes>>", "<<^pb:u8, r:bytes>>");
+    ("<<n:u8, m:u8, x:bytes(n), r:bytes>>", "<<n:u8, m:u8, x:bytes(m), r:bytes>>");
+    ("<<n:u8, x:bytes(n), 0:u8, r:bytes>>", "<<n:u8, x:bytes(k), 0:u8, r:bytes>>") ]
+
+let differing_test_case (first, second) =
+  "val k = 2\nfun f (pa : u8) (pb : u8) (b : bytes) = case b of " ^ first
+  ^ " => 0 | " ^ second ^ " => 1 | _ => 2"
+
+let accepted_bit_cases =
+  [ over_bytes loop;
+    (* a clause whose dynamic checks can never pass compiles, and does not
+       hide the clause after it *)
+    over_bytes
+      "<<n:u8, _:pad(8 * n + 1), p:bytes(1)>> => 0 | <<x:u8, rest:bytes>> => \
+       1 | _ => 2";
+    over_bytes "<<t:u8, 0:u8, rest:bytes>> => 0 | <<t:u8, 1:u8, rest:bytes>> \
+                => 1 | _ => 2";
+    over_bits "<<0:u1, r:bits>> => 0 | <<1:u1, r:bits>> => 1 | <<>> => 2 | _ \
+               => 3";
+    over_bytes "<<n:u8, p:bytes(n), r:bytes>> => 0 | <<>> => 1 | _ => 2";
+    (* the same tests with other binder names: the second is redundant
+       only under the first, so the first ahead of a different one is not *)
+    over_bytes
+      "<<n:u8, p:bytes(n), 0:u8, r:bytes>> => 0 | <<m:u8, q:bytes(m), 1:u8, \
+       s:bytes>> => 1 | _ => 2";
+    (* a remainder of bits over bytes takes whole bytes *)
+    over_bytes "<<x:u4, r:bits>> => 0 | <<>> => 1";
+    (* a bit column beside another *)
+    "fun f (b : bytes) c = case (b, c) of (<<x:u8, r:bytes>>, _) => 0 | \
+     (<<>>, true) => 1 | (<<>>, false) => 2" ]
+
+let refused_bit_cases =
+  [ (over_bytes (loop ^ " | _ => 2"), "test.sml:1:71: " ^ redundant_rule);
+    (* renamed binders, a size naming one among them: the same tests *)
+    ( over_bytes
+        "<<n:u8, p:bytes(n), 0:u8, r:bytes>> => 0 | <<m:u8, q:bytes(m), 0:u8, \
+         s:bytes>> => 1 | _ => 2",
+      "test.sml:1:74: " ^ redundant_rule );
+    (* only a test leaves the length uncovered in one column: the note
+       says so only where it is true *)
+    ( "fun f (b : bytes) c = case (b, c) of (<<1:u8>>, true) => 0 | \
+       (<<_:u8>>, true) => 1 | (<<>>, _) => 2 | (<<_:u8, _:u8, _:bytes>>, _) \
+       => 3",
+      "test.sml:1:23: " ^ missing "(<<_:bytes(1)>>, false)" );
+    ( over_bits "<<x:u8, rest:bits>> => 0 | <<>> => 1",
+      "test.sml:1:20: " ^ missing "<<_:bits(1)>>" );
+    ( over_bytes
+        "<<t:u8, 0:u8, rest:bytes>> => 0 | <<u:u8, 0:u8, more:bytes>> => 1 | \
+         _ => 2",
+      "test.sml:1:65: " ^ redundant_rule );
+    ( over_bits "<<0:u1, r:bits>> => 0 | <<1:u1, r:bits>> => 1 | <<>> => 2",
+      "test.sml:1:20: " ^ missing "<<_:bits(1)>>" ^ tested_note );
+    ( over_bytes "<<n:u8, p:bytes(n), r:bytes>> => 0 | <<>> => 1",
+      "test.sml:1:21: " ^ missing "<<_:bytes(1)>>" ^ tested_note );
+    (* no length of a [bytes] subject reaches the clause *)
+    ( over_bytes "<<x:u8, y:u4>> => 0 | _ => 1",
+      "test.sml:1:31: " ^ redundant_rule );
+    ( "fun f (b : bytes) c = case (b, c) of (<<x:u8, r:bytes>>, _) => 0 | \
+       (<<>>, true) => 1",
+      "test.sml:1:23: " ^ missing "(<<>>, false)" );
+    ( "fun f (b : bytes) (c : bytes) = case (b, c) of (<<1:u8>>, _) => 0 | \
+       (_, <<1:u8>>) => 1 | (<<1:u8>>, <<1:u8>>) => 2 | _ => 3",
+      "test.sml:1:90: " ^ redundant_rule ) ]
+
+(* The matches of the specification of bit syntax, each with its complete
+   verdicts: every clause it finds redundant and whether it finds the match
+   not exhaustive.  Each match is a function of its subject, with each
+   variable in scope a parameter before it and each constant a top-level
+   [val]; its clauses stand one to a line, so a refusal's line names its
+   clause. *)
+
+type spec_match = {
+  match_id : string;
+  subject : string;
+  parameters : string list;
+  constants : string list;
+  clauses : string list;
+  verdicts : string list;
+}
+
+let no_match =
+  { match_id = ""; subject = ""; parameters = []; constants = [];
+    clauses = []; verdicts = [] }
+
+let read_match_line current line =
+  let rest_after prefix =
+    let skip = String.length prefix in
+    String.sub line skip (String.length line - skip)
+  in
+  match String.split_on_char ' ' line with
+  | [ "match"; file; id; subject ] ->
+      { no_match with match_id = file ^ "/" ^ id; subject }
+  | [ "variable"; name; ty ] ->
+      { current with
+        parameters = current.parameters @ [ Printf.sprintf "(%s : %s)" name ty ] }
+  | [ "constant"; name; ty; value ] ->
+      let value =
+        if String.starts_with ~prefix:"-" value then
+          "~" ^ String.sub value 1 (String.length value - 1)
+        else value
+      in
+      { current with
+        constants =
+          current.constants @ [ Printf.sprintf "val %s : %s = %s" name ty value ] }
+  | "clause" :: _ -> { current with clauses = current.clauses @ [ rest_after "clause " ] }
+  | [ "redundant"; _ ] | [ "not_exhaustive" ] ->
+      { current with verdicts = current.verdicts @ [ line ] }
+  | _ -> Alcotest.failf "bit_matches.txt: unreadable line %S" line
+
+let spec_matches () =
+  let step (matches, current) line =
+    match line with
+    | "end" -> (current :: matches, no_match)
+    | _ -> (matches, read_match_line current line)
+  in
+  let lines = In_channel.with_open_text "bit_matches.txt" In_channel.input_lines in
+  List.rev (fst (List.fold_left step ([], no_match) lines))
+
+(* The program of [m]: the [case] on line [first], clause [k] on line
+   [first + 1 + k]. *)
+let match_program m =
+  let header =
+    Printf.sprintf "fun the_test %s (the_subject : %s) ="
+      (String.concat " " m.parameters) m.subject
+  in
+  let clauses =
+    List.mapi
+      (fun k clause ->
+        Printf.sprintf "  %s %s => %d" (if k = 0 then " " else "|") clause k)
+      m.clauses
+  in
+  let lines = m.constants @ [ header; "case the_subject of" ] @ clauses in
+  (String.concat "\n" lines, List.length m.constants + 2)
+
+let match_verdicts m =
+  let text, case_line = match_program m in
+  let verdict (error : Match_check.error) =
+    match error.problem with
+    | Not_exhaustive _ -> "not_exhaustive"
+    | Redundant_rule ->
+        Printf.sprintf "redundant %d" (error.span.start.line - case_line - 1)
+    | Redundant_clause | Beyond_bound _ ->
+        Alcotest.failf "%s: %s\n%s" m.match_id (Match_check.describe error) text
+  in
+  match checked text with
+  | Ok () -> []
+  | Error errors -> List.sort_uniq compare (List.map verdict errors)
+
+let specification_matches () =
+  let matches = spec_matches () in
+  let differs m =
+    let got = match_verdicts m in
+    if got = m.verdicts then None
+    else
+      Some
+        (Printf.sprintf "%s: specification [%s], match check [%s]" m.match_id
+           (String.concat "; " m.verdicts) (String.concat "; " got))
+  in
+  Alcotest.check Alcotest.(list string) "matches whose verdicts differ" []
+    (List.filter_map differs matches);
+  Alcotest.check Alcotest.bool "the cases hold redundant clauses and \
+                                non-exhaustive matches" true
+    (List.exists (fun m -> List.mem "not_exhaustive" m.verdicts) matches
+    && List.exists
+         (fun m -> List.exists (String.starts_with ~prefix:"redundant") m.verdicts)
+         matches)
+
 (* Characters: a [char] has 256 values, so a rule for each covers it. *)
 
 let character_rules ~skip =
@@ -453,6 +642,12 @@ let () =
     "match check"
     [ ("accepted", List.map accepted_test accepted_cases);
       ("refused", List.map refused_test refused_cases);
+      ( "bit patterns",
+        List.map accepted_test accepted_bit_cases
+        @ List.map accepted_test (List.map differing_test_case differing_tests)
+        @ List.map refused_test refused_bit_cases
+        @ [ Alcotest.test_case "the matches of the specification" `Quick
+              specification_matches ] );
       ( "every refusal",
         [ Alcotest.test_case "in source order" `Quick every_refusal;
           Alcotest.test_case "nested" `Quick nested_in_source_order ] );

@@ -1,4 +1,4 @@
-item(id: :bit_pattern_typing_gaps, title: "Typing of bit patterns: open-typed names, the pin diagnostic, the match check and one finding shown", severity: :medium) {
+item(id: :bit_pattern_typing_gaps, title: "Typing of bit patterns: open-typed names, the pin diagnostic and one finding shown", severity: :medium) {
   body(text: """
     Found building the typing of bit patterns, and by its code review. (1) The layout check
     reads each name in scope by its type as it stands when the pattern is typed; a monomorphic
@@ -11,10 +11,9 @@ item(id: :bit_pattern_typing_gaps, title: "Typing of bit patterns: open-typed na
     first finding where a bits subject meets a bytes field and another finding (a spec case with
     a bits subject and two findings would pin that). (2) Design 7 says the diagnostic of a pin
     whose variable has another type than the
-    field binds names both types; the layout check's text names neither. (3) The match check
-    gives each bit pattern that may fail its own head, so it finds no redundancy among bit
-    patterns and never takes a set of them as covering every value; design 7 has it judge
-    redundancy and coverage on the patterns as written. (4) Typing reports the first finding of a
+    field binds names both types; the layout check's text names neither. (3) The match
+    check reads a bit pattern by the lengths it admits and its tests (Bit_test); nothing
+    remains of this part. (4) Typing reports the first finding of a
     refused layout (Type_error.Bit_layout carries all of them). (5) A constant is a top-level val
     whose definition is an integer or word literal, written or annotated; design 7 says "a
     top-level val of an integer type", which also takes `val m = 2 * 256` or `val m = k`, and a
@@ -24,8 +23,7 @@ item(id: :bit_pattern_typing_gaps, title: "Typing of bit patterns: open-typed na
     a site that forgets it would let a bits subject through: review suggests a second overload
     site admitting only bytes for a pattern with a bytes field, whose refusal text is the layout
     check's, removing bytes_layouts and check_subjects. (7) The walk compares sorted, deduplicated
-    findings, not the list in field order; Type_error.Bit_layout [] is representable; the match
-    check's compare of bit pattern heads uses Stdlib.compare on positions; infer's layout_type
+    findings, not the list in field order; Type_error.Bit_layout [] is representable; infer's layout_type
     and Bit_layout_check.field_type convert between name types and Types in opposite
     directions, one projection would do.
     """).

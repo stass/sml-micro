@@ -26,6 +26,16 @@
    check is thus exact for every type: a match it calls exhaustive is, and
    the reverse.
 
+   A column of bit patterns has no heads.  A bit pattern admits lengths of
+   the subject and makes tests besides (Bit_test), which the check reads
+   as able to pass or fail on any subject, the same test alike in every
+   clause.  A value of the column is thus a length and the tests that pass
+   on it; [useful_bits] tries one length of each class of lengths that the
+   patterns admit alike, on a subject where only the vector's own tests
+   pass, which the fewest rows match.  The check is exact for that
+   reading, which takes a match that needs a field's content to cover a
+   length as not exhaustive.
+
    Bounds: usefulness takes time exponential in the width of the patterns
    in the worst case.  Every call of [useful] and every row a call reads is
    a step of one budget for the whole program ([max_steps]), and the
@@ -71,10 +81,30 @@ type head =
   | Head_constructor of Constructor.t
   | Head_product of { shape : shape; arity : int }
   | Head_literal of { value : literal; literal_type : literal_type }
-  | Head_bit_pattern of Span.position
-      (** a bit pattern that may fail, by where it starts: each is its own
-          head, so no bit pattern covers another and no set of them covers
-          every value *)
+  | Head_bits of bits
+      (** a bit pattern; the abstract values of a bit column are no heads
+          of a signature, so [useful_bits] judges such a column *)
+  | Head_bit_value of bit_value
+      (** a value of a bit column in an example, by its length *)
+
+(* A bit pattern as the check reads it: the lengths it admits and the tests
+   it makes besides (Bit_test), with [unit_bits] the unit of the subject's
+   type, 8 for [bytes] and 1 for [bits], whose lengths are its multiples.
+   Each test may pass or fail on any subject, apart from its length and
+   from every other test, except that the same test gives the same answer
+   in every clause.  A pattern thus matches a subject of a length it
+   admits on which its tests all pass. *)
+and bits = {
+  unit_bits : int;
+  lengths : Bit_test.lengths;
+  pattern : Bit_test.t option;
+      (** [None] for the whole column, which makes no test *)
+}
+
+(* A subject of [length] bits on which only the tests a vector's pattern
+   makes pass; [tested]: the rows would match it, were every test to
+   pass. *)
+and bit_value = { length : int; value_unit : int; tested : bool }
 
 (* A [Node] has as many [args] as its head takes ([arity]). *)
 type pattern = Any | Node of { head : head; args : pattern list }
@@ -110,7 +140,7 @@ let step cx count =
 let arity = function
   | Head_constructor constructor -> if constructor.has_argument then 1 else 0
   | Head_product { arity; _ } -> arity
-  | Head_literal _ | Head_bit_pattern _ -> 0
+  | Head_literal _ | Head_bits _ | Head_bit_value _ -> 0
 
 let literal_rank = function
   | Integer _ -> 0
@@ -140,10 +170,9 @@ let compare_head cx a b =
   | Head_constructor a, Head_constructor b -> Int.compare a.index b.index
   | Head_product _, Head_product _ -> 0
   | Head_literal a, Head_literal b -> compare_literal a.value b.value
-  | Head_bit_pattern a, Head_bit_pattern b ->
-      Stdlib.compare (a.line, a.column) (b.line, b.column)
-  | (Head_constructor _ | Head_product _ | Head_literal _ | Head_bit_pattern _), _
-    ->
+  | (Head_bits _ | Head_bit_value _), _ ->
+      Internal_error.at cx.span "a bit pattern among the heads of a signature"
+  | (Head_constructor _ | Head_product _ | Head_literal _), _ ->
       Internal_error.at cx.span "patterns of different kinds in one column"
 
 let wildcards count = List.init count (fun _ -> Any)
@@ -214,6 +243,24 @@ let record_shape cx ty =
   | Variable _ | Constructed _ | Function _ ->
       Internal_error.at cx.span "a record pattern of a type without fields"
 
+(* The unit of a bit subject's lengths: whole bytes for [bytes], bits for
+   [bits]. *)
+let unit_bits cx ty =
+  match Types.view ty with
+  | Constructed { tycon = Builtin Bytes; _ } -> 8
+  | Constructed { tycon = Builtin Bits; _ } -> 1
+  | Constructed
+      {
+        tycon =
+          Builtin
+            ( Float _ | Bool | List | Option | Result | Ref | Array | Vector
+            | Char | Integer _ | String )
+        | Datatype _ | Abstract _;
+        _;
+      }
+  | Variable _ | Function _ | Tuple _ | Record _ ->
+      Internal_error.at cx.span "a bit pattern of a type that is no bit string"
+
 let rec simplify cx (pat : Typed_tree.pat) =
   match pat.desc with
   | Pat_wildcard | Pat_bind _ -> Any
@@ -227,27 +274,13 @@ let rec simplify cx (pat : Typed_tree.pat) =
   | Pat_tuple pats -> product cx Tuple_shape pats
   | Pat_record fields -> record cx pat.ty fields
   | Pat_list pats -> list_pattern (List.map (simplify cx) pats)
-  | Pat_bits { fields; _ } -> bit_pattern pat.span fields
-
-(* A bit pattern that binds or skips the whole subject matches every
-   value; any other may fail. *)
-and bit_pattern span (fields : Typed_tree.bit_field list) =
-  let takes_all (field : Typed_tree.bit_field) =
-    let unsized =
-      match field.format with
-      | Bit_run { size; _ } -> Option.is_none size
-      | Bit_integer _ -> false
-    in
-    let any_value =
-      match field.term with
-      | Bit_bind _ | Bit_skip -> true
-      | Bit_literal _ | Bit_pin _ -> false
-    in
-    unsized && any_value
-  in
-  match fields with
-  | [ field ] when takes_all field -> Any
-  | [] | _ :: _ -> Node { head = Head_bit_pattern span.start; args = [] }
+  | Pat_bits pattern ->
+      let pattern = Bit_test.read pattern in
+      let unit_bits = unit_bits cx pat.ty in
+      let lengths = Bit_test.lengths pattern in
+      Node
+        { head = Head_bits { unit_bits; lengths; pattern = Some pattern };
+          args = [] }
 
 and constructor_args cx = function
   | None -> []
@@ -280,8 +313,11 @@ and record cx ty fields =
 let rec first_absent expected = function
   | Head_constructor head :: rest when head.index = expected ->
       first_absent (expected + 1) rest
-  | [] | (Head_constructor _ | Head_product _ | Head_literal _) :: _ -> expected
-  | Head_bit_pattern _ :: _ -> expected
+  | []
+  | ( Head_constructor _ | Head_product _ | Head_literal _ | Head_bits _
+    | Head_bit_value _ )
+    :: _ ->
+      expected
 
 (* [heads] are every constructor of the type exactly when none is absent
    from them; the one missing is built alone, so the cost is that of the
@@ -326,7 +362,7 @@ let rec first_missing cx literal_type present index =
 
 let literal_of_head cx = function
   | Head_literal { value; _ } -> value
-  | Head_constructor _ | Head_product _ | Head_bit_pattern _ ->
+  | Head_constructor _ | Head_product _ | Head_bits _ | Head_bit_value _ ->
       Internal_error.at cx.span "patterns of different kinds in one column"
 
 (* How many values a literal type has: an integer type of [bits] bits has
@@ -363,7 +399,8 @@ let signature cx heads =
       constructor_signature constructor heads
   | Head_literal { value = _; literal_type } :: _ ->
       literal_signature cx literal_type heads
-  | Head_bit_pattern _ :: _ -> Incomplete Any
+  | (Head_bits _ | Head_bit_value _) :: _ ->
+      Internal_error.at cx.span "a bit pattern among the heads of a signature"
 
 (* Matrices *)
 
@@ -414,6 +451,78 @@ let rebuild cx head example =
   in
   split (arity head) [] example
 
+(* Bit columns *)
+
+let admits (bits : bits) length =
+  length mod bits.unit_bits = 0
+  &&
+  match bits.lengths with
+  | Exactly exact -> length = exact
+  | At_least least -> length >= least
+
+(* [bits]' tests all pass on a subject where [wanted]'s do and no other. *)
+let tests_within cx (bits : bits) ~(wanted : bits) =
+  match (bits.pattern, wanted.pattern) with
+  | None, _ -> true
+  | Some pattern, None -> not (Bit_test.tested pattern)
+  | Some pattern, Some among ->
+      step cx (Bit_test.size pattern + Bit_test.size among);
+      Bit_test.within pattern ~among
+
+(* The lengths that stand for all that [wanted] admits against [cells]:
+   whether a pattern admits a length changes only at its least length or
+   on either side of its one length, so the least multiple of the unit
+   from each such bound that [wanted] admits is one of each class of
+   lengths that every pattern admits alike, smallest first. *)
+let candidate_lengths (wanted : bits) cells =
+  let bounds (bits : bits) =
+    match bits.lengths with
+    | Exactly exact -> [ exact; exact + 1 ]
+    | At_least least -> [ least ]
+  in
+  let unit = wanted.unit_bits in
+  List.concat_map bounds (wanted :: cells)
+  |> List.map (fun bound -> (bound + unit - 1) / unit * unit)
+  |> List.filter (admits wanted)
+  |> List.sort_uniq Int.compare
+
+let bit_cell = function
+  | Node { head = Head_bits bits; _ } :: _ -> Some bits
+  | []
+  | Any :: _
+  | Node
+      {
+        head =
+          ( Head_constructor _ | Head_product _ | Head_literal _
+          | Head_bit_value _ );
+        _;
+      }
+    :: _ ->
+      None
+
+(* A row that matches a subject of [length] bits in its first column, on
+   which only [wanted]'s tests pass, without that column; with [wanted]
+   [None], on which every test passes. *)
+let bit_row cx ~wanted length = function
+  | [] -> short_row cx
+  | Any :: rest -> Some rest
+  | Node { head = Head_bits bits; _ } :: rest ->
+      let passes =
+        match wanted with
+        | None -> true
+        | Some wanted -> tests_within cx bits ~wanted
+      in
+      if admits bits length && passes then Some rest else None
+  | Node
+      {
+        head =
+          ( Head_constructor _ | Head_product _ | Head_literal _
+          | Head_bit_value _ );
+        _;
+      }
+    :: _ ->
+      Internal_error.at cx.span "patterns of different kinds in one column"
+
 let or_else first next =
   match first with
   | Some _ -> first
@@ -422,15 +531,27 @@ let or_else first next =
 (* [useful cx ~depth rows vector] is a vector of values that [vector]
    matches and no row of [rows] does, written as patterns, or [None] if
    some row matches every value [vector] matches: Maranget's U, answering
-   with the example of his I. *)
+   with the example of his I.  With no rows left the search still goes on
+   to the end of the vector, since a bit pattern may match no value: one
+   that admits no length of its subject's type. *)
 let rec useful cx ~depth rows vector =
   if depth > max_depth then beyond cx Too_deep;
   step cx (1 + List.length rows);
   match (rows, vector) with
-  | [], _ -> Some vector
+  | [], [] -> Some []
   | _ :: _, [] -> None
-  | _ :: _, Any :: rest -> useful_any cx ~depth rows rest
-  | _ :: _, Node { head; args } :: rest ->
+  | _, Any :: rest -> useful_any cx ~depth rows rest
+  | _, Node { head = Head_bits wanted; _ } :: rest ->
+      useful_bits cx ~depth ~wanted rows rest
+  | ( _,
+      Node
+        {
+          head =
+            ( Head_constructor _ | Head_product _ | Head_literal _
+            | Head_bit_value _ ) as head;
+          args;
+        }
+      :: rest ) ->
       useful_head cx ~depth head rows (args @ rest)
 
 (* The vector's first column holds a value of [head]: only the rows that
@@ -444,11 +565,41 @@ and useful_head cx ~depth head rows vector =
    matches makes one with an example for the rows that have a wildcard
    there. *)
 and useful_any cx ~depth rows rest =
-  match signature cx (column_heads cx rows) with
-  | Complete heads -> first_useful cx ~depth heads rows rest
-  | Incomplete missing ->
-      let defaulted = useful cx ~depth:(depth + 1) (default cx rows) rest in
-      Option.map (fun example -> missing :: example) defaulted
+  match List.find_map bit_cell rows with
+  | Some { unit_bits; _ } ->
+      let wanted = { unit_bits; lengths = At_least 0; pattern = None } in
+      useful_bits cx ~depth ~wanted rows rest
+  | None -> (
+      match signature cx (column_heads cx rows) with
+      | Complete heads -> first_useful cx ~depth heads rows rest
+      | Incomplete missing ->
+          let defaulted = useful cx ~depth:(depth + 1) (default cx rows) rest in
+          Option.map (fun example -> missing :: example) defaulted)
+
+(* The vector's first column is a bit column holding [wanted], a pattern or
+   every subject.  A subject on which only [wanted]'s tests pass is matched
+   by the fewest rows, so it is the one to look for an example at; its
+   length is tried at one length of each class [candidate_lengths]
+   gives.  An example found is [tested] when the rows that admit its
+   length would cover the rest of it, were every test to pass. *)
+and useful_bits cx ~depth ~wanted rows rest =
+  let cells = List.filter_map bit_cell rows in
+  let at_length length =
+    step cx (List.length rows);
+    let matching = List.filter_map (bit_row cx ~wanted:(Some wanted) length) rows in
+    let example value_unit example =
+      let passing = List.filter_map (bit_row cx ~wanted:None length) rows in
+      let tested =
+        Option.is_none (useful cx ~depth:(depth + 1) passing rest)
+      in
+      Node { head = Head_bit_value { length; value_unit; tested }; args = [] }
+      :: example
+    in
+    Option.map
+      (example wanted.unit_bits)
+      (useful cx ~depth:(depth + 1) matching rest)
+  in
+  List.find_map at_length (candidate_lengths wanted cells)
 
 and first_useful cx ~depth heads rows rest =
   match heads with
@@ -507,7 +658,7 @@ let literal_text = function
 
 let is_constructor wanted = function
   | Head_constructor constructor -> Constructor.equal constructor wanted
-  | Head_product _ | Head_literal _ | Head_bit_pattern _ -> false
+  | Head_product _ | Head_literal _ | Head_bits _ | Head_bit_value _ -> false
 
 (* The two components of the argument of [::]; an example may hold a
    wildcard for the whole pair. *)
@@ -515,7 +666,12 @@ let pair_parts = function
   | Any -> Some (Any, Any)
   | Node { head = Head_product _; args = [ first; tail ] } -> Some (first, tail)
   | Node { head = Head_product _; args = [] | [ _ ] | _ :: _ :: _ :: _ }
-  | Node { head = Head_constructor _ | Head_literal _ | Head_bit_pattern _; _ }
+  | Node
+      {
+        head =
+          Head_constructor _ | Head_literal _ | Head_bits _ | Head_bit_value _;
+        _;
+      }
     ->
       None
 
@@ -542,6 +698,13 @@ let rec fields printer labels args =
   | [], _ :: _ | _ :: _, [] ->
       Internal_error.at printer.printer_span "a record example without a field"
 
+(* A bit string by its length: [<<>>] when empty, else as many units of
+   its type as it has. *)
+let bit_value_text { length; value_unit; tested = _ } =
+  if length = 0 then "<<>>"
+  else if value_unit = 8 then Printf.sprintf "<<_:bytes(%d)>>" (length / 8)
+  else Printf.sprintf "<<_:bits(%d)>>" length
+
 let rec print printer position pattern =
   printer.nodes_left <- printer.nodes_left - 1;
   if printer.nodes_left < 0 then add printer "..."
@@ -554,7 +717,9 @@ and print_pattern printer position = function
 and print_node printer position head args =
   match head with
   | Head_literal { value; _ } -> add printer (literal_text value)
-  | Head_bit_pattern _ -> add printer "_"
+  | Head_bit_value value -> add printer (bit_value_text value)
+  | Head_bits _ ->
+      Internal_error.at printer.printer_span "a bit pattern in an example"
   | Head_product { shape = Tuple_shape; _ } -> print_tuple printer args
   | Head_product { shape = Record_shape labels; _ } ->
       print_record printer labels args
@@ -635,6 +800,19 @@ let example_text cx example =
   print_parameters printer example;
   Buffer.contents printer.buffer
 
+(* [pattern] holds a bit string that a pattern admits by its length and
+   fails on only by a test. *)
+let rec has_tested_bits = function
+  | Any -> false
+  | Node { head = Head_bit_value { tested; _ }; _ } -> tested
+  | Node
+      {
+        head =
+          Head_constructor _ | Head_product _ | Head_literal _ | Head_bits _;
+        args;
+      } ->
+      List.exists has_tested_bits args
+
 (* Checks *)
 
 (* A match is exhaustive when a vector of wildcards, one for each column,
@@ -643,8 +821,9 @@ let check_exhaustive cx construct ~width rows =
   match useful cx ~depth:0 rows (wildcards width) with
   | None -> ()
   | Some example ->
+      let tested = List.exists has_tested_bits example in
       let example = example_text cx example in
-      report cx cx.span (Not_exhaustive { construct; example })
+      report cx cx.span (Not_exhaustive { construct; example; tested })
 
 (* One rule or clause of a match: its row of patterns, its span, whether
    it has a guard, and the rule or clause itself. *)
@@ -834,20 +1013,32 @@ let bound_text : Match_check_types.bound -> string = function
          %d refusals before this one"
         max_refusals
 
+(* After an example that only a bit pattern's tests leave unmatched: why,
+   and for a [case], [fn] or function, what covers it. *)
+let tested_text ~tested ~cover =
+  if not tested then ""
+  else
+    " (the patterns that admit its length test what it holds or a size \
+     read from it, and such a test may fail"
+    ^ (if cover = "" then "" else ": " ^ cover ^ " covers it")
+    ^ ")"
+
 let problem_text : Match_check_types.problem -> string = function
-  | Not_exhaustive { construct = Rules; example } ->
+  | Not_exhaustive { construct = Rules; example; tested } ->
       "this match is not exhaustive: no rule matches " ^ example
-  | Not_exhaustive { construct = Clauses; example } ->
+      ^ tested_text ~tested ~cover:"a last rule such as `_`"
+  | Not_exhaustive { construct = Clauses; example; tested } ->
       "the clauses of this function are not exhaustive: no clause matches "
       ^ example
-  | Not_exhaustive { construct = Val_pattern; example } ->
+      ^ tested_text ~tested ~cover:"a last clause of wildcards"
+  | Not_exhaustive { construct = Val_pattern; example; tested } ->
       "this val pattern does not match every value: it does not match "
-      ^ example
+      ^ example ^ tested_text ~tested ~cover:""
       ^ "; match the value with case instead"
-  | Not_exhaustive { construct = Val_star_pattern; example } ->
+  | Not_exhaustive { construct = Val_star_pattern; example; tested } ->
       "this val* pattern does not match every value its `Ok` can hold: it \
        does not match "
-      ^ example
+      ^ example ^ tested_text ~tested ~cover:""
       ^ "; match the result with case instead"
   | Redundant_rule ->
       "this rule is redundant: the rules before it match every value it \

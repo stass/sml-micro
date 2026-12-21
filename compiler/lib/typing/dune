@@ -6,7 +6,8 @@
 ; regularity of recursive datatypes (Regular), type
 ; errors (Type_error), the inference walk and its entry point (Infer), the
 ; exhaustiveness and redundancy of matches (Match_check), the verdicts on
-; a bit layout and the schedule of its checks (Bit_layout_check), with the
+; a bit layout and the schedule of its checks (Bit_layout_check), the
+; lengths a bit pattern admits and the tests it makes (Bit_test), with the
 ; one evaluator of a size (Bit_size) and the integer operations of
 ; SMLMicro on exact integers it computes with (Integer_arithmetic), which
 ; the evaluator and lowering share.  Pure: no I/O.
