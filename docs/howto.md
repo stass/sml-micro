@@ -2411,7 +2411,7 @@ each test's comment names its seed).
   ones also `<TYPE>_BY_<KEY>(X, NONE)`.
 * `tools/smlm/smlm.c`: `smlm IMAGE...` (M2.5b; design 21), real time;
   `smlm --schedule F [--trace F] [--limit-{bytes,
-  records,line,memory,fuel} N]` = logical time (M2.5c3d), no images
+  records,line,memory,fuel,loads} N]` = logical time (M2.5c3d), no images
   (load waits for G8a), trace + limits only w/ a schedule
   (`smlm_real_time_trace`). Logical time: `tools/smlm/schedule.{h,c}`
   reads the schedule (form from first byte: `SMLM_TRACE_KIND_INIT` ->

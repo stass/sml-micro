@@ -48,13 +48,15 @@
 /*
  * The reader's limits, the mode's bounds on a schedule: its records, a line of
  * the text form, and the
- * total fuel of its runs, which bounds the work it makes the core do.  Its
+ * total fuel of its runs, which bounds the work it makes the core do, and
+ * the number of its load calls, whose work costs no fuel.  Its
  * bytes are the firmware's own; the memory is what the linker script
  * places (required()).
  */
 #define	LIMIT_RECORDS	((uint64_t)1 << 20)
 #define	LIMIT_LINE	((uint64_t)4096)
 #define	LIMIT_FUEL	((uint64_t)1 << 32)
+#define	LIMIT_LOADS	((uint64_t)64)
 
 /* No departure so far, or what the departure was. */
 typedef enum departure {
@@ -181,6 +183,7 @@ open_reading(script_t *s, const uint8_t *bytes, size_t size)
 		.records = LIMIT_RECORDS,
 		.memory = (uint64_t)place.fast_bytes + place.normal_bytes,
 		.fuel = LIMIT_FUEL,
+		.loads = LIMIT_LOADS,
 	};
 
 	smlm_trace_either_init(&s->reader, SMLM_TRACE_MODE_SCHEDULE, bytes,

@@ -112,8 +112,8 @@ class TestTrace < Minitest::Test
 
   def test_payload_lengths
     m = db.check!
-    expected = { admit: 8, dispatch: 12, init: 64, load: 0, observe: 8, overflow: 0, pass: 4,
-                 period: 8, record: 4, result: 8, return: 20, round: 4, run: 12, start: 0,
+    expected = { admit: 8, dispatch: 12, init: 96, load: 0, observe: 8, overflow: 0, pass: 4,
+                 period: 8, record: 4, result: 16, return: 20, round: 4, run: 12, start: 0,
                  stop: 4, stop_app: 4, tranche: 20, turn_end: 8, verdict: 8, header: 16 }
     assert_equal expected, m.rows(:fixed_bytes).to_h { [_1.layout, _1.bytes] }
     assert_equal [[:record, 65_531]], m.rows(:max_carry).map { [_1.layout, _1.bytes] }
@@ -126,7 +126,10 @@ class TestTrace < Minitest::Test
                  layout_fields(m, :return)
     init = layout_fields(m, :init)
     assert_equal [[16, :u64, :period], [24, :u32, :fast_bytes]], init[4, 2]
-    assert_equal [60, :u32, :build_id], init.last
+    assert_equal [[60, :sha256, :manifest_digest], [92, :u32, :build_id]], init.last(2)
+    assert_equal [[0, :u32, :code], [4, :u32, :entry], [8, :u32, :rule], [12, :u32, :place]],
+                 layout_fields(m, :result)
+    assert_equal [[:sha256, 32]], m.rows(:octets).map { [_1.type, _1.bytes] }
     assert_equal [[0, :u32, :queue], [4, :bytes, :event]], layout_fields(m, :record)
   end
 
@@ -195,6 +198,11 @@ class TestTrace < Minitest::Test
                                    %(layout(name: :load) {\n  field(index: 0, name: :digest, type: :u32, meaning: "x").\n}))
   end
 
+  def test_type_scalar_and_octets
+    assert_findings [[:violation, :type_scalar_and_octets, { y: :u16 }]],
+                    patch: ->(t) { t + "octets(type: :u16, bytes: 2).\n" }
+  end
+
   def test_enum_code_gap
     assert_findings [[:violation, :enum_code_gap, { l: :tranche, f: :kind, c: 4, d: 3 }]],
                     patch: patched("name: :ordinary, code: 3", "name: :ordinary, code: 4")
@@ -229,13 +237,13 @@ class TestTrace < Minitest::Test
   # overflow is valid after a record; as the first it is not init.
   def test_overflow_first_is_refused
     assert_refused [0, :missing_init], :only_overflow,
-                   ["index: 0, kind: :init, zero: 0, length: 64", "index: 0, kind: :overflow, zero: 0, length: 0"],
+                   ["index: 0, kind: :init, zero: 0, length: 96", "index: 0, kind: :overflow, zero: 0, length: 0"],
                    drop_from: 1, drop_values: [0]
   end
 
   def test_overflow_after_init_is_partial
     assert_reading derived(:init_overflow,
-                           ["index: 1, kind: :result, zero: 0, length: 8", "index: 1, kind: :overflow, zero: 0, length: 0"],
+                           ["index: 1, kind: :result, zero: 0, length: 16", "index: 1, kind: :overflow, zero: 0, length: 0"],
                            drop_from: 2, drop_values: [1]), :partial
   end
 
@@ -276,7 +284,7 @@ class TestTrace < Minitest::Test
 
   def test_first_record_not_init
     assert_refused [0, :missing_init], :no_init,
-                   ["index: 0, kind: :init, zero: 0, length: 64", "index: 0, kind: :tranche, zero: 0, length: 20"], drop_values: [0]
+                   ["index: 0, kind: :init, zero: 0, length: 96", "index: 0, kind: :tranche, zero: 0, length: 20"], drop_values: [0]
   end
 
   def test_queue_outside_configuration
@@ -313,7 +321,7 @@ class TestTrace < Minitest::Test
   end
 
   def test_limit_bytes
-    assert_refused [6, :limit_bytes], :bytes, ["name: :bytes, value: 4096", "name: :bytes, value: 200"]
+    assert_refused [6, :limit_bytes], :bytes, ["name: :bytes, value: 4096", "name: :bytes, value: 250"]
   end
 
   def test_limit_fuel
@@ -322,7 +330,7 @@ class TestTrace < Minitest::Test
 
   def test_result_outside_call
     assert_refused [18, :out_of_place], :stray_result,
-                   ["index: 18, kind: :stop_app, zero: 0, length: 4", "index: 18, kind: :result, zero: 0, length: 8"],
+                   ["index: 18, kind: :stop_app, zero: 0, length: 4", "index: 18, kind: :result, zero: 0, length: 16"],
                    extra: value_line(:stray_result, 18, :code, 0)
   end
 
@@ -334,14 +342,14 @@ class TestTrace < Minitest::Test
 
   def test_second_init
     assert_refused [18, :out_of_place], :init_twice,
-                   ["index: 18, kind: :stop_app, zero: 0, length: 4", "index: 18, kind: :init, zero: 0, length: 64"],
+                   ["index: 18, kind: :stop_app, zero: 0, length: 4", "index: 18, kind: :init, zero: 0, length: 96"],
                    extra: { format_version: 1, cost_profile: 1, event_bytes: 16, apps: 2, queues: 2, queue_records: 4 }
                      .map { |f, v| value_line(:init_twice, 18, f, v) }.join
   end
 
   def test_input_inside_call
     assert_refused [1, :out_of_place], :observe_in_init,
-                   ["index: 1, kind: :result, zero: 0, length: 8", "index: 1, kind: :observe, zero: 0, length: 8"],
+                   ["index: 1, kind: :result, zero: 0, length: 16", "index: 1, kind: :observe, zero: 0, length: 8"],
                    drop_values: [1]
   end
 
@@ -362,7 +370,7 @@ class TestTrace < Minitest::Test
 
   def test_output_in_schedule
     assert_refused [8, :out_of_place], :schedule_output,
-                   ["index: 8, kind: :stop, zero: 0, length: 4", "index: 8, kind: :result, zero: 0, length: 8"],
+                   ["index: 8, kind: :stop, zero: 0, length: 4", "index: 8, kind: :result, zero: 0, length: 16"],
                    from: "schedule", extra: value_line(:schedule_output, 8, :code, 0)
   end
 
@@ -396,16 +404,24 @@ class TestTrace < Minitest::Test
                    ["index: 2, kind: :start, zero: 0, length: 0", "index: 2, kind: :load, zero: 0, length: 40"]
   end
 
+  # A load past the limit on loads is counted by its header's kind, so the
+  # limit refuses it before its open layout does.
+  def test_limit_loads
+    assert_refused [2, :limit_loads], :loads,
+                   ["index: 2, kind: :start, zero: 0, length: 0", "index: 2, kind: :load, zero: 0, length: 40"],
+                   ["name: :loads, value: 4", "name: :loads, value: 0"]
+  end
+
   # Another version is refused as such, though its init has another length.
   def test_other_version_before_length
     assert_refused [0, :unsupported_version], :version_length,
                    ["field: :format_version, value: 1", "field: :format_version, value: 2"],
-                   ["index: 0, kind: :init, zero: 0, length: 64", "index: 0, kind: :init, zero: 0, length: 72"]
+                   ["index: 0, kind: :init, zero: 0, length: 96", "index: 0, kind: :init, zero: 0, length: 104"]
   end
 
   # Bytes after the last whole record count against the limit.
   def test_trailing_bytes_over_limit
-    assert_refused [20, :limit_bytes], :trailing_limit, ["name: :bytes, value: 4096", "name: :bytes, value: 590"],
+    assert_refused [20, :limit_bytes], :trailing_limit, ["name: :bytes, value: 4096", "name: :bytes, value: 646"],
                    extra: "trailing(trace: :trailing_limit, bytes: 100).\n"
   end
 
@@ -451,7 +467,7 @@ class TestTrace < Minitest::Test
   def test_requires_missing
     database = derived(:no_requires, ["requires(trace: :no_requires, bytes: 4096).\n", ""],
                        ["name: :memory, value: 65536", "name: :memory, value: 0"])
-    assert_equal [[:violation, :requires_missing, { t: :no_requires, l: 64, n: 64 }]], findings_of(database)
+    assert_equal [[:violation, :requires_missing, { t: :no_requires, l: 96, n: 96 }]], findings_of(database)
   end
 
   def test_run_fuel_missing
@@ -476,7 +492,7 @@ class TestTrace < Minitest::Test
   # read one would read past the record.
   def test_value_beyond_length
     database = derived(:short_version,
-                       ["index: 0, kind: :init, zero: 0, length: 64", "index: 0, kind: :init, zero: 0, length: 0"],
+                       ["index: 0, kind: :init, zero: 0, length: 96", "index: 0, kind: :init, zero: 0, length: 0"],
                        drop_values: [0], extra: value_line(:short_version, 0, :format_version, 2))
     assert_equal [[:violation, :value_beyond_length, { t: :short_version, i: 0, f: :format_version, k: :init }]],
                  findings_of(database)
@@ -485,7 +501,7 @@ class TestTrace < Minitest::Test
   # An init too short to hold the version is refused for its length.
   def test_init_too_short_for_version
     assert_refused [0, :wrong_length], :short_init,
-                   ["index: 0, kind: :init, zero: 0, length: 64", "index: 0, kind: :init, zero: 0, length: 3"],
+                   ["index: 0, kind: :init, zero: 0, length: 96", "index: 0, kind: :init, zero: 0, length: 3"],
                    drop_values: [0]
   end
 
@@ -565,10 +581,10 @@ class TestTrace < Minitest::Test
   TEXT_LINES = [
     "init at=0 format_version=1 cost_profile=1 tick_hz=1000 event_bytes=16 period=1000 fast_bytes=0 " \
     "normal_bytes=4096 dma_bytes=0 apps=2 queues=1 queue_records=2 service_cap=1 options=0 " \
-    "arena_classes=2 build_id=0",
-    "result at=0 code=0 app=0",
+    "arena_classes=2 manifest_digest=0201000000000000000000000000000000000000000000000000000000000000 build_id=0",
+    "result at=0 code=0 entry=0 rule=0 place=0",
     "start at=0",
-    "result at=0 code=0 app=0",
+    "result at=0 code=0 entry=0 rule=0 place=0",
     "run at=0 fuel=100 deadline=500",
     "observe at=0 clock=3",
     "admit at=0 queue=0 count=1",
@@ -615,13 +631,13 @@ class TestTrace < Minitest::Test
   end
 
   def test_line_too_long
-    assert_refused [0, :line_too_long], :long_line, ["name: :line, value: 256", "name: :line, value: #{TEXT_LINES[0].bytesize - 1}"],
+    assert_refused [0, :line_too_long], :long_line, ["name: :line, value: 512", "name: :line, value: #{TEXT_LINES[0].bytesize - 1}"],
                    from: "text"
   end
 
   # A line too long is refused before the bytes it would add are counted.
   def test_line_before_bytes
-    assert_refused [0, :line_too_long], :long_and_many, ["name: :line, value: 256", "name: :line, value: 10"],
+    assert_refused [0, :line_too_long], :long_and_many, ["name: :line, value: 512", "name: :line, value: 10"],
                    ["name: :bytes, value: 4096", "name: :bytes, value: 10"], from: "text"
   end
 
@@ -655,7 +671,7 @@ class TestTrace < Minitest::Test
   end
 
   def test_text_truncated_too_long
-    assert_refused [11, :line_too_long], :cut_long, from: "text", drop_from: 11, extra: "trailing(trace: :cut_long, bytes: 257).\n"
+    assert_refused [11, :line_too_long], :cut_long, from: "text", drop_from: 11, extra: "trailing(trace: :cut_long, bytes: 513).\n"
   end
 
   def test_text_rec_not_closed
@@ -674,7 +690,7 @@ class TestTrace < Minitest::Test
   end
 
   def test_line_limit_missing
-    database = derived(:no_line, ["limit(trace: :no_line, name: :line, value: 256).\n", ""], from: "text")
+    database = derived(:no_line, ["limit(trace: :no_line, name: :line, value: 512).\n", ""], from: "text")
     assert_equal [[:violation, :line_limit_missing, { t: :no_line }]], findings_of(database)
   end
 
@@ -705,7 +721,7 @@ class TestTrace < Minitest::Test
 
   def test_text_carry_out_of_form
     database = derived(:long_event, ["index: 7, kind: :record, zero: 0, length: 20", "index: 7, kind: :record, zero: 0, length: 65540"],
-                       ["name: :line, value: 256", "name: :line, value: 200000"], from: "text")
+                       ["name: :line, value: 512", "name: :line, value: 200000"], from: "text")
     assert_equal [[:violation, :text_carry_out_of_form, { t: :long_event, i: 7, k: :record, l: 65_540, n: 4, m: 65_531 }]],
                  findings_of(database)
   end
@@ -750,15 +766,15 @@ class TestTrace < Minitest::Test
   end
 
   def test_long_comment
-    assert_refused [3, :line_too_long], :long_comment, from: "text", extra: skipped(:long_comment, 3, 0, 257)
-    assert_refused [12, :line_too_long], :long_last, from: "text", extra: skipped(:long_last, 12, 0, 257)
+    assert_refused [3, :line_too_long], :long_comment, from: "text", extra: skipped(:long_comment, 3, 0, 513)
+    assert_refused [12, :line_too_long], :long_last, from: "text", extra: skipped(:long_last, 12, 0, 513)
   end
 
   # A comment is judged with the record after it, whose place the record
   # limit judges first.
   def test_long_comment_past_record_limit
     assert_refused [3, :limit_records], :long_late, ["name: :records, value: 64", "name: :records, value: 3"],
-                   from: "text", extra: skipped(:long_late, 3, 0, 257)
+                   from: "text", extra: skipped(:long_late, 3, 0, 513)
   end
 
   def test_only_comments

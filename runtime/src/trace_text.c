@@ -12,7 +12,8 @@
  * A field's value has one spelling in its form (spec/trace, value_form):
  * decimal digits with no leading zero; for an enumerated field the name of
  * its code, or the decimal of a code with no name; two lowercase hex
- * digits a carried byte.
+ * digits a byte, for octets (a hex field of fixed size) exactly its size,
+ * for carried bytes as many as the record carries.
  */
 
 #include "trace_text.h"
@@ -169,6 +170,28 @@ carried(const uint8_t *p, size_t size, const smlm_trace_text_field_t *f,
 }
 
 /*
+ * The bytes of a field of fixed size f->size that are not a number, such
+ * as a digest, as exactly two lowercase hex digits a byte at p, stored at
+ * at + f->offset in their order.
+ */
+static bool
+octets(const uint8_t *p, size_t size, const smlm_trace_text_field_t *f,
+    uint8_t *at)
+{
+	if (size != 2 * (size_t)f->size)
+		return (false);
+	for (size_t i = 0; i < f->size; i++) {
+		int high = nibble(p[2 * i]);
+		int low = nibble(p[2 * i + 1]);
+
+		if (high < 0 || low < 0)
+			return (false);
+		at[f->offset + i] = (uint8_t)(high << 4 | low);
+	}
+	return (true);
+}
+
+/*
  * Reads the field f at position of a line of the kind with this code into
  * record: the separator, its name, the assign mark and its value.
  */
@@ -195,6 +218,9 @@ field(cursor_t *c, uint8_t code, size_t position,
 			return (false);
 		break;
 	case SMLM_TRACE_VALUE_FORM_HEX:
+		/* A hex field of fixed size is octets; else carried bytes. */
+		if (f->size != 0)
+			return (octets(p, size, f, at));
 		return (carried(p, size, f, at, length));
 	default:
 		return (false);
@@ -329,6 +355,11 @@ smlm_trace_text_print(const smlm_trace_record_t *rec, uint8_t *out,
 		put(&t, SMLM_TRACE_TEXT_MARK_SEPARATOR);
 		put_name(&t, f.name);
 		put(&t, SMLM_TRACE_TEXT_MARK_ASSIGN);
+		if (f.form == SMLM_TRACE_VALUE_FORM_HEX && f.size != 0) {
+			if ((size_t)f.offset + f.size <= rec->length)
+				put_hex(&t, rec->payload + f.offset, f.size);
+			continue;
+		}
 		if (f.form == SMLM_TRACE_VALUE_FORM_HEX) {
 			if (f.offset < rec->length)
 				put_hex(&t, rec->payload + f.offset,

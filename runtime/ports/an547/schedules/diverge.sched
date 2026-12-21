@@ -1,6 +1,6 @@
 # Departs: the stop names fuel 5, but the idle run polls only at fuel 0 and
 # returns, leaving the stop untaken.
-init at=0 format_version=1 cost_profile=1 tick_hz=1000 event_bytes=8 period=1000 fast_bytes=0 normal_bytes=4096 dma_bytes=0 apps=1 queues=1 queue_records=2 service_cap=0 options=0 arena_classes=4 build_id=0
+init at=0 format_version=1 cost_profile=1 tick_hz=1000 event_bytes=8 period=1000 fast_bytes=0 normal_bytes=4096 dma_bytes=0 apps=1 queues=1 queue_records=2 service_cap=0 options=0 arena_classes=4 manifest_digest=0000000000000000000000000000000000000000000000000000000000000000 build_id=0
 start at=0
 run at=0 fuel=100 deadline=500
 observe at=0 clock=3

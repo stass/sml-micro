@@ -23,14 +23,32 @@ scalar(type: :u16, bytes: 2).
 scalar(type: :u32, bytes: 4).
 scalar(type: :u64, bytes: 8).
 
-# The largest value of a type, 2^(8 * bytes) - 1, computed without passing
-# 2^64.
+# A fixed number of bytes written in their order, not a number: a digest.
+# The manifest's and an image's digest are SHA-256, 32 bytes. A field's size
+# is at most 255 bytes, so it fits the byte a reader's table holds it in. A
+# case states the bytes of an octets field as a number whose byte i, least
+# significant first, is the field's byte i and whose bytes past the eighth
+# are zero: the engine's numbers stop at 2^64, and no rule reads a digest's
+# bytes.
+relation octets(type: symbol, bytes: 1..255) lone per type.
+octets(type: :sha256, bytes: 32).
+
+# The bytes a field of each fixed-size type takes.
+relation width(type: symbol, bytes: integer) lone per type.
+width(type: y, bytes: b) if scalar(type: y, bytes: b).
+width(type: y, bytes: b) if octets(type: y, bytes: b).
+# A type is a number or bytes, never both: a writer would store its value
+# as one and the text form spell it as the other.
+forbid type_scalar_and_octets if scalar(type: y), octets(type: y).
+
+# The largest value of a scalar type, 2^(8 * bytes) - 1, computed without
+# passing 2^64.
 relation scalar_max(type: scalar, value: integer) lone per type.
 scalar_max(type: y, value: (shl(1, 8 * b - 1) - 1) * 2 + 1) if scalar(type: y, bytes: b).
 
 # A layout is the header or the payload of one kind. Its fields are numbered
-# from 0 in the order they are written; a field is a scalar or, last and
-# only for a kind that carries bytes, the type :bytes. Offsets are derived,
+# from 0 in the order they are written; a field is a scalar, octets or, last
+# and only for a kind that carries bytes, the type :bytes. Offsets are derived,
 # so a field starts where the one before it ends: no gap and no padding,
 # and every byte of a record belongs to exactly one field (17: "every byte
 # of a record is written").
@@ -86,7 +104,8 @@ kind(name: :overflow, code: 19, role: :end).
 # 17: init holds the format version, the cost profile, tick_hz, the size of
 # an event record, the configuration's members in the order of their
 # declaration at their declared widths (14, "Types": struct smlm_config),
-# the set of arena classes the host supplied and the build identifier.
+# the set of arena classes the host supplied, the digest of the board or
+# host manifest, and the build identifier.
 layout(name: :init) {
   field(index: 0, name: :format_version, type: :u32, meaning: "The version of the trace format.").
   field(index: 1, name: :cost_profile, type: :u32, meaning: "The cost profile of the engine.").
@@ -102,7 +121,8 @@ layout(name: :init) {
   field(index: 11, name: :service_cap, type: :u32, meaning: "smlm_config.service_cap.").
   field(index: 12, name: :options, type: :u32, meaning: "smlm_config.options.").
   field(index: 13, name: :arena_classes, type: :u32, meaning: "Bit c set when the host supplied an arena of the memory class whose code is c.").
-  field(index: 14, name: :build_id, type: :u32, meaning: "The identifier of the native build that wrote the trace.").
+  field(index: 14, name: :manifest_digest, type: :sha256, meaning: "The SHA-256 digest of the board or host manifest the engine was initialized with.").
+  field(index: 15, name: :build_id, type: :u32, meaning: "The identifier of the native build that wrote the trace.").
 }
 # 17: load holds the image's digest and the policy, member by member. Both
 # are the admission gate's (G8a), so the layout is open (README, Findings).
@@ -111,11 +131,15 @@ layout(name: :start).
 layout(name: :stop_app) {
   field(index: 0, name: :app, type: :u32, meaning: "The app to stop.").
 }
-# 17: the code a call other than smlm_run returned and, for load, the app
-# identifier, zero when the code is not SMLM_OK or the call is not load.
+# The code a call other than smlm_run returned and, for load, the refusal
+# value: the number of the entry refused, the rule and its place; each zero
+# on success and for a call other than load. The place is a number whose
+# kind the rule fixes: a section, a function, a shape, a constant or a map.
 layout(name: :result) {
   field(index: 0, name: :code, type: :u32, meaning: "The smlm_err the call returned.").
-  field(index: 1, name: :app, type: :u32, meaning: "The app identifier load wrote; zero otherwise.").
+  field(index: 1, name: :entry, type: :u32, meaning: "The number of the entry load refused; zero when the refusal names no single entry, on success, and for a call other than load.").
+  field(index: 2, name: :rule, type: :u32, meaning: "The code of the rule that refused, in the generated table of rule names; zero when the code is SMLM_OK and for a call other than load.").
+  field(index: 3, name: :place, type: :u32, meaning: "The number of the place the rule names, of the kind the rule fixes; zero when the code is SMLM_OK and for a call other than load.").
 }
 layout(name: :run) {
   field(index: 0, name: :fuel, type: :u32, meaning: "The grant.").
@@ -202,11 +226,11 @@ relation offset(layout: layout, index: integer, offset: integer) lone per (layou
 offset(layout: l, index: 0, offset: 0) if field(layout: l, index: 0).
 offset(layout: l, index: j, offset: o + s) if
   offset(layout: l, index: i, offset: o), field(layout: l, index: i, type: y),
-  scalar(type: y, bytes: s), j = i + 1, field(layout: l, index: j).
+  width(type: y, bytes: s), j = i + 1, field(layout: l, index: j).
 
 relation fixed_bytes(layout: layout, bytes: integer) lone per layout.
 fixed_bytes(layout: l, bytes: n) if
-  layout(name: l), n = sum(s) { field(layout: l, type: y), scalar(type: y, bytes: s) }.
+  layout(name: l), n = sum(s) { field(layout: l, type: y), width(type: y, bytes: s) }.
 
 # The longest payload the header's length field holds, and the most bytes a
 # kind that carries them can carry within it (17: "the build asserts that
@@ -222,7 +246,7 @@ max_carry(layout: l, bytes: m - n) if
 forbid field_index_gap if
   field(layout: l, index: i), i > 0, j = i - 1, not field(layout: l, index: j).
 forbid field_type_unknown if
-  field(layout: l, name: f, type: y), y != :bytes, not scalar(type: y).
+  field(layout: l, name: f, type: y), y != :bytes, not width(type: y).
 # A :bytes field is last, and its length comes from init.
 forbid bytes_field_not_last if
   field(layout: l, index: i, type: :bytes), j = i + 1, field(layout: l, index: j).
@@ -265,7 +289,9 @@ mode(name: :schedule).
 
 # The reader's limits (17: "the bytes and the records of a trace ... the
 # memory that the configuration of init requires, and the total fuel of the
-# run records"). The trace sets none of them; the tool's defaults and options
+# run records"), and the number of load calls: a load costs no fuel, and
+# the configuration and the replaying host's own images bound each one's
+# work. The trace sets none of them; the tool's defaults and options
 # do. The bytes counted are those of the form read. The limit on the bytes
 # of a line before its newline (17: "the length of a line of the text
 # form") is the text reader's alone.
@@ -274,6 +300,7 @@ limit_name(name: :bytes).
 limit_name(name: :records).
 limit_name(name: :memory).
 limit_name(name: :fuel).
+limit_name(name: :loads).
 limit_name(name: :line).
 
 # The two forms a trace or schedule is read in (17: the binary form, and
@@ -290,22 +317,23 @@ refusal_rule(name: :limit_records, rank: 1).             # more records than the
 refusal_rule(name: :line_too_long, rank: 2).             # text: a line longer than the limit
 refusal_rule(name: :limit_bytes, rank: 3).               # more bytes than the limit
 refusal_rule(name: :truncated, rank: 4).                 # ends inside a record
-refusal_rule(name: :unknown_kind, rank: 5).              # a kind with no code here
-refusal_rule(name: :malformed_line, rank: 6).            # text: a line that is the text of no record of its kind
-refusal_rule(name: :unsupported_version, rank: 7).       # init's format version is not the engine's
-refusal_rule(name: :zero_byte, rank: 8).                 # the header's zero byte is not zero
-refusal_rule(name: :wrong_length, rank: 9).              # a length that is not the kind's
-refusal_rule(name: :sequence_gap, rank: 10).             # not the record's position
-refusal_rule(name: :after_overflow, rank: 11).           # a record after overflow
-refusal_rule(name: :missing_init, rank: 12).             # no record, or the first is not init
-refusal_rule(name: :out_of_configuration, rank: 13).     # a queue or count init's configuration does not hold
-refusal_rule(name: :unsupported_cost_profile, rank: 14).
-refusal_rule(name: :unsupported_event_bytes, rank: 15).
-refusal_rule(name: :limit_memory, rank: 16).             # the configuration needs more memory than the limit
-refusal_rule(name: :out_of_place, rank: 17).             # the grammar allows no such record here
-refusal_rule(name: :admit_short, rank: 18).              # an admit not followed by the records it states
-refusal_rule(name: :limit_fuel, rank: 19).               # more total fuel in run records than the limit
-refusal_rule(name: :unfinished_call, rank: 20).          # a trace that ends inside a call
+refusal_rule(name: :limit_loads, rank: 5).               # more load records than the limit
+refusal_rule(name: :unknown_kind, rank: 6).              # a kind with no code here
+refusal_rule(name: :malformed_line, rank: 7).            # text: a line that is the text of no record of its kind
+refusal_rule(name: :unsupported_version, rank: 8).       # init's format version is not the engine's
+refusal_rule(name: :zero_byte, rank: 9).                 # the header's zero byte is not zero
+refusal_rule(name: :wrong_length, rank: 10).             # a length that is not the kind's
+refusal_rule(name: :sequence_gap, rank: 11).             # not the record's position
+refusal_rule(name: :after_overflow, rank: 12).           # a record after overflow
+refusal_rule(name: :missing_init, rank: 13).             # no record, or the first is not init
+refusal_rule(name: :out_of_configuration, rank: 14).     # a queue or count init's configuration does not hold
+refusal_rule(name: :unsupported_cost_profile, rank: 15).
+refusal_rule(name: :unsupported_event_bytes, rank: 16).
+refusal_rule(name: :limit_memory, rank: 17).             # the configuration needs more memory than the limit
+refusal_rule(name: :out_of_place, rank: 18).             # the grammar allows no such record here
+refusal_rule(name: :admit_short, rank: 19).              # an admit not followed by the records it states
+refusal_rule(name: :limit_fuel, rank: 20).               # more total fuel in run records than the limit
+refusal_rule(name: :unfinished_call, rank: 21).          # a trace that ends inside a call
 
 # The rules only the text reader checks: a binary trace has no lines. The
 # text reader reads a line as the record it is the text of and checks that
@@ -375,7 +403,7 @@ read_field(layout: :round, field: :first).
 relation covers(trace: trace, index: integer, field: symbol).
 covers(trace: t, index: i, field: f) if
   rec(trace: t, index: i, kind: k, length: l), field(layout: k, index: x, name: f, type: y),
-  offset(layout: k, index: x, offset: o), scalar(type: y, bytes: s), o + s <= l.
+  offset(layout: k, index: x, offset: o), width(type: y, bytes: s), o + s <= l.
 
 # A value of include/smlmicro.h that a rule compares with, given here
 # because the reader's rules need it; generators take it from the header,
@@ -467,6 +495,10 @@ bytes_read(trace: t, bytes: a + s + x) if
 relation run_fuel(trace: trace, index: integer, fuel: integer) lone per (trace, index).
 run_fuel(trace: t, index: i, fuel: f) if
   rec(trace: t, index: i, kind: :run), read_value(trace: t, index: i, field: :fuel, value: f).
+# The load records through each one.
+relation loads_through(trace: trace, index: integer, loads: integer) lone per (trace, index).
+loads_through(trace: t, index: i, loads: n) if
+  rec(trace: t, index: i, kind: :load), n = count { rec(trace: t, index: j, kind: :load), j <= i }.
 relation fuel_through(trace: trace, index: integer, fuel: integer) lone per (trace, index).
 fuel_through(trace: t, index: i, fuel: f) if
   run_fuel(trace: t, index: i), f = sum(x) { run_fuel(trace: t, index: j, fuel: x), j <= i }.
@@ -630,6 +662,11 @@ fault(trace: t, index: i, rule: :limit_records) if
   read_at(trace: t, index: i), limit(trace: t, name: :records, value: m), i >= m.
 fault(trace: t, index: i, rule: :limit_bytes) if
   bytes_through(trace: t, index: i, bytes: b), limit(trace: t, name: :bytes, value: m), b > m.
+# A load is counted by the kind its header gives, before its payload is
+# read, so in the binary form the limit holds whether or not a reader has
+# its layout; a line of the text form names only a kind with a layout.
+fault(trace: t, index: i, rule: :limit_loads) if
+  loads_through(trace: t, index: i, loads: n), limit(trace: t, name: :loads, value: m), n > m.
 fault(trace: t, index: i, rule: :unknown_kind) if
   rec(trace: t, index: i, kind: k), not kind(name: k).
 # A reader has no layout for an open kind, so it does not know it.
@@ -815,12 +852,14 @@ text_field(kind: k, position: h + x, layout: k, field: f, name: f) if
 relation value_form(name: symbol, meaning: string) lone per name.
 value_form(name: :decimal, meaning: "One or more decimal digits, the first not 0 unless it is the only one, of a value the width of the field holds.").
 value_form(name: :enumerated, meaning: "The name enum_value gives the code; only for a code with no name, its digits as :decimal.").
-value_form(name: :hex, meaning: "Two lowercase hexadecimal digits a byte, in order; none for no byte; at most max_carry bytes of the kind.").
+value_form(name: :hex, meaning: "Two lowercase hexadecimal digits a byte, in order: for octets exactly the bytes of the field; for carried bytes none for no byte, and at most max_carry bytes of the kind.").
 relation field_form(layout: layout, field: symbol, form: value_form) lone per (layout, field).
 field_form(layout: l, field: f, form: :hex) if field(layout: l, name: f, type: :bytes).
+field_form(layout: l, field: f, form: :hex) if field(layout: l, name: f, type: y), octets(type: y).
 field_form(layout: l, field: f, form: :enumerated) if enum_value(layout: l, field: f).
 field_form(layout: l, field: f, form: :decimal) if
-  field(layout: l, name: f, type: y), y != :bytes, not enum_value(layout: l, field: f).
+  field(layout: l, name: f, type: y), y != :bytes, not octets(type: y),
+  not enum_value(layout: l, field: f).
 
 # -- The bytes of a text case's lines, derived from its records, so a case
 # never states a line's length. A record of a text case states every field
@@ -852,8 +891,13 @@ value_text(trace: t, index: i, position: p, bytes: b) if
 value_text(trace: t, index: i, position: p, bytes: b) if
   written_in(trace: t, form: :text), rec(trace: t, index: i, kind: k, length: l),
   text_field(kind: k, position: p, layout: k, field: f, name: n),
-  field_form(layout: k, field: f, form: :hex), fixed_bytes(layout: k, bytes: x),
+  carry(layout: k, field: f), fixed_bytes(layout: k, bytes: x),
   b = 2 + length(string(n)) + 2 * (l - x).
+value_text(trace: t, index: i, position: p, bytes: b) if
+  written_in(trace: t, form: :text), rec(trace: t, index: i, kind: k),
+  text_field(kind: k, position: p, layout: k, field: f, name: n),
+  field(layout: k, name: f, type: y), octets(type: y, bytes: x), value(trace: t, index: i, field: f),
+  b = 2 + length(string(n)) + 2 * x.
 # The bytes of each line before its newline.
 relation line_bytes(trace: trace, index: integer, bytes: integer) lone per (trace, index).
 line_bytes(trace: t, index: i, bytes: b) if

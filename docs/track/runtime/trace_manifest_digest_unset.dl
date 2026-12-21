@@ -1,0 +1,12 @@
+item(id: :trace_manifest_digest_unset, title: "The trace writer records a zero manifest digest", severity: :medium) {
+  needs(on: :g8b_firmware_integration).
+  tag(name: :stopgap).
+  body(text: """
+    init carries the SHA-256 digest of the board or host manifest, and a replay refuses a
+    schedule whose digest is not its own manifest's before any call. The engine is handed no
+    manifest yet (design 14's interface has no member for it; G8b decides how the digest
+    reaches smlm_init), so runtime/src/trace_writer.c leaves the field zero and no replay
+    compares it. Done when the engine records the digest the embedding passes and smlm and the
+    scripted ports refuse a schedule whose digest is not their manifest's, each with a test.
+    """).
+}

@@ -12,7 +12,7 @@
  *	smlm IMAGE...
  *	smlm --schedule FILE [--trace FILE]
  *	    [--limit-bytes N] [--limit-records N] [--limit-line N]
- *	    [--limit-memory N] [--limit-fuel N]
+ *	    [--limit-memory N] [--limit-fuel N] [--limit-loads N]
  *
  * Each option serves smlm's job of running images on a host, by the host
  * policy its command line states: a schedule
@@ -115,14 +115,16 @@
  * The defaults of the reader's limits: the bytes and
  * the records of a schedule, which bound what smlm reads and the plan it
  * allocates; a line of the text form; the arenas init's configuration
- * needs, which smlm allocates; and the total fuel of the runs, which
- * bounds the work a schedule makes smlm do.
+ * needs, which smlm allocates; the total fuel of the runs, which bounds
+ * the work a schedule makes smlm do; and the number of load calls, whose
+ * work costs no fuel.
  */
 #define	LIMIT_BYTES	((uint64_t)64 << 20)
 #define	LIMIT_RECORDS	((uint64_t)1 << 20)
 #define	LIMIT_LINE	((uint64_t)4096)
 #define	LIMIT_MEMORY	((uint64_t)256 << 20)
 #define	LIMIT_FUEL	((uint64_t)1 << 40)
+#define	LIMIT_LOADS	((uint64_t)64)
 
 /*
  * The trace's buffer, which holds the records of one run between writes;
@@ -192,7 +194,8 @@ usage(void)
 	    "       smlm --schedule FILE [--trace FILE]\n"
 	    "            [--limit-bytes N] [--limit-records N] "
 	    "[--limit-line N]\n"
-	    "            [--limit-memory N] [--limit-fuel N]\n", stderr);
+	    "            [--limit-memory N] [--limit-fuel N] "
+	    "[--limit-loads N]\n", stderr);
 }
 
 /* "smlm: PATH: ", or "smlm: " without a path. */
@@ -452,23 +455,27 @@ parse_options(int argc, char *argv[], options_t *o)
 {
 	static const char *const limit_names[] = { "--limit-bytes",
 	    "--limit-records", "--limit-line", "--limit-memory",
-	    "--limit-fuel" };
+	    "--limit-fuel", "--limit-loads" };
 	uint64_t *const limits[] = { &o->limits.trace.bytes,
 	    &o->limits.trace.records, &o->limits.line,
-	    &o->limits.trace.memory, &o->limits.trace.fuel };
-	bool given[5] = { false }, limited = false;
+	    &o->limits.trace.memory, &o->limits.trace.fuel,
+	    &o->limits.trace.loads };
+	enum { LIMITS = sizeof(limit_names) / sizeof(limit_names[0]) };
+	static_assert(sizeof(limits) / sizeof(limits[0]) == LIMITS,
+	    "a value for every limit");
+	bool given[LIMITS] = { false }, limited = false;
 	int i;
 
 	*o = (options_t){ .limits = { .trace = { .bytes = LIMIT_BYTES,
 	    .records = LIMIT_RECORDS, .memory = LIMIT_MEMORY,
-	    .fuel = LIMIT_FUEL }, .line = LIMIT_LINE } };
+	    .fuel = LIMIT_FUEL, .loads = LIMIT_LOADS }, .line = LIMIT_LINE } };
 	for (i = 1; i < argc && argv[i][0] == '-'; i += 2) {
 		const char *name = argv[i];
 		size_t k;
 
-		for (k = 0; k < 5 && strcmp(name, limit_names[k]) != 0; k++)
+		for (k = 0; k < LIMITS && strcmp(name, limit_names[k]) != 0; k++)
 			continue;
-		if (k == 5 && strcmp(name, "--schedule") != 0 &&
+		if (k == LIMITS && strcmp(name, "--schedule") != 0 &&
 		    strcmp(name, "--trace") != 0) {
 			say(name, "no such option");
 			usage();
@@ -479,7 +486,7 @@ parse_options(int argc, char *argv[], options_t *o)
 			usage();
 			return (false);
 		}
-		if (k < 5) {
+		if (k < LIMITS) {
 			if (given[k]) {
 				say(name, "the option is given twice");
 				return (false);

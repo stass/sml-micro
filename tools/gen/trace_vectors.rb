@@ -61,7 +61,7 @@ module TraceVectors
   def fields(layout)
     offset = 0
     FORMAT.rows(:field, layout:).sort_by(&:index).map do |f|
-      size = f.type == :bytes ? nil : FORMAT.rows(:scalar, type: f.type).first.bytes
+      size = f.type == :bytes ? nil : FORMAT.rows(:width, type: f.type).first.bytes
       entry = [f.name, offset, size]
       offset += size || 0
       entry
@@ -138,6 +138,9 @@ module TraceVectors
     in :enumerated
       v = values.fetch(f.field)
       FORMAT.rows(:enum_value, layout: f.layout, field: f.field, code: v).first&.name&.to_s || v.to_s
+    in :hex if FORMAT.rows(:carry, layout: f.layout, field: f.field).none?
+      size = FORMAT.rows(:width, type: FORMAT.rows(:field, layout: f.layout, name: f.field).first.type).first.bytes
+      le(values.fetch(f.field), size).map { format("%02x", _1) }.join
     in :hex
       fixed = FORMAT.rows(:fixed_bytes, layout: rec.kind).first.bytes
       Array.new(rec.length - fixed) { format("%02x", (0x11 * _1) & 0xFF) }.join
@@ -195,6 +198,11 @@ module TraceVectors
     hex_odd: ->(l) { l.start_with?("record ") ? l.chop : nil },
     hex_uppercase: ->(l) { l.sub(/(?<=event=)\h+/, &:upcase) },
     hex_not_a_digit: ->(l) { l.sub("event=00", "event=0g") },
+    octets_short: ->(l) { l.sub(/(?<=manifest_digest=)\h\h/, "0") },
+    octets_long: ->(l) { l.sub(/(?<=manifest_digest=)\h+/) { "#{_1}00" } },
+    octets_uppercase: ->(l) { l.sub(/(?<=manifest_digest=)\h/, "A") },
+    octets_not_a_digit: ->(l) { l.sub(/(?<=manifest_digest=)\h/, "g") },
+    octets_empty: ->(l) { l.sub(/(?<=manifest_digest=)\h+/, "") },
     tab_mark: ->(l) { l.sub(" ", "\t") },
     capital_kind: ->(l) { l.capitalize },
     space_line: ->(_) { " " }
@@ -238,8 +246,9 @@ module TraceVectors
       text.scan(/^value\(trace: :\w+, index: #{i}, field: :(\w+), value: (\d+)\)/).each do |field, value|
         vline = "value(trace: :#{base}, index: #{i}, field: :#{field}, value: #{value})."
         type = FORMAT.rows(:field, layout: rec.kind, name: field.to_sym).first.type
-        max = FORMAT.rows(:scalar_max, type:).first.value
-        [0, value.to_i + 1, value.to_i + 9, max].uniq.each do |v|
+        # An octets field has no largest value a case can state.
+        max = FORMAT.rows(:scalar_max, type:).first&.value
+        [0, value.to_i + 1, value.to_i + 9, max].compact.uniq.each do |v|
           out << ["#{field}#{i}_#{v}", text.sub(vline, vline.sub("value: #{value})", "value: #{v})")), NOTHING_PLANTED]
         end
       end
@@ -356,8 +365,21 @@ module TraceVectors
         end
       end
     end
+    # The limit on loads has edits of its own below: a case with no load
+    # has no limit for it to bite.
     text.scan(/^limit\(trace: :\w+, name: :(\w+), value: (\d+)\)/).each do |name, value|
+      next if name == "loads"
+
       out << ["limit_#{name}", text.sub(/name: :#{name}, value: #{value}\)/, "name: :#{name}, value: #{limit_below(text, name)})")]
+    end
+    # A load in place of a start: past a limit of none it is refused by
+    # the limit, counted by its header's kind; within the limit by its
+    # layout, which no reader has.
+    start = /^rec\(trace: :\w+, index: \d+, kind: :start, zero: 0, length: 0,/
+    if (line = text[start])
+      load = text.sub(line, line.sub("kind: :start", "kind: :load"))
+      out << ["load_past_limit", load.sub(/name: :loads, value: \d+\)/, "name: :loads, value: 0)")]
+      out << ["load_within_limit", load.sub(/name: :loads, value: \d+\)/, "name: :loads, value: 1)")]
     end
     out
   end
@@ -433,7 +455,8 @@ module TraceVectors
           \t\t.bytes = vector_#{v.name},
           \t\t.size = #{v.bytes.size},
           \t\t.limits = { .bytes = #{limits[:bytes]}, .records = #{limits[:records]},
-          \t\t    .memory = #{limits[:memory]}, .fuel = #{limits[:fuel]} },
+          \t\t    .memory = #{limits[:memory]}, .fuel = #{limits[:fuel]},
+          \t\t    .loads = #{limits[:loads]} },
           \t\t.cost_profile = #{engine.cost_profile},
           \t\t.event_bytes = #{engine.event_bytes},
           \t\t.requires = #{m.rows(:requires, trace: id).first&.bytes || 0},

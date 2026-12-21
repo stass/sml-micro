@@ -9,9 +9,10 @@ limit(trace: :schedule, name: :bytes, value: 4096).
 limit(trace: :schedule, name: :records, value: 64).
 limit(trace: :schedule, name: :memory, value: 65536).
 limit(trace: :schedule, name: :fuel, value: 1000).
+limit(trace: :schedule, name: :loads, value: 4).
 requires(trace: :schedule, bytes: 4096).
 
-rec(trace: :schedule, index: 0, kind: :init, zero: 0, length: 64, sequence: 0, fuel: 0).
+rec(trace: :schedule, index: 0, kind: :init, zero: 0, length: 96, sequence: 0, fuel: 0).
 value(trace: :schedule, index: 0, field: :format_version, value: 1).
 value(trace: :schedule, index: 0, field: :cost_profile, value: 1).
 value(trace: :schedule, index: 0, field: :event_bytes, value: 16).

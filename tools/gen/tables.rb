@@ -75,7 +75,9 @@ module Gen
   # when it carries none. codes are the named values of an enumerated field
   # (Code), in the order of their values; empty for any other field.
   Code = Data.define(:name, :value)
-  Field = Data.define(:name, :offset, :size, :type, :meaning, :codes)
+  # octets: whether the field is bytes written in their order (a digest)
+  # rather than an unsigned little-endian number.
+  Field = Data.define(:name, :offset, :size, :type, :meaning, :codes, :octets)
   Layout = Data.define(:name, :size, :fields, :max_carry)
   # encoders: whether the renderers also write each layout's fields, which
   # a writer of ours needs (spec/trace), or only give their offsets and
@@ -396,12 +398,13 @@ module Gen
         name = layout.name
         fields = model.rows(:field, layout: name).sort_by(&:index).map do |f|
           offset = model.rows(:offset, layout: name, index: f.index).first.offset
-          size = f.type == :bytes ? nil : model.rows(:scalar, type: f.type).first.bytes
+          size = f.type == :bytes ? nil : model.rows(:width, type: f.type).first.bytes
           origin = "field #{name} #{f.name}"
           Field.new(name: Name.of(f.name), offset:, size:,
                     type: Gen.plain(f.type.to_s, origin:),
                     meaning: Gen.plain(f.meaning, origin:),
-                    codes: codes(model, name, f.name))
+                    codes: codes(model, name, f.name),
+                    octets: model.rows(:octets, type: f.type).any?)
         end
         Layout.new(name: Name.of(name),
                    size: model.rows(:fixed_bytes, layout: name).first.bytes,
@@ -420,7 +423,7 @@ module Gen
       origin = "field #{layout.name} #{field.name}"
       Field.new(name: Name.of(field.name), offset: field.offset,
                 size: field.size, type: Gen.plain(field.type.to_s, origin:),
-                meaning: Gen.plain(field.meaning, origin:), codes: [])
+                meaning: Gen.plain(field.meaning, origin:), codes: [], octets: false)
     end
 
     def hex?(column) = (column.type in Strata::Interval[base: :hex])

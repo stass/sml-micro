@@ -135,6 +135,11 @@ smlm_trace_write_init(smlm_trace_writer_t *w, uint64_t fuel,
 		.build_id = build_id,
 	};
 
+	/*
+	 * manifest_digest stays zero: the engine is handed no manifest, so
+	 * it has no digest to record (tracker trace_manifest_digest_unset).
+	 */
+
 	COPY_MEMBER(&v, config, period);
 	COPY_MEMBER(&v, config, fast_bytes);
 	COPY_MEMBER(&v, config, normal_bytes);
@@ -155,7 +160,8 @@ smlm_trace_write_init(smlm_trace_writer_t *w, uint64_t fuel,
  * writer does not copy makes its size differ from this sum.  The layouts
  * those functions, start and overflow fill by hand hold exactly what they
  * fill, so a field spec/trace adds to one fails here instead of reaching
- * a trace unwritten or as zero.
+ * a trace unwritten or as zero.  The one field written as zero by intent is
+ * init's manifest_digest, which the assertion names.
  */
 #define	CONFIG(m)	sizeof(((smlm_config_t *)0)->m)
 #define	RESULT(m)	sizeof(((smlm_result_t *)0)->m)
@@ -167,8 +173,10 @@ static_assert(sizeof(smlm_result_t) == RESULT(wake) + RESULT(reason) +
     RESULT(spent) + RESULT(needed) + RESULT(unused),
     "return copies every member of smlm_result_t but unused");
 static_assert(SMLM_TRACE_INIT_SIZE == 4 * sizeof(uint32_t) +
-    sizeof(smlm_config_t) + 2 * sizeof(uint32_t),
-    "init holds the writer's four fields, the configuration and two more");
+    sizeof(smlm_config_t) + SMLM_TRACE_INIT_MANIFEST_DIGEST_SIZE +
+    2 * sizeof(uint32_t),
+    "init holds the writer's four fields, the configuration, the "
+    "manifest's digest and two more");
 static_assert(SMLM_TRACE_RETURN_SIZE == RESULT(wake) + RESULT(reason) +
     RESULT(spent) + RESULT(needed), "return holds what smlm_run returned");
 static_assert(SMLM_TRACE_RECORD_SIZE == SMLM_TRACE_RECORD_QUEUE_SIZE,

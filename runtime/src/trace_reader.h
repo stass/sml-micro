@@ -51,7 +51,8 @@ typedef enum smlm_trace_mode {
 /*
  * The reader's limits, which the reading tool sets and the trace never
  * does: the bytes of the trace, its records, the memory init's
- * configuration requires, and the total fuel of its run records.
+ * configuration requires, the total fuel of its run records, and the
+ * number of its load records, whose work costs no fuel.
  */
 typedef struct smlm_trace_limits smlm_trace_limits_t;
 
@@ -60,6 +61,7 @@ struct smlm_trace_limits {
 	uint64_t	records;
 	uint64_t	memory;
 	uint64_t	fuel;
+	uint64_t	loads;
 };
 
 /*
@@ -145,6 +147,7 @@ struct smlm_trace_reader {
 	size_t			 at;		/* bytes read: records, skipped lines */
 	uint64_t		 index;		/* records read */
 	uint64_t		 fuel;		/* total fuel of their runs */
+	uint64_t		 loads;		/* their load records */
 	smlm_trace_limits_t	 limits;
 	smlm_trace_engine_t	 engine;
 	smlm_trace_mode_t	 mode;

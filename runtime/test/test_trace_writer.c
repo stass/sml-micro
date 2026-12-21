@@ -82,7 +82,8 @@ static const struct {
 	    F(INIT, ARENA_CLASSES), F(INIT, BUILD_ID) } },
 	{ SMLM_TRACE_KIND_START, 0, { { 0, 0 } } },
 	{ SMLM_TRACE_KIND_STOP_APP, 1, { F(STOP_APP, APP) } },
-	{ SMLM_TRACE_KIND_RESULT, 2, { F(RESULT, CODE), F(RESULT, APP) } },
+	{ SMLM_TRACE_KIND_RESULT, 4, { F(RESULT, CODE), F(RESULT, ENTRY),
+	    F(RESULT, RULE), F(RESULT, PLACE) } },
 	{ SMLM_TRACE_KIND_RUN, 2, { F(RUN, FUEL), F(RUN, DEADLINE) } },
 	{ SMLM_TRACE_KIND_OBSERVE, 1, { F(OBSERVE, CLOCK) } },
 	{ SMLM_TRACE_KIND_ADMIT, 2, { F(ADMIT, QUEUE), F(ADMIT, COUNT) } },
@@ -131,13 +132,14 @@ static const step_t script[] = {
 	    0x01020304u, sizeof(smlm_event_t), 0x0102030405060708u, 0x11223344u,
 	    0x21324354u, 0x31425364u, APPS, QUEUES, QUEUE_RECORDS, 0x41526374u,
 	    0x51627384u, 0x0000000Eu, 0x61728394u }, NULL },
-	{ SMLM_TRACE_KIND_RESULT, 0, { SMLM_OK, 0 }, NULL },
+	{ SMLM_TRACE_KIND_RESULT, 0, { SMLM_OK, 0, 0, 0 }, NULL },
 	{ SMLM_TRACE_KIND_START, 1, { 0 }, NULL },
 	{ SMLM_TRACE_KIND_TRANCHE, 2, { SMLM_TRACE_TRANCHE_KIND_HALT,
 	    0xA1A2A3A4u, 0xB1B2B3B4u, 0xC1C2C3C4u, 0xD1D2D3D4u }, NULL },
 	{ SMLM_TRACE_KIND_VERDICT, 3, { 0xE1E2E3E4u,
 	    SMLM_TRACE_VERDICT_VERDICT_RETIRED }, NULL },
-	{ SMLM_TRACE_KIND_RESULT, 3, { SMLM_ERR_APPS, 0 }, NULL },
+	{ SMLM_TRACE_KIND_RESULT, 3, { SMLM_ERR_APPS, 0x0F1E2D3Cu, 0x4B5A6978u,
+	    0x8796A5B4u }, NULL },
 	{ SMLM_TRACE_KIND_RUN, 0x0A0B0C0D0E0F1011u, { 0xF1F2F3F4u,
 	    0x8182838485868788u }, NULL },
 	{ SMLM_TRACE_KIND_OBSERVE, 0x0A0B0C0D0E0F1012u,
@@ -164,7 +166,7 @@ static const step_t script[] = {
 	{ SMLM_TRACE_KIND_RETURN, 11, { SMLM_RUN_STOP, 0xD1D2D3D4u,
 	    0xE1E2E3E4u, 0xF1F2F3F4F5F6F7F8u }, NULL },
 	{ SMLM_TRACE_KIND_STOP_APP, 12, { 0x13579BDFu }, NULL },
-	{ SMLM_TRACE_KIND_RESULT, 12, { SMLM_OK, 0 }, NULL },
+	{ SMLM_TRACE_KIND_RESULT, 12, { SMLM_OK, 0, 0, 0 }, NULL },
 };
 
 #define	NSTEPS	(sizeof(script) / sizeof(script[0]))
@@ -194,7 +196,8 @@ write_step(smlm_trace_writer_t *w, const step_t *s)
 		break;
 	case SMLM_TRACE_KIND_RESULT:
 		smlm_trace_write_result(w, f, &(smlm_trace_result_fields_t){
-		    .code = (uint32_t)v[0], .app = (uint32_t)v[1] });
+		    .code = (uint32_t)v[0], .entry = (uint32_t)v[1],
+		    .rule = (uint32_t)v[2], .place = (uint32_t)v[3] });
 		break;
 	case SMLM_TRACE_KIND_RUN:
 		smlm_trace_write_run(w, f, &(smlm_trace_run_fields_t){
@@ -273,6 +276,7 @@ start_reading(smlm_trace_reader_t *r, const sink_t *s)
 		.records = UINT64_MAX,
 		.memory = UINT64_MAX,
 		.fuel = UINT64_MAX,
+		.loads = UINT64_MAX,
 	};
 	const smlm_trace_engine_t engine = {
 		.cost_profile = COST_PROFILE,
@@ -307,6 +311,14 @@ same(const smlm_trace_record_t *rec, uint64_t index, const step_t *step)
 			if (smlm_trace_field(rec, f->offset, f->size) !=
 			    step->v[j])
 				return (false);
+		}
+		/* The engine is handed no manifest: its digest is zero. */
+		if (step->kind == SMLM_TRACE_KIND_INIT) {
+			for (size_t k = 0;
+			    k < SMLM_TRACE_INIT_MANIFEST_DIGEST_SIZE; k++)
+				if (rec->payload[
+				    SMLM_TRACE_INIT_MANIFEST_DIGEST_OFFSET + k] != 0)
+					return (false);
 		}
 		return (step->event == NULL ||
 		    memcmp(rec->payload + SMLM_TRACE_RECORD_EVENT_OFFSET,

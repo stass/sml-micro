@@ -127,16 +127,18 @@ class TestBytes < Minitest::Test
   # from the generators: each record is a header of the kind (u8), a zero
   # byte, the payload's length (u16), the sequence number (u32) and the fuel
   # count (u64), little-endian, then the payload. Of spec/trace it reads only
-  # the facts it states (the kind codes, and each field's type, whose offsets
-  # it sums here); the fixture must give back every record of the base case
+  # the facts it states (the kind codes, and each field's type, a number or
+  # octets, whose offsets it sums here); the fixture must give back every
+  # record of the base case
   # and every value the case states.
   def test_trace_base
     rules = Strata.program(files: [File.join(DIR, "..", "trace", "trace.dl")])
     model = rules.database(files: [File.join(DIR, "..", "trace", "cases", "base.dl")]).check!
     bytes = hex_bytes(lines("trace_base.hex").flat_map(&:split)).pack("C*")
-    assert_equal 588, bytes.bytesize
+    assert_equal 644, bytes.bytesize
     codes = model.rows(:kind).to_h { [_1.code, _1.name] }
     widths = model.rows(:scalar).to_h { [_1.type, _1.bytes] }
+    widths.merge!(model.rows(:octets).to_h { [_1.type, _1.bytes] })
     at = 0
     model.rows(:rec, trace: :base).sort_by(&:index).each do |rec|
       code, zero, length, sequence, fuel = bytes.byteslice(at, 16).unpack("CCvVQ<")

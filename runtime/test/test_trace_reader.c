@@ -137,6 +137,7 @@ test_base_fixture(smlm_unit_t *unit)
 	static uint8_t bytes[1024];
 	smlm_trace_limits_t limits = {
 		.bytes = 4096, .records = 64, .memory = 65536, .fuel = 1000,
+		.loads = 4,
 	};
 	uint64_t need = 4096;
 	smlm_trace_engine_t engine = {
@@ -148,7 +149,7 @@ test_base_fixture(smlm_unit_t *unit)
 	size_t size = read_hex(SMLM_TRACE_BASE_HEX, bytes, sizeof(bytes));
 	size_t n = 0;
 
-	CHECK_U(unit, size, 588);
+	CHECK_U(unit, size, 644);
 	smlm_trace_reader_init(&r, SMLM_TRACE_MODE_TRACE, bytes, size, &limits,
 	    &engine);
 	while (n < 20 && smlm_trace_next(&r, &recs[n]) ==

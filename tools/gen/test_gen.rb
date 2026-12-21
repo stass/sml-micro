@@ -97,7 +97,7 @@ class TestGen < Minitest::Test
       field = m.rows(:field, layout: row.layout, name: row.field).first
       offset = m.rows(:offset, layout: row.layout, index: field.index).first.offset
       carried = field.type == :bytes
-      size = carried ? 0 : m.rows(:scalar, type: field.type).first.bytes
+      size = carried ? 0 : m.rows(:width, type: field.type).first.bytes
       carry = carried ? m.rows(:max_carry, layout: row.layout).first.bytes : 0
       form = m.rows(:field_form, layout: row.layout, field: row.field).first.form
       named = m.rows(:enum_value, layout: row.layout, field: row.field).to_a
@@ -207,7 +207,7 @@ class TestGen < Minitest::Test
     end
 
     fields = m.rows(:field, layout: name).map do |f|
-      size = f.type == :bytes ? nil : m.rows(:scalar, type: f.type).first.bytes
+      size = f.type == :bytes ? nil : m.rows(:width, type: f.type).first.bytes
       [f.name, m.rows(:offset, layout: name, index: f.index).first.offset, size]
     end
     [m.rows(:fixed_bytes, layout: name).first.bytes,
@@ -495,7 +495,10 @@ class TestGen < Minitest::Test
     fixed = encoded_layouts(spec).find { _1.first == layout }&.last
     return "" unless fixed
 
+    octets = spec.model.rows(:field, layout:).select { spec.model.rows(:octets, type: _1.type).any? }.map(&:name)
     values = fixed.each_with_index.map do |(field, _, size), i|
+      next ".#{field} = { #{(0...size).map { (16 * i + _1 + 1) & 0xFF }.join(', ')} }" if octets.include?(field)
+
       ".#{field} = #{encoded_value(i, size)}u"
     end
     <<~C

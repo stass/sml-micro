@@ -284,6 +284,12 @@ judge(const smlm_trace_reader_t *r, const candidate_t *c, step_t *next)
 		return (SMLM_TRACE_REFUSAL_RULE_LINE_TOO_LONG);
 	if ((uint64_t)c->end > r->limits.bytes)
 		return (SMLM_TRACE_REFUSAL_RULE_LIMIT_BYTES);
+	/*
+	 * Counted by the header's kind, so a binary load is counted whether
+	 * or not its layout is open; a text line names no open kind.
+	 */
+	if (c->code == SMLM_TRACE_KIND_LOAD && r->loads >= r->limits.loads)
+		return (SMLM_TRACE_REFUSAL_RULE_LIMIT_LOADS);
 	if (!c->known)
 		return (SMLM_TRACE_REFUSAL_RULE_UNKNOWN_KIND);
 	if (c->malformed)
@@ -425,6 +431,8 @@ take(smlm_trace_reader_t *r, const candidate_t *c, smlm_trace_record_t *out)
 		take_init(r, c);
 	if (c->rec.kind == SMLM_TRACE_KIND_RUN)
 		r->fuel += u32(c, SMLM_TRACE_RUN_FUEL_OFFSET);
+	if (c->rec.kind == SMLM_TRACE_KIND_LOAD)
+		r->loads++;
 	r->ctx = next.ctx;
 	r->remain = next.remain;
 	r->queue = next.queue;

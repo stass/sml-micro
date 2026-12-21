@@ -1,5 +1,5 @@
 # Refused before anything runs: an observation outside any run, which the
 # grammar of a schedule does not allow.
-init at=0 format_version=1 cost_profile=1 tick_hz=1000 event_bytes=8 period=1000 fast_bytes=0 normal_bytes=4096 dma_bytes=0 apps=1 queues=1 queue_records=2 service_cap=0 options=0 arena_classes=4 build_id=0
+init at=0 format_version=1 cost_profile=1 tick_hz=1000 event_bytes=8 period=1000 fast_bytes=0 normal_bytes=4096 dma_bytes=0 apps=1 queues=1 queue_records=2 service_cap=0 options=0 arena_classes=4 manifest_digest=0000000000000000000000000000000000000000000000000000000000000000 build_id=0
 start at=0
 observe at=0 clock=3

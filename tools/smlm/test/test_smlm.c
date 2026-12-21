@@ -430,7 +430,9 @@ smlm_usage(smlm_unit_t *unit)
 	"init at=0 format_version=1 cost_profile=1 tick_hz=1000 "	\
 	"event_bytes=8 period=1000 fast_bytes=0 normal_bytes=4096 "	\
 	"dma_bytes=0 apps=1 queues=1 queue_records=2 service_cap=0 "	\
-	"options=0 arena_classes=4 build_id=0\n"
+	"options=0 arena_classes=4 manifest_digest="			\
+	"0000000000000000000000000000000000000000000000000000000000000000 " \
+	"build_id=0\n"
 
 /* Two runs: the first admits a record, the second is stopped. */
 static const char schedule_text[] =
@@ -447,9 +449,9 @@ static const char schedule_text[] =
 /* The trace of schedule_text's run: its records, and the engine's. */
 static const char schedule_trace[] =
     INIT_LINE
-    "result at=0 code=0 app=0\n"
+    "result at=0 code=0 entry=0 rule=0 place=0\n"
     "start at=0\n"
-    "result at=0 code=0 app=0\n"
+    "result at=0 code=0 entry=0 rule=0 place=0\n"
     "run at=0 fuel=100 deadline=500\n"
     "observe at=0 clock=3\n"
     "admit at=0 queue=0 count=1\n"
@@ -477,7 +479,8 @@ static const smlm_trace_engine_t this_engine = {
 };
 
 static const smlm_trace_limits_t open_limits = { .bytes = UINT64_MAX,
-    .records = UINT64_MAX, .memory = UINT64_MAX, .fuel = UINT64_MAX };
+    .records = UINT64_MAX, .memory = UINT64_MAX, .fuel = UINT64_MAX,
+    .loads = UINT64_MAX };
 
 /*
  * The binary form of a schedule in the text form, which the text reader
@@ -681,6 +684,8 @@ smlm_reports_partial_trace(smlm_unit_t *unit)
 	    "cost_profile=1 tick_hz=1000 event_bytes=8 period=1000 "
 	    "fast_bytes=0 normal_bytes=4194304 dma_bytes=0 apps=1 queues=1 "
 	    "queue_records=65536 service_cap=0 options=0 arena_classes=4 "
+	    "manifest_digest="
+	    "0000000000000000000000000000000000000000000000000000000000000000 "
 	    "build_id=0\n"
 	    "start at=0\n"
 	    "run at=0 fuel=100 deadline=500\n"

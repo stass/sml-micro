@@ -1,0 +1,13 @@
+item(id: :refusal_place_pc_and_class, title: "The refusal value's place has no PC for a code rule and no arena class for a storage refusal", severity: :medium) {
+  needs(on: :image_spec_lags_g8a).
+  tag(name: :spec).
+  body(text: """
+    Design 10 has a refusal name its rule and its place: for a rule on code the function and
+    the PC of the instruction, for a storage refusal the class of the arena the range overlaps.
+    spec/image's place (section, function, shape, constant, map) has neither the PC nor the
+    class, so spec/trace's result carries one place number of the kind the rule fixes and
+    nothing more (spec/trace Findings). Done when spec/image states the place of each rule,
+    the PC and the class included if they stay, as a facts file spec/trace loads for result's
+    and left_out's place, so the two cannot drift.
+    """).
+}

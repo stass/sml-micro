@@ -8,19 +8,20 @@ limit(trace: :partial, name: :bytes, value: 4096).
 limit(trace: :partial, name: :records, value: 64).
 limit(trace: :partial, name: :memory, value: 65536).
 limit(trace: :partial, name: :fuel, value: 1000).
+limit(trace: :partial, name: :loads, value: 4).
 requires(trace: :partial, bytes: 4096).
 
-rec(trace: :partial, index: 0, kind: :init, zero: 0, length: 64, sequence: 0, fuel: 0).
+rec(trace: :partial, index: 0, kind: :init, zero: 0, length: 96, sequence: 0, fuel: 0).
 value(trace: :partial, index: 0, field: :format_version, value: 1).
 value(trace: :partial, index: 0, field: :cost_profile, value: 1).
 value(trace: :partial, index: 0, field: :event_bytes, value: 16).
 value(trace: :partial, index: 0, field: :queues, value: 1).
 value(trace: :partial, index: 0, field: :queue_records, value: 2).
 value(trace: :partial, index: 0, field: :apps, value: 2).
-rec(trace: :partial, index: 1, kind: :result, zero: 0, length: 8, sequence: 1, fuel: 0).
+rec(trace: :partial, index: 1, kind: :result, zero: 0, length: 16, sequence: 1, fuel: 0).
 value(trace: :partial, index: 1, field: :code, value: 0).
 rec(trace: :partial, index: 2, kind: :start, zero: 0, length: 0, sequence: 2, fuel: 0).
-rec(trace: :partial, index: 3, kind: :result, zero: 0, length: 8, sequence: 3, fuel: 0).
+rec(trace: :partial, index: 3, kind: :result, zero: 0, length: 16, sequence: 3, fuel: 0).
 value(trace: :partial, index: 3, field: :code, value: 0).
 rec(trace: :partial, index: 4, kind: :run, zero: 0, length: 12, sequence: 4, fuel: 0).
 value(trace: :partial, index: 4, field: :fuel, value: 100).

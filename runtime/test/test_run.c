@@ -572,7 +572,9 @@ fields(const smlm_trace_record_t *rec, uint64_t v[4])
 		break;
 	case SMLM_TRACE_KIND_RESULT:
 		v[0] = FIELD(rec, RESULT, CODE);
-		v[1] = FIELD(rec, RESULT, APP);
+		v[1] = FIELD(rec, RESULT, ENTRY);
+		v[2] = FIELD(rec, RESULT, RULE);
+		v[3] = FIELD(rec, RESULT, PLACE);
 		break;
 	case SMLM_TRACE_KIND_RUN:
 		v[0] = FIELD(rec, RUN, FUEL);
@@ -639,7 +641,8 @@ static void
 start_reading(smlm_trace_reader_t *r, const sink_t *sink)
 {
 	static const smlm_trace_limits_t limits = { .bytes = UINT64_MAX,
-	    .records = UINT64_MAX, .memory = UINT64_MAX, .fuel = UINT64_MAX };
+	    .records = UINT64_MAX, .memory = UINT64_MAX, .fuel = UINT64_MAX,
+	    .loads = UINT64_MAX };
 	const smlm_trace_engine_t engine = {
 		.cost_profile = SMLM_IMAGE_COST_PROFILE,
 		.event_bytes = sizeof(smlm_event_t), .required = required };

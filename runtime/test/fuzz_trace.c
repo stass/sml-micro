@@ -26,6 +26,7 @@
 
 static const smlm_trace_limits_t limits = {
 	.bytes = 1u << 20, .records = 4096, .memory = 65536, .fuel = 1000000,
+	.loads = 4,
 };
 
 static uint64_t

@@ -266,10 +266,17 @@ module Gen
       name = prefix + layout.name
       fixed = layout.fields.select(&:size)
       type = "#{(name + Name.of(:fields)).snake}_t"
-      decls = fixed.map { ["uint#{8 * _1.size}_t", _1.name.snake] }
+      # Octets are bytes in their order, copied whole; every other field
+      # is a number stored least significant byte first.
+      decls = fixed.map do |field|
+        next ["uint8_t", "#{field.name.snake}[#{(name + field.name).upper}_SIZE]"] if field.octets
+
+        ["uint#{8 * field.size}_t", field.name.snake]
+      end
       stores = fixed.map do |field|
         macro = (name + field.name).upper
-        "\t#{put}(out + #{macro}_OFFSET, v->#{field.name.snake},\n" \
+        call = field.octets ? "__builtin_memcpy" : put
+        "\t#{call}(out + #{macro}_OFFSET, v->#{field.name.snake},\n" \
           "\t    #{macro}_SIZE);\n"
       end
       carried = layout.fields.reject(&:size).map do
