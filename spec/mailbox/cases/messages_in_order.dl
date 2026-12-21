@@ -1,0 +1,3 @@
+# Two messages (1, 2), each in the ring once until its delivery.
+script(at: 1, event: :small).
+script(at: 2, event: :small).

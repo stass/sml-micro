@@ -1,0 +1,15 @@
+# Broken variant: a monitor made after the watched incarnation's cleanup
+# registers and waits, instead of firing with AlreadyEnded.
+#
+# Loaded after mailbox.dl and monitor.dl. It replaces `m_registers` ("A
+# monitor made after the incarnation has detached fires at registration
+# with AlreadyEnded, whether or not its cleanup has run").
+#
+# Expected: monitor_never_fires alone.
+
+replaced(rule: :m_registers).
+
+m_registers(id: s, m: 1, d: 0) if mst(id: s, w: 0, g: 1).
+m_registers(id: s, m: 2, d: 3) if mst(id: s, w: 1, g: 1).
+m_registers(id: s, m: 1, d: 0) if mst(id: s, w: 2).
+m_registers(id: s, m: 1, d: 0) if mst(id: s, g: 2).

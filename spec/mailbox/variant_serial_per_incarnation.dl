@@ -1,0 +1,13 @@
+# Broken variant: the reply serial starts again with each incarnation, as
+# a serial kept by the process instead of its slot would.
+#
+# Loaded after mailbox.dl. It replaces `restarted_serial` ("the slot's
+# serial advances across the restarts of its process and of its app").
+#
+# Expected: reply_not_waiting alone: an address kept across the restart
+# reaches the next incarnation's target in the same registration slot.
+
+replaced(rule: :restarted_serial).
+
+restarted_serial(from: x, after: 0) if serial(q: x).
+restarted_serial(from: 0, after: 0).

@@ -1,0 +1,17 @@
+# Broken variant: a send is charged the markers in the ring as well as the
+# messages, as if marker space were the senders'.
+#
+# Loaded after mailbox.dl. It replaces `fits` ("Ring space for one marker
+# is set aside for every configured registration slot").
+#
+# Expected: empty_area_refuses alone: a marker in an otherwise empty ring
+# refuses the largest message.
+
+replaced(rule: :fits).
+
+fits(id: s, z:, ok: 1) if
+  units(id: s, u:), st(id: s, ring: r), size(n: z), area(n: b),
+  u + length(r) - length(replace(r, "M", "")) + z <= b.
+fits(id: s, z:, ok: 0) if
+  units(id: s, u:), st(id: s, ring: r), size(n: z), area(n: b),
+  u + length(r) - length(replace(r, "M", "")) + z > b.

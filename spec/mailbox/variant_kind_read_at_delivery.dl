@@ -1,0 +1,14 @@
+# Broken variant: a monitor's delivery reads the end kind from the watched
+# slot instead of the monitor, so a restart between the firing and the
+# delivery loses it.
+#
+# Loaded after mailbox.dl and monitor.dl. It replaces `m_delivers` ("The
+# detachment keeps the end kind in the process slot, and the cleanup writes
+# it into each monitor it fires").
+#
+# Expected: end_kind_wrong alone.
+
+replaced(rule: :m_delivers).
+
+m_delivers(id: s, ended: 3) if mst(id: s, m: 2, d: 3).
+m_delivers(id: s, ended: x) if mst(id: s, x:, m: 2, d:), d > 0, d < 3.

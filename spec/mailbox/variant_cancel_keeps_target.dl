@@ -1,0 +1,19 @@
+# Broken variant: Reply.cancel of a waiting target leaves it waiting.
+#
+# Loaded after mailbox.dl. It replaces the cancel step; a registration of
+# another kind and a pending target are canceled as the design does.
+#
+# Expected: reply_not_waiting alone: a reply to the canceled target is
+# accepted.
+
+replaced(rule: :cancel).
+
+snext(from: s, kind: :cancel, src: i, addr: q, stamp: a, count: c, entry: 0, size: 0, room: 0,
+      n:, ring:, rsv:, by:, v: 0, c: 0, z: 0, a: 0, k: 0, q: 0, ns:) if
+  st(id: s, e: 0, n:, ring:, rsv:, by:, ns:), sv(id: s, slot: i, v: u, c:, a:, k: 0, q:), u > 0.
+snext(from: s, kind: :cancel, src: i, addr: q, stamp: a, count: c, entry: 0, size: 0, room: 0,
+      n:, ring:, rsv:, by:, v: 0, c: 0, z: 0, a: 0, k: 0, q: 0, ns:) if
+  st(id: s, e: 0, n:, ring:, rsv:, by:, ns:), sv(id: s, slot: i, v: 2, c:, a:, k: 1, q:).
+snext(from: s, kind: :cancel, src: i, addr: q, stamp: 0, count: 0, entry: 0, size: 0, room: 0,
+      n:, ring:, rsv:, by:, v: 1, c: 0, z: 0, a: 0, k: 1, q:, ns:) if
+  st(id: s, e: 0, n:, ring:, rsv:, by:, ns:), sv(id: s, slot: i, v: 1, k: 1, q:).

@@ -1,0 +1,12 @@
+item(id: :reply_quota_retirement, title: "Reply.expect with no free slot and an exhausted serial: does the slot retire", severity: :low) {
+  tag(name: :spec).
+  body(text: """
+    Section 12, Replies: a Reply.expect that would exhaust the reply serial faults with Quota
+    before it takes a slot, as one that finds no free slot does, and the process slot is then
+    retired. Both faults are Quota; the text does not say whether the retirement follows when both
+    hold (no free registration slot and the serial exhausted). Exhaustion means no later
+    Reply.expect of the slot can succeed, so retiring in either order is the reading that keeps
+    the serial unique; the design should say so in one sentence. spec/mailbox fires the exhaustion
+    only with a free slot and does not choose (its README, Findings 3).
+    """).
+}

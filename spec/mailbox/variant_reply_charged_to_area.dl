@@ -1,0 +1,24 @@
+# Broken variant: a reply goes into the message area like a message, so a
+# reply to a waiting target whose area is full returns Full.
+#
+# Loaded after mailbox.dl. It replaces `accepts` and `reply_refusal`
+# ("Reply.send never returns Full, because the reply goes into space that
+# the target holds").
+#
+# Expected: reply_refused_wrongly alone.
+
+replaced(rule: :accepts).
+replaced(rule: :reply_refusal).
+
+kind(name: :reply_full, fired: 0, ends: 0, delivered: 0, refused: 1).
+reply_refusal_kind(kind: :reply_full).
+
+accepts(id: s, slot: i, q:, z:) if
+  st(id: s, e: 0), sv(id: s, slot: i, v: 1, k: 1, q:), fits(id: s, z:, ok: 1).
+
+reply_refusal(id: s, slot: i, q:, z:, kind: :reply_too_large) if
+  issued(id: s, q:), reply_slot(id: i), oversize(n: z).
+reply_refusal(id: s, slot: i, q:, z:, kind: :reply_closed) if
+  issued(id: s, q:), reply_slot(id: i), size(n: z), not_waiting(id: s, slot: i, q:).
+reply_refusal(id: s, slot: i, q:, z:, kind: :reply_full) if
+  st(id: s, e: 0), sv(id: s, slot: i, v: 1, k: 1, q:), fits(id: s, z:, ok: 0).

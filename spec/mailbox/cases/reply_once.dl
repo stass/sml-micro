@@ -1,0 +1,5 @@
+# A reply target answered twice: the first reply (1) is delivered once and
+# releases the slot; the second (2) is refused with Closed while the first
+# is pending and after its delivery.
+script(at: 1, event: :small_reply).
+script(at: 2, event: :large_reply).

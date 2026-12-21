@@ -1,6 +1,6 @@
-# Counts (Events are messages): slot 1 fires three times before a receive;
-# the count saturates at 2, so the delivery hands over 2 (missed 1). One
-# firing alone hands over 1 (missed 0), two hand over 2.
+# Four firings of the repeating slot: one, two and three merged hand over
+# their count (missed 0, 1 and 2), and the fourth saturates at 3.
 script(at: 1, event: :fire1).
 script(at: 2, event: :fire1).
 script(at: 3, event: :fire1).
+script(at: 4, event: :fire1).

@@ -1,0 +1,13 @@
+# Broken variant: the timeout returns NONE and leaves its target waiting;
+# the client closes it in a later step, as gen:call's two steps would
+# without its final receive.
+#
+# Loaded after mailbox.dl. It replaces `on_timeout` ("closes the named
+# target and returns NONE, as one transition").
+#
+# Expected: reply_not_waiting alone: a reply sent between the two steps is
+# accepted after a timeout was reported for its target.
+
+replaced(rule: :on_timeout).
+
+on_timeout(id: s, slot: i, q: b, close: 0) if st(id: s, by: b), b > 0, reply_slot(id: i).

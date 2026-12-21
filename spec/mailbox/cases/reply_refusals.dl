@@ -1,0 +1,6 @@
+# One reply (1) against every target state: waiting, pending, canceled,
+# closed by a timeout, delivered, of an ended or restarted owner, of a
+# later target in the same slot, and a registration of another kind in it;
+# an oversized reply to each. Two serials, so a later target has its own.
+serials(n: 2).
+script(at: 1, event: :small_reply).

@@ -1,0 +1,14 @@
+# Broken variant: a second reply to a target whose first is still pending
+# is accepted and merges into it, its message replacing the first's, as a
+# repeating registration's firing would.
+#
+# Loaded after mailbox.dl. It adds an acceptance beside the design's ("the
+# first reply written uses it up").
+#
+# Expected: reply_not_waiting alone.
+
+snext(from: s, kind: :reply_ok, src: i, addr: q, stamp: a, count: min(c + 1, x), entry: 0,
+      size: z, room: 0, n: m, ring:, rsv:, by:, v: 2, c: min(c + 1, x), z:, a:, k: 1, q:, ns:) if
+  st(id: s, e: 0, n:, ring:, rsv:, by:, ns:), sv(id: s, slot: i, v: 2, c:, a:, k: 1, q:),
+  event(name: ev, from: :replier, slot: i, size: z), arrival(n:, at: m, event: ev),
+  saturation(n: x).

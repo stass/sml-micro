@@ -1,0 +1,13 @@
+# Broken variant: Reply.send checks the serial only of a reply target, so a
+# registration of another kind in the address's slot accepts the reply.
+#
+# Loaded after mailbox.dl. It replaces `accepts` ("its registration slot
+# holds a reply target and not a registration of another kind").
+#
+# Expected: reply_not_waiting alone.
+
+replaced(rule: :accepts).
+
+accepts(id: s, slot: i, q:, z:) if st(id: s, e: 0), sv(id: s, slot: i, v: 1, k: 1, q:), size(n: z).
+accepts(id: s, slot: i, q:, z:) if
+  st(id: s, e: 0), sv(id: s, slot: i, v: 1, k: 0), issued(id: s, q:), size(n: z).

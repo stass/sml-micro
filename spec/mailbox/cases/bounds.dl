@@ -3,21 +3,24 @@
 
 # The message area: two units, beside one marker for each of the two
 # configured registration slots, so the ring's size is four. An empty
-# mailbox accepts the largest message (Routes between apps).
+# mailbox accepts the largest message.
 area(n: 2).
 
-# The message type has encodings of one and two units.
-size(n: 1).
-size(n: 2).
+# The message type has encodings of one and two units; the larger is the
+# message limit, and a reply of three units is above it.
+encoding(name: :small, units: 1).
+encoding(name: :large, units: 2).
+oversize(n: 3).
 
 # Slot 1 holds a registration that fires again while pending (a repeating
-# timer); slot 2 one that fires once (a monitor, a request, a reply target).
-reg_slot(id: 1, repeats: 1, size: 1).
-reg_slot(id: 2, repeats: 0, size: 2).
+# timer) with the small message; slot 2 one that fires once (a request's
+# completion, a reply target) with the large one.
+reg_slot(id: 1, repeats: 1, message: :small).
+reg_slot(id: 2, repeats: 0, message: :large).
 
 # The most arrivals on one path when there is no script.
-arrivals(n: 4).
+arrivals(n: 3).
 
-# A firing count saturates at 2 (at its largest value in the design), so
-# three firings merged reach it.
-saturation(n: 2).
+# A firing count saturates at 3 (at its largest value in the design), so
+# three firings merged show missed 2 and a fourth saturates.
+saturation(n: 3).

@@ -1,49 +1,57 @@
-# SMLMicro mailbox: one receiving process, its ring of records and its
-# registration slots, explored exhaustively over small bounds.
+# SMLMicro mailbox: one receiving process slot, its ring of records, its
+# registration slots, its reply targets and its incarnations, explored
+# exhaustively over small bounds.
 #
 # README.md in this directory gives the state encoding, the abstractions and
-# the findings.
+# the findings; monitor.dl, loaded with this file, models monitors.
 #
 # The file has four parts: bounds, the mechanism (the steps the design
 # states), the accounting (what every path owes, kept apart from the
 # mechanism) and the constraints. A mechanism rule reads no accounting
 # relation. The rules a broken variant replaces are small decisions of their
-# own (fits, placed, room, takes, after_take, released, reported, discarded)
-# or a guarded step (send_full, drop_dead), each behind `not replaced(rule:
-# ...)`.
+# own or a guarded step, each behind `not replaced(rule: ...)`.
 
 # ---------------------------------------------------------------------------
 # Bounds. Facts, stated in cases/bounds.dl.
 # ---------------------------------------------------------------------------
 
 # The message area, in units: the ring's size less one marker for every
-# configured registration slot (Arrival order: "Ring space for one marker is
-# set aside for every configured registration slot"). A message takes the
-# units of its encoding.
+# configured registration slot ("Ring space for one marker is set aside for
+# every configured registration slot"). A message takes the units of its
+# encoding.
 relation area(n: 1..4) one.
 
 # The encodings of the mailbox's message type, in units. The largest is the
-# room a receive needs (Decisions: "A receive needs room for the largest
-# message of its type, whatever arrives").
-relation size(n: 1..2).
+# room a receive needs ("A receive needs room for the largest message of its
+# type, whatever arrives") and the app's message limit.
+relation encoding(name: symbol, units: 1..2) lone per name, lone per units.
+
+# A value whose encoding is above the message limit: a reply of this size
+# is TooLarge.
+relation oversize(n: 3..3) one.
 
 # The configured registration slots. repeats is 1 for a registration that
 # can fire again while it is pending (a repeating timer, a device's notify)
-# and 0 for one that fires once (Events are messages).
-relation reg_slot(id: 1..2, repeats: 0..1, size: 1..2) lone per id.
+# and 0 for one that fires once (a monitor, a request's completion, a reply
+# target); message is the encoding a registration of the slot holds.
+relation reg_slot(id: 1..2, repeats: 0..1, message: encoding) lone per id.
 
-# The most arrivals (accepted sends and firings) on one path of the
+# The reply serials a process slot can issue, cut to a few values. Without
+# this fact a slot issues one.
+relation serials(n: 1..3) lone.
+
+# The most arrivals (accepted sends, firings and replies) on one path of the
 # exhaustive exploration. A scenario runs to the end of its script.
 relation arrivals(n: 1..9) one.
 
-# A registration's firing count saturates here (Events are messages: "the
-# count saturating at its largest value").
+# A registration's firing count saturates here ("the count saturating at its
+# largest value").
 relation saturation(n: 1..9) one.
 
 # A scenario: the arrival numbered `at` is this event. Owner steps
-# (registering, canceling, reserving, receiving), refused sends, the
-# detachment and the cleanup are never scripted: they may happen at any
-# point.
+# (registering, canceling, reserving, receiving), refused sends and replies,
+# the detachment, the cleanup and the restart are never scripted: they may
+# happen at any point.
 relation script(at: 1..9, event: event) lone per at.
 
 # Empty in the specification. A variant_*.dl file names here each rule of the
@@ -55,33 +63,80 @@ relation replaced(rule: symbol).
 # Tables derived from the bounds.
 # ---------------------------------------------------------------------------
 
-# What can arrive: a message of either size from a peer, or a firing of a
-# registration slot.
-relation event(name: symbol, slot: 0..2, size: 0..2) lone per name.
-event(name: :small, slot: 0, size: 1) if size(n: 1).
-event(name: :large, slot: 0, size: 2) if size(n: 2).
-event(name: :fire1, slot: 1, size: 0) if reg_slot(id: 1).
-event(name: :fire2, slot: 2, size: 0) if reg_slot(id: 2).
+relation size(n: 1..2).
+size(n: z) if encoding(units: z).
+
+relation slot_size(slot: 1..2, z: 1..2).
+slot_size(slot: i, z:) if reg_slot(id: i, message: x), encoding(name: x, units: z).
+
+# The slot that holds reply targets: the one whose registrations fire once.
+relation reply_slot(id: 1..2).
+reply_slot(id: i) if reg_slot(id: i, repeats: 0).
+
+relation width(n: 1..3) one.
+width(n: w) if serials(n: w).
+width(n: 1) if not serials().
+
+relation serial(q: 1..3).
+serial(q: 1).
+serial(q: q + 1) if serial(q:), width(n: w), q < w.
+
+# Who makes an arrival: a peer's send, a registration's source, or a
+# replier's Reply.send.
+relation source(name: symbol).
+source(name: :peer).
+source(name: :service).
+source(name: :replier).
+
+# What can arrive: a message of either encoding from a peer, a firing of a
+# registration slot, or a reply of either encoding.
+relation event(name: symbol, from: source, slot: 0..2, size: 0..2) lone per name.
+event(name: :small, from: :peer, slot: 0, size: z) if encoding(name: :small, units: z).
+event(name: :large, from: :peer, slot: 0, size: z) if encoding(name: :large, units: z).
+event(name: :fire1, from: :service, slot: 1, size: 0) if reg_slot(id: 1).
+event(name: :fire2, from: :service, slot: 2, size: 0) if reg_slot(id: 2).
+event(name: :small_reply, from: :replier, slot: i, size: z) if
+  reply_slot(id: i), encoding(name: :small, units: z).
+event(name: :large_reply, from: :replier, slot: i, size: z) if
+  reply_slot(id: i), encoding(name: :large, units: z).
 
 # The kinds of step. `fired` takes a firing into a slot, `ends` ends the
-# pending firings of a slot (a delivery hands them over, a cancellation
-# discards them), `delivered` hands an item to the process, `refused` is a
-# refusal, which must change nothing.
+# pending firings of a slot (a delivery hands them over, a cancellation or a
+# timeout discards them), `delivered` hands an item to the process,
+# `refused` is a refusal, which must change nothing.
 relation kind(name: symbol, fired: 0..1, ends: 0..1, delivered: 0..1, refused: 0..1)
   lone per name.
-kind(name: :send_ok,     fired: 0, ends: 0, delivered: 0, refused: 0).
-kind(name: :send_full,   fired: 0, ends: 0, delivered: 0, refused: 1).
-kind(name: :send_closed, fired: 0, ends: 0, delivered: 0, refused: 1).
-kind(name: :fire_append, fired: 1, ends: 0, delivered: 0, refused: 0).
-kind(name: :fire_reuse,  fired: 1, ends: 0, delivered: 0, refused: 0).
-kind(name: :merge,       fired: 1, ends: 0, delivered: 0, refused: 0).
-kind(name: :register,    fired: 0, ends: 0, delivered: 0, refused: 0).
-kind(name: :cancel,      fired: 0, ends: 1, delivered: 0, refused: 0).
-kind(name: :reserve,     fired: 0, ends: 0, delivered: 0, refused: 0).
-kind(name: :drop_dead,   fired: 0, ends: 0, delivered: 0, refused: 0).
-kind(name: :receive,     fired: 0, ends: 1, delivered: 1, refused: 0).
-kind(name: :detach,      fired: 0, ends: 0, delivered: 0, refused: 0).
-kind(name: :cleanup,     fired: 0, ends: 0, delivered: 0, refused: 0).
+kind(name: :send_ok,         fired: 0, ends: 0, delivered: 0, refused: 0).
+kind(name: :send_full,       fired: 0, ends: 0, delivered: 0, refused: 1).
+kind(name: :send_closed,     fired: 0, ends: 0, delivered: 0, refused: 1).
+kind(name: :fire_append,     fired: 1, ends: 0, delivered: 0, refused: 0).
+kind(name: :fire_reuse,      fired: 1, ends: 0, delivered: 0, refused: 0).
+kind(name: :merge,           fired: 1, ends: 0, delivered: 0, refused: 0).
+kind(name: :register,        fired: 0, ends: 0, delivered: 0, refused: 0).
+kind(name: :expect,          fired: 0, ends: 0, delivered: 0, refused: 0).
+kind(name: :expect_quota,    fired: 0, ends: 0, delivered: 0, refused: 0).
+kind(name: :reply_ok,        fired: 1, ends: 0, delivered: 0, refused: 0).
+kind(name: :reply_too_large, fired: 0, ends: 0, delivered: 0, refused: 1).
+kind(name: :reply_closed,    fired: 0, ends: 0, delivered: 0, refused: 1).
+kind(name: :cancel,          fired: 0, ends: 1, delivered: 0, refused: 0).
+kind(name: :reserve,         fired: 0, ends: 0, delivered: 0, refused: 0).
+kind(name: :reserve_by,      fired: 0, ends: 0, delivered: 0, refused: 0).
+kind(name: :drop_dead,       fired: 0, ends: 0, delivered: 0, refused: 0).
+kind(name: :receive,         fired: 0, ends: 1, delivered: 1, refused: 0).
+kind(name: :timeout,         fired: 0, ends: 1, delivered: 0, refused: 0).
+kind(name: :detach,          fired: 0, ends: 0, delivered: 0, refused: 0).
+kind(name: :cleanup,         fired: 0, ends: 0, delivered: 0, refused: 0).
+kind(name: :restart,         fired: 0, ends: 0, delivered: 0, refused: 0).
+
+# The refusals of Reply.send.
+relation reply_refusal_kind(kind: kind).
+reply_refusal_kind(kind: :reply_too_large).
+reply_refusal_kind(kind: :reply_closed).
+
+# The steps that make a registration in a free slot.
+relation registers(kind: kind).
+registers(kind: :register).
+registers(kind: :expect).
 
 # The steps of a receive, which the owner takes: its reservation, the
 # removal of a dead marker at the head, and the delivery.
@@ -127,67 +182,82 @@ pos(p: p + 1) if pos(p:), p < 8.
 # A reachable state. The id is the columns written out in this order and in
 # these groups, so a state can be read off its id:
 #
-#   e n        e: 0 live, 1 detached (cleanup pending), 2 cleaned up
-#              n: arrivals so far (bounds the exploration, stamps records)
-#   [ring]     the ring, head first, three characters a record:
-#                P z g  a peer message of z units that arrived as number g
-#                M i g  the marker of registration slot i, appended by the
-#                       firing numbered g
-#   rsv        the room reserved for the next receive, 0 when none
-#   v c z a    registration slot 1: v 0 free, 1 registered and not pending,
-#              2 pending; c the firing count; z the units of its message;
-#              a the number of the firing that made it pending
-#   v c z a    registration slot 2, the same
-#   disc       what the cleanup counted as discarded
+#   e n          e: 0 live, 1 detached (cleanup pending), 2 cleaned up
+#                n: arrivals so far (bounds the exploration, stamps records)
+#   [ring]       the ring, head first, three characters a record:
+#                  P z g  a peer message of z units that arrived as number g
+#                  M i g  the marker of registration slot i, appended by the
+#                         firing numbered g
+#   rsv by       the room reserved for the next receive, 0 when none; the
+#                serial of the reply target a receive with a deadline names,
+#                0 for a receive with none
+#   v c z a      registration slot 1: v 0 free, 1 registered and not
+#                pending, 2 pending; c the firing count; z the units of its
+#                message; a the number of the firing that made it pending
+#   v c z a k q  registration slot 2, the same, and k 1 for a reply target,
+#                q its reply serial
+#   ns ret       the process slot's last issued reply serial, which outlives
+#                every incarnation; 1 when the slot is retired
+#   disc         what the last cleanup counted as discarded
 #
 # A slot's marker is present when the ring holds it: the state keeps no
 # separate bit. A marker of a slot that is not pending is dead.
 relation st(id: string,
-            e: 0..2, n: 0..9, ring: string, rsv: 0..2,
+            e: 0..2, n: 0..9, ring: string, rsv: 0..2, by: 0..3,
             v1: 0..2, c1: 0..9, z1: 0..2, a1: 0..9,
-            v2: 0..2, c2: 0..9, z2: 0..2, a2: 0..9,
-            disc: 0..9) lone per id.
+            v2: 0..2, c2: 0..9, z2: 0..2, a2: 0..9, k2: 0..1, q2: 0..3,
+            ns: 0..3, ret: 0..1, disc: 0..9) lone per id.
 
 # One row per transition: the state it leaves, what happened, and the state
 # it enters, column by column. src is the registration slot the step acts on,
-# 0 for a peer message or none. stamp is the arrival number of the item the
-# step accepts, takes in, merges into, delivers or discards; count is the
-# firing count it delivers or discards. A delivery also states the record's
-# place (entry: the stamp of the record in the ring), the units it decodes
-# (size) and the room it tests them against (room).
-relation next(from: string, kind: kind, src: 0..2, stamp: 0..9, count: 0..9,
-              entry: 0..9, size: 0..2, room: 0..2,
-              e: 0..2, n: 0..9, ring: string, rsv: 0..2,
+# 0 for a peer message or none. addr is the reply serial the step names: the
+# address of a reply, the target an expect opens or a delivery releases, the
+# target a timeout names. stamp is the arrival number of the item the step
+# accepts, takes in, merges into, delivers or discards; count is the firing
+# count it delivers or discards. A delivery also states the record's place
+# (entry: the stamp of the record in the ring), the units it decodes (size)
+# and the room it tests them against (room); a send or reply states its size.
+relation next(from: string, kind: kind, src: 0..2, addr: 0..3, stamp: 0..9, count: 0..9,
+              entry: 0..9, size: 0..3, room: 0..2,
+              e: 0..2, n: 0..9, ring: string, rsv: 0..2, by: 0..3,
               v1: 0..2, c1: 0..9, z1: 0..2, a1: 0..9,
-              v2: 0..2, c2: 0..9, z2: 0..2, a2: 0..9,
-              disc: 0..9).
+              v2: 0..2, c2: 0..9, z2: 0..2, a2: 0..9, k2: 0..1, q2: 0..3,
+              ns: 0..3, ret: 0..1, disc: 0..9).
 
 # The same transitions between state ids.
-relation step(from: string, kind: kind, src: 0..2, stamp: 0..9, count: 0..9,
-              entry: 0..9, size: 0..2, room: 0..2, to: string).
+relation step(from: string, kind: kind, src: 0..2, addr: 0..3, stamp: 0..9, count: 0..9,
+              entry: 0..9, size: 0..3, room: 0..2, to: string).
 
-# The initial state: an empty ring, every slot free, nothing reserved.
+# The initial state: an empty ring, every slot free, nothing reserved, no
+# serial issued.
 relation start(id: string).
-start(id: "00-[]-0-0000-0000-0").
+start(id: "00-[]-00-0000-000000-00-0").
 
-st(id: s, e: 0, n: 0, ring: "", rsv: 0,
-   v1: 0, c1: 0, z1: 0, a1: 0, v2: 0, c2: 0, z2: 0, a2: 0, disc: 0) if start(id: s).
+st(id: s, e: 0, n: 0, ring: "", rsv: 0, by: 0,
+   v1: 0, c1: 0, z1: 0, a1: 0, v2: 0, c2: 0, z2: 0, a2: 0, k2: 0, q2: 0,
+   ns: 0, ret: 0, disc: 0) if start(id: s).
 
-st(id: cat(hex(e, 1), hex(n, 1), "-[", ring, "]-", hex(rsv, 1), "-",
+st(id: cat(hex(e, 1), hex(n, 1), "-[", ring, "]-", hex(rsv, 1), hex(by, 1), "-",
            hex(v1, 1), hex(c1, 1), hex(z1, 1), hex(a1, 1), "-",
-           hex(v2, 1), hex(c2, 1), hex(z2, 1), hex(a2, 1), "-", hex(disc, 1)),
-   e:, n:, ring:, rsv:, v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, disc:) if
-  next(e:, n:, ring:, rsv:, v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, disc:).
+           hex(v2, 1), hex(c2, 1), hex(z2, 1), hex(a2, 1), hex(k2, 1), hex(q2, 1), "-",
+           hex(ns, 1), hex(ret, 1), "-", hex(disc, 1)),
+   e:, n:, ring:, rsv:, by:, v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, k2:, q2:,
+   ns:, ret:, disc:) if
+  next(e:, n:, ring:, rsv:, by:, v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, k2:, q2:,
+       ns:, ret:, disc:).
 
-step(from:, kind:, src:, stamp:, count:, entry:, size:, room:, to: t) if
-  next(from:, kind:, src:, stamp:, count:, entry:, size:, room:,
-       e:, n:, ring:, rsv:, v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, disc:),
-  st(id: t, e:, n:, ring:, rsv:, v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, disc:).
+step(from:, kind:, src:, addr:, stamp:, count:, entry:, size:, room:, to: t) if
+  next(from:, kind:, src:, addr:, stamp:, count:, entry:, size:, room:,
+       e:, n:, ring:, rsv:, by:, v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, k2:, q2:,
+       ns:, ret:, disc:),
+  st(id: t, e:, n:, ring:, rsv:, by:, v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, k2:, q2:,
+     ns:, ret:, disc:).
 
 # Views of a state: each registration slot, and each record of the ring.
-relation sv(id: string, slot: 1..2, v: 0..2, c: 0..9, z: 0..2, a: 0..9).
-sv(id: s, slot: 1, v: v1, c: c1, z: z1, a: a1) if st(id: s, v1:, c1:, z1:, a1:).
-sv(id: s, slot: 2, v: v2, c: c2, z: z2, a: a2) if st(id: s, v2:, c2:, z2:, a2:).
+relation sv(id: string, slot: 1..2, v: 0..2, c: 0..9, z: 0..2, a: 0..9, k: 0..1, q: 0..3).
+sv(id: s, slot: 1, v: v1, c: c1, z: z1, a: a1, k: 0, q: 0) if st(id: s, v1:, c1:, z1:, a1:).
+sv(id: s, slot: 2, v: v2, c: c2, z: z2, a: a2, k: k2, q: q2) if
+  st(id: s, v2:, c2:, z2:, a2:, k2:, q2:).
 
 relation rec(id: string, pos: 1..8, kind: string, attr: 0..15, entry: 0..15).
 rec(id: s, pos: p, kind: substr(r, 3 * p - 2, 1), attr: x, entry: g) if
@@ -204,8 +274,8 @@ marker(id: s, slot: i, present: 0) if
   st(id: s, ring: r), reg_slot(id: i), index(r, cat("M", hex(i, 1))) = 0.
 
 # A record that a receive would deliver: a message, or the marker of a
-# pending registration. Arrival order: "A marker whose registration was
-# canceled is removed when it reaches the head"; it is never delivered.
+# pending registration. "A marker whose registration was canceled is
+# removed when it reaches the head"; it is never delivered.
 relation live(id: string, pos: 1..8, entry: 0..15).
 live(id: s, pos: p, entry: g) if rec(id: s, pos: p, kind: "P", entry: g).
 live(id: s, pos: p, entry: g) if
@@ -226,17 +296,18 @@ units(id: s, u: k + 2 * j) if
 # The decisions a variant may replace.
 # ---------------------------------------------------------------------------
 
-# Messages, "Send never waits": a send fits when the message area has room
-# for it. Marker space is never the senders' (Arrival order).
+# "Send never waits": a send fits when the message area has room for it.
+# Marker space is never the senders'.
 relation fits(id: string, z: 1..2, ok: 0..1).
 fits(id: s, z:, ok: 1) if
   units(id: s, u:), size(n: z), area(n: b), u + z <= b, not replaced(rule: :fits).
 fits(id: s, z:, ok: 0) if
   units(id: s, u:), size(n: z), area(n: b), u + z > b, not replaced(rule: :fits).
 
-# Arrival order: "Every firing ... reuses the marker its slot still has in
-# the ring, live or left by a canceled registration, and appends one only
-# when the slot has none." The ring after slot i's firing numbered m.
+# "Every firing ... reuses the marker its slot still has in the ring, live
+# or left by a canceled registration, and appends one only when the slot
+# has none." The ring after slot i's firing numbered m; a reply fires by the
+# same rule.
 relation placed(id: string, slot: 1..2, at: 1..9, kind: kind, ring: string).
 placed(id: s, slot: i, at: m, kind: :fire_reuse, ring: r) if
   st(id: s, n: k, ring: r), m = k + 1, num(i: m), marker(id: s, slot: i, present: 1),
@@ -245,15 +316,15 @@ placed(id: s, slot: i, at: m, kind: :fire_append, ring: cat(r, "M", hex(i, 1), h
   st(id: s, n: k, ring: r), m = k + 1, num(i: m), marker(id: s, slot: i, present: 0),
   not replaced(rule: :placed).
 
-# Decisions: a heap receive "has it reserved by its process before it
-# waits": the room for the largest message of the type.
+# A heap receive "has it reserved by its process before it waits": the room
+# for the largest message of the type.
 relation room(id: string, room: 1..2).
 room(id: s, room: w) if st(id: s), largest(n: w), not replaced(rule: :room).
 
 relation largest(n: 1..2).
 largest(n: w) if w = max(z) { size(n: z) }.
 
-# Messages, "Receive": "takes the item at the head of the ring".
+# "A receive ... takes the item at the head of the ring".
 relation takes(id: string, pos: 1..8).
 takes(id: s, pos: 1) if live(id: s, pos: 1), not replaced(rule: :takes).
 
@@ -262,142 +333,287 @@ relation after_take(id: string, pos: 1..8, ring: string).
 after_take(id: s, pos: p, ring: cat(substr(r, 1, 3 * p - 3), substr(r, 3 * p + 1, 30))) if
   takes(id: s, pos: p), st(id: s, ring: r), not replaced(rule: :after_take).
 
-# Events are messages: a registration ends when "delivered (for one that
-# fires once)"; one that can fire again stays registered. v and keep are the
-# slot's state and whether it keeps its message after a delivery.
+# A registration ends when "delivered (for one that fires once)"; one that
+# can fire again stays registered. v and keep are the slot's state and
+# whether it keeps its message after a delivery.
 relation released(slot: 1..2, v: 0..1, keep: 0..1).
 released(slot: i, v: p, keep: p) if reg_slot(id: i, repeats: p), not replaced(rule: :released).
 
-# Events are messages: the delivery returns the firing count (the program
-# sees missed, the count less one).
+# The delivery returns the firing count (the program sees missed, the count
+# less one).
 relation reported(c: 1..9, count: 1..9).
 reported(c:, count: c) if num(i: c), c > 0, not replaced(rule: :reported).
 
-# Failure and supervision: "Messages and pending registrations it discards
-# are counted exactly"; Replies: a canceled target's "leftover marker not at
-# all".
+# "Messages and pending registrations it discards are counted exactly", and
+# a canceled target's "leftover marker not at all".
 relation discarded(id: string, k: integer).
 # The messages are the P records; v / 2 is 1 for a pending slot (v = 2) and
 # 0 otherwise.
 discarded(id: s, k: length(r) - length(replace(r, "P", "")) + v1 / 2 + v2 / 2) if
   st(id: s, e: 1, ring: r, v1:, v2:), not replaced(rule: :discarded).
 
+# The serial Reply.expect issues after the slot's last, `after`. None past
+# the width: that Reply.expect faults with Quota.
+relation issue(after: 0..3, serial: 1..3).
+issue(after: q - 1, serial: q) if serial(q:), not replaced(rule: :issue).
+
+# Whether a serial follows `after`: its absence is the exhaustion.
+relation issues(after: 0..3).
+issues(after: x) if issue(after: x).
+
+# The exhaustion of the serial retires the process slot.
+relation retires(ret: 0..1).
+retires(ret: 1) if not replaced(rule: :retires).
+
+# "Reply.send succeeds only while the target is waiting": the owner is live,
+# the address's registration slot holds a reply target with the address's
+# serial, neither answered nor closed. A reply of size z within the limit.
+relation accepts(id: string, slot: 1..2, q: 1..3, z: 1..2).
+accepts(id: s, slot: i, q:, z:) if
+  st(id: s, e: 0), sv(id: s, slot: i, v: 1, k: 1, q:), q > 0, size(n: z),
+  not replaced(rule: :accepts).
+
+# The address q names a target that is not waiting, stated positively so
+# that the states are computed in one stratum: the owner is not live, or
+# the slot is not registered and not pending, or holds no reply target, or
+# one with another serial.
+relation not_waiting(id: string, slot: 1..2, q: 1..3).
+not_waiting(id: s, slot: i, q:) if st(id: s, e: x), x > 0, reply_slot(id: i), serial(q:).
+not_waiting(id: s, slot: i, q:) if sv(id: s, slot: i, v: u), u != 1, reply_slot(id: i), serial(q:).
+not_waiting(id: s, slot: i, q:) if sv(id: s, slot: i, k: 0), reply_slot(id: i), serial(q:).
+not_waiting(id: s, slot: i, q:) if sv(id: s, slot: i, q: p), p != q, reply_slot(id: i), serial(q:).
+
+# Every address the process slot has issued: a holder may keep any of them.
+relation issued(id: string, q: 1..3).
+issued(id: s, q:) if st(id: s, ns: x), serial(q:), q <= x.
+
+# "Its refusals come in one order, and the target's state decides only the
+# last": TooLarge for a reply above the limit, whatever the target's state;
+# Closed for any other reply to a target that is not waiting.
+relation reply_refusal(id: string, slot: 1..2, q: 1..3, z: 1..3, kind: kind).
+reply_refusal(id: s, slot: i, q:, z:, kind: :reply_too_large) if
+  issued(id: s, q:), reply_slot(id: i), oversize(n: z), not replaced(rule: :reply_refusal).
+reply_refusal(id: s, slot: i, q:, z:, kind: :reply_closed) if
+  issued(id: s, q:), reply_slot(id: i), size(n: z), not_waiting(id: s, slot: i, q:),
+  not replaced(rule: :reply_refusal).
+
+# "The step that finds the ring empty at or after the deadline closes the
+# named target and returns NONE, as one transition."
+# close is 1 when the step closes the target in slot i, 0 when it closes
+# nothing.
+relation on_timeout(id: string, slot: 1..2, q: 1..3, close: 0..1).
+on_timeout(id: s, slot: i, q: b, close: 1) if
+  st(id: s, e: 0, by: b), b > 0, sv(id: s, slot: i, v: 1, k: 1, q: b),
+  not replaced(rule: :on_timeout).
+on_timeout(id: s, slot: i, q: b, close: 0) if
+  st(id: s, by: b), b > 0, not_waiting(id: s, slot: i, q: b), not replaced(rule: :on_timeout).
+
 # ---------------------------------------------------------------------------
 # The mechanism.
 # ---------------------------------------------------------------------------
 
 # --- send -------------------------------------------------------------------
-# Messages, "Send is atomic": the message is appended in one step.
-next(from: s, kind: :send_ok, src: 0, stamp: m, count: 1, entry: 0, size: z, room: 0,
-     e: 0, n: m, ring: cat(r, "P", hex(z, 1), hex(m, 1)), rsv:,
-     v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, disc:) if
-  st(id: s, e: 0, n:, ring: r, rsv:, v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, disc:),
-  arrival(n:, at: m, event: v), event(name: v, slot: 0, size: z), fits(id: s, z:, ok: 1).
+# "Send is atomic": the message is appended in one step.
+next(from: s, kind: :send_ok, src: 0, addr: 0, stamp: m, count: 1, entry: 0, size: z, room: 0,
+     e: 0, n: m, ring: cat(r, "P", hex(z, 1), hex(m, 1)), rsv:, by:,
+     v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, k2:, q2:, ns:, ret:, disc:) if
+  st(id: s, e: 0, n:, ring: r, rsv:, by:, v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, k2:, q2:,
+     ns:, ret:, disc:),
+  arrival(n:, at: m, event: v), event(name: v, from: :peer, size: z), fits(id: s, z:, ok: 1).
 
-# Messages, "Send never waits": Full when the ring lacks space, and it has
-# then written nothing. A refused send is not an arrival.
-next(from: s, kind: :send_full, src: 0, stamp: 0, count: 0, entry: 0, size: z, room: 0,
-     e: 0, n:, ring:, rsv:, v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, disc:) if
-  st(id: s, e: 0, n:, ring:, rsv:, v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, disc:),
+# "Send never waits": Full when the ring lacks space, and it has then
+# written nothing. A refused send is not an arrival.
+next(from: s, kind: :send_full, src: 0, addr: 0, stamp: 0, count: 0, entry: 0, size: z, room: 0,
+     e: 0, n:, ring:, rsv:, by:, v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, k2:, q2:,
+     ns:, ret:, disc:) if
+  st(id: s, e: 0, n:, ring:, rsv:, by:, v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, k2:, q2:,
+     ns:, ret:, disc:),
   fits(id: s, z:, ok: 0), not replaced(rule: :send_full).
 
-# Messages, "Send never waits": Closed when the destination has no live
-# incarnation; Failure and supervision: from the detachment no send reaches
-# it.
-next(from: s, kind: :send_closed, src: 0, stamp: 0, count: 0, entry: 0, size: 0, room: 0,
-     e:, n:, ring:, rsv:, v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, disc:) if
-  st(id: s, e:, n:, ring:, rsv:, v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, disc:), e > 0.
+# Closed when the destination has no live incarnation: from the detachment
+# no send reaches it.
+next(from: s, kind: :send_closed, src: 0, addr: 0, stamp: 0, count: 0, entry: 0, size: 0, room: 0,
+     e:, n:, ring:, rsv:, by:, v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, k2:, q2:,
+     ns:, ret:, disc:) if
+  st(id: s, e:, n:, ring:, rsv:, by:, v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, k2:, q2:,
+     ns:, ret:, disc:), e > 0.
 
 # --- the steps of one registration slot -------------------------------------
-# Each changes slot i and leaves the other as it is; e stays 0 and disc 0.
-relation snext(from: string, kind: kind, src: 1..2, stamp: 0..9, count: 0..9,
+# Each changes slot i, and may change the reservation and the serial; it
+# leaves the other slot as it is, and e stays 0 and disc 0.
+relation snext(from: string, kind: kind, src: 1..2, addr: 0..3, stamp: 0..9, count: 0..9,
                entry: 0..9, size: 0..2, room: 0..2,
-               n: 0..9, ring: string, rsv: 0..2, v: 0..2, c: 0..9, z: 0..2, a: 0..9).
+               n: 0..9, ring: string, rsv: 0..2, by: 0..3,
+               v: 0..2, c: 0..9, z: 0..2, a: 0..9, k: 0..1, q: 0..3, ns: 0..3).
 
-next(from: s, kind:, src: 1, stamp:, count:, entry:, size:, room:,
-     e: 0, n:, ring:, rsv:, v1: v, c1: c, z1: z, a1: a, v2:, c2:, z2:, a2:, disc: 0) if
-  snext(from: s, kind:, src: 1, stamp:, count:, entry:, size:, room:,
-        n:, ring:, rsv:, v:, c:, z:, a:),
-  st(id: s, v2:, c2:, z2:, a2:).
+next(from: s, kind:, src: 1, addr:, stamp:, count:, entry:, size:, room:,
+     e: 0, n:, ring:, rsv:, by:, v1: v, c1: c, z1: z, a1: a, v2:, c2:, z2:, a2:, k2:, q2:,
+     ns:, ret:, disc: 0) if
+  snext(from: s, kind:, src: 1, addr:, stamp:, count:, entry:, size:, room:,
+        n:, ring:, rsv:, by:, v:, c:, z:, a:, k: 0, q: 0, ns:),
+  st(id: s, v2:, c2:, z2:, a2:, k2:, q2:, ret:).
 
-next(from: s, kind:, src: 2, stamp:, count:, entry:, size:, room:,
-     e: 0, n:, ring:, rsv:, v1:, c1:, z1:, a1:, v2: v, c2: c, z2: z, a2: a, disc: 0) if
-  snext(from: s, kind:, src: 2, stamp:, count:, entry:, size:, room:,
-        n:, ring:, rsv:, v:, c:, z:, a:),
-  st(id: s, v1:, c1:, z1:, a1:).
+next(from: s, kind:, src: 2, addr:, stamp:, count:, entry:, size:, room:,
+     e: 0, n:, ring:, rsv:, by:, v1:, c1:, z1:, a1:, v2: v, c2: c, z2: z, a2: a, k2: k, q2: q,
+     ns:, ret:, disc: 0) if
+  snext(from: s, kind:, src: 2, addr:, stamp:, count:, entry:, size:, room:,
+        n:, ring:, rsv:, by:, v:, c:, z:, a:, k:, q:, ns:),
+  st(id: s, v1:, c1:, z1:, a1:, ret:).
 
-# Events are messages: registering encodes its message once, into the slot.
-# The slot's marker, if a canceled registration left one, stays where it is.
-snext(from: s, kind: :register, src: i, stamp: 0, count: 0, entry: 0, size: 0, room: 0,
-      n:, ring:, rsv:, v: 1, c: 0, z:, a: 0) if
-  st(id: s, e: 0, n:, ring:, rsv:), sv(id: s, slot: i, v: 0), reg_slot(id: i, size: z).
+# Registering encodes its message once, into the slot. The slot's marker,
+# if a canceled registration left one, stays where it is.
+snext(from: s, kind: :register, src: i, addr: 0, stamp: 0, count: 0, entry: 0, size: 0, room: 0,
+      n:, ring:, rsv:, by:, v: 1, c: 0, z:, a: 0, k: 0, q: 0, ns:) if
+  st(id: s, e: 0, n:, ring:, rsv:, by:, ns:), sv(id: s, slot: i, v: 0), slot_size(slot: i, z:).
 
-# A firing of a registered slot that is not pending: it becomes pending with
-# count 1, and its marker is reused or appended (placed).
-snext(from: s, kind: k, src: i, stamp: m, count: 1, entry: 0, size: 0, room: 0,
-      n: m, ring: r, rsv:, v: 2, c: 1, z:, a: m) if
-  st(id: s, e: 0, n:, rsv:), sv(id: s, slot: i, v: 1, z:),
-  event(name: ev, slot: i), arrival(n:, at: m, event: ev),
+# Reply.expect takes a free slot as every registration does, encoding
+# nothing, and issues the slot's next reply serial into the target and the
+# address.
+snext(from: s, kind: :expect, src: i, addr: q, stamp: 0, count: 0, entry: 0, size: 0, room: 0,
+      n:, ring:, rsv:, by:, v: 1, c: 0, z: 0, a: 0, k: 1, q:, ns: q) if
+  st(id: s, e: 0, n:, ring:, rsv:, by:, ns: x), sv(id: s, slot: i, v: 0), reply_slot(id: i),
+  issue(after: x, serial: q).
+
+# "A Reply.expect that would exhaust the serial faults with Quota before it
+# takes a slot ... and the process slot is then retired": the fault ends the
+# incarnation with the detachment, which records the retirement.
+next(from: s, kind: :expect_quota, src: i, addr: 0, stamp: 0, count: 0, entry: 0, size: 0, room: 0,
+     e: 1, n:, ring:, rsv: 0, by: 0, v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, k2:, q2:,
+     ns: x, ret: t, disc:) if
+  st(id: s, e: 0, n:, ring:, v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, k2:, q2:, ns: x, disc:),
+  sv(id: s, slot: i, v: 0), reply_slot(id: i), not issues(after: x), retires(ret: t).
+
+# A firing of a registered slot that is not pending and is not a reply
+# target: it becomes pending with count 1, and its marker is reused or
+# appended (placed).
+snext(from: s, kind: k, src: i, addr: 0, stamp: m, count: 1, entry: 0, size: 0, room: 0,
+      n: m, ring: r, rsv:, by:, v: 2, c: 1, z:, a: m, k: 0, q: 0, ns:) if
+  st(id: s, e: 0, n:, rsv:, by:, ns:), sv(id: s, slot: i, v: 1, z:, k: 0),
+  event(name: ev, from: :service, slot: i), arrival(n:, at: m, event: ev),
   placed(id: s, slot: i, at: m, kind: k, ring: r).
 
-# Events are messages: "Repeated firings of a pending registration merge
-# into one delivery with a count". A registration that fires once has no
-# second firing.
-snext(from: s, kind: :merge, src: i, stamp: a, count: min(c + 1, x), entry: 0, size: 0, room: 0,
-      n: m, ring:, rsv:, v: 2, c: min(c + 1, x), z:, a:) if
-  st(id: s, e: 0, n:, ring:, rsv:), sv(id: s, slot: i, v: 2, c:, z:, a:),
-  reg_slot(id: i, repeats: 1), event(name: ev, slot: i), arrival(n:, at: m, event: ev),
-  saturation(n: x).
+# "Repeated firings of a pending registration merge into one delivery with a
+# count". A registration that fires once has no second firing.
+snext(from: s, kind: :merge, src: i, addr: 0, stamp: a, count: min(c + 1, x), entry: 0, size: 0,
+      room: 0, n: m, ring:, rsv:, by:, v: 2, c: min(c + 1, x), z:, a:, k: 0, q: 0, ns:) if
+  st(id: s, e: 0, n:, ring:, rsv:, by:, ns:), sv(id: s, slot: i, v: 2, c:, z:, a:, k: 0),
+  reg_slot(id: i, repeats: 1), event(name: ev, from: :service, slot: i),
+  arrival(n:, at: m, event: ev), saturation(n: x).
 
-# Events are messages: "cancellation ... stop[s] it and discard[s] a pending
-# firing". The marker stays in the ring, dead.
-snext(from: s, kind: :cancel, src: i, stamp: a, count: c, entry: 0, size: 0, room: 0,
-      n:, ring:, rsv:, v: 0, c: 0, z: 0, a: 0) if
-  st(id: s, e: 0, n:, ring:, rsv:), sv(id: s, slot: i, v: u, c:, a:), u > 0.
+# Reply.send to a waiting target "encodes it into the slot ... and fires the
+# registration by the rule of every firing". It is an arrival; it needs no
+# room in the message area, so it never returns Full.
+snext(from: s, kind: :reply_ok, src: i, addr: q, stamp: m, count: 1, entry: 0, size: z, room: 0,
+      n: m, ring: r, rsv:, by:, v: 2, c: 1, z:, a: m, k: 1, q:, ns:) if
+  st(id: s, n:, rsv:, by:, ns:), accepts(id: s, slot: i, q:, z:),
+  event(name: ev, from: :replier, slot: i, size: z), arrival(n:, at: m, event: ev),
+  placed(id: s, slot: i, at: m, ring: r).
+
+# A refused Reply.send writes nothing. It is not an arrival.
+next(from: s, kind: v, src: i, addr: q, stamp: 0, count: 0, entry: 0, size: z, room: 0,
+     e:, n:, ring:, rsv:, by:, v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, k2:, q2:,
+     ns:, ret:, disc:) if
+  st(id: s, e:, n:, ring:, rsv:, by:, v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, k2:, q2:,
+     ns:, ret:, disc:),
+  reply_refusal(id: s, slot: i, q:, z:, kind: v).
+
+# Cancellation (Reply.cancel for a target) "stop[s] it and discard[s] a
+# pending firing". The marker stays in the ring, dead.
+snext(from: s, kind: :cancel, src: i, addr: q, stamp: a, count: c, entry: 0, size: 0, room: 0,
+      n:, ring:, rsv:, by:, v: 0, c: 0, z: 0, a: 0, k: 0, q: 0, ns:) if
+  st(id: s, e: 0, n:, ring:, rsv:, by:, ns:), sv(id: s, slot: i, v: u, c:, a:, q:), u > 0,
+  not replaced(rule: :cancel).
 
 # The receive that takes a marker delivers its registration's message and
 # count, and the marker leaves the ring. A slot that keeps its registration
-# keeps its message (z * 1); one released is free (z * 0).
-snext(from: s, kind: :receive, src: i, stamp: a, count: d, entry: g, size: z, room: w,
-      n:, ring: r, rsv: 0, v:, c: 0, z: z * k, a: 0) if
-  st(id: s, e: 0, n:, rsv: w), w > 0, takes(id: s, pos: p),
-  rec(id: s, pos: p, kind: "M", attr: i, entry: g), sv(id: s, slot: i, v: 2, c:, z:, a:),
-  reported(c:, count: d), released(slot: i, v:, keep: k), after_take(id: s, pos: p, ring: r).
+# keeps its message (z * 1); one released is free (z * 0), its target
+# closed.
+snext(from: s, kind: :receive, src: i, addr: q, stamp: a, count: d, entry: g, size: z, room: w,
+      n:, ring: r, rsv: 0, by: 0, v:, c: 0, z: z * h, a: 0, k: k * h, q: q * h, ns:) if
+  st(id: s, e: 0, n:, rsv: w, ns:), w > 0, takes(id: s, pos: p),
+  rec(id: s, pos: p, kind: "M", attr: i, entry: g), sv(id: s, slot: i, v: 2, c:, z:, a:, k:, q:),
+  reported(c:, count: d), released(slot: i, v:, keep: h), after_take(id: s, pos: p, ring: r).
+
+# The timeout step of a receive with a deadline: the ring is empty, and the
+# step closes the target it names.
+snext(from: s, kind: :timeout, src: i, addr: b, stamp: 0, count: 0, entry: 0, size: 0, room: 0,
+      n:, ring: "", rsv: 0, by: 0, v: 0, c: 0, z: 0, a: 0, k: 0, q: 0, ns:) if
+  st(id: s, e: 0, n:, ring: "", rsv: w, by: b, ns:), w > 0,
+  on_timeout(id: s, slot: i, q: b, close: 1).
 
 # --- receive ----------------------------------------------------------------
-# Decisions: the process reserves the room before the receive waits.
-next(from: s, kind: :reserve, src: 0, stamp: 0, count: 0, entry: 0, size: 0, room: w,
-     e: 0, n:, ring:, rsv: w, v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, disc:) if
-  st(id: s, e: 0, n:, ring:, rsv: 0, v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, disc:),
+# The process reserves the room before the receive waits.
+next(from: s, kind: :reserve, src: 0, addr: 0, stamp: 0, count: 0, entry: 0, size: 0, room: w,
+     e: 0, n:, ring:, rsv: w, by: 0, v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, k2:, q2:,
+     ns:, ret:, disc:) if
+  st(id: s, e: 0, n:, ring:, rsv: 0, v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, k2:, q2:,
+     ns:, ret:, disc:),
   room(id: s, room: w).
 
-# Arrival order: a dead marker at the head is removed, in a step of its own.
-next(from: s, kind: :drop_dead, src: 0, stamp: 0, count: 0, entry: 0, size: 0, room: 0,
-     e: 0, n:, ring: substr(r, 4, 30), rsv:, v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, disc:) if
-  st(id: s, e: 0, n:, ring: r, rsv:, v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, disc:),
+# A receive with a deadline names a reply target's token beside the
+# deadline; naming it is what associates the target with the timeout. The
+# model names the target by its serial, which no other target of the slot
+# shares.
+next(from: s, kind: :reserve_by, src: 0, addr: q, stamp: 0, count: 0, entry: 0, size: 0, room: w,
+     e: 0, n:, ring:, rsv: w, by: q, v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, k2:, q2:,
+     ns:, ret:, disc:) if
+  st(id: s, e: 0, n:, ring:, rsv: 0, v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, k2:, q2:,
+     ns:, ret:, disc:),
+  room(id: s, room: w), sv(id: s, v: u, k: 1, q:), u > 0.
+
+# A dead marker at the head is removed, in a step of its own.
+next(from: s, kind: :drop_dead, src: 0, addr: 0, stamp: 0, count: 0, entry: 0, size: 0, room: 0,
+     e: 0, n:, ring: substr(r, 4, 30), rsv:, by:, v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, k2:, q2:,
+     ns:, ret:, disc:) if
+  st(id: s, e: 0, n:, ring: r, rsv:, by:, v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, k2:, q2:,
+     ns:, ret:, disc:),
   rsv > 0, head_dead(id: s), not replaced(rule: :drop_dead).
 
 # The receive that takes a message. With nothing live in the ring it has no
 # step: it waits, with its room reserved.
-next(from: s, kind: :receive, src: 0, stamp: g, count: 1, entry: g, size: z, room: w,
-     e: 0, n:, ring: r, rsv: 0, v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, disc:) if
-  st(id: s, e: 0, n:, rsv: w, v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, disc:), w > 0,
-  takes(id: s, pos: p), rec(id: s, pos: p, kind: "P", attr: z, entry: g),
+next(from: s, kind: :receive, src: 0, addr: 0, stamp: g, count: 1, entry: g, size: z, room: w,
+     e: 0, n:, ring: r, rsv: 0, by: 0, v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, k2:, q2:,
+     ns:, ret:, disc:) if
+  st(id: s, e: 0, n:, rsv: w, v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, k2:, q2:, ns:, ret:, disc:),
+  w > 0, takes(id: s, pos: p), rec(id: s, pos: p, kind: "P", attr: z, entry: g),
   after_take(id: s, pos: p, ring: r).
 
-# --- the end of the process -------------------------------------------------
-# Failure and supervision: the detachment ends the incarnation in one
-# transition; nothing but its own cleanup changes its mailbox afterwards.
-next(from: s, kind: :detach, src: 0, stamp: 0, count: 0, entry: 0, size: 0, room: 0,
-     e: 1, n:, ring:, rsv: 0, v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, disc:) if
-  st(id: s, e: 0, n:, ring:, v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, disc:).
+# The timeout step when the named target is not waiting: "A token that names
+# no open reply target closes nothing."
+next(from: s, kind: :timeout, src: 0, addr: b, stamp: 0, count: 0, entry: 0, size: 0, room: 0,
+     e: 0, n:, ring: "", rsv: 0, by: 0, v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, k2:, q2:,
+     ns:, ret:, disc:) if
+  st(id: s, e: 0, n:, ring: "", rsv: w, by: b, v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, k2:, q2:,
+     ns:, ret:, disc:),
+  w > 0, on_timeout(id: s, q: b, close: 0).
 
-# The cleanup clears the registrations, empties the ring and counts what it
-# discards. Its bounded steps are one step here.
-next(from: s, kind: :cleanup, src: 0, stamp: 0, count: 0, entry: 0, size: 0, room: 0,
-     e: 2, n:, ring: "", rsv: 0, v1: 0, c1: 0, z1: 0, a1: 0, v2: 0, c2: 0, z2: 0, a2: 0,
-     disc: k) if
-  st(id: s, e: 1, n:), discarded(id: s, k:).
+# --- the end of the process -------------------------------------------------
+# The detachment ends the incarnation in one transition; nothing but its
+# own cleanup changes its mailbox afterwards.
+next(from: s, kind: :detach, src: 0, addr: 0, stamp: 0, count: 0, entry: 0, size: 0, room: 0,
+     e: 1, n:, ring:, rsv: 0, by: 0, v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, k2:, q2:,
+     ns:, ret:, disc:) if
+  st(id: s, e: 0, n:, ring:, v1:, c1:, z1:, a1:, v2:, c2:, z2:, a2:, k2:, q2:, ns:, ret:, disc:).
+
+# The cleanup clears the registrations, reply targets among them, empties
+# the ring and counts what it discards. Its bounded steps are one step here.
+# The serial and the retirement stay with the process slot.
+next(from: s, kind: :cleanup, src: 0, addr: 0, stamp: 0, count: 0, entry: 0, size: 0, room: 0,
+     e: 2, n:, ring: "", rsv: 0, by: 0, v1: 0, c1: 0, z1: 0, a1: 0,
+     v2: 0, c2: 0, z2: 0, a2: 0, k2: 0, q2: 0, ns:, ret:, disc: k) if
+  st(id: s, e: 1, n:, ns:, ret:), discarded(id: s, k:).
+
+# A restart of the process or of its app begins a new incarnation on the
+# cleaned slot, unless the slot is retired. Its serial goes on.
+next(from: s, kind: :restart, src: 0, addr: 0, stamp: 0, count: 0, entry: 0, size: 0, room: 0,
+     e: 0, n:, ring: "", rsv: 0, by: 0, v1: 0, c1: 0, z1: 0, a1: 0,
+     v2: 0, c2: 0, z2: 0, a2: 0, k2: 0, q2: 0, ns: y, ret: 0, disc: 0) if
+  st(id: s, e: 2, n:, ns: x, ret: 0), restarted_serial(from: x, after: y).
+
+# The serial a restarted incarnation goes on from: the slot's own.
+relation restarted_serial(from: 0..3, after: 0..3).
+restarted_serial(from: x, after: x) if serial(q: x), not replaced(rule: :restarted_serial).
+restarted_serial(from: 0, after: 0) if not replaced(rule: :restarted_serial).
 
 # ---------------------------------------------------------------------------
 # The accounting. These relations say what each path owes, from the steps
@@ -420,6 +636,7 @@ queued(id: t, stamp: g) if
 # been taken in and neither delivered nor discarded.
 relation owed(id: string, slot: 1..2, k: integer).
 owed(id: s, slot: i, k: 0) if start(id: s), reg_slot(id: i).
+owed(id: t, slot: i, k: 0) if step(kind: :cleanup, to: t), reg_slot(id: i).
 owed(id: t, slot: i, k: k + 1) if
   owed(id: s, slot: i, k:), step(from: s, kind: v, src: i, to: t), kind(name: v, fired: 1).
 owed(id: t, slot: i, k: 0) if
@@ -462,9 +679,9 @@ passes(id: t, waiting: g, slot: i, k:) if
 relation spent(id: string, slot: 1..2).
 spent(id: t, slot: i) if step(kind: :receive, src: i, to: t), reg_slot(id: i, repeats: 0).
 spent(id: t, slot: i) if
-  spent(id: s, slot: i), step(from: s, kind: v, to: t), v != :register, v != :cleanup.
+  spent(id: s, slot: i), step(from: s, kind: v, to: t), not registers(kind: v), v != :cleanup.
 spent(id: t, slot: i) if
-  spent(id: s, slot: i), step(from: s, kind: :register, src: x, to: t), x != i.
+  spent(id: s, slot: i), step(from: s, kind: v, src: x, to: t), registers(kind: v), x != i.
 
 # drains(id): the owner's receive steps alone, with no arrival, empty the
 # ring.
@@ -472,79 +689,149 @@ relation drains(id: string).
 drains(id: s) if st(id: s, ring: "").
 drains(id: s) if step(from: s, kind: v, to: t), receive_work(kind: v), drains(id: t).
 
+# used(id, q): on some path to the state, the reply target that address q
+# names has been answered, or has ended: canceled, delivered, timed out
+# (a timeout reported for it), or its owner detached. The target a step acts
+# on is the one the slot holds before it.
+relation target(id: string, slot: 1..2, q: 1..3).
+target(id: s, slot: i, q:) if sv(id: s, slot: i, v: u, k: 1, q:), u > 0.
+
+relation used(id: string, q: 1..3).
+used(id: t, q:) if step(kind: :reply_ok, addr: q, to: t).
+used(id: t, q: b) if step(kind: :timeout, addr: b, to: t), b > 0.
+used(id: t, q:) if step(from: s, kind: :cancel, src: i, to: t), target(id: s, slot: i, q:).
+used(id: t, q:) if step(from: s, kind: :receive, src: i, to: t), target(id: s, slot: i, q:).
+used(id: t, q:) if step(from: s, kind: :detach, to: t), target(id: s, q:).
+used(id: t, q:) if step(from: s, kind: :expect_quota, to: t), target(id: s, q:).
+used(id: t, q:) if used(id: s, q:), step(from: s, to: t).
+
+# exhausted(id): on some path to the state, the process slot's serial was
+# exhausted.
+relation exhausted(id: string).
+exhausted(id: t) if step(kind: :expect_quota, to: t).
+exhausted(id: t) if exhausted(id: s), step(from: s, to: t).
+
 # ---------------------------------------------------------------------------
 # The constraints.
 # ---------------------------------------------------------------------------
 
-# Arrival order: "A process takes items in the order they arrived ... no
-# arrival puts a record ahead of one already in the ring". A delivery takes
-# the record that has stood longest in the ring among those it could
-# deliver. A record's place is its entry: a firing that takes over a
-# canceled registration's marker is delivered at that marker's place.
+# "A process takes items in the order they arrived ... no arrival puts a
+# record ahead of one already in the ring". A delivery takes the record that
+# has stood longest in the ring among those it could deliver. A record's
+# place is its entry: a firing that takes over a canceled registration's
+# marker is delivered at that marker's place.
 relation order_fault(taken: 1..9, waiting: 0..15).
 order_fault(taken: d, waiting: w) if
   step(from: s, kind: :receive, entry: d), live(id: s, entry: w), w < d.
 forbid out_of_place if order_fault(taken:, waiting:).
 
-# Arrival order: the one departure "delays a record already in the ring by
-# at most one delivery for each registration slot whose marker is ahead of
-# it", so a Stop message is reached in its turn.
+# The one departure "delays a record already in the ring by at most one
+# delivery for each registration slot whose marker is ahead of it", so a
+# Stop message is reached in its turn.
 relation passed_twice(waiting: 1..9, slot: 1..2).
 passed_twice(waiting: g, slot: i) if passes(waiting: g, slot: i, k: 2).
 forbid overtaken_twice if passed_twice(waiting:, slot:).
 
-# Events are messages: "no firing is counted twice or lost" below
-# saturation; missed is "the registration's firing count less one, the count
-# saturating at its largest value". Judged on what a delivery hands over.
+# "No firing is counted twice or lost" below saturation; missed is "the
+# registration's firing count less one, the count saturating at its largest
+# value". Judged on what a delivery hands over.
 relation miscount(slot: 1..2, owed: integer, count: 0..9).
 miscount(slot: i, owed: k, count: c) if
   owed(id: s, slot: i, k:), step(from: s, kind: :receive, src: i, count: c),
   saturation(n: x), c != min(k, x).
 forbid firing_miscounted if miscount(slot:, owed:, count:).
 
-# Events are messages: a registration ends when "delivered (for one that
-# fires once)". No slot fires again after such a delivery until it is
-# registered again.
+# A registration ends when "delivered (for one that fires once)". No slot
+# fires again after such a delivery until it is registered again.
 relation refire(slot: 1..2, kind: kind).
 refire(slot: i, kind: v) if
-  spent(id: s, slot: i), step(from: s, kind: v, src: i), kind(name: v, fired: 1).
+  spent(id: s, slot: i), step(from: s, kind: v, src: i), kind(name: v, fired: 1),
+  v != :reply_ok.
+# A reply to a delivered target is reply_not_waiting's to judge.
 forbid once_refired if refire(slot:, kind:).
 
-# Arrival order: one marker's space is set aside for every configured slot,
-# "so a firing can always record its place"; Messages: senders use the rest.
-# The ring never holds more than its size.
+# One marker's space is set aside for every configured slot, "so a firing
+# can always record its place"; senders use the rest. The ring never holds
+# more than its size.
 relation overflow(ring: string, units: integer, markers: integer).
 overflow(ring: r, units: u, markers: k) if
   st(id: s, ring: r), units(id: s, u:), k = count { rec(id: s, kind: "M") },
   area(n: b), q = count { reg_slot() }, u + k > b + q.
 forbid ring_overflow if overflow(ring:, units:, markers:).
 
-# Invariants: "A refused step changes nothing"; Messages: Full and Closed
-# have "then written nothing".
+# "A refused step changes nothing": Full and Closed, TooLarge too, have
+# "then written nothing".
 relation refusal_fault(kind: kind, from: string, to: string).
 refusal_fault(kind: v, from: f, to: t) if
   step(from: f, kind: v, to: t), kind(name: v, refused: 1), f != t.
 forbid refusal_changed_state if refusal_fault(kind:, from:, to:).
 
-# Messages, "What a successful send means": "Messages still in a mailbox
-# when its process ends are discarded and counted"; Replies: the cleanup
-# counts a pending registration once and a dead marker not at all. The
-# count is the accepted messages not delivered plus the pending slots.
+# "A message that is not TooLarge can always be delivered to an empty
+# mailbox": a send to a ring that holds no message is never Full.
+relation empty_refusal(size: 1..2, from: string).
+empty_refusal(size: z, from: s) if step(from: s, kind: :send_full, size: z), units(id: s, u: 0).
+forbid empty_area_refuses if empty_refusal(size:, from:).
+
+# "The message is in the receiver's mailbox, once": every accepted message
+# not yet delivered or discarded is in the ring exactly once, and the ring
+# holds no other message.
+relation in_ring(id: string, stamp: 0..15).
+in_ring(id: s, stamp: g) if rec(id: s, kind: "P", entry: g).
+
+relation unaccounted(state: string, stamp: 0..15, copies: integer).
+unaccounted(state: s, stamp: g, copies: 0) if queued(id: s, stamp: g), not in_ring(id: s, stamp: g).
+unaccounted(state: s, stamp: g, copies: k) if
+  rec(id: s, kind: "P", entry: g), k = count { rec(id: s, kind: "P", entry: g) }, k > 1.
+unaccounted(state: s, stamp: g, copies: 1) if
+  rec(id: s, kind: "P", entry: g), not queued(id: s, stamp: g).
+forbid message_unaccounted if unaccounted(state:, stamp:, copies:).
+
+# Messages still in a mailbox when its process ends "are discarded and
+# counted"; the cleanup counts a pending registration once and a dead marker
+# or a waiting target not at all. The count is the messages in the ring plus
+# the pending slots; message_unaccounted holds the ring's messages to the
+# accepted ones not delivered.
 relation discard_fault(held: integer, counted: 0..9).
 discard_fault(held: k + j, counted: d) if
   step(from: s, kind: :cleanup, to: t), st(id: t, disc: d),
-  k = count { queued(id: s) }, j = count { pend(id: s) }, k + j != d.
+  k = count { rec(id: s, kind: "P") }, j = count { pend(id: s) }, k + j != d.
 forbid discard_miscounted if discard_fault(held:, counted:).
 
-# Decisions and Invariants: "A receive never writes outside its room": the
-# room reserved before the receive holds whatever it delivers.
-relation room_fault(size: 0..2, room: 0..2).
+# "A receive never writes outside its room": the room reserved before the
+# receive holds whatever it delivers.
+relation room_fault(size: 0..3, room: 0..2).
 room_fault(size: z, room: w) if step(kind: :receive, size: z, room: w), z > w.
 forbid room_short if room_fault(size:, room:).
 
-# Messages, "Receive": "a waiting process has an empty ring": the owner's
-# receive steps alone empty the ring from every live state, dead markers
-# included.
+# "A receive ... waits on an empty ring, so a waiting process has an empty
+# ring": the owner's receive steps alone empty the ring from every live
+# state, dead markers included.
 relation undrained_state(state: string).
 undrained_state(state: s) if st(id: s, e: 0), not drains(id: s).
 forbid undrained if undrained_state(state:).
+
+# "A reply identity is never reused" and "the first reply written uses it
+# up": a reply is accepted only for a target that has been neither answered
+# nor ended, so a kept address never reaches a later target, and a timeout
+# is never reported for a target whose reply was accepted.
+relation late_reply(addr: 1..3, from: string).
+late_reply(addr: q, from: s) if step(from: s, kind: :reply_ok, addr: q), used(id: s, q:).
+forbid reply_not_waiting if late_reply(addr:, from:).
+
+# The refusals of Reply.send come in one order: a reply above the limit is
+# TooLarge whatever the target's state, and a reply within it to a waiting
+# target is not refused ("Reply.send never returns Full").
+relation refusal_wrong(kind: kind, addr: 1..3, size: 1..3).
+refusal_wrong(kind: v, addr: q, size: z) if
+  step(kind: v, addr: q, size: z), reply_refusal_kind(kind: v), oversize(n: z),
+  v != :reply_too_large.
+refusal_wrong(kind: v, addr: q, size: z) if
+  step(from: s, kind: v, addr: q, size: z), reply_refusal_kind(kind: v), size(n: z),
+  st(id: s, e: 0), sv(id: s, v: 1, k: 1, q:).
+forbid reply_refused_wrongly if refusal_wrong(kind:, addr:, size:).
+
+# The exhaustion of the serial retires the process slot "until the app is
+# admitted again": no restart follows it.
+relation retired_start(from: string).
+retired_start(from: s) if step(from: s, kind: :restart), exhausted(id: s).
+forbid retired_restarted if retired_start(from:).

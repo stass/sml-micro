@@ -1,5 +1,6 @@
 item(id: :mailbox_spec_slow, title: "spec/mailbox's test suite takes about ten minutes", severity: :low) {
   tag(name: :tooling).
+  closed(as: :done, note: "The per-test times (Mac, idle) showed the exhaustive runs of the ten variants took 438 of about 500 seconds, 44 seconds each, beside 46 for the design. The variants now run on their paired scenarios with their complete findings asserted, and only the design is explored exhaustively, at three arrivals instead of four: with 24 variants and 20 scenarios the suite takes 200 seconds (3 min 20 s) on the Mac.").
   body(text: """
     ruby -I tools/strata/lib spec/mailbox/test_mailbox.rb runs the exhaustive bounds once per
     constraint's broken variant and once for the design, with limits of 1.5M rows and 60M steps,
@@ -8,5 +9,5 @@ item(id: :mailbox_spec_slow, title: "spec/mailbox's test suite takes about ten m
     it from the per-test times in the log, then shrink the exhaustive bounds (ring, slots, count
     saturation) while every broken variant still fires exactly its one constraint.
     """).
-  idea(name: :smaller_bounds, claim: "Per-test times from the suite's log name the few tests that take most of the ten minutes; smaller exhaustive bounds keep every variant's one finding, and the suite then runs in a minute or two. Settled by running each variant on the smaller bounds and comparing its findings", verdict: :untested, evidence: "").
+  idea(name: :smaller_bounds, claim: "Per-test times from the suite's log name the few tests that take most of the ten minutes; smaller exhaustive bounds keep every variant's one finding, and the suite then runs in a minute or two. Settled by running each variant on the smaller bounds and comparing its findings", verdict: :inconclusive, evidence: "Not run as stated: smaller exhaustive bounds still cost each variant a full exploration (44 s at four arrivals, 46 s at three with the reply targets added). Checking variants on their scenarios instead brought the suite from about 500 s to 200 s; see the closing note.").
 }

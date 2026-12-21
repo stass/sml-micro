@@ -1,0 +1,13 @@
+# Broken variant: the reply serial wraps at its width instead of being
+# exhausted, as a compact generation would.
+#
+# Loaded after mailbox.dl. It replaces `issue` ("no serial is issued
+# twice").
+#
+# Expected: reply_not_waiting alone: an address kept from the first target
+# reaches the later target that has its serial again.
+
+replaced(rule: :issue).
+
+issue(after: q - 1, serial: q) if serial(q:).
+issue(after: w, serial: 1) if width(n: w).

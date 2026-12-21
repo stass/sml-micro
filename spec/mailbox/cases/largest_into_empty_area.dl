@@ -1,0 +1,4 @@
+# A firing (1) leaves a marker in a ring with no message; the largest
+# message (2) still fits.
+script(at: 1, event: :fire1).
+script(at: 2, event: :large).

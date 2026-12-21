@@ -2,7 +2,8 @@
 
 # The mailbox specification: the model has no findings on the exhaustive
 # bounds and on every scenario, the scenarios deliver what the design says
-# they deliver, and each variant yields exactly the violations named for it.
+# they deliver, and each variant yields exactly the violations named for it
+# on the scenario paired with it.
 #
 #   ruby -I tools/strata/lib spec/mailbox/test_mailbox.rb
 
@@ -12,6 +13,7 @@ require "strata"
 class TestMailbox < Minitest::Test
   DIR = __dir__
   SPEC = File.join(DIR, "mailbox.dl")
+  MONITOR = File.join(DIR, "monitor.dl")
   SCENARIOS = Dir[File.join(DIR, "cases", "*.dl")].map { File.basename(_1, ".dl") }.sort - ["bounds"]
   VARIANTS = Dir[File.join(DIR, "variant_*.dl")].map { File.basename(_1, ".dl").delete_prefix("variant_").to_sym }.sort
 
@@ -20,7 +22,8 @@ class TestMailbox < Minitest::Test
   LIMITS = Strata::Limits.new(rows: 1_500_000, steps: 60_000_000)
 
   PROGRAMS = Hash.new do |programs, variant|
-    files = variant == :design ? [SPEC] : [SPEC, File.join(DIR, "variant_#{variant}.dl")]
+    files = [SPEC, MONITOR]
+    files << File.join(DIR, "variant_#{variant}.dl") unless variant == :design
     programs[variant] = Strata.program(files: files)
   end
 
@@ -45,11 +48,14 @@ class TestMailbox < Minitest::Test
 
   def model(scenario = nil) = database(:design, scenario).check!(limits: LIMITS)
 
-  START = "00-[]-0-0000-0000-0"
+  START = "00-[]-00-0000-000000-00-0"
+  MSTART = "010-00"
 
-  # The size of the exhaustive exploration.
-  STATES = 5859
-  STEPS = 26_431
+  # The size of the exhaustive exploration: the ring's and the monitor's.
+  STATES = 5946
+  STEPS = 39_754
+  MSTATES = 34
+  MSTEPS = 63
 
   # Follows one step of each given kind (with its source slot, 0 for none)
   # from the initial state, asserting that exactly one such step leaves each
@@ -62,6 +68,25 @@ class TestMailbox < Minitest::Test
       state = steps.first.to
       steps.first
     end
+  end
+
+  # The same for the monitor: a move is a kind, or [:end, code] for an end.
+  def mwalk(model, *moves)
+    state = MSTART
+    moves.map do |kind, code|
+      steps = model.rows(:mstep, from: state, kind:)
+      steps = steps.select { model.fetch(:mst, id: _1.to).x == code } if code
+      assert_equal 1, steps.size, "#{kind} #{code} from #{state}"
+      state = steps.first.to
+      steps.first
+    end
+  end
+
+  # What Reply.send with address q returns from a state, for each size:
+  # the step kind, or :accepted.
+  def replies(model, state, q)
+    model.rows(:step, from: state).select { _1.addr == q && _1.kind.to_s.start_with?("reply_") }
+         .to_h { [_1.size, _1.kind == :reply_ok ? :accepted : _1.kind] }
   end
 
   # ---- The design ----------------------------------------------------------
@@ -84,23 +109,29 @@ class TestMailbox < Minitest::Test
     states = model.rows(:st)
     steps = model.rows(:step)
 
-    assert_equal STATES, states.count
-    assert_equal STEPS, steps.count
+    assert_equal [STATES, STEPS, MSTATES, MSTEPS], [states.count, steps.count, model.rows(:mst).count, model.rows(:mstep).count]
     assert_equal model.rows(:kind).map(&:name).sort, steps.map(&:kind).uniq.sort
+    assert_equal model.rows(:m_kind).map(&:name).sort, model.rows(:mstep).map(&:kind).uniq.sort
     assert_equal model.fetch(:arrivals).n, states.map(&:n).max
-    # Every arrival a firing of slot 1: more than the count holds.
+    # Every arrival a firing of slot 1, merged up to the saturation.
     assert_equal model.fetch(:arrivals).n, model.rows(:owed).map(&:k).max
     assert_equal model.fetch(:saturation).n, steps.select { _1.kind == :receive }.map(&:count).max
     # The ring is exactly full: the message area and both markers.
     assert_equal 4, model.rows(:units).map { |u| u.u + model.rows(:rec, id: u.id).count { _1.kind == "M" } }.max
-    # A dead marker is taken over at the head and behind a message.
+    # A dead marker is taken over at the head and behind a message, by a
+    # firing and by a reply.
     reuses = steps.select { _1.kind == :fire_reuse }.map { model.fetch(:st, id: _1.from).ring }
     assert(reuses.any? { _1.start_with?("M") && _1.include?("P") })
     assert(reuses.any? { _1.start_with?("P") && _1.include?("M") })
-    # A message is passed once by a takeover, and the cleanup discards a
-    # full message area and both pending slots.
+    assert(steps.any? { _1.kind == :reply_ok && model.fetch(:st, id: _1.from).ring.include?("M2") })
+    # A message is passed once by a takeover; the cleanup discards three.
     assert_equal 1, model.rows(:passes).map(&:k).max
-    assert_equal 4, states.map(&:disc).max
+    assert_equal 3, states.map(&:disc).max
+    # A timeout closes a waiting target; the serial is exhausted and its slot
+    # retired (the scenario kept_address shows a restarted incarnation
+    # issuing the next serial).
+    assert(steps.any? { _1.kind == :timeout && _1.src == 2 })
+    assert(states.any? { _1.e == 2 && _1.ret == 1 })
   end
 
   # With a dead marker removed when it reaches the head, no arrival changes a
@@ -108,7 +139,7 @@ class TestMailbox < Minitest::Test
   # that takes over a dead marker at the head.
   def test_no_arrival_changes_a_live_head
     model = model()
-    arrivals = model.rows(:step).select { %i[send_ok fire_append fire_reuse merge].include?(_1.kind) }
+    arrivals = model.rows(:step).select { %i[send_ok fire_append fire_reuse merge reply_ok].include?(_1.kind) }
     live_head = model.rows(:live, pos: 1).map(&:id).to_set
     changed = arrivals.select do |step|
       model.fetch(:st, id: step.from).ring[0, 3] != model.fetch(:st, id: step.to).ring[0, 3]
@@ -166,15 +197,15 @@ class TestMailbox < Minitest::Test
                  taken.select { _1.kind == :receive }.map { [_1.src, _1.stamp] }
   end
 
-  # Counts: one firing hands over 1 (missed 0), two hand over 2, three
-  # saturate at 2.
+  # Counts: one firing hands over 1 (missed 0), two hand over 2, three hand
+  # over 3 (missed 2), four saturate at 3.
   def test_merged_firings_are_counted_and_saturate
     model = model("merged_counts")
-    counts = (1..3).map do |firings|
+    counts = (1..4).map do |firings|
       moves = [[:register, 1], [:fire_append, 1]] + [[:merge, 1]] * (firings - 1) + [[:reserve, 0], [:receive, 1]]
       walk(model, *moves).last.count
     end
-    assert_equal [1, 2, 2], counts
+    assert_equal [1, 2, 3, 3], counts
   end
 
   # The cleanup counts the message and each pending slot once, a dead marker
@@ -195,63 +226,200 @@ class TestMailbox < Minitest::Test
     assert_equal [[0, 1], [1, 2]], taken.select { _1.kind == :receive }.map { [_1.src, _1.stamp] }
   end
 
-  # ---- The variants: exact findings ----------------------------------------
+  # Two messages, each delivered once, in order.
+  def test_messages_are_delivered_once_in_order
+    taken = walk(model("messages_in_order"),
+                 [:send_ok, 0], [:send_ok, 0], [:reserve, 0], [:receive, 0], [:reserve, 0], [:receive, 0])
+    assert_equal [1, 2], taken.select { _1.kind == :receive }.map(&:stamp)
+    assert(taken.last.to.include?("-[]-"))
+  end
 
-  FIRES = {
-    always_append: :ring_overflow,
-    count_dropped: :firing_miscounted,
-    dead_marker_counted: :discard_miscounted,
-    events_first: :out_of_place,
-    full_sweeps: :refusal_changed_state,
-    logical_skip: :undrained,
-    marker_kept: :overtaken_twice,
-    once_stays: :once_refired,
-    room_from_head: :room_short,
-    space_at_registration: :ring_overflow
-  }.freeze
+  # A marker in a ring with no message leaves the largest message room.
+  def test_largest_message_fits_beside_a_marker
+    model = model("largest_into_empty_area")
+    assert(model.rows(:step, kind: :send_ok, size: 2).any? { model.fetch(:st, id: _1.from).ring == "M11" })
+  end
 
-  def test_each_variant_fires_its_constraint_and_no_other
-    assert_equal VARIANTS, FIRES.keys.sort
-    FIRES.each do |variant, label|
-      assert_equal [label], violations(variant).map(&:first).uniq, variant
+  # A reply is delivered once and releases its slot; a second reply, while
+  # the first is pending and after its delivery, is refused with Closed.
+  def test_reply_is_delivered_once
+    model = model("reply_once")
+    taken = walk(model, [:expect, 2], [:reply_ok, 2], [:reserve, 0], [:receive, 2])
+    assert_equal [1, 1, 1], [taken.last.addr, taken.last.size, taken.last.count]
+    assert_equal 0, model.fetch(:st, id: taken.last.to).v2
+    closed = { 1 => :reply_closed, 2 => :reply_closed, 3 => :reply_too_large }
+    assert_equal [closed, closed], [taken[1].to, taken.last.to].map { replies(model, _1, 1) }
+  end
+
+  # A full message area does not refuse a reply: it goes into the marker
+  # space its target's slot holds.
+  def test_reply_into_full_ring_succeeds
+    taken = walk(model("reply_into_full_ring"), [:send_ok, 0], [:expect, 2], [:reply_ok, 2])
+    assert_equal "P21M22", model("reply_into_full_ring").fetch(:st, id: taken.last.to).ring
+  end
+
+  # The refusals of Reply.send, in their order: TooLarge for an oversized
+  # reply whatever the target's state, Closed for any other reply to a
+  # target that is not waiting, each writing nothing.
+  def test_reply_refusals_come_in_one_order
+    model = model("reply_refusals")
+    waiting = walk(model, [:expect, 2]).last.to
+    assert_equal({ 1 => :accepted, 3 => :reply_too_large }, replies(model, waiting, 1))
+    closed = { 1 => :reply_closed, 2 => :reply_closed, 3 => :reply_too_large }
+    {
+      canceled: [[:expect, 2], [:cancel, 2]],
+      timed_out: [[:expect, 2], [:reserve_by, 0], [:timeout, 2]],
+      answered: [[:expect, 2], [:reply_ok, 2]],
+      delivered: [[:expect, 2], [:reply_ok, 2], [:reserve, 0], [:receive, 2]],
+      owner_ended: [[:expect, 2], [:detach, 0]],
+      restarted: [[:expect, 2], [:detach, 0], [:cleanup, 0], [:restart, 0]],
+      later_target: [[:expect, 2], [:cancel, 2], [:expect, 2]],
+      other_kind: [[:expect, 2], [:cancel, 2], [:register, 2]]
+    }.each do |name, moves|
+      state = walk(model, *moves).last.to
+      assert_equal closed, replies(model, state, 1), name
     end
   end
 
-  # The scenario each variant is paired with, with its complete
-  # findings.
-  def test_each_variant_fails_its_scenario
-    assert_equal [[:room_short, { size: 2, room: 1 }]], violations(:room_from_head, "a1_takeover_larger")
-    assert_equal [[:room_short, { size: 2, room: 1 }]], violations(:room_from_head, "wait_then_larger")
-    assert_equal [[:ring_overflow, { ring: "P21P22M13", units: 4, markers: 1 }]],
-                 violations(:space_at_registration, "a2_filled_before_register")
-    assert_equal [[:overtaken_twice, { waiting: 3, slot: 1 }]], violations(:marker_kept, "stop_after_takeover")
-    assert_equal [[:firing_miscounted, { slot: 1, owed: 2, count: 1 }], [:firing_miscounted, { slot: 1, owed: 3, count: 1 }]],
-                 violations(:count_dropped, "merged_counts")
-    assert_equal [[0, 1], [0, 2], [1, 2], [1, 3], [2, 3]].map { |held, counted| [:discard_miscounted, { held:, counted: }] },
-                 violations(:dead_marker_counted, "end_discards")
-    assert_equal [[:once_refired, { slot: 2, kind: :fire_append }]], violations(:once_stays, "once_twice")
-    assert_equal [[:out_of_place, { taken: 2, waiting: 1 }]], violations(:events_first, "message_then_event")
-    assert_equal [[:ring_overflow, { ring: "M11P22M13M24", units: 2, markers: 3 }]],
-                 violations(:always_append, "ring_exactly_full")
-
-    # Full sweeps slot 2's dead marker from the head: once for each
-    # reservation and registration state the process may be in.
-    swept = %w[0 2].product(%w[0000 1010], %w[0000 1020]).map do |rsv, r1, r2|
-      [:refusal_changed_state, { kind: :send_full, from: "02-[M21P22]-#{rsv}-#{r1}-#{r2}-0", to: "02-[P22]-#{rsv}-#{r1}-#{r2}-0" }]
+  # A cancellation discards the first target's pending reply; a second
+  # target in the same slot is answered while the first's marker waits
+  # behind a message and the message area is full: the reply takes over the
+  # marker, and the cleanup counts the pending reply once and a dead marker
+  # or a waiting target not at all.
+  def test_second_target_reuses_the_marker
+    model = model("second_target")
+    base = [[:register, 1], [:send_ok, 0], [:expect, 2], [:reply_ok, 2], [:send_ok, 0], [:fire_append, 1],
+            [:cancel, 2], [:expect, 2]]
+    opened = walk(model, *base).last.to
+    answered = walk(model, *base, [:reply_ok, 2]).last.to
+    assert_equal %w[P11M22P13M14 P11M22P13M14], [opened, answered].map { model.fetch(:st, id: _1).ring }
+    taken = walk(model, *base, [:reply_ok, 2], [:reserve, 0], [:receive, 0], [:reserve, 0], [:receive, 2],
+                 [:reserve, 0], [:receive, 0], [:reserve, 0], [:receive, 1])
+    assert_equal [[0, 1], [2, 5], [0, 3], [1, 4]], taken.select { _1.kind == :receive }.map { [_1.src, _1.stamp] }
+    discards = [base, base + [[:reply_ok, 2]]].map do |moves|
+      model.fetch(:st, id: walk(model, *moves, [:detach, 0], [:cleanup, 0]).last.to).disc
     end
-    assert_equal swept.sort_by(&:to_s), violations(:full_sweeps, "full_refused").sort_by(&:to_s)
+    assert_equal [3, 4], discards
+  end
 
-    # Every live state that holds a dead marker it can never remove: 96 of
-    # them, each with a marker in its ring.
-    undrained = violations(:logical_skip, "a4_dead_markers_ahead")
-    assert_equal 96, undrained.size
-    assert(undrained.all? { |label, b| label == :undrained && b[:state].include?("M") })
+  # An address kept while the serial of two values is exhausted: the third
+  # Reply.expect faults, the slot is retired and never restarts, and the
+  # kept address is refused. An address kept across a restart is refused
+  # when the next incarnation opens a target in the same registration slot.
+  def test_kept_address_never_reaches_a_later_target
+    model = model("kept_address")
+    exhausted = walk(model, [:expect, 2], [:cancel, 2], [:expect, 2], [:cancel, 2], [:expect_quota, 2], [:cleanup, 0])
+    assert_equal [1, 2], [model.fetch(:st, id: exhausted[4].to).ret, model.fetch(:st, id: exhausted.last.to).e]
+    assert_empty model.rows(:step, from: exhausted.last.to, kind: :restart).to_a
+    assert_equal :reply_closed, replies(model, exhausted.last.to, 1)[1]
+    restarted = walk(model, [:expect, 2], [:detach, 0], [:cleanup, 0], [:restart, 0], [:expect, 2])
+    assert_equal 2, restarted.last.addr
+    assert_equal [:reply_closed, :accepted], [1, 2].map { replies(model, restarted.last.to, _1)[1] }
+  end
+
+  # A receive with a deadline naming the target either delivers the reply or
+  # times out, closing the target, after which the reply is refused.
+  def test_timeout_closes_its_target_in_the_same_step
+    model = model("reply_or_timeout")
+    timed_out = walk(model, [:expect, 2], [:reserve_by, 0], [:timeout, 2])
+    assert_equal [1, 0], [timed_out.last.addr, model.fetch(:st, id: timed_out.last.to).v2]
+    assert_equal :reply_closed, replies(model, timed_out.last.to, 1)[1]
+    answered = walk(model, [:expect, 2], [:reserve_by, 0], [:reply_ok, 2], [:receive, 2])
+    assert_equal [1, 1], [answered.last.addr, answered.last.size]
+    assert_empty model.rows(:step, from: answered[2].to, kind: :timeout).to_a
+  end
+
+  # ---- Monitors ---------------------------------------------------------------
+
+  # A monitor delivers how its incarnation ended: a return, a fault,
+  # AlreadyEnded when made after the detachment (before or after the
+  # cleanup, which then fires nothing more), and the end it fired with when
+  # the watched slot restarted before the delivery.
+  def test_monitor_delivers_the_end_kind
+    model = model()
+    ended = ->(*moves) { mwalk(model, *moves).last.ended }
+    assert_equal 1, ended.([:monitor], [:end, 1], [:cleanup], [:receive])
+    assert_equal 2, ended.([:monitor], [:end, 2], [:cleanup], [:receive])
+    assert_equal 3, ended.([:end, 2], [:cleanup], [:monitor], [:receive])
+    early = mwalk(model, [:end, 2], [:monitor], [:cleanup])
+    assert_equal [2, 3], [model.fetch(:mst, id: early.last.to).m, model.fetch(:mst, id: early.last.to).d]
+    assert_equal 3, ended.([:end, 2], [:monitor], [:cleanup], [:receive])
+    assert_equal 1, ended.([:monitor], [:end, 1], [:cleanup], [:restart], [:receive])
+  end
+
+  # A monitor fires in the step that produces its firing: the registering
+  # step for AlreadyEnded, the watched incarnation's cleanup for an end.
+  def test_monitor_fires_only_at_registration_or_cleanup
+    model = model()
+    firings = model.rows(:mstep).select { model.fetch(:mst, id: _1.from).m != 2 && model.fetch(:mst, id: _1.to).m == 2 }
+    assert_equal %i[cleanup monitor], firings.map(&:kind).uniq.sort
+  end
+
+  # ---- The variants: exact findings on their scenarios ---------------------
+
+  # Each variant, the scenarios it is paired with, and its complete findings
+  # there: a list, or [label, count] with a property every finding has.
+  def expected_findings
+    # A reply accepted by a target its address no longer names: a waiting
+    # one (slot 2 registered, a reply target, its serial the address's) or a
+    # pending one.
+    waiting = ->(b) { b[:from].include?("-10001#{b[:addr]}-") }
+    pending = ->(b) { b[:from].match?(/-2\d\d\d1#{b[:addr]}-/) }
+    {
+      room_from_head: { "a1_takeover_larger" => [[:room_short, { size: 2, room: 1 }]],
+                        "wait_then_larger" => [[:room_short, { size: 2, room: 1 }]] },
+      space_at_registration: { "a2_filled_before_register" => [[:ring_overflow, { ring: "P21P22M13", units: 4, markers: 1 }]] },
+      marker_kept: { "stop_after_takeover" => [[:overtaken_twice, { waiting: 3, slot: 1 }]] },
+      count_dropped: { "merged_counts" => [2, 3, 4].map { [:firing_miscounted, { slot: 1, owed: _1, count: 1 }] } },
+      dead_marker_counted: { "end_discards" => [[0, 1], [0, 2], [1, 2], [1, 3], [2, 3]].map { |held, counted| [:discard_miscounted, { held:, counted: }] } },
+      once_stays: { "once_twice" => [[:once_refired, { slot: 2, kind: :fire_append }]] },
+      events_first: { "message_then_event" => [[:out_of_place, { taken: 2, waiting: 1 }]] },
+      always_append: { "ring_exactly_full" => [[:ring_overflow, { ring: "M11P22M13M24", units: 2, markers: 3 }]],
+                       "second_target" => [[:ring_overflow, { ring: "P11M22P13M14M25", units: 2, markers: 3 }]] },
+      # Full sweeps slot 2's dead marker from the head, in every owner state.
+      full_sweeps: { "full_refused" => [:refusal_changed_state, 26, ->(b) { b[:from].start_with?("02-[M21P22]-") && b[:to] == b[:from].sub("[M21P22]", "[P22]") }] },
+      # Every live state that holds a dead marker it can never remove.
+      logical_skip: { "a4_dead_markers_ahead" => [:undrained, 306, ->(b) { b[:state].include?("M") }] },
+      reply_merges: { "reply_once" => [:reply_not_waiting, 6, pending] },
+      cancel_keeps_target: { "reply_refusals" => [:reply_not_waiting, 12, waiting] },
+      # Slot 2 holds an event registration, which has no serial.
+      any_kind_accepts: { "reply_refusals" => [:reply_not_waiting, 22, ->(b) { b[:from].include?("-102000-") }] },
+      target_checked_first: { "reply_refusals" => [1, 2].map { [:reply_refused_wrongly, { kind: :reply_closed, addr: _1, size: 3 }] } },
+      reply_charged_to_area: { "reply_into_full_ring" => [1, 2].map { [:reply_refused_wrongly, { kind: :reply_full, addr: 1, size: _1 }] } },
+      serial_wraps: { "kept_address" => [:reply_not_waiting, 16, waiting] },
+      serial_per_incarnation: { "kept_address" => [:reply_not_waiting, 14, waiting] },
+      exhaustion_not_retired: { "kept_address" => %w[20 21].map { [:retired_restarted, { from: "#{_1}-[]-00-0000-000000-20-0" }] } },
+      timeout_two_steps: { "reply_or_timeout" => [:reply_not_waiting, 6, waiting] },
+      fits_counts_markers: { "largest_into_empty_area" => [:empty_area_refuses, 39, ->(b) { b[:size] == 2 && b[:from].include?("[M1") }] },
+      wrong_record_removed: { "messages_in_order" => [:message_unaccounted, 114, ->(b) { [[1, 1], [2, 0]].include?([b[:stamp], b[:copies]]) }] },
+      kind_read_at_delivery: { "monitor_only" => [[1, 0], [1, 2], [2, 0], [2, 1]].map { |owed, ended| [:end_kind_wrong, { owed:, ended: }] } },
+      cleanup_refires: { "monitor_only" => [[3, 1], [3, 2]].map { |owed, ended| [:end_kind_wrong, { owed:, ended: }] } },
+      late_monitor_waits: { "monitor_only" => %w[020 121 122 211 212 221 222].map { [:monitor_never_fires, { state: "#{_1}-10" }] } }
+    }
+  end
+
+  def test_each_variant_fires_its_constraint_alone_on_its_scenarios
+    assert_equal VARIANTS, expected_findings.keys.sort
+    expected_findings.each do |variant, scenarios|
+      scenarios.each do |scenario, expected|
+        found = violations(variant, scenario)
+        if expected.first.is_a?(Symbol)
+          label, count, property = expected
+          assert_equal [label], found.map(&:first).uniq, "#{variant} #{scenario}"
+          assert_equal count, found.size, "#{variant} #{scenario}"
+          assert(found.all? { property.(_2) }, "#{variant} #{scenario}")
+        else
+          assert_equal expected.sort_by(&:to_s), found.sort_by(&:to_s), "#{variant} #{scenario}"
+        end
+      end
+    end
   end
 
   # A constraint that has never fired proves nothing.
   def test_every_constraint_fires_on_some_variant
-    labels = File.read(SPEC).scan(/^forbid (\w+)/).flatten.map(&:to_sym)
-    assert_equal 9, labels.size
-    assert_equal labels.sort, FIRES.values.uniq.sort
+    labels = [SPEC, MONITOR].flat_map { File.read(_1).scan(/^forbid (\w+)/).flatten }.map(&:to_sym)
+    assert_equal 16, labels.size
+    fired = expected_findings.values.flat_map(&:values).flat_map { _1.first.is_a?(Symbol) ? [_1.first] : _1.map(&:first) }
+    assert_equal labels.sort, fired.uniq.sort
   end
 end

@@ -1,0 +1,11 @@
+# A message (1), a reply (2) to the first target, a message (3) that fills
+# the message area and a firing (4) of slot 1; the first target is then
+# canceled with its reply pending, a second target opened in the same
+# slot, and its reply (5) takes over the dead marker behind the first
+# message.
+serials(n: 2).
+script(at: 1, event: :small).
+script(at: 2, event: :small_reply).
+script(at: 3, event: :small).
+script(at: 4, event: :fire1).
+script(at: 5, event: :large_reply).

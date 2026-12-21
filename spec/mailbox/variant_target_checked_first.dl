@@ -1,0 +1,16 @@
+# Broken variant: Reply.send tests the target before the size, so an
+# oversized reply to a target that is not waiting returns Closed.
+#
+# Loaded after mailbox.dl. It replaces `reply_refusal` ("a reply above the
+# app's message limit returns TooLarge, whatever the target's state").
+#
+# Expected: reply_refused_wrongly alone.
+
+replaced(rule: :reply_refusal).
+
+reply_refusal(id: s, slot: i, q:, z:, kind: :reply_closed) if
+  issued(id: s, q:), reply_slot(id: i), size(n: z), not_waiting(id: s, slot: i, q:).
+reply_refusal(id: s, slot: i, q:, z:, kind: :reply_closed) if
+  issued(id: s, q:), reply_slot(id: i), oversize(n: z), not_waiting(id: s, slot: i, q:).
+reply_refusal(id: s, slot: i, q:, z:, kind: :reply_too_large) if
+  oversize(n: z), st(id: s, e: 0), sv(id: s, slot: i, v: 1, k: 1, q:).

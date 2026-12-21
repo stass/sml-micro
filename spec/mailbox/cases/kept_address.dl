@@ -1,0 +1,5 @@
+# An address kept while its owner opens targets until the serial of two
+# values is exhausted, or while its owner restarts and opens a target in
+# the same registration slot; then a reply (1) with each address.
+serials(n: 2).
+script(at: 1, event: :small_reply).

@@ -1,0 +1,2 @@
+# The smallest ring script, for the monitor's variants: one message (1).
+script(at: 1, event: :small).

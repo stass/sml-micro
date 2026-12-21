@@ -1,0 +1,11 @@
+# Broken variant: the exhaustion of the serial faults but does not retire
+# the process slot.
+#
+# Loaded after mailbox.dl. It replaces `retires` ("the process slot is then
+# retired until the app is admitted again").
+#
+# Expected: retired_restarted alone.
+
+replaced(rule: :retires).
+
+retires(ret: 0).

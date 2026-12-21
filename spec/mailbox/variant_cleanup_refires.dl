@@ -1,0 +1,14 @@
+# Broken variant: the cleanup fires every monitor on the incarnation,
+# one already pending with AlreadyEnded included.
+#
+# Loaded after mailbox.dl and monitor.dl. It replaces `m_fires` ("since it
+# fires once the cleanup does not fire it again").
+#
+# Expected: end_kind_wrong alone: a monitor made between the detachment
+# and the cleanup delivers the end instead of AlreadyEnded.
+
+replaced(rule: :m_fires).
+
+m_fires(id: s, m: 2, d: x) if mst(id: s, w: 1, g: 1, x:, m: u), u > 0.
+m_fires(id: s, m: 0, d: 0) if mst(id: s, w: 1, g: 1, m: 0).
+m_fires(id: s, m:, d:) if mst(id: s, w: 1, g: 2, m:, d:).

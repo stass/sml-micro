@@ -1,26 +1,25 @@
 # Mailbox
 
-An executable model of one process's mailbox: its ring of whole records and its registration slots, from [design section 12](../../docs/design/12-applications-and-processes.md): "Decisions every reader needs", "Messages", "Arrival order", "Events are messages", the invariants table and "Failure and supervision". The model explores every interleaving of sends, firings, registrations, cancellations, reservations, receives, the detachment and the cleanup inside small bounds, and checks nine constraints on what it reaches.
+An executable model of one process slot's mailbox: its ring of whole records, its registration slots, its reply targets, its reply serial across incarnations, and a monitor's end kind, from [design section 12](../../docs/design/12-applications-and-processes.md): "Decisions every reader needs", "Messages", "Arrival order", "Events are messages" (with "How a watched process ended"), "Replies", the invariants table, "Failure and supervision" and "Verification". The model explores every interleaving of sends, firings, replies, registrations, cancellations, reservations, receives, timeouts, the detachment, the cleanup and the restart inside small bounds, and checks sixteen constraints on what it reaches.
 
 ```sh
 ruby -I tools/strata/lib spec/mailbox/test_mailbox.rb
 ```
 
-The specification covers the ring and its markers. Reply targets, a receive with a deadline that closes its target, and monitors with their end kinds are not modeled yet: tracker item `mailbox_spec_lags_g6` holds that remainder.
-
 ## Files
 
 | File | Content |
 |---|---|
-| `mailbox.dl` | The specification: bounds, the decisions a variant may replace, the steps the design states, the accounting and the constraints. |
-| `variant_*.dl` | Ten variants, each with one broken rule. Each is loaded after `mailbox.dl` and replaces one decision. |
-| `cases/bounds.dl` | The bounds. Every test loads it. |
-| `cases/<scenario>.dl` | A script: which event each arrival is. Loaded with `bounds.dl`. |
-| `test_mailbox.rb` | Asserts the complete findings of the design and of every variant, and walks each scenario through the steps the design takes. |
+| `mailbox.dl` | The ring, its registration slots and reply targets, and the process slot's serial: bounds, the decisions a variant may replace, the steps the design states, the accounting and fourteen constraints. |
+| `monitor.dl` | A monitor and the watched slot: the end kind a monitor's delivery carries; two constraints. Loaded with `mailbox.dl`; its relations start with `m`. |
+| `variant_*.dl` | Twenty-four variants, each with one broken rule. Each is loaded after both files and replaces or adds the rules it names. |
+| `cases/bounds.dl` | The bounds. Every test loads it; alone it is the exhaustive exploration. |
+| `cases/<scenario>.dl` | A script: which event each arrival is, and the serial width where the scenario needs two serials. Loaded with `bounds.dl`. |
+| `test_mailbox.rb` | Asserts that the design has no finding on the bounds and on every scenario, walks each scenario through the steps the design takes, and asserts the complete findings of every variant on its scenarios. |
 
 ## What is modeled
 
-One receiving process. Its ring is a queue of whole records, three characters each in the state's `ring` column: `P z g`, a peer message of `z` units that arrived as number `g`, and `M i g`, the marker of registration slot `i`, appended by the firing numbered `g`. Two registration slots: slot 1 holds a registration that fires again while pending (a repeating timer), slot 2 one that fires once (a monitor, a request's completion, a reply target). A slot is free, registered and not pending, or pending with a firing count. Whether a slot's marker is in the ring is read from the ring, so there is no separate presence bit to keep in step; a marker of a slot that is not pending is dead. Every step is atomic, as on the one engine thread of the design.
+One receiving process slot. Its ring is a queue of whole records, three characters each in the state's `ring` column: `P z g`, a peer message of `z` units that arrived as number `g`, and `M i g`, the marker of registration slot `i`, appended by the firing numbered `g`. Two registration slots: slot 1 holds a registration that fires again while pending (a repeating timer), slot 2 one that fires once, either an event registration (a request's completion) or a **reply target**, which a replier's `Reply.send` fires instead of an event. A slot is free, registered and not pending, or pending with a firing count; a reply target also keeps its reply serial. Whether a slot's marker is in the ring is read from the ring, so there is no separate presence bit to keep in step; a marker of a slot that is not pending is dead. The process slot keeps its last issued serial across its incarnations, and whether it is retired. Every step is atomic, as on the one engine thread of the design.
 
 | Step (`kind`) | What it does | Design |
 |---|---|---|
@@ -28,71 +27,100 @@ One receiving process. Its ring is a queue of whole records, three characters ea
 | `send_full` | The message area lacks room: returns `Full`, and nothing changes. | Messages, "Send never waits" |
 | `send_closed` | A send after the detachment returns `Closed`, and nothing changes. | Messages, "Send never waits"; Failure and supervision |
 | `register` | A free slot is registered; its message is encoded into the slot. A dead marker the slot left stays where it is. | Events are messages |
-| `fire_append` | A registered slot that is not pending fires and has no marker in the ring: it becomes pending with count 1 and appends its marker. | Arrival order, "appends one only when the slot has none" |
+| `expect` | `Reply.expect` takes free slot 2, encoding nothing, and issues the process slot's next serial into the target and its address. | Replies |
+| `expect_quota` | `Reply.expect` with the serial exhausted: a `Quota` fault before it takes a slot, which detaches the incarnation and retires the process slot. | Replies, "A reply identity is never reused"; Failure handling |
+| `fire_append` | A registered event slot that is not pending fires and has no marker in the ring: it becomes pending with count 1 and appends its marker. | Arrival order, "appends one only when the slot has none" |
 | `fire_reuse` | The same with a dead marker of the slot in the ring: the firing takes it over, in place. | Arrival order, the one departure |
 | `merge` | A pending repeating slot fires: its count rises, saturating. | Events are messages |
-| `cancel` | The process cancels a slot's registration: a pending firing is discarded, the slot is free, its marker stays, dead. | Events are messages |
+| `reply_ok` | `Reply.send` to a waiting target: the reply is encoded into the slot, which fires by the rule of every firing (reuse a present marker, append only when absent). It needs no room in the message area. | Replies |
+| `reply_too_large` | A reply above the message limit, whatever the target's state: `TooLarge`, nothing changes. | Replies, the refusal order |
+| `reply_closed` | A reply within the limit to a target that is not waiting (canceled, timed out, answered, delivered, of an ended or restarted owner, a later target or a registration of another kind in the slot): `Closed`, nothing changes. | Replies, the refusal order |
+| `cancel` | The process cancels a slot's registration (`Reply.cancel` for a target): a pending firing or reply is discarded, the slot is free, its marker stays, dead. | Events are messages; Replies |
 | `reserve` | The process reserves the room for the next receive, before it waits. | Decisions; Messages, "Receive" |
+| `reserve_by` | The same for a receive with a deadline, which names a reply target's token (the model names it by its serial). | Replies, "A timeout closes its target in the same step" |
 | `drop_dead` | The receive removes a dead marker at the head, one step for each. | Arrival order, "removed when it reaches the head" |
 | `receive` | Delivers the live record at the head: a message, or a pending slot's registration with its firing count, whose marker leaves the ring. A slot that fires once becomes free; a repeating one stays registered. | Messages, "Receive"; Events are messages |
+| `timeout` | A receive with a deadline finds the ring empty: it closes the target it names, if that target is waiting, and returns `NONE`, as one step. The deadline may pass at any point, so the step is enabled whenever the ring is empty. | Replies, "A timeout closes its target in the same step" |
 | `detach` | The incarnation ends in one transition; from then on only its cleanup changes the mailbox. | Failure and supervision |
-| `cleanup` | Clears the registrations, empties the ring and counts what it discards: each message and each pending slot once, a dead marker not at all. | Failure and supervision; Replies, last paragraph |
+| `cleanup` | Clears the registrations and reply targets, empties the ring and counts what it discards: each message and each pending slot once, a dead marker or a waiting target not at all. The serial and the retirement stay. | Failure and supervision; Replies |
+| `restart` | A restart of the process or of its app begins a new incarnation on the cleaned slot, unless it is retired; the serial goes on. | Failure and supervision; Replies, "A reply identity is never reused" |
 
 A receive with nothing live in the ring, after the dead markers at its head are gone, has no step: it waits, with its room reserved.
 
-The decisions a variant replaces are small relations of their own, each guarded by `not replaced(rule: ...)`: `fits` (a send fits the message area), `placed` (the ring after a firing), `room` (the reservation), `takes` (the record a receive delivers), `after_take` (the ring after it), `released` (a slot after its delivery), `reported` (the count a delivery hands over) and `discarded` (the cleanup's count); two steps are guarded the same way, `send_full` and `drop_dead`.
+`monitor.dl` models one watcher's monitor slot and the watched process slot, whose first incarnation the watcher's `pid` names. Steps: `monitor` (registers: waits while the incarnation is live, fires at once with `AlreadyEnded` once it has detached, cleaned up or not), `end` (the detachment, keeping a return or a fault as the slot's end kind), `cleanup` (fires a monitor waiting on the incarnation with the kept end kind, and leaves a pending one as it was), `restart` (one, clearing the kept end kind) and `receive` (the delivery, carrying the end kind written at the firing).
+
+The decisions a variant replaces are small relations of their own, each guarded by `not replaced(rule: ...)`: `fits`, `placed`, `room`, `takes`, `after_take`, `released`, `reported`, `discarded`, `issue` (the serial `Reply.expect` issues), `retires`, `accepts` (the target a reply reaches), `reply_refusal`, `on_timeout`, `restarted_serial`, and in `monitor.dl` `m_registers`, `m_fires` and `m_delivers`; three steps are guarded the same way, `send_full`, `drop_dead` and `cancel`. The mechanism negates no relation computed from the states, so the states are computed in one stratum: a target that is not waiting is stated positively (`not_waiting`).
 
 ## What is abstracted away
 
-- **Units, not bytes.** The ring is a queue of records sized in units: a message takes one or two, a marker one, and the message area is the ring's size less one marker for every configured slot. Record framing, padding, wrapping at the ring's end and the message limit are `spec/budget`'s; the codec is `spec/image`'s and the figures `spec/layout`'s.
-- **One message type with two encodings.** The room a receive needs is the larger, two units, and an empty message area holds it (Routes between apps: a message that is not `TooLarge` can always be delivered to an empty mailbox). Each slot's message has a fixed size, encoded at registration: slot 1 one unit, slot 2 two.
-- **Sources.** Any registered slot may fire at any arrival, as an environment would; a canceled or delivered registration's source is stopped, so it has no firing. A request's completion, which never merges, behaves as the once slot.
-- **Tokens and generations** are not modeled: a token never leaves its incarnation, and a stale one acts only on a later registration of that incarnation, which the model's registrations cover.
+- **Units, not bytes.** The ring is a queue of records sized in units: a message takes one or two, a marker one, and the message area is the ring's size less one marker for every configured slot. Record framing, padding, wrapping at the ring's end and the message limit are `spec/budget`'s; the codec is `spec/codec`'s and the figures `spec/layout`'s.
+- **One message type with two encodings.** The larger, two units, is the message limit and the room a receive needs, and an empty message area holds it; a reply of three units stands for one above the limit. Each slot's registration message is one of the encodings, named in `reg_slot`, so it is an encoding of the type by construction.
+- **Sources.** Any registered event slot may fire at any arrival, as an environment would; a canceled or delivered registration's source is stopped, so it has no firing. A request's completion behaves as slot 2's event registration.
+- **Repliers and addresses.** Every address the process slot has issued is held by some replier, who may send at any point; the address is its serial, since the model has one process slot and one slot that holds targets. A reply's arrival number stands for the replier's step that produces the firing.
+- **Tokens and generations** are not modeled: a token never leaves its incarnation, and a stale one acts only on a later registration of that incarnation, which the model's registrations cover. A receive with a deadline names its target by serial, which no other target of the slot shares.
+- **Restarts.** A process restart and an app restart are one step: the mailbox sees the same thing, a cleaned slot that begins again with its serial. Re-admission, which starts the serial afresh when no address survives, is not modeled. The restart rule, backoff and escalations are `spec/lifecycle`'s.
 - **A heap receive only.** A region receive tests its ceiling in the step that takes the message; the model checks the heap form's reservation.
-- **The cleanup's bounded steps** are one step, and the removal of a dead marker is one step with no price; slot and app lifecycles, the reuse of a process slot and who pays for a cleanup are `spec/lifecycle`'s.
+- **The cleanup's bounded steps** are one step, and the removal of a dead marker is one step with no price; who pays for a step is `spec/budget`'s and the runtime's counting tests'. A firing is produced by one step of the model (a reply by `reply_ok`, an immediate `AlreadyEnded` by `monitor`, a watched end by `cleanup`), which is where the design charges it.
+- **Monitors** watch one incarnation; the fault table's rows are one `fault` kind, and a monitor of the restarted incarnation is not made.
 - **Arrival times** and the health interface's oldest-item age are not modeled.
 
 ## Constraints
 
-Each constraint states a rule of section 12 and names its subsection in its comment. The accounting relations follow every path from the steps alone: `queued` (accepted messages not delivered), `owed` (firings taken in and not handed over), `passes` (takeovers that passed a waiting message), `spent` (a once registration delivered and its slot not registered since) and `drains` (the owner's receive steps empty the ring).
+Each constraint states a rule of section 12, quoted in its comment. The accounting relations follow every path from the steps alone: `queued` (accepted messages not delivered), `owed` (firings taken in and not handed over), `passes` (takeovers that passed a waiting message), `spent` (a once registration delivered and its slot not registered since), `drains` (the owner's receive steps empty the ring), `used` (a reply target answered or ended), `exhausted` (the serial was exhausted), and in `monitor.dl` `m_ended`, `m_cleaned` and `m_owes` (the end kind the current monitor owes).
 
-| Constraint | Rule | Broken variant |
-|---|---|---|
-| `out_of_place` | A delivery takes the record that has stood longest in the ring among those it could deliver; a takeover is delivered at its marker's place. | `events_first`: a new marker goes to the head. |
-| `overtaken_twice` | A message is passed at most once by each slot whose marker stood ahead of it and fired after it arrived. | `marker_kept`: a repeating slot's marker stays after its delivery. |
-| `firing_miscounted` | A delivery hands over the firings taken in since the last, saturating. | `count_dropped`: a delivery hands over 1. |
-| `once_refired` | A registration that fires once does not fire after its delivery until the slot is registered again. | `once_stays`: its delivery leaves it registered. |
-| `ring_overflow` | The ring never holds more than the message area plus one marker per configured slot. | `always_append`: a firing never reuses a dead marker; `space_at_registration` (A2): senders may use the marker space of a slot with no registration. |
-| `refusal_changed_state` | `Full` and `Closed` change nothing. | `full_sweeps`: a send that returns `Full` removes a dead marker at the head. |
-| `discard_miscounted` | The cleanup counts the accepted messages not delivered and the pending slots, each once. | `dead_marker_counted`: every record counts. |
-| `room_short` | A receive delivers nothing larger than the room reserved before it. | `room_from_head` (A1): the room of the head record, or of the smallest message when the head holds nothing live. |
-| `undrained` | From every live state the owner's receive steps alone empty the ring, dead markers included. | `logical_skip`: a receive skips dead markers without removing them. |
+| Constraint | Rule | Design | Broken variants |
+|---|---|---|---|
+| `out_of_place` | A delivery takes the record that has stood longest in the ring among those it could deliver; a takeover is delivered at its marker's place. | Arrival order | `events_first`: a new marker goes to the head. |
+| `overtaken_twice` | A message is passed at most once by each slot whose marker stood ahead of it and fired after it arrived. | Arrival order | `marker_kept`: a repeating slot's marker stays after its delivery. |
+| `firing_miscounted` | A delivery hands over the firings taken in since the last, saturating. | Events are messages | `count_dropped`: a delivery hands over 1. |
+| `once_refired` | A registration that fires once does not fire after its delivery until the slot is registered again. | Events are messages | `once_stays`: its delivery leaves it registered. |
+| `ring_overflow` | The ring never holds more than the message area plus one marker per configured slot. | Arrival order | `always_append`: a firing or reply never reuses a dead marker; `space_at_registration` (A2): senders may use the marker space of a slot with no registration. |
+| `refusal_changed_state` | `Full`, `Closed` and `TooLarge` change nothing. | Invariants; Messages; Replies | `full_sweeps`: a send that returns `Full` removes a dead marker at the head. |
+| `empty_area_refuses` | A send to a ring that holds no message is never `Full`. | Routes between apps | `fits_counts_markers`: markers are charged to senders. |
+| `message_unaccounted` | Every accepted message not yet delivered or discarded is in the ring exactly once, and the ring holds no other. | Messages, "What a successful send means" | `wrong_record_removed`: a receive removes the message behind the one it delivers. |
+| `discard_miscounted` | The cleanup counts the messages in the ring and the pending slots, each once. | Failure and supervision; Replies | `dead_marker_counted`: every record counts. |
+| `room_short` | A receive delivers nothing larger than the room reserved before it. | Decisions; Invariants | `room_from_head` (A1): the room of the head record, or of the smallest message when the head holds nothing live. |
+| `undrained` | From every live state the owner's receive steps alone empty the ring, dead markers included. | Messages, "Receive" | `logical_skip`: a receive skips dead markers without removing them. |
+| `reply_not_waiting` | A reply is accepted only by a target that has been neither answered nor ended (canceled, delivered, timed out, owner detached), so a kept address never reaches a later target and no timeout is reported for a target whose reply was accepted. | Replies | `reply_merges`: a second reply merges into a pending one; `cancel_keeps_target`; `serial_wraps`; `serial_per_incarnation`; `any_kind_accepts`: a registration of another kind accepts a reply; `timeout_two_steps`: the timeout leaves its target waiting. |
+| `reply_refused_wrongly` | A reply above the limit is `TooLarge` whatever the target's state; a reply within it to a waiting target is not refused. | Replies, the refusal order | `target_checked_first`; `reply_charged_to_area`: a reply to a full message area returns `Full`. |
+| `retired_restarted` | No restart follows the exhaustion of the serial. | Replies, "A reply identity is never reused" | `exhaustion_not_retired`. |
+| `end_kind_wrong` | A monitor's delivery carries how the incarnation it watched ended, or `AlreadyEnded` when it was made after the detachment. | How a watched process ended | `kind_read_at_delivery`: the end kind is read from the watched slot at delivery; `cleanup_refires`: the cleanup fires a monitor it finds pending. |
+| `monitor_never_fires` | No monitor still waits once the incarnation it watches has been cleaned up. | How a watched process ended | `late_monitor_waits`: a monitor made after the cleanup waits. |
 
-Each variant fires its constraint and no other on the exhaustive bounds, and on the scenario paired with it below (`test_each_variant_fails_its_scenario`, complete findings).
+Each variant fires its constraint and no other on the scenarios paired with it below, and the test asserts the complete findings there (`test_each_variant_fires_its_constraint_alone_on_its_scenarios`): the exact list, or, where a variant fails in many states, its label, the number of findings and a property every finding has. Variants are run on their scenarios and not on the exhaustive bounds, which only the design is: that keeps the suite near three minutes. The monitor's variants run beside the smallest ring script, `monitor_only`, and see the monitor's whole exploration.
 
 ## Bounds and results
 
-`cases/bounds.dl`: a message area of two units and two slots, so a ring of four; messages of one and two units; at most four arrivals on a path; a count that saturates at 2. The design reaches 5,859 states and 26,431 steps with no finding. Every kind of step occurs, firings merge past saturation, the ring is exactly full (two units of messages and both markers), a dead marker is taken over at the head and behind a message, a message is passed once by a takeover, and a cleanup discards two messages and both pending slots.
+`cases/bounds.dl`: a message area of two units and two slots, so a ring of four; messages of one and two units, a reply of three above the limit; at most three arrivals on a path; a count that saturates at 3; one serial (a scenario may set two). The design reaches 5,946 states and 39,754 steps of the ring and 34 states and 63 steps of the monitor with no finding, in about 46 seconds on the Mac; the whole suite takes about three minutes. Every kind of step occurs, firings merge to the saturation, the ring is exactly full (two units of messages and both markers), a dead marker is taken over at the head and behind a message, by a firing and by a reply, a message is passed once by a takeover, a timeout closes a waiting target, the serial is exhausted and its slot retired, and a cleanup discards three items.
 
 ## Scenarios
 
-| Scenario | What the design does | Variant it catches |
+| Scenario | What the design does | Variants it catches |
 |---|---|---|
 | `a1_takeover_larger` | Review round 3, A1: slot 2's dead marker at the head is taken over by a new registration with a two-unit message after the process reserved; it is delivered first, within the room for the largest message. | `room_from_head` |
 | `a2_filled_before_register` | A2: peers fill the message area before the one registration; a further message is refused, and the registration's marker fits. | `space_at_registration` |
 | `a4_dead_markers_ahead` | A4: two dead markers ahead of a message are removed one step each, then the message is delivered. | `logical_skip` |
 | `stop_after_takeover` | Both slots' dead markers stand ahead of a Stop message; their new registrations are delivered ahead of it, one each, and slot 1's next firing waits behind it. | `marker_kept` |
-| `merged_counts` | One firing hands over 1 (missed 0), two hand over 2, three saturate at 2. | `count_dropped` |
+| `merged_counts` | One firing hands over 1 (missed 0), two hand over 2, three hand over 3 (missed 2), four saturate at 3. | `count_dropped` |
 | `end_discards` | The cleanup counts 3 with a message and both slots pending, 2 when slot 2 was canceled. | `dead_marker_counted` |
 | `full_refused` | A send to a full message area returns `Full` and leaves a dead marker at the head as it was. | `full_sweeps` |
 | `once_twice` | The once slot fires again only after it is registered again. | `once_stays` |
 | `message_then_event` | A message and a later firing are delivered in arrival order. | `events_first` |
 | `ring_exactly_full` | A takeover, a full message area and the other slot's marker fill the ring exactly. | `always_append` |
 | `wait_then_larger` | The process reserves on an empty ring and slot 2 fires with its two-unit message. | `room_from_head` |
+| `messages_in_order` | Two messages are delivered once each, in order. | `wrong_record_removed` |
+| `largest_into_empty_area` | A marker in a ring with no message leaves room for the largest message. | `fits_counts_markers` |
+| `reply_once` | A reply is delivered once and releases its slot; a second reply, while the first is pending and after its delivery, is `Closed`. | `reply_merges` |
+| `reply_into_full_ring` | A reply to a target whose message area is full succeeds, into its slot's marker space. | `reply_charged_to_area` |
+| `reply_refusals` | A reply to a target canceled, timed out, answered, delivered, of an ended owner, of a restarted owner, a later target in the same slot and a registration of another kind: each `Closed`; an oversized reply to each, and to a waiting target: `TooLarge`. | `cancel_keeps_target`, `any_kind_accepts`, `target_checked_first` |
+| `second_target` | A cancellation discards a pending reply; a second target in the same slot is answered while the first's marker waits behind a message and the message area is full: one marker for the slot, delivered at its place; the cleanup counts the pending reply once and a dead marker or a waiting target not at all. | `always_append` |
+| `kept_address` | With two serials, an address kept while its owner exhausts the serial: the third `Reply.expect` faults, the slot stays retired, the kept address is `Closed`; an address kept across a restart is `Closed` when the next incarnation opens a target in the same registration slot. | `serial_wraps`, `serial_per_incarnation`, `exhaustion_not_retired` |
+| `reply_or_timeout` | A receive with a deadline names the target; the reply, placed at every boundary of the client's steps, is either delivered or refused after a timeout that closed the target. | `timeout_two_steps` |
+| `monitor_only` | The smallest ring script; the monitor's cases are walks in its exhaustive exploration: a return, a fault, `AlreadyEnded` after the cleanup, a monitor made between the detachment and the cleanup that the cleanup leaves as it was, and a restart between the firing and the delivery. | `kind_read_at_delivery`, `cleanup_refires`, `late_monitor_waits` |
 
 ## Verdicts on two G6 ideas
 
-- **`destructive_skip`** (tracker `g6_messaging`): confirmed. With a dead marker removed when it reaches the head, no arrival changes a live head (`test_no_arrival_changes_a_live_head`, over every arrival step of the exhaustive bounds); the one arrival that changes what the head delivers is a firing that takes over a dead marker at the head, the bounded exception. The property does not make a head-sized reservation safe: `room_from_head` fails on `wait_then_larger`, an empty ring whose first arrival is larger. The design therefore sizes the room by the type, rests no memory safety on the head, and the specification keeps the property as a test, not a constraint.
+- **`destructive_skip`** (tracker `g6_messaging`): confirmed. With a dead marker removed when it reaches the head, no arrival, a reply included, changes a live head (`test_no_arrival_changes_a_live_head`, over every arrival step of the exhaustive bounds); the one arrival that changes which record is the first live one is a firing that takes over a dead marker ahead of it, the bounded exception (a merge changes a live head's count, not which record it is). The test is largely structural: an arrival appends at the tail or takes over in place, so the property follows from the steps. The property does not make a head-sized reservation safe: `room_from_head` fails on `wait_then_larger`, an empty ring whose first arrival is larger. The design therefore sizes the room by the type, rests no memory safety on the head, and the specification keeps the property as a test, not a constraint.
 - **`private_decode`**: inconclusive; the specification gives no evidence either way. Section 12 decides against the mechanism: it decodes in the receive's one step ("a decoded message is the one step that creates more than twelve words, and its objects are published by one move of the frontier", Interfaces), and a codec walk's work is bounded per byte as the send's encoding of the same record is ("One codec"), so a split decode would shorten no step below the send that wrote the record. The settling test the idea names was not run.
 
 ## Findings
@@ -100,4 +128,5 @@ Each variant fires its constraint and no other on the exhaustive bounds, and on 
 Where section 12 was ambiguous or incomplete, and what the specification chose:
 
 1. **Which step removes a dead marker** (review round 3, A4). "Arrival order" says a dead marker "is removed when it reaches the head" but names no step, and section 12's "Costs" table has no row for it; section 11 prices "a receive that ... removes a canceled marker" at the least a unit can cost. The model follows section 11: each removal is a receive step of its own, before the receive delivers or waits. Since a slot has at most one marker, the dead markers ahead of any record are at most the configured registration slots, so the work is bounded by the class's `registrations`, not by history; "hundreds of dead markers" needs hundreds of configured slots. Tracker item `dead_marker_wording`.
-2. **"A waiting process has an empty ring"** (Messages, "Receive") and a timeout that "finds the ring empty" (Replies) read the ring after its dead markers are removed: a ring holding only dead markers is not empty, but nothing in it is deliverable. The model removes them first, so a waiting receive does see an empty ring. Same tracker item.
+2. **"A waiting process has an empty ring"** (Messages, "Receive") and a timeout that "finds the ring empty" (Replies) read the ring after its dead markers are removed: a ring holding only dead markers is not empty, but nothing in it is deliverable. The model removes them first, so a waiting receive and a timeout see an empty ring. Same tracker item.
+3. **A `Reply.expect` that finds no free slot and an exhausted serial.** Replies says one that "would exhaust the serial faults with `Quota` before it takes a slot, as one that finds no free slot does, ... and the process slot is then retired"; both faults are `Quota`, and the text does not say whether the retirement follows when both hold. The model fires the exhaustion only with a free slot, so it does not choose. Tracker item `reply_quota_retirement`.

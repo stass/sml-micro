@@ -1,0 +1,3 @@
+# A client waits with a deadline naming its target; the replier's reply
+# (1) may come at any boundary between the client's steps.
+script(at: 1, event: :small_reply).

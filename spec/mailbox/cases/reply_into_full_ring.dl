@@ -1,0 +1,4 @@
+# A large message (1) fills the message area; a reply (2) to the waiting
+# target is accepted into the marker space its slot holds.
+script(at: 1, event: :large).
+script(at: 2, event: :small_reply).

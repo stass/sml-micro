@@ -1,0 +1,33 @@
+item(id: :mailbox_spec_review_residuals, title: "spec/mailbox: review findings left after the reply-target rewrite", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    From the deep review of the spec/mailbox rewrite (reply targets, timeouts, serials, monitors);
+    none critical or high. Fixed in the same commit: once_refired no longer judges replies (it
+    overlapped reply_not_waiting under once_stays), used covers expect_quota, comments on issues.
+    Remaining:
+    (M1) "never an accepted reply and a timeout" is checked in one order only: a timeout reported
+    while an accepted reply is pending is caught only because the timeout step needs an empty ring.
+    Add a ghost of accepted, undelivered replies, a clause for a timeout step naming one, and a
+    deadline-first variant on reply_or_timeout.
+    (M3) the second clause of reply_refused_wrongly reads the mechanism's slot state; an expect
+    that stores another serial in the target than in the address would refuse every reply
+    unseen. Judge it on a ghost opened(q) and not used(q).
+    (L1) the addresses a replier holds derive from the slot's serial counter; let a reply name
+    any serial up to the width, which also covers a forged address.
+    (L2) used lists the steps that end an incarnation; declare it as a kind column.
+    (L3) reply_charged_to_area checks the target at send and charges the area; the design's
+    named alternative appends for any address and checks at delivery.
+    (L5) settled readings to record as README findings: exhaustion faults on the expect after
+    the last value; a receive with a deadline always names an open target; by stands for the
+    waiting instruction's operand; an empty mailbox means no message, markers allowed; the
+    watched slot's end kind is cleared at restart.
+    (L6) monitor.dl: m_end unused, end kinds as bare numbers; comments on the third m_fires rule
+    and on m_owes across end; the z * h form in the receive rule.
+    (L7) older variant and case comments carry review-round marks and subsection names
+    (variant_always_append, count_dropped, dead_marker_counted, once_stays, logical_skip,
+    marker_kept, events_first, room_from_head, space_at_registration; cases a1, a2, a4,
+    message_then_event, stop_after_takeover; README "review round 3").
+    (L8) cancel_keeps_target restates the whole cancel step; a small cancels decision would let
+    it replace one rule.
+    """).
+}
