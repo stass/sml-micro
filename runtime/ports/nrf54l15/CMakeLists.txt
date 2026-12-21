@@ -55,14 +55,15 @@ endif()
 # authenticated forms), with the port's freestanding flags.  nrfx's and
 # CMSIS's headers are visible to this library alone.  One library per
 # seeded fault: the plain one; the frame check without its range test; the
-# fault handler reading the frame from its own stack; and the run frame
-# acting on a runner's line whose checksum is wrong.
+# fault handler reading the frame from its own stack; the run frame
+# acting on a runner's line whose checksum is wrong; and the reset path
+# leaving the receive running.
 get_filename_component(smlm_compiler_dir ${CMAKE_C_COMPILER} DIRECTORY)
 find_program(SMLM_LLD NAMES ld.lld HINTS ${smlm_compiler_dir} REQUIRED)
 set_source_files_properties(${smlm_nrfx_mdk}/nrf54l/system_nrf54l.c
     PROPERTIES COMPILE_OPTIONS "-w")
 foreach(variant IN ITEMS plain seed_frame_range seed_frame_own_stack
-    seed_line_unchecked seed_high_first seed_cut_time)
+    seed_line_unchecked seed_high_first seed_cut_time seed_keep_receive)
 	add_library(smlm_nrf54l15_${variant} STATIC startup.c console.c run.c
 	    clock.c counter.c idle.c
 	    ${smlm_nrfx_mdk}/nrf54l/system_nrf54l.c)
@@ -87,6 +88,8 @@ target_compile_definitions(smlm_nrf54l15_seed_high_first PRIVATE
     SMLM_NRF54L15_SEED_HIGH_FIRST)
 target_compile_definitions(smlm_nrf54l15_seed_cut_time PRIVATE
     SMLM_NRF54L15_SEED_CUT_TIME)
+target_compile_definitions(smlm_nrf54l15_seed_keep_receive PRIVATE
+    SMLM_NRF54L15_SEED_KEEP_RECEIVE)
 
 # A firmware: test_boot.c built for one case over a port library, linked
 # with nothing implicit (the builtins give the run-time ABI helpers, the C
@@ -141,7 +144,10 @@ smlm_nrf54l15_firmware(nrf54l15_seed_no_stack_limit test_boot.c stack_limit plai
 # for the board: the compare's high half written before its low half, which
 # leaves the channel disabled, so the passed time never stops a run; and
 # times cut to the counter's 52 bits, so the distant time fires at once.
-foreach(case IN ITEMS clock loop post)
+# The Startup quiescence case's seed: a reset path that drains the
+# transmitter and leaves the receive running, which takes the runner's
+# bytes in the second life.
+foreach(case IN ITEMS clock loop post quiet)
 	smlm_nrf54l15_firmware(nrf54l15_${case} test_port.c ${case} plain
 	    ${smlm_nrf54l15_memory})
 endforeach()
@@ -149,8 +155,19 @@ foreach(seed IN ITEMS high_first cut_time)
 	smlm_nrf54l15_firmware(nrf54l15_seed_${seed} test_port.c clock
 	    seed_${seed} ${smlm_nrf54l15_memory})
 endforeach()
-# The test device of the loop and post cases, a GRTC channel playing a
-# device: outside the port library, so no other firmware links it.
+smlm_nrf54l15_firmware(nrf54l15_seed_keep_receive test_port.c quiet
+    seed_keep_receive ${smlm_nrf54l15_memory})
+# The quiet case reads UARTE20's registers itself.
+foreach(name IN ITEMS quiet seed_keep_receive)
+	target_compile_definitions(nrf54l15_${name} PRIVATE
+	    NRF54L15_XXAA NRF_APPLICATION NRF_CONFIG_CPU_FREQ_MHZ=128)
+	target_include_directories(nrf54l15_${name} SYSTEM PRIVATE
+	    ${smlm_nrfx_mdk} ${smlm_nrfx_mdk}/nrf54l
+	    ${SMLM_CMSIS}/CMSIS/Core/Include)
+endforeach()
+# The test device of the loop, post and quiet cases, a GRTC channel playing
+# a device: outside the port library, so no other firmware links it, and
+# linked to none, so a firmware of a seeded port library takes it too.
 add_library(smlm_nrf54l15_test_device STATIC test_device.c)
 target_compile_options(smlm_nrf54l15_test_device PRIVATE
     ${SMLM_FREESTANDING} -ffunction-sections -fdata-sections)
@@ -159,11 +176,13 @@ target_compile_definitions(smlm_nrf54l15_test_device PRIVATE
 target_include_directories(smlm_nrf54l15_test_device SYSTEM PRIVATE
     ${smlm_nrfx_mdk} ${smlm_nrfx_mdk}/nrf54l
     ${SMLM_CMSIS}/CMSIS/Core/Include)
-target_link_libraries(smlm_nrf54l15_test_device PRIVATE smlm_nrf54l15_plain)
-foreach(case IN ITEMS loop post)
+target_include_directories(smlm_nrf54l15_test_device PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/include)
+foreach(case IN ITEMS loop post quiet seed_keep_receive)
 	target_link_libraries(nrf54l15_${case} PRIVATE smlm_nrf54l15_test_device)
 endforeach()
-foreach(name IN ITEMS clock loop post seed_high_first seed_cut_time)
+foreach(name IN ITEMS clock loop post quiet seed_high_first seed_cut_time
+    seed_keep_receive)
 	target_include_directories(nrf54l15_${name} PRIVATE
 	    ${PROJECT_SOURCE_DIR}/src)
 	target_link_libraries(nrf54l15_${name} PRIVATE smlm_tables)

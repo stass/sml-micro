@@ -19,7 +19,11 @@
  * The run format's lines are built from spec/run's tables (smlm_run.h):
  * each line's tag and each field's form and width come from there, so
  * nothing here restates them.  While a block is open every byte the writer
- * sends is added to the block's CRC-32, which the end line carries.
+ * sends is added to the block's CRC-32, which the end line carries.  The
+ * block is kept in memory startup neither copies nor clears, so a life
+ * that re-enters the reset path, having marked the block for it, with no
+ * reset recorded since, ends the block the earlier life opened; any other
+ * boot finds no block open.
  */
 
 #include <stddef.h>
@@ -50,6 +54,12 @@ enum {
 	SMLM_NRF54L15_WAIT_PER_BYTE = 11112 * 2,
 	/* Stopping takes at most a byte's time; four, with the margin. */
 	SMLM_NRF54L15_STOP_WAIT = SMLM_NRF54L15_WAIT_PER_BYTE * 4,
+	/*
+	 * The block's marks: open, "blok"; and open and handed to the next
+	 * life by a re-entry of the reset path, "rent".
+	 */
+	SMLM_NRF54L15_BLOCK_OPEN = 0x626c6f6bu,
+	SMLM_NRF54L15_BLOCK_REENTERING = 0x72656e74u,
 };
 
 /* The transmit buffer, in RAM by its placement in .bss. */
@@ -58,11 +68,88 @@ static uint8_t smlm_nrf54l15_tx_buffer[SMLM_NRF54L15_TX_BUFFER_BYTES];
 /* Whether a transmit was started and has not been seen to end. */
 static bool smlm_nrf54l15_tx_busy;
 
-/* The open block's CRC-32 so far, while open is set. */
-static struct {
-	bool		open;
+/*
+ * The open block: the start line's execution identifier and the block's
+ * CRC-32 so far.  The memory holds garbage at power-on and whatever an
+ * earlier life left after a reset, power-on and brownout included, which
+ * record no reset reason; so it is read as untrusted: a block holds a mark
+ * only while its check is the CRC-32 of the mark and the fields it guards
+ * (block_read), every change rewrites the check, and closing clears it
+ * all.  Volatile, so the compiler assumes nothing of what an earlier life
+ * left there.
+ */
+typedef struct block {
+	uint32_t	mark;
+	uint64_t	execution;
 	smlm_run_crc_t	crc;
-} smlm_nrf54l15_block;
+	uint32_t	check;
+} block_t;
+
+[[gnu::section(".noinit")]] static volatile block_t smlm_nrf54l15_block;
+
+static uint32_t
+block_check(uint32_t mark, uint64_t execution, smlm_run_crc_t crc)
+{
+	const uint32_t words[4] = { mark, (uint32_t)execution,
+		(uint32_t)(execution >> 32), crc.state };
+
+	return (smlm_run_crc_end(smlm_run_crc_add(smlm_run_crc_begin(),
+	    (const uint8_t *)words, sizeof(words))));
+}
+
+/* The block, copied once; whether it holds mark. */
+static bool
+block_read(block_t *block, uint32_t mark)
+{
+	*block = smlm_nrf54l15_block;
+	return (block->mark == mark && block->check == block_check(mark,
+	    block->execution, block->crc));
+}
+
+static void
+block_write(uint32_t mark, uint64_t execution, smlm_run_crc_t crc)
+{
+	smlm_nrf54l15_block = (block_t){ .mark = mark,
+	    .execution = execution, .crc = crc,
+	    .check = block_check(mark, execution, crc) };
+}
+
+static void
+block_close(void)
+{
+	smlm_nrf54l15_block = (block_t){ 0 };
+}
+
+void
+smlm_nrf54l15_block_boot(uint32_t reset_reasons)
+{
+	block_t block;
+
+	if (reset_reasons == 0 &&
+	    block_read(&block, SMLM_NRF54L15_BLOCK_REENTERING))
+		block_write(SMLM_NRF54L15_BLOCK_OPEN, block.execution,
+		    block.crc);
+	else
+		block_close();
+}
+
+void
+smlm_nrf54l15_block_reenter(void)
+{
+	block_t block;
+
+	if (block_read(&block, SMLM_NRF54L15_BLOCK_OPEN))
+		block_write(SMLM_NRF54L15_BLOCK_REENTERING, block.execution,
+		    block.crc);
+}
+
+bool
+smlm_nrf54l15_block_open(void)
+{
+	block_t block;
+
+	return (block_read(&block, SMLM_NRF54L15_BLOCK_OPEN));
+}
 
 void
 smlm_nrf54l15_console_init(void)
@@ -197,10 +284,12 @@ transmit(size_t length)
 bool
 smlm_nrf54l15_write(const char *bytes, size_t length)
 {
+	block_t block;
+
 	/* Every byte sent while a block is open is the block's. */
-	if (smlm_nrf54l15_block.open)
-		smlm_nrf54l15_block.crc = smlm_run_crc_add(
-		    smlm_nrf54l15_block.crc, (const uint8_t *)bytes, length);
+	if (block_read(&block, SMLM_NRF54L15_BLOCK_OPEN))
+		block_write(SMLM_NRF54L15_BLOCK_OPEN, block.execution,
+		    smlm_run_crc_add(block.crc, (const uint8_t *)bytes, length));
 	while (length > 0) {
 		size_t chunk = length < sizeof(smlm_nrf54l15_tx_buffer) ?
 		    length : sizeof(smlm_nrf54l15_tx_buffer);
@@ -388,8 +477,11 @@ smlm_nrf54l15_write_begin(uint32_t build, uint64_t execution,
 	put_value(&line, SMLM_RUN_LINE_FIELD_BEGIN_BUILD, build);
 	put_value(&line, SMLM_RUN_LINE_FIELD_BEGIN_EXECUTION, execution);
 	put_value(&line, SMLM_RUN_LINE_FIELD_BEGIN_REASONS, reset_reasons);
-	smlm_nrf54l15_block.open = line.ok;
-	smlm_nrf54l15_block.crc = smlm_run_crc_begin();
+	if (line.ok)
+		block_write(SMLM_NRF54L15_BLOCK_OPEN, execution,
+		    smlm_run_crc_begin());
+	else
+		block_close();
 	return (line_send(&line));
 }
 
@@ -420,33 +512,32 @@ smlm_nrf54l15_write_trace(const uint8_t *record, size_t count)
 }
 
 /*
- * The end line: the execution, the result's word and the status, then the
- * CRC-32 of every byte of the block before the checksum's digits, this
- * line's included.  The block is closed whether or not it is sent.
+ * The end line: the block's execution, the result's word and the status,
+ * then the CRC-32 of every byte of the block before the checksum's digits,
+ * this line's included.  The block is closed whether or not it is sent.
  */
 bool
-smlm_nrf54l15_write_end(uint64_t execution, smlm_run_result_t result,
-    uint32_t status)
+smlm_nrf54l15_write_end(smlm_run_result_t result, uint32_t status)
 {
 	smlm_run_result_info_t info;
 	smlm_run_form_t form = 0;
 	smlm_run_form_info_t sum;
 	line_t line = line_open(SMLM_RUN_LINE_KIND_END);
-	bool open = smlm_nrf54l15_block.open;
+	block_t block;
+	bool open = block_read(&block, SMLM_NRF54L15_BLOCK_OPEN);
 
-	smlm_nrf54l15_block.open = false;
+	block_close();
 	if (!open || !smlm_run_result_lookup(result, &info) ||
 	    (!info.status && status != 0))
 		return (false);
-	put_value(&line, SMLM_RUN_LINE_FIELD_END_EXECUTION, execution);
+	put_value(&line, SMLM_RUN_LINE_FIELD_END_EXECUTION, block.execution);
 	put_word(&line, SMLM_RUN_LINE_FIELD_END_RESULT, SMLM_RUN_FORM_RESULT,
 	    info.word);
 	put_value(&line, SMLM_RUN_LINE_FIELD_END_STATUS, status);
 	sum = open_field(&line, SMLM_RUN_LINE_FIELD_END_CHECKSUM, &form);
 	if (!line.ok || form != SMLM_RUN_FORM_WORD)
 		return (false);
-	put_hex(&line, smlm_run_crc_end(smlm_run_crc_add(
-	    smlm_nrf54l15_block.crc, (const uint8_t *)line.text, line.length)),
-	    sum.digits);
+	put_hex(&line, smlm_run_crc_end(smlm_run_crc_add(block.crc,
+	    (const uint8_t *)line.text, line.length)), sum.digits);
 	return (line_send(&line));
 }

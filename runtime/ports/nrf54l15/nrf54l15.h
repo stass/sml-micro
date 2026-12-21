@@ -136,8 +136,22 @@ bool	smlm_nrf54l15_write_ack(uint64_t reset_value);
 bool	smlm_nrf54l15_write_refused(smlm_run_refusal_t why);
 bool	smlm_nrf54l15_write_begin(uint32_t build, uint64_t execution,
 	    uint32_t reset_reasons);
-bool	smlm_nrf54l15_write_end(uint64_t execution, smlm_run_result_t result,
-	    uint32_t status);
+bool	smlm_nrf54l15_write_end(smlm_run_result_t result, uint32_t status);
+
+/*
+ * The open block across a re-entry of the reset path.  reenter marks the
+ * open block for the next life, as the last step before a test firmware
+ * enters the reset path again.  boot, which the reset path calls where it
+ * reads the reset reasons, keeps the block open only when it is so marked
+ * and reset_reasons is zero, so no reset came between; every other boot
+ * closes it, so a block survives no reset and authorizes nothing in a
+ * later boot.  open says whether a block is open: one this life opened,
+ * or the one a re-entry kept, which the test firmware ends in place of
+ * calling run_begin.
+ */
+void	smlm_nrf54l15_block_boot(uint32_t reset_reasons);
+void	smlm_nrf54l15_block_reenter(void);
+bool	smlm_nrf54l15_block_open(void);
 
 /*
  * The run's frame, for a test firmware.  run_begin arms the receive of the
@@ -146,18 +160,12 @@ bool	smlm_nrf54l15_write_end(uint64_t execution, smlm_run_result_t result,
  * SYSRESETREQ; a start line, in a boot that found no watchdog running,
  * has its execution identifier kept and the block opened, and run_begin
  * returns for the test to run.  Any other line is refused and the boot
- * takes no other: it waits for good.  run_end writes the end line with the
- * test's result and waits for good.
+ * takes no other: it waits for good.  run_end writes the end line with
+ * the test's result, when a block is open, and waits for good.
  */
 void	smlm_nrf54l15_run_begin(uint32_t build);
 [[noreturn]] void	smlm_nrf54l15_run_end(smlm_run_result_t result,
 			    uint32_t status);
-
-/*
- * The execution identifier of the start line this boot took, false before
- * one; for the fault record, which ends the block with it.
- */
-bool	smlm_nrf54l15_run_execution(uint64_t *execution);
 
 /* The end wait: the core sleeps for good; only a reset ends it. */
 [[noreturn]] void	smlm_nrf54l15_wait_for_good(void);

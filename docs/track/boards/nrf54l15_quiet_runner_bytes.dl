@@ -1,0 +1,19 @@
+item(id: :nrf54l15_quiet_runner_bytes, title: "The nRF54L15 runner's bytes for the Startup quiescence case", severity: :medium) {
+  serves(criterion: "inputs for N1").
+  tag(name: :tooling).
+  body(text: """
+    The quiet firmware's second life checks that the first life's receive has stopped by
+    asking for bytes: it writes the out line "quiet send" inside the block, waits a second of
+    GRTC time, and fails on OVERRUN or RXDRDY. Design 24's Startup quiescence entry names the
+    runner's part (a few bytes after the second life's line asking for them). Only a scratch
+    driver sends them; the nRF54L15 runner (make board) is not built yet, and when it is, it
+    must answer the quiet firmware's "quiet send" line with bytes, or only the indirect check
+    (AMOUNT 0) can fail the seed and the direct one (the receiver's FIFO taking bytes) sees
+    none.
+
+    Considered: a run-format line kind (spec/run) by which any test asks for bytes; not taken,
+    since one case needs it and a line kind is a mechanism with one consumer. Settled when the
+    runner drives nrf54l15_quiet and nrf54l15_seed_keep_receive with the results the scratch
+    driver got (passed; failed with count 0x20, OVERRUN and RXDRDY).
+    """).
+}

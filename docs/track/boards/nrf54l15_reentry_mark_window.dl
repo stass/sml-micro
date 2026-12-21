@@ -1,0 +1,14 @@
+item(id: :nrf54l15_reentry_mark_window, title: "The nRF54L15 re-entry mark stays valid until startup reads the reset reasons", severity: :low) {
+  serves(criterion: "inputs for N1").
+  tag(name: :residual).
+  body(text: """
+    The open block's re-entry mark (smlm_nrf54l15_block_reenter, called only by the quiet test
+    firmware) stays valid from the first life's branch until smlm_nrf54l15_block_boot, which
+    runs after SystemInit, quiesce, the FPU modes and the crystal waits. A second life that
+    hangs there, followed by a power-on or brownout that keeps RAM (both record no reset
+    reason), would keep the block and take the second-life path without a start line. Fix:
+    read RESETREAS and call block_boot first in smlm_nrf54l15_reset, so the window is a few
+    instructions; rerun the run frame cases and the quiet case. Also a chokepoint candidate:
+    only test firmware may call block_reenter (today nothing else links it).
+    """).
+}

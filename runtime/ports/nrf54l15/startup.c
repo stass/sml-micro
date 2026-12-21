@@ -27,7 +27,9 @@
  *      nothing pending, whatever an earlier life left running;
  *   5. the FPU's modes, both crystals, the engine's clock (the GRTC's
  *      counter, started and never stopped), the RRAM cache, the reset reasons
- *      read and cleared, the watchdogs' state read;
+ *      read and cleared, the open block an earlier life left closed unless
+ *      that life marked it for a re-entry and no reset came since, the
+ *      watchdogs' state read;
  *   6. initialized data copied and zeroed data cleared, the console
  *      started, interrupts unmasked, and the firmware run.
  *
@@ -168,7 +170,11 @@ quiesce(void)
 {
 	smlm_nrf54l15_grtc_quiesce();
 	NRF_UARTE20_S->INTENCLR = 0xffffffffu;
+#ifndef SMLM_NRF54L15_SEED_KEEP_RECEIVE
 	smlm_nrf54l15_console_stop();
+#else
+	smlm_nrf54l15_console_drain();
+#endif
 	NRF_UARTE20_S->ENABLE = UARTE_ENABLE_ENABLE_Disabled <<
 	    UARTE_ENABLE_ENABLE_Pos;
 	for (size_t i = 0; i < sizeof(NVIC->ICER) / sizeof(NVIC->ICER[0]); i++)
@@ -238,6 +244,7 @@ smlm_nrf54l15_reset(void)
 	    CACHE_ENABLE_ENABLE_Pos;
 	boot.reset_reasons = NRF_RESET_S->RESETREAS;
 	NRF_RESET_S->RESETREAS = boot.reset_reasons;
+	smlm_nrf54l15_block_boot(boot.reset_reasons);
 	boot.watchdog_reset = (boot.reset_reasons &
 	    (RESET_RESETREAS_DOG0_Msk | RESET_RESETREAS_DOG1_Msk)) != 0;
 	boot.watchdog_running =
@@ -356,8 +363,8 @@ fault_word(const char *name, uint32_t value)
  * The fault record: the exception number, the fault status registers,
  * each fault address register only where its valid bit is set, and the
  * return address from a frame the check admits, else that the frame is
- * missing; then the firmware's own lines, and, when the boot took a start
- * line, the end line, faulted, which makes the record the run's result.
+ * missing; then the firmware's own lines, and, when a block is open, the
+ * end line, faulted, which makes the record the run's result.
  * Then the handler waits; a fault in here locks the core up.
  */
 void
@@ -367,7 +374,6 @@ smlm_nrf54l15_fault_report(uintptr_t sp, uint32_t exc_return)
 	smlm_nrf54l15_frame_t frame = smlm_nrf54l15_fault_frame(sp,
 	    exc_return, cfsr, (uintptr_t)smlm_nrf54l15_stack_limit,
 	    (uintptr_t)smlm_nrf54l15_stack_top);
-	uint64_t execution;
 
 	/*
 	 * A transmit the fault interrupted is stopped, and the record starts
@@ -392,8 +398,6 @@ smlm_nrf54l15_fault_report(uintptr_t sp, uint32_t exc_return)
 	else
 		(void)smlm_nrf54l15_write_out("fault frame missing");
 	smlm_nrf54l15_fault_lines();
-	if (smlm_nrf54l15_run_execution(&execution))
-		(void)smlm_nrf54l15_write_end(execution, SMLM_RUN_RESULT_FAULTED,
-		    0);
+	(void)smlm_nrf54l15_write_end(SMLM_RUN_RESULT_FAULTED, 0);
 	smlm_nrf54l15_wait_for_good();
 }

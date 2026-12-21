@@ -18,7 +18,11 @@
  *          runs costs one run; the port holds one engine;
  *   loop   the doorbell and the idle (idle.c), and a host loop built from
  *          them, with the GRTC's device channel playing a device;
- *   post   posting from the device's handler through the port.
+ *   post   posting from the device's handler through the port;
+ *   quiet  quiescence at a re-entry of the reset path: a first life leaves
+ *          the device's compare pending, a receive and a transmit
+ *          running, and enters the reset path again; the second life
+ *          finds every source quiet and ends the block the first opened.
  *
  * The test plays the engine where it must: it arms the alarm before every
  * poll, as smlm_run arms before every hand-out of fuel, since every return
@@ -38,6 +42,10 @@
 #if defined(SMLM_NRF54L15_CASE_post)
 #include "engine.h"
 #include "ring.h"
+#endif
+#if defined(SMLM_NRF54L15_CASE_quiet)
+#include "nrf.h"
+#include "nrf54l15_grtc.h"
 #endif
 
 enum {
@@ -649,6 +657,213 @@ run_case(void)
 	return (ok);
 }
 
+#elif defined(SMLM_NRF54L15_CASE_quiet)
+
+/*
+ * The first life, after the start line, leaves sources running as a reset
+ * that reloads nothing may find them, masks interrupts and enters the reset
+ * path as the core does, with the vector table's stack pointer and the
+ * devices untouched, the block it opened marked for the re-entry.  The
+ * reset path records no reset reason, so it keeps the block open, and the
+ * second life, finding it, writes no ready line: it checks what the reset
+ * path left and ends that block.
+ */
+enum {
+	FILL = 0xaa,
+	RECEIVE_BYTES = 16,
+	TRANSMIT_BYTES = 64,
+	/*
+	 * Iterations of a loop that reads one register, at least a cycle
+	 * each at 128 MHz: a bound of at least a second for the device's
+	 * compare to pend and the transmit to start.
+	 */
+	WAIT = 128000000,
+	/*
+	 * The second life's wait for the runner's bytes, which come a
+	 * fraction of a second after the line that asks for them.
+	 */
+	RUNNER_WAIT = 1000 * MS,
+};
+
+#define	QUIET_SEND	"quiet send"
+
+extern uint32_t smlm_nrf54l15_stack_top[];
+void	smlm_nrf54l15_reset(void);
+
+/*
+ * What survives the re-entry with the block: the device handler's entries
+ * since the first life zeroed them, and the buffer of the receive the first
+ * life armed, filled with FILL, which no byte may reach.  The transmit's
+ * buffer is cleared by the second life's startup, after the transmit is
+ * stopped.
+ */
+[[gnu::section(".noinit")]] static _Atomic uint32_t entries;
+[[gnu::section(".noinit")]] static uint8_t receive_buffer[RECEIVE_BYTES];
+static uint8_t transmit_buffer[TRANSMIT_BYTES];
+
+void
+smlm_nrf54l15_device_irq(void)
+{
+	smlm_nrf54l15_device_off();
+	atomic_store_explicit(&entries,
+	    atomic_load_explicit(&entries, memory_order_relaxed) + 1,
+	    memory_order_relaxed);
+}
+
+/* Waits up to WAIT reads for *event to be set; reports whether it was. */
+static bool
+wait_set(volatile uint32_t *event)
+{
+	for (uint32_t i = 0; i < WAIT; i++)
+		if (*event != 0)
+			return (true);
+	return (false);
+}
+
+/*
+ * The UARTE's receive armed into receive_buffer and a transmit of
+ * TRANSMIT_BYTES started, with the transmit's pin disconnected first, so
+ * none of its bytes reach the line or the block's checksum; the pin stays
+ * idle high as startup's console set it.  The last line is drained before
+ * the UARTE is disabled to change the pin, so it leaves whole.
+ */
+static bool
+uarte_running(void)
+{
+	smlm_nrf54l15_console_drain();
+	NRF_UARTE20_S->ENABLE = UARTE_ENABLE_ENABLE_Disabled <<
+	    UARTE_ENABLE_ENABLE_Pos;
+	NRF_UARTE20_S->PSEL.TXD = UARTE_PSEL_TXD_CONNECT_Disconnected <<
+	    UARTE_PSEL_TXD_CONNECT_Pos;
+	NRF_UARTE20_S->ENABLE = UARTE_ENABLE_ENABLE_Enabled <<
+	    UARTE_ENABLE_ENABLE_Pos;
+	if (!smlm_nrf54l15_receive_arm(receive_buffer, RECEIVE_BYTES))
+		return (false);
+	NRF_UARTE20_S->DMA.TX.PTR = (uint32_t)(uintptr_t)transmit_buffer;
+	NRF_UARTE20_S->DMA.TX.MAXCNT = TRANSMIT_BYTES;
+	NRF_UARTE20_S->EVENTS_DMA.TX.READY = 0;
+	__DSB();
+	NRF_UARTE20_S->TASKS_DMA.TX.START = 1;
+	return (wait_set(&NRF_UARTE20_S->EVENTS_DMA.TX.READY));
+}
+
+/*
+ * The first life: the device's compare pending under the mask with its
+ * interrupt and line enabled, the UARTE's receive and transmit running;
+ * then the reset path again.  A source it cannot leave running fails the
+ * case in this life.
+ */
+static void
+leave_sources_running(void)
+{
+	const char *name = "leave_sources_running";
+
+	atomic_store_explicit(&entries, 0, memory_order_relaxed);
+	for (size_t i = 0; i < RECEIVE_BYTES; i++)
+		receive_buffer[i] = FILL;
+	mask();
+	smlm_nrf54l15_device_at(0);
+	for (uint32_t i = 0; i < WAIT &&
+	    !NVIC_GetPendingIRQ(SMLM_NRF54L15_IRQ_DEVICE); i++)
+		;
+	if (!NVIC_GetPendingIRQ(SMLM_NRF54L15_IRQ_DEVICE)) {
+		(void)test_fail(name, "device not pending", 0);
+		return;
+	}
+	(void)test_report(name, true);
+	if (!uarte_running()) {
+		/* The console's pin back on the line, for the failure's line. */
+		smlm_nrf54l15_console_stop();
+		NRF_UARTE20_S->ENABLE = UARTE_ENABLE_ENABLE_Disabled <<
+		    UARTE_ENABLE_ENABLE_Pos;
+		smlm_nrf54l15_console_init();
+		(void)test_fail(name, "uarte not running", 0);
+		return;
+	}
+	smlm_nrf54l15_block_reenter();
+	__asm__ volatile ("msr msp, %0\n\tbx %1" : :
+	    "r"(smlm_nrf54l15_stack_top), "r"(smlm_nrf54l15_reset) : "memory");
+	__builtin_unreachable();
+}
+
+/*
+ * The second life, after startup unmasked: no handler ran, so nothing was
+ * left pending, and the compare and every line are off.
+ */
+static bool
+test_reset_quiets_sources(void)
+{
+	const char *name = "reset_quiets_sources";
+	uint32_t ran = atomic_load_explicit(&entries, memory_order_relaxed);
+	bool ok = true;
+
+	if (ran != 0)
+		ok = test_fail(name, "device's handler ran", ran);
+	if (!smlm_nrf54l15_grtc_quiet())
+		ok = test_fail(name, "grtc not quiet", 0);
+	if (!smlm_nrf54l15_lines_quiet())
+		ok = test_fail(name, "lines not quiet", 0);
+	return (ok);
+}
+
+/*
+ * The second life: the first life's receive has stopped.  A stopped receive
+ * ends its transaction with nothing received, so its count reads zero; a
+ * receive never stopped leaves the count of the transaction before it, the
+ * runner's line.  A receiver still running takes the bytes the runner sends
+ * after the line asking for them into its FIFO, raising RXDRDY and, with
+ * no buffer behind it, OVERRUN.  No byte reaches the first life's buffer either way.
+ */
+static bool
+test_receive_stopped(void)
+{
+	const char *name = "receive_stopped";
+	uint32_t amount = NRF_UARTE20_S->DMA.RX.AMOUNT;
+	uint64_t until;
+	uint32_t errors;
+	bool ok = true;
+
+	if (amount != 0)
+		ok = test_fail(name, "count", amount);
+	NRF_UARTE20_S->ERRORSRC = NRF_UARTE20_S->ERRORSRC;
+	NRF_UARTE20_S->EVENTS_RXDRDY = 0;
+	(void)smlm_nrf54l15_write_out(QUIET_SEND);
+	until = smlm_nrf54l15_now() + RUNNER_WAIT;
+	while (smlm_nrf54l15_now() < until)
+		;
+	errors = NRF_UARTE20_S->ERRORSRC;
+	if ((errors & UARTE_ERRORSRC_OVERRUN_Msk) != 0)
+		ok = test_fail(name, "overrun", errors);
+	if (NRF_UARTE20_S->EVENTS_RXDRDY != 0)
+		ok = test_fail(name, "byte received", 0);
+	for (size_t i = 0; i < RECEIVE_BYTES; i++)
+		if (receive_buffer[i] != FILL)
+			ok = test_fail(name, "buffer written", (uint32_t)i);
+	return (ok);
+}
+
+/* The second life: an engine initializes on what the reset path left. */
+static bool
+test_engine_initializes(void)
+{
+	engine = test_engine(&(const smlm_config_t){ .apps = 1 });
+	if (engine == NULL)
+		return (false);
+	smlm_nrf54l15_quiesce();
+	return (true);
+}
+
+static bool
+run_case(void)
+{
+	bool ok = true;
+
+	ok &= test_report("reset_quiets_sources", test_reset_quiets_sources());
+	ok &= test_report("receive_stopped", test_receive_stopped());
+	ok &= test_report("engine_initializes", test_engine_initializes());
+	return (ok);
+}
+
 #else
 #error "no SMLM_NRF54L15_CASE_ for this build"
 #endif
@@ -663,7 +878,16 @@ smlm_nrf54l15_main(void)
 {
 	bool ok;
 
+#if defined(SMLM_NRF54L15_CASE_quiet)
+	/* Only the second life finds a block open at its start. */
+	if (!smlm_nrf54l15_block_open()) {
+		smlm_nrf54l15_run_begin(SMLM_NRF54L15_BUILD);
+		leave_sources_running();
+		smlm_nrf54l15_run_end(SMLM_RUN_RESULT_FAILED, 1);
+	}
+#else
 	smlm_nrf54l15_run_begin(SMLM_NRF54L15_BUILD);
+#endif
 	ok = run_case();
 	smlm_nrf54l15_run_end(ok ? SMLM_RUN_RESULT_PASSED :
 	    SMLM_RUN_RESULT_FAILED, ok ? 0 : 1);

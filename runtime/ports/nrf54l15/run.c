@@ -14,8 +14,11 @@
  * line is untrusted: it is read by the run format's reader, which checks
  * its form and CRC-32, and gives the serial peer exactly two choices, to
  * reset the device or to start the one test this firmware links, under an
- * identifier that names the run and nothing else.  Nothing the line says
- * survives a reset: the identifier lives in .bss too.
+ * identifier that names the run and nothing else.  The identifier is kept
+ * with the open block (console.c), which survives only a re-entry of the
+ * reset path the test marked for it, with no reset recorded since; every
+ * other boot starts with no block open, so nothing the line said reaches a
+ * later boot.
  */
 
 #include <stdbool.h>
@@ -28,12 +31,6 @@
 
 /* The runner's line, as the receive left it. */
 static uint8_t smlm_nrf54l15_runner_line[SMLM_RUN_RUNNER_LINE_BYTES];
-
-/* The start line's execution identifier, once this boot took one. */
-static struct {
-	bool		taken;
-	uint64_t	execution;
-} smlm_nrf54l15_run;
 
 void
 smlm_nrf54l15_wait_for_good(void)
@@ -94,25 +91,14 @@ smlm_nrf54l15_run_begin(uint32_t build)
 		refuse(SMLM_RUN_REFUSAL_FORM);
 	if (boot.watchdog_running)
 		refuse(SMLM_RUN_REFUSAL_WATCHDOG);
-	smlm_nrf54l15_run.execution = taken.value;
-	smlm_nrf54l15_run.taken = true;
 	(void)smlm_nrf54l15_write_begin(build, taken.value, boot.reset_reasons);
 }
 
 void
 smlm_nrf54l15_run_end(smlm_run_result_t result, uint32_t status)
 {
-	if (smlm_nrf54l15_run.taken)
-		(void)smlm_nrf54l15_write_end(smlm_nrf54l15_run.execution,
-		    result, status);
+	(void)smlm_nrf54l15_write_end(result, status);
 	smlm_nrf54l15_wait_for_good();
-}
-
-bool
-smlm_nrf54l15_run_execution(uint64_t *execution)
-{
-	*execution = smlm_nrf54l15_run.execution;
-	return (smlm_nrf54l15_run.taken);
 }
 
 void

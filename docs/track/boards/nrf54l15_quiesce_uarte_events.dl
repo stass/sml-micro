@@ -1,0 +1,13 @@
+item(id: :nrf54l15_quiesce_uarte_events, title: "nRF54L15 startup quiesce leaves UARTE20 events and ERRORSRC set", severity: :low) {
+  serves(criterion: "inputs for N1").
+  tag(name: :residual).
+  body(text: """
+    Startup's quiesce, through smlm_nrf54l15_console_stop, clears only TXSTOPPED, RXTO and the
+    two DMA END events. RXDRDY (set by the start line's receive), ERRORSRC, and the DMA READY
+    events survive into the next life, which is why the quiet case's second life clears
+    ERRORSRC and RXDRDY itself before it asks for bytes. The console uses no interrupt, so
+    nothing pends now; a later user enabling a UARTE interrupt would see one pend at once.
+    Fix: quiesce clears every UARTE20 event and ERRORSRC after the stop; rerun the quiet case
+    and its seed (the seed must still fail: its receiver raises them again).
+    """).
+}

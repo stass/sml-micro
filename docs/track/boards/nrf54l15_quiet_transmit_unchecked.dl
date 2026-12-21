@@ -1,0 +1,12 @@
+item(id: :nrf54l15_quiet_transmit_unchecked, title: "The nRF54L15 Startup quiescence case checks no transmit leg", severity: :low) {
+  serves(criterion: "inputs for N1").
+  tag(name: :residual).
+  body(text: """
+    The quiet firmware's first life starts a 64-byte transmit with its pin disconnected, but
+    the second life checks nothing of the transmitter and no seed drops the transmit's stop;
+    the probe showed the UARTE disable alone ends EasyDMA, so the stop in startup's quiesce is
+    not shown to be needed. Either check the transmitter in the second life (for example
+    DMA.TX.AMOUNT short of 64 with no TX END seen, and no TXSTARTED after re-entry) with a seed
+    that skips the transmit's stop, or narrow the case's claim to the receive.
+    """).
+}

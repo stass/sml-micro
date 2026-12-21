@@ -2766,8 +2766,17 @@ Run from repo root.
   SYSRESETREQ; start -> begin line (opens block CRC); else `refused`,
   WFI for good. `run_end(result, status)` -> end line. Fault record ends
   w/ the firmware's `smlm_nrf54l15_fault_lines()` then `end ... faulted`
-  once a start line was taken. Every byte `smlm_nrf54l15_write` sends
-  which adds it to the open block's CRC. Link: `-T nrf54l15.ld` (MEMORY) + `-T nrf54l15_sections.ld`
+  while a block is open. Every byte `smlm_nrf54l15_write` sends while a
+  block is open is added to its CRC. Block state (mark, execution,
+  CRC-32, check = CRC-32 of mark + execution + CRC) lives in console.c's
+  volatile `.noinit` struct, read once per decision (`block_read`): marks
+  OPEN and REENTERING (set by `smlm_nrf54l15_block_reenter()` as the last
+  step before a test re-enters reset). Startup calls
+  `smlm_nrf54l15_block_boot(reasons)` where it reads RESETREAS: keeps
+  (as OPEN) only REENTERING w/ reasons 0, else closes. Trap: RESETREAS
+  is 0 after power-on and brownout too, and RAM may survive a brownout,
+  so "no reason" alone never keeps a block. `smlm_nrf54l15_block_open()`
+  is the second life's test. Link: `-T nrf54l15.ld` (MEMORY) + `-T nrf54l15_sections.ld`
   (placement + ASSERTs) + `--orphan-handling=error` (every non-alloc
   section, `.symtab` etc. included, must be named in the script). Seed test
   `nrf54l15_seed_key_push` builds the EXCLUDE_FROM_ALL target w/
@@ -2785,13 +2794,25 @@ Run from repo root.
   or disarm at >= 2^52). Host tests `nrf54l15_grtc_{plain,SEED_*}` from
   `ports/nrf54l15/host_tests.cmake`, which `runtime/CMakeLists.txt` globs
   as `ports/*/host_tests.cmake` in the host build (check-runtime). Board
-  firmware `test_port.c` (`clock`, `loop`, `post`; seeds
-  `nrf54l15_seed_{high_first,cut_time}`), linked w/ `smlmicro` +
+  firmware `test_port.c` (`clock`, `loop`, `post`, `quiet`; seeds
+  `nrf54l15_seed_{high_first,cut_time,keep_receive}`), linked w/ `smlmicro` +
   `smlm_tables`. Trap: a test that arms a passed time in a loop hides the
   high-half-first seed (the second arming enables the first's low half):
   arm once over a prior future value. Trap: a test ending w/ a time still
   armed leaves a stop the next test's first poll takes: disarm, then poll once. Startup quiesce order: GRTC off,
   UARTE stopped, NVIC ICER, then ICPR (a still-driven line re-pends).
+  `quiet` (Startup quiescence): first life pends the device compare
+  under the mask, arms RX into `.noinit`, starts a TX w/ PSEL.TXD
+  disconnected (drain first; its bytes never reach the block),
+  `block_reenter`, branches to `smlm_nrf54l15_reset` w/ MSP = stack top; second life (block open)
+  checks the `.noinit` handler count, `grtc_quiet`, `lines_quiet`,
+  RX AMOUNT 0, then clears ERRORSRC + RXDRDY, writes `out quiet send`,
+  waits 1 s of GRTC time for the runner's bytes, wants no OVERRUN, no
+  RXDRDY, buffer unwritten; then an engine. Seed `keep_receive`: quiesce
+  calls `console_drain` (TX only), AMOUNT 0x20, OVERRUN, RXDRDY. The
+  runner must send bytes after `quiet send` (scratch runner mode
+  `quiet`; the in-tree runner does not yet). Trap: the disabled UARTE
+  ends EasyDMA either way; only the receiver's FIFO shows a running RX.
 * PDK board commands (probe `1366:1069:001057752740`, `--chip nRF54L15`;
   auto-detect fails; a J-Link firmware update can change the
   probe's USB product id, so select the probe by serial number): `probe-rs download --chip nRF54L15 --probe P FW.elf`
