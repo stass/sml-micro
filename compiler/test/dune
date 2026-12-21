@@ -272,6 +272,7 @@
  (libraries
   syntax
   syntax_testing
+  basis_testing
   typing
   scalar
   core

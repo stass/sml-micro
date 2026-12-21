@@ -2661,11 +2661,21 @@ let unreached_bit_patterns () =
        \  in x end\n")
 
 (* The operations of [program] at [int], counted by the operation each
-   makes, guards included, and the reads of an object's elements or
+   makes, guards included; the length patterns of its rules, the exact
+   ones and the lower bounds; and the reads of an object's elements or
    length, which a pattern that only cuts never makes. *)
 let int_operations (program : Core_ir.program) =
   let counts = Hashtbl.create 8 in
   let reads = ref 0 in
+  let exactly = ref 0 and at_least = ref 0 in
+  let rec in_pattern (pattern : Core_ir.pattern) =
+    match pattern with
+    | Pat_length { bound = Exactly _; _ } -> incr exactly
+    | Pat_length { bound = At_least _; _ } -> incr at_least
+    | Pat_bind { pattern; _ } -> in_pattern pattern
+    | Pat_constructor { payload; _ } -> List.iter in_pattern payload
+    | Pat_wildcard | Pat_constant _ -> ()
+  in
   let bump key = Hashtbl.replace counts key (1 + Option.value ~default:0 (Hashtbl.find_opt counts key)) in
   let rec in_block (block : Core_ir.block) = List.iter in_binding block.bindings
   and in_binding (binding : Core_ir.binding) =
@@ -2676,7 +2686,8 @@ let int_operations (program : Core_ir.program) =
     | Match { rules; _ } ->
         List.iter
           (fun (rule : Core_ir.rule) ->
-            Option.iter in_block rule.guard;
+            List.iter in_pattern rule.patterns;
+            Option.iter (fun (guard : Core_ir.guard) -> in_block guard.test) rule.guard;
             in_block rule.body)
           rules
     | Decide { joins; _ } ->
@@ -2691,14 +2702,15 @@ let int_operations (program : Core_ir.program) =
   in
   List.iter (fun (func : Core_ir.func) -> in_block func.body) program.functions;
   let count operation = Option.value ~default:0 (Hashtbl.find_opt counts operation) in
-  (count, !reads)
+  (count, (!exactly, !at_least), !reads)
 
 (* The counting test of bit patterns that only cut their subject: each
-   clause compares the subject's length once (none for the last, [_]);
-   a field its body uses is cut by one checked addition to the offset,
-   none at start 0, and an unsized last field's length by one
-   subtraction; a binder the body does not use and a skipped field cut
-   nothing; nothing reads the input. *)
+   clause's length is one pattern on its subject's length leaf (none for
+   the last, [_]), and no rule compares it; a field its body uses is cut
+   by one checked addition to the offset, none at start 0, and an
+   unsized last field's length by one subtraction; a binder the body
+   does not use and a skipped field cut nothing; nothing reads the
+   input. *)
 let cut_counts () =
   let lowered text =
     match lower (checked_exn ~basis:true (with_main "f frame" text)) with
@@ -2716,12 +2728,60 @@ let cut_counts () =
       \  | <<y:bits(4), _:pad(4), z:bytes>> => g z * h y\n\
       \  | _ => 0\n"
   in
-  let count, reads = int_operations program in
-  Alcotest.(check int) "length equal" 1 (count (Equality Equal_to));
-  Alcotest.(check int) "length at least" 1 (count (Ordering Greater_or_equal));
+  let count, (exactly, at_least), reads = int_operations program in
+  Alcotest.(check int) "length equal" 1 exactly;
+  Alcotest.(check int) "length at least" 1 at_least;
+  Alcotest.(check int) "comparisons" 0
+    (count (Equality Equal_to) + count (Ordering Greater_or_equal));
   Alcotest.(check int) "offset additions" 2 (count (Arithmetic Add));
   Alcotest.(check int) "remainder subtractions" 1 (count (Arithmetic Subtract));
   Alcotest.(check int) "reads" 0 reads
+
+(* A rule whose guard and body read one field cuts it once, in the
+   guard, which gives the body the offset it computed: the rule's body
+   reads the leaf the guard gives, and the field's offset is one
+   addition however many readers it has.  A field only the guard reads
+   is cut there and given to nothing. *)
+let guard_gives_cuts () =
+  let _, program =
+    match
+      lower
+        (checked_exn ~basis:true
+           (with_main "f frame"
+              "val frame = Bytes.buildHeap <<1:u8, 2:u8, 3:u8>>\n\
+               fun g (b : bytes) = 1\n\
+               fun f (b : bytes) =\n\
+              \  case b of\n\
+              \    <<_:u8, x:bytes(1), y:bytes(1)>> if g x = g y => g x\n\
+              \  | _ => 0\n"))
+    with
+    | Ok lowered -> lowered
+    | Error message -> Alcotest.fail message
+  in
+  let count, _, _ = int_operations program in
+  Alcotest.(check int) "offset additions" 2 (count (Arithmetic Add));
+  let guards =
+    List.concat_map
+      (fun (func : Core_ir.func) ->
+        List.concat_map
+          (fun (binding : Core_ir.binding) ->
+            match binding.computation with
+            | Match { rules; _ } -> List.filter_map (fun (rule : Core_ir.rule) -> rule.guard) rules
+            | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
+            | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
+            | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
+            | Read_element _ | Write_element _ | Length _ | Load_window _ | Reverse_bytes _
+            | Decide _ | Region_block _ ->
+                [])
+          func.body.bindings)
+      program.functions
+  in
+  match guards with
+  | [ { test; gives = [ offset ] } ] ->
+      Alcotest.(check int) "the test's result" 2 (List.length test.result);
+      Alcotest.(check bool) "an int" true
+        (Core_type.equal (Core_name.var_type offset) (Integer I32))
+  | _ -> Alcotest.fail "not one guard giving one leaf"
 
 let no_allocation_added () =
   let mono, program =
@@ -3298,6 +3358,7 @@ let () =
           Alcotest.test_case "unreached bit patterns" `Quick
             unreached_bit_patterns;
           Alcotest.test_case "cuts of bit patterns" `Quick cut_counts;
+          Alcotest.test_case "a guard gives its body the cuts it made" `Quick guard_gives_cuts;
           Alcotest.test_case "value constructions" `Quick value_constructions;
           Alcotest.test_case "uses in values" `Quick uses_in_values;
           Alcotest.test_case "deterministic" `Quick deterministic;

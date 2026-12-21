@@ -2804,11 +2804,13 @@ let region_room runner =
 let view_programs : (string * Program_gen.ty * string) list =
   let count_bytes =
     {|fun count (b : bytes, n : int) =
-  case b of <<_:u8, rest:bytes>> => count (rest, n + 1) | _ => n
+  case b of <<_:u8, rest:bytes>> => count (rest, n + 1) | <<>> => n
 |}
   in
-  [ (* The loop over a bytes value, two clauses each tested from its
-       start: five bytes, then a frame of none. *)
+  [ (* The loop over a bytes value: five bytes, then a frame of none.
+       After the first clause's comparison of the length fails, the
+       second clause's is decided, since a bytes value shorter than one
+       byte is empty. *)
     ( "the loop counting bytes",
       int,
       {|val frame = Bytes.buildHeap <<1:u8, 2:u8, 3:u8, 4:u8, 5:u8>>
@@ -2816,6 +2818,20 @@ val empty = Bytes.buildHeap <<>>
 |}
       ^ count_bytes
       ^ {|fun main () = count (frame, 0) * 10 + count (empty, 0)
+|} );
+    (* A rule's guard cuts the fields it and its body read, and gives the
+       body the positions it computed: the body reads one field the
+       guard read and one it did not. *)
+    ( "a guard gives its body the fields it cut",
+      int,
+      {|val frame = Bytes.buildHeap <<1:u8, 2:u8, 3:u8>>
+|}
+      ^ count_bytes
+      ^ {|fun f (b : bytes) =
+  case b of
+    <<_:u8, x:bytes(1), r:bytes>> if count (r, 0) = 1 => count (r, 0) * 10 + count (x, 0)
+  | _ => 99
+fun main () = f frame
 |} );
     (* A bits remainder cut from a bytes subject after a skipped integer
        field, matched one bit at a time by a function over bits; a

@@ -1,0 +1,7 @@
+item(id: :match_compile_long_lines, title: "Lines past the guide's width in match compilation and the core IR", severity: :low) {
+  body(text: """
+    Lines added with the guard's values and the length patterns pass the OCaml guide's width:
+    about 57 across compiler/lib/core (match_compile.ml, core_ir.ml, core_tree.mli) and the
+    tests. Rewrap them.
+    """).
+}

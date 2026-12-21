@@ -1678,7 +1678,8 @@ let copy_renames_a_decision () =
                {
                  joins = [ join ];
                  tree =
-                   Guard { guard; pass = jump (Var outside); fail = jump (integer U32 2) };
+                   Guard
+                     { guard = { test = guard; gives = [] }; pass = jump (Var outside); fail = jump (integer U32 2) };
                })
             97;
         ];
@@ -1703,8 +1704,8 @@ let copy_renames_a_decision () =
   in
   let guard_copy, pass =
     match tree with
-    | Guard { guard; pass; fail = _ } -> (guard, pass)
-    | Jump _ | Switch _ -> Alcotest.fail "the copy's tree is no guard step"
+    | Guard { guard = { test = guard; gives = _ }; pass; fail = _ } -> (guard, pass)
+    | Jump _ | Switch _ | Step _ -> Alcotest.fail "the copy's tree is no guard step"
   in
   let tested_binding = only "the guard's bindings" guard_copy.bindings in
   let tested_copy = only "what the guard defines" tested_binding.defined in
@@ -1752,7 +1753,7 @@ let copy_renames_a_decision () =
     (match pass with
      | Jump { join = _; arguments = [ argument ] } -> (
          match argument with Constant _ -> true | Var _ -> false)
-     | Jump _ | Switch _ | Guard _ -> false)
+     | Jump _ | Switch _ | Guard _ | Step _ -> false)
 
 (* A clone has a new parameter for each of the code's, a body reading
    them, and the copy's result; code that takes a region is refused. *)
@@ -1981,6 +1982,138 @@ let window_refusals =
       (Operation_type, 32, "a reversal of 2 bytes at int");
   ]
 
+(* Values a guard or a step gives: [is_red] with [t] the [bool] of a
+   decision on [k] whose guard, or step, gives one [u32] leaf to the join
+   point that tests it.  [pass] and [fail] are the guard's two subtrees,
+   given the variable the guard gives. *)
+let red_check = var "red" Bool 18
+let red_given = var "given" u32 18
+let tested = var "tested" u32 18
+let tested_against = var "is_seven" Bool 18
+
+let colored = var "colored" (Datatype color) 18
+
+(* Whether [var] is 7. *)
+let seven var : Core_ir.block =
+  {
+    bindings =
+      [
+        bind [ tested_against ]
+          (Operation
+             { operation = Equality Equal_to; at = u32; left = Var var; right = integer U32 7 })
+          18;
+      ];
+    result = [ Var tested_against ];
+  }
+
+let given_joins : Core_ir.join list =
+  [
+    { join_parameters = [ tested ]; join_body = seven tested };
+    { join_parameters = []; join_body = { bindings = []; result = [ Constant (Bool false) ] } };
+  ]
+
+let red_guard ~gives : Core_ir.guard =
+  {
+    test =
+      {
+        bindings =
+          [
+            bind [ red_check ]
+              (Operation
+                 {
+                   operation = Equality Equal_to;
+                   at = Datatype color;
+                   left = Var k;
+                   right = Constant red;
+                 })
+              18;
+          ];
+        result = [ Var red_check; integer U32 7 ];
+      };
+    gives;
+  }
+
+let deciding tree =
+  replace_function (is_red_with [ bind [ t ] (Decide { joins = given_joins; tree }) 18 ])
+
+let guard_giving ~pass ~fail =
+  deciding
+    (Guard
+       {
+         guard = red_guard ~gives:[ red_given ];
+         pass = pass red_given;
+         fail = fail red_given;
+       })
+
+let jump join arguments : Core_ir.tree = Jump { join; arguments }
+
+let checks_out program () =
+  match Core_check.check program with
+  | Ok _ -> ()
+  | Error failure -> Alcotest.fail failure.what
+
+let given_accepted =
+  [
+    Alcotest.test_case "a guard's leaf reaches its join point where it passes" `Quick
+      (checks_out
+         (guard_giving
+            ~pass:(fun given -> jump 0 [ Var given ])
+            ~fail:(fun _ -> jump 1 [])));
+    Alcotest.test_case "a step's leaf reaches its subtree" `Quick
+      (checks_out
+         (deciding
+            (Step
+               {
+                 step = { bindings = []; result = [ integer U32 7 ] };
+                 gives = [ red_given ];
+                 next = jump 0 [ Var red_given ];
+               })));
+    Alcotest.test_case "a rule's guard gives its block a leaf" `Quick
+      (checks_out
+         (replace_function
+            (is_red_with
+               [
+                 bind [ t ]
+                   (Match
+                      {
+                        subjects = [ Var k ];
+                        rules =
+                          [
+                            {
+                              patterns = [ Pat_wildcard ];
+                              guard = Some (red_guard ~gives:[ red_given ]);
+                              body = seven red_given;
+                            };
+                            { patterns = [ Pat_wildcard ]; guard = None;
+                              body = { bindings = []; result = [ Constant (Bool false) ] } };
+                          ];
+                      })
+                   18;
+               ])));
+  ]
+
+let given_refusals =
+  [
+    refused "a guard's leaf left out of the jump's arguments"
+      (guard_giving ~pass:(fun _ -> jump 0 []) ~fail:(fun _ -> jump 1 []))
+      (Exact_leaves, 18, "the jump's arguments: 0 leaves where its place takes 1");
+    refused "a guard's leaf read where the guard gave false"
+      (guard_giving ~pass:(fun _ -> jump 1 []) ~fail:(fun given -> jump 0 [ Var given ]))
+      (Scope, 18, in_scope_message red_given);
+    refused "a step that gives a leaf of a datatype"
+      (deciding
+         (Step
+            {
+              step = { bindings = []; result = [ Var k ] };
+              gives = [ colored ];
+              next = jump 1 [];
+            }))
+      ( Operand_type,
+        18,
+        Printf.sprintf "%s, given by a guard or a step, is not a scalar"
+          (Core_name.var_text colored) );
+  ]
+
 let () =
   Alcotest.run "core"
     [
@@ -2012,4 +2145,5 @@ let () =
         Alcotest.test_case "a window load and a byte reversal, printed" `Quick window_accepted
         :: Alcotest.test_case "the widths and displacement at a window's edges" `Quick window_edges
         :: window_refusals );
+      ("values a tree gives", given_accepted @ given_refusals);
     ]

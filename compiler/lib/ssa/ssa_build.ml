@@ -53,7 +53,8 @@ type continuation =
       (* the body of the region block [opened]: its result is passed by an
          exit to [exit], which leaves the region *)
   | Branch of { pass : Ssa_ir.label Lazy.t; fail : Ssa_ir.label Lazy.t }
-      (* a guard's: its one [bool] leaf picks [pass] or [fail] *)
+      (* a guard's: its first leaf, a [bool], picks [pass] or [fail], and
+         the leaves after it are passed to [pass] *)
 
 (* The function being built: its name, the role of every function of the
    program (Core_check.role), the self-tail-call switch, the supply that
@@ -110,8 +111,8 @@ let rec end_block fx block span continuation result =
         (Exit (Ssa_region.exit opened ~target:(Lazy.force exit) result))
   | Branch { pass; fail } -> (
       match result with
-      | [ subject ] ->
-          let pass = Lazy.force pass in
+      | subject :: leaves ->
+          let pass = passing fx span (Lazy.force pass) leaves in
           let fail = Lazy.force fail in
           let case value target : Ssa_ir.case =
             Value_case { value = Bool value; target }
@@ -119,7 +120,18 @@ let rec end_block fx block span continuation result =
           finish fx block span
             (Switch
                { subject; cases = [ case true pass; case false fail ]; default = None })
-      | _ -> Internal_error.at span "a guard of other than one leaf")
+      | [] -> Internal_error.at span "a guard of no leaf")
+
+(* [passing fx span target leaves] is the label a switch's case reaches
+   [target] at, passing it [leaves]: [target] itself where there are
+   none, as a case passes nothing, and otherwise a block of its own that
+   jumps there with them. *)
+and passing fx span target leaves =
+  if List.is_empty leaves then target
+  else
+    let label = reserve fx in
+    finish fx (start label []) span (Jump { target; arguments = leaves });
+    label
 
 (* [written_tail continuation]: a block ending there is in tail position
    in the function as written. *)
@@ -195,6 +207,7 @@ let rec sure_joins (tree : Core_ir.tree) =
           | Value_case { tree; _ } | Constructor_case { tree; _ } -> sure_joins tree)
         cases
       @ Option.fold ~none:[] ~some:sure_joins default
+  | Step { next; _ } -> sure_joins next
   | Guard _ -> []
 
 (* [bindings fx block span continuation bindings result] fills [block]
@@ -368,10 +381,13 @@ and end_with_tree fx block span labels (tree : Core_ir.tree) =
       finish fx block span (Jump { target = Lazy.force labels.(join); arguments })
   | Switch { subject; cases; default } ->
       finish fx block span (switch fx span labels subject cases default)
-  | Guard { guard; pass; fail } ->
-      let pass = lazy (subtree fx span labels [] pass) in
+  | Guard { guard = { test; gives }; pass; fail } ->
+      let pass = lazy (subtree fx span labels gives pass) in
       let fail = lazy (subtree fx span labels [] fail) in
-      bindings fx block span (Branch { pass; fail }) guard.bindings guard.result
+      bindings fx block span (Branch { pass; fail }) test.bindings test.result
+  | Step { step; gives; next } ->
+      let next = lazy (subtree fx span labels gives next) in
+      bindings fx block span (Continue next) step.bindings step.result
 
 and switch fx span labels subject cases default : Ssa_ir.terminator =
       let case (case : Core_ir.case) : Ssa_ir.case =
@@ -411,7 +427,7 @@ and subtree fx span labels parameters (tree : Core_ir.tree) =
   | Jump { join; arguments }
     when One_continuation.gives_exactly parameters arguments ->
       Lazy.force labels.(join)
-  | Jump _ | Switch _ | Guard _ ->
+  | Jump _ | Switch _ | Guard _ | Step _ ->
       let label = reserve fx in
       end_with_tree fx (start label parameters) span labels tree;
       label

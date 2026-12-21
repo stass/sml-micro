@@ -11,4 +11,5 @@ item(id: :bit_loop_path_without_rule, title: "The byte-counting loop over a byte
     in every setting of the pass. Fix in the lowering and match compilation (plan M7.3e or
     before), with the loop compiled and run as its regression test.
     """).
+  closed(as: :done, note: "A view's length leaf takes a length pattern (exactly or at least an end, with the subject's type); match compilation makes the first row's a two-way test, keeps what each path's tests established of the column, and decides every later length pattern by arithmetic over the lengths the type admits, so the loop compares its length once per path. Regression: the differential program \"the loop counting bytes\" in its `| <<>> => n` form (the base compiler stopped with the internal error), and test_match_compile \"the loop over bytes\" and \"lengths decided by arithmetic\".").
 }

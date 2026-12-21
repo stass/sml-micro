@@ -13,7 +13,9 @@
 
 (** How a nested block's result is used.  A guard gives one [bool] leaf,
     which decides whether its rule, or the [pass] path of its tree, is
-    taken.  A body gives the leaves of the computation that holds it.  A
+    taken, and then the leaves it computed for that path; a tree's step
+    is a guard too, whose leaves its subtree reads, so neither is ever in
+    tail position.  A body gives the leaves of the computation that holds it.  A
     region body gives them too, but only once the region it runs in is
     left, so nothing at its end is in tail position. *)
 type role = Guard | Body | Region_body
@@ -21,7 +23,7 @@ type role = Guard | Body | Region_body
 (** The blocks [c] holds one level down, each with its role: for a match,
     the guard, if any, then the body of each rule in turn; for a decision,
     the guards of its tree in tree order, then the body of each join; for
-    a region block, its body.  Every other computation holds none. *)
+    a region block, its body.  A guard is its test; a step is its block.  Every other computation holds none. *)
 val sub_blocks : Core_ir.computation -> (role * Core_ir.block) list
 
 (** The operand a region's limit reads: none for a stated limit. *)

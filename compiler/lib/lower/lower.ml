@@ -894,8 +894,8 @@ let rec pattern_vars cx (pat : Typed_tree.pat) =
 
 (* A bit pattern met among a rule's patterns: the variables those patterns
    bind its subject's three leaves to (Mono.view_leaves), and the pattern,
-   whose checks the rule's guard makes and whose fields its body cuts
-   ([lower_rule]). *)
+   whose length the length leaf's pattern tests ([length_pattern]) and
+   whose fields the rule's guard or body cuts ([rule_of]). *)
 type bit_subject = {
   owner : Core_name.var;
   offset : Core_name.var;
@@ -1002,11 +1002,65 @@ let rec lower_pat cx env (pat : Typed_tree.pat) :
         | [] | [ _ ] | [ _; _ ] | _ :: _ :: _ :: _ :: _ ->
             Internal_error.at pat.span "a view of other than three leaves"
       in
-      ( List.map
-          (fun var -> Core_ir.Pat_bind { var; pattern = Pat_wildcard })
-          [ subject.owner; subject.offset; subject.length ],
+      let bound var pattern = Core_ir.Pat_bind { var; pattern } in
+      ( [
+          bound subject.owner Pat_wildcard;
+          bound subject.offset Pat_wildcard;
+          bound subject.length (length_pattern pat pattern);
+        ],
         env,
         [ subject ] )
+
+(* The pattern on the length leaf of [pat]'s subject, a view, that the
+   bit pattern [pattern] makes: no input left over, the length equal to
+   the end of the last field, or, where the last field is unsized and
+   takes the rest, every field present, the length at least the end of
+   the sized fields; a wildcard where that end is 0.  Every other check
+   of a pattern that reads no input is static. *)
+and length_pattern (pat : Typed_tree.pat) pattern : Core_ir.pattern =
+  let subject : Core_ir.view_type =
+    match Types.revealed_view pat.ty with
+    | Constructed { tycon = Builtin Bytes; args = _ } -> Bytes_view
+    | Constructed { tycon = Builtin Bits; args = _ } -> Bits_view
+    | Constructed
+        {
+          tycon =
+            Builtin
+              ( Float _ | Bool | List | Option | Result | Ref | Array | Vector
+              | Char | Integer _ | String )
+            | Datatype _ | Abstract _;
+          args = _;
+        }
+    | Variable _ | Function _ | Tuple _ | Record _ ->
+        Internal_error.at pat.span "a bit pattern over other than a view"
+  in
+  let sized_end =
+    match List.rev (field_ends pattern) with
+    | [] -> 0
+    | (_, last_end) :: _ -> last_end
+  in
+  if not (takes_rest pattern) then Pat_length { bound = Exactly sized_end; subject }
+  else if sized_end = 0 then Pat_wildcard
+  else Pat_length { bound = At_least sized_end; subject }
+
+(* The fields of [pattern] with the start of each, and the end of the
+   last field of static width, the start of an unsized last one. *)
+and field_ends ({ fields; schedule } : Typed_tree.bit_pattern) =
+  List.rev
+    (snd
+       (List.fold_left
+          (fun (index, ends) field ->
+            let start = match ends with [] -> 0 | (_, last_end) :: _ -> last_end in
+            match Bit_layout_check.static_width schedule index with
+            | Some width -> (index + 1, ((field, start), start + width) :: ends)
+            | None -> (index + 1, ((field, start), start) :: ends))
+          (0, []) fields))
+
+(* Whether [pattern]'s last field is unsized, taking what is left. *)
+and takes_rest ({ fields; _ } : Typed_tree.bit_pattern) =
+  match List.rev fields with
+  | { format = Bit_run { size = None; _ }; _ } :: _ -> true
+  | [] | { format = Bit_run { size = Some _; _ } | Bit_integer _; _ } :: _ -> false
 
 and lower_pats cx env pats =
   List.fold_left
@@ -1988,99 +2042,64 @@ and lower_rule cx patterns bits guard (body : Typed_tree.exp) : Core_ir.rule =
 
 (* The rule of [patterns], [bits] and [guard] whose body [body] gives in
    [cx] with the fields of [bits] it uses, all of which [scope] holds.
-   Bit patterns make the rule's checks part of its guard: each pattern's
-   one comparison of its subject's length, in the order written, each
-   made only if those before it passed, and then [guard].  A rule whose
-   bit patterns compare nothing and that has no guard of its own has
-   none. *)
+   The length patterns among [patterns] make every check of [bits].  A
+   rule with a guard of its own cuts in it the fields the guard or the
+   body uses, and the guard gives the body the leaves it computed for the
+   body's fields, so no field is cut twice; a rule without one cuts its
+   body's fields in its body. *)
 and rule_of cx patterns bits guard ~scope body : Core_ir.rule =
-  let cut cx builder exps = { cx with env = cut_fields cx builder exps bits } in
-  let own_guard =
-    Option.map
-      (fun guard builder -> lower_exp (cut cx builder [ guard ]) builder guard)
-      guard
-  in
-  let guard =
-    match (List.filter_map length_test bits, own_guard) with
-    | [], None -> None
-    | [], Some own -> Some (block own)
-    | tests, own -> Some (block (fun builder -> all_pass cx builder tests own))
-  in
-  { patterns; guard; body = block (fun builder -> body (cut cx builder scope) builder) }
-
-(* [tests] made in order, each only if those before it passed, and then
-   [last], if any: the [bool] that all passed.  One test and no [last] is
-   the test alone. *)
-and all_pass cx builder tests last =
-  match (tests, last) with
-  | [], None -> [ Core_ir.Constant (Bool true) ]
-  | [], Some last -> last builder
-  | [ (span, test) ], None -> define cx builder "matched" span [ Bool ] test
-  | (span, test) :: rest, _ ->
-      let passed = define cx builder "matched" span [ Bool ] test in
-      define cx builder "matched" span [ Bool ]
-        (Match
-           {
-             subjects = passed;
-             rules =
-               bool_rules
-                 ~on_true:(fun builder -> all_pass cx builder rest last)
-                 ~on_false:(fun _ -> [ Constant (Bool false) ]);
-           })
-
-(* The one comparison of a bit pattern over its subject: no input left
-   over, the subject's length equal to the end of the last field, or,
-   where the last field is unsized and takes the rest, every field
-   present, the length at least the end of the sized fields; none when
-   that end is 0.  Every other check of a pattern that reads no input is
-   static. *)
-and length_test { length; pattern; span; owner = _; offset = _ } =
-  let sized_end =
-    match List.rev (field_ends pattern) with
-    | [] -> 0
-    | (_, last_end) :: _ -> last_end
-  in
-  let compare ordering =
-    Some
-      ( span,
-        Core_ir.Operation
-          {
-            operation = ordering;
-            at = Integer I32;
-            left = Var length;
-            right = integer_constant I32 (Exact.of_int sized_end);
-          } )
-  in
-  if not (takes_rest pattern) then compare (Equality Equal_to)
-  else if sized_end = 0 then None
-  else compare (Ordering Greater_or_equal)
-
-(* The fields of [pattern] with the start of each, and the end of the
-   last field of static width, the start of an unsized last one. *)
-and field_ends ({ fields; schedule } : Typed_tree.bit_pattern) =
-  List.rev
-    (snd
-       (List.fold_left
-          (fun (index, ends) field ->
-            let start = match ends with [] -> 0 | (_, last_end) :: _ -> last_end in
-            match Bit_layout_check.static_width schedule index with
-            | Some width -> (index + 1, ((field, start), start + width) :: ends)
-            | None -> (index + 1, ((field, start), start) :: ends))
-          (0, []) fields))
-
-(* Whether [pattern]'s last field is unsized, taking what is left. *)
-and takes_rest ({ fields; _ } : Typed_tree.bit_pattern) =
-  match List.rev fields with
-  | { format = Bit_run { size = None; _ }; _ } :: _ -> true
-  | [] | { format = Bit_run { size = Some _; _ } | Bit_integer _; _ } :: _ -> false
+  match guard with
+  | None ->
+      let body builder =
+        body { cx with env = cut_fields cx builder ~cuts:(ref []) scope bits } builder
+      in
+      { patterns; guard = None; body = block body }
+  | Some guard ->
+      let used = uses_in cx scope in
+      (* What building the test found: the variables with every field cut,
+         and the additions it gives, each with its field. *)
+      let guard_env = ref cx.env and given = ref [] in
+      let test =
+        block (fun builder ->
+            let cuts = ref [] in
+            let env = cut_fields cx builder ~cuts (guard :: scope) bits in
+            let passed = lower_exp { cx with env } builder guard in
+            guard_env := env;
+            given := List.filter (fun (var, _) -> Var_set.mem var used) (List.rev !cuts);
+            passed @ List.map (fun (_, cut) -> Core_ir.Var cut) !given)
+      in
+      let renamed =
+        List.map
+          (fun (_, cut) ->
+            ( cut,
+              fresh cx (Core_name.var_name cut) (Core_name.var_span cut)
+                (Core_name.var_type cut) ))
+          !given
+      in
+      (* A field's view in the body reads the leaves the guard gives. *)
+      let rename (operand : Core_ir.operand) : Core_ir.operand =
+        match operand with
+        | Var var -> (
+            match List.find_opt (fun (cut, _) -> Core_name.compare_var cut var = 0) renamed with
+            | Some (_, give) -> Var give
+            | None -> operand)
+        | Constant _ -> operand
+      in
+      let env = Var_map.map (List.map rename) !guard_env in
+      {
+        patterns;
+        guard = Some { test; gives = List.map snd renamed };
+        body = block (body { cx with env });
+      }
 
 (* [cx]'s variables with the fields of [bits] bound that [exps] use, each
    cut from its subject as a view of the subject's owner: at the
    subject's offset plus the field's start, one checked addition, none
    at start 0; of the field's static width or, for the unsized last
    field, the subject's length less that start.  A field [exps] do not
-   use makes nothing, and neither does a skipped one. *)
-and cut_fields cx builder exps bits =
+   use makes nothing, and neither does a skipped one.  [cuts] gains each
+   variable an addition defines, with the field whose view reads it. *)
+and cut_fields cx builder ~cuts exps bits =
   if List.is_empty bits then cx.env
   else
     let used = uses_in cx exps in
@@ -2094,15 +2113,22 @@ and cut_fields cx builder exps bits =
                 let checked_add operation left =
                   if start = 0 then left
                   else
-                    List.hd
-                      (define cx builder "cut" span [ Integer I32 ]
-                         (Operation
+                    let cut = fresh cx "cut" span (Integer I32) in
+                    emit builder
+                      {
+                        defined = [ cut ];
+                        computation =
+                          Operation
                             {
                               operation = Arithmetic operation;
                               at = Integer I32;
                               left;
                               right = integer_constant I32 (Exact.of_int start);
-                            }))
+                            };
+                        span;
+                      };
+                    cuts := (var, cut) :: !cuts;
+                    Core_ir.Var cut
                 in
                 let view_length =
                   match field.format with

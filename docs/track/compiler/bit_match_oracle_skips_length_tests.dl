@@ -1,0 +1,15 @@
+item(id: :bit_match_oracle_skips_length_tests, title: "The match compilation oracle never runs a bit match", severity: :medium) {
+  body(text: """
+    The match compilation suite's oracle cannot run a bit match: `run` and `guard_copies` in
+    compiler/test/test_match_compile.ml take every tree `Guard` for a copy of the guard of the
+    rule its `pass` jumps to, so a two-way length test fails them, and `scalars` samples a
+    length leaf only at 0. The first-match property and `compare_programs` therefore never see
+    a length pattern; the length arithmetic is checked by hand-written tree shapes alone. Fix:
+    evaluate a length test by its comparison, sample length leaves at n - 1, n and n + 1 (whole
+    bytes for `bytes`), run `compare_programs` on the bit programs, and add a property over
+    random rows of exact and lower-bound lengths over `bytes` and `bits`. The differential
+    program "a guard gives its body the fields it cut" only counts bytes, so swapped offsets of
+    two fields survive it; once fields are loaded, make its result depend on their contents.
+    The SSA conversion of a tree `Step` has no test until something produces one.
+    """).
+}

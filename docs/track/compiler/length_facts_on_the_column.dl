@@ -1,0 +1,14 @@
+item(id: :length_facts_on_the_column, title: "A length pattern's facts belong to its column, decided before its first test", severity: :low) {
+  body(text: """
+    Match compilation decides a row's length pattern only at a length test of its column, so a
+    first row whose exact length its subject's type rules out (a `bytes` length that is no
+    multiple of 8) still gets a test whose pass path no value takes: dead code, no wrong
+    result. Deciding the first row's length against the column's facts before testing makes
+    "no decided test is made" hold by construction. The view type sits on each length
+    pattern, not on the column, and nothing checks that a column's patterns agree on it, nor
+    that a bound is non-negative; every column carries length facts, scalar and datatype ones
+    included. Design 8's Core IR names a length pattern "a lower bound" beside the constant
+    patterns, where the core IR has one length pattern with an exact or a lower bound and the
+    view's type: align the wording when the bit pattern of the core IR arrives.
+    """).
+}

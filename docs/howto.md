@@ -870,7 +870,17 @@ each test's comment names its seed).
   back), `Match_compile` (M4.4, design 8 "Match compilation": validated
   program + the program's `Core_name.supply` -> every `Match` a `Decide`;
   a guarded rule -> tree node `Guard {guard; pass; fail}`, `fail` = tree
-  of the rows after it, nothing retested; the guard block copied w/
+  of the rows after it, nothing retested; a rule's guard = `{test; gives}`:
+  test results in bool + one leaf per `gives` (scalars only, checked),
+  in scope in the rule body / the tree Guard's `pass` alone; join params
+  = pattern vars @ gives; tree `Step {step; gives; next}` = leaves for
+  its one subtree (nothing makes one yet); a view's length leaf takes
+  `Pat_length {bound = Exactly|At_least; subject = Bytes_view|Bits_view}`:
+  never a switch, first row's pattern = two-way `Guard` (gives none),
+  each column keeps `lengths` (least, most, excluded) and every row's
+  length pattern decided by arithmetic (`decide`; bytes = multiples of
+  8); trap: a test that knew less leaves a path no row covers = the
+  "rules miss a value" internal error; the guard block copied w/
   fresh variables on each path (`guard_copy`; copies outside the work
   count, tracker `guard_copies_code_size`); passes looking into every
   block of a function reach guards via `Core_tree.sub_blocks`/`Core_ir.map_sub_blocks`;
@@ -1228,13 +1238,14 @@ each test's comment names its seed).
   cut-only ones (`Mono.cuts_only`: bytes/bits/pad of static size or
   unsized last, integer `_`), else `Unsupported Bit_fields_read`;
   `Lower.lower_pat` binds the subject's 3 leaves + returns a
-  `bit_subject`; `rule_of` puts one length comparison per pattern
-  (`length_test`: `=` end, or `>=` sized end w/ unsized last) in the
-  rule's guard, cuts used fields in guard/body (`cut_fields`: owner,
-  offset + start (one checked `+`, none at 0), width or length - start).
-  The match check gives a bit pattern that can fail no coverage, so a
-  bit match ends w/ `_` (`<<>>` last is refused as not exhaustive) and
-  no lowered last rule has a guard. Counting test `test_lower` "cuts of bit patterns"; differential
+  `bit_subject`; the length leaf's pattern = `length_pattern` (`=` end,
+  or `>=` sized end w/ unsized last, wildcard at 0), nothing compared in
+  a guard; `rule_of`: no source guard -> body cuts its used fields; a
+  source guard -> it cuts fields guard or body use and gives the body
+  the additions of the body's fields (`cut_fields ~cuts`; owner, offset
+  + start (one checked `+`, none at 0), width or length - start).
+  The match check reads lengths exactly, so `<<_:u8, r:bytes>> | <<>>`
+  is exhaustive. Counting tests `test_lower` "cuts of bit patterns", "a guard gives its body the cuts it made"; `test_match_compile` "the loop over bytes"; differential
   `view_programs`. `Parse` + `Parse.failure` = `Unsupported Parse_forms`.
   Refs (core `New_ref` / `Read_ref` / `Write_ref`, one leaf each, lowered
   from `ref` / `!` / `:=` in `Lower`): `New_ref` = a boxed

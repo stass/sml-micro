@@ -200,7 +200,7 @@ and kept_subjects cx subjects (rules : Core_ir.rule list) =
   let names_only (p : Core_ir.pattern) =
     match p with
     | Pat_wildcard | Pat_bind { pattern = Pat_wildcard; var = _ } -> true
-    | Pat_bind _ | Pat_constant _ | Pat_constructor _ -> false
+    | Pat_bind _ | Pat_constant _ | Pat_constructor _ | Pat_length _ -> false
   in
   let decides i =
     not (List.for_all (fun (r : Core_ir.rule) -> names_only (List.nth r.patterns i)) rules)
@@ -219,20 +219,31 @@ and rule cx substitution subjects kept (r : Core_ir.rule) : Core_ir.rule =
         else
           match (p : Core_ir.pattern) with
           | Pat_bind { var; pattern = _ } -> (Var_map.add var subject substitution, patterns)
-          | Pat_wildcard | Pat_constant _ | Pat_constructor _ -> (substitution, patterns))
+          | Pat_wildcard | Pat_constant _ | Pat_constructor _ | Pat_length _ ->
+              (substitution, patterns))
       (substitution, [])
       (List.combine r.patterns (List.combine subjects kept)
       |> List.map (fun (p, (subject, keep)) -> (p, subject, keep)))
   in
-  {
-    patterns = List.rev patterns;
-    guard = Option.map (block cx substitution) r.guard;
-    body = block cx substitution r.body;
-  }
+  let substitution, guard =
+    match r.guard with
+    | None -> (substitution, None)
+    | Some given ->
+        let substitution, given = guard cx substitution given in
+        (substitution, Some given)
+  in
+  { patterns = List.rev patterns; guard; body = block cx substitution r.body }
+
+(* [guard]'s test in [substitution], and [substitution] with what it gives
+   defined, for the path where it gives [true]. *)
+and guard cx substitution ({ test; gives } : Core_ir.guard) =
+  let test = block cx substitution test in
+  let substitution, gives = define_all cx substitution gives in
+  (substitution, { Core_ir.test; gives })
 
 and pattern cx substitution (p : Core_ir.pattern) =
   match p with
-  | Pat_wildcard | Pat_constant _ -> (substitution, p)
+  | Pat_wildcard | Pat_constant _ | Pat_length _ -> (substitution, p)
   | Pat_constructor o ->
       let substitution, payload = List.fold_left_map (pattern cx) substitution o.payload in
       (substitution, Pat_constructor { o with payload })
@@ -256,12 +267,13 @@ and tree cx substitution (t : Core_ir.tree) : Core_ir.tree =
           default = Option.map (tree cx substitution) o.default;
         }
   | Guard o ->
-      Guard
-        {
-          guard = block cx substitution o.guard;
-          pass = tree cx substitution o.pass;
-          fail = tree cx substitution o.fail;
-        }
+      let fail = tree cx substitution o.fail in
+      let passing, guard = guard cx substitution o.guard in
+      Guard { guard; pass = tree cx passing o.pass; fail }
+  | Step o ->
+      let step = block cx substitution o.step in
+      let substitution, gives = define_all cx substitution o.gives in
+      Step { step; gives; next = tree cx substitution o.next }
 
 and case cx substitution (c : Core_ir.case) : Core_ir.case =
   match c with

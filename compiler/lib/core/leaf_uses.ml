@@ -13,7 +13,7 @@ let var visit v = visit (Core_name.var_type v) (Core_name.var_span v)
 
 let rec pattern visit (p : Core_ir.pattern) =
   match p with
-  | Pat_wildcard | Pat_constant _ -> ()
+  | Pat_wildcard | Pat_constant _ | Pat_length _ -> ()
   | Pat_constructor { constructor = _; payload } ->
       List.iter (pattern visit) payload
   | Pat_bind { var = bound; pattern = inner } ->
@@ -47,8 +47,12 @@ and computation visit span (c : Core_ir.computation) =
 
 and rule visit ({ patterns; guard; body } : Core_ir.rule) =
   List.iter (pattern visit) patterns;
-  Option.iter (block visit) guard;
+  Option.iter (given visit) guard;
   block visit body
+
+and given visit ({ test; gives } : Core_ir.guard) =
+  block visit test;
+  List.iter (var visit) gives
 
 and join visit ({ join_parameters; join_body } : Core_ir.join) =
   List.iter (var visit) join_parameters;
@@ -61,9 +65,13 @@ and tree visit (t : Core_ir.tree) =
       List.iter (case visit) cases;
       Option.iter (tree visit) default
   | Guard { guard; pass; fail } ->
-      block visit guard;
+      given visit guard;
       tree visit pass;
       tree visit fail
+  | Step { step; gives; next } ->
+      block visit step;
+      List.iter (var visit) gives;
+      tree visit next
 
 and case visit (c : Core_ir.case) =
   match c with

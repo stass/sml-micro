@@ -145,17 +145,22 @@ and binding = {
   span : Span.t;
 }
 and block = { bindings : binding list; result : operand list }
-and rule = { patterns : pattern list; guard : block option; body : block }
+and rule = { patterns : pattern list; guard : guard option; body : block }
+and guard = { test : block; gives : Core_name.var list }
 and pattern =
   | Pat_wildcard
   | Pat_constant of constant
   | Pat_constructor of { constructor : constructor; payload : pattern list }
   | Pat_bind of { var : Core_name.var; pattern : pattern }
+  | Pat_length of { bound : length_bound; subject : view_type }
+and length_bound = Exactly of int | At_least of int
+and view_type = Bytes_view | Bits_view
 and join = { join_parameters : Core_name.var list; join_body : block }
 and tree =
   | Jump of { join : int; arguments : operand list }
   | Switch of { subject : operand; cases : case list; default : tree option }
-  | Guard of { guard : block; pass : tree; fail : tree }
+  | Guard of { guard : guard; pass : tree; fail : tree }
+  | Step of { step : block; gives : Core_name.var list; next : tree }
 and case =
   | Value_case of { value : constant; tree : tree }
   | Constructor_case of {
@@ -279,11 +284,15 @@ let rec map_tree_guards f tree =
       let cases = List.map (map_case_tree (map_tree_guards f)) cases in
       let default = Option.map (map_tree_guards f) default in
       Switch { subject; cases; default }
-  | Guard { guard; pass; fail } ->
-      let guard = f guard in
+  | Guard { guard = { test; gives }; pass; fail } ->
+      let test = f test in
       let pass = map_tree_guards f pass in
       let fail = map_tree_guards f fail in
-      Guard { guard; pass; fail }
+      Guard { guard = { test; gives }; pass; fail }
+  | Step { step; gives; next } ->
+      let step = f step in
+      let next = map_tree_guards f next in
+      Step { step; gives; next }
 
 let rec map_tree_operands f tree =
   match tree with
@@ -297,6 +306,7 @@ let rec map_tree_operands f tree =
       let pass = map_tree_operands f pass in
       let fail = map_tree_operands f fail in
       Guard { guard; pass; fail }
+  | Step { step; gives; next } -> Step { step; gives; next = map_tree_operands f next }
 
 (* [rebuild_sub_blocks f computation]: [computation] with each block one
    level down replaced by [f] of it, its result included.  Kept to this
@@ -308,7 +318,7 @@ let rebuild_sub_blocks f computation =
   | Match { subjects; rules } ->
       let rule { patterns; guard; body } =
         let body = f body in
-        let guard = Option.map f guard in
+        let guard = Option.map (fun { test; gives } -> { test = f test; gives }) guard in
         { patterns; guard; body }
       in
       Match { subjects; rules = List.map rule rules }
@@ -422,8 +432,8 @@ let fresh_var names var =
    binding's computation before the variables it defines; a rule's
    patterns, then its guard, then its body; a region block's region before
    its body; a decision's tree before its joins, a switch's default before
-   its cases, and a guard step's fail before its pass before its guard;
-   a join's parameters before its body and a case's fields before its
+   its cases, a guard's fail before its test, its gives and its pass, a
+   step's block before its gives and its subtree, a join's parameters before its body and a case's fields before its
    tree.  A read of a variable the copy defines names its copy; [free]
    is asked only for one the block reads from outside it. *)
 let copy_block names block ~free ~step =
@@ -467,12 +477,15 @@ let copy_block names block ~free ~step =
         map_operands operand computation
   and copy_rule { patterns; guard; body } =
     let patterns = List.map copy_pattern patterns in
-    let guard = Option.map copy_block guard in
+    let guard = Option.map copy_guard guard in
     { patterns; guard; body = copy_block body }
+  and copy_guard { test; gives } =
+    let test = copy_block test in
+    { test; gives = List.map binder gives }
   and copy_pattern pattern =
     step ();
     match pattern with
-    | Pat_wildcard | Pat_constant _ -> pattern
+    | Pat_wildcard | Pat_constant _ | Pat_length _ -> pattern
     | Pat_constructor { constructor; payload } ->
         Pat_constructor { constructor; payload = List.map copy_pattern payload }
     | Pat_bind { var; pattern } ->
@@ -490,8 +503,12 @@ let copy_block names block ~free ~step =
         Switch { subject; cases = List.map copy_case cases; default }
     | Guard { guard; pass; fail } ->
         let fail = copy_tree fail in
-        let pass = copy_tree pass in
-        Guard { guard = copy_block guard; pass; fail }
+        let guard = copy_guard guard in
+        Guard { guard; pass = copy_tree pass; fail }
+    | Step { step; gives; next } ->
+        let step = copy_block step in
+        let gives = List.map binder gives in
+        Step { step; gives; next = copy_tree next }
   and copy_case case =
     match case with
     | Value_case { value; tree } -> Value_case { value; tree = copy_tree tree }

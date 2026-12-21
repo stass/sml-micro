@@ -12,8 +12,14 @@
    switches on a column the first row tests: each case compiles the rows
    that agree with it, the column replaced by the case's payload leaves,
    and the default the rows that do not test the column, the column
-   removed.  Rows keep their order through every step, so the jump is to
-   the first rule that matches and whose guard passes.
+   removed.  A view's length is no switch: the first row's length
+   pattern is a two-way test, and each column keeps what the tests of
+   its path established of it, by which every later length pattern
+   there is decided without a test where it can be.  Rows keep their
+   order through every step, so the jump is to the first rule that
+   matches and whose guard passes.  A guard's copy gives new leaves, and
+   the jump where it passed passes them to the rule's join point after
+   the variables the patterns bind.
 
    A cell never holds a [Pat_bind]: making a row moves each binding to
    [bound], so the binding pattern's variable is bound to the column it
@@ -70,6 +76,8 @@ module Var_set = Set.Make (struct
   let compare = Core_name.compare_var
 end)
 
+module Int_set = Set.Make (Int)
+
 (* What the pass knows of the program: the supply of new variables, the
    column choice, the work limit and the constructors of each datatype,
    in declaration order. *)
@@ -97,6 +105,19 @@ type cell =
       constructor : Core_ir.constructor;
       payload : Core_ir.pattern list;
     }
+  | Length of { bound : Core_ir.length_bound; subject : Core_ir.view_type }
+      (** the length of a view, which no switch takes: a two-way test
+          makes it, and arithmetic decides it where the path's tests of
+          the column have ([length_test]) *)
+
+(* What the path's tests of a column established of it as a view's
+   length, in bits: at least [least], at most [most] where it is bound,
+   and none of [excluded].  A column no length test has read knows
+   nothing beyond a length's being at least 0. *)
+type lengths = { least : int; most : int option; excluded : Int_set.t }
+
+(* A column: the operand it tests and what the path established of it. *)
+type column = { operand : Core_ir.operand; lengths : lengths }
 
 (* A row: its cells, one for each column of its matrix, never changed
    once made; its rule, the index of the rule's join point; the join
@@ -106,7 +127,7 @@ type row = {
   bound : Core_ir.operand Var_map.t;
   rule : int;
   parameters : Core_name.var list;
-  guard : Core_ir.block option;
+  guard : Core_ir.guard option;
 }
 
 (* The value a case names. *)
@@ -193,6 +214,105 @@ let every_value (leaf : Core_type.leaf) heads =
     ->
       false
 
+(* Lengths *)
+
+let new_column operand =
+  { operand; lengths = { least = 0; most = None; excluded = Int_set.empty } }
+
+(* The lengths in bits a view of type [subject] can have: whole bytes for
+   a [bytes]. *)
+let length_unit (subject : Core_ir.view_type) =
+  match subject with Bytes_view -> 8 | Bits_view -> 1
+
+(* [admits unit lengths length]: a view whose length is a multiple of
+   [unit] can have [length] on a path that established [lengths]. *)
+let admits unit lengths length =
+  length >= lengths.least
+  && Option.fold ~none:true ~some:(fun most -> length <= most) lengths.most
+  && Int.equal (((length mod unit) + unit) mod unit) 0
+  && not (Int_set.mem length lengths.excluded)
+
+(* The smallest and the largest length [admits] gives, [None] for no
+   bound: none at all where it gives none.  Each walks over the excluded
+   lengths, at most one for each test the path made of the column. *)
+let admitted unit lengths =
+  let rec up length =
+    if Option.fold ~none:false ~some:(fun most -> length > most) lengths.most then None
+    else if admits unit lengths length then Some length
+    else up (length + unit)
+  in
+  let rec down length =
+    if length < lengths.least then None
+    else if admits unit lengths length then Some length
+    else down (length - unit)
+  in
+  let floor length = length - (((length mod unit) + unit) mod unit) in
+  let ceiling length = floor (length + unit - 1) in
+  match up (ceiling lengths.least) with
+  | None -> None
+  | Some smallest ->
+      (* [smallest] is admitted and at most [most], so [down] finds a
+         length at or above it. *)
+      let largest most =
+        match down (floor most) with
+        | Some largest -> largest
+        | None -> Internal_error.unlocated "an admitted length above the largest"
+      in
+      Some (smallest, Option.map largest lengths.most)
+
+type verdict = Holds | Fails | Open
+
+(* What a path's [lengths] admit for each type of view, computed once for
+   all the rows an outcome decides. *)
+type admitted_by_type = {
+  bytes : (int * int option) option Lazy.t;
+  bits : (int * int option) option Lazy.t;
+}
+
+let admitted_by_type lengths =
+  {
+    bytes = lazy (admitted (length_unit Bytes_view) lengths);
+    bits = lazy (admitted (length_unit Bits_view) lengths);
+  }
+
+(* [decide subject bound lengths by_type]: whether every length a view of
+   type [subject] can have on a path that established [lengths]
+   ([by_type] gives its smallest and largest) is [bound], none is, or
+   both remain.  A path no such length reaches holds every pattern: no
+   subject takes it. *)
+let decide (subject : Core_ir.view_type) (bound : Core_ir.length_bound) lengths by_type =
+  let unit = length_unit subject in
+  let admitted = match subject with Bytes_view -> by_type.bytes | Bits_view -> by_type.bits in
+  match Lazy.force admitted with
+  | None -> Holds
+  | Some (smallest, largest) -> (
+      match bound with
+      | At_least length ->
+          if smallest >= length then Holds
+          else if Option.fold ~none:false ~some:(fun largest -> largest < length) largest
+          then Fails
+          else Open
+      | Exactly length ->
+          if not (admits unit lengths length) then Fails
+          else if smallest = length && Option.equal Int.equal largest (Some length) then Holds
+          else Open)
+
+let at_most most length =
+  Some (Option.fold ~none:length ~some:(Int.min length) most)
+
+(* What a length test of [bound] establishes where it passes, and where
+   it fails. *)
+let passed (bound : Core_ir.length_bound) lengths =
+  match bound with
+  | At_least length -> { lengths with least = Int.max lengths.least length }
+  | Exactly length ->
+      { lengths with least = Int.max lengths.least length; most = at_most lengths.most length }
+
+let failed (bound : Core_ir.length_bound) lengths =
+  match bound with
+  | At_least length -> { lengths with most = at_most lengths.most (length - 1) }
+  | Exactly length -> { lengths with excluded = Int_set.add length lengths.excluded }
+
 (* Rows *)
 
 (* [cell_of bound column pattern] is what [pattern] tests at [column],
@@ -214,6 +334,8 @@ let rec cell_of bound column (pattern : Core_ir.pattern) =
       Internal_error.unlocated "an object constant in a pattern, which lowering never makes"
   | Pat_constant (Float _) ->
       Internal_error.unlocated "a float constant in a pattern, which typing refuses"
+  | Pat_length { bound = length_bound; subject } ->
+      (bound, Length { bound = length_bound; subject })
 
 (* [cells_of cx bound columns patterns] is the cells of [patterns], one
    for each of [columns], with the variables they bind added to
@@ -223,8 +345,8 @@ let cells_of cx bound columns patterns =
     Internal_error.at cx.at "a rule with a pattern for each leaf it lacks";
   let bound, cells =
     List.fold_left2
-      (fun (bound, cells) column pattern ->
-        let bound, cell = cell_of bound column pattern in
+      (fun (bound, cells) (column : column) pattern ->
+        let bound, cell = cell_of bound column.operand pattern in
         (bound, cell :: cells))
       (bound, []) columns patterns
   in
@@ -238,7 +360,7 @@ let make_row cx ~rule ~parameters ~guard columns patterns =
   spend cx (Array.length cells);
   { cells; bound; rule; parameters; guard }
 
-let tests = function Any -> false | Scalar _ | Built _ -> true
+let tests = function Any -> false | Scalar _ | Built _ | Length _ -> true
 
 let cell_at cx index row =
   if index < 0 || index >= Array.length row.cells then
@@ -280,10 +402,11 @@ let compare_head cx a b =
   | (Scalar_head _ | Constructor_head _), _ ->
       Internal_error.at cx.at "one column of constants and constructors"
 
-let head_of = function
+let head_of cx = function
   | Any -> None
   | Scalar constant -> Some (Scalar_head constant)
   | Built { constructor; _ } -> Some (Constructor_head constructor)
+  | Length _ -> Internal_error.at cx.at "a switch on the length of a view"
 
 (* [by_head cx index rows] is [rows] seen from column [index]: the groups
    in ascending order of the constant or declaration order of the
@@ -295,7 +418,7 @@ let by_head cx index rows =
   let tested, untested =
     List.partition_map
       (fun placed ->
-        match head_of (cell_at cx index placed.row) with
+        match head_of cx (cell_at cx index placed.row) with
         | Some head -> Left (head, placed)
         | None -> Right placed)
       placed
@@ -359,19 +482,20 @@ let prefix cx index rows =
    and the subtrees it has, its cases and its default if it needs one. *)
 type weight = { column : int; prefix : int; branches : int }
 
-let weigh cx columns rows index =
-  let heads = heads (by_head cx index rows).groups in
-  let leaf = operand_leaf (column_at cx index columns) in
-  let default = if complete cx leaf heads then 0 else 1 in
-  {
-    column = index;
-    prefix = prefix cx index rows;
-    branches = List.length heads + default;
-  }
+let weigh cx columns rows first index =
+  let prefix = prefix cx index rows in
+  match cell_at cx index first with
+  | Length _ -> { column = index; prefix; branches = 2 }
+  | Any | Scalar _ | Built _ ->
+      let heads = heads (by_head cx index rows).groups in
+      let leaf = operand_leaf (column_at cx index columns).operand in
+      let default = if complete cx leaf heads then 0 else 1 in
+      { column = index; prefix; branches = List.length heads + default }
 
-(* [choose cx columns rows first] is the column to switch on, one that the
+(* [choose cx columns rows first] is the column to test, one that the
    first row tests: by [cx.env.choice], the leftmost, or the one with the
-   longest prefix, then the fewest branches, then the leftmost.  Weighing
+   longest prefix, then the fewest branches, then the leftmost, a length
+   test counting as two branches.  Weighing
    a column walks the rows once and sorts those that test it, so weighing
    every column the first row tests costs the matrix's cells, already
    counted, times the logarithm of its rows. *)
@@ -390,7 +514,7 @@ let choose cx columns rows first =
   | _, [] -> Internal_error.at cx.at "a switch for a row that tests nothing"
   | Leftmost, index :: _ -> index
   | Heuristic, index :: rest ->
-      let weigh = weigh cx columns rows in
+      let weigh = weigh cx columns rows first in
       let best =
         List.fold_left
           (fun best i ->
@@ -403,8 +527,8 @@ let choose cx columns rows first =
 (* Specialized rows *)
 
 (* [specialize cx index ~fields ~payload row] is [row] with its cell at
-   [index] replaced by the cells of its [payload] patterns at the columns
-   [fields]. *)
+   [index] replaced by the cells of its [payload] patterns at the new
+   columns [fields]. *)
 let specialize cx index ~fields ~payload row =
   let bound, inner =
     cells_of cx row.bound fields (payload (cell_at cx index row))
@@ -425,11 +549,16 @@ let drop cx index row =
 let bound_by patterns =
   let rec walk bound (pattern : Core_ir.pattern) =
     match pattern with
-    | Pat_wildcard | Pat_constant _ -> bound
+    | Pat_wildcard | Pat_constant _ | Pat_length _ -> bound
     | Pat_constructor { payload; _ } -> List.fold_left walk bound payload
     | Pat_bind { var; pattern } -> walk (var :: bound) pattern
   in
   List.rev (List.fold_left walk [] patterns)
+
+(* The leaves [guard] gives its rule's block, which its join point takes
+   after the variables the patterns bind. *)
+let given_by (guard : Core_ir.guard option) =
+  Option.fold ~none:[] ~some:(fun (guard : Core_ir.guard) -> guard.gives) guard
 
 let case_tree (case : Core_ir.case) =
   match case with Value_case { tree; _ } | Constructor_case { tree; _ } -> tree
@@ -443,19 +572,103 @@ let rec compile cx columns rows : built =
       match first.guard with
       | None -> jump cx first
       | Some guard -> guarded cx columns first guard rest)
-  | first :: _ -> switch cx columns rows (choose cx columns rows first)
+  | first :: _ -> (
+      let index = choose cx columns rows first in
+      match cell_at cx index first with
+      | Length { bound; subject = _ } -> length_test cx columns rows index bound
+      | Any | Scalar _ | Built _ -> switch cx columns rows index)
 
 (* [guarded cx columns first guard rest]: [first] matches unless its
    [guard] is false, and then the rows after it are tried on what the
-   tree knows here, testing nothing again. *)
+   tree knows here, testing nothing again.  The jump passes [first]'s
+   join point the leaves the copy gives, in scope where it passed. *)
 and guarded cx columns first guard rest : built =
-  let guard, guard_reads = guard_copy cx first.bound guard in
-  let pass = jump cx first in
+  let guard, bound, guard_reads = guard_copy cx first.bound guard in
+  let pass = jump cx { first with bound } in
   let fail = compile cx columns rest in
+  let given = Var_set.of_list guard.Core_ir.gives in
   {
     tree = Guard { guard; pass = pass.tree; fail = fail.tree };
-    reads = Var_set.union guard_reads (Var_set.union pass.reads fail.reads);
+    reads =
+      Var_set.union guard_reads
+        (Var_set.union (Var_set.diff pass.reads given) fail.reads);
   }
+
+(* [length_test cx columns rows index bound]: the first row's length
+   pattern [bound] on column [index], a view's length, as a two-way test.
+   Each outcome adds what it establishes to the column, and every row's
+   length pattern there is decided again by arithmetic over the lengths
+   its subject's type admits: dropped where every such length passes it,
+   the row removed where none does, kept where both remain.  So a path
+   never compares the length with a pattern its comparisons decided, and
+   no path is left that no subject takes, which the match check, reading
+   the length exactly, also leaves none of. *)
+and length_test cx columns rows index bound : built =
+  let column = column_at cx index columns in
+  let integer =
+    match operand_leaf column.operand with
+    | Integer integer -> integer
+    | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner
+    | Function _ ->
+        Internal_error.at cx.at "a length pattern on a leaf of other than an integer type"
+  in
+  let compared operation length : Core_ir.computation =
+    Operation
+      {
+        operation;
+        at = Integer integer;
+        left = column.operand;
+        right = Constant (Integer { integer; value = Exact.of_int length });
+      }
+  in
+  let computation =
+    match bound with
+    | Exactly length -> compared (Equality Equal_to) length
+    | At_least length -> compared (Ordering Greater_or_equal) length
+  in
+  let matched = Core_name.var cx.env.names "matched" Bool cx.at in
+  let test : Core_ir.block =
+    {
+      bindings = [ { defined = [ matched ]; computation; span = cx.at } ];
+      result = [ Var matched ];
+    }
+  in
+  spend cx 3;
+  let outcome lengths =
+    let columns = Array.copy columns in
+    columns.(index) <- { column with lengths };
+    (* Finding the admitted lengths walks the excluded ones once. *)
+    spend cx (Int_set.cardinal lengths.excluded + 1);
+    let by_type = admitted_by_type lengths in
+    compile cx columns (List.filter_map (decided cx index lengths by_type) rows)
+  in
+  let pass = outcome (passed bound column.lengths) in
+  let fail = outcome (failed bound column.lengths) in
+  {
+    tree = Guard { guard = { test; gives = [] }; pass = pass.tree; fail = fail.tree };
+    reads = operand_reads column.operand (Var_set.union pass.reads fail.reads);
+  }
+
+(* [decided cx index lengths by_type row] is [row] where the path's
+   [lengths] of column [index] decide its cell there: without the cell's
+   test where it holds, none where it fails, unchanged where it is open
+   or tests nothing.  Each row decided counts one toward the match's
+   work, as each row a switch carries does. *)
+and decided cx index lengths by_type row =
+  spend cx 1;
+  match cell_at cx index row with
+  | Any -> Some row
+  | Length { bound; subject } -> (
+      match decide subject bound lengths by_type with
+      | Holds ->
+          let cells = Array.copy row.cells in
+          cells.(index) <- Any;
+          spend cx (Array.length cells);
+          Some { row with cells }
+      | Fails -> None
+      | Open -> Some row)
+  | Scalar _ | Built _ ->
+      Internal_error.at cx.at "a view's length tested as a constant"
 
 (* [jump cx row] passes the join point of [row]'s rule the operands its
    variables were bound to. *)
@@ -476,7 +689,7 @@ and jump cx row : built =
    [index] has a case of the rows that name it or do not test the column,
    and the rows that do not test it make the default. *)
 and switch cx columns rows index : built =
-  let subject = column_at cx index columns in
+  let subject = (column_at cx index columns).operand in
   let leaf = operand_leaf subject in
   let { groups; untested } = by_head cx index rows in
   let heads = heads groups in
@@ -545,9 +758,9 @@ and case cx columns index head named untested : built_case =
       in
       let payload = function
         | Built { payload; _ } -> payload
-        | Any | Scalar _ -> List.map (fun _ -> Core_ir.Pat_wildcard) fields
+        | Any | Scalar _ | Length _ -> List.map (fun _ -> Core_ir.Pat_wildcard) fields
       in
-      let field_operands = List.map (fun var -> Core_ir.Var var) fields in
+      let field_operands = List.map (fun var -> new_column (Core_ir.Var var)) fields in
       let columns = replace cx index columns (Array.of_list field_operands) in
       let rows =
         case_rows columns named untested
@@ -566,16 +779,17 @@ and case cx columns index head named untested : built_case =
 
 (* Guard copies *)
 
-(* [guard_copy cx bound guard] is a copy of [guard], a block lowering made
+(* [guard_copy cx bound guard] is a copy of [guard], a guard lowering made
    and match compilation has not, with the variables its rule binds
    replaced by the operands [bound] gives them and every variable it
-   defines new, as is every region it opens, and the variables the copy
-   reads of what the tree binds.  Each binding, operand and pattern node
-   copied counts one toward the match's work, and the copy's own matches are
-   compiled
-   against that work too, so the copies on every path, nested ones
-   included, stay under one limit. *)
-and guard_copy cx bound guard =
+   defines or gives new, as is every region it opens; [bound] with each
+   leaf [guard] gives bound to the copy's, for the jump where it passes;
+   and the variables the copy reads of what the tree binds.  Each binding,
+   operand, pattern node and given leaf copied counts one toward the
+   match's work, and the copy's own matches are compiled against that
+   work too, so the copies on every path, nested ones included, stay
+   under one limit. *)
+and guard_copy cx bound ({ test; gives } : Core_ir.guard) =
   let copy_reads = ref Var_set.empty in
   let free var : Core_ir.operand =
     match Var_map.find_opt var bound with
@@ -584,8 +798,21 @@ and guard_copy cx bound guard =
         operand
     | None -> Var var
   in
-  let copied = Core_ir.copy_block cx.env.names guard ~free ~step:(fun () -> spend cx 1) in
-  (block cx.env ~budget:(Some cx.budget) copied, !copy_reads)
+  let copied = Core_ir.copy_block cx.env.names test ~free ~step:(fun () -> spend cx 1) in
+  let copy var =
+    spend cx 1;
+    Core_name.var cx.env.names (Core_name.var_name var) (Core_name.var_type var)
+      (Core_name.var_span var)
+  in
+  let copies = List.map copy gives in
+  let bound =
+    List.fold_left2
+      (fun bound var copy -> Var_map.add var (Core_ir.Var copy) bound)
+      bound gives copies
+  in
+  ( { Core_ir.test = block cx.env ~budget:(Some cx.budget) copied; gives = copies },
+    bound,
+    !copy_reads )
 
 (* The program *)
 
@@ -621,7 +848,7 @@ and decision env ~budget span subjects rules : Core_ir.computation =
       (fun (rule : Core_ir.rule) ->
         let join : Core_ir.join =
           {
-            join_parameters = bound_by rule.patterns;
+            join_parameters = bound_by rule.patterns @ given_by rule.guard;
             join_body = block env ~budget rule.body;
           }
         in
@@ -638,11 +865,14 @@ and decision env ~budget span subjects rules : Core_ir.computation =
     List.mapi
       (fun index ((rule : Core_ir.rule), (join : Core_ir.join)) ->
         make_row cx ~rule:index ~parameters:join.join_parameters
-          ~guard:rule.guard subjects rule.patterns)
+          ~guard:rule.guard
+          (List.map new_column subjects)
+          rule.patterns)
       joined
   in
   let joins = List.map snd joined in
-  Decide { joins; tree = (compile cx (Array.of_list subjects) rows).tree }
+  let columns = Array.of_list (List.map new_column subjects) in
+  Decide { joins; tree = (compile cx columns rows).tree }
 
 let func env (func : Core_ir.func) =
   Core_ir.updated func ~bindings:(bindings env ~budget:None func.body.bindings)

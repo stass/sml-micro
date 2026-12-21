@@ -382,10 +382,18 @@ and binding = {
 and block = { bindings : binding list; result : operand list }
 
 (** One pattern for each subject leaf, the guard, and the block the rule
-    runs.  A guard is a block that sees the variables the patterns bind
-    and results in one [bool] leaf: the rule matches only where the
-    patterns match and the guard then gives [true]. *)
-and rule = { patterns : pattern list; guard : block option; body : block }
+    runs: the rule matches only where the patterns match and the guard,
+    if any, then gives [true].  The block sees the variables the patterns
+    bind and the guard's [gives]. *)
+and rule = { patterns : pattern list; guard : guard option; body : block }
+
+(** A guard: [test] results in one [bool] leaf followed by one leaf for
+    each of [gives], the leaves it computed for what runs where it gives
+    [true].  [gives] are bound to those leaves there alone, in its rule's
+    block or in the [pass] of a tree's [Guard], and are in scope nowhere
+    where it gives [false], so a value read from a guard was computed on
+    the path that reads it. *)
+and guard = { test : block; gives : Core_name.var list }
 
 and pattern =
   | Pat_wildcard
@@ -395,6 +403,17 @@ and pattern =
   | Pat_bind of { var : Core_name.var; pattern : pattern }
       (** binds the leaf to [var], which must also match [pattern]: a
           plain variable pattern has [Pat_wildcard] *)
+  | Pat_length of { bound : length_bound; subject : view_type }
+      (** on the length leaf of a view, an integer counting bits: the
+          length is [bound].  [subject] is the view's type, which decides
+          the lengths it can have: whole bytes for a [bytes], any length
+          for a [bits]; match compilation decides one length pattern by
+          arithmetic over what the path's comparisons of the leaf
+          established. *)
+
+and length_bound = Exactly of int | At_least of int
+
+and view_type = Bytes_view | Bits_view
 
 (** A join point: the block a jump runs with [join_parameters] bound to
     the jump's arguments.  Its parameters are in scope in [join_body]
@@ -411,13 +430,21 @@ and tree =
       (** the case naming the subject's value, or [default] when none
           does.  The cases are distinct; [default] is absent only when
           they name every value of a [bool] or a datatype instance. *)
-  | Guard of { guard : block; pass : tree; fail : tree }
-      (** runs [guard], whose result is one [bool] leaf, then [pass] where
-          it is [true] and [fail] where it is [false].  [guard] sees what a
-          switch's subtree at its place sees, and the variables it defines
-          are in scope in it alone.  Each [Guard] holds a copy of its
-          rule's guard of its own, every variable it defines new, so a
-          guard reached on two paths of the tree defines nothing twice. *)
+  | Guard of { guard : guard; pass : tree; fail : tree }
+      (** runs [guard]'s test, then [pass] where it gives [true], with its
+          [gives] in scope, and [fail] where it gives [false], without
+          them.  The test sees what a switch's subtree at its place sees,
+          and the variables it defines are in scope in it alone.  A
+          [Guard] holds a copy of its rule's guard of its own, every
+          variable it defines and gives new, so a guard reached on two
+          paths of the tree defines nothing twice; or a two-way test of
+          the tree, which gives nothing. *)
+  | Step of { step : block; gives : Core_name.var list; next : tree }
+      (** runs [step], a computation that cannot reject a rule, whose
+          result is one leaf for each of [gives], then [next], in which
+          [gives] are bound to those leaves.  [step] sees what [next]'s
+          place sees, and the variables it defines are in scope in it
+          alone. *)
 
 and case =
   | Value_case of { value : constant; tree : tree }

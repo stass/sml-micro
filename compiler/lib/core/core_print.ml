@@ -139,6 +139,14 @@ let rec pattern_text cx (pattern : Core_ir.pattern) =
   | Pat_bind { var; pattern = Pat_wildcard } -> Core_name.var_text var
   | Pat_bind { var; pattern } ->
       Core_name.var_text var ^ " as " ^ pattern_text cx pattern
+  | Pat_length { bound; subject } ->
+      let view = match subject with Bytes_view -> "bytes" | Bits_view -> "bits" in
+      let bound =
+        match bound with
+        | Exactly length -> Printf.sprintf "= %d" length
+        | At_least length -> Printf.sprintf ">= %d" length
+      in
+      Printf.sprintf "(%s length %s)" view bound
 
 (* A region's limit: the count a stated limit gives, or the operand that
    holds a computed one. *)
@@ -272,9 +280,9 @@ and rule cx depth (rule : Core_ir.rule) =
     ^ commas (List.map (pattern_text cx) rule.patterns)
     ^ if Option.is_some rule.guard then " if" else " =>");
   Option.iter
-    (fun guard ->
-      block cx (depth + 2) guard;
-      line cx (depth + 1) "=>")
+    (fun ({ test; gives } : Core_ir.guard) ->
+      block cx (depth + 2) test;
+      line cx (depth + 1) ("=>" ^ giving gives))
     rule.guard;
   block cx (depth + 1) rule.body
 
@@ -290,11 +298,20 @@ and tree cx depth (decision : Core_ir.tree) =
       line cx depth ("switch " ^ operand_text cx subject);
       List.iter (case cx (depth + 1)) cases;
       Option.iter (arm cx (depth + 1) "_") default
-  | Guard { guard; pass; fail } ->
+  | Guard { guard = { test; gives }; pass; fail } ->
       line cx depth "guard";
-      block cx (depth + 1) guard;
-      arm cx depth "true" pass;
+      block cx (depth + 1) test;
+      arm cx depth ("true" ^ giving gives) pass;
       arm cx depth "false" fail
+  | Step { step; gives; next } ->
+      line cx depth ("step" ^ giving gives);
+      block cx (depth + 1) step;
+      tree cx depth next
+
+(* The leaves a guard or a step gives, if any, after the word "giving". *)
+and giving gives =
+  if List.is_empty gives then ""
+  else " giving " ^ parenthesized (List.map typed_var_text gives)
 
 and case cx depth (case : Core_ir.case) =
   match case with
@@ -310,7 +327,7 @@ and arm cx depth label (decision : Core_ir.tree) =
   | Jump { join; arguments } ->
       line cx depth
         (Printf.sprintf "| %s => %s" label (jump_text cx join arguments))
-  | Switch _ | Guard _ ->
+  | Switch _ | Guard _ | Step _ ->
       line cx depth ("| " ^ label ^ " =>");
       tree cx (depth + 1) decision
 

@@ -999,9 +999,36 @@ and check_tree cx scope span ~joins (tree : Core_ir.tree) =
       check_total cx span ~subject cases default;
       Option.iter (check_tree cx scope span ~joins) default
   | Guard { guard; pass; fail } ->
-      check_block cx scope span ~result_types:[ Core_type.Bool ] guard;
-      check_tree cx scope span ~joins pass;
+      let passed = check_guard cx scope span guard in
+      check_tree cx passed span ~joins pass;
       check_tree cx scope span ~joins fail
+  | Step { step; gives; next } ->
+      check_block cx scope span ~result_types:(given_types span gives) step;
+      List.iter (define cx) gives;
+      check_tree cx (add_scope scope gives) span ~joins next
+
+(* [check_guard cx scope span guard] is the scope where [guard] gives
+   [true]: [scope] with its leaves, which nothing sees where it gives
+   [false]. *)
+and check_guard cx scope span ({ test; gives } : Core_ir.guard) =
+  check_block cx scope span
+    ~result_types:(Core_type.Bool :: given_types span gives)
+    test;
+  List.iter (define cx) gives;
+  add_scope scope gives
+
+(* The types of the leaves a guard or a step gives, each a scalar, so no
+   reference crosses from the tree into what reads them. *)
+and given_types span gives =
+  List.map
+    (fun var ->
+      match Core_name.var_type var with
+      | (Integer _ | Float _ | Bool | Char) as leaf -> leaf
+      | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Function _ ->
+          fail Operand_type span
+            (Printf.sprintf "%s, given by a guard or a step, is not a scalar"
+               (Core_name.var_text var)))
+    gives
 
 and check_case cx scope span ~joins ~subject (case : Core_ir.case) =
   match case with
@@ -1045,9 +1072,9 @@ and check_rule cx scope span ~subjects ~result_types (rule : Core_ir.rule) =
   let scope =
     List.fold_left2 (check_pattern cx span) scope subjects rule.patterns
   in
-  Option.iter
-    (check_block cx scope span ~result_types:[ Core_type.Bool ])
-    rule.guard;
+  let scope =
+    Option.fold ~none:scope ~some:(check_guard cx scope span) rule.guard
+  in
   check_block cx scope span ~result_types rule.body
 
 and check_pattern cx span scope subject (pattern : Core_ir.pattern) =
@@ -1070,6 +1097,12 @@ and check_pattern cx span scope subject (pattern : Core_ir.pattern) =
         (Core_name.var_type var);
       define cx var;
       check_pattern cx span (add_scope scope [ var ]) subject pattern
+  | Pat_length _ -> (
+      match subject with
+      | Integer _ -> scope
+      | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner
+      | Function _ ->
+          fail Operand_type span "a length pattern on a leaf of other than an integer type")
 
 (* [check_gives span ~result_types gives]: the binding defines exactly the
    leaves its computation gives. *)

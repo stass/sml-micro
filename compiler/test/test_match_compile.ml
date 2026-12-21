@@ -22,9 +22,12 @@ let parse_exn text =
   | Ok program -> program
   | Error error -> Alcotest.fail (Parse.describe error)
 
-let checked_exn text =
+let checked_exn ?(basis = false) text =
   let closed =
-    match Infer.program ~basis:[] (parse_exn text) with
+    match
+      if basis then Basis_fixture.closed (parse_exn text)
+      else Infer.program ~basis:[] (parse_exn text)
+    with
     | Ok closed -> closed
     | Error error -> Alcotest.fail (Type_error.describe error)
   in
@@ -83,8 +86,8 @@ let compiled_within ~limit choice closed =
 let compiled choice closed =
   compiled_within ~limit:Match_compile.max_work choice closed
 
-let compiled_exn ?(choice = Match_compile.Heuristic) text =
-  match compiled choice (checked_exn text) with
+let compiled_exn ?(choice = Match_compile.Heuristic) ?basis text =
+  match compiled choice (checked_exn ?basis text) with
   | Ok pair -> pair
   | Error message -> Alcotest.fail message
 
@@ -337,7 +340,7 @@ let every_value ?(guarded = false) ~ty ~literal ~call () =
           };
       ] ) ->
       Alcotest.(check int) "cases" 255 (List.length cases)
-  | _, ([] | (Jump _ | Switch _ | Guard _) :: _) ->
+  | _, ([] | (Jump _ | Switch _ | Guard _ | Step _) :: _) ->
       Alcotest.fail "the default is not the last value's subtree"
 
 let every_u8 ?guarded () =
@@ -567,6 +570,14 @@ let rec matches objects bound (pattern : Core_ir.pattern)
     when Int.equal constructor.index built.constructor.index ->
       matches_all objects bound payload built.payload
   | Pat_constructor _, (Integer _ | Float _ | Bool _ | Char _ | Constructed _ | Object _) -> None
+  | Pat_length { bound = length_bound; subject = _ }, Integer { value; _ } ->
+      let holds =
+        match length_bound with
+        | Exactly length -> Exact.equal value (Exact.of_int length)
+        | At_least length -> Exact.compare value (Exact.of_int length) >= 0
+      in
+      if holds then Some bound else None
+  | Pat_length _, (Float _ | Bool _ | Char _ | Constructed _ | Object _) -> None
 
 and matches_all objects bound patterns values =
   List.fold_left2
@@ -591,7 +602,7 @@ let first_match objects ~passes (rules : Core_ir.rule list) values =
 let guarded_rule (pass : Core_ir.tree) =
   match pass with
   | Jump { join; _ } -> join
-  | Switch _ | Guard _ -> Alcotest.fail "a guard that passes selects no rule"
+  | Switch _ | Guard _ | Step _ -> Alcotest.fail "a guard that passes selects no rule"
 
 let lookup env var =
   match List.find_opt (fun (v, _) -> Core_name.same_var v var) env with
@@ -609,6 +620,7 @@ let rec run objects ~passes env (tree : Core_ir.tree) =
       run objects ~passes env
         (if passes (guarded_rule pass) then pass else fail)
   | Jump { join; arguments } -> (join, List.map (value env) arguments)
+  | Step _ -> Alcotest.fail "a step, which no match of these programs makes"
   | Switch { subject; cases; default } -> (
       let subject = value env subject in
       match (List.find_map (selects objects env subject) cases, default) with
@@ -640,6 +652,7 @@ let rec scalars acc (pattern : Core_ir.pattern) =
   | Pat_bind { pattern; _ } -> scalars acc pattern
   | Pat_constructor { payload; _ } -> List.fold_left scalars acc payload
   | Pat_constant constant -> constant_scalars acc constant
+  | Pat_length _ -> acc
 
 and constant_scalars acc (constant : Core_ir.constant) =
   match constant with
@@ -759,6 +772,7 @@ let differs program subjects (rules : Core_ir.rule list) tree =
 let rec tested_twice path (tree : Core_ir.tree) =
   match tree with
   | Guard { pass; fail; _ } -> tested_twice path pass || tested_twice path fail
+  | Step { next; _ } -> tested_twice path next
   | Jump _ -> false
   | Switch { subject; cases; default } ->
       let path, again =
@@ -779,8 +793,8 @@ let rec uses var (tree : Core_ir.tree) =
     | Constant _ -> false
   in
   match tree with
-  | Guard _ ->
-      (* What a guard block reads is lowering's code, which this test
+  | Guard _ | Step _ ->
+      (* What a guard's or a step's block reads is lowering's code, which this test
          does not walk: it is taken to use every leaf. *)
       true
   | Jump { arguments; _ } -> List.exists is_var arguments
@@ -801,6 +815,7 @@ let rec reads_unused (tree : Core_ir.tree) =
   in
   match tree with
   | Guard { pass; fail; _ } -> reads_unused pass || reads_unused fail
+  | Step { next; _ } -> reads_unused next
   | Jump _ -> false
   | Switch { cases; default; _ } ->
       List.exists case_reads_unused cases
@@ -809,6 +824,7 @@ let rec reads_unused (tree : Core_ir.tree) =
 let rec jumps acc (tree : Core_ir.tree) =
   match tree with
   | Guard { pass; fail; _ } -> jumps (jumps acc pass) fail
+  | Step { next; _ } -> jumps acc next
   | Jump { join; _ } -> join :: acc
   | Switch { cases; default; _ } ->
       let acc =
@@ -821,6 +837,7 @@ let rec guard_copies acc (tree : Core_ir.tree) =
   match tree with
   | Guard { guard; pass; fail } ->
       guard_copies (guard_copies ((guarded_rule pass, guard) :: acc) pass) fail
+  | Step { next; _ } -> guard_copies acc next
   | Jump _ -> acc
   | Switch { cases; default; _ } ->
       let acc =
@@ -869,7 +886,7 @@ let compare_programs (source : Core_ir.program) (compiled : Core_ir.program) =
       List.iter
         (fun (index, copy) ->
           match (List.nth rules index : Core_ir.rule).guard with
-          | Some guard -> block ~renamed:true guard copy
+          | Some guard -> block ~renamed:true guard.test copy.Core_ir.test
           | None -> report "a guard of a rule that has none")
         (guard_copies [] tree);
       if (not (aliased subjects)) && tested_twice [] tree then
@@ -1106,7 +1123,7 @@ let refused_by expected change =
 let first_switch change (tree : Core_ir.tree) : Core_ir.tree =
   match tree with
   | Switch { subject; cases; default } -> change subject cases default
-  | Jump _ | Guard _ -> tree
+  | Jump _ | Guard _ | Step _ -> tree
 
 let no_default () =
   refused_by Total_switch (fun joins tree ->
@@ -1155,8 +1172,150 @@ let field_out_of_scope () =
           ( { join with join_body = { join.join_body with result = arguments } }
             :: rest,
             tree )
-      | (Jump _ | Switch _ | Guard _), _ ->
+      | (Jump _ | Switch _ | Guard _ | Step _), _ ->
           Alcotest.fail "the sample's first case reads no field")
+
+(* Bit patterns *)
+
+(* The decision trees of [text]'s functions over a view, built with
+   [choice], one for each, in program order. *)
+let view_decisions ?choice text =
+  let _, program = compiled_exn ?choice ~basis:true text in
+  List.concat_map
+    (fun (func : Core_ir.func) ->
+      List.filter_map
+        (fun (binding : Core_ir.binding) ->
+          match binding.computation with
+          | Decide { tree; _ } -> Some tree
+          | Match _ | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
+          | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
+          | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
+          | Load_window _ | Reverse_bytes _ | Region_block _ | Fn _ | Call_value _
+          | Call_with_environment _ ->
+              None)
+        func.body.bindings)
+    program.functions
+
+let both_choices check =
+  List.iter
+    (fun choice -> check (view_decisions ~choice))
+    [ Match_compile.Heuristic; Leftmost ]
+
+(* A two-way test of a view's length: a guard that gives nothing. *)
+let length_guard (tree : Core_ir.tree) =
+  match tree with
+  | Guard { guard = { gives = []; _ }; pass; fail } -> Some (pass, fail)
+  | Guard _ | Jump _ | Switch _ | Step _ -> None
+
+let jumps_to join (tree : Core_ir.tree) =
+  match tree with
+  | Jump { join = target; _ } -> Int.equal target join
+  | Switch _ | Guard _ | Step _ -> false
+
+let one_decision what = function
+  | [ tree ] -> tree
+  | [] | _ :: _ :: _ -> Alcotest.fail (what ^ ": not one decision")
+
+(* The loop over a bytes value compares the length once on each path:
+   where the first clause's comparison fails, the length is below 8 and
+   a whole number of bytes, so it is 0 and the second clause matches. *)
+let bytes_loop () =
+  both_choices (fun decisions ->
+      let tree =
+        one_decision "the loop"
+          (decisions
+             "val frame = Bytes.buildHeap <<1:u8, 2:u8>>\n\
+              fun count (b : bytes, n : int) =\n\
+             \  case b of <<_:u8, rest:bytes>> => count (rest, n + 1) | <<>> => n\n\
+              fun main () = count (frame, 0)\n")
+      in
+      match length_guard tree with
+      | Some (pass, fail) when jumps_to 0 pass && jumps_to 1 fail -> ()
+      | Some _ | None -> Alcotest.fail "the loop is not one comparison of its length")
+
+(* Lengths decided by what several comparisons established: after the
+   length is found to be neither 8 nor 16 nor at least 24, a bytes value
+   can only be empty, so the last clause is taken without a test. *)
+let lengths_add_up () =
+  both_choices (fun decisions ->
+      let tree =
+        one_decision "the frames"
+          (decisions
+             "val frame = Bytes.buildHeap <<1:u8, 2:u8>>\n\
+              fun f (b : bytes) =\n\
+             \  case b of\n\
+             \    <<_:u8>> => 1\n\
+             \  | <<_:u16>> => 2\n\
+             \  | <<_:u24, _:bytes>> => 3\n\
+             \  | <<>> => 4\n\
+              fun main () = f frame\n")
+      in
+      let rec chain expected (tree : Core_ir.tree) =
+        match (expected, length_guard tree) with
+        | join :: rest, Some (pass, fail) when jumps_to join pass -> chain rest fail
+        | [ last ], None when jumps_to last tree -> ()
+        | ([] | _ :: _), (Some _ | None) ->
+            Alcotest.fail "not one comparison for each of the first three clauses"
+      in
+      chain [ 0; 1; 2; 3 ] tree)
+
+(* Over a bits value, a length below 8 is not yet 0: the second clause's
+   length is compared, and its failure leaves the last clause. *)
+let bits_lengths () =
+  both_choices (fun decisions ->
+      let compared_twice tree =
+        match length_guard tree with
+        | Some (pass, fail) when jumps_to 0 pass -> (
+            match length_guard fail with
+            | Some (pass, fail) -> jumps_to 1 pass && jumps_to 2 fail
+            | None -> false)
+        | Some _ | None -> false
+      in
+      if
+        not
+          (List.exists compared_twice
+             (decisions
+                "val frame = Bytes.buildHeap <<1:u8>>\n\
+                 fun f (b : bits) =\n\
+                \  case b of <<_:u8, _:bits>> => 1 | <<>> => 2 | _ => 3\n\
+                 fun main () = case frame of <<b:bits>> => f b\n"))
+      then Alcotest.fail "the empty bits value is not compared")
+
+(* A rule's guard that reads the fields its body reads gives the body the
+   offset it cut, and each copy of the guard gives its own: the jump
+   where the copy passed passes what the copy gave. *)
+let guard_gives_to_join () =
+  both_choices (fun decisions ->
+      let tree =
+        one_decision "the guarded frame"
+          (decisions
+             "val frame = Bytes.buildHeap <<1:u8, 2:u8, 3:u8>>\n\
+              fun g (b : bytes) = 1\n\
+              fun f (b : bytes) =\n\
+             \  case b of\n\
+             \    <<_:u8, x:bytes(1), _:bytes(1)>> if g x = 1 => g x\n\
+             \  | _ => 0\n\
+              fun main () = f frame\n")
+      in
+      let rule_guard (tree : Core_ir.tree) =
+        match tree with
+        | Guard { guard = { gives = [ given ]; _ }; pass; fail } -> Some (given, pass, fail)
+        | Guard _ | Jump _ | Switch _ | Step _ -> None
+      in
+      let passes_last given (tree : Core_ir.tree) =
+        match tree with
+        | Jump { join = 0; arguments } -> (
+            match List.rev arguments with
+            | Var last :: _ -> Core_name.same_var last given
+            | Constant _ :: _ | [] -> false)
+        | Jump _ | Switch _ | Guard _ | Step _ -> false
+      in
+      match Option.map (fun (pass, fail) -> (rule_guard pass, fail)) (length_guard tree) with
+      | Some (Some (given, pass, fail), outer_fail)
+        when passes_last given pass && jumps_to 1 fail && jumps_to 1 outer_fail ->
+          ()
+      | Some (Some _, _) | Some (None, _) | None ->
+          Alcotest.fail "not a length test, then the rule's guard passing what it gave")
 
 let () =
   Alcotest.run "match_compile"
@@ -1164,6 +1323,10 @@ let () =
       ( "listings",
         [
           Alcotest.test_case "scalar" `Quick scalar;
+          Alcotest.test_case "the loop over bytes" `Quick bytes_loop;
+          Alcotest.test_case "lengths decided by arithmetic" `Quick lengths_add_up;
+          Alcotest.test_case "the lengths of bits" `Quick bits_lengths;
+          Alcotest.test_case "a guard gives its join point leaves" `Quick guard_gives_to_join;
           Alcotest.test_case "enumeration" `Quick enumeration;
           Alcotest.test_case "tuple" `Quick tuple;
           Alcotest.test_case "nested" `Quick nested;

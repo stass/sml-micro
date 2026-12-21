@@ -1,0 +1,10 @@
+item(id: :rule_of_guard_cuts_through_refs, title: "The lowering of a guarded rule learns its guard's cuts through refs", severity: :low) {
+  body(text: """
+    `Lower.rule_of` learns which cuts its guard made through two refs that the block builder's
+    closure assigns and the code after `block` reads, which holds only because `block` runs
+    its closure once and at once. A builder that returns the closure's extra value removes the
+    sequencing; re-adding only the given fields over the rule's environment replaces the
+    rebuild of the whole environment and the linear search of the renamed cuts.
+    """).
+  tag(name: :simplify).
+}

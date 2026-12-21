@@ -13,7 +13,9 @@ let rec tree_guards (tree : Core_ir.tree) =
   | Switch { subject = _; cases; default } ->
       List.concat_map (fun case -> tree_guards (case_tree case)) cases
       @ Option.fold ~none:[] ~some:tree_guards default
-  | Guard { guard; pass; fail } -> (guard :: tree_guards pass) @ tree_guards fail
+  | Guard { guard = { test; gives = _ }; pass; fail } ->
+      (test :: tree_guards pass) @ tree_guards fail
+  | Step { step; gives = _; next } -> step :: tree_guards next
 
 and case_tree (case : Core_ir.case) =
   match case with
@@ -27,13 +29,16 @@ let rec tree_operands (tree : Core_ir.tree) =
       (subject :: List.concat_map (fun case -> tree_operands (case_tree case)) cases)
       @ Option.fold ~none:[] ~some:tree_operands default
   | Guard { guard = _; pass; fail } -> tree_operands pass @ tree_operands fail
+  | Step { step = _; gives = _; next } -> tree_operands next
 
 let sub_blocks (c : Core_ir.computation) =
   match c with
   | Match { subjects = _; rules } ->
       List.concat_map
         (fun ({ patterns = _; guard; body } : Core_ir.rule) ->
-          Option.fold ~none:[] ~some:(fun guard -> [ (Guard, guard) ]) guard
+          Option.fold ~none:[]
+            ~some:(fun ({ test; gives = _ } : Core_ir.guard) -> [ (Guard, test) ])
+            guard
           @ [ (Body, body) ])
         rules
   | Decide { joins; tree } ->
