@@ -4,7 +4,12 @@ item(id: :sched_model_refinements, title: "Refine the TLA+ scheduler model where
     What spec/tla/Sched.tla leaves out after sched_tla_model (spec/tla/README.md, "Left out").
     None changes a G2 decision: each is a finer form of a rule the model checks coarsely.
     Timers as a source with their own order, and the action property SourceOrder with a broken
-    configuration (timers due together fire in registration order). Several marks per process,
+    configuration (timers due together fire in registration order). The source also serves
+    messaging's due times (design 12, "Due times"): its order puts a process's receive deadline
+    and then its restart wait after every registration slot, so SourceOrder's trace wants equal
+    due times at a registration slot above 255, a receive deadline and a restart wait,
+    inserted in reverse order, with a stale restart entry that does nothing (not blocking G6).
+    Several marks per process,
     and due scopes expired in deadline order rather than process order. The rest of the retired
     G2 note's scenario traces (fdda6c8:docs/gates/g2-engine-ports-scheduling.md, "Exported
     traces"), each a Sched_witness_<name>.cfg with a Scenario... end; the scope-expiry traces

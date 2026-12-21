@@ -10,5 +10,11 @@ item(id: :canceled_restart_wait, title: "A process restart wait canceled by a ha
     runtime test when the scheduler lands: a slot's restart wait canceled by an app restart,
     then the slot ends again and waits anew, and the first timer fires inside the second wait
     and is ignored.
+    Design 12 "Due times" settles the binding: the source of timers holds one entry per slot
+    and position, a new wait's arming replaces the canceled one, and a process restart's entry
+    acts only on its slot waiting at the generation its detachment left, in a running app. So
+    the canceled wait's entry is gone once the second wait is armed, and before that its test
+    fails. The runtime test above stays the evidence, with the variant in which the second
+    arming adds an entry instead of replacing it as its seeded fault.
     """).
 }
