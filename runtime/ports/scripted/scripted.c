@@ -5,8 +5,8 @@
  */
 
 /*
- * The scripted logical-time mode of the AN547 port (an547.h,
- * smlm_an547_script).
+ * The scripted logical-time mode of the bare-metal ports (scripted.h),
+ * which reaches its port only through the four calls scripted.h names.
  *
  * A schedule is untrusted input even when the firmware links it in.  The
  * mode reads it twice with the runtime's readers (trace_reader.h), which
@@ -39,7 +39,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "an547.h"
+#include "scripted.h"
 #include "smlm_image.h"
 #include "smlm_trace.h"
 #include "smlmicro.h"
@@ -50,13 +50,16 @@
  * the text form, and the
  * total fuel of its runs, which bounds the work it makes the core do, and
  * the number of its load calls, whose work costs no fuel.  Its
- * bytes are the firmware's own; the memory is what the linker script
+ * bytes are the firmware's own; the memory is what the port's link
  * places (required()).
  */
 #define	LIMIT_RECORDS	((uint64_t)1 << 20)
 #define	LIMIT_LINE	((uint64_t)4096)
 #define	LIMIT_FUEL	((uint64_t)1 << 32)
 #define	LIMIT_LOADS	((uint64_t)64)
+
+/* The memory classes an arena can be of, FAST to DMA. */
+#define	CLASSES		((size_t)SMLM_MEMORY_DMA)
 
 /* No departure so far, or what the departure was. */
 typedef enum departure {
@@ -84,10 +87,16 @@ static_assert(SMLM_TRACE_RECORD_EVENT_OFFSET == SMLM_TRACE_RECORD_SIZE,
     "the event follows the record's fixed fields");
 
 static void
+put_text(const char *text)
+{
+	smlm_scripted_write(text, __builtin_strlen(text));
+}
+
+static void
 say(const char *text)
 {
-	smlm_an547_puts("schedule: ");
-	smlm_an547_puts(text);
+	put_text("schedule: ");
+	put_text(text);
 }
 
 static void
@@ -101,7 +110,7 @@ put_decimal(uint64_t value)
 		value /= 10;
 	} while (value != 0);
 	while (n > 0)
-		smlm_an547_write(&digits[--n], 1);
+		smlm_scripted_write(&digits[--n], 1);
 }
 
 /* "schedule: <what> at record <sequence><rest>". */
@@ -109,38 +118,41 @@ static void
 say_at(const char *what, uint32_t sequence, const char *rest)
 {
 	say(what);
-	smlm_an547_puts(" at record ");
+	put_text(" at record ");
 	put_decimal(sequence);
-	smlm_an547_puts(rest);
+	put_text(rest);
 }
+
 
 /*
  * The arenas of the classes init names (bit c for class code c), sized for
- * cfg and based in the arenas the linker script places; their count in
- * *count.  False when the engine refuses cfg or the set, or a class has no
- * placed arena or needs more than it holds.
+ * cfg and based in the arenas the port places; their count in *count.
+ * False when the engine refuses cfg or the set, or a class has no placed
+ * arena or needs more than it holds.
  */
 static bool
-arenas_of(const smlm_config_t *cfg, uint32_t classes, smlm_arena_t arenas[2],
-    size_t *count)
+arenas_of(const smlm_config_t *cfg, uint32_t classes,
+    smlm_arena_t arenas[CLASSES], size_t *count)
 {
-	const smlm_an547_arena_t place = smlm_an547_arenas();
+	uint32_t known = 0;
 
 	*count = 0;
-	if ((classes & ~((1u << SMLM_MEMORY_FAST) |
-	    (1u << SMLM_MEMORY_NORMAL))) != 0)
+	for (smlm_memory_class c = SMLM_MEMORY_FAST; c <= SMLM_MEMORY_DMA; c++) {
+		known |= 1u << c;
+		if ((classes & (1u << c)) == 0)
+			continue;
+		if (smlm_scripted_arena(c).bytes == 0)
+			return false;
+		arenas[(*count)++] = (smlm_arena_t){
+		    .base = smlm_scripted_arena(c).base, .memory_class = c };
+	}
+	if ((classes & ~known) != 0)
 		return false;
-	if ((classes & (1u << SMLM_MEMORY_FAST)) != 0)
-		arenas[(*count)++] = (smlm_arena_t){ .base = place.fast,
-		    .memory_class = SMLM_MEMORY_FAST };
-	if ((classes & (1u << SMLM_MEMORY_NORMAL)) != 0)
-		arenas[(*count)++] = (smlm_arena_t){ .base = place.normal,
-		    .memory_class = SMLM_MEMORY_NORMAL };
 	if (smlm_size_arenas(arenas, *count, cfg) != SMLM_OK)
 		return false;
 	for (size_t i = 0; i < *count; i++)
-		if (arenas[i].bytes > (arenas[i].memory_class ==
-		    SMLM_MEMORY_FAST ? place.fast_bytes : place.normal_bytes))
+		if (arenas[i].bytes >
+		    smlm_scripted_arena(arenas[i].memory_class).bytes)
 			return false;
 	return true;
 }
@@ -154,7 +166,7 @@ static uint64_t
 required(void *ctx, const uint8_t *init)
 {
 	smlm_config_t cfg;
-	smlm_arena_t arenas[2];
+	smlm_arena_t arenas[CLASSES];
 	uint32_t tick_hz, classes;
 	size_t count;
 	uint64_t sum = 0;
@@ -177,11 +189,15 @@ open_reading(script_t *s, const uint8_t *bytes, size_t size)
 		.event_bytes = sizeof(smlm_event_t),
 		.required = required,
 	};
-	const smlm_an547_arena_t place = smlm_an547_arenas();
-	const smlm_trace_limits_t limits = {
+	uint64_t memory = 0;
+	smlm_trace_limits_t limits;
+
+	for (smlm_memory_class c = SMLM_MEMORY_FAST; c <= SMLM_MEMORY_DMA; c++)
+		memory += smlm_scripted_arena(c).bytes;
+	limits = (smlm_trace_limits_t){
 		.bytes = size,
 		.records = LIMIT_RECORDS,
-		.memory = (uint64_t)place.fast_bytes + place.normal_bytes,
+		.memory = memory,
 		.fuel = LIMIT_FUEL,
 		.loads = LIMIT_LOADS,
 	};
@@ -310,12 +326,12 @@ script_trace(void *ctx, const void *bytes, size_t count)
 	const uint8_t *b = bytes;
 
 	(void)ctx;
-	smlm_an547_puts("trace ");
+	put_text("trace ");
 	for (size_t i = 0; i < count; i++) {
-		smlm_an547_write(&hex[b[i] >> 4], 1);
-		smlm_an547_write(&hex[b[i] & 0xf], 1);
+		smlm_scripted_write(&hex[b[i] >> 4], 1);
+		smlm_scripted_write(&hex[b[i] & 0xf], 1);
 	}
-	smlm_an547_puts("\n");
+	put_text("\n");
 	return true;
 }
 
@@ -353,8 +369,8 @@ check(script_t *s, const uint8_t *bytes, size_t size)
 	rule = smlm_trace_refusal_name(smlm_trace_refusal(
 	    smlm_trace_either_reader(&s->reader), &sequence));
 	say_at("refused", sequence, ": ");
-	smlm_an547_puts(rule != NULL ? rule : "a rule with no name");
-	smlm_an547_puts("\n");
+	put_text(rule != NULL ? rule : "a rule with no name");
+	put_text("\n");
 	return false;
 }
 
@@ -375,7 +391,7 @@ follow(script_t *s, const uint8_t *bytes, size_t size)
 		.poll = script_poll,
 	};
 	smlm_config_t cfg;
-	smlm_arena_t arenas[2];
+	smlm_arena_t arenas[CLASSES];
 	uint32_t classes;
 	size_t count;
 	smlm_engine_t *engine;
@@ -388,26 +404,26 @@ follow(script_t *s, const uint8_t *bytes, size_t size)
 	/* The first reading accepted these bytes: init comes first. */
 	if (!next_is(s, SMLM_TRACE_KIND_INIT)) {
 		say("refused: the second reading differs (a bug)\n");
-		return SMLM_AN547_SCRIPT_REFUSED;
+		return SMLM_SCRIPTED_REFUSED;
 	}
 	smlm_trace_init_config(s->rec.payload, &cfg, &port.tick_hz, &classes);
 	if (!arenas_of(&cfg, classes, arenas, &count)) {
 		say("refused: the configuration needs arenas this port does "
 		    "not place\n");
-		return SMLM_AN547_SCRIPT_REFUSED;
+		return SMLM_SCRIPTED_REFUSED;
 	}
 	advance(s);
-	err = smlm_an547_init_scripted(&engine, arenas, count, &cfg, &port);
+	err = smlm_scripted_init(&engine, arenas, count, &cfg, &port);
 	if (err == SMLM_ERR_PORT) {
 		say("the port is not quiet or already serves an engine\n");
-		return SMLM_AN547_SCRIPT_REFUSED;
+		return SMLM_SCRIPTED_REFUSED;
 	}
 	if (err != SMLM_OK) {
 		/* The replay stops at a refused init. */
 		say("the engine refused the schedule's configuration (error ");
 		put_decimal(err);
-		smlm_an547_puts(")\n");
-		return SMLM_AN547_SCRIPT_REFUSED;
+		put_text(")\n");
+		return SMLM_SCRIPTED_REFUSED;
 	}
 	s->engine = engine;
 
@@ -431,7 +447,7 @@ follow(script_t *s, const uint8_t *bytes, size_t size)
 			depart(s, DIVERGED, s->rec.sequence);
 		}
 	}
-	smlm_an547_quiesce();
+	smlm_scripted_quiesce();
 	s->engine = NULL;
 
 	switch (s->departure) {
@@ -440,26 +456,26 @@ follow(script_t *s, const uint8_t *bytes, size_t size)
 	case REFUSED:
 		say_at("refused", s->at, ": the ring has no room for the "
 		    "admission (malformed)\n");
-		return SMLM_AN547_SCRIPT_REFUSED;
+		return SMLM_SCRIPTED_REFUSED;
 	case DIVERGED:
 		say_at("the run departed from the schedule", s->at, "\n");
-		return SMLM_AN547_SCRIPT_DIVERGED;
+		return SMLM_SCRIPTED_DIVERGED;
 	}
 	if (s->status != SMLM_TRACE_STATUS_COMPLETE) {
 		say("refused: the second reading differs (a bug)\n");
-		return SMLM_AN547_SCRIPT_REFUSED;
+		return SMLM_SCRIPTED_REFUSED;
 	}
 	say("followed\n");
-	return SMLM_AN547_SCRIPT_FOLLOWED;
+	return SMLM_SCRIPTED_FOLLOWED;
 }
 
 int
-smlm_an547_script(const uint8_t *schedule, size_t size)
+smlm_scripted(const uint8_t *schedule, size_t size)
 {
 	/* In place: a compound literal of its size would be on the stack. */
 	__builtin_memset(&script, 0, sizeof(script));
 	script.departure = FOLLOWING;
 	if (!check(&script, schedule, size))
-		return SMLM_AN547_SCRIPT_REFUSED;
+		return SMLM_SCRIPTED_REFUSED;
 	return follow(&script, schedule, size);
 }
