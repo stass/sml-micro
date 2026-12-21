@@ -1,0 +1,18 @@
+item(id: :rp2040_board_selection, title: "Select one RP2040 board among several attached to a host", severity: :low) {
+  tag(name: :hypothesis).
+  idea(name: :flash_unique_id_selection, claim: "Selecting a board by its flash's 64-bit unique identifier in both states (the firmware's USB serial number in the running state, picotool's identifier read in BOOTSEL) lets make board drive one of several RP2040 boards on one host without touching another; settled by a runner test with two boards attached that loads one and leaves the other's flash and state unchanged, including a board that changes state during selection",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Design 23 ("What `make board` does on the RP2040", "Alternatives considered"): R1 runs one
+    KB2040 per host, and the runner refuses whenever it counts more than one device that picotool
+    could select, in BOOTSEL or running, in the host's list of USB devices. Selecting among several needs what that
+    rule avoids: picotool's selection by identifier runs a small program on every candidate in
+    BOOTSEL (picotool picoboot_connection/picoboot_connection.c), prefers a device in BOOTSEL to
+    running ones (main.cpp), and clears its filters while it rediscovers a device after a forced
+    reboot; and the firmware's serial number from the flash identifier needs a flash command in
+    startup with XIP stopped, before the SDK's flash driver has its SRAM code and static state.
+    Any design must keep identification apart from permission to reset, erase or program, require
+    one match across both states before a change, and check the board again after it
+    re-enumerates. Needed only when a host must drive two RP2040 boards at once.
+    """).
+}

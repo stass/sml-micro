@@ -8,7 +8,7 @@ item(id: :rp2040_release_scope, title: "Does the 0.1 release name the RP2040 por
     candidate; no performance target, since every frozen figure is the E8's); (b) it stays
     unreleased in 0.1 and ships with a later release. Recommendation: (a), since R1 builds and
     tests it with every board run anyway, and releasing it adds only the board suite on the
-    candidate build.
+    candidate build. Releasing it does not need unattended recovery: the board contract of design 23 recovers every failure after the watchdog's arming in software and leaves the rest to a person (tracker rp2040_unattended_recovery).
     """).
   asks(question: "Does the 0.1 release name the RP2040 (KB2040) port as a supported target, with functional evidence only (recommended), or does it ship after 0.1?").
 }
