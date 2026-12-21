@@ -1,0 +1,11 @@
+item(id: :spec_comments_cite_design, title: "Spec .dl comments cite design sections by number", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    spec/trace/trace.dl comments carry design-section prefixes such as "17: ..." and "(17, ...)",
+    some older than the load records, and cross-spec comments name facts files ("(entry.dl)",
+    "policy.dl, which spec/trace loads"). The project rule keeps references to design documents,
+    sections and files out of code, comments and spec .dl files; tools/check/comment_references.rb
+    does not catch the numeric-prefix form. Remove the references (state the rule itself), then
+    extend the check so the form fails the build, with a planted case.
+    """).
+}

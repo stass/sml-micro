@@ -9,5 +9,10 @@ item(id: :reference_board_details, title: "The E8-AK board: revision, memory map
     M55 core is measured and its clock, the memory map, the toolchain. make board needs flashing,
     reset and recovery of a hung board under script control; with a UART alone that depends on
     the vendor's tools, and power control may need a switched USB port.
+
+    Owner, 21 December 2026: no E8 board is available for now. The RP2040 (Adafruit KB2040) and
+    the nRF54L15-PDK serve as interim real-hardware boards, each with its own target section and
+    plan rows; their numbers are labeled per board and never stand in for E8 numbers, so B1-B3 on
+    the E8 stay owed before release.
     """).
 }
