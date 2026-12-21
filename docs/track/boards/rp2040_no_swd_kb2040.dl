@@ -1,0 +1,17 @@
+item(id: :rp2040_no_swd_kb2040, title: "The KB2040 exposes no SWD: choose the RP2040 debug path", severity: :medium) {
+  serves(criterion: "inputs for R1").
+  tag(name: :question).
+  body(text: """
+    Design 23. SWCLK and SWDIO of the RP2040 belong to no net of the KB2040's schematic or board
+    file (design reference H21), so there is no debugger, no Debug Probe and no rescue access
+    without rework of the QFN pins. The port reports faults through watchdog scratch registers
+    and the USB console, and UART0 on D0/D1 can carry fault output that USB cannot, if an
+    adapter is attached. Options: (a) USB only: faults are reported after a reset, no live
+    debugging; (b) add an SWD-capable RP2040 board (for example a Raspberry Pi Pico with its
+    debug pads) and a Raspberry Pi Debug Probe, driven by OpenOCD (GPL-2.0-or-later, a subprocess
+    only), for interpreter and fault debugging; (c) a 3.3 V USB-serial adapter on D0/D1 for the
+    UART0 console. Recommendation: (c) now, it is cheap and gives fault output while USB is down;
+    (b) when an interpreter bug on the board needs a debugger.
+    """).
+  asks(question: "RP2040 debug path: the KB2040 has no SWD. Attach a 3.3 V USB-serial adapter to D0/D1 for a UART console (recommended now), add a Pico-class board with SWD plus a Debug Probe (recommended when a board-only bug needs a debugger), or stay USB-only? Is either available?").
+}

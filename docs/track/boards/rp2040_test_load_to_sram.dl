@@ -1,0 +1,10 @@
+item(id: :rp2040_test_load_to_sram, title: "Load the RP2040's test firmware into SRAM instead of flash", severity: :low) {
+  tag(name: :hypothesis).
+  idea(name: :sram_load, claim: "picotool's load into RAM, then execute, runs each test firmware without erasing flash, which removes flash wear from make board and shortens each load; it keeps the watchdog policy only if the flash holds a firmware with the same startup; settled by an R1.5 run of the port's tests loaded both ways",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Design 23 ("Costs"): each make board load erases and programs the firmware's sectors; the
+    flash part's endurance is unverified (its part number is unknown). picotool's README states
+    that load writes to flash or to RAM (design reference H20).
+    """).
+}

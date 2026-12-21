@@ -1,0 +1,13 @@
+item(id: :rp2040_usb_identity, title: "The USB vendor and product identifiers of a released RP2040 firmware", severity: :low) {
+  tag(name: :question).
+  body(text: """
+    Design 23 ("Interfaces"): the port's USB device uses the identity of pico-sdk's own USB
+    console, vendor 0x2e8a and product 0x000a (pico_stdio_usb/stdio_usb_descriptors.c line 42),
+    which picotool and host drivers recognize. Whether a released firmware may present that
+    identity, or needs a product identifier of its own, is stated in no source read. Options:
+    keep the SDK's identity; obtain a product identifier for SMLMicro; let each product set its
+    own through its board manifest. Recommendation: the last, with the SDK's identity as the
+    development default.
+    """).
+  asks(question: "USB identity of RP2040 firmware: keep pico-sdk's development identity (0x2e8a:0x000a) by default and let each product set its own in its board manifest (recommended), or obtain a product identifier for SMLMicro?").
+}

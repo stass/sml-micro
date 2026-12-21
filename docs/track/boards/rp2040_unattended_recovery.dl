@@ -1,0 +1,20 @@
+item(id: :rp2040_unattended_recovery, title: "Unattended recovery of the KB2040 from every hang", severity: :medium) {
+  serves(criterion: "inputs for R1").
+  tag(name: :hypothesis).
+  tag(name: :question).
+  idea(name: :watchdog_to_bootsel, claim: "Arming the watchdog first in startup and booting the ROM's USB loader after a watchdog timeout, with the reset interface for cooperative firmware, recovers every hang after the arming with no hand: 100 consecutive make board load-and-run cycles, with seeded hangs in the interpreter, in a handler with interrupts masked and before USB enumerates, end each time in a state picotool drives",
+       verdict: :untested, evidence: "").
+  idea(name: :scratch_boot_independent_of_flash, claim: "Watchdog scratch registers set before a hang can make the boot ROM itself enter BOOTSEL on the timeout, whatever the flash holds; unverified until the datasheet's watchdog boot (2.8.1.1) and the ROM's reset_usb_boot are read for it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Design 23 ("Console, USB and unattended control"). What software cannot recover: a hang
+    before the watchdog is armed, a fault handler that fails, a board that does not enumerate
+    (erratum RP2040-E5 among the causes). Those need BOOT and RST pressed by a person. Hardware
+    options, derived from the KB2040 schematic and untested: drive the castellated RST pad low
+    from a host-controlled line (a USB GPIO adapter or a second microcontroller) to reset; hold
+    TP1 (the BOOT net, a test point on no castellated pad, location unverified) low across that
+    reset to enter BOOTSEL; or switch the board's USB port power with a hub that a script
+    controls (nothing read covers such hubs). Each is a board change.
+    """).
+  asks(question: "KB2040 unattended control: may we wire the RST pad (and a wire to TP1 for BOOT) to a host-controlled line, or use a USB hub with switchable port power, so a board that hangs before its watchdog is armed recovers without a hand? Recommendation: RST plus TP1 to a small USB GPIO adapter, once the software recovery's 100-cycle test shows what remains.").
+}

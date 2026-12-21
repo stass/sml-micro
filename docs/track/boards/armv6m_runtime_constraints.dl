@@ -1,0 +1,37 @@
+item(id: :armv6m_runtime_constraints, title: "The runtime does not build for Armv6-M: lock-free assertions, musttail, alignment", severity: :high) {
+  serves(criterion: "inputs for R1").
+  tag(name: :design).
+  tag(name: :hypothesis).
+  idea(name: :port_access_functions, claim: "Port-supplied __atomic_load_4, __atomic_store_4 and __atomic_exchange_4 (one aligned access with barriers; the exchange with interrupts masked, one core) keep every ring and stop-flag test passing on the RP2040 and lose no stop request under a handler storm; R1.1 and the stop-flag test of design 23 settle it",
+       verdict: :untested, evidence: "").
+  idea(name: :aligned_code_fetch, claim: "The interpreter's code-unit fetch can read aligned halfwords directly because the image format aligns code; a memcpy of unknown alignment compiles to a memcpy call on thumbv6m, so R1.6 sees a measurable dispatch cost if it is used",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Design 23 ("Armv6-M and the portable runtime") and design 14 ("The queues"). Probe on
+    2026-12-21, tree at b044e0a9, Arm Toolchain for Embedded 23.1.0's clang 23.1.0,
+    --target=thumbv6m-none-eabi -mcpu=cortex-m0plus -mfloat-abi=soft -std=c23 -O2 -ffreestanding,
+    generated headers from an earlier gate build:
+    - ring.c:35 and engine.c:146 fail: __atomic_always_lock_free(4, 0) is false for thumbv6m.
+      Every _Atomic uint32_t load, store and exchange compiles to a call to __atomic_load_4,
+      __atomic_store_4, __atomic_exchange_4. The armv6m multilib's compiler-rt does not define
+      them; its libatomic-fallback.a defines them weakly by a mechanism not read (a lock would let
+      a handler wait forever on one core), so the port supplies them and the firmware does not
+      link that library. The assertion becomes "lock-free, or supplied by the port", and the
+      Armv6-M link check lists exactly the three.
+    - The musttail dispatch probe (runtime/cmake/dispatch_tail_probe.c) crashes the back end:
+      "failed to perform tail call elimination on a call site marked musttail". switch and
+      computed goto compile.
+    - The other objects reference __aeabi_idiv, __aeabi_idivmod, __aeabi_uidiv, __aeabi_uidivmod,
+      __aeabi_ldivmod, __aeabi_uldivmod, __aeabi_lmul, __aeabi_llsl, __aeabi_llsr,
+      __aeabi_memclr*, memcmp, the soft-float __aeabi_f* and __aeabi_d* helpers, sqrt and sqrtf.
+      compiler-rt in armv6m_soft_nofp_size defines the division helpers. sqrt and sqrtf need the
+      runtime's own square root on a build without an FPU (tracker clang_device_toolchain), and
+      the float helpers need qualification for this build.
+    - A two-byte memcpy of unknown alignment compiles to a call to memcpy.
+    - Unlinked text of the runtime's objects with the switch strategy, engine.c and ring.c left
+      out: about 83 KB, of which interp.c is about 38 KB.
+    Still open: the audit of every multi-byte access (code-unit fetch, bit-syntax reads, container
+    fields, trace records) for natural alignment; UBSan's alignment check on the hosts covers typed
+    accesses, the board covers the rest.
+    """).
+}

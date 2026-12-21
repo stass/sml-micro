@@ -1,0 +1,14 @@
+item(id: :rp2040_release_scope, title: "Does the 0.1 release name the RP2040 port?", severity: :medium) {
+  tag(name: :question).
+  body(text: """
+    Owner, 21 December 2026: add an RP2040 port as an interim board, "We'd want to support it
+    anyway". Design 23 makes it a supported port; the release scope of design section 2 lists
+    only the M55 board, QEMU and the POSIX hosts. Options: (a) 0.1 names the RP2040 port as a
+    supported target with functional evidence only (its board suite passes on the release
+    candidate; no performance target, since every frozen figure is the E8's); (b) it stays
+    unreleased in 0.1 and ships with a later release. Recommendation: (a), since R1 builds and
+    tests it with every board run anyway, and releasing it adds only the board suite on the
+    candidate build.
+    """).
+  asks(question: "Does the 0.1 release name the RP2040 (KB2040) port as a supported target, with functional evidence only (recommended), or does it ship after 0.1?").
+}

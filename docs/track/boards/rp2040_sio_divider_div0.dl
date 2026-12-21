@@ -1,0 +1,12 @@
+item(id: :rp2040_sio_divider_div0, title: "The RP2040's hardware divider: result on a zero divisor, and whether it pays", severity: :low) {
+  tag(name: :hypothesis).
+  idea(name: :divider_gain, claim: "Hooking __aeabi_idiv and __aeabi_uidivmod to the SIO divider (8 cycles) saves a measurable share of cycles on the R1.6 workloads against compiler-rt's helpers; it costs a save and restore of the divider's state in every handler that divides",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Design 23 ("Armv6-M and the portable runtime"): 0.1 divides with compiler-rt's helpers and
+    the port does not touch the divider. The datasheet does not state the divider's result for a
+    zero divisor; probe it on the board before any port uses the divider. The runtime checks the
+    divisor first in any case, as the language's Div fault requires, so no zero-divisor result is
+    ever used.
+    """).
+}
