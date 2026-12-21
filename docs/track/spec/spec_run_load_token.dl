@@ -1,0 +1,12 @@
+item(id: :spec_run_load_token, title: "spec/run's ready line has no field for the Alif DevKit's load token", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    Lagging spec: design 25 ("One board") has every ready line carry the load token, 64 bits
+    drawn from the host's random source per load, and the runner start a test only on a ready
+    line with this load's token. spec/run's ready line has no field for it. Settle with a case
+    each: the field and its form; what the RP2040 and nRF54L15 firmware write there, whose
+    runners load no token; and which of the run format's reasons a ready line with a foreign
+    token maps to. The build identifier stays a fact of the built image, the token's placeholder
+    in it, never of the bytes a load wrote (tracker board_firmware_identity).
+    """).
+}

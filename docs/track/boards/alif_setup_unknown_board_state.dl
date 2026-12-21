@@ -1,0 +1,10 @@
+item(id: :alif_setup_unknown_board_state, title: "Alif DevKit setup does not cover a board whose state cannot be established", severity: :medium) {
+  tag(name: :residual).
+  body(text: """
+    Design 25's setup procedure starts from a cold boot of a board on which no engine reads
+    MRAM: one under the factory boot table or under the park image. It does not cover replacing
+    the boot table of a board whose HP is unreachable for an unknown reason, or whose boot entry
+    runs an engine that reads bytecode from MRAM. Needed before such a board is set up: how a
+    person establishes the state, or a procedure that is safe from any state.
+    """).
+}

@@ -1,0 +1,23 @@
+item(id: :alif_bringup_probes, title: "The Alif DevKit port's bring-up probes", severity: :high) {
+  serves(criterion: "inputs for A1").
+  tag(name: :hypothesis).
+  idea(name: :compare_write_delay, claim: "A universal timer channel compare write takes effect within a bounded delay, and d_post, from a read of the counter issued after the write to the write taking effect, is bounded and far below the delta; also which of the channel's eight requests carries the compare and that writing its event bit clears it and lowers its line; settled by the compare probe of design 25: a firmware that writes compares at decreasing distances ahead of the counter and reports the nearest that still raises its event and the latest reading after the write at which it came",
+       verdict: :untested, evidence: "").
+  idea(name: :system_counter_through_wfi, claim: "The 64-bit system counter counts under the park image's boot entry, one timer module's compare interrupts the HP, and the count advances across WFI; settled by a firmware that reads the counter twice, takes that compare's interrupt, and runs the idle test",
+       verdict: :untested, evidence: "").
+  idea(name: :command_file_saves_readback, claim: "One fixed J-Link command file can save the whole ITCM range it read back to a file and name the image by a fixed path; settled by the first load, whose saved file the runner compares whole with the image",
+       verdict: :untested, evidence: "").
+  idea(name: :reset_pulse_without_connect, claim: "The runner can pulse J16's reset line through the J-Link software with no connect to a core; settled by the recovery case at bring-up, with the Secure Enclave's UART watched for one cold boot per pulse",
+       verdict: :untested, evidence: "").
+  idea(name: :lock_outlives_killed_runner, claim: "A lock on the probe and the bridge can be held until the last subprocess of a killed runner has exited, on macOS, Linux and FreeBSD; settled by the lock case on each host",
+       verdict: :untested, evidence: "").
+  idea(name: :release_read_without_probe, claim: "The installed J-Link release can be read without touching the probe, so the check starts no firmware update; settled by reading it with the probe unplugged and then plugged, the probe's firmware unchanged",
+       verdict: :untested, evidence: "").
+  idea(name: :setup_file_compares_first, claim: "J-Link's setup language can read the debug port's identification and end the connect before the handshake register is written; settled by a setup file written from the manual, run against an expected and a wrong identification, the wrong one leaving the register unwritten",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Design 25 ("Risks and open questions") rests the port on facts no source states. Each idea
+    is one of them with the probe that settles it; the clock, the runner and qualification are
+    built only on the probes they need, so the item blocks the port (plan A1.2).
+    """).
+}

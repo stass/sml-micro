@@ -11,6 +11,7 @@ criterion(id: "inputs for the M55 board", milestone: "B1").
 criterion(id: "inputs for R1", milestone: "R1").
 criterion(id: "inputs for N1", milestone: "N1").
 criterion(id: "inputs for Z1", milestone: "Z1").
+criterion(id: "inputs for A1", milestone: "A1").
 criterion(id: "gates before M4", milestone: "M4").
 criterion(id: "gates before M5", milestone: "M5").
 criterion(id: "gates before M7", milestone: "M7").

@@ -1,0 +1,10 @@
+item(id: :alif_unattended_bench, title: "The Alif bench changing while nobody is there: recabling, a replaced bridge", severity: :low) {
+  tag(name: :residual).
+  body(text: """
+    Design 25 trusts that nobody recables the bench during a run and that the console's traffic
+    is the board's own. Not covered: recabling during a run, and a bridge unplugged and another
+    plugged in its place under the same device name. The load token keeps a pass from coming
+    from a board the probe did not load; what such a change costs the other board, and whether
+    the runner can see it, is open until a bench runs with nobody present.
+    """).
+}

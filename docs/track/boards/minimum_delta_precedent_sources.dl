@@ -1,0 +1,8 @@
+item(id: :minimum_delta_precedent_sources, title: "Pinned sources for the minimum delta's precedent, if code borrows from it", severity: :low) {
+  body(text: """
+    Design 25 names Linux's clock event layer and Zephyr's timer drivers as keeping a minimum
+    distance between a counter and a compare they write, without reading either; nothing rests
+    on them. Code that borrows from either brings an appendix B entry with the source fetched,
+    pinned by release or commit and SHA-256, and cited by file and line.
+    """).
+}

@@ -1,0 +1,11 @@
+item(id: :alif_probe_swap_unattended, title: "A J-Link probe swapped on the Alif bench while nobody is there", severity: :low) {
+  tag(name: :residual).
+  body(text: """
+    The pinned J-Link release updates a probe's firmware, unasked, at its first use, and no run
+    asks the probe for its firmware version, because the question itself can start an update
+    (design 25, "What the port takes from outside"). The qualification record names the probe's
+    firmware, so a probe swapped in while no person is present would be updated by the first run
+    and then run with firmware no record qualified. Design 25 accepts this for an attended
+    bench; a bench that runs unattended across probe changes needs a way to detect it.
+    """).
+}

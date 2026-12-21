@@ -1,0 +1,13 @@
+item(id: :alif_setup_playbook, title: "The agents' guide owes the Alif DevKit's one-time setup playbook", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    Design 25 ("Board setup") makes the one-time setup a written procedure a person carries out
+    with Alif's Security Toolkit, as a playbook in docs/howto.md, owed with the port. It names
+    the three checks before the write (the toolkit's UART is this board's Secure Enclave
+    channel; the one boot entry is the park image, loaded to the HP's ITCM, booted on the HP,
+    unsigned; the write replaces the whole boot table, with an application device configuration
+    the toolkit at hand cannot build again), the cold boot after it, and the runner's setup
+    check. The toolkit is only ever run as an external program by a person: the playbook holds
+    our own words, and nothing of the toolkit enters the tree.
+    """).
+}
