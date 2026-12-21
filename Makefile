@@ -290,9 +290,10 @@ check-qemu:
 # qualifies them, which applies each to the float vectors on QEMU's microbit
 # machine, an Armv6-M core; and the stage 2, assembled from pico-sdk's source
 # and given its checksum by the port's generator, compared with the block
-# pico-sdk's own tool made.  It takes the same ARM_TOOLCHAIN and QEMU as
-# check-qemu, so the gate runs it wherever those are present, and pico-sdk
-# from make fetch.
+# pico-sdk's own tool made; and the port's test firmware for the board, built
+# and link-checked only (firmware_check.rb), never run here.  It takes the
+# same ARM_TOOLCHAIN and QEMU as check-qemu, so the gate runs it wherever
+# those are present, and pico-sdk from make fetch.
 ARM_MULTILIB_RP2040 = lib/clang-runtimes/arm-none-eabi/armv6m_soft_nofp_size
 
 check-rp2040:

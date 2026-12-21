@@ -1,0 +1,16 @@
+item(id: :rp2040_sram_witness, title: "The RP2040 port's SRAM witness is a mechanism design 23 does not name", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    Design 23 observes test firmware through console lines (ready, progress, result), which need
+    USB (R1.4). Without a console, R1.3's firmware leaves its observations in a 32-byte record
+    in the 4 KB SRAM bank at 0x20040000, which no reset clears and the boot ROM's USB loader does
+    not touch (it uses USB RAM and the top of the last bank); the host clears it with picotool
+    load before a run and reads it with picotool save from BOOTSEL (runtime/ports/rp2040/rp2040.h).
+    Startup's phase 1 writes the reason register it read when the mark sends the board to
+    BOOTSEL, which is the only positive observation of a hang versus a fault there is: PICOBOOT
+    reads no peripheral register, and the boot ROM's own reboot makes the reason register FORCE.
+    Design 23 now names the witness ("The watchdog rule"); it is written only, never read by the
+    firmware for a decision. Decide at R1.4 or R1.5 whether the witness stays as the runner's
+    observation of the way back (the design then names it) or goes when the progress lines exist.
+    """).
+}

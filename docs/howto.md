@@ -2603,7 +2603,7 @@ Run from repo root.
   built for the device too (not in the RT archive). ATfE ships as a macOS `.dmg`:
   `hdiutil attach` is refused in the agent sandbox; `7zz x` extracts it
   (3 symlink errors for clang++ etc. are harmless: only `lib/` used).
-* Armv6-M build (`runtime/ports/rp2040/`, no RP2040 firmware yet): `make check
+* Armv6-M build (`runtime/ports/rp2040/`): `make check
   C=rp2040 BUILD=DIR CC=<clang> ARM_TOOLCHAIN=<ATfE root>` -> RT archive
   for `-mcpu=cortex-m0plus -mfloat-abi=soft` (`toolchain.cmake`,
   `-DSMLM_PORT=rp2040`) under `DIR/runtime/rp2040` + link check
@@ -2667,6 +2667,23 @@ Run from repo root.
   `check-rp2040`. Per BUILD dir: a fresh BUILD needs `make
   fetch` again, else `check-rp2040` (so `make gate`) refuses w/ the
   command to run. Add an input: variables + a fetch line + plan 2 row.
+* RP2040 firmware (`runtime/ports/rp2040/`, in `check-rp2040`, build only):
+  `startup.c` (3 phases: flash-resident watchdog rule + crystal, copy to
+  SRAM, then SDK clocks/PLL + MPU guard), `rp2040.ld` (stage 2, vectors,
+  `.boot` in flash; stack at SRAM start; witness at 0x20040000),
+  `test_seeds.c` (one ELF per `SMLM_RP2040_CASE_<name>`), pico-sdk
+  `clocks.c` + `pll.c` compiled from the fetched tree. Link check
+  `firmware_check.rb` per ELF (`no_flash_routine`, `stack_bound`; `--report`
+  prints every frame); seeds `rp2040_overrun`, `rp2040_seed_small_stack`,
+  `rp2040_seed_flash_routine` must be refused.
+* KB2040 by hand (until R1.5's runner): count one RP2040 (`ioreg -p IOUSB -l
+  -w0`, vendor 11914) before each board-changing command; clear witness
+  `picotool load -o 0x20040000 zero32.bin`; `picotool load -x FW.elf`; wait
+  for `RP2 Boot` to reappear; `picotool save -r 0x20040000 0x20040020 w.bin`
+  (8 LE words: magic, starts, reason, progress, us, bootsel magic, bootsel
+  reason, value). Boot ROM version: `picotool save -r 0x0 0x20 rom.bin`,
+  byte 0x13 (owner's board: 3 = B2). Script + results:
+  `records:measurements/2026-12-21-rp2040-startup-seeds-kb2040*`.
 * RP2040 stage 2 (in `check-rp2040`): pico-sdk's
   `boot_stage2/compile_time_choice.S` (board header picks W25Q080)
   assembled by CC, linked by the SDK's `boot_stage2.ld` (refuses > 252
@@ -2735,6 +2752,22 @@ Run from repo root.
 
 ## Traps
 
+* RP2040 BOOTSEL reads only SRAM, ROM, flash (PICOBOOT): no peripheral
+  register (watchdog reason, scratch) is readable from the host; firmware
+  copies what it needs into the witness bank. A fault returns to BOOTSEL
+  faster than macOS shows the device leave: judge by the witness, not by
+  seeing it go.
+* A seed that hangs before the mark check on every start (or any startup
+  hang before arming) leaves the KB2040 looping with no USB: only BOOT+RST
+  by hand recovers it. Gate every seeded hang on an unmarked start.
+* CircuitPython on the KB2040 (vendor 0x239a) has no reset interface:
+  `picotool reboot -f -u` fails; `stty -f /dev/cu.usbmodemNNNN 1200` (the
+  1200-baud touch) sends it to BOOTSEL.
+* C23 `#embed` searches `--embed-dir=`, not `-I`; size-check the array
+  (`stage2_block.c` asserts 256 bytes).
+* pico-sdk C needs `PICO_RP2040=1` etc. (the SDK's CMake passes them; the
+  port's `sdk/pico/config_autogen.h` defines them) and a C library's
+  `assert.h`/`sys/cdefs.h` (from ATfE's `arm-none-eabi/include`).
 * A comment edit in `basis/*.sml` must keep the file's line count:
   tests pin source positions in Basis files. Reflow within a paragraph.
 * `make check-comments` (in `make gate`; tools/check/comment_references.rb)

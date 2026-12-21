@@ -111,3 +111,102 @@ include(${PROJECT_SOURCE_DIR}/ports/arm-m/qualify_float_helpers.cmake)
 smlm_qualify_float_helpers(MACHINE microbit
     MEMORY ${CMAKE_CURRENT_SOURCE_DIR}/microbit.ld
     MULTILIB armv6m_soft_nofp_size)
+
+# The firmware: startup (startup.c, rp2040.ld) and pico-sdk's PLL and clock
+# drivers, compiled from the fetched tree with the port's configuration
+# header.  The include path holds the SDK's register, structure and driver
+# headers the port uses and no flash or boot ROM header, so no firmware
+# source can name a flash routine; firmware_check.rb refuses one in the link
+# too.
+find_program(SMLM_LLVM_OBJDUMP NAMES llvm-objdump HINTS ${smlm_compiler_dir}
+    REQUIRED)
+find_program(SMLM_LLVM_NM NAMES llvm-nm HINTS ${smlm_compiler_dir} REQUIRED)
+set(smlm_rp2040_sdk_drivers base clocks gpio irq pll resets sync
+    sync_spin_lock xosc)
+# pico-sdk's base headers include two headers of a C library, assert.h and
+# sys/cdefs.h; they come from the C library of the run-time library, whose
+# memory functions the firmware links.  With NDEBUG and the SDK's parameter
+# assertions off, nothing else of it is called.
+set(smlm_rp2040_includes ${smlm_pico_sdk_includes}
+    ${SMLM_PICO_SDK}/src/rp2040/hardware_structs/include
+    ${SMLM_PICO_SDK}/src/common/pico_util/include
+    ${SMLM_ARM_RUNTIMES}/include ${SMLM_ARM_RUNTIMES}/../include)
+foreach(driver IN LISTS smlm_rp2040_sdk_drivers)
+	list(APPEND smlm_rp2040_includes
+	    ${SMLM_PICO_SDK}/src/rp2_common/hardware_${driver}/include)
+endforeach()
+set(smlm_rp2040_sdk_sources
+    ${SMLM_PICO_SDK}/src/rp2_common/hardware_clocks/clocks.c
+    ${SMLM_PICO_SDK}/src/rp2_common/hardware_pll/pll.c)
+# The SDK's own code is compiled as its authors wrote it, without the
+# project's warnings.
+set_source_files_properties(${smlm_rp2040_sdk_sources} PROPERTIES
+    COMPILE_OPTIONS "-w")
+
+# One port library per startup: the plain one, and the seed whose phase 1
+# hangs after arming, before the crystal's start.
+foreach(variant IN ITEMS plain early_hang)
+	add_library(smlm_rp2040_${variant} STATIC startup.c
+	    ${smlm_rp2040_sdk_sources})
+	target_compile_options(smlm_rp2040_${variant} PRIVATE
+	    ${SMLM_FREESTANDING} -ffunction-sections -fdata-sections)
+	target_include_directories(smlm_rp2040_${variant} SYSTEM PUBLIC
+	    ${smlm_rp2040_includes})
+	target_include_directories(smlm_rp2040_${variant} PUBLIC
+	    ${CMAKE_CURRENT_SOURCE_DIR})
+endforeach()
+target_compile_definitions(smlm_rp2040_early_hang PRIVATE
+    SMLM_RP2040_SEED_EARLY_HANG)
+
+# A firmware: test_seeds.c built for one case over a port library, with the
+# stage 2 at its start, linked with nothing implicit (the builtins give the
+# run-time ABI helpers, the C library the memory functions alone).  The run
+# deadline is three seconds, so a healthy firmware reaches BOOTSEL soon
+# after.  Its stack is 4 KB unless its SMLM_STACK_BYTES property says
+# otherwise.  Its link check runs as a test.
+function(smlm_rp2040_firmware name case port)
+	add_executable(${name} test_seeds.c stage2_block.c)
+	target_compile_options(${name} PRIVATE ${SMLM_FREESTANDING})
+	target_compile_definitions(${name} PRIVATE SMLM_RP2040_CASE_${case}
+	    SMLM_RP2040_RUN_DEADLINE_US=3000000u ${ARGN})
+	target_compile_options(${name} PRIVATE
+	    --embed-dir=${CMAKE_CURRENT_BINARY_DIR})
+	add_dependencies(${name} stage2_block)
+	target_link_libraries(${name} PRIVATE smlm_rp2040_${port}
+	    ${SMLM_ARM_RUNTIMES}/lib/libc.a
+	    ${SMLM_ARM_RUNTIMES}/lib/libclang_rt.builtins.a)
+	target_link_options(${name} PRIVATE -nostdlib --ld-path=${SMLM_LLD}
+	    -Wl,-T,${CMAKE_CURRENT_SOURCE_DIR}/rp2040.ld -Wl,--gc-sections
+	    -Wl,-Map,$<TARGET_FILE:${name}>.map
+	    -Wl,--defsym=SMLM_RP2040_STACK_BYTES=$<IF:$<BOOL:$<TARGET_PROPERTY:${name},SMLM_STACK_BYTES>>,$<TARGET_PROPERTY:${name},SMLM_STACK_BYTES>,4096>)
+	set_target_properties(${name} PROPERTIES SUFFIX .elf
+	    LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/rp2040.ld)
+	add_test(NAME firmware_check_${name} COMMAND ${SMLM_RUBY}
+	    ${CMAKE_CURRENT_SOURCE_DIR}/firmware_check.rb --report
+	    ${SMLM_LLVM_OBJDUMP} ${SMLM_LLVM_NM} $<TARGET_FILE:${name}>)
+endfunction()
+
+foreach(case IN ITEMS healthy hang handler_hang fault guard below_sram clocks)
+	smlm_rp2040_firmware(rp2040_${case} ${case} plain)
+endforeach()
+smlm_rp2040_firmware(rp2040_fault_aligned fault plain SMLM_RP2040_ALIGNED)
+smlm_rp2040_firmware(rp2040_early_hang healthy early_hang)
+
+# Seeds of the link check, each refused: the overrun firmware, whose
+# recursion leaves its stack use unknown; a healthy firmware with a stack
+# smaller than its deepest path; and one that links a flash routine.
+smlm_rp2040_firmware(rp2040_overrun overrun plain)
+smlm_rp2040_firmware(rp2040_seed_small_stack healthy plain)
+set_target_properties(rp2040_seed_small_stack PROPERTIES SMLM_STACK_BYTES 64)
+smlm_rp2040_firmware(rp2040_seed_flash_routine healthy plain)
+target_sources(rp2040_seed_flash_routine PRIVATE seed_flash_routine.c)
+set(smlm_rp2040_link_seeds rp2040_overrun rp2040_seed_small_stack
+    rp2040_seed_flash_routine)
+set(smlm_rp2040_link_findings "stack_bound: recursion"
+    "stack_bound: the deepest path takes"
+    "no_flash_routine: the firmware links flash_range_erase")
+foreach(seed finding IN ZIP_LISTS
+    smlm_rp2040_link_seeds smlm_rp2040_link_findings)
+	set_tests_properties(firmware_check_${seed} PROPERTIES
+	    PASS_REGULAR_EXPRESSION "${finding}")
+endforeach()

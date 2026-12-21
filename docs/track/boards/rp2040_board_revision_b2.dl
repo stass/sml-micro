@@ -1,0 +1,16 @@
+item(id: :rp2040_board_revision_b2, title: "The owner's KB2040 carries RP2040-B2, not the B1 that design 23 and the pinned boot ROM source assume", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    The boot ROM's version byte at address 0x13, read from BOOTSEL with picotool save, is 0x03:
+    silicon B2 (records:measurements/2026-12-21-rp2040-startup-seeds-kb2040.md@f3085b7).
+    pico-sdk's board header says every KB2040 carries B1, and design 23 reads the boot ROM's
+    source at the b1 tag for the watchdog rule's premise (every reboot path writes scratch
+    register 4) and for BOOTSEL's behavior. Consequences to settle: fetch and pin the boot ROM
+    source of B2 and recheck the premise's reboot paths (reset_usb_boot, watchdog_reboot,
+    PICOBOOT's reboot) and the PICOBOOT read ranges against it; design 23's text on the
+    revision ("The board", "Unverified facts") and errata: E5 is fixed in hardware on B2, and
+    TinyUSB at the pinned commit uses the endpoint abort bits on B2, whose wait in the USB
+    handler R1.4 checks. The first board runs agree with the premise: every load started the
+    firmware, and every seeded failure after the arming reached BOOTSEL by the mark.
+    """).
+}

@@ -1,0 +1,187 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# frozen_string_literal: true
+
+# The link check of an RP2040 firmware, run on its linked ELF.  Two rules:
+#
+# no_flash_routine  The firmware links no flash routine: no symbol of
+#   pico-sdk's or the boot ROM's flash code (a name holding "flash_") and
+#   none of pico-sdk's generic boot ROM lookups, through which one could be
+#   fetched.  The stage 2's setup stays the only flash command, so a loaded
+#   image's bytes never change while the firmware runs.
+#
+# stack_bound  The main stack holds the deepest path the code can take:
+#   the deepest call path from reset, plus, for every handler the vector
+#   table names, an exception frame (eight words and one of alignment) and
+#   the handler's own deepest path, as if every handler could nest above
+#   the others.  A function's frame is what its pushes and immediate
+#   subtractions from sp take, summed over its body.  An indirect call, a
+#   recursion, or a write to sp other than those makes the bound unknown
+#   and is refused, naming the function.
+#
+#   ruby firmware_check.rb [--report] OBJDUMP NM FIRMWARE
+#
+# OBJDUMP and NM are llvm-objdump and llvm-nm.  With --report, every linked
+# function's frame and deepest path are printed.  Findings go to standard
+# error, one per line, with exit 1.
+module FirmwareCheck
+  # The exception frame on Armv6-M: r0-r3, r12, lr, pc, xPSR, and one word
+  # when the stack pointer is realigned.
+  EXCEPTION_FRAME_BYTES = 9 * 4
+  # The linker's range-extension thunk names its target.
+  THUNK = /\A__Thumbv6M\w*LongThunk_(.+)\z/
+  FLASH_ROUTINE = /(\A|_)flash_|\Arom_(func|funcs|data|table)_lookup\z/
+  STACK_TOP = "smlm_rp2040_stack_top"
+  SRAM_BASE = 0x2000_0000
+  VECTORS = ".vectors"
+
+  # The calls into the boot ROM, by the function that makes them, with the
+  # stack the ROM's code may take: the reboot into BOOTSEL and its table
+  # lookup, a few calls deep, which never return.
+  ROM_CALLS = { "enter_bootsel" => 256 }.freeze
+  BOOT_ROM = "(the boot ROM)"
+
+  # A function of the disassembly: its frame, callees, indirect branches,
+  # whether it computes a branch target from its own address (a jump within
+  # its body, as the run-time library's division does), and what makes its
+  # stack use unknown.
+  Function = Struct.new(:name, :frame, :callees, :jumps, :computes_jump, :unknown) do
+    def findings
+      jumps_out = computes_jump ? [] : jumps.map { |reg| "an indirect branch (bx #{reg})" }
+      (unknown + jumps_out).map { |what| "#{name}: #{what}" }
+    end
+  end
+
+  def self.symbols(nm, elf)
+    out = run(nm, "--defined-only", elf)
+    out.lines.filter_map do |line|
+      address, type, name = line.split
+      [name, Integer(address, 16), type] if name
+    end
+  end
+
+  def self.all_names(nm, elf)
+    run(nm, elf).lines.filter_map { |line| line.split.last }
+  end
+
+  # Each function of the disassembly, keyed by name.
+  def self.functions(objdump, elf)
+    functions = {}
+    ROM_CALLS.each_value { |bytes| functions[BOOT_ROM] = Function.new(BOOT_ROM, bytes, [], [], false, []) }
+    current = nil
+    run(objdump, "-d", "--no-show-raw-insn", elf).each_line do |line|
+      if (m = line.match(/\A\h+ <(.+)>:\s*\z/))
+        current = functions[m[1]] = Function.new(m[1], 0, [], [], false, [])
+      elsif current && (m = line.chomp.match(/\A\s*\h+:\s+(\S+)\s*(.*)\z/))
+        instruction(current, m[1], m[2].strip)
+      end
+    end
+    functions
+  end
+
+  # Adds one instruction's effect to function.
+  def self.instruction(function, op, args)
+    case op
+    when "push"
+      function.frame += 4 * args.count(",").succ
+    when "sub"
+      if (m = args.match(/\Asp, (?:sp, )?#(0x\h+|\d+)\z/))
+        function.frame += Integer(m[1])
+      end
+    when "bl"
+      target = args[/<([^>+]+)>/, 1]
+      function.callees << target if target
+    when "b", "b.w"
+      target = args[/<([^>+]+)>/, 1]
+      function.callees << target if target && target != function.name
+    when "blx"
+      if ROM_CALLS.key?(function.name)
+        function.callees << BOOT_ROM
+      else
+        function.unknown << "an indirect call (blx #{args})"
+      end
+    when "adr"
+      function.computes_jump = true
+    when "bx"
+      function.jumps << args unless args == "lr"
+    when "msr"
+      function.unknown << "a write to the stack pointer (#{op} #{args})" if args.match?(/\A[mp]sp/)
+    when "mov", "add"
+      function.unknown << "a write to sp (#{op} #{args})" if args.match?(/\Asp, (?!sp, #|#)/)
+    end
+  end
+
+  # The deepest path from name in bytes, or the findings that leave it
+  # unknown.
+  def self.depth(functions, name, path = [], memo = {})
+    return memo[name] if memo.key?(name)
+
+    target = name[THUNK, 1]
+    function = functions[name]
+    return [0, ["#{path.join(' -> ')} -> #{name}: no such function"]] unless function
+    if path.include?(name)
+      return [0, ["recursion: #{(path + [name]).join(' -> ')}"]]
+    end
+
+    callees = function.callees + (target ? [target] : [])
+    findings = function.findings
+    deepest = callees.uniq.map { |callee| depth(functions, callee, path + [name], memo) }
+    findings.concat(deepest.flat_map(&:last))
+    memo[name] = [function.frame + (deepest.map(&:first).max || 0), findings]
+  end
+
+  # The names of the vector table's entries after the initial stack
+  # pointer: reset first, then each distinct handler.
+  def self.vectors(objdump, elf, by_address)
+    words = run(objdump, "-s", "-j", VECTORS, elf).lines.flat_map do |line|
+      m = line.match(/\A\s*\h+ ((?:\h{1,8} ?){1,4})/)
+      m ? m[1].split.map { |word| [word].pack("H*").unpack1("V") } : []
+    end
+    entries = words.drop(1).map { |address| by_address.fetch(address & ~1) }
+    [entries.first, entries.drop(1).uniq]
+  end
+
+  def self.check(objdump, nm, elf, report)
+    findings = all_names(nm, elf).grep(FLASH_ROUTINE).uniq.map do |name|
+      "no_flash_routine: the firmware links #{name}"
+    end
+    symbols = symbols(nm, elf)
+    functions = functions(objdump, elf)
+    by_address = symbols.select { |name, _, type| type.match?(/[TtWw]/) && functions.key?(name) }
+                        .to_h { |name, address, _| [address, name] }
+    reset, handlers = vectors(objdump, elf, by_address)
+    memo = {}
+    thread, thread_findings = depth(functions, reset, [], memo)
+    handler_depths = handlers.map { |handler| depth(functions, handler, [], memo) }
+    bound = thread + handler_depths.sum { |bytes, _| EXCEPTION_FRAME_BYTES + bytes }
+    stack = symbols.find { |name, _, _| name == STACK_TOP }&.at(1).to_i - SRAM_BASE
+    findings.concat((thread_findings + handler_depths.flat_map(&:last)).uniq.map { |f| "stack_bound: #{f}" })
+    if bound > stack
+      findings << "stack_bound: the deepest path takes #{bound} bytes; the stack has #{stack}"
+    end
+    if report
+      functions.values.sort_by(&:name).each do |f|
+        puts format("%6d frame %6d deepest  %s", f.frame, memo.fetch(f.name, [0]).first, f.name)
+      end
+      puts "stack bound #{bound} of #{stack} bytes: reset #{reset} #{thread}, " \
+           "handlers #{handlers.zip(handler_depths.map(&:first)).map { |h, d| "#{h} #{d}" }.join(', ')}"
+    end
+    findings
+  end
+
+  def self.run(*argv)
+    out = IO.popen(argv, &:read)
+    abort "firmware_check.rb: #{argv.first} failed" unless $?.success?
+    out
+  end
+
+  def self.main(argv)
+    report = !argv.delete("--report").nil?
+    abort "usage: ruby firmware_check.rb [--report] OBJDUMP NM FIRMWARE" unless argv.size == 3
+    objdump, nm, elf = argv
+    findings = check(objdump, nm, elf, report)
+    findings.each { |finding| warn "#{elf}: #{finding}" }
+    exit(findings.empty? ? 0 : 1)
+  end
+end
+
+FirmwareCheck.main(ARGV) if $PROGRAM_NAME == __FILE__

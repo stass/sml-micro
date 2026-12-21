@@ -1,0 +1,15 @@
+item(id: :rp2040_unmapped_read_no_fault, title: "A read below SRAM does not fault without the MPU: the address map is no second barrier", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    Design 23 ("Memory" in the context, and the last sentences of "The stack and its guard")
+    states that an access to the unmapped 16 MB below SRAM raises a bus error, so the address
+    map would be a second barrier behind the MPU guard. On the owner's KB2040 (RP2040-B2) a word
+    read of 0x1FFFFFFC with the MPU disabled returned 0 and the firmware went on; the same read
+    with the port's guard enabled faulted and the HardFault handler forced the watchdog reset
+    (records:measurements/2026-12-21-rp2040-startup-seeds-kb2040.md@f3085b7, cases below_sram
+    and guard). Writes below SRAM with the MPU off were not probed. The stack's containment
+    rests on the MPU guard alone, which holds; the design text must drop the second barrier and
+    the "Unverified facts" entry closes with this probe. Design change first, then this item
+    closes.
+    """).
+}
