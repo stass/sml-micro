@@ -588,7 +588,7 @@ let built_and_folded ?(names = Core_name.supply ()) self (closed : Match_check.c
   in
   let* lowered =
     Result.map_error Lower.describe_error (Lower.program
-          (Combinator_expansion.of_checked Expand closed)
+          (Combinator_expansion.of_checked closed)
           mono)
   in
   let core_refused (failure : Core_check.failure) =

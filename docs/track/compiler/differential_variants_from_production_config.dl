@@ -1,19 +1,19 @@
 item(id: :differential_variants_from_production_config, title: "The differential harness spells its variants beside the driver's options and rebuilds each from source", severity: :low) {
   tag(name: :simplify).
   body(text: """
-    The seven independent off switches (search, order, merging, combinators, arity, value_calls,
-    switches) each exercise a distinct transformation and stay. The harness
-    (test/differential.ml:648-760) lists its reruns by hand beside the driver's option record
-    (driver/driver.ml:186-215), and builds the chosen configuration plus each of the seven
-    variants from source text, Basis typing included, eight builds per generated program.
+    The six independent off switches (search, order, merging, arity, value_calls, switches)
+    each exercise a distinct transformation and stay. The harness (test/differential.ml, again
+    and check) lists its reruns by hand beside the driver's option record (Driver.options), and
+    builds the chosen configuration plus each of the six variants from source text, Basis
+    typing included, seven builds per generated program.
     Change: keep one production configuration and derive the named variants from it; start the
     reruns from the elaborated program so the front end runs once. The CLI needs no additional
-    optimization interface. Removes a hand-kept list of variants and the front-end work of seven
+    optimization interface. Removes a hand-kept list of variants and the front-end work of six
     builds. Risk: low. The classification of refusals by stage and reason (test_cli.ml:1118-1135
     against the harness) is a design question under consult and is not part of this item.
     Sources: M6 exit simplicity review, Astra "Driver options and off switches" (records:reviews/2026-12-20-m6-exit-simplicity-gpt-6.3-astra.md@6889d7b), Opus Q4
     test cost and Q5 (records:reviews/2026-12-20-m6-exit-simplicity-opus.md@6889d7b).
     """).
-  idea(name: :differential_rebuild_cost, claim: "Eight builds from source per generated program are a large share of the differential suite's run time; settled by timing the suite with the reruns started from the elaborated program",
+  idea(name: :differential_rebuild_cost, claim: "Seven builds from source per generated program are a large share of the differential suite's run time; settled by timing the suite with the reruns started from the elaborated program",
        verdict: :untested, evidence: "").
 }

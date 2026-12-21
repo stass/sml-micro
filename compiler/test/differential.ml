@@ -29,9 +29,8 @@
 
    Each program is compiled under each off switch too (a switch tested
    as a chain, its blocks in SSA order, every function emitted, the
-   combinators kept as calls, the arity of every function kept, every
-   switch kept unfolded) and run that way too where its code
-   differs; that run must agree with the evaluator as the first must,
+   arity of every function kept, every switch kept unfolded) and run
+   that way too where its code differs; that run must agree with the evaluator as the first must,
    and may give no verdict, as when it stops earlier on a limit.
 
    The float programs (Float_programs) are judged otherwise: the
@@ -634,9 +633,6 @@ let unmerged_runs = ref 0
 
 let unmerged_duplicate_bytes = ref 0
 
-(* The programs run again with the combinators kept as calls. *)
-let kept_runs = ref 0
-
 let unraised_runs = ref 0
 
 (* The programs run again with every call through a value left one. *)
@@ -645,35 +641,33 @@ let indirect_runs = ref 0
 (* The programs run again with every switch kept as SSA construction built it. *)
 let unfolded_runs = ref 0
 
-(* How a rerun reads a refusal of its build: as a failure, where the off
-   switch compiles every program the compiler's choices compile, or as
-   no verdict, where a call the off switch keeps can meet the limits of
-   a call (Call_limits) that the compiler's choices removed. *)
-type rerun_refusal = Refusal_fails | Refusal_no_verdict
-
-(* [again runner ty answer compiled options ~refusal ~text ~what ~runs]:
-   the program [compiled] is built with [options] and run again where
-   anything the runner receives differs: the other build, [None] where it
-   is refused and [refusal] reads the refusal as no verdict, and why the
-   rerun gave no verdict, if it gave none.  An internal error always
-   fails. *)
-let again runner ty answer compiled options ~refusal ~text ~what ~runs =
-  match (Driver.program options ~path:"generated.sml" text, refusal) with
-  | Error (Internal why), _ -> fail "%s, internal error: %s" what why
-  | Error (Refused _), Refusal_fails ->
+(* [again runner ty answer compiled options ~text ~what ~runs]: the
+   program [compiled] is built with [options] and run again where
+   anything the runner receives differs: the other build, and why the
+   rerun gave no verdict, if it gave none.  The harness assumes an off
+   switch compiles every program the compiler's choices compile, so a
+   refusal of its build fails, as an internal error does.  An effect
+   annotation is the known exception (Known_names and Keep_arity can
+   change its verdict); no program the harness runs carries one. *)
+let again runner ty answer compiled options ~text ~what ~runs =
+  match Driver.program options ~path:"generated.sml" text with
+  | Error (Internal why) -> fail "%s, internal error: %s" what why
+  | Error (Refused _) ->
       fail "%s refused a program the compiler's choices compiled" what
-  | Error (Refused why), Refusal_no_verdict ->
-      (None, Some (what ^ ": not compiled: " ^ String.concat "; " why))
-  | Ok other, _ ->
+  | Ok other ->
       let input = runner_input other in
-      if same_runner_input input (runner_input compiled) then (Some other, None)
+      if same_runner_input input (runner_input compiled) then (other, None)
       else begin
         incr runs;
         match compare_answers (layouts_of ty) ty answer (fst (run_input runner input)) with
-        | Agreed _ -> (Some other, None)
-        | No_verdict why -> (Some other, Some (what ^ ": " ^ why))
+        | Agreed _ -> (other, None)
+        | No_verdict why -> (other, Some (what ^ ": " ^ why))
         | exception Failed why -> fail "%s: %s" what why
       end
+
+(* How [check] reads a refusal of the chosen build: as a failure, for a
+   program written so that it compiles, or as no verdict. *)
+type build_refusal = Refusal_fails | Refusal_no_verdict
 
 (* [check runner ~basis ty text]: the program [text], whose [main]
    gives a value of type [ty], on both sides.  [refusal] reads a refusal of
@@ -700,68 +694,57 @@ let check ?(refusal = Refusal_no_verdict) runner ~basis ty text =
       let verdict = compare_answers (layouts_of ty) ty answer (run_vm runner compiled) in
       (* The off switches: the same program with every switch a chain,
          with its blocks in SSA order, with every function emitted, with
-         every combinator of Option and
-         Result called and every [fn] given to one built, and with every
-         full application of a function that builds a closure two calls,
-         with every call through a value left a call through it, and
-         with every switch on a known constant or a negated comparison
+         every full application of a function that builds a closure two
+         calls, with every call through a value left a call through it,
+         and with every switch on a known constant or a negated comparison
          kept unfolded.
          An off switch does more work at run time, so its build can stop
-         at a limit the chosen build did not reach, or be refused by one;
-         a program the chosen build gives a verdict on then gives none,
-         counted under the off switch's name and bounded with the rest by
-         the share, rather than passing unseen or failing the run. *)
+         at a limit the chosen build did not reach; a program the chosen
+         build gives a verdict on then gives none, counted under the off
+         switch's name and bounded with the rest by the share, rather
+         than passing unseen or failing the run. *)
       let _, chain_stop =
         again runner ty answer compiled
           { Driver.chosen with search = Compare_chain }
-          ~refusal:Refusal_fails ~text ~what:"with every switch a chain" ~runs:chain_runs
+          ~text ~what:"with every switch a chain" ~runs:chain_runs
       in
       let _, ssa_order_stop =
         again runner ty answer compiled
           { Driver.chosen with order = Ssa_order }
-          ~refusal:Refusal_fails ~text ~what:"with its blocks in SSA order" ~runs:ssa_order_runs
+          ~text ~what:"with its blocks in SSA order" ~runs:ssa_order_runs
       in
       let unmerged, unmerged_stop =
         again runner ty answer compiled
           { Driver.chosen with merging = Emit_every }
-          ~refusal:Refusal_fails ~text ~what:"with every function emitted" ~runs:unmerged_runs
+          ~text ~what:"with every function emitted" ~runs:unmerged_runs
       in
-      Option.iter
-        (fun unmerged ->
-          unmerged_duplicate_bytes :=
-            !unmerged_duplicate_bytes + Driver.duplicate_bytes unmerged)
-        unmerged;
+      unmerged_duplicate_bytes :=
+        !unmerged_duplicate_bytes + Driver.duplicate_bytes unmerged;
       if Driver.duplicate_bytes compiled <> 0 then
         fail "the merged build holds %d duplicate function bytes"
           (Driver.duplicate_bytes compiled);
-      let _, kept_stop =
-        again runner ty answer compiled
-          { Driver.chosen with combinators = Keep_calls }
-          ~refusal:Refusal_no_verdict ~text ~what:"with the combinators kept as calls"
-          ~runs:kept_runs
-      in
       let _, unraised_stop =
         again runner ty answer compiled
           { Driver.chosen with arity = Keep_arity }
-          ~refusal:Refusal_fails ~text ~what:"with the arity of every function kept"
+          ~text ~what:"with the arity of every function kept"
           ~runs:unraised_runs
       in
       let _, indirect_stop =
         again runner ty answer compiled
           { Driver.chosen with value_calls = Known_names }
-          ~refusal:Refusal_fails ~text ~what:"with the calls through a value kept"
+          ~text ~what:"with the calls through a value kept"
           ~runs:indirect_runs
       in
       let _, unfolded_stop =
         again runner ty answer compiled
           { Driver.chosen with switches = Keep_switches }
-          ~refusal:Refusal_fails ~text ~what:"with every switch kept unfolded"
+          ~text ~what:"with every switch kept unfolded"
           ~runs:unfolded_runs
       in
       (* The first off switch that gave no verdict names the program's. *)
       let stops =
-        [ chain_stop; ssa_order_stop; unmerged_stop; kept_stop; unraised_stop;
-          indirect_stop; unfolded_stop ]
+        [ chain_stop; ssa_order_stop; unmerged_stop; unraised_stop; indirect_stop;
+          unfolded_stop ]
       in
       (match (verdict, List.filter_map Fun.id stops) with
        | Agreed _, why :: _ -> No_verdict why
@@ -795,7 +778,7 @@ let region_programs_agreed = ref 0
 let region_program_reruns = ref 0
 
 let reruns () =
-  !chain_runs + !ssa_order_runs + !unmerged_runs + !kept_runs + !unraised_runs
+  !chain_runs + !ssa_order_runs + !unmerged_runs + !unraised_runs
   + !indirect_runs + !unfolded_runs
 
 (* Whether a generated program uses a region: [region] is a reserved word,
@@ -3600,7 +3583,6 @@ let () =
       Printf.printf "%d run again with every function emitted\n" !unmerged_runs;
       Printf.printf "%d duplicate function bytes with merging off, 0 with it on\n"
         !unmerged_duplicate_bytes;
-      Printf.printf "%d run again with the combinators kept as calls\n" !kept_runs;
       Printf.printf "%d run again with the arity of every function kept\n" !unraised_runs;
       Printf.printf "%d run again with the calls through a value kept\n" !indirect_runs;
       Printf.printf "%d run again with every switch kept unfolded\n" !unfolded_runs;

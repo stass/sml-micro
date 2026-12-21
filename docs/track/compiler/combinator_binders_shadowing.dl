@@ -33,4 +33,5 @@ item(id: :combinator_binders_shadowing, title: "A program shadowing Option or Re
     Resolve the eligible binders from the environment right after the Basis
     (typing/infer.ml:2587-2593), keep their identities, and remove the final-environment search.
     """).
+  closed(as: :done, note: "Infer.closed carries basis_environment, the environment the Basis leaves; Combinator_expansion.of_checked finds Option and Result there, so the binders are the Basis's whatever the program declares, and a call expands by its binder, through an alias too. Nothing searches the final environment. test_combinator_expansion's shadowing cases (Option declared after the call, Result declared after the call, Option reached through an alias it hides) counted 1 closure and 1 call before and 0 and 0 after. Same commit deletes the off switch Keep_calls (consult records:reviews/2026-12-20-m6-design-questions-consult-*.md@c3d9945, Q2).").
 }

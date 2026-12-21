@@ -1,8 +1,8 @@
 (* Tests of Combinator_expansion through lowering, over programs that call
    the combinators of the Basis's Option and Result with a [fn] capturing
    a parameter of the calling function [f].  The counting test: the
-   closures [f] builds, and the calls of a combinator it keeps, with the
-   expansion on and under its off switch.  A [fn] the fully expanded body
+   closures [f] builds, and the combinator calls it keeps: none.  A
+   [fn] the fully expanded body
    only applies builds no closure, [Option.bind] included, which forwards
    its function to [mapPartial]; [Option.withDefault]'s default, which
    the body returns, keeps its closure, as does a [fn] bound to a name and
@@ -13,9 +13,8 @@ let parse_exn text =
   | Ok program -> program
   | Error error -> Alcotest.fail (Parse.describe error)
 
-(* The core program of [text] after the Basis, entered at [main], with
-   the expansion under [switch]. *)
-let lowered switch text =
+(* The core program of [text] after the Basis, entered at [main]. *)
+let lowered text =
   let closed =
     match Basis_fixture.closed (parse_exn text) with
     | Ok closed -> closed
@@ -36,10 +35,7 @@ let lowered switch text =
   match Mono.program names written [ { qualifiers = []; name = "main" } ] with
   | Error error -> Alcotest.fail (Mono.describe_error error)
   | Ok mono -> (
-      let expansion =
-        Combinator_expansion.of_checked switch checked
-      in
-      match Lower.program expansion mono with
+      match Lower.program (Combinator_expansion.of_checked checked) mono with
       | Error error -> Alcotest.fail (Lower.describe_error error)
       | Ok program -> (
           match Core_check.check program with
@@ -84,56 +80,48 @@ let counts program =
 (* [f k] makes [use] of its parameter [k], and [main] calls it. *)
 let program use = "fun f (k : int) = " ^ use ^ "\nfun main () = f 3\n"
 
-(* Each use, the closures [f] builds with the expansion on, and the
-   closures and combinator calls under the off switch. *)
+(* Each use, and the closures [f] builds. *)
 let cases =
   [
-    ("Option.map", "Option.map (fn x => x + k) (SOME 4)", 0, (1, 1));
-    ("Option.bind", "Option.bind (fn x => SOME (x + k)) (SOME 4)", 0, (1, 1));
-    ("Option.app", "Option.app (fn x => ignore (x + k)) (SOME 4)", 0, (1, 1));
-    ("Result.map", "Result.map (fn x => x + k) (Ok 4 : (int, int) result)", 0, (1, 1));
-    ("Result.mapErr", "Result.mapErr (fn x => x + k) (Err 4 : (int, int) result)", 0, (1, 1));
-    ("Result.bind", "Result.bind (fn x => Ok (x + k)) (Ok 4 : (int, int) result)", 0, (1, 1));
-    ("Result.app", "Result.app (fn x => ignore (x + k)) (Ok 4 : (int, int) result)", 0, (1, 1));
+    ("Option.map", "Option.map (fn x => x + k) (SOME 4)", 0);
+    ("Option.bind", "Option.bind (fn x => SOME (x + k)) (SOME 4)", 0);
+    ("Option.app", "Option.app (fn x => ignore (x + k)) (SOME 4)", 0);
+    ("Result.map", "Result.map (fn x => x + k) (Ok 4 : (int, int) result)", 0);
+    ("Result.mapErr", "Result.mapErr (fn x => x + k) (Err 4 : (int, int) result)", 0);
+    ("Result.bind", "Result.bind (fn x => Ok (x + k)) (Ok 4 : (int, int) result)", 0);
+    ("Result.app", "Result.app (fn x => ignore (x + k)) (Ok 4 : (int, int) result)", 0);
     ( "a chain",
       "Option.withDefault 0 (Option.map (fn x => x * k) (Option.bind (fn x => SOME (x + k)) (SOME 4)))",
-      0,
-      (2, 3) );
-    ("Option.withDefault of a fn", "(Option.withDefault (fn () => k) NONE) ()", 1, (1, 1));
+      0 );
+    ("Option.withDefault of a fn", "(Option.withDefault (fn () => k) NONE) ()", 1);
     ( "a fn bound to a name and passed twice",
       "let val g = fn x => x + k in (Option.map g (SOME 1), Option.map g NONE) end",
-      1,
-      (1, 2) );
+      1 );
     (* A guard expands as a body does; a [fn] a guard also applies is used
        twice, so it keeps its closure. *)
     ( "a fn passed in a guard",
       "case SOME 4 of SOME y if Option.withDefault false (Option.map (fn x => x > k) \
        (SOME y)) => y | _ => 0",
-      0,
-      (1, 2) );
+      0 );
     ( "a fn passed in a body and applied in a guard",
       "let val g = fn x => x + k in case Option.map g (SOME 1) of SOME y if g y > 0 \
        => y | _ => 0 end",
-      1,
-      (1, 1) );
+      1 );
   ]
 
 let closures_counted () =
   List.iter
-    (fun (name, use, expanded, (kept_closures, kept_calls)) ->
-      let closures, calls = counts (lowered Expand (program use)) in
-      Alcotest.(check int) (name ^ ": closures, expanded") expanded closures;
-      Alcotest.(check int) (name ^ ": combinator calls, expanded") 0 calls;
-      let closures, calls = counts (lowered Keep_calls (program use)) in
-      Alcotest.(check int) (name ^ ": closures, kept") kept_closures closures;
-      Alcotest.(check int) (name ^ ": combinator calls, kept") kept_calls calls)
+    (fun (name, use, expanded) ->
+      let closures, calls = counts (lowered (program use)) in
+      Alcotest.(check int) (name ^ ": closures") expanded closures;
+      Alcotest.(check int) (name ^ ": combinator calls") 0 calls)
     cases
 
 (* A program's own structure [Option] is not the Basis's: its [map] is
    called, and the [fn] given to it built. *)
 let own_structure_kept () =
   let program =
-    lowered Expand
+    lowered
       ("structure Option = struct fun map f (x : int) = f x end\n"
       ^ program "Option.map (fn x => x + k) 4")
   in
@@ -153,6 +141,33 @@ let own_structure_kept () =
   in
   Alcotest.(check (pair int int)) "closures and calls" (1, 1) (closures, calls)
 
+(* A Basis combinator expands by what it is, not by the name it is reached
+   through: a structure [Option] or [Result] the program declares after the
+   call, or the Basis's [Option] reached through an alias after the
+   program's own [Option] hides it, leaves the call expanded and the [fn]
+   given to it unbuilt. *)
+let shadowing_cases =
+  [
+    ( "Option declared after the call",
+      program "Option.map (fn x => x + k) (SOME 4)"
+      ^ "structure Option = struct end\n" );
+    ( "Result declared after the call",
+      program "Result.map (fn x => x + k) (Ok 4 : (int, int) result)"
+      ^ "structure Result = struct end\n" );
+    ( "Option reached through an alias after it is hidden",
+      "structure O = Option\nstructure Option = struct end\n"
+      ^ program "O.map (fn x => x + k) (SOME 4)" );
+  ]
+
+let shadowing_expanded () =
+  List.iter
+    (fun (name, text) ->
+      Alcotest.(check (pair int int))
+        (name ^ ": closures and combinator calls")
+        (0, 0)
+        (counts (lowered text)))
+    shadowing_cases
+
 let () =
   Alcotest.run "combinator_expansion"
     [
@@ -160,5 +175,6 @@ let () =
         [
           Alcotest.test_case "counted" `Quick closures_counted;
           Alcotest.test_case "own structure kept" `Quick own_structure_kept;
+          Alcotest.test_case "shadowing expanded" `Quick shadowing_expanded;
         ] );
     ]

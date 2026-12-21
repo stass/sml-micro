@@ -9,9 +9,9 @@ module Var_map = Map.Make (struct
   let compare = Core_name.compare_var
 end)
 
-type switch = Expand | Keep_calls
-
-type t = { switch : switch; binders : Value_var.t list }
+(* The binders of the functions that expand: a call is expanded by the
+   binder it calls, whatever name reaches it. *)
+type t = { binders : Value_var.t list }
 
 (* The structures whose functions expand. *)
 let structures = [ "Option"; "Result" ]
@@ -24,20 +24,24 @@ let rec declared (dec : Typed_tree.dec) =
   | Val _ | Datatype _ -> []
   | Local { hidden; visible } -> List.concat_map declared (hidden @ visible)
 
-let of_checked switch checked =
-  let ({ basis; environment; typed = _; binders = _ } : Infer.closed) =
+(* The structures are looked up where the Basis leaves them, before the
+   program declares anything, so no name the program binds hides them;
+   of their values, only those a [fun] of the Basis declares expand. *)
+let of_checked checked =
+  let ({ basis; basis_environment; environment = _; typed = _; binders = _ }
+        : Infer.closed) =
     Match_check.closed_program checked
   in
-  let in_basis = List.concat_map declared basis in
+  let funs = List.concat_map declared basis in
   let binders name =
-    match Env.find_structure environment [ name ] with
+    match Env.find_structure basis_environment [ name ] with
     | None -> []
     | Some structure ->
         List.filter_map
           (fun (binding : Env.binding) ->
             match binding with
             | Value_name { entry = Value { var; scheme = _ }; name = _ }
-              when List.exists (Value_var.equal var) in_basis ->
+              when List.exists (Value_var.equal var) funs ->
                 Some var
             | Value_name
                 {
@@ -49,7 +53,7 @@ let of_checked switch checked =
                 None)
           (Env.bindings structure)
   in
-  { switch; binders = List.concat_map binders structures }
+  { binders = List.concat_map binders structures }
 
 let expands t binder = List.exists (Value_var.equal binder) t.binders
 
@@ -361,50 +365,47 @@ let only_applied combinators (original : Core_ir.func) (expanded : Core_ir.func)
           None)
     (Core_tree.bindings expanded.body)
 
-let program t names combinators (p : Core_ir.program) =
-  match t.switch with
-  | Keep_calls -> p
-  | Expand ->
-      let combinators =
-        List.filter
-          (fun (func : Core_ir.func) ->
-            List.exists (Core_name.same_func func.name) combinators)
-          p.functions
-      in
-      let cx = { names; combinators; open_calls = []; copying = false } in
-      let expanded =
-        List.map
-          (fun (func : Core_ir.func) ->
-            let own = { cx with open_calls = [ func.name ] } in
-            let into = { func with body = block own Var_map.empty func.body } in
-            (into, only_applied combinators func into))
-          p.functions
-      in
-      (* A code with another [Fn] keeps its closures: it stays closure
-         code, entered only through one. *)
-      let built =
-        List.concat_map
-          (fun ((func : Core_ir.func), _) ->
-            List.filter_map
-              (fun (b : Core_ir.binding) ->
-                match b.computation with
-                | Fn { code; placement = _; captures = _ } -> Some code
-                | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
-                | Call_with_environment _ | Call_value _ | Construct _ | New_ref _
-                | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _
-                | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _
-                | Decide _ | Region_block _ ->
-                    None)
-              (Core_tree.bindings func.body))
-          expanded
-      in
-      let sole code = List.length (List.filter (Core_name.same_func code) built) = 1 in
-      let functions =
-        List.map
-          (fun ((func : Core_ir.func), candidates) ->
-            match List.filter (fun a -> sole a.code) candidates with
-            | [] -> func
-            | applied -> { func with body = direct applied func.body })
-          expanded
-      in
-      { p with functions }
+let program names combinators (p : Core_ir.program) =
+  let combinators =
+    List.filter
+      (fun (func : Core_ir.func) ->
+        List.exists (Core_name.same_func func.name) combinators)
+      p.functions
+  in
+  let cx = { names; combinators; open_calls = []; copying = false } in
+  let expanded =
+    List.map
+      (fun (func : Core_ir.func) ->
+        let own = { cx with open_calls = [ func.name ] } in
+        let into = { func with body = block own Var_map.empty func.body } in
+        (into, only_applied combinators func into))
+      p.functions
+  in
+  (* A code with another [Fn] keeps its closures: it stays closure
+     code, entered only through one. *)
+  let built =
+    List.concat_map
+      (fun ((func : Core_ir.func), _) ->
+        List.filter_map
+          (fun (b : Core_ir.binding) ->
+            match b.computation with
+            | Fn { code; placement = _; captures = _ } -> Some code
+            | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
+            | Call_with_environment _ | Call_value _ | Construct _ | New_ref _
+            | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _
+            | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _
+            | Decide _ | Region_block _ ->
+                None)
+          (Core_tree.bindings func.body))
+      expanded
+  in
+  let sole code = List.length (List.filter (Core_name.same_func code) built) = 1 in
+  let functions =
+    List.map
+      (fun ((func : Core_ir.func), candidates) ->
+        match List.filter (fun a -> sole a.code) candidates with
+        | [] -> func
+        | applied -> { func with body = direct applied func.body })
+      expanded
+  in
+  { p with functions }

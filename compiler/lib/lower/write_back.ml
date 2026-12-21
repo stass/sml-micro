@@ -527,7 +527,8 @@ type t = {
 }
 
 let program checked =
-  let ({ typed; basis; environment; binders } : Infer.closed) =
+  let ({ typed; basis; environment; basis_environment = _; binders }
+        : Infer.closed) =
     Match_check.closed_program checked
   in
   let lifting =

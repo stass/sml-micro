@@ -36,7 +36,7 @@ let of_file path =
            [ { qualifiers = []; name = "main" } ])
     in
     let* core = Result.map_error Lower.describe_error (Lower.program
-          (Combinator_expansion.of_checked Expand checked)
+          (Combinator_expansion.of_checked checked)
           mono) in
     let layout = Mono.layout mono in
     let checked = validated core in

@@ -41,7 +41,7 @@ let raised_with_layout switch text =
   match Mono.program names written [ { qualifiers = []; name = "main" } ] with
   | Error error -> Alcotest.fail (Mono.describe_error error)
   | Ok mono -> (
-      let expansion = Combinator_expansion.of_checked Expand checked in
+      let expansion = Combinator_expansion.of_checked checked in
       match Lower.program expansion mono with
       | Error error -> Alcotest.fail (Lower.describe_error error)
       | Ok program ->

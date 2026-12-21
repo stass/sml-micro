@@ -38,7 +38,7 @@ let rows ?(drawn = 0) ~call text =
   match Mono.program names written [ { qualifiers = []; name = "main" } ] with
   | Error error -> Alcotest.fail (Mono.describe_error error)
   | Ok mono -> (
-      match Lower.program (Combinator_expansion.of_checked Expand closed) mono with
+      match Lower.program (Combinator_expansion.of_checked closed) mono with
       | Error error -> Alcotest.fail (Lower.describe_error error)
       | Ok program -> (
           match Core_check.check program with

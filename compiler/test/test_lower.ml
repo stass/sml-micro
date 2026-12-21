@@ -54,7 +54,7 @@ let lower (closed : Match_check.checked) =
   | Ok mono -> (
       match
         Lower.program
-          (Combinator_expansion.of_checked Expand closed)
+          (Combinator_expansion.of_checked closed)
           mono
       with
       | Error error -> Error ("lowering: " ^ Lower.describe_error error)
@@ -191,7 +191,7 @@ let refusal ?basis ~call text =
   | Error (Entry _ as error) -> Alcotest.fail (Mono.describe_error error)
   | Ok mono -> (
       match Lower.program
-          (Combinator_expansion.of_checked Expand closed)
+          (Combinator_expansion.of_checked closed)
           mono with
       | Error error -> (Lower.describe_error error, error.span)
       | Ok program -> (

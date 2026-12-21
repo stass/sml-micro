@@ -186,7 +186,6 @@ type options = {
   search : Emit.switch_search;
   order : Emit.block_order;
   merging : Emit.merging;
-  combinators : Combinator_expansion.switch;
   arity : Arity_raising.switch;
   value_calls : Known_closures.calls;
   switches : Switch_folding.switch;
@@ -197,7 +196,6 @@ let chosen =
     search = Search_tree;
     order = Chained;
     merging = Merge_equal;
-    combinators = Expand;
     arity = Raise;
     value_calls = All;
     switches = Fold;
@@ -269,7 +267,7 @@ let compiled options ~path text =
   let program = written elaborated in
   let mono = settled names program in
   let layout = Mono.layout mono in
-  let expansion = Combinator_expansion.of_checked options.combinators elaborated in
+  let expansion = Combinator_expansion.of_checked elaborated in
   let accepted, shapes = lowered expansion mono in
   let decided =
     decided names

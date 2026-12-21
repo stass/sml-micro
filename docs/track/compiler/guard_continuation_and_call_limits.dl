@@ -10,14 +10,17 @@ item(id: :guard_continuation_and_call_limits, title: "A guard gives every direct
     Reproductions: (1) a guard containing a while false do ... loop whose body mentions 13
     enclosing integers is refused; the diagnostic advises calling while from one place or
     rewriting it as a val-bound fn, although the loop has one entry. (2) A guarded
-    Option.map callback capturing 13 integers: the default expanded program is refused, while
-    Keep_calls compiles it. That contradicts design 8, "One continuation", which says the
-    optimization settings preserve the call-limit verdict (see also
-    switch_changes_call_limits_verdict).
+    Option.map callback capturing 13 integers: the expanded program is refused, while the
+    same program with the call left unexpanded compiled (reviewer probe). Expansion is part of
+    the core program (no off switch, consult
+    records:reviews/2026-12-20-m6-design-questions-consult-opus-max.md@c3d9945, Q2), so the
+    refusal is the verdict; the open question is whether a guard's copies should count
+    against the limits at all.
 
     Fix: decide the rule explicitly. A guard-local loop is copied along with the guard, or
-    kept behind one shared continuation; combinator expansion preserves the same
-    accepted-program boundary. Tests compare refusals as well as results with expansion off
-    and on, over both reproductions.
+    kept behind one shared continuation, so that a guard-local loop or an expanded
+    combinator in a guard is judged as the same code written once. Tests compare the
+    refusals and results of each reproduction with those of the same code written once
+    outside the guard.
     """).
 }

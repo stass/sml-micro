@@ -54,8 +54,8 @@ val describe_error : error -> string
     order lowered, and the entries of [Mono.entries],
     its variables named from [Mono.supply].  A top-level value a function uses is read from
     [Mono.values], the evaluator's values of the same program.  The
-    calls of the functions [expansion] names are expanded, under its
-    switch (Combinator_expansion), before the known closures are found
+    calls of the functions [expansion] names are expanded
+    (Combinator_expansion) before the known closures are found
     (Known_closures). *)
 val program :
   Combinator_expansion.t -> Mono.t -> (Core_ir.program, error) result

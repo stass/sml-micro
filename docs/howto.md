@@ -59,7 +59,7 @@ M0 in progress (repo + skeletons). Today:
   two of source (`stat`), outputs + partials (`lstat`) = one file (dev + inode;
   `named_twice`) refused, the source before anything is written; a
   stale partial named by role (`Cli.role`); a failed write = exit 1).
-  `lib/driver/` (lib `driver`, pure; M4.6c) = `Driver.program Driver.chosen ~path text` (`Driver.options` = `search` + `order` + `merging` + `combinators` + `arity` + `value_calls` + `switches`, each w/ its off switch: `Compare_chain`, `Ssa_order`, `Emit_every`, `Keep_calls`, `Keep_arity`, `Known_names`, `Keep_switches`)
+  `lib/driver/` (lib `driver`, pure; M4.6c) = `Driver.program Driver.chosen ~path text` (`Driver.options` = `search` + `order` + `merging` + `arity` + `value_calls` + `switches`, each w/ its off switch: `Compare_chain`, `Ssa_order`, `Emit_every`, `Keep_arity`, `Known_names`, `Keep_switches`; combinator expansion has none: part of the core program)
   = source -> abstract `Driver.t` (`Driver.sections`; `Driver.listing`,
   made only on request, M4.9), every stage in order (Basis first, entry
   `main`, self tail call `Jump_to_entry`, `Heuristic` columns), each
@@ -150,7 +150,7 @@ each test's comment names its seed).
   subnormals; w/ Basis, each <= 12 result words = a call's limit, else
   refused): evaluator (`Eval.program ~entry:main`, `main` from the env: `main ()` at run time,
   `~basis:[]`; written: `Basis.declarations ()`) vs
-  `Driver.program`, both `Emit.switch_search`es, both `Emit.block_order`s, both `Emit.merging`s + `Keep_calls` + `Keep_arity` + `Known_names` of `value_calls` + `Keep_switches` (each off switch run only where its `runner_input` differs: all five sections the runner gets, compared by `same_runner_input`, never `Driver.sections` alone (shape links + constant bytes would be missed); seed `rerun_decision_bites`; an off switch's no verdict (resource stop, or refusal under `Keep_calls` = kept call meets `Call_limits`) where the chosen build agreed = the program's no verdict, kind prefixed by the switch, in the 10% share; written programs fail on it; merged build's duplicate bytes must be 0, unmerged sum printed) -> runner `FUNCTIONS CODE SHAPES CONSTANTS ROOT_MAPS 0` (main = function 0; SHAPES empty when none).
+  `Driver.program`, both `Emit.switch_search`es, both `Emit.block_order`s, both `Emit.merging`s + `Keep_arity` + `Known_names` of `value_calls` + `Keep_switches` (each off switch run only where its `runner_input` differs: all five sections the runner gets, compared by `same_runner_input`, never `Driver.sections` alone (shape links + constant bytes would be missed); seed `rerun_decision_bites`; an off switch's no verdict (resource stop; its refusal fails) where the chosen build agreed = the program's no verdict, kind prefixed by the switch, in the 10% share; written programs fail on it; merged build's duplicate bytes must be 0, unmerged sum printed) -> runner `FUNCTIONS CODE SHAPES CONSTANTS ROOT_MAPS 0` (main = function 0; SHAPES empty when none).
   Words decoded by main's result type via a `Layout` the harness builds
   from the generator's datatypes (never lowering's constants); floats
   as bit patterns (`real` low word first), compared bit for bit;
@@ -1419,18 +1419,20 @@ each test's comment names its seed).
   instances of the funs nested in its definition, so each sees closures
   of one code). Before it, `Combinator_expansion`
   (compiler/lib/core; `Lower.program expansion mono`, `expansion` =
-  `Combinator_expansion.of_checked switch checked`: every Basis fun the
-  structures `Option` + `Result` bind in the env the program leaves; a
-  program's own `structure Option` is not expanded)
+  `Combinator_expansion.of_checked checked`: every Basis fun the
+  structures `Option` + `Result` bind in `Infer.closed.basis_environment`
+  (the env the Basis leaves), matched by binder: an alias expands, a
+  program's own `structure Option`, before or after a use, neither hides
+  the Basis's nor expands)
   replaces each plain `Call` of one by its body, renamed, recursively
   (bind -> mapPartial; a callee already open stays a call); a copied
   match drops subjects only named in every rule (clausal params); then a
   `Fn` var used once, as a combinator arg, only applied after expansion,
   its code named by no other `Fn` -> no `Fn`, each `Call_value` a plain
-  `Call code (args @ captures)`. Off switch `Keep_calls` = field
-  `combinators` of `Driver.options`; differential reruns it where code differs. Counting
+  `Call code (args @ captures)`. No off switch: part of the core program
+  locality, effects + `Call_limits` judge. Counting
   test `test/test_combinator_expansion.ml` (closures + combinator calls
-  of `f`, on + off). `Arity_raising` (compiler/lib/core; driver runs it
+  of `f`; shadowing cases). `Arity_raising` (compiler/lib/core; driver runs it
   on the checked core program after `Call_limits` and `Known_closures`
   per `value_calls`, then `Core_check` again): a func whose whole body is one `Fn` of code `g` (= `fun f a =
   fn b => ...`, `val f = fn a => fn b => ...`) + a `Call f` whose

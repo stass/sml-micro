@@ -51,7 +51,7 @@ let facts ~path text =
   in
   let* core =
     later Lower.describe_error
-      (Lower.program (Combinator_expansion.of_checked Expand checked) mono)
+      (Lower.program (Combinator_expansion.of_checked checked) mono)
   in
   match Core_check.check core with
   | Ok validated -> Ok (Locality_facts.rows (Mono.layout mono) validated)

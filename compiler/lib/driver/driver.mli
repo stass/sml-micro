@@ -32,11 +32,9 @@ type t
     [order] how a function's blocks are laid out ([Chained], or its off
     switch [Ssa_order]),
     [merging] whether functions with equal keys are one function
-    ([Merge_equal], or its off switch [Emit_every]), and [combinators]
-    whether the functions of [Option] and [Result] are expanded where
-    called ([Expand], see Combinator_expansion, or its off switch
-    [Keep_calls]), and [arity] whether a full application of a function
-    that only builds a closure calls a clone of the closure's code
+    ([Merge_equal], or its off switch [Emit_every]), and [arity] whether
+    a full application of a function that only builds a closure calls a
+    clone of the closure's code
     ([Raise], see Arity_raising, or its off switch [Keep_arity]), and
     [value_calls] whether every call through a closure of known code is
     made a direct call after the core program is validated ([All], see
@@ -50,14 +48,13 @@ type options = {
   search : Emit.switch_search;
   order : Emit.block_order;
   merging : Emit.merging;
-  combinators : Combinator_expansion.switch;
   arity : Arity_raising.switch;
   value_calls : Known_closures.calls;
   switches : Switch_folding.switch;
 }
 
 (** The compiler's choice of each option: [Search_tree], [Chained],
-    [Merge_equal], [Expand], [Raise], [All] and [Fold]. *)
+    [Merge_equal], [Raise], [All] and [Fold]. *)
 val chosen : options
 
 (** [program options ~path text] is the program [text] spells, compiled

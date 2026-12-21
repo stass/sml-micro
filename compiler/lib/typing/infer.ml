@@ -2524,6 +2524,7 @@ type closed = {
   typed : Typed_tree.program;
   basis : Typed_tree.program;
   environment : Env.t;
+  basis_environment : Env.t;
   binders : Value_var.supply;
 }
 
@@ -2591,6 +2592,7 @@ let infer_program ~basis program =
     typed = basis @ program;
     basis;
     environment = Env.extend after_basis bindings;
+    basis_environment = after_basis;
     binders = cx.vars;
   }
 

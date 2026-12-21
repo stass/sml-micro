@@ -13,10 +13,8 @@ item(id: :effect_verdict_off_switches, title: "An effect verdict depends on the 
     with each optimization off, is to read an effect refusal under an off switch before the
     check (Keep_arity, Known_names) as no verdict. No run meets one yet: its annotated program
     ("effect annotations held") keeps its verdict under every switch and the generator writes
-    no annotation; do it when either changes. The other two switches before the check change
-    an annotated function's own verdict too: with Keep_calls, `@noheap fun f (r, k, x) =
-    Option.app (fn y => r := y + k) x` builds the closure expansion removes; with Known_names,
-    a call through a value it keeps enters every closure code of its type (deep review of
-    M6.10b, LOW). The differential already reads a Keep_calls refusal as no verdict.
+    no annotation; do it when either changes. Known_names changes an annotated function's own
+    verdict too: a call through a value it keeps enters every closure code of its type (deep
+    review of M6.10b, LOW).
     """).
 }
