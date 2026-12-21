@@ -1,21 +1,31 @@
-item(id: :lifecycle_spec_lags_g8a, title: "spec/lifecycle lags gate G8a's start and app states", severity: :medium) {
+item(id: :lifecycle_spec_lags_g8a, title: "spec/lifecycle lags gate G8a's start, app states and whether an app can run again", severity: :medium) {
   needs(on: :g8a_admission_activation).
   tag(name: :spec).
   body(text: """
-    Design 10, "Activation and restart", names spec/lifecycle as the home of the app states and
-    the start. What lags, aligned once after the G8a review:
-    - An app left out at load is a state of its own that nothing enters or leaves.
+    Design 10, "Activation and restart" and "What the host learns", names spec/lifecycle as the
+    home of the app states, the start, and whether an app can run again. The next work after G8a
+    closes, aligned once with the other three spec-lag items:
+    - An app left out at load is no app and no state of the model (owner, 20 December 2026): the
+      load's report alone names it. No left_out state.
+    - Whether an app can run again, a derived fact the health report gives (review R5): true
+      while a slot is live, a process restart is pending (a slot waiting, or ending with a
+      restart decided) or an app restart is pending (restarting); false once none is and none can
+      be. Quiet (no slot ending, no cleanup outstanding) is a separate fact. Case: an app whose
+      fault restarts it, after its last cleanup and before its wait has passed (restarting, every
+      slot empty, can run again), then a host stop (stopped, cannot); a broken variant that
+      derives it from slot states alone and reads the waiting app as finished.
+    - Retirement lasts for the engine's life: the README's "until the app is admitted again"
+      becomes that (design 12, "Failure and supervision"; an engine never unloads an app).
     - The host's start is made once: a second smlm_start does nothing, so "A host start after a
       host stop" in "What is abstracted" becomes a stated fact, not a premise.
     - A stop before smlm_start leaves the app out of the start.
     - Retirement of a started slot is recorded on the app at the detachment; the start condition
       reads that record and visits no slot.
-    - App generation exhaustion (review M4): every halt advances the app generation; a halt that
-      takes it to its last value is decided as a stop (an escalation), recorded on the app, so
-      no incarnation runs with the last value and it never wraps. Needs a case and a broken
-      variant that restarts there.
+    - App generation exhaustion: every halt advances the app generation; a halt that takes it to
+      its last value is decided as a stop (an escalation), recorded on the app, so no incarnation
+      runs with the last value and it never wraps. Needs a case and a broken variant that
+      restarts there.
     - A route whose receiving app was not admitted is closed: sends return Closed, as for a
-      stopped receiver (review M3; owner decision of 20 December 2026), and no stop or omission
-      spreads to the apps bound to it.
+      stopped receiver, and no stop or omission spreads to the apps bound to it.
     """).
 }

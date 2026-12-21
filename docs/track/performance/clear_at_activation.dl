@@ -1,0 +1,15 @@
+item(id: :clear_at_activation, title: "A load clears every reserved byte before its last refusal, so an app left out costs its clearing", severity: :low) {
+  tag(name: :hypothesis).
+  idea(name: :clear_what_admission_does_not_write_at_start, claim: "Clearing at activation what admission does not write, instead of at reservation, makes an optional app left out in its body phase cost no clearing; a counting test of the bytes cleared for an app left out at its last body rule, and an E8 load of the largest catalog timed both ways, settle whether it matters",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Design 14, "Reservation", clears each block when the funnel hands it out; design 10, "Load",
+    then runs the body rules and the bindings, which can still leave an optional app out, so its
+    clearing was wasted, and a schedule can repeat it on every refused load (bounded by the
+    reader's limit on load calls, design 17). The first unit of each started slot already clears
+    its stack at start (design 10, "Activation and restart"). Any change must keep the clearing
+    invariant of designs 6 and 14: no block a reader reaches through the engine holds what the
+    host or a failed load left there. Source: records:reviews/2026-12-20-g8a-simplicity-opus.md@5a65393
+    ("Inefficiencies on the load path", 3) and the Astra simplicity review's load-path cost 3.
+    """).
+}

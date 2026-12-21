@@ -132,10 +132,52 @@ item(id: :g8a_admission_activation, title: "G8a: admission, the selected catalog
       schedule's loads name (section 17).
     None declined.
 
-    What remains: Astra's second review of the revision (with a security pass), then the
-    four spec alignments (budget_spec_lags_g8a, image_spec_lags_g8a, trace_spec_lags_g8a,
-    lifecycle_spec_lags_g8a); spec/codec already holds the binding decision. Host endpoints'
-    numbers, forms and bindings are G8b's; the port call whose answer the reserve record carries
-    is G7a's (g7a_devices_handles).
+    Second external round (records:reviews/2026-12-20-gpt-6.3-astra-g8a-round2.md@6a4a0fc: 5 HIGH,
+    3 MEDIUM, 2 LOW; H1-H4, M1-M4, L1-L2 answered, H5 and H6 partly) and the simplicity reviews
+    (records:reviews/2026-12-20-g8a-simplicity-opus.md@5a65393,
+    records:reviews/2026-12-20-g8a-simplicity-gpt-6.3-astra.md@5a65393). The owner decided the
+    load contract on 20 December 2026 after them (design 20, "G8a load contract"). Answers:
+    - R1 (quota rules in two positions): one order, stated once in spec/image and spec/budget:
+      per entry header, policy, capacity, body (quota rules on derived figures after the
+      schemas), bindings; the verifier runs header then body. Design 10 names the phases
+      (Decisions, Load, Verification); design 14's table lists codes without order.
+    - R2 (trace cannot represent early refusals): one funnel reads the selection, copies each
+      entry into the engine once and records what it read in read order; an early refusal is a
+      short record; no double read of host memory (design 10, "The load in a trace"; design 17
+      rows).
+    - R3 (replay storage): the replay gives the recorded storage observation directly through
+      the port; no substitute or overlapping storage; an entry reached with no record is refused
+      before any read; the rebuilt selection's memory is bounded by the configuration (design
+      10, 15, 17).
+    - R4 (admission environment): the board or host manifest is named by digest at smlm_init,
+      carried in init, and a replay with another digest is refused; a binding states app or host
+      endpoint, and an unknown endpoint is refused (design 10, 14, 17). Endpoint numbering and
+      forms, and how the manifest's tables reach the engine, are G8b's.
+    - R5 (has an app ended): the health report gives each admitted app's spec/lifecycle state and
+      whether it can run again (an app waiting for its restart can), with quiet reported apart;
+      smlm ends when no app can run again (design 10, 14, 21).
+    - R6 (uncapped vs finite ceiling): an absent cap is unlimited; a finite ceiling refuses it
+      (design 10 "Load"; budget_spec_lags_g8a).
+    - R7 (trace work limit): the reader limits the number of load calls; each load's work is
+      bounded by the configuration and the replay host's own images (design 17).
+    - R8 (blocking native reservation): dissolved; the host program prepares native resources
+      before smlm_load and cleans them up; the load counts them against configuration limits and
+      calls nothing outside the engine (design 10, 14, 21; g7a_devices_handles updated).
+    - R9 (placement prediction): the ledger predicts assuming each entry's storage holds its
+      image (design 10 "Load").
+    - R10 (shared-image test): an embedding-host fixture with a required and an optional entry on
+      one range, plus a refused second load of that range (design 10 "Verification"); the loan is
+      one sentence (design 10, 14).
+    Cuts taken beside them: the storage check against the selection and policies; tick-rate
+    rules as image rules; duplicate members folded into exact agreement; the self-binding rule;
+    the separate step for bindings between required apps; left-out apps out of the lifecycle;
+    retirement for the engine's life (design 12); SMLM_ERR_APPS into SMLM_ERR_CAPACITY and
+    SMLM_ERR_POLICY into SMLM_ERR_CATALOG; one refusal value for result and left_out. Declined:
+    checking every range before any entry (one bad optional range would refuse the load);
+    dropping the rule that app numbers avoid the manifest's endpoint numbers (a sender identity
+    would name two senders).
+    Filed: clear_at_activation, posix_verify_and_admit_twice, image_digest_cost idea
+    digest_and_crc_one_pass. The quadratic selection checks' cost is stated in design 10 "Costs".
     """).
+  closed(as: :done, note: "Design passed two external rounds and a simplicity review (Opus, Astra); the owner settled the load contract on 20 December 2026 (design 20). Remaining work: budget_spec_lags_g8a, image_spec_lags_g8a, trace_spec_lags_g8a, lifecycle_spec_lags_g8a, and the tracker items named in the body").
 }

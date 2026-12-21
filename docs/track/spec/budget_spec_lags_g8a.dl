@@ -1,37 +1,46 @@
-item(id: :budget_spec_lags_g8a, title: "spec/budget lags gate G8a's selection, policy and planning facts", severity: :high) {
+item(id: :budget_spec_lags_g8a, title: "spec/budget lags gate G8a's selection, policy, load order and planning facts", severity: :high) {
   needs(on: :g8a_admission_activation).
   tag(name: :spec).
   body(text: """
     Design 10, "Catalog, load and activation", names spec/budget as the home of the rules of a
-    selection, the policy's members and ranges, the quota-section rules and their order, the
-    order of loading and the planning test's window. What lags, aligned once after the G8a
-    review:
-    - No closure rule (owner, 20 December 2026; design 20, Routes to optional apps): a route
-      may be bound to an optional app, and one whose receiver is not admitted is closed. A
-      required app bound to an optional app, or to an app a declared recovery selection leaves
-      out, is a planning finding beside optional_app_left_out, not a refusal. The case
-      broken_optional_app_left_out (sensor required, bound to the optional logger) then holds
-      that finding as well; each recovery selection the board description declares is reported
-      the same way.
-    - Catalog numbers 1 to 65,535, unique, never zero, never a host endpoint's; two grants of a
-      device that is not shared become a selection rule (exclusive_import_shared stays the
-      check); a policy list with two members for one import or route; a binding naming its own
-      app; the bound of each policy list's count.
-    - The order of loading: required entries in catalog order, the bindings between required
-      apps, then each optional entry with every binding between it and the apps already
-      admitted (a binding refusal there leaves the optional app out). It decides which optional
-      apps are left out; Open 1's "each optional app tested alone" and the arena_overcommitted
-      reading for optional apps that fit one by one give way to it.
-    - The policy's members (quota ceilings, ceilings for weight and cap, grants, bindings) with
-      their ranges, and that policy never resizes a figure the image states: weight and
-      fuel_per_period stay manifest keys, which policy admits or refuses unchanged.
-    - Exact agreement of policy and image as load rules with names: a grant without its request,
-      a route without its binding, a binding without its route (grant and binding relations);
-      cap_without_period checked per app against the engine's period at load.
-    - The length bound of a member that names a host resource (a POSIX path), so a policy_item
-      trace record fits its header.
-    - The quota-section rules that the verifier and admission run from one generated table, and
-      their order after the class rules.
+    selection, the policy's members and ranges, the order of loading and of an entry's phases,
+    and the planning test's window. The next work after G8a closes, aligned once with
+    image_spec_lags_g8a, trace_spec_lags_g8a and lifecycle_spec_lags_g8a:
+    - One refusal order, stated here once (owner, 20 December 2026; design 20, G8a load
+      contract): the call and the selection (state, count against app slots, null selection,
+      list bounds, numbers, exclusive devices) in the funnel's one pass; then each required
+      entry, then each optional entry, in host order, each in phases: storage and identity, image
+      header (spec/image), policy, capacity, image body (spec/image), then the bindings the entry
+      completes. One binding rule: a binding is decided when the later of its two apps is
+      admitted, as that app's last phase (no separate step for bindings between required apps).
+      Cases: a malformed schema with an undersized mailbox (the schema rule, at build and load);
+      a weight out of range with a bad function (the weight rule); a heap above its ceiling with
+      a bad function (policy at load, the function rule at build).
+    - No closure rule (owner, 20 December 2026): a required app bound to an optional app, or to
+      an app a declared recovery selection leaves out, is a planning finding beside
+      optional_app_left_out; broken_optional_app_left_out holds that finding.
+    - Catalog numbers 1 to 65,535, unique, never zero, never a number the manifest gives an
+      endpoint (one number space, so a sender identity names one sender). A binding states
+      whether its target is an app or a host endpoint; an endpoint the manifest lacks is a
+      refusal, not a closed route. The rule against a binding naming its own app is deleted (it
+      prevented no failure). Two grants of a device that is not shared stay a selection rule.
+    - Exact agreement of policy and image, the duplicate-member rule folded in: each requested
+      import has exactly one grant and each grant one request; each route exactly one binding
+      and each binding names a route. A duplicate is now a per-entry policy refusal (an optional
+      entry is left out instead of the call refused).
+    - Policy members (quota ceilings, weight and cap ceilings, grants, bindings) with ranges;
+      policy never resizes a figure the image states. An absent manifest cap is unlimited: a
+      finite cap ceiling refuses it, only a policy without a cap ceiling admits it (review R6;
+      together with optional_app_cap, which makes the key optional). cap_without_period per
+      capped app at load.
+    - Native resources: each import's per-grant counts (from the manifest) summed over the
+      admitted apps against the configuration's limits, as a capacity rule. No path member: a
+      POSIX path is the host program's and not a policy member the engine reads, so the length
+      bound of a path in policy_item is dropped.
+    - The ledger's prediction of the apps left out assumes each entry's storage holds its image
+      (review R9).
+    - The refusal codes: SMLM_ERR_APPS folds into SMLM_ERR_CAPACITY and SMLM_ERR_POLICY into
+      SMLM_ERR_CATALOG (design 14, "Loading and starting").
     - The board facts of the planning test: the fuel the host gives in a period and the number
       of grants in a period, with the test's inequality.
     """).

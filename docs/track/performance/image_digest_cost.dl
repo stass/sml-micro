@@ -4,6 +4,9 @@ item(id: :image_digest_cost, title: "SHA-256 of every image at each device load 
   idea(name: :digest_affordable,
        claim: "Hashing the reference images with the runtime's portable SHA-256 adds at most 10 percent to their load time on the E8; a timed load of each reference image with and without the digest settles it, and a port hash engine is the remedy if not",
        verdict: :untested, evidence: "").
+  idea(name: :digest_and_crc_one_pass,
+       claim: "Computing the container CRC in the same traversal as the SHA-256, the CRC field read as zero and identity still reported first, saves one read of every image byte per load; settled by timing a load of the largest reference image on the E8 both ways (Astra G8a simplicity review, load-path cost 4)",
+       verdict: :untested, evidence: "").
   body(text: """
     Design 10, "Load": smlm_load computes the SHA-256 of each image's range before it reserves
     anything, one read of every image byte per load, on the device as on a host. The cost has not

@@ -1,0 +1,12 @@
+item(id: :posix_verify_and_admit_twice, title: "smlm runs the whole verifier and then the load's admission over the same image copy", severity: :low) {
+  tag(name: :hypothesis).
+  idea(name: :verify_admit_overlap_matters, claim: "On a POSIX host the admission half of the verifier, run again by smlm_load, is a measurable share of smlm's start time for the largest reference image; a timed start with and without the verifier pass settles whether the overlap matters before any shared operation is designed",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Design 21, "Which images run": smlm runs the whole verifier on each image copy before
+    smlm_load, and design 10, "Verification", has the load repeat admission. Any remedy keeps every
+    check and the loader's sole authority to make runnable code; no public "already verified"
+    shortcut. Source: records:reviews/2026-12-20-g8a-simplicity-gpt-6.3-astra.md@5a65393
+    ("Load-path costs", 5).
+    """).
+}

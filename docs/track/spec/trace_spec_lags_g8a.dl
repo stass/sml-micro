@@ -1,32 +1,39 @@
-item(id: :trace_spec_lags_g8a, title: "spec/trace lags gate G8a's load layout and left_out decision", severity: :medium) {
+item(id: :trace_spec_lags_g8a, title: "spec/trace lags gate G8a's load records, storage observation and refusal value", severity: :medium) {
   needs(on: :g8a_admission_activation).
   tag(name: :spec).
   body(text: """
     Design 10, "The load in a trace", and design 17's table state the facts; spec/trace holds
-    the layout. What lags, aligned once after the G8a review:
-    - load leaves open_layout and becomes a sequence of bounded records (review H4: 2,048
-      digests alone exceed the u16 payload length): load (count of entries, at most init's
-      apps); entry per entry (number, required flag, image length, SHA-256 digest of 32 bytes,
-      scalar policy members, the count of each list member); policy_item per list element (the
-      member it belongs to and the element). The policy's members and widths come from
-      spec/budget (budget_spec_lags_g8a). No address is recorded. Grammar: the counts govern
-      what follows; the reader checks each count against its bound before reading on.
+    the layout and the grammar. The next work after G8a closes, aligned once with the other
+    three spec-lag items:
+    - A load records what the load read, in read order, through one funnel (owner, 20 December
+      2026): load (the count the host passed, at its own width, and whether the selection was
+      null); entry per entry read (number, required flag, image length, SHA-256 digest of 32
+      bytes, scalar policy members, the count of each list); policy_item per list element read
+      (the list it belongs to and the element). The policy's members and widths come from
+      spec/budget. Grammar: what follows a record is what the read implies, never what a refused
+      count names; cases: a call refused for its state (no load record), a count above the app
+      slots and a null selection with entries (load record alone), a list past its bound (its
+      entry with that count and no element), each with its result, and a truncated one refused.
     - Every kind's largest payload derived from its fields and bounds, the build asserting the
       largest fits the header; cases: the largest selection and the smallest that one record
       could not hold.
-    - New input kinds inside a load (review H5): storage (app; image, other bytes, or the
-      storage rule broken with what it overlaps by kind: an arena class, the selection, a
-      policy) and reserve (app; the port's answer to binding grants and reserving native
-      resources; its layout waits for G7a's port call). The replay reads a load's inputs up to
-      the end of the call before making it.
-    - A reader limit, with default and option, on the total image length a trace's entry
-      records name.
-    - A new output kind left_out inside a load: app number; code, rule and place of the refusal.
-      Adding the row to section 17's table shifts the kind codes that follow it.
-    - result for load carries the refused entry's number, zero on success or a refusal of the
-      selection that names no entry, in place of an engine-chosen app identifier.
-    - Findings 1 to 4 close: the app field stays 32 bits (a catalog number, at most 65,535,
-      zero none), the build identifier stays 32 bits, the arena-class set stays 32 bits.
+    - storage (input, app): the image, other bytes, a range that wraps, or a range that overlaps
+      an arena with its class; one per entry reached. The reserve kind is deleted (native
+      resources are the host program's; no port answer in a load).
+    - init carries the digest of the board or host manifest and the configuration's native
+      resource limits (their members are G8b's); a replay with another manifest digest is refused
+      before any call.
+    - result for load and left_out carry one refusal value: code, entry number (zero when none),
+      rule and place; result carries none on success. SMLM_ERR_APPS and SMLM_ERR_POLICY are gone
+      (design 14).
+    - The reader limit on the total image length of entry records becomes a limit, with default
+      and option, on the number of load calls in a trace (review R7): each load's digesting,
+      admission and clearing are bounded by the configuration and the replay host's own images.
+    - Replay: the selection rebuilt from the records in memory the configuration bounds, counted
+      with the configuration's memory; each storage observation answered from its record; an
+      entry reached with no storage record refused before any read, as a divergence.
+    - Findings 1 to 4 close: the app field stays 32 bits (a catalog number, at most 65,535, zero
+      none), the build identifier stays 32 bits, the arena-class set stays 32 bits.
     - A replay finds each image by digest among its own catalog's and refuses a schedule whose
       image it lacks (trace_reader_and_decoder).
     """).

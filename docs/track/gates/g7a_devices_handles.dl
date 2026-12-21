@@ -15,6 +15,9 @@ item(id: :g7a_devices_handles, title: "G7a: device identity, handles and arbitra
     A host-only synchronous import (arguments, calendar time) runs on no board, so the cost floor's
     board measurement does not exist for it: settle how a manifest prices such an import with a
     fixed fuel cost that keeps replay deterministic. Each host import states the native resources
-    one grant of it can hold at once, which admission reserves.
+    one grant of it can hold at once; the host program prepares them before smlm_load and
+    cleans them up, and admission only counts them against the configuration's limits (G8a,
+    design 10 "Load"), so G7a settles the kinds of native resource and the import declarations,
+    not a port call inside the load.
     """).
 }
