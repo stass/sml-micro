@@ -1,0 +1,24 @@
+item(id: :cold_steps_out_of_loop, title: "Cold steps and the per-step path share the hot loop's register allocation", severity: :medium) {
+  tag(name: :hypothesis).
+  body(text: """
+    Every step is inlined (switch_steps is always_inline) and instantiated twice per strategy,
+    once for the paid run and once for the per-step path, and switch_call() inlines both into
+    one function (runtime/src/interp.c). Under the engine the per-step path runs at most one run
+    per call (design 9, "Paying a run"), so it is cold by construction, yet on a Thumb-2 core
+    with 13 allocatable registers the compiler allocates the whole function at once and, with no
+    profile, weighs every case alike: each cold case takes registers from the hot ones. The
+    families still to land (integers, floats, objects, builders, processes, bulk kernels) grow
+    that one function. Until the loop is split, a board figure for one step change carries a
+    swing of the loop's whole allocation, which reads as noise.
+    Shape that keeps one definition of each step: the loop has a case only for the hot opcodes;
+    every other opcode goes to one cold case that dispatches again, in a second exhaustive switch
+    over the same generated list, inside a never-inlined function. Which opcodes are hot is a
+    measured per-platform fact, so it is a build input taken from a bench record, never a column
+    of spec/isa. Design 9 "Dispatch strategies" needs a sentence saying a strategy may place a
+    step in or out of the loop. Related: operand_reader_code_size (cold_prefixed_reader) moves
+    the prefixed operand branch out of line on the same reasoning.
+    """).
+  idea(name: :per_step_path_out_of_line, claim: "Making the per-step instantiation of each strategy its own never-inlined cold function lowers native instructions per step of the paid run on the M55 and shrinks the loop's frame; QEMU AN547 instruction counts and board cycles on bench/ before and after, with the interp text per strategy in the size report, settle it", verdict: :untested, evidence: "").
+  idea(name: :hot_case_list_from_bench, claim: "With the loop holding cases only for the opcodes a bench record names as hot and one cold case for the rest, adding ten stand-in cold opcodes leaves the hot function's M55 -O2 disassembly unchanged except for addresses, and the bench/ counts unchanged; the disassembly diff and QEMU AN547 counts settle it", verdict: :untested, evidence: "").
+  idea(name: :stand_in_case_prices_loop_cost, claim: "A new loop case's cost to the loop is measurable apart from its gain: a stand-in case no image reaches, compiled into the loop, moves every bench/ program by the case's register and layout cost alone; a form lands only when its estimated gain is several times that cost, with the exit bar at half the low end of the estimate; the first use is the robustness check of hot_case_list_from_bench, with QEMU AN547 counts and board cycles per program", verdict: :untested, evidence: "").
+}

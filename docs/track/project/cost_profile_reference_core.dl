@@ -33,4 +33,5 @@ item(id: :cost_profile_reference_core, title: "A cost profile's R and cost floor
     the floating-point design, security pass
     (records:reviews/2026-12-16-gpt-6.3-astra-floating-point.md@b2f9883).
     """).
+  idea(name: :shared_poll_and_q_per_board_r, claim: "Alternative to weigh, not decided: one cost profile whose prices, MAXSTEP, POLL and Q are shared by every board (so fuel counts and traces replay identically on every host, with no POLL recorded per trace), while R, P, B, E and the stop bound are measured and published per board, core and cache configuration; the price is a large published bound on a slow board (M0+, soft float), fixed by a faster path or a split step rather than another POLL; settled by computing each board's bound from its B1.3, R1 and N1 tables and checking that a trace recorded on one board replays on a POSIX host unchanged; the choice is the owner's (stop_interval_fits_target, per_board_published_bound)", verdict: :untested, evidence: "").
 }

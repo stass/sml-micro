@@ -1,0 +1,27 @@
+item(id: :fuel_price_calibration, title: "How prices are calibrated against cycles per board, screened, reported and kept current", severity: :low) {
+  tag(name: :hypothesis).
+  body(text: """
+    B1.3 measures the worst cycles of every path for the cost floor (design 11, design 16
+    "Converting work into service bounds"). Mean costs (a family's cycles per unit of fuel, poll
+    and turn overhead, block charging) need a second, cheaper method, and the figures need a
+    screen before board time, a report that shows overcharge, and triggers that rerun them.
+    Method for means: a family's cycles per fuel is (cycles at N rounds - cycles at 0 rounds) /
+    (fuel at N - fuel at 0), with the 0-round copy building the same input; a per-turn cost is the
+    cycle difference of one workload at two quanta over the difference in turn count. Both cancel
+    setup and the harness exactly, need no probe inside the path, and work alike on the host
+    (instructions), QEMU (instructions) and the board (cycles). The program declares its cases
+    and which case each builds on, and the harness reads that table, so no subtraction is done by
+    hand. This gives means, never the floor's worst case per path, which keeps its per-path runs
+    at worst operands, alignment and cache state; reports label which is which. Design 16
+    "Benchmark protocol" gains one sentence when this lands (means by differential runs, worst
+    cases by per-path runs).
+    Guard against estimates as defaults: a board configuration whose R, B, E or P is not from
+    that board's record is refused by the planning report or labeled unmeasured, never filled
+    with design 16's illustrative values.
+    """).
+  idea(name: :differential_runs_cancel_setup, claim: "The differential result for sum-down on QEMU AN547 agrees with a direct per-iteration count from the disassembly within 1%, and the same runner on the E8 gives cycles per fuel per instruction family; a calibration runner beside bench/run.rb settles it", verdict: :untested, evidence: "").
+  idea(name: :qemu_count_screen, claim: "QEMU AN547 instructions per fuel of each instruction family, as a ratio over a plain step, flag every family whose E8 cycles per fuel is above 2 times or below 0.5 times a plain step's, so mispriced families are found before board time; rank correlation and the largest ratio of the two at B1.3 settle it; the counts are labeled instruction counts, never timing, and never set R or the floor", verdict: :untested, evidence: "").
+  idea(name: :overcharge_report, claim: "A per-family report of typical cycles / (price x R) on the E8 lists the families below 0.5 with their chunk size, which shows the overcharge that worst-alignment and worst-operand prices put on common inputs before design 16 freezes chunk sizes per family; the B1.3 per-family table settles it (a report, not a gate)", verdict: :untested, evidence: "").
+  idea(name: :recalibrate_on_change, claim: "A change to a priced path, the resumable-step machinery, a platform's dispatch default or the compiler pin can move a path's cycles per price by more than 10% with no fuel change; rerunning the floor table on QEMU (instruction screen) on a compiler-pin bump flags every such path; a test branch with a bumped pin settles it", verdict: :untested, evidence: "").
+  idea(name: :turn_record_per_board, claim: "A per-board, per-core and per-cache-configuration record of full-turn durations (median and longest, per bench/ program and under the four-app load) and the per-boundary clock cost, labeled a sample and not a bound, gives users the time behavior fuel does not promise; settled by the release's measurement report holding one such record per supported configuration", verdict: :untested, evidence: "").
+}

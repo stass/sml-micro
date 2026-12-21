@@ -11,4 +11,6 @@ item(id: :bench_runs_not_interleaved, title: "bench/run.rb runs each implementat
     implementation under the same load.
     """).
   idea(name: :round_robin_runs, claim: "Round-robin runs across implementations of one benchmark narrow the spread of cross-implementation ratios between two sweeps at equal load; settled by two sweeps each way and the ratio spread compared.", verdict: :untested, evidence: "").
+  idea(name: :board_alternating_rounds, claim: "On a board, alternating rounds (A B A B, at least three each) with medians and each image's round spread reported bring the round-to-round spread under 0.05%, so a geometric-mean change above it is real; design 16 'Benchmark protocol' states the procedure; R1.6 and N1.5 runs reporting the spread settle it", verdict: :untested, evidence: "").
+  idea(name: :layout_probe_pair, claim: "Where code or bytecode is read through a cache (nRF54L15 RRAM, RP2040 XIP images, M55 code left in MRAM), an unrelated change moves hot code between cache sets and swings single programs by several percent while the geometric mean stays flat; building the bench image twice, differing only in a padding function outside the hot path, gives each program's layout noise floor, which every later per-program claim on that board must exceed; the probe pair at R1.6 and N1.5 settles it", verdict: :untested, evidence: "").
 }

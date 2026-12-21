@@ -1,0 +1,22 @@
+item(id: :device_memory_helpers, title: "The memory helpers each firmware links, and the runtime's own clears, are unmeasured on device", severity: :medium) {
+  tag(name: :hypothesis).
+  tag(name: :portability).
+  body(text: """
+    The freestanding rule lets the toolchain or the port supply memcpy, memmove, memset and
+    memcmp, and the M55 archive calls __aeabi_memclr4, __aeabi_memclr8 and __aeabi_memmove4
+    (clang_device_toolchain). Which routine each firmware links is a per-port choice and decides
+    real cycles: a size-optimized multilib (R1.1's armv6m_soft_nofp_size) or a vendor SDK's
+    prebuilt libc may pick byte-wise routines, and ROM routines on later targets may be byte
+    loops too. Two more costs sit on the runtime's own side. A zero-initialized local or compound
+    literal larger than a few words on a step path can compile to a call to memclr, on every
+    execution of that path (smlm_operands_t-style locals and struct initializers are the
+    candidates). And the runtime's clears (the reservation funnel's block clear, design 14; the
+    frame stack; the mark bitmap below the original frontier) go through memset, where one
+    plain-C word loop could compile to a tail-predicated MVE loop on the M55.
+    Related: load_scratch_cleared_twice and clear_at_activation (how much is cleared);
+    runtime_text_in_tcm (the helpers move with the runtime into fast memory).
+    """).
+  idea(name: :string_helpers_qualified, claim: "The linked memcpy, memset and memmove of each firmware are word-wise for aligned operands: at most 2 cycles per byte for a 256-byte aligned copy on the M0+ and at most 1 on the M33 and M55, else the port supplies its own word-wise routine or the toolchain variant changes; disassembly of the linked firmware plus cycles for 16, 64 and 256-byte aligned copies in R1.6, N1.5 and B1.3 settle it", verdict: :untested, evidence: "").
+  idea(name: :no_memclr_in_step_code, claim: "No step path of the interpreter calls memset or __aeabi_memclr*; a link check over the step code's call sites, with a seeded large zeroed local that it must catch, keeps it so, and replacing any such call by inline stores lowers cycles on the programs that run that path; the M55 -O2 disassembly and board cycles settle it", verdict: :untested, evidence: "").
+  idea(name: :word_fill_vectorized, claim: "One plain-C word fill used for every clear of runtime memory takes at least 3 times fewer instructions than the linked memset to clear a 64 KiB process block and a 16 KiB heap's bitmap on QEMU AN547, and the gain holds in board cycles (QEMU counts an MVE store as one instruction though it takes two beats); QEMU AN547 counts, then a board cycle check at B1, settle it", verdict: :untested, evidence: "").
+}

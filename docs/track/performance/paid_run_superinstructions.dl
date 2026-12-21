@@ -34,4 +34,5 @@ item(id: :paid_run_superinstructions, title: "Frequent adjacent steps inside a p
     records:reviews/2026-12-17-gpt-6.3-astra-study-ocaml-bytecode.md@209bf8e (4.6, item list).
     """).
   needs(on: :embedded_program_corpus).
+  idea(name: :dispatch_only_fusion_costs_registers, claim: "On the M55 a fusion that only saves a dispatch saves a few native instructions per pair, less than its added cases cost the whole loop's register allocation on a 13-register core, because the executed pair distribution is flat; only semantic fusions pay, where the second half reuses a fact the first proved (a constant compare and branch, field reads after one receiver check); dynamic pair counts over embedded_program_corpus, then for each candidate the stand-in case of cold_steps_out_of_loop (stand_in_case_prices_loop_cost) on QEMU AN547 and the board, settle it; host results do not carry to the M55", verdict: :untested, evidence: "").
 }

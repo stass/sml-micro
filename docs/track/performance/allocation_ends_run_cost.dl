@@ -12,4 +12,5 @@ item(id: :allocation_ends_run_cost, title: "Every ALLOC ends its run of block ch
        claim: "Making a one-chunk ALLOC plain saves measurable fuel work on an allocation-heavy bench/ workload",
        verdict: :untested,
        evidence: "Settled by a bench/ run of an allocation loop with block charging on, counting check points (SMLM_COUNT_WORK) and host cycles, before and after.").
+  idea(name: :alloc_one_chunk_route, claim: "Most of a small allocation's cost is the protocol around the writes (fit test, grant, charge, commit, outcome dispatch); inlining the allocation interface's common case (one chunk, room reserved) into the ALLOC step, the interface staying the only funnel, brings a two-word constructor's ALLOC to at most 60 M55 instructions with dispatch and cuts whole runs of binary-trees and Splay by at least 3% with fuel identical; QEMU AN547 counts per ALLOC of a two-word constructor and per closure allocation in binary-trees, before and after, settle it, and design 6 Costs gets the measured figure", verdict: :untested, evidence: "").
 }

@@ -1,0 +1,18 @@
+item(id: :heap_headroom_guidance, title: "No guidance on heap headroom, and no rule against benchmarking at the least heap", severity: :medium) {
+  tag(name: :hypothesis).
+  body(text: """
+    A sliding, non-generational collector in a fixed heap costs about N / (N - L) per allocated
+    word, where N is the heap and L the live set: collections follow A / (N - L) for A words
+    allocated. The curve is flat above some multiple of the least heap and steep near it, so
+    headroom is a sizing decision that no earlier collection trigger can fix. SMLMicro's trigger
+    is the same (a reservation that finds its room short), and design 6 "Collection counters"
+    already exposes the most live words of one collection, which gives L.
+    Two consequences. The planning report (design 16, memory part) can state a recommended heap
+    from the counters, as a multiple of peak live words, tight and for speed. And bench/ must
+    run each allocation-heavy program at a stated multiple of its least heap, never at the least
+    heap: one run there can spend most of its fuel in the collector and make the runtime look
+    several times slower in a comparison.
+    """).
+  idea(name: :headroom_curve, claim: "binary-trees and Splay at 1.0, 1.1, 1.25, 1.5, 2 and 4 times their least heap (found by bisection) show collector fuel at 1.5 times the least heap within 1.5 times the fuel at 4 times, and steep growth below 1.25 times; the curve from those runs, recorded and cited in design 16, settles the recommended multiples", verdict: :untested, evidence: "").
+  idea(name: :bench_states_heap_multiple, claim: "Every bench/ result of an allocating program states its heap as a multiple of that program's least heap, and the harness refuses a run at 1.0 times; settled by the harness's report format and a seeded run at the least heap that it refuses", verdict: :untested, evidence: "").
+}

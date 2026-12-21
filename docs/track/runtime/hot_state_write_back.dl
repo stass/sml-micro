@@ -13,4 +13,5 @@ item(id: :hot_state_write_back, title: "A write-back of the interpreter's hot st
     out taking a value only the spill produces, so a step cannot reach them without it; land it
     with the first such step. Review of M1.7 (finding M3).
     """).
+  idea(name: :helpers_take_values, claim: "Out-of-line helpers that take the hot-state values they need, never &r, keep the frame base, cursor and code base in registers across the call sites of the object family, and the write-back happens only before a helper that reads the PC; loads of hot-state members per dispatch in the M55 -O2 disassembly of a field-store step and a CALL step, before and after the object family lands, settle it", verdict: :untested, evidence: "").
 }

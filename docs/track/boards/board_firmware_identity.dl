@@ -13,4 +13,6 @@ item(id: :board_firmware_identity, title: "The board firmware's build identifier
     RP2040's firmware writes the same lines, the writer moves beside the reader, one source both
     ports compile, never a second copy.
     """).
+  idea(name: :build_id_covers_every_input, claim: "A build identifier that is a hash over every build input (sources with the dirty state, flags, the linker script, the placement inputs) gives distinct identifiers to two firmware builds that differ only in the linker script or only in the placement list; building those two pairs settles it", verdict: :untested, evidence: "").
+  idea(name: :banner_reads_back_configuration, claim: "A ready line that reports the configuration read back from the core's registers (cache enable bits, clock, vector table region) and the build's placement mode and dispatch strategy, which the runner compares with what it asked for, catches vendor startup code that changes cache or clock state behind the port; a seeded firmware whose startup re-enables the D-cache must be refused by the runner, and every board number records where code, heap and start maps live", verdict: :untested, evidence: "").
 }

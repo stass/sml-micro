@@ -1,0 +1,20 @@
+item(id: :host_evidence_verdicts, title: "A speed idea refuted on host or QEMU counts is not refuted for a board", severity: :low) {
+  tag(name: :question).
+  body(text: """
+    Instruction counts from QEMU or a host can miss both the sign and the size of a board
+    effect: a change can show no instruction change under QEMU and still cut board cycles (a
+    restrict qualifier lets the compiler schedule loads earlier), a change that adds instructions
+    can cost few cycles (computed goto) while another that adds as many costs nearly one cycle
+    each (pushes and pops of the tail form), and a fusion that gains on a 31-register host can
+    lose on a 13-register core. Design 15 ("Emulated timing validates nothing") and design 16
+    ("A host number is never a stand-in for a board number") state this for numbers; the
+    tracker practice does not state it for verdicts, so an idea closed :refuted on host evidence
+    reads as settled for the E8.
+    Options: (a) a speed idea whose evidence is host or QEMU only gets :inconclusive with a note
+    that the board number is owed, never :refuted or :confirmed for a board claim; (b) keep the
+    practice and let each claim name its platform, so a host refutation refutes only the host
+    claim; (c) no change. Recommendation: (b), with (a) for ideas whose claim names a board, since
+    (b) needs no new rule and keeps each claim's scope in its own text.
+    """).
+  asks(question: "Should a speed idea settled only on host or QEMU evidence stay :inconclusive for its board claim (option a), should claims name their platform so a host verdict settles only the host claim (option b, recommended), or should the practice stay as it is (c)?").
+}

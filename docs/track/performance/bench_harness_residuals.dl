@@ -16,4 +16,7 @@ item(id: :bench_harness_residuals, title: "Open points of the host timing harnes
     Owner, 2026-12-19: keep the QuickJS shim (about 30 lines of JavaScript embedded in
     bench/run.rb; recorded in the plan's toolchain table).
     """).
+  idea(name: :instructions_as_host_screen, claim: "On a shared or loaded host, retired user-mode instruction counts (perf stat on Linux, pmcstat on FreeBSD) reproduce to under 0.1% where wall times do not, so the harness reports them beside median seconds where the OS offers them, as the screening metric; two sweeps of the AWFY set on p620 under different background load, comparing the spread of instruction ratios with that of time ratios, settle it", verdict: :untested, evidence: "").
+  idea(name: :host_runs_at_device_heap, claim: "A host run whose object memory is far larger than a device's runs few or no collections and flatters allocation-heavy programs; running each benchmark at the board configuration's heap size (design 16's envelope) and reporting collections gives every allocating benchmark a nonzero collection count; the harness report at the board heap size settles it", verdict: :untested, evidence: "").
+  idea(name: :variant_fuel_output_identity, claim: "Accepting a performance change only when each variant's output, total fuel and step count equal the base's catches semantic drift in a speed change at no extra run; the harness's comparison checks the three, and a seeded variant that changes one step's result is refused; settled by that seeded comparison", verdict: :untested, evidence: "").
 }

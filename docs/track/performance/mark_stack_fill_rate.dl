@@ -15,4 +15,5 @@ item(id: :mark_stack_fill_rate, title: "How often the fixed mark stack fills, an
     (records:measurements/2026-12-17-gc-probe-cheney-vs-sliding.md@232d705). If walks matter,
     the remedy is a deeper stack for the class, a line of its budget.
     """).
+  idea(name: :mark_stack_spills_into_gap, claim: "The heap beyond the original frontier holds no object and nothing allocates during a collection, so it could extend the fixed mark stack and leave the walk as the fallback only when that gap is full too; it needs design 6's 'no word of the heap holds collector state' restated, and a collection usually starts when the gap is short; build it only if walks exceed 5% of any bench/ member's collector fuel, counted per collection on binary-trees, Splay and a left spine 64 deep with right leaves, at 32 entries", verdict: :untested, evidence: "").
 }

@@ -1,0 +1,16 @@
+item(id: :turn_size_from_overhead, title: "The turn size Q is a fixed figure, not derived from a measured turn-end cost", severity: :medium) {
+  tag(name: :hypothesis).
+  body(text: """
+    spec/isa sets turn_size (Q, the base quantum of a turn, design 11 "Scheduling across apps")
+    to 128. A turn end (settle, one observation with a clock read, dispatch of the next work,
+    the books) has a fixed cost. With Q = 128 and R = 56 a full turn is about 7,200 cycles, so
+    if a turn end costs of the order of 1,000 cycles it is 15 to 20% of every turn. SMLMicro's turn end
+    is lighter by design (one observation only after a unit, no clock bracket around each turn),
+    so its cost may be much lower; but Q also bounds what a cap period can over-dispatch
+    (design 11, "at most Q") and how long a waiting app waits, so Q is a trade a measurement must
+    inform. Proposal: state a turn-end overhead fraction as a named figure in the spec and
+    derive Q from the slowest supported board's measured turn end. sched_pass_cost's claim that
+    a pass costs well under one MAXSTEP unit is the same measurement's other half.
+    """).
+  idea(name: :turn_end_under_one_percent, claim: "On the E8, the four-app workload run at Q = 128 and at Q = 1,024 gives cycles per turn end as the cycle difference over the difference in turn count, and Q = 128 passes only if that is at most a stated fraction (1% proposed) of Q x R; otherwise Q is raised to the least value that meets the fraction; the two-quanta differential on the E8, screened first by QEMU AN547 instruction counts, settles it", verdict: :untested, evidence: "").
+}

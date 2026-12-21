@@ -1,0 +1,19 @@
+item(id: :match_fields_one_resolution, title: "A match that reads k fields of one value resolves the object k times", severity: :medium) {
+  tag(name: :hypothesis).
+  body(text: """
+    Every field load resolves the object under its exact shape (design 6, "Every access names its
+    shape"), and a match takes k fields of one constructor value (design 9, "Naming a field"), so
+    k resolutions of the same value are the common path of compiled ML code. Datatype values
+    are immutable, so no store can change the shape between those loads. A chain form (check the
+    object once, then read the later fields of the same unmodified value without a test)
+    needs an admission rule that tracks one register's resolution across instructions; SMLMicro
+    has no such flow-sensitive rule, and that rule, with its admission cost at every device load,
+    is the price to weigh. Admission cost matters: a rule whose load-time work per code word
+    exceeds its run-time saving on short runs loses on device. Expect the measured saving per
+    access to fall well short of a static estimate, since classifying the next word and reloading
+    spilled values remain.
+    Related: object_access_inline_path and element_description_per_access (closed) made one
+    resolution cheap; this removes the repeats.
+    """).
+  idea(name: :field_chain_one_resolution, claim: "A k-field match resolves its object once instead of k times, and a match-heavy bench/ program runs fewer instructions on QEMU AN547 and fewer E8 cycles by more than the admission instructions per code word the chain rule adds; the object-access counting test (resolutions per k-field match), QEMU AN547 counts, admission instructions per code word and board cycles settle it", verdict: :untested, evidence: "").
+}

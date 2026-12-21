@@ -1,0 +1,19 @@
+item(id: :board_console_loss_refused, title: "Board runners must refuse a console stream with lost or spliced lines", severity: :medium) {
+  tag(name: :tooling).
+  body(text: """
+    A host under load can lose console bytes from a USB CDC or serial bridge, splicing two lines
+    into one. A reset can emit a NUL before the ready line or cut a line in half. A runner that
+    parses through such a stream can misread a result or count a silent boot as a pass. Exposed:
+    R1.5 (picotool, BOOTSEL reboot, USB CDC console: host-side CDC loss and reboot-sequence
+    timing), N1.3 (probe-rs and design 24's debug-port closure rules), B1.2. N1.2b's run frame
+    (fixed-length, counted lines) already has the right shape for detecting lost bytes; the
+    RP2040 console needs the same. The run reader is port-neutral (runtime/src/run_line.c,
+    tracker run_reader_one_decision), so the refusal belongs there once, not per runner.
+    Two runner faults to guard against with it: a batch summary whose exit code is not each
+    lane's result, and record directories copied whole after each run, which mix earlier runs'
+    records into each copy. For silent-boot triage, each port may need a diagnostic firmware
+    variant with the vendor's boot output on.
+    """).
+  idea(name: :reader_refuses_damaged_stream, claim: "Every runner fails a run on a console line it cannot attribute or a missing sequence number; replaying a recorded stream with bytes removed, lines spliced, a leading NUL and a line cut by reset through the reader gives a refusal with a named reason, never a misread; a unit test of the reader over those seeded streams settles it", verdict: :untested, evidence: "").
+  idea(name: :boots_seen_under_load, claim: "Twenty write-and-boot cycles on each board under a parallel build load all show their ready line, or the runner names the lost one; settled on the RP2040 and nRF54L15 boards", verdict: :untested, evidence: "").
+}

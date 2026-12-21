@@ -17,6 +17,8 @@ item(id: :runtime_without_strict_aliasing, title: "The runtime built without str
     only test that one line; it earns its place when a second build of runtime sources (the
     first port) exists.
     """).
+  idea(name: :field_store_reloads_no_hot_state, claim: "A byte-wise store into the arena (bit syntax, memcpy, loans) may alias any member of the hot state, so without care every register access after it reloads the frame top; with the hot state in locals that never escape, a field-store step reloads no hot-state member; loads per dispatch in the M55 -O2 disassembly of a field-store step settle it", verdict: :untested, evidence: "").
+  idea(name: :restrict_code_units, claim: "Declaring the interpreter's code-unit pointer restrict lets the compiler keep decoded fields and the next unit in registers across slot and heap stores and cuts E8 cycles per dispatch by at least 0.5% while host and QEMU counts barely move; it needs one design 9 sentence on why admitted code is immutable during a step (the host keeps its loan); native code loads per dispatch from the disassembly with and without it, and B1.3 cycles per dispatch, settle it", verdict: :untested, evidence: "").
   idea(name: :flag_check_with_first_port, claim: "a check that every compile of runtime sources carries -fno-strict-aliasing, with a seed compile that lacks it, is needed once a port builds runtime sources outside runtime/CMakeLists.txt; settled by how the first port's build takes the runtime's flags",
        verdict: :untested, evidence: "").
 }

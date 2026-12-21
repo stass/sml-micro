@@ -1,0 +1,15 @@
+item(id: :field_load_forwarding, title: "Repeated field loads across joins, and small call-free callees, are left to the interpreter", severity: :medium) {
+  tag(name: :hypothesis).
+  body(text: """
+    Compiler-side removal of repeated work may remove more executed instructions than any single
+    new opcode: forwarding field loads across joins and after branch threading, folding a truth
+    test into its branch, and inlining small call-free callees whose result is returned. SML
+    values are immutable, so forwarding a field load needs no alias analysis except for ref cells
+    and arrays. Each pass is an optional optimization with an off switch the differential suite
+    runs. The cost to weigh is a larger image to admit at every device load. Related:
+    design8_inlining_cap_unimplemented (the cap design 8 states), two_address_mov_share's
+    emitter_peephole_fusion (the truth-test fold), jump_threading (dropped).
+    """).
+  idea(name: :field_load_forwarding_across_joins, claim: "Forwarding immutable field loads across joins removes executed loads on the bench/ programs by a share the record states, with no change to output or fuel beyond the removed steps; per-PC executed counts before and after, then board cycles, and admission time per code word for the image size change, settle it", verdict: :untested, evidence: "").
+  idea(name: :inline_call_free_callees, claim: "Inlining call-free callees whose result is returned, under a size cap, removes more executed instructions than the image growth costs at admission on every bench/ program; per-PC counts, image size and admission instructions per code word before and after settle it", verdict: :untested, evidence: "").
+}

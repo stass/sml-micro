@@ -11,4 +11,5 @@ item(id: :beam_ideas_instruction_specialization, title: "Ideas borrowed from BEA
     match-context reuse is already cited as prior art for bit syntax.
     """).
   idea(name: :combined_instructions_pay, claim: "On the bench/ workloads, the five most frequent adjacent instruction pairs combined into single instructions cut E8 cycles by at least 10% for under 2 KiB of engine text.", verdict: :untested, evidence: "").
+  idea(name: :semantic_combinations_only, claim: "Of the combined instructions, only those whose second half uses what the first established (compare with a constant and branch, a tag test feeding a branch, later fields of an object already checked) cut E8 cycles; a combination that only removes a dispatch costs the loop more than it saves on a 13-register core, so combined_instructions_pay is expected to fail for dispatch-only pairs; the dynamic pair count over embedded_program_corpus and a stand-in case per candidate (cold_steps_out_of_loop) on QEMU AN547 and the E8 settle it", verdict: :untested, evidence: "").
 }

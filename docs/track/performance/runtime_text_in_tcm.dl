@@ -1,0 +1,33 @@
+item(id: :runtime_text_in_tcm, title: "Which runtime code and memory go in tightly coupled memory, and how the choice stays current", severity: :medium) {
+  tag(name: :hypothesis).
+  tag(name: :portability).
+  body(text: """
+    Design 15's placement table puts "hot native dispatch, checks and common helpers" in ITCM
+    but names no mechanism for choosing them or keeping the choice current, and names neither
+    the collector's code nor the memory class of process blocks. Programs whose hot path leaves
+    the dispatch loop (library-like steps, conversions, timers, the scheduler, the collector's
+    walks) gain most from fast instruction memory; programs that stay in the loop barely move.
+    A partial placement can make programs slower: code left in flash calls into ITCM through
+    long-branch veneers. The compiler-runtime and libc helpers the runtime links (memcpy,
+    memset, __aeabi_memclr*, __aeabi_memmove4, the 64-bit division helpers) are among the
+    hottest functions of some workloads and are easy to leave behind.
+    Design 16 caps the production engine at 64 KiB, well under the E8's ITCM, so the simplest
+    placement is the whole runtime text with its helpers: no profile, no list to go stale, no
+    veneers, no cache-set layout swing for runtime code. A ranked list is needed only where fast
+    memory is smaller than the runtime (the ESP32-S3's IRAM after 0.1, or a host firmware that
+    keeps most of the TCM for itself). The RP2040 port already runs the whole firmware from
+    SRAM (design 23); the nRF54L15 runs from RRAM through its cache, measured by N1.5.
+    Bytecode is fetched as data (design 15), so ITCM does not help it or the dispatch tables;
+    that is m55_image_storage_protection's copy_image_on_load_for_speed and
+    dispatch_strategy_per_platform's label_tables_in_tcm. Design 15's ITCM row changes with
+    the decision.
+    Traps a placement list must guard against: a list naming a function the build no longer
+    defines is silently ignored by the link and the replacement runs from slow memory; a TCM
+    that is nearly full spills a placed function to flash with no error; a profile whose
+    histogram overflowed and dropped samples ranks wrongly; a fetch-stall profile taken with the
+    hot code already in TCM ranks branchy code, not slow memory.
+    """).
+  idea(name: :whole_runtime_text_in_tcm, claim: "With the whole runtime text and the compiler-runtime and string helpers it links placed in ITCM, the image is at least 5% faster than with only the dispatch loop in ITCM on any bench/ program that calls out of the loop, and no program is slower; a link check that no runtime or helper symbol is left in flash when the placement is TCM, and B1.3 / B1.6b cycles per dispatch and per benchmark for runtime in flash, loop only in TCM and whole runtime plus helpers in TCM, settle it", verdict: :untested, evidence: "").
+  idea(name: :placement_list_from_profile, claim: "Where the runtime does not fit fast memory, a placement list drawn from a board profile taken with placement off beats a hand-written list on before and after cycles, and the build refuses a list that names a symbol it does not define, a profile that dropped samples, and a placed function that does not fit (the link fails rather than spill); a seeded stale entry and a seeded overfull list must each fail the build, and the size report states TCM free bytes", verdict: :untested, evidence: "").
+  idea(name: :collector_and_blocks_placement, claim: "The collector's walks run at least 20% fewer cycles per collector unit with the collector's code in ITCM than in cached flash or MRAM, and process blocks in DTCM against SRAM change the per-unit cost by a figure the record states; heap memory classes (DTCM, SRAM, PSRAM) are never compared with one another as one configuration; binary-trees collections on the board under each placement settle it", verdict: :untested, evidence: "").
+}

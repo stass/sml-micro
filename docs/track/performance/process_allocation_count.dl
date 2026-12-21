@@ -10,4 +10,5 @@ item(id: :process_allocation_count, title: "The runtime does not count the objec
     collection counts, with a counting test (a program that allocates a known number of
     objects). Cost to measure: one increment on the allocation path of every build.
     """).
+  idea(name: :allocations_per_message, claim: "With the per-process counter, a report of objects allocated per unit of work (per message, per event-loop turn) on the bench/ allocation members and one event-loop example shows which objects the Basis makes rather than the program (tuples, options, intermediate lists); each Basis function found allocating on a path that could avoid it becomes an item closed with its before and after count", verdict: :untested, evidence: "").
 }

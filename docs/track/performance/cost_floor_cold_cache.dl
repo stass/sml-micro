@@ -1,0 +1,17 @@
+item(id: :cost_floor_cold_cache, title: "The cost floor and the stop bound do not assume caches emptied by a neighbor", severity: :high) {
+  serves(criterion: "release targets hold").
+  tag(name: :hypothesis).
+  body(text: """
+    Design 11's cost floor prices every path at its worst cycles over R, and design 16 builds the
+    stop bound P + POLL x R + B + E from those worst cycles. The worst conditions listed are cold
+    flash and DMA contention. A neighbor app can empty the data and instruction caches between
+    two of a victim's turns, and a path that starts with empty caches is expected to run
+    several times slower than warm, so a floor measured warm gives an optimistic R and a stop bound
+    that does not hold under hostile load. Applies to the E8 (I- and D-cache) and the nRF54L15
+    (instruction cache); the RP2040 runs from SRAM (design 23), so its case is XIP misses only
+    if code falls back to flash. A core run with caches off is a configuration with its own
+    figures. Fix in design 11's list of worst conditions ("with caches emptied before the
+    path") and design 16's board measurement conditions.
+    """).
+  idea(name: :floor_measured_cold, claim: "Each path's worst cycles measured on the E8 with I- and D-cache invalidated before it, against warm, give a larger R; with R from the cold figures, the four-app workload plus one app that walks a buffer larger than the D-cache between turns keeps the longest observed poll-to-poll interval at most the cold-cache bound; the per-path cold and warm table and the four-app run on the E8 settle it", verdict: :untested, evidence: "").
+}

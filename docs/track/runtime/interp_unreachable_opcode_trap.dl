@@ -20,4 +20,5 @@ item(id: :interp_unreachable_opcode_trap, title: "The interpreter traps on an op
     proved (the function ID): route it to the same invariant-failure path. (Drift review 2,
     records:reviews/2026-12-17-opus-drift-review-2.md.)
     """).
+  idea(name: :switch_covers_every_byte, claim: "With the generated switch listing a case for every opcode byte value, unused values falling into the trap case, clang lowers it to one table jump with no range test, saving a compare and branch on every dispatch while keeping the trap; numbering hot opcodes contiguously instead makes clang emit a range test, a table for the hot range and a second path, so spec/isa keeps assigning opcode values and never groups hot ones without a board measurement; the M55 and M0+ disassembly of the switch loop (instructions before the table jump) and B1.3 / R1.6 cycles per dispatch, before and after, settle it", verdict: :untested, evidence: "").
 }
