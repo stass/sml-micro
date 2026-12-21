@@ -135,6 +135,12 @@ each test's comment names its seed).
   those counts, captures as a histogram by capture count; wrapper = `Core_name.wrapped` (set by
   lowering's `push_code ~wraps` on the last `fn` of a function used as a value), bounce = its
   TAILCALL to that function; counting test `closure_counts_hold`;
+  result line ends `fuel F loads L resolutions R tests T` = the run's window loads, owner
+  resolutions, range tests (engine's `smlm_call_work_t`, summed over the run's calls; every
+  mode + schedule must give the same, else `disagree`); harness: `run_vm_working` -> `work`
+  record, `counted_run` -> (compiled, PC counts, work, returned words); counting tests of
+  window loads `window_counts_hold` (figures = upper bounds; comparisons = started
+  EQ/EQ64/LT/LTU/LT64/LTU64 by PC via `comparisons`);
   then once more collect-always, single steps, under the root-map check
   `runtime/test/shadow.{h,c}` (test-only shadow of stack-word kinds from each step's writes;
   a creation's reads = `smlm_code_creation_inputs` (admission's span rule), so a closure of

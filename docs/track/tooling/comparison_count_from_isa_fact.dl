@@ -1,0 +1,13 @@
+item(id: :comparison_count_from_isa_fact, title: "The counting tests count comparisons by a hand-written list of opcodes", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    window_counts_hold (compiler/test/differential.ml) counts a run's comparisons as the
+    started instructions whose opcode is in a list written in the test: EQ, EQ64, LT, LTU,
+    LT64 and LTU64. The figures are upper bounds, so a comparison lowered to an opcode the
+    list lacks (a test by XOR or SUB and JNZ, FITS or FITU, a new compare opcode) is not
+    counted and passes. A fact of spec/isa marking the opcodes that compare, generated into
+    Isa, or an exhaustive match over Isa.opcode, makes a new opcode fail until classified.
+    The decision-tree counts (M7.3f) read the same count.
+    Source: review of the window counting tests (Medium).
+    """).
+}

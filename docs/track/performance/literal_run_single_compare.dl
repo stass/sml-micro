@@ -12,5 +12,5 @@ item(id: :literal_run_single_compare, title: "Adjacent literal and pin fields of
     Source: records:studies/2026-12-18-otp-binary-matching-vs-design7.md@00d3879 (R3).
     """).
   idea(name: :joined_literal_comparison, claim: "A frame whose adjacent literal fields all match spends one comparison for the run, and a mismatch in the second literal still reports the second field's offset: settled by the counting test and offset fixture of design section 7 (seeded faults: a joined comparison that reports the run's first field; a pin compared by the low bits its field holds), with a bench/ count of instructions per parse over the M7 corpus with the joined comparison and without",
-       verdict: :untested, evidence: "").
+       verdict: :untested, evidence: "The comparison count holds on the host: window_counts_hold in compiler/test/differential.ml matches <<0xA7:u8, 0x25:u8, x:u8>> over A7 25 07 with two comparisons, the length's and the run's (one comparison for each literal: three, caught). The pin seed is caught by the differential test (a pin outside its field's range). The offset fixture, which needs parse, and the bench/ count are not run.").
 }

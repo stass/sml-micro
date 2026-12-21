@@ -467,23 +467,43 @@ let word_of_hex text =
   if String.length text <> 8 then None
   else int_of_string_opt ("0x" ^ text)
 
-(* Its one line, "returned W... fuel F" or "faulted NAME fuel F": what the
-   runner says and F, the fuel the run spent. *)
+(* The work of one run as the runner counts it: the fuel it spent, and the
+   window loads, owner resolutions and range tests the interpreter made,
+   each summed over the run's calls. *)
+type work = { fuel : int; window_loads : int; owner_resolutions : int; range_tests : int }
+
+(* The work at the end of the runner's line, "fuel F loads L resolutions R
+   tests T", given in reverse order of its words, and the words before it
+   in their order.  Each count is decimal digits, as the runner prints it. *)
+let work_of_reversed = function
+  | tests :: "tests" :: resolutions :: "resolutions" :: loads :: "loads" :: fuel :: "fuel" :: before
+    -> (
+      let decimal text =
+        if text <> "" && String.for_all (fun c -> c >= '0' && c <= '9') text then
+          int_of_string_opt text
+        else None
+      in
+      match List.map decimal [ fuel; loads; resolutions; tests ] with
+      | [ Some fuel; Some window_loads; Some owner_resolutions; Some range_tests ] ->
+          Some ({ fuel; window_loads; owner_resolutions; range_tests }, List.rev before)
+      | _ -> None)
+  | _ -> None
+
+(* Its one line, "returned W... WORK" or "faulted NAME WORK", WORK as
+   work_of_reversed reads it: what the runner says and the run's work. *)
 let parse_line line =
   match String.split_on_char ' ' line with
   | "returned" :: rest -> (
-      match List.rev rest with
-      | spent :: "fuel" :: words -> (
-          let decoded = List.rev (List.filter_map word_of_hex words) in
-          match int_of_string_opt spent with
-          | Some spent when List.compare_lengths decoded words = 0 ->
-              Some (Returned decoded, spent)
-          | Some _ | None -> None)
-      | _ -> None)
-  | [ "faulted"; name; "fuel"; spent ] -> (
-      match (fault_named name, int_of_string_opt spent) with
-      | Some fault, Some spent -> Some (Faulted fault, spent)
-      | (Some _ | None), _ -> None)
+      match work_of_reversed (List.rev rest) with
+      | Some (work, words) ->
+          let decoded = List.filter_map word_of_hex words in
+          if List.compare_lengths decoded words = 0 then Some (Returned decoded, work) else None
+      | None -> None)
+  | "faulted" :: rest -> (
+      match work_of_reversed (List.rev rest) with
+      | Some (work, [ name ]) ->
+          Option.map (fun fault -> (Faulted fault, work)) (fault_named name)
+      | Some _ | None -> None)
   | _ -> None
 
 exception Failed of string
@@ -492,12 +512,12 @@ let fail fmt = Printf.ksprintf (fun s -> raise (Failed s)) fmt
 
 type runner = { path : string; work_dir : string }
 
-(* [run_spending runner ~function_table ~code ~shapes ~constants ~root_maps]:
+(* [run_working runner ~function_table ~code ~shapes ~constants ~root_maps]:
    what the runner says of the image's sections, given as bytes so a seeded
-   fault can change them, and the fuel the run spent, which a run without
-   a verdict does not report. Given [counts], the runner writes there the
+   fault can change them, and the work of the run, which a run without a
+   verdict does not report. Given [counts], the runner writes there the
    instructions the run started at each PC. *)
-let run_spending ?counts runner ~function_table ~code ~shapes ~constants ~root_maps =
+let run_working ?counts runner ~function_table ~code ~shapes ~constants ~root_maps =
   let written name bytes =
     let path = Filename.concat runner.work_dir name in
     Out_channel.with_open_bin path (fun out -> Out_channel.output_string out bytes);
@@ -521,7 +541,7 @@ let run_spending ?counts runner ~function_table ~code ~shapes ~constants ~root_m
       match ending with
       | Exited status when status = runner_ended -> (
           match parse_line line with
-          | Some (vm, spent) -> (vm, Some spent)
+          | Some (vm, work) -> (vm, Some work)
           | None -> fail "the runner's line is unreadable: %S" line)
       | Exited status when status = runner_no_verdict -> (Vm_no_verdict line, None)
       | Exited status when status = runner_disagree ->
@@ -533,7 +553,7 @@ let run_spending ?counts runner ~function_table ~code ~shapes ~constants ~root_m
       | Timed_out -> fail "the runner timed out")
 
 let run_sections ?counts runner ~function_table ~code ~shapes ~constants ~root_maps =
-  fst (run_spending ?counts runner ~function_table ~code ~shapes ~constants ~root_maps)
+  fst (run_working ?counts runner ~function_table ~code ~shapes ~constants ~root_maps)
 
 (* Everything the runner receives of a compiled program: two builds whose
    inputs are equal run alike, so a rerun is needed exactly where they
@@ -565,14 +585,14 @@ let same_runner_input { function_table; code; shapes; constants; root_maps }
   && String.equal constants other.constants
   && String.equal root_maps other.root_maps
 
-(* [run_input runner input]: run_spending of what a build hands the runner. *)
+(* [run_input runner input]: run_working of what a build hands the runner. *)
 let run_input ?counts runner { function_table; code; shapes; constants; root_maps } =
-  run_spending ?counts runner ~function_table ~code ~shapes ~constants ~root_maps
+  run_working ?counts runner ~function_table ~code ~shapes ~constants ~root_maps
 
-(* [run_vm_spending runner compiled]: run_spending of a compiled program. *)
-let run_vm_spending ?counts runner compiled = run_input ?counts runner (runner_input compiled)
+(* [run_vm_working runner compiled]: run_working of a compiled program. *)
+let run_vm_working ?counts runner compiled = run_input ?counts runner (runner_input compiled)
 
-let run_vm ?counts runner compiled = fst (run_vm_spending ?counts runner compiled)
+let run_vm ?counts runner compiled = fst (run_vm_working ?counts runner compiled)
 
 (* The comparison *)
 
@@ -3253,8 +3273,8 @@ let math_call_fuel runner { call; identity; parameter_ty; argument; bound = _ } 
     | Error (Internal why) -> fail "%s: internal error of the compiler: %s" call why
     | Error (Refused why) -> fail "%s: the build refuses: %s" call (String.concat "; " why)
     | Ok compiled -> (
-        match run_vm_spending runner compiled with
-        | Returned _, Some fuel -> fuel
+        match run_vm_working runner compiled with
+        | Returned _, Some work -> work.fuel
         | (Returned _ | Faulted _ | Vm_no_verdict _), _ -> fail "%s at %s does not return" call argument)
   in
   spent call - spent identity
@@ -3543,7 +3563,8 @@ type closure_counts = {
 }
 
 (* [text] compiled under [options] and run once, with the instructions
-   the run started at each PC, as the runner counts them. *)
+   the run started at each PC and the run's work, as the runner counts
+   them, and the words it returned. *)
 let counted_run runner options ~what text =
   let compiled =
     match Driver.program options ~path:"counted.sml" text with
@@ -3551,10 +3572,14 @@ let counted_run runner options ~what text =
     | Error _ -> fail "a counted %s program does not compile" what
   in
   let counts = Filename.concat runner.work_dir "program.counts" in
-  (match run_vm ~counts runner compiled with
-  | Returned _ -> ()
-  | Faulted fault -> fail "a counted %s program faulted: %s" what (Core_print.fault_name fault)
-  | Vm_no_verdict line -> fail "a counted %s program gave no verdict: %s" what line);
+  let returned, work =
+    match run_vm_working ~counts runner compiled with
+    | Returned words, Some work -> (words, work)
+    | Returned _, None -> fail "a counted %s program reported no work" what
+    | Faulted fault, _ ->
+        fail "a counted %s program faulted: %s" what (Core_print.fault_name fault)
+    | Vm_no_verdict line, _ -> fail "a counted %s program gave no verdict: %s" what line
+  in
   let started =
     In_channel.with_open_text counts In_channel.input_lines
     |> List.map (fun line ->
@@ -3562,10 +3587,10 @@ let counted_run runner options ~what text =
            | [ Some pc; Some count ] -> (pc, count)
            | _ -> fail "the runner's count line is unreadable: %S" line)
   in
-  (compiled, started)
+  (compiled, started, work, returned)
 
 let closure_counts runner text =
-  let compiled, started = counted_run runner Driver.chosen ~what:"closure" text in
+  let compiled, started, _, _ = counted_run runner Driver.chosen ~what:"closure" text in
   let add_built captures n histogram =
     let had = Option.value ~default:0 (List.assoc_opt captures histogram) in
     (captures, had + n) :: List.remove_assoc captures histogram
@@ -3608,7 +3633,7 @@ let block_order_counts_hold runner =
      fun main () = sum (100, 0) + sum (50, 0)\n"
   in
   let executed options =
-    let _, started = counted_run runner options ~what:"block order" text in
+    let _, started, _, _ = counted_run runner options ~what:"block order" text in
     List.fold_left (fun total (_, n) -> total + n) 0 started
   in
   let chained = executed Driver.chosen in
@@ -3639,12 +3664,116 @@ let chain_start_counts_hold runner =
      fun main () = check (Node (Node (Empty, Empty), Node (Empty, Empty))) + \
      check (Node (Empty, Empty))\n"
   in
-  let _, started = counted_run runner Driver.chosen ~what:"chain start" text in
+  let _, started, _, _ = counted_run runner Driver.chosen ~what:"chain start" text in
   let executed = List.fold_left (fun total (_, n) -> total + n) 0 started in
   if executed <> 52 then (
     Printf.eprintf
       "differential: the nested match ran %d instructions; expected 52\n" executed;
     exit 1)
+
+(* The comparisons [compiled]'s run made: the instructions it started, of
+   [started], that compare two integers. *)
+let comparisons compiled started =
+  let units =
+    match Code_units.of_bytes (Driver.sections compiled).code_section with
+    | Some units -> units
+    | None -> fail "a counted program's code is not code units"
+  in
+  let compare : Isa.opcode list =
+    [ Opcode_eq; Opcode_eq64; Opcode_lt; Opcode_ltu; Opcode_lt64; Opcode_ltu64 ]
+  in
+  List.fold_left
+    (fun total (pc, n) ->
+      match Instruction.decode units ~pc with
+      | Ok { instruction; _ } when List.mem instruction.opcode compare -> total + n
+      | Ok _ -> total
+      | Error _ -> fail "a counted program's code does not decode at %d" pc)
+    0 started
+
+(* The counting tests of window loads.  Each program matches one subject
+   once, and its run's window loads, owner resolutions and range tests,
+   which the interpreter counts, and its comparisons are at most the
+   figures, which state the least each match needs, and never one for each
+   field: the telemetry header's five fields with a value in one window of
+   48 bits, its body a view; a u64 at bit 1, which nine bytes hold, in one;
+   a byte on each side of a payload that is only borrowed in one, the
+   same for two subjects that differ only in the payload; a pad field
+   spanned by the window of the fields around it; and a run of two
+   matching literals cut as one value and compared once, the length
+   compared once besides.  The figures are upper bounds; a run that counts
+   no load, or no comparison where one is stated, fails as uncounted.
+   Every bit each match loads reaches its value, the payload as a view
+   whose length is compared, so a lowering that loads less than it must
+   fails too.  The comparisons are of the whole run, main's included. *)
+let window_counts_hold runner =
+  let expect name ?comparisons:most text ~loads ~value =
+    let compiled, started, work, returned = counted_run runner Driver.chosen ~what:name text in
+    let made = comparisons compiled started in
+    let counts =
+      Printf.sprintf "%d loads, %d resolutions, %d range tests, %d comparisons"
+        work.window_loads work.owner_resolutions work.range_tests made
+    in
+    let above =
+      work.window_loads > loads || work.owner_resolutions > loads || work.range_tests > loads
+      || Option.fold ~none:false ~some:(fun most -> made > most) most
+    in
+    let counted = work.window_loads > 0 && Option.fold ~none:true ~some:(fun _ -> made > 0) most in
+    if above || (not counted) || returned <> [ value ] then (
+      Printf.eprintf
+        "differential: the window counts of %s: %s, returned %s; expected at least one load \
+         and at most %d loads, resolutions and range tests%s, returned %08x (none counted: \
+         a runner that does not count)\n"
+        name counts (words_text returned) loads
+        (Option.fold ~none:"" ~some:(Printf.sprintf ", %d comparisons") most)
+        value;
+      exit 1);
+    Printf.printf "differential: window counts of %s: %s\n" name counts
+  in
+  expect "the telemetry header"
+    {|val frame = Bytes.buildHeap <<0xA7:u8, 0x25:u8, 0:u8, 2:u8, 0x34:u8, 0x12:u8, 0xAA:u8, 0xBB:u8>>
+fun f (b : bytes) =
+  case b of
+    <<0xA7:u8, 1:u3, flags:u5, n:u16, t:i16le, body:bytes(n max 512)>> =>
+      U8.toInt flags + U16.toInt n + I16.toInt t
+  | _ => 0
+fun main () = f frame
+|}
+    ~loads:1 ~value:4667;
+  expect "a u64 at bit 1"
+    {|val frame = Bytes.buildHeap <<1:u8, 2:u8, 3:u8, 4:u8, 5:u8, 6:u8, 7:u8, 8:u8, 9:u8>>
+fun f (b : bytes) =
+  case b of <<_:u1, x:u64, _:bits>> => if x = 0wx020406080A0C0E10 then 1 else 2 | _ => 0
+fun main () = f frame
+|}
+    ~loads:1 ~value:1;
+  List.iter
+    (fun (subject, payload) ->
+      expect
+        ("a payload only borrowed, " ^ subject)
+        ("val frame = Bytes.buildHeap <<1:u8, " ^ payload ^ ", 6:u8>>\n"
+        ^ {|fun f (x : bytes) =
+  case x of <<a:u8, body:bytes(4), b:u8>> => (U8.toInt a, body, U8.toInt b)
+  | _ => (0, x, 0)
+fun main () =
+  let val (a, body, b) = f frame
+  in a * 256 + b + (case body of <<_:bytes(4)>> => 1000 | _ => 0) end
+|}
+        )
+        ~loads:1 ~value:1262)
+    [ ("the first subject", "2:u8, 3:u8, 4:u8, 5:u8"); ("the second", "9:u8, 9:u8, 9:u8, 9:u8") ];
+  expect "a pad field"
+    {|val frame = Bytes.buildHeap <<1:u8, 0xFF:u8, 0xFF:u8, 6:u8>>
+fun f (b : bytes) =
+  case b of <<a:u8, _:pad(16), c:u8>> => U8.toInt a * 256 + U8.toInt c | _ => 0
+fun main () = f frame
+|}
+    ~loads:1 ~value:262;
+  expect "a run of matching literals"
+    {|val frame = Bytes.buildHeap <<0xA7:u8, 0x25:u8, 7:u8>>
+fun f (b : bytes) = case b of <<0xA7:u8, 0x25:u8, x:u8>> => U8.toInt x | _ => 0
+fun main () = f frame
+|}
+    ~comparisons:2 ~loads:1 ~value:7
 
 (* The counting test of the closure rule.  A loop calling a known closure
    builds it once, before the loop, and calls through no closure.  A
@@ -3792,6 +3921,7 @@ let () =
        constant rule";
     exit 1);
   closure_counts_hold { path = runner; work_dir };
+  window_counts_hold { path = runner; work_dir };
   block_order_counts_hold { path = runner; work_dir };
   chain_start_counts_hold { path = runner; work_dir };
   float_programs_hold { path = runner; work_dir }

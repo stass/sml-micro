@@ -9,4 +9,5 @@ item(id: :runner_reports_window_counts, title: "The differential runner reports 
     them: the runner's report gains the three counts of each run, and the compiler's
     differential harness exposes them to its tests.
     """).
+  closed(as: :done, note: "The runner sums each run's window loads, owner resolutions and range tests over its calls, requires every mode and schedule to make the same as the first run, and ends its line with them (fuel F loads L resolutions R tests T); the harness reads them into its work record (run_vm_working, counted_run), and window_counts_hold in compiler/test/differential.ml reads them.").
 }

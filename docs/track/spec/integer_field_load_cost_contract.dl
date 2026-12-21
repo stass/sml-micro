@@ -15,14 +15,20 @@ item(id: :integer_field_load_cost_contract, title: "The window load's matrix in 
     words that give nothing), with seeded faults that resolve twice and test only the start.
     Lowering emits the loads of integer fields (Bit_windows divides a layout's fields, one
     Load_window each), and the differential test runs them over the bit-syntax inputs and the
-    telemetry frames with their prefixes. Remaining: the same windows in the target suite
-    (runtime/ports/an547 has no firmware that runs an image's window loads yet), and the
-    counting tests of design 7 and 9 that read the counts, which settle the idea below
-    (M7.3e4, M7.3f). The charge stays provisional
-    (window_load_cycles_on_32_bit_core).
+    telemetry frames with their prefixes. The differential runner reports each run's window
+    loads, owner resolutions and range tests, and window_counts_hold
+    (compiler/test/differential.ml) holds the host's counting tests of design 7 over compiled
+    matches: the telemetry header, a u64 at bit 1, a payload only borrowed, a pad field and a
+    run of literals, each with its seed planted by hand. Remaining: the same windows in the
+    target suite. runtime/ports/an547 has no firmware that runs window loads, and only the
+    host test build counts them (design 9 says so), so a count there needs a decision first:
+    a counting archive built for the M55's test firmware (design 9 then names the target
+    test build beside the host's), or the target suite comparing results and fuel only with
+    the host's counts standing for both. Then the decision-tree counts of M7.3f. The charge
+    stays provisional (window_load_cycles_on_32_bit_core).
     Sources: records:reviews/2026-12-17-gpt-6.3-astra-g9-cross.md@08c905c (A4);
     records:studies/2026-12-18-otp-binary-matching-vs-design7.md@00d3879 (R1, K1, K4).
     """).
   idea(name: :one_load_per_window, claim: "A parse of a complete telemetry frame makes one load, one owner resolution and one range test for its five header fields, and a u64 field at bit 1 makes one load and one resolution on the host and in the target suite: settled by the counting tests of design section 7 (seeded faults: one load per field gives five; nine byte loads fail the second)",
-       verdict: :untested, evidence: "").
+       verdict: :untested, evidence: "Host half confirmed by window_counts_hold over compiled case matches (parse is not built, so the parse form waits): the telemetry header 1 load, 1 resolution, 1 range test (one window per field: 5 each, caught); a u64 at bit 1 1, 1, 1 (eight extra byte loads: 9 each, caught). The target-suite half is not run, so the verdict waits.").
 }

@@ -42,7 +42,9 @@
  * hold references at each collection; that run must agree with the maps
  * and end as the first did.  Every run of every mode and schedule also
  * counts the instructions it starts at each PC, and must count the same
- * as the first run.  Given COUNTS, the runner writes there, when the
+ * as the first run, and make the same window loads, owner resolutions and
+ * range tests as it, which the interpreter counts at each call and the run
+ * sums over its calls.  Given COUNTS, the runner writes there, when the
  * program ends, one line "PC COUNT" in decimal for each PC of the code
  * whose instruction the first run started, in order of PC.
  * What the words mean is the harness's question;
@@ -51,10 +53,13 @@
  *
  * It prints one line on standard output, and the exit status says which:
  *
- *	0  ended          "returned W... fuel F": each returned word in
- *	                  eight hexadecimal digits, first word first; or
- *	                  "faulted NAME fuel F", NAME the fault's name in
- *	                  spec/isa; F the fuel the run spent, in decimal
+ *	0  ended          "returned W... fuel F loads L resolutions R tests
+ *	                  T": each returned word in eight hexadecimal
+ *	                  digits, first word first; or "faulted NAME fuel F
+ *	                  loads L resolutions R tests T", NAME the fault's
+ *	                  name in spec/isa; F the fuel the run spent, L, R
+ *	                  and T the window loads, owner resolutions and
+ *	                  range tests it made, each in decimal
  *	1  disagree       "disagree: ..." naming the mode and schedule whose
  *	                  run differs from the first run, or the root map,
  *	                  PC and slot the check found wrong
@@ -154,15 +159,23 @@ typedef enum ending {
 	ENDING_CAPPED,
 } ending_t;
 
+/* The window work of one run: the sum of its calls' (src/interp.h). */
+typedef struct window_work {
+	uint64_t		 loads;
+	uint64_t		 resolutions;
+	uint64_t		 tests;
+} window_work_t;
+
 /*
  * The end of one run: how, its payload (the count of returned words, the
- * fault or the HALT's value) and the fuel it spent.  The returned words
- * are the first words of the run's stack.
+ * fault or the HALT's value), the fuel it spent and its window work.  The
+ * returned words are the first words of the run's stack.
  */
 typedef struct end {
 	ending_t		 ending;
 	uint32_t		 payload;
 	uint64_t		 fuel;
+	window_work_t		 window;
 } end_t;
 
 /*
@@ -284,7 +297,8 @@ admit(const program_t *program, smlm_mode_t mode, lent_t *lent)
 
 /*
  * Starts the process of lent at entry and runs it under the schedule until
- * it ends or spends FUEL_CAP, writing the end to *end and the instructions
+ * it ends or spends FUEL_CAP, writing the end, with the window work of all
+ * its calls, to *end and the instructions
  * it starts at each PC to counts, one count for each unit of the code.
  * Returns
  * STATUS_ENDED, or STATUS_REFUSED, with the refusal printed, when the
@@ -302,6 +316,7 @@ run(const lent_t *lent, smlm_function_id_t entry, size_t schedule,
 	smlm_call_work_t work;
 	smlm_pc_counts_t pc_counts;
 	derived_t derived = { .state = hash == 0 ? 1 : hash };
+	window_work_t window = { 0 };
 	smlm_call_t got;
 	uint64_t spent;
 	uint32_t quantum, needed;
@@ -325,26 +340,32 @@ run(const lent_t *lent, smlm_function_id_t entry, size_t schedule,
 		    smlm_fuel(quantum), &work, &pc_counts);
 		watch.call++;
 		spent += quantum - got.left.raw;
+		window.loads += work.window_loads;
+		window.resolutions += work.owner_resolutions;
+		window.tests += work.range_tests;
 		needed = 0;
 		switch (got.result) {
 		case SMLM_ISA_RESULT_OUT_OF_FUEL:
 			needed = got.needed.raw;
 			if (needed > FUEL_CAP - spent) {
-				*end = (end_t){ ENDING_CAPPED, 0, spent };
+				*end = (end_t){ ENDING_CAPPED, 0, spent,
+				    window };
 				return (STATUS_ENDED);
 			}
 			continue;
 		case SMLM_ISA_RESULT_YIELDED:
 			continue;
 		case SMLM_ISA_RESULT_RETURNED:
-			*end = (end_t){ ENDING_RETURNED, got.words, spent };
+			*end = (end_t){ ENDING_RETURNED, got.words, spent,
+			    window };
 			return (STATUS_ENDED);
 		case SMLM_ISA_RESULT_FAULTED:
 			*end = (end_t){ ENDING_FAULTED, (uint32_t)got.fault,
-			    spent };
+			    spent, window };
 			return (STATUS_ENDED);
 		case SMLM_ISA_RESULT_HALTED:
-			*end = (end_t){ ENDING_HALTED, got.value, spent };
+			*end = (end_t){ ENDING_HALTED, got.value, spent,
+			    window };
 			return (STATUS_ENDED);
 		}
 		fprintf(stderr, TOOL ": the interpreter gave result %d\n",
@@ -410,23 +431,26 @@ checked(const program_t *program, smlm_function_id_t entry,
 	    &report);
 	status = STATUS_ENDED;
 	/*
-	 * The fuel is taken as the first run's, which same_end compares, and
+	 * The fuel and the window work are taken as the first run's, so
+	 * same_end does not compare them (the shadow check reports no work), and
 	 * each returned word that the shadow marks as a reference as the
 	 * first run's word: compaction moves the object it names.
 	 */
-	end = (end_t){ ENDING_CAPPED, 0, first->fuel };
+	end = (end_t){ ENDING_CAPPED, 0, first->fuel, first->window };
 	if (got.result == SMLM_ISA_RESULT_RETURNED)
 		for (uint32_t i = 0; i < got.words && i < RUNNER_STACK_WORDS;
 		    i++)
 			if (words[i].kind == SMLM_SHADOW_REFERENCE)
 				lent.held.stack[i] = first_words[i];
 	if (got.result == SMLM_ISA_RESULT_RETURNED)
-		end = (end_t){ ENDING_RETURNED, got.words, first->fuel };
+		end = (end_t){ ENDING_RETURNED, got.words, first->fuel,
+		    first->window };
 	else if (got.result == SMLM_ISA_RESULT_FAULTED)
 		end = (end_t){ ENDING_FAULTED, (uint32_t)got.fault,
-		    first->fuel };
+		    first->fuel, first->window };
 	else if (got.result == SMLM_ISA_RESULT_HALTED)
-		end = (end_t){ ENDING_HALTED, got.value, first->fuel };
+		end = (end_t){ ENDING_HALTED, got.value, first->fuel,
+		    first->window };
 	if (report.finding != SMLM_SHADOW_AGREES) {
 		fputs("disagree: collecting at every reservation, ", stdout);
 		smlm_shadow_print(stdout, &report);
@@ -466,13 +490,18 @@ first_difference(const uint64_t *a, const uint64_t *b)
 	return (pc);
 }
 
-/* The same ending, payload and fuel, and the same returned words. */
+/*
+ * The same ending, payload, fuel and window work, and the same returned
+ * words.
+ */
 static bool
 same_end(const end_t *a, const uint32_t *words_a, const end_t *b,
     const uint32_t *words_b)
 {
 	if (a->ending != b->ending || a->payload != b->payload ||
-	    a->fuel != b->fuel)
+	    a->fuel != b->fuel || a->window.loads != b->window.loads ||
+	    a->window.resolutions != b->window.resolutions ||
+	    a->window.tests != b->window.tests)
 		return (false);
 	return (a->ending != ENDING_RETURNED ||
 	    memcmp(words_a, words_b, (size_t)a->payload *
@@ -502,7 +531,11 @@ print_end(const char *prefix, const end_t *end, const uint32_t *words)
 		fputs("capped", stdout);
 		break;
 	}
-	printf(" fuel %llu", (unsigned long long)end->fuel);
+	printf(" fuel %llu loads %llu resolutions %llu tests %llu",
+	    (unsigned long long)end->fuel,
+	    (unsigned long long)end->window.loads,
+	    (unsigned long long)end->window.resolutions,
+	    (unsigned long long)end->window.tests);
 }
 
 /*
