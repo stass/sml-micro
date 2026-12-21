@@ -1877,7 +1877,7 @@ each test's comment names its seed).
   both legs ending in `load_resolved_field`/`store_resolved_field`, so the
   tail LDF/STF handlers hold no call on the heap path; exported out of line
   as `smlm_object_load`/`_store`; steps read the object memory as
-  `r->objects`, a copy of `process->objects` in the hot state; the inline store trusts its caller's
+  `r->call->objects`, a copy of `process->objects` among the call's constants (read in place); the inline store trusts its caller's
   admitted shape operand (tracker `admitted_shape_operand_type`), the
   exported one judges the shape; element accesses + LEN still
   test `table`/`writable` on their description); `smlm_object_load`/`_store`/`_tag`/`_length`,
@@ -2175,8 +2175,14 @@ each test's comment names its seed).
   label, other non-opcodes trap;
   labels as values cannot be inlined, so one function holds both
   payments), `tail_call` (step functions `tail_<payment>_<mnemonic>`
-  ending in `[[clang::musttail]]` through a table per payment; hot state in
-  arguments, the rest in `*home`); build compiles the one CMake option
+  ending in `[[clang::musttail]]` through a table per payment; slots, PC, fuel,
+  code in arguments); hot state `smlm_hot_t` (steps.h) = what steps change +
+  const `call` pointer to the call's constants (`smlm_call_constants_t`:
+  process, objects, advances), which live as a const member of `smlm_home_t`
+  in `interpret()`'s frame and are read in place, never copied; every
+  strategy ends through `write_back()`; one compile seed per const qualifier
+  (`step_writes_call_constants`, `step_rebinds_call_constants`,
+  `step_writes_code`, `strategy_writes_call_constants`); build compiles the one CMake option
   `SMLM_DISPATCH` (switch|goto|tail; `cmake/dispatch.cmake`: probes
   `dispatch_<s>_probe.c`, refuses an unoffered one, default switch
   everywhere until B1.6a and B1.6b) names as `smlm_interpret`; archives made by

@@ -166,8 +166,9 @@ smlm_start_outcome_t smlm_process_start(const smlm_start_t *start,
  */
 smlm_call_t	smlm_interpret(smlm_process_t *process, smlm_fuel_t quantum);
 
-/* A complete type only where smlm_interpret_by is declared. */
+/* Complete types only where smlm_interpret_by is declared. */
 typedef struct smlm_pc_counts smlm_pc_counts_t;
+typedef struct smlm_call_work smlm_call_work_t;
 
 #ifdef SMLM_EVERY_DISPATCH
 /*
@@ -199,8 +200,6 @@ typedef enum smlm_dispatch {
  * quantum, and at most one load, resolution and range test for each step
  * and nine reads for each load: a count wider than the fuel holds it.
  */
-typedef struct smlm_call_work smlm_call_work_t;
-
 struct smlm_call_work {
 	uint64_t	run_charges;
 	uint64_t	step_checks;

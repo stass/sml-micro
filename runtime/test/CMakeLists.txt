@@ -80,13 +80,23 @@ add_test(NAME shared_words_lock_free_refuse_port COMMAND ${CMAKE_COMMAND}
 # the scratch give: passing a report, which an object of the
 # constant section is, fails as no writable_t.
 # test_admission.c, test_process.c and test_object.c hold the calls that
-# compile.
+# compile.  Inside the interpreter, neither a step nor a strategy can
+# rebind the call's constants (the pointers to the process, its object
+# memory and the advances) or the code bytes: the home holds the constants
+# as a const member, and the hot state reaches them through a const pointer
+# to const and holds the code as a const member.  One seed for each
+# qualifier, each failing on that qualifier; the interpreter's own reads
+# are the uses that compile.
 foreach(seed_expect IN ITEMS "code_declared|incomplete type"
     "frontier_moved|incomplete definition of type"
     "process_declared|incomplete type"
     "store_through_report|incompatible pointer to integer conversion"
     "write_through_report|incompatible type 'writable_t'"
     "steps_outside_interpreter|interpreter's own header"
+    "step_writes_call_constants|with const-qualified type"
+    "step_rebinds_call_constants|member 'call' with const-qualified type"
+    "step_writes_code|member 'code' with const-qualified type"
+    "strategy_writes_call_constants|member 'constants' with const-qualified type"
     "objects_outside_access|object memory's own header"
     "shapes_outside_owners|admission's and the object memory's own header")
 	string(REPLACE "|" ";" seed_expect "${seed_expect}")

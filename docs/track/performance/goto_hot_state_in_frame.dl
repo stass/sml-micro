@@ -10,7 +10,10 @@ item(id: :goto_hot_state_in_frame, title: "The computed-goto strategy keeps hot 
     on p620 (Zen 3) yet raised its cycles 7.8%, outside the run spread, with the same 16 shared
     indirect jumps in goto_call() before and after, while tail and switch fell 12.0% and 8.1%
     (records:measurements/2026-12-21-field-access-leaf-path.md@e77f7bd): layout or the merged
-    jump sites, unexplained.
+    jump sites, unexplained. Reading the call's constants in place then raised goto's Richards
+    instructions 0.5% and lowered its cycles 7.1% (switch +0.9% and -6.6%) on the same host
+    (records:measurements/2026-12-21-tail-call-constants-in-place.md): goto's cycles move
+    against its instructions in both directions, which points at layout.
     """).
   idea(name: :goto_jumps_kept_apart, claim: "Keeping one indirect jump per label (by -fno-jump-tables-style options, tail duplication or the shape of the dispatch macro) and the hot fields in registers lowers cycles per VM instruction under computed goto; host instructions retired per VM instruction on the five benchmarks and B1.6b cycles per step on a board settle it",
        verdict: :untested, evidence: "").

@@ -145,45 +145,97 @@ typedef enum smlm_payment {
 } smlm_payment_t;
 
 /*
- * The hot state of a call, which a dispatch keeps in locals and the steps
- * update: the process, its object memory (the process's own, or NULL),
- * its code bytes and advances (NULL when block charging is off), the slot
- * base (the stack word at the frame base, which CALL and RET move), the
- * PC, the fuel left, the fuel the pending step needs when it does not fit
- * (read only when the call ends out of fuel), and, in the build that counts
- * it (interp.c), the work of the call (count_run(), count_check() and the
- * window counts of window_bits())
- * and the caller's counts of instructions started at each PC, or NULL
- * (count_start(), count_resumption()).
+ * The constants of a call: the process, its object memory (the process's
+ * own, or NULL; a copy of the process's pointer, so that a step reaches it
+ * with one load), its advances (NULL when block charging is off) and, in
+ * the build that counts the work, the caller's counts of instructions
+ * started at each PC, or NULL (count_start(), count_resumption()).  Few
+ * steps read them, most only on a fault, so they stay where interpret()
+ * wrote them, in the call's home (smlm_home_t), and the source keeps no
+ * copy of one: each use reads it in place through the hot state's pointer
+ * to them.  The home's member, the hot state's pointer and the constants it
+ * points at are all const, so neither a strategy nor a step can rebind
+ * one, and the write-back at the end of a call (write_back()) has none of
+ * them to store.  The process, object memory and counts that the constants
+ * name are not const: a step writes the end of the process (fault()), the
+ * objects and the counts.
+ */
+typedef struct smlm_call_constants {
+	smlm_process_t		*process;
+	smlm_objects_t		*objects;
+	const smlm_advance_t	*advances;
+#ifdef SMLM_COUNT_WORK
+	smlm_pc_counts_t	*pc_counts;
+#endif
+} smlm_call_constants_t;
+
+/*
+ * The hot state of a call, which a dispatch keeps in locals, or under the
+ * tail-call strategy in the arguments each step passes the next, and the
+ * steps update: the call's constants (read in place, above) and its code
+ * bytes, which every step reads and none changes, so both are const
+ * members; the slot base (the stack word at the frame base, which CALL and
+ * RET move), the PC, the fuel left, the fuel the pending step needs when it
+ * does not fit (read only when the call ends out of fuel), and, in the
+ * build that counts it, the work of the call (count_run(), count_check()
+ * and the window counts of window_bits()).
  *
  * A strategy keeps the PC and the fuel in its own copy for the whole call
  * and writes them back when the call ends.  The stop invariant holds because
  * no step calls a helper that can allocate,
  * collect or call the host (fault() only records the end in the process,
  * and the call returns at once); the first that does needs a write-back
- * before it (tracker hot_state_write_back).  The process, its object
- * memory, the code bytes and the advances are the call's for its whole
- * length: no step changes them, so the tail-call strategy writes back only
- * the rest (tail_end()).
- * The object memory is a copy of the process's pointer, which no step
- * changes either, so that a step reaches it with one load.
+ * before it (tracker hot_state_write_back).
  */
 typedef struct smlm_hot smlm_hot_t;
 
 struct smlm_hot {
-	smlm_process_t		*process;
-	smlm_objects_t		*objects;
-	const uint8_t		*code;
-	const smlm_advance_t	*advances;
+	const smlm_call_constants_t	*const call;
+	const uint8_t		*const code;
 	uint32_t		*slots;
 	uint32_t		 pc;
 	uint32_t		 left;
 	uint32_t		 need;
 #ifdef SMLM_COUNT_WORK
 	smlm_call_work_t	 work;
-	smlm_pc_counts_t	*pc_counts;
 #endif
 };
+
+/*
+ * The home of a call while a strategy runs it, in interpret()'s frame: the
+ * constants, which interpret() writes as it makes the home and nothing
+ * writes after, and the hot state, whose call member points at them, as
+ * interpret() made it and then as the strategy wrote it back.  While the
+ * call runs, the home's slot base, PC and fuel are stale: the strategy's
+ * own copy is the one that moves, so no step reads them from the home.
+ * Under the tail-call strategy in the build that counts the work, the
+ * home's work is the running count, kept there before control passes from
+ * one step function to the next.
+ */
+typedef struct smlm_home {
+	const smlm_call_constants_t	 constants;
+	smlm_hot_t		 hot;
+} smlm_home_t;
+
+/*
+ * Writes back into home what a step changes of r as the call ends with
+ * next, for interpret() to read: the slot base, the PC, the fuel left, the
+ * fuel the pending step needs when the call ends out of fuel (read only
+ * then, and storing it only then keeps the paid steps from loading it), and
+ * the work.  The rest of r is const, so there is nothing else to store.
+ */
+static inline void
+write_back(smlm_home_t *home, const smlm_hot_t *r, smlm_step_next_t next)
+{
+	home->hot.slots = r->slots;
+	home->hot.pc = r->pc;
+	home->hot.left = r->left;
+	if (next == SMLM_STEP_OUT_OF_FUEL)
+		home->hot.need = r->need;
+#ifdef SMLM_COUNT_WORK
+	home->hot.work = r->work;
+#endif
+}
 
 /*
  * The meaning of one instruction, meaning_<mnemonic>() below: what a step of
@@ -280,10 +332,10 @@ check_point(smlm_hot_t *r)
 	 * test, so a pending collection's steps are paid by the advance.
 	 */
 #ifndef SMLM_STEPS_SEED_ADVANCE_MID_COLLECTION
-	if (collection_pending(r->objects))
+	if (collection_pending(r->call->objects))
 		return (SMLM_PER_STEP);
 #endif
-	advance = r->advances[r->pc];
+	advance = r->call->advances[r->pc];
 	if (advance == 0 || advance > r->left)
 		return (SMLM_PER_STEP);
 	r->left -= advance;
@@ -358,8 +410,8 @@ after(smlm_payment_t payment, smlm_isa_opcode_t op, const smlm_operands_t *o,
 	if (next == SMLM_STEP_CHECK_POINT && payment == SMLM_PER_STEP)
 		return (SMLM_STEP_GO_ON);
 	if (next == SMLM_STEP_ENDED && payment == SMLM_PAID_RUN)
-		r->left += r->advances[r->pc] -
-		    smlm_price(r->process->code, op, o);
+		r->left += r->call->advances[r->pc] -
+		    smlm_price(r->call->process->code, op, o);
 	return (next);
 }
 
@@ -443,8 +495,8 @@ meaning_jmp(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_halt(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 {
-	r->process->status = SMLM_ISA_STATUS_HALTED;
-	r->process->value = r->slots[o->a];
+	r->call->process->status = SMLM_ISA_STATUS_HALTED;
+	r->call->process->value = r->slots[o->a];
 	return (SMLM_STEP_ENDED);
 }
 
@@ -594,9 +646,9 @@ meaning_ret(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 	smlm_frame_record_t record;
 
 	move_down(r->slots, o->a, o->b);
-	if (r->slots == r->process->stack) {
-		r->process->status = SMLM_ISA_STATUS_RETURNED;
-		r->process->value = o->b;
+	if (r->slots == r->call->process->stack) {
+		r->call->process->status = SMLM_ISA_STATUS_RETURNED;
+		r->call->process->value = o->b;
 		return (SMLM_STEP_ENDED);
 	}
 	record = smlm_frame_record_read(r->slots[-1]);
@@ -615,7 +667,7 @@ meaning_ret(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_enter(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 {
-	if (!smlm_region_enter(r->process->regions, r->slots[o->a]))
+	if (!smlm_region_enter(r->call->process->regions, r->slots[o->a]))
 		return (fault(r, SMLM_ISA_FAULT_REGION_LIMIT));
 	return (SMLM_STEP_GO_ON);
 }
@@ -632,7 +684,7 @@ meaning_enter(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 meaning_leave(smlm_hot_t *r, const smlm_operands_t *o SMLM_UNUSED,
     uint32_t end SMLM_UNUSED)
 {
-	if (!smlm_region_leave(r->process->regions))
+	if (!smlm_region_leave(r->call->process->regions))
 		return (fault(r, SMLM_ISA_FAULT_REGION_LIMIT));
 	return (SMLM_STEP_GO_ON);
 }
@@ -680,7 +732,7 @@ meaning_ldw(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_tag(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 {
-	const smlm_objects_t *objects = r->objects;
+	const smlm_objects_t *objects = r->call->objects;
 	uint32_t tag;
 
 	if (objects == NULL ||
@@ -697,7 +749,7 @@ meaning_tag(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_ldf(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 {
-	const smlm_objects_t *objects = r->objects;
+	const smlm_objects_t *objects = r->call->objects;
 
 	/* load_field() writes slot A only when the load succeeds. */
 	if (objects == NULL || !load_field(objects, r->slots[o->b],
@@ -713,7 +765,7 @@ meaning_ldf(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_stf(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 {
-	smlm_objects_t *objects = r->objects;
+	smlm_objects_t *objects = r->call->objects;
 
 	if (objects == NULL || !store_field(objects, r->slots[o->b],
 	    smlm_shape_id(trailing(r, o)), field_index(r, o), r->slots[o->a]))
@@ -728,7 +780,7 @@ meaning_stf(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_len(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 {
-	const smlm_objects_t *objects = r->objects;
+	const smlm_objects_t *objects = r->call->objects;
 	uint32_t count;
 
 	if (objects == NULL || !smlm_object_length(objects, r->slots[o->b],
@@ -749,7 +801,7 @@ meaning_len(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_lde(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 {
-	const smlm_objects_t *objects = r->objects;
+	const smlm_objects_t *objects = r->call->objects;
 
 	if (objects == NULL || !smlm_object_element_load(objects,
 	    r->slots[o->b], smlm_shape_id(trailing(r, o)), r->slots[o->b + 1],
@@ -766,7 +818,7 @@ meaning_lde(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_ste(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 {
-	smlm_objects_t *objects = r->objects;
+	smlm_objects_t *objects = r->call->objects;
 
 	if (objects == NULL || !smlm_object_element_store(objects,
 	    r->slots[o->b], smlm_shape_id(trailing(r, o)), r->slots[o->b + 1],
@@ -786,7 +838,7 @@ meaning_ste(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 meaning_freeze(smlm_hot_t *r, const smlm_operands_t *o,
     uint32_t end SMLM_UNUSED)
 {
-	smlm_objects_t *objects = r->objects;
+	smlm_objects_t *objects = r->call->objects;
 
 	if (objects == NULL || !smlm_freeze(objects, r->slots[o->a],
 	    smlm_shape_id(trailing(r, o))))
@@ -809,9 +861,9 @@ typedef enum point_outcome {
 point_frames(const smlm_hot_t *r)
 {
 	return ((smlm_frames_t){
-		.stack = r->process->stack,
-		.words = r->process->stack_words.raw,
-		.base = (uint32_t)(r->slots - r->process->stack),
+		.stack = r->call->process->stack,
+		.words = r->call->process->stack_words.raw,
+		.base = (uint32_t)(r->slots - r->call->process->stack),
 		.pc = r->pc,
 	});
 }
@@ -836,7 +888,7 @@ point_frames(const smlm_hot_t *r)
 [[gnu::always_inline]] static inline point_outcome_t
 collection_point(smlm_hot_t *r, uint32_t words, smlm_isa_fault_t *refused)
 {
-	smlm_objects_t *objects = r->objects;
+	smlm_objects_t *objects = r->call->objects;
 	smlm_owner_t owner = { .kind = SMLM_PENDING_COLLECTION, .pc = r->pc };
 	smlm_frames_t frames = point_frames(r);
 	smlm_room_outcome_t outcome;
@@ -880,7 +932,7 @@ meaning_reserve(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 	uint32_t words = trailing(r, o);
 	smlm_isa_fault_t refused;
 
-	if (r->objects == NULL) {
+	if (r->call->objects == NULL) {
 		if (words != 0)
 			return (fault(r, SMLM_ISA_FAULT_HEAP_LIMIT));
 	} else
@@ -984,7 +1036,7 @@ create_in(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end,
     smlm_space_kind_t space, bool collects, bool checked, int32_t count,
     uint32_t source_words, const uint32_t *source)
 {
-	smlm_objects_t *objects = r->objects;
+	smlm_objects_t *objects = r->call->objects;
 	smlm_object_t object;
 	smlm_owner_t owner = { .kind = SMLM_PENDING_CREATION, .pc = r->pc };
 	smlm_isa_fault_t limit = space == SMLM_SPACE_HEAP ?
@@ -996,7 +1048,7 @@ create_in(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end,
 
 	if (objects == NULL)
 		return (not_begun(r, o, end, limit, checked,
-		    smlm_create_without_objects(r->process->code, space, shape,
+		    smlm_create_without_objects(r->call->process->code, space, shape,
 		    count, source_words)));
 	/*
 	 * The collection that this collection point began, which hands the
@@ -1043,7 +1095,7 @@ create_fixed(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end,
 {
 	smlm_shape_t shape = { .slots = 0 };
 
-	(void)smlm_code_shape(r->process->code,
+	(void)smlm_code_shape(r->call->process->code,
 	    smlm_shape_id(trailing(r, o)), &shape);
 	return (create_in(r, o, end, space, false, false, 0, shape.slots,
 	    &r->slots[o->b]));
@@ -1082,7 +1134,7 @@ create_array(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end,
 {
 	smlm_shape_t shape = { .slots = 0 };
 
-	(void)smlm_code_shape(r->process->code,
+	(void)smlm_code_shape(r->call->process->code,
 	    smlm_shape_id(trailing(r, o)), &shape);
 	return (create_in(r, o, end, space, space == SMLM_SPACE_HEAP, checked,
 	    signed_word(r->slots[o->b]), smlm_element_slots(&shape),
@@ -2723,14 +2775,14 @@ step_price(const smlm_hot_t *r, smlm_isa_opcode_t op,
 	smlm_sched_collector_step_info_t figures = { .fuel = 1 };
 	smlm_sched_collector_step_t phase;
 
-	if (collects_at(op) && r->objects != NULL &&
-	    smlm_collection_phase(r->objects, &phase)) {
+	if (collects_at(op) && r->call->objects != NULL &&
+	    smlm_collection_phase(r->call->objects, &phase)) {
 		/* Every phase has its row: the enumeration is the rows. */
 		(void)smlm_sched_collector_step_lookup(phase, &figures);
 		return (figures.fuel);
 	}
 #endif
-	return (smlm_price(r->process->code, op, o));
+	return (smlm_price(r->call->process->code, op, o));
 }
 
 /*
@@ -2847,8 +2899,8 @@ static inline void
 count_start(const smlm_hot_t *r)
 {
 #ifdef SMLM_COUNT_WORK
-	if (r->pc_counts != NULL && !r->pc_counts->resuming)
-		r->pc_counts->counts[r->pc]++;
+	if (r->call->pc_counts != NULL && !r->call->pc_counts->resuming)
+		r->call->pc_counts->counts[r->pc]++;
 #else
 	(void)r;
 #endif
@@ -2872,10 +2924,10 @@ count_resumption(const smlm_hot_t *r, smlm_isa_opcode_t op,
 #ifdef SMLM_COUNT_WORK
 	smlm_isa_opcode_info_t info = { .resumes = false };
 
-	if (r->pc_counts == NULL)
+	if (r->call->pc_counts == NULL)
 		return;
 	(void)smlm_isa_opcode_lookup((uint8_t)op, &info);
-	r->pc_counts->resuming = info.resumes && r->pc != past(op, o);
+	r->call->pc_counts->resuming = info.resumes && r->pc != past(op, o);
 #else
 	(void)r;
 	(void)op;
@@ -2906,8 +2958,8 @@ move_down(uint32_t *slots, uint32_t a, uint32_t b)
 static inline uint32_t
 room(const smlm_hot_t *r)
 {
-	return (r->process->stack_words.raw -
-	    (uint32_t)(r->slots - r->process->stack));
+	return (r->call->process->stack_words.raw -
+	    (uint32_t)(r->slots - r->call->process->stack));
 }
 
 /*
@@ -2920,7 +2972,7 @@ callee(const smlm_hot_t *r, const smlm_operands_t *o)
 {
 	smlm_function_t f;
 
-	if (!smlm_code_function(r->process->code,
+	if (!smlm_code_function(r->call->process->code,
 	    smlm_function_id(trailing(r, o)), &f))
 		__builtin_trap();
 	return (f);
@@ -2937,15 +2989,15 @@ callee(const smlm_hot_t *r, const smlm_operands_t *o)
 static inline bool
 closure_callee(const smlm_hot_t *r, uint32_t word, smlm_function_t *f)
 {
-	const smlm_objects_t *objects = r->objects;
+	const smlm_objects_t *objects = r->call->objects;
 	smlm_access_t access = { .kind = SMLM_ACCESS_CALL };
 	smlm_object_t object;
 	smlm_shape_t shape;
 
 	if (objects == NULL || !resolve_word(objects, word, &access, &object))
 		return (false);
-	if (!smlm_code_shape(r->process->code, object.shape, &shape) ||
-	    !smlm_code_function(r->process->code,
+	if (!smlm_code_shape(r->call->process->code, object.shape, &shape) ||
+	    !smlm_code_function(r->call->process->code,
 	    smlm_function_id(shape.link), f))
 		__builtin_trap();
 	return (true);
@@ -2975,8 +3027,8 @@ field_index(const smlm_hot_t *r, const smlm_operands_t *o)
 static inline smlm_step_next_t
 fault(smlm_hot_t *r, smlm_isa_fault_t f)
 {
-	r->process->status = SMLM_ISA_STATUS_FAULTED;
-	r->process->fault = f;
+	r->call->process->status = SMLM_ISA_STATUS_FAULTED;
+	r->call->process->fault = f;
 	return (SMLM_STEP_ENDED);
 }
 
@@ -3081,8 +3133,8 @@ static bool
 window_owner(smlm_hot_t *r, uint32_t owner, extent_t *extent)
 {
 	count_owner_resolution(r);
-	return (r->objects != NULL &&
-	    owner_extent(r->objects, owner, extent));
+	return (r->call->objects != NULL &&
+	    owner_extent(r->call->objects, owner, extent));
 }
 
 #endif /* !SMLM_STEPS_H */
