@@ -2034,13 +2034,17 @@ each test's comment names its seed).
   caller's `smlm_process_storage_t` + a
   stack of `uint32_t` words) + M1 start `smlm_process_start` (`smlm_start_outcome_t`: started or
   the first generated `smlm_isa_class_rule_t` a request breaks,
-  `entry_function_missing`, `entry_frame_exceeds_stack`; optional
-  `smlm_test_object_t`, the window load's stopgap owner (tracker
-  `m1_test_byte_object_stopgap`); the load's owner function
-  `window_owner()` in `steps.h`: null, else `owner_extent()`
-  (`object_access.h`: resolver w/ `SMLM_ACCESS_OWNER`, a byte/bit string's
-  payload bytes + extent in bits, heap via block words: little-endian
-  core asserted), else the test object; `window_bits()` = one resolution
+  `entry_function_missing`, `entry_frame_exceeds_stack`); the window
+  load's owner function `window_owner()` in `steps.h` = `owner_extent()`
+  only (`object_access.h`: resolver w/ `SMLM_ACCESS_OWNER`, a byte/bit
+  string's payload bytes + extent in bits, heap via block words:
+  little-endian core asserted; nothing w/o object memory). Tests reach
+  bytes only as a program's constants or a heap string: spec/isa
+  `byte_string`/`string_byte` (a program's byte string constants, owner =
+  header's image reference) -> vectors' `constants` + `starts`; test object
+  memory = `runtime/test/memory.h` (`smlm_memory_lend` the start map,
+  `smlm_memory_open` for code w/ constants, `smlm_memory_string` a heap
+  string), used by `test_schedules.c` + `test_process.c`; `window_bits()` = one resolution
   + one range test + gather, the window unit's fields via
   `smlm_window_width()` etc. in `load.h`; matrix over real owners +
   REV/REV64 table: `runtime/test/test_window.c`, own fixture, one program

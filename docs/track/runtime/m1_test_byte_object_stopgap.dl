@@ -1,4 +1,5 @@
 item(id: :m1_test_byte_object_stopgap, title: "Replace M1's one test byte object behind the owner function of binary loads", severity: :low) {
+  closed(as: :done, note: "The test byte object is gone with its fallback: window_owner() in runtime/src/steps.h gives only what owner_extent() resolves in the process's object memory. spec/isa's run reads a program's byte string constants (byte_string, string_byte), named by the image reference of their header, the generated vectors carry them as each program's constant section, and the tests give processes object memory for code with constants (runtime/test/memory.h). spec/isa README finding 41 records the precedence question it dissolves.").
   tag(name: :stopgap).
   body(text: """
     The window load's owner function (window_owner() in runtime/src/steps.h) gives the byte or

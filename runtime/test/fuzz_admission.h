@@ -27,9 +27,8 @@
  * most SMLM_FUZZ_MAX_CALLS calls of the interpreter, stopping after the
  * first that ends the process.  Call i has the quantum of schedule byte
  * i modulo the schedule's length, taken modulo SMLM_FUZZ_MAX_QUANTUM + 1;
- * with no schedule every call has SMLM_FUZZ_MAX_QUANTUM.  The process is
- * given one test byte object: the bytes of the code section, under owner
- * word SMLM_FUZZ_OWNER.
+ * with no schedule every call has SMLM_FUZZ_MAX_QUANTUM.  The process has
+ * no object memory.
  */
 
 #ifndef SMLM_FUZZ_ADMISSION_H
@@ -49,7 +48,6 @@
 #define	SMLM_FUZZ_MAX_TABLE	252
 #define	SMLM_FUZZ_MAX_CALLS	256
 #define	SMLM_FUZZ_MAX_QUANTUM	64
-#define	SMLM_FUZZ_OWNER		1
 
 /*
  * What an input reached: the refusal, when admission refused it; the

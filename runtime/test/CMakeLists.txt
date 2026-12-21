@@ -165,7 +165,7 @@ endforeach()
 # instructions.  It calls the runtime but links no runtime archive, so each
 # executable links the one it runs against, after smlm_unit (GNU ld reads
 # archives in order).
-add_library(smlm_unit STATIC unit.c vectors.c instr.c)
+add_library(smlm_unit STATIC unit.c vectors.c instr.c memory.c)
 target_include_directories(smlm_unit PRIVATE ${PROJECT_SOURCE_DIR}/src
     ${PROJECT_SOURCE_DIR}/include)
 target_link_libraries(smlm_unit PRIVATE smlm_tables smlm_vectors)

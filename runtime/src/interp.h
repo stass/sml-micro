@@ -27,10 +27,9 @@
  * The caller of the start states the entry function, the stack and the
  * scratch size, and the start applies to them the rules that class
  * admission applies where a class table exists.  A process may be given
- * one test byte object, the stopgap that the window load reads for a word
- * that names no byte or bit string, and its object memory (object.h),
- * which the steps of the object family and the window load reach through
- * the one resolver.
+ * its object memory (object.h), which the steps of the object family and
+ * the window load reach through the one resolver; the window load reads
+ * nothing in a process without one.
  */
 
 #ifndef SMLM_INTERP_H
@@ -61,30 +60,11 @@ struct smlm_process_storage {
 };
 
 /*
- * The one test byte object: a run of count bytes that the window load
- * reads through the owner word owner, in the process it is given to and in
- * no other, when that word names no byte or bit string of the process's
- * object memory, which the load reads first; an owner word that no
- * resolver accepts, such as one not a multiple of four, is always the
- * object's.  The bytes are readable for the whole count and are not
- * written while the process lives.  An owner word of zero is null, which
- * denotes no bytes, so an object given under it is never read.
- */
-typedef struct smlm_test_object smlm_test_object_t;
-
-struct smlm_test_object {
-	const uint8_t	*bytes;
-	uint32_t	 count;
-	uint32_t	 owner;
-};
-
-/*
  * What a process starts with: admitted code and the ID of its entry
  * function; a stack of stack_words words, which the start clears; the size
  * of its scratch reservation in bytes, the region state's first ceiling,
  * lowered to the object memory's scratch when there is one (the region
  * allocations create there; without one it is a number with no memory behind it);
- * at most one test byte object, or NULL;
  * and the object memory of the process, made for the same admitted code
  * (smlm_objects_init; the start refuses one made for other code, and binds
  * it to its own copy of the code, so a second start with it is refused and
@@ -98,7 +78,6 @@ typedef struct smlm_start smlm_start_t;
 
 struct smlm_start {
 	const smlm_code_t		*code;
-	const smlm_test_object_t	*object;
 	smlm_objects_t			*objects;
 	uint32_t			*stack;
 	smlm_function_id_t		 entry;
@@ -165,9 +144,9 @@ struct smlm_call {
  * Starts a process.  Returns an outcome that started, with *process set to
  * a ready process written into *storage: the PC at the entry of the entry
  * function, every word of the stack zero, no region open, a bump offset of
- * zero and a ceiling equal to the scratch size, the test object bound to
- * it for its life.  Otherwise returns the first class rule the request
- * breaks, in the order of their ranks, and writes nothing.
+ * zero and a ceiling equal to the scratch size.  Otherwise returns the
+ * first class rule the request breaks, in the order of their ranks, and
+ * writes nothing.
  */
 smlm_start_outcome_t smlm_process_start(const smlm_start_t *start,
     smlm_process_storage_t *storage, smlm_process_t **process);

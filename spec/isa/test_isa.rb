@@ -1816,17 +1816,20 @@ class TestIsa < Minitest::Test
     assert_refused(sample(:enter_r1), :enter_first, [[0, 1, 0, :slot_out_of_frame]], [0, 0, :slot_out_of_frame])
   end
 
-  # One program, three processes: the owner word 7 means a different object
-  # in each, or none. The 64-bit window at bit 4 reads nine bytes.
-  def test_window_owner_word_is_per_process
+  # One program, three processes: each names a byte string constant of the
+  # program by its header's image reference, or a word that names none. The
+  # 64-bit window at bit 4 reads nine bytes, and overruns the string of four
+  # though more constant words follow it.
+  def test_window_owner_names_a_constant
     m = model("window")
-    assert_equal [10, 11, :halted], ending(m, :window)
+    assert_equal [[0, 5], [5, 3]], m.rows(:string_words).map { [_1.at, _1.words] }.sort
+    assert_equal [11, 13, :halted], ending(m, :window)
     assert_equal 0x55, m.fetch(:halt_value, proc: :window).value
-    assert_equal [0x56677889, 0x12233445], [4, 5].map { m.fetch(:slot, proc: :window, spent: 9, slot: _1).value }
-    assert_equal [8, 8, :faulted], ending(m, :window_other)
-    assert_equal [0x01, 0x04], [0, 3].map { m.fetch(:slot, proc: :window_other, spent: 8, slot: _1).value }
-    assert_equal [0, 0], [4, 5].map { m.fetch(:slot, proc: :window_other, spent: 8, slot: _1).value }
-    assert_equal [4, 4, :faulted], ending(m, :window_none)
+    assert_equal [0x56677889, 0x12233445], [4, 5].map { m.fetch(:slot, proc: :window, spent: 11, slot: _1).value }
+    assert_equal [9, 24, :faulted], ending(m, :window_other)
+    assert_equal [0x01, 0x04], [0, 3].map { m.fetch(:slot, proc: :window_other, spent: 9, slot: _1).value }
+    assert_equal [0, 0], [4, 5].map { m.fetch(:slot, proc: :window_other, spent: 9, slot: _1).value }
+    assert_equal [5, 34, :faulted], ending(m, :window_none)
     %i[window_other window_none].each { assert_equal :bounds, m.fetch(:fault_name, proc: _1).fault }
   end
 
@@ -1836,7 +1839,7 @@ class TestIsa < Minitest::Test
     edit = ->(*pairs) { pairs.each_slice(2).reduce(db("window")) { |d, (at, v)| recode(d, :window, at, v) }.check! }
     halts = lambda do |value, *pairs|
       e = edit.(*pairs)
-      assert_equal [[10, 11, :halted], value], [ending(e, :window), e.fetch(:halt_value, proc: :window).value], pairs.inspect
+      assert_equal [[11, 13, :halted], value], [ending(e, :window), e.fetch(:halt_value, proc: :window).value], pairs.inspect
       e
     end
     faults = lambda do |spent, pc, *pairs|
@@ -1844,17 +1847,18 @@ class TestIsa < Minitest::Test
       assert_equal [[spent, pc, :faulted], :bounds], [ending(e, :window), e.fetch(:fault_name, proc: :window).fault], pairs.inspect
       e
     end
-    halts.(0x45, 5, 0x00C0)                # one bit, bit 3 of 11
-    halts.(0x11223388, 5, 0x001F)          # 32 bits from bit 0
-    halts.(0xAA, 3, 1)                     # offset 1: 22 and 88
-    whole = halts.(0x55, 9, 0x023F)        # 64 bits from bit 8: ends at the last bit
-    assert_equal [0x66778899, 0x22334455], [4, 5].map { whole.fetch(:slot, proc: :window, spent: 9, slot: _1).value }
-    over = faults.(8, 8, 9, 0x027F)        # 64 bits from bit 9: one bit past the end
-    assert_equal [0, 0], [4, 5].map { over.fetch(:slot, proc: :window, spent: 8, slot: _1).value }
-    faults.(4, 4, 1, 8)                    # an owner word that denotes nothing
-    faults.(4, 4, 1, 0)                    # the null owner word
-    faults.(4, 4, 2, 0xC620, 3, 0xFFFF)    # offset FFFF0000, negative as an int
-    halts.(0x12233456, 8, 0x4021)          # LDW r2,r1,64,4: A is B + 1
+    halts.(0x45, 7, 0x00C0)                # one bit, bit 3 of 11
+    halts.(0x11223388, 7, 0x001F)          # 32 bits from bit 0
+    halts.(0xAA, 5, 1)                     # offset 1: 22 and 88
+    whole = halts.(0x55, 11, 0x023F)       # 64 bits from bit 8: ends at the last bit
+    assert_equal [0x66778899, 0x22334455], [4, 5].map { whole.fetch(:slot, proc: :window, spent: 11, slot: _1).value }
+    over = faults.(9, 10, 11, 0x027F)      # 64 bits from bit 9: one bit past the end
+    assert_equal [0, 0], [4, 5].map { over.fetch(:slot, proc: :window, spent: 9, slot: _1).value }
+    faults.(5, 6, 1, 8)                    # word 2, a payload word, names nothing
+    faults.(5, 6, 3, 0x0000)               # the null owner word
+    faults.(5, 6, 3, 0x0000, 1, 4)         # the word 4, outside the image, names nothing
+    faults.(5, 6, 4, 0xC620, 5, 0xFFFF)    # offset FFFF0000, negative as an int
+    halts.(0x12233456, 10, 0x4021)         # LDW r2,r1,64,4: A is B + 1
   end
 
   def test_wide_frame_run
@@ -2037,11 +2041,11 @@ class TestIsa < Minitest::Test
 
   def test_malformed_inputs
     base = db.with(text: one(:p, 0, ENTER_FIRST))
-    { "object(proc: :x, owner: 7) { object_byte(index: 0, value: 1). object_byte(index: 2, value: 3). }" =>
-        [[:violation, :byte_gap, { x: :x, i: 2, j: 1 }]],
-      "object(proc: :x, owner: 7). object(proc: :x, owner: 8)." => [[:duplicate, :object, { proc: :x }]],
-      "object_byte(proc: :x, index: 0, value: 1)." => [[:dangling, { proc: :x, index: 0, value: 1 }, :proc]],
-      "object(proc: :x, owner: 0)." => [[:misfit, { proc: :x, owner: 0 }, :owner]],
+    { "byte_string(prog: :p, at: 0) { string_byte(index: 0, value: 1). string_byte(index: 2, value: 3). }" =>
+        [[:violation, :byte_gap, { p: :p, a: 0, i: 2, j: 1 }]],
+      "byte_string(prog: :p, at: 0) { string_byte(index: 0, value: 1). } byte_string(prog: :p, at: 4)." =>
+        [[:violation, :string_not_packed, { p: :p, a: 4 }]],
+      "string_byte(prog: :p, at: 0, index: 0, value: 1)." => [[:dangling, { prog: :p, at: 0, index: 0, value: 1 }, :prog, :at]],
       %(sched(name: "same") { quantum(index: 1, size: 1). quantum(index: 1, size: 2). }) =>
         [[:duplicate, :quantum, { sched: "same", index: 1 }]],
       %(sched(name: "many") { #{(1..65).map { "quantum(index: #{_1}, size: 0)." }.join(' ')} }) =>

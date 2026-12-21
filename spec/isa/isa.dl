@@ -1229,9 +1229,8 @@ verified(prog: p) if admitted(prog: p), not verifier_breach(prog: p).
 
 # ---------------------------------------------------------------------------
 # Processes: what a run starts with and never changes. Its class: its program,
-# its entry function, its stack and its argument words; then its scratch size,
-# and at most one byte object, under a nonzero owner word, with its bytes by
-# index. A process runs only if the class rules admit its class.
+# its entry function, its stack and its argument words; then its scratch size.
+# A process runs only if the class rules admit its class.
 # ---------------------------------------------------------------------------
 
 relation process(id: symbol, prog: program, entry: 0..65535, scratch: 0..4294967295)
@@ -1277,11 +1276,26 @@ class_refusal(proc: x, rule: n) if
   r = min(k) { class_breach(proc: x, rule: m), class_rule(name: m, rank: k) },
   class_rule(name: n, rank: r).
 
-relation object(proc: process, owner: 1..4294967295) lone per proc.
-relation object_byte(proc: process, index: 0..4294967295, value: 0..255)
-  lone per (proc, index), in object(proc).
+# A program's byte string constants, the only objects of the run: the one
+# whose header is word `at` of the program's constant section, and its bytes
+# by index from 0. The section holds them one after another from word 0,
+# each its header, its count word and its bytes four to a word, the first at
+# the word's low end, so a string starts where the one before it ends.
+relation byte_string(prog: program, at: 0..65535).
+relation string_byte(prog: program, at: 0..65535, index: 0..4294967295, value: 0..255)
+  lone per (prog, at, index), in byte_string(prog, at).
+relation string_words(prog: program, at: integer, words: integer) lone per (prog, at).
+string_words(prog: p, at: a, words: h + 1 + (n + z - 1) / z) if
+  byte_string(prog: p, at: a), n = count { string_byte(prog: p, at: a) },
+  bound(id: :object_header_words, n: h), bound(id: :word_bytes, n: z).
+forbid string_not_packed if
+  byte_string(prog: p, at: a), a > 0,
+  not string_end(prog: p, word: a).
+relation string_end(prog: program, word: integer).
+string_end(prog: p, word: a + w) if string_words(prog: p, at: a, words: w).
 forbid byte_gap if
-  object_byte(proc: x, index: i), i > 0, j = i - 1, not object_byte(proc: x, index: j).
+  string_byte(prog: p, at: a, index: i), i > 0, j = i - 1,
+  not string_byte(prog: p, at: a, index: j).
 
 # ---------------------------------------------------------------------------
 # Schedules. A schedule is a finite sequence of quanta numbered from 1 with no
@@ -1457,11 +1471,13 @@ window_load(proc: x, spent: sp, owner: ow, first: o + d, width: w) if
   window(prog: p, pc: pc, width: w, displacement: d),
   slot(proc: x, spent: sp, slot: b, value: ow),
   b1 = b + 1, slot(proc: x, spent: sp, slot: b1, value: o).
-# The bytes a process may read through an owner word: those of the object
-# this process holds under that word, and no others.
+# The bytes a process may read through an owner word: those of the byte
+# string constant of its own program that the word names, the image reference
+# of the string's header, and no others.
 relation readable(proc: process, owner: integer, index: integer, value: integer).
-readable(proc: x, owner: ow, index: i, value: v) if
-  object(proc: x, owner: ow), object_byte(proc: x, index: i, value: v).
+readable(proc: x, owner: shl(1, r) + z * a, index: i, value: v) if
+  process(id: x, prog: p), string_byte(prog: p, at: a, index: i, value: v),
+  bound(id: :image_reference_bit, n: r), bound(id: :word_bytes, n: z).
 # The bytes run from index 0 without a gap, so a window lies inside them when
 # the byte of its last bit is readable. Otherwise Bounds.
 fault_of(proc: x, spent: sp, fault: :bounds) if

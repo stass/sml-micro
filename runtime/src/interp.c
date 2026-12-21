@@ -139,8 +139,6 @@ smlm_process_start(const smlm_start_t *start, smlm_process_storage_t *storage,
 	p->code = smlm_code_copy(request.code, &p->code_storage);
 	p->stack = request.stack;
 	p->stack_words = request.stack_words;
-	if (request.object != NULL)
-		p->object = *request.object;
 	/* The steps read the shape table through the process's own copy. */
 	p->objects = request.objects;
 	p->regions = smlm_regions_init(&p->regions_storage,

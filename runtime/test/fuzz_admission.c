@@ -85,13 +85,13 @@ static uint8_t	*copy(const uint8_t *bytes, size_t n);
 static bool	 instructions_hold(const smlm_code_t *code,
     const smlm_function_t *function, bool *starts);
 static smlm_start_outcome_t lend(fuzz_process_t *p, const smlm_code_t *code,
-    const smlm_test_object_t *object, uint32_t words);
+    uint32_t words);
 static smlm_fuel_t quantum(const fuzz_schedule_t *schedule, uint32_t call);
 static void	 release(fuzz_process_t *p);
 static void	 require(bool holds, const char *broken);
 static void	 run_entry_function(const smlm_code_t *charged,
     const smlm_code_t *per_step, const bool *starts,
-    const fuzz_schedule_t *schedule, const smlm_test_object_t *object,
+    const fuzz_schedule_t *schedule,
     smlm_fuzz_report_t *report);
 static uint32_t	 run_reference(smlm_process_t *process, uint32_t fuel,
     smlm_call_t *last);
@@ -116,7 +116,6 @@ smlm_fuzz_admission(const uint8_t *data, size_t size,
 {
 	smlm_code_storage_t charged_storage, storage;
 	smlm_admission_outcome_t charged_outcome, outcome;
-	smlm_test_object_t object;
 	fuzz_schedule_t schedule;
 	smlm_sections_t sections;
 	smlm_refusal_t charged_refusal;
@@ -204,13 +203,7 @@ smlm_fuzz_admission(const uint8_t *data, size_t size,
 		require(walk_admitted(code, starts),
 		    "admission admitted what the interpreter cannot run");
 		verify_admitted(code, starts);
-		object = (smlm_test_object_t){
-			.bytes = code_copy,
-			.count = (uint32_t)code_bytes,
-			.owner = SMLM_FUZZ_OWNER,
-		};
-		run_entry_function(charged, code, starts, &schedule, &object,
-		    report);
+		run_entry_function(charged, code, starts, &schedule, report);
 		free(starts);
 	}
 	free(advances);
@@ -408,13 +401,13 @@ branches_land(const smlm_code_t *code, const smlm_function_t *function,
  * from the code admitted with advances, and runs those processes side by
  * side under the schedule (run_scheduled); then starts it once more, from
  * the code admitted without them, as the reference that checks the fuel
- * they spent.  All are given the same test byte object, whose bytes none
- * writes, so that a window load reads the same in each.
+ * they spent.  None has object memory, so a window load faults with
+ * Bounds in each.
  */
 static void
 run_entry_function(const smlm_code_t *charged, const smlm_code_t *per_step,
     const bool *starts, const fuzz_schedule_t *schedule,
-    const smlm_test_object_t *object, smlm_fuzz_report_t *report)
+    smlm_fuzz_report_t *report)
 {
 	smlm_call_t last, reference_last;
 	smlm_function_t entry;
@@ -427,7 +420,7 @@ run_entry_function(const smlm_code_t *charged, const smlm_code_t *per_step,
 	/* With no function 0 the start refuses before it looks at the stack. */
 	words = has_entry ? entry.last_slot.raw + 1 : 1;
 	for (started = 0; started < SMLM_STRATEGIES; started++) {
-		report->start = lend(&scheduled[started], charged, object,
+		report->start = lend(&scheduled[started], charged,
 		    words);
 		require(has_entry ? report->start.started :
 		    !report->start.started && report->start.refused ==
@@ -439,7 +432,7 @@ run_entry_function(const smlm_code_t *charged, const smlm_code_t *per_step,
 		}
 	}
 	if (started == SMLM_STRATEGIES) {
-		require(lend(&reference, per_step, object, words).started,
+		require(lend(&reference, per_step, words).started,
 		    "a second start of the same code was refused");
 		spent = run_scheduled(charged, starts, scheduled, words,
 		    schedule, report, &last);
@@ -466,8 +459,7 @@ run_entry_function(const smlm_code_t *charged, const smlm_code_t *per_step,
  * start returns.
  */
 static smlm_start_outcome_t
-lend(fuzz_process_t *p, const smlm_code_t *code,
-    const smlm_test_object_t *object, uint32_t words)
+lend(fuzz_process_t *p, const smlm_code_t *code, uint32_t words)
 {
 	smlm_code_storage_t *lent;
 	smlm_start_outcome_t outcome;
@@ -480,7 +472,6 @@ lend(fuzz_process_t *p, const smlm_code_t *code,
 	lent = allocate(sizeof(*lent));
 	outcome = smlm_process_start(&(smlm_start_t){
 		.code = smlm_code_copy(code, lent),
-		.object = object,
 		.stack = p->stack,
 		.entry = smlm_function_id(0),
 		.stack_words = smlm_words(words),

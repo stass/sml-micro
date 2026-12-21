@@ -1,4 +1,5 @@
 item(id: :window_hostile_owner_with_objects, title: "The random hostile-owner tests never give the window load a process with object memory", severity: :medium) {
+  closed(as: :done, note: "test_hostile_owner in runtime/test/test_schedules.c runs each window in processes whose object memory holds a byte string constant, a bit string constant with bits set past its length, a second byte string constant and a heap byte string; its model knows only their reference words and extents, and half its owner words are drawn near them (each reference word, the words 4 before and after, count and payload words, a word past the section, the heap's frontier, words not a multiple of four). Objects of shapes other than strings are owed by window_hostile_owner_other_shapes.").
   tag(name: :security).
   body(text: """
     The hostile-owner test (test_hostile_owner and window_as_expected in

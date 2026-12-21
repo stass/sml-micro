@@ -90,10 +90,9 @@
 
 /*
  * A process.  What it started with: its code, a copy of the caller's
- * admitted code in code_storage; its stack; its test byte object (owner 0
- * when it has none); its object memory.  Its saved state: the PC, the frame
- * base (slot 0 of the running frame is the stack word at the base), the
- * status, the payload of its end (the value of a HALT, the count of a RET
+ * admitted code in code_storage; its stack; its object memory.  Its saved
+ * state: the PC, the frame base (slot 0 of the running frame is the stack
+ * word at the base), the status, the payload of its end (the value of a HALT, the count of a RET
  * that ended it, the fault of a step that could not commit) and the region
  * state, the allocation interface's (object.h), whose bump offset is the
  * scratch's frontier.  The words of the frame are the stack's.
@@ -102,7 +101,6 @@ struct smlm_process {
 	smlm_code_storage_t	 code_storage;
 	const smlm_code_t	*code;		/* the copy in code_storage */
 	uint32_t		*stack;
-	smlm_test_object_t	 object;
 	smlm_objects_t		*objects;	/* NULL when it has none */
 	smlm_regions_storage_t	 regions_storage;
 	smlm_regions_t		*regions;	/* in regions_storage */
@@ -3068,13 +3066,12 @@ window_bits(smlm_hot_t *r, uint32_t owner, uint64_t first, uint32_t width,
 /*
  * The owner function of the window load: the bytes this process may read
  * through the word owner, with their extent, in *extent; false for none.
- * The word 0 is null and denotes no bytes.  Any other word gives the byte
- * or bit string it names in the process's object memory (owner_extent()),
- * or else the process's test byte object when it is the object's owner
- * word, or else nothing.  So a word gives only bytes of this process: its
- * own object memory's, the constants of its code included, or the object
- * it was started with.  Each call is one owner resolution, which it counts
- * on entry in the build that counts the window work.
+ * A word gives the byte or bit string it names in the process's object
+ * memory, the constants of its code included (owner_extent(), which gives
+ * nothing for null), and a process without object memory has no bytes to
+ * give.  So a word gives only bytes of this process.  Each call is one
+ * owner resolution, which it counts on entry in the build that counts the
+ * window work.
  */
 static bool
 window_owner(smlm_hot_t *r, uint32_t owner, extent_t *extent)
@@ -3082,16 +3079,8 @@ window_owner(smlm_hot_t *r, uint32_t owner, extent_t *extent)
 	const smlm_process_t *process = r->process;
 
 	count_owner_resolution(r);
-	if (owner == 0)
-		return (false);
-	if (process->objects != NULL &&
-	    owner_extent(process->objects, owner, extent))
-		return (true);
-	if (owner != process->object.owner)
-		return (false);
-	*extent = (extent_t){ .bytes = process->object.bytes,
-	    .bits = 8 * (uint64_t)process->object.count };
-	return (true);
+	return (process->objects != NULL &&
+	    owner_extent(process->objects, owner, extent));
 }
 
 #endif /* !SMLM_STEPS_H */

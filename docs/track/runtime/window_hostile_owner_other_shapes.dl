@@ -1,0 +1,11 @@
+item(id: :window_hostile_owner_other_shapes, title: "The hostile-owner draw meets no object of a shape other than a string", severity: :low) {
+  tag(name: :security).
+  body(text: """
+    test_hostile_owner in runtime/test/test_schedules.c draws owner words near the string
+    constants and the heap string of its processes' object memory, but that memory holds no
+    object of another shape, so a lost shape test of the owner access (accepts() in
+    runtime/src/object_access.h) shows only in test_window_owner_refused's fixed words, not
+    under the random draw. Owed: a heap object of another shape beside the strings, its
+    header word among the drawn owners and absent from the model.
+  """).
+}

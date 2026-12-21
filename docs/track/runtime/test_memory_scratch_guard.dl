@@ -1,0 +1,12 @@
+item(id: :test_memory_scratch_guard, title: "The test object memory's scratch can lower a test process's scratch silently", severity: :low) {
+  body(text: """
+    runtime/test/memory.c gives every test process whose code has constants a block with a
+    scratch of 32 words, and the start lowers the region state's first ceiling to it
+    (smlm_process_start in runtime/src/interp.h). The callers in runtime/test/test_schedules.c
+    pass at most 64 bytes, so nothing changes today, but a caller with a larger scratch would
+    have it lowered without a word. Owed: smlm_memory_open (or open_process) refuses a scratch
+    size above the memory's. Every program begin() builds in test_schedules.c has object
+    memory, so random programs' ALLOC, RESERVE and field steps run against a real heap, and
+    the path without object memory is exercised only by runtime/test/fuzz_admission.c.
+  """).
+}

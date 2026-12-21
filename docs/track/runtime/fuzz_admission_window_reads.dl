@@ -1,0 +1,9 @@
+item(id: :fuzz_admission_window_reads, title: "The admission fuzz target's window loads always fault", severity: :low) {
+  body(text: """
+    runtime/test/fuzz_admission.c starts the processes of admitted fuzz input without object
+    memory, so every window load in fuzzed code faults with Bounds and the target never
+    compares a successful window read across the dispatch strategies and the reference.
+    Owed: admit fuzz input with a fixed constant section of byte strings and give each
+    process object memory for it (runtime/test/memory.h), so that a fuzzed base can name one.
+  """).
+}

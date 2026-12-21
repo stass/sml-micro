@@ -41,6 +41,7 @@
 
 #include "admission.h"
 #include "interp.h"
+#include "memory.h"
 #include "modes.h"
 #include "smlm_admission_vectors.h"
 #include "smlm_process_vectors.h"
@@ -70,6 +71,8 @@ struct lent {
 	smlm_process_storage_t	 storage;
 	const smlm_code_t	*code;
 	smlm_advance_t		*advances;
+	/* The object memory of a program with byte strings (memory.h). */
+	smlm_memory_t		*memory;
 	smlm_process_t		*process;
 	uint32_t		*stack;
 	uint32_t		 stack_words;
@@ -95,7 +98,10 @@ lend(const smlm_vector_t *v, uint32_t stack_words, lent_t *out)
 		.code = v->code,
 		.table_bytes = v->table_bytes,
 		.code_bytes = v->code_bytes,
+		.constants = v->constants,
+		.constants_bytes = v->constants_bytes,
 	};
+	out->memory = smlm_unit_alloc(sizeof(*out->memory));
 	scratch_bytes = smlm_admission_scratch_bytes(v->code_bytes);
 	scratch = smlm_unit_alloc(scratch_bytes);
 	/* Every bit set: admission must clear the map it is lent. */
@@ -107,10 +113,13 @@ lend(const smlm_vector_t *v, uint32_t stack_words, lent_t *out)
 		out->advances = smlm_unit_alloc(count *
 		    sizeof(*out->advances));
 	}
-	outcome = smlm_admit(v->role, &sections, scratch, scratch_bytes,
-	    out->advances, count, &out->code_storage, &out->code, &refusal);
+	outcome = smlm_memory_lend(out->memory, &sections) ?
+	    smlm_admit(v->role, &sections, scratch, scratch_bytes,
+	    out->advances, count, &out->code_storage, &out->code, &refusal) :
+	    SMLM_REFUSED;
 	free(scratch);
-	if (outcome != SMLM_ADMITTED) {
+	if (outcome != SMLM_ADMITTED ||
+	    !smlm_memory_open(out->memory, out->code)) {
 		fprintf(stderr, "test_process: %s is not admitted\n", v->name);
 		exit(1);
 	}
@@ -126,18 +135,18 @@ static void
 release(lent_t *l)
 {
 	free(l->advances);
+	free(l->memory);
 	free(l->stack);
 }
 
 static smlm_start_outcome_t
-start(lent_t *l, uint32_t entry, uint32_t scratch_bytes,
-    const smlm_test_object_t *object)
+start(lent_t *l, uint32_t entry, uint32_t scratch_bytes)
 {
 	smlm_start_t request;
 
 	request = (smlm_start_t){
 		.code = l->code,
-		.object = object,
+		.objects = l->memory->objects,
 		.stack = l->stack,
 		.entry = smlm_function_id(entry),
 		.stack_words = smlm_words(l->stack_words),
@@ -217,22 +226,16 @@ static void
 test_vectors(smlm_unit_t *unit)
 {
 	const smlm_process_vector_t *p;
-	smlm_test_object_t object;
 	lent_t l;
 	uint32_t spare, words;
 	size_t i;
 
 	for (i = 0; i < PROCESS_COUNT; i++) {
 		p = &smlm_process_vectors[i];
-		object = (smlm_test_object_t){
-			.bytes = p->bytes,
-			.count = (uint32_t)p->byte_count,
-			.owner = p->owner,
-		};
 		for (spare = 0; spare <= 3; spare += 3) {
 			words = p->stack_words + spare;
 			lend(p->program, words, &l);
-			if (!start(&l, p->entry, p->scratch, &object).started ||
+			if (!start(&l, p->entry, p->scratch).started ||
 			    !state_is(&l, &p->points[0])) {
 				fprintf(stderr, "test_process: %s, stack of "
 				    "%u words\n", p->name, words);
@@ -260,7 +263,7 @@ test_start_vectors(smlm_unit_t *unit)
 	for (i = 0; i < START_COUNT; i++) {
 		s = &smlm_start_vectors[i];
 		lend(s->program, s->stack_words, &l);
-		outcome = start(&l, s->entry, 0, NULL);
+		outcome = start(&l, s->entry, 0);
 		if (outcome.started != s->starts ||
 		    (!s->starts && (outcome.refused != s->refused ||
 		    !untouched(&l)))) {
@@ -283,22 +286,22 @@ test_entry_function_missing(smlm_unit_t *unit)
 	lent_t l;
 
 	lend(smlm_vector_named("isa/golden/golden"), 3, &l);
-	SMLM_CHECK(unit, refused_by(start(&l, 1, 0, NULL),
+	SMLM_CHECK(unit, refused_by(start(&l, 1, 0),
 	    SMLM_ISA_CLASS_RULE_ENTRY_FUNCTION_MISSING));
 	SMLM_CHECK(unit, untouched(&l));
-	SMLM_CHECK(unit, refused_by(start(&l, UINT32_MAX, 0, NULL),
+	SMLM_CHECK(unit, refused_by(start(&l, UINT32_MAX, 0),
 	    SMLM_ISA_CLASS_RULE_ENTRY_FUNCTION_MISSING));
 	SMLM_CHECK(unit, untouched(&l));
 	release(&l);
 
 	lend(smlm_vector_named("isa/two/two"), 0, &l);
-	SMLM_CHECK(unit, refused_by(start(&l, 2, 0, NULL),
+	SMLM_CHECK(unit, refused_by(start(&l, 2, 0),
 	    SMLM_ISA_CLASS_RULE_ENTRY_FUNCTION_MISSING));
 	SMLM_CHECK(unit, untouched(&l));
 	release(&l);
 
 	lend(smlm_vector_named("image/no_function_no_code"), 4, &l);
-	SMLM_CHECK(unit, refused_by(start(&l, 0, 0, NULL),
+	SMLM_CHECK(unit, refused_by(start(&l, 0, 0),
 	    SMLM_ISA_CLASS_RULE_ENTRY_FUNCTION_MISSING));
 	SMLM_CHECK(unit, untouched(&l));
 	release(&l);
@@ -315,29 +318,29 @@ test_entry_frame_exceeds_stack(smlm_unit_t *unit)
 	lent_t l;
 
 	lend(smlm_vector_named("isa/golden/golden"), 0, &l);
-	SMLM_CHECK(unit, refused_by(start(&l, 0, 0, NULL),
+	SMLM_CHECK(unit, refused_by(start(&l, 0, 0),
 	    SMLM_ISA_CLASS_RULE_ENTRY_FRAME_EXCEEDS_STACK));
 	SMLM_CHECK(unit, untouched(&l));
 	release(&l);
 
 	lend(smlm_vector_named("isa/golden/golden"), 2, &l);
-	SMLM_CHECK(unit, refused_by(start(&l, 0, 0, NULL),
+	SMLM_CHECK(unit, refused_by(start(&l, 0, 0),
 	    SMLM_ISA_CLASS_RULE_ENTRY_FRAME_EXCEEDS_STACK));
 	SMLM_CHECK(unit, untouched(&l));
 	release(&l);
 
 	lend(smlm_vector_named("isa/golden/golden"), 3, &l);
-	SMLM_CHECK(unit, start(&l, 0, 0, NULL).started);
+	SMLM_CHECK(unit, start(&l, 0, 0).started);
 	release(&l);
 
 	lend(smlm_vector_named("isa/wide_frame/wide_frame"), 255, &l);
-	SMLM_CHECK(unit, refused_by(start(&l, 0, 0, NULL),
+	SMLM_CHECK(unit, refused_by(start(&l, 0, 0),
 	    SMLM_ISA_CLASS_RULE_ENTRY_FRAME_EXCEEDS_STACK));
 	SMLM_CHECK(unit, untouched(&l));
 	release(&l);
 
 	lend(smlm_vector_named("isa/wide_frame/wide_frame"), 256, &l);
-	SMLM_CHECK(unit, start(&l, 0, 0, NULL).started);
+	SMLM_CHECK(unit, start(&l, 0, 0).started);
 	release(&l);
 }
 
@@ -352,7 +355,7 @@ test_region_state(smlm_unit_t *unit)
 	lent_t l;
 
 	lend(smlm_vector_named("isa/golden/golden"), 3, &l);
-	SMLM_CHECK(unit, start(&l, 0, UINT32_MAX, NULL).started);
+	SMLM_CHECK(unit, start(&l, 0, UINT32_MAX).started);
 	region = smlm_process_region(l.process);
 	SMLM_CHECK_EQ(unit, region.bump, 0);
 	SMLM_CHECK_EQ(unit, region.ceiling, UINT32_MAX);
@@ -375,9 +378,9 @@ test_start_again(smlm_unit_t *unit)
 	lent_t l;
 
 	lend(smlm_vector_named("isa/two/two"), 4, &l);
-	SMLM_CHECK(unit, start(&l, 1, 16, NULL).started);
+	SMLM_CHECK(unit, start(&l, 1, 16).started);
 	l.stack[0] = PATTERN_WORD;
-	SMLM_CHECK(unit, start(&l, 0, 0, NULL).started);
+	SMLM_CHECK(unit, start(&l, 0, 0).started);
 	SMLM_CHECK_EQ(unit, smlm_process_pc(l.process).raw, 0);
 	SMLM_CHECK_EQ(unit, smlm_process_region(l.process).ceiling, 0);
 	SMLM_CHECK_EQ(unit, l.stack[0], 0);
@@ -439,20 +442,14 @@ run_matches(const smlm_process_vector_t *p, const smlm_vector_run_t *r,
 	const smlm_vector_schedule_t *schedule;
 	smlm_call_t got;
 	smlm_call_work_t ignored;
-	smlm_test_object_t object;
 	lent_t l;
 	uint32_t quantum, spent;
 	size_t i;
 
-	object = (smlm_test_object_t){
-		.bytes = p->bytes,
-		.count = (uint32_t)p->byte_count,
-		.owner = p->owner,
-	};
 	schedule = r->schedule;
 	*calls = 0;
 	lend(p->program, p->stack_words, &l);
-	if (!start(&l, p->entry, p->scratch, &object).started) {
+	if (!start(&l, p->entry, p->scratch).started) {
 		release(&l);
 		return (false);
 	}

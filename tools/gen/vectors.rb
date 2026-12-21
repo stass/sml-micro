@@ -44,13 +44,11 @@ module Gen
     end
 
     # One process: name, the name of its program's vector, its entry
-    # function and scratch size, its test byte object (owner 0 and no bytes
-    # when it has none), every point of its run in order of fuel spent (the
+    # function and scratch size, every point of its run in order of fuel spent (the
     # first is its start), the payload of its end (the halt value, the
     # count of words returned, or the
     # fault as a C name; nil when it does not end that way) and its runs.
-    Process = Data.define(:name, :program, :entry, :scratch, :stack_words, :owner, :bytes,
-                          :points, :value, :fault, :runs)
+    Process = Data.define(:name, :program, :entry, :scratch, :stack_words, :points, :value, :fault, :runs)
 
     # The state of a process at a point, the fuel it has spent: the PC, the
     # status (a C name), the frame base, the value of every word of its stack
@@ -111,16 +109,13 @@ module Gen
 
     def process(file, model, proc)
       row = model.fetch(:process, id: proc)
-      object = model.rows(:object, proc:).first
-      bytes = model.rows(:object_byte, proc:).sort_by(&:index).map(&:value)
       points = model.rows(:point, proc:).map(&:spent).sort.map { point(model, proc, _1) }
       payload = model.rows(:halt_value, proc:).first&.value ||
                 model.rows(:returned_count, proc:).first&.count
       fault = model.rows(:fault_name, proc:).first
       Process.new(name: "isa/#{file}/#{proc}", program: "isa/#{file}/#{row.prog}",
                   entry: row.entry, scratch: row.scratch,
-                  stack_words: model.fetch(:stack_words, proc:).words, owner: object ? object.owner : 0,
-                  bytes:, points:, value: payload,
+                  stack_words: model.fetch(:stack_words, proc:).words, points:, value: payload,
                   fault: fault && c_name("smlm_isa_fault", fault.fault),
                   runs: runs(model, proc))
     end
@@ -186,9 +181,27 @@ module Gen
       end
       code = model.rows(:code_byte, prog:).sort_by(&:offset).map(&:value)
       verdict = isa_verdict(model, prog)
+      constants, starts = isa_constants(model, prog)
       Vector.new(name:, role: model.fetch(:program, id: prog).role, table:, code:,
-                 shapes: isa_shapes(name, model, prog), verdict:,
+                 shapes: isa_shapes(name, model, prog), verdict:, constants:,
+                 starts: verdict.first == :admitted ? starts : [],
                  verifier: verdict.first == :admitted ? verifier_verdict(model, prog) : nil)
+    end
+
+    # A program's byte string constants as spec/image lays a constant out,
+    # one after another from word 0: its header, its count word and its
+    # bytes, the first at a word's low end, zeros to the word's end; and the
+    # word offsets of their headers, which spec/isa's byte_string states.
+    def isa_constants(model, prog)
+      word = ImageSamples.bound(:word_bytes)
+      shape = ImageSamples.builtin(:byte_string)
+      strings = model.rows(:byte_string, prog:).sort_by(&:at)
+      bytes = strings.flat_map do |string|
+        data = model.rows(:string_byte, prog:, at: string.at).sort_by(&:index).map(&:value)
+        words = (data.size + word - 1) / word
+        le(ImageSamples.header(shape, 1 + words), word) + le(data.size, word) + data + [0] * ((word * words) - data.size)
+      end
+      [bytes, strings.map(&:at)]
     end
 
     # The verifier's verdict on admitted code (6 "The balance"): spec/isa's
@@ -661,8 +674,7 @@ module Gen
         };
 
         /*
-         * A process of spec/isa: its program, its test byte object (owner 0
-         * and no bytes when it has none), every point of its run in order of
+         * A process of spec/isa: its program, every point of its run in order of
          * fuel spent (the first is its start), its runs under every
          * schedule, its entry function, its scratch size and the count of
          * words of its stack, and the payload
@@ -674,13 +686,10 @@ module Gen
         struct smlm_process_vector {
         \tconst char\t\t\t*name;
         \tconst smlm_vector_t\t\t*program;
-        \tconst uint8_t\t\t\t*bytes;
         \tconst smlm_vector_point_t\t*points;
         \tconst smlm_vector_run_t\t\t*runs;
-        \tsize_t\t\t\t\t byte_count;
         \tsize_t\t\t\t\t point_count;
         \tsize_t\t\t\t\t run_count;
-        \tuint32_t\t\t\t owner;
         \tuint32_t\t\t\t entry;
         \tuint32_t\t\t\t scratch;
         \tuint32_t\t\t\t stack_words;
@@ -720,12 +729,11 @@ module Gen
       C
     end
 
-    # A process's arrays: its bytes, the words and marks of every point, the
+    # A process's arrays: the words and marks of every point, the
     # points, the calls of every run, and the runs.
     def process_arrays(process, index, schedule)
       name = "smlm_process_#{index}"
       out = []
-      out << bytes_array("bytes", "process_#{index}", process.bytes) unless process.bytes.empty?
       points = process.points.each_with_index.map do |point, j|
         out << words_array("#{name}_point_#{j}_words", point.words)
         out << words_array("#{name}_point_#{j}_marks", point.marks) unless point.marks.empty?
@@ -749,13 +757,10 @@ module Gen
 
     def process_row(process, index, program)
       name = "smlm_process_#{index}"
-      bytes = process.bytes.empty? ? "NULL" : "smlm_vector_process_#{index}_bytes"
       "\t{\n\t\t.name = \"#{Gen.plain(process.name, origin: 'process name')}\",\n" \
         "\t\t.program = &smlm_vectors[#{program}],\n" \
-        "\t\t.bytes = #{bytes}, .byte_count = #{process.bytes.size},\n" \
         "\t\t.points = #{name}_points, .point_count = #{process.points.size},\n" \
         "\t\t.runs = #{name}_runs, .run_count = #{process.runs.size},\n" \
-        "\t\t.owner = #{process.owner},\n" \
         "\t\t.entry = #{process.entry}, .scratch = #{process.scratch},\n" \
         "\t\t.stack_words = #{process.stack_words},\n" \
         "\t\t.value = #{process.value || 0}, .fault = #{process.fault || 0},\n\t},\n"

@@ -6,19 +6,18 @@
 
 /*
  * A seeded fault for expect_compile_error.cmake: a count of bytes, the size
- * of a test byte object, given to the interpreter as its quantum, which
- * would run a process on as much fuel as the object has bytes.  This must
- * not compile.
+ * of a byte string, given to the interpreter as its quantum, which would
+ * run a process on as much fuel as the string has bytes.  This must not
+ * compile.
  */
 
 #include "interp.h"
 #include "units.h"
 
-smlm_call_t	smlm_seed_run(smlm_process_t *process,
-    const smlm_test_object_t *object);
+smlm_call_t	smlm_seed_run(smlm_process_t *process, uint32_t bytes);
 
 smlm_call_t
-smlm_seed_run(smlm_process_t *process, const smlm_test_object_t *object)
+smlm_seed_run(smlm_process_t *process, uint32_t bytes)
 {
-	return (smlm_interpret(process, object->count));
+	return (smlm_interpret(process, bytes));
 }

@@ -1,0 +1,12 @@
+item(id: :test_memory_one_helper, title: "Admitting a test program and opening its object memory takes five calls in order", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    runtime/test/memory.h asks a test to lend the start map, admit, open the memory for the
+    admitted code, create the heap string with the same code and then start;
+    runtime/test/test_process.c (lend) and runtime/test/test_schedules.c (open_process) each
+    repeat the sequence, and smlm_memory_string takes the code again. Owed: one helper that
+    admits and opens and keeps the code, and the test constants derived (IMAGE() from
+    SMLM_IMAGE_IMAGE_REFERENCE_BIT and SMLM_IMAGE_WORD_BYTES, the string sizes from their
+    counts, the payload offset shared with the owner lookup's) rather than written down.
+  """).
+}

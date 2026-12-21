@@ -1,0 +1,10 @@
+item(id: :isa_vector_starts_unread, title: "The start offsets generated for spec/isa programs with constants are never compared", severity: :low) {
+  body(text: """
+    tools/gen/vectors.rb gives each spec/isa program vector the word offsets of its byte
+    string constants (starts), but only the constant vectors of spec/image have their starts
+    compared with admission's start map (constant_verdict_holds in
+    runtime/test/test_admission.c); the spec's byte_string offsets reach the runtime checked
+    only through the window case's results. Owed: compare them where spec/isa vectors with
+    constants are admitted, or stop emitting the field for them.
+  """).
+}

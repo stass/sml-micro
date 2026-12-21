@@ -65,6 +65,7 @@
 #include "defs.h"
 #include "instr.h"
 #include "interp.h"
+#include "memory.h"
 #include "modes.h"
 #include "smlm_admission_vectors.h"
 #include "smlm_image.h"
@@ -106,12 +107,16 @@
 #define	MAX_STACK	(MAX_FRAME + SPARE_WORDS)
 
 /*
- * The test object of a random program, its owner word and its count of
- * bytes, and the scratch size of its process.
+ * The byte string a random program's window loads read, its count of bytes
+ * and the reference word of its header, the first word of the constant
+ * section of every program of this file; and the scratch size of a random
+ * program's process.  CONSTANT_WORDS is that section's size in words.
  */
-#define	OWNER		7
+#define	IMAGE(w)	(UINT32_C(1) << 31 | 4 * (w))
+#define	OWNER		IMAGE(0)
 #define	OBJECT_BYTES	16
 #define	SCRATCH		64
+#define	CONSTANT_WORDS	12
 
 #define	COUNT(array)	(sizeof(array) / sizeof((array)[0]))
 
@@ -210,7 +215,32 @@ struct program {
 	size_t		table_bytes;
 	size_t		units;
 	uint32_t	last_slot;
+	uint8_t		constants[CONSTANT_WORDS * 4];
 };
+
+/*
+ * The bytes of the byte string OWNER, and of the heap string: each differs
+ * from its own bit reversal and from every other, so a window read with
+ * its bits or its bytes in the wrong order gives another value.
+ */
+static const uint8_t owner_bytes[OBJECT_BYTES] = { 0x01, 0x13, 0x26, 0x38,
+    0x4C, 0x57, 0x6B, 0x70, 0x8E, 0x95, 0xA3, 0xC4, 0xD9, 0xE2, 0xF6, 0x2A };
+/* The bit string BITS of BITS_COUNT bits; its last byte has bits beyond. */
+static const uint8_t bits_bytes[3] = { 0xB6, 0x29, 0xE7 };
+/* The byte string FOUR of four bytes, the last of the section. */
+static const uint8_t four_bytes[4] = { 0x0F, 0xF0, 0x81, 0x42 };
+
+/*
+ * The constant section's strings: OWNER at word 0, BITS at word 6 and FOUR
+ * at word 9, so readable words lie on both sides of each string.  The heap
+ * string is the first object of a heap (memory.h), with the bytes of OWNER.
+ */
+#define	BITS		IMAGE(6)
+#define	BITS_COUNT	20
+#define	FOUR		IMAGE(9)
+#define	HEAP_OWNER	(4 * SMLM_MEMORY_HEAP_AT)
+
+static void	constant_section(uint8_t *constants);
 
 /* Places value in field f of a code unit (spec/isa, the instruction word). */
 static uint32_t
@@ -332,6 +362,46 @@ begin(program_t *p, uint32_t last_slot)
 	word = last_slot << slot.shift;
 	for (i = 0; i < p->table_bytes; i++)
 		p->table[i] = (uint8_t)(word >> 8 * i);
+	constant_section(p->constants);
+}
+
+/* The word of count bytes from bytes, the first at its low end. */
+static uint32_t
+word_of(const uint8_t *bytes, uint32_t count)
+{
+	uint32_t w = 0;
+
+	for (uint32_t i = 0; i < count && i < 4; i++)
+		w |= (uint32_t)bytes[i] << 8 * i;
+	return (w);
+}
+
+static uint32_t
+header(uint32_t shape, uint32_t size)
+{
+	smlm_header_t h;
+
+	(void)smlm_header_make(smlm_shape_id(shape), size, &h);
+	return (h.raw);
+}
+
+/* Writes the constant section of every program of this file. */
+static void
+constant_section(uint8_t *constants)
+{
+	const uint32_t words[CONSTANT_WORDS] = {
+		header(SMLM_IMAGE_BUILTIN_SHAPE_BYTE_STRING, 5), OBJECT_BYTES,
+		word_of(owner_bytes, 4), word_of(owner_bytes + 4, 4),
+		word_of(owner_bytes + 8, 4), word_of(owner_bytes + 12, 4),
+		header(SMLM_IMAGE_BUILTIN_SHAPE_BIT_STRING, 2), BITS_COUNT,
+		word_of(bits_bytes, 3),
+		header(SMLM_IMAGE_BUILTIN_SHAPE_BYTE_STRING, 2), 4,
+		word_of(four_bytes, 4),
+	};
+
+	for (uint32_t i = 0; i < CONSTANT_WORDS; i++)
+		for (uint32_t b = 0; b < 4; b++)
+			constants[4 * i + b] = (uint8_t)(words[i] >> 8 * b);
 }
 
 static smlm_sections_t
@@ -342,6 +412,8 @@ sections_of(const program_t *p)
 		.code = p->code,
 		.table_bytes = p->table_bytes,
 		.code_bytes = p->units * SMLM_ISA_CODE_UNIT_BYTES,
+		.constants = p->constants,
+		.constants_bytes = sizeof(p->constants),
 	});
 }
 
@@ -362,6 +434,7 @@ struct process {
 	smlm_process_storage_t	 storage;
 	const smlm_code_t	*code;
 	smlm_advance_t		*advances;
+	smlm_memory_t		*memory;
 	smlm_process_t		*process;
 	uint32_t		*stack;
 	uint32_t		 words;
@@ -374,28 +447,34 @@ static void
 close_process(process_t *p)
 {
 	free(p->advances);
+	free(p->memory);
 	free(p->stack);
 	p->advances = NULL;
+	p->memory = NULL;
 	p->stack = NULL;
 }
 
 /*
  * Admits the sections in the role, with advances when the mode has block
- * charging on, and starts the entry function on a stack of its frame, with
- * the scratch size and the test object given, to run in the mode.  Returns
- * false, holding nothing to close, if admission or the start refuses, or
- * if the frame is larger than MAX_FRAME.  The sections and the object must
- * outlive the process.  This is the one place this file admits code.
+ * charging on, makes the object memory of code with a constant section
+ * (memory.h), whose heap holds a byte string of owner_bytes when heap
+ * is set, and starts the entry function on a stack of its frame, with the
+ * scratch size given, to run in the mode.  Returns false, holding nothing
+ * to close, if admission, the object memory or the start refuses, or if
+ * the frame is larger than MAX_FRAME.  The sections must outlive the
+ * process.  This is the one place this file admits code.
  */
 static bool
 open_process(smlm_mode_t mode, smlm_isa_role_t role,
     const smlm_sections_t *sections, uint32_t entry, uint32_t stack_words,
-    uint32_t scratch, const smlm_test_object_t *object, process_t *p)
+    uint32_t scratch, bool heap, process_t *p)
 {
 	smlm_function_t function;
 	smlm_refusal_t refusal;
+	smlm_sections_t lent;
 	uint8_t *map;
 	size_t count, map_bytes;
+	uint32_t owner;
 	bool admitted;
 
 	p->watch = (smlm_watch_t){ .mode = mode };
@@ -408,11 +487,18 @@ open_process(smlm_mode_t mode, smlm_isa_role_t role,
 	if (mode.block_charging) {
 		p->advances = smlm_unit_alloc(count * sizeof(*p->advances));
 	}
-	admitted = smlm_admit(role, sections, map, map_bytes, p->advances,
-	    count, &p->code_storage, &p->code, &refusal) == SMLM_ADMITTED;
+	p->memory = smlm_unit_alloc(sizeof(*p->memory));
+	lent = *sections;
+	admitted = smlm_memory_lend(p->memory, &lent) &&
+	    smlm_admit(role, &lent, map, map_bytes, p->advances,
+	    count, &p->code_storage, &p->code, &refusal) == SMLM_ADMITTED &&
+	    smlm_memory_open(p->memory, p->code);
 	free(map);
 	p->stack = NULL;
 	p->process = NULL;
+	if (admitted && heap)
+		admitted = smlm_memory_string(p->memory, p->code, owner_bytes,
+		    OBJECT_BYTES, &owner) && owner == HEAP_OWNER;
 	/* A snapshot_t holds a stack of at most MAX_STACK words. */
 	if (!admitted || !smlm_code_function(p->code, smlm_function_id(entry),
 	    &function) || function.last_slot.raw >= MAX_FRAME ||
@@ -425,7 +511,7 @@ open_process(smlm_mode_t mode, smlm_isa_role_t role,
 	p->stack = smlm_unit_alloc(p->words * sizeof(uint32_t));
 	if (!smlm_process_start(&(smlm_start_t){
 		.code = p->code,
-		.object = object,
+		.objects = p->memory->objects,
 		.stack = p->stack,
 		.entry = smlm_function_id(entry),
 		.stack_words = smlm_words(p->words),
@@ -439,7 +525,7 @@ open_process(smlm_mode_t mode, smlm_isa_role_t role,
 
 /*
  * A process of spec/isa, from a program that may be an edited copy of its
- * own.
+ * own, with its constant section, which holds its byte strings.
  */
 static smlm_sections_t
 vector_sections(const smlm_vector_t *program)
@@ -447,26 +533,23 @@ vector_sections(const smlm_vector_t *program)
 	return ((smlm_sections_t){
 		.table = program->table,
 		.code = program->code,
+		.constants = program->constants,
 		.table_bytes = program->table_bytes,
 		.code_bytes = program->code_bytes,
+		.constants_bytes = program->constants_bytes,
 	});
 }
 
 /* A process of spec/isa in the mode being run, named for the watchdog. */
 static bool
 open_vector(const smlm_process_vector_t *v, const smlm_vector_t *program,
-    smlm_test_object_t *object, process_t *p)
+    process_t *p)
 {
 	smlm_sections_t sections;
 
-	*object = (smlm_test_object_t){
-		.bytes = v->bytes,
-		.count = (uint32_t)v->byte_count,
-		.owner = v->owner,
-	};
 	sections = vector_sections(program);
 	if (!open_process(smlm_mode(), program->role, &sections, v->entry,
-	    v->stack_words, v->scratch, object, p))
+	    v->stack_words, v->scratch, false, p))
 		return (false);
 	p->watch.what = v->name;
 	return (true);
@@ -817,13 +900,12 @@ static const char *
 steps_through_points(const smlm_process_vector_t *v, interp_t *in,
     const costs_t *costs, size_t *at)
 {
-	smlm_test_object_t object;
 	process_t p;
 	stepper_t s;
 	const char *broken;
 
 	*at = 0;
-	if (!open_vector(v, v->program, &object, &p))
+	if (!open_vector(v, v->program, &p))
 		return ("the process was not admitted and started");
 	s = start_stepping(in, &p, costs);
 	broken = NULL;
@@ -929,7 +1011,6 @@ static const char *
 below_cost_at_every_point(const smlm_process_vector_t *v,
     const costs_t *costs, uint32_t *spent)
 {
-	smlm_test_object_t object;
 	interp_t in = { .run = honest };
 	process_t p;
 	stepper_t s;
@@ -937,7 +1018,7 @@ below_cost_at_every_point(const smlm_process_vector_t *v,
 	const char *broken;
 
 	*spent = 0;
-	if (!open_vector(v, v->program, &object, &p))
+	if (!open_vector(v, v->program, &p))
 		return ("the process was not admitted and started");
 	s = start_stepping(&in, &p, costs);
 	broken = NULL;
@@ -964,13 +1045,12 @@ static const char *
 enter_first_unfunded(interp_t in, uint32_t calls)
 {
 	const smlm_process_vector_t *v;
-	smlm_test_object_t object;
 	process_t p;
 	uint32_t i;
 	const char *broken;
 
 	v = smlm_process_vector_named("isa/enter_first/enter_first");
-	if (!open_vector(v, v->program, &object, &p))
+	if (!open_vector(v, v->program, &p))
 		return ("the process was not admitted and started");
 	broken = NULL;
 	for (i = 0; broken == NULL && i < calls; i++)
@@ -1050,7 +1130,6 @@ test_golden_every_quantum(smlm_unit_t *unit)
 	/* The trailing unit of LI r2,1. */
 	static const smlm_vector_edit_t edit = { 5, 0x0001, 0x0003 };
 	const smlm_process_vector_t *v;
-	smlm_test_object_t object;
 	smlm_vector_t seeded;
 	interp_t in = { .run = honest };
 	smlm_call_t got;
@@ -1061,7 +1140,7 @@ test_golden_every_quantum(smlm_unit_t *unit)
 	v = smlm_process_vector_named("isa/golden/golden");
 	seeded = smlm_vector_edited(v->program, code, sizeof(code), &edit, 1);
 	for (q = 1; q <= 16; q++) {
-		SMLM_CHECK(unit, open_vector(v, &seeded, &object, &p));
+		SMLM_CHECK(unit, open_vector(v, &seeded, &p));
 		got = run_uniform(&in, &p, q, &spent);
 		close_process(&p);
 		SMLM_CHECK_EQ(unit, got.result, SMLM_ISA_RESULT_HALTED);
@@ -1081,7 +1160,6 @@ static const char *
 jumps_in_place(uint32_t q, uint32_t *pc)
 {
 	const smlm_process_vector_t *v;
-	smlm_test_object_t object;
 	interp_t in = { .run = honest };
 	snapshot_t before;
 	smlm_call_t got;
@@ -1091,7 +1169,7 @@ jumps_in_place(uint32_t q, uint32_t *pc)
 
 	*pc = 0;
 	v = smlm_process_vector_named("isa/jump_forward_after_jmp/jmps");
-	if (!open_vector(v, v->program, &object, &p))
+	if (!open_vector(v, v->program, &p))
 		return ("the process was not admitted and started");
 	broken = NULL;
 	for (calls = 0; broken == NULL && calls < 16; calls++) {
@@ -1169,8 +1247,8 @@ calls(uint32_t op)
 /*
  * Whether op ends most random runs that reach it: it ends the process, or
  * it faults in most states a random program is in, LDW on a base of
- * random words, LEAVE with no region open and TAG, which reaches no object
- * in a process without object memory.  Such an opcode is drawn a
+ * random words, LEAVE with no region open and TAG, which reaches a
+ * constructor object only if a random word names one.  Such an opcode is drawn a
  * quarter as often as the others, so that runs last.
  */
 static bool
@@ -1293,8 +1371,8 @@ draw_operands(rng_t *r, uint32_t op, uint32_t last_slot)
  * branches to any instruction, forward or back, and ends with any
  * instruction that does not fall through.  Its frame is 3 to 32 slots, or
  * sometimes 256, so that operands past 15 take a WIDE prefix.  Half the
- * window loads that fit are led by two LIs that put a base of the test
- * object in their base slots, its owner word and a bit offset of 0 to 31,
+ * window loads that fit are led by LI and LIH, which put the reference
+ * word OWNER in the first base slot, and LI of a bit offset of 0 to 31,
  * and name a window of 1 to 64 bits at a displacement of 0 to 31, so that
  * some window loads read their window.
  */
@@ -1303,7 +1381,7 @@ random_program(rng_t *r, bool loops, program_t *out)
 {
 	draft_t drafts[MAX_UNITS], d;
 	uint32_t pc[MAX_UNITS + 1];
-	uint32_t base[2], budget, count, i, last_slot, used;
+	uint32_t base[3], budget, count, i, last_slot, used;
 
 	last_slot = draw(r, 8) == 0 ? MAX_FRAME - 1 : 2 + draw(r, 30);
 	budget = 4 + draw(r, MAX_UNITS - 3);
@@ -1313,19 +1391,23 @@ random_program(rng_t *r, bool loops, program_t *out)
 	while (used + 3 + 3 <= budget) {
 		d = draw_operands(r, draw_opcode(r, loops, false), last_slot);
 		if (d.op == SMLM_ISA_OPCODE_LDW && draw(r, 2) == 0 &&
-		    used + 3 * 3 + 3 <= budget) {
-			base[0] = OWNER;
-			base[1] = draw(r, 32);
+		    used + 4 * 3 + 3 <= budget) {
+			/* LI and LIH of OWNER, LI of the offset. */
+			base[0] = OWNER & 0xFFFF;
+			base[1] = OWNER >> 16;
+			base[2] = draw(r, 32);
 			d.k = window_unit(1 + draw(r, 64), draw(r, 32));
 			if (d.a + smlm_window_slots(d.k) - 1 > last_slot)
 				d.a = last_slot - 1;
-			for (i = 0; i < 2; i++) {
+			for (i = 0; i < 3; i++) {
 				drafts[count] = (draft_t){
-					.op = SMLM_ISA_OPCODE_LI,
-					.a = d.b + i,
+					.op = i == 1 ? SMLM_ISA_OPCODE_LIH :
+					    SMLM_ISA_OPCODE_LI,
+					.a = d.b + (i == 2),
 					.k = base[i],
 				};
-				used += instr_units(SMLM_ISA_OPCODE_LI, d.b + i, 0);
+				used += instr_units(drafts[count].op,
+				    drafts[count].a, 0);
 				count++;
 			}
 		}
@@ -1547,28 +1629,29 @@ breach(const lineup_t *l, const process_t *p, const char *promise)
 }
 
 /*
- * Opens a lineup of function 0 of a program, admitted in the test role and
- * started with the scratch size and the object given; the watchdog names
+ * Opens a lineup of the entry function of a program, admitted in the test role and
+ * started with the scratch size given, with the heap string when heap is
+ * set (open_process()); the watchdog names
  * its calls what, with the seed (0 for none).  Returns false, holding
  * nothing to close, if a process was not admitted and started.
  */
 static bool
 open_lineup(lineup_t *l, interp_t *in, const char *what, uint64_t seed,
-    const smlm_sections_t *sections, uint32_t stack_words, uint32_t scratch,
-    const smlm_test_object_t *object)
+    const smlm_sections_t *sections, uint32_t entry, uint32_t stack_words,
+    uint32_t scratch, bool heap)
 {
 	size_t opened;
 
 	*l = (lineup_t){ .in = in, .honest = { .run = honest } };
 	l->costs = table_costs();
-	if (!open_process(smlm_reference_mode, SMLM_ISA_ROLE_TEST, sections, 0,
-	    stack_words, scratch, object, &l->reference))
+	if (!open_process(smlm_reference_mode, SMLM_ISA_ROLE_TEST, sections,
+	    entry, stack_words, scratch, heap, &l->reference))
 		return (false);
 	l->reference.watch.what = what;
 	l->reference.watch.seed = seed;
 	for (opened = 0; opened < SMLM_MODES; opened++) {
 		if (!open_process(smlm_mode_number(opened), SMLM_ISA_ROLE_TEST,
-		    sections, 0, stack_words, scratch, object,
+		    sections, entry, stack_words, scratch, heap,
 		    &l->under_test[opened]))
 			break;
 		l->under_test[opened].watch.what = what;
@@ -1715,7 +1798,7 @@ lineup_call(lineup_t *l, uint32_t quantum, smlm_call_t *got)
 
 /*
  * Runs function 0 of a program in a lineup, admitted in the test role and
- * started with the scratch size and the object given, under count quanta
+ * started with the scratch size given, under count quanta
  * through in, the calls named what with the seed for the watchdog.  The
  * run stops at the first promise broken, when the quanta run out, or when
  * the fuel reaches MAX_FUEL.
@@ -1723,13 +1806,13 @@ lineup_call(lineup_t *l, uint32_t quantum, smlm_call_t *got)
 static verdict_t
 run_against_reference(interp_t *in, const char *what, uint64_t seed,
     const smlm_sections_t *sections, uint32_t scratch,
-    const smlm_test_object_t *object, const uint32_t *quanta, uint32_t count)
+    const uint32_t *quanta, uint32_t count)
 {
 	lineup_t l;
 	smlm_call_t got;
 	verdict_t v = { .calls = 0 };
 
-	if (!open_lineup(&l, in, what, seed, sections, 0, scratch, object)) {
+	if (!open_lineup(&l, in, what, seed, sections, 0, 0, scratch, false)) {
 		v.breach = breach(NULL, NULL,
 		    "the program was not admitted and started");
 		return (v);
@@ -1745,21 +1828,6 @@ run_against_reference(interp_t *in, const char *what, uint64_t seed,
 	v.ended = l.ended;
 	close_lineup(&l);
 	return (v);
-}
-
-/*
- * The bytes of the test object of random programs: each differs from its
- * own bit reversal and from every other, so a window read with its bits or
- * its bytes in the wrong order gives another value.
- */
-static void
-object_bytes(uint8_t *bytes)
-{
-	static const uint8_t distinct[OBJECT_BYTES] = { 0x01, 0x13, 0x26,
-	    0x38, 0x4C, 0x57, 0x6B, 0x70, 0x8E, 0x95, 0xA3, 0xC4, 0xD9, 0xE2,
-	    0xF6, 0x2A };
-
-	memcpy(bytes, distinct, sizeof(distinct));
 }
 
 /*
@@ -1780,22 +1848,13 @@ test_equal_prefixes(smlm_unit_t *unit)
 {
 	interp_t in = { .run = honest };
 	smlm_sections_t sections;
-	smlm_test_object_t object;
 	program_t program;
 	rng_t r;
 	verdict_t v;
 	uint64_t first, last, seed;
 	uint32_t count, i, quanta[MAX_CALLS + MAX_UNITS], reads, results;
-	uint8_t *bytes;
 	bool fixed, loops;
 
-	bytes = smlm_unit_alloc(OBJECT_BYTES);
-	object_bytes(bytes);
-	object = (smlm_test_object_t){
-		.bytes = bytes,
-		.count = OBJECT_BYTES,
-		.owner = OWNER,
-	};
 	reads = 0;
 	results = 0;
 	fixed = seed_range(&first, &last);
@@ -1808,7 +1867,7 @@ test_equal_prefixes(smlm_unit_t *unit)
 			quanta[count++] = SMLM_ISA_MAXSTEP;
 		sections = sections_of(&program);
 		v = run_against_reference(&in, "equal prefixes", seed,
-		    &sections, SCRATCH, &object, quanta, count);
+		    &sections, SCRATCH, quanta, count);
 		if (v.breach.promise == NULL && !loops && !v.ended)
 			v.breach = breach(NULL, NULL, "a straight-line "
 			    "program did not end under quanta of MAXSTEP");
@@ -1819,13 +1878,11 @@ test_equal_prefixes(smlm_unit_t *unit)
 			    loops ? "loop" : "straight-line", program.units,
 			    v.calls, v.breach.culprit, v.breach.promise,
 			    (unsigned long long)seed);
-			free(bytes);
 			SMLM_CHECK(unit, false);
 		}
 		reads += v.reads;
 		results |= v.results;
 	}
-	free(bytes);
 	SMLM_CHECK(unit, !fixed || (reads > 0 && results == (1u <<
 	    SMLM_ISA_RESULT_OUT_OF_FUEL | 1u << SMLM_ISA_RESULT_YIELDED |
 	    1u << SMLM_ISA_RESULT_HALTED | 1u << SMLM_ISA_RESULT_FAULTED |
@@ -1856,23 +1913,21 @@ test_equal_prefixes_seeded_failure(smlm_unit_t *unit)
 
 	sections = vector_sections(
 	    smlm_process_vector_named("isa/golden/golden")->program);
-	got = run_against_reference(&in, "golden", 0, &sections, 0, NULL,
+	got = run_against_reference(&in, "golden", 0, &sections, 0,
 	    quanta, 1);
 	SMLM_CHECK(unit, got.breach.promise == NULL);
 
-	got = run_against_reference(&liar, "golden", 0, &sections, 0, NULL,
+	got = run_against_reference(&liar, "golden", 0, &sections, 0,
 	    quanta, 1);
 	SMLM_CHECK(unit, got.breach.promise == not_the_reference);
 	SMLM_CHECK_EQ(unit, got.calls, 0);
 
-	got = run_against_reference(&tail_liar, "golden", 0, &sections, 0,
-	    NULL, quanta, 1);
+	got = run_against_reference(&tail_liar, "golden", 0, &sections, 0, quanta, 1);
 	SMLM_CHECK(unit, got.breach.promise == not_the_first_answer);
 	SMLM_CHECK(unit, strcmp(got.breach.culprit,
 	    "tail, block charging on") == 0);
 
-	got = run_against_reference(&goto_liar, "golden", 0, &sections, 0,
-	    NULL, quanta, 1);
+	got = run_against_reference(&goto_liar, "golden", 0, &sections, 0, quanta, 1);
 	SMLM_CHECK(unit, got.breach.promise == not_the_reference_work);
 	SMLM_CHECK(unit, strcmp(got.breach.culprit,
 	    "goto, block charging on") == 0);
@@ -1917,11 +1972,11 @@ test_exact_work_seeded_failure(smlm_unit_t *unit)
 
 	sections = vector_sections(
 	    smlm_process_vector_named("isa/golden/golden")->program);
-	got = run_against_reference(&in, "golden", 0, &sections, 0, NULL,
+	got = run_against_reference(&in, "golden", 0, &sections, 0,
 	    quanta, COUNT(quanta));
 	SMLM_CHECK(unit, got.breach.promise == NULL);
 
-	got = run_against_reference(&liar, "golden", 0, &sections, 0, NULL,
+	got = run_against_reference(&liar, "golden", 0, &sections, 0,
 	    quanta, COUNT(quanta));
 	SMLM_CHECK(unit, got.breach.promise == not_the_reference_work);
 	SMLM_CHECK(unit, strcmp(got.breach.culprit,
@@ -2007,23 +2062,21 @@ unchanged_but_status(const process_t *p, const smlm_saved_t *state,
 }
 
 /*
- * Runs a case in a lineup, whose processes must start at function 0 in the
- * test role, as every process of spec/isa a case names does.  Besides the
+ * Runs a case in a lineup, started at its process's entry function in the
+ * test role, the role of every program of spec/isa a case names.  Besides the
  * lineup's own checks, which agree every process with the first, each call
  * must answer as expected, and a call that spends only the cost of the
  * step pending before it and faults must leave the saved state as it was
  * but for the status (a fault is
- * paid for and commits nothing).  The process runs over object, or over
- * its own test object when object is NULL.  Returns the promise broken, if
- * one was, with the index of the call in *at.
+ * paid for and commits nothing).  Returns the promise broken, if one was,
+ * with the index of the call in *at.
  */
 static breach_t
-run_case(const case_run_t *c, const smlm_test_object_t *object, size_t *at)
+run_case(const case_run_t *c, size_t *at)
 {
 	const smlm_process_vector_t *v;
 	const expected_call_t *want;
 	smlm_sections_t sections;
-	smlm_test_object_t own;
 	smlm_vector_t program;
 	interp_t in = { .run = honest };
 	lineup_t l;
@@ -2043,15 +2096,9 @@ run_case(const case_run_t *c, const smlm_test_object_t *object, size_t *at)
 	program = smlm_vector_edited(v->program, code, sizeof(code), c->edits,
 	    i);
 	*at = 0;
-	own = (smlm_test_object_t){
-		.bytes = v->bytes,
-		.count = (uint32_t)v->byte_count,
-		.owner = v->owner,
-	};
 	sections = vector_sections(&program);
-	if (!open_lineup(&l, &in, c->what, 0, &sections, v->stack_words,
-	    v->scratch,
-	    object != NULL ? object : &own))
+	if (!open_lineup(&l, &in, c->what, 0, &sections, v->entry,
+	    v->stack_words, v->scratch, false))
 		return (breach(NULL, NULL,
 		    "the process was not admitted and started"));
 	/*
@@ -2083,13 +2130,9 @@ run_case(const case_run_t *c, const smlm_test_object_t *object, size_t *at)
 	return (b);
 }
 
-/*
- * Runs every case of a table over object, or over each process's own test
- * object when object is NULL; the caller checks that none broke.
- */
+/* Runs every case of a table; the caller checks that none broke. */
 static bool
-cases_hold(const case_run_t *cases, size_t count,
-    const smlm_test_object_t *object)
+cases_hold(const case_run_t *cases, size_t count)
 {
 	breach_t b;
 	size_t at, i;
@@ -2097,7 +2140,7 @@ cases_hold(const case_run_t *cases, size_t count,
 
 	held = true;
 	for (i = 0; i < count; i++) {
-		b = run_case(&cases[i], object, &at);
+		b = run_case(&cases[i], &at);
 		if (b.promise != NULL) {
 			fprintf(stderr, "test_schedules: %s, call %zu, %s: "
 			    "%s\n", cases[i].what, at, b.culprit, b.promise);
@@ -2145,7 +2188,7 @@ test_large_quanta(smlm_unit_t *unit)
 		} },
 	};
 
-	SMLM_CHECK(unit, cases_hold(cases, COUNT(cases), NULL));
+	SMLM_CHECK(unit, cases_hold(cases, COUNT(cases)));
 }
 
 /*
@@ -2195,78 +2238,72 @@ test_yield_and_fault(smlm_unit_t *unit)
 		} },
 	};
 
-	SMLM_CHECK(unit, cases_hold(cases, COUNT(cases), NULL));
+	SMLM_CHECK(unit, cases_hold(cases, COUNT(cases)));
 }
 
 /*
- * LDW: edits of the window program of spec/isa, over the bytes 11 22 33 44
- * 55 66 77 88 99 under the owner word 7.  The program is LI r1,7; LI r2,0;
- * LDW r0,r1,8,0 at PC 4; LDW r3,r1,8,24 at PC 6; LDW r4,r1,64,4 at PC 8;
- * ADD r0,r3; HALT r0 at PC 11.  Where a load faults, a first call stops
- * before it, showing what the loads before it gave in r0, and a call of 2
- * pays for the fault alone.  Unedited, the program halts with 55 hex.  A
- * window that ends at the owner's last bit reads, one a bit longer faults;
- * an offset negative as an int faults rather than wrapping onto the bytes;
- * a 64-bit window whose A is B + 1 reads its base before writing.  The
- * 64-bit window overruns an object of eight bytes, and the owner word 0 is
- * null even for an object given under it.
+ * LDW: edits of the window program of spec/isa, whose constant section
+ * holds the byte strings 11 22 33 44 55 66 77 88 99 at word 0 and 01 02 03
+ * 04 at word 5.  Function 0 is LI r1,0 and LIH r1,8000 hex (the string at
+ * word 0); LI r2,0; LDW r0,r1,8,0 at PC 6; LDW r3,r1,8,24 at PC 8; LDW
+ * r4,r1,64,4 at PC 10; ADD r0,r3; HALT r0 at PC 13.  Functions 1 and 2 are
+ * the same code from PC 14 and PC 28 over the string at word 5 and over the
+ * count word at word 1.  Where a load faults, a first call stops before it,
+ * showing what the loads before it gave in r0, and a call of 2 pays for
+ * the fault alone.  Unedited, function 0 halts with 55 hex.  A window that
+ * ends at the string's last bit reads, one a bit longer faults; the 64-bit
+ * window overruns the string of four bytes though constant words follow
+ * it; a word that names no string (an interior word, null, the word 4,
+ * the first word of an empty heap) faults; an offset negative
+ * as an int faults rather than wrapping onto the bytes; a 64-bit window
+ * whose A is B + 1 reads its base before writing.
  */
 static void
 test_window_edits(smlm_unit_t *unit)
 {
-#define	WINDOW_STOPS(r0_before, pc_at) \
-	{ .quantum = (pc_at) - 2, \
+#define	WINDOW_STOPS(r0_before, pc_at, spent_before) \
+	{ .quantum = (spent_before), \
 	    .result = SMLM_ISA_RESULT_OUT_OF_FUEL, .payload = 2, .left = 0, \
 	    .pc = (pc_at), .r0 = (r0_before), .check_r0 = true }, \
 	{ .quantum = 2, .result = SMLM_ISA_RESULT_FAULTED, \
 	    .payload = SMLM_ISA_FAULT_BOUNDS, .left = 0, .pc = (pc_at) }
 #define	WINDOW_HALTS(value) \
 	{ .quantum = 64, .result = SMLM_ISA_RESULT_HALTED, \
-	    .payload = (value), .left = 54, .pc = 11 }
+	    .payload = (value), .left = 53, .pc = 13 }
 	static const case_run_t cases[] = {
 		{ "window unedited", "isa/window/window", { { 0 } },
 		    { WINDOW_HALTS(0x55) } },
 		{ "one bit, bit 3", "isa/window/window",
-		    { { 5, 0x0007, 0x00C0 } }, { WINDOW_HALTS(0x45) } },
+		    { { 7, 0x0007, 0x00C0 } }, { WINDOW_HALTS(0x45) } },
 		{ "32 bits from bit 0", "isa/window/window",
-		    { { 5, 0x0007, 0x001F } }, { WINDOW_HALTS(0x11223388) } },
+		    { { 7, 0x0007, 0x001F } }, { WINDOW_HALTS(0x11223388) } },
 		{ "an offset of 1 bit", "isa/window/window",
-		    { { 3, 0x0000, 0x0001 } }, { WINDOW_HALTS(0xAA) } },
+		    { { 5, 0x0000, 0x0001 } }, { WINDOW_HALTS(0xAA) } },
 		{ "64 bits ending at the last bit", "isa/window/window",
-		    { { 9, 0x013F, 0x023F } }, { WINDOW_HALTS(0x55) } },
+		    { { 11, 0x013F, 0x023F } }, { WINDOW_HALTS(0x55) } },
 		{ "64 bits one bit past the end", "isa/window/window",
-		    { { 9, 0x013F, 0x027F } }, { WINDOW_STOPS(0x11, 8) } },
-		{ "owner word 8", "isa/window/window",
-		    { { 1, 0x0007, 0x0008 } }, { WINDOW_STOPS(0, 4) } },
+		    { { 11, 0x013F, 0x027F } }, { WINDOW_STOPS(0x11, 10, 7) } },
+		{ "64 bits past the string of four", "isa/window/window_other",
+		    { { 0 } }, { WINDOW_STOPS(0x01, 24, 7) } },
+		{ "the count word", "isa/window/window_none", { { 0 } },
+		    { WINDOW_STOPS(0, 34, 3) } },
+		{ "an interior word", "isa/window/window",
+		    { { 1, 0x0000, 0x0008 } }, { WINDOW_STOPS(0, 6, 3) } },
+		{ "owner word 0", "isa/window/window",
+		    { { 3, 0x8000, 0x0000 } }, { WINDOW_STOPS(0, 6, 3) } },
+		{ "owner word 4", "isa/window/window",
+		    { { 3, 0x8000, 0x0000 }, { 1, 0x0000, 0x0004 } },
+		    { WINDOW_STOPS(0, 6, 3) } },
 		{ "offset FFFF0000", "isa/window/window",
-		    { { 2, 0x0120, 0xC620 }, { 3, 0x0000, 0xFFFF } },
-		    { WINDOW_STOPS(0, 4) } },
+		    { { 4, 0x0120, 0xC620 }, { 5, 0x0000, 0xFFFF } },
+		    { WINDOW_STOPS(0, 6, 3) } },
 		{ "64 bits into B + 1", "isa/window/window",
-		    { { 8, 0x4041, 0x4021 } }, { WINDOW_HALTS(0x12233456) } },
-	};
-	/* Over the first eight bytes alone, under the owner word 7. */
-	static const case_run_t short_object[] = {
-		{ "64 bits past an object of eight bytes", "isa/window/window",
-		    { { 0 } }, { WINDOW_STOPS(0x11, 8) } },
-	};
-	/* Over the nine bytes under the owner word 0. */
-	static const case_run_t owner_zero[] = {
-		{ "owner word 0", "isa/window/window", { { 1, 0x0007, 0x0000 } },
-		    { WINDOW_STOPS(0, 4) } },
+		    { { 10, 0x4041, 0x4021 } }, { WINDOW_HALTS(0x12233456) } },
 	};
 #undef WINDOW_STOPS
 #undef WINDOW_HALTS
-	const smlm_process_vector_t *v;
 
-	v = smlm_process_vector_named("isa/window/window");
-	SMLM_CHECK(unit, v->byte_count == 9 && v->owner == 7);
-	SMLM_CHECK(unit, cases_hold(cases, COUNT(cases), NULL));
-	SMLM_CHECK(unit, cases_hold(short_object, COUNT(short_object),
-	    &(smlm_test_object_t){ .bytes = v->bytes, .count = 8,
-	    .owner = 7 }));
-	SMLM_CHECK(unit, cases_hold(owner_zero, COUNT(owner_zero),
-	    &(smlm_test_object_t){ .bytes = v->bytes, .count = 9,
-	    .owner = 0 }));
+	SMLM_CHECK(unit, cases_hold(cases, COUNT(cases)));
 }
 
 /*
@@ -2297,23 +2334,45 @@ struct base {
 };
 
 /*
+ * A string the window loads of this file's programs can read: its
+ * reference word, its bytes and its extent in bits.
+ */
+typedef struct string string_t;
+
+struct string {
+	uint32_t	 owner;
+	const uint8_t	*bytes;
+	uint64_t	 bits;
+};
+
+/* The strings of a process opened with its heap string; no other word reads. */
+static const string_t strings[] = {
+	{ OWNER, owner_bytes, 8 * OBJECT_BYTES },
+	{ BITS, bits_bytes, BITS_COUNT },
+	{ FOUR, four_bytes, 8 * sizeof(four_bytes) },
+	{ HEAP_OWNER, owner_bytes, 8 * OBJECT_BYTES },
+};
+
+/*
  * Runs LDW r5,r1,window and HALT r5, or HALT of the high word in r6 when
- * base->high, after code that builds the base in r1 and r2, on the test
- * object of random programs, in a lineup, with one quantum more than the
- * program can spend, and checks the outcome against the contract computed
- * here bit by bit, without wrapping: the owner word is the object's and not
- * 0, and offset + displacement + width is at most eight times the bytes.
- * Then the HALT returns the window's bits, the first most significant, and
- * otherwise LDW faults with Bounds at its PC.  The lineup's comparison makes
- * every mode and the reference agree; the watchdog names the calls what,
- * with the seed.  Returns what went wrong, if anything; *reads is whether
- * the window was expected to read.
+ * base->high, after code that builds the base in r1 and r2, in a lineup of
+ * processes whose object memory holds this file's constants and the heap
+ * string, with one quantum more than the program can spend, and checks the
+ * outcome against the contract computed here bit by bit, without wrapping:
+ * the owner word is the reference word of one of strings[], and offset +
+ * displacement + width is at most its extent.  Then the HALT returns the
+ * window's bits, the first most significant, and otherwise LDW faults with
+ * Bounds at its PC.  The lineup's comparison makes every mode and the
+ * reference agree; the watchdog names the calls what, with the seed.
+ * Returns what went wrong, if anything; *reads is whether the window was
+ * expected to read.
  */
 static breach_t
 window_as_expected(const char *what, uint64_t seed, const base_t *base,
-    const smlm_test_object_t *object, bool *reads)
+    bool *reads)
 {
 	interp_t in = { .run = honest };
+	const string_t *named = NULL;
 	smlm_sections_t sections;
 	program_t program;
 	lineup_t l;
@@ -2322,14 +2381,16 @@ window_as_expected(const char *what, uint64_t seed, const base_t *base,
 	uint64_t bit, expected, first, i;
 	uint32_t ldw_pc, quantum, word;
 
+	for (i = 0; i < COUNT(strings); i++)
+		if (strings[i].owner == base->owner)
+			named = &strings[i];
 	first = (uint64_t)base->offset + base->displacement;
-	*reads = base->owner != 0 && base->owner == object->owner &&
-	    first + base->width <= 8 * (uint64_t)object->count;
+	*reads = named != NULL && first + base->width <= named->bits;
 	expected = 0;
 	for (i = 0; *reads && i < base->width; i++) {
 		bit = first + i;
 		expected = (expected << 1) |
-		    ((object->bytes[bit / 8] >> (7 - bit % 8)) & 1u);
+		    ((named->bytes[bit / 8] >> (7 - bit % 8)) & 1u);
 	}
 	word = base->high && base->width > 32 ? (uint32_t)(expected >> 32) :
 	    (uint32_t)expected;
@@ -2345,7 +2406,7 @@ window_as_expected(const char *what, uint64_t seed, const base_t *base,
 	emit(&program, SMLM_ISA_OPCODE_HALT, 5, 0, 0);
 	sections = sections_of(&program);
 	quantum = 2 * SMLM_ISA_MAXSTEP * (uint32_t)program.units;
-	if (!open_lineup(&l, &in, what, seed, &sections, 0, 0, object))
+	if (!open_lineup(&l, &in, what, seed, &sections, 0, 0, 0, true))
 		return (breach(NULL, NULL,
 		    "the program was not admitted and started"));
 	/* The processes under test agree; the first speaks for all. */
@@ -2364,50 +2425,48 @@ window_as_expected(const char *what, uint64_t seed, const base_t *base,
 }
 
 /*
- * A hostile owner: random words, edge values half the time, in the two
- * slots of a base, built with LI, ADD and OR, and a random window, then LDW
- * through it.  The object is an allocation of exactly its bytes, so a read
- * past it is a sanitizer report.  The listed owner with offset 0 and a
- * window of 8 bits at 0 reads byte 0, and the seeds reach both outcomes, so
- * an expected outcome that is always Bounds fails.
+ * A hostile owner: random words, or half the time words near the strings
+ * of the object memory (each string's reference word, the words 4 before
+ * and after it, its count and payload words, the image bit, the heap's
+ * frontier, words not a multiple of four), and a random window, in the two
+ * slots of a base built with LI, ADD and OR, then LDW through it.  The
+ * model knows only the strings' reference words and extents, so a word the
+ * resolver should refuse that reads, or a string read past its extent,
+ * fails.  The listed owner with offset 0 and a window of 8 bits at 0 reads
+ * byte 0, and the seeds reach both outcomes, so an expected outcome that
+ * is always Bounds fails.
  */
 static void
 test_hostile_owner(smlm_unit_t *unit)
 {
 	static const uint32_t owners[] = {
-		0, OWNER, OWNER + 1, OWNER | 0x10000, UINT32_MAX,
+		0, OWNER, OWNER - 4, OWNER + 1, IMAGE(1), IMAGE(2), IMAGE(5),
+		BITS, BITS + 4, BITS - 4, FOUR, FOUR + 4, IMAGE(CONSTANT_WORDS),
+		OWNER | 0x10000, HEAP_OWNER, HEAP_OWNER + 1, HEAP_OWNER + 4,
+		HEAP_OWNER + 8, 4 * (SMLM_MEMORY_HEAP_AT + 2 + OBJECT_BYTES / 4),
+		UINT32_MAX,
 	};
 	static const uint32_t offsets[] = {
-		0, 1, 7, 8, 8 * OBJECT_BYTES - 64, 8 * OBJECT_BYTES - 1,
-		8 * OBJECT_BYTES, UINT32_MAX, UINT32_MAX - 7, UINT32_C(1) << 31,
+		0, 1, 7, 8, BITS_COUNT - 1, BITS_COUNT, 8 * OBJECT_BYTES - 64,
+		8 * OBJECT_BYTES - 1, 8 * OBJECT_BYTES, UINT32_MAX,
+		UINT32_MAX - 7, UINT32_C(1) << 31,
 	};
 	static const uint32_t widths[] = { 1, 7, 8, 9, 32, 33, 63, 64 };
 	static const uint32_t displacements[] = {
 		0, 1, 8, SMLM_ISA_WINDOW_DISPLACEMENT_MAX,
 	};
-	smlm_test_object_t object;
 	base_t base;
 	rng_t r;
 	uint64_t first, last, seed;
 	breach_t b;
-	uint8_t *bytes;
 	bool fixed, reads, read_seen, fault_seen;
 
-	bytes = smlm_unit_alloc(OBJECT_BYTES);
-	object_bytes(bytes);
-	object = (smlm_test_object_t){
-		.bytes = bytes,
-		.count = OBJECT_BYTES,
-		.owner = OWNER,
-	};
-
 	base = (base_t){ .owner = OWNER, .offset = 0, .width = 8 };
-	b = window_as_expected("hostile owner", 0, &base, &object, &reads);
+	b = window_as_expected("hostile owner", 0, &base, &reads);
 	if (b.promise != NULL || !reads) {
 		fprintf(stderr, "test_schedules: the listed owner's byte 0, "
 		    "%s: %s\n", b.promise != NULL ? b.culprit : "the lineup",
 		    b.promise != NULL ? b.promise : "no byte was expected");
-		free(bytes);
 		SMLM_CHECK(unit, false);
 	}
 
@@ -2427,8 +2486,7 @@ test_hostile_owner(smlm_unit_t *unit)
 		    pick(&r, displacements, COUNT(displacements)) :
 		    draw(&r, 64);
 		base.high = draw(&r, 2) == 0;
-		b = window_as_expected("hostile owner", seed, &base, &object,
-		    &reads);
+		b = window_as_expected("hostile owner", seed, &base, &reads);
 		if (b.promise != NULL) {
 			fprintf(stderr, "test_schedules: seed %llu, owner %#x, "
 			    "offset %#x, width %u, displacement %u, %s: %s; "
@@ -2436,13 +2494,11 @@ test_hostile_owner(smlm_unit_t *unit)
 			    (unsigned long long)seed, base.owner, base.offset,
 			    base.width, base.displacement, b.culprit, b.promise,
 			    (unsigned long long)seed);
-			free(bytes);
 			SMLM_CHECK(unit, false);
 		}
 		read_seen = read_seen || reads;
 		fault_seen = fault_seen || !reads;
 	}
-	free(bytes);
 	SMLM_CHECK(unit, !fixed || (read_seen && fault_seen));
 }
 
@@ -2456,7 +2512,6 @@ static void
 test_fuel_work(smlm_unit_t *unit)
 {
 	const smlm_process_vector_t *v;
-	smlm_test_object_t object;
 	interp_t in = { .run = honest };
 	smlm_call_t got;
 	process_t p;
@@ -2464,7 +2519,7 @@ test_fuel_work(smlm_unit_t *unit)
 
 	charging = smlm_mode().block_charging;
 	v = smlm_process_vector_named("isa/golden/golden");
-	SMLM_CHECK(unit, open_vector(v, v->program, &object, &p));
+	SMLM_CHECK(unit, open_vector(v, v->program, &p));
 	got = call(&in, &p, 13);
 	SMLM_CHECK_EQ(unit, got.result, SMLM_ISA_RESULT_HALTED);
 	SMLM_CHECK_EQ(unit, got.value, 6);
@@ -2479,7 +2534,7 @@ test_fuel_work(smlm_unit_t *unit)
 	 * by one charge, the price plus a count being fixed.
 	 */
 	v = smlm_process_vector_named("isa/ret/ret_in_place");
-	SMLM_CHECK(unit, open_vector(v, v->program, &object, &p));
+	SMLM_CHECK(unit, open_vector(v, v->program, &p));
 	got = call(&in, &p, 5);
 	SMLM_CHECK_EQ(unit, got.result, SMLM_ISA_RESULT_RETURNED);
 	SMLM_CHECK_EQ(unit, got.left.raw, 0);
@@ -2492,7 +2547,7 @@ test_fuel_work(smlm_unit_t *unit)
 	 * and CALL (5), ADD and RET in the callee (5), RET in the caller (4).
 	 */
 	v = smlm_process_vector_named("isa/calls/call_sum");
-	SMLM_CHECK(unit, open_vector(v, v->program, &object, &p));
+	SMLM_CHECK(unit, open_vector(v, v->program, &p));
 	got = call(&in, &p, 14);
 	SMLM_CHECK_EQ(unit, got.result, SMLM_ISA_RESULT_RETURNED);
 	SMLM_CHECK_EQ(unit, got.left.raw, 0);
@@ -2503,7 +2558,7 @@ test_fuel_work(smlm_unit_t *unit)
 
 /*
  * A process of a program of this file in the mode being run: admitted in
- * the test role, started at function 0 with no object and no scratch.
+ * the test role, started at function 0 with no heap string and no scratch.
  */
 static bool
 open_program(const program_t *program, process_t *p)
@@ -2512,7 +2567,7 @@ open_program(const program_t *program, process_t *p)
 
 	sections = sections_of(program);
 	return (open_process(smlm_mode(), SMLM_ISA_ROLE_TEST, &sections, 0, 0, 0,
-	    NULL, p));
+	    false, p));
 }
 
 /*
@@ -2549,7 +2604,6 @@ test_tail_call_fault(smlm_unit_t *unit)
 {
 	const smlm_process_vector_t *v;
 	const smlm_vector_point_t *lis;
-	smlm_test_object_t object;
 	interp_t in = { .run = honest };
 	smlm_call_t got;
 	process_t p;
@@ -2557,7 +2611,7 @@ test_tail_call_fault(smlm_unit_t *unit)
 
 	v = smlm_process_vector_named("isa/calls/tail_limit");
 	lis = &v->points[2];
-	SMLM_CHECK(unit, open_vector(v, v->program, &object, &p));
+	SMLM_CHECK(unit, open_vector(v, v->program, &p));
 	got = call(&in, &p, 17);
 	SMLM_CHECK_EQ(unit, got.result, SMLM_ISA_RESULT_OUT_OF_FUEL);
 	SMLM_CHECK_EQ(unit, got.needed.raw, 16);
@@ -2565,7 +2619,7 @@ test_tail_call_fault(smlm_unit_t *unit)
 	SMLM_CHECK(unit, at_point(&p, lis));
 	close_process(&p);
 
-	SMLM_CHECK(unit, open_vector(v, v->program, &object, &p));
+	SMLM_CHECK(unit, open_vector(v, v->program, &p));
 	got = call(&in, &p, 18);
 	SMLM_CHECK_EQ(unit, got.result, SMLM_ISA_RESULT_FAULTED);
 	SMLM_CHECK_EQ(unit, got.fault, SMLM_ISA_FAULT_STACK_LIMIT);
@@ -2664,7 +2718,7 @@ test_fault_in_run(smlm_unit_t *unit)
 				for (i = 2; i < COUNT(quanta); i++)
 					quanta[i] = SMLM_ISA_MAXSTEP;
 				v = run_against_reference(&in, "fault in a run",
-				    0, &sections, 0, NULL, quanta,
+				    0, &sections, 0, quanta,
 				    COUNT(quanta));
 				if (v.breach.promise == NULL && !v.ended)
 					v.breach = breach(NULL, NULL,
@@ -2719,7 +2773,7 @@ test_wide_in_paid_run(smlm_unit_t *unit)
 		for (i = 1; i < COUNT(quanta); i++)
 			quanta[i] = SMLM_ISA_MAXSTEP;
 		v = run_against_reference(&in, "prefixed steps in paid runs", 0,
-		    &sections, 0, NULL, quanta, COUNT(quanta));
+		    &sections, 0, quanta, COUNT(quanta));
 		if (v.breach.promise == NULL && !v.ended)
 			v.breach = breach(NULL, NULL, "the program did not end");
 		if (v.breach.promise != NULL) {

@@ -27,7 +27,7 @@
  * verified, as smlmc build verifies every image it keeps, and one process
  * starts at
  * ENTRY on the fixed stack, scratch and object memory of
- * runner_start.h, with no test object, the object memory made fresh for
+ * runner_start.h, the object memory made fresh for
  * the admitted code at every start.  The stack and the heap are far
  * above what the generator's programs use, so only the checked run below
  * collects; a run that passes the heap or the scratch faults HeapLimit or

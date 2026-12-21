@@ -302,7 +302,6 @@ runner_start(const char *tool, const runner_lent_t *lent,
 {
 	smlm_start_t request = {
 		.code = lent->code,
-		.object = NULL,
 		.stack = lent->stack,
 		.entry = entry,
 		.stack_words = smlm_words(RUNNER_STACK_WORDS),
