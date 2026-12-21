@@ -1,0 +1,11 @@
+item(id: :compiler_made_datatype_stamps, title: "The stamps and constructor order of compiler-made datatypes are kept by hand", severity: :low) {
+  body(text: """
+    Types gives region, writer, buildError and Parse.failure the stamps -1 to -4 by hand, and
+    nothing checks that they are distinct; Initial.build_structures passes each datatype and
+    its type separately, which could disagree (derive the type from the datatype). The test
+    that Parse.failure names spec/bitsyntax's reasons compares sets, not order; once the
+    runtime produces reasons, their order is a fact the compiler and the runtime share and
+    belongs to one generated source. Found by the code review of the parse form's typing.
+    """).
+  tag(name: :simplify).
+}

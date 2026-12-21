@@ -319,9 +319,16 @@ each test's comment names its seed).
   description of the unexpected token; tests: test_syntax); `parse` +
   `with` the same (`Parse_types.reserved_word`, one text each; `with`
   stands only in the parse form, `abstype` still refused at the lexer);
-  `Done`/`Need`/`Bad` words only by place (`done_head` etc. in
-  `parser.mly`, `Parse_arm_word`); `Ast.Parse` typed as
-  `Parse_untyped` (tracker `parse_form_typing`); trap: `o` is the infix
+  `Done`/`Need`/`Bad` words only by place: `parse_arms` in `parser.mly`
+  reads arms as `case` rules, `parse_form` (header) checks word,
+  repeat, presence, shape (`Grammar_refusal.Parse_arm_*`, spelled once
+  by `arm_word`); `Infer.infer_parse` types it (layout via
+  `infer_bit_pattern`, layout binders + `Done` binder one scope; reason
+  `Types.parse_failure`, compiler-made, stamp -4, bound as
+  `Primitive.Parse` beside `Primitive.Buffer` in `Initial.build_structures`,
+  opened by `basis/parse.sml`); `Typed_tree.Parse`, refused by Eval
+  (`Bit_patterns`) + Mono (`Bit_strings`); its reasons vs spec/bitsyntax
+  `reason`: test_bit_layout "the reasons of parse"; trap: `o` is the infix
   compose operator, never a binder in a test; type
   `region` = `Types.region`, a
   constructorless datatype of reserved stamp, bound by name in Initial;

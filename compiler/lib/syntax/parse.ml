@@ -202,7 +202,22 @@ let refused_text : Lexer.refused -> string = function
   | Vector_literals ->
       "`#[` is not SMLMicro 0.1 syntax: write `vector [e1, ..., en]`"
 
-let refused_form_text : Grammar_refusal.t -> string = function
+(* An arm of `parse` as the form writes it, opening with its word. *)
+let parse_arm_text (arm : Grammar_refusal.parse_arm) =
+  Grammar_refusal.arm_word arm
+  ^
+  match arm with
+  | Done_arm -> " used => ..."
+  | Need_arm -> " k => ..."
+  | Bad_arm -> " (reason, offset) => ..."
+
+let parse_arms_text =
+  String.concat ", "
+    (List.map
+       (fun arm -> "`" ^ parse_arm_text arm ^ "`")
+       Grammar_refusal.[ Done_arm; Need_arm; Bad_arm ])
+
+let refused_form_text ~here : Grammar_refusal.t -> string = function
   | Rebound_infix operator ->
       Printf.sprintf
         "`%s` is a fixed operator and cannot be rebound: bind a name of \
@@ -273,13 +288,36 @@ let refused_form_text : Grammar_refusal.t -> string = function
         "`%s` does not begin a term: a term is a name, `_`, an integer \
          literal, a pin `^name` or a parenthesized expression"
         (Infix.spelling operator)
-  | Parse_arm_word { expected; word } ->
+  | Parse_arm_word word ->
       Printf.sprintf
-        "the arms of `parse` are `Done used => ...`, `Need k => ...` and \
-         `Bad (reason, offset) => ...`, each once and in that order: write \
-         `%s` here, not `%s`"
-        (Grammar_refusal.arm_word expected)
-        word
+        "an arm of `parse` opens with `Done`, `Need` or `Bad`, not `%s`: the \
+         arms are %s, in any order"
+        word parse_arms_text
+  | Parse_arm_shape arm ->
+      Printf.sprintf
+        "`%s` binds %s: write `%s`"
+        (Grammar_refusal.arm_word arm)
+        (match arm with
+         | Done_arm | Need_arm -> "one name"
+         | Bad_arm -> "a pair of names")
+        (parse_arm_text arm)
+  | Parse_arm_repeated { arm; first } ->
+      Printf.sprintf
+        "the `%s` arm of this `parse` is written twice, first at %s: each \
+         arm stands once"
+        (Grammar_refusal.arm_word arm)
+        (Span.describe_from ~here first)
+  | Parse_arm_missing arm ->
+      Printf.sprintf
+        "this `parse` has no `%s` arm, and the form needs all three: %s. \
+         A `case`, `fn` or `parse` that ends an earlier arm takes the arms \
+         after it, so parenthesize it"
+        (Grammar_refusal.arm_word arm)
+        parse_arms_text
+  | Parse_arm_after_all ->
+      "this `parse` already has its three arms, so this is a rule of an \
+       enclosing `case`, `fn` or `parse`: a `parse` that ends a rule or an \
+       arm takes the rules after it, so parenthesize it"
 
 let unsupported_text : Lexer.unsupported -> string = function
   | Where_type ->
@@ -333,7 +371,7 @@ let lexical_text : Lexer.problem -> string = function
   | Refused construct -> refused_text construct
   | Unsupported construct -> unsupported_text construct
 
-let problem_text : problem -> string = function
+let problem_text ~here : problem -> string = function
   | Source_too_large ->
       Printf.sprintf "a source larger than %d bytes" max_source_bytes
   | Invalid_utf_8 -> "a byte that is not UTF-8 text"
@@ -360,8 +398,8 @@ let problem_text : problem -> string = function
       "`with` is a reserved word, which stands only in the parse form, as \
        in `parse e with <<x:u8>> of ...`; SMLMicro has no `abstype`, and as \
        a name, choose another"
-  | Refused_form form -> refused_form_text form
+  | Refused_form form -> refused_form_text ~here form
   | Too_deep -> Printf.sprintf "nested more than %d deep" max_nesting
 
 let describe ({ span; problem } : error) =
-  Span.describe span ^ ": " ^ problem_text problem
+  Span.describe span ^ ": " ^ problem_text ~here:span problem

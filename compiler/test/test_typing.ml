@@ -952,11 +952,88 @@ let bit_error_cases =
     ( "fun f m (s : bytes) = (case s of <<^m:i32>> => 1 | _ => 0) + (if m \
        then 1 else 0)",
       "test.sml:1:66: type mismatch in the condition of `if`: expected bool, \
-       found int" );
-    ( "fun f b = parse b with <<x:u8>> of Done n => n | Need k => k | Bad \
-       (_, i) => i",
-      "test.sml:1:11: this compiler parses the parse form but does not type \
-       it" ) ]
+       found int" ) ]
+
+(* The parse form: the layout is a bit pattern over the subject, its
+   binders and the `Done` binder one pattern's variables in scope in the
+   `Done` arm alone; the counts are int, the reason is the Basis's
+   Parse.failure, and the bodies have one type. *)
+let parse_type_cases =
+  [ ( "fun f (b : bytes) = parse b with <<x:u8>> of Done n => n | Need k => \
+       k | Bad (_, i) => i",
+      [ "bytes -> int" ] );
+    ( "fun f (b : bits) = parse b with <<x:u3>> of Done _ => SOME x | Need _ \
+       => NONE | Bad (_, _) => NONE",
+      [ "bits -> u8 option" ] );
+    (* A bytes field makes the subject bytes. *)
+    ( "fun f b = parse b with <<n:u8, p:bytes(n)>> of Bad (_, _) => NONE | \
+       Done _ => SOME p | Need _ => NONE",
+      [ "bytes -> bytes option" ] );
+    ( "fun f (b : bytes) = parse b with <<0x7E:u8>> of Done _ => NONE | Need \
+       _ => NONE | Bad (r, _) => SOME r",
+      [ "bytes -> failure option" ] );
+    (* The reason matches the Basis's constructors, qualified or opened. *)
+    ( "fun f (b : bytes) = parse b with <<1:u8>> of Done n => n | Need k => k \
+       | Bad (r, i) => (case r of Parse.Literal => i | Parse.Length => 0 | \
+       Parse.Alignment => 1) fun g r = let open Parse in case r of Length => \
+       true | _ => false end",
+      [ "bytes -> int"; "failure -> bool" ] );
+    (* A layout binder is not in scope in the other arms, so their binders
+       may take its name. *)
+    ( "fun f (b : bytes) = parse b with <<x:u8>> of Done n => n | Need x => x \
+       | Bad (_, x) => x",
+      [ "bytes -> int" ] );
+    (* A program's own structure Parse shadows the name and leaves the
+       reason the Basis's. *)
+    ( "structure Parse = struct datatype failure = Length fun g Length = 0 \
+       end fun f (b : bytes) = parse b with <<1:u8>> of Done n => n | Need k \
+       => k | Bad (r, i) => i val v = Parse.g Parse.Length",
+      [ "failure -> int"; "bytes -> int"; "int" ] ) ]
+
+let parse_error_cases =
+  [ ( "fun f (b : bytes) = parse b with <<x:u8>> of Done _ => 0 | Need _ => 0 \
+       | Bad (_, _) => x",
+      "test.sml:1:88: this name is not bound" );
+    ( "fun f (b : bytes) = parse b with <<x:u8>> of Done _ => 0 | Need _ => x \
+       | Bad (_, _) => 0",
+      "test.sml:1:70: this name is not bound" );
+    ( "fun f (b : bytes) = parse b with <<x:u8>> of Done n => 0 | Need _ => n \
+       | Bad (_, _) => 0",
+      "test.sml:1:70: this name is not bound" );
+    ( "fun f (b : bytes) = parse b with <<x:u8>> of Done x => 0 | Need _ => 0 \
+       | Bad (_, _) => 0",
+      "test.sml:1:51: this name is bound twice in one binding" );
+    ( "fun f (b : bytes) = parse b with <<x:u8>> of Done _ => 0 | Need _ => 0 \
+       | Bad (r, r) => 0",
+      "test.sml:1:82: this name is bound twice in one binding" );
+    ( "fun f (b : bytes) = parse b with <<x:u8>> of Done NONE => 0 | Need _ \
+       => 0 | Bad (_, _) => 0",
+      "test.sml:1:51: this name is a constructor, which a binding cannot \
+       rebind" );
+    ( "fun f (b : bytes) = parse b with <<x:u8>> of Done _ => 0 | Need _ => \
+       true | Bad (_, _) => 0",
+      "test.sml:1:70: type mismatch in the arms of `parse`: expected int, \
+       found bool" );
+    ( "fun f (b : int) = parse b with <<x:u8>> of Done _ => 0 | Need _ => 0 \
+       | Bad (_, _) => 0",
+      "test.sml:1:32: this bit pattern cannot be of type int" );
+    ( "fun f (b : bits) = parse b with <<p:bytes>> of Done _ => 0 | Need _ => \
+       0 | Bad (_, _) => 0",
+      "test.sml:1:37: a `bytes` field needs a `bytes` subject: match the \
+       `bytes` value the bits were cut from, in one pattern, or use `bits(8 * \
+       n)` and make bytes of it with a build, which copies.  Unlike Erlang, a \
+       `bytes` value is always whole bytes, so every consumer takes it as an \
+       address and a count with no alignment test" );
+    ( "fun f (b : bytes) = parse b with <<x:u8>> of Done _ => 0 | Need _ => 0 \
+       | Bad (r, _) => (case r of Parse.Length => 0 | _ => 1) + r",
+      "test.sml:1:88: type mismatch in the argument of an application: \
+       expected int * int, found int * failure" );
+    (* A program's own Parse.Length is not the reason's. *)
+    ( "structure Parse = struct datatype failure = Length end fun f (b : \
+       bytes) = parse b with <<1:u8>> of Done _ => 0 | Need _ => 0 | Bad (r, \
+       _) => (case r of Parse.Length => 1)",
+      "test.sml:1:154: type mismatch in the patterns of a match: expected \
+       failure, found failure" ) ]
 
 (* Builds: each build function is a name found by the scope rules, which
    stands only applied to its builder shape; a builder's term has the type
@@ -1792,7 +1869,8 @@ let head (exp : Typed_tree.exp) =
       Option.value ~default:"another operation"
         (List.assoc_opt operation named_operations)
   | Literal _ | Select _ | Tuple _ | Record _ | Sequence _ | List _ | Let _
-  | Apply _ | Andalso _ | Orelse _ | If _ | While _ | Case _ | Fn _ | Region_block _ | At _ | Build _ ->
+  | Apply _ | Andalso _ | Orelse _ | If _ | While _ | Case _ | Fn _ | Region_block _ | At _ | Build _
+  | Parse _ ->
       "another expression"
 
 let application (exp : Typed_tree.exp) =
@@ -1800,7 +1878,8 @@ let application (exp : Typed_tree.exp) =
   | Apply { func; arg } -> (func, arg)
   | Literal _ | Var _ | Con _ | Operation _ | Select _ | Tuple _
   | Record _ | Sequence _ | List _ | Let _ | Andalso _ | Orelse _
-  | If _ | While _ | Case _ | Fn _ | Region_block _ | At _ | Build _ ->
+  | If _ | While _ | Case _ | Fn _ | Region_block _ | At _ | Build _
+  | Parse _ ->
       Alcotest.fail "not an application"
 
 (* An infix application is the operator's fixed meaning, at its type,
@@ -1857,6 +1936,8 @@ and exp_part_types : Typed_tree.exp_desc -> Types.t list = function
   | Build { destination; segments } ->
       List.concat_map exp_types
         (Typed_tree_walk.build_exps destination segments)
+  | Parse { subject; layout; on_done; on_need; on_bad; _ } ->
+      layout.ty :: List.concat_map exp_types [ subject; on_done; on_need; on_bad ]
 
 and rule_types ({ pat; guard; body } : Typed_tree.rule) =
   pat_types pat
@@ -2081,7 +2162,8 @@ let append_ignores_user_list () =
             (Value_var.equal var basis_append)
       | Literal _ | Con _ | Operation _ | Select _ | Tuple _ | Record _
       | Sequence _ | List _ | Let _ | Apply _ | Andalso _ | Orelse _ | If _
-      | While _ | Case _ | Fn _ | Region_block _ | At _ | Build _ ->
+      | While _ | Case _ | Fn _ | Region_block _ | At _ | Build _
+  | Parse _ ->
           Alcotest.fail "not a binder")
   | [], _ | _, None -> Alcotest.fail "no declarations, or no Basis append"
 
@@ -2823,6 +2905,8 @@ let () =
         List.map type_test bit_type_cases
         @ List.map error_test bit_error_cases
         @ List.map type_test build_type_cases
+        @ List.map type_test parse_type_cases
+        @ List.map error_test parse_error_cases
         @ List.map error_test build_error_cases );
       ( "structures",
         List.map type_test structure_cases

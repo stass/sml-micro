@@ -1,0 +1,11 @@
+item(id: :types_same_name_print_alike, title: "Two datatypes of one name print alike in a type mismatch", severity: :low) {
+  body(text: """
+    A type prints by its datatype's own name, so a mismatch between two datatypes of the same
+    name reads as no mismatch: matching the reason of a parse form against a program's own
+    `structure Parse = struct datatype failure = Length end` gives "type mismatch in the
+    patterns of a match: expected failure, found failure" (test_typing pins this text). The
+    same holds for any datatype a program redeclares or declares in two structures. Print a
+    distinguishing qualifier, such as the structure path the datatype was declared in or the
+    Basis's, when the two names of a mismatch are equal.
+    """).
+}

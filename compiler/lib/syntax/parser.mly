@@ -65,9 +65,66 @@ let label_of_nat magnitude = Printf.sprintf "%Lu" magnitude
 let refuse loc form =
   raise (Grammar_refusal.Refused (Span.of_lexing loc, form))
 
-let check_arm_word loc expected word =
-  if word <> Grammar_refusal.arm_word expected then
-    refuse loc (Grammar_refusal.Parse_arm_word { expected; word })
+(* An arm of `parse` as written, before its word is known to be one of
+   the three: the word, its binders, one name or a pair, and its body.
+   [head] runs from the word to the binders' end. *)
+type written_arm = {
+  word : string;
+  word_at : Lexing.position * Lexing.position;
+  head : Lexing.position * Lexing.position;
+  binders : parse_binders;
+  body : Ast.exp;
+}
+
+and parse_binders =
+  | One of Ast.arm_binder
+  | Pair of Ast.arm_binder * Ast.arm_binder
+
+(* The parse form from its arms in the order written.  The arms are read
+   as `case` reads its rules, so any order parses; here each word must be
+   one of the three and stand once, in source order, and then every arm
+   must be present with its shape: one binder for `Done` and `Need`, a
+   pair for `Bad`.  An arm after all three is a rule the form took from an
+   enclosing `case`, `fn` or `parse`, and is refused as such. *)
+let parse_form loc subject layout (written : written_arm list) =
+  let module R = Grammar_refusal in
+  let take seen (arm : written_arm) =
+    if List.length seen = 3 then refuse arm.head R.Parse_arm_after_all;
+    let kind =
+      match R.arm_of_word arm.word with
+      | Some kind -> kind
+      | None -> refuse arm.word_at (R.Parse_arm_word arm.word)
+    in
+    match List.assoc_opt kind seen with
+    | Some (first : written_arm) ->
+        refuse arm.head
+          (R.Parse_arm_repeated { arm = kind; first = Span.of_lexing first.head })
+    | None -> (kind, arm) :: seen
+  in
+  let arms = List.fold_left take [] written in
+  let arm kind =
+    match List.assoc_opt kind arms with
+    | Some arm -> arm
+    | None -> refuse loc (R.Parse_arm_missing kind)
+  in
+  let single kind =
+    let arm = arm kind in
+    match arm.binders with
+    | One binder -> (binder, arm.body)
+    | Pair _ -> refuse arm.head (R.Parse_arm_shape kind)
+  in
+  let pair kind =
+    let arm = arm kind in
+    match arm.binders with
+    | Pair (first, second) -> (first, second, arm.body)
+    | One _ -> refuse arm.head (R.Parse_arm_shape kind)
+  in
+  let used, on_done = single R.Done_arm in
+  let need, on_need = single R.Need_arm in
+  let reason, offset, on_bad = pair R.Bad_arm in
+  node loc
+    (Ast.Parse
+       { subject; layout; used; on_done; need; on_need; reason; offset; on_bad })
 
 (* The format a word spells, with the size in its parentheses: [u16le] is
    an unsigned integer 16 bits wide in little-endian order, the width read
@@ -464,37 +521,32 @@ exp_over(operand):
       { node $loc (Ast.Case { subject; rules }) }
   | FN rules = rules(exp_over(operand)) { node $loc (Ast.Fn rules) }
   | PARSE subject = exp WITH layout = parse_layout OF
-    used = done_head DARROW on_done = exp BAR
-    need = need_head DARROW on_need = exp BAR
-    bad = bad_head DARROW on_bad = exp_over(operand)
-      { let (reason, offset) = bad in
-        node $loc
-          (Ast.Parse
-             { subject; layout; used; on_done; need; on_need; reason; offset;
-               on_bad }) }
+    arms = parse_arms(exp_over(operand))
+      { parse_form $loc subject layout arms }
 
 parse_layout:
   | LBITS segments = separated_list(COMMA, segment) RBITS
       { node $loc (List.map pattern_segment segments) }
 
-(* The heads of the arms of `parse`.  The word that opens an arm is not
-   reserved, since only its place decides it, as `limit` after `region r`;
-   each head is its own rule so that a wrong word is refused as soon as
-   its arm's binders are read. *)
-done_head:
-  | word = ALNUM used = arm_binder
-      { check_arm_word $loc(word) Grammar_refusal.Done_arm word;
-        used }
+(* The arms of `parse`, read as the rules of a `case`: every body takes
+   the enclosing expression's grammar, and a `case` or `fn` that ends an
+   arm takes the arms after it, which leaves the form without them, so it
+   is refused, never read as a shorter form.  The word that opens an arm
+   is not reserved, since only its place decides it, as `limit` after
+   `region r`. *)
+parse_arms(body):
+  | arm = parse_arm(body) %prec below_BAR { [ arm ] }
+  | arm = parse_arm(body) BAR arms = parse_arms(body) { arm :: arms }
 
-need_head:
-  | word = ALNUM need = arm_binder
-      { check_arm_word $loc(word) Grammar_refusal.Need_arm word;
-        need }
+parse_arm(body):
+  | word = ALNUM binders = parse_arm_binders DARROW body = body
+      { { word; word_at = $loc(word); head = ($startpos(word), $endpos(binders));
+          binders; body } }
 
-bad_head:
-  | word = ALNUM LPAREN reason = arm_binder COMMA offset = arm_binder RPAREN
-      { check_arm_word $loc(word) Grammar_refusal.Bad_arm word;
-        (reason, offset) }
+parse_arm_binders:
+  | binder = arm_binder { One binder }
+  | LPAREN first = arm_binder COMMA second = arm_binder RPAREN
+      { Pair (first, second) }
 
 arm_binder:
   | name = ALNUM { node $loc (Some name) }

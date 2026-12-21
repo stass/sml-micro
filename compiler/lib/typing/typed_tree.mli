@@ -220,6 +220,23 @@ and ('operation, 'literal, 'label) exp_desc_of =
       (** a build function applied to its builder: the node's type is
           [bytes] in a region or on the heap, [bits] in a region, and
           [(unit, buildError) result] into a writer *)
+  | Parse of {
+      subject : ('operation, 'literal, 'label) exp_of;
+          (** of type [bytes] or [bits] *)
+      layout : ('literal, 'label) pat_of;
+          (** a [Pat_bits] of [subject]'s type *)
+      used : Value_var.t option;  (** of type [int]; [None] for [_] *)
+      on_done : ('operation, 'literal, 'label) exp_of;
+          (** where [used] and the binders of [layout] are in scope *)
+      need : Value_var.t option;  (** of type [int] *)
+      on_need : ('operation, 'literal, 'label) exp_of;
+      reason : Value_var.t option;  (** of type [Types.parse_failure] *)
+      offset : Value_var.t option;  (** of type [int] *)
+      on_bad : ('operation, 'literal, 'label) exp_of;
+    }
+      (** [parse subject with <<layout>> of Done used => on_done | Need need
+          => on_need | Bad (reason, offset) => on_bad]: the node's type is
+          the bodies' one type *)
 
 (** What the source wrote for a [Case]: Match_check names it in its
     diagnostics, and no other stage reads it. *)

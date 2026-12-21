@@ -687,6 +687,27 @@ let build_error_datatype =
 
 let build_error = Con { tycon = Datatype build_error_datatype; args = [] }
 
+(* Why a parse can never match an input or anything that extends it: a
+   literal or a pin its field does not equal, an invalid size or an end
+   beyond [int], or a field off its byte boundary.  The reason of the
+   [Bad] arm of [parse], whatever a program binds to [Parse]. *)
+let parse_failure_datatype =
+  {
+    stamp = -4;
+    name = "failure";
+    datatype_arity = 0;
+    constructors =
+      [|
+        { constructor_name = "Literal"; has_argument = false };
+        { constructor_name = "Length"; has_argument = false };
+        { constructor_name = "Alignment"; has_argument = false };
+      |];
+    enum = true;
+  }
+
+let parse_failure =
+  Con { tycon = Datatype parse_failure_datatype; args = [] }
+
 (* [t] is the datatype [datatype], one the compiler makes. *)
 let is_made datatype t =
   match resolve t with
@@ -700,6 +721,8 @@ let is_region = is_made region_datatype
 let is_output t =
   let t = reveal t in
   is_made writer_datatype t || is_made build_error_datatype t
+
+let is_parse_failure t = is_made parse_failure_datatype (reveal t)
 
 module Label_map = Map.Make (String)
 

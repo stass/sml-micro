@@ -488,7 +488,8 @@ let arity (binding : Typed_tree.function_binding) =
 let unsupported_text = function
   | String_type -> "a string value is not compiled yet"
   | Bit_strings ->
-      "a `bytes` or `bits` value or a bit pattern is not compiled yet"
+      "a `bytes` or `bits` value, a bit pattern, a parse form or a \
+       `Parse.failure` is not compiled yet"
   | Builds -> "a build, a writer or a `Buffer.buildError` is not compiled yet"
   | Captured_polymorphic_value ->
       "a polymorphic value used inside a nested function or loop its val \
@@ -686,6 +687,8 @@ and register_exp within registry (exp : Typed_tree.exp) =
   | At { exp = placed; region = _ } -> exps registry [ placed ]
   | Build { destination; segments } ->
       exps registry (Typed_tree_walk.build_exps destination segments)
+  | Parse { subject; on_done; on_need; on_bad; _ } ->
+      exps registry [ subject; on_done; on_need; on_bad ]
 
 and register_exps within registry exps =
   List.fold_left (register_exp within) registry exps
@@ -1022,6 +1025,8 @@ let rec spread_counted maker assignment span ty : leaves =
   | Constructed _ when Types.is_region ty -> []
   | Constructed _ when Types.is_output ty ->
       refuse maker (Unsupported Builds) span
+  | Constructed _ when Types.is_parse_failure ty ->
+      refuse maker (Unsupported Bit_strings) span
   | Function { domain; range } ->
       let domain_marks, range_marks = function_marks span ty in
       [
@@ -1485,7 +1490,9 @@ let rec walk_exp cx (exp : Typed_tree.exp) =
       List.iter (walk_rule cx) rules
   | Region_block { limit; body; region = _ } -> walk [ limit; body ]
   | At { exp = placed; region = _ } -> walk [ placed ]
-  | Build _ -> refuse (maker cx) (Unsupported Builds) exp.span);
+  | Build _ -> refuse (maker cx) (Unsupported Builds) exp.span
+  | Parse { layout; _ } ->
+      refuse (maker cx) (Unsupported Bit_strings) layout.span);
   spread_node cx exp.span exp.ty
 
 (* The function position of an application.  An inner application's
@@ -1501,7 +1508,7 @@ and walk_head cx (head : Typed_tree.exp) =
   | Operation _ | Con _ -> ()
   | Literal _ | Tuple _ | Select _ | Record _ | Sequence _ | List _ | Let _
   | Andalso _ | Orelse _ | If _ | While _ | Case _ | Fn _ | Region_block _
-  | At _ | Build _ ->
+  | At _ | Build _ | Parse _ ->
       walk_exp cx head
 
 (* A name in function position: a call of a known function, or a function
@@ -1602,7 +1609,7 @@ and function_constant cx span ty ~applied func =
       | Con _ | Operation _ -> Applies { applied; use; at = cx.place }
       | Literal _ | Tuple _ | Select _ | Record _ | Sequence _ | List _
       | Let _ | Apply _ | Andalso _ | Orelse _ | If _ | While _ | Case _
-      | Fn _ | Region_block _ | At _ | Build _ ->
+      | Fn _ | Region_block _ | At _ | Build _ | Parse _ ->
           Internal_error.at span
             "a function value that is no function, constructor or primitive")
     (Write_back.function_use cx.state.written func)

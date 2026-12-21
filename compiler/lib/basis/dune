@@ -33,7 +33,8 @@
    %{workspace_root}/basis/real.sml
    %{workspace_root}/basis/bytes.sml
    %{workspace_root}/basis/bits.sml
-   %{workspace_root}/basis/buffer.sml))
+   %{workspace_root}/basis/buffer.sml
+   %{workspace_root}/basis/parse.sml))
  (action
   (with-stdout-to
    %{target}

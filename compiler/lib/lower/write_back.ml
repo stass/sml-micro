@@ -62,7 +62,7 @@ let fn_function (binding : Typed_tree.val_binding) =
               : Typed_tree.function_binding)
       | Literal _ | Var _ | Con _ | Operation _ | Tuple _ | Select _
       | Record _ | Sequence _ | List _ | Let _ | Apply _ | Andalso _
-      | Orelse _ | If _ | While _ | Case _ | Region_block _ | At _ | Build _ ->
+      | Orelse _ | If _ | While _ | Case _ | Region_block _ | At _ | Build _ | Parse _ ->
           None)
   | Pat_wildcard | Pat_literal _ | Pat_as _ | Pat_con _ | Pat_tuple _
   | Pat_list _ | Pat_record _ | Pat_bits _ ->
@@ -145,6 +145,15 @@ let rec scan_exp scan (exp : Typed_tree.exp) =
         (fun var -> scan.used <- Binder_map.add var () scan.used)
         (Typed_tree_walk.build_size_vars segments);
       walk (Typed_tree_walk.build_exps destination segments)
+  | Parse
+      { subject; layout; used; on_done; need; on_need; reason; offset; on_bad }
+    ->
+      walk [ subject ];
+      scan.bound <- pattern_binders scan.bound layout;
+      List.iter
+        (fun var -> scan.bound <- Binder_map.add var () scan.bound)
+        (List.filter_map Fun.id [ used; need; reason; offset ]);
+      walk [ on_done; on_need; on_bad ]
 
 and scan_rule scan (rule : Typed_tree.rule) =
   scan.bound <- pattern_binders scan.bound rule.pat;
@@ -261,6 +270,11 @@ let rec lift_exp lifting generalized (exp : Typed_tree.exp) : Typed_tree.exp =
           Typed_tree_walk.map_build lift destination segments
         in
         Build { destination; segments }
+    | Parse form ->
+        let subject = lift form.subject in
+        let on_done = lift form.on_done in
+        let on_need = lift form.on_need in
+        Parse { form with subject; on_done; on_need; on_bad = lift form.on_bad }
   in
   { exp with desc }
 
@@ -461,6 +475,11 @@ let rec exp ({ bodies; uses } as cx) (node : Typed_tree.exp) :
           Typed_tree_walk.map_build exp destination segments
         in
         Build { destination; segments }
+    | Parse form ->
+        let subject = exp form.subject in
+        let on_done = exp form.on_done in
+        let on_need = exp form.on_need in
+        Parse { form with subject; on_done; on_need; on_bad = exp form.on_bad }
   in
   { node with desc }
 

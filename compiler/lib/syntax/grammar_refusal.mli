@@ -34,11 +34,22 @@ type t =
   | Bit_size_operator of Infix.t  (** [bytes(n / 2)] *)
   | Bit_size_literal  (** [bytes(0w2)] *)
   | Bit_pin_operator of Infix.t  (** [+x:u8] *)
-  | Parse_arm_word of { expected : parse_arm; word : string }
-      (** an arm of [parse] that does not open with the word its place
-          takes: [... of Need k => ...] where [Done] stands first *)
+  | Parse_arm_word of string
+      (** an arm of [parse] that opens with none of its three words:
+          [Fail e => ...] *)
+  | Parse_arm_shape of parse_arm
+      (** an arm of [parse] whose binders have the other arms' shape:
+          [Bad r => ...], [Done (n, i) => ...] *)
+  | Parse_arm_repeated of { arm : parse_arm; first : Span.t }
+      (** an arm of [parse] written a second time, refused at the second;
+          [first] is the span of the first *)
+  | Parse_arm_missing of parse_arm
+      (** a [parse] without one of its arms *)
+  | Parse_arm_after_all
+      (** an arm after a [parse] has all three: a rule of an enclosing
+          [case], [fn] or [parse] that the form took *)
 
-(** The arms of [parse], in the order the form writes them. *)
+(** The arms of [parse], in the order the form is printed. *)
 and parse_arm = Done_arm | Need_arm | Bad_arm
 
 
@@ -48,3 +59,6 @@ exception Refused of Span.t * t
 
 (** The word that opens an arm of [parse]: [Done], [Need] or [Bad]. *)
 val arm_word : parse_arm -> string
+
+(** The arm a word opens, if it is one of the three. *)
+val arm_of_word : string -> parse_arm option

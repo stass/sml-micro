@@ -150,7 +150,7 @@ let shape (e : exp) =
   | Tuple components -> Components components
   | Literal _ | Con _ | Operation _ | Select _ | Record _ | Sequence _
   | List _ | Let _ | Andalso _ | Orelse _ | If _ | While _ | Case _ | Fn _
-  | Region_block _ | At _ | Build _ ->
+  | Region_block _ | At _ | Build _ | Parse _ ->
       Other
 
 let region_var (e : exp) =
@@ -250,7 +250,11 @@ let rec exp cx known regions (e : exp) =
           | Bytes_in region | Bits_in region -> argument cx known regions region
           | Writer writer -> exp cx known regions writer
           | Bytes_heap -> ());
-          each (Typed_tree_walk.build_operands segments))
+          each (Typed_tree_walk.build_operands segments)
+      | Parse { subject; on_done; on_need; on_bad; _ } ->
+          (* the layout binds integers, [bytes] and [bits], and the arms
+             integers and a reason, none of which holds a region *)
+          each [ subject; on_done; on_need; on_bad ])
 
 (* [f a1 ... ak], one spine: a region may stand as an argument or a
    component of one. *)

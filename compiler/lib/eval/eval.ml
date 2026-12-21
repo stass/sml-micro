@@ -248,6 +248,8 @@ let rec exp_names names (exp : Typed_tree.exp) =
            names
            (Typed_tree_walk.build_size_vars segments))
         (Typed_tree_walk.build_exps destination segments)
+  | Parse { subject; on_done; on_need; on_bad; _ } ->
+      List.fold_left exp_names names [ subject; on_done; on_need; on_bad ]
 
 and guarded_names names guard body =
   exp_names (Option.fold ~none:names ~some:(exp_names names) guard) body
@@ -1060,6 +1062,7 @@ let rec evaluate run depth env (exp : Typed_tree.exp) : Value.t =
   | At { exp = built; region } ->
       placed_object run depth env exp.span built region
   | Build _ -> stop_at exp.span (Unsupported Builds)
+  | Parse { layout; _ } -> stop_at layout.span (Unsupported Bit_patterns)
 
 (* A closure of [fn rules] over [env], placed at [placed]. *)
 and closure run env placed rules : Value.t =
@@ -1117,7 +1120,7 @@ and placed_object run depth env span (built : Typed_tree.exp) name =
   | Literal _ | Var _ | Con _ | Operation _ | Tuple _ | Select _ | Record _
   | Apply _
   | Sequence _ | List _ | Let _ | Andalso _ | Orelse _ | If _ | While _
-  | Case _ | Region_block _ | At _ | Build _ ->
+  | Case _ | Region_block _ | At _ | Build _ | Parse _ ->
       Internal_error.at built.span "Eval: `at` on an expression that builds no object"
 
 and constructor_value run (con : Constructor.t) : Value.t =

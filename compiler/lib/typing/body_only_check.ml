@@ -96,6 +96,8 @@ and walk_exp walk path (exp : Typed_tree.exp) =
   | At { exp; _ } -> each [ exp ]
   | Build { destination; segments } ->
       each (Typed_tree_walk.build_exps destination segments)
+  | Parse { subject; on_done; on_need; on_bad; _ } ->
+      each [ subject; on_done; on_need; on_bad ]
 
 (* A declaration nested in an expression is part of it. *)
 and walk_dec walk path (dec : Typed_tree.dec) =

@@ -1,0 +1,13 @@
+item(id: :parse_reason_unqualified_binder, title: "An unqualified reason constructor in a pattern binds a variable in silence", severity: :low) {
+  body(text: """
+    The reason of a parse form is Parse.failure, qualified. A program that writes `case r of
+    Length => ... | _ => ...` without `open Parse` binds a variable named Length that matches
+    every reason; the redundancy check then refuses the later rule, but a single rule or a
+    `fn Length => ...` passes. Opus-max raised this hazard when the reason type was decided
+    (design 20). A refusal or diagnostic for a variable pattern spelled as a constructor of
+    Parse.failure, Buffer.buildError or another Basis datatype whose constructors are not in
+    scope would close it; it is a new rule and needs its design text first. Found by the code
+    review of the parse form's typing.
+    """).
+  tag(name: :design).
+}

@@ -1,0 +1,13 @@
+item(id: :bit_pattern_pins_in_walkers, title: "Walkers that collect the variables an expression reads skip a bit pattern's pins", severity: :medium) {
+  body(text: """
+    Write_back.scan_exp and Eval.exp_names record the variables an expression reads, and
+    neither records those a pin (`^m`) of a bit pattern reads, in a `case` rule or in the
+    layout of a `parse`, though both record the size variables of a build. So
+    reads_only_top_level can judge a `fn` whose pattern pins a local of an enclosing `let` to
+    read only top-level names and lift it out of that local's scope. Latent while Eval stops at
+    bit patterns and Mono refuses them; it bites once either runs them. Fix the class: one
+    Typed_tree_walk function giving the variables a bit pattern reads (pins and size names),
+    used by every walker that collects reads. Found by the code review of the parse form's
+    typing.
+    """).
+}

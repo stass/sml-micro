@@ -233,6 +233,34 @@ let operator_nodes_test () =
   let parsed = Strip.program (parse_exn source) in
   Alcotest.(check bool) "operator nodes" true (parsed = expected)
 
+(* The arms of `parse` in each of their six orders give one tree, which
+   prints them as Done, Need, Bad. *)
+let parse_arm_orders () =
+  let arms = [ "Done n => n"; "Need k => k + 1"; "Bad (r, i) => i" ] in
+  let source order =
+    "val v = parse s with <<x:u8>> of " ^ String.concat " | " order
+  in
+  let rec permutations = function
+    | [] -> [ [] ]
+    | items ->
+        List.concat_map
+          (fun item ->
+            List.map
+              (List.cons item)
+              (permutations (List.filter (( <> ) item) items)))
+          items
+  in
+  let canonical = parse_exn (source arms) in
+  let orders = permutations arms in
+  Alcotest.(check int) "six orders" 6 (List.length orders);
+  List.iter
+    (fun order ->
+      let text = source order in
+      Alcotest.(check bool) text true
+        (Strip.program (parse_exn text) = Strip.program canonical);
+      Alcotest.(check string) text (source arms ^ "\n") (printed text))
+    orders
+
 (* Round trips *)
 
 let round_trips program =
@@ -271,6 +299,14 @@ let parse_word =
   "`parse` is a reserved word, which opens the parse form, as in `parse e \
    with <<x:u8>> of Done n => ... | Need k => ... | Bad (r, i) => ...`; as \
    a name, choose another"
+
+let parse_after_all =
+  "this `parse` already has its three arms, so this is a rule of an \
+   enclosing `case`, `fn` or `parse`: a `parse` that ends a rule or an arm \
+   takes the rules after it, so parenthesize it"
+
+let parse_arms =
+  "`Done used => ...`, `Need k => ...`, `Bad (reason, offset) => ...`"
 
 let val_star_outside_let =
   "`val*` stands only among the declarations of a `let`, which passes its \
@@ -426,16 +462,34 @@ let error_cases =
   "test.sml:1:5: `with` is a reserved word, which stands only in the \
    parse form, as in `parse e with <<x:u8>> of ...`; SMLMicro has no \
    `abstype`, and as a name, choose another" );
-( "val v = parse s with <<x:u8>> of Need k => 0 | Done n => n | Bad (r, \
-   i) => 0",
-  "test.sml:1:34: the arms of `parse` are `Done used => ...`, `Need k => \
-   ...` and `Bad (reason, offset) => ...`, each once and in that order: \
-   write `Done` here, not `Need`" );
 ( "val v = parse s with <<x:u8>> of Done n => n | Need k => 0 | Fail (r, \
    i) => 0",
-  "test.sml:1:62: the arms of `parse` are `Done used => ...`, `Need k => \
-   ...` and `Bad (reason, offset) => ...`, each once and in that order: \
-   write `Bad` here, not `Fail`" );
+  "test.sml:1:62: an arm of `parse` opens with `Done`, `Need` or `Bad`, \
+   not `Fail`: the arms are " ^ parse_arms ^ ", in any order" );
+( "val v = parse s with <<x:u8>> of Bad r => 0 | Done n => n | Need k => 0",
+  "test.sml:1:34: `Bad` binds a pair of names: write `Bad (reason, \
+   offset) => ...`" );
+( "val v = parse s with <<x:u8>> of Done (n, i) => n | Need k => 0 | Bad \
+   (r, i) => 0",
+  "test.sml:1:34: `Done` binds one name: write `Done used => ...`" );
+( "val v = parse s with <<x:u8>> of Need k => 0 | Done n => n | Need j => \
+   1 | Bad (r, i) => 0",
+  "test.sml:1:62: the `Need` arm of this `parse` is written twice, first \
+   at 1:34: each arm stands once" );
+(* A `case` that ends an arm takes the arms after it as its rules. *)
+( "val v = parse s with <<x:u8>> of Done n => case n of 0 => 1 | _ => 2 \
+   | Need k => 0 | Bad (r, i) => 0",
+  "test.sml:1:9: this `parse` has no `Need` arm, and the form needs all \
+   three: " ^ parse_arms ^ ". A `case`, `fn` or `parse` that ends an \
+   earlier arm takes the arms after it, so parenthesize it" );
+(* A `parse` that ends a rule takes the rules after it, as a `case` does:
+   a rule of an enclosing `case` or arm of an enclosing `parse`. *)
+( "val v = case m of P b => parse b with <<>> of Done n => n | Need k => k \
+   | Bad (r, i) => i | Q y => 0",
+  "test.sml:1:93: " ^ parse_after_all );
+( "val v = parse s with <<>> of Done n => parse t with <<>> of Done m => m \
+   | Need k => k | Bad (r, i) => i | Need k => 0 | Bad (r, i) => 0",
+  "test.sml:1:107: " ^ parse_after_all );
 ( "datatype t = at",
   "test.sml:1:14: `at` is a reserved word, which places what an \
    expression builds in a region, as in `e at r`; as a name, choose \
@@ -662,6 +716,7 @@ let () =
         List.map error_test error_cases
         @ [ Alcotest.test_case "too large" `Quick too_large;
             Alcotest.test_case "at precedence" `Quick at_precedence;
+            Alcotest.test_case "parse arm orders" `Quick parse_arm_orders;
             Alcotest.test_case "too deep chain" `Quick too_deep_chain;
             Alcotest.test_case "too deep lists" `Quick too_deep_lists;
             Alcotest.test_case "deep parentheses" `Quick deep_parentheses ]

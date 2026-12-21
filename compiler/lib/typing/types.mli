@@ -220,6 +220,17 @@ val build_error : t
     to an output block, also behind an abstract type. *)
 val is_output : t -> bool
 
+(** [parse_failure_datatype]: [failure] of the Basis structure [Parse],
+    the reason of the [Bad] arm of [parse]: [Literal], [Length] and
+    [Alignment] in that order; [parse_failure] is its type. *)
+val parse_failure_datatype : datatype
+
+val parse_failure : t
+
+(** [is_parse_failure t]: [t] is [parse_failure], also behind an abstract
+    type. *)
+val is_parse_failure : t -> bool
+
 (** [tuple components] is the tuple type of [components], which are none
     (the type [unit]) or two or more. *)
 val tuple : t list -> t

@@ -310,11 +310,12 @@ and exp (e : Ast.exp) =
       let binder (b : Ast.arm_binder) =
         match b.desc with Some name -> name | None -> "_"
       in
+      let word = Grammar_refusal.arm_word in
       String.concat " "
         [ "parse"; exp_at Any subject; "with";
-          segments (fun () -> "()") layout.desc; "of Done"; binder used; "=>";
-          exp_at Infixed on_done; "| Need"; binder need; "=>";
-          exp_at Infixed on_need; "| Bad";
+          segments (fun () -> "()") layout.desc; "of"; word Done_arm;
+          binder used; "=>"; exp_at Infixed on_done; "|"; word Need_arm;
+          binder need; "=>"; exp_at Infixed on_need; "|"; word Bad_arm;
           "(" ^ binder reason ^ ", " ^ binder offset ^ ")"; "=>";
           exp_at Any on_bad ]
 

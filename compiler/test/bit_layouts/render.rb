@@ -28,6 +28,10 @@
 #
 #   pair FORM KIND TERM legal | pair FORM KIND TERM DIAGNOSTIC
 #
+# and one line per reason a parse gives in its `Bad` arm:
+#
+#   reason ID
+#
 # Nothing here judges a layout; it only writes the specification's facts
 # and verdicts in the compiler's notation.
 
@@ -226,6 +230,16 @@ module BitLayouts
       end
     end
     pairs(program, out)
+    reasons(program, out)
+  end
+
+  # The reasons of the specification's parse, which the compiler's
+  # datatype of reasons must name each of.
+  def reasons(program, out)
+    model = program.database(text: "", name: "reasons").check!
+    model.query("reason(id: r)").map(&:r).sort.each do |reason|
+      out.puts "reason #{reason}"
+    end
   end
 
   # The verdict on every pairing, from the specification's own tables.

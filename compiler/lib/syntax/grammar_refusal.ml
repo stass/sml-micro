@@ -22,7 +22,11 @@ type t =
   | Bit_size_operator of Infix.t
   | Bit_size_literal
   | Bit_pin_operator of Infix.t
-  | Parse_arm_word of { expected : parse_arm; word : string }
+  | Parse_arm_word of string
+  | Parse_arm_shape of parse_arm
+  | Parse_arm_repeated of { arm : parse_arm; first : Span.t }
+  | Parse_arm_missing of parse_arm
+  | Parse_arm_after_all
 
 and parse_arm = Done_arm | Need_arm | Bad_arm
 
@@ -32,3 +36,6 @@ let arm_word = function
   | Done_arm -> "Done"
   | Need_arm -> "Need"
   | Bad_arm -> "Bad"
+
+let arm_of_word word =
+  List.find_opt (fun arm -> arm_word arm = word) [ Done_arm; Need_arm; Bad_arm ]

@@ -719,6 +719,10 @@ let rec check_exp state (exp : Typed_tree.exp) =
   | Build { destination; segments } ->
       List.iter (check_exp state)
         (Typed_tree_walk.build_exps destination segments)
+  | Parse { subject; on_done; on_need; on_bad; _ } ->
+      (* Its layout is no match: an input it does not take reaches the
+         `Need` or the `Bad` arm. *)
+      List.iter (check_exp state) [ subject; on_done; on_need; on_bad ]
 
 and check_field state (field : (_, Typed_tree.exp) Typed_tree.field) =
   check_exp state field.value

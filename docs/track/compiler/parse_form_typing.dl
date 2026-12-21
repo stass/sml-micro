@@ -23,5 +23,6 @@ item(id: :parse_form_typing, title: "The parse form is parsed but not typed: the
     layout's as one pattern's (design 4, 7, 20).
     """).
   needs(on: :parse_word_reserved).
+  closed(as: :done, note: "Infer types the form: the subject bytes or bits, the layout a bit pattern over it whose binders and the Done binder are one pattern's variables in scope in the Done arm only, used, k and offset int, the reason the Basis's Parse.failure (compiler-made, bound as Primitive.Parse and opened by basis/parse.sml), the three bodies one type (Type_error.Parse_arms); arm binders follow a pattern's variable rules (a constructor's name refused, Bad (r, r) and a Done binder repeating a layout binder refused as bound twice). Eval stops at the layout and Mono refuses the form and a Parse.failure value as not compiled. Tests: test_typing parse cases, test_bit_layout the reasons of parse against spec/bitsyntax, test_eval, test_mono; seed: the Bad arm's scope sharing the Done arm's fails two typing cases.").
   tag(name: :design).
 }

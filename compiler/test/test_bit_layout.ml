@@ -93,10 +93,32 @@ let read path =
     | [ "end" ] -> (current :: records, pairs, empty)
     | [ "pair"; form; kind; term; verdict ] ->
         (records, (form, kind, term, verdict) :: pairs, current)
+    | [ "reason"; _ ] -> (records, pairs, current)
     | _ -> (records, pairs, read_record_line current line)
   in
   let records, pairs, _ = List.fold_left step ([], [], empty) lines in
   (List.rev records, List.rev pairs)
+
+(* The reasons of the specification's parse, as written there. *)
+let spec_reasons () =
+  In_channel.with_open_text data In_channel.input_lines
+  |> List.filter_map (fun line ->
+         match String.split_on_char ' ' line with
+         | [ "reason"; reason ] -> Some reason
+         | _ -> None)
+
+(* The specification closes the set of reasons a parse gives, and the
+   compiler's datatype of reasons names exactly that set: a reason the
+   specification gains without a constructor fails here. *)
+let reasons () =
+  let constructors =
+    Constructor.of_datatype Types.parse_failure_datatype
+    |> List.map (fun (c : Constructor.t) ->
+           String.uncapitalize_ascii c.name)
+  in
+  Alcotest.check Alcotest.(list string)
+    "the reasons" (List.sort compare (spec_reasons ()))
+    (List.sort compare constructors)
 
 (* The one value binding of [text], read by the compiler's grammar; any
    other reading fails the test naming [source]. *)
@@ -440,6 +462,7 @@ let () =
     [ ( "specification",
         [ Alcotest.test_case "every layout of the cases" `Quick spec_layouts;
           Alcotest.test_case "every pairing" `Quick pairs;
+          Alcotest.test_case "the reasons of parse" `Quick reasons;
           Alcotest.test_case "every layout through the front end" `Quick
             front_end_layouts ] );
       ("diagnostics", [ Alcotest.test_case "goldens" `Quick goldens ]) ]

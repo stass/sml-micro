@@ -149,6 +149,16 @@ let rec exp (node : pending_exp) : Typed_tree.exp =
           Typed_tree_walk.map_build exp destination segments
         in
         Build { destination; segments }
+    | Parse
+        { subject; layout; used; on_done; need; on_need; reason; offset;
+          on_bad } ->
+        let subject = exp subject in
+        let layout = pat layout in
+        let on_done = exp on_done in
+        let on_need = exp on_need in
+        Parse
+          { subject; layout; used; on_done; need; on_need; reason; offset;
+            on_bad = exp on_bad }
   in
   { node with desc }
 

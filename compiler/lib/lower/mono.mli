@@ -40,7 +40,9 @@ type entry_error = { entry_name : string; refusal : entry_refusal }
 (** What the core IR cannot hold yet; each joins with its feature. *)
 type unsupported =
   | String_type  (** a [string] *)
-  | Bit_strings  (** a [bytes] or [bits] value, or a bit pattern *)
+  | Bit_strings
+      (** a [bytes] or [bits] value, a bit pattern, a parse form or a
+          [Parse.failure] *)
   | Builds
       (** a build function applied to its builder, a writer, or a
           [Buffer.buildError] *)

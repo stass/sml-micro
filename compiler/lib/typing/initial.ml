@@ -279,26 +279,26 @@ let environment =
             })
         Overload.named)
 
-(* The build functions, each in the substructure of [Primitive] that the
-   Basis structure of its name opens, so that the Basis gives them the
-   scope of every name: [Bytes.buildIn], [Bits.buildIn], [Bytes.buildHeap]
+(* The build functions and the reason of the parse form, each in the
+   substructure of [Primitive] that the Basis structure of its name opens,
+   so that the Basis gives them the scope of every name: [Bytes.buildIn],
+   [Bits.buildIn], [Bytes.buildHeap]
    and [Buffer.buildInto].  [Buffer] also holds the writer type and
-   [buildError] with its constructors. *)
+   [buildError] with its constructors, and [Parse] the reason of the parse
+   form, [failure], with its constructors. *)
 let build_structures =
   let build name destination =
     Env.Value_name { name; entry = Build destination }
   in
-  let constructors =
+  let constructors datatype ty =
     List.map
       (fun (con : Constructor.t) ->
         Env.Value_name
           {
             name = con.name;
-            entry =
-              Constructor
-                { con; scheme = Types.monomorphic Types.build_error };
+            entry = Constructor { con; scheme = Types.monomorphic ty };
           })
-      (Constructor.of_datatype Types.build_error_datatype)
+      (Constructor.of_datatype datatype)
   in
   let structure name bindings =
     Env.Structure_name { name; structure = Env.extend Env.empty bindings }
@@ -315,10 +315,14 @@ let build_structures =
              name = "buildError";
              definition = Types.monomorphic Types.build_error;
            } ]
-      @ constructors) ]
+      @ constructors Types.build_error_datatype Types.build_error);
+    structure "Parse"
+      (Env.Type_name
+         { name = "failure"; definition = Types.monomorphic Types.parse_failure }
+      :: constructors Types.parse_failure_datatype Types.parse_failure) ]
 
 (* The structure [Primitive]: every named primitive under its name, and
-   the structures of the build functions. *)
+   the structures of the build functions and of the reason of `parse`. *)
 let primitives =
   Env.extend Env.empty
     (List.map

@@ -13,6 +13,7 @@ type role =
   | Orelse_operand
   | Match_patterns
   | Match_bodies
+  | Parse_arms
   | List_elements
   | Val_pattern
   | Val_star_definition
@@ -82,7 +83,6 @@ type problem =
       name : string;
       destination : unit Build_form.destination;
     }
-  | Parse_untyped
   | Bit_layout of Bit_layout_check.finding list
   | Bit_subject_open
   | Literal_out_of_range of Types.integer
@@ -183,6 +183,7 @@ let role_text = function
   | Orelse_operand -> "an operand of `orelse`"
   | Match_patterns -> "the patterns of a match"
   | Match_bodies -> "the bodies of a match"
+  | Parse_arms -> "the arms of `parse`"
   | List_elements -> "the elements of a list"
   | Val_pattern -> "a `val` pattern and its definition"
   | Val_star_definition -> "the definition of a `val*`, which is a `result`"
@@ -594,8 +595,6 @@ let problem_text ~here = function
         name
         (Build_form.call name destination ~builder:"<<...>>")
         (Build_form.call name destination ~builder:"<<x:u8>>")
-  | Parse_untyped ->
-      "this compiler parses the parse form but does not type it"
   | Bit_layout [] -> Internal_error.unlocated "a bit layout with no finding"
   | Bit_layout (first :: _) -> Bit_layout_check.text first
   | Bit_subject_open ->

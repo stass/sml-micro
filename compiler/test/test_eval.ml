@@ -343,7 +343,17 @@ let builds_at_build_time =
       [ at ~line:1 ~column:9 ~declaration:1
           "unsupported: a build, which this evaluator does not run" ] );
     ( "fun f (x : u8) = Bytes.buildHeap <<x:u8>> val n = 1",
-      [ "f = fn"; "n = 1" ] ) ]
+      [ "f = fn"; "n = 1" ] );
+    (* A parse form stops at its layout, a bit pattern; its reason is an
+       ordinary value. *)
+    ( "val v = parse Bytes.buildHeap <<>> with <<x:u8>> of Done n => n | \
+       Need k => k | Bad (_, i) => i",
+      [ at ~line:1 ~column:41 ~declaration:1
+          "unsupported: a bit pattern, which this evaluator does not \
+           match" ] );
+    ( "fun f (b : bytes) = parse b with <<x:u8>> of Done n => n | Need k => \
+       k | Bad (_, i) => i val r = Parse.Length",
+      [ "f = fn"; "r = Length" ] ) ]
 
 (* Refs as the program runs them: one cell per [ref], shared by every
    value that names it, [:=] after both operands, a closure that keeps
@@ -1136,6 +1146,12 @@ let retarget renames (program : Typed_tree.program) =
             Typed_tree_walk.map_build (exp blocks) destination segments
           in
           Build { destination; segments }
+      | Parse form ->
+          let subject = exp blocks form.subject in
+          let on_done = exp blocks form.on_done in
+          let on_need = exp blocks form.on_need in
+          Parse
+            { form with subject; on_done; on_need; on_bad = exp blocks form.on_bad }
     in
     { e with desc }
   and rule blocks (r : Typed_tree.rule) =

@@ -131,6 +131,8 @@ let rec tally_exp tally (exp : Typed_tree.exp) =
   | Region_block { limit; body; region = _ } -> each [ limit; body ]
   | At { exp = placed; region = _ } -> each [ placed ]
   | Build _ -> Internal_error.at exp.span "a build, which monomorphization refuses"
+  | Parse _ ->
+      Internal_error.at exp.span "a parse form, which monomorphization refuses"
 
 and tally_rule tally (rule : Typed_tree.rule) =
   tally_pat tally rule.pat;
@@ -194,7 +196,7 @@ and is_fn (exp : Typed_tree.exp) =
   | At { exp = placed; region = _ } -> is_fn placed
   | Var _ | Literal _ | Con _ | Operation _ | Tuple _ | Select _ | Record _
   | Sequence _ | List _ | Let _ | Apply _ | Andalso _ | Orelse _ | If _
-  | While _ | Case _ | Region_block _ | Build _ ->
+  | While _ | Case _ | Region_block _ | Build _ | Parse _ ->
       false
 
 let new_tally mono binder_types known_names =
@@ -957,7 +959,8 @@ let rec spine (exp : Typed_tree.exp) applied =
   | Apply { func; arg } -> spine func ((exp, arg) :: applied)
   | Literal _ | Var _ | Con _ | Operation _ | Tuple _
   | Select _ | Record _ | Sequence _ | List _ | Let _ | Andalso _ | Orelse _
-  | If _ | While _ | Case _ | Fn _ | Region_block _ | At _ | Build _ ->
+  | If _ | While _ | Case _ | Fn _ | Region_block _ | At _ | Build _
+  | Parse _ ->
       (exp, applied)
 
 (* Whether [var] is bound in the text of a function lowered here, a local
@@ -1089,6 +1092,8 @@ let rec lower_exp ?(name = "t") cx builder (exp : Typed_tree.exp) :
       define cx builder name exp.span (leaves cx exp.span exp.ty)
         (Match { subjects; rules = List.map rule rules })
   | Build _ -> Internal_error.at exp.span "a build, which monomorphization refuses"
+  | Parse _ ->
+      Internal_error.at exp.span "a parse form, which monomorphization refuses"
 
 (* Each of [exps] in order, the operands of each. *)
 and lower_each cx builder exps =
@@ -1170,7 +1175,8 @@ and lower_apply ~name cx builder (exp : Typed_tree.exp) =
       Internal_error.at exp.span "an application of another arity"
   | ( ( Var _ | Literal _ | Tuple _ | Select _ | Record _
       | Sequence _ | List _ | Let _ | Apply _ | Andalso _ | Orelse _ | If _
-      | While _ | Case _ | Fn _ | Region_block _ | At _ | Build _ ),
+      | While _ | Case _ | Fn _ | Region_block _ | At _ | Build _
+        | Parse _ ),
       _ ) ->
       apply_values ~name ~written:(applied_head cx head) cx builder
         (lower_exp cx builder head) applied
@@ -1186,7 +1192,8 @@ and applied_head cx (head : Typed_tree.exp) : Core_ir.applied =
   | (Fn _ | At _) when is_fn head -> Known_name
   | Var _ | Literal _ | Con _ | Operation _ | Tuple _ | Select _ | Record _
   | Sequence _ | List _ | Let _ | Apply _ | Andalso _ | Orelse _ | If _
-  | While _ | Case _ | Fn _ | Region_block _ | At _ | Build _ ->
+  | While _ | Case _ | Fn _ | Region_block _ | At _ | Build _
+  | Parse _ ->
       Function_value
 
 (* [exp], which typing admits under [at] only as a [fn] or a constructor
@@ -1203,7 +1210,7 @@ and lower_placed ~name cx builder (exp : Typed_tree.exp) placed =
           ( Literal _ | Var _ | Con _ | Operation _ | Tuple _ | Select _
           | Record _ | Sequence _ | List _ | Let _ | Apply _ | Andalso _
           | Orelse _ | If _ | While _ | Case _ | Fn _ | Region_block _ | At _
-          | Build _ );
+          | Build _ | Parse _ );
         _;
       },
       _ ) ->
@@ -1644,7 +1651,8 @@ and lower_limit cx builder (limit : Typed_tree.exp) : Core_ir.limit =
     | Var var -> not (bound_in_code cx var)
     | Con _ | Operation _ | Tuple _ | Select _ | Record _ | Sequence _ | List _
     | Let _ | Apply _ | Andalso _ | Orelse _ | If _ | While _ | Case _ | Fn _
-    | Region_block _ | At _ | Build _ ->
+    | Region_block _ | At _ | Build _
+  | Parse _ ->
         false
   in
   match lower_exp ~name:"limit" cx builder limit with

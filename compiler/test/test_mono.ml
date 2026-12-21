@@ -129,8 +129,8 @@ let entries () =
 let bit_pattern_refused () =
   Alcotest.(check string)
     "a bit pattern"
-    "a `bytes` or `bits` value or a bit pattern is not compiled yet; \
-     instantiation path: main.0"
+    "a `bytes` or `bits` value, a bit pattern, a parse form or a \
+     `Parse.failure` is not compiled yet; instantiation path: main.0"
     (Mono.describe_error
        (Walk
           (refusal
@@ -168,6 +168,22 @@ let build_refused () =
        Buffer.writer val e = NONE end\nfun main () = ignore S.e\n";
       "structure S :> sig type t val x : t end = struct type t = \
        Buffer.buildError val x = Buffer.Full end\nfun main () = ignore S.x\n" ]
+
+(* A parse form and its reason reach monomorphization typed, and are
+   refused as not compiled. *)
+let parse_refused () =
+  List.iter
+    (fun text ->
+      Alcotest.(check string)
+        text
+        "a `bytes` or `bits` value, a bit pattern, a parse form or a \
+         `Parse.failure` is not compiled yet; instantiation path: main.0"
+        (Mono.describe_error (Walk (refusal text))))
+    [ "fun f (b : bytes) = parse b with <<x:u8>> of Done n => n | Need k => \
+       k | Bad (_, i) => i\nfun main () = ignore f\n";
+      "fun main () = ignore Parse.Length\n";
+      "structure S :> sig type t val x : t end = struct type t = \
+       Parse.failure val x = Parse.Alignment end\nfun main () = ignore S.x\n" ]
 
 (* Every entry is checked before any walk: the first refused in the order
    given stops the build, even past an entry whose walk would refuse. *)
@@ -857,7 +873,7 @@ let lookups () =
     | Apply _ | Tuple _ | Literal _ | Var _ | Con _ | Operation _
     | Select _
     | Record _ | Sequence _ | List _ | Let _ | Andalso _ | Orelse _ | If _
-    | While _ | Case _ | Fn _ | Region_block _ | At _ | Build _ ->
+    | While _ | Case _ | Fn _ | Region_block _ | At _ | Build _ | Parse _ ->
         Alcotest.fail "a call"
   in
   (match body.desc with
@@ -867,7 +883,7 @@ let lookups () =
   | Tuple _ | Apply _ | Literal _ | Var _ | Con _ | Operation _
   | Select _
   | Record _ | Sequence _ | List _ | Let _ | Andalso _ | Orelse _ | If _
-  | While _ | Case _ | Fn _ | Region_block _ | At _ | Build _ ->
+  | While _ | Case _ | Fn _ | Region_block _ | At _ | Build _ | Parse _ ->
       Alcotest.fail "a pair");
   Alcotest.(check (list string))
     "leaves" [ "bool"; "int" ]
@@ -896,6 +912,7 @@ let () =
           Alcotest.test_case "entry before walk" `Quick entry_before_walk;
           Alcotest.test_case "bit pattern refused" `Quick bit_pattern_refused;
           Alcotest.test_case "build refused" `Quick build_refused;
+          Alcotest.test_case "parse refused" `Quick parse_refused;
           Alcotest.test_case "reached from entries" `Quick reached_from_entries;
           Alcotest.test_case "basis by use" `Quick basis_by_use;
         ] );

@@ -198,7 +198,8 @@ and exp_desc =
     }
       (** [parse subject with <<layout>> of Done used => on_done
           | Need need => on_need | Bad (reason, offset) => on_bad]: the
-          three arms, each written once and in this order.  The binders of
+          three arms, each written exactly once and in any order, the tree
+          holding each in its own fields.  The binders of
           [layout] are in scope in [on_done] only. *)
 
 (** A binder of an arm of [parse]: [Some name], or [None] for [_]. *)

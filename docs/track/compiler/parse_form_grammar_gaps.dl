@@ -1,4 +1,4 @@
-item(id: :parse_form_grammar_gaps, title: "The parse form's grammar fixes its arm order and misplaces some diagnostics", severity: :medium) {
+item(id: :parse_form_grammar_gaps, title: "The parse form's grammar misplaces some diagnostics and lacks span tests", severity: :medium) {
   body(text: """
     Found by the code review of the parse form's grammar. (1) The grammar takes the arms only
     in the order Done, Need, Bad; design 7 says only that each is written once, so the order is
@@ -26,6 +26,20 @@ item(id: :parse_form_grammar_gaps, title: "The parse form's grammar fixes its ar
     Answered (20 December 2026, after consultation, both advisors agreeing): the arms stand
     in any order, each exactly once, all three required, with targeted refusals for an
     unknown word, a wrong binder shape, a repeated arm and a missing arm (design 4, 7, 20).
+    Done with the typing of the form: (1), (2) and (6) (parse_arms reads the arms as case
+    reads rules and parse_form checks each word, repeat, presence and shape, with its own
+    text; its comment says why a case or fn ending an arm takes the rest), and Pretty's
+    arm words in (5). Open: (3), (4), (5) the refusal texts and the Refused_form comment,
+    (7) and (8). Found by the code review of the typing: (9) some arm mistakes still get a
+    bare syntax error: `Done => ...` with no binder, `Done (n) => ...`, `Bad (r, i, j) =>
+    ...`, and a rule an enclosing `case` takes back after a `parse` when it is not of an arm's
+    shape (`| _ => 0`, `| B => 0`); reading any binder list and refusing in parse_form gives
+    each its text. (10) In a `fun` guard the arm bodies stop at `=`, so `fun f b if parse b
+    with ... of Done n => n = 0 | ...` reports a missing arm with the case-or-fn hint, which
+    is the wrong cause there; the guard's own text (Guard_equality) fits. (11) Presence and
+    shape are checked in the order Done, Need, Bad and Infer types the bodies in that order,
+    so the first mistake reported and the arm a body mismatch is blamed on follow that order,
+    not the written one, where a `case` blames the later rule.
     """).
   tag(name: :design).
 }

@@ -16,6 +16,7 @@ type role =
   | Orelse_operand
   | Match_patterns  (** the patterns of a [case] or [fn] *)
   | Match_bodies
+  | Parse_arms  (** the bodies of the arms of [parse] *)
   | List_elements
   | Val_pattern  (** a [val] pattern and its definition *)
   | Val_star_definition
@@ -133,8 +134,6 @@ type problem =
       (** a build function anywhere but at the head of a build with its
           builder shape: as a value, given another argument, or applied
           to part of its argument *)
-  | Parse_untyped
-      (** the parse form, which this compiler parses and does not type *)
   | Bit_layout of Bit_layout_check.finding list
       (** the layout check's findings on a bit pattern, in field order;
           never empty, and the diagnostic is the first's *)

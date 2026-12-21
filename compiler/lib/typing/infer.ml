@@ -1258,7 +1258,7 @@ let is_value_constructor (exp : pending_exp) =
   | Con con -> builds_value con
   | Literal _ | Var _ | Operation _ | Tuple _ | Select _
   | Record _ | Sequence _ | List _ | Let _ | Apply _ | Andalso _ | Orelse _
-  | If _ | While _ | Case _ | Fn _ | Region_block _ | At _ | Build _ ->
+  | If _ | While _ | Case _ | Fn _ | Region_block _ | At _ | Build _ | Parse _ ->
       false
 
 (* SML '97's non-expansive expressions (Definition, section 4.7), those
@@ -1281,7 +1281,7 @@ let rec nonexpansive (exp : pending_exp) =
         fields
   | Apply { func; arg } -> is_value_constructor func && nonexpansive arg
   | Sequence _ | Let _ | Andalso _ | Orelse _ | If _ | While _ | Case _
-  | Region_block _ | At _ | Build _ ->
+  | Region_block _ | At _ | Build _ | Parse _ ->
       false
 
 let close cx span ~generalizable types =
@@ -1512,7 +1512,7 @@ let is_construction (exp : pending_exp) =
   | Apply { func = { desc = Con _; _ }; _ } -> true
   | Literal _ | Var _ | Con _ | Operation _ | Tuple _ | Select _ | Record _
   | Sequence _ | List _ | Let _ | Apply _ | Andalso _ | Orelse _ | If _
-  | While _ | Case _ | Fn _ | Region_block _ | At _ | Build _ ->
+  | While _ | Case _ | Fn _ | Region_block _ | At _ | Build _ | Parse _ ->
       false
 
 (* [exp] under a type constraint, which leaves no node of its own but
@@ -1528,7 +1528,7 @@ let constrained span (exp : pending_exp) =
       exp_node (Let { decs = []; body = exp }) exp.ty span
   | Literal _ | Var _ | Con _ | Operation _ | Tuple _ | Select _ | Record _
   | Sequence _ | List _ | Let _ | Apply _ | Andalso _ | Orelse _ | If _
-  | While _ | Case _ | Fn _ | Region_block _ | At _ | Build _ ->
+  | While _ | Case _ | Fn _ | Region_block _ | At _ | Build _ | Parse _ ->
       exp
 
 (* [opened] reaches a bare name only, never a name inside [exp]
@@ -1591,7 +1591,47 @@ let rec infer_exp ?opened cx env (exp : Ast.exp) : pending_exp =
       infer_region cx env span region limit body
   | At { exp; region } -> infer_at cx env span exp region
   | Bits _ -> fail span Stray_builder
-  | Parse _ -> fail span Parse_untyped
+  | Parse { subject; layout; used; on_done; need; on_need; reason; offset; on_bad }
+    ->
+      infer_parse cx env span subject layout ~on_done:(used, on_done)
+        ~on_need:(need, on_need) ~on_bad:((reason, offset), on_bad)
+
+(* The parse form.  The layout is a bit pattern over the subject, and its
+   binders and [used] are one pattern's variables, in scope in the [Done]
+   arm alone; each other arm binds its own names as a pattern does.  The
+   counts are [int], the reason is the Basis's [Parse.failure] whatever the
+   program binds to [Parse], and the three bodies have one type. *)
+and infer_parse cx env span subject (layout : unit Ast.segment list Ast.node)
+    ~on_done:(used, on_done) ~on_need:(need, on_need)
+    ~on_bad:((reason, offset), on_bad) =
+  let subject = infer_exp cx env subject in
+  let result = fresh cx in
+  let bind scope ((binder : Ast.arm_binder), ty) =
+    Option.map
+      (fun name -> bind_variable cx env scope binder.span name ty)
+      binder.desc
+  in
+  let body scope (body : Ast.exp) =
+    let body = infer_exp cx (Env.extend env (checked_bindings cx scope)) body in
+    unify cx body.span Parse_arms ~expected:result ~found:body.ty;
+    body
+  in
+  let done_scope = new_scope () in
+  let layout = infer_bit_pattern cx env done_scope layout.span layout.desc in
+  unify cx layout.span Match_patterns ~expected:subject.ty ~found:layout.ty;
+  let used = bind done_scope (used, Initial.int) in
+  let on_done = body done_scope on_done in
+  let need_scope = new_scope () in
+  let need = bind need_scope (need, Initial.int) in
+  let on_need = body need_scope on_need in
+  let bad_scope = new_scope () in
+  let reason = bind bad_scope (reason, Types.parse_failure) in
+  let offset = bind bad_scope (offset, Initial.int) in
+  let on_bad = body bad_scope on_bad in
+  exp_node
+    (Parse
+       { subject; layout; used; on_done; need; on_need; reason; offset; on_bad })
+    result span
 
 and infer_application cx env span func arg =
   let func = infer_exp cx env func in
@@ -1839,7 +1879,7 @@ and value_span (exp : pending_exp) =
   | Region_block { body; _ } -> value_span body
   | Literal _ | Var _ | Con _ | Operation _ | Tuple _ | Select _ | Record _
   | List _ | Apply _ | Andalso _ | Orelse _ | If _ | While _ | Case _ | Fn _
-  | At _ | Build _ ->
+  | At _ | Build _ | Parse _ ->
       exp.span
 
 (* [val* p = e] and what it scopes over, [rest], checked as written, so each
@@ -2000,7 +2040,7 @@ and infer_at cx env span exp region =
   | Apply _ when is_construction placed -> ()
   | Literal _ | Var _ | Con _ | Operation _ | Tuple _ | Select _ | Record _
   | Sequence _ | List _ | Let _ | Apply _ | Andalso _ | Orelse _ | If _
-  | While _ | Case _ | Region_block _ | At _ | Build _ ->
+  | While _ | Case _ | Region_block _ | At _ | Build _ | Parse _ ->
       fail span (Region At_no_object));
   match Env.find env region with
   | Some (Value { var; scheme }) ->
@@ -3199,7 +3239,7 @@ let note_aliases cx (typed : pending_dec) =
             | Operation _ -> Some 1
             | Literal _ | Con _ | Tuple _ | Select _ | Record _ | Sequence _
             | List _ | Let _ | Apply _ | Andalso _ | Orelse _ | If _ | While _
-            | Case _ | Fn _ | Region_block _ | At _ | Build _ ->
+            | Case _ | Fn _ | Region_block _ | At _ | Build _ | Parse _ ->
                 None
           in
           match binding.pattern.desc with
