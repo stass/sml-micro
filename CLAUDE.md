@@ -12,11 +12,12 @@ directory; msg message; info information.
 
 SM = statically typed SML-flavored language + runtime for MCUs. `smlmc`
 (OCaml): FE -> typed tree -> core IR -> SSA -> img (16-bit code units);
-eval = oracle. `smlm-verify` checks every img at build. C23 RT on Arm
-Cortex-M55 first (ESP32-S3 Xtensa + ESP32-P4 RISC-V later): many apps, Erlang-style isolated processes (private heaps,
+eval = oracle. `smlm-verify` checks every img at build. C23 RT for a wide variety of MCU
+boards: Arm Cortex-M first (M55, M33, M0+), ESP32-S3 Xtensa + ESP32-P4 RISC-V later: many apps, Erlang-style isolated processes (private heaps,
 copied msgs), regions w/ locality rules, bit syntax, fuel scheduling across
 apps, loaned driver buffers. Targets: POSIX hosts (macOS, Linux, FreeBSD; 64-bit; shipped, not a dev aid: console, args, time, files; RT embeddable via `smlmicro.h`); QEMU `mps3-an547` (bare metal,
-no timing claims); Alif E8 on E8-AK board (bare metal + Zephyr; USB UART) = reference board.
+no timing claims); Boards: Alif E8 on E8-AK (bare metal + Zephyr; USB UART), RP2040 on
+KB2040, nRF54L15 on nRF54L15-PDK; no reference board.
 License BSD-2-Clause. Design [docs/design/](docs/design/README.md) (normative;
 one file per section `NN-name.md`); roadmap [docs/implementation-plan.md](docs/implementation-plan.md)
 (M0-M10, board checkpoints B1-B3, Zephyr Z1, gates G1-G9).
@@ -450,11 +451,12 @@ args or short pipeline. Loops, `case`, nested substitution -> script file
 * **Third-party sources and images** = untrusted data: verified vs pinned
   hash, own dirs under build tree; don't run their scripts/makefiles w/o
   review. Repo fixtures redistributable.
-* **Portability.** Device: Cortex-M55 first; ESP32-S3 (Xtensa LX7) +
+* **Portability.** Device: many boards; Arm Cortex-M first; ESP32-S3 (Xtensa LX7) +
   ESP32-P4 (RISC-V) = later targets (ports not in 0.1). RT, img format,
   ISA, compiler stay portable to them; core-specific facts only in ports +
-  a target's design section (15 = M55); port qs -> tracker tag
-  `portability`. Alif E8 (E8-AK board) = device numbers + release targets; QEMU `mps3-an547` = architectural checks only. Identical
+  a target's design section (15 = M55, 23 = RP2040, 24 = nRF54L15); port qs -> tracker tag
+  `portability`. every board = device numbers (labeled by board) + release target once
+  functional and vetted; what needs an M55 waits for an M55 board; QEMU `mps3-an547` = architectural checks only. Identical
   on 32-bit target + 64-bit hosts (32-bit host build in gate on Linux; on
   macOS via QEMU suite + Linux container). Dev hosts macOS + Linux; FreeBSD = gate host. Release hosts macOS (arm64, x86-64), Linux (x86-64, arm64), FreeBSD amd64; 32-bit Linux = test build only.
 * **Port neutrality.** Outside `runtime/ports/`, no code/test/name/doc
@@ -529,7 +531,8 @@ args or short pipeline. Loops, `case`, nested substitution -> script file
   scheduler, msg passing, GC, loader -> before/after from `bench/`; size
   report shows code + data cost. Doc numbers state host/board, compiler,
   flags, workload, baseline, + data-repo path + commit. Sim/QEMU numbers
-  never compared w/ board's; device evidence = cycles on E8. Host
+  never compared w/ board's; device evidence = cycles on a board, labeled by board, never merged
+  across boards. Host
   performance matters too (sim, host tests, host-run programs): host
   numbers from the same `bench/`, own baselines, never a proxy for
   device. Board measurements from B1, repeated each checkpoint; release
@@ -543,7 +546,7 @@ args or short pipeline. Loops, `case`, nested substitution -> script file
 * **Host builds of RT** (interp, GC, scheduler policy, loader, verifier):
   unit tests, fuzz, sanitizers run there; CBMC only for pure arithmetic
   (checked arithmetic, fuel, ring indices), never interleavings or heap code. Host target (`smlm`) = fast
-  iteration + its own release target; QEMU suite + `make board` authoritative for the M55.
+  iteration + its own release target; QEMU suite + `make board` on each board authoritative for its core.
 * **Sanitizers** in gate: host tests under ASan (strict `ASAN_OPTIONS`;
   leaks, use-after-return, init order fail; LSan Linux-only) + UBSan
   (recovery off, generated C incl.). Allocations may fail -> handling
