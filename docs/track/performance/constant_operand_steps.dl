@@ -68,4 +68,5 @@ item(id: :constant_operand_steps, title: "Constant operands cost a load step eac
   idea(name: :immediates_dynamic_share_bench,
        claim: "An LI that feeds the next two-address operation is 3.3% (Bounce), 5.6% (Storage) and 6.0% (Tak) of executed instructions (runtime per-PC counts over the listing); immediate forms remove them; settled by the executed instruction count and cycles per iteration of the bench programs before and after",
        verdict: :untested, evidence: "records:measurements/2026-12-19-host-bench-diagnosis-mac.md@f5d384b").
+  idea(name: :compare_constant_branch_share, claim: "On the Richards port an LI feeding a compare whose result only the next JNZ reads is a large share of executed steps, so a compare-with-constant-and-branch form would remove two steps of three there", verdict: :confirmed, evidence: "records:measurements/2026-12-21-richards-host-diagnosis.md@a1efe41: 480,226 LI + compare + JNZ triples per iteration (960 k removable steps, 14.0% of 6,875,783); LI feeding the next two-address step 490,227 (7.1%); host cost of LI 7.8 and of a compare 10.3 cycles per step, about 5% of Richards' host cycles").
 }

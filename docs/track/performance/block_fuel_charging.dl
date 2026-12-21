@@ -41,4 +41,5 @@ item(id: :block_fuel_charging, title: "Charging fuel per run of plain steps, exa
     OCaml polls only at call targets, loop heads and allocations, which cannot bound untrusted
     code, so it offers no alternative to this accounting.
     """).
+  idea(name: :charges_at_back_edges_only, claim: "Settling the run only at backward branches, calls and returns, with every forward branch carrying its run on and a static bound on the steps between two settlements, and the collector-state test off the branch path, removes at least half of Richards' 1,659,166 run settlements per iteration (about 17 host instructions each) with every block-charging equivalence test passing; host counts and the settlement count per call settle it", verdict: :untested, evidence: "").
 }
