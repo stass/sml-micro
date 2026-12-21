@@ -100,6 +100,13 @@ void	smlm_rp2040_hard_fault(void);
 typedef void (*vector_t)(void);
 
 /*
+ * The witness, in the bank the linker script gives it.  No start clears it:
+ * it is no part of the zero-initialized data.
+ */
+[[gnu::section(".witness")]] volatile smlm_rp2040_witness_t
+    smlm_rp2040_witness;
+
+/*
  * The vector table, at the image's start in flash, where the stage 2 points
  * VTOR: the initial stack pointer, reset, and HardFault for every fault and
  * every exception or interrupt nothing enabled.  PendSV is the firmware's
@@ -162,7 +169,12 @@ start_crystal(void)
 		;
 }
 
+#ifdef SMLM_RP2040_SEED_RESET_IN_SRAM
+/* The seed: reset linked with the code that phase 2 has not copied yet. */
+[[noreturn]] void
+#else
 [[BOOT, noreturn]] void
+#endif
 smlm_rp2040_reset(void)
 {
 	/* Phase 1: the watchdog rule, before anything that could hang. */
@@ -177,6 +189,10 @@ smlm_rp2040_reset(void)
 	watchdog_hw->tick = WATCHDOG_TICK_ENABLE_BITS | TICK_CYCLES;
 	watchdog_hw->load = WATCHDOG_LONGEST;
 	watchdog_hw->ctrl = WATCHDOG_CTRL_ENABLE_BITS;
+#ifdef SMLM_RP2040_SEED_BOOT_CALL
+	/* The seed: a call from phase 1 into code that is not in SRAM yet. */
+	(void)clock_get_hz(clk_sys);
+#endif
 #ifdef SMLM_RP2040_SEED_EARLY_HANG
 	/*
 	 * The seed: on a start the mark did not send to BOOTSEL, a hang
@@ -279,37 +295,50 @@ start_guard(void)
 	mpu_hw->rbar = SRAM_BASE - (1u << 24);
 	mpu_hw->rasr = MPU_RASR_XN | (24u - 1u) << M0PLUS_MPU_RASR_SIZE_LSB |
 	    M0PLUS_MPU_RASR_ENABLE_BITS;
+#ifdef SMLM_RP2040_SEED_GUARD_OFF
+	/* The seed: the region set up, the MPU left disabled. */
+	mpu_hw->ctrl = M0PLUS_MPU_CTRL_PRIVDEFENA_BITS |
+	    M0PLUS_MPU_CTRL_HFNMIENA_BITS;
+#else
 	mpu_hw->ctrl = M0PLUS_MPU_CTRL_PRIVDEFENA_BITS |
 	    M0PLUS_MPU_CTRL_HFNMIENA_BITS | M0PLUS_MPU_CTRL_ENABLE_BITS;
+#endif
 	__asm__ volatile ("dsb\n\tisb" : : : "memory");
 }
 
-/* Counts this start in the witness, which the host cleared before the run. */
+/*
+ * Counts this start in the witness, which the host cleared before the run,
+ * with the watchdog's count that phases 1 and 2 left.
+ */
 static void
-witness_start(uint32_t reason)
+witness_start(uint32_t reason, uint32_t early_left)
 {
 	if (smlm_rp2040_witness.magic != SMLM_RP2040_WITNESS_MAGIC) {
 		smlm_rp2040_witness.boots = 0;
 		smlm_rp2040_witness.progress = 0;
 		smlm_rp2040_witness.progress_us = 0;
 		smlm_rp2040_witness.value = 0;
+		smlm_rp2040_witness.detail = 0;
 		smlm_rp2040_witness.magic = SMLM_RP2040_WITNESS_MAGIC;
 	}
 	smlm_rp2040_witness.boots++;
 	smlm_rp2040_witness.reason = reason;
+	smlm_rp2040_witness.early_left = early_left;
 }
 
 /* Phase 3, from SRAM: everything that calls pico-sdk or reads statics. */
 [[noreturn, gnu::noinline]] static void
 phase_three(uint32_t reason)
 {
+	uint32_t early_left = watchdog_hw->ctrl & WATCHDOG_CTRL_TIME_BITS;
+
 	start_clocks();
 	watchdog_hw->tick = WATCHDOG_TICK_ENABLE_BITS | TICK_CYCLES;
 	watchdog_hw->load = WATCHDOG_LONGEST;
 	reset_block(RESETS_RESET_TIMER_BITS);
 	unreset_block_wait(RESETS_RESET_TIMER_BITS);
 	start_guard();
-	witness_start(reason);
+	witness_start(reason, early_left);
 
 	smlm_rp2040_main();
 	for (;;)

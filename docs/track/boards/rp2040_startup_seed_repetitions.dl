@@ -1,22 +1,22 @@
 item(id: :rp2040_startup_seed_repetitions, title: "R1.3's startup seeds and probes on the KB2040: ten runs each and the probes still owed", severity: :high) {
   serves(criterion: "inputs for R1").
   tag(name: :residual).
-  asks(question: "The KB2040 needs BOOT and RST pressed once: a defective early-hang seed loops through watchdog resets with no USB. Press them (hold BOOT, tap RST) so the board is back in BOOTSEL; the seeds then run unattended.").
+  asks(question: "The KB2040 needs BOOT and RST pressed again (hold BOOT, tap RST): the unseeded healthy firmware's fourth of ten runs never came back to BOOTSEL and the board is off USB. After that, the healthy repetitions and the 100 load-and-run cycles can run; if healthy fails that way again, wiring RST and TP1 (rp2040_unattended_recovery) becomes the way to find the cause unattended.").
   idea(name: :seed_repetitions, claim: "Each seed of runtime/ports/rp2040/test_seeds.c (hang, handler_hang, fault, fault_aligned, guard, overrun, healthy, clocks, early_hang) ends in BOOTSEL with the expected witness in ten of ten runs of the scripted sequence of the records' seeds.rb",
-       verdict: :untested, evidence: "One run each (records:measurements/2026-12-21-rp2040-startup-seeds-kb2040.md@f3085b7): all pass but early_hang, whose seed hung on the marked start too; the seed in the tree hangs only on a start the mark did not send to BOOTSEL, not yet run").
+       verdict: :refuted, evidence: "records:measurements/2026-12-21-rp2040-seed-repetitions-kb2040.md@b516067: hang, handler_hang, fault, fault_aligned, guard, overrun, clocks and early_hang (corrected seed, plus one run first) 10 of 10, and the seeds overrun_above, seed_guard_off and the flash probe 10 of 10; healthy 3 of 10: run 4 loaded, left USB and never returned (needs a hand), runs 5 to 10 refused by the device count. Cause unknown without a console").
   body(text: """
-    Still owed from R1.3's first half, on the board once it is back in BOOTSEL: the ten runs of
-    every seed; the early hang with the corrected seed, which also measures the watchdog's
-    timeout while the tick runs from the ring oscillator, against the time phases 1 and 2 take;
-    the early hang after a RUN-pin reset, attended (the KB2040 has no host-driven reset); the
-    healthy firmware with its own three-second deadline (the first run used the port library's
-    default); the seeds that leave the board needing a hand,
-    attended or reasoned only: a startup without the mark check, and a boot ROM call before the
-    crystal's start; the stack-containment seeds (the overrun firmware with its stack above its
-    data changes a check word; the guard without the MPU's enable bit lets the read succeed);
-    the flash probe (JEDEC identifier and both status registers, from SRAM with the boot ROM's
-    flash routines, reported through the witness); the sleep-enable bits. In the firmware: the
-    vector table and the HardFault handler sit in flash, read through XIP, which a later flash
-    backend (rp2040_flash_write_xip) must move to SRAM.
+    Settled on the board (record above): ten runs of every startup seed but healthy; the early
+    hang's watchdog timeout with the tick from the ring oscillator, 19.5 to 19.6 s against 19.65
+    s predicted from the ring oscillator's 5117 to 5129 kHz; the stack-containment seeds (a
+    stack above check words changes 31 of them; the guard without the MPU's enable bit lets the
+    read below SRAM succeed); the flash probe (rp2040_flash_write_xip). Still owed: the healthy
+    firmware's ten runs, and why its fourth run did not come back; the time phases 1 and 2 take
+    (rp2040_watchdog_time_readback: the witness's early count does not measure it; every start
+    reached phase 3 at once, so they take less than the timeout); the early hang after a RUN-pin
+    reset, attended (the KB2040 has no host-driven reset); the seeds that leave the board
+    needing a hand, attended or reasoned only: a startup without the mark check, and a boot ROM
+    call before the crystal's start; the sleep-enable bits. In the firmware: the vector table
+    and the HardFault handler sit in flash, read through XIP, which a later flash backend
+    (rp2040_flash_write_xip) must move to SRAM.
     """).
 }

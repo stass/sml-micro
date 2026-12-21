@@ -70,9 +70,10 @@ SECTIONS {
 	} >SRAM
 
 	.witness (NOLOAD) : {
-		smlm_rp2040_witness = .;
-		. += 32;
+		KEEP(*(.witness))
 	} >WITNESS
+	ASSERT(smlm_rp2040_witness == ORIGIN(WITNESS),
+	    "the witness must start the witness bank")
 
 	/DISCARD/ : {
 		*(.ARM.exidx*)

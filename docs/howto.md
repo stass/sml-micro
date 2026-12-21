@@ -2787,20 +2787,27 @@ Run from repo root.
 * RP2040 firmware (`runtime/ports/rp2040/`, in `check-rp2040`, build only):
   `startup.c` (3 phases: flash-resident watchdog rule + crystal, copy to
   SRAM, then SDK clocks/PLL + MPU guard), `rp2040.ld` (stage 2, vectors,
-  `.boot` in flash; stack at SRAM start; witness at 0x20040000),
-  `test_seeds.c` (one ELF per `SMLM_RP2040_CASE_<name>`), pico-sdk
-  `clocks.c` + `pll.c` compiled from the fetched tree. Link check
-  `firmware_check.rb` per ELF (`no_flash_routine`, `stack_bound`; `--report`
-  prints every frame); seeds `rp2040_overrun`, `rp2040_seed_small_stack`,
-  `rp2040_seed_flash_routine` must be refused.
+  `.boot` in flash; stack at SRAM start; `.witness` = startup.c's
+  `smlm_rp2040_witness` at 0x20040000), `test_seeds.c` (one ELF per
+  `SMLM_RP2040_CASE_<name>`; probes `clocks`, `flash_probe`), pico-sdk
+  `clocks.c` + `pll.c` compiled from the fetched tree. Seed startups =
+  port-library variants `smlm_rp2040_<seed>` (`SMLM_RP2040_SEED_<SEED>`:
+  `early_hang`, `guard_off`, `boot_call`). Link check `firmware_check.rb`
+  per ELF (`no_flash_routine`, `stack_bound`, `boot_calls`; `--report`
+  prints every frame); refused firmware + expected finding listed in
+  CMakeLists.txt (`smlm_rp2040_link_seeds`); `rp2040_overrun`,
+  `rp2040_overrun_above`, `rp2040_flash_probe` are refused yet run on the
+  board.
 * KB2040 by hand (until R1.5's runner): count one RP2040 (`ioreg -p IOUSB -l
   -w0`, vendor 11914) before each board-changing command; clear witness
-  `picotool load -o 0x20040000 zero32.bin`; `picotool load -x FW.elf`; wait
-  for `RP2 Boot` to reappear; `picotool save -r 0x20040000 0x20040020 w.bin`
-  (8 LE words: magic, starts, reason, progress, us, bootsel magic, bootsel
-  reason, value). Boot ROM version: `picotool save -r 0x0 0x20 rom.bin`,
-  byte 0x13 (owner's board: 3 = B2). Script + results:
-  `records:measurements/2026-12-21-rp2040-startup-seeds-kb2040*`.
+  `picotool load -o 0x20040000 zero40.bin`; `picotool load -x FW.elf`; wait
+  for `RP2 Boot` to reappear; `picotool save -r 0x20040000 0x20040028 w.bin`
+  (10 LE words: magic, starts, reason, progress, us, bootsel magic, bootsel
+  reason, value, early_left, detail). Boot ROM version: `picotool save -r
+  0x0 0x20 rom.bin`, byte 0x13 (owner's board: 3 = B2; source pinned at
+  pico-bootrom-rp2040 tag b2). Driver + results:
+  `records:measurements/2026-12-21-rp2040-seed-repetitions-kb2040*`
+  (`ruby seeds.rb BUILD/runtime/rp2040/ports/rp2040 LOGDIR RUNS CASE...`).
 * RP2040 stage 2 (in `check-rp2040`): pico-sdk's
   `boot_stage2/compile_time_choice.S` (board header picks W25Q080)
   assembled by CC, linked by the SDK's `boot_stage2.ld` (refuses > 252

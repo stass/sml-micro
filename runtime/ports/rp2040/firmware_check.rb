@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # frozen_string_literal: true
 
-# The link check of an RP2040 firmware, run on its linked ELF.  Two rules:
+# The link check of an RP2040 firmware, run on its linked ELF.  Three rules:
 #
 # no_flash_routine  The firmware links no flash routine: no symbol of
 #   pico-sdk's or the boot ROM's flash code (a name holding "flash_") and
@@ -18,6 +18,12 @@
 #   recursion, or a write to sp other than those makes the bound unknown
 #   and is refused, naming the function.
 #
+# boot_calls  Phases 1 and 2 of startup run from flash before the copy to
+#   SRAM, so the reset and HardFault vectors name code in .boot, and code
+#   in .boot calls only code in .boot, the boot ROM, and the entry of phase
+#   3, which runs after the copy.  A call through one of the linker's thunks
+#   counts as a call of its target.
+#
 #   ruby firmware_check.rb [--report] OBJDUMP NM FIRMWARE
 #
 # OBJDUMP and NM are llvm-objdump and llvm-nm.  With --report, every linked
@@ -33,6 +39,8 @@ module FirmwareCheck
   STACK_TOP = "smlm_rp2040_stack_top"
   SRAM_BASE = 0x2000_0000
   VECTORS = ".vectors"
+  BOOT = ".boot"
+  PHASE_THREE = "phase_three"
 
   # The calls into the boot ROM, by the function that makes them, with the
   # stack the ROM's code may take: the reboot into BOOTSEL and its table
@@ -42,9 +50,9 @@ module FirmwareCheck
 
   # A function of the disassembly: its frame, callees, indirect branches,
   # whether it computes a branch target from its own address (a jump within
-  # its body, as the run-time library's division does), and what makes its
-  # stack use unknown.
-  Function = Struct.new(:name, :frame, :callees, :jumps, :computes_jump, :unknown) do
+  # its body, as the run-time library's division does), what makes its
+  # stack use unknown, and the section that holds it.
+  Function = Struct.new(:name, :frame, :callees, :jumps, :computes_jump, :unknown, :section) do
     def findings
       jumps_out = computes_jump ? [] : jumps.map { |reg| "an indirect branch (bx #{reg})" }
       (unknown + jumps_out).map { |what| "#{name}: #{what}" }
@@ -66,11 +74,14 @@ module FirmwareCheck
   # Each function of the disassembly, keyed by name.
   def self.functions(objdump, elf)
     functions = {}
-    ROM_CALLS.each_value { |bytes| functions[BOOT_ROM] = Function.new(BOOT_ROM, bytes, [], [], false, []) }
+    ROM_CALLS.each_value { |bytes| functions[BOOT_ROM] = Function.new(BOOT_ROM, bytes, [], [], false, [], nil) }
     current = nil
+    section = nil
     run(objdump, "-d", "--no-show-raw-insn", elf).each_line do |line|
-      if (m = line.match(/\A\h+ <(.+)>:\s*\z/))
-        current = functions[m[1]] = Function.new(m[1], 0, [], [], false, [])
+      if (m = line.match(/\ADisassembly of section (\S+):/))
+        section = m[1]
+      elsif (m = line.match(/\A\h+ <(.+)>:\s*\z/))
+        current = functions[m[1]] = Function.new(m[1], 0, [], [], false, [], section)
       elsif current && (m = line.chomp.match(/\A\s*\h+:\s+(\S+)\s*(.*)\z/))
         instruction(current, m[1], m[2].strip)
       end
@@ -129,15 +140,37 @@ module FirmwareCheck
     memo[name] = [function.frame + (deepest.map(&:first).max || 0), findings]
   end
 
+  # The calls out of .boot that are neither to .boot, the boot ROM nor the
+  # entry of phase 3.
+  def self.boot_calls(functions)
+    functions.values.select { |f| f.section == BOOT }.flat_map do |function|
+      function.callees.uniq.filter_map do |callee|
+        target = callee[THUNK, 1] || callee
+        next if [BOOT_ROM, PHASE_THREE].include?(target) || functions[target]&.section == BOOT
+
+        "boot_calls: #{function.name} calls #{target}, which is not in #{BOOT}"
+      end
+    end
+  end
+
+  # The vectors that run before the copy, reset and HardFault, when the
+  # code they name is not in .boot.
+  def self.boot_vectors(functions, entries)
+    { "reset" => entries[0], "HardFault" => entries[2] }.filter_map do |vector, name|
+      next if functions[name]&.section == BOOT
+
+      "boot_calls: the #{vector} vector names #{name}, which is not in #{BOOT}"
+    end
+  end
+
   # The names of the vector table's entries after the initial stack
-  # pointer: reset first, then each distinct handler.
+  # pointer, in the table's order.
   def self.vectors(objdump, elf, by_address)
     words = run(objdump, "-s", "-j", VECTORS, elf).lines.flat_map do |line|
       m = line.match(/\A\s*\h+ ((?:\h{1,8} ?){1,4})/)
       m ? m[1].split.map { |word| [word].pack("H*").unpack1("V") } : []
     end
-    entries = words.drop(1).map { |address| by_address.fetch(address & ~1) }
-    [entries.first, entries.drop(1).uniq]
+    words.drop(1).map { |address| by_address.fetch(address & ~1) }
   end
 
   def self.check(objdump, nm, elf, report)
@@ -146,9 +179,13 @@ module FirmwareCheck
     end
     symbols = symbols(nm, elf)
     functions = functions(objdump, elf)
+    findings.concat(boot_calls(functions))
     by_address = symbols.select { |name, _, type| type.match?(/[TtWw]/) && functions.key?(name) }
                         .to_h { |name, address, _| [address, name] }
-    reset, handlers = vectors(objdump, elf, by_address)
+    entries = vectors(objdump, elf, by_address)
+    findings.concat(boot_vectors(functions, entries))
+    reset = entries.first
+    handlers = entries.drop(1).uniq
     memo = {}
     thread, thread_findings = depth(functions, reset, [], memo)
     handler_depths = handlers.map { |handler| depth(functions, handler, [], memo) }

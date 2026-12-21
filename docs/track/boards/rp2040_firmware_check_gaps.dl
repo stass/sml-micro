@@ -1,27 +1,38 @@
 item(id: :rp2040_firmware_check_gaps, title: "The RP2040 firmware's link check: what it does not yet catch", severity: :medium) {
   tag(name: :residual).
   body(text: """
-    Review findings on runtime/ports/rp2040/firmware_check.rb, rp2040.ld and CMakeLists.txt not
-    fixed in the commit that added them. (1) stack_bound exempts every bx rN in a function with
-    any adr, meant for the run-time library's division, whose computed jump stays in its body;
-    a switch table's adr plus an indirect tail call would pass, and mov pc / add pc are not
-    read at all. Exempt only a bx whose register comes from an adr into the same function, or
-    name the library's routines; add a seed that must be refused. (2) Nothing checks that phase
-    1 and 2 of startup, in .boot, call only .boot code, the boot ROM and the one thunk into phase
-    3, nor that they read no .rodata before the copy: a chokepoint rule over the disassembly.
-    (3) A raw boot ROM table lookup of a flash routine is caught only because stack_bound refuses
-    every blx outside the reboot call; the include path still holds the SSI registers'
-    structures, so a flash command through them is writable and unchecked. (4) Handlers are
-    counted once per distinct function, not once per priority level: the fault handler serves
-    NMI and HardFault, which nest. (5) Robustness: a vector naming no function, or a missing
-    stack symbol, crashes the script instead of a finding; a second boot ROM allowance would
-    overwrite the first. (6) NDEBUG comes only from the build type: a Debug build would link the
-    C library's assert path from pico-sdk's clocks.c and pll.c; define it on the port library or
-    refuse every C library name but the memory functions. (7) rp2040.ld: no orphan-section
-    refusal, no assertion that the vectors sit at the stage 2's VTOR (flash + 256), that the
-    copy's load address is word-aligned, or that the witness's size matches its C type; the
+    Review findings on runtime/ports/rp2040/firmware_check.rb, rp2040.ld, CMakeLists.txt and the
+    test firmware not fixed in the commits that added them. (1) stack_bound exempts every bx rN
+    in a function with any adr, meant for the run-time library's division, whose computed jump
+    stays in its body; a switch table's adr plus an indirect tail call would pass, and mov pc /
+    add pc are not read at all. Exempt only a bx whose register comes from an adr into the same
+    function, or name the library's routines; add a seed that must be refused. (2) boot_calls
+    checks that the reset and HardFault vectors name .boot code and that .boot calls only .boot,
+    the boot ROM and phase_three (seeds rp2040_seed_boot_call, rp2040_seed_reset_in_sram). Not
+    yet: that phases 1 and 2 read no .rodata or other SRAM data before the copy (a switch table
+    or a static const read in phase 1 fails only on a cold boot); phase_three is admitted from
+    every .boot function, not from reset alone; a thunk is resolved to its target without
+    checking that the thunk itself sits in .boot (latent: lld cannot reach a .sram thunk from
+    flash today). (3) A flash command is refused only through its means: a boot ROM call is an
+    indirect call stack_bound refuses, a pico-sdk flash routine a name no_flash_routine
+    refuses. Firmware that drives the SSI and the chip select's override directly, as the flash
+    probe does after its ROM calls, passes every rule; the include path holds ssi.h and
+    io_qspi.h. A rule refusing the SSI's and IO_QSPI's base addresses in code outside the boot
+    ROM would close it. (4) Handlers are counted once per distinct function, not once per
+    priority level: the fault handler serves NMI and HardFault, which nest. (5) Robustness: a
+    vector naming no function, or a missing stack symbol, crashes the script instead of a
+    finding; a second boot ROM allowance would overwrite the first; Function takes seven
+    positional arguments (keyword_init would name them). (6) NDEBUG comes only from the build
+    type: a Debug build would link the C library's assert path from pico-sdk's clocks.c and
+    pll.c; define it on the port library or refuse every C library name but the memory
+    functions. (7) rp2040.ld: no orphan-section refusal, no assertion that the vectors sit at
+    the stage 2's VTOR (flash + 256) or that the copy's load address is word-aligned; the
     crystal's start-up delay has no check that it fits 14 bits. (8) The witness has no
     execution identity: the host clears it with zeros; a fresh nonce checked on read-back would
-    refuse a stale record.
+    refuse a stale record. (9) A seed variant's definition SMLM_RP2040_SEED_<NAME> comes from
+    its name in CMakeLists.txt: a misspelled name builds the plain startup silently; one
+    SMLM_RP2040_SEED=<name> and a closed #if chain ending in #error in startup.c would refuse
+    it. (10) The flash probe holds its own copy of the boot ROM table's addresses and lookup,
+    beside startup's; a port-private header would hold them once.
     """).
 }

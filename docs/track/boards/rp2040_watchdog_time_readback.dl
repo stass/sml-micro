@@ -1,0 +1,12 @@
+item(id: :rp2040_watchdog_time_readback, title: "The RP2040 watchdog's count read in phase 3 is the reboot's load, not phase 1's", severity: :low) {
+  tag(name: :hypothesis).
+  idea(name: :time_field_stale, claim: "The CTRL register's TIME field does not follow a LOAD written while the watchdog is disabled until the counter has ticked through the old count, or reads a value latched at the last enable; a probe that reads TIME before and after phase 1's load, and again after a known number of ring-oscillator ticks, tells which",
+       verdict: :untested, evidence: "records:measurements/2026-12-21-rp2040-seed-repetitions-kb2040.md@b516067: startup's phase 3 read 0x0007a120 (500000) on all 111 starts that reached it, whatever the case, while phase 1 loads 0xffffff; the early hang's timeout of 19.5 s with the tick from the ring oscillator shows phase 1's load took. 500000 matches a 500 ms reboot delay loaded by the boot ROM's watchdog_reboot").
+  body(text: """
+    The witness's early_left field was meant to time startup's phases 1 and 2 against the
+    watchdog's timeout while its tick runs from the ring oscillator. It reads the same value on
+    every start, so it measures nothing. The bound the runs give instead: every start reached
+    phase 3 at once, so phases 1 and 2 take less than the 19.5 s timeout. If the probe cannot
+    explain the field, drop it from the witness.
+    """).
+}

@@ -36,7 +36,10 @@ extern const uint32_t smlm_rp2040_run_deadline_us;
  * picotool before a run and reads it back from BOOTSEL after: it is the
  * observation a test firmware leaves where it has no console.  Startup
  * writes the bootsel fields when the watchdog rule sends the board to
- * BOOTSEL; the firmware writes the rest.
+ * BOOTSEL, and at each start that reaches phase 3 the start count, the
+ * reason register and the watchdog's count as phase 3 began, out of the
+ * longest timeout that phase 1 loaded (the counter falls by two per tick,
+ * erratum RP2040-E1); the firmware writes the rest.
  */
 typedef struct {
 	uint32_t magic;		/* SMLM_RP2040_WITNESS_MAGIC once written */
@@ -47,12 +50,14 @@ typedef struct {
 	uint32_t bootsel_magic;	/* SMLM_RP2040_WITNESS_BOOTSEL when sent there */
 	uint32_t bootsel_reason; /* the reason register that the rule read */
 	uint32_t value;		/* a firmware's own result, such as a probe's */
+	uint32_t early_left;	/* the watchdog's count when phase 3 began */
+	uint32_t detail;	/* a second word of the firmware's result */
 } smlm_rp2040_witness_t;
 
 #define SMLM_RP2040_WITNESS_MAGIC	0x534d5701u	/* "SMW", 1 */
 #define SMLM_RP2040_WITNESS_BOOTSEL	0x534d5742u	/* "SMWB" */
 
-/* The witness, placed by the linker script. */
+/* The witness, which startup defines and the linker script places. */
 extern volatile smlm_rp2040_witness_t smlm_rp2040_witness;
 
 /* The firmware's code, run by startup in thread mode. */

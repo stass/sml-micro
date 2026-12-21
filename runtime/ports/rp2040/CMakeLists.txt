@@ -143,9 +143,14 @@ set(smlm_rp2040_sdk_sources
 set_source_files_properties(${smlm_rp2040_sdk_sources} PROPERTIES
     COMPILE_OPTIONS "-w")
 
-# One port library per startup: the plain one, and the seed whose phase 1
-# hangs after arming, before the crystal's start.
-foreach(variant IN ITEMS plain early_hang)
+# One port library per startup: the plain one and four seeds, each named
+# by its definition: phase 1 hanging after arming, before the crystal's
+# start; the guard set up with the MPU left disabled; and, refused by the
+# link check, phase 1 calling code that is not in SRAM yet and reset
+# linked into SRAM.
+set(smlm_rp2040_variants plain early_hang guard_off boot_call
+    reset_in_sram)
+foreach(variant IN LISTS smlm_rp2040_variants)
 	add_library(smlm_rp2040_${variant} STATIC startup.c
 	    ${smlm_rp2040_sdk_sources})
 	target_compile_options(smlm_rp2040_${variant} PRIVATE
@@ -154,9 +159,12 @@ foreach(variant IN ITEMS plain early_hang)
 	    ${smlm_rp2040_includes})
 	target_include_directories(smlm_rp2040_${variant} PUBLIC
 	    ${CMAKE_CURRENT_SOURCE_DIR})
+	if(NOT variant STREQUAL "plain")
+		string(TOUPPER ${variant} seed)
+		target_compile_definitions(smlm_rp2040_${variant} PRIVATE
+		    SMLM_RP2040_SEED_${seed})
+	endif()
 endforeach()
-target_compile_definitions(smlm_rp2040_early_hang PRIVATE
-    SMLM_RP2040_SEED_EARLY_HANG)
 
 # A firmware: test_seeds.c built for one case over a port library, with the
 # stage 2 at its start, linked with nothing implicit (the builtins give the
@@ -191,22 +199,36 @@ foreach(case IN ITEMS healthy hang handler_hang fault guard below_sram clocks)
 endforeach()
 smlm_rp2040_firmware(rp2040_fault_aligned fault plain SMLM_RP2040_ALIGNED)
 smlm_rp2040_firmware(rp2040_early_hang healthy early_hang)
+smlm_rp2040_firmware(rp2040_seed_guard_off guard guard_off)
 
-# Seeds of the link check, each refused: the overrun firmware, whose
-# recursion leaves its stack use unknown; a healthy firmware with a stack
-# smaller than its deepest path; and one that links a flash routine.
+# Firmware the link check refuses, each with the finding its test expects.
+# The overrun firmware, its seed on a stack above check words and the flash
+# probe also run on the board; the others are seeds of the check alone.
+function(smlm_rp2040_refused name finding)
+	set_tests_properties(firmware_check_${name} PROPERTIES
+	    PASS_REGULAR_EXPRESSION "${finding}")
+endfunction()
+
 smlm_rp2040_firmware(rp2040_overrun overrun plain)
+smlm_rp2040_refused(rp2040_overrun "stack_bound: recursion")
+smlm_rp2040_firmware(rp2040_overrun_above overrun_above plain)
+smlm_rp2040_refused(rp2040_overrun_above
+    "stack_bound: call_on_stack: a write to sp")
+# Its calls into the boot ROM's flash routines are what refuse it.
+smlm_rp2040_firmware(rp2040_flash_probe flash_probe plain)
+smlm_rp2040_refused(rp2040_flash_probe
+    "stack_bound: flash_probe: an indirect call")
 smlm_rp2040_firmware(rp2040_seed_small_stack healthy plain)
 set_target_properties(rp2040_seed_small_stack PROPERTIES SMLM_STACK_BYTES 64)
+smlm_rp2040_refused(rp2040_seed_small_stack
+    "stack_bound: the deepest path takes")
 smlm_rp2040_firmware(rp2040_seed_flash_routine healthy plain)
 target_sources(rp2040_seed_flash_routine PRIVATE seed_flash_routine.c)
-set(smlm_rp2040_link_seeds rp2040_overrun rp2040_seed_small_stack
-    rp2040_seed_flash_routine)
-set(smlm_rp2040_link_findings "stack_bound: recursion"
-    "stack_bound: the deepest path takes"
+smlm_rp2040_refused(rp2040_seed_flash_routine
     "no_flash_routine: the firmware links flash_range_erase")
-foreach(seed finding IN ZIP_LISTS
-    smlm_rp2040_link_seeds smlm_rp2040_link_findings)
-	set_tests_properties(firmware_check_${seed} PROPERTIES
-	    PASS_REGULAR_EXPRESSION "${finding}")
-endforeach()
+smlm_rp2040_firmware(rp2040_seed_boot_call healthy boot_call)
+smlm_rp2040_refused(rp2040_seed_boot_call
+    "boot_calls: smlm_rp2040_reset calls clock_get_hz")
+smlm_rp2040_firmware(rp2040_seed_reset_in_sram healthy reset_in_sram)
+smlm_rp2040_refused(rp2040_seed_reset_in_sram
+    "boot_calls: the reset vector names smlm_rp2040_reset")
