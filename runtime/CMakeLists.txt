@@ -122,6 +122,25 @@ if(SMLM_X86_32)
 	list(APPEND SMLM_FREESTANDING -msse2 -mfpmath=sse)
 endif()
 
+# Two facts of a device's core that its toolchain file states.  A core with
+# no FPU (SMLM_NO_FPU) has no square root instruction and no C math library
+# to call, so the runtime computes square roots itself (src/soft_sqrt.h).  A
+# core without exclusive access (SMLM_PORT_SHARED_WORDS) has no lock-free
+# 32-bit atomic, so its port supplies the functions the compiler calls for
+# the shared words instead (src/defs.h).
+option(SMLM_NO_FPU "The core has no FPU: the runtime's own square root" OFF)
+option(SMLM_PORT_SHARED_WORDS
+    "The port supplies the shared words' access functions" OFF)
+if(SMLM_NO_FPU)
+	list(APPEND SMLM_FREESTANDING -DSMLM_NO_FPU)
+endif()
+# clang warns of every such call (-Watomic-alignment); on this build the
+# calls are the design, and the link check bounds them to the three.
+if(SMLM_PORT_SHARED_WORDS)
+	list(APPEND SMLM_FREESTANDING -DSMLM_PORT_SHARED_WORDS
+	    -Wno-atomic-alignment)
+endif()
+
 # The compiler must accept the C23 the runtime uses, with the runtime's own
 # flags.  This, not the version number, is the check that holds for every
 # clang: Apple's numbers its releases apart from LLVM's, and a broken

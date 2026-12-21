@@ -85,6 +85,7 @@
 #include "object.h"
 #include "object_access.h"
 #include "smlm_isa.h"
+#include "soft_sqrt.h"
 #include "units.h"
 
 /*
@@ -1927,7 +1928,11 @@ meaning_fdiv(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_fsqrt(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 {
+#ifdef SMLM_NO_FPU
+	set_f32_bits(r->slots, o->a, smlm_soft_sqrt32(r->slots[o->b]));
+#else
 	set_f32(r->slots, o->a, __builtin_sqrtf(f32_at(r->slots, o->b)));
+#endif
 	return (SMLM_STEP_GO_ON);
 }
 
@@ -1990,7 +1995,11 @@ meaning_fdiv64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_fsqrt64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 {
+#ifdef SMLM_NO_FPU
+	set_f64_bits(r->slots, o->a, smlm_soft_sqrt64(pair_at(r->slots, o->b)));
+#else
 	set_f64(r->slots, o->a, __builtin_sqrt(f64_at(r->slots, o->b)));
+#endif
 	return (SMLM_STEP_GO_ON);
 }
 

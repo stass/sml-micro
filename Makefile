@@ -18,7 +18,7 @@ CBMC ?= cbmc
 # Suites that make gate runs: every suite that exists so far.
 GATE = check-comments check-ascii check-region-authority spec check-gen check-compiler check-runtime check-cbmc \
 	check-end-to-end check-differential check-smlnj check-smlnj-status \
-	check-qemu
+	check-qemu check-rp2040
 
 # A gate host whose platform has no SML/NJ release at the minimum version sets
 # SMLNJ_NOT_RUN to the reason on make's command line: check-smlnj then compares nothing and
@@ -50,7 +50,8 @@ endif
 .PHONY: help check spec spec-deep check-gen gate soak board \
 	check-compiler check-runtime $(RUNTIME_BUILDS:%=check-runtime-%) \
 	check-end-to-end check-differential check-smlnj check-smlnj-status \
-	check-cbmc check-qemu check-comments check-ascii check-region-authority
+	check-cbmc check-qemu check-rp2040 check-comments check-ascii \
+	check-region-authority
 
 help:
 	@echo 'make check C=<component>  unit tests of one component'
@@ -68,7 +69,10 @@ help:
 	@echo '                           which need cbmc in PATH or CBMC=,'
 	@echo '                           qemu for the AN547 firmware under QEMU,'
 	@echo '                           which needs ARM_TOOLCHAIN=, the root of'
-	@echo '                           Arm Toolchain for Embedded)'
+	@echo '                           Arm Toolchain for Embedded,'
+	@echo '                           rp2040 for the runtime built for the'
+	@echo '                           Cortex-M0+ and its link check, which'
+	@echo '                           needs ARM_TOOLCHAIN= too)'
 	@echo 'make spec                  every specification and model'
 	@echo 'make spec-deep             the extended explorations'
 	@echo 'make gate                  every suite, once before each commit'
@@ -269,6 +273,25 @@ check-qemu:
 	    '-DSMLM_RUBY:STRING=$(RUBY)'
 	$(CMAKE) --build '$(BUILD)/runtime/an547'
 	$(CTEST) --test-dir '$(BUILD)/runtime/an547' --output-on-failure \
+	    --no-tests=error --timeout 120
+
+# The RP2040's build (runtime/ports/rp2040): the runtime archive built for
+# the Cortex-M0+ by CC with toolchain.cmake, an Armv6-M core with no FPU
+# and no exclusive access, and the link check on it, which admits the
+# floating-point helpers of the multilib's run-time library that the port's
+# list names.  It links no firmware, but takes the same ARM_TOOLCHAIN as
+# check-qemu, so the gate builds it wherever that toolchain is present.
+ARM_MULTILIB_RP2040 = lib/clang-runtimes/arm-none-eabi/armv6m_soft_nofp_size
+
+check-rp2040:
+	@test -n '$(ARM_TOOLCHAIN)' || { echo 'make check-rp2040: set ARM_TOOLCHAIN to the root of Arm Toolchain for Embedded 23.1.0' >&2; exit 2; }
+	@test -f '$(ARM_TOOLCHAIN)/$(ARM_MULTILIB_RP2040)/lib/libclang_rt.builtins.a' || { echo 'make check-rp2040: $(ARM_TOOLCHAIN) has no multilib armv6m_soft_nofp_size' >&2; exit 2; }
+	$(CMAKE) -S runtime -B '$(BUILD)/runtime/rp2040' -G Ninja \
+	    -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSMLM_PORT=rp2040 \
+	    '-DCMAKE_TOOLCHAIN_FILE=$(abspath runtime/ports/rp2040/toolchain.cmake)' \
+	    '-DSMLM_RUBY:STRING=$(RUBY)'
+	$(CMAKE) --build '$(BUILD)/runtime/rp2040'
+	$(CTEST) --test-dir '$(BUILD)/runtime/rp2040' --output-on-failure \
 	    --no-tests=error --timeout 120
 
 # The long runs, in the runtime's fuzzing build (SMLM_FUZZER, which needs CC

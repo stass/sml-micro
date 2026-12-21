@@ -1,0 +1,15 @@
+item(id: :musttail_thumbv6m_backend_crash, title: "clang fails in its back end on musttail dispatch for thumbv6m", severity: :low) {
+  tag(name: :tooling).
+  tag(name: :portability).
+  body(text: """
+    The musttail dispatch probe (runtime/cmake/dispatch_tail_probe.c), compiled with the
+    runtime's flags for --target=thumbv6m-none-eabi -mcpu=cortex-m0plus -mfloat-abi=soft,
+    fails in clang's back end: "error in backend: failed to perform tail call elimination on a
+    call site marked musttail" (Homebrew clang 23.1.7 and Arm Toolchain for Embedded's clang
+    23.1.0). The probe mechanism leaves the strategy unoffered on that build, which offers
+    switch and computed goto; the portable code has no workaround. Worth reporting upstream
+    (LLVM's ARM back end, Thumb-1 tail calls with more arguments than fit the four argument
+    registers or a callee-saved register needed for the indirect target) with the probe as a
+    reduced case; the RP2040's default strategy is chosen among the offered ones by R1.6.
+    """).
+}

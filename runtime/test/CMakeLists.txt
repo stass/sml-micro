@@ -544,6 +544,32 @@ if(SMLM_X86_32)
 	endforeach()
 endif()
 
+# The runtime as a core with no FPU builds it (SMLM_NO_FPU), its square
+# roots its own: the process vectors, the float vectors among them, run
+# against it on this host in every mode, as test_process runs them against
+# the archive with the host's square root.  test_soft_sqrt compares the
+# runtime's own square root with this host's correctly rounded one.
+if(NOT SMLM_NO_FPU)
+	smlm_runtime_archive(smlmicro_no_fpu ${SMLM_DISPATCH_DEFINITION}
+	    SMLM_EVERY_DISPATCH SMLM_NO_FPU)
+	add_executable(test_process_no_fpu test_process.c support.c modes.c)
+	target_include_directories(test_process_no_fpu PRIVATE
+	    ${PROJECT_SOURCE_DIR}/src)
+	target_link_libraries(test_process_no_fpu PRIVATE smlm_unit
+	    smlmicro_no_fpu smlm_tables smlm_vectors)
+	target_compile_definitions(test_process_no_fpu PRIVATE
+	    SMLM_EVERY_DISPATCH)
+	if(SMLM_X86_32)
+		target_compile_definitions(test_process_no_fpu PRIVATE
+		    SMLM_TEST_X87_PRECISION=53)
+	endif()
+	add_test(NAME test_process_no_fpu COMMAND test_process_no_fpu)
+	if(SMLM_SANITIZE)
+		set_tests_properties(test_process_no_fpu PROPERTIES
+		    ENVIRONMENT "${sanitizer_env}")
+	endif()
+endif()
+
 # test_smlm_verify runs the smlm-verify tool (runtime/CMakeLists.txt) as a
 # program, in directories of its own under this build directory.
 add_dependencies(test_smlm_verify smlm-verify)

@@ -143,8 +143,9 @@ static_assert(alignof(smlm_app_slot_t) <= SMLM_ARENA_ALIGN,
     "the app table follows the engine at an aligned offset");
 static_assert(alignof(smlm_sched_app_t) <= SMLM_ARENA_ALIGN,
     "the books follow the app table at an aligned offset");
-static_assert(__atomic_always_lock_free(sizeof(uint32_t), 0),
-    "an interrupt handler stores the stop flag");
+static_assert(SMLM_SHARED_WORDS_NEVER_WAIT,
+    "an interrupt handler stores the stop flag: lock-free, or the port's "
+    "access functions");
 
 /* An address range [start, end) of the host's. */
 typedef struct {

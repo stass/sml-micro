@@ -10,11 +10,15 @@
  * leaves to its toolchain or its port.  It calls each of
  * the four memory functions, on bytes, on aligned words and on aligned
  * doublewords, which some toolchains call by other names (an Arm build calls
- * __aeabi_memclr4 to zero words and __aeabi_memclr8 to zero doublewords); it divides and takes the remainder of 64-bit integers,
- * signed and unsigned, which a 32-bit core does in a helper; and it fills a
- * buffer on the stack, which a stack protector guards.  One operation per
- * function, so the compiler merges none away.  The archive is read, never
- * linked or run.
+ * __aeabi_memclr4 to zero words and __aeabi_memclr8 to zero doublewords); it
+ * divides and takes the remainder of 32-bit and of 64-bit integers, signed
+ * and unsigned, multiplies 64-bit integers and shifts them both ways, which a
+ * core without the instruction does in a helper; it loads, stores and
+ * exchanges a 32-bit atomic, which a core without exclusive access does in
+ * the three functions its port supplies, and no other atomic
+ * operation; and it fills a buffer on the stack, which a stack protector
+ * guards.  One operation per function, so the compiler merges none away.
+ * The archive is read, never linked or run.
  *
  * Every symbol this archive references and does not define is one the
  * runtime may reference too.  Any other that the runtime references is a
@@ -24,6 +28,7 @@
  * that helper.
  */
 
+#include <stdatomic.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -46,7 +51,84 @@ int64_t	smlm_imports_quotient(int64_t a, int64_t b);
 int64_t	smlm_imports_remainder(int64_t a, int64_t b);
 uint64_t smlm_imports_unsigned_quotient(uint64_t a, uint64_t b);
 uint64_t smlm_imports_unsigned_remainder(uint64_t a, uint64_t b);
+int32_t	smlm_imports_quotient32(int32_t a, int32_t b);
+int32_t	smlm_imports_remainder32(int32_t a, int32_t b);
+uint32_t smlm_imports_unsigned_quotient32(uint32_t a, uint32_t b);
+uint32_t smlm_imports_unsigned_remainder32(uint32_t a, uint32_t b);
+uint64_t smlm_imports_product(uint64_t a, uint64_t b);
+uint64_t smlm_imports_shift_left(uint64_t a, unsigned n);
+uint64_t smlm_imports_shift_right(uint64_t a, unsigned n);
+int64_t	smlm_imports_shift_right_signed(int64_t a, unsigned n);
+uint32_t smlm_imports_shared_load(_Atomic uint32_t *w);
+void	smlm_imports_shared_store(_Atomic uint32_t *w, uint32_t v);
+uint32_t smlm_imports_shared_exchange(_Atomic uint32_t *w, uint32_t v);
 uint8_t	smlm_imports_stack(const uint8_t *from, size_t n);
+
+int32_t
+smlm_imports_quotient32(int32_t a, int32_t b)
+{
+	return (a / b);
+}
+
+int32_t
+smlm_imports_remainder32(int32_t a, int32_t b)
+{
+	return (a % b);
+}
+
+uint32_t
+smlm_imports_unsigned_quotient32(uint32_t a, uint32_t b)
+{
+	return (a / b);
+}
+
+uint32_t
+smlm_imports_unsigned_remainder32(uint32_t a, uint32_t b)
+{
+	return (a % b);
+}
+
+uint64_t
+smlm_imports_product(uint64_t a, uint64_t b)
+{
+	return (a * b);
+}
+
+uint64_t
+smlm_imports_shift_left(uint64_t a, unsigned n)
+{
+	return (a << (n & 63));
+}
+
+uint64_t
+smlm_imports_shift_right(uint64_t a, unsigned n)
+{
+	return (a >> (n & 63));
+}
+
+int64_t
+smlm_imports_shift_right_signed(int64_t a, unsigned n)
+{
+	return (a >> (n & 63));
+}
+
+uint32_t
+smlm_imports_shared_load(_Atomic uint32_t *w)
+{
+	return (atomic_load_explicit(w, memory_order_acquire));
+}
+
+void
+smlm_imports_shared_store(_Atomic uint32_t *w, uint32_t v)
+{
+	atomic_store_explicit(w, v, memory_order_release);
+}
+
+uint32_t
+smlm_imports_shared_exchange(_Atomic uint32_t *w, uint32_t v)
+{
+	return (atomic_exchange_explicit(w, v, memory_order_relaxed));
+}
 
 void
 smlm_imports_copy(uint8_t *to, const uint8_t *from, size_t n)

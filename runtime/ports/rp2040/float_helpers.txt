@@ -1,0 +1,33 @@
+# The floating-point helpers that the runtime archive references as
+# toolchain.cmake builds it for the Cortex-M0+, which has no FPU: the
+# compiler-rt of Arm Toolchain for Embedded 23.1.0, multilib
+# armv6m_soft_nofp_size, computes every f32 and real step through them.
+# The link check admits these and no other.  One helper per line, then its
+# qualification: "qualified" with the run that passed the float vectors
+# through the runtime's steps on an Armv6-M core with the helpers as linked,
+# or "unqualified" while no such run exists.  No firmware with float steps
+# runs while a helper it links is unqualified.
+__aeabi_d2f	unqualified
+__aeabi_d2iz	unqualified
+__aeabi_dadd	unqualified
+__aeabi_dcmpeq	unqualified
+__aeabi_dcmpge	unqualified
+__aeabi_dcmpgt	unqualified
+__aeabi_dcmple	unqualified
+__aeabi_dcmplt	unqualified
+__aeabi_ddiv	unqualified
+__aeabi_dmul	unqualified
+__aeabi_dsub	unqualified
+__aeabi_f2d	unqualified
+__aeabi_f2iz	unqualified
+__aeabi_fadd	unqualified
+__aeabi_fcmpeq	unqualified
+__aeabi_fcmpge	unqualified
+__aeabi_fcmpgt	unqualified
+__aeabi_fcmple	unqualified
+__aeabi_fcmplt	unqualified
+__aeabi_fdiv	unqualified
+__aeabi_fmul	unqualified
+__aeabi_fsub	unqualified
+__aeabi_i2d	unqualified
+__aeabi_i2f	unqualified

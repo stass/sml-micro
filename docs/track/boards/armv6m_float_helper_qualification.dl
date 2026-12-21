@@ -1,0 +1,20 @@
+item(id: :armv6m_float_helper_qualification, title: "The 24 float helpers the Armv6-M runtime links are unqualified", severity: :high) {
+  serves(criterion: "inputs for R1").
+  tag(name: :residual).
+  idea(name: :direct_vectors_on_qemu_m0, claim: "A test firmware for QEMU's microbit machine (Cortex-M0, Armv6-M, 256 KB flash, 16 KB RAM, semihosting) that applies each helper to the operands of spec/isa/float_vectors.txt, from a table a Ruby generator writes, and compares with the expected patterns, qualifies or refutes each of the 24 helpers; the process vectors cannot run there, since their generated header is about 5 MB of C",
+       verdict: :untested, evidence: "").
+  body(text: """
+    runtime/ports/rp2040/float_helpers.txt lists the __aeabi_ float helpers that the runtime
+    archive references as built for the Cortex-M0+ by make check C=rp2040: d2f, d2iz, dadd,
+    dcmpeq, dcmpge, dcmpgt, dcmple, dcmplt, ddiv, dmul, dsub, f2d, f2iz, fadd, fcmpeq, fcmpge,
+    fcmpgt, fcmple, fcmplt, fdiv, fmul, fsub, i2d, i2f, from Arm Toolchain for Embedded
+    23.1.0's compiler-rt, multilib armv6m_soft_nofp_size. The link check admits them and no
+    other, and refuses a listed helper the runtime does not reference. Each is marked
+    unqualified: no run has passed the float vectors through them on an Armv6-M core. Arm's
+    run-time ABI permits helpers that flush subnormals or misread NaNs
+    (clang_device_toolchain), so a helper must pass the vectors as linked. No firmware with
+    float steps runs on the RP2040 until each is qualified or replaced by the runtime's own
+    routine; the square root is the runtime's own (SMLM_NO_FPU). QEMU 11.1.2's only Armv6-M
+    machine is microbit; mps2-an385 and lm3s6965evb refuse -cpu cortex-m0.
+    """).
+}

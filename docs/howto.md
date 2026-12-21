@@ -2603,6 +2603,23 @@ Run from repo root.
   built for the device too (not in the RT archive). ATfE ships as a macOS `.dmg`:
   `hdiutil attach` is refused in the agent sandbox; `7zz x` extracts it
   (3 symlink errors for clang++ etc. are harmless: only `lib/` used).
+* Armv6-M build (`runtime/ports/rp2040/`, no firmware yet): `make check
+  C=rp2040 BUILD=DIR CC=<clang> ARM_TOOLCHAIN=<ATfE root>` -> RT archive
+  for `-mcpu=cortex-m0plus -mfloat-abi=soft` (`toolchain.cmake`,
+  `-DSMLM_PORT=rp2040`) under `DIR/runtime/rp2040` + link check
+  (switch, goto; musttail probe crashes clang's back end -> unoffered) +
+  `shared_words_need_port`. Toolchain file sets two core facts as RT
+  options: `SMLM_NO_FPU` (own square root, `src/soft_sqrt.h`; host twin
+  `test_process_no_fpu`, `test_soft_sqrt`) + `SMLM_PORT_SHARED_WORDS`
+  (assertion in `src/defs.h`: lock-free xor port-supplied
+  `__atomic_load_4/store_4/exchange_4`; link check admits those three via
+  `link_imports.c`, seed `link_seeds/atomic_update.c`). Float helpers
+  admitted = `float_helpers.txt` (each line helper + qualification;
+  `unused_helper` refuses a stale line). A new RT float operation on this
+  build -> new `__aeabi_` import -> add to list, qualify. Unaligned
+  multi-byte access: `-Wcast-align` refuses byte->word casts; through
+  `void *` only UBSan (sanitize build) or the M0+ itself catches it. QEMU's
+  only Armv6-M machine: `microbit` (256 KB flash, 16 KB RAM).
 * RT: `make check C=runtime BUILD=DIR` = builds `plain` (RelWithDebInfo
   + link check) + `sanitize` (ASan + UBSan, strict options set in
   `runtime/test/CMakeLists.txt`) under `DIR/runtime/`; one build: `make

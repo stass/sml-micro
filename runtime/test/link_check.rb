@@ -15,13 +15,20 @@
 #   unlisted_import    every symbol the runtime references and does not
 #                      define is one its toolchain references for code with
 #                      no floating point (link_imports.c: the memory
-#                      functions, 64-bit division, the stack protector), so
-#                      no floating-point helper, C math function or other C
-#                      library function is linked
+#                      functions, integer division, multiplication and
+#                      shifts, the shared words' three access functions where
+#                      they are not lock-free, the stack protector) or a
+#                      floating-point helper the build's list names, so no
+#                      other floating-point helper, atomic function, C math
+#                      function or other C library function is linked
+#   unused_helper      every floating-point helper the build's list names is
+#                      one the runtime references, so the list admits no
+#                      helper beyond those the build links
 #
-# The list admits as well the floating-point helpers a build
-# qualified with the float vectors.  Every build this check runs on has both
-# formats in hardware and qualifies none, so the list admits none.
+# A build for a core with both float formats in hardware has no list and
+# admits no floating-point helper.  A build for a core without them names
+# its list in SMLM_FLOAT_HELPERS: one helper per line, first word, with the
+# evidence of its qualification after it; # starts a comment.
 #
 # The check reads symbols, not section contents, and judges sections by name:
 # it misses a writable datum that has no symbol, an object that a section
@@ -75,13 +82,21 @@ module LinkCheck
   # lists these marks, GNU objdump hides them.
   MAPPING_SYMBOL = /\A\$[adtx](\.|\z)/
 
-  # The rules archive breaks; imports_archive is that of link_imports.c.
-  def self.findings(archive, objdump:, imports_archive:)
+  # The rules archive breaks; imports_archive is that of link_imports.c, and
+  # helpers the floating-point helpers the build's list names.
+  def self.findings(archive, objdump:, imports_archive:, helpers: [])
     entries = symbols(archive, objdump)
-    listed = imports(symbols(imports_archive, objdump))
-    unlisted = imports(entries) - listed
+    referenced = imports(entries)
+    unlisted = referenced - imports(symbols(imports_archive, objdump)) - helpers
     entries.flat_map { |format, entry| broken_rules(entry, format) } +
-      unlisted.map { |name| Finding.new(rule: :unlisted_import, symbol: name, section: UNDEFINED) }
+      unlisted.map { |name| Finding.new(rule: :unlisted_import, symbol: name, section: UNDEFINED) } +
+      (helpers - referenced).map { |name| Finding.new(rule: :unused_helper, symbol: name, section: UNDEFINED) }
+  end
+
+  # The helpers a list file names: the first word of each line that is not
+  # blank or a comment.
+  def self.helpers(path)
+    File.readlines(path, chomp: true).filter_map { |line| line.sub(/#.*/, "").split.first }
   end
 
   # Each symbol of each member of archive, with the member's object format.
@@ -164,17 +179,34 @@ module LinkCheck
 end
 
 class TestLinkCheck < Minitest::Test
-  def findings(variable)
+  HELPERS = ENV.key?("SMLM_FLOAT_HELPERS") ? LinkCheck.helpers(ENV.fetch("SMLM_FLOAT_HELPERS")) : []
+
+  def findings(variable, helpers: [])
     LinkCheck.findings(ENV.fetch(variable), objdump: ENV.fetch("OBJDUMP"),
-                                           imports_archive: ENV.fetch("SMLM_IMPORTS"))
+                                           imports_archive: ENV.fetch("SMLM_IMPORTS"), helpers:)
   end
 
-  def rules_broken(variable)
-    findings(variable).map { |finding| [finding.rule, finding.symbol] }
+  def rules_broken(variable, helpers: [])
+    findings(variable, helpers:).map { |finding| [finding.rule, finding.symbol] }
   end
 
   def test_runtime_breaks_no_rule
-    assert_equal [], rules_broken("SMLM_RUNTIME")
+    assert_equal [], rules_broken("SMLM_RUNTIME", helpers: HELPERS)
+  end
+
+  # A helper the list names that the runtime does not reference.
+  def test_extra_helper_breaks_unused_helper
+    assert_equal [[:unused_helper, "__aeabi_unreferenced"]],
+                 rules_broken("SMLM_RUNTIME", helpers: HELPERS + ["__aeabi_unreferenced"])
+  end
+
+  # On a build whose port supplies the shared words' access functions, a
+  # fourth atomic function, an update in place, is refused.
+  if ENV.key?("SMLM_SEED_ATOMIC_UPDATE")
+    def test_atomic_update_breaks_unlisted_import
+      assert_equal [[:unlisted_import, "__atomic_fetch_add_4"]],
+                   rules_broken("SMLM_SEED_ATOMIC_UPDATE")
+    end
   end
 
   def test_mutable_static_breaks_static_state

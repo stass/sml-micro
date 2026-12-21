@@ -16,6 +16,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "defs.h"
 #include "ring.h"
 #include "smlmicro.h"
 
@@ -32,8 +33,9 @@ struct smlm_ring {
 	smlm_event_t		records[];
 };
 
-static_assert(__atomic_always_lock_free(sizeof(uint32_t), 0),
-    "an interrupt handler stores a ring's indices");
+static_assert(SMLM_SHARED_WORDS_NEVER_WAIT,
+    "an interrupt handler stores a ring's indices: lock-free, or the "
+    "port's access functions");
 static_assert(sizeof(_Atomic uint32_t) == sizeof(uint32_t),
     "a ring's shared word is a plain 32-bit word");
 static_assert(sizeof(smlm_event_t) == 2 * sizeof(uint32_t),
