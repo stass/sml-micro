@@ -10,5 +10,12 @@ item(id: :lifecycle_spec_lags_g8a, title: "spec/lifecycle lags gate G8a's start 
     - A stop before smlm_start leaves the app out of the start.
     - Retirement of a started slot is recorded on the app at the detachment; the start condition
       reads that record and visits no slot.
+    - App generation exhaustion (review M4): every halt advances the app generation; a halt that
+      takes it to its last value is decided as a stop (an escalation), recorded on the app, so
+      no incarnation runs with the last value and it never wraps. Needs a case and a broken
+      variant that restarts there.
+    - A route whose receiving app was not admitted is closed: sends return Closed, as for a
+      stopped receiver (review M3; owner decision of 20 December 2026), and no stop or omission
+      spreads to the apps bound to it.
     """).
 }

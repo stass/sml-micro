@@ -2,7 +2,7 @@ item(id: :g8a_admission_activation, title: "G8a: admission, the selected catalog
   serves(criterion: "gates before M8").
   tag(name: :gate).
   idea(name: :required_closure, claim: "Every service a required app is bound to must belong to a required app, checked on the selected catalog and on every recovery subset; the broken_optional_app_left_out case of spec/budget must then be a finding",
-       verdict: :untested, evidence: "").
+       verdict: :refuted, evidence: "Not adopted, by the owner's decision of 20 December 2026 after consultation (design 20, Routes to optional apps; records:reviews/2026-12-20-g8a-questions-consult-opus-max.md@18ae933, records:reviews/2026-12-20-gpt-6.3-astra-g8a.md@cecb965 Part 3): a route whose receiving app was not admitted is closed and returns Closed, so the engine has no closure rule; spec/budget reports a required app bound to an optional one as a planning finding").
   body(text: """
     Gate G8a, before M8. Settles the selected catalog and its dependency rule, reservation at load,
     activation at start and on restart, and the admission checks that hold before real structure
@@ -71,41 +71,71 @@ item(id: :g8a_admission_activation, title: "G8a: admission, the selected catalog
     decision nor the start change visits the slots; G8a states where that fact lives and that
     smlm_start reads the same condition.
 
-    Design written (section 10, "Catalog, load and activation"; refusals in section 14 "Loading
-    and starting"; trace rows in section 17). What it settles:
-    - smlm_load takes the selected catalog whole (entries: number, required, image range whose
-      length is the image's, SHA-256 digest, policy), loads required entries first, then optional
-      ones, each in the host's order; a required or selection refusal rolls back the whole call
-      (the engine is as smlm_init left it, so a recovery subset can be loaded into it); an optional
-      refusal leaves that app out, reported in the health report. One selection per engine, none
-      after smlm_start, nothing unloaded.
-    - Dependency rule: every route of every selected app is bound to a required app of the
-      selection or a host endpoint; the engine checks the selection it gets, spec/budget the full
-      catalog and each declared recovery selection.
-    - An app's identity is its catalog number, 1 to 65,535 (smlm_app_id_t, one member): interface,
-      trace and sender identity, in-app messages carrying their own app's number. No generation,
-      since no app is unloaded. Closes the representation question of app_id_type_name.
-    - Where checks run: image rules (container, section 9 class rules, quota-section rules:
-      mailbox against type, spawn argument, slot identities, restart bounds) in the verifier and
-      at every load from one table; entry rules (storage, identity, policy, tick-rate durations,
-      reservation) at load; selection rules (closure, numbers, exclusive devices, binding forms)
-      at load, once; the planning window test in spec/budget only, window and grants per period
-      as board facts. Policy never changes a figure the image states, so entry_frame_exceeds_stack
-      and entry_arguments_exceed_frame are never rechecked.
-    - smlm_start refuses nothing, changes each admitted, unstopped app once, visits no slot; a
-      second call does nothing (section 11's H premise kept). Retirement is recorded on the app.
-    - A host learns an app ended from the health report and what it computed only from a message
-      on a route to a host endpoint (smlm's exit route); smlm_engine_ended stays test-only.
-    - Trace: load carries the selection, no address; left_out decision; result carries the refused
-      entry's number; app number, build identifier and arena-class set stay 32-bit fields.
-    - Image storage: the entry supplies the range, so an undesignated range cannot be passed;
-      SMLM_ERR_STORAGE before any byte is read, then SMLM_ERR_IDENTITY before any reservation.
 
-    For review: the whole section (Opus or Astra design review with a security pass), then the
-    owner's answer below. For consult: that host policy never resizes a stack, heap or ring (the
-    design text before this gate left open a policy granting a smaller stack). Spec alignment
-    follows the review: budget_spec_lags_g8a, image_spec_lags_g8a, trace_spec_lags_g8a,
-    lifecycle_spec_lags_g8a.
+    Design written (section 10, "Catalog, load and activation"; refusals in section 14 "Loading
+    and starting"; trace rows in section 17) and revised for the Astra review
+    (records:reviews/2026-12-20-gpt-6.3-astra-g8a.md@cecb965: 6 HIGH, 4 MEDIUM, 2 LOW). What it settles:
+    - smlm_load(e, selection, count) takes the selected catalog whole (entries: number, required,
+      image range whose length is the image's, SHA-256 digest, policy). Order: call and selection
+      rules; required entries in host order; bindings between required apps (and to host
+      endpoints); then each optional entry with every binding between it and the apps already
+      admitted. Each binding is decided when the later of its two apps is admitted, so no
+      optional app is admitted before the last decision that can refuse the call.
+    - Routes to optional apps (owner, 20 December 2026, after consultation; design 20): a route
+      whose receiving app was not admitted (left out, or outside the selection) is closed and
+      returns Closed; no closure rule in the engine; required = no boot without the app;
+      spec/budget reports a required app bound to an optional one as a planning finding.
+    - An app's identity is its catalog number, 1 to 65,535 (smlm_app_id_t, one member): interface,
+      trace and sender identity. The internal app generation advances at each halt; a halt that
+      reaches the last value is decided as a stop, so it never wraps.
+    - Policy never changes a figure the image states (design 20, both advisors agreeing): weight
+      and cap are the manifest's, with policy ceilings that admit or refuse them unchanged.
+    - smlm_start refuses nothing, changes each admitted, unstopped app once, visits no slot.
+    - A host learns an app ended from the health report and what it computed only from a message
+      on a route to a host endpoint; smlm_engine_ended stays test-only.
+
+    The review's findings and their answers (all in section 10 unless named):
+    - H1 (equal forms carrying an address): spec/codec's binding decision is the load's; only
+      binds admits; address_on_route and forms_differ are rules of their own (SMLM_ERR_CATALOG,
+      section 14); test with equal forms holding a nested replyTo.
+    - H2 (refusal record can write protected storage): smlm_load takes no output pointer and writes
+      no host memory; smlm_health reports the last refused call's number, rule and place beside
+      the apps left out (section 14 Health). The null-refusal case and output aliasing disappear.
+    - H3 (overlapping loans): loans are of bytes; a byte stays lent while any loan covers it;
+      a call refused before it reads a range (SMLM_ERR_STATE) begins and ends no loan (section 14,
+      Who owns the memory). Overlap is allowed rather than refused: one sentence instead of a
+      rule and a refusal, and sharing one image between entries costs nothing.
+    - H4 (load exceeds one record): a load is a load record (count), one entry record per entry,
+      one policy_item record per list element, each bounded; the build asserts every kind's
+      largest payload fits the header (section 17).
+    - H5 (outcomes not reproducible): the facts a load reads from outside are input records:
+      storage (image / other bytes / storage rule with what it overlaps, by kind) and reserve
+      (the port's answer to binding grants and reserving native resources). The replay host
+      reproduces each from its own resources; a fact can only refuse, never grant. The replay
+      commitment is kept whole (sections 10, 17, 21).
+    - H6 (policy contract): exact agreement of grants with requests and of bindings with routes
+      (spec/budget's grant and binding); two members of a list for one import or route refused;
+      a cap with no period refused (cap_without_period); POSIX grants the port cannot bind refused
+      under SMLM_ERR_POLICY, native exhaustion under SMLM_ERR_CAPACITY.
+    - M1 (rollback baseline): a refused call leaves the engine as immediately before it, except
+      the health report's refusal and the trace; queued events, a pending stop and pre-start
+      observed time stay; tests compare arena marks, app records, native reservations.
+    - M2 (two authorities for scheduling figures): the manifest's weight and cap; policy ceilings.
+    - M3 (receiver invariant): a binding names an admitted endpoint whose form binds or an app not
+      admitted (Closed); a live incarnation is not promised; no stop or omission cascades.
+    - M4 (generation exhaustion): decided at the halt (sections 10, 11, 13).
+    - L1: recovery wording refers to section 10 and covers host endpoints (section 14).
+    - L2: the engine reports counts; the host times its calls; rollback cost split into arena marks
+      (constant) and native release (in proportion to what the port reserved).
+    - Security pass: counts bounded before lists are walked, checked arithmetic; numbers above
+      65,535 and host endpoint numbers refused; the trace reader limits the total image length a
+      schedule's loads name (section 17).
+    None declined.
+
+    What remains: Astra's second review of the revision (with a security pass), then the
+    four spec alignments (budget_spec_lags_g8a, image_spec_lags_g8a, trace_spec_lags_g8a,
+    lifecycle_spec_lags_g8a); spec/codec already holds the binding decision. Host endpoints'
+    numbers, forms and bindings are G8b's; the port call whose answer the reserve record carries
+    is G7a's (g7a_devices_handles).
     """).
-  asks(question: "Routes between optional apps: (a) refuse any binding to an optional app in 0.1, so leaving one out never unbinds anything and recovery subsets need one rule (recommended; a product that needs it marks the receiver required); (b) allow optional-to-optional bindings, leaving out with an optional app every optional app bound to it in a build-fixed order, at the cost of stranded reservations and an order rule. Which?").
 }

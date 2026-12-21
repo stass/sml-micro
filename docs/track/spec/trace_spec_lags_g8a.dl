@@ -4,10 +4,23 @@ item(id: :trace_spec_lags_g8a, title: "spec/trace lags gate G8a's load layout an
   body(text: """
     Design 10, "The load in a trace", and design 17's table state the facts; spec/trace holds
     the layout. What lags, aligned once after the G8a review:
-    - load leaves open_layout: a count of entries, at most init's apps, and per entry its number,
-      required flag, image length, SHA-256 digest (32 bytes) and the policy member by member, a
-      list member as a count and its elements, each count bounded. The policy's members and
-      widths come from spec/budget (budget_spec_lags_g8a). No address is recorded.
+    - load leaves open_layout and becomes a sequence of bounded records (review H4: 2,048
+      digests alone exceed the u16 payload length): load (count of entries, at most init's
+      apps); entry per entry (number, required flag, image length, SHA-256 digest of 32 bytes,
+      scalar policy members, the count of each list member); policy_item per list element (the
+      member it belongs to and the element). The policy's members and widths come from
+      spec/budget (budget_spec_lags_g8a). No address is recorded. Grammar: the counts govern
+      what follows; the reader checks each count against its bound before reading on.
+    - Every kind's largest payload derived from its fields and bounds, the build asserting the
+      largest fits the header; cases: the largest selection and the smallest that one record
+      could not hold.
+    - New input kinds inside a load (review H5): storage (app; image, other bytes, or the
+      storage rule broken with what it overlaps by kind: an arena class, the selection, a
+      policy) and reserve (app; the port's answer to binding grants and reserving native
+      resources; its layout waits for G7a's port call). The replay reads a load's inputs up to
+      the end of the call before making it.
+    - A reader limit, with default and option, on the total image length a trace's entry
+      records name.
     - A new output kind left_out inside a load: app number; code, rule and place of the refusal.
       Adding the row to section 17's table shifts the kind codes that follow it.
     - result for load carries the refused entry's number, zero on success or a refusal of the
