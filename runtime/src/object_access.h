@@ -446,6 +446,60 @@ payload_word(const smlm_objects_t *objects, const smlm_object_t *object,
 }
 
 /*
+ * The bytes of a byte or bit string as a window load reads them: bytes, its
+ * payload from the word after its count word, and bits, its extent in bits,
+ * the count of a bit string and eight times that of a byte string.  The
+ * object's size is the one its count gives (creation derives it, admission
+ * checks it of every constant), so every byte that holds a bit below bits
+ * lies in the payload.
+ */
+typedef struct extent extent_t;
+
+struct extent {
+	const uint8_t	*bytes;
+	uint64_t	 bits;
+};
+
+/*
+ * The owner lookup gives a heap or scratch string's bytes as they lie in
+ * its words, and a string's byte i is byte i % 4 of its payload word from
+ * the low end, as the constant section's little-endian words hold it: so
+ * payload byte i lies at memory byte i on a little-endian core alone.
+ */
+static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__,
+    "the owner lookup reads a payload word's bytes in memory order");
+
+/*
+ * The owner lookup of a view: resolves word for SMLM_ACCESS_OWNER and fills
+ * *extent with the bytes and the extent of the byte or bit string it names,
+ * in the block or in the constant section; returns false, giving nothing,
+ * for any word the resolver refuses (null, a value still being built
+ * beyond its frontier, an object of another shape, a word that names no
+ * object of this object memory).  A string's payload holds its count word
+ * whatever its count, so the count is read inside the object.
+ */
+[[gnu::always_inline]] static inline bool
+owner_extent(const smlm_objects_t *objects, uint32_t word, extent_t *extent)
+{
+	enum { BYTES_AT = SMLM_IMAGE_OBJECT_HEADER_WORDS +
+	    SMLM_IMAGE_COUNT_WORD + 1 };
+	smlm_access_t access = { .kind = SMLM_ACCESS_OWNER };
+	smlm_object_t o;
+	uint64_t count;
+
+	if (!resolve_word(objects, word, &access, &o))
+		return (false);
+	count = payload_word(objects, &o, SMLM_IMAGE_COUNT_WORD);
+	extent->bits = o.shape.raw == SMLM_IMAGE_BUILTIN_SHAPE_BYTE_STRING ?
+	    8 * count : count;
+	extent->bytes = o.space == SMLM_SPACE_IMAGE ?
+	    smlm_code_constants(objects->code).bytes +
+	    ((size_t)o.at + BYTES_AT) * SMLM_IMAGE_WORD_BYTES :
+	    (const uint8_t *)(objects->block + o.at + BYTES_AT);
+	return (true);
+}
+
+/*
  * Resolves word for the access and reads payload word index of the object
  * into *value; returns false, reading nothing, when the resolver refuses
  * the word or index is not below the object's size.  For a LOAD the caller

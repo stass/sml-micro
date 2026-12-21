@@ -1,0 +1,11 @@
+item(id: :window_design_seeds_unplanted, title: "Four seeded failures of the window load's verification table are not planted", severity: :low) {
+  tag(name: :spec).
+  body(text: """
+    Design 9's verification table names a seeded failure for each case. runtime/test/
+    CMakeLists.txt plants two (test_window_seed_resolve_twice, test_window_seed_start_only).
+    Not planted: the last byte's bits taken from its low end, a load that reads the aligned
+    eight bytes around its window, the position computed in 32 bits, and an owner lookup that
+    ignores the process. The cases of runtime/test/test_window.c appear to catch each by
+    reading; each seed would show it. Found by the M7.3c2 review.
+    """).
+}

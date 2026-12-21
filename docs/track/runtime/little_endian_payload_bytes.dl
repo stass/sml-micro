@@ -1,0 +1,11 @@
+item(id: :little_endian_payload_bytes, title: "The owner lookup assumes a little-endian core and no design states it", severity: :low) {
+  tag(name: :portability).
+  body(text: """
+    owner_extent() in runtime/src/object_access.h gives a heap or scratch string's bytes as they
+    lie in its payload words, which equals the packed byte order only on a little-endian core;
+    a static assertion refuses any other build. Every named target (Cortex-M55, ESP32-S3,
+    ESP32-P4, the POSIX hosts) is little-endian, but no design section states the requirement.
+    Owed: state it where the target requirements live, or read bytes by shifting words if a
+    big-endian target is ever wanted. Found by the M7.3c2 review.
+    """).
+}

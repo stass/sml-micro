@@ -299,7 +299,7 @@ run(const lent_t *lent, smlm_function_id_t entry, size_t schedule,
 	smlm_objects_t *objects;
 	smlm_process_t *process;
 	smlm_watch_t watch = { .what = TOOL, .mode = lent->mode };
-	smlm_fuel_work_t work;
+	smlm_call_work_t work;
 	smlm_pc_counts_t pc_counts;
 	derived_t derived = { .state = hash == 0 ? 1 : hash };
 	smlm_call_t got;

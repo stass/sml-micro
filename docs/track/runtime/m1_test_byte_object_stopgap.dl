@@ -1,10 +1,19 @@
 item(id: :m1_test_byte_object_stopgap, title: "Replace M1's one test byte object behind the owner function of binary loads", severity: :low) {
   tag(name: :stopgap).
   body(text: """
-    The interpreter's binary load reads bytes through one test byte object that its owner
-    function returns (design 9, "The window load", the owner function). The interpreter's
-    load is the window load (LDW); M7.3c2 replaces the test object with the owner lookup of
-    design 6 for byte and bit strings.
+    The window load's owner function (window_owner() in runtime/src/steps.h) gives the byte or
+    bit string that the owner lookup of design 6 finds in the process's object memory
+    (owner_extent() in runtime/src/object_access.h), constants included, and falls back to
+    the process's one test byte object only for a word that names no such string. Remaining:
+    move the users of the test object onto byte string constants and delete it with its
+    fallback: spec/isa's object relation and the window case (its owner word 7 names no
+    object; a constant's image reference would, with each process's object as a constant of
+    its own program), the generated vectors' bytes and owner, open_vector, the random
+    programs, the hostile-owner test and run_case in runtime/test/test_schedules.c, the two
+    users in runtime/test/test_process.c and fuzz_admission.c's object over the code section.
+    Until then a test object's owner word must be one no resolver accepts (the users' are not
+    multiples of four): window_owner() reads a string the word names first, a precedence
+    design 9's stopgap paragraph does not state.
     Bound to one process at its start (smlm_test_object_t, given to smlm_process_start in
     runtime/src/interp.h) and not written while it lives; the replacement keeps a
     per-process lookup that gives only initialized bytes the process was given.

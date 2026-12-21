@@ -1,0 +1,11 @@
+item(id: :window_owner_pending_creation_case, title: "No window load names a string whose creation is still under way", severity: :low) {
+  tag(name: :spec).
+  body(text: """
+    Design 9's verification asks that the word of a value still being built faults a window
+    load with Bounds. runtime/test/test_window.c tests the heap's frontier with no creation
+    pending; a creation that has written its header and count word beyond the frontier is not
+    loaded from, so a change that published the frontier before the payload is complete would
+    pass. Owed: begin a byte string larger than one creation chunk, run one creation step, and
+    load from its word. Found by the M7.3c2 review.
+    """).
+}

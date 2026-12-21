@@ -262,7 +262,7 @@ smlm_shadow_check(const smlm_shadow_run_t *run, uint64_t *spent,
 	instruction_t at = { .pc = UINT32_MAX };
 	smlm_call_t call;
 #ifdef SMLM_EVERY_DISPATCH
-	smlm_fuel_work_t work;
+	smlm_call_work_t work;
 #endif
 	uint32_t quantum;
 	bool collecting, ended;

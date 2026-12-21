@@ -65,12 +65,13 @@
 #define	SMLM_INTERPRETER
 
 /*
- * smlm_interpret_by reports the fuel work of its call and the instructions
- * it starts at each PC, so the build that offers it counts them (steps.h,
- * count_run(), count_check() and count_start()), and no other build does.
+ * smlm_interpret_by reports the work of its call and the instructions it
+ * starts at each PC, so the build that offers it counts them (steps.h,
+ * count_run(), count_check(), count_start() and the window counts), and no
+ * other build does.
  */
 #ifdef SMLM_EVERY_DISPATCH
-#define	SMLM_COUNT_FUEL_WORK
+#define	SMLM_COUNT_WORK
 #endif
 
 #include "admission.h"
@@ -405,7 +406,7 @@ tail_hot(TAIL_PARAMS)
 static inline void
 tail_keep_work(smlm_hot_t *home, const smlm_hot_t *r)
 {
-#ifdef SMLM_COUNT_FUEL_WORK
+#ifdef SMLM_COUNT_WORK
 	home->work = r->work;
 #else
 	(void)home;
@@ -538,7 +539,7 @@ smlm_interpret(smlm_process_t *process, smlm_fuel_t quantum)
 #ifdef SMLM_EVERY_DISPATCH
 smlm_call_t
 smlm_interpret_by(smlm_dispatch_t dispatch, smlm_process_t *process,
-    smlm_fuel_t quantum, smlm_fuel_work_t *work, smlm_pc_counts_t *pc_counts)
+    smlm_fuel_t quantum, smlm_call_work_t *work, smlm_pc_counts_t *pc_counts)
 {
 	smlm_hot_t r;
 	smlm_call_t call;
@@ -600,7 +601,7 @@ interpret(smlm_strategy_t *strategy, smlm_process_t *process,
 		.left = quantum.raw,
 		.need = 0,
 	};
-#ifdef SMLM_COUNT_FUEL_WORK
+#ifdef SMLM_COUNT_WORK
 	r->pc_counts = pc_counts;
 #else
 	(void)pc_counts;

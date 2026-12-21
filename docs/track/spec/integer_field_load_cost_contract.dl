@@ -1,16 +1,21 @@
-item(id: :integer_field_load_cost_contract, title: "The window load's counts of loads, owner resolutions and range tests are not visible to tests", severity: :medium) {
+item(id: :integer_field_load_cost_contract, title: "The window load's matrix in the target suite, and the counting tests that read its counts", severity: :medium) {
   tag(name: :spec).
   body(text: """
     Design section 9 ("The window load") states one load per window, with one resolution of
     the owner for the executing process and one range test of exactly the bits it reads, and
     has the host test build count window loads, owner resolutions and range tests and record
     which bytes of an owner each load reads. spec/isa states the load (LDW, its window unit,
-    its base and its derived destination span) and the byte reversals (REV, REV64), and the
-    runtime's step reads through the test byte object; nothing counts yet. Remaining: the
-    counters and byte records in the host test build, the hand-assembled matrix (every start
-    modulo eight, every width, overrun and end of owner, host and target suites) and the owner
-    function for byte and bit strings (M7.3c2); the counting tests of design 7 and 9 that read
-    the counts settle the idea below (M7.3e, M7.3f). The charge stays provisional
+    its base and its derived destination span) and the byte reversals (REV, REV64). The host
+    test build counts them: smlm_interpret_by reports, in its smlm_call_work_t, the window
+    loads, owner resolutions, range tests and bytes read of the call, and the first and last
+    byte and the reads of its last load (count_window_load() and its siblings in
+    runtime/src/steps.h). runtime/test/test_window.c runs the hand-assembled matrix on the
+    host over a byte string constant and a heap byte string (every start modulo eight, every
+    width, the owner's end and one bit past it, a bit string's end, offsets that wrap, owner
+    words that give nothing), with seeded faults that resolve twice and test only the start.
+    Remaining: the same windows in the target suite (runtime/ports/an547 has no firmware that
+    runs an image's window loads yet), and the counting tests of design 7 and 9 that read the
+    counts, which settle the idea below (M7.3e, M7.3f). The charge stays provisional
     (window_load_cycles_on_32_bit_core).
     Sources: records:reviews/2026-12-17-gpt-6.3-astra-g9-cross.md@08c905c (A4);
     records:studies/2026-12-18-otp-binary-matching-vs-design7.md@00d3879 (R1, K1, K4).

@@ -27,9 +27,10 @@
  * The caller of the start states the entry function, the stack and the
  * scratch size, and the start applies to them the rules that class
  * admission applies where a class table exists.  A process may be given
- * one test byte object, the stopgap that the window load reads until
- * byte objects exist, and its object memory (object.h), which the steps of the object
- * family reach through the one resolver.
+ * one test byte object, the stopgap that the window load reads for a word
+ * that names no byte or bit string, and its object memory (object.h),
+ * which the steps of the object family and the window load reach through
+ * the one resolver.
  */
 
 #ifndef SMLM_INTERP_H
@@ -62,7 +63,10 @@ struct smlm_process_storage {
 /*
  * The one test byte object: a run of count bytes that the window load
  * reads through the owner word owner, in the process it is given to and in
- * no other.  The bytes are readable for the whole count and are not
+ * no other, when that word names no byte or bit string of the process's
+ * object memory, which the load reads first; an owner word that no
+ * resolver accepts, such as one not a multiple of four, is always the
+ * object's.  The bytes are readable for the whole count and are not
  * written while the process lives.  An owner word of zero is null, which
  * denotes no bytes, so an object given under it is never read.
  */
@@ -200,27 +204,43 @@ typedef enum smlm_dispatch {
 } smlm_dispatch_t;
 
 /*
- * The fuel work of one call of the interpreter, which the counting test of
- * block fuel charging reads: the charges of
- * paid runs, and the fuel checks of steps that pay for themselves, the
- * check that finds a step too dear included.  Only the host test build
- * counts it, and only smlm_interpret_by reports it, so no other build
- * carries a counter or spends a step on one.  Every step costs at least 1,
- * so a call makes at most one piece of work more than its quantum: a count
- * wider than the fuel holds it.
+ * The work of one call of the interpreter, which the counting tests read.
+ * Its fuel work, which the counting test of block fuel charging reads: the
+ * charges of paid runs, and the fuel checks of steps that pay for
+ * themselves, the check that finds a step too dear included.  Its window
+ * work, which the counting tests of binary data read: the window loads
+ * started, the owner resolutions and the range tests they made and the
+ * bytes of an owner they read; and of the last load, the index in its
+ * owner of the first and the last byte it read and how many reads it made
+ * (all three zero when it read none), so that a load which reads exactly the bytes that hold its
+ * window's bits has last_reads = last_byte - first_byte + 1.  Only the host
+ * test build counts it, and only smlm_interpret_by reports it, so no other
+ * build carries a counter or spends a step on one.  Every step costs at
+ * least 1, so a call makes at most one piece of fuel work more than its
+ * quantum, and at most one load, resolution and range test for each step
+ * and nine reads for each load: a count wider than the fuel holds it.
  */
-typedef struct smlm_fuel_work smlm_fuel_work_t;
+typedef struct smlm_call_work smlm_call_work_t;
 
-struct smlm_fuel_work {
+struct smlm_call_work {
 	uint64_t	run_charges;
 	uint64_t	step_checks;
+	uint64_t	window_loads;
+	uint64_t	owner_resolutions;
+	uint64_t	range_tests;
+	uint64_t	bytes_read;
+	uint32_t	first_byte;
+	uint32_t	last_byte;
+	uint32_t	last_reads;
 };
 
-static_assert(sizeof(((smlm_fuel_work_t){}).run_charges) >
+static_assert(sizeof(((smlm_call_work_t){}).run_charges) >
     sizeof(((smlm_fuel_t){}).raw) &&
-    sizeof(((smlm_fuel_work_t){}).step_checks) >
+    sizeof(((smlm_call_work_t){}).step_checks) >
+    sizeof(((smlm_fuel_t){}).raw) &&
+    sizeof(((smlm_call_work_t){}).bytes_read) >
     sizeof(((smlm_fuel_t){}).raw),
-    "a call's fuel work can exceed its quantum by one: count it wider");
+    "a call's work can exceed its quantum by one: count it wider");
 
 /*
  * How many times each instruction of a process's code has run: counts
@@ -244,12 +264,12 @@ struct smlm_pc_counts {
 
 /*
  * smlm_interpret, under the dispatch strategy dispatch, which also writes
- * the call's fuel work to *work and, unless pc_counts is NULL, adds the
+ * the call's work to *work and, unless pc_counts is NULL, adds the
  * instructions the call starts to pc_counts->counts.  pc_counts->units
  * must be the length of the process's code in code units.
  */
 smlm_call_t	smlm_interpret_by(smlm_dispatch_t dispatch,
-    smlm_process_t *process, smlm_fuel_t quantum, smlm_fuel_work_t *work,
+    smlm_process_t *process, smlm_fuel_t quantum, smlm_call_work_t *work,
     smlm_pc_counts_t *pc_counts);
 #endif
 

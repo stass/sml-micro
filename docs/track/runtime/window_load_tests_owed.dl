@@ -1,5 +1,6 @@
 item(id: :window_load_tests_owed, title: "Fixed cases owed for the window load's wrap and the byte reversal's widths", severity: :low) {
   tag(name: :spec).
+  closed(as: :done, note: "runtime/test/test_window.c: test_window_offset_wraps loads offset 2^32 - 1 at displacement 1 (and an offset negative as an int), each faulting with Bounds; test_reversal_every_width runs REV for n = 2..4 and REV64 for n = 2..8 over a value with ones above the n bytes against a 64-bit byte swap of the n bytes.").
   body(text: """
     The window load's fixed cases fault an offset negative as an int at displacement 0, which a
     position computed in 32 bits also faults; the case that catches that defect, offset

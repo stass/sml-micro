@@ -2035,15 +2035,23 @@ each test's comment names its seed).
   stack of `uint32_t` words) + M1 start `smlm_process_start` (`smlm_start_outcome_t`: started or
   the first generated `smlm_isa_class_rule_t` a request breaks,
   `entry_function_missing`, `entry_frame_exceeds_stack`; optional
-  `smlm_test_object_t`, the window load's stopgap owner; its one owner
-  lookup `readable()`; `window_bits()` = the load's one range test +
-  gather, the window unit's fields via `smlm_window_width()` etc. in
-  `load.h`)
+  `smlm_test_object_t`, the window load's stopgap owner (tracker
+  `m1_test_byte_object_stopgap`); the load's owner function
+  `window_owner()` in `steps.h`: null, else `owner_extent()`
+  (`object_access.h`: resolver w/ `SMLM_ACCESS_OWNER`, a byte/bit string's
+  payload bytes + extent in bits, heap via block words: little-endian
+  core asserted), else the test object; `window_bits()` = one resolution
+  + one range test + gather, the window unit's fields via
+  `smlm_window_width()` etc. in `load.h`; matrix over real owners +
+  REV/REV64 table: `runtime/test/test_window.c`, own fixture, one program
+  per window; seeds `test_window_seed_resolve_twice`, `_start_only`)
   + `smlm_interpret` (process + `smlm_fuel_t` quantum ->
-  `smlm_call_t`: result, its payload, fuel left; no fuel work: only
-  `smlm_interpret_by()` reports it, as `smlm_fuel_work_t` (64-bit
-  counts), counted only where `interp.c` derives
-  `SMLM_COUNT_FUEL_WORK` from `SMLM_EVERY_DISPATCH`; same build: `smlm_pc_counts_t`
+  `smlm_call_t`: result, its payload, fuel left; no work counts: only
+  `smlm_interpret_by()` reports them, as `smlm_call_work_t` (64-bit
+  counts: fuel work + window work `window_loads`, `owner_resolutions`,
+  `range_tests`, `bytes_read`, last load's `first_byte`/`last_byte`/
+  `last_reads`, by `count_window_load()` etc.), counted only where `interp.c` derives
+  `SMLM_COUNT_WORK` from `SMLM_EVERY_DISPATCH`; same build: `smlm_pc_counts_t`
   buffer (one `uint64_t` per code unit, caller's, NULL = none) of instructions started per PC,
   `count_start()` in `step()`: counts a paid step unless `resuming`, which `count_resumption()`
   sets after a step of a `resumes` opcode that left its PC short of the next instruction; case

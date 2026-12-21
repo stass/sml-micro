@@ -514,7 +514,7 @@ run_scheduled(const smlm_code_t *code, const bool *starts,
     smlm_call_t *last)
 {
 	smlm_call_t again, got[SMLM_STRATEGIES];
-	smlm_fuel_work_t work[SMLM_STRATEGIES], ignored;
+	smlm_call_work_t work[SMLM_STRATEGIES], ignored;
 	smlm_watch_t watch;
 	smlm_fuel_t q;
 	uint32_t call, spent;
@@ -676,7 +676,7 @@ check_call(const smlm_code_t *code, const bool *starts,
 static uint32_t
 run_reference(smlm_process_t *process, uint32_t fuel, smlm_call_t *last)
 {
-	smlm_fuel_work_t ignored;
+	smlm_call_work_t ignored;
 	smlm_watch_t watch;
 	smlm_fuel_t q;
 	uint32_t spent;

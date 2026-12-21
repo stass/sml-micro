@@ -945,7 +945,7 @@ test_step_field_faults_every_dispatch(smlm_unit_t *unit)
 			uint32_t stack[STEP_SLOTS] = { 0 }, first, second;
 			uint64_t counts[PROGRAM_UNITS] = { 0 };
 			smlm_pc_counts_t pc_counts;
-			smlm_fuel_work_t work = { 0 };
+			smlm_call_work_t work = { 0 };
 			smlm_process_t *process;
 			smlm_start_t request;
 			smlm_object_t o;

@@ -272,7 +272,7 @@ target_include_directories(smlm_sched_traces INTERFACE ${smlm_traces_dir})
 # names a strategy or reaches one through the test support (the fuzz
 # target, for test_fuzz_admission).
 set(counting_tests test_fuzz_admission test_object test_process
-    test_schedules)
+    test_schedules test_window)
 file(GLOB unit_tests CONFIGURE_DEPENDS test_*.c)
 foreach(source IN LISTS unit_tests)
 	get_filename_component(name "${source}" NAME_WE)
@@ -674,6 +674,37 @@ target_link_libraries(differential_runner_seeded_nan PRIVATE
 target_compile_definitions(differential_runner_seeded_nan PRIVATE
     SMLM_EVERY_DISPATCH)
 
+# The seeded faults of the window load (src/steps.h, window_bits()):
+# test_window over a runtime that resolves the owner twice in each load,
+# which the work its matrix counts exposes, and over one that tests only
+# that a window starts inside its owner, whose overrun by one bit then
+# gives a value where its owner-end case expects Bounds.  Each passes only
+# if the case it names fails.
+foreach(seed_case IN ITEMS "resolve_twice|test_window_every_start_and_width"
+    "start_only|test_window_owner_end")
+	string(REPLACE "|" ";" seed_case "${seed_case}")
+	list(GET seed_case 0 seed)
+	list(GET seed_case 1 case)
+	string(TOUPPER "${seed}" seed_macro)
+	set(name test_window_seed_${seed})
+	smlm_runtime_archive(smlmicro_window_seed_${seed}
+	    ${SMLM_DISPATCH_DEFINITION} SMLM_EVERY_DISPATCH
+	    SMLM_STEPS_SEED_${seed_macro})
+	add_executable(${name} test_window.c)
+	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
+	target_link_libraries(${name} PRIVATE smlm_unit smlm_tables
+	    smlmicro_window_seed_${seed})
+	target_compile_definitions(${name} PRIVATE SMLM_EVERY_DISPATCH)
+	add_test(NAME ${name} COMMAND ${name} ${case})
+	set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION
+	    "FAIL ${case}: .*test_window\.c:[0-9]+")
+	if(SMLM_SANITIZE)
+		target_compile_definitions(${name} PRIVATE SMLM_SANITIZED)
+		set_tests_properties(${name} PROPERTIES
+		    ENVIRONMENT "${sanitizer_env}")
+	endif()
+endforeach()
+
 # The bench runner (bench_runner.c), which times nothing itself: a harness
 # times it running a benchmark's image.  A program of the host test build,
 # never installed or staged beside the tools, built once for each dispatch
@@ -958,7 +989,7 @@ endif()
 # interp.h declare them (owner's decision); one missing here fails to
 # compile.
 foreach(target IN ITEMS smlm_support smlm_fuzz_admission test_object
-    test_process test_schedules)
+    test_process test_schedules test_window)
 	target_compile_definitions(${target} PRIVATE SMLM_EVERY_DISPATCH)
 endforeach()
 

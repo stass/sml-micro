@@ -366,7 +366,7 @@ struct process {
 	uint32_t		*stack;
 	uint32_t		 words;
 	smlm_watch_t		 watch;
-	smlm_fuel_work_t	 work;
+	smlm_call_work_t	 work;
 };
 
 /* Frees what open_process() lent; a process that did not open holds none. */
@@ -482,7 +482,7 @@ typedef struct interp interp_t;
 struct interp {
 	smlm_call_t	(*run)(interp_t *self, const smlm_watch_t *watch,
 	    smlm_process_t *process, smlm_fuel_t quantum,
-	    smlm_fuel_work_t *work);
+	    smlm_call_work_t *work);
 	uint32_t	  banked;
 };
 
@@ -500,7 +500,7 @@ call(interp_t *in, process_t *p, uint32_t quantum)
 
 static smlm_call_t
 honest(interp_t *self SMLM_UNUSED, const smlm_watch_t *watch,
-    smlm_process_t *process, smlm_fuel_t quantum, smlm_fuel_work_t *work)
+    smlm_process_t *process, smlm_fuel_t quantum, smlm_call_work_t *work)
 {
 	return (smlm_watched_interpret(watch, process, quantum, work,
 	    NULL));
@@ -512,7 +512,7 @@ honest(interp_t *self SMLM_UNUSED, const smlm_watch_t *watch,
  */
 static smlm_call_t
 banking(interp_t *self, const smlm_watch_t *watch, smlm_process_t *process,
-    smlm_fuel_t quantum, smlm_fuel_work_t *work)
+    smlm_fuel_t quantum, smlm_call_work_t *work)
 {
 	smlm_call_t got;
 	uint32_t given;
@@ -532,7 +532,7 @@ banking(interp_t *self, const smlm_watch_t *watch, smlm_process_t *process,
  */
 static smlm_call_t
 one_more_left(interp_t *self SMLM_UNUSED, const smlm_watch_t *watch,
-    smlm_process_t *process, smlm_fuel_t quantum, smlm_fuel_work_t *work)
+    smlm_process_t *process, smlm_fuel_t quantum, smlm_call_work_t *work)
 {
 	smlm_call_t got;
 
@@ -549,7 +549,7 @@ one_more_left(interp_t *self SMLM_UNUSED, const smlm_watch_t *watch,
  */
 static smlm_call_t
 tail_charged_one_more_left(interp_t *self, const smlm_watch_t *watch,
-    smlm_process_t *process, smlm_fuel_t quantum, smlm_fuel_work_t *work)
+    smlm_process_t *process, smlm_fuel_t quantum, smlm_call_work_t *work)
 {
 	if (watch->mode.strategy == SMLM_DISPATCH_TAIL &&
 	    watch->mode.block_charging)
@@ -565,7 +565,7 @@ tail_charged_one_more_left(interp_t *self, const smlm_watch_t *watch,
 static smlm_call_t
 goto_charged_one_more_charge(interp_t *self SMLM_UNUSED,
     const smlm_watch_t *watch, smlm_process_t *process, smlm_fuel_t quantum,
-    smlm_fuel_work_t *work)
+    smlm_call_work_t *work)
 {
 	smlm_call_t got;
 
@@ -879,7 +879,7 @@ test_single_step(smlm_unit_t *unit)
  */
 static smlm_call_t
 short_by_one(interp_t *self SMLM_UNUSED, const smlm_watch_t *watch,
-    smlm_process_t *process, smlm_fuel_t quantum, smlm_fuel_work_t *work)
+    smlm_process_t *process, smlm_fuel_t quantum, smlm_call_work_t *work)
 {
 	smlm_call_t got;
 
@@ -1448,7 +1448,7 @@ typedef struct work_model work_model_t;
 
 struct work_model {
 	const smlm_advance_t	*advances;
-	smlm_fuel_work_t	 work;
+	smlm_call_work_t	 work;
 	bool			 per_step;
 	bool			 at_check_point;
 };
@@ -1747,14 +1747,19 @@ run_against_reference(interp_t *in, const char *what, uint64_t seed,
 	return (v);
 }
 
-/* The bytes of the test object of random programs. */
+/*
+ * The bytes of the test object of random programs: each differs from its
+ * own bit reversal and from every other, so a window read with its bits or
+ * its bytes in the wrong order gives another value.
+ */
 static void
 object_bytes(uint8_t *bytes)
 {
-	size_t i;
+	static const uint8_t distinct[OBJECT_BYTES] = { 0x01, 0x13, 0x26,
+	    0x38, 0x4C, 0x57, 0x6B, 0x70, 0x8E, 0x95, 0xA3, 0xC4, 0xD9, 0xE2,
+	    0xF6, 0x2A };
 
-	for (i = 0; i < OBJECT_BYTES; i++)
-		bytes[i] = (uint8_t)(0x11 * (i + 1));
+	memcpy(bytes, distinct, sizeof(distinct));
 }
 
 /*
@@ -1880,7 +1885,7 @@ test_equal_prefixes_seeded_failure(smlm_unit_t *unit)
 static smlm_call_t
 charged_one_more_check(interp_t *self SMLM_UNUSED,
     const smlm_watch_t *watch, smlm_process_t *process, smlm_fuel_t quantum,
-    smlm_fuel_work_t *work)
+    smlm_call_work_t *work)
 {
 	smlm_call_t got;
 
@@ -2516,7 +2521,7 @@ open_program(const program_t *program, process_t *p)
  */
 static bool
 one_call(const program_t *program, uint32_t q, smlm_call_t *got,
-    smlm_fuel_work_t *work)
+    smlm_call_work_t *work)
 {
 	interp_t in = { .run = honest };
 	process_t p;
@@ -2584,7 +2589,7 @@ test_run_that_does_not_fit(smlm_unit_t *unit)
 {
 	program_t program;
 	smlm_call_t got;
-	smlm_fuel_work_t work;
+	smlm_call_work_t work;
 	uint32_t q;
 
 	begin(&program, 0);
@@ -2744,7 +2749,7 @@ test_advance_beyond_entry(smlm_unit_t *unit)
 	program_t program;
 	interp_t in = { .run = honest };
 	smlm_call_t got;
-	smlm_fuel_work_t work;
+	smlm_call_work_t work;
 	process_t p;
 	uint32_t i, q;
 
@@ -2793,7 +2798,7 @@ test_per_step_to_the_end(smlm_unit_t *unit)
 {
 	program_t program;
 	smlm_call_t got;
-	smlm_fuel_work_t work;
+	smlm_call_work_t work;
 	costs_t costs;
 	uint32_t i, price;
 

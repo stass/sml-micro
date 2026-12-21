@@ -11,5 +11,5 @@ item(id: :allocation_ends_run_cost, title: "Every ALLOC ends its run of block ch
   idea(name: :plain_single_chunk_alloc,
        claim: "Making a one-chunk ALLOC plain saves measurable fuel work on an allocation-heavy bench/ workload",
        verdict: :untested,
-       evidence: "Settled by a bench/ run of an allocation loop with block charging on, counting check points (SMLM_COUNT_FUEL_WORK) and host cycles, before and after.").
+       evidence: "Settled by a bench/ run of an allocation loop with block charging on, counting check points (SMLM_COUNT_WORK) and host cycles, before and after.").
 }

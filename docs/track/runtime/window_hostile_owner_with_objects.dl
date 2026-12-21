@@ -1,0 +1,15 @@
+item(id: :window_hostile_owner_with_objects, title: "The random hostile-owner tests never give the window load a process with object memory", severity: :medium) {
+  tag(name: :security).
+  body(text: """
+    The hostile-owner test (test_hostile_owner and window_as_expected in
+    runtime/test/test_schedules.c) and fuzz_admission.c start processes without object memory,
+    so their random owner words reach only the test byte object; owner_extent() in
+    runtime/src/object_access.h, which is the security boundary of the window load, sees only
+    the fixed words of test_window_owner_refused in runtime/test/test_window.c. Owed: the
+    hostile draw against a process whose object memory holds string constants, a heap string
+    and objects of other shapes, the model built from the known string starts and extents,
+    with words drawn near them (aligned, plus or minus 4, the image bit, count and interior
+    words), so a lost shape test or start-map test of the owner access shows. Found by the
+    M7.3c2 review.
+    """).
+}

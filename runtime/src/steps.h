@@ -152,7 +152,8 @@ typedef enum smlm_payment {
  * charging is off), the slot base (the stack word at the frame base, which
  * CALL and RET move), the PC, the fuel left, the fuel the
  * pending step needs when it does not fit, and, in the build that counts
- * it (interp.c), the fuel work of the call (count_run(), count_check())
+ * it (interp.c), the work of the call (count_run(), count_check() and the
+ * window counts of window_bits())
  * and the caller's counts of instructions started at each PC, or NULL
  * (count_start(), count_resumption()).
  *
@@ -173,8 +174,8 @@ struct smlm_hot {
 	uint32_t		 pc;
 	uint32_t		 left;
 	uint32_t		 need;
-#ifdef SMLM_COUNT_FUEL_WORK
-	smlm_fuel_work_t	 work;
+#ifdef SMLM_COUNT_WORK
+	smlm_call_work_t	 work;
 	smlm_pc_counts_t	*pc_counts;
 #endif
 };
@@ -194,8 +195,12 @@ typedef smlm_step_next_t smlm_meaning_t(smlm_hot_t *r,
 
 static inline bool charge(smlm_payment_t payment, smlm_hot_t *r,
     smlm_isa_opcode_t op, const smlm_operands_t *o);
+static inline void count_byte_read(smlm_hot_t *r, uint64_t index);
 static inline void count_check(smlm_hot_t *r);
 static inline void count_run(smlm_hot_t *r);
+static inline void count_owner_resolution(smlm_hot_t *r);
+static inline void count_range_test(smlm_hot_t *r);
+static inline void count_window_load(smlm_hot_t *r);
 static inline void count_start(const smlm_hot_t *r);
 static inline void count_resumption(const smlm_hot_t *r,
     smlm_isa_opcode_t op, const smlm_operands_t *o);
@@ -209,15 +214,14 @@ static inline uint32_t field_index(const smlm_hot_t *r,
 static inline uint32_t length(smlm_isa_opcode_t op);
 static inline void move_down(uint32_t *slots, uint32_t a, uint32_t b);
 static inline uint32_t past(smlm_isa_opcode_t op, const smlm_operands_t *o);
-static const uint8_t *readable(const smlm_process_t *process, uint32_t owner,
-    uint32_t *count);
+static bool	window_owner(smlm_hot_t *r, uint32_t owner, extent_t *extent);
 static inline uint32_t room(const smlm_hot_t *r);
 static inline uint32_t trailing(const smlm_hot_t *r,
     const smlm_operands_t *o);
 static inline uint64_t reverse_bytes(uint64_t value, uint32_t n);
 static inline void set_pair(uint32_t *slots, uint32_t i, uint64_t v);
-static bool	window_bits(const smlm_process_t *process, uint32_t owner,
-    uint64_t first, uint32_t width, uint64_t *bits);
+static bool	window_bits(smlm_hot_t *r, uint32_t owner, uint64_t first,
+    uint32_t width, uint64_t *bits);
 
 /*
  * The opcode byte of the unit at pc, which a strategy selects the step by:
@@ -646,8 +650,9 @@ meaning_ldw(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 	uint32_t width = smlm_window_width(unit);
 	uint64_t bits, first;
 
+	count_window_load(r);
 	first = (uint64_t)r->slots[o->b + 1] + smlm_window_displacement(unit);
-	if (!window_bits(r->process, r->slots[o->b], first, width, &bits))
+	if (!window_bits(r, r->slots[o->b], first, width, &bits))
 		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
 	if (width <= SMLM_ISA_SLOT_BITS)
 		r->slots[o->a] = (uint32_t)bits;
@@ -2760,7 +2765,7 @@ charge(smlm_payment_t payment, smlm_hot_t *r, smlm_isa_opcode_t op,
 static inline void
 count_run(smlm_hot_t *r)
 {
-#ifdef SMLM_COUNT_FUEL_WORK
+#ifdef SMLM_COUNT_WORK
 	r->work.run_charges++;
 #else
 	(void)r;
@@ -2770,10 +2775,63 @@ count_run(smlm_hot_t *r)
 static inline void
 count_check(smlm_hot_t *r)
 {
-#ifdef SMLM_COUNT_FUEL_WORK
+#ifdef SMLM_COUNT_WORK
 	r->work.step_checks++;
 #else
 	(void)r;
+#endif
+}
+
+/*
+ * Count the window work of a load in a build that counts it: a window load
+ * started, an owner resolution and a range test it made, and a read of
+ * byte index of its owner, the first read of the load beginning its record
+ * of the bytes it read.  Elsewhere they are nothing.
+ */
+static inline void
+count_window_load(smlm_hot_t *r)
+{
+#ifdef SMLM_COUNT_WORK
+	r->work.window_loads++;
+	r->work.first_byte = 0;
+	r->work.last_byte = 0;
+	r->work.last_reads = 0;
+#else
+	(void)r;
+#endif
+}
+
+static inline void
+count_owner_resolution(smlm_hot_t *r)
+{
+#ifdef SMLM_COUNT_WORK
+	r->work.owner_resolutions++;
+#else
+	(void)r;
+#endif
+}
+
+static inline void
+count_range_test(smlm_hot_t *r)
+{
+#ifdef SMLM_COUNT_WORK
+	r->work.range_tests++;
+#else
+	(void)r;
+#endif
+}
+
+static inline void
+count_byte_read(smlm_hot_t *r, uint64_t index)
+{
+#ifdef SMLM_COUNT_WORK
+	if (r->work.last_reads++ == 0)
+		r->work.first_byte = (uint32_t)index;
+	r->work.last_byte = (uint32_t)index;
+	r->work.bytes_read++;
+#else
+	(void)r;
+	(void)index;
 #endif
 }
 
@@ -2786,7 +2844,7 @@ count_check(smlm_hot_t *r)
 static inline void
 count_start(const smlm_hot_t *r)
 {
-#ifdef SMLM_COUNT_FUEL_WORK
+#ifdef SMLM_COUNT_WORK
 	if (r->pc_counts != NULL && !r->pc_counts->resuming)
 		r->pc_counts->counts[r->pc]++;
 #else
@@ -2809,7 +2867,7 @@ static inline void
 count_resumption(const smlm_hot_t *r, smlm_isa_opcode_t op,
     const smlm_operands_t *o)
 {
-#ifdef SMLM_COUNT_FUEL_WORK
+#ifdef SMLM_COUNT_WORK
 	smlm_isa_opcode_info_t info = { .resumes = false };
 
 	if (r->pc_counts == NULL)
@@ -2961,32 +3019,45 @@ reverse_bytes(uint64_t value, uint32_t n)
 
 /*
  * Whether the width bits (1 to 64) from bit first of the bytes this process
- * may read through owner lie inside them, which are then *bits, the first
- * most significant.  The owner is resolved once and tested once, on exactly
- * those bits: first + width is at most eight times the count.  The sum
- * cannot wrap, since first is below 2^33 and the count below 2^32.  Each
- * byte holding a bit of the window gives those bits, and no other byte is
- * read.  Each shift is by at most 8, and the bits gathered never pass
- * width, so none is lost.
+ * may read through owner lie inside its extent, which are then *bits, the
+ * first most significant.  The owner is resolved once and tested once, on
+ * exactly those bits: first + width is at most the extent.  The sum cannot
+ * wrap, since first is below 2^33 and the extent below 2^35.  Each byte
+ * holding a bit of the window gives those bits, and no other byte is read.
+ * Each shift is by at most 8, and the bits gathered never pass width, so
+ * none is lost.  The seeded faults SMLM_STEPS_SEED_RESOLVE_TWICE and
+ * SMLM_STEPS_SEED_START_ONLY (test/CMakeLists.txt) resolve the owner a
+ * second time and test only that the window starts inside the extent.
  */
 static bool
-window_bits(const smlm_process_t *process, uint32_t owner, uint64_t first,
-    uint32_t width, uint64_t *bits)
+window_bits(smlm_hot_t *r, uint32_t owner, uint64_t first, uint32_t width,
+    uint64_t *bits)
 {
-	const uint8_t *bytes;
+	extent_t extent;
 	uint64_t gathered, position;
-	uint32_t count, left, lead, take;
+	uint32_t left, lead, take;
 
-	bytes = readable(process, owner, &count);
-	if (bytes == NULL || first + width > 8 * (uint64_t)count)
+	if (!window_owner(r, owner, &extent))
+		return (false);
+#ifdef SMLM_STEPS_SEED_RESOLVE_TWICE
+	(void)window_owner(r, owner, &extent);
+#endif
+	/* The one range test, counted beside it. */
+	count_range_test(r);
+#ifdef SMLM_STEPS_SEED_START_ONLY
+	if (first >= extent.bits)
+#else
+	if (first + width > extent.bits)
+#endif
 		return (false);
 	gathered = 0;
 	position = first;
 	for (left = width; left > 0; left -= take) {
 		lead = (uint32_t)(position % 8);
 		take = 8 - lead < left ? 8 - lead : left;
+		count_byte_read(r, position / 8);
 		gathered = (gathered << take) |
-		    ((bytes[position / 8] >> (8 - lead - take)) &
+		    ((extent.bytes[position / 8] >> (8 - lead - take)) &
 		    ((1u << take) - 1u));
 		position += take;
 	}
@@ -2995,19 +3066,32 @@ window_bits(const smlm_process_t *process, uint32_t owner, uint64_t first,
 }
 
 /*
- * The owner lookup: the bytes this process may read through the word
- * owner, with their count in *count, or NULL for none.  That is the
- * process's one test byte object under its owner word, and nothing for any
- * other word.  The word 0 is null and denotes no bytes, even for an object
- * given under it, so it is tested before the owners are compared.
+ * The owner function of the window load: the bytes this process may read
+ * through the word owner, with their extent, in *extent; false for none.
+ * The word 0 is null and denotes no bytes.  Any other word gives the byte
+ * or bit string it names in the process's object memory (owner_extent()),
+ * or else the process's test byte object when it is the object's owner
+ * word, or else nothing.  So a word gives only bytes of this process: its
+ * own object memory's, the constants of its code included, or the object
+ * it was started with.  Each call is one owner resolution, which it counts
+ * on entry in the build that counts the window work.
  */
-static const uint8_t *
-readable(const smlm_process_t *process, uint32_t owner, uint32_t *count)
+static bool
+window_owner(smlm_hot_t *r, uint32_t owner, extent_t *extent)
 {
-	if (owner == 0 || owner != process->object.owner)
-		return (NULL);
-	*count = process->object.count;
-	return (process->object.bytes);
+	const smlm_process_t *process = r->process;
+
+	count_owner_resolution(r);
+	if (owner == 0)
+		return (false);
+	if (process->objects != NULL &&
+	    owner_extent(process->objects, owner, extent))
+		return (true);
+	if (owner != process->object.owner)
+		return (false);
+	*extent = (extent_t){ .bytes = process->object.bytes,
+	    .bits = 8 * (uint64_t)process->object.count };
+	return (true);
 }
 
 #endif /* !SMLM_STEPS_H */

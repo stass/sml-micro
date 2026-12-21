@@ -1,7 +1,7 @@
 item(id: :shipping_runtime_config_unbuilt, title: "The gate never compiles or link-checks the runtime configuration that ships", severity: :medium) {
   body(text: """
     With host tests on, CMake builds the one smlmicro library with SMLM_EVERY_DISPATCH, which
-    turns on SMLM_COUNT_FUEL_WORK (runtime/CMakeLists.txt ~164; test/CMakeLists.txt ~278); every
+    turns on SMLM_COUNT_WORK (runtime/CMakeLists.txt ~164; test/CMakeLists.txt ~278); every
     gate build counts fuel work and builds all strategies. The single-strategy, non-counting
     archive firmware links is compiled nowhere, the #else branches (tail_keep_work's no-op,
     empty count_run/count_check) never compile, and the static-state/smlm_ prefix link check
