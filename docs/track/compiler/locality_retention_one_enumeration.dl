@@ -1,0 +1,12 @@
+item(id: :locality_retention_one_enumeration, title: "The locality checker enumerates the operations that keep a value twice, once for summaries and once for violations", severity: :medium) {
+  tag(name: :simplify).
+  closed(as: :done, note: "`sinks` in compiler/lib/core/locality_check.ml is the one enumeration: each value put where only a global value may be (a part of a heap object, a capture of a heap closure or of a region closure whose code retains its environment, a value stored in a mutable field, an argument the callee retains) with the finding a strict origin of it makes. `summarize` reads the values, `violations` the findings; the result and scope checks stay apart. The findings of every print of the locality dump are byte-identical before and after. test_locality_facts \"retention\" pins, for each of the five operations, a direct violation and the retention propagated through a caller. Seeded faults: dropping stores from the one enumeration fails both the direct and the through-a-caller store tests (and the retaining region closure through a caller); dropping heap parts fails both heap-part tests. On the tree before the cut, dropping stores from the summary enumeration alone left the direct store test passing while the through-a-caller one failed: the disagreement the two lists allowed.").
+  body(text: """
+    Found by the M6 exit simplicity review (records:reviews/2026-12-20-m6-exit-simplicity-gpt-6.3-astra.md,
+    item 1). `sinks` determined which values must be global for summary inference and
+    `violations` determined it again for rejection, both listing heap parts, closure captures,
+    stores and retained arguments, including the region closure whose code retains its
+    environment. The two lists agreed, but an operation added to only one would make direct
+    and transitive enforcement disagree.
+    """).
+}

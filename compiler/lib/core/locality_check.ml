@@ -506,35 +506,62 @@ let provenance_in p read ~visits =
   in
   provenance
 
-(* The values of [f] put where only a global value may be. *)
+(* A value put where only a global value may be, and the finding a strict
+   origin of it makes there: the operation that keeps the value and the
+   site where it does. *)
+type sink = { value : string; violation : string -> finding }
+
+(* The values of [f] put where only a global value may be: a part of a
+   heap object; a capture of a heap closure, or of a region closure whose
+   code retains its environment; a value stored in a mutable field; an
+   argument the callee retains.  The one enumeration of what keeps a
+   value: [summarize] makes [f] retain every parameter one comes from,
+   and its environment where one comes from that, and [violations] reports every strict origin of one, so a call that
+   passes a local value to a function retaining it and the operation
+   inside that function are judged by the same list. *)
 let sinks p read f =
-  let own = all p.values f in
-  let parts = List.concat_map (fun w -> if is_heap p w then all p.parts w else []) own in
-  let captures =
-    List.concat_map
-      (fun c ->
-        let retains_env =
-          match Hashtbl.find_opt p.closure_code c with
-          | Some (g, _) -> (read g).retains_env
-          | None -> false
-        in
-        if (not (in_region p c)) || retains_env then all p.captures c else [])
-      own
+  let parts whole =
+    if not (is_heap p whole) then []
+    else
+      List.map
+        (fun part ->
+          { value = part; violation = (fun origin -> Local_in_heap_object { whole; part; origin }) })
+        (all p.parts whole)
   in
-  let stored = List.map (fun (_, _, value) -> value) (all p.stores f) in
-  let arguments =
-    List.concat_map
-      (fun call ->
-        List.filter_map
-          (fun (i, a) -> if retained p read call i then Some a else None)
-          (all p.call_args call))
-      (all p.calls f)
+  let captures closure =
+    let each finding_of =
+      List.map (fun value -> { value; violation = finding_of value }) (all p.captures closure)
+    in
+    if not (in_region p closure) then
+      each (fun value origin -> Heap_closure_captures_local { closure; value; origin })
+    else
+      match Hashtbl.find_opt p.closure_code closure with
+      | Some (code, _) when (read code).retains_env ->
+          each (fun value origin -> Closure_retains_local_capture { closure; value; code; origin })
+      | Some _ | None -> []
   in
-  parts @ captures @ stored @ arguments
+  let stored (store, target, value) =
+    { value; violation = (fun origin -> Local_in_mutable_field { store; target; value; origin }) }
+  in
+  let arguments call =
+    List.filter_map
+      (fun (index, value) ->
+        if retained p read call index then
+          Some
+            {
+              value;
+              violation = (fun origin -> Local_argument_retained { call; index; value; origin });
+            }
+        else None)
+      (all p.call_args call)
+  in
+  List.concat_map (fun v -> parts v @ captures v) (all p.values f)
+  @ List.map stored (all p.stores f)
+  @ List.concat_map arguments (all p.calls f)
 
 let summarize p read f provenance =
   let union values = List.fold_left (fun acc v -> S.union acc (provenance v)) S.empty values in
-  let sunk = union (sinks p read f) in
+  let sunk = union (List.map (fun sink -> sink.value) (sinks p read f)) in
   let params = all p.params f in
   let retains =
     List.filter_map
@@ -636,46 +663,12 @@ let violations p summaries provenances =
   in
   let final g = summary_of summaries g in
   let local v = S.elements (S.filter (Hashtbl.mem p.strict) (provenance v)) in
-  (* A heap closure captures no local value; a region closure only when
-     its code retains nothing of its environment. *)
-  let capture closure value =
-    let origins = local value in
-    if not (in_region p closure) then
-      List.map (fun origin -> Heap_closure_captures_local { closure; value; origin }) origins
-    else
-      match Hashtbl.find_opt p.closure_code closure with
-      | Some (code, _) when (final code).retains_env ->
-          List.map
-            (fun origin -> Closure_retains_local_capture { closure; value; code; origin })
-            origins
-      | Some _ | None -> []
-  in
-  let per_value v =
-    let part part =
-      List.map (fun origin -> Local_in_heap_object { whole = v; part; origin }) (local part)
-    in
-    let parts = if is_heap p v then List.concat_map part (all p.parts v) else [] in
-    parts @ List.concat_map (capture v) (all p.captures v)
-  in
-  let per_call call =
-    List.concat_map
-      (fun (index, value) ->
-        if retained p final call index then
-          List.map
-            (fun origin -> Local_argument_retained { call; index; value; origin })
-            (local value)
-        else [])
-      (all p.call_args call)
-  in
+  (* Each sink of [f] with a strict origin, read with the final summaries:
+     the same sinks whose origins made [f]'s own summary. *)
   let per_fn f =
-    List.concat_map per_value (all p.values f)
-    @ List.concat_map per_call (all p.calls f)
-    @ List.concat_map
-        (fun (store, target, value) ->
-          List.map
-            (fun origin -> Local_in_mutable_field { store; target; value; origin })
-            (local value))
-        (all p.stores f)
+    List.concat_map
+      (fun sink -> List.map sink.violation (local sink.value))
+      (sinks p final f)
   in
   let leaving =
     List.filter_map

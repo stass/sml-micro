@@ -1,0 +1,15 @@
+item(id: :locality_placement_test_by_equality, title: "The locality checker tells a heap value by an equality test, so a new placement would count as not heap", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    Found by the code review of the one enumeration of retaining operations
+    (locality_retention_one_enumeration). In compiler/lib/core/locality_check.ml every part or
+    capture of a value either flows into the value's provenance (`provenance_in`: the parts of a
+    value not on the heap, the captures of a value in a region) or is a sink (`sinks`: the parts
+    of a heap object, the captures of a heap closure or of a region closure whose code retains
+    its environment), or both. That holds because both read `is_heap` and `in_region` alike;
+    `is_heap` compares the definition with `Heap` by equality rather than an exhaustive match,
+    so a placement added to `definition` would silently count as not heap in both and its parts
+    would flow, never sink. Fix: one exhaustive classification of a value's placement that both
+    read, so a new placement fails to compile until it is classified.
+    """).
+}

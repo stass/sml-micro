@@ -536,6 +536,90 @@ let visits_with_shared_operands () =
     true
     (result.visits >= depth && result.visits <= values)
 
+(* Each operation that keeps a value beyond its function, as a body that
+   keeps the parameter [n], with the parameters it needs before [n].  A body
+   with [n] marked local is a violation where it stands, the finding
+   named; the same body with [n] unmarked makes its function retain [n],
+   so a caller that passes it a local value violates at the call. *)
+(* A parameter of the body, and the argument [main] passes it. *)
+type param = { name : string; type_ : string; argument : string }
+
+type retaining = {
+  operation : string;
+  before : param list;
+  body : string;
+  finding : string;
+}
+
+let retaining_operations =
+  let c = { name = "c"; type_ = "t ref"; argument = "ref Leaf" } in
+  [
+    {
+      operation = "a part of a heap object";
+      before = [];
+      body = "size (Node (n, 0))";
+      finding = "local_in_heap_object";
+    };
+    {
+      operation = "a capture of a heap closure";
+      before = [];
+      body = "let val h = fn (y : int) => size n + y in h 1 end";
+      finding = "heap_closure_captures_local";
+    };
+    {
+      operation = "a capture of a region closure whose code keeps it";
+      before = [ c ];
+      body =
+        "region s limit 64 in\n\
+        \  let val k = (fn (y : int) => let val _ = c := n in y end) at s in k 3 end\n\
+         end";
+      finding = "closure_retains_local_capture";
+    };
+    {
+      operation = "an argument a type leaves unmarked";
+      before = [ { name = "g"; type_ = "t -> int"; argument = "size" } ];
+      body = "g n";
+      finding = "local_argument_retained";
+    };
+    {
+      operation = "a value stored in a mutable field";
+      before = [ c ];
+      body = "c := n";
+      finding = "local_in_mutable_field";
+    };
+  ]
+
+let retaining_prefix =
+  "datatype t = Leaf | Node of t * int\nfun size (n : t) = case n of Leaf => 0 | Node (_, k) => k\n"
+
+let found_labels ~call text =
+  List.map Locality_check.label (Locality_check.check (rows ~call text)).findings
+
+let retaining_call op fn =
+  Printf.sprintf "%s (%s)" fn
+    (String.concat ", " (List.map (fun param -> param.argument) op.before @ [ "Node (Leaf, 1)" ]))
+
+let retaining_params op n_type =
+  String.concat ", "
+    (List.map (fun param -> param.name ^ " : " ^ param.type_) op.before @ [ "n : " ^ n_type ])
+
+let retained_directly op () =
+  let source =
+    retaining_prefix ^ "fun direct (" ^ retaining_params op "local t" ^ ") =\n" ^ op.body ^ "\n"
+  in
+  Alcotest.(check (list string)) op.operation [ op.finding ]
+    (found_labels ~call:(retaining_call op "direct") source)
+
+let retained_through_a_caller op () =
+  let source =
+    retaining_prefix ^ "fun keep (" ^ retaining_params op "t" ^ ") =\n" ^ op.body ^ "\n"
+    ^ "fun caller (" ^ retaining_params op "local t" ^ ") =\n  keep ("
+    ^ String.concat ", " (List.map (fun param -> param.name) op.before @ [ "n" ])
+    ^ ")\n"
+  in
+  Alcotest.(check (list string)) op.operation [ "local_argument_retained" ]
+    (found_labels ~call:(retaining_call op "caller") source)
+
 let () =
   Alcotest.run "locality facts"
     [
@@ -557,4 +641,13 @@ let () =
           Alcotest.test_case "each value visited once however many paths reach it" `Quick
             visits_with_shared_operands;
         ] );
+      ( "retention",
+        List.concat_map
+          (fun op ->
+            [
+              Alcotest.test_case ("directly: " ^ op.operation) `Quick (retained_directly op);
+              Alcotest.test_case ("through a caller: " ^ op.operation) `Quick
+                (retained_through_a_caller op);
+            ])
+          retaining_operations );
     ]

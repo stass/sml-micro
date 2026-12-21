@@ -932,7 +932,12 @@ each test's comment names its seed).
   Provenance per function memoized on demand (`provenance_in`), summaries
   (`retains`, `retains_env`, `borrows` per result) by a worklist in DFS
   postorder of "reads the summary of" (callees + closure codes built);
-  a grown summary requeues its readers. Calls of natives / through a
+  a grown summary requeues its readers. Retaining operations (heap part,
+  heap/retaining region closure capture, store, retained argument) = one
+  enumeration `sinks`: each value w/ the finding a strict origin of it
+  makes; `summarize` reads the values, `violations` the findings (new
+  operation -> add it there only; test_locality_facts "retention" pins
+  direct + through-a-caller per operation). Calls of natives / through a
   value read through type marks (`target`). Code built at a type (a
   closure's `fn`): `fn_use_result_borrows` in `violations`
   (`built_at_type`), from the final summary vs the closure's type; a
