@@ -24,14 +24,16 @@ class TestCodec < Minitest::Test
     vector_as_leaf: %i[x], constructor_misplaced: %i[x], name_differs: %i[x], label_differs: %i[p],
     labels_unordered: %i[p],
     entry_type_unknown: %i[e], datatype_entry_differs: %i[e], run_unreached: %i[r], entry_gap: %i[r],
-    datatype_without_constructor: %i[e], one_constructor_entry: %i[e], alternative_out_of_range: %i[e c],
+    datatype_without_constructor: %i[e], entry_reads_nothing: %i[e], alternative_out_of_range: %i[e c],
     alternative_missing: %i[e], constructor_unknown: %i[e c], end_mark_differs: %i[r], root_run_reused: %i[r], empty_run: %i[r],
-    table_too_wide: [],
+    table_too_wide: [], vector_element_differs: %i[e], element_holds_object: %i[x], vector_shape_differs: %i[e],
     alternative_slots_differ: %i[e c], alternative_unwritten: %i[e c], slot_kind_differs: %i[e c k],
     shape_differs: %i[e c],
     null_constructor_differs: %i[e c], singleton_differs: %i[e c], nullable_ctors_differ: %i[e],
     nullable_payload_nullable: %i[e c], schema_wire_differs: %i[d],
     end_action_differs: %i[r], figure_differs: %i[d], too_many_slots: %i[d],
+    too_many_objects: %i[d], too_many_words: %i[d], no_value_within_limit: %i[d], reply_target_differs: %i[t],
+    sample_differs: %i[s], sample_outside_figures: %i[s],
     destination_bound_differs: [], reply_send_exceeds_call: [], slot_out_of_frame: %i[i]
   }.freeze
 
@@ -286,12 +288,14 @@ class TestCodec < Minitest::Test
   end
 
   def test_slot_kind_differs
-    assert_findings [[:slot_kind_differs, :option_field, 1, 1]],
+    assert_findings [[:slot_kind_differs, :option_field, 1, 1], %i[figure_differs mode]],
                     derived("mode", ["entry(id: :some_vector, run: :some_run, ord: 0, type: :vector)",
                                      "entry(id: :some_vector, run: :some_run, ord: 0, type: :u32)"],
                             [%q(node(id: :f_vec, kind: :vector, name: "")), %q(node(id: :f_vec, kind: :leaf, name: "u32"))],
                             ["child(parent: :f_vec, ord: 0, node: :f_vec_u32, label: \"\").", ""],
-                            [%q(node(id: :f_vec_u32, kind: :leaf, name: "u32").), ""])
+                            [%q(node(id: :f_vec_u32, kind: :leaf, name: "u32").), ""],
+                            ["element_run(entry: :some_vector, run: :some_elem).\nend_mark(run: :some_elem, leaves: :element).\nentry(id: :some_elem_u32, run: :some_elem, ord: 0, type: :u32).\n", ""],
+                            ["vector_shape(entry: :some_vector, shape: :some_vector_shape).\narray_shape(id: :some_vector_shape, width: 0, kinds: \"s\").\n", ""])
   end
 
   def test_shape_differs
@@ -309,7 +313,7 @@ class TestCodec < Minitest::Test
   # would read. Idle, whose unused slots exceed the bound, has no action.
   def test_table_too_wide
     wide = "ssss#{'n' * 126}"
-    assert_findings [[:table_too_wide], [:alternative_unwritten, :mode_field, 0]],
+    assert_findings [[:table_too_wide], [:alternative_unwritten, :mode_field, 0], %i[figure_differs mode], %i[too_many_words mode]],
                     derived("mode", ['layout: "ssss"', "layout: \"#{wide}\""],
                             ["alternative(entry: :mode_field, ctor: 0, unused: 3)", "alternative(entry: :mode_field, ctor: 0, unused: 129)"],
                             ["alternative(entry: :mode_field, ctor: 1, unused: 0)", "alternative(entry: :mode_field, ctor: 1, unused: 126)"],
@@ -319,12 +323,12 @@ class TestCodec < Minitest::Test
   # ------------------------------------------------------------ descriptors: table structure
 
   def test_entry_type_unknown
-    assert_findings [%i[entry_type_unknown p_u8], %i[schema_wire_differs nested]],
+    assert_findings [%i[figure_differs nested], %i[entry_type_unknown p_u8], %i[schema_wire_differs nested]],
                     derived("nested", ["entry(id: :p_u8, run: :p, ord: 1, type: :u8)", "entry(id: :p_u8, run: :p, ord: 1, type: :u24)"])
   end
 
   def test_datatype_entry_differs
-    assert_findings [%i[datatype_entry_differs p_u8], %i[schema_wire_differs nested]],
+    assert_findings [%i[figure_differs nested], %i[datatype_entry_differs p_u8], %i[schema_wire_differs nested]],
                     derived("nested", ["entry(id: :p_u8, run: :p, ord: 1, type: :u8)", "entry(id: :p_u8, run: :p, ord: 1, type: :datatype)"])
     assert_findings [%i[datatype_entry_differs p_u8]],
                     derived("nested", added: 'datatype_entry(entry: :p_u8, repr: :scalar, ctors: 2, layout: "s").' \
@@ -336,18 +340,18 @@ class TestCodec < Minitest::Test
   end
 
   def test_entry_gap
-    assert_findings [%i[entry_gap p], %i[schema_wire_differs nested]], derived("nested", ["entry(id: :p_u8, run: :p, ord: 1,", "entry(id: :p_u8, run: :p, ord: 2,"])
+    assert_findings [%i[figure_differs nested], %i[entry_gap p], %i[schema_wire_differs nested]], derived("nested", ["entry(id: :p_u8, run: :p, ord: 1,", "entry(id: :p_u8, run: :p, ord: 2,"])
   end
 
   def test_datatype_without_constructor
-    assert_findings [%i[datatype_without_constructor state], %i[schema_wire_differs mode]],
+    assert_findings [%i[figure_differs mode], %i[datatype_without_constructor state], %i[schema_wire_differs mode]],
                     derived("mode", ["datatype_entry(entry: :state, repr: :scalar, ctors: 2", "datatype_entry(entry: :state, repr: :scalar, ctors: 0"],
                             ["alternative(entry: :state, ctor: 0, unused: 0).\nalternative(entry: :state, ctor: 1, unused: 0).", ""])
   end
 
   # A scalar datatype of one constructor, which has no tag on the wire.
-  def test_one_constructor_entry
-    assert_findings [%i[one_constructor_entry state], %i[schema_wire_differs mode]],
+  def test_entry_reads_nothing_scalar
+    assert_findings [%i[entry_reads_nothing state], %i[figure_differs mode], %i[schema_wire_differs mode]],
                     derived("mode", ["datatype_entry(entry: :state, repr: :scalar, ctors: 2", "datatype_entry(entry: :state, repr: :scalar, ctors: 1"],
                             ["alternative(entry: :state, ctor: 1, unused: 0).", ""])
   end
@@ -376,7 +380,7 @@ class TestCodec < Minitest::Test
   # a walk that opens objects forever and reads no byte. P's run and the
   # runs below it are left unreached, so their alternatives have no action.
   def test_root_run_reused
-    assert_findings [%i[root_run_reused nested_root], %i[run_unreached p], %i[run_unreached a], %i[run_unreached b],
+    assert_findings [%i[figure_differs nested], %i[root_run_reused nested_root], %i[run_unreached p], %i[run_unreached a], %i[run_unreached b],
                      %i[run_unreached i], %i[run_unreached j], [:alternative_unwritten, :inner, 0],
                      [:alternative_unwritten, :inner, 1], [:alternative_unwritten, :outer, 0],
                      [:alternative_unwritten, :outer, 1], %i[schema_wire_differs nested]],
@@ -434,10 +438,13 @@ class TestCodec < Minitest::Test
   # reply described with two payload constructors: both decode to one
   # reference.
   def test_nullable_ctors_differ
-    assert_findings [%i[nullable_ctors_differ reply]],
+    assert_findings [%i[nullable_ctors_differ reply], %i[figure_differs reply]],
                     derived("nulls", ["alternative(entry: :reply, ctor: 1, unused: 0).\nnull_alternative(entry: :reply, ctor: 1).",
                                       "alternative(entry: :reply, ctor: 1, unused: 0).\nrun_of(entry: :reply, ctor: 1, run: :more).\n" \
-                                      "end_mark(run: :more, leaves: :inline).\nentry(id: :more_vector, run: :more, ord: 0, type: :vector)."],
+                                      "end_mark(run: :more, leaves: :inline).\nentry(id: :more_vector, run: :more, ord: 0, type: :vector).\n" \
+                                      "element_run(entry: :more_vector, run: :more_elem).\nend_mark(run: :more_elem, leaves: :element).\n" \
+                                      "entry(id: :more_elem_u32, run: :more_elem, ord: 0, type: :u32).\n" \
+                                      "vector_shape(entry: :more_vector, shape: :data_vector_shape)."],
                             added: "node(id: :rp_more_vec, kind: :vector, name: \"\").\nnode(id: :rp_more_u32, kind: :leaf, name: \"u32\").\n" \
                                    "child(parent: :rp_missing, ord: 0, node: :rp_more_vec, label: \"\").\n" \
                                    "child(parent: :rp_more_vec, ord: 0, node: :rp_more_u32, label: \"\").")
@@ -465,6 +472,7 @@ class TestCodec < Minitest::Test
   # wrappers around a u8 is the u8's entry alone.
   WRAPPERS = <<~DL
     descriptor(id: :w, root: :w_root, slots: 1).
+    figures(descriptor: :w, limit: 64, objects: 0, words: 0, smallest: 1, largest: 1).
     entry(id: :w_u8, run: :w_root, ord: 0, type: :u8).
     describes(descriptor: :w, form: :w_form).
     form(id: :w_form, version: 1, name: "t.w", root: :w).
@@ -481,7 +489,7 @@ class TestCodec < Minitest::Test
 
   def test_schema_wrappers
     assert_findings [], database(text: WRAPPERS)
-    assert_findings [%i[schema_wire_differs w]], database(text: WRAPPERS.sub("type: :u8)", "type: :u16)"))
+    assert_findings [%i[schema_wire_differs w], %i[figure_differs w]], database(text: WRAPPERS.sub("type: :u8)", "type: :u16)"))
   end
 
   # A descriptor with no canonical form, whose table nothing compares.
@@ -492,7 +500,7 @@ class TestCodec < Minitest::Test
 
   # A u32 where the form sends a u16, inside the inner box.
   def test_schema_leaf_differs
-    assert_findings [%i[schema_wire_differs boxes]],
+    assert_findings [%i[schema_wire_differs boxes], %i[figure_differs boxes]],
                     derived("boxes", ["entry(id: :q1_u16, run: :q1, ord: 0, type: :u16)", "entry(id: :q1_u16, run: :q1, ord: 0, type: :u32)"])
   end
 
@@ -514,12 +522,15 @@ class TestCodec < Minitest::Test
   # representation: Data given an empty run, which a nullable entry would
   # decode as the zero word, null, like Missing.
   def test_empty_run
-    assert_findings [%i[empty_run data]],
-                    derived("nulls", ["entry(id: :data_vector, run: :data, ord: 0, type: :vector).", ""],
+    assert_findings [%i[empty_run data], %i[figure_differs reply]],
+                    derived("nulls", ["entry(id: :data_vector, run: :data, ord: 0, type: :vector).\n" \
+                                      "element_run(entry: :data_vector, run: :data_elem).\nend_mark(run: :data_elem, leaves: :element).\n" \
+                                      "entry(id: :data_elem_u32, run: :data_elem, ord: 0, type: :u32).", ""],
                             ["alternative(entry: :reply, ctor: 0, unused: 0)", "alternative(entry: :reply, ctor: 0, unused: 1)"],
                             ['node(id: :rp_vec, kind: :vector, name: "")', 'node(id: :rp_vec, kind: :leaf, name: "unit")'],
                             ['child(parent: :rp_vec, ord: 0, node: :rp_u32, label: "").', ""],
-                            ['node(id: :rp_u32, kind: :leaf, name: "u32").', ""])
+                            ['node(id: :rp_u32, kind: :leaf, name: "u32").', ""],
+                            ["vector_shape(entry: :data_vector, shape: :data_vector_shape).\narray_shape(id: :data_vector_shape, width: 0, kinds: \"s\").\n", ""])
   end
 
   # Two constructors naming one shape, which states one tag.
@@ -537,7 +548,7 @@ class TestCodec < Minitest::Test
   end
 
   def test_ten_slots
-    assert_findings [%i[too_many_slots nine]],
+    assert_findings [%i[too_many_slots nine], %i[figure_differs nine]],
                     derived("nine", ["slots: 9)", "slots: 10)"],
                             ["entry(id: :f8, run: :nine_root, ord: 8, type: :u32).",
                              "entry(id: :f8, run: :nine_root, ord: 8, type: :u32).\n" \
@@ -563,5 +574,326 @@ class TestCodec < Minitest::Test
                     database(program: patched("receive_destination_slots, n: 13)", "receive_destination_slots, n: 12)"))
     assert_findings [[:destination_bound_differs], [:reply_send_exceeds_call]],
                     database(program: patched("sendable_slots, n: 9)", "sendable_slots, n: 10)"))
+  end
+
+  # ------------------------------------------------------------ figures
+
+  def test_vectors
+    assert_findings [], database("vectors")
+  end
+
+  # A recorded figure the table does not give.
+  def test_figure_recorded_differs
+    assert_findings [%i[figure_differs opts]], derived("vectors", ["words: 127,", "words: 126,"])
+  end
+
+  # 64 u8 option elements, a byte each on the wire, are 128 words and the
+  # header one more: refused under a limit of 68, admitted under 67.
+  def test_too_many_words
+    assert_findings [%i[too_many_words opts]],
+                    derived("vectors", ["limit: 67, objects: 1, words: 127,", "limit: 68, objects: 1, words: 129,"])
+  end
+
+  # n boxed datatypes, each but the innermost holding a u8 and the next:
+  #   datatype c1 = C1 of u8, datatype ck = Ck of u8 * c(k-1)
+  def box_chain(n)
+    lines = ["descriptor(id: :chain, root: :chain_root, slots: 1).",
+             "figures(descriptor: :chain, limit: 64, objects: #{n}, words: #{3 * n - 1}, smallest: #{n}, largest: #{n}).",
+             "describes(descriptor: :chain, form: :chain_form).",
+             "form(id: :chain_form, version: 1, name: \"t.c#{n}\", root: :n#{n})."]
+    run = :chain_root
+    n.downto(1) do |k|
+      payload = k == 1 ? "s" : "sr"
+      lines << "entry(id: :b#{k}, run: :#{run}, ord: #{k == n ? 0 : 1}, type: :datatype)."
+      lines << "datatype_entry(entry: :b#{k}, repr: :boxed, ctors: 1, layout: \"r\")."
+      lines << "alternative(entry: :b#{k}, ctor: 0, unused: 0)."
+      lines << "run_of(entry: :b#{k}, ctor: 0, run: :c#{k})."
+      lines << "end_mark(run: :c#{k}, leaves: :object)."
+      lines << "box(entry: :b#{k}, ctor: 0, shape: :s#{k})."
+      lines << "shape(id: :s#{k}, payload: \"#{payload}\")."
+      lines << "entry(id: :u#{k}, run: :c#{k}, ord: 0, type: :u8)."
+      lines << "node(id: :n#{k}, kind: :datatype, name: \"t.c#{k}\")."
+      lines << "node(id: :k#{k}, kind: :constructor, name: \"C#{k}\")."
+      lines << "child(parent: :n#{k}, ord: 0, node: :k#{k}, label: \"\")."
+      lines << "node(id: :v#{k}, kind: :leaf, name: \"u8\")."
+      if k == 1
+        lines << "child(parent: :k1, ord: 0, node: :v1, label: \"\")."
+      else
+        lines << "node(id: :t#{k}, kind: :tuple, name: \"\")."
+        lines << "child(parent: :k#{k}, ord: 0, node: :t#{k}, label: \"\")."
+        lines << "child(parent: :t#{k}, ord: 0, node: :v#{k}, label: \"\")."
+        lines << "child(parent: :t#{k}, ord: 1, node: :n#{k - 1}, label: \"\")."
+      end
+      run = "c#{k}"
+    end
+    lines.join("\n")
+  end
+
+  def test_too_many_objects
+    assert_findings [], database(text: box_chain(8))
+    assert_findings [%i[too_many_objects chain]], database(text: box_chain(9))
+  end
+
+  # A byte string's smallest encoding, its four-byte count, above a limit of
+  # three: nothing can be sent, and the samples lie past the limit.
+  def test_no_value_within_limit
+    assert_findings [%i[no_value_within_limit blob], %i[sample_outside_figures blob_abc],
+                     %i[sample_outside_figures blob_empty]],
+                    derived("vectors", ["limit: 64, objects: 1, words: 18, smallest: 4, largest: 508).\n" \
+                                        "entry(id: :blob_bytes",
+                                        "limit: 3, objects: 1, words: 3, smallest: 4, largest: 508).\n" \
+                                        "entry(id: :blob_bytes"])
+  end
+
+  # ------------------------------------------------------------ entry grammar and vectors
+
+  # An entry of unit, which reads no byte: the form has no node for it.
+  def test_entry_reads_nothing_unit
+    assert_findings [%i[entry_reads_nothing pair_unit], %i[schema_wire_differs pair]],
+                    derived("vectors", ["entry(id: :pair_i16, run: :pair_root, ord: 1, type: :i16).",
+                                        "entry(id: :pair_i16, run: :pair_root, ord: 1, type: :i16).\n" \
+                                        "entry(id: :pair_unit, run: :pair_root, ord: 2, type: :unit)."])
+  end
+
+  # datatype z = Z, described as a boxed entry whose one constructor is
+  # null: an entry that reads no byte and opens no object, so a tuple of
+  # ten would visit ten entries for a record of no bytes.
+  ZS = <<~DL
+    descriptor(id: :zs, root: :zs_root, slots: 1).
+    figures(descriptor: :zs, limit: 64, objects: 0, words: 0, smallest: 0, largest: 0).
+    entry(id: :z, run: :zs_root, ord: 0, type: :datatype).
+    datatype_entry(entry: :z, repr: :boxed, ctors: 1, layout: "n").
+    alternative(entry: :z, ctor: 0, unused: 0).
+    null_alternative(entry: :z, ctor: 0).
+    describes(descriptor: :zs, form: :zs_form).
+    form(id: :zs_form, version: 1, name: "t.z", root: :zn).
+    node(id: :zn, kind: :datatype, name: "t.z").
+    node(id: :zc, kind: :constructor, name: "Z").
+    child(parent: :zn, ord: 0, node: :zc, label: "").
+  DL
+
+  def test_entry_reads_nothing_singleton
+    assert_findings [%i[entry_reads_nothing z]], database(text: ZS)
+  end
+
+  # A vector entry without its element run: the u16 is reached by nothing.
+  def test_vector_element_differs
+    assert_findings [%i[end_mark_differs shorts_element], %i[run_unreached shorts_element], %i[figure_differs shorts],
+                     %i[vector_shape_differs shorts_vector],
+                     %i[schema_wire_differs shorts], %i[vector_element_differs shorts_vector]],
+                    derived("vectors", ["element_run(entry: :shorts_vector, run: :shorts_element).\n", ""])
+  end
+
+  # A vector of byte strings: an object for every element.
+  def test_element_holds_object
+    assert_findings [%i[element_holds_object shorts_element], %i[figure_differs shorts], %i[schema_wire_differs shorts],
+                     %i[vector_shape_differs shorts_vector]],
+                    derived("vectors", ["entry(id: :shorts_u16, run: :shorts_element, ord: 0, type: :u16)",
+                                        "entry(id: :shorts_u16, run: :shorts_element, ord: 0, type: :bytes)"])
+  end
+
+  # A u32 vector against a u16 vector: the element is compared.
+  def test_schema_element_differs
+    assert_findings [%i[figure_differs shorts], %i[schema_wire_differs shorts], %i[vector_shape_differs shorts_vector]],
+                    derived("vectors", ["entry(id: :shorts_u16, run: :shorts_element, ord: 0, type: :u16)",
+                                        "entry(id: :shorts_u16, run: :shorts_element, ord: 0, type: :u32)"])
+  end
+
+# A packed u16 vector created under a shape of slot elements, of
+# reference words, or of another width; a vector naming no shape.
+def test_vector_shape_differs
+  assert_findings [%i[vector_shape_differs shorts_vector]],
+                  derived("vectors", ['array_shape(id: :shorts_shape, width: 2, kinds: "")', 'array_shape(id: :shorts_shape, width: 0, kinds: "s")'])
+  assert_findings [%i[vector_shape_differs opts_vector]],
+                  derived("vectors", ['array_shape(id: :opts_shape, width: 0, kinds: "ss")', 'array_shape(id: :opts_shape, width: 0, kinds: "sr")'])
+  assert_findings [%i[vector_shape_differs shorts_vector]],
+                  derived("vectors", ['array_shape(id: :shorts_shape, width: 2, kinds: "")', 'array_shape(id: :shorts_shape, width: 1, kinds: "")'])
+  assert_findings [%i[vector_shape_differs units_vector]],
+                  derived("vectors", ["vector_shape(entry: :units_vector, shape: :units_shape).\n", ""])
+end
+
+  # ------------------------------------------------------------ reply addresses
+
+  def test_reply_word
+    assert_equal [[:back_target, 42]], rows(database("vectors"), :reply_word)
+    assert_findings [%i[reply_target_differs back_target]],
+                    derived("vectors", ["registration: 2, registrations: 8", "registration: 8, registrations: 8"])
+    assert_findings [%i[reply_target_differs back_target]],
+                    derived("vectors", ["slot: 5, registration: 2", "slot: #{1 << 29}, registration: 0"])
+  end
+
+  # ------------------------------------------------------------ conformance samples
+
+  def test_sample_differs
+    assert_findings [%i[sample_differs pick_c]],
+                    derived("vectors", ['decoded(sample: :pick_c, slots: "00000002 00000000 00000000").', ""])
+    assert_findings [%i[sample_differs pick_tag]],
+                    derived("vectors", ['wire: "03", outcome: :tag_out_of_range', 'wire: "030", outcome: :tag_out_of_range'])
+  end
+
+  def test_sample_outside_figures
+    assert_findings [%i[sample_outside_figures pair_value]],
+                    derived("vectors", ['slots: "00000005 fffffffe"', 'slots: "00000005 fffffffe 00000000"'])
+  end
+
+  # Every sample decoded by a decoder of the test's own, which reads the
+  # table and knows the wire widths, and its walk's visits against the
+  # stated figures per byte and per object.
+  def test_samples_decode
+    %w[vectors nested nulls].sum { |name| decode_samples(database(name).check!) }.then { assert_equal 21, _1 }
+  end
+
+  def decode_samples(db)
+    samples = db.rows(:sample).map(&:to_h)
+    expected = db.rows(:decoded).to_h { [_1.sample, _1.slots] }
+    objects = db.rows(:decoded_object).group_by(&:sample).transform_values { |r| r.sort_by(&:ord).map(&:words) }
+    bounds = db.rows(:bound).to_h { [_1.id, _1.n] }
+    samples.each do |s|
+      decoder = Decoder.new(db, s[:wire])
+      outcome = decoder.decode(db.rows(:descriptor).find { _1.id == s[:descriptor] }.root)
+      assert_equal s[:outcome], outcome, s[:id]
+      next unless outcome == :decodes
+
+      assert_equal expected.fetch(s[:id]), decoder.slots.join(" "), s[:id]
+      assert_equal objects.fetch(s[:id], []), decoder.objects.map { _1.join(" ") }, s[:id]
+      limit = bounds[:visits_per_byte] * s[:wire].size / 2 + bounds[:visits_per_object] * decoder.objects.size
+      assert_operator decoder.visits, :<=, limit, s[:id]
+    end
+    samples.size
+  end
+
+  # A decoder written from the wire table's words, not from the spec's
+  # derivations: little-endian fields, sign or zero extension to 32-bit
+  # words, a tag of one byte up to 256 constructors, an i32 count.
+  class Decoder
+    WIDTHS = {
+      u8: [[1, false]], i8: [[1, true]], u16: [[2, false]], i16: [[2, true]], u32: [[4, false]], i32: [[4, true]],
+      u64: [[8, false]], i64: [[8, false]], f32: [[4, false]], real: [[8, false]],
+      pid: [[4, false], [4, false]], service: [[4, false]], reply_to: [[4, false], [8, false]]
+    }.freeze
+    PACKED = { u8: 1, i8: 1, u16: 2, i16: 2 }.freeze
+
+    attr_reader :slots, :objects, :visits
+
+    def initialize(db, wire)
+      @bytes = [wire].pack("H*").bytes
+      @at = 0
+      @entries = db.rows(:entry).group_by(&:run).transform_values { |r| r.sort_by(&:ord) }
+      @datatypes = db.rows(:datatype_entry).to_h { [_1.entry, _1] }
+      @unused = db.rows(:alternative).to_h { [[_1.entry, _1.ctor], _1.unused] }
+      @runs = db.rows(:run_of).to_h { [[_1.entry, _1.ctor], _1.run] }
+      @nulls = db.rows(:null_alternative).to_h { [_1.entry, _1.ctor] }
+      @elements = db.rows(:element_run).to_h { [_1.entry, _1.run] }
+      @objects = []
+      @visits = 0
+    end
+
+    def decode(root)
+      @slots = []
+      catch(:refused) do
+        run(root, @slots)
+        @at == @bytes.size ? :decodes : :bytes_left_over
+      end
+    end
+
+    private
+
+    def take(n)
+      throw :refused, :length_past_record if @at + n > @bytes.size
+
+      @bytes[@at, n].tap { @at += n }
+    end
+
+    def number(n, signed)
+      v = take(n).each_with_index.sum { |b, i| b << (8 * i) }
+      v -= 1 << (8 * n) if signed && v >= 1 << (8 * n - 1)
+      v
+    end
+
+    def words(v, n) = Array.new([(n + 3) / 4, 1].max) { |i| format("%08x", (v >> (32 * i)) & 0xffffffff) }
+
+    def ref(k) = format("@%07d", k)
+
+    def run(name, out)
+      (@entries[name] || []).each { entry(_1, out) }
+    end
+
+    def count
+      n = number(4, true)
+      throw :refused, :count_negative if n.negative?
+      n
+    end
+
+    def open
+      @objects << (words = [])
+      [@objects.size - 1, words]
+    end
+
+    def entry(e, out)
+      @visits += 1
+      case e.type
+      when :datatype then datatype(e.id, out)
+      when :bytes
+        n = count
+        data = take(n)
+        k, obj = open
+        obj << format("%08x", n)
+        data.each_slice(4) { |w| obj << format("%08x", w.each_with_index.sum { |b, i| b << (8 * i) }) }
+        out.push(ref(k), "00000000", format("%08x", n))
+      when :vector then vector(e.id, out)
+      else WIDTHS.fetch(e.type).each { |n, signed| out.concat(words(number(n, signed), n)) }
+      end
+    end
+
+    def vector(id, out)
+      n = count
+      element = @elements.fetch(id)
+      inner = @entries[element] || []
+      k, obj = open
+      out << ref(k)
+      if inner.size == 1 && PACKED.key?(inner[0].type)
+        width = PACKED[inner[0].type]
+        obj << format("%08x", n)
+        @visits += n
+        take(n * width).each_slice(4) { |w| obj << format("%08x", w.each_with_index.sum { |b, i| b << (8 * i) }) }
+      elsif inner.empty?
+        obj << format("%08x", n)
+      else
+        n.times do
+          run(element, obj)
+          @visits += 1
+        end
+      end
+    end
+
+    def datatype(id, out)
+      d = @datatypes.fetch(id)
+      tag = d.ctors == 1 ? 0 : number(d.ctors <= 256 ? 1 : 2, false)
+      throw :refused, :tag_out_of_range if tag >= d.ctors
+      body = @runs[[id, tag]]
+      case d.repr
+      when :scalar then out << format("%08x", tag)
+      when :flat
+        out << format("%08x", tag)
+        alternative(body, out)
+      when :nullable
+        @nulls[id] == tag ? out << "00000000" : alternative(body, out)
+      when :boxed
+        if @nulls[id] == tag then out << "00000000"
+        else
+          k, obj = open
+          out << ref(k)
+          alternative(body, obj)
+        end
+      end
+      @unused.fetch([id, tag]).times { out << "00000000" }
+    end
+
+    def alternative(body, out)
+      return unless body
+
+      run(body, out)
+      @visits += 1
+    end
   end
 end

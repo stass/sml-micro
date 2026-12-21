@@ -11,6 +11,7 @@
 # into Q1's.
 
 descriptor(id: :boxes, root: :boxes_root, slots: 1).
+figures(descriptor: :boxes, limit: 64, objects: 2, words: 11, smallest: 4, largest: 19).
 
 entry(id: :msg, run: :boxes_root, ord: 0, type: :datatype).
 datatype_entry(entry: :msg, repr: :boxed, ctors: 1, layout: "r").

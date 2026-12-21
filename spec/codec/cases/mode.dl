@@ -12,6 +12,7 @@
 # reference, null for NONE.
 
 descriptor(id: :mode, root: :mode_root, slots: 2).
+figures(descriptor: :mode, limit: 64, objects: 2, words: 22, smallest: 4, largest: 495).
 
 entry(id: :m, run: :mode_root, ord: 0, type: :datatype).
 entry(id: :state, run: :mode_root, ord: 1, type: :datatype).
@@ -47,6 +48,11 @@ alternative(entry: :option_field, ctor: 1, unused: 0).
 run_of(entry: :option_field, ctor: 1, run: :some_run).
 end_mark(run: :some_run, leaves: :inline).
 entry(id: :some_vector, run: :some_run, ord: 0, type: :vector).
+vector_shape(entry: :some_vector, shape: :some_vector_shape).
+array_shape(id: :some_vector_shape, width: 0, kinds: "s").
+element_run(entry: :some_vector, run: :some_elem).
+end_mark(run: :some_elem, leaves: :element).
+entry(id: :some_elem_u32, run: :some_elem, ord: 0, type: :u32).
 
 datatype_entry(entry: :state, repr: :scalar, ctors: 2, layout: "s").
 alternative(entry: :state, ctor: 0, unused: 0).

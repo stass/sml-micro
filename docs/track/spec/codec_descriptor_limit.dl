@@ -1,0 +1,16 @@
+item(id: :codec_descriptor_limit, title: "Design 12 does not say under which limit a descriptor's decoded words w are derived", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    Design 12 ("One codec") says the descriptor states w and a decode creates at most w words,
+    and its Alternatives count every choice of constructors, but a byte string's or a vector's
+    length, and so w, is bounded only by a message limit, and the design does not say which: the
+    limit the image was built for, or the one host policy grants. spec/codec (README, Findings 5)
+    records the build limit beside the figures and derives w under it; a lower granted limit
+    makes w generous, never short. A granted limit above the build limit would let a legal message decode into
+    more than w words, leaving only the engine's per-object room test: state the obligation
+    that the granted limit is at most the build limit, or that w is derived again for the
+    granted one, as a spec/budget rule. Design 12 should state it in its text pass
+    (design_text_after_g6), with the formula's two bounds (w and the largest encoding, each by
+    one counted part, above a value's need by at most an element's rounding) left to spec/codec.
+    """).
+}

@@ -40,4 +40,5 @@ item(id: :message_codec_spec_rest, title: "spec/codec states the wire table, for
     stated here (spec/budget README, Findings 19). The 128-word bound is also what gives every
     sendable type a finite largest encoding, which spec/budget's message_type requires (Findings 24).
     """).
+  closed(as: :done, note: "spec/codec states a descriptor's figures (limit, objects, decoded words w, smallest and largest encoding) derived by a walk over choices of constructors and checked against the recorded ones, the bounds of eight objects and 128 words, the entry grammar (entry_reads_nothing, replacing one_constructor_entry) with the visit figures per byte and per object, vector element runs with packing, agreement of the element with the form and the no-object rule, the reply address packing (p times n plus g, spec/budget Findings 19), and 21 conformance samples decoded by the test's own decoder. Remaining parts moved to codec_spec_form_bytes; findings to codec_descriptor_limit and codec_reads_layout_facts.").
 }

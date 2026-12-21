@@ -9,6 +9,7 @@
 # every choice of constructors.
 
 descriptor(id: :nested, root: :nested_root, slots: 1).
+figures(descriptor: :nested, limit: 64, objects: 1, words: 6, smallest: 4, largest: 5).
 
 entry(id: :msg, run: :nested_root, ord: 0, type: :datatype).
 datatype_entry(entry: :msg, repr: :boxed, ctors: 1, layout: "r").
@@ -79,3 +80,9 @@ child(parent: :n_i, ord: 0, node: :n_i_u8, label: "").
 child(parent: :n_j, ord: 0, node: :n_jt, label: "").
 child(parent: :n_jt, ord: 0, node: :n_j_u8a, label: "").
 child(parent: :n_jt, ord: 1, node: :n_j_u8b, label: "").
+
+# P (B 5 6, 7): outer's tag 1, then B's u8 and u16 and its unused slot,
+# then the u8 behind outer, all in P's object.
+sample(id: :nested_b, descriptor: :nested, wire: "0105060007", outcome: :decodes).
+decoded(sample: :nested_b, slots: "@0000000").
+decoded_object(sample: :nested_b, ord: 0, words: "00000001 00000005 00000006 00000000 00000007").

@@ -1,0 +1,32 @@
+item(id: :codec_spec_form_bytes, title: "spec/codec does not state a canonical form's node codes and bytes, a singleton's image object or a shape's tag", severity: :medium) {
+  tag(name: :spec).
+  tag(name: :security).
+  body(text: """
+    What spec/codec still leaves out of the message codec (README, "Not yet stated"), needed by
+    M8's codec and binding rather than by the G6 decisions: the node codes and bytes of a
+    canonical form, which binding compares byte for byte; a singleton being an object of its
+    constructor's shape in the image, and a box's shape stating its constructor's tag (today
+    `lone per shape` keeps two constructors off one shape, but the tag is not compared); the
+    encode direction of the conformance samples (the test's decoder checks decode only); a
+    sample per branch of the multi-branch rules (nullable_ctors_differ's constructor count,
+    constructor_unknown's run branch, shape_differs' box-without-run and run-without-box
+    branches, table_too_wide's run branch, with keys on table_too_wide); a scalar entry treated as
+    a flat one in every rule (refuse a scalar with a run or a layout other than one slot, or
+    drop the representation); test names that still carry review-finding names (C1, H1).
+    From the review of the figures part: the test's decoder has no singleton branch, and no
+    sample covers a singleton, a boxed null, a boxed entry with a tag, a scalar entry, a two-byte
+    tag, i8, a packed u8 or i8 vector, pid, service, u64 or i64 (medium); no sample per branch
+    of figure_differs (not figures, objects, smallest, largest), reply_target_differs (negative
+    slot, negative registration), vector_element_differs (element run on a non-vector),
+    element_holds_object (n), end_mark_differs (element run without end mark), root_run_reused
+    (element run), sample_differs and sample_outside_figures branches (medium); no corpus record
+    of a slot-element vector whose count times its slots wraps 32 bits, e.g. a (u8 * u8 * u8)
+    vector of count 0x55555556 refused as length_past_record (medium); visits_per_byte and
+    visits_per_object checked only by the test's decoder, not derived (low); sample tokens not
+    checked to be hex of eight characters, negative object numbers not refused (low).
+    Design 12 text, for design_text_after_g6: the width of a bytes count (spec/codec Findings 1,
+    taken as an i32), spec/codec as the home of the codec's facts and figures in place of
+    spec/image and spec/layout (Findings 2), the C1 and H1 sentences in its Invariants
+    (Findings 3), and which order label order is (Findings 4).
+    """).
+}

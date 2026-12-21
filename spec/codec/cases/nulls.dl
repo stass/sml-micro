@@ -13,6 +13,7 @@
 # left for NONE.
 
 descriptor(id: :reply, root: :reply_root, slots: 1).
+figures(descriptor: :reply, limit: 64, objects: 1, words: 15, smallest: 1, largest: 513).
 
 entry(id: :reply, run: :reply_root, ord: 0, type: :datatype).
 datatype_entry(entry: :reply, repr: :nullable, ctors: 2, layout: "n").
@@ -20,10 +21,16 @@ alternative(entry: :reply, ctor: 0, unused: 0).
 run_of(entry: :reply, ctor: 0, run: :data).
 end_mark(run: :data, leaves: :inline).
 entry(id: :data_vector, run: :data, ord: 0, type: :vector).
+element_run(entry: :data_vector, run: :data_elem).
+end_mark(run: :data_elem, leaves: :element).
+entry(id: :data_elem_u32, run: :data_elem, ord: 0, type: :u32).
+vector_shape(entry: :data_vector, shape: :data_vector_shape).
+array_shape(id: :data_vector_shape, width: 0, kinds: "s").
 alternative(entry: :reply, ctor: 1, unused: 0).
 null_alternative(entry: :reply, ctor: 1).
 
 descriptor(id: :lexes, root: :lexes_root, slots: 3).
+figures(descriptor: :lexes, limit: 64, objects: 4, words: 27, smallest: 2, largest: 495).
 
 entry(id: :lex, run: :lexes_root, ord: 0, type: :datatype).
 entry(id: :opt, run: :lexes_root, ord: 1, type: :datatype).
@@ -107,3 +114,11 @@ child(parent: :lx_packet, ord: 1, node: :lx_pair, label: "").
 child(parent: :lx_pair, ord: 0, node: :lx_pair_t, label: "").
 child(parent: :lx_pair_t, ord: 0, node: :lx_pair_bytes, label: "").
 child(parent: :lx_pair_t, ord: 1, node: :lx_pair_u32, label: "").
+
+# Missing decodes as null; Data [1, 2] as its vector's reference, a vector
+# of slot elements holding no count word.
+sample(id: :reply_missing, descriptor: :reply, wire: "01", outcome: :decodes).
+decoded(sample: :reply_missing, slots: "00000000").
+sample(id: :reply_data, descriptor: :reply, wire: "00020000000100000002000000", outcome: :decodes).
+decoded(sample: :reply_data, slots: "@0000000").
+decoded_object(sample: :reply_data, ord: 0, words: "00000001 00000002").

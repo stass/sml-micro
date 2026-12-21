@@ -1,6 +1,7 @@
 # A record of nine u32 fields, the most slots a sendable type takes.
 
 descriptor(id: :nine, root: :nine_root, slots: 9).
+figures(descriptor: :nine, limit: 64, objects: 0, words: 0, smallest: 36, largest: 36).
 
 entry(id: :f0, run: :nine_root, ord: 0, type: :u32).
 entry(id: :f1, run: :nine_root, ord: 1, type: :u32).

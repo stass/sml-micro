@@ -1,0 +1,199 @@
+# Conformance samples: a record's bytes and what a decode makes of them,
+# for one descriptor of each leaf family, a flat datatype, a byte string,
+# vectors packed, of slot elements and of elements with no wire bytes,
+# and a reply address. Every descriptor is built for a limit of 64 bytes,
+# but opts, for 67.
+#
+#   pair   = u32 * i16                          an i16 extended by its sign
+#   floats = f32 * real                         bit patterns: a NaN with a payload, a negative zero
+#   pick   = A of u8 | B of u16 * u8 | C        flat, three slots
+#   blob   = bytes                              a view: reference, offset, length
+#   shorts = u16 vector                         packed after a count word
+#   units  = unit vector                        a count word alone, whatever the count
+#   opts   = u8 option vector                   two slots an element
+#   back   = replyTo                            three words
+
+# ---------------------------------------------------------------- pair
+
+descriptor(id: :pair, root: :pair_root, slots: 2).
+figures(descriptor: :pair, limit: 64, objects: 0, words: 0, smallest: 6, largest: 6).
+entry(id: :pair_u32, run: :pair_root, ord: 0, type: :u32).
+entry(id: :pair_i16, run: :pair_root, ord: 1, type: :i16).
+describes(descriptor: :pair, form: :pair_form).
+form(id: :pair_form, version: 1, name: "t.pair", root: :pr).
+node(id: :pr, kind: :tuple, name: "").
+node(id: :pr_u32, kind: :leaf, name: "u32").
+node(id: :pr_i16, kind: :leaf, name: "i16").
+child(parent: :pr, ord: 0, node: :pr_u32, label: "").
+child(parent: :pr, ord: 1, node: :pr_i16, label: "").
+
+sample(id: :pair_value, descriptor: :pair, wire: "05000000feff", outcome: :decodes).
+decoded(sample: :pair_value, slots: "00000005 fffffffe").
+sample(id: :pair_left_over, descriptor: :pair, wire: "05000000feff00", outcome: :bytes_left_over).
+sample(id: :pair_short, descriptor: :pair, wire: "05000000fe", outcome: :length_past_record).
+
+# ---------------------------------------------------------------- floats
+
+descriptor(id: :floats, root: :floats_root, slots: 3).
+figures(descriptor: :floats, limit: 64, objects: 0, words: 0, smallest: 12, largest: 12).
+entry(id: :floats_f32, run: :floats_root, ord: 0, type: :f32).
+entry(id: :floats_real, run: :floats_root, ord: 1, type: :real).
+describes(descriptor: :floats, form: :floats_form).
+form(id: :floats_form, version: 1, name: "t.floats", root: :fl).
+node(id: :fl, kind: :tuple, name: "").
+node(id: :fl_f32, kind: :leaf, name: "f32").
+node(id: :fl_real, kind: :leaf, name: "real").
+child(parent: :fl, ord: 0, node: :fl_f32, label: "").
+child(parent: :fl, ord: 1, node: :fl_real, label: "").
+
+sample(id: :floats_value, descriptor: :floats, wire: "0100c07f0000000000000080", outcome: :decodes).
+decoded(sample: :floats_value, slots: "7fc00001 00000000 80000000").
+
+# ---------------------------------------------------------------- pick
+
+descriptor(id: :pick, root: :pick_root, slots: 3).
+figures(descriptor: :pick, limit: 64, objects: 0, words: 0, smallest: 1, largest: 4).
+entry(id: :pick, run: :pick_root, ord: 0, type: :datatype).
+datatype_entry(entry: :pick, repr: :flat, ctors: 3, layout: "sss").
+alternative(entry: :pick, ctor: 0, unused: 1).
+run_of(entry: :pick, ctor: 0, run: :pick_a).
+end_mark(run: :pick_a, leaves: :inline).
+entry(id: :pick_a_u8, run: :pick_a, ord: 0, type: :u8).
+alternative(entry: :pick, ctor: 1, unused: 0).
+run_of(entry: :pick, ctor: 1, run: :pick_b).
+end_mark(run: :pick_b, leaves: :inline).
+entry(id: :pick_b_u16, run: :pick_b, ord: 0, type: :u16).
+entry(id: :pick_b_u8, run: :pick_b, ord: 1, type: :u8).
+alternative(entry: :pick, ctor: 2, unused: 2).
+describes(descriptor: :pick, form: :pick_form).
+form(id: :pick_form, version: 1, name: "t.pick", root: :pk).
+node(id: :pk, kind: :datatype, name: "t.pick").
+node(id: :pk_a, kind: :constructor, name: "A").
+node(id: :pk_a_u8, kind: :leaf, name: "u8").
+node(id: :pk_b, kind: :constructor, name: "B").
+node(id: :pk_bt, kind: :tuple, name: "").
+node(id: :pk_b_u16, kind: :leaf, name: "u16").
+node(id: :pk_b_u8, kind: :leaf, name: "u8").
+node(id: :pk_c, kind: :constructor, name: "C").
+child(parent: :pk, ord: 0, node: :pk_a, label: "").
+child(parent: :pk, ord: 1, node: :pk_b, label: "").
+child(parent: :pk, ord: 2, node: :pk_c, label: "").
+child(parent: :pk_a, ord: 0, node: :pk_a_u8, label: "").
+child(parent: :pk_b, ord: 0, node: :pk_bt, label: "").
+child(parent: :pk_bt, ord: 0, node: :pk_b_u16, label: "").
+child(parent: :pk_bt, ord: 1, node: :pk_b_u8, label: "").
+
+sample(id: :pick_a, descriptor: :pick, wire: "0009", outcome: :decodes).
+decoded(sample: :pick_a, slots: "00000000 00000009 00000000").
+sample(id: :pick_b, descriptor: :pick, wire: "01020107", outcome: :decodes).
+decoded(sample: :pick_b, slots: "00000001 00000102 00000007").
+sample(id: :pick_c, descriptor: :pick, wire: "02", outcome: :decodes).
+decoded(sample: :pick_c, slots: "00000002 00000000 00000000").
+sample(id: :pick_tag, descriptor: :pick, wire: "03", outcome: :tag_out_of_range).
+
+# ---------------------------------------------------------------- blob
+
+descriptor(id: :blob, root: :blob_root, slots: 3).
+figures(descriptor: :blob, limit: 64, objects: 1, words: 18, smallest: 4, largest: 508).
+entry(id: :blob_bytes, run: :blob_root, ord: 0, type: :bytes).
+describes(descriptor: :blob, form: :blob_form).
+form(id: :blob_form, version: 1, name: "t.blob", root: :bl).
+node(id: :bl, kind: :leaf, name: "bytes").
+
+sample(id: :blob_abc, descriptor: :blob, wire: "03000000616263", outcome: :decodes).
+decoded(sample: :blob_abc, slots: "@0000000 00000000 00000003").
+decoded_object(sample: :blob_abc, ord: 0, words: "00000003 00636261").
+sample(id: :blob_empty, descriptor: :blob, wire: "00000000", outcome: :decodes).
+decoded(sample: :blob_empty, slots: "@0000000 00000000 00000000").
+decoded_object(sample: :blob_empty, ord: 0, words: "00000000").
+sample(id: :blob_short, descriptor: :blob, wire: "050000006162", outcome: :length_past_record).
+sample(id: :blob_negative, descriptor: :blob, wire: "00000080", outcome: :count_negative).
+
+# ---------------------------------------------------------------- shorts
+
+descriptor(id: :shorts, root: :shorts_root, slots: 1).
+figures(descriptor: :shorts, limit: 64, objects: 1, words: 18, smallest: 4, largest: 508).
+entry(id: :shorts_vector, run: :shorts_root, ord: 0, type: :vector).
+vector_shape(entry: :shorts_vector, shape: :shorts_shape).
+array_shape(id: :shorts_shape, width: 2, kinds: "").
+element_run(entry: :shorts_vector, run: :shorts_element).
+end_mark(run: :shorts_element, leaves: :element).
+entry(id: :shorts_u16, run: :shorts_element, ord: 0, type: :u16).
+describes(descriptor: :shorts, form: :shorts_form).
+form(id: :shorts_form, version: 1, name: "t.shorts", root: :sh).
+node(id: :sh, kind: :vector, name: "").
+node(id: :sh_u16, kind: :leaf, name: "u16").
+child(parent: :sh, ord: 0, node: :sh_u16, label: "").
+
+sample(id: :shorts_three, descriptor: :shorts, wire: "03000000010002000300", outcome: :decodes).
+decoded(sample: :shorts_three, slots: "@0000000").
+decoded_object(sample: :shorts_three, ord: 0, words: "00000003 00020001 00000003").
+
+# ---------------------------------------------------------------- units
+
+descriptor(id: :units, root: :units_root, slots: 1).
+figures(descriptor: :units, limit: 64, objects: 1, words: 2, smallest: 4, largest: 4).
+entry(id: :units_vector, run: :units_root, ord: 0, type: :vector).
+vector_shape(entry: :units_vector, shape: :units_shape).
+array_shape(id: :units_shape, width: 0, kinds: "").
+element_run(entry: :units_vector, run: :units_element).
+end_mark(run: :units_element, leaves: :element).
+describes(descriptor: :units, form: :units_form).
+form(id: :units_form, version: 1, name: "t.units", root: :un).
+node(id: :un, kind: :vector, name: "").
+node(id: :un_unit, kind: :leaf, name: "unit").
+child(parent: :un, ord: 0, node: :un_unit, label: "").
+
+sample(id: :units_most, descriptor: :units, wire: "ffffff7f", outcome: :decodes).
+decoded(sample: :units_most, slots: "@0000000").
+decoded_object(sample: :units_most, ord: 0, words: "7fffffff").
+sample(id: :units_negative, descriptor: :units, wire: "00000080", outcome: :count_negative).
+
+# ---------------------------------------------------------------- opts
+
+descriptor(id: :opts, root: :opts_root, slots: 1).
+figures(descriptor: :opts, limit: 67, objects: 1, words: 127, smallest: 4, largest: 131).
+entry(id: :opts_vector, run: :opts_root, ord: 0, type: :vector).
+vector_shape(entry: :opts_vector, shape: :opts_shape).
+array_shape(id: :opts_shape, width: 0, kinds: "ss").
+element_run(entry: :opts_vector, run: :opts_element).
+end_mark(run: :opts_element, leaves: :element).
+entry(id: :opts_option, run: :opts_element, ord: 0, type: :datatype).
+datatype_entry(entry: :opts_option, repr: :flat, ctors: 2, layout: "ss").
+alternative(entry: :opts_option, ctor: 0, unused: 1).
+alternative(entry: :opts_option, ctor: 1, unused: 0).
+run_of(entry: :opts_option, ctor: 1, run: :opts_some).
+end_mark(run: :opts_some, leaves: :inline).
+entry(id: :opts_u8, run: :opts_some, ord: 0, type: :u8).
+describes(descriptor: :opts, form: :opts_form).
+form(id: :opts_form, version: 1, name: "t.opts", root: :op).
+node(id: :op, kind: :vector, name: "").
+node(id: :op_option, kind: :datatype, name: "basis.option").
+node(id: :op_none, kind: :constructor, name: "NONE").
+node(id: :op_some, kind: :constructor, name: "SOME").
+node(id: :op_u8, kind: :leaf, name: "u8").
+child(parent: :op, ord: 0, node: :op_option, label: "").
+child(parent: :op_option, ord: 0, node: :op_none, label: "").
+child(parent: :op_option, ord: 1, node: :op_some, label: "").
+child(parent: :op_some, ord: 0, node: :op_u8, label: "").
+
+sample(id: :opts_two, descriptor: :opts, wire: "02000000000105", outcome: :decodes).
+decoded(sample: :opts_two, slots: "@0000000").
+decoded_object(sample: :opts_two, ord: 0, words: "00000000 00000000 00000001 00000005").
+sample(id: :opts_tag, descriptor: :opts, wire: "0100000002", outcome: :tag_out_of_range).
+
+# ---------------------------------------------------------------- back
+
+descriptor(id: :back, root: :back_root, slots: 3).
+figures(descriptor: :back, limit: 64, objects: 0, words: 0, smallest: 12, largest: 12).
+entry(id: :back_reply, run: :back_root, ord: 0, type: :reply_to).
+describes(descriptor: :back, form: :back_form).
+form(id: :back_form, version: 1, name: "t.back", root: :bk).
+node(id: :bk, kind: :leaf, name: "reply_to").
+
+sample(id: :back_value, descriptor: :back, wire: "2a0000000100000000000000", outcome: :decodes).
+decoded(sample: :back_value, slots: "0000002a 00000001 00000000").
+
+# The first word of back_value: process slot 5 of an app whose classes
+# number at most 8 registration slots, registration slot 2.
+reply_target(id: :back_target, slot: 5, registration: 2, registrations: 8).

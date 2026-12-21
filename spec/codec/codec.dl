@@ -33,6 +33,15 @@ bound(id: :call_argument_words, n: 12).     # the argument words of a call
 bound(id: :form_nodes, n: 4096).            # the nodes of a canonical form
 bound(id: :form_levels, n: 32).             # the levels of a canonical form
 bound(id: :table_slots, n: 128).            # the words a decode creates; no layout, shape payload or run holds more
+bound(id: :decoded_objects, n: 8).          # the objects a decode creates
+bound(id: :object_header_words, n: 1).      # an object's header
+bound(id: :count_words, n: 1).              # the count word of a packed or slotless element object
+# A walk visits, for each wire byte it reads or writes and for each object
+# it opens, at most one entry and the end mark that may follow it: every
+# entry but an end mark reads a byte or opens an object (entry_reads_nothing),
+# and an end mark follows one alternative or one element.
+bound(id: :visits_per_byte, n: 2).
+bound(id: :visits_per_object, n: 2).
 
 # ---------------------------------------------------------------- wire table
 #
@@ -73,6 +82,29 @@ part(of: :pid, ord: 1, number: :u32).
 part(of: :service, ord: 0, number: :u32).
 part(of: :reply_to, ord: 0, number: :u32).
 part(of: :reply_to, ord: 1, number: :u64).
+
+# A reply address's first word is one number: the owner's process slot p
+# times n, plus the registration slot g, where n is the registration slots
+# of a process slot of the owner's app (the most of any of its classes, at
+# least one). The address is read only in its owner's app, whose n unpacks
+# it: p is the word divided by n, g the remainder. So every pair of an app
+# fits the word exactly when its process slots times n do.
+relation reply_target(id: symbol, slot: integer, registration: integer, registrations: integer) lone per id.
+relation reply_word(target: reply_target, word: integer) lone per target.
+
+reply_word(target: t, word: p * n + g) if reply_target(id: t, slot: p, registration: g, registrations: n).
+
+bound(id: :reply_word_values, n: shl(1, b)) if
+  part(of: :reply_to, ord: 0, number: t), number(id: t, bits: b).
+
+# A registration slot that its app does not number, a negative slot, or a
+# pair past the word. Prevents two targets packed to one word, and a word
+# that unpacks to another target.
+forbid reply_target_differs if reply_target(id: t, registration: g, registrations: n), g >= n.
+forbid reply_target_differs if reply_target(id: t, slot: p), p < 0.
+forbid reply_target_differs if reply_target(id: t, registration: g), g < 0.
+forbid reply_target_differs if
+  reply_word(target: t, word: w), bound(id: :reply_word_values, n: m), w >= m.
 
 # The leaves that create an object on decode: a count, a non-negative int
 # as every count is, then the elements. Slots: a view is a reference and
@@ -140,9 +172,9 @@ tag_width(bytes: 2).
 
 relation tag_bytes(ctors: integer, bytes: integer).
 
-tag_bytes(ctors: 1, bytes: 0) if form_ctors(n: 1).
+tag_bytes(ctors: 1, bytes: 0) if ctor_count(n: 1).
 tag_bytes(ctors: n, bytes: b) if
-  form_ctors(n: n), n >= 2,
+  ctor_count(n: n), n >= 2,
   b = min(x) { tag_width(bytes: x), shl(1, 8 * x) >= n }.
 
 # ---------------------------------------------------------------- canonical form
@@ -197,9 +229,11 @@ relation form_size(form: form, nodes: integer).
 
 form_size(form: f, nodes: n) if form(id: f), n = count { level(form: f) }.
 
-relation form_ctors(n: integer).
+# The constructor counts of the datatypes of forms and of tables.
+relation ctor_count(n: integer).
 
-form_ctors(n: n) if node(id: d, kind: :datatype), n = count { child(parent: d) }.
+ctor_count(n: n) if node(id: d, kind: :datatype), n = count { child(parent: d) }.
+ctor_count(n: n) if datatype_entry(ctors: n).
 
 # The tag bytes of a datatype node of a form.
 relation tag(node: node, bytes: integer).
@@ -344,6 +378,7 @@ relation leaving(id: symbol).
 
 leaving(id: :inline).
 leaving(id: :object).
+leaving(id: :element).   # back to the element run's start, or behind the vector's reference after the last
 
 relation descriptor(id: symbol, root: symbol, slots: integer) lone per id, lone per root.
 
@@ -380,11 +415,23 @@ relation null_alternative(entry: datatype_entry, ctor: integer) lone per entry.
 # reference of its image singleton.
 relation singleton(entry: datatype_entry, ctor: integer).
 
-# The runs of a descriptor: its root and every alternative's run.
+# The element run of a vector entry: one element's entries, which a walk
+# repeats as many times as the count on the wire says, never for an
+# element without wire bytes.
+relation element_run(entry: entry, run: symbol) lone per entry, lone per run.
+
+# The runs of a descriptor: its root and every alternative's and element's
+# run.
 relation run(id: symbol, descriptor: descriptor).
 
 run(id: r, descriptor: d) if descriptor(id: d, root: r).
 run(id: r, descriptor: d) if run_of(entry: e, run: r), entry(id: e, run: p), run(id: p, descriptor: d).
+run(id: r, descriptor: d) if element_run(entry: e, run: r), entry(id: e, run: p), run(id: p, descriptor: d).
+
+# The tag bytes of a datatype entry on the wire.
+relation entry_tag(entry: datatype_entry, bytes: integer).
+
+entry_tag(entry: e, bytes: b) if datatype_entry(entry: e, ctors: n), tag_bytes(ctors: n, bytes: b).
 
 # An alternative that creates an object: a boxed constructor with a run.
 relation opens(entry: datatype_entry, ctor: integer).
@@ -506,12 +553,14 @@ owner(run: r, object: r) if run_of(entry: e, ctor: c, run: r), opens(entry: e, c
 owner(run: r, object: o) if
   run_of(entry: e, ctor: c, run: r), not opens(entry: e, ctor: c),
   entry(id: e, run: p), owner(run: p, object: o).
+owner(run: r, object: r) if element_run(run: r).
 
 # Where a run's end mark must leave the cursor.
 relation leaves(run: symbol, leaves: leaving).
 
 leaves(run: r, leaves: :object) if run_of(entry: e, ctor: c, run: r), opens(entry: e, ctor: c).
 leaves(run: r, leaves: :inline) if run_of(entry: e, ctor: c, run: r), not opens(entry: e, ctor: c).
+leaves(run: r, leaves: :element) if element_run(run: r).
 
 # The destination of every entry: its owner and the offset of its first
 # slot in it. A root run and an opened object's run start at offset 0; a
@@ -521,6 +570,7 @@ relation start(run: symbol, offset: integer).
 
 start(run: r, offset: 0) if descriptor(root: r).
 start(run: r, offset: 0) if run_of(entry: e, ctor: c, run: r), opens(entry: e, ctor: c).
+start(run: r, offset: 0) if element_run(run: r).   # the first element's; each next one behind it
 start(run: r, offset: k + 1) if
   run_of(entry: e, run: r), datatype_entry(entry: e, repr: x), tagged(repr: x), destination(entry: e, offset: k).
 start(run: r, offset: k) if
@@ -561,11 +611,21 @@ forbid entry_gap if entry(run: r, ord: k), k > 0, j = k - 1, not entry(run: r, o
 # decode no value of the entry.
 forbid datatype_without_constructor if datatype_entry(entry: e, ctors: n), n < 1.
 
-# A scalar or flat entry has at least two constructors: a datatype of one
-# constructor is represented exactly as its payload and has no tag, on the
-# wire or in its slots. Prevents a decode that writes a tag the wire never
-# carries.
-forbid one_constructor_entry if datatype_entry(entry: e, repr: r, ctors: 1), tagged(repr: r).
+# Every entry reads wire bytes or opens an object: a leaf with no wire
+# bytes (unit) has no entry, and a datatype of one constructor, which has
+# no tag on the wire, has an entry only when it is boxed with a payload, so
+# a scalar or flat one is exactly its payload. Prevents a walk visiting
+# entries no byte and no object pays for, as ten singletons of
+# `datatype z = Z` in a tuple for a record of no bytes, and a decode that
+# writes a tag the wire never carries.
+relation reads_or_opens(entry: entry).
+
+reads_or_opens(entry: e) if entry(id: e, type: t), leaf(id: t, bytes: b), b > 0.
+reads_or_opens(entry: e) if entry_tag(entry: e, bytes: b), b > 0.
+reads_or_opens(entry: e) if opens(entry: e).
+
+forbid entry_reads_nothing if entry(id: e, type: t), leaf(id: t), not reads_or_opens(entry: e).
+forbid entry_reads_nothing if datatype_entry(entry: e, ctors: n), n >= 1, not reads_or_opens(entry: e).
 
 # An alternative names a constructor of its entry. Prevents a tag that
 # selects past the alternatives.
@@ -586,7 +646,8 @@ forbid constructor_unknown if singleton(entry: e, ctor: c), not alternative(entr
 # walk that runs on past its payload, and an end mark the root run never
 # reaches.
 forbid end_mark_differs if run_of(run: r), not end_mark(run: r).
-forbid end_mark_differs if end_mark(run: r), not run_of(run: r).
+forbid end_mark_differs if element_run(run: r), not end_mark(run: r).
+forbid end_mark_differs if end_mark(run: r), not run_of(run: r), not element_run(run: r).
 
 # An alternative's run holds an entry: a payload without wire bytes, as
 # of unit, makes its constructor nullary, with no run. Prevents a
@@ -597,6 +658,43 @@ forbid empty_run if run_of(run: r), run_length(run: r, n: 0).
 # The root run is no alternative's run. Prevents a walk that opens objects
 # forever and reads no byte.
 forbid root_run_reused if descriptor(root: r), run_of(run: r).
+forbid root_run_reused if descriptor(root: r), element_run(run: r).
+
+# A vector entry has an element run, and only a vector entry does.
+# Prevents a walk that meets a count with no element to repeat, and an
+# element run no count repeats.
+forbid vector_element_differs if entry(id: e, type: :vector), not element_run(entry: e).
+forbid vector_element_differs if element_run(entry: e), not entry(id: e, type: :vector).
+
+# A vector's element holds no object: its slots are scalars. Prevents a
+# vector whose objects grow in number with its length, past any bound a
+# type can state.
+forbid element_holds_object if element_run(run: x), run_slots(run: x, slots: s), index(s, "r") > 0.
+forbid element_holds_object if element_run(run: x), run_slots(run: x, slots: s), index(s, "n") > 0.
+
+# The array shape a vector entry's object is created under, as its element
+# description gives it: a packed width of one or two bytes, or (width 0)
+# the kinds of an element's slots, s for a scalar and r for a reference.
+relation array_shape(id: symbol, width: 0..2, kinds: string) lone per id.
+relation vector_shape(entry: entry, shape: array_shape) lone per entry.
+
+relation vector_shape_fits(entry: entry).
+
+vector_shape_fits(entry: e) if
+  packed(entry: e), element_run(entry: e, run: x), entry(run: x, ord: 0, type: t), leaf(id: t, bytes: b),
+  vector_shape(entry: e, shape: h), array_shape(id: h, width: b, kinds: "").
+vector_shape_fits(entry: e) if
+  element_run(entry: e, run: x), not packed(entry: e), run_slots(run: x, slots: s),
+  vector_shape(entry: e, shape: h), array_shape(id: h, width: 0, kinds: k), k = replace(s, "n", "r").
+
+# A vector entry names the shape its object is created under, and the
+# shape's element description is the element run's: the packed width of
+# its one integer, or its slots word for word. Prevents an object the
+# collector and the instructions read otherwise than the decode wrote it:
+# a scalar read as a reference, the first element as a count, a word
+# never written.
+forbid vector_shape_differs if entry(id: e, type: :vector), not vector_shape(entry: e).
+forbid vector_shape_differs if vector_shape(entry: e), not vector_shape_fits(entry: e).
 
 # A slot sequence longer than the table bound. Prevents a layout whose
 # positions past the bound no check reads (slot_kind_differs walks
@@ -683,7 +781,7 @@ forbid nullable_payload_nullable if
 # payload the entries of its alternative's run and a constructor without
 # one, or whose payload has no wire bytes (of unit), no run; a datatype of one constructor may also be its payload's entries
 # alone, as a flat datatype of one constructor has no entry; a vector one
-# vector entry. A vector's element is not compared yet.
+# vector entry whose element run is its element.
 
 # The form a descriptor's table describes.
 relation describes(descriptor: descriptor, form: form) lone per descriptor.
@@ -716,7 +814,9 @@ matches(node: x, run: r, from: i, to: i + 1) if
 matches(node: x, run: r, from: i, to: i) if
   described(node: x), node(id: x, kind: :leaf, name: "unit"), run_point(run: r, at: i).
 matches(node: x, run: r, from: i, to: i + 1) if
-  described(node: x), node(id: x, kind: :vector), entry(run: r, ord: i, type: :vector).
+  described(node: x), node(id: x, kind: :vector), entry(id: e, run: r, ord: i, type: :vector),
+  element_run(entry: e, run: q), run_length(run: q, n: m), child(parent: x, node: y),
+  matches(node: y, run: q, from: 0, to: m).
 matches(node: x, run: r, from: i, to: j) if
   node(id: x, kind: g), product(kind: g), n = count { child(parent: x) }, row_matches(node: x, k: n, run: r, from: i, to: j).
 matches(node: x, run: r, from: i, to: i + 1) if
@@ -770,11 +870,195 @@ forbid end_action_differs if
   end_mark(run: r, leaves: a), leaves(run: r, leaves: b), a != b.
 
 # ---------------------------------------------------------------- figures
+#
+# Besides its slots, a descriptor records the message limit L it was built
+# for (the app's) and four figures: the most objects a decode creates; w,
+# the most words of objects, headers included, a decode of a message of at
+# most L bytes creates; and the fewest and the most bytes a value encodes
+# to, the most among the values whose decode creates at most the words
+# bound (`table_slots`), so every type has a largest encoding, whatever its
+# counts. Admission derives each again from the table and refuses a
+# descriptor that records another.
+#
+# A choice is one constructor for every datatype entry a value passes
+# through, whether or not a message within L can carry it. For a choice
+# the walk below derives the words of its objects with every count zero
+# (words), its objects, its wire bytes with every count zero (bytes), the
+# packed objects whose last word may be part filled (round), and one
+# counted part the rest of the bytes or words may go to: its words per
+# byte (dense_words / dense_bytes) and its bytes per word (long_bytes /
+# long_words). Every counted part of a choice is tried in turn, so the
+# largest over the tries is the one with the most words per byte or bytes
+# per word. Then
+#
+#   w of a choice   = words + round + floor(max(L - bytes, 0) * dense_words / dense_bytes)
+#   e of a choice   = bytes + floor(max(table_slots - words, 0) * long_bytes / long_words)
+#
+# and w, e, the objects and the smallest encoding are the largest or
+# smallest over the choices. A byte string or a packed vector takes a word
+# for each four bytes; a vector of slot elements takes an element's slots
+# for each element, at least the element's smallest encoding on the wire,
+# so 64 `u8 option` elements, a byte each, are 128 words; a vector whose
+# element has no wire bytes takes its count word alone.
 
-# The descriptor's slot figure is its root run's length: the engine relies
-# on no figure an image chose.
+relation figures(descriptor: descriptor, limit: integer, objects: integer, words: integer,
+  smallest: integer, largest: integer) lone per descriptor.
+
+# The packed widths of a vector element: a vector whose element is one
+# integer of one or two bytes holds it packed, after a count word.
+relation packed_width(bytes: integer).
+
+packed_width(bytes: 1).
+packed_width(bytes: 2).
+
+relation packed(entry: entry).
+
+packed(entry: e) if
+  element_run(entry: e, run: x), run_length(run: x, n: 1), entry(run: x, ord: 0, type: t),
+  number(id: t), leaf(id: t, bytes: b), packed_width(bytes: b).
+
+# The runs whose figures are derived: those one path of alternatives and
+# elements reaches from a root. A run on a cycle, refused by the table
+# rules, has more than one depth and no figures.
+relation depth(run: symbol, n: integer).
+
+depth(run: r, n: 0) if descriptor(root: r).
+depth(run: r, n: k + 1) if
+  depth(run: p, n: k), entry(id: e, run: p), run_of(entry: e, run: r), bound(id: :form_levels, n: b), k < b.
+depth(run: r, n: k + 1) if
+  depth(run: p, n: k), entry(id: e, run: p), element_run(entry: e, run: r), bound(id: :form_levels, n: b), k < b.
+
+relation tree_run(run: symbol).
+
+tree_run(run: r) if depth(run: r), n = count { depth(run: r) }, n = 1.
+
+# The figures of a choice for a run's first n entries.
+relation choice(run: symbol, n: integer, words: integer, objects: integer, bytes: integer, round: integer,
+  dense_words: integer, dense_bytes: integer, long_bytes: integer, long_words: integer).
+
+choice(run: r, n: 0, words: 0, objects: 0, bytes: 0, round: 0, dense_words: 0, dense_bytes: 1,
+  long_bytes: 0, long_words: 1) if tree_run(run: r).
+choice(run: r, n: i + 1, words: o + p, objects: k + q, bytes: f + g, round: u + v,
+  dense_words: a, dense_bytes: b, long_bytes: c, long_words: d) if
+  choice(run: r, n: i, words: o, objects: k, bytes: f, round: u, dense_words: a, dense_bytes: b, long_bytes: c, long_words: d),
+  entry(id: e, run: r, ord: i),
+  entry_part(entry: e, words: p, objects: q, bytes: g, round: v).
+choice(run: r, n: i + 1, words: o + p, objects: k + q, bytes: f + g, round: u + v,
+  dense_words: a, dense_bytes: b, long_bytes: c, long_words: d) if
+  choice(run: r, n: i, words: o, objects: k, bytes: f, round: u),
+  entry(id: e, run: r, ord: i),
+  entry_part(entry: e, words: p, objects: q, bytes: g, round: v, dense_words: a, dense_bytes: b, long_bytes: c, long_words: d).
+
+# The choices of a whole run.
+relation run_choice(run: symbol, words: integer, objects: integer, bytes: integer, round: integer,
+  dense_words: integer, dense_bytes: integer, long_bytes: integer, long_words: integer).
+
+run_choice(run: r, words: o, objects: k, bytes: f, round: u, dense_words: a, dense_bytes: b, long_bytes: c, long_words: d) if
+  run_length(run: r, n: n),
+  choice(run: r, n: n, words: o, objects: k, bytes: f, round: u, dense_words: a, dense_bytes: b, long_bytes: c, long_words: d).
+
+# The figures of one entry under one choice.
+relation entry_part(entry: entry, words: integer, objects: integer, bytes: integer, round: integer,
+  dense_words: integer, dense_bytes: integer, long_bytes: integer, long_words: integer).
+
+# A leaf without a count: its wire bytes.
+entry_part(entry: e, words: 0, objects: 0, bytes: g, round: 0, dense_words: 0, dense_bytes: 1, long_bytes: 0, long_words: 1) if
+  entry(id: e, run: r, type: t), tree_run(run: r), leaf(id: t, bytes: g), not counted(id: t).
+# A byte string: its header and count word, its count's bytes, a word for
+# each four bytes.
+entry_part(entry: e, words: h + c, objects: 1, bytes: g, round: 1, dense_words: 1, dense_bytes: 4, long_bytes: 4, long_words: 1) if
+  entry(id: e, run: r, type: :bytes), tree_run(run: r), leaf(id: :bytes, bytes: g),
+  bound(id: :object_header_words, n: h), bound(id: :count_words, n: c).
+# A packed vector: as a byte string.
+entry_part(entry: e, words: h + c, objects: 1, bytes: g, round: 1, dense_words: 1, dense_bytes: 4, long_bytes: 4, long_words: 1) if
+  entry(id: e, run: r, type: :vector), tree_run(run: r), packed(entry: e), leaf(id: :vector, bytes: g),
+  bound(id: :object_header_words, n: h), bound(id: :count_words, n: c).
+# A vector of slot elements: its header, an element's slots per element,
+# under each choice of the element.
+entry_part(entry: e, words: h, objects: 1, bytes: g, round: 0, dense_words: s, dense_bytes: f, long_bytes: f, long_words: s) if
+  entry(id: e, run: r, type: :vector), tree_run(run: r), not packed(entry: e), leaf(id: :vector, bytes: g),
+  element_run(entry: e, run: x), run_slots(run: x, slots: z), s = length(z), s > 0,
+  run_choice(run: x, bytes: f), f > 0, bound(id: :object_header_words, n: h).
+# A vector whose element has no slots, or no wire bytes: its header and
+# count word; refused by entry_reads_nothing if its element has slots but
+# no bytes.
+entry_part(entry: e, words: h + c, objects: 1, bytes: g, round: 0, dense_words: 0, dense_bytes: 1, long_bytes: 0, long_words: 1) if
+  entry(id: e, run: r, type: :vector), tree_run(run: r), not packed(entry: e), leaf(id: :vector, bytes: g),
+  element_run(entry: e, run: x), run_slots(run: x, slots: ""),
+  bound(id: :object_header_words, n: h), bound(id: :count_words, n: c).
+# A datatype: its tag, then a nullary constructor's nothing, a run in
+# place, or an object of the run's payload words and header.
+entry_part(entry: e, words: 0, objects: 0, bytes: t, round: 0, dense_words: 0, dense_bytes: 1, long_bytes: 0, long_words: 1) if
+  entry(id: e, run: r), tree_run(run: r), nullary(entry: e), entry_tag(entry: e, bytes: t).
+entry_part(entry: e, words: o, objects: k, bytes: t + f, round: u, dense_words: a, dense_bytes: b, long_bytes: c, long_words: d) if
+  entry(id: e, run: r), tree_run(run: r), run_of(entry: e, ctor: j, run: x), not opens(entry: e, ctor: j),
+  entry_tag(entry: e, bytes: t),
+  run_choice(run: x, words: o, objects: k, bytes: f, round: u, dense_words: a, dense_bytes: b, long_bytes: c, long_words: d).
+entry_part(entry: e, words: o + h + length(z), objects: k + 1, bytes: t + f, round: u,
+  dense_words: a, dense_bytes: b, long_bytes: c, long_words: d) if
+  entry(id: e, run: r), tree_run(run: r), opens(entry: e, ctor: j), run_of(entry: e, ctor: j, run: x),
+  entry_tag(entry: e, bytes: t), run_slots(run: x, slots: z), bound(id: :object_header_words, n: h),
+  run_choice(run: x, words: o, objects: k, bytes: f, round: u, dense_words: a, dense_bytes: b, long_bytes: c, long_words: d).
+
+# The figures of a descriptor's choices, and the descriptor's.
+relation choice_words(descriptor: descriptor, words: integer).
+
+choice_words(descriptor: d, words: o + u + y * a / b) if
+  descriptor(id: d, root: r), figures(descriptor: d, limit: l),
+  run_choice(run: r, words: o, bytes: f, round: u, dense_words: a, dense_bytes: b), y = l - f, y >= 0.
+choice_words(descriptor: d, words: o + u) if
+  descriptor(id: d, root: r), figures(descriptor: d, limit: l),
+  run_choice(run: r, words: o, bytes: f, round: u), l < f.
+
+relation choice_bytes(descriptor: descriptor, bytes: integer).
+
+choice_bytes(descriptor: d, bytes: f + y * c / k) if
+  descriptor(id: d, root: r), bound(id: :table_slots, n: m),
+  run_choice(run: r, words: o, bytes: f, long_bytes: c, long_words: k), y = m - o, y >= 0.
+choice_bytes(descriptor: d, bytes: f) if
+  descriptor(id: d, root: r), bound(id: :table_slots, n: m), run_choice(run: r, words: o, bytes: f), o > m.
+
+relation derived_figures(descriptor: descriptor, objects: integer, words: integer, smallest: integer, largest: integer)
+  lone per descriptor.
+
+derived_figures(descriptor: d, objects: k, words: w, smallest: m, largest: e) if
+  descriptor(id: d, root: r), run_choice(run: r),
+  k = max(j) { run_choice(run: r, objects: j) },
+  w = max(x) { choice_words(descriptor: d, words: x) },
+  m = min(f) { run_choice(run: r, bytes: f) },
+  e = max(y) { choice_bytes(descriptor: d, bytes: y) }.
+
+# The descriptor's slot figure is its root run's length, and its other
+# figures are the derived ones: the engine relies on no figure an image
+# chose. A table the walk derives no figures from is refused here too, so
+# no figure check is skipped.
 forbid figure_differs if
   descriptor(id: d, root: r, slots: n), run_slots(run: r, slots: s), length(s) != n.
+forbid figure_differs if descriptor(id: d), not figures(descriptor: d).
+forbid figure_differs if descriptor(id: d), not derived_figures(descriptor: d).
+forbid figure_differs if
+  figures(descriptor: d, objects: k), derived_figures(descriptor: d, objects: j), k != j.
+forbid figure_differs if
+  figures(descriptor: d, words: k), derived_figures(descriptor: d, words: j), k != j.
+forbid figure_differs if
+  figures(descriptor: d, smallest: k), derived_figures(descriptor: d, smallest: j), k != j.
+forbid figure_differs if
+  figures(descriptor: d, largest: k), derived_figures(descriptor: d, largest: j), k != j.
+
+# At most eight objects. Prevents a decode whose stack of open objects, and
+# whose visits no wire byte pays for, grow with the type.
+forbid too_many_objects if
+  derived_figures(descriptor: d, objects: k), bound(id: :decoded_objects, n: b), k > b.
+
+# At most 128 words. Prevents a receive whose room, and a step whose
+# writes, grow past what one step may take.
+forbid too_many_words if
+  derived_figures(descriptor: d, words: w), bound(id: :table_slots, n: b), w > b.
+
+# Some value encodes within the limit. Prevents a mailbox to which nothing
+# can ever be sent.
+forbid no_value_within_limit if
+  figures(descriptor: d, limit: l), derived_figures(descriptor: d, smallest: m), m > l.
 
 # At most nine slots. Prevents a message wider than every receive form
 # and Reply.send take.
@@ -836,3 +1120,66 @@ relation receive(id: symbol, form: receive_form, descriptor: descriptor, at: int
 forbid slot_out_of_frame if
   receive(id: i, form: f, descriptor: d, at: a, frame: n), span(descriptor: d, form: f, slots: k), a + k > n.
 forbid slot_out_of_frame if receive(id: i, at: a), a < 0.
+
+# ---------------------------------------------------------------- conformance samples
+#
+# A sample is a record's bytes in hex, two digits a byte in wire order, and
+# what a decode by a descriptor makes of it: a value, or the refusal of a
+# record that does not decode. A decoded value is the message's slots and
+# the objects the decode creates, in the order it opens them; each is a
+# list of eight-character tokens separated by single spaces, a word in hex
+# or `@` and an object's number in seven digits for a reference, an
+# object's words from its first payload word (the header is the shape's).
+# The test decodes every sample by the table with a decoder of its own and
+# compares.
+
+relation outcome(id: symbol).
+
+outcome(id: :decodes).
+outcome(id: :tag_out_of_range).     # a tag at or above the constructor count
+outcome(id: :length_past_record).   # a count whose elements run past the record
+outcome(id: :count_negative).       # a count whose top bit is set: 2^31 and above
+outcome(id: :bytes_left_over).      # the table used up before the record
+
+relation sample(id: symbol, descriptor: descriptor, wire: string, outcome: outcome) lone per id.
+relation decoded(sample: sample, slots: string) lone per sample.
+relation decoded_object(sample: sample, ord: integer, words: string) lone per (sample, ord).
+
+# A sample decodes exactly when it states a value, its wire is whole bytes
+# and its objects are numbered from zero. Prevents a sample no decoder can
+# be compared with.
+forbid sample_differs if sample(id: s, outcome: :decodes), not decoded(sample: s).
+forbid sample_differs if decoded(sample: s), not sample(id: s, outcome: :decodes).
+forbid sample_differs if decoded_object(sample: s), not decoded(sample: s).
+forbid sample_differs if sample(id: s, wire: w), length(w) != 2 * (length(w) / 2).
+forbid sample_differs if decoded_object(sample: s, ord: k), k > 0, j = k - 1, not decoded_object(sample: s, ord: j).
+
+# The words of a decoded object, its header included.
+relation object_words(sample: sample, ord: integer, words: integer).
+
+object_words(sample: s, ord: k, words: h + (length(x) + 1) / 9) if
+  decoded_object(sample: s, ord: k, words: x), bound(id: :object_header_words, n: h).
+
+# The bytes, objects and words of a decoded sample.
+relation sample_figures(sample: sample, bytes: integer, objects: integer, words: integer).
+
+sample_figures(sample: s, bytes: length(w) / 2, objects: k, words: t) if
+  sample(id: s, wire: w, outcome: :decodes),
+  k = count { decoded_object(sample: s) }, t = sum(n) { object_words(sample: s, words: n) }.
+
+# A decoded sample lies within its descriptor's figures: its bytes between
+# the smallest and the largest encoding and within the limit, its objects
+# and words within the recorded ones, its slots the descriptor's. Prevents
+# a sample, or a figure, that the other contradicts.
+forbid sample_outside_figures if
+  sample(id: s, descriptor: d), sample_figures(sample: s, bytes: b), figures(descriptor: d, smallest: m), b < m.
+forbid sample_outside_figures if
+  sample(id: s, descriptor: d), sample_figures(sample: s, bytes: b), figures(descriptor: d, largest: e), b > e.
+forbid sample_outside_figures if
+  sample(id: s, descriptor: d), sample_figures(sample: s, bytes: b), figures(descriptor: d, limit: l), b > l.
+forbid sample_outside_figures if
+  sample(id: s, descriptor: d), sample_figures(sample: s, objects: k), figures(descriptor: d, objects: j), k > j.
+forbid sample_outside_figures if
+  sample(id: s, descriptor: d), sample_figures(sample: s, words: k), figures(descriptor: d, words: j), k > j.
+forbid sample_outside_figures if
+  sample(id: s, descriptor: d), decoded(sample: s, slots: x), descriptor(id: d, slots: n), (length(x) + 1) / 9 != n.
