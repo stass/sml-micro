@@ -1,5 +1,6 @@
 item(id: :engine_intake_chokepoint_checks, title: "Design 11's intake chokepoints have no build check", severity: :medium) {
   tag(name: :tooling).
+  needs(on: :one_chokepoint_tool).
   body(text: """
     Design section 11 ("Chokepoints are build checks") states that only the observation calls
     the port's clock and loads a published index, that smlm_request_stop is the only store of the

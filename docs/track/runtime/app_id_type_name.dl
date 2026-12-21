@@ -1,6 +1,5 @@
 item(id: :app_id_type_name, title: "smlm_app_id lacks the _t suffix the C style gives struct types", severity: :low) {
   tag(name: :design).
-  needs(on: :g8a_admission_activation).
   body(text: """
     Design section 14 spells the app identity `smlm_app_id`, beside `smlm_err` and
     `smlm_memory_class` (enumerations) and `smlm_engine_t`, `smlm_result_t` and the other
@@ -8,8 +7,9 @@ item(id: :app_id_type_name, title: "smlm_app_id lacks the _t suffix the C style 
     one-member struct for an id that carries a generation, which an app id may. The header
     keeps the design's spelling and declares `typedef struct smlm_app_id smlm_app_id`, an
     incomplete struct that breaks the `_t` rule; it also keeps smlm_stop, which takes the id by
-    value, without a definition. Gate G8a, which settles reservation at load and activation at
-    start, fixes the representation; recommendation: a one-member struct named
-    `smlm_app_id_t`, renamed in section 14.
+    value, without a definition. Gate G8a has closed and decided the identity: an app is named by its
+    catalog number, 1 to 65,535, at the C interface, in a message's sender identity and in a
+    trace (design 10). What remains is the spelling: a one-member struct named `smlm_app_id_t`
+    holding that number, renamed in section 14 and in smlmicro.h. Found by drift review 8 (records:reviews/2026-12-21-opus-drift-review-8b.md@bbeddaf).
     """).
 }

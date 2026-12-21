@@ -28,5 +28,11 @@ item(id: :an547_script_review_findings, title: "Open findings of the AN547 scrip
       band breaks qemu_script_* with "smlm ended with N, expected M". script_check.rb should compare
       the outcome, the record number and the rule both sides name, and drop --expect-status and
       --expect-smlm-status; one change with the MEDIUM above on depart()'s sequence.
+    - LOW (records:reviews/2026-12-21-opus-drift-review-8b.md@bbeddaf): LIMIT_LOADS (64) is a third pair of shared reader-limit
+    literals (tools/smlm/smlm.c:127, :471; runtime/ports/an547/script.c:59, :186), added by 39220e31
+    beside the MEDIUM one above. Put the default in one place, the readers library both hosts link,
+    next to trace_reader.h's other limits. Drop smlm's --limit-loads (smlm.c:15, :198, :458) until
+    trace_load_replay lands: both hosts refuse every schedule that holds a load, so the option tunes a
+    bound on schedules both refuse; the reader's default still bounds it.
     """).
 }

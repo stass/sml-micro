@@ -1,0 +1,17 @@
+item(id: :howto_map_restates_headers, title: "The agents' guide Map restates source header contracts", severity: :medium) {
+  tag(name: :simplify).
+  body(text: """
+    docs/howto.md grew from 1,649 to 2,865 lines (about 198 KB); the Map runs from :6 to :2526. Sample:
+    the object memory entry (:1794-1830) restates header contracts function by function
+    (runtime/src/object.h:236-262, object_access.h:7-20); most runtime entries do the same. Line :8
+    still reads "M0 in progress (repo + skeletons). Today:", wrong and a temporal mark. Failure: each
+    restated contract is a second home for a fact whose home is the code, so every header edit owes a
+    guide edit and the guide drifts; at about 50K tokens it cannot be read whole, defeating the
+    ranged-read rule. Fix: a Map entry gives location, a one-line job and the funnel or chokepoint
+    name, the contract staying in the header; cut the Map well under 1,000 lines (split per area under
+    docs/howto/ if still long); fix :8; have the readability review check that new entries carry no
+    contract text. Done in this item's commit: the duplicate stale test_bit_layout.ml entry (the copy
+    naming front_end_patterns, a function that no longer exists) is deleted from docs/howto.md,
+    keeping the current one (drift review 8a LOW 1). Found by drift review 8 (records:reviews/2026-12-21-opus-drift-review-8b.md@bbeddaf).
+    """).
+}

@@ -1,0 +1,18 @@
+item(id: :exit_chokepoint_word, title: "The Ssa_region.exit chokepoint is a qualified-word search that open and aliases get around", severity: :low) {
+  tag(name: :security).
+  body(text: """
+    tools/check/region_authority.rb:28; compiler/lib/ssa/ssa_region.mli:28-32. Ssa_region.exit takes the
+    operands it passes from its caller; the type ties an exit to a region block but not its arguments to
+    that block's result. That only Ssa_build makes one is held by searching the word Ssa_region.exit,
+    which "let open Ssa_region in exit b ~target args", "Ssa_region.(exit ...)" and "module R =
+    Ssa_region" all pass; the other two sites (program_names, region_copy) are bare words. Today only
+    code holding a core region_block can call the maker and the SSA passes are not handed one, so this
+    is defense in depth. Failure: a later core-side helper or a refactor of Ssa_build builds exits with
+    arbitrary operands and the check designed to catch it stays green, leaving design 5's "a pass has no
+    way to change what it passes" on a check that does not hold it. Fix: rename the maker to a word
+    unique in the tree (for example exit_of_region_block), list that bare word in SITES as region_copy
+    is, and plant the open and alias spellings in test_region_authority.rb. Lands as a rule of
+    one_chokepoint_tool if that is done first. Related: block_result_keeps_operands_not_value (a
+    separate hole in what defines the result). Found by drift review 8 (records:reviews/2026-12-21-opus-drift-review-8a.md@bbeddaf).
+    """).
+}

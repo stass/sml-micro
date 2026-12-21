@@ -1,0 +1,15 @@
+item(id: :parse_failure_constructor_total, title: "Eval.parse_failure finds by name a constructor the type determines", severity: :low) {
+  tag(name: :simplify).
+  needs(on: :basis_declared_reason_datatypes).
+  body(text: """
+    compiler/lib/eval/eval.ml:703-712; compiler/lib/typing/types.ml:694-715. Types builds
+    parse_failure_datatype from parse_reason, enumerating [| Literal; Length; Alignment |] a second
+    time beside the variant with nothing checking the list against the type; the evaluator then finds
+    the constructor by string comparison with an unreachable Internal_error branch (a partial
+    List.find_opt over names derived from the type). Failure: a reason added to the variant but not
+    the array reaches the internal error instead of failing to compile. Fix: export a total
+    Types.parse_failure_constructor : parse_reason -> Constructor.t as an exhaustive match and derive
+    the array from it. basis_declared_reason_datatypes dissolves this item if taken: close it with
+    that. Found by drift review 8 (records:reviews/2026-12-21-opus-drift-review-8a.md@bbeddaf).
+    """).
+}

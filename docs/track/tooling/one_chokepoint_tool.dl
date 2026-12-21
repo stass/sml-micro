@@ -1,0 +1,19 @@
+item(id: :one_chokepoint_tool, title: "Two chokepoint checkers do one job, with three more filed", severity: :medium) {
+  tag(name: :simplify).
+  body(text: """
+    runtime/test/chokepoint_check.rb (rules container, object_access, shape_table; run by CTest,
+    runtime/test/CMakeLists.txt:822-827 and :59-65) and tools/check/region_authority.rb (sites of
+    program_names, region_copy and Ssa_region.exit; make check-region-authority in GATE) both let only
+    listed files name a pattern, require the allowed files to exist, have a seeded tree or test and
+    print FILE:LINE. region_authority.rb already holds a rule that is not about authority
+    (Ssa_region.exit, 98a5dce7). Their file walkers differ (dot-directory and EXEMPT handling in
+    chokepoint_check.rb against a plain compiler/lib glob). Three more checks are filed
+    (ocaml_float_chokepoint_check, operand_fields_chokepoint_check, engine_intake_chokepoint_checks)
+    and each would otherwise become a script of its own. Failure: two ways in for one kind of rule; a
+    maintainer must know which tool a new "only X may do Y" rule goes in. Fix: one
+    tools/check/chokepoints.rb with a rule table (name, file globs, pattern, allowed sites, comment
+    stating the failure prevented), one make target in GATE, seed tests per rule, the runtime rules
+    moved out of CTest, the three filed checks landing as rules. Also see whether
+    object_access_chokepoint_by_deps makes the macro-name rules unnecessary. Found by drift review 8 (records:reviews/2026-12-21-opus-drift-review-8b.md@bbeddaf).
+    """).
+}

@@ -16,5 +16,12 @@ item(id: :load_stopgap_residuals, title: "smlm_load loads code alone: no policy,
     The refusals SMLM_ERR_ARENA_OVERLAP, SMLM_ERR_IMAGE, SMLM_ERR_UNSUPPORTED, SMLM_ERR_APPS and
     SMLM_ERR_MEMORY, and their order, are this stopgap's; G8a names smlm_load's refusals and
     their order and need not keep these.
+    Also: runtime/include/smlmicro.h:174-176 ("The loader receives nothing else") and :289-294 ("The
+    app's identity is not defined, so *out is not written") state this stopgap's limits as the
+    interface's contract, against design 10 (the host hands smlm_load the selected catalog, an app is
+    named by its catalog number, the load writes nothing for the host). A host author reading the one
+    public header learns a contract that will not hold, and a reviewer cannot tell a stopgap limit from
+    a decision. Fix: reword both as this build's stopgap, naming this item, for example "this build's
+    loader receives only the image; the selected catalog replaces it". Found by drift review 8 (records:reviews/2026-12-21-opus-drift-review-8b.md@bbeddaf).
     """).
 }

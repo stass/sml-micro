@@ -1,0 +1,17 @@
+item(id: :design10_restates_trace_widths, title: "Design 10 restates trace field widths and mis-attributes the tick bound", severity: :low) {
+  body(text: """
+    docs/design/10-image-format-and-admission.md:148 states that an app's number, the build identifier
+    and the set of arena classes are each one 32-bit field and that the set has a bit for each of three
+    classes, against spec/trace/trace.dl:128-130, 152, 175-178, which own them; the paragraph ends
+    "spec/trace holds the layout". Failure: a restated spec fact; widening a field or adding a memory
+    class (image_spec_load_facts_copied) leaves the design wrong. Fix: keep the decisions (no address
+    enters a trace, the build identifier is reported and never compared, the digest is SHA-256), drop
+    the widths and the class count, keep the pointer. Also design 10:122 says no figure reaches 2^62
+    ticks "because the tick rate is at least 1,000 a second"; the bound rests on the highest admitted
+    rate (spec/image/image.dl:1043-1064, time_limit(max_tick_hz, 10^9) and ms_figure_reaches_tick_limit;
+    design 14:162, design 10:116 say "at every tick rate an engine admits"), and rounding up alone makes
+    only zero milliseconds zero ticks at any rate. A reader could take the minimum as the protecting
+    fact and think raising the maximum safe. Fix: reword to "at the highest tick rate an engine admits
+    (spec/image)" and drop the minimum from the reasoning. Found by drift review 8 (records:reviews/2026-12-21-opus-drift-review-8b.md@bbeddaf).
+    """).
+}

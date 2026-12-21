@@ -1,0 +1,10 @@
+item(id: :locality_facts_print_unused, title: "Locality_facts.print has no caller", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    compiler/lib/core/locality_facts.mli:135-136: print layout checked = text (rows layout checked).
+    Nothing in compiler/lib, compiler/test or compiler/bin calls it; the tests and
+    test/locality_facts/dump.ml call rows and text. The items that named it,
+    locality_print_symbols_kept and locality_print_integrity_runs, are closed. Failure: a public
+    function with no job. Fix: delete it. Found by drift review 8 (records:reviews/2026-12-21-opus-drift-review-8a.md@bbeddaf).
+    """).
+}

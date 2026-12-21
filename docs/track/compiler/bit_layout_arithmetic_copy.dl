@@ -1,0 +1,18 @@
+item(id: :bit_layout_arithmetic_copy, title: "The bit-layout check has its own copy of int arithmetic", severity: :medium) {
+  tag(name: :simplify).
+  body(text: """
+    compiler/lib/typing/bit_layout_check.ml:114-168 (int_min, int_max, in_int, int_literal, floor_div,
+    floor_mod, evaluate) reimplements the 32-bit range, the literal range, floored div and mod, overflow
+    and division by zero; compiler/lib/eval/bit_build.ml:67 has a third int_max. Design 7 says static
+    verdicts use the arithmetic of a run (bit_layout_check.mli:9-10); the run's arithmetic is
+    Integer_arithmetic (compiler/lib/scalar/integer_arithmetic.mli:1-12, used by bit_match.ml:160-175).
+    The cause is layering: scalar depends on typing (Types.integer, Primitive.shift), so typing cannot
+    call it. Failure: two implementations of one rule change together; if only one is updated, a layout
+    is refused statically although its run succeeds, or accepted although every run faults; the spec
+    vectors compare the two only on listed cases. Fix: move Integer_arithmetic, and the width and
+    signedness facts it reads from Types.integer_form, below typing (into exact, or a small library both
+    typing and scalar depend on); Bit_layout_check.evaluate calls Integer_arithmetic.arithmetic I32 and
+    literal I32, the six local definitions go, Bit_build uses fits I32; Switch_folding and later constant
+    folding then share it. Found by drift review 8 (records:reviews/2026-12-21-opus-drift-review-8a.md@bbeddaf).
+    """).
+}

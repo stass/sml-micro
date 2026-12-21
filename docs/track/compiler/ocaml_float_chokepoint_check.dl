@@ -1,4 +1,5 @@
 item(id: :ocaml_float_chokepoint_check, title: "No build check keeps OCaml float computation to Float_arithmetic", severity: :low) {
+  needs(on: :one_chokepoint_tool).
   body(text: """
     docs/ocaml-style.md and compiler/lib/scalar/dune say that Float_arithmetic is the one module
     that computes with OCaml floats, so every float result is rounded once into its format and
