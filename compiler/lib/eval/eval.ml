@@ -900,6 +900,7 @@ let rec matches run (pat : Typed_tree.pat) (value : Value.t) scope =
   | Pat_record fields ->
       fields_match run pat.span fields (record_fields pat.span value) scope
   | Pat_list pats -> list_matches run pat.span pats value scope
+  | Pat_bits _ -> stop_at pat.span (Unsupported Bit_patterns)
 
 and constructor_matches run pat con arg value scope =
   match (value : Value.t) with
@@ -1360,6 +1361,7 @@ let describe_unsupported (unsupported : unsupported) =
   | Regions ->
       "a region block, which build-time evaluation may not run (open the \
        region in the process that uses it)"
+  | Bit_patterns -> "a bit pattern, which this evaluator does not match"
 
 let describe_stop ({ stop; at; declaration } : stopped) =
   let why =

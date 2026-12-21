@@ -607,6 +607,22 @@ let check form ~lookup ~span segments =
   List.concat_map field_findings (fields layout)
   @ whole_findings layout positions ~span
 
+let field_type segment_written =
+  let s = segment segment_written in
+  if is_integer s && (s.width < 1 || s.width > widest_field) then None
+  else
+    Option.map
+      (fun name_type ->
+        let builtin : Types.builtin =
+          match name_type with
+          | Integer integer -> Integer integer
+          | Byte_string -> Bytes
+          | Bit_string -> Bits
+          | Other -> Internal_error.unlocated "a field that binds no type"
+        in
+        Types.constructed (Builtin builtin) [])
+      (binds s)
+
 (* ------------------------------------------------------- diagnostics *)
 
 let refusal_name = function

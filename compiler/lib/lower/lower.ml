@@ -137,10 +137,11 @@ and tally_rule tally (rule : Typed_tree.rule) =
   tally_exp tally rule.body
 
 and tally_pat tally (pat : Typed_tree.pat) =
-  let bind var =
+  let bind_at ty var =
     tally.binds <- Var_set.add var tally.binds;
-    tally.binder_types := Var_map.add var pat.ty !(tally.binder_types)
+    tally.binder_types := Var_map.add var ty !(tally.binder_types)
   in
+  let bind = bind_at pat.ty in
   match pat.desc with
   | Pat_bind var -> bind var
   | Pat_as { var; pat = inner } ->
@@ -153,6 +154,10 @@ and tally_pat tally (pat : Typed_tree.pat) =
       List.iter
         (fun (field : (_, _) Typed_tree.field) -> tally_pat tally field.value)
         fields
+  | Pat_bits fields ->
+      List.iter
+        (fun (var, ty) -> bind_at ty var)
+        (Typed_tree_walk.bit_binders fields)
 
 and tally_dec tally (dec : Typed_tree.dec) =
   match dec.desc with
@@ -165,7 +170,7 @@ and tally_dec tally (dec : Typed_tree.dec) =
           | Pat_bind var when is_fn binding.definition ->
               tally.known_names := Var_set.add var !(tally.known_names)
           | Pat_bind _ | Pat_as _ | Pat_con _ | Pat_wildcard | Pat_literal _
-          | Pat_tuple _ | Pat_list _ | Pat_record _ ->
+          | Pat_tuple _ | Pat_list _ | Pat_record _ | Pat_bits _ ->
               ())
         bindings
   | Fun { functions; _ } ->
@@ -525,7 +530,7 @@ let is_bool (con : Constructor.t) =
   | Builtin Bool -> true
   | Builtin
       ( Integer _ | Float _ | Char | String | List | Option | Result | Ref
-      | Array | Vector )
+      | Array | Vector | Bytes | Bits )
   | Declared _ ->
       false
 
@@ -743,7 +748,7 @@ let rec simple (pat : Typed_tree.pat) =
   | Pat_tuple parts -> List.for_all simple parts
   | Pat_record fields ->
       List.for_all (fun { Typed_tree.value; _ } -> simple value) fields
-  | Pat_literal _ | Pat_con _ | Pat_list _ -> false
+  | Pat_literal _ | Pat_con _ | Pat_list _ | Pat_bits _ -> false
 
 (* The pattern a record pattern gives the field at [position], if any:
    one with [...] leaves some out. *)
@@ -780,7 +785,7 @@ let rec bind_simple cx env (pat : Typed_tree.pat) found =
           | None -> env)
         env
         (List.mapi (fun position run -> (position, run)) (split counts found))
-  | Pat_literal _ | Pat_con _ | Pat_list _ ->
+  | Pat_literal _ | Pat_con _ | Pat_list _ | Pat_bits _ ->
       Internal_error.at pat.span "a pattern that can fail bound without a match"
 
 (* Fresh variables for the leaves of [simple pat], named after what binds
@@ -804,7 +809,7 @@ let rec pattern_vars cx (pat : Typed_tree.pat) =
              | Some field -> pattern_vars cx field
              | None -> named "_" ty)
            (field_types pat.span pat.ty))
-  | Pat_literal _ | Pat_con _ | Pat_list _ ->
+  | Pat_literal _ | Pat_con _ | Pat_list _ | Pat_bits _ ->
       Internal_error.at pat.span "parameters for a pattern that can fail"
 
 (* [pat] as one core pattern for each leaf, and [env] with what it
@@ -885,6 +890,8 @@ let rec lower_pat cx env (pat : Typed_tree.pat) : Core_ir.pattern list * _ =
             payload = element @ [ tail ] }
       in
       ([ List.fold_right cons lowered nil ], env)
+  | Pat_bits _ ->
+      Internal_error.at pat.span "a bit pattern, which monomorphization refuses"
 
 and lower_pats cx env pats =
   List.fold_left
@@ -1929,7 +1936,7 @@ and lower_definition cx builder (binding : Typed_tree.val_binding) =
     match binding.pattern.desc with
     | Pat_bind var | Pat_as { var; _ } -> Value_var.name var
     | Pat_wildcard | Pat_literal _ | Pat_con _ | Pat_tuple _ | Pat_record _
-    | Pat_list _ ->
+    | Pat_list _ | Pat_bits _ ->
         "t"
   in
   match binding.generalized with

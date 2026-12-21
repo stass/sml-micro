@@ -10,6 +10,7 @@ type definition =
 let rec pattern_vars (pat : Typed_tree.pat) =
   match pat.desc with
   | Pat_wildcard | Pat_literal _ | Pat_con { arg = None; _ } -> []
+  | Pat_bits fields -> List.map fst (Typed_tree_walk.bit_binders fields)
   | Pat_bind var -> [ var ]
   | Pat_as { var; pat } -> var :: pattern_vars pat
   | Pat_con { arg = Some arg; _ } -> pattern_vars arg

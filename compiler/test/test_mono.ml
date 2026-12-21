@@ -124,6 +124,19 @@ let entries () =
   check "v" "the entry v is not a function a top-level fun declares";
   check "D" "the entry D is not a function a top-level fun declares"
 
+(* A bit pattern reaches lowering typed, and is refused as not compiled,
+   with the type of its subject. *)
+let bit_pattern_refused () =
+  Alcotest.(check string)
+    "a bit pattern"
+    "a `bytes` or `bits` value or a bit pattern is not compiled yet; \
+     instantiation path: main.0"
+    (Mono.describe_error
+       (Walk
+          (refusal
+             "fun f (s : bytes) = case s of <<x:u8, _:bytes>> => x | _ => \
+              0w0\nfun main () = ignore f\n")))
+
 (* Every entry is checked before any walk: the first refused in the order
    given stops the build, even past an entry whose walk would refuse. *)
 let entry_before_walk () =
@@ -849,6 +862,7 @@ let () =
         [
           Alcotest.test_case "entries" `Quick entries;
           Alcotest.test_case "entry before walk" `Quick entry_before_walk;
+          Alcotest.test_case "bit pattern refused" `Quick bit_pattern_refused;
           Alcotest.test_case "reached from entries" `Quick reached_from_entries;
           Alcotest.test_case "basis by use" `Quick basis_by_use;
         ] );

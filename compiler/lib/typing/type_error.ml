@@ -25,6 +25,7 @@ type role =
   | Selected_record
   | At_region
   | Region_limit
+  | Bit_layout_name
 
 type float_name = Float_compare | Float_sign | Float_from_large
 
@@ -74,7 +75,9 @@ type problem =
   | Clause_arity_differs
   | Val_rec_not_variable
   | Val_rec_not_fn
-  | Bit_syntax_untyped
+  | Builder_untyped
+  | Bit_layout of Bit_layout_check.finding list
+  | Bit_subject_open
   | Literal_out_of_range of Types.integer
   | Float_literal_infinite of Types.float_format
   | Float_literal_pattern
@@ -177,6 +180,8 @@ let role_text = function
   | Selected_record -> "the record a field selector applies to"
   | At_region -> "the name after `at`, which is a region"
   | Region_limit -> "the limit of a `region` block, a count of bytes"
+  | Bit_layout_name ->
+      "a variable a pin names and the type its field binds"
 
 let region_text one_type = function
   | At_no_object ->
@@ -269,6 +274,8 @@ let refused_text : Equality.refused -> string = function
       "arrays, which have no identity comparison; compare their elements \
        with `Array.collate`"
   | On_vector -> "vectors; compare them with `Vector.collate`"
+  | On_bit_string ->
+      "`bytes` and `bits`, whose length varies; compare their contents"
   | On_function -> "functions, which have no comparison"
   | On_tuple -> "tuples; compare their components"
   | On_record -> "records; compare their fields"
@@ -305,6 +312,9 @@ let use_text ~here (use : Types.use) =
   | Region_limit ->
       if String.equal place "" then "the limit of this `region` block"
       else "the limit of the `region` block" ^ place
+  | Bit_subject ->
+      if String.equal place "" then "this bit pattern"
+      else "the bit pattern" ^ place
 
 let overload_note ~here (use : Types.use) (overload : Overload.t) =
   match overload with
@@ -346,7 +356,9 @@ let fixed_note ~here = function
       | Overloaded overload ->
           if Span.equal use.span here then ""
           else overload_note ~here use overload
-      | Integer_literal | Word_literal | Float_literal | Region_limit -> "")
+      | Integer_literal | Word_literal | Float_literal | Region_limit
+      | Bit_subject ->
+          "")
   | Some (Selection selection) -> selection_note ~here selection
 
 (* What kind of number a type is, for the division hints. *)
@@ -355,7 +367,8 @@ type number = Integer_number | Float_number | Not_a_number
 let builtin_number : Types.builtin -> number = function
   | Integer _ -> Integer_number
   | Float _ -> Float_number
-  | Bool | Char | String | List | Option | Result | Ref | Array | Vector ->
+  | Bool | Char | String | List | Option | Result | Ref | Array | Vector
+  | Bytes | Bits ->
       Not_a_number
 
 let number_of ty =
@@ -404,7 +417,8 @@ let overload_refused ~here (use : Types.use) (overload : Overload.t) ty =
 let not_admitted_text ~here (use : Types.use) ty =
   match use.site with
   | Overloaded overload -> overload_refused ~here use overload ty
-  | Integer_literal | Word_literal | Float_literal | Region_limit ->
+  | Integer_literal | Word_literal | Float_literal | Region_limit
+  | Bit_subject ->
       Printf.sprintf
         "%s cannot be of type %s"
         (use_text ~here use)
@@ -430,10 +444,12 @@ let float_structure : Types.float_format -> string = function
 let refused_by_float_literal (first : Types.use) (second : Types.use) =
   match (first.site, second.site) with
   | Overloaded overload, Float_literal -> Some overload
-  | Overloaded _, (Overloaded _ | Integer_literal | Word_literal | Region_limit)
-  | ( (Integer_literal | Word_literal | Float_literal | Region_limit),
+  | ( Overloaded _,
+      (Overloaded _ | Integer_literal | Word_literal | Region_limit | Bit_subject)
+    )
+  | ( (Integer_literal | Word_literal | Float_literal | Region_limit | Bit_subject),
       ( Overloaded _ | Integer_literal | Word_literal | Float_literal
-      | Region_limit ) ) ->
+      | Region_limit | Bit_subject ) ) ->
       None
 
 (* The definition of a `val*` is a `result`.  An `option` is brought into
@@ -547,8 +563,12 @@ let problem_text ~here = function
        of its function"
   | Val_rec_not_variable -> "`val rec` binds a name, not a pattern"
   | Val_rec_not_fn -> "`val rec` binds a `fn` expression"
-  | Bit_syntax_untyped ->
-      "this compiler parses bit patterns and builders but does not type them"
+  | Builder_untyped -> "this compiler parses builders but does not type them"
+  | Bit_layout [] -> Internal_error.unlocated "a bit layout with no finding"
+  | Bit_layout (first :: _) -> Bit_layout_check.text first
+  | Bit_subject_open ->
+      "nothing fixes whether the subject of this bit pattern is `bytes` or \
+       `bits`; an annotation is needed"
   | Literal_out_of_range integer ->
       Printf.sprintf
         "this literal is outside the range of %s, %s"

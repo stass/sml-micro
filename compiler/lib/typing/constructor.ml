@@ -20,7 +20,7 @@ let builtin_constructors : Types.builtin -> (string * bool) list = function
   | Option -> [ ("NONE", false); ("SOME", true) ]
   | Result -> [ ("Ok", true); ("Err", true) ]
   | Ref -> [ ("ref", true) ]
-  | Integer _ | Float _ | Char | String | Array | Vector -> []
+  | Integer _ | Float _ | Char | String | Array | Vector | Bytes | Bits -> []
 
 let of_builtin builtin =
   List.mapi
@@ -77,7 +77,7 @@ let redeclarable constructor =
   | Declared _ | Builtin (Option | Result) -> true
   | Builtin
       ( Bool | List | Ref | Integer _ | Float _ | Char | String | Array
-      | Vector ) ->
+      | Vector | Bytes | Bits ) ->
       false
 
 let tycon = function

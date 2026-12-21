@@ -31,6 +31,9 @@ type role =
   | Selected_record  (** a field selector's argument and its record type *)
   | At_region  (** the name after [at], a region *)
   | Region_limit  (** the limit of a [region] block, of an integer type *)
+  | Bit_layout_name
+      (** a variable a pin of a bit pattern names, whose type was still
+          open, and the type the field binds *)
 
 (** The names of SML's REAL that SMLMicro refuses in a float structure:
     [compare] and [sign] fail only on a NaN, where [compareReal] cannot
@@ -115,9 +118,13 @@ type problem =
   | Clause_arity_differs
   | Val_rec_not_variable
   | Val_rec_not_fn
-  | Bit_syntax_untyped
-      (** a bit pattern or a builder, which this compiler parses and does
-          not type *)
+  | Builder_untyped
+      (** a builder, which this compiler parses and does not type *)
+  | Bit_layout of Bit_layout_check.finding list
+      (** the layout check's findings on a bit pattern, in field order;
+          never empty, and the diagnostic is the first's *)
+  | Bit_subject_open
+      (** a bit pattern whose subject nothing fixes as [bytes] or [bits] *)
   | Literal_out_of_range of Types.integer
   | Float_literal_infinite of Types.float_format
       (** a float literal that rounds to an infinity in its format *)

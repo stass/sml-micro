@@ -101,6 +101,8 @@ type builtin =
   | Ref
   | Array
   | Vector
+  | Bytes
+  | Bits
 
 type declared_constructor = { constructor_name : string; has_argument : bool }
 
@@ -122,6 +124,7 @@ type site =
   | Word_literal
   | Float_literal
   | Region_limit
+  | Bit_subject
 
 type use = { site : site; span : Span.t }
 
@@ -343,6 +346,8 @@ let builtin_rank = function
   | Ref -> 16
   | Array -> 17
   | Vector -> 18
+  | Bytes -> 19
+  | Bits -> 20
 
 (* A builtin by its rank, a datatype or an abstract type by its stamp,
    which the two draw from one numbering. *)
@@ -360,7 +365,7 @@ let compare_tycon a b =
 let same_tycon a b = compare_tycon a b = 0
 
 let arity = function
-  | Builtin (Integer _ | Float _ | Bool | Char | String) -> 0
+  | Builtin (Integer _ | Float _ | Bool | Char | String | Bytes | Bits) -> 0
   | Builtin (List | Option | Ref | Array | Vector) -> 1
   | Builtin Result -> 2
   | Datatype datatype -> datatype.datatype_arity
@@ -389,6 +394,8 @@ let tycon_name = function
   | Builtin Ref -> "ref"
   | Builtin Array -> "array"
   | Builtin Vector -> "vector"
+  | Builtin Bytes -> "bytes"
+  | Builtin Bits -> "bits"
   | Datatype datatype -> datatype.name
   | Abstract abstract -> abstract.abstract_name
 
@@ -783,10 +790,11 @@ let rigid cx name =
 (* Overloads *)
 
 (* The families of types an overload may stand for: [Enumerated] is
-   [unit], [bool] and every nullary enum. *)
-type family = Signed | Unsigned | Floating | Character | Enumerated
+   [unit], [bool] and every nullary enum; [Binary] is [bytes] and [bits]. *)
+type family = Signed | Unsigned | Floating | Character | Enumerated | Binary
 
-let all_families = [ Signed; Unsigned; Floating; Character; Enumerated ]
+let all_families =
+  [ Signed; Unsigned; Floating; Character; Enumerated; Binary ]
 
 let family_rank = function
   | Signed -> 0
@@ -794,6 +802,7 @@ let family_rank = function
   | Floating -> 2
   | Character -> 3
   | Enumerated -> 4
+  | Binary -> 5
 
 let same_family a b = Int.equal (family_rank a) (family_rank b)
 
@@ -808,6 +817,7 @@ type demand =
   | Integer_constant  (* an integer literal *)
   | Word_constant  (* a word literal *)
   | Float_constant  (* a float literal *)
+  | Bit_string_subject  (* the subject of a bit pattern *)
 
 let operation_demand : Infix.operation -> demand = function
   | Arithmetic (Add | Subtract | Multiply) -> Arithmetic
@@ -828,13 +838,15 @@ let demand use =
   | Word_literal -> Word_constant
   | Float_literal -> Float_constant
   | Region_limit -> Any_integer
+  | Bit_subject -> Bit_string_subject
 
 (* Arithmetic over the integer and float types, [/] over the
    floats, [div] and [mod] over the integers, ordering also over [char],
    [=] over [unit], nullary enums and the scalars other than floats; a
    region's limit and an integer literal over the integer types, a word literal over the
    unsigned ones, a float literal over the floats; [~] as arithmetic,
-   [abs] over the signed integer types and the floats only. *)
+   [abs] over the signed integer types and the floats only; a bit
+   pattern's subject over [bytes] and [bits]. *)
 let admitted = function
   | Arithmetic -> [ Signed; Unsigned; Floating ]
   | Absolute_value -> [ Signed; Floating ]
@@ -844,6 +856,7 @@ let admitted = function
   | Equality -> [ Signed; Unsigned; Character; Enumerated ]
   | Word_constant -> [ Unsigned ]
   | Float_constant -> [ Floating ]
+  | Bit_string_subject -> [ Binary ]
 
 let demand_rank = function
   | Arithmetic -> 0
@@ -855,6 +868,7 @@ let demand_rank = function
   | Word_constant -> 6
   | Absolute_value -> 7
   | Float_constant -> 8
+  | Bit_string_subject -> 9
 
 let demands wanted use =
   Int.equal (demand_rank (demand use)) (demand_rank wanted)
@@ -873,6 +887,7 @@ let builtin_family = function
   | Float _ -> Some Floating
   | Char -> Some Character
   | Bool -> Some Enumerated
+  | Bytes | Bits -> Some Binary
   | String | List | Option | Result | Ref | Array | Vector -> None
 
 (* The family of a type that is no variable, if any overload admits it. *)
@@ -906,7 +921,7 @@ let merge_uses uses more =
 let is_literal use =
   match use.site with
   | Integer_literal | Word_literal | Float_literal -> true
-  | Overloaded _ | Region_limit -> false
+  | Overloaded _ | Region_limit | Bit_subject -> false
 
 (* Two uses no one family admits, one of [first] and one of [second].
    Among the sets [admitted] lists, any whose every two meet have a
@@ -1541,11 +1556,19 @@ let default_variable variable uses =
   if not admitted then Internal_error.unlocated "a default its uses refuse";
   variable.state <- Link { target = default; fixed_by = None }
 
-(* [=] brings no default of its own, nor does a selection. *)
+(* [=] brings no default of its own, nor does a selection, nor a bit
+   pattern's subject, which only an annotation or a use decides. *)
+let without_default uses =
+  List.for_all is_equality uses
+  || List.exists (demands Bit_string_subject) uses
+
 let settle_variable variable =
   match variable.state with
   | Unbound { uses = first :: _ as uses; _ } ->
-      if List.for_all is_equality uses then No_default first
+      if without_default uses then
+        No_default
+          (Option.value ~default:first
+             (List.find_opt (demands Bit_string_subject) uses))
       else begin
         default_variable variable uses;
         Settled
@@ -1585,7 +1608,9 @@ let rec borrows cx depth t =
   match resolve t with
   | Var _ | Arrow _ | Con { tycon = Abstract _; _ } -> true
   | Con { tycon = Builtin (Integer _ | Float _ | Bool | Char); _ } -> false
-  | Con { tycon = Builtin (String | List | Ref | Array | Vector); _ } -> true
+  | Con { tycon = Builtin (String | List | Ref | Array | Vector | Bytes | Bits); _ }
+    ->
+      true
   | Con { tycon = Builtin (Option | Result); _ } -> true
   | Con { tycon = Datatype datatype; _ } -> not datatype.enum
   | Product parts -> List.exists (borrows cx (depth + 1)) parts
@@ -1990,13 +2015,12 @@ let name_of printer variable =
       name
 
 (* An overloaded variable reads as the type it defaults to, as a programmer
-   expects of a literal; one only [=] uses, which has no default, as a
-   variable. *)
+   expects of a literal; one with no default, as a variable. *)
 let print_variable printer variable =
   let name =
     match variable.state with
     | Unbound { uses = _ :: _ as uses; _ } ->
-        if List.for_all is_equality uses then name_of printer variable
+        if without_default uses then name_of printer variable
         else tycon_name (Builtin (default_builtin uses))
     | Unbound { uses = []; _ } | Rigid _ | Pending_record _ | Link _ | Generic
       ->

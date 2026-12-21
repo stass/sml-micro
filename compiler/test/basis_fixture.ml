@@ -27,7 +27,7 @@ let rec binders (dec : Typed_tree.dec) =
           match pattern.desc with
           | Pat_bind var -> Some var
           | Pat_wildcard | Pat_literal _ | Pat_con _ | Pat_tuple _
-          | Pat_record _ | Pat_list _ | Pat_as _ ->
+          | Pat_record _ | Pat_list _ | Pat_as _ | Pat_bits _ ->
               None)
         bindings
   | Fun { functions; _ } ->

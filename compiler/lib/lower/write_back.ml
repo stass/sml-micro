@@ -65,7 +65,7 @@ let fn_function (binding : Typed_tree.val_binding) =
       | Orelse _ | If _ | While _ | Case _ | Region_block _ | At _ ->
           None)
   | Pat_wildcard | Pat_literal _ | Pat_as _ | Pat_con _ | Pat_tuple _
-  | Pat_list _ | Pat_record _ ->
+  | Pat_list _ | Pat_record _ | Pat_bits _ ->
       None
 
 let rec pattern_binders found (pat : Typed_tree.pat) =
@@ -81,6 +81,11 @@ let rec pattern_binders found (pat : Typed_tree.pat) =
         (fun found (field : (_, _) Typed_tree.field) ->
           pattern_binders found field.value)
         found fields
+  | Pat_bits fields ->
+      List.fold_left
+        (fun found (var, _) -> Binder_map.add var () found)
+        found
+        (Typed_tree_walk.bit_binders fields)
 
 (* Every binder the top-level declarations bind, a [local]'s hidden part
    included. *)

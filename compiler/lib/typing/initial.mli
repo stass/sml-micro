@@ -19,6 +19,10 @@ val char : Types.t
 
 val string : Types.t
 
+val bytes : Types.t
+
+val bits : Types.t
+
 val unit : Types.t
 
 val list : Types.t -> Types.t

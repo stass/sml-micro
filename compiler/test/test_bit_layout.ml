@@ -16,6 +16,9 @@ type record = {
   id : string;
   form : form;
   scope : (string * scope_name) list;
+  written_scope : (string * string * string option) list;
+      (** each name in scope as the data writes it: its type's name and,
+          for a constant, its value *)
   source : string;
   expected : string list;
 }
@@ -39,8 +42,8 @@ let name_type = function
 let data = "bit_layouts.txt"
 
 let empty =
-  { id = ""; form = Pattern { subject = None }; scope = []; source = "";
-    expected = [] }
+  { id = ""; form = Pattern { subject = None }; scope = []; written_scope = [];
+    source = ""; expected = [] }
 
 (* One line of the data read into the record being read. *)
 let read_record_line current line =
@@ -60,12 +63,16 @@ let read_record_line current line =
       let subject = if subject = "bits" then Subject_bits else Subject_bytes in
       { current with form = Pattern { subject = Some subject } }
   | [ "variable"; name; ty ] ->
-      { current with scope = in_scope name ty None :: current.scope }
+      { current with
+        scope = in_scope name ty None :: current.scope;
+        written_scope = current.written_scope @ [ (name, ty, None) ] }
   | [ "constant"; name; ty; value ] ->
       let constant =
         if integer_type ty = None then None else Some (int_of_string value)
       in
-      { current with scope = current.scope @ [ in_scope name ty constant ] }
+      { current with
+        scope = current.scope @ [ in_scope name ty constant ];
+        written_scope = current.written_scope @ [ (name, ty, Some value) ] }
   | "source" :: _ -> { current with source = rest_after "source " }
   | "finding" :: _ ->
       { current with expected = rest_after "finding " :: current.expected }
@@ -217,9 +224,106 @@ let pairs () =
     (List.filter_map differs pairs);
   Alcotest.check Alcotest.int "every pairing" (2 * 5 * 9) (List.length pairs)
 
+(* A pattern layout as a program the whole front end reads: each constant
+   a top-level [val], each variable a parameter of the function that holds
+   the match, and the subject a parameter of the subject's type; a subject
+   whose type is not known is a parameter of an inner function, whose one
+   use passes it a [bytes] value, so that its type is still open when the
+   pattern is typed.  The pattern stands in a pair with [true], so that the
+   match has a rule after it that is never redundant. *)
+let pattern_program record subject =
+  let constant (name, ty, value) =
+    match value with
+    | None -> []
+    | Some value ->
+        let value =
+          if String.starts_with ~prefix:"-" value then
+            "~" ^ String.sub value 1 (String.length value - 1)
+          else value
+        in
+        [ Printf.sprintf "val %s : %s = %s" name ty value ]
+  in
+  let parameter (name, ty, value) =
+    match value with
+    | None -> [ Printf.sprintf "(%s : %s)" name ty ]
+    | Some _ -> []
+  in
+  let parameters =
+    String.concat " " (List.concat_map parameter record.written_scope)
+  in
+  let the_match =
+    Printf.sprintf
+      "case (the_subject, true) of (%s, true) => () | (_, _) => ()"
+      record.source
+  in
+  let test =
+    match subject with
+    | Some subject ->
+        let ty = match subject with Subject_bytes -> "bytes" | Subject_bits -> "bits" in
+        Printf.sprintf "fun the_test %s (the_subject : %s) = %s" parameters ty
+          the_match
+    | None ->
+        Printf.sprintf
+          "fun the_test %s (the_bytes : bytes) = let fun the_match \
+           the_subject = %s in the_match the_bytes end"
+          parameters the_match
+  in
+  String.concat "\n"
+    (List.concat_map constant record.written_scope @ [ test ])
+
+(* The findings on a pattern layout through the front end: none if the
+   program types, the layout check's if typing refuses the layout. *)
+let front_end_findings record subject =
+  let text = pattern_program record subject in
+  let ast =
+    match Parse.program ~path:"layout.sml" text with
+    | Ok ast -> ast
+    | Error error -> Alcotest.failf "%s: %s" record.id (Parse.describe error)
+  in
+  (* Any problem but the layout check's fails the test, whatever it is. *)
+  match[@warning "-fragile-match"] Infer.program ~basis:[] ast with
+  | Ok _ -> []
+  | Error { problem = Bit_layout findings; _ } -> findings
+  | Error error ->
+      Alcotest.failf "%s: %s\n%s" record.id (Type_error.describe error) text
+
+(* Every pattern layout of the specification's cases gets exactly the
+   specification's findings when the whole front end reads it. *)
+let front_end_patterns () =
+  let records, _ = read data in
+  let differs record =
+    match record.form with
+    | Builder _ -> None
+    | Pattern { subject } ->
+        let got =
+          List.sort_uniq compare
+            (List.map key (front_end_findings record subject))
+        in
+        let expected = List.sort_uniq compare record.expected in
+        if got = expected then None
+        else
+          Some
+            (Printf.sprintf "%s %s: specification [%s], front end [%s]"
+               record.id record.source
+               (String.concat "; " expected)
+               (String.concat "; " got))
+  in
+  Alcotest.check
+    Alcotest.(list string)
+    "pattern layouts whose findings differ" []
+    (List.filter_map differs records);
+  Alcotest.check Alcotest.bool "the cases hold refused patterns" true
+    (List.exists
+       (fun r ->
+         r.expected <> []
+         && match r.form with Pattern _ -> true | Builder _ -> false)
+       records)
+
 (* Diagnostics, whole, with where they point. *)
 let diagnostic form scope source =
-  let record = { id = "golden"; form; scope; source; expected = [] } in
+  let record =
+    { id = "golden"; form; scope; written_scope = []; source; expected = [] }
+  in
   List.map (fun f -> Span.describe f.span ^ ": " ^ text f) (findings record)
 
 let goldens () =
@@ -292,5 +396,7 @@ let () =
   Alcotest.run "bit_layout"
     [ ( "specification",
         [ Alcotest.test_case "every layout of the cases" `Quick spec_layouts;
-          Alcotest.test_case "every pairing" `Quick pairs ] );
+          Alcotest.test_case "every pairing" `Quick pairs;
+          Alcotest.test_case "every pattern layout through the front end"
+            `Quick front_end_patterns ] );
       ("diagnostics", [ Alcotest.test_case "goldens" `Quick goldens ]) ]

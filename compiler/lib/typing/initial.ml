@@ -13,6 +13,10 @@ let string = Types.constructed (Builtin String) []
 
 let unit = Types.tuple []
 
+let bytes = Types.constructed (Builtin Bytes) []
+
+let bits = Types.constructed (Builtin Bits) []
+
 let list element = Types.constructed (Builtin List) [ element ]
 
 let option content = Types.constructed (Builtin Option) [ content ]
@@ -82,7 +86,7 @@ let constructor_scheme (con : Constructor.t) =
   | Builtin Ref ->
       scheme ~arity:1 ~argument:(one_variable Fun.id)
         ~result:(one_variable ref_type)
-  | Builtin (Integer _ | Float _ | Char | String | Array | Vector)
+  | Builtin (Integer _ | Float _ | Char | String | Array | Vector | Bytes | Bits)
   | Declared _ ->
       Internal_error.unlocated "no initial constructor of this type"
 
@@ -260,6 +264,8 @@ let environment =
         builtin_type "string" String;
         builtin_type "array" Array;
         builtin_type "vector" Vector;
+        builtin_type "bytes" Bytes;
+        builtin_type "bits" Bits;
         Env.Type_name
           { name = "unit"; definition = Types.monomorphic unit };
         Env.Type_name

@@ -55,7 +55,8 @@ let rec shape_of_type ty =
       {
         tycon =
           Builtin
-            (Char | String | List | Option | Result | Ref | Array | Vector);
+            ( Char | String | List | Option | Result | Ref | Array | Vector
+            | Bytes | Bits );
         args = _;
       }
   | Variable _ | Record _ ->

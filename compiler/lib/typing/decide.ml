@@ -20,7 +20,7 @@ let integer_type span ty =
       match builtin with
       | Integer integer -> integer
       | Float _ | Bool | Char | String | List | Option | Result | Ref | Array
-      | Vector ->
+      | Vector | Bytes | Bits ->
           Internal_error.at span "an integer literal not of an integer type")
   | Constructed { tycon = Datatype _ | Abstract _; _ }
   | Variable _ | Function _ | Tuple _ | Record _ ->
@@ -32,7 +32,7 @@ let float_format span ty =
       match builtin with
       | Float format -> format
       | Integer _ | Bool | Char | String | List | Option | Result | Ref | Array
-      | Vector ->
+      | Vector | Bytes | Bits ->
           Internal_error.at span "a float literal not of a float type")
   | Constructed { tycon = Datatype _ | Abstract _; _ }
   | Variable _ | Function _ | Tuple _ | Record _ ->
@@ -96,6 +96,7 @@ let rec pat (node : (Ast.literal, Ast.label) pat_of) : Typed_tree.pat =
         Pat_record (List.map (positioned node.span positions pat) fields)
     | Pat_list elements -> Pat_list (List.map pat elements)
     | Pat_as { var; pat = inner } -> Pat_as { var; pat = pat inner }
+    | Pat_bits fields -> Pat_bits fields
   in
   { node with desc }
 

@@ -26,6 +26,7 @@
 
 type unsupported =
   | String_type
+  | Bit_strings
   | Captured_polymorphic_value
 
 (* Mono reads every type through Types.revealed_view, which views an
@@ -484,6 +485,8 @@ let arity (binding : Typed_tree.function_binding) =
 
 let unsupported_text = function
   | String_type -> "a string value is not compiled yet"
+  | Bit_strings ->
+      "a `bytes` or `bits` value or a bit pattern is not compiled yet"
   | Captured_polymorphic_value ->
       "a polymorphic value used inside a nested function or loop its val \
        does not stand in is not compiled yet"
@@ -585,6 +588,7 @@ let rec pattern_binders (pat : Typed_tree.pat) =
       List.concat_map
         (fun (field : (_, _) Typed_tree.field) -> pattern_binders field.value)
         fields
+  | Pat_bits fields -> Typed_tree_walk.bit_binders fields
 
 (* A [val] inside a function whose type generalizes variables: each
    variable it binds names its value instances.  A top-level [val], and
@@ -1051,6 +1055,7 @@ and spread_constructed maker assignment span tycon args : leaves =
   | Builtin Char -> [ Char ]
   | Builtin (Float format) -> [ Float format ]
   | Builtin String -> refuse maker (Unsupported String_type) span
+  | Builtin (Bytes | Bits) -> refuse maker (Unsupported Bit_strings) span
   | Builtin Ref -> [ Ref (held maker assignment span args) ]
   | Builtin Array -> [ Array (held maker assignment span args) ]
   | Builtin Vector -> [ Vector (held maker assignment span args) ]
@@ -1082,7 +1087,8 @@ let constructors_of registry span (tycon : Types.tycon) =
         (fun con -> (con, Initial.constructor_scheme con))
         (Constructor.of_builtin builtin)
   | Builtin
-      (Integer _ | Float _ | Bool | Char | String | Ref | Array | Vector) ->
+      ( Integer _ | Float _ | Bool | Char | String | Ref | Array | Vector
+      | Bytes | Bits ) ->
       Internal_error.at span "a datatype instance of a scalar or object type"
   | Datatype _ -> (
       match Tycon_map.find_opt tycon registry.datatypes with
@@ -1157,7 +1163,7 @@ let exempt span constructors =
           tycon =
             Builtin
               ( Integer _ | Float _ | Bool | Char | String | Ref | Array
-              | Vector );
+              | Vector | Bytes | Bits );
           _;
         } ->
         true
@@ -1623,6 +1629,9 @@ and walk_pat cx (pat : Typed_tree.pat) =
       List.iter
         (fun (field : (_, _) Typed_tree.field) -> walk_pat cx field.value)
         fields
+  | Pat_bits _ ->
+      (* its type, [bytes] or [bits], is refused as unsupported above *)
+      ()
 
 let walk_instance state instance =
   let cx =

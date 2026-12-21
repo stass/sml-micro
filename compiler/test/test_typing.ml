@@ -875,6 +875,87 @@ let error_cases =
        which the Basis does not provide" );
   ]
 
+(* Bit patterns: the subject's type, the types binders take, pins by type
+   identity, constants in sizes and a max, and literal terms. *)
+let bit_type_cases =
+  [ (* A signed field of 17 to 32 bits binds int, an unsigned one of 33
+       to 64 bits u64: the smallest of 8, 16, 32 and 64 bits. *)
+    ( "fun f (s : bits) = case s of <<a:u8, b:u9, c:i16, d:i17, e:u32, \
+       g:u33, h:i64, _:bits>> => (a, b, c, d, e, g, h) | _ => (0, 0, 0, 0, \
+       0, 0, 0)",
+      [ "bits -> u8 * u16 * i16 * int * u32 * u64 * i64" ] );
+    (* A bytes field fixes the subject as bytes and binds bytes. *)
+    ( "fun f s = case s of <<n:u8, p:bytes(n)>> => p | _ => s",
+      [ "bytes -> bytes" ] );
+    (* With no bytes field, the subject's type comes from its uses. *)
+    ( "fun f s = case s of <<x:u1, r:bits>> => r | _ => s",
+      [ "bits -> bits" ] );
+    ("val f = fn (<<x:u8>> : bytes) => x | _ => 0w0", [ "bytes -> u8" ]);
+    (* A pin names a value of the type the field binds; int is i32. *)
+    ( "fun f (m : u8) (s : bytes) = case s of <<^m:u8, _:bytes>> => 1 | _ \
+       => 0",
+      [ "u8 -> bytes -> int" ] );
+    ( "fun f (m : int) (s : bytes) = case s of <<^m:i32>> => 1 | _ => 0",
+      [ "int -> bytes -> int" ] );
+    (* A top-level val of an integer literal is a constant: a size, a max
+       and a pin read it. *)
+    ( "val k = 2 val m = 512 fun f (s : bytes) = case s of <<^k:i32, n:u16, \
+       p:bytes(n max m), q:bytes(k * 2)>> => (p, q) | _ => (s, s)",
+      [ "int"; "int"; "bytes -> bytes * bytes" ] );
+    (* A word literal is a term of an unsigned field. *)
+    ( "fun f (s : bytes) = case s of <<0wx7E:u8, 0w1:u1, _:u7>> => 1 | _ => \
+       0",
+      [ "bytes -> int" ] );
+    (* An open name a pin reads becomes the field's type; a word literal
+       val is a constant. *)
+    ( "fun f m (s : bytes) = case s of <<^m:i32>> => 1 | _ => 0",
+      [ "int -> bytes -> int" ] );
+    ( "val m : u16 = 0w512 fun f (s : bytes) = case s of <<n:u16, p:bytes(n \
+       max m)>> => p | _ => s",
+      [ "u16"; "bytes -> bytes" ] ) ]
+
+let bit_error_cases =
+  [ ( "fun f (m : int) (s : bytes) = case s of <<^m:u8>> => 1 | _ => 0",
+      "test.sml:1:43: `^m` has another type than the field binds: bind the \
+       converted value to a new name outside the pattern and pin that, or \
+       change the field's format" );
+    ( "fun f (s : bytes) = case s of <<0w1:i8>> => 1 | _ => 0",
+      "test.sml:1:33: a word literal is unsigned, and this field is signed: \
+       write an integer literal, as in `~1:i8`" );
+    ( "fun f (s : bits) = case s of <<x:bytes(1)>> => 1 | _ => 0",
+      "test.sml:1:34: a `bytes` field needs a `bytes` subject: match the \
+       `bytes` value the bits were cut from, in one pattern, or use `bits(8 \
+       * n)` and make bytes of it with a build, which copies.  Unlike \
+       Erlang, a `bytes` value is always whole bytes, so every consumer \
+       takes it as an address and a count with no alignment test" );
+    ( "fun f (s : int) = case s of <<x:u8>> => 1 | _ => 0",
+      "test.sml:1:29: this bit pattern cannot be of type int" );
+    ( "val f = fn s => case s of <<x:u8>> => x | _ => 0w0",
+      "test.sml:1:27: nothing fixes whether the subject of this bit pattern \
+       is `bytes` or `bits`; an annotation is needed" );
+    ( "fun f (a : bytes) b = a = b",
+      "test.sml:1:23: `=` does not apply to `bytes` and `bits`, whose length \
+       varies; compare their contents" );
+    (* A name whose type is still open may become an integer: a binder
+       may not reuse it. *)
+    ( "fun check magic s = (case s of <<magic:u8, _:bytes>> => true | _ => \
+       false) andalso magic = 0wx7E",
+      "test.sml:1:34: `magic` is an integer variable in scope of another type \
+       than the field binds: bind the converted value to a new name outside \
+       the pattern and pin that, or rename the binder" );
+    ( "fun check s = let val magic = 0wx7E in case s of <<magic:u8, \
+       _:bytes>> => magic | _ => magic end",
+      "test.sml:1:52: `magic` is an integer variable in scope of another type \
+       than the field binds: bind the converted value to a new name outside \
+       the pattern and pin that, or rename the binder" );
+    (* A pin fixes an open name as the type its field binds. *)
+    ( "fun f m (s : bytes) = (case s of <<^m:i32>> => 1 | _ => 0) + (if m \
+       then 1 else 0)",
+      "test.sml:1:66: type mismatch in the condition of `if`: expected bool, \
+       found int" );
+    ( "val b = <<1:u8>>",
+      "test.sml:1:9: this compiler parses builders but does not type them" ) ]
+
 let error_test (text, expected) =
   Alcotest.test_case text `Quick (fun () ->
       Alcotest.(check string) text expected (error_of text))
@@ -1648,7 +1729,8 @@ and pat_types (pat : Typed_tree.pat) =
   | Pat_record fields ->
       List.concat_map
         (fun { Typed_tree.value; _ } -> pat_types value)
-        fields)
+        fields
+  | Pat_bits fields -> List.map snd (Typed_tree_walk.bit_binders fields))
 
 and dec_types (dec : Typed_tree.dec) =
   match dec.desc with
@@ -1866,7 +1948,7 @@ let rec value_names (dec : Typed_tree.dec) =
           match pattern.desc with
           | Pat_bind var -> Some (Value_var.name var)
           | Pat_wildcard | Pat_literal _ | Pat_con _ | Pat_tuple _
-          | Pat_record _ | Pat_list _ | Pat_as _ ->
+          | Pat_record _ | Pat_list _ | Pat_as _ | Pat_bits _ ->
               None)
         bindings
   | Fun { functions; _ } ->
@@ -2371,6 +2453,9 @@ let () =
   Alcotest.run
     "typing"
     [ ("types", List.map type_test type_cases);
+      ( "bit patterns",
+        List.map type_test bit_type_cases
+        @ List.map error_test bit_error_cases );
       ( "structures",
         List.map type_test structure_cases
         @ List.map error_test structure_error_cases

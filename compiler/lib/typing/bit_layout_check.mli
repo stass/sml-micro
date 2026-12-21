@@ -86,6 +86,13 @@ type finding = {
   span : Span.t;
 }
 
+(** [field_type segment] is the type a field of a pattern binds, which a
+    builder's term of that field has: an integer field the smallest of 8,
+    16, 32 and 64 bits that holds its width, with its signedness, so a
+    signed field of 17 to 32 bits binds [int]; [bytes] and [bits] fields
+    their own type; [None] for [pad] and for a width outside 1 to 64. *)
+val field_type : _ Ast.segment -> Types.t option
+
 (** [check form ~lookup ~span segments]: every finding on the layout
     [segments], whose whole text is at [span], in field order.  [lookup]
     gives the names in scope around the layout. *)

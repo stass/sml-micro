@@ -13,6 +13,7 @@ type refused =
       (** an array: [Array.collate] on its elements; SML's [=] compares
           identity, which is not offered *)
   | On_vector  (** a vector: [Vector.collate] *)
+  | On_bit_string  (** [bytes] or [bits] *)
   | On_function  (** no comparison exists *)
   | On_tuple  (** compare the components *)
   | On_record  (** compare the fields *)

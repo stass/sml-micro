@@ -110,7 +110,8 @@ let kind ty =
       | Float format -> Float_kind format
       | Char -> Char_kind
       | Bool -> Enumeration_kind
-      | String | List | Option | Result | Ref | Array | Vector -> Other_kind)
+      | String | List | Option | Result | Ref | Array | Vector | Bytes | Bits ->
+          Other_kind)
   | Constructed { tycon = Datatype datatype; _ } ->
       if Types.nullary_enum datatype then Enumeration_kind else Other_kind
   | Constructed { tycon = Abstract _; _ } ->

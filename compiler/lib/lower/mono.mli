@@ -40,6 +40,7 @@ type entry_error = { entry_name : string; refusal : entry_refusal }
 (** What the core IR cannot hold yet; each joins with its feature. *)
 type unsupported =
   | String_type  (** a [string] *)
+  | Bit_strings  (** a [bytes] or [bits] value, or a bit pattern *)
   | Captured_polymorphic_value
       (** a use of a polymorphic local value inside a nested function, the
           body of a [fn] or a [while] loop its [val] does not stand in *)

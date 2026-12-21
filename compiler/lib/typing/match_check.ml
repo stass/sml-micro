@@ -71,6 +71,10 @@ type head =
   | Head_constructor of Constructor.t
   | Head_product of { shape : shape; arity : int }
   | Head_literal of { value : literal; literal_type : literal_type }
+  | Head_bit_pattern of Span.position
+      (** a bit pattern that may fail, by where it starts: each is its own
+          head, so no bit pattern covers another and no set of them covers
+          every value *)
 
 (* A [Node] has as many [args] as its head takes ([arity]). *)
 type pattern = Any | Node of { head : head; args : pattern list }
@@ -106,7 +110,7 @@ let step cx count =
 let arity = function
   | Head_constructor constructor -> if constructor.has_argument then 1 else 0
   | Head_product { arity; _ } -> arity
-  | Head_literal _ -> 0
+  | Head_literal _ | Head_bit_pattern _ -> 0
 
 let literal_rank = function
   | Integer _ -> 0
@@ -136,7 +140,10 @@ let compare_head cx a b =
   | Head_constructor a, Head_constructor b -> Int.compare a.index b.index
   | Head_product _, Head_product _ -> 0
   | Head_literal a, Head_literal b -> compare_literal a.value b.value
-  | (Head_constructor _ | Head_product _ | Head_literal _), _ ->
+  | Head_bit_pattern a, Head_bit_pattern b ->
+      Stdlib.compare (a.line, a.column) (b.line, b.column)
+  | (Head_constructor _ | Head_product _ | Head_literal _ | Head_bit_pattern _), _
+    ->
       Internal_error.at cx.span "patterns of different kinds in one column"
 
 let wildcards count = List.init count (fun _ -> Any)
@@ -174,7 +181,8 @@ let literal_type cx ty =
       {
         tycon =
           Builtin
-            (Float _ | Bool | List | Option | Result | Ref | Array | Vector)
+            ( Float _ | Bool | List | Option | Result | Ref | Array | Vector
+            | Bytes | Bits )
         | Datatype _ | Abstract _;
         _;
       }
@@ -219,6 +227,27 @@ let rec simplify cx (pat : Typed_tree.pat) =
   | Pat_tuple pats -> product cx Tuple_shape pats
   | Pat_record fields -> record cx pat.ty fields
   | Pat_list pats -> list_pattern (List.map (simplify cx) pats)
+  | Pat_bits fields -> bit_pattern pat.span fields
+
+(* A bit pattern that binds or skips the whole subject matches every
+   value; any other may fail. *)
+and bit_pattern span (fields : Typed_tree.bit_field list) =
+  let takes_all (field : Typed_tree.bit_field) =
+    let unsized =
+      match field.format with
+      | Bit_run { size; _ } -> Option.is_none size
+      | Bit_integer _ -> false
+    in
+    let any_value =
+      match field.term with
+      | Bit_bind _ | Bit_skip -> true
+      | Bit_literal _ | Bit_pin _ -> false
+    in
+    unsized && any_value
+  in
+  match fields with
+  | [ field ] when takes_all field -> Any
+  | [] | _ :: _ -> Node { head = Head_bit_pattern span.start; args = [] }
 
 and constructor_args cx = function
   | None -> []
@@ -252,6 +281,7 @@ let rec first_absent expected = function
   | Head_constructor head :: rest when head.index = expected ->
       first_absent (expected + 1) rest
   | [] | (Head_constructor _ | Head_product _ | Head_literal _) :: _ -> expected
+  | Head_bit_pattern _ :: _ -> expected
 
 (* [heads] are every constructor of the type exactly when none is absent
    from them; the one missing is built alone, so the cost is that of the
@@ -296,7 +326,7 @@ let rec first_missing cx literal_type present index =
 
 let literal_of_head cx = function
   | Head_literal { value; _ } -> value
-  | Head_constructor _ | Head_product _ ->
+  | Head_constructor _ | Head_product _ | Head_bit_pattern _ ->
       Internal_error.at cx.span "patterns of different kinds in one column"
 
 (* How many values a literal type has: an integer type of [bits] bits has
@@ -333,6 +363,7 @@ let signature cx heads =
       constructor_signature constructor heads
   | Head_literal { value = _; literal_type } :: _ ->
       literal_signature cx literal_type heads
+  | Head_bit_pattern _ :: _ -> Incomplete Any
 
 (* Matrices *)
 
@@ -476,7 +507,7 @@ let literal_text = function
 
 let is_constructor wanted = function
   | Head_constructor constructor -> Constructor.equal constructor wanted
-  | Head_product _ | Head_literal _ -> false
+  | Head_product _ | Head_literal _ | Head_bit_pattern _ -> false
 
 (* The two components of the argument of [::]; an example may hold a
    wildcard for the whole pair. *)
@@ -484,7 +515,8 @@ let pair_parts = function
   | Any -> Some (Any, Any)
   | Node { head = Head_product _; args = [ first; tail ] } -> Some (first, tail)
   | Node { head = Head_product _; args = [] | [ _ ] | _ :: _ :: _ :: _ }
-  | Node { head = Head_constructor _ | Head_literal _; _ } ->
+  | Node { head = Head_constructor _ | Head_literal _ | Head_bit_pattern _; _ }
+    ->
       None
 
 let cons_parts = function
@@ -522,6 +554,7 @@ and print_pattern printer position = function
 and print_node printer position head args =
   match head with
   | Head_literal { value; _ } -> add printer (literal_text value)
+  | Head_bit_pattern _ -> add printer "_"
   | Head_product { shape = Tuple_shape; _ } -> print_tuple printer args
   | Head_product { shape = Record_shape labels; _ } ->
       print_record printer labels args

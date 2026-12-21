@@ -66,6 +66,8 @@ type builtin =
   | Ref
   | Array
   | Vector
+  | Bytes  (** a run of whole bytes *)
+  | Bits  (** a run of bits of any length *)
 
 (** A datatype a program declares.  Each declaration makes a new one,
     different from every other, whatever its name, and it carries its
@@ -253,6 +255,9 @@ type site =
   | Region_limit
       (** the limit of a [region] block, a count of bytes of any integer
           type *)
+  | Bit_subject
+      (** the subject of a bit pattern with no [bytes] field: [bytes] or
+          [bits] *)
 
 type use = { site : site; span : Span.t }
 
@@ -477,8 +482,9 @@ val printed_name : string -> string
 type settling =
   | Settled
   | No_default of use
-      (** an overloaded variable whose only uses are [=], which brings no
-          default: the [=] *)
+      (** an overloaded variable with no default: one whose only uses are
+          [=], and the [=]; or one a bit pattern's subject uses, and that
+          pattern *)
   | Record_unknown of selection
       (** a pending record type: a selection it names *)
 
@@ -486,7 +492,8 @@ type settling =
     last [close_declaration] that is still unsolved with its default:
     [u32] where a word literal uses it, [real] where [/] does, [int]
     otherwise; or answers the first, in the order they were made, whose
-    uses are all [=] or that is a pending record type. *)
+    uses are all [=], that a bit pattern's subject uses, or that is a
+    pending record type. *)
 val settle_pending : cx -> settling
 
 (** [close_declaration cx ~held] ends a top-level declaration, after its

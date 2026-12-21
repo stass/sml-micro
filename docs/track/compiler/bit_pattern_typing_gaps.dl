@@ -1,0 +1,35 @@
+item(id: :bit_pattern_typing_gaps, title: "Typing of bit patterns: open-typed names, the pin diagnostic, the match check and one finding shown", severity: :medium) {
+  body(text: """
+    Found building the typing of bit patterns, and by its code review. (1) The layout check
+    reads each name in scope by its type as it stands when the pattern is typed; a monomorphic
+    name whose type is still open reads as int, so a binder of that name is refused as an
+    integer variable's would be (with the text of another integer type) and a pin of it on an
+    i32 field fixes it as int, but a pin of it on any other integer field is refused
+    (pin_type_differs) where inference could fix it as the field's type. Review suggested the
+    lasting fix: type binders at once and run the layout check when the declaration closes, with
+    the settled types of the names in scope and of the subject; it would also report the true
+    first finding where a bits subject meets a bytes field and another finding (a spec case with
+    a bits subject and two findings would pin that). (2) Design 7 says the diagnostic of a pin
+    whose variable has another type than the
+    field binds names both types; the layout check's text names neither. (3) The match check
+    gives each bit pattern that may fail its own head, so it finds no redundancy among bit
+    patterns and never takes a set of them as covering every value; design 7 has it judge
+    redundancy and coverage on the patterns as written. (4) Typing reports the first finding of a
+    refused layout (Type_error.Bit_layout carries all of them). (5) Eval refuses a bit pattern as
+    unsupported, but no program can reach the refusal until a `bytes` or `bits` value can be
+    made (builders, M7.1d): its negative test lands with them. (6) A constant is a top-level val
+    whose definition is an integer or word literal, written or annotated; design 7 says "a
+    top-level val of an integer type", which also takes `val m = 2 * 256` or `val m = k`, and a
+    val inside a top-level `local` is no constant: settle which definitions have a value at
+    compile time (design and spec/bitsyntax findings) and make the max diagnostic say it. (7)
+    The bytes-field check runs at each scope's owner (checked_bindings, and the val binding);
+    a site that forgets it would let a bits subject through: review suggests a second overload
+    site admitting only bytes for a pattern with a bytes field, whose refusal text is the layout
+    check's, removing bytes_layouts and check_subjects. (8) The walk compares sorted, deduplicated
+    findings, not the list in field order; Type_error.Bit_layout [] is representable; the match
+    check's compare of bit pattern heads uses Stdlib.compare on positions; infer's layout_type
+    and Bit_layout_check.field_type convert between name types and Types in opposite
+    directions, one projection would do.
+    """).
+  tag(name: :simplify).
+}

@@ -187,6 +187,11 @@ type cx = {
          of a known function or a primitive, each with that function's
          number of arguments: write-back makes each use of one a use of
          that function or primitive itself *)
+  mutable constants : int Var_map.t;
+      (* the binders of top-level [val]s whose definition is an integer or
+         word literal, each with its value, which a bit layout reads as a
+         constant; a value beyond OCaml's [max_int] is held as [max_int],
+         which on a 64-bit host lies outside SMLMicro's [int] too *)
   mutable matched_values : matched_value list;
       (* the value specifications that matching met since the marks were
          last solved, newest first, which [close_marks] reads *)
@@ -253,13 +258,25 @@ and specified =
       span : Span.t;
     }
 
-(* The variables one pattern, or the parameters of one clause, bind. *)
+(* The variables one pattern, or the parameters of one clause, bind, and
+   its bit patterns whose subject is still to be judged. *)
 type pattern_scope = {
   mutable bound : bound_variable list; (* newest first *)
   mutable bound_names : Name_set.t;
+  mutable bytes_layouts : bytes_layout list; (* newest first *)
 }
 
 and bound_variable = { name : string; var : Value_var.t; var_ty : Types.t }
+
+(* A bit pattern with a [bytes] field, which needs a [bytes] subject: the
+   pattern's type, which its subject's joins, and what the layout check
+   reads to name a [bits] subject ([check_subjects]). *)
+and bytes_layout = {
+  subject : Types.t;
+  segments : unit Ast.segment list;
+  lookup : string -> Bit_layout_check.scope_name option;
+  layout_span : Span.t;
+}
 
 (* A function of a recursive group, from a [fun] or a [val rec]. *)
 type source_function = {
@@ -372,7 +389,8 @@ let last_type span (exps : pending_exp list) =
   | last :: _ -> last.ty
   | [] -> Internal_error.at span "an empty sequence"
 
-let new_scope () = { bound = []; bound_names = Name_set.empty }
+let new_scope () =
+  { bound = []; bound_names = Name_set.empty; bytes_layouts = [] }
 
 let value_binding name var scheme =
   Env.Value_name { name; entry = Value { var; scheme } }
@@ -806,6 +824,180 @@ let bind_variable cx env scope span name ty =
   scope.bound_names <- Name_set.add name scope.bound_names;
   var
 
+(* Bit patterns.  The layout check judges a bit pattern as written, with
+   the types and constants of the names in scope around it; typing then
+   resolves every name the pattern reads and binds each binder at the type
+   its field binds.  The subject's type is an overloaded variable that
+   admits [bytes] and [bits]; a pattern with a [bytes] field needs
+   [bytes], judged once its patterns have met the subject
+   ([check_subjects]), so that a [bits] subject gets the layout check's
+   own diagnostic. *)
+
+let fail_layout = function
+  | [] -> ()
+  | ({ span; _ } : Bit_layout_check.finding) :: _ as findings ->
+      fail span (Bit_layout findings)
+
+let layout_type ty : Bit_layout_check.name_type =
+  match Types.view ty with
+  | Constructed { tycon = Builtin builtin; _ } -> (
+      match builtin with
+      | Integer integer -> Integer integer
+      | Bytes -> Byte_string
+      | Bits -> Bit_string
+      | Float _ | Bool | Char | String | List | Option | Result | Ref | Array
+      | Vector ->
+          Other)
+  | Constructed { tycon = Datatype _ | Abstract _; _ }
+  | Variable _ | Function _ | Tuple _ | Record _ ->
+      Other
+
+(* A monomorphic value whose type inference has not fixed yet, which may
+   still become an integer type. *)
+let open_monomorphic (scheme : Types.scheme) =
+  match (scheme.quantified, Types.view scheme.body) with
+  | [], Variable _ -> true
+  | [], (Constructed _ | Function _ | Tuple _ | Record _) | _ :: _, _ -> false
+
+(* A value name in scope as the layout check reads it.  A type still open
+   reads as [int]: a binder of that name is refused as one of an integer
+   variable's would be, and a pin that reads it fixes the type
+   ([fix_open]). *)
+let layout_lookup cx env name : Bit_layout_check.scope_name option =
+  match Env.find env name with
+  | Some (Value { var; scheme }) ->
+      Some
+        {
+          name_type =
+            (if open_monomorphic scheme then Integer I32
+             else layout_type scheme.body);
+          constant = Var_map.find_opt var cx.constants;
+        }
+  | Some (Constructor _ | Constructor_value _ | Primitive _) ->
+      Some { name_type = Other; constant = None }
+  | None -> None
+
+(* The binder a name an accepted layout reads stands for: a binder of an
+   earlier field ([earlier]), else a variable in scope. *)
+let layout_var env earlier span name =
+  match List.assoc_opt name earlier with
+  | Some var -> var
+  | None -> (
+      match Env.find env name with
+      | Some (Value { var; _ }) -> var
+      | Some (Constructor _ | Constructor_value _ | Primitive _) | None ->
+          Internal_error.at span "an accepted layout reads no variable")
+
+(* The type of a variable in scope that an accepted pin reads, if still
+   open, fixed as the type its field binds.  A size in a pattern reads only
+   earlier fields and constants, whose types are fixed. *)
+let fix_open cx env span name expected =
+  match Env.find env name with
+  | Some (Value { scheme; _ }) ->
+      if open_monomorphic scheme then
+        unify cx span Bit_layout_name ~expected ~found:scheme.body
+  | Some (Constructor _ | Constructor_value _ | Primitive _) | None -> ()
+
+(* A size literal of an accepted layout, which fits [int]. *)
+let size_value ~negative magnitude =
+  let value = Int64.to_int magnitude in
+  if negative then -value else value
+
+let rec bit_size env earlier (size : Ast.size) : Typed_tree.bit_size =
+  match size.desc with
+  | Size_literal { negative; magnitude } ->
+      Bit_size_literal (size_value ~negative magnitude)
+  | Size_name name -> Bit_size_var (layout_var env earlier size.span name)
+  | Size_operation { operator; left; right } ->
+      Bit_size_operation
+        {
+          operator;
+          left = bit_size env earlier left;
+          right = bit_size env earlier right;
+        }
+
+(* The bound an accepted [max] gives: a literal or a constant. *)
+let bit_max cx env (max : Ast.size) =
+  match max.desc with
+  | Size_literal { negative; magnitude } -> size_value ~negative magnitude
+  | Size_name name -> (
+      match Var_map.find_opt (layout_var env [] max.span name) cx.constants with
+      | Some value -> value
+      | None -> Internal_error.at max.span "an accepted max is no constant")
+  | Size_operation _ ->
+      Internal_error.at max.span "an accepted max is an expression"
+
+let bit_format cx env earlier (format : Ast.format) : Typed_tree.bit_format =
+  match format with
+  | Integer_format { signed; width; endian } ->
+      Bit_integer { signed; width; endian }
+  | Run_format { run; size; max } ->
+      Bit_run
+        {
+          run;
+          size = Option.map (bit_size env earlier) size;
+          max = Option.map (bit_max cx env) max;
+        }
+
+let has_bytes_field (segment : unit Ast.segment) =
+  match segment.format.desc with
+  | Run_format { run = Bytes_run; _ } -> true
+  | Run_format { run = Bits_run | Pad_run; _ } | Integer_format _ -> false
+
+(* Each bit pattern with a [bytes] field of [scope], once it has met its
+   subject: a [bits] subject is the layout check's finding, and any other
+   becomes [bytes]. *)
+let check_subjects cx scope =
+  List.iter
+    (fun { subject; segments; lookup; layout_span } ->
+      (match layout_type subject with
+      | Bit_string ->
+          fail_layout
+            (Bit_layout_check.check
+               (Pattern { subject = Some Subject_bits })
+               ~lookup ~span:layout_span segments);
+          Internal_error.at layout_span
+            "a bytes field over a bits subject the layout check accepted"
+      | Byte_string | Integer _ | Other -> ());
+      unify cx layout_span Match_patterns ~expected:Initial.bytes
+        ~found:subject)
+    (List.rev scope.bytes_layouts);
+  scope.bytes_layouts <- []
+
+(* The bindings of a pattern's variables for the body it scopes over,
+   once the pattern has met its subject. *)
+let checked_bindings cx scope =
+  check_subjects cx scope;
+  monomorphic_bindings scope
+
+(* A top-level [val] whose definition is an integer literal is a
+   constant. *)
+let note_constant cx (pattern : pending_pat) (definition : Ast.exp) =
+  let rec literal (exp : Ast.exp) =
+    match exp.desc with
+    | Literal (Int { negative; magnitude }) -> Some (negative, magnitude)
+    | Literal (Word magnitude) -> Some (false, magnitude)
+    | Constraint { exp; _ } -> literal exp
+    | Literal (Real _ | Char _ | String _)
+    | Name _ | Operator _ | Selector _ | Tuple _ | Sequence _ | List _
+    | Record _ | Let _ | Val_star _ | Apply _ | Infix _ | Andalso _
+    | Orelse _ | If _ | While _ | Case _ | Fn _ | Region _ | At _ | Bits _ ->
+        None
+  in
+  match (pattern.desc, literal definition) with
+  | Pat_bind var, Some (negative, magnitude) ->
+      let value =
+        if Int64.unsigned_compare magnitude (Int64.of_int max_int) > 0 then
+          max_int
+        else Int64.to_int magnitude
+      in
+      cx.constants <-
+        Var_map.add var (if negative then -value else value) cx.constants
+  | ( ( Pat_wildcard | Pat_literal _ | Pat_bind _ | Pat_con _ | Pat_tuple _
+      | Pat_record _ | Pat_list _ | Pat_as _ | Pat_bits _ ),
+      _ ) ->
+      ()
+
 (* The constructor a constructor pattern with an argument applies. *)
 let applied_constructor span env long_name =
   match lookup span env long_name with
@@ -829,7 +1021,7 @@ let rec infer_pat cx env scope (pat : Ast.pat) : pending_pat =
   let span = pat.span in
   match pat.desc with
   | Pat_wildcard -> pat_node Pat_wildcard (fresh cx) span
-  | Pat_bits _ -> fail span Bit_syntax_untyped
+  | Pat_bits segments -> infer_bit_pattern cx env scope span segments
   | Pat_literal literal ->
       pat_node (Pat_literal literal) (pattern_literal_type cx span literal) span
   | Pat_name long_name -> infer_pat_name cx env scope span long_name
@@ -899,6 +1091,52 @@ and infer_param cx env scope (pat : Ast.pat) =
   | Pat_cons _ | Pat_list _ | Pat_record { flexible = true; _ } | Pat_bits _ ->
       let pat = infer_pat cx env scope pat in
       (pat, Types.open_marks cx.types pat.ty)
+
+and infer_bit_pattern cx env scope span segments =
+  let lookup = layout_lookup cx env in
+  fail_layout
+    (Bit_layout_check.check (Pattern { subject = None }) ~lookup ~span
+       segments);
+  let field (earlier, fields) (segment : unit Ast.segment) =
+    let format = bit_format cx env earlier segment.format.desc in
+    let term_span = segment.term.span in
+    let term : Typed_tree.bit_term =
+      match segment.term.desc with
+      | Term_name name -> (
+          match Bit_layout_check.field_type segment with
+          | Some ty ->
+              Bit_bind { var = bind_variable cx env scope term_span name ty; ty }
+          | None -> Internal_error.at term_span "a binder of a pad field")
+      | Term_skip -> Bit_skip
+      | Term_literal (Integer_term { negative; magnitude }) ->
+          Bit_literal { negative; magnitude }
+      | Term_literal (Word_term magnitude) ->
+          Bit_literal { negative = false; magnitude }
+      | Term_pin name ->
+          Option.iter
+            (fix_open cx env term_span name)
+            (Bit_layout_check.field_type segment);
+          Bit_pin (layout_var env [] term_span name)
+      | Term_literal (Real_term _ | Char_term _)
+      | Term_expression () | Term_string ->
+          Internal_error.at term_span "an accepted pattern term is no term"
+    in
+    let earlier =
+      match term with
+      | Bit_bind { var; _ } -> (Value_var.name var, var) :: earlier
+      | Bit_skip | Bit_literal _ | Bit_pin _ -> earlier
+    in
+    let field : Typed_tree.bit_field =
+      { term; format; term_span; format_span = segment.format.span }
+    in
+    (earlier, field :: fields)
+  in
+  let _, fields = List.fold_left field ([], []) segments in
+  let subject = Types.overloaded cx.types { site = Bit_subject; span } in
+  if List.exists has_bytes_field segments then
+    scope.bytes_layouts <-
+      { subject; segments; lookup; layout_span = span } :: scope.bytes_layouts;
+  pat_node (Pat_bits (List.rev fields)) subject span
 
 (* With [...], the record type has at least the fields listed. *)
 and infer_pat_record cx env scope span ~flexible fields =
@@ -974,7 +1212,8 @@ let builds_value (con : Constructor.t) =
   match con.owner with
   | Builtin (Bool | List | Option | Result) | Declared _ -> true
   | Builtin Ref -> false
-  | Builtin (Integer _ | Float _ | Char | String | Array | Vector) ->
+  | Builtin (Integer _ | Float _ | Char | String | Array | Vector | Bytes | Bits)
+    ->
       Internal_error.unlocated "a constructor of a type that has none"
 
 let is_value_constructor (exp : pending_exp) =
@@ -1309,7 +1548,7 @@ let rec infer_exp ?opened cx env (exp : Ast.exp) : pending_exp =
   | Region { region; limit; body } ->
       infer_region cx env span region limit body
   | At { exp; region } -> infer_at cx env span exp region
-  | Bits _ -> fail span Bit_syntax_untyped
+  | Bits _ -> fail span Builder_untyped
 
 (* A known function or a primitive named here takes the marks expected of
    it on its spine, unless [opened] is false: the definition of a
@@ -1451,7 +1690,7 @@ and infer_val_star cx env span pattern definition rest =
   let scope = new_scope () in
   let pattern = infer_pat cx env scope pattern in
   unify cx pattern.span Val_star_pattern ~expected:ok ~found:pattern.ty;
-  let rest = infer_exp cx (Env.extend env (monomorphic_bindings scope)) rest in
+  let rest = infer_exp cx (Env.extend env (checked_bindings cx scope)) rest in
   unify_or cx (value_span rest) Val_star_rest
     ~expected:(Initial.result (fresh cx) error)
     ~found:rest.ty
@@ -1638,7 +1877,7 @@ and infer_rules cx env ~param ~result ~pattern rules =
       let scope = new_scope () in
       let pat = pattern scope pat in
       unify cx pat.span Match_patterns ~expected:param ~found:pat.ty;
-      let body_env = Env.extend env (monomorphic_bindings scope) in
+      let body_env = Env.extend env (checked_bindings cx scope) in
       let guard = Option.map (infer_guard cx body_env) guard in
       let body = infer_exp cx body_env body in
       unify cx body.span Match_bodies ~expected:result ~found:body.ty;
@@ -1714,6 +1953,7 @@ and infer_val ~item cx env span listed bindings =
    declared marks (infer_name). *)
 and infer_val_binding ~item cx env listed
     ({ pattern; definition } : Ast.val_binding) =
+  let written_definition = definition in
   let scope = new_scope () in
   let occurring =
     Unguarded.union [ Unguarded.pat pattern; Unguarded.exp definition ]
@@ -1731,15 +1971,17 @@ and infer_val_binding ~item cx env listed
             unify cx pattern.span Val_pattern
               ~expected:pattern.ty
               ~found:definition.ty;
+            check_subjects cx scope;
             (pattern, definition)))
   in
+  if item then note_constant cx pattern written_definition;
   let generalizable = nonexpansive definition in
   (match (generalizable, pattern.desc) with
   | false, Pat_bind var -> cx.kept <- var :: cx.kept
   | true, _
   | ( false,
       ( Pat_wildcard | Pat_literal _ | Pat_con _ | Pat_tuple _ | Pat_record _
-      | Pat_list _ | Pat_as _ ) ) ->
+      | Pat_list _ | Pat_as _ | Pat_bits _ ) ) ->
       ());
   let generalization =
     close cx definition.span ~generalizable [ pattern.ty ]
@@ -1837,7 +2079,7 @@ and infer_clause cx env member (clause : source_clause Ast.node) =
       clause.desc.source_params
       (List.combine member.param_tys member.param_marks)
   in
-  let body_env = Env.extend env (monomorphic_bindings scope) in
+  let body_env = Env.extend env (checked_bindings cx scope) in
   let clause_guard =
     Option.map (infer_guard cx body_env) clause.desc.source_guard
   in
@@ -1861,7 +2103,12 @@ and infer_clause cx env member (clause : source_clause Ast.node) =
 let settle_pending cx =
   match Types.settle_pending cx.types with
   | Settled -> ()
-  | No_default equality -> fail equality.span Equality_open
+  | No_default { site; span } -> (
+      match site with
+      | Bit_subject -> fail span Bit_subject_open
+      | Overloaded _ | Integer_literal | Word_literal | Float_literal
+      | Region_limit ->
+          fail span Equality_open)
   | Record_unknown { selector; selection_span } ->
       fail selection_span (Record_unknown selector)
 
@@ -2454,7 +2701,7 @@ let note_aliases cx (typed : pending_dec) =
                   cx.aliases <- Var_map.add alias arguments cx.aliases)
                 arguments
           | Pat_wildcard | Pat_literal _ | Pat_con _ | Pat_tuple _
-          | Pat_record _ | Pat_list _ | Pat_as _ ->
+          | Pat_record _ | Pat_list _ | Pat_as _ | Pat_bits _ ->
               ())
         bindings
   | Fun _ | Datatype _ | Local _ -> ()
@@ -2557,6 +2804,7 @@ let infer_program ~basis program =
       signatures = Names.empty;
       fun_binders = Var_map.empty;
       aliases = Var_map.empty;
+      constants = Var_map.empty;
       matched_values = [];
       body = { specified = Name_set.empty; binders = Names.empty };
     }

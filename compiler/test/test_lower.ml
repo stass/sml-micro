@@ -2628,6 +2628,14 @@ let lowered_exn ~call text =
 
 (* Four constructions written (SOME, two list cells, C), none made for a
    tuple, a nullary constructor, a top-level value or a match. *)
+let unreached_bit_patterns () =
+  ignore
+    (lowered_exn ~call:"f 1"
+       "fun f (x : int) =\n\
+       \  let fun h (s : bytes) = case s of <<_:u8>> => 1 | _ => 0\n\
+       \      val g = fn y => fn (<<_:u8>> : bytes) => y | _ => y\n\
+       \  in x end\n")
+
 let no_allocation_added () =
   let mono, program =
     lowered_exn ~call:"f 1"
@@ -3199,6 +3207,8 @@ let () =
       ( "counting",
         [
           Alcotest.test_case "no allocation added" `Quick no_allocation_added;
+          Alcotest.test_case "unreached bit patterns" `Quick
+            unreached_bit_patterns;
           Alcotest.test_case "value constructions" `Quick value_constructions;
           Alcotest.test_case "uses in values" `Quick uses_in_values;
           Alcotest.test_case "deterministic" `Quick deterministic;

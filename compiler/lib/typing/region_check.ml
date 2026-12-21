@@ -165,13 +165,13 @@ let parameter_regions (p : pat) =
     match p.desc with
     | Pat_bind var -> if Types.is_region p.ty then [ var ] else []
     | Pat_wildcard | Pat_literal _ | Pat_con _ | Pat_tuple _ | Pat_record _
-    | Pat_list _ | Pat_as _ ->
+    | Pat_list _ | Pat_as _ | Pat_bits _ ->
         []
   in
   match p.desc with
   | Pat_tuple components -> List.concat_map whole components
   | Pat_wildcard | Pat_literal _ | Pat_bind _ | Pat_con _ | Pat_record _
-  | Pat_list _ | Pat_as _ ->
+  | Pat_list _ | Pat_as _ | Pat_bits _ ->
       whole p
 
 let rec pattern cx ~parameters (p : pat) =
@@ -185,6 +185,10 @@ let rec pattern cx ~parameters (p : pat) =
   | Pat_tuple ps | Pat_list ps -> List.iter (pattern cx ~parameters) ps
   | Pat_record fields ->
       List.iter (fun (f : _ field) -> pattern cx ~parameters f.value) fields
+  | Pat_bits _ ->
+      (* its binders are of integer types, [bytes] or [bits], none of
+         which holds a region *)
+      ()
 
 and binder cx ~parameters (p : pat) var =
   if not (Types.is_region p.ty && is_one var parameters) then
