@@ -15,7 +15,7 @@ lib/clang-runtimes/arm-none-eabi/armv8.1m.main_hard_fpdp_nomve_unaligned")
 foreach(library libclang_rt.builtins.a libc.a)
 	if(NOT EXISTS "${SMLM_ARM_RUNTIMES}/lib/${library}")
 		message(FATAL_ERROR "The AN547 firmware links ${library} from "
-		    "Arm's toolchain for embedded (plan section 2, \"Device\"): set "
+		    "Arm Toolchain for Embedded: set "
 		    "SMLM_ARM_RUNTIMES to its multilib directory for the M55 with "
 		    "a double-precision FPU and no MVE, "
 		    "<toolchain>/lib/clang-runtimes/arm-none-eabi/"

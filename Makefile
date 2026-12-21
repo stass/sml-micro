@@ -265,7 +265,7 @@ ARM_TOOLCHAIN ?=
 ARM_MULTILIB = lib/clang-runtimes/arm-none-eabi/armv8.1m.main_hard_fpdp_nomve_unaligned
 
 check-qemu:
-	@test -n '$(ARM_TOOLCHAIN)' || { echo 'make check-qemu: set ARM_TOOLCHAIN to the root of Arm Toolchain for Embedded (plan section 2)' >&2; exit 2; }
+	@test -n '$(ARM_TOOLCHAIN)' || { echo 'make check-qemu: set ARM_TOOLCHAIN to the root of Arm Toolchain for Embedded' >&2; exit 2; }
 	$(CMAKE) -S runtime -B '$(BUILD)/runtime/an547-host' -G Ninja \
 	    -DCMAKE_BUILD_TYPE=RelWithDebInfo '-DSMLM_RUBY:STRING=$(RUBY)'
 	$(CMAKE) --build '$(BUILD)/runtime/an547-host' --target smlm
