@@ -1,0 +1,91 @@
+# Refused forms: each layout breaks exactly one rule.
+
+constant(name: :k, type: :int, value: 1).
+
+# Static checks.
+pattern(id: :mis1).
+seg(layout: :mis1, ord: 0, kind: :uint, term: :name). int_format(layout: :mis1, ord: 0, width: 1, endian: :be). seg_name(layout: :mis1, ord: 0, name: :x).
+seg(layout: :mis1, ord: 1, kind: :uint, term: :name). int_format(layout: :mis1, ord: 1, width: 8, endian: :be). seg_name(layout: :mis1, ord: 1, name: :n).
+seg(layout: :mis1, ord: 2, kind: :bytes, term: :name). seg_name(layout: :mis1, ord: 2, name: :p). seg_size(layout: :mis1, ord: 2, node: :s). size_ref(layout: :mis1, node: :s, name: :n).
+pattern(id: :mis2).
+seg(layout: :mis2, ord: 0, kind: :uint, term: :name). int_format(layout: :mis2, ord: 0, width: 8, endian: :be). seg_name(layout: :mis2, ord: 0, name: :n).
+seg(layout: :mis2, ord: 1, kind: :bytes, term: :name). seg_name(layout: :mis2, ord: 1, name: :a). seg_size(layout: :mis2, ord: 1, node: :s). size_ref(layout: :mis2, node: :s, name: :n).
+seg(layout: :mis2, ord: 2, kind: :uint, term: :name). int_format(layout: :mis2, ord: 2, width: 1, endian: :be). seg_name(layout: :mis2, ord: 2, name: :x).
+seg(layout: :mis2, ord: 3, kind: :bytes, term: :name). seg_name(layout: :mis2, ord: 3, name: :b). seg_size(layout: :mis2, ord: 3, node: :t). size_lit(layout: :mis2, node: :t, value: 2).
+pattern(id: :above_max).
+seg(layout: :above_max, ord: 0, kind: :bytes, term: :name). seg_name(layout: :above_max, ord: 0, name: :p). seg_size(layout: :above_max, ord: 0, node: :s). size_lit(layout: :above_max, node: :s, value: 3). seg_max(layout: :above_max, ord: 0, value: 2).
+pattern(id: :negative).
+seg(layout: :negative, ord: 0, kind: :bits, term: :name). seg_name(layout: :negative, ord: 0, name: :h). seg_size(layout: :negative, ord: 0, node: :s).
+size_op(layout: :negative, node: :s, fn: :sub, left: :x, right: :y). size_ref(layout: :negative, node: :x, name: :k). size_lit(layout: :negative, node: :y, value: 2).
+pattern(id: :far).
+seg(layout: :far, ord: 0, kind: :bytes, term: :name). seg_name(layout: :far, ord: 0, name: :p). seg_size(layout: :far, ord: 0, node: :s). size_lit(layout: :far, node: :s, value: 268435456).
+builder(id: :not_whole, dest: :bytes_in).
+seg(layout: :not_whole, ord: 0, kind: :uint, term: :literal). int_format(layout: :not_whole, ord: 0, width: 3, endian: :be). seg_literal(layout: :not_whole, ord: 0, value: 5).
+builder(id: :wide_literal, dest: :bytes_in).
+seg(layout: :wide_literal, ord: 0, kind: :uint, term: :literal). int_format(layout: :wide_literal, ord: 0, width: 5, endian: :be). seg_literal(layout: :wide_literal, ord: 0, value: 40).
+seg(layout: :wide_literal, ord: 1, kind: :pad, term: :skip). seg_size(layout: :wide_literal, ord: 1, node: :s). size_lit(layout: :wide_literal, node: :s, value: 3).
+pattern(id: :big_literal).
+seg(layout: :big_literal, ord: 0, kind: :uint, term: :literal). int_format(layout: :big_literal, ord: 0, width: 8, endian: :be). seg_literal(layout: :big_literal, ord: 0, value: 256).
+
+# A bytes field over a bits subject.
+pattern(id: :over_bits). subject(layout: :over_bits, type: :bits).
+seg(layout: :over_bits, ord: 0, kind: :bytes, term: :name). seg_name(layout: :over_bits, ord: 0, name: :x). seg_size(layout: :over_bits, ord: 0, node: :s). size_lit(layout: :over_bits, node: :s, value: 1).
+
+# Pairs outside the legal table.
+builder(id: :pad_named, dest: :bits_in). variable(layout: :pad_named, name: :y, type: :u8).
+seg(layout: :pad_named, ord: 0, kind: :pad, term: :name). seg_name(layout: :pad_named, ord: 0, name: :x). seg_size(layout: :pad_named, ord: 0, node: :s). size_lit(layout: :pad_named, node: :s, value: 4).
+seg(layout: :pad_named, ord: 1, kind: :uint, term: :name). int_format(layout: :pad_named, ord: 1, width: 4, endian: :be). seg_name(layout: :pad_named, ord: 1, name: :y).
+builder(id: :skip_built, dest: :bytes_in).
+seg(layout: :skip_built, ord: 0, kind: :uint, term: :skip). int_format(layout: :skip_built, ord: 0, width: 8, endian: :be).
+builder(id: :pin_built, dest: :bytes_in). variable(layout: :pin_built, name: :n, type: :u8).
+seg(layout: :pin_built, ord: 0, kind: :uint, term: :pin). int_format(layout: :pin_built, ord: 0, width: 8, endian: :be). seg_name(layout: :pin_built, ord: 0, name: :n).
+pattern(id: :pin_bytes). variable(layout: :pin_bytes, name: :d, type: :bytes).
+seg(layout: :pin_bytes, ord: 0, kind: :bytes, term: :pin). seg_name(layout: :pin_bytes, ord: 0, name: :d). seg_size(layout: :pin_bytes, ord: 0, node: :s). size_lit(layout: :pin_bytes, node: :s, value: 2).
+pattern(id: :pin_pad). variable(layout: :pin_pad, name: :z, type: :u8).
+seg(layout: :pin_pad, ord: 0, kind: :pad, term: :pin). seg_name(layout: :pin_pad, ord: 0, name: :z). seg_size(layout: :pin_pad, ord: 0, node: :s). size_lit(layout: :pin_pad, node: :s, value: 4).
+seg(layout: :pin_pad, ord: 1, kind: :uint, term: :name). int_format(layout: :pin_pad, ord: 1, width: 4, endian: :be). seg_name(layout: :pin_pad, ord: 1, name: :a).
+pattern(id: :string_term).
+seg(layout: :string_term, ord: 0, kind: :bytes, term: :string). seg_size(layout: :string_term, ord: 0, node: :s). size_lit(layout: :string_term, node: :s, value: 2).
+pattern(id: :expr_term).
+seg(layout: :expr_term, ord: 0, kind: :uint, term: :expr). int_format(layout: :expr_term, ord: 0, width: 8, endian: :be). seg_literal(layout: :expr_term, ord: 0, value: 3).
+builder(id: :literal_bytes, dest: :bytes_in).
+seg(layout: :literal_bytes, ord: 0, kind: :bytes, term: :literal). seg_literal(layout: :literal_bytes, ord: 0, value: 7). seg_size(layout: :literal_bytes, ord: 0, node: :s). size_lit(layout: :literal_bytes, node: :s, value: 1).
+
+# Formats.
+pattern(id: :unsized_first).
+seg(layout: :unsized_first, ord: 0, kind: :bytes, term: :name). seg_name(layout: :unsized_first, ord: 0, name: :d).
+seg(layout: :unsized_first, ord: 1, kind: :uint, term: :name). int_format(layout: :unsized_first, ord: 1, width: 8, endian: :be). seg_name(layout: :unsized_first, ord: 1, name: :x).
+pattern(id: :too_wide).
+seg(layout: :too_wide, ord: 0, kind: :uint, term: :name). int_format(layout: :too_wide, ord: 0, width: 65, endian: :be). seg_name(layout: :too_wide, ord: 0, name: :a).
+pattern(id: :le12).
+seg(layout: :le12, ord: 0, kind: :uint, term: :name). int_format(layout: :le12, ord: 0, width: 12, endian: :le). seg_name(layout: :le12, ord: 0, name: :a).
+seg(layout: :le12, ord: 1, kind: :uint, term: :name). int_format(layout: :le12, ord: 1, width: 4, endian: :be). seg_name(layout: :le12, ord: 1, name: :b).
+
+# Sizes.
+pattern(id: :forward).
+seg(layout: :forward, ord: 0, kind: :bytes, term: :name). seg_name(layout: :forward, ord: 0, name: :p). seg_size(layout: :forward, ord: 0, node: :s). size_ref(layout: :forward, node: :s, name: :n).
+seg(layout: :forward, ord: 1, kind: :uint, term: :name). int_format(layout: :forward, ord: 1, width: 8, endian: :be). seg_name(layout: :forward, ord: 1, name: :n).
+pattern(id: :enclosing). variable(layout: :enclosing, name: :len, type: :int).
+seg(layout: :enclosing, ord: 0, kind: :bytes, term: :name). seg_name(layout: :enclosing, ord: 0, name: :p). seg_size(layout: :enclosing, ord: 0, node: :s). size_ref(layout: :enclosing, node: :s, name: :len).
+pattern(id: :non_integer).
+seg(layout: :non_integer, ord: 0, kind: :bytes, term: :name). seg_name(layout: :non_integer, ord: 0, name: :d). seg_size(layout: :non_integer, ord: 0, node: :s). size_lit(layout: :non_integer, node: :s, value: 2).
+seg(layout: :non_integer, ord: 1, kind: :bytes, term: :name). seg_name(layout: :non_integer, ord: 1, name: :p). seg_size(layout: :non_integer, ord: 1, node: :t). size_ref(layout: :non_integer, node: :t, name: :d).
+
+# Names, pins and binders.
+pattern(id: :repeated).
+seg(layout: :repeated, ord: 0, kind: :uint, term: :name). int_format(layout: :repeated, ord: 0, width: 8, endian: :be). seg_name(layout: :repeated, ord: 0, name: :a).
+seg(layout: :repeated, ord: 1, kind: :uint, term: :name). int_format(layout: :repeated, ord: 1, width: 8, endian: :be). seg_name(layout: :repeated, ord: 1, name: :a).
+pattern(id: :pin_own).
+seg(layout: :pin_own, ord: 0, kind: :uint, term: :name). int_format(layout: :pin_own, ord: 0, width: 8, endian: :be). seg_name(layout: :pin_own, ord: 0, name: :a).
+seg(layout: :pin_own, ord: 1, kind: :uint, term: :pin). int_format(layout: :pin_own, ord: 1, width: 8, endian: :be). seg_name(layout: :pin_own, ord: 1, name: :a).
+pattern(id: :pin_unbound).
+seg(layout: :pin_unbound, ord: 0, kind: :uint, term: :pin). int_format(layout: :pin_unbound, ord: 0, width: 8, endian: :be). seg_name(layout: :pin_unbound, ord: 0, name: :zz).
+pattern(id: :pin_wide). variable(layout: :pin_wide, name: :w16, type: :u16).
+seg(layout: :pin_wide, ord: 0, kind: :uint, term: :pin). int_format(layout: :pin_wide, ord: 0, width: 8, endian: :be). seg_name(layout: :pin_wide, ord: 0, name: :w16).
+pattern(id: :same_type). variable(layout: :same_type, name: :magic, type: :u8).
+seg(layout: :same_type, ord: 0, kind: :uint, term: :name). int_format(layout: :same_type, ord: 0, width: 8, endian: :be). seg_name(layout: :same_type, ord: 0, name: :magic).
+pattern(id: :other_type). variable(layout: :other_type, name: :magic, type: :int).
+seg(layout: :other_type, ord: 0, kind: :uint, term: :name). int_format(layout: :other_type, ord: 0, width: 8, endian: :be). seg_name(layout: :other_type, ord: 0, name: :magic).
+builder(id: :term_type, dest: :bytes_in). variable(layout: :term_type, name: :f, type: :u16).
+seg(layout: :term_type, ord: 0, kind: :uint, term: :name). int_format(layout: :term_type, ord: 0, width: 5, endian: :be). seg_name(layout: :term_type, ord: 0, name: :f).
+seg(layout: :term_type, ord: 1, kind: :pad, term: :skip). seg_size(layout: :term_type, ord: 1, node: :s). size_lit(layout: :term_type, node: :s, value: 3).

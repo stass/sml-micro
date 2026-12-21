@@ -1,0 +1,189 @@
+# Operand order, remainders, the empty layout, large sizes, pins, the zero
+# check and pad skipped unread. ZEROS62 and ZEROS63 stand for that many
+# zero bytes; the test expands them.
+
+constant(name: :k, type: :int, value: 1).
+
+# <<a:u8, b:u8, p:bytes(b + a max 1)>>: the due field is the last field the
+# size reads, not the last name written.
+pattern(id: :oa).
+seg(layout: :oa, ord: 0, kind: :uint, term: :name). int_format(layout: :oa, ord: 0, width: 8, endian: :be). seg_name(layout: :oa, ord: 0, name: :a).
+seg(layout: :oa, ord: 1, kind: :uint, term: :name). int_format(layout: :oa, ord: 1, width: 8, endian: :be). seg_name(layout: :oa, ord: 1, name: :b).
+seg(layout: :oa, ord: 2, kind: :bytes, term: :name). seg_name(layout: :oa, ord: 2, name: :p). seg_size(layout: :oa, ord: 2, node: :s). seg_max(layout: :oa, ord: 2, value: 1).
+size_op(layout: :oa, node: :s, fn: :add, left: :x, right: :y). size_ref(layout: :oa, node: :x, name: :b). size_ref(layout: :oa, node: :y, name: :a).
+input(id: :oa_none, layout: :oa, type: :bytes, view: :oa_none). view(id: :oa_none, owner: "", at: 0, bits: 0). expect_parse(input: :oa_none, outcome: :need, n: 16, reason: :none).
+input(id: :oa_01, layout: :oa, type: :bytes, view: :oa_01). view(id: :oa_01, owner: "01", at: 0, bits: 8). expect_parse(input: :oa_01, outcome: :need, n: 8, reason: :none).
+input(id: :oa_02, layout: :oa, type: :bytes, view: :oa_02). view(id: :oa_02, owner: "02", at: 0, bits: 8). expect_parse(input: :oa_02, outcome: :need, n: 8, reason: :none).
+input(id: :oa_0100, layout: :oa, type: :bytes, view: :oa_0100). view(id: :oa_0100, owner: "01 00", at: 0, bits: 16). expect_parse(input: :oa_0100, outcome: :need, n: 8, reason: :none).
+input(id: :oa_0101, layout: :oa, type: :bytes, view: :oa_0101). view(id: :oa_0101, owner: "01 01", at: 0, bits: 16). expect_parse(input: :oa_0101, outcome: :bad, n: 8, reason: :length).
+input(id: :oa_0200, layout: :oa, type: :bytes, view: :oa_0200). view(id: :oa_0200, owner: "02 00", at: 0, bits: 16). expect_parse(input: :oa_0200, outcome: :bad, n: 8, reason: :length).
+input(id: :oa_full, layout: :oa, type: :bytes, view: :oa_full). view(id: :oa_full, owner: "01 00 EE", at: 0, bits: 24). expect_parse(input: :oa_full, outcome: :done, n: 24, reason: :none).
+expect_view(input: :oa_full, name: :p, at: 16, bits: 8).
+
+# <<a:u8, b:u8, p:bytes(a + b - a max 1)>>: a name that occurs twice.
+pattern(id: :ob).
+seg(layout: :ob, ord: 0, kind: :uint, term: :name). int_format(layout: :ob, ord: 0, width: 8, endian: :be). seg_name(layout: :ob, ord: 0, name: :a).
+seg(layout: :ob, ord: 1, kind: :uint, term: :name). int_format(layout: :ob, ord: 1, width: 8, endian: :be). seg_name(layout: :ob, ord: 1, name: :b).
+seg(layout: :ob, ord: 2, kind: :bytes, term: :name). seg_name(layout: :ob, ord: 2, name: :p). seg_size(layout: :ob, ord: 2, node: :s). seg_max(layout: :ob, ord: 2, value: 1).
+size_op(layout: :ob, node: :s, fn: :sub, left: :t, right: :z). size_op(layout: :ob, node: :t, fn: :add, left: :x, right: :y).
+size_ref(layout: :ob, node: :x, name: :a). size_ref(layout: :ob, node: :y, name: :b). size_ref(layout: :ob, node: :z, name: :a).
+input(id: :ob_01, layout: :ob, type: :bytes, view: :ob_01). view(id: :ob_01, owner: "01", at: 0, bits: 8). expect_parse(input: :ob_01, outcome: :need, n: 8, reason: :none).
+input(id: :ob_0102, layout: :ob, type: :bytes, view: :ob_0102). view(id: :ob_0102, owner: "01 02", at: 0, bits: 16). expect_parse(input: :ob_0102, outcome: :bad, n: 8, reason: :length).
+
+# <<n:u8, x:u8, p:bytes(n + k max 4)>> with the constant k: a constant
+# names no field.
+pattern(id: :oc).
+seg(layout: :oc, ord: 0, kind: :uint, term: :name). int_format(layout: :oc, ord: 0, width: 8, endian: :be). seg_name(layout: :oc, ord: 0, name: :n).
+seg(layout: :oc, ord: 1, kind: :uint, term: :name). int_format(layout: :oc, ord: 1, width: 8, endian: :be). seg_name(layout: :oc, ord: 1, name: :x).
+seg(layout: :oc, ord: 2, kind: :bytes, term: :name). seg_name(layout: :oc, ord: 2, name: :p). seg_size(layout: :oc, ord: 2, node: :s). seg_max(layout: :oc, ord: 2, value: 4).
+size_op(layout: :oc, node: :s, fn: :add, left: :x, right: :y). size_ref(layout: :oc, node: :x, name: :n). size_ref(layout: :oc, node: :y, name: :k).
+input(id: :oc_04, layout: :oc, type: :bytes, view: :oc_04). view(id: :oc_04, owner: "04", at: 0, bits: 8). expect_parse(input: :oc_04, outcome: :bad, n: 0, reason: :length).
+input(id: :oc_03, layout: :oc, type: :bytes, view: :oc_03). view(id: :oc_03, owner: "03", at: 0, bits: 8). expect_parse(input: :oc_03, outcome: :need, n: 40, reason: :none).
+
+# <<>>, <<h:bits(0)>>, <<p:bytes>>, <<a:u8, rest:bits>>.
+pattern(id: :empty).
+input(id: :e_none, layout: :empty, type: :bytes, view: :e_none). view(id: :e_none, owner: "", at: 0, bits: 0). expect_parse(input: :e_none, outcome: :done, n: 0, reason: :none).
+input(id: :e_ab, layout: :empty, type: :bytes, view: :e_ab). view(id: :e_ab, owner: "AB", at: 0, bits: 8). expect_parse(input: :e_ab, outcome: :done, n: 0, reason: :none).
+pattern(id: :zero_bits).
+seg(layout: :zero_bits, ord: 0, kind: :bits, term: :name). seg_name(layout: :zero_bits, ord: 0, name: :h). seg_size(layout: :zero_bits, ord: 0, node: :s). size_lit(layout: :zero_bits, node: :s, value: 0).
+input(id: :zb_ab, layout: :zero_bits, type: :bytes, view: :zb_ab). view(id: :zb_ab, owner: "AB", at: 0, bits: 8). expect_parse(input: :zb_ab, outcome: :done, n: 0, reason: :none).
+pattern(id: :rest_bytes).
+seg(layout: :rest_bytes, ord: 0, kind: :bytes, term: :name). seg_name(layout: :rest_bytes, ord: 0, name: :p).
+input(id: :rb_none, layout: :rest_bytes, type: :bytes, view: :rb_none). view(id: :rb_none, owner: "", at: 0, bits: 0). expect_parse(input: :rb_none, outcome: :done, n: 0, reason: :none).
+input(id: :rb_ab, layout: :rest_bytes, type: :bytes, view: :rb_ab). view(id: :rb_ab, owner: "AB", at: 0, bits: 8). expect_parse(input: :rb_ab, outcome: :done, n: 8, reason: :none).
+pattern(id: :rest_bits).
+seg(layout: :rest_bits, ord: 0, kind: :uint, term: :name). int_format(layout: :rest_bits, ord: 0, width: 8, endian: :be). seg_name(layout: :rest_bits, ord: 0, name: :a).
+seg(layout: :rest_bits, ord: 1, kind: :bits, term: :name). seg_name(layout: :rest_bits, ord: 1, name: :rest).
+input(id: :rs_3, layout: :rest_bits, type: :bits, view: :rs_3). view(id: :rs_3, owner: "A0", at: 0, bits: 3). expect_parse(input: :rs_3, outcome: :need, n: 5, reason: :none).
+input(id: :rs_12, layout: :rest_bits, type: :bits, view: :rs_12). view(id: :rs_12, owner: "AB B0", at: 0, bits: 12). expect_parse(input: :rs_12, outcome: :done, n: 12, reason: :none).
+expect_value(input: :rs_12, name: :a, value: 171). expect_view(input: :rs_12, name: :rest, at: 8, bits: 4).
+
+# <<n:u32be, _:pad(n)>>: pad is skipped unread, so its bits decide nothing.
+pattern(id: :np).
+seg(layout: :np, ord: 0, kind: :uint, term: :name). int_format(layout: :np, ord: 0, width: 32, endian: :be). seg_name(layout: :np, ord: 0, name: :n).
+seg(layout: :np, ord: 1, kind: :pad, term: :skip). seg_size(layout: :np, ord: 1, node: :s). size_ref(layout: :np, node: :s, name: :n).
+input(id: :np_big, layout: :np, type: :bytes, view: :np_big). view(id: :np_big, owner: "00 02 00 00", at: 0, bits: 32). expect_parse(input: :np_big, outcome: :need, n: 131072, reason: :none).
+input(id: :np_0, layout: :np, type: :bytes, view: :np_0). view(id: :np_0, owner: "00 00 00 00", at: 0, bits: 32). expect_parse(input: :np_0, outcome: :done, n: 32, reason: :none).
+input(id: :np_zero, layout: :np, type: :bytes, view: :np_zero). view(id: :np_zero, owner: "00 00 00 10 00 00", at: 0, bits: 48). expect_parse(input: :np_zero, outcome: :done, n: 48, reason: :none).
+input(id: :np_one, layout: :np, type: :bytes, view: :np_one). view(id: :np_one, owner: "00 00 00 10 00 01", at: 0, bits: 48). expect_parse(input: :np_one, outcome: :done, n: 48, reason: :none).
+input(id: :np_df, layout: :np, type: :bytes, view: :np_df). view(id: :np_df, owner: "7F FF FF DF", at: 0, bits: 32). expect_parse(input: :np_df, outcome: :need, n: 2147483615, reason: :none).
+input(id: :np_e0, layout: :np, type: :bytes, view: :np_e0). view(id: :np_e0, owner: "7F FF FF E0", at: 0, bits: 32). expect_parse(input: :np_e0, outcome: :bad, n: 0, reason: :length).
+input(id: :np_80, layout: :np, type: :bytes, view: :np_80). view(id: :np_80, owner: "80 00 00 00", at: 0, bits: 32). expect_parse(input: :np_80, outcome: :bad, n: 0, reason: :length).
+
+# <<n:u32be, p:bytes(n)>>: a length that fits int whose bit count does not.
+pattern(id: :nb).
+seg(layout: :nb, ord: 0, kind: :uint, term: :name). int_format(layout: :nb, ord: 0, width: 32, endian: :be). seg_name(layout: :nb, ord: 0, name: :n).
+seg(layout: :nb, ord: 1, kind: :bytes, term: :name). seg_name(layout: :nb, ord: 1, name: :p). seg_size(layout: :nb, ord: 1, node: :s). size_ref(layout: :nb, node: :s, name: :n).
+input(id: :nb_fb, layout: :nb, type: :bytes, view: :nb_fb). view(id: :nb_fb, owner: "0F FF FF FB", at: 0, bits: 32). expect_parse(input: :nb_fb, outcome: :need, n: 2147483608, reason: :none).
+input(id: :nb_fc, layout: :nb, type: :bytes, view: :nb_fc). view(id: :nb_fc, owner: "0F FF FF FC", at: 0, bits: 32). expect_parse(input: :nb_fc, outcome: :bad, n: 0, reason: :length).
+
+# <<n:i32be, d:i32be, _:pad(n mod d)>> and the same with div: both floor.
+pattern(id: :nm).
+seg(layout: :nm, ord: 0, kind: :sint, term: :name). int_format(layout: :nm, ord: 0, width: 32, endian: :be). seg_name(layout: :nm, ord: 0, name: :n).
+seg(layout: :nm, ord: 1, kind: :sint, term: :name). int_format(layout: :nm, ord: 1, width: 32, endian: :be). seg_name(layout: :nm, ord: 1, name: :d).
+seg(layout: :nm, ord: 2, kind: :pad, term: :skip). seg_size(layout: :nm, ord: 2, node: :s).
+size_op(layout: :nm, node: :s, fn: :mod, left: :x, right: :y). size_ref(layout: :nm, node: :x, name: :n). size_ref(layout: :nm, node: :y, name: :d).
+input(id: :nm_min, layout: :nm, type: :bytes, view: :nm_min). view(id: :nm_min, owner: "80 00 00 00 FF FF FF FF", at: 0, bits: 64). expect_parse(input: :nm_min, outcome: :done, n: 64, reason: :none).
+input(id: :nm_neg, layout: :nm, type: :bytes, view: :nm_neg). view(id: :nm_neg, owner: "FF FF FF F9 00 00 00 02", at: 0, bits: 64). expect_parse(input: :nm_neg, outcome: :need, n: 1, reason: :none).
+input(id: :nm_zero, layout: :nm, type: :bytes, view: :nm_zero). view(id: :nm_zero, owner: "00 00 00 05 00 00 00 00", at: 0, bits: 64). expect_parse(input: :nm_zero, outcome: :bad, n: 32, reason: :length).
+pattern(id: :nd).
+seg(layout: :nd, ord: 0, kind: :sint, term: :name). int_format(layout: :nd, ord: 0, width: 32, endian: :be). seg_name(layout: :nd, ord: 0, name: :n).
+seg(layout: :nd, ord: 1, kind: :sint, term: :name). int_format(layout: :nd, ord: 1, width: 32, endian: :be). seg_name(layout: :nd, ord: 1, name: :d).
+seg(layout: :nd, ord: 2, kind: :pad, term: :skip). seg_size(layout: :nd, ord: 2, node: :s).
+size_op(layout: :nd, node: :s, fn: :div, left: :x, right: :y). size_ref(layout: :nd, node: :x, name: :n). size_ref(layout: :nd, node: :y, name: :d).
+input(id: :nd_min, layout: :nd, type: :bytes, view: :nd_min). view(id: :nd_min, owner: "80 00 00 00 FF FF FF FF", at: 0, bits: 64). expect_parse(input: :nd_min, outcome: :bad, n: 32, reason: :length).
+input(id: :nd_neg, layout: :nd, type: :bytes, view: :nd_neg). view(id: :nd_neg, owner: "FF FF FF F9 00 00 00 02", at: 0, bits: 64). expect_parse(input: :nd_neg, outcome: :bad, n: 32, reason: :length).
+
+# <<x:u1, _:pad(512), y:u7>>: the pad's bits are not read.
+pattern(id: :xy).
+seg(layout: :xy, ord: 0, kind: :uint, term: :name). int_format(layout: :xy, ord: 0, width: 1, endian: :be). seg_name(layout: :xy, ord: 0, name: :x).
+seg(layout: :xy, ord: 1, kind: :pad, term: :skip). seg_size(layout: :xy, ord: 1, node: :s). size_lit(layout: :xy, node: :s, value: 512).
+seg(layout: :xy, ord: 2, kind: :uint, term: :name). int_format(layout: :xy, ord: 2, width: 7, endian: :be). seg_name(layout: :xy, ord: 2, name: :y).
+input(id: :xy_zero, layout: :xy, type: :bytes, view: :xy_zero). view(id: :xy_zero, owner: "80 ZEROS63 7F", at: 0, bits: 520). expect_parse(input: :xy_zero, outcome: :done, n: 520, reason: :none).
+expect_value(input: :xy_zero, name: :x, value: 1). expect_value(input: :xy_zero, name: :y, value: 127).
+input(id: :xy_one, layout: :xy, type: :bytes, view: :xy_one). view(id: :xy_one, owner: "80 ZEROS62 01 7F", at: 0, bits: 520). expect_parse(input: :xy_one, outcome: :done, n: 520, reason: :none).
+expect_value(input: :xy_one, name: :x, value: 1). expect_value(input: :xy_one, name: :y, value: 127).
+
+# <<a:u4, 0:u4>>: a field that must be zero is an integer field with 0.
+pattern(id: :zc).
+seg(layout: :zc, ord: 0, kind: :uint, term: :name). int_format(layout: :zc, ord: 0, width: 4, endian: :be). seg_name(layout: :zc, ord: 0, name: :a).
+seg(layout: :zc, ord: 1, kind: :uint, term: :literal). int_format(layout: :zc, ord: 1, width: 4, endian: :be). seg_literal(layout: :zc, ord: 1, value: 0).
+input(id: :zc_a1, layout: :zc, type: :bytes, view: :zc_a1). view(id: :zc_a1, owner: "A1", at: 0, bits: 8). expect_parse(input: :zc_a1, outcome: :bad, n: 4, reason: :literal).
+input(id: :zc_a0, layout: :zc, type: :bytes, view: :zc_a0). view(id: :zc_a0, owner: "A0", at: 0, bits: 8). expect_parse(input: :zc_a0, outcome: :done, n: 8, reason: :none).
+expect_value(input: :zc_a0, name: :a, value: 10).
+
+# Pins: <<^magic:u8, x:u8>>, and a pin in a layout whose sizes are not
+# static, <<n:u8, ^magic:u8, p:bytes(n)>>.
+pattern(id: :pa).
+variable(layout: :pa, name: :magic, type: :u8).
+seg(layout: :pa, ord: 0, kind: :uint, term: :pin). int_format(layout: :pa, ord: 0, width: 8, endian: :be). seg_name(layout: :pa, ord: 0, name: :magic).
+seg(layout: :pa, ord: 1, kind: :uint, term: :name). int_format(layout: :pa, ord: 1, width: 8, endian: :be). seg_name(layout: :pa, ord: 1, name: :x).
+input(id: :pa_match, layout: :pa, type: :bytes, view: :pa_match). view(id: :pa_match, owner: "A7 01", at: 0, bits: 16). given(context: :pa_match, name: :magic, value: 167).
+expect_parse(input: :pa_match, outcome: :done, n: 16, reason: :none). expect_value(input: :pa_match, name: :x, value: 1).
+input(id: :pa_miss, layout: :pa, type: :bytes, view: :pa_miss). view(id: :pa_miss, owner: "55 01", at: 0, bits: 16). given(context: :pa_miss, name: :magic, value: 167).
+expect_parse(input: :pa_miss, outcome: :bad, n: 0, reason: :literal).
+pattern(id: :pb).
+variable(layout: :pb, name: :magic, type: :u8).
+seg(layout: :pb, ord: 0, kind: :uint, term: :name). int_format(layout: :pb, ord: 0, width: 8, endian: :be). seg_name(layout: :pb, ord: 0, name: :n).
+seg(layout: :pb, ord: 1, kind: :uint, term: :pin). int_format(layout: :pb, ord: 1, width: 8, endian: :be). seg_name(layout: :pb, ord: 1, name: :magic).
+seg(layout: :pb, ord: 2, kind: :bytes, term: :name). seg_name(layout: :pb, ord: 2, name: :p). seg_size(layout: :pb, ord: 2, node: :s). size_ref(layout: :pb, node: :s, name: :n).
+input(id: :pb_done, layout: :pb, type: :bytes, view: :pb_done). view(id: :pb_done, owner: "01 A7 EE", at: 0, bits: 24). given(context: :pb_done, name: :magic, value: 167).
+expect_parse(input: :pb_done, outcome: :done, n: 24, reason: :none).
+input(id: :pb_need, layout: :pb, type: :bytes, view: :pb_need). view(id: :pb_need, owner: "02 A7 EE", at: 0, bits: 24). given(context: :pb_need, name: :magic, value: 167).
+expect_parse(input: :pb_need, outcome: :need, n: 8, reason: :none).
+input(id: :pb_bad, layout: :pb, type: :bytes, view: :pb_bad). view(id: :pb_bad, owner: "01 55", at: 0, bits: 16). given(context: :pb_bad, name: :magic, value: 167).
+expect_parse(input: :pb_bad, outcome: :bad, n: 8, reason: :literal).
+
+# Pinned values outside their fields: p : u8 = 8 against a u3 field, q : i8
+# = 4 against an i3 field that reads -4. With the first literal 1, the
+# first failure in field order wins.
+pattern(id: :pu0).
+variable(layout: :pu0, name: :p, type: :u8).
+seg(layout: :pu0, ord: 0, kind: :uint, term: :literal). int_format(layout: :pu0, ord: 0, width: 5, endian: :be). seg_literal(layout: :pu0, ord: 0, value: 0).
+seg(layout: :pu0, ord: 1, kind: :uint, term: :pin). int_format(layout: :pu0, ord: 1, width: 3, endian: :be). seg_name(layout: :pu0, ord: 1, name: :p).
+input(id: :pu0_00, layout: :pu0, type: :bytes, view: :pu0_00). view(id: :pu0_00, owner: "00", at: 0, bits: 8). given(context: :pu0_00, name: :p, value: 8).
+expect_parse(input: :pu0_00, outcome: :bad, n: 5, reason: :literal).
+pattern(id: :pu1).
+variable(layout: :pu1, name: :p, type: :u8).
+seg(layout: :pu1, ord: 0, kind: :uint, term: :literal). int_format(layout: :pu1, ord: 0, width: 5, endian: :be). seg_literal(layout: :pu1, ord: 0, value: 1).
+seg(layout: :pu1, ord: 1, kind: :uint, term: :pin). int_format(layout: :pu1, ord: 1, width: 3, endian: :be). seg_name(layout: :pu1, ord: 1, name: :p).
+input(id: :pu1_00, layout: :pu1, type: :bytes, view: :pu1_00). view(id: :pu1_00, owner: "00", at: 0, bits: 8). given(context: :pu1_00, name: :p, value: 8).
+expect_parse(input: :pu1_00, outcome: :bad, n: 0, reason: :literal).
+pattern(id: :pi0).
+variable(layout: :pi0, name: :q, type: :i8).
+seg(layout: :pi0, ord: 0, kind: :uint, term: :literal). int_format(layout: :pi0, ord: 0, width: 5, endian: :be). seg_literal(layout: :pi0, ord: 0, value: 0).
+seg(layout: :pi0, ord: 1, kind: :sint, term: :pin). int_format(layout: :pi0, ord: 1, width: 3, endian: :be). seg_name(layout: :pi0, ord: 1, name: :q).
+input(id: :pi0_04, layout: :pi0, type: :bytes, view: :pi0_04). view(id: :pi0_04, owner: "04", at: 0, bits: 8). given(context: :pi0_04, name: :q, value: 4).
+expect_parse(input: :pi0_04, outcome: :bad, n: 5, reason: :literal).
+pattern(id: :pi1).
+variable(layout: :pi1, name: :q, type: :i8).
+seg(layout: :pi1, ord: 0, kind: :uint, term: :literal). int_format(layout: :pi1, ord: 0, width: 5, endian: :be). seg_literal(layout: :pi1, ord: 0, value: 1).
+seg(layout: :pi1, ord: 1, kind: :sint, term: :pin). int_format(layout: :pi1, ord: 1, width: 3, endian: :be). seg_name(layout: :pi1, ord: 1, name: :q).
+input(id: :pi1_04, layout: :pi1, type: :bytes, view: :pi1_04). view(id: :pi1_04, owner: "04", at: 0, bits: 8). given(context: :pi1_04, name: :q, value: 4).
+expect_parse(input: :pi1_04, outcome: :bad, n: 0, reason: :literal).
+
+# Static verdicts that are made at run time: the start of p reads w; a pad
+# whose size reads n moves p off a byte boundary whatever n is.
+pattern(id: :sa).
+seg(layout: :sa, ord: 0, kind: :uint, term: :name). int_format(layout: :sa, ord: 0, width: 8, endian: :be). seg_name(layout: :sa, ord: 0, name: :w).
+seg(layout: :sa, ord: 1, kind: :bits, term: :name). seg_name(layout: :sa, ord: 1, name: :h). seg_size(layout: :sa, ord: 1, node: :s). size_ref(layout: :sa, node: :s, name: :w).
+seg(layout: :sa, ord: 2, kind: :bytes, term: :name). seg_name(layout: :sa, ord: 2, name: :p). seg_size(layout: :sa, ord: 2, node: :t). size_lit(layout: :sa, node: :t, value: 1).
+input(id: :sa_03, layout: :sa, type: :bytes, view: :sa_03). view(id: :sa_03, owner: "03", at: 0, bits: 8). expect_parse(input: :sa_03, outcome: :bad, n: 0, reason: :alignment).
+pattern(id: :sb).
+seg(layout: :sb, ord: 0, kind: :uint, term: :name). int_format(layout: :sb, ord: 0, width: 8, endian: :be). seg_name(layout: :sb, ord: 0, name: :n).
+seg(layout: :sb, ord: 1, kind: :pad, term: :skip). seg_size(layout: :sb, ord: 1, node: :s).
+size_op(layout: :sb, node: :s, fn: :add, left: :m, right: :o). size_op(layout: :sb, node: :m, fn: :mul, left: :e, right: :x).
+size_lit(layout: :sb, node: :e, value: 8). size_ref(layout: :sb, node: :x, name: :n). size_lit(layout: :sb, node: :o, value: 1).
+seg(layout: :sb, ord: 2, kind: :bytes, term: :name). seg_name(layout: :sb, ord: 2, name: :p). seg_size(layout: :sb, ord: 2, node: :t). size_lit(layout: :sb, node: :t, value: 1).
+input(id: :sb_00, layout: :sb, type: :bytes, view: :sb_00). view(id: :sb_00, owner: "00", at: 0, bits: 8). expect_parse(input: :sb_00, outcome: :bad, n: 0, reason: :alignment).
+
+# <<n:u8, m:u8, b:bytes(m), a:bits(n), c:bytes(4)>>: the start of c reads n
+# alone, so it falls due at n, before m and b are known.
+pattern(id: :sc).
+seg(layout: :sc, ord: 0, kind: :uint, term: :name). int_format(layout: :sc, ord: 0, width: 8, endian: :be). seg_name(layout: :sc, ord: 0, name: :n).
+seg(layout: :sc, ord: 1, kind: :uint, term: :name). int_format(layout: :sc, ord: 1, width: 8, endian: :be). seg_name(layout: :sc, ord: 1, name: :m).
+seg(layout: :sc, ord: 2, kind: :bytes, term: :name). seg_name(layout: :sc, ord: 2, name: :b). seg_size(layout: :sc, ord: 2, node: :s). size_ref(layout: :sc, node: :s, name: :m).
+seg(layout: :sc, ord: 3, kind: :bits, term: :name). seg_name(layout: :sc, ord: 3, name: :a). seg_size(layout: :sc, ord: 3, node: :t). size_ref(layout: :sc, node: :t, name: :n).
+seg(layout: :sc, ord: 4, kind: :bytes, term: :name). seg_name(layout: :sc, ord: 4, name: :c). seg_size(layout: :sc, ord: 4, node: :u). size_lit(layout: :sc, node: :u, value: 4).
+input(id: :sc_03, layout: :sc, type: :bytes, view: :sc_03). view(id: :sc_03, owner: "03", at: 0, bits: 8). expect_parse(input: :sc_03, outcome: :bad, n: 0, reason: :alignment).
+input(id: :sc_08, layout: :sc, type: :bytes, view: :sc_08). view(id: :sc_08, owner: "08", at: 0, bits: 8). expect_parse(input: :sc_08, outcome: :need, n: 8, reason: :none).

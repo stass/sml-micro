@@ -31,4 +31,5 @@ item(id: :bit_syntax_spec, title: "Bit syntax has no spec for segment pairs, sta
     binder of its own pattern has its own diagnostic. Negative cases: pin_names_own_binder_rejected,
     pin_on_pad_rejected, binder_reuses_other_integer_type_rejected.
     """).
+  closed(as: :done, note: "spec/bitsyntax states the segment pairs and the verdict on every other pair, the name, pin, binder and size rules, the read set and due field of each check, the static verdicts, parse by the order rule, builds, writer appends and closes, reassembly and the match check, and runs every vector of the item (layouts R, S, T, U, W, operand order, remainders, views, builders, writers, dispositions, reassembly) and the cases of the G9 revision; the telemetry frames of spec/bytes are parsed under it. Its Findings list where the retired note and the design differ; the match check's coverage of lengths is open as bit_match_check_length_coverage.").
 }

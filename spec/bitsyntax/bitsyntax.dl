@@ -1,0 +1,1109 @@
+# spec/bitsyntax: the rules of bit syntax.
+#
+# It states which term each format takes in a pattern and in a builder and
+# the refusal of every other pairing, the rules on names, pins, binders and
+# sizes, which checks of a layout are static and what each check reads, the
+# order in which parse makes its checks and what it answers, the three
+# phases of a build, the outcome of each append to a writer and of the close
+# of its scope, the reassembly bound of a transport, and the match check's
+# reading of the checks of a bit pattern.
+#
+# A layout is stated as facts: seg gives each segment its format kind and
+# term kind, and the other segment relations give what the kind needs. A
+# size is a tree of nodes: size_lit, size_ref (a name) and size_op.
+#
+# A vector runs a layout on stated values: a parse of an input, a build of
+# operands, the appends of a writer, a reassembly decision. Each states the
+# result the design gives it, and a constraint fires where the rules here
+# give another.
+
+# ---------------------------------------------------------------- bounds
+
+relation bound(id: symbol, n: integer) lone per id.
+
+bound(id: :int_bits, n: 32).        # int is a 32-bit two's complement integer
+bound(id: :widest_field, n: 64).    # the widest integer field
+bound(id: :byte_bits, n: 8).        # a byte boundary is a multiple of this
+
+relation int_range(lo: integer, hi: integer) lone.
+
+int_range(lo: 0 - shl(1, b - 1), hi: shl(1, b - 1) - 1) if bound(id: :int_bits, n: b).
+
+relation byte_bits(n: integer) lone.
+
+byte_bits(n:) if bound(id: :byte_bits, n:).
+
+# ---------------------------------------------------------------- closed sets
+
+relation form(id: symbol).
+
+form(id: :pattern).
+form(id: :builder).
+
+# The format of a segment: uN, iN, bytes, bits and pad.
+relation kind(id: symbol, unit: integer) lone per id.
+
+kind(id: :uint, unit: 1).
+kind(id: :sint, unit: 1).
+kind(id: :bytes, unit: 8).
+kind(id: :bits, unit: 1).
+kind(id: :pad, unit: 1).
+
+relation endian(id: symbol).
+
+endian(id: :be).
+endian(id: :le).
+
+# The term of a segment as written: a plain name (a binder in a pattern, a
+# variable in a builder), _, an integer literal, a pin ^name, a
+# parenthesized expression, a byte-string literal.
+relation term(id: symbol).
+
+term(id: :name).
+term(id: :skip).
+term(id: :literal).
+term(id: :pin).
+term(id: :expr).
+term(id: :string).
+
+# The types a name in scope can have. The integer field types are those a
+# field binds: the smallest of 8, 16, 32 and 64 bits that holds its width,
+# with its signedness.
+relation type(id: symbol).
+
+type(id: :int).
+type(id: :bytes).
+type(id: :bits).
+type(id: t) if field_type(id: t).
+
+relation field_type(id: symbol, bits: integer, signed: 0..1) lone per id.
+
+field_type(id: :u8, bits: 8, signed: 0).
+field_type(id: :i8, bits: 8, signed: 1).
+field_type(id: :u16, bits: 16, signed: 0).
+field_type(id: :i16, bits: 16, signed: 1).
+field_type(id: :u32, bits: 32, signed: 0).
+field_type(id: :i32, bits: 32, signed: 1).
+field_type(id: :u64, bits: 64, signed: 0).
+field_type(id: :i64, bits: 64, signed: 1).
+
+relation integer_type(id: type).
+
+integer_type(id: :int).
+integer_type(id: t) if field_type(id: t).
+
+relation subject_type(id: symbol).
+
+subject_type(id: :bytes).
+subject_type(id: :bits).
+
+# Where a builder writes: Bytes.buildIn, Bits.buildIn, Bytes.buildHeap,
+# Buffer.buildInto. Only bits_in takes a value that is not whole bytes.
+relation destination(id: symbol).
+
+destination(id: :bytes_in).
+destination(id: :bits_in).
+destination(id: :bytes_heap).
+destination(id: :writer).
+
+relation op_fn(id: symbol).
+
+op_fn(id: :add).
+op_fn(id: :sub).
+op_fn(id: :mul).
+op_fn(id: :div).
+op_fn(id: :mod).
+
+# The checks that fall due at a field, in their order for one field.
+relation check(id: symbol, rank: integer) lone per id.
+
+check(id: :size, rank: 0).
+check(id: :start, rank: 1).
+check(id: :end, rank: 2).
+
+relation reason(id: symbol).
+
+reason(id: :literal).
+reason(id: :length).
+reason(id: :alignment).
+
+relation fault(id: symbol).
+
+fault(id: :overflow).
+fault(id: :bounds).
+fault(id: :divide_by_zero).
+
+# ---------------------------------------------------------------- segment pairs
+#
+# The legal pairs of a format and a term. In a pattern a term is a binder,
+# _, an integer literal or a pin; in a builder a variable, a parenthesized
+# expression or an integer literal, and _ only with pad. pad takes only _.
+relation legal(form: form, kind: kind, term: term).
+
+legal(form: :pattern, kind: k, term: :name) if kind(id: k), k != :pad.
+legal(form: :pattern, kind: k, term: :skip) if kind(id: k).
+legal(form: :pattern, kind: :uint, term: :literal).
+legal(form: :pattern, kind: :sint, term: :literal).
+legal(form: :pattern, kind: :uint, term: :pin).
+legal(form: :pattern, kind: :sint, term: :pin).
+legal(form: :builder, kind: k, term: :name) if kind(id: k), k != :pad.
+legal(form: :builder, kind: k, term: :expr) if kind(id: k), k != :pad.
+legal(form: :builder, kind: :uint, term: :literal).
+legal(form: :builder, kind: :sint, term: :literal).
+legal(form: :builder, kind: :pad, term: :skip).
+
+# The verdict on every other pair: the diagnostic that names the form to
+# write. A pin on a bytes or bits field: bind it and compare in the body. A
+# pin on pad: change the format. A pin in a builder: write the name. A
+# byte-string literal: integer literals in a pattern, the literal in
+# parentheses in a builder.
+relation refusal(form: form, kind: kind, term: term, diagnostic: symbol) lone per (form, kind, term).
+
+refusal(form: :pattern, kind: k, term: :expr, diagnostic: :expression_in_pattern) if kind(id: k).
+refusal(form: f, kind: k, term: :string, diagnostic: :byte_string_literal) if form(id: f), kind(id: k).
+refusal(form: f, kind: :bytes, term: :literal, diagnostic: :literal_on_bytes_field) if form(id: f).
+refusal(form: f, kind: :bits, term: :literal, diagnostic: :literal_on_bytes_field) if form(id: f).
+refusal(form: :pattern, kind: :bytes, term: :pin, diagnostic: :pin_on_bytes_field).
+refusal(form: :pattern, kind: :bits, term: :pin, diagnostic: :pin_on_bytes_field).
+refusal(form: :pattern, kind: :pad, term: :pin, diagnostic: :pin_on_pad).
+refusal(form: :pattern, kind: :pad, term: :name, diagnostic: :pad_takes_skip).
+refusal(form: :pattern, kind: :pad, term: :literal, diagnostic: :pad_takes_skip).
+refusal(form: :builder, kind: k, term: :pin, diagnostic: :pin_in_builder) if kind(id: k).
+refusal(form: :builder, kind: k, term: :skip, diagnostic: :skip_in_builder) if kind(id: k), k != :pad.
+refusal(form: :builder, kind: :pad, term: :name, diagnostic: :pad_takes_skip).
+refusal(form: :builder, kind: :pad, term: :expr, diagnostic: :pad_takes_skip).
+refusal(form: :builder, kind: :pad, term: :literal, diagnostic: :pad_takes_skip).
+
+# Every pair has exactly one verdict.
+forbid pair_unjudged if
+  form(id: f), kind(id: k), term(id: t), not legal(form: f, kind: k, term: t),
+  not refusal(form: f, kind: k, term: t).
+forbid pair_judged_twice if legal(form: f, kind: k, term: t), refusal(form: f, kind: k, term: t).
+
+# ---------------------------------------------------------------- layouts
+
+relation pattern(id: symbol).
+relation builder(id: symbol, dest: destination) lone per id.
+
+relation layout(id: symbol).
+
+layout(id: l) if pattern(id: l).
+layout(id: l) if builder(id: l).
+
+relation form_of(layout: layout, form: form) lone per layout.
+
+form_of(layout: l, form: :pattern) if pattern(id: l).
+form_of(layout: l, form: :builder) if builder(id: l).
+
+# A pattern's subject type, where the case states it or a vector gives it.
+relation subject(layout: layout, type: subject_type).
+
+relation seg(layout: layout, ord: integer, kind: kind, term: term) lone per (layout, ord).
+relation int_format(layout: layout, ord: integer, width: integer, endian: endian) lone per (layout, ord).
+relation seg_name(layout: layout, ord: integer, name: symbol) lone per (layout, ord).
+relation seg_literal(layout: layout, ord: integer, value: integer) lone per (layout, ord).
+relation seg_size(layout: layout, ord: integer, node: symbol) lone per (layout, ord).
+relation seg_max(layout: layout, ord: integer, value: integer) lone per (layout, ord).
+relation size_lit(layout: layout, node: symbol, value: integer) lone per (layout, node).
+relation size_ref(layout: layout, node: symbol, name: symbol) lone per (layout, node).
+relation size_op(layout: layout, node: symbol, fn: op_fn, left: symbol, right: symbol) lone per (layout, node).
+
+# The names in scope around a layout and the values a parse input or a
+# build gives them, and the top-level vals of an integer type, which are constants.
+relation variable(layout: layout, name: symbol, type: type) lone per (layout, name).
+relation given(context: symbol, name: symbol, value: integer) lone per (context, name).
+relation constant(name: symbol, type: type, value: integer) lone per name.
+
+# An expression term (parenthesized) is stated by the value it computes.
+
+# The facts that state a segment are complete: an integer format for an
+# integer, a name for a name or pin, a value for a literal or expression,
+# a size for pad, a node for every name in a size.
+forbid segment_incomplete if seg(layout: l, ord: j, kind: :uint), not int_format(layout: l, ord: j).
+forbid segment_incomplete if seg(layout: l, ord: j, kind: :sint), not int_format(layout: l, ord: j).
+forbid segment_incomplete if int_format(layout: l, ord: j), not int_field(layout: l, ord: j).
+forbid segment_incomplete if seg(layout: l, ord: j, term: :name), not seg_name(layout: l, ord: j).
+forbid segment_incomplete if seg(layout: l, ord: j, term: :pin), not seg_name(layout: l, ord: j).
+forbid segment_incomplete if seg(layout: l, ord: j, term: :literal), not seg_literal(layout: l, ord: j).
+forbid segment_incomplete if seg(layout: l, ord: j, term: :expr), not seg_literal(layout: l, ord: j).
+forbid segment_incomplete if seg(layout: l, ord: j, kind: :pad), not seg_size(layout: l, ord: j).
+forbid segment_incomplete if seg_size(layout: l, ord: j), int_field(layout: l, ord: j).
+forbid segment_incomplete if seg_max(layout: l, ord: j), not seg_size(layout: l, ord: j).
+forbid segment_incomplete if seg(layout: l, ord: j), j > 0, i = j - 1, not seg(layout: l, ord: i).
+forbid segment_incomplete if seg(layout: l, ord: j), not layout(id: l).
+forbid node_undefined if
+  in_size(layout: l, ord: j, node: n), not size_lit(layout: l, node: n),
+  not size_ref(layout: l, node: n), not size_op(layout: l, node: n).
+
+relation int_field(layout: layout, ord: integer, width: integer, signed: 0..1, endian: endian) lone per (layout, ord).
+
+int_field(layout: l, ord: j, width: w, signed: 0, endian: e) if
+  seg(layout: l, ord: j, kind: :uint), int_format(layout: l, ord: j, width: w, endian: e).
+int_field(layout: l, ord: j, width: w, signed: 1, endian: e) if
+  seg(layout: l, ord: j, kind: :sint), int_format(layout: l, ord: j, width: w, endian: e).
+
+relation last(layout: layout, ord: integer) lone per layout.
+
+last(layout: l, ord: m) if layout(id: l), m = max(j) { seg(layout: l, ord: j) }, m >= 0.
+
+relation segments(layout: layout, n: integer) lone per layout.
+
+segments(layout: l, n: c) if layout(id: l), c = count { seg(layout: l) }.
+
+# A bytes or bits field with no size. In a pattern it is the remainder.
+relation unsized(layout: layout, ord: integer).
+
+unsized(layout: l, ord: j) if seg(layout: l, ord: j, kind: :bytes), not seg_size(layout: l, ord: j).
+unsized(layout: l, ord: j) if seg(layout: l, ord: j, kind: :bits), not seg_size(layout: l, ord: j).
+
+relation remainder(layout: layout, ord: integer).
+
+remainder(layout: l, ord: j) if pattern(id: l), unsized(layout: l, ord: j), last(layout: l, ord: j).
+
+# The type an integer field binds, and the type every field binds.
+relation binds(layout: layout, ord: integer, type: type) lone per (layout, ord).
+
+binds(layout: l, ord: j, type: t) if
+  int_field(layout: l, ord: j, width: w, signed: s),
+  b = min(x) { field_type(bits: x, signed: s), x >= w },
+  field_type(id: t, bits: b, signed: s).
+binds(layout: l, ord: j, type: :bytes) if seg(layout: l, ord: j, kind: :bytes).
+binds(layout: l, ord: j, type: :bits) if seg(layout: l, ord: j, kind: :bits).
+
+relation binder(layout: layout, ord: integer, name: symbol).
+
+binder(layout: l, ord: j, name: x) if pattern(id: l), seg(layout: l, ord: j, term: :name), seg_name(layout: l, ord: j, name: x).
+
+# ---------------------------------------------------------------- formats
+
+forbid width_out_of_range if int_format(layout: l, ord: j, width: w), w < 1.
+forbid width_out_of_range if int_format(layout: l, ord: j, width: w), bound(id: :widest_field, n: m), w > m.
+
+# Little endian needs a width of whole bytes.
+forbid little_endian_width if int_format(layout: l, ord: j, width: w, endian: :le), byte_bits(n: b), w mod b != 0.
+
+# In a pattern an unsized field takes the rest of the subject, so it is the
+# last segment. A builder writes an unsized operand whole, anywhere.
+forbid unsized_not_last if pattern(id: l), unsized(layout: l, ord: j), not last(layout: l, ord: j).
+
+forbid segment_refused if
+  seg(layout: l, ord: j, kind: k, term: t), form_of(layout: l, form: f),
+  refusal(form: f, kind: k, term: t, diagnostic: r).
+
+# A literal outside its field.
+forbid literal_out_of_field if
+  seg(layout: l, ord: j, term: :literal), seg_literal(layout: l, ord: j, value: v),
+  int_field(layout: l, ord: j, width: w, signed: 0), v < 0.
+forbid literal_out_of_field if
+  seg(layout: l, ord: j, term: :literal), seg_literal(layout: l, ord: j, value: v),
+  int_field(layout: l, ord: j, width: w, signed: 0), h = shl(1, w - 1), v - h >= h.
+forbid literal_out_of_field if
+  seg(layout: l, ord: j, term: :literal), seg_literal(layout: l, ord: j, value: v),
+  int_field(layout: l, ord: j, width: w, signed: 1), v < 0 - shl(1, w - 1).
+forbid literal_out_of_field if
+  seg(layout: l, ord: j, term: :literal), seg_literal(layout: l, ord: j, value: v),
+  int_field(layout: l, ord: j, width: w, signed: 1), v >= shl(1, w - 1).
+
+# A bytes field needs a bytes subject.
+forbid bytes_field_over_bits_subject if
+  pattern(id: l), subject(layout: l, type: :bits), seg(layout: l, ord: j, kind: :bytes).
+
+# ---------------------------------------------------------------- names
+
+# The binders of a pattern are distinct.
+forbid binder_repeated if binder(layout: l, ord: i, name: x), binder(layout: l, ord: j, name: x), i < j.
+
+relation scope_type(layout: layout, name: symbol, type: type).
+
+scope_type(layout: l, name: x, type: t) if variable(layout: l, name: x, type: t).
+scope_type(layout: l, name: x, type: t) if layout(id: l), constant(name: x, type: t).
+
+# A pin names a variable or constant in scope, never a binder of its own
+# pattern, with the type its field binds.
+relation pin(layout: layout, ord: integer, name: symbol).
+
+pin(layout: l, ord: j, name: x) if seg(layout: l, ord: j, term: :pin), seg_name(layout: l, ord: j, name: x).
+
+forbid pin_names_own_binder if pin(layout: l, ord: j, name: x), binder(layout: l, name: x).
+forbid pin_not_in_scope if
+  pin(layout: l, ord: j, name: x), not binder(layout: l, name: x), not scope_type(layout: l, name: x).
+forbid pin_type_differs if
+  pin(layout: l, ord: j, name: x), not binder(layout: l, name: x),
+  scope_type(layout: l, name: x, type: t), binds(layout: l, ord: j, type: u), t != u.
+
+# The binder of an integer field cannot reuse the name of an integer
+# variable in scope: with the field's type the diagnostic says to pin it,
+# with another type it names both types. Every other binder shadows.
+forbid binder_shadows_integer_variable if
+  binder(layout: l, ord: j, name: x), int_field(layout: l, ord: j),
+  scope_type(layout: l, name: x, type: t), binds(layout: l, ord: j, type: t).
+forbid binder_reuses_other_integer_type if
+  binder(layout: l, ord: j, name: x), int_field(layout: l, ord: j),
+  scope_type(layout: l, name: x, type: t), integer_type(id: t), binds(layout: l, ord: j, type: u), t != u.
+
+# The nodes of each size and the names it holds.
+relation in_size(layout: layout, ord: integer, node: symbol).
+
+in_size(layout: l, ord: j, node: n) if seg_size(layout: l, ord: j, node: n).
+in_size(layout: l, ord: j, node: c) if in_size(layout: l, ord: j, node: n), size_op(layout: l, node: n, left: c).
+in_size(layout: l, ord: j, node: c) if in_size(layout: l, ord: j, node: n), size_op(layout: l, node: n, right: c).
+
+relation size_names(layout: layout, ord: integer, name: symbol).
+
+size_names(layout: l, ord: j, name: x) if in_size(layout: l, ord: j, node: n), size_ref(layout: l, node: n, name: x).
+
+relation constant_name(name: symbol).
+
+constant_name(name: x) if constant(name: x, type: t), integer_type(id: t).
+
+# In a pattern a size names a binder of an earlier field or a constant.
+forbid size_forward_reference if
+  size_names(layout: l, ord: j, name: x), binder(layout: l, ord: b, name: x), b >= j.
+forbid size_names_enclosing_variable if
+  pattern(id: l), size_names(layout: l, ord: j, name: x), not binder(layout: l, name: x), not constant_name(name: x).
+# A name in a size has an integer type.
+forbid size_names_non_integer if
+  size_names(layout: l, ord: j, name: x), binder(layout: l, ord: b, name: x), not int_field(layout: l, ord: b).
+forbid size_names_non_integer if
+  builder(id: l), size_names(layout: l, ord: j, name: x), scope_type(layout: l, name: x, type: t),
+  not integer_type(id: t).
+
+# A builder's name term has the type the same field binds in a pattern.
+forbid term_type_differs if
+  builder(id: l), seg(layout: l, ord: j, term: :name), seg_name(layout: l, ord: j, name: x),
+  scope_type(layout: l, name: x, type: t), binds(layout: l, ord: j, type: u), t != u.
+
+# ---------------------------------------------------------------- checks and what each reads
+#
+# size: a sized bytes, bits or pad field. start: a little-endian integer or
+# a bytes field. end: every field but a pattern's remainder.
+relation has_check(layout: layout, ord: integer, check: check).
+
+has_check(layout: l, ord: j, check: :size) if seg_size(layout: l, ord: j).
+has_check(layout: l, ord: j, check: :start) if int_field(layout: l, ord: j, endian: :le).
+has_check(layout: l, ord: j, check: :start) if seg(layout: l, ord: j, kind: :bytes).
+has_check(layout: l, ord: j, check: :end) if seg(layout: l, ord: j), not remainder(layout: l, ord: j).
+
+# A size is dynamic when it names anything but constants; a builder's
+# unsized operand has a dynamic length.
+relation dynamic_length(layout: layout, ord: integer).
+
+dynamic_length(layout: l, ord: j) if size_names(layout: l, ord: j, name: x), not constant_name(name: x).
+dynamic_length(layout: l, ord: j) if builder(id: l), unsized(layout: l, ord: j).
+
+# The fields a pattern's checks read: a size, the binders it names; a
+# start, those of the sizes of the bits and pad fields before it; an end,
+# those of every size up to its own.
+relation reads(layout: layout, ord: integer, check: check, field: integer).
+
+reads(layout: l, ord: j, check: :size, field: b) if
+  pattern(id: l), size_names(layout: l, ord: j, name: x), binder(layout: l, ord: b, name: x), b < j.
+reads(layout: l, ord: j, check: :start, field: b) if
+  has_check(layout: l, ord: j, check: :start), seg(layout: l, ord: i, kind: :bits), i < j,
+  reads(layout: l, ord: i, check: :size, field: b).
+reads(layout: l, ord: j, check: :start, field: b) if
+  has_check(layout: l, ord: j, check: :start), seg(layout: l, ord: i, kind: :pad), i < j,
+  reads(layout: l, ord: i, check: :size, field: b).
+reads(layout: l, ord: j, check: :end, field: b) if
+  has_check(layout: l, ord: j, check: :end), reads(layout: l, ord: i, check: :size, field: b), i <= j.
+
+# The due field of a check that is not static: the last field it reads.
+relation due(layout: layout, ord: integer, check: check, field: integer) lone per (layout, ord, check).
+
+due(layout: l, ord: j, check: c, field: d) if
+  has_check(layout: l, ord: j, check: c), d = max(b) { reads(layout: l, ord: j, check: c, field: b) }, d >= 0.
+
+# ---------------------------------------------------------------- static checks
+#
+# A check is static when everything it reads is constant by syntax. The
+# compiler makes it with the run-time arithmetic, and one that fails is a
+# compile error. The static context of a layout is the layout itself, where
+# only constants have values.
+
+# The phase of each field's start modulo a byte in a context: it reads
+# only the integer widths and the lengths of the bits and pad fields
+# before the field, since a bytes field holds whole bytes. In a layout's
+# static context it is known when every such length is static.
+relation phase(context: symbol, ord: integer, at: integer) lone per (context, ord).
+
+phase(context: c, ord: 0, at: 0) if context(id: c).
+phase(context: c, ord: k, at: (p + w) mod b) if
+  phase(context: c, ord: j, at: p), context(id: c, layout: l), int_field(layout: l, ord: j, width: w), k = j + 1,
+  byte_bits(n: b).
+phase(context: c, ord: k, at: p) if
+  phase(context: c, ord: j, at: p), context(id: c, layout: l), seg(layout: l, ord: j, kind: :bytes), k = j + 1.
+phase(context: c, ord: k, at: (p + n) mod b) if
+  phase(context: c, ord: j, at: p), context(id: c, layout: l), seg(layout: l, ord: j, kind: :bits),
+  flen(context: c, ord: j, bits: n), k = j + 1, byte_bits(n: b).
+phase(context: c, ord: k, at: (p + n) mod b) if
+  phase(context: c, ord: j, at: p), context(id: c, layout: l), seg(layout: l, ord: j, kind: :pad),
+  flen(context: c, ord: j, bits: n), k = j + 1, byte_bits(n: b).
+
+forbid static_size_invalid if
+  has_check(layout: l, ord: j, check: :size), not dynamic_length(layout: l, ord: j),
+  not size_ok(context: l, ord: j).
+forbid static_misaligned if has_check(layout: l, ord: j, check: :start), phase(context: l, ord: j, at: p), p != 0.
+forbid static_end_beyond_int if
+  has_check(layout: l, ord: j, check: :end), fend(context: l, ord: j, at: e), int_range(hi: h), e > h.
+# A value built whole bytes ends on a byte boundary.
+forbid static_not_whole if
+  builder(id: l, dest: d), d != :bits_in, segments(layout: l, n: n), phase(context: l, ord: n, at: p), p != 0.
+
+# ---------------------------------------------------------------- sizes
+#
+# A size is computed in int. It is valid when every name's value fits int,
+# no operation overflows or divides by zero (div and mod floor), and the
+# result is neither negative nor above its max. A context is a layout (its
+# static context), a parse input or a build.
+relation context(id: symbol, layout: layout) lone per id.
+
+context(id: l, layout: l) if layout(id: l).
+context(id: x, layout: l) if input(id: x, layout: l).
+context(id: x, layout: l) if build(id: x, layout: l).
+
+relation name_value(context: symbol, name: symbol, value: integer) lone per (context, name).
+
+name_value(context: c, name: x, value: v) if context(id: c), constant(name: x, value: v), constant_name(name: x).
+name_value(context: c, name: x, value: v) if
+  input(id: c, layout: l), binder(layout: l, ord: b, name: x), fvalue(context: c, ord: b, value: v).
+name_value(context: c, name: x, value: v) if
+  build(id: c), given(context: c, name: x, value: v), not constant_name(name: x).
+
+relation nval(context: symbol, node: symbol, value: integer) lone per (context, node).
+relation nfail(context: symbol, node: symbol, fault: fault) lone per (context, node).
+
+nval(context: c, node: n, value: v) if context(id: c, layout: l), size_lit(layout: l, node: n, value: v).
+nval(context: c, node: n, value: v) if
+  context(id: c, layout: l), size_ref(layout: l, node: n, name: x), name_value(context: c, name: x, value: v),
+  int_range(lo:, hi:), v >= lo, v <= hi.
+nfail(context: c, node: n, fault: :overflow) if
+  context(id: c, layout: l), size_ref(layout: l, node: n, name: x), name_value(context: c, name: x, value: v),
+  int_range(lo:), v < lo.
+nfail(context: c, node: n, fault: :overflow) if
+  context(id: c, layout: l), size_ref(layout: l, node: n, name: x), name_value(context: c, name: x, value: v),
+  int_range(hi:), v > hi.
+
+# The operands are evaluated left to right: the first failure is the node's.
+nfail(context: c, node: n, fault: f) if
+  context(id: c, layout: l), size_op(layout: l, node: n, left: a), nfail(context: c, node: a, fault: f).
+nfail(context: c, node: n, fault: f) if
+  context(id: c, layout: l), size_op(layout: l, node: n, left: a, right: b), nval(context: c, node: a),
+  nfail(context: c, node: b, fault: f).
+
+# The exact result of an operation, before the int range is tested.
+relation exact(context: symbol, node: symbol, value: integer) lone per (context, node).
+
+exact(context: c, node: n, value: x + y) if
+  context(id: c, layout: l), size_op(layout: l, node: n, fn: :add, left: a, right: b),
+  nval(context: c, node: a, value: x), nval(context: c, node: b, value: y).
+exact(context: c, node: n, value: x - y) if
+  context(id: c, layout: l), size_op(layout: l, node: n, fn: :sub, left: a, right: b),
+  nval(context: c, node: a, value: x), nval(context: c, node: b, value: y).
+exact(context: c, node: n, value: x * y) if
+  context(id: c, layout: l), size_op(layout: l, node: n, fn: :mul, left: a, right: b),
+  nval(context: c, node: a, value: x), nval(context: c, node: b, value: y).
+# div floors.
+exact(context: c, node: n, value: x / y) if
+  context(id: c, layout: l), size_op(layout: l, node: n, fn: :div, left: a, right: b),
+  nval(context: c, node: a, value: x), nval(context: c, node: b, value: y), y != 0, x mod y = 0.
+exact(context: c, node: n, value: x / y) if
+  context(id: c, layout: l), size_op(layout: l, node: n, fn: :div, left: a, right: b),
+  nval(context: c, node: a, value: x), nval(context: c, node: b, value: y), y != 0, x mod y != 0, x * y > 0.
+exact(context: c, node: n, value: x / y - 1) if
+  context(id: c, layout: l), size_op(layout: l, node: n, fn: :div, left: a, right: b),
+  nval(context: c, node: a, value: x), nval(context: c, node: b, value: y), y != 0, x mod y != 0, x * y < 0.
+# mod floors: its sign is the divisor's.
+exact(context: c, node: n, value: 0) if
+  context(id: c, layout: l), size_op(layout: l, node: n, fn: :mod, left: a, right: b),
+  nval(context: c, node: a, value: x), nval(context: c, node: b, value: y), y != 0, x mod y = 0.
+exact(context: c, node: n, value: x mod y) if
+  context(id: c, layout: l), size_op(layout: l, node: n, fn: :mod, left: a, right: b),
+  nval(context: c, node: a, value: x), nval(context: c, node: b, value: y), y != 0, x mod y != 0, x * y > 0.
+exact(context: c, node: n, value: x mod y + y) if
+  context(id: c, layout: l), size_op(layout: l, node: n, fn: :mod, left: a, right: b),
+  nval(context: c, node: a, value: x), nval(context: c, node: b, value: y), y != 0, x mod y != 0, x * y < 0.
+
+relation divides(fn: op_fn).
+
+divides(fn: :div).
+divides(fn: :mod).
+
+nfail(context: c, node: n, fault: :divide_by_zero) if
+  context(id: c, layout: l), size_op(layout: l, node: n, fn: f, left: a, right: b), divides(fn: f),
+  nval(context: c, node: a), nval(context: c, node: b, value: 0).
+nval(context: c, node: n, value: v) if exact(context: c, node: n, value: v), int_range(lo:, hi:), v >= lo, v <= hi.
+nfail(context: c, node: n, fault: :overflow) if exact(context: c, node: n, value: v), int_range(lo:), v < lo.
+nfail(context: c, node: n, fault: :overflow) if exact(context: c, node: n, value: v), int_range(hi:), v > hi.
+
+relation size_value(context: symbol, ord: integer, value: integer) lone per (context, ord).
+relation size_fail(context: symbol, ord: integer, fault: fault) lone per (context, ord).
+
+size_value(context: c, ord: j, value: v) if
+  context(id: c, layout: l), seg_size(layout: l, ord: j, node: n), nval(context: c, node: n, value: v).
+size_fail(context: c, ord: j, fault: f) if
+  context(id: c, layout: l), seg_size(layout: l, ord: j, node: n), nfail(context: c, node: n, fault: f).
+
+# A computed size that is negative or above its max.
+relation size_out(context: symbol, ord: integer).
+
+size_out(context: c, ord: j) if size_value(context: c, ord: j, value: v), v < 0.
+size_out(context: c, ord: j) if
+  size_value(context: c, ord: j, value: v), context(id: c, layout: l), seg_max(layout: l, ord: j, value: m), v > m.
+
+relation size_ok(context: symbol, ord: integer, value: integer) lone per (context, ord).
+
+size_ok(context: c, ord: j, value: v) if
+  size_value(context: c, ord: j, value: v), v >= 0, context(id: c, layout: l), seg_max(layout: l, ord: j, value: m), v <= m.
+size_ok(context: c, ord: j, value: v) if
+  size_value(context: c, ord: j, value: v), v >= 0, context(id: c, layout: l), not seg_max(layout: l, ord: j).
+
+# ---------------------------------------------------------------- positions
+#
+# Positions are counted in bits from the first bit of the subject or of the
+# value built. A field's length is its width, its valid size in units of its
+# kind, the rest of the input for a pattern's remainder, or the length of a
+# builder's unsized operand.
+relation flen(context: symbol, ord: integer, bits: integer) lone per (context, ord).
+relation fstart(context: symbol, ord: integer, at: integer) lone per (context, ord).
+relation fend(context: symbol, ord: integer, at: integer) lone per (context, ord).
+
+flen(context: c, ord: j, bits: w) if context(id: c, layout: l), int_field(layout: l, ord: j, width: w).
+flen(context: c, ord: j, bits: v * u) if
+  context(id: c, layout: l), seg(layout: l, ord: j, kind: k), kind(id: k, unit: u), size_ok(context: c, ord: j, value: v).
+flen(context: c, ord: j, bits: n - s) if
+  input(id: c, layout: l), input_bits(input: c, bits: n), remainder(layout: l, ord: j), fstart(context: c, ord: j, at: s), s <= n.
+flen(context: c, ord: j, bits: n) if
+  build(id: c, layout: l), unsized(layout: l, ord: j), operand(build: c, ord: j, view: v), view(id: v, bits: n).
+
+fstart(context: c, ord: 0, at: 0) if context(id: c, layout: l), seg(layout: l, ord: 0).
+fstart(context: c, ord: k, at: s + n) if fstart(context: c, ord: j, at: s), flen(context: c, ord: j, bits: n), k = j + 1.
+fend(context: c, ord: j, at: s + n) if
+  fstart(context: c, ord: j, at: s), flen(context: c, ord: j, bits: n), context(id: c, layout: l), seg(layout: l, ord: j).
+
+# ---------------------------------------------------------------- views
+#
+# A view is an owner's bytes, written in hexadecimal, a bit offset and a
+# bit length. Parse inputs, a build's bytes and bits operands and the bytes
+# a build is expected to give are views.
+relation view(id: symbol, owner: string, at: integer, bits: integer) lone per id.
+
+relation hex_digit(text: string, value: 0..15) lone per text.
+
+hex_digit(text: "0", value: 0).
+hex_digit(text: "1", value: 1).
+hex_digit(text: "2", value: 2).
+hex_digit(text: "3", value: 3).
+hex_digit(text: "4", value: 4).
+hex_digit(text: "5", value: 5).
+hex_digit(text: "6", value: 6).
+hex_digit(text: "7", value: 7).
+hex_digit(text: "8", value: 8).
+hex_digit(text: "9", value: 9).
+hex_digit(text: "A", value: 10).
+hex_digit(text: "B", value: 11).
+hex_digit(text: "C", value: 12).
+hex_digit(text: "D", value: 13).
+hex_digit(text: "E", value: 14).
+hex_digit(text: "F", value: 15).
+
+relation owner_hex(view: view, hex: string) lone per view.
+
+owner_hex(view: v, hex: upper(replace(o, " ", ""))) if view(id: v, owner: o).
+
+relation owner_byte(view: view, at: integer, value: 0..255) lone per (view, at).
+
+owner_byte(view: v, at: 0, value: 16 * a + b) if
+  owner_hex(view: v, hex: h), length(h) >= 2,
+  hex_digit(text: x, value: a), x = substr(h, 1, 1), hex_digit(text: y, value: b), y = substr(h, 2, 1).
+owner_byte(view: v, at: i, value: 16 * a + b) if
+  owner_byte(view: v, at: k), i = k + 1, owner_hex(view: v, hex: h), length(h) >= 2 * i + 2,
+  hex_digit(text: x, value: a), x = substr(h, 2 * i + 1, 1), hex_digit(text: y, value: b), y = substr(h, 2 * i + 2, 1).
+
+forbid owner_not_hex if
+  owner_hex(view: v, hex: h), m = count { owner_byte(view: v) }, 2 * m != length(h).
+forbid view_outside_owner if owner_hex(view: v, hex: h), view(id: v, at: a, bits: n), a + n > 4 * length(h).
+forbid view_outside_owner if view(id: v, at: a), a < 0.
+
+# Bit q of a view, counted from its first bit; bits are taken from bit 7
+# down to bit 0 of each byte.
+relation bit(view: view, at: integer, value: 0..1) lone per (view, at).
+
+bit(view: v, at: 0, value: band(shr(x, 7 - a mod 8), 1)) if
+  view(id: v, at: a, bits: n), n > 0, owner_byte(view: v, at: i, value: x), i = a / 8.
+bit(view: v, at: q, value: band(shr(x, 7 - p mod 8), 1)) if
+  bit(view: v, at: k), q = k + 1, view(id: v, at: a, bits: n), q < n, p = a + q,
+  owner_byte(view: v, at: i, value: x), i = p / 8.
+
+# ---------------------------------------------------------------- parse
+#
+# parse e with <<layout>> of Done used | Need k | Bad (reason, offset).
+# The input is a view of the subject type. The parser takes the fields in
+# source order: to take a field it tests presence (Need if the input is
+# short), then checks content; then it makes every check due at that field,
+# in the source order of the fields they belong to, and for one field size,
+# start, end. The first check that fails gives the result; the offset of a
+# Bad is the start of the last field the check reads.
+relation input(id: symbol, layout: layout, type: subject_type, view: view) lone per id.
+
+relation input_bits(input: input, bits: integer) lone per input.
+
+input_bits(input: x, bits: n) if input(id: x, view: v), view(id: v, bits: n).
+
+subject(layout: l, type: t) if input(layout: l, type: t).
+
+forbid input_not_bytes if input(id: x, type: :bytes, view: v), view(id: v, at: a), a mod 8 != 0.
+forbid input_not_bytes if input(id: x, type: :bytes, view: v), view(id: v, bits: n), n mod 8 != 0.
+forbid input_of_builder if input(layout: l), builder(id: l).
+
+# The value of a present integer field, read with its width, byte order and
+# signedness.
+# The k-th most significant bit of an integer field lies at bit k of the
+# field in big endian; in little endian the bytes come last first.
+relation significant(context: symbol, ord: integer, k: integer, at: integer) lone per (context, ord, k).
+
+significant(context: x, ord: j, k: k, at: s + k) if
+  input(id: x, layout: l), int_field(layout: l, ord: j, width: w, endian: :be), fstart(context: x, ord: j, at: s),
+  width_index(width: w, k: k).
+significant(context: x, ord: j, k: k, at: s + 8 * ((w / 8 - 1) - k / 8) + k mod 8) if
+  input(id: x, layout: l), int_field(layout: l, ord: j, width: w, endian: :le), fstart(context: x, ord: j, at: s),
+  width_index(width: w, k: k).
+
+relation width_index(width: integer, k: integer).
+
+width_index(width: w, k: 0) if int_format(width: w), w > 0.
+width_index(width: w, k: i) if width_index(width: w, k: k), i = k + 1, i < w.
+
+# The value of the first k significant bits, taken while they are present.
+relation prefix_value(context: symbol, ord: integer, k: integer, value: integer) lone per (context, ord, k).
+
+prefix_value(context: x, ord: j, k: 0, value: 0) if input(id: x, layout: l), int_field(layout: l, ord: j), fstart(context: x, ord: j).
+prefix_value(context: x, ord: j, k: i, value: 2 * r + b) if
+  prefix_value(context: x, ord: j, k: k, value: r), significant(context: x, ord: j, k: k, at: q),
+  input(id: x, view: v), bit(view: v, at: q, value: b), i = k + 1.
+
+relation present(context: symbol, ord: integer).
+
+present(context: x, ord: j) if input_bits(input: x, bits: n), fend(context: x, ord: j, at: e), e <= n.
+present(context: x, ord: j) if input(id: x, layout: l), remainder(layout: l, ord: j), fstart(context: x, ord: j).
+
+relation raw(context: symbol, ord: integer, value: integer) lone per (context, ord).
+
+raw(context: x, ord: j, value: r) if
+  input(id: x, layout: l), int_field(layout: l, ord: j, width: w), prefix_value(context: x, ord: j, k: w, value: r).
+
+relation fvalue(context: symbol, ord: integer, value: integer) lone per (context, ord).
+
+fvalue(context: x, ord: j, value: r) if
+  raw(context: x, ord: j, value: r), input(id: x, layout: l), int_field(layout: l, ord: j, signed: 0).
+fvalue(context: x, ord: j, value: r) if
+  raw(context: x, ord: j, value: r), input(id: x, layout: l), int_field(layout: l, ord: j, width: w, signed: 1),
+  r < shl(1, w - 1).
+fvalue(context: x, ord: j, value: r - h - h) if
+  raw(context: x, ord: j, value: r), input(id: x, layout: l), int_field(layout: l, ord: j, width: w, signed: 1),
+  h = shl(1, w - 1), r >= h.
+
+# The value a literal or pin requires: a pin has the type its field binds,
+# which can hold a value the field cannot, and such a value equals none.
+relation required(input: input, ord: integer, value: integer) lone per (input, ord).
+
+required(input: x, ord: j, value: v) if
+  input(id: x, layout: l), seg(layout: l, ord: j, term: :literal), seg_literal(layout: l, ord: j, value: v).
+required(input: x, ord: j, value: v) if
+  input(id: x, layout: l), pin(layout: l, ord: j, name: y), given(context: x, name: y, value: v).
+required(input: x, ord: j, value: v) if
+  input(id: x, layout: l), pin(layout: l, ord: j, name: y), constant(name: y, value: v),
+  not given(context: x, name: y).
+
+# The events of a parse, with their place in its order: taking field j is
+# 3j (presence) and 3j + 1 (content); the checks due at field d are 3d + 2,
+# then by the field they belong to, then size, start, end.
+relation outcome(id: symbol).
+
+outcome(id: :need).
+outcome(id: r) if reason(id: r).
+
+relation failure(input: input, key: integer, outcome: outcome, at: integer) lone per (input, key).
+
+failure(input: x, key: 3 * j * 1024, outcome: :need, at: j) if
+  input_bits(input: x, bits: n), fend(context: x, ord: j, at: e), e > n.
+failure(input: x, key: (3 * j + 1) * 1024, outcome: :literal, at: s) if
+  required(input: x, ord: j, value: v), fvalue(context: x, ord: j, value: u), u != v, fstart(context: x, ord: j, at: s).
+failure(input: x, key: (3 * d + 2) * 1024 + 4 * j, outcome: :length, at: s) if
+  input(id: x, layout: l), due(layout: l, ord: j, check: :size, field: d), size_fail(context: x, ord: j),
+  fstart(context: x, ord: d, at: s).
+failure(input: x, key: (3 * d + 2) * 1024 + 4 * j, outcome: :length, at: s) if
+  input(id: x, layout: l), due(layout: l, ord: j, check: :size, field: d), size_out(context: x, ord: j),
+  fstart(context: x, ord: d, at: s).
+failure(input: x, key: (3 * d + 2) * 1024 + 4 * j + 1, outcome: :alignment, at: s) if
+  input(id: x, layout: l), due(layout: l, ord: j, check: :start, field: d), phase(context: x, ord: j, at: a),
+  a != 0, fstart(context: x, ord: d, at: s).
+failure(input: x, key: (3 * d + 2) * 1024 + 4 * j + 2, outcome: :length, at: s) if
+  input(id: x, layout: l), due(layout: l, ord: j, check: :end, field: d), fend(context: x, ord: j, at: e),
+  int_range(hi: h), e > h, fstart(context: x, ord: d, at: s).
+
+relation first_failure(input: input, key: integer) lone per input.
+
+first_failure(input: x, key: k) if input(id: x), k = min(y) { failure(input: x, key: y) }, k >= 0.
+
+# The known extent before field j is taken: the end of the last field whose
+# end check is static or fell due at an earlier field.
+relation placed(input: input, before: integer, ord: integer).
+
+placed(input: x, before: j, ord: f) if
+  failure(input: x, outcome: :need, at: j), input(id: x, layout: l), has_check(layout: l, ord: f, check: :end),
+  not due(layout: l, ord: f, check: :end), fend(context: x, ord: f).
+placed(input: x, before: j, ord: f) if
+  failure(input: x, outcome: :need, at: j), input(id: x, layout: l), due(layout: l, ord: f, check: :end, field: d),
+  d < j, fend(context: x, ord: f).
+
+relation known_extent(input: input, before: integer, at: integer) lone per (input, before).
+
+known_extent(input: x, before: j, at: e) if
+  failure(input: x, outcome: :need, at: j), e = max(z) { placed(input: x, before: j, ord: f), fend(context: x, ord: f, at: z) }.
+
+relation parsed(input: input, outcome: symbol, n: integer, reason: symbol) lone per input.
+
+parsed(input: x, outcome: :bad, n: s, reason: r) if
+  first_failure(input: x, key: k), failure(input: x, key: k, outcome: r, at: s), reason(id: r).
+parsed(input: x, outcome: :need, n: e - b, reason: :none) if
+  first_failure(input: x, key: k), failure(input: x, key: k, outcome: :need, at: j),
+  known_extent(input: x, before: j, at: e), input_bits(input: x, bits: b).
+parsed(input: x, outcome: :done, n: e, reason: :none) if
+  input(id: x, layout: l), not failure(input: x), last(layout: l, ord: j), fend(context: x, ord: j, at: e).
+parsed(input: x, outcome: :done, n: e, reason: :none) if
+  input(id: x, layout: l), not failure(input: x), remainder(layout: l), input_bits(input: x, bits: e).
+parsed(input: x, outcome: :done, n: 0, reason: :none) if input(id: x, layout: l), not seg(layout: l).
+
+# What the design gives each input, and the values and views Done binds.
+relation expect_parse(input: input, outcome: symbol, n: integer, reason: symbol) lone per input.
+relation expect_value(input: input, name: symbol, value: integer) lone per (input, name).
+relation expect_view(input: input, name: symbol, at: integer, bits: integer) lone per (input, name).
+
+forbid parse_differs if input(id: x), not expect_parse(input: x).
+forbid parse_differs if expect_parse(input: x, outcome: o, n: n, reason: r), not parsed(input: x, outcome: o, n: n, reason: r).
+forbid binding_differs if
+  expect_value(input: x, name: y), input(id: x, layout: l), binder(layout: l, ord: j, name: y),
+  not bound_value(input: x, ord: j).
+forbid binding_differs if
+  expect_value(input: x, name: y, value: v), input(id: x, layout: l), binder(layout: l, ord: j, name: y),
+  fvalue(context: x, ord: j, value: u), u != v.
+forbid binding_differs if
+  expect_view(input: x, name: y, at: a, bits: n), input(id: x, layout: l), binder(layout: l, ord: j, name: y),
+  not bound_view(input: x, ord: j, at: a, bits: n).
+forbid binding_differs if expect_value(input: x), not expect_parse(input: x, outcome: :done).
+forbid binding_differs if expect_view(input: x), not expect_parse(input: x, outcome: :done).
+
+relation bound_value(input: input, ord: integer).
+
+bound_value(input: x, ord: j) if parsed(input: x, outcome: :done), fvalue(context: x, ord: j).
+
+relation bound_view(input: input, ord: integer, at: integer, bits: integer).
+
+bound_view(input: x, ord: j, at: s, bits: n) if
+  parsed(input: x, outcome: :done), fstart(context: x, ord: j, at: s), flen(context: x, ord: j, bits: n),
+  input(id: x, layout: l), seg(layout: l, ord: j, kind: k), k != :uint, k != :sint.
+
+# ---------------------------------------------------------------- build
+#
+# Evaluate, then check, then write. The first phase evaluates the terms and
+# sizes in source order; a size that cannot be computed raises its own
+# fault there. The second checks each field in source order for its size,
+# start, end and value, then the value as a whole; the first failure is a
+# fault. Nothing is written before the third.
+relation build(id: symbol, layout: layout) lone per id.
+
+# An integer term's value comes from the variable it names or the value of
+# its literal or expression; a bytes or bits operand is a view.
+relation operand(build: build, ord: integer, view: view) lone per (build, ord).
+
+forbid build_of_pattern if build(layout: l), pattern(id: l).
+
+relation term_value(build: build, ord: integer, value: integer) lone per (build, ord).
+
+term_value(build: c, ord: j, value: v) if
+  build(id: c, layout: l), int_field(layout: l, ord: j), seg_literal(layout: l, ord: j, value: v).
+term_value(build: c, ord: j, value: v) if
+  build(id: c, layout: l), int_field(layout: l, ord: j), seg(layout: l, ord: j, term: :name),
+  seg_name(layout: l, ord: j, name: y), given(context: c, name: y, value: v).
+
+relation fault_at(build: build, phase: integer, key: integer, fault: fault) lone per (build, phase, key).
+
+fault_at(build: c, phase: 1, key: j, fault: f) if size_fail(context: c, ord: j, fault: f), build(id: c).
+fault_at(build: c, phase: 2, key: 4 * j, fault: :bounds) if size_out(context: c, ord: j), build(id: c).
+fault_at(build: c, phase: 2, key: 4 * j + 1, fault: :bounds) if
+  build(id: c, layout: l), has_check(layout: l, ord: j, check: :start), phase(context: c, ord: j, at: a), a != 0.
+fault_at(build: c, phase: 2, key: 4 * j + 2, fault: :overflow) if
+  build(id: c, layout: l), has_check(layout: l, ord: j, check: :end), fend(context: c, ord: j, at: e),
+  int_range(hi: h), e > h.
+fault_at(build: c, phase: 2, key: 4 * j + 3, fault: :overflow) if
+  term_value(build: c, ord: j, value: v), build(id: c, layout: l), int_field(layout: l, ord: j, signed: 0), v < 0.
+fault_at(build: c, phase: 2, key: 4 * j + 3, fault: :overflow) if
+  term_value(build: c, ord: j, value: v), build(id: c, layout: l), int_field(layout: l, ord: j, width: w, signed: 0),
+  h = shl(1, w - 1), v - h >= h.
+fault_at(build: c, phase: 2, key: 4 * j + 3, fault: :overflow) if
+  term_value(build: c, ord: j, value: v), build(id: c, layout: l), int_field(layout: l, ord: j, width: w, signed: 1),
+  v < 0 - shl(1, w - 1).
+fault_at(build: c, phase: 2, key: 4 * j + 3, fault: :overflow) if
+  term_value(build: c, ord: j, value: v), build(id: c, layout: l), int_field(layout: l, ord: j, width: w, signed: 1),
+  v >= shl(1, w - 1).
+fault_at(build: c, phase: 2, key: 4 * j + 3, fault: :bounds) if
+  operand(build: c, ord: j, view: v), view(id: v, bits: n), build(id: c, layout: l), seg_size(layout: l, ord: j),
+  flen(context: c, ord: j, bits: m), m != n.
+fault_at(build: c, phase: 2, key: 4 * k, fault: :bounds) if
+  build(id: c, layout: l), builder(id: l, dest: d), d != :bits_in, segments(layout: l, n: k), k > 0,
+  last(layout: l, ord: j), fend(context: c, ord: j, at: e), e mod 8 != 0.
+
+relation build_fault(build: build, fault: fault) lone per build.
+
+build_fault(build: c, fault: f) if
+  build(id: c), k = min(y) { fault_at(build: c, phase: 1, key: y) }, k >= 0, fault_at(build: c, phase: 1, key: k, fault: f).
+build_fault(build: c, fault: f) if
+  build(id: c), not phase_one_fault(build: c), k = min(y) { fault_at(build: c, phase: 2, key: y) }, k >= 0,
+  fault_at(build: c, phase: 2, key: k, fault: f).
+
+relation phase_one_fault(build: build).
+
+phase_one_fault(build: c) if fault_at(build: c, phase: 1).
+
+relation built_bits(build: build, bits: integer) lone per build.
+
+built_bits(build: c, bits: e) if
+  build(id: c, layout: l), not build_fault(build: c), last(layout: l, ord: j), fend(context: c, ord: j, at: e).
+built_bits(build: c, bits: 0) if build(id: c, layout: l), not seg(layout: l).
+
+# The one bits of the value built. An integer is written in two's
+# complement, big endian from its first bit or little endian by bytes; an
+# operand is copied bit by bit; pad is zero.
+relation two(build: build, ord: integer, value: integer) lone per (build, ord).
+
+two(build: c, ord: j, value: v) if term_value(build: c, ord: j, value: v), v >= 0.
+two(build: c, ord: j, value: v + h + h) if
+  term_value(build: c, ord: j, value: v), v < 0, build(id: c, layout: l), int_field(layout: l, ord: j, width: w),
+  h = shl(1, w - 1).
+
+relation one_bit(build: build, at: integer).
+
+one_bit(build: c, at: s + k) if
+  built_bits(build: c), two(build: c, ord: j, value: r), build(id: c, layout: l),
+  int_field(layout: l, ord: j, width: w, endian: :be), fstart(context: c, ord: j, at: s),
+  out_index(build: c, at: p), k = p - s, k >= 0, k < w, band(shr(r, w - 1 - k), 1) = 1.
+one_bit(build: c, at: s + k) if
+  built_bits(build: c), two(build: c, ord: j, value: r), build(id: c, layout: l),
+  int_field(layout: l, ord: j, width: w, endian: :le), fstart(context: c, ord: j, at: s),
+  out_index(build: c, at: p), k = p - s, k >= 0, k < w, band(shr(r, 8 * (k / 8) + 7 - k mod 8), 1) = 1.
+one_bit(build: c, at: s + q) if
+  built_bits(build: c), operand(build: c, ord: j, view: v), fstart(context: c, ord: j, at: s), bit(view: v, at: q, value: 1).
+
+relation out_index(build: build, at: integer).
+
+out_index(build: c, at: 0) if built_bits(build: c, bits: n), n > 0.
+out_index(build: c, at: p) if out_index(build: c, at: k), p = k + 1, built_bits(build: c, bits: n), p < n.
+
+relation out_byte(build: build, at: integer, value: integer) lone per (build, at).
+
+out_byte(build: c, at: i, value: v) if
+  out_index(build: c, at: p), p mod 8 = 0, i = p / 8,
+  v = sum(z) { out_weight(build: c, at: i, value: z) }.
+
+relation out_weight(build: build, at: integer, value: integer).
+
+out_weight(build: c, at: q / 8, value: shl(1, 7 - q mod 8)) if one_bit(build: c, at: q).
+
+# What the design gives each build: a fault, or the bits it writes and the
+# bytes that hold them, the bits after its end zero.
+relation expect_fault(build: build, fault: fault) lone per build.
+relation expect_built(build: build, view: view) lone per build.
+
+forbid build_differs if build(id: c), not expect_fault(build: c), not expect_built(build: c).
+forbid build_differs if expect_fault(build: c, fault: f), not build_fault(build: c, fault: f).
+forbid build_differs if expect_built(build: c), build_fault(build: c).
+forbid build_differs if expect_built(build: c, view: v), view(id: v, bits: n), not built_bits(build: c, bits: n).
+forbid build_differs if
+  expect_built(build: c, view: v), out_byte(build: c, at: i, value: x), owner_byte(view: v, at: i, value: y), x != y.
+forbid build_differs if
+  expect_built(build: c, view: v), owner_byte(view: v, at: i), built_bits(build: c), not out_byte(build: c, at: i).
+
+# ---------------------------------------------------------------- writers
+#
+# A writer stands for one block of a fixed capacity and the count of the
+# bytes of the appends that committed. An append of n bytes returns
+# TooLarge when n exceeds the capacity, Full when it exceeds the room left,
+# and otherwise commits: the count grows by n. A truncation lowers the count
+# to any k from zero to the count; any other k faults with Bounds, which
+# ends the process. An append whose operand appends to the same writer is
+# stated as two appends, the inner one first.
+relation writer(id: symbol, capacity: integer) lone per id.
+relation action(writer: writer, ord: integer, op: symbol, n: integer) lone per (writer, ord).
+
+relation writer_op(id: symbol).
+
+writer_op(id: :append).
+writer_op(id: :truncate).
+
+forbid action_unknown if action(op: o), not writer_op(id: o).
+
+relation action_outcome(id: symbol).
+
+action_outcome(id: :ok).
+action_outcome(id: :too_large).
+action_outcome(id: :full).
+action_outcome(id: :bounds).
+
+# The count before each action, and each action's outcome.
+relation count_before(writer: writer, ord: integer, count: integer) lone per (writer, ord).
+relation acted(writer: writer, ord: integer, outcome: action_outcome) lone per (writer, ord).
+
+count_before(writer: w, ord: 0, count: 0) if writer(id: w).
+acted(writer: w, ord: j, outcome: :too_large) if
+  count_before(writer: w, ord: j), action(writer: w, ord: j, op: :append, n: n), writer(id: w, capacity: c), n > c.
+acted(writer: w, ord: j, outcome: :full) if
+  count_before(writer: w, ord: j, count: k), action(writer: w, ord: j, op: :append, n: n), writer(id: w, capacity: c),
+  n <= c, n > c - k.
+acted(writer: w, ord: j, outcome: :ok) if
+  count_before(writer: w, ord: j, count: k), action(writer: w, ord: j, op: :append, n: n), writer(id: w, capacity: c),
+  n <= c - k.
+acted(writer: w, ord: j, outcome: :ok) if
+  count_before(writer: w, ord: j, count: k), action(writer: w, ord: j, op: :truncate, n: n), n >= 0, n <= k.
+acted(writer: w, ord: j, outcome: :bounds) if
+  count_before(writer: w, ord: j), action(writer: w, ord: j, op: :truncate, n: n), n < 0.
+acted(writer: w, ord: j, outcome: :bounds) if
+  count_before(writer: w, ord: j, count: k), action(writer: w, ord: j, op: :truncate, n: n), n > k.
+
+count_before(writer: w, ord: i, count: k + n) if
+  acted(writer: w, ord: j, outcome: :ok), action(writer: w, ord: j, op: :append, n: n),
+  count_before(writer: w, ord: j, count: k), i = j + 1.
+count_before(writer: w, ord: i, count: n) if
+  acted(writer: w, ord: j, outcome: :ok), action(writer: w, ord: j, op: :truncate, n: n), i = j + 1.
+count_before(writer: w, ord: i, count: k) if
+  acted(writer: w, ord: j, outcome: o), o != :ok, o != :bounds, count_before(writer: w, ord: j, count: k), i = j + 1.
+
+# The close of the scope: the callback's result gives one word, the
+# disposition, zero exactly for Ok (). The closing instruction faults with
+# RegionLimit unless its scope's mark is innermost; then it seals at the
+# count on zero and discards on every other word. A fault ends the process
+# and its block is discarded.
+relation close(writer: writer, disposition: integer, innermost: 0..1) lone per writer.
+
+relation block(id: symbol).
+
+block(id: :sealed).
+block(id: :discarded).
+
+relation ended(writer: writer).
+
+ended(writer: w) if acted(writer: w, outcome: :bounds).
+ended(writer: w) if close(writer: w, innermost: 0).
+
+relation final_count(writer: writer, count: integer) lone per writer.
+
+final_count(writer: w, count: k) if
+  writer(id: w), m = count { action(writer: w) }, count_before(writer: w, ord: m, count: k).
+
+relation closed_as(writer: writer, block: block, count: integer) lone per writer.
+
+closed_as(writer: w, block: :sealed, count: k) if
+  close(writer: w, disposition: 0, innermost: 1), not ended(writer: w), final_count(writer: w, count: k).
+closed_as(writer: w, block: :discarded, count: 0) if close(writer: w, disposition: d), d != 0, not ended(writer: w).
+closed_as(writer: w, block: :discarded, count: 0) if ended(writer: w).
+
+relation expect_action(writer: writer, ord: integer, outcome: action_outcome) lone per (writer, ord).
+relation expect_block(writer: writer, block: block, count: integer) lone per writer.
+
+forbid writer_differs if action(writer: w, ord: j), not expect_action(writer: w, ord: j), acted(writer: w, ord: j).
+forbid writer_differs if expect_action(writer: w, ord: j, outcome: o), not acted(writer: w, ord: j, outcome: o).
+forbid writer_differs if writer(id: w), not expect_block(writer: w).
+forbid writer_differs if expect_block(writer: w, block: b, count: k), not closed_as(writer: w, block: b, count: k).
+
+# ---------------------------------------------------------------- reassembly
+#
+# A transport that holds L bytes of a frame, of at most B, after a parse
+# that gives Need k, waits only when the bytes k names fit what is left:
+# ceil(k / 8) <= B - L. The comparison is made on totals after every Need.
+relation reassembly(id: symbol, held: integer, bound: integer, need: integer) lone per id.
+relation expect_wait(reassembly: reassembly, wait: 0..1) lone per reassembly.
+
+relation waits(reassembly: reassembly).
+
+waits(reassembly: r) if reassembly(id: r, held: l, bound: b, need: k), k mod 8 = 0, k / 8 <= b - l.
+waits(reassembly: r) if reassembly(id: r, held: l, bound: b, need: k), k mod 8 != 0, k / 8 + 1 <= b - l.
+
+forbid reassembly_differs if reassembly(id: r), not expect_wait(reassembly: r).
+forbid reassembly_differs if expect_wait(reassembly: r, wait: 1), not waits(reassembly: r).
+forbid reassembly_differs if expect_wait(reassembly: r, wait: 0), waits(reassembly: r).
+
+# ---------------------------------------------------------------- the match check
+#
+# The match check reads a check that is not static as able both to pass and
+# to fail on any subject. A clause's tests are its checks that are not
+# static: the presence of every field but a remainder, the content of every
+# literal and pin, its size, start and end checks that read a field, and,
+# with no remainder, that no input is left over. Two clauses make the same
+# test when the segments up to the field have the same formats and sizes,
+# a size's binders named by their field, and a content test also the same
+# literal or pin. Under that reading a clause is redundant exactly when an
+# earlier clause's tests are all among its own, and a match is exhaustive
+# exactly when one clause has no test.
+relation clause(match: symbol, ord: integer, layout: layout) lone per (match, ord).
+
+relation node_text(layout: layout, node: symbol, text: string) lone per (layout, node).
+
+node_text(layout: l, node: n, text: string(v)) if size_lit(layout: l, node: n, value: v).
+node_text(layout: l, node: n, text: cat("#", string(b))) if
+  size_ref(layout: l, node: n, name: x), binder(layout: l, ord: b, name: x).
+node_text(layout: l, node: n, text: string(x)) if size_ref(layout: l, node: n, name: x), not binder(layout: l, name: x).
+node_text(layout: l, node: n, text: cat("(", a, " ", string(f), " ", b, ")")) if
+  size_op(layout: l, node: n, fn: f, left: x, right: y), node_text(layout: l, node: x, text: a),
+  node_text(layout: l, node: y, text: b).
+
+relation seg_text(layout: layout, ord: integer, text: string) lone per (layout, ord).
+
+seg_text(layout: l, ord: j, text: cat(string(k), string(w), string(e))) if
+  seg(layout: l, ord: j, kind: k), int_format(layout: l, ord: j, width: w, endian: e).
+seg_text(layout: l, ord: j, text: cat(string(k), "(", t, ")")) if
+  seg(layout: l, ord: j, kind: k), seg_size(layout: l, ord: j, node: n), node_text(layout: l, node: n, text: t),
+  not seg_max(layout: l, ord: j).
+seg_text(layout: l, ord: j, text: cat(string(k), "(", t, " max ", string(m), ")")) if
+  seg(layout: l, ord: j, kind: k), seg_size(layout: l, ord: j, node: n), node_text(layout: l, node: n, text: t),
+  seg_max(layout: l, ord: j, value: m).
+seg_text(layout: l, ord: j, text: string(k)) if seg(layout: l, ord: j, kind: k), unsized(layout: l, ord: j).
+
+relation piece(layout: layout, ord: integer, text: string) lone per (layout, ord).
+
+piece(layout: l, ord: j, text: cat(hex(j, 4), ":", t)) if seg_text(layout: l, ord: j, text: t).
+
+relation prefix(layout: layout, ord: integer, text: string) lone per (layout, ord).
+
+prefix(layout: l, ord: j, text: t) if seg(layout: l, ord: j), t = join(p, "|") { piece(layout: l, ord: i, text: p), i <= j }.
+
+relation clause_layout(layout: layout).
+
+clause_layout(layout: l) if clause(layout: l).
+
+relation test(layout: layout, text: string).
+
+test(layout: l, text: cat("present ", t)) if
+  clause_layout(layout: l), prefix(layout: l, ord: j, text: t), not remainder(layout: l, ord: j).
+test(layout: l, text: cat("content ", t, " = ", string(v))) if
+  clause_layout(layout: l), prefix(layout: l, ord: j, text: t), seg(layout: l, ord: j, term: :literal),
+  seg_literal(layout: l, ord: j, value: v).
+test(layout: l, text: cat("content ", t, " = ^", string(x))) if
+  clause_layout(layout: l), prefix(layout: l, ord: j, text: t), pin(layout: l, ord: j, name: x).
+test(layout: l, text: cat(string(c), " ", t)) if
+  clause_layout(layout: l), prefix(layout: l, ord: j, text: t), due(layout: l, ord: j, check: c).
+test(layout: l, text: cat("whole ", t)) if
+  clause_layout(layout: l), last(layout: l, ord: j), prefix(layout: l, ord: j, text: t), not remainder(layout: l, ord: j).
+test(layout: l, text: "whole") if clause_layout(layout: l), not seg(layout: l).
+
+relation not_within(match: symbol, earlier: integer, later: integer).
+
+not_within(match: m, earlier: a, later: b) if
+  clause(match: m, ord: a, layout: x), clause(match: m, ord: b, layout: y), a < b,
+  test(layout: x, text: t), not test(layout: y, text: t).
+
+relation catch_all(match: symbol).
+
+catch_all(match: m) if clause(match: m, layout: l), not test(layout: l).
+
+forbid clause_redundant if
+  clause(match: m, ord: b), clause(match: m, ord: a), a < b, not not_within(match: m, earlier: a, later: b).
+forbid match_not_exhaustive if clause(match: m), not catch_all(match: m).

@@ -1,0 +1,48 @@
+# Views off a byte boundary: the same bits give the same result wherever
+# they lie in their owner and whatever bits surround them. None of these
+# layouts has a bytes field, and every input is a bits value.
+
+# <<0xA7:u8>> over the eight bits A7 at bit 1 of owners padded with zeros
+# and with ones.
+pattern(id: :magic).
+seg(layout: :magic, ord: 0, kind: :uint, term: :literal). int_format(layout: :magic, ord: 0, width: 8, endian: :be). seg_literal(layout: :magic, ord: 0, value: 167).
+input(id: :m0, layout: :magic, type: :bits, view: :m0). view(id: :m0, owner: "53 80", at: 1, bits: 8). expect_parse(input: :m0, outcome: :done, n: 8, reason: :none).
+input(id: :m1, layout: :magic, type: :bits, view: :m1). view(id: :m1, owner: "D3 FF", at: 1, bits: 8). expect_parse(input: :m1, outcome: :done, n: 8, reason: :none).
+
+# H, the telemetry header alone: <<0xA7:u8, 1:u3, flags:u5, n:u16be, t:i16le>>.
+pattern(id: :h).
+seg(layout: :h, ord: 0, kind: :uint, term: :literal). int_format(layout: :h, ord: 0, width: 8, endian: :be). seg_literal(layout: :h, ord: 0, value: 167).
+seg(layout: :h, ord: 1, kind: :uint, term: :literal). int_format(layout: :h, ord: 1, width: 3, endian: :be). seg_literal(layout: :h, ord: 1, value: 1).
+seg(layout: :h, ord: 2, kind: :uint, term: :name). int_format(layout: :h, ord: 2, width: 5, endian: :be). seg_name(layout: :h, ord: 2, name: :flags).
+seg(layout: :h, ord: 3, kind: :uint, term: :name). int_format(layout: :h, ord: 3, width: 16, endian: :be). seg_name(layout: :h, ord: 3, name: :n).
+seg(layout: :h, ord: 4, kind: :sint, term: :name). int_format(layout: :h, ord: 4, width: 16, endian: :le). seg_name(layout: :h, ord: 4, name: :t).
+
+# An incomplete field is not tested; a complete one is, from a byte the
+# input holds only in part.
+input(id: :h_4, layout: :h, type: :bits, view: :h_4). view(id: :h_4, owner: "50", at: 0, bits: 4). expect_parse(input: :h_4, outcome: :need, n: 44, reason: :none).
+input(id: :h_10, layout: :h, type: :bits, view: :h_10). view(id: :h_10, owner: "A7 40", at: 0, bits: 10). expect_parse(input: :h_10, outcome: :need, n: 38, reason: :none).
+input(id: :h_11, layout: :h, type: :bits, view: :h_11). view(id: :h_11, owner: "A7 40", at: 0, bits: 11). expect_parse(input: :h_11, outcome: :bad, n: 8, reason: :literal).
+# The 11 bits A7 and 010 at bit 3, then the 48 bits A7 35 00 03 FE FF.
+input(id: :h_z11, layout: :h, type: :bits, view: :h_z11). view(id: :h_z11, owner: "14 E8", at: 3, bits: 11). expect_parse(input: :h_z11, outcome: :bad, n: 8, reason: :literal).
+input(id: :h_o11, layout: :h, type: :bits, view: :h_o11). view(id: :h_o11, owner: "F4 EB", at: 3, bits: 11). expect_parse(input: :h_o11, outcome: :bad, n: 8, reason: :literal).
+input(id: :h_z48, layout: :h, type: :bits, view: :h_z48). view(id: :h_z48, owner: "14 E6 A0 00 7F DF E0", at: 3, bits: 48). expect_parse(input: :h_z48, outcome: :done, n: 48, reason: :none).
+expect_value(input: :h_z48, name: :flags, value: 21). expect_value(input: :h_z48, name: :n, value: 3). expect_value(input: :h_z48, name: :t, value: -2).
+input(id: :h_o48, layout: :h, type: :bits, view: :h_o48). view(id: :h_o48, owner: "F4 E6 A0 00 7F DF FF", at: 3, bits: 48). expect_parse(input: :h_o48, outcome: :done, n: 48, reason: :none).
+expect_value(input: :h_o48, name: :flags, value: 21). expect_value(input: :h_o48, name: :n, value: 3). expect_value(input: :h_o48, name: :t, value: -2).
+
+# <<_:u7, p:bits(8)>> over the same fifteen bits at bit 1 of 00 A7 and at
+# bit 2 of 00 53 80: p is the eight bits A7 in both, at bit 8 and at bit 9
+# of its owner, and <<x:u8>> over either gives 0xA7.
+pattern(id: :skip7).
+seg(layout: :skip7, ord: 0, kind: :uint, term: :skip). int_format(layout: :skip7, ord: 0, width: 7, endian: :be).
+seg(layout: :skip7, ord: 1, kind: :bits, term: :name). seg_name(layout: :skip7, ord: 1, name: :p). seg_size(layout: :skip7, ord: 1, node: :s). size_lit(layout: :skip7, node: :s, value: 8).
+input(id: :s1, layout: :skip7, type: :bits, view: :s1). view(id: :s1, owner: "00 A7", at: 1, bits: 15). expect_parse(input: :s1, outcome: :done, n: 15, reason: :none).
+expect_view(input: :s1, name: :p, at: 7, bits: 8).
+input(id: :s2, layout: :skip7, type: :bits, view: :s2). view(id: :s2, owner: "00 53 80", at: 2, bits: 15). expect_parse(input: :s2, outcome: :done, n: 15, reason: :none).
+expect_view(input: :s2, name: :p, at: 7, bits: 8).
+pattern(id: :byte).
+seg(layout: :byte, ord: 0, kind: :uint, term: :name). int_format(layout: :byte, ord: 0, width: 8, endian: :be). seg_name(layout: :byte, ord: 0, name: :x).
+input(id: :p1, layout: :byte, type: :bits, view: :p1). view(id: :p1, owner: "00 A7", at: 8, bits: 8). expect_parse(input: :p1, outcome: :done, n: 8, reason: :none).
+expect_value(input: :p1, name: :x, value: 167).
+input(id: :p2, layout: :byte, type: :bits, view: :p2). view(id: :p2, owner: "00 53 80", at: 9, bits: 8). expect_parse(input: :p2, outcome: :done, n: 8, reason: :none).
+expect_value(input: :p2, name: :x, value: 167).

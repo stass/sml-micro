@@ -1,0 +1,20 @@
+item(id: :bitsyntax_spec_hardening, title: "spec/bitsyntax: per-body samples, incomplete vectors, closed sets and named bounds", severity: :medium) {
+  body(text: """
+    Review of spec/bitsyntax (MEDIUM and LOW, not fixed in its commit). (1) The shape constraints
+    are sampled by one combined case checked with any?, and the seeds by assert_includes; several
+    constraints with many bodies (binding_differs, build_differs, writer_differs,
+    segment_incomplete) have a sample for only some bodies. Give each body a sample that breaks
+    only it, with the complete findings list. (2) A pin with no given value and no constant, and a
+    builder name term with no given value, leave required or term_value underived, so the vector
+    passes silently; given.context is not checked against an input or build. Add shape
+    constraints. (3) Closed sets: parsed and expect_parse outcome and reason, refusal.diagnostic,
+    action.op (type it writer_op and drop action_unknown); failure.at means a field for need and
+    an offset otherwise. (4) Bounds: the event key encoding assumes fewer than 256 segments; the
+    literal 8 stands where bound byte_bits exists; check.rank is unused. (5) Readability: present
+    is unused; the >= 0 guards after min and max aggregates do nothing. (6) The match check's
+    same-test text includes signedness, so <<x:u8>> | <<y:i8>> is not redundant though both test
+    the same presence (README Finding 2). (7) A pattern size naming a non-integer constant is
+    reported as size_names_enclosing_variable.
+    """).
+  tag(name: :simplify).
+}

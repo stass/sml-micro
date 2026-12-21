@@ -1,0 +1,58 @@
+# spec/bitsyntax
+
+The bit syntax of design section 7: which term each format takes in a pattern and in a builder and the verdict on every other pairing, the rules on names, pins, binders and sizes, which checks are static and what each check reads, the order rule of `parse` with its results, the three phases of a build, the appends and close of a writer, the reassembly bound of a transport, and the match check's reading of bit patterns. The vectors are run by the rules themselves: each states the result the design gives it, and a constraint fires where the rules give another.
+
+The program is `bitsyntax.dl` alone. The telemetry frame's wire vectors stay in `spec/bytes/telemetry.txt`, their one home; `test_bitsyntax.rb` reads its `frame` lines and parses each under the telemetry layout of `cases/telemetry.dl`.
+
+## What is modeled
+
+| Rule | Relations | Design 7 |
+|---|---|---|
+| Legal segment pairs and the verdict on every other pair, with the diagnostic it names | `legal`, `refusal`, `segment_refused`, `pair_unjudged`, `pair_judged_twice` | "Syntax" |
+| Integer widths, little-endian width, the unsized field of a pattern last, a literal outside its field | `width_out_of_range`, `little_endian_width`, `unsized_not_last`, `literal_out_of_field` | "Syntax" |
+| Binders distinct; pins (in scope, of the field's type, never an own binder); the binder of an integer field that reuses an integer variable's name, with the same type or another | `binder_repeated`, `pin_*`, `binder_shadows_integer_variable`, `binder_reuses_other_integer_type` | "Binders and pins" |
+| Names in sizes: an earlier binder or a constant in a pattern, an integer type in both forms; a builder term of the field's type | `size_forward_reference`, `size_names_enclosing_variable`, `size_names_non_integer`, `term_type_differs` | "Sizes", "Syntax" |
+| A `bytes` field needs a `bytes` subject | `bytes_field_over_bits_subject` | "Bytes and bits" |
+| The checks of a field, what each reads, its due field | `has_check`, `reads`, `due` | "Checks and what each reads", "The order rule" |
+| Static checks and their compile errors | `phase`, `static_size_invalid`, `static_misaligned`, `static_end_beyond_int`, `static_not_whole` | "Static checks" |
+| Sizes computed in `int`, `div` and `mod` floored, valid or not | `nval`, `nfail`, `exact`, `size_ok`, `size_out` | "Sizes" |
+| `parse`: presence, content, the checks due at each field, the first failure, the known extent | `failure`, `first_failure`, `placed`, `known_extent`, `parsed` | "Parsing a prefix" |
+| Views: a value is its bits, wherever it lies in its owner | `view`, `bit`, `significant`, `prefix_value` | "Where a value lies in its owner cannot be observed" |
+| A build: evaluate, check, write; the bits written | `fault_at`, `build_fault`, `one_bit`, `out_byte` | "Construction" |
+| Appends, truncation, the close of a writer's scope | `acted`, `count_before`, `closed_as` | "Writers" |
+| Reassembly compared on totals after every `Need` | `waits` | "Fragmented input" |
+| The match check over bit patterns | `test`, `not_within`, `catch_all`, `clause_redundant`, `match_not_exhaustive` | "Matching a complete value" |
+
+A vector constraint (`parse_differs`, `binding_differs`, `build_differs`, `writer_differs`, `reassembly_differs`) compares a stated result with the derived one. The shape constraints (`segment_incomplete`, `node_undefined`, `owner_not_hex`, `view_outside_owner`, `input_not_bytes`, `input_of_builder`, `build_of_pattern`, `action_unknown`) keep a case's facts well formed.
+
+## What is abstracted away
+
+- Expressions. A builder's parenthesized term is stated by the value it computes, and an operand's own effects and faults are not modeled; the first phase faults only in sizes. An append whose operand appends to the same writer is stated as two appends, the inner one first.
+- Types beyond what a rule reads: a variable's type, the type a field binds, `int`. Inference of an open subject type is not modeled; a vector states its input's type.
+- Destinations: the limit of a byte or bit string and the room of a region, the heap or a writer at the write phase belong to section 6 and `spec/layout`; vectors at those limits are left to them. A writer's outcomes are a function of its capacity, its count and the length of a value.
+- The callback's result is its disposition word, zero exactly for `Ok ()`; which representation gives which word is `spec/layout`'s.
+- Fuel, chunks, windows and loads: what a step costs is `spec/isa`'s and the counting tests'. Hand-assembled images with forged views are not modeled: every view here lies inside its owner.
+
+## Cases
+
+| File | Content |
+|---|---|
+| `competition.dl` | Layouts R, S, T, U and W of the retired G9 note, every row |
+| `prefix.dl` | Operand order, remainders, the empty layout, large sizes, `div` and `mod`, pad skipped unread, the zero check `0:uN`, pins (match, mismatch, sizes not static, values outside their fields), static verdicts made at run time |
+| `views.dl` | Views off a byte boundary, padded with zeros and with ones; layout H |
+| `builds.dl` | The builder table, an unsized operand in the middle, a size name beyond `int`, an end beyond `int`, the telemetry frame |
+| `writers.dl` | The writer table, the nested append, truncations, dispositions and a region left open; the reassembly table |
+| `refused.dl` | One layout for each refusal, each breaking only it |
+| `forms.dl` | Accepted forms (the binder rule's accepted cases, `_` in a pattern, `pad` in a builder) and matches |
+| `telemetry.dl` | The telemetry layout, run over the frames of `spec/bytes` |
+
+`ZEROSn` in a case stands for n zero bytes; the test expands it.
+
+## Findings
+
+1. **The loop of "Matching a complete value" is not exhaustive under the match check's reading.** Design 7 reads every check that is not static as able to pass and to fail on any subject, and section 4 makes a non-exhaustive match a build error. Presence and the leftover check are not static, so `case b of <<x:u8, rest:bytes>> => ... | <<>> => ...`, the example the section costs, needs a last clause (case `loop` in `forms.dl`). Either presence and length are read by the match check exactly (the subject's length is the one quantity it reasons about), or the example gains `| _ =>`. Open: tracker `bit_match_check_length_coverage`.
+2. **When two clauses make the same test is not stated.** The section asks for redundancy "under that reading" but does not say which checks of two clauses are one test. The spec chooses: the same check of a field whose segments up to and including it have the same formats and sizes (binders in sizes named by their field, binder names otherwise ignored), and for a content test also the same literal or pin name. Under it a clause is redundant exactly when one earlier clause's tests are among its own. Recorded with item 1.
+3. **The retired note checked padding.** It had a content check for `pad` with the reason `Padding`. Design 7 skips `pad` unread and has the reasons `Literal`, `Length` and `Alignment`; the vectors follow the design: `02 F3` under layout R gives `Bad (Alignment, 12)`, not `Bad (Padding, 8)`, and pads with a set bit give `Done`.
+4. **The retired note's writer close and object limits are superseded.** It accepted only the dispositions 0 and 1 and refused a boxed error; design 7 discards on every word but zero, accepts every representation, and faults with `RegionLimit` when the scope's mark is not innermost. Its heap limit of 1,020 bytes against 262,136 in a region contradicts design 7's one limit for every location; those rows are not carried over.
+5. **The telemetry fixture's `boundaries` line lags the rule for `Need`.** `spec/bytes` Finding 3 and tracker `telemetry_need_per_extent`; the frames themselves agree with this spec.
+6. **A pin may name a constant**, a top-level `val` of an integer type. Design 7 says "a variable or a constant in scope"; the spec gives constants a type, so the pin's type test applies to them as to variables.

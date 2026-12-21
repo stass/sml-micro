@@ -1,0 +1,10 @@
+# The telemetry layout: <<0xA7:u8, 1:u3, flags:u5, n:u16be, t:i16le,
+# body:bytes(n max 512)>>. Its inputs are the frames of the byte fixture,
+# which the test reads.
+pattern(id: :tel).
+seg(layout: :tel, ord: 0, kind: :uint, term: :literal). int_format(layout: :tel, ord: 0, width: 8, endian: :be). seg_literal(layout: :tel, ord: 0, value: 167).
+seg(layout: :tel, ord: 1, kind: :uint, term: :literal). int_format(layout: :tel, ord: 1, width: 3, endian: :be). seg_literal(layout: :tel, ord: 1, value: 1).
+seg(layout: :tel, ord: 2, kind: :uint, term: :name). int_format(layout: :tel, ord: 2, width: 5, endian: :be). seg_name(layout: :tel, ord: 2, name: :flags).
+seg(layout: :tel, ord: 3, kind: :uint, term: :name). int_format(layout: :tel, ord: 3, width: 16, endian: :be). seg_name(layout: :tel, ord: 3, name: :n).
+seg(layout: :tel, ord: 4, kind: :sint, term: :name). int_format(layout: :tel, ord: 4, width: 16, endian: :le). seg_name(layout: :tel, ord: 4, name: :t).
+seg(layout: :tel, ord: 5, kind: :bytes, term: :name). seg_name(layout: :tel, ord: 5, name: :body). seg_size(layout: :tel, ord: 5, node: :s). size_ref(layout: :tel, node: :s, name: :n). seg_max(layout: :tel, ord: 5, value: 512).

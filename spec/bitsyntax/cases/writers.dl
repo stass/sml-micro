@@ -1,0 +1,86 @@
+# Appends to a writer, truncations, and the close of its scope. A close
+# states the disposition word the callback's result gives (0 exactly for
+# Ok ()) and whether the scope's mark is innermost.
+
+# The 9-byte telemetry frame into blocks of 16, 9 and 8 bytes, returned.
+writer(id: :w16, capacity: 16). action(writer: :w16, ord: 0, op: :append, n: 9). close(writer: :w16, disposition: 0, innermost: 1).
+expect_action(writer: :w16, ord: 0, outcome: :ok). expect_block(writer: :w16, block: :sealed, count: 9).
+writer(id: :w9, capacity: 9). action(writer: :w9, ord: 0, op: :append, n: 9). close(writer: :w9, disposition: 0, innermost: 1).
+expect_action(writer: :w9, ord: 0, outcome: :ok). expect_block(writer: :w9, block: :sealed, count: 9).
+writer(id: :w8, capacity: 8). action(writer: :w8, ord: 0, op: :append, n: 9). close(writer: :w8, disposition: 1, innermost: 1).
+expect_action(writer: :w8, ord: 0, outcome: :too_large). expect_block(writer: :w8, block: :discarded, count: 0).
+
+# Two frames into 16 bytes: the second returned, or ignored and Ok ().
+writer(id: :two_err, capacity: 16).
+action(writer: :two_err, ord: 0, op: :append, n: 9). action(writer: :two_err, ord: 1, op: :append, n: 9). close(writer: :two_err, disposition: 1, innermost: 1).
+expect_action(writer: :two_err, ord: 0, outcome: :ok). expect_action(writer: :two_err, ord: 1, outcome: :full). expect_block(writer: :two_err, block: :discarded, count: 0).
+writer(id: :two_ok, capacity: 16).
+action(writer: :two_ok, ord: 0, op: :append, n: 9). action(writer: :two_ok, ord: 1, op: :append, n: 9). close(writer: :two_ok, disposition: 0, innermost: 1).
+expect_action(writer: :two_ok, ord: 0, outcome: :ok). expect_action(writer: :two_ok, ord: 1, outcome: :full). expect_block(writer: :two_ok, block: :sealed, count: 9).
+writer(id: :two_fit, capacity: 18).
+action(writer: :two_fit, ord: 0, op: :append, n: 9). action(writer: :two_fit, ord: 1, op: :append, n: 9). close(writer: :two_fit, disposition: 0, innermost: 1).
+expect_action(writer: :two_fit, ord: 0, outcome: :ok). expect_action(writer: :two_fit, ord: 1, outcome: :ok). expect_block(writer: :two_fit, block: :sealed, count: 18).
+
+# No append; an append of no bytes after a full block.
+writer(id: :none, capacity: 16). close(writer: :none, disposition: 0, innermost: 1).
+expect_block(writer: :none, block: :sealed, count: 0).
+writer(id: :empty, capacity: 9).
+action(writer: :empty, ord: 0, op: :append, n: 9). action(writer: :empty, ord: 1, op: :append, n: 0). close(writer: :empty, disposition: 0, innermost: 1).
+expect_action(writer: :empty, ord: 0, outcome: :ok). expect_action(writer: :empty, ord: 1, outcome: :ok). expect_block(writer: :empty, block: :sealed, count: 9).
+
+# An operand that appends to the same writer: the inner append completes
+# before the outer one tests the room.
+writer(id: :nest2, capacity: 2).
+action(writer: :nest2, ord: 0, op: :append, n: 1). action(writer: :nest2, ord: 1, op: :append, n: 1). close(writer: :nest2, disposition: 0, innermost: 1).
+expect_action(writer: :nest2, ord: 0, outcome: :ok). expect_action(writer: :nest2, ord: 1, outcome: :ok). expect_block(writer: :nest2, block: :sealed, count: 2).
+writer(id: :nest1, capacity: 1).
+action(writer: :nest1, ord: 0, op: :append, n: 1). action(writer: :nest1, ord: 1, op: :append, n: 1). close(writer: :nest1, disposition: 0, innermost: 1).
+expect_action(writer: :nest1, ord: 0, outcome: :ok). expect_action(writer: :nest1, ord: 1, outcome: :full). expect_block(writer: :nest1, block: :sealed, count: 1).
+writer(id: :nest0, capacity: 0).
+action(writer: :nest0, ord: 0, op: :append, n: 1). action(writer: :nest0, ord: 1, op: :append, n: 1). close(writer: :nest0, disposition: 1, innermost: 1).
+expect_action(writer: :nest0, ord: 0, outcome: :too_large). expect_action(writer: :nest0, ord: 1, outcome: :too_large). expect_block(writer: :nest0, block: :discarded, count: 0).
+
+# Truncations: 64 bytes lowered to 20 and sealed; a record withdrawn by a
+# count read earlier, then a new one; a count computed without
+# Buffer.written; a count above the current one and a negative one fault.
+writer(id: :trunc, capacity: 64).
+action(writer: :trunc, ord: 0, op: :append, n: 20). action(writer: :trunc, ord: 1, op: :append, n: 44). action(writer: :trunc, ord: 2, op: :truncate, n: 20).
+close(writer: :trunc, disposition: 0, innermost: 1).
+expect_action(writer: :trunc, ord: 0, outcome: :ok). expect_action(writer: :trunc, ord: 1, outcome: :ok). expect_action(writer: :trunc, ord: 2, outcome: :ok).
+expect_block(writer: :trunc, block: :sealed, count: 20).
+writer(id: :withdraw, capacity: 32).
+action(writer: :withdraw, ord: 0, op: :append, n: 10). action(writer: :withdraw, ord: 1, op: :append, n: 8). action(writer: :withdraw, ord: 2, op: :truncate, n: 10).
+action(writer: :withdraw, ord: 3, op: :append, n: 6). close(writer: :withdraw, disposition: 0, innermost: 1).
+expect_action(writer: :withdraw, ord: 0, outcome: :ok). expect_action(writer: :withdraw, ord: 1, outcome: :ok). expect_action(writer: :withdraw, ord: 2, outcome: :ok).
+expect_action(writer: :withdraw, ord: 3, outcome: :ok). expect_block(writer: :withdraw, block: :sealed, count: 16).
+writer(id: :computed, capacity: 16).
+action(writer: :computed, ord: 0, op: :append, n: 10). action(writer: :computed, ord: 1, op: :truncate, n: 3). close(writer: :computed, disposition: 0, innermost: 1).
+expect_action(writer: :computed, ord: 0, outcome: :ok). expect_action(writer: :computed, ord: 1, outcome: :ok). expect_block(writer: :computed, block: :sealed, count: 3).
+writer(id: :above, capacity: 16).
+action(writer: :above, ord: 0, op: :append, n: 4). action(writer: :above, ord: 1, op: :truncate, n: 5).
+expect_action(writer: :above, ord: 0, outcome: :ok). expect_action(writer: :above, ord: 1, outcome: :bounds). expect_block(writer: :above, block: :discarded, count: 0).
+writer(id: :negative, capacity: 16).
+action(writer: :negative, ord: 0, op: :truncate, n: -1).
+expect_action(writer: :negative, ord: 0, outcome: :bounds). expect_block(writer: :negative, block: :discarded, count: 0).
+
+# The close: a disposition that is neither 0 nor 1 discards; a callback that
+# left a region open faults with RegionLimit whatever its disposition, and
+# the teardown discards the block.
+writer(id: :word2, capacity: 16). action(writer: :word2, ord: 0, op: :append, n: 4). close(writer: :word2, disposition: 2, innermost: 1).
+expect_action(writer: :word2, ord: 0, outcome: :ok). expect_block(writer: :word2, block: :discarded, count: 0).
+writer(id: :open0, capacity: 16). action(writer: :open0, ord: 0, op: :append, n: 4). close(writer: :open0, disposition: 0, innermost: 0).
+expect_action(writer: :open0, ord: 0, outcome: :ok). expect_block(writer: :open0, block: :discarded, count: 0).
+writer(id: :open1, capacity: 16). action(writer: :open1, ord: 0, op: :append, n: 4). close(writer: :open1, disposition: 1, innermost: 0).
+expect_action(writer: :open1, ord: 0, outcome: :ok). expect_block(writer: :open1, block: :discarded, count: 0).
+
+# Reassembly on totals: telemetry held 4 of 8 or 9 bytes after Need 40; a
+# pad of 2147483615 bits; layout R after 02, 02 00 and 02 08 with a bound
+# of 2; a Need of 1 bit.
+reassembly(id: :tel8, held: 4, bound: 8, need: 40). expect_wait(reassembly: :tel8, wait: 0).
+reassembly(id: :tel9, held: 4, bound: 9, need: 40). expect_wait(reassembly: :tel9, wait: 1).
+reassembly(id: :pad, held: 4, bound: 1024, need: 2147483615). expect_wait(reassembly: :pad, wait: 0).
+reassembly(id: :r02, held: 1, bound: 2, need: 8). expect_wait(reassembly: :r02, wait: 1).
+reassembly(id: :r0200, held: 2, bound: 2, need: 8). expect_wait(reassembly: :r0200, wait: 0).
+reassembly(id: :r0208, held: 2, bound: 2, need: 16). expect_wait(reassembly: :r0208, wait: 0).
+reassembly(id: :bit9, held: 8, bound: 9, need: 1). expect_wait(reassembly: :bit9, wait: 1).
+reassembly(id: :bit8, held: 8, bound: 8, need: 1). expect_wait(reassembly: :bit8, wait: 0).

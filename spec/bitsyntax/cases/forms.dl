@@ -1,0 +1,72 @@
+# Accepted forms, and matches over bit patterns.
+
+# The binder rule: the same field pinned, the binder renamed, a remainder
+# binder that shadows an integer variable, and an integer binder whose name
+# is in scope with a type that is not an integer.
+pattern(id: :pinned). variable(layout: :pinned, name: :magic, type: :u8).
+seg(layout: :pinned, ord: 0, kind: :uint, term: :pin). int_format(layout: :pinned, ord: 0, width: 8, endian: :be). seg_name(layout: :pinned, ord: 0, name: :magic).
+pattern(id: :renamed). variable(layout: :renamed, name: :magic, type: :u8).
+seg(layout: :renamed, ord: 0, kind: :uint, term: :name). int_format(layout: :renamed, ord: 0, width: 8, endian: :be). seg_name(layout: :renamed, ord: 0, name: :m).
+pattern(id: :shadow). variable(layout: :shadow, name: :rest, type: :int).
+seg(layout: :shadow, ord: 0, kind: :uint, term: :name). int_format(layout: :shadow, ord: 0, width: 8, endian: :be). seg_name(layout: :shadow, ord: 0, name: :a).
+seg(layout: :shadow, ord: 1, kind: :bytes, term: :name). seg_name(layout: :shadow, ord: 1, name: :rest).
+pattern(id: :other). variable(layout: :other, name: :data, type: :bytes).
+seg(layout: :other, ord: 0, kind: :uint, term: :name). int_format(layout: :other, ord: 0, width: 8, endian: :be). seg_name(layout: :other, ord: 0, name: :data).
+
+# _ skips a field of any format in a pattern; pad in a builder writes zeros.
+pattern(id: :skips).
+seg(layout: :skips, ord: 0, kind: :bytes, term: :skip). seg_size(layout: :skips, ord: 0, node: :s). size_lit(layout: :skips, node: :s, value: 2).
+seg(layout: :skips, ord: 1, kind: :uint, term: :skip). int_format(layout: :skips, ord: 1, width: 8, endian: :be).
+seg(layout: :skips, ord: 2, kind: :pad, term: :skip). seg_size(layout: :skips, ord: 2, node: :t). size_lit(layout: :skips, node: :t, value: 8).
+
+# Matches. A wildcard clause is a pattern of one unsized remainder _,
+# which tests nothing.
+pattern(id: :wild).
+seg(layout: :wild, ord: 0, kind: :bits, term: :skip).
+
+# The loop of the design: <<x:u8, rest:bytes>> | <<>>. Under the dynamic
+# reading the presence of x and the empty input are independent tests, so
+# the match needs a last clause.
+pattern(id: :head).
+seg(layout: :head, ord: 0, kind: :uint, term: :name). int_format(layout: :head, ord: 0, width: 8, endian: :be). seg_name(layout: :head, ord: 0, name: :x).
+seg(layout: :head, ord: 1, kind: :bytes, term: :name). seg_name(layout: :head, ord: 1, name: :rest).
+pattern(id: :nothing).
+clause(match: :loop, ord: 0, layout: :head). clause(match: :loop, ord: 1, layout: :nothing).
+clause(match: :loop_any, ord: 0, layout: :head). clause(match: :loop_any, ord: 1, layout: :nothing). clause(match: :loop_any, ord: 2, layout: :wild).
+
+# A clause whose dynamic checks can never pass compiles, and the clause
+# after it is not redundant.
+pattern(id: :never).
+seg(layout: :never, ord: 0, kind: :uint, term: :name). int_format(layout: :never, ord: 0, width: 8, endian: :be). seg_name(layout: :never, ord: 0, name: :n).
+seg(layout: :never, ord: 1, kind: :pad, term: :skip). seg_size(layout: :never, ord: 1, node: :s).
+size_op(layout: :never, node: :s, fn: :add, left: :m, right: :o). size_op(layout: :never, node: :m, fn: :mul, left: :e, right: :x).
+size_lit(layout: :never, node: :e, value: 8). size_ref(layout: :never, node: :x, name: :n). size_lit(layout: :never, node: :o, value: 1).
+seg(layout: :never, ord: 2, kind: :bytes, term: :name). seg_name(layout: :never, ord: 2, name: :p). seg_size(layout: :never, ord: 2, node: :t). size_lit(layout: :never, node: :t, value: 1).
+clause(match: :impossible, ord: 0, layout: :never). clause(match: :impossible, ord: 1, layout: :head). clause(match: :impossible, ord: 2, layout: :wild).
+
+# <<t:u8, 0:u8, rest:bytes>> and the same layout with other binder names:
+# the same tests, so the second is redundant.
+pattern(id: :tag0).
+seg(layout: :tag0, ord: 0, kind: :uint, term: :name). int_format(layout: :tag0, ord: 0, width: 8, endian: :be). seg_name(layout: :tag0, ord: 0, name: :t).
+seg(layout: :tag0, ord: 1, kind: :uint, term: :literal). int_format(layout: :tag0, ord: 1, width: 8, endian: :be). seg_literal(layout: :tag0, ord: 1, value: 0).
+seg(layout: :tag0, ord: 2, kind: :bytes, term: :name). seg_name(layout: :tag0, ord: 2, name: :rest).
+pattern(id: :tag0b).
+seg(layout: :tag0b, ord: 0, kind: :uint, term: :name). int_format(layout: :tag0b, ord: 0, width: 8, endian: :be). seg_name(layout: :tag0b, ord: 0, name: :u).
+seg(layout: :tag0b, ord: 1, kind: :uint, term: :literal). int_format(layout: :tag0b, ord: 1, width: 8, endian: :be). seg_literal(layout: :tag0b, ord: 1, value: 0).
+seg(layout: :tag0b, ord: 2, kind: :bytes, term: :name). seg_name(layout: :tag0b, ord: 2, name: :more).
+pattern(id: :tag1).
+seg(layout: :tag1, ord: 0, kind: :uint, term: :name). int_format(layout: :tag1, ord: 0, width: 8, endian: :be). seg_name(layout: :tag1, ord: 0, name: :t).
+seg(layout: :tag1, ord: 1, kind: :uint, term: :literal). int_format(layout: :tag1, ord: 1, width: 8, endian: :be). seg_literal(layout: :tag1, ord: 1, value: 1).
+seg(layout: :tag1, ord: 2, kind: :bytes, term: :name). seg_name(layout: :tag1, ord: 2, name: :rest).
+clause(match: :repeat, ord: 0, layout: :tag0). clause(match: :repeat, ord: 1, layout: :tag0b). clause(match: :repeat, ord: 2, layout: :wild).
+clause(match: :tags, ord: 0, layout: :tag0). clause(match: :tags, ord: 1, layout: :tag1). clause(match: :tags, ord: 2, layout: :wild).
+
+# <<0:u1, rest:bits>> | <<1:u1, rest:bits>>: coverage that only arithmetic
+# shows needs a last clause.
+pattern(id: :bit0).
+seg(layout: :bit0, ord: 0, kind: :uint, term: :literal). int_format(layout: :bit0, ord: 0, width: 1, endian: :be). seg_literal(layout: :bit0, ord: 0, value: 0).
+seg(layout: :bit0, ord: 1, kind: :bits, term: :name). seg_name(layout: :bit0, ord: 1, name: :rest).
+pattern(id: :bit1).
+seg(layout: :bit1, ord: 0, kind: :uint, term: :literal). int_format(layout: :bit1, ord: 0, width: 1, endian: :be). seg_literal(layout: :bit1, ord: 0, value: 1).
+seg(layout: :bit1, ord: 1, kind: :bits, term: :name). seg_name(layout: :bit1, ord: 1, name: :rest).
+clause(match: :arith, ord: 0, layout: :bit0). clause(match: :arith, ord: 1, layout: :bit1).
