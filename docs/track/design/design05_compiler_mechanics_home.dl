@@ -1,0 +1,13 @@
+item(id: :design05_compiler_mechanics_home, title: "Design 5 carries compiler-construction rules that belong to designs 8 and 4", severity: :low) {
+  tag(name: :design).
+  tag(name: :simplify).
+  body(text: """
+    Design 5, "What the rules are checked on", first bullet, holds the 12-argument-word limit of a
+    nested `fun` with its diagnostic and four remedies, the full mechanics of combinator expansion,
+    and `val rec` lowering. These are design 8 or design 4 facts; design 5 needs only the four
+    properties of the core program they deliver. Two homes for one fact drift. Change: move the
+    mechanics to design 8 (or 4) and keep in design 5 the property and a reference. Risk: none
+    (documentation).
+    Source: M6 exit simplicity review, Opus 8 (records:reviews/2026-12-20-m6-exit-simplicity-opus.md@6889d7b).
+    """).
+}

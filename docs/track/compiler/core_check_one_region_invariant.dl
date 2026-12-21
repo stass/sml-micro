@@ -1,0 +1,18 @@
+item(id: :core_check_one_region_invariant, title: "The innermost-region rule is enforced in four places and Core_check names it as two invariants", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Region_scope and Innermost_region are two Core_check invariants (core/core_check.mli:50-56);
+    the innermost rule is also enforced by typing (Region_check, the user diagnostic), by the
+    integrity run of the locality test (compiler/test/locality_facts/check.rb, VALIDATED, its own
+    region_not_innermost pass over every print) and by the SSA checker's region stack ("a region
+    operand names the top"). No pass makes or changes a region operand, so the SSA checker sees the
+    names the core program held, and the integrity run's re-check adds nothing the SSA checker does
+    not already give on every build.
+    Change: state one Core_check invariant, a region named is the top of the stack of regions open
+    there (scope and innermost are one comparison against the same stack); drop the integrity run's
+    VALIDATED duty for region_not_innermost (the spec keeps the rule for its own cases). Keep
+    Core_check's own check: the verdict's premise should hold on the program it reads. Removes an
+    invariant name, a test duty and a place to keep in sync. Risk: very low.
+    Source: M6 exit simplicity review, Opus 4 (records:reviews/2026-12-20-m6-exit-simplicity-opus.md@6889d7b). Related: locality_innermost_rule_unreachable.
+    """).
+}

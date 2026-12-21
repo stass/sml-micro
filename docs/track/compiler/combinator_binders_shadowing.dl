@@ -25,5 +25,12 @@ item(id: :combinator_binders_shadowing, title: "A program shadowing Option or Re
     environment (combinator_expansion.ml:27-47, typing/infer.ml:1637-1647). Fix as above:
     binder identities from the environment right after the Basis is elaborated. Tests: shadowing
     before a use, after a use, and through a structure alias.
+
+    M6 exit simplicity review (Astra, medium finding,
+    records:reviews/2026-12-20-m6-exit-simplicity-gpt-6.3-astra.md@6889d7b): core/combinator_expansion.ml:27-52 reads the
+    user's final environment, so an unrelated later declaration of Option can suppress the
+    expansion of an earlier call and so change the locality verdict and the @noheap verdict.
+    Resolve the eligible binders from the environment right after the Basis
+    (typing/infer.ml:2587-2593), keep their identities, and remove the final-environment search.
     """).
 }

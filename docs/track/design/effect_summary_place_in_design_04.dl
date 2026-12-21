@@ -1,0 +1,11 @@
+item(id: :effect_summary_place_in_design_04, title: "Design 4 says effects are summarized after lowering; design 8 and the code summarize the core program", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    docs/design/04-language.md:152 says the summaries are built "after lowering, when boxing and
+    closure conversion have made every allocation visible"; design 8 step 4 and
+    core/effect_summary.mli:1-9 summarize the core program SSA construction takes. One sentence in
+    design 4 naming design 8's program fixes it (or the locality program, if the consult on the
+    effect verdict's dependence on off switches chooses that).
+    Source: M6 exit simplicity review, Opus 7 (records:reviews/2026-12-20-m6-exit-simplicity-opus.md@6889d7b).
+    """).
+}

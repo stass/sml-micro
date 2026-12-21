@@ -1,0 +1,21 @@
+item(id: :unchanged_program_passes_redo_work, title: "Combinator expansion, switch folding and the tail-call error rebuild or recheck a program they did not change", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    With no eligible combinator instance, expansion still reconstructs every function and collects
+    uses before and after (core/combinator_expansion.ml:316-410; core/core_tree.ml:195-220).
+    Switch folding rebuilds functions, computes reachability, renumbers blocks, removes trivial
+    parameters and rechecks the program even when nothing folded (ssa/switch_folding.ml:111-150,
+    257-299). The tail-call error computes strongly connected components even with no region block
+    (core/locality_check.ml:377-394).
+    Change: return the input at once when nothing applies; derive "changed" from the rewrite itself;
+    have switch folding keep unchanged functions and return the original checked program when no
+    rewrite happened; use a binding fold for consumers that only test existence or count. Removes
+    unconditional reconstruction, temporary flattened lists and needless graph work. An unchanged SSA
+    program then needs one validation; a changed one still gets both checks, as design 8 requires
+    (see ssa_check_once_per_build, which proposes the opposite on a changed one).
+    Risk: low.
+    Source: M6 exit simplicity review, Astra 8 (records:reviews/2026-12-20-m6-exit-simplicity-gpt-6.3-astra.md@6889d7b).
+    """).
+  idea(name: :unchanged_program_cost, claim: "These three passes cost a measurable share of compile time on a program they leave unchanged; settled by timing combinator expansion, switch folding and the tail-call error on the generated large program with no combinators, no foldable switch and no region block",
+       verdict: :untested, evidence: "").
+}

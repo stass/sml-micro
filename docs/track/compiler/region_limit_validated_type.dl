@@ -6,6 +6,15 @@ item(id: :region_limit_validated_type, title: "A region limit is an Int64.t whos
     error, since the word it loads keeps only the low 32 bits. The check is unreachable today but
     rests on every producer agreeing. Fix by construction: a limit type only a validating
     constructor makes (or the u32 constant form), so Select's check can go.
+
+    M6 exit simplicity review (Astra 5 and Opus 2, records:reviews/2026-12-20-m6-exit-simplicity-gpt-6.3-astra.md@6889d7b and
+    records:reviews/2026-12-20-m6-exit-simplicity-opus.md@6889d7b): the limit has a second weakness beside its
+    type. Write_back.written_limit (lower/write_back.ml:401-421) leaves a name it cannot write as
+    `Named`, silently; Region_check.unwritten_limit (typing/region_check.ml:355-416) then walks the
+    whole written tree for a leftover `Named`; the driver (driver/driver.ml:71-83) re-uses typing's
+    Limit_not_count for it; Lower (lower/lower.ml:1041-1047) keeps an internal error for the state.
+    See region_limit_resolved_where_read, which files this part. Opus D (a limit as any u32
+    expression) is under consult and would replace both.
     """).
   tag(name: :simplify).
 }

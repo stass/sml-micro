@@ -1,0 +1,15 @@
+item(id: :locality_symbols_carry_source, title: "A locality symbol's source is a partial lookup by its printed name", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Locality_facts.source maps a string to a Source.t option (core/locality_facts.mli:99-118);
+    Locality_diagnostic turns None into an internal error (core/locality_diagnostic.ml:9-16) and
+    each reader rebuilds string-keyed indexes (core/locality_check.ml:164, locality_diagnostic.ml:
+    22-50). "A symbol with no source" is a state the type allows and a reader must refuse at run
+    time; the comment says it never happens.
+    Change: a symbol is a private record (kind, number, source), printed to text only by
+    Locality_facts.text; readers key tables by the number. Removes the partial lookup, its
+    internal-error path and string hashing of symbols. Risk: low; mechanical. Related:
+    locality_type_key_by_text for the type side.
+    Source: M6 exit simplicity review, Opus 5 (records:reviews/2026-12-20-m6-exit-simplicity-opus.md@6889d7b).
+    """).
+}

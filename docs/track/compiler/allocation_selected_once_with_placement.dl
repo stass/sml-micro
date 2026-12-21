@@ -1,0 +1,19 @@
+item(id: :allocation_selected_once_with_placement, title: "A region allocation is selected as a heap one, patched, and its destination recovered again in emission and the listing", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Fixed-size region allocation starts as a heap selection and `at_placement` patches its opcode
+    and shape classification (ssa/select.ml:574-612,675-717,754-789). Emission recovers the
+    destination from the original operation and keeps another mapping from destinations to permitted
+    opcodes (emit/emit.ml:363-412,445-466). The listing sorts the union of two already ordered site
+    lists and searches them and the origins repeatedly (driver/listing.ml:156-188).
+    Change: construct the allocating selection from its destination and shape together; carry its
+    reporting information with the allocating step; produce one ordered stream of located sites, with
+    closure creation carrying both allocation and closure information.
+    Removes: the heap-selection patch and its impossible cases, the second opcode classification,
+    two pending-site protocols, quadratic listing lookups. Risk: medium; preserve the reservation
+    and collection-point distinctions, the source region binder, closure counters and merging of
+    equal functions; keep the current cross-check until deriving opcode and destination together
+    makes a disagreement impossible.
+    Source: M6 exit simplicity review, Astra 6 (records:reviews/2026-12-20-m6-exit-simplicity-gpt-6.3-astra.md@6889d7b).
+    """).
+}

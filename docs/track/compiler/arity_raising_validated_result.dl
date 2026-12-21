@@ -1,0 +1,18 @@
+item(id: :arity_raising_validated_result, title: "Arity raising validates its candidate and the driver validates the result again; Core_check runs three times per build", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Arity raising calls Core_check.check on a candidate to judge it against the call limits
+    (core/arity_raising.ml:405-423), discards the successful validation, and hands the same program
+    to the driver, which validates it again (driver/driver.ml:206-215); its error path returns an
+    invalid program on purpose so the driver reproduces the error. Overall the build validates the
+    core program after Lower, after raising and after match compilation (driver/driver.ml:122,139,
+    214), where design 5 Costs says one validation pass.
+    Change: arity raising returns its validated result or the validation failure directly; state the
+    number of validations in Costs, or validate only before the verdict and before SSA construction
+    (simplicity over speed on the host makes three defensible once stated).
+    Removes: a full duplicate validation on the successful path and an error protocol that returns
+    an invalid program. Risk: low; recompute analyses only after a transformation that changes their
+    inputs. Related: direct_calls_from_validated_marks.
+    Sources: M6 exit simplicity review, Astra 2 (records:reviews/2026-12-20-m6-exit-simplicity-gpt-6.3-astra.md@6889d7b), Opus Q4 (records:reviews/2026-12-20-m6-exit-simplicity-opus.md@6889d7b).
+    """).
+}

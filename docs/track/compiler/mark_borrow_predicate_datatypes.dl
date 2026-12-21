@@ -11,5 +11,12 @@ item(id: :mark_borrow_predicate_datatypes, title: "Mark comparison counts every 
     predicate, shared by typing and the locality check, that reads the flat or boxed decision
     of design 6 from the datatype's declaration (constructor argument types and the slot
     rule), so typing and the locality check agree on which types are data.
+
+    M6 exit simplicity review (Astra, medium finding,
+    records:reviews/2026-12-20-m6-exit-simplicity-gpt-6.3-astra.md@6889d7b): typing/types.ml:1576-1591 and
+    core/core_type.ml:48-55 classify every non-enumeration datatype as borrowing, so a flat
+    `int option` is refused where design 5 treats it as data. Derive borrowing from the same
+    representation decision that makes a value flat or boxed, keeping the conservative reading of a
+    genuinely unknown type. This is a false-rejection issue only.
     """).
 }

@@ -18,5 +18,11 @@ item(id: :sealed_primitive_alias_skips_specification, title: "A primitive bound 
     same holds for any `val` alias behind an opaque signature, of a plain `fun` as well
     (`struct val make = count end`): a sealed by-val name is never given its specification.
     Test: the int list of a region through `S.make` refused.
+
+  M6 exit simplicity review (Astra, medium finding,
+  records:reviews/2026-12-20-m6-exit-simplicity-gpt-6.3-astra.md@6889d7b): carry the resolved implementation and the
+  client-visible contract together through write-back (typing/infer.ml:2308-2341,2444-2458;
+  lower/write_back.ml:372-388,429-437), one rule for primitive bodies, aliases and ordinary
+  functions; see signature_contract_through_alias.
   """).
 }

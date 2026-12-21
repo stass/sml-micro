@@ -10,5 +10,11 @@ item(id: :resource_outcomes_as_evaluator_input, title: "The evaluator does not t
     path differentially. Needs: the runner reporting each checked outcome in order, the
     evaluator reading them where it meets such an operation, and a test whose two sides agree on
     a NONE.
+
+    M6 exit simplicity review (Astra, medium finding,
+    records:reviews/2026-12-20-m6-exit-simplicity-gpt-6.3-astra.md@6889d7b): eval/eval.ml:773-776 always returns SOME for a
+    checked allocation, and test/differential.ml:2625-2653 tests NONE against the VM only, so the
+    evaluator cannot check code reached after a failed checked allocation. Implement the
+    recorded-outcome input design 5 requires, kept separate from simulated resource limits.
     """).
 }

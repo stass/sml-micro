@@ -1,0 +1,18 @@
+item(id: :ssa_check_once_per_build, title: "The SSA program is checked after construction and again after switch folding", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    The driver runs Ssa_check.check after Ssa_build, then Switch_folding.program checks again
+    (driver/driver.ml:167-172); switch folding takes an Ssa_check.t only because its output is
+    re-checked from the input's token (ssa/switch_folding.mli:36-40), and
+    Ssa_check.captures_held (ssa/ssa_check.mli:106-108) exists for this re-check. Design 5 Costs
+    says one run of the SSA checker after tail calls are selected.
+    Change: build, fold, then one Ssa_check.check captures on the result; Keep_switches still
+    isolates a construction bug from a folding bug. Removes a full checker pass per build and
+    captures_held, a second way to obtain captures. Risk: low; a construction bug is reported
+    "after folding" until the switch is used.
+    Conflict to settle: Astra 8 (unchanged_program_passes_redo_work) keeps both checks on a changed
+    program as design 8 requires; decide whether design 8 requires the check of the construction
+    output or only of the final one.
+    Source: M6 exit simplicity review, Opus 3 (records:reviews/2026-12-20-m6-exit-simplicity-opus.md@6889d7b); Astra 8 (records:reviews/2026-12-20-m6-exit-simplicity-gpt-6.3-astra.md@6889d7b).
+    """).
+}

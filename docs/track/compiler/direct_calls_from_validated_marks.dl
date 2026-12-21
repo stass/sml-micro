@@ -10,6 +10,17 @@ item(id: :direct_calls_from_validated_marks, title: "The calls made direct after
     `Call_value` whose callee `Core_check.closure_code` resolves with the validated marks and
     Core_check's object lookup, would drop the mode, the second fixpoint and the duplicate
     lookup, and make "after validation" a fact of its type.
+
+    M6 exit simplicity review (Astra 2, records:reviews/2026-12-20-m6-exit-simplicity-gpt-6.3-astra.md@6889d7b; Opus Q4 and B,
+    records:reviews/2026-12-20-m6-exit-simplicity-opus.md@6889d7b): lowering settles the closure identities and
+    makes known-name calls direct (lower/lower.ml:2206-2218); the driver then runs the whole analysis
+    again (core/known_closures.ml:171-256, driver/driver.ml:206-215), even with the value-call switch
+    off. Proposed: keep the validated closure identities and the constant-object lookup available from
+    Core_check.t and make the second operation a rewrite only. Keep the pre-locality and
+    post-locality call policies distinct, and recompute an analysis only after a transformation that
+    changes its inputs. Opus B (one Known_closures run before the verdict, removing the `applied`
+    flag and the value_calls option) is a design question under consult and would remove the second
+    run instead.
     """).
   tag(name: :simplify).
 }

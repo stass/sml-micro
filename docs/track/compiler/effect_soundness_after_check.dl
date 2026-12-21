@@ -14,6 +14,14 @@ item(id: :effect_soundness_after_check, title: "Passes after the effect check sa
     calls fall within the joined summaries of the core functions it hosts. From the deep
     review of M6.10a (MEDIUM) and the Fable consult,
     records:reviews/2026-12-20-effect-annotations-consult-fable.md@308743c.
+
+    M6 exit simplicity review (Opus, soundness 1, records:reviews/2026-12-20-m6-exit-simplicity-opus.md@6889d7b): design
+    5's Effects tests count region allocations against the placement report, but nothing tests that
+    SSA construction, selection, slots or emission add no heap allocation to a function carrying
+    @noheap or @noalloc. Proposed counting test: join the placement report's allocation sites by PC
+    with the functions carrying an obligation (the closure-counter join of design 5 has the pieces),
+    so an added allocation fails a test. Opus rated it medium; it is the test form of this item's
+    derived check.
     """).
   idea(name: :emitted_within_summaries, claim: "A check after emission that each emitted function's allocation kinds and callees lie within the joined summaries of the core functions built into it catches a later pass adding an effect; settled by a seeded pass that adds an ALLOC and the check failing", verdict: :untested, evidence: "").
 }

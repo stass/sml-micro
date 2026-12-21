@@ -1,0 +1,17 @@
+item(id: :region_array_as_native_call, title: "Array.newIn and Array.tryNewIn are a hand-written locality interpretation where every other array builder is a native call", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Heap arrays and zeroed region arrays use the native-call machinery; Array.newIn and
+    Array.tryNewIn instead emit a region allocation and synthetic mutable stores
+    (core/locality_facts.ml:402-449,591-607). Their primitive schemes (typing/initial.ml:155-164)
+    already say the initial element must be global and the result borrows from the region, and
+    spec/locality/README.md:53 names Array.newIn as a native call.
+    Change: emit both through `native ~region` with their primitive identities, the length and the
+    initial element's leaves. Removes: a second account of array initialization, an exception to the
+    native-function rule, and a dependency between typing's marks and a hand-written locality
+    reading. Risk: low to medium; the refusal label and diagnostic site move from a mutable store to
+    a retained argument, so align the spec cases and diagnostics on purpose. Keep the checked
+    allocation distinction in instruction selection.
+    Source: M6 exit simplicity review, Astra 4 (records:reviews/2026-12-20-m6-exit-simplicity-gpt-6.3-astra.md@6889d7b).
+    """).
+}

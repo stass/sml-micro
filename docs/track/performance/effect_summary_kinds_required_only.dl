@@ -1,0 +1,17 @@
+item(id: :effect_summary_kinds_required_only, title: "A program with only @nosuspend builds the allocation graph and runs both allocation searches", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Effect_summary has a fast path for a program with no annotation (core/effect_summary.ml:322-327),
+    but a program carrying only @nosuspend still builds the whole allocation graph and runs the heap
+    and the region searches; one with only @noheap runs the region search too
+    (core/effect_summary.ml:149-197,228-274,314-347).
+    Change: derive the set of effect kinds required from the `forbidden` set before constructing
+    summaries: @nosuspend alone needs no graph, @noheap one backward walk, @noalloc both. Derive it
+    from the effect set so that a new waiting operation needs no new fast-path exception; keep the
+    shared function-type nodes and the shortest witnesses. Removes unused graph construction and
+    searches on annotated programs. Risk: low.
+    Source: M6 exit simplicity review, Astra 9 (records:reviews/2026-12-20-m6-exit-simplicity-gpt-6.3-astra.md@6889d7b).
+    """).
+  idea(name: :annotated_effect_cost, claim: "Building the allocation graph for a program annotated only @nosuspend or only @noheap is a measurable share of its compile time; settled by timing Effect_summary on a large program with each annotation alone before and after deriving the needed kinds",
+       verdict: :untested, evidence: "").
+}

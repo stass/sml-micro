@@ -1,0 +1,10 @@
+item(id: :ssa_check_no_captures_public, title: "Ssa_check exports a second constructor of the captures capability for tests", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    The captures type is the funnel "only from the verdict's token", and ssa/ssa_check.mli:91-93
+    exports no_captures, used only by tests. A second public constructor weakens the claim, in the
+    safe direction (it refuses every closure). Change: tests obtain the value from the token of an
+    accepted program with no closures, or the helper moves to a test module. Risk: none.
+    Source: M6 exit simplicity review, Opus 6 (records:reviews/2026-12-20-m6-exit-simplicity-opus.md@6889d7b).
+    """).
+}

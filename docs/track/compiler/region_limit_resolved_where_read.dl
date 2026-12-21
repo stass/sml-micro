@@ -1,0 +1,21 @@
+item(id: :region_limit_resolved_where_read, title: "A region limit left a name after write-back is found by a second walk of the written tree", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Infer accepts any name as a limit (typing/infer.ml:1570-1590), local ones included; Write_back
+    leaves a name it cannot write as Named (lower/write_back.ml:401-421,467-469,529-560); the driver
+    then walks the whole tree for a leftover Named (typing/region_check.ml:355-416,
+    driver/driver.ml:72-83) and Lower keeps an internal error for the state (lower/lower.ml:
+    1041-1047). A state produced on purpose and then found by a scan of the output.
+    Change: typing refuses a name not bound at top level; write-back returns the refusal at the
+    binder it cannot write (no integer, out of range); a resolved limit has one validated count
+    representation shared with literal limits (region_limit_validated_type), and the tree has no
+    unresolved limit. Compute top_level_functions once (uses_of and program derive it separately).
+    Removes: Region_check.unwritten_limit, the driver's special case, the unwritten state, a
+    whole-tree walk per build, caller-dependent validation order. Risk: low; keep the source span
+    and the refusal of invalid limits in unreachable declarations; the region_limit_names CLI tests
+    pin the diagnostics.
+    Opus D (a limit as any u32 expression evaluated at ENTER, with serve_region_limit) is a design
+    question under consult and would remove this path entirely.
+    Sources: M6 exit simplicity review, Astra 5 (records:reviews/2026-12-20-m6-exit-simplicity-gpt-6.3-astra.md@6889d7b), Opus 2 (records:reviews/2026-12-20-m6-exit-simplicity-opus.md@6889d7b).
+    """).
+}

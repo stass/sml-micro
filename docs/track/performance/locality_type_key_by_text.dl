@@ -1,0 +1,19 @@
+item(id: :locality_type_key_by_text, title: "Locality type interning formats Datalog text per lookup, and closure_object scans the constant objects per constant", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Locality_facts.intern builds rows with an empty type name, formats them as Datalog text, joins
+    the strings, looks the key up and builds the rows again on a miss, during ordinary compilation
+    (core/locality_facts.ml:251-288,306-336,715-747); closure_object searches the constant objects
+    linearly for each relevant constant (core/locality_check.ml:164-254,733-749). Type identity then
+    depends on printer formatting.
+    Change: intern a structural key (region presence, parameter positions, result positions); reuse
+    the validated object index (see direct_calls_from_validated_marks); keep the shared row
+    representation and reserve text formatting for the dump. Removes temporary row construction and
+    serialization per type lookup and repeated object scans. Risk: low; preserve first-occurrence
+    numbering and byte-identical fact dumps.
+    Source: M6 exit simplicity review, Astra 7 (records:reviews/2026-12-20-m6-exit-simplicity-gpt-6.3-astra.md@6889d7b); the symbol side is
+    locality_symbols_carry_source.
+    """).
+  idea(name: :locality_text_key_cost, claim: "Interning locality types by formatted text and scanning the constant objects per constant costs a measurable share of compile time on a program with tens of thousands of constants and many function types; settled by timing Locality_facts and Locality_check on the generated large-program case before and after a structural key",
+       verdict: :untested, evidence: "").
+}
