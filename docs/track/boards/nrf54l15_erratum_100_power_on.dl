@@ -1,7 +1,6 @@
 item(id: :nrf54l15_erratum_100_power_on, title: "Whether the nRF54L15-PDK tolerates erratum 100's power-on short on the console's lines", severity: :medium) {
   serves(criterion: "inputs for N1").
   tag(name: :residual).
-  asks(question: "Erratum 100 (Engineering B) can short the console's P1.04 and P1.05 together for 10 us at a power-on reset, and some pins to ground for 1 us. Can you, at the board, power-cycle the PDK by its power switch three times with a terminal holding /dev/cu.usbmodem0010577527403 open across each cycle, and three times with it closed, and say whether every boot's ready line arrives whole and the board's interface chip stays enumerated (probe-rs list shows 1366:1069:001057752740)? And read the PCA10156 version from the board's label? Until then the operating restriction stands: power cycles by hand only, none scripted.").
   body(text: """
     Erratum 100 [H27, 3.34]: pins with analog functions, the console's P1.04 (transmit) and
     P1.05 (receive) among them, can be shorted together for 10 us after a power-on reset, or
@@ -18,7 +17,15 @@ item(id: :nrf54l15_erratum_100_power_on, title: "Whether the nRF54L15-PDK tolera
     power cycling (a switched supply or hub port) is outside the accepted configuration. The
     board's revision is inferred, not read: its silicon (FICR INFO.VARIANT 0x41414242, AABB,
     Engineering B) is that of PCA10156 0.8.1, the public PDK release (tracker
-    nrf54l15_board_silicon_probe); its label is unread. Record:
-    records:measurements/2026-12-21-nrf54l15-bounds-pdk.md.
+    nrf54l15_board_silicon_probe); its label reads 0.8.1 (owner). Record:
+    records:measurements/2026-12-21-nrf54l15-bounds-pdk.md@b324aee.
+
+    Owner's answers, 21 December 2026: the board's label reads PCA10156 0.8.1; six hand power
+    cycles by its switch, three with the console port held open and three without. The
+    interface chip re-enumerated after every cycle (4 to 7 s off USB), and after the six cycles
+    the board booted and wrote a whole ready line on a probe reset. A boot's first line at
+    power-on is unobservable on this board: the switch also powers the interface chip, which
+    enumerates after the target has written its ready line. No damage from the power-on short
+    was seen. Record: records:measurements/2026-12-21-nrf54l15-power-cycles-pdk.md@864e819.
     """).
 }
