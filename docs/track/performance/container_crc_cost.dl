@@ -1,6 +1,6 @@
 item(id: :container_crc_cost, title: "The container reader computes the image's CRC-32 bit by bit", severity: :low) {
   tag(name: :hypothesis).
-  idea(name: :table_driven_crc, claim: "A table-driven CRC-32 (16 or 256 entries, generated) cuts the time of a load's CRC pass several times at 64 or 1,024 bytes of flash; settled by timing the CRC of a 64 KiB image on the E8 with each form", verdict: :untested, evidence: "").
+  idea(name: :table_driven_crc, claim: "A table-driven CRC-32 (16 or 256 entries, generated) cuts the time of a load's CRC pass several times at 64 or 1,024 bytes of flash; settled by timing the CRC of a 64 KiB image on a board with each form", verdict: :untested, evidence: "").
   body(text: """
     runtime/src/container.c folds each byte into the CRC with eight shifts and masks, the
     simplest form and no table. The pass runs once per load over the whole image, so its cost

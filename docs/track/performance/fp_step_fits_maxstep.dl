@@ -1,6 +1,6 @@
 item(id: :fp_step_fits_maxstep, title: "A floating-point step computed in software may cost more than MAXSTEP x R cycles", severity: :medium) {
   tag(name: :hypothesis).
-  idea(name: :fp_steps_fit_on_e8, claim: "Every floating-point step on the E8, at its worst operands (subnormal, NaN, infinite) and under each offered dispatch strategy, the runtime's 64-bit conversion routine included, costs at most MAXSTEP x R cycles at the measured R; B2.2's cycle table settles it",
+  idea(name: :fp_steps_fit_on_e8, claim: "Every floating-point step on a board, at its worst operands (subnormal, NaN, infinite) and under each offered dispatch strategy, the runtime's 64-bit conversion routine included, costs at most MAXSTEP x R cycles at the measured R; B2.2's cycle table settles it",
        verdict: :untested, evidence: "").
   idea(name: :raise_r_before_splitting, claim: "If a step does not fit, raising R (and lowering POLL) keeps the stop target of section 16 with less cost than splitting one arithmetic operation into resumable steps, provided MAXSTEP <= POLL <= floor((T - B - E) / R) still has a solution; the stop bound computed both ways from B2.2's figures settles it",
        verdict: :untested, evidence: "").

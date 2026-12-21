@@ -1,5 +1,5 @@
 item(id: :deterministic_fast_math, title: "Faster math with the same bits on every port: named approximations, f32 math rows over arrays, fused multiply-add", severity: :low) {
-  idea(name: :deterministic_fast_math, claim: "A faster function of lower accuracy with its own body, name, stated bound and domain, run as a scalar row, serves the uses that ask for a vendor's math routine while keeping the same bits on every port; settled by the first use case: its required accuracy and domain, and E8 cycles of such a row against the vendor routine of the same accuracy",
+  idea(name: :deterministic_fast_math, claim: "A faster function of lower accuracy with its own body, name, stated bound and domain, run as a scalar row, serves the uses that ask for a vendor's math routine while keeping the same bits on every port; settled by the first use case: its required accuracy and domain, and board cycles of such a row against the vendor routine of the same accuracy",
        verdict: :untested, evidence: "").
   body(text: """
     From the consultation of 18 December 2026

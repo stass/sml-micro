@@ -1,0 +1,11 @@
+item(id: :reference_board_wording_in_build_and_spec, title: "The Makefile's help and a spec/isa comment still name a reference board", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    The design has no reference board: device numbers come from any board, each labeled by its
+    board (design section 20, 21 December 2026). Two texts outside the documents still say
+    otherwise: the Makefile's help line for make board ("the suite on the reference board"), and
+    the comment on the allocation steps in spec/isa/isa.dl ("provisional until the E8's cycles").
+    Reword both when the build or the spec is next edited: make board runs the suite on each board
+    at hand, and the cost is provisional until a board's cycles.
+    """).
+}

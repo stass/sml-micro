@@ -2,7 +2,7 @@ item(id: :constant_start_map_in_image, title: "The constant section's start map 
   needs(on: :g4_memory_abi_allocation).
   tag(name: :hypothesis).
   idea(name: :image_resident_start_map,
-       claim: "A start map carried in the image beside the constant section and checked against the object walk at admission saves 2 KiB of RAM per 64 KiB of constants and the second walk, at an added validated format component; the RAM ledger of section 16 with and without it, and the loader's flash and load time on the E8, settle whether it is worth it",
+       claim: "A start map carried in the image beside the constant section and checked against the object walk at admission saves 2 KiB of RAM per 64 KiB of constants and the second walk, at an added validated format component; the RAM ledger of section 16 with and without it, and the loader's flash and load time on a board, settle whether it is worth it",
        verdict: :untested, evidence: "").
   body(text: """
     Astra's simplicity review of G4 (records:reviews/2026-12-17-gpt-6.3-astra-simplicity-g4.md@730d746,

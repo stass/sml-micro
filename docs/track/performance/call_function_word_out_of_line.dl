@@ -1,5 +1,5 @@
 item(id: :call_function_word_out_of_line, title: "CALL and TAILCALL find their callee through an out-of-line lookup", severity: :low) {
-  idea(name: :inline_function_word, claim: "Reading the callee's function word (entry and last slot) inline in the step, through load.h's one load function, makes CALL and TAILCALL leaf steps and saves a call and the computation of the callee's end; bench/'s call benchmark on the E8, before and after, settles it", verdict: :untested, evidence: "").
+  idea(name: :inline_function_word, claim: "Reading the callee's function word (entry and last slot) inline in the step, through load.h's one load function, makes CALL and TAILCALL leaf steps and saves a call and the computation of the callee's end; bench/'s call benchmark on a board, before and after, settles it", verdict: :untested, evidence: "").
   body(text: """
     The steps of CALL and TAILCALL (runtime/src/steps.h, callee()) call smlm_code_function()
     in admission.c, which also derives the end of the function from the next word, a value no

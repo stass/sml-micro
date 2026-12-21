@@ -1,6 +1,6 @@
 item(id: :load_scratch_cleared_twice, title: "A load clears admission's working memory twice: once in the funnel and once in admission", severity: :low) {
   tag(name: :hypothesis).
-  idea(name: :skip_scratch_clear, claim: "Handing the working memory to admission uncleared, since admission clears its map before reading it, saves one write per bit of the map at load; a load of the largest code section on the E8 timed with and without the funnel's clear settles whether it matters",
+  idea(name: :skip_scratch_clear, claim: "Handing the working memory to admission uncleared, since admission clears its map before reading it, saves one write per bit of the map at load; a load of the largest code section on a board timed with and without the funnel's clear settles whether it matters",
        verdict: :untested, evidence: "").
   body(text: """
     runtime/src/engine.c smlm_engine_load clears every block it hands out (design 14,

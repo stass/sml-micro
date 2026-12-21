@@ -1,9 +1,17 @@
-item(id: :cost_profile_reference_core, title: "A cost profile's R and cost floor are measured on one reference core; a second core's port must decide how they carry over", severity: :medium) {
+item(id: :cost_profile_reference_core, title: "One cost profile serves every target: how prices, POLL and the stop target are fixed across cores whose R differs", severity: :medium) {
   tag(name: :portability).
   body(text: """
+    Owner, 21 December 2026: no board is the reference board, and device numbers come from any
+    board (design section 20). Design section 11 gives each measured target its own R under one
+    cost profile; the RP2040 (Cortex-M0+, no FPU) and the nRF54L15 (Cortex-M33, single-precision
+    FPU) are measured first, so the question below is live with them and does not wait for the
+    ESP32 ports. Open with it: whether POLL is one figure or one per target; which device targets
+    are held to section 16's stop target and which only report their bound (design 15 is held,
+    design 23 and 24 report); and how a price is set where two cores' cycles for one path differ
+    in ratio, since prices and chunk sizes are one figure for every target.
     The ESP32-S3 (Xtensa LX7) and the ESP32-P4 (RISC-V) are later targets (design section 3). A
-    cost profile names R, its cycles per fuel on the reference core, and every path of every
-    instruction and tranche costs at least its worst cycles on the reference board divided by R
+    cost profile is one table for every target, and on each measured target every path of every
+    instruction and tranche costs at least its worst cycles there divided by that target's R
     (docs/design/11-fuel-and-scheduling.md:73; the profile is identified by a number stored in
     the image, :97; chunks of bulk work at their worst alignment, 07-binary-data.md:261). POLL and
     the stop bound built on POLL x R follow from R (16-budgets-and-performance.md:79 and :95). On
@@ -24,7 +32,7 @@ item(id: :cost_profile_reference_core, title: "A cost profile's R and cost floor
     POLL and may leave none of at least MAXSTEP (design section 11, the feasibility inequality),
     or the profile prices real steps for the slowest core and overcharges them on the M55. The
     float results themselves are the same on every core by construction (design section 9), so
-    this is a question of prices only. fp_step_fits_maxstep holds the E8's measurement.
+    this is a question of prices only. fp_step_fits_maxstep holds the boards' measurements.
     Replay with a POLL per core: a board polling every 28 fuel records a stop at fuel 28 that a
     POSIX host polling every 32 never meets, and replay requests a stop at the exact poll the
     trace records (design section 17, "stop" record and "Replaying"). So under one profile with

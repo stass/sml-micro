@@ -2,9 +2,9 @@ item(id: :bulk_numeric_kernels, title: "Helium through bulk array operations imp
   tag(name: :design).
   idea(name: :bulk_kernel_speedup, claim: "A Q15 dot product over 256 elements runs at least 10 times faster as a scalar bulk kernel than as an SM loop, and the MVE kernel adds at least 2 times on the E8",
        verdict: :untested, evidence: "").
-  idea(name: :bulk_kernel_flash_fits, claim: "The scalar reference kernels of the first numeric kernel set add at most 8 KiB to the engine's flash on the E8, so every build can link every row and no per-catalog linking is needed; settled by the size report of the build that lands them",
+  idea(name: :bulk_kernel_flash_fits, claim: "The scalar reference kernels of the first numeric kernel set add at most 8 KiB to the engine's flash on a board, so every build can link every row and no per-catalog linking is needed; settled by the size report of the build that lands them",
        verdict: :untested, evidence: "").
-  idea(name: :crc_kernel_gain, claim: "A CRC-32 update over a 1 KiB loaned view runs at least 5 times faster as the scalar reference kernel than as its Basis body compiled, on the E8; settled only by the kernels-on against kernels-off benchmark of design 16",
+  idea(name: :crc_kernel_gain, claim: "A CRC-32 update over a 1 KiB loaned view runs at least 5 times faster as the scalar reference kernel than as its Basis body compiled, on a board; settled only by the kernels-on against kernels-off benchmark of design 16",
        verdict: :untested, evidence: "").
   body(text: """
     Owner answer, 17 December 2026: (b): the family lands in 0.1 with the CRC rows as its slice;

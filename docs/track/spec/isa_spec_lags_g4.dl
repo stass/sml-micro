@@ -94,7 +94,7 @@ item(id: :isa_spec_lags_g4, title: "spec/isa lacks the object family, its collec
     Prices of M5.1d2a's rows: design 9 gives none for TAG, LDF, STF and LEN, and cost profile
     1 (fdda6c8:docs/design/11-fuel-and-scheduling.md, cost_profile_in_specs) prices other
     scalar loads and checked operations 1 to 2; each row resolves one reference, a checked
-    load as GET8 is, so spec/isa prices each 2 (:table), unmeasured until the E8's cycles.
+    load as GET8 is, so spec/isa prices each 2 (:table), unmeasured until a board's cycles.
     Their admission samples reach the admission fuzzer's corpus through the shaped programs
     (smlm_fuzz_seed_vector), the input's byte 3 giving the shape section's length.
     Static allocation (M5.1d2b): RESERVE (0x34, a :k count of words, collection point, 2) and

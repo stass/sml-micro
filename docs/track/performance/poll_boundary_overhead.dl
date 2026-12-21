@@ -1,6 +1,6 @@
 item(id: :poll_boundary_overhead, title: "Leaving and re-entering interpret at every poll may cost 10 to 15 percent", severity: :medium) {
   tag(name: :hypothesis).
-  idea(name: :poll_exit_under_5_percent, claim: "Quanta of 32 cost under 5% more cycles than one quantum of the whole credit on the sum-down loop on the E8, or inlining interpret into run_turn brings it under 5%; bench/fuel_overhead settles it",
+  idea(name: :poll_exit_under_5_percent, claim: "Quanta of 32 cost under 5% more cycles than one quantum of the whole credit on the sum-down loop on a board, or inlining interpret into run_turn brings it under 5%; bench/fuel_overhead settles it",
        verdict: :untested, evidence: "").
   body(text: """
     records:studies/2026-12-16-fuel-accounting.md@e6a4038: SMLMicro polls every 32 fuel or fewer, 30 to 100 times more often than Chez Scheme

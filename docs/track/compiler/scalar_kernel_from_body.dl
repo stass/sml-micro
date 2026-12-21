@@ -1,5 +1,5 @@
 item(id: :scalar_kernel_from_body, title: "Generate a scalar row's C from its Basis body, so the C is a build output of the one source", severity: :low) {
-  idea(name: :scalar_kernel_from_body, claim: "Emitting a scalar row's C from its body's SSA, each operation through the interpreter's own operation functions, gives the hand-written row's bits at comparable cycles and size, so a further Math function needs no second hand-written copy; settled by generating the C of one landed row and comparing bits over the row's vectors, E8 cycles and flash with the hand-written one",
+  idea(name: :scalar_kernel_from_body, claim: "Emitting a scalar row's C from its body's SSA, each operation through the interpreter's own operation functions, gives the hand-written row's bits at comparable cycles and size, so a further Math function needs no second hand-written copy; settled by generating the C of one landed row and comparing bits over the row's vectors, board cycles and flash with the hand-written one",
        verdict: :untested, evidence: "").
   body(text: """
     From the consultation of 18 December 2026

@@ -16,7 +16,7 @@ item(id: :constant_operand_steps, title: "Constant operands cost a load step eac
     across a call raises its record slot toward the 256-slot refusal). Measure after M4.8: run the
     M4 corpus and generator programs under smlm, count dynamic LI steps in scratch positions by
     opcode and the share that run more than once per activation; fuel is charged per step, so the
-    count is the fuel saved; cycles need the bench harness (call_benchmark) and the E8. Same corpus
+    count is the fuel saved; cycles need the bench harness (call_benchmark) and a board. Same corpus
     walk as two_address_mov_share.
 
     Audit of 17 December 2026 (records:reviews/2026-12-17-opus-audit-runtime.md@153ee9d,
@@ -33,7 +33,7 @@ item(id: :constant_operand_steps, title: "Constant operands cost a load step eac
     with the constant loaded is three units and two dispatches, an immediate form one and one.
     Count executed constant loads by consuming opcode and effective value, split into the widths
     4 bits, 8 bits with a prefix, 16 bits and larger, and compare immediates against operand
-    exchange and hoisting separately (frame size, code bytes, interpreter text, E8 cycles per
+    exchange and hoisting separately (frame size, code bytes, interpreter text, board cycles per
     useful operation). Checked arithmetic keeps its overflow behavior in an immediate form.
     Distinguish steps removed from fuel saved: an immediate form is a row of its own with its
     own cost-floor price (design 9, "Instructions that a sequence already gives"), so the fuel
@@ -61,7 +61,7 @@ item(id: :constant_operand_steps, title: "Constant operands cost a load step eac
   needs(on: :slots_scratch_words).
   idea(name: :immediate_forms_pay, claim: "Immediate forms of SUB and the comparisons remove enough dynamic LI steps over the M4 corpus to justify a new opcode range; settled by the dynamic LI count by opcode", verdict: :inconclusive, evidence: "records:measurements/2026-12-17-opcode-space-counts.md@9987c4e: static counts only. LI steps of a constant operand are 5.6% of instructions in the end-to-end programs (9 of 15 primitive lets) and 8.0% in the generated ones (2021 of 2472; div 308, mod 300, sub 298, add 283, mul 282, comparisons 450), 2 of 10 steps per iteration in the sum loop by hand. Literal operands occur on every primitive, so an immediate range needs more than SUB and the comparisons. Dynamic LI count by opcode missing (no smlm).").
   idea(name: :commutative_exchange_when_dying, claim: "Exchanging a commutative operation's constant into A costs a move where its variable operand dies and the result is wanted in that operand's slot (fun f x = x + 1 returns from slot 1 with one move, where B as a scratch word would let the result take x's slot and move nothing); deciding the exchange by the first operand's death in slot assignment saves those moves; settled by the M4 corpus count of return and jump moves with and without the rule", verdict: :confirmed, evidence: "By analysis in the code review of Select: where the variable operand dies, both choices take the same peak words and one LI step, and the exchange adds the move of a result that cannot take the operand slot, as in a loop of (i + 1, n), one move each iteration. Deciding it needs liveness in Select (or the decision recorded in Slots_ir) and a change to the consulted decision, so it waits for the corpus count.").
-  idea(name: :xor_high_immediate, claim: "An exclusive or with a high-half immediate (a 16-bit constant shifted left 16, zero low half) gives a float negation in one step and two code units with no mask slot, and serves every exclusive or whose constant has a zero low half; settled by the dynamic count of such XOR constants over the corpus and E8 cycles per negation against LI, LIH, XOR", verdict: :untested, evidence: "").
+  idea(name: :xor_high_immediate, claim: "An exclusive or with a high-half immediate (a 16-bit constant shifted left 16, zero low half) gives a float negation in one step and two code units with no mask slot, and serves every exclusive or whose constant has a zero low half; settled by the dynamic count of such XOR constants over the corpus and board cycles per negation against LI, LIH, XOR", verdict: :untested, evidence: "").
   idea(name: :reverse_subtract_immediate, claim: "A subtraction from an immediate (k - x) gives integer negation in one step with no zero loaded, and serves every constant-first subtraction; settled by the dynamic count of constant-first SUB steps over the corpus", verdict: :untested, evidence: "").
   idea(name: :hoist_loop_constants_pays, claim: "Hoisting loop-invariant constants removes most reload steps without raising frame sizes past what the corpus needs; settled by the share of LI steps run more than once per activation and the frame-size change", verdict: :untested, evidence: "").
   idea(name: :tag_compare_branch, claim: "A constructor tag test feeding a branch (nil or cons, NONE or SOME: a tag load, a compare with a small immediate and a JNZ) is the commonest test in pattern-matching code, and one fused tag-compare-and-branch form removes two dispatches and a slot round trip per test; the dynamic count of tag-then-compare-then-JNZ triples over embedded_program_corpus, a stand-in case (cold_steps_out_of_loop), then board cycles settle it", verdict: :untested, evidence: "").

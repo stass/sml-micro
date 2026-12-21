@@ -10,7 +10,8 @@ messages through typed mailboxes. Regions with locality rules checked at
 compile time, a bit syntax for wire formats, scheduling by fuel across
 applications, and loaned driver buffers complete the model.
 
-The reference board is the Alif E8 on its E8-AK board. Programs also run on
+Device targets are Arm Cortex-M boards, each a port of its own: the Cortex-M55
+on Alif's boards, the RP2040 and the nRF54L15. Programs also run on
 a POSIX simulator and on QEMU's `mps3-an547` machine.
 
 ## Status

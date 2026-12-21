@@ -7,5 +7,7 @@ item(id: :alif_zephyr_sdk_version, title: "Which release of the Alif Zephyr SDK 
     Answer from the owner: Alif's Zephyr SDK for the E8, on the E8-AK board. The release to pin
     is not named: take the current one at B1.5, record it and its SHA-256 in the plan's toolchain
     table, and treat the workspace as a pinned input.
+    Owner, 21 December 2026: the E8 is one target among many (design section 20). B1.5 and Z1 run
+    on the nRF54L15 (nrf54l15_zephyr_version); this item waits for Zephyr on an Alif board.
     """).
 }

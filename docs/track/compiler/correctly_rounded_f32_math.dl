@@ -1,5 +1,5 @@
 item(id: :correctly_rounded_f32_math, title: "A correctly rounded contract for f32 Math, under which every correct implementation gives the same bits", severity: :low) {
-  idea(name: :correctly_rounded_f32_math, claim: "Correctly rounded f32 Math functions cost about what the msun port costs in size and speed, so design 4's contract for f32 could be the correctly rounded result; settled by porting one function from a published correctly rounded implementation and measuring its size, its fuel and its E8 cycles against the msun port of the same function",
+  idea(name: :correctly_rounded_f32_math, claim: "Correctly rounded f32 Math functions cost about what the msun port costs in size and speed, so design 4's contract for f32 could be the correctly rounded result; settled by porting one function from a published correctly rounded implementation and measuring its size, its fuel and its board cycles against the msun port of the same function",
        verdict: :untested, evidence: "").
   body(text: """
     From the consultation of 18 December 2026

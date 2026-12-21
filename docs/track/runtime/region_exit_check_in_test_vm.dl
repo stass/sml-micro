@@ -5,7 +5,7 @@ item(id: :region_exit_check_in_test_vm, title: "A region-exit check in the test 
        verdict: :untested, evidence: "").
   idea(name: :marking_asserts_older, claim: "The Older assertion in collector marking, under collection at every reservation, ends a program whose closure conversion is seeded to capture a region copy in place of a heap copy of the same bytes and keeps the closure live after the region is left, where the SSA checker, scratch poisoning and the comparison of results all pass it; running the seeded program with and without the assertion settles it",
        verdict: :untested, evidence: "").
-  idea(name: :older_assertion_in_release, claim: "Asserting Older in collector marking in release builds costs too little to forgo: at board checkpoint B1, the bench collection workloads on the E8 measured with and without the assertion show the cycles marking takes; the owner decided on 17 December 2026 that release builds assert it unless that measurement rules it out, and the recorded cost settles it",
+  idea(name: :older_assertion_in_release, claim: "Asserting Older in collector marking in release builds costs too little to forgo: at board checkpoint B1, the bench collection workloads on a board measured with and without the assertion show the cycles marking takes; the owner decided on 17 December 2026 that release builds assert it unless that measurement rules it out, and the recorded cost settles it",
        verdict: :untested, evidence: "").
   body(text: """
     Candidate mechanism named in section 5 (Risks and open questions), not adopted. Its consumer is

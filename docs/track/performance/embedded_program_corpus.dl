@@ -22,6 +22,6 @@ item(id: :embedded_program_corpus, title: "No corpus of embedded-style programs 
     triples, operand distributions, constant values by consuming opcode and width, uses of
     comparison results, dynamic WIDE share, MOVs by cause, loop shapes, switch case
     distributions, and the share of each sequence executed inside fully paid runs. The record
-    states dispatches, committed steps and logical fuel separately, and host and E8 separately.
+    states dispatches, committed steps and logical fuel separately, and host and each board separately.
     """).
 }

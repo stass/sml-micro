@@ -29,5 +29,5 @@ item(id: :object_model_review_lows, title: "Low findings of the M5.1d1 review: p
     per-word decodes in collector_pointer_free_runs; the collector access's accepts asks for a
     full description although its case returns true (object.c:1944-1995).
     """).
-  idea(name: :resolve_decode_cost, claim: "Decoding a shape entry on every resolve costs a measurable share of a field load on the E8; a decoded-geometry cache in admitted code would remove it; the bench/ field-load loop with and without the cache settles it", verdict: :untested, evidence: "").
+  idea(name: :resolve_decode_cost, claim: "Decoding a shape entry on every resolve costs a measurable share of a field load on a board; a decoded-geometry cache in admitted code would remove it; the bench/ field-load loop with and without the cache settles it", verdict: :untested, evidence: "").
 }

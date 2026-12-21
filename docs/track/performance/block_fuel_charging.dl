@@ -1,6 +1,6 @@
 item(id: :block_fuel_charging, title: "Charging fuel per run of plain steps, exactly", severity: :medium) {
   tag(name: :hypothesis).
-  idea(name: :block_charge_saves_10_percent, claim: "Paying a run's advance at once when it fits, and running the per-step path otherwise, saves at least 10% cycles per iteration on the sum-down and byte-scan loops against per-step charging, with no change to any answer under G1's schedules; B1.3's on/off measurement settles it",
+  idea(name: :block_charge_saves_10_percent, claim: "Paying a run's advance at once when it fits, and running the per-step path otherwise, saves at least 10% cycles per iteration on the sum-down and byte-scan loops against per-step charging, with no change to any answer under G1's schedules; the on/off measurements of R1.6, N1.5 and B1.3 settle it, board by board",
        verdict: :untested, evidence: "").
   idea(name: :advances_in_fast_arena, claim: "Keeping the advances in TCM shortens each check point measurably on the E8; B1.3 settles it",
        verdict: :untested, evidence: "").
@@ -28,7 +28,8 @@ item(id: :block_fuel_charging, title: "Charging fuel per run of plain steps, exa
     branch, call and collection point; POLL caps amortization) and proposes removal until measured
     or a deletion criterion at B1.3; Astra keeps it through B1.3 and reconsiders with the owner if
     the benefit is small. Converged: keep through B1.3 with the criterion that it is deleted if
-    block_charge_saves_10_percent is refuted on the E8. Simplicity review at the M1 exit:
+    block_charge_saves_10_percent is refuted on the boards measured; what follows when boards
+    disagree is open. Simplicity review at the M1 exit:
     records:reviews/2026-12-16-opus-simplicity-m1.md and
     records:reviews/2026-12-16-gpt-6.3-astra-simplicity-m1.md.
     OCaml bytecode lessons (records:reviews/2026-12-17-ocaml-bytecode-lessons.md@5ef4e62): the

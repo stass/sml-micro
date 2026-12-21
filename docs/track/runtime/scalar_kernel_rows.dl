@@ -1,6 +1,6 @@
 item(id: :scalar_kernel_rows, title: "Scalar kernel rows: Math and the shortest digits run as native, bit-identical rows of the kernel family", severity: :medium) {
   tag(name: :design).
-  idea(name: :scalar_row_speedup, claim: "sin of a real and the shortest digits of a real, as scalar rows, each run at least 5 times faster than their compiled bodies on the E8, and each row's worst path fits MAXSTEP x R (16 x R); settled by E8 cycles of the body compiled against the C, on ordinary arguments and on the operands of each row's identified worst work, with QEMU instruction counts first (plan M9b.11)",
+  idea(name: :scalar_row_speedup, claim: "sin of a real and the shortest digits of a real, as scalar rows, each run at least 5 times faster than their compiled bodies on a board, and each row's worst path fits MAXSTEP x R (16 x R); settled by board cycles of the body compiled against the C, on ordinary arguments and on the operands of each row's identified worst work, with QEMU instruction counts first (plan M9b.11)",
        verdict: :untested, evidence: "").
   body(text: """
     Decided by consultation, Opus-max and Astra agreeing, on 18 December 2026
@@ -25,7 +25,7 @@ item(id: :scalar_kernel_rows, title: "Scalar kernel rows: Math and the shortest 
     one generator. Candidates: the shortest digits of real and of f32, and sin, cos, exp, ln,
     atan2 and pow of real. By the owner's decision of 18 December 2026 their gain is not
     in doubt and they are planned to land in 0.1, no gain measurement deciding whether; the
-    E8 measurement stays for each row's price from its worst work, the flash line of the
+    board measurement stays for each row's price from its worst work, the flash line of the
     size report and the before and after numbers. A row that waits changes no result. Hand-written C beside a long body
     is accepted for these rows on five conditions (exhaustive comparison over all 2^32 f32
     patterns in soak; vectors that reach every branch of each row's C, checked in the gate,
@@ -51,7 +51,7 @@ item(id: :scalar_kernel_rows, title: "Scalar kernel rows: Math and the shortest 
       combined, loop maxima, slowest operands, patterns outside the Basis function's domain,
       every pattern of a split row's intermediate parameters. Branch coverage prices
       nothing; a row whose worst work cannot be bounded by argument stays Basis code;
-    - each row's vectors on the E8 firmware as linked, against the evaluator's bits;
+    - each row's vectors on each board's firmware as linked, against the evaluator's bits;
     - spec/isa: a row of scalar parameters and results only, its plain step derived from its
       roles by the generator (with plan M9b.12; the kernel table itself is M9b.9's);
     - the one generator of the constants and tables that a body and its row's C share, and

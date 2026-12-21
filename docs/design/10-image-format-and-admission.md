@@ -222,7 +222,7 @@ Each test passes on the design and fails with a planted fault that proves the co
 ### Costs
 
 - The funnel reads the host's selection once and copies each entry and its policy once into the engine; no decision reads the host's memory again.
-- A load reads each entry's range once for the digest, and admission reads it as section 9 states; it copies none (section 14). An image that two entries designate is digested and admitted twice; no work is shared between entries. The digest's cost on the device is to be measured on the E8 (`image_digest_cost`).
+- A load reads each entry's range once for the digest, and admission reads it as section 9 states; it copies none (section 14). An image that two entries designate is digested and admitted twice; no work is shared between entries. The digest's cost on the device is to be measured on a board (`image_digest_cost`).
 - The rules of the selection compare entries with each other, numbers and exclusive devices, so they take work in proportion to the square of the entries (at most the app slots) and of the grants; each binding finds its target among the app slots; and `spec/codec`'s binding decision takes work in proportion to the bytes of the two forms of each binding, once per load. At the app counts of 0.1 these are small, and an index sorted by number is the remedy if a measurement says otherwise.
 - Each reserved byte is written once when the funnel clears it, an optional app later left out included (`clear_at_activation`). A refusal returns the call's arena marks at once, with no work in proportion to what was taken, and gives back nothing outside the engine.
 - `smlm_start` takes a constant amount of work per app and none per slot; a restart takes the same.
@@ -253,6 +253,6 @@ Each test passes on the design and fails with a planted fault that proves the co
 
 ### Risks and open questions
 
-- **The digest's cost on the device** (`image_digest_cost`): one pass of SHA-256 over every image at each boot; a hash engine of the port is the remedy if the E8 measurement shows it matters.
+- **The digest's cost on the device** (`image_digest_cost`): one pass of SHA-256 over every image at each boot; a hash engine of the port is the remedy if a board's measurement shows it matters.
 - **Host endpoints' numbers, forms and the manifest's tables** are gate G8b's, in the one number space; a binding to a host endpoint is decided by the same `spec/codec` decision on the form G8b gives the endpoint, and G8b settles how the manifest's tables and digest reach the engine at `smlm_init`.
 - **A replay on another target** needs the recorded manifest in the replay's build; a replay host without it refuses the schedule.

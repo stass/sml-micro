@@ -7,10 +7,10 @@ item(id: :field_cut_instruction, title: "Whether one instruction that cuts a fie
     The telemetry header takes seven such steps after its load. One instruction carrying the
     field's position, width, signedness and byte order in its trailing kind would take four.
     Under design 9 ("Instructions that a sequence already gives") it is added only when a
-    measurement of compiled code on the reference board shows it faster per useful operation,
+    measurement of compiled code on a board shows it faster per useful operation,
     and it costs a new operand kind whose spans depend on its fields and a rule that keeps a
     field inside its window.
     """).
-  idea(name: :cut_in_one_step, claim: "On the reference board, a fused field-cut instruction makes the parse of the telemetry header and of the M7 corpus's layouts faster per useful operation than the copy, shift and extension sequence: settled by bench/ cycle counts of both lowerings, the fused one under its off switch",
+  idea(name: :cut_in_one_step, claim: "On a board, a fused field-cut instruction makes the parse of the telemetry header and of the M7 corpus's layouts faster per useful operation than the copy, shift and extension sequence: settled by bench/ cycle counts of both lowerings, the fused one under its off switch",
        verdict: :untested, evidence: "").
 }

@@ -188,7 +188,7 @@ Design section 16 gives the rules; these are the mappings that recur:
 - An array or growable vector that can pass 256 payload words lives in a
   region (design sections 5 and 6), or is chunked where the benchmark's
   structure gives no scope for a region.
-- Problem sizes on the E8 fit the benchmark app's reservations. Where the
+- Problem sizes on a board fit the benchmark app's reservations there. Where the
   suite has a check value at that size, it is checked; otherwise the
   reference evaluator, the compiled program and the C version must agree
   on the output checksum.

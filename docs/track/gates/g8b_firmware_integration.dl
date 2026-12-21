@@ -1,7 +1,7 @@
 item(id: :g8b_firmware_integration, title: "G8b: firmware integration", severity: :high) {
   serves(criterion: "gates before M9c").
   tag(name: :gate).
-  idea(name: :two_crash_records, claim: "Two retained crash records are written alternately, so a reset during an update leaves the previous record valid; a forced reset at each phase of publication on the E8 settles it",
+  idea(name: :two_crash_records, claim: "Two retained crash records are written alternately, so a reset during an update leaves the previous record valid; a forced reset at each phase of publication on a board settles it",
        verdict: :untested, evidence: "").
   idea(name: :progress_per_class, claim: "The health policy names a process class per required function for its progress counter; the scenario of a busy sibling hiding a stalled parser settles whether that is enough",
        verdict: :untested, evidence: "").

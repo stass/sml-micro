@@ -10,10 +10,12 @@ item(id: :reference_board_details, title: "The E8-AK board: revision, memory map
     reset and recovery of a hung board under script control; with a UART alone that depends on
     the vendor's tools, and power control may need a switched USB port.
 
-    Owner, 21 December 2026: no E8 board is available for now. The RP2040 (Adafruit KB2040) and
-    the nRF54L15-PDK serve as interim real-hardware boards, each with its own target section and
-    plan rows; their numbers are labeled per board and never stand in for E8 numbers, so B1-B3 on
-    the E8 stay owed before release.
+    Owner, 21 December 2026: no E8 board is available for now, and the E8 is one target among
+    many, not the reference board (design section 20). The RP2040 (Adafruit KB2040) and the
+    nRF54L15-PDK are board ports with their own target sections and plan rows, and B1 to B3 and
+    Z1 run on them. The M55 board at hand is an Alif E7 DK ("Use e7 instead of e8 for now"),
+    whose port is planned with its facts; this item's E8 facts wait for an E8 and hold up
+    nothing else.
 
     See also the Alif E7 DK the owner has (tracker alif_e7_board_identity); its facts are kept outside the tree
     at /Volumes/Optaine/smlmicro-sources/alif-e7/FACTS.md.

@@ -1,6 +1,6 @@
 item(id: :clear_at_activation, title: "A load clears every reserved byte before its last refusal, so an app left out costs its clearing", severity: :low) {
   tag(name: :hypothesis).
-  idea(name: :clear_what_admission_does_not_write_at_start, claim: "Clearing at activation what admission does not write, instead of at reservation, makes an optional app left out in its body phase cost no clearing; a counting test of the bytes cleared for an app left out at its last body rule, and an E8 load of the largest catalog timed both ways, settle whether it matters",
+  idea(name: :clear_what_admission_does_not_write_at_start, claim: "Clearing at activation what admission does not write, instead of at reservation, makes an optional app left out in its body phase cost no clearing; a counting test of the bytes cleared for an app left out at its last body rule, and a board load of the largest catalog timed both ways, settle whether it matters",
        verdict: :untested, evidence: "").
   body(text: """
     Design 14, "Reservation", clears each block when the funnel hands it out; design 10, "Load",

@@ -2,7 +2,7 @@
 
 ## Two targets, one image
 
-The QEMU MPS3 AN547 model tests integer and floating-point execution, faults, interrupt handoff and reset paths. Timing is established on a real M55 with a recorded board revision, clock tree, compiler, link map, cache and memory wait-state settings, and FPU and MVE configuration. Emulated timing validates nothing. The Alif E8 documents 0.25 MB of ITCM and 1 MB of DTCM on its HP core; that is silicon capacity, not memory the host has set aside for SMLMicro. [H1] [H2] [H3]
+The QEMU MPS3 AN547 model tests integer and floating-point execution, faults, interrupt handoff and reset paths. Timing is established on a real M55 with a recorded board revision, clock tree, compiler, link map, cache and memory wait-state settings, and FPU and MVE configuration. Emulated timing validates nothing. This target's figures, its R and its stop bound under the cost floor (section 11), its default dispatch strategy, its placement between flash and tightly coupled memory, and the gain of each MVE override, come from an M55 board's records and from no other core's, and the target is held to the time targets of section 16. The Alif E8 documents 0.25 MB of ITCM and 1 MB of DTCM on its HP core; that is silicon capacity, not memory the host has set aside for SMLMicro. [H1] [H2] [H3]
 
 | Placement | Put here first | Reason to move it |
 |---|---|---|

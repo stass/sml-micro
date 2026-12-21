@@ -12,12 +12,12 @@ item(id: :msun_float_port_speed, title: "F32.Math computes in real: whether a po
     sinf, cosf exhaustively over every f32 and powf and atan2f sampled, against the exact value
     with the Math bound's unit, recorded in the records repo; (2) VM fuel per call of each
     F32.Math function in both forms, on ordinary arguments and the worst (large sin and cos
-    reduction), once Math compiles (math_compiled_differential); (3) cycles per call on the E8
+    reduction), once Math compiles (math_compiled_differential); (3) cycles per call on a board
     in both forms, with its FPU configuration read (e8_documents_unread). Port only where (1)
     shows the bound held and (2) or (3) shows a gain worth the files; results stay
     deterministic either way.
     """).
-  idea(name: :msun_float_routines_faster, claim: "A port of msun's float routines meets the Math bound and costs materially less fuel and E8 time than F32.Math through real; settled by the p620 exhaustive probe and the fuel and E8 counts of both forms", verdict: :untested, evidence: "Not yet measured.").
+  idea(name: :msun_float_routines_faster, claim: "A port of msun's float routines meets the Math bound and costs materially less fuel and board time than F32.Math through real; settled by the p620 exhaustive probe and the fuel and board counts of both forms", verdict: :untested, evidence: "Not yet measured.").
   needs(on: :math_compiled_differential).
   serves(criterion: "release targets hold").
   tag(name: :hypothesis).

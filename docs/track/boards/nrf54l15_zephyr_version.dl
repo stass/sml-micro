@@ -1,0 +1,12 @@
+item(id: :nrf54l15_zephyr_version, title: "Which Zephyr release and board definition the Zephyr port pins for the nRF54L15-PDK", severity: :medium) {
+  serves(criterion: "inputs for B1").
+  body(text: """
+    The plan runs the Zephyr exercise (B1.5) and the Zephyr port (Z1) on the nRF54L15-PDK, and
+    design 24 says the Zephyr port runs on that board. Unread: which Zephyr release (upstream, or
+    Nordic's nRF Connect SDK) carries a board definition for the PDK revision at hand; whether its
+    UARTE driver offers Zephyr's asynchronous UART interface, which the reference driver of Z1.3
+    needs; and which toolchain builds it. At B1.5 fetch the release from its official source,
+    record it and its SHA-256 in the plan's toolchain table, and treat the workspace as a pinned
+    input.
+    """).
+}

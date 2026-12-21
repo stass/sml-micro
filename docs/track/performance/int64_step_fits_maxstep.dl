@@ -1,6 +1,6 @@
 item(id: :int64_step_fits_maxstep, title: "A 64-bit multiplication or division step may cost more than MAXSTEP x R cycles", severity: :medium) {
   tag(name: :hypothesis).
-  idea(name: :int64_steps_fit_on_e8, claim: "Every 64-bit multiplication and division step of the integer family on the E8, at its worst operands and under each offered dispatch strategy, costs at most MAXSTEP x R cycles at the measured R; a cycle table of those steps on the board settles it",
+  idea(name: :int64_steps_fit_on_e8, claim: "Every 64-bit multiplication and division step of the integer family on a board, at its worst operands and under each offered dispatch strategy, costs at most MAXSTEP x R cycles at the measured R; a cycle table of those steps on the board settles it",
        verdict: :untested, evidence: "").
   body(text: """
     Design 9 "Integers": a 32-bit core has no instruction for a 64-bit multiplication or

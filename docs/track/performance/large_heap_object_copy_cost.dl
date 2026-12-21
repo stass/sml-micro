@@ -1,7 +1,7 @@
 item(id: :large_heap_object_copy_cost, title: "A large heap object moves in each collection that finds dead objects below it", severity: :low) {
   serves(criterion: "release targets hold").
   tag(name: :hypothesis).
-  idea(name: :large_object_copies_are_minor, claim: "On the benchmark members that keep large arrays on the heap (Havlak, Sieve, NavierStokes, inflate) the collector's moves of objects above 256 payload words cost under a tenth of the run's fuel; the collector's moved words per object size on the host runs of bench/, repeated on the E8, settle it",
+  idea(name: :large_object_copies_are_minor, claim: "On the benchmark members that keep large arrays on the heap (Havlak, Sieve, NavierStokes, inflate) the collector's moves of objects above 256 payload words cost under a tenth of the run's fuel; the collector's moved words per object size on the host runs of bench/, repeated on a board, settle it",
        verdict: :untested, evidence: "").
   body(text: """
     Design section 6 (Object layout, Collection, Risks and open questions): a heap object has

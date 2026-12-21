@@ -1,6 +1,6 @@
 item(id: :integer_call_prices_unmeasured, title: "No plan row measures the integer and call families' prices against the cost floor", severity: :medium) {
   tag(name: :hypothesis).
-  idea(name: :base_three_fits_floor, claim: "On the E8, CALL at 3, RET and TAILCALL at 3 + B (B from 0 to 13, overlapping moves, the StackLimit fault, block charging on and off, every offered dispatch strategy) and every integer step at its table price meet the cost floor of design 11 at the measured R; a cycle table of those steps on the board settles it",
+  idea(name: :base_three_fits_floor, claim: "On a board, CALL at 3, RET and TAILCALL at 3 + B (B from 0 to 13, overlapping moves, the StackLimit fault, block charging on and off, every offered dispatch strategy) and every integer step at its table price meet the cost floor of design 11 at the measured R; a cycle table of those steps on the board settles it",
        verdict: :untested, evidence: "").
   body(text: """
     B1 measures the bring-up slice and precedes these families; B2.2 measures the float

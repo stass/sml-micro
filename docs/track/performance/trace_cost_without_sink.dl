@@ -9,5 +9,5 @@ item(id: :trace_cost_without_sink, title: "The engine's trace calls with no sink
     programs), so no before/after was taken with M2.5c3b. Design 17 also has a trace profile
     with no recorder work outside it, which no build switch states yet.
     """).
-  idea(name: :per_turn_cost_negligible, claim: "With no sink, the trace calls add under 1% to a run of the two-app starvation workload of M2.7 on the host and on the E8, measured as cycles per turn with the writer calls compiled out against compiled in; if not, the engine checks the sink once per run and skips the calls", verdict: :untested, evidence: "").
+  idea(name: :per_turn_cost_negligible, claim: "With no sink, the trace calls add under 1% to a run of the two-app starvation workload of M2.7 on the host and on a board, measured as cycles per turn with the writer calls compiled out against compiled in; if not, the engine checks the sink once per run and skips the calls", verdict: :untested, evidence: "").
 }
