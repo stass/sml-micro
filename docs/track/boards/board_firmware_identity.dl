@@ -1,0 +1,15 @@
+item(id: :board_firmware_identity, title: "The board firmware's build identifier and its line writer have no settled home", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    The nRF54L15 firmware's ready line carries a build identifier that its CMake sets to the first
+    word of the SHA-256 of the firmware's name: distinct per firmware, but not a fact about the
+    image, so a rebuilt firmware of another source keeps it. The runner must check that the ready
+    line names the loaded build; settle what the identifier is (a hash the build derives from the
+    linked image's loadable bytes, or a word the runner reads from the ELF) when the runner lands,
+    with tracker an547_script_build_id's trace identifier in mind, since spec/run gives both one
+    width. The C writer of the run format's lines lives in the nRF54L15 port
+    (runtime/ports/nrf54l15/console.c, over smlm_run.h); when the RP2040's firmware writes the
+    same lines, the formatting moves to one port-neutral source both ports compile, never a second
+    copy.
+    """).
+}

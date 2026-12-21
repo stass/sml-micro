@@ -1,0 +1,24 @@
+item(id: :nrf54l15_boot_review_residuals, title: "Review findings left open on the nRF54L15's boot firmware", severity: :medium) {
+  tag(name: :residual).
+  idea(name: :lspact_lockup_cause, claim: "The lockup of the fault_outside firmware without the FPCCR.LSPACT clear has a cause other than lazy floating-point preservation, since no FP instruction runs in the handler as built; settled by the firmware without the clear, halted by a debugger after the lockup reset is disabled, reading FPCCR, CFSR, SFSR and HFSR", verdict: :untested, evidence: "On the PDK the firmware without the clear printed its first record line, then rebooted with RESETREAS 0x80 (lockup) in a loop; with the clear it prints the whole record. The review found no FP instruction after exception entry in the built ELF.").
+  body(text: """
+    From the review of the first nRF54L15 firmware, not fixed with it:
+    - EXC_RETURN bits, the FPCCR address and MSPLIM/PRIMASK are written as raw numbers and asm
+      where CMSIS names them (EXC_RETURN_FTYPE, EXC_RETURN_SPSEL, EXC_RETURN_DCRS, __set_MSPLIM,
+      __disable_irq); the HardFault entry is inline asm in a naked C function, where the C guide
+      asks for a .S file.
+    - Nothing guarantees that the reset path runs no FP instruction before SystemInit enables the
+      FPU; enabling CP10/CP11 first, or a disassembly check, would.
+    - Link checks that cannot fail yet: the writable-runtime check (no firmware links the runtime
+      archive until the engine lands), the no-overlap ASSERT (order in one region gives it), and
+      the RRAM-end and saved-context ASSERTs, which have no seed.
+    - The line writer does not check that every field of a kind was written; a frame check does
+      not test EXC_RETURN.S and ES; a stray interrupt through a zero vector reports as a
+      HardFault without its interrupt number.
+    - The LFXO wait's bound is a lower bound in iterations; its upper bound in time, which the
+      runner's deadline must exceed, is not stated. A missing HFXO may leave the UARTE silent, so
+      its out line cannot be relied on.
+    - nrfx's approtect code starts WDT30 and spins if a debug signal reads locked high; such a boot
+      would report a running watchdog on its next ready line.
+    """).
+}

@@ -75,8 +75,10 @@ help:
 	@echo '                           stage 2, which need ARM_TOOLCHAIN= too'
 	@echo '                           and pico-sdk from make fetch,'
 	@echo '                           nrf54l15 for the runtime built for the'
-	@echo '                           Cortex-M33 and its link check, which'
-	@echo '                           need ARM_TOOLCHAIN= too)'
+	@echo '                           Cortex-M33 and its link check, and the'
+	@echo '                           port firmware built and link-checked,'
+	@echo '                           which need ARM_TOOLCHAIN= too and nrfx'
+	@echo '                           and CMSIS-Core from make fetch)'
 	@echo 'make fetch                 download the pinned external inputs and'
 	@echo '                           check their hashes (the one step that'
 	@echo '                           uses the network)'
@@ -326,16 +328,21 @@ check-rp2040:
 # the multilib's run-time library that the port's list names, and only those
 # the list marks qualified; and the firmware that qualifies them, which
 # applies each to the float vectors on QEMU's mps2-an505 machine, a
-# Cortex-M33 with the same FPU.  It takes the same ARM_TOOLCHAIN and QEMU as
+# Cortex-M33 with the same FPU; and the port's firmware for the board,
+# compiled with nrfx's device headers and SystemInit and CMSIS-Core's
+# headers from make fetch, built and link-checked only, never run here,
+# with the link check's seed.  It takes the same ARM_TOOLCHAIN and QEMU as
 # check-qemu, so the gate runs it wherever those are present.
 ARM_MULTILIB_NRF54L15 = lib/clang-runtimes/arm-none-eabi/armv8m.main_hard_fp_unaligned_size
 
 check-nrf54l15:
 	@test -n '$(ARM_TOOLCHAIN)' || { echo 'make check-nrf54l15: set ARM_TOOLCHAIN to the root of Arm Toolchain for Embedded 23.1.0' >&2; exit 2; }
 	@test -f '$(ARM_TOOLCHAIN)/$(ARM_MULTILIB_NRF54L15)/lib/libclang_rt.builtins.a' || { echo 'make check-nrf54l15: $(ARM_TOOLCHAIN) has no multilib armv8m.main_hard_fp_unaligned_size' >&2; exit 2; }
+	@test -d '$(NRFX)' -a -d '$(CMSIS)' || { echo 'make check-nrf54l15: nrfx $(NRFX_VERSION) and CMSIS-Core $(CMSIS_VERSION) have not been fetched into $(BUILD)/external: run make fetch BUILD=$(BUILD) first, the one step that uses the network' >&2; exit 2; }
 	$(CMAKE) -S runtime -B '$(BUILD)/runtime/nrf54l15' -G Ninja \
 	    -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSMLM_PORT=nrf54l15 \
 	    '-DCMAKE_TOOLCHAIN_FILE=$(abspath runtime/ports/nrf54l15/toolchain.cmake)' \
+	    '-DSMLM_NRFX=$(NRFX)' '-DSMLM_CMSIS=$(CMSIS)' \
 	    '-DSMLM_ARM_RUNTIMES=$(ARM_TOOLCHAIN)/$(ARM_MULTILIB_NRF54L15)' \
 	    '-DSMLM_RUBY:STRING=$(RUBY)'
 	$(CMAKE) --build '$(BUILD)/runtime/nrf54l15'
@@ -351,12 +358,24 @@ check-nrf54l15:
 PICO_SDK_VERSION = 2.3.1
 PICO_SDK_SHA256 = 38d315b7091985134721cd3bb6a9656f0ef8462ec8dc7b62d5886bc7a9d275a2
 PICO_SDK = $(abspath $(BUILD))/external/pico-sdk-$(PICO_SDK_SHA256)
+NRFX_VERSION = 4.7.1
+NRFX_SHA256 = 5e86e28e1e24385b2b4d6c87ddaa5a0dc4a9891eef33328386d239beb1628c0e
+NRFX = $(abspath $(BUILD))/external/nrfx-$(NRFX_SHA256)
+CMSIS_VERSION = 6.4.0
+CMSIS_SHA256 = 3f8ccae0c7f8ec2e1db2b671ddd1f5d97f5b42558ca7b15fff337c43d813fa02
+CMSIS = $(abspath $(BUILD))/external/cmsis-$(CMSIS_SHA256)
 
 fetch:
 	$(RUBY) tools/fetch/test_fetch.rb
 	$(RUBY) tools/fetch/fetch.rb \
 	    'https://github.com/raspberrypi/pico-sdk/archive/refs/tags/$(PICO_SDK_VERSION).tar.gz' \
 	    '$(PICO_SDK_SHA256)' '$(PICO_SDK)'
+	$(RUBY) tools/fetch/fetch.rb \
+	    'https://github.com/NordicSemiconductor/nrfx/archive/refs/tags/v$(NRFX_VERSION).tar.gz' \
+	    '$(NRFX_SHA256)' '$(NRFX)'
+	$(RUBY) tools/fetch/fetch.rb \
+	    'https://github.com/ARM-software/CMSIS_6/archive/refs/tags/v$(CMSIS_VERSION).tar.gz' \
+	    '$(CMSIS_SHA256)' '$(CMSIS)'
 
 # The long runs, in the runtime's fuzzing build (SMLM_FUZZER, which needs CC
 # set to a clang with libFuzzer): each fuzz target under libFuzzer

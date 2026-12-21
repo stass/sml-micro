@@ -2719,7 +2719,7 @@ Run from repo root.
   `an547/qemu_run.rb --machine NAME`. Unaligned multi-byte access:
   `-Wcast-align` refuses byte->word casts; through `void *` only UBSan
   (sanitize build) or the M0+ itself catches it.
-* Cortex-M33 build (`runtime/ports/nrf54l15/`, no nRF54L15 firmware yet):
+* Cortex-M33 build (`runtime/ports/nrf54l15/`):
   `make check C=nrf54l15 BUILD=DIR CC=<clang> ARM_TOOLCHAIN=<ATfE root>`
   -> RT archive for `-mcpu=cortex-m33 -mfpu=fpv5-sp-d16
   -mfloat-abi=hard` (`toolchain.cmake`) under `DIR/runtime/nrf54l15` +
@@ -2732,6 +2732,30 @@ Run from repo root.
   code at 0x10000000 where VTOR_S points, stack in SRAM 0x30000000) by
   the shared firmware, which enables CP10/CP11 when `__ARM_FP`: the
   hard-fp multilib's helpers move operands through FPU registers.
+* nRF54L15 firmware (`check-nrf54l15`, needs `make fetch` for nrfx +
+  CMSIS-Core): `test_boot.c` (one ELF per `SMLM_NRF54L15_CASE_<name>`:
+  boot, fault, fault_outside) over `smlm_nrf54l15_<variant>` (startup.c,
+  console.c, nrfx `system_nrf54l.c` w/ `-w`; vendor include dirs PRIVATE to
+  it). Link: `-T nrf54l15.ld` (MEMORY) + `-T nrf54l15_sections.ld`
+  (placement + ASSERTs) + `--orphan-handling=error` (every non-alloc
+  section, `.symtab` etc. included, must be named in the script). Seed test
+  `nrf54l15_seed_key_push` builds the EXCLUDE_FROM_ALL target w/
+  `seed_key_push.ld` and expects the ASSERT text. Lines from `smlm_run.h`
+  tables (tag, field order, digits), never literals.
+* PDK board commands (probe `1366:1059:001057752740`, `--chip nRF54L15`;
+  auto-detect fails): `probe-rs download --chip nRF54L15 --probe P FW.elf`
+  then `probe-rs verify ...` then `probe-rs reset ...`, each under
+  `gtimeout -k 10`. Trap: `download --verify` reports a mismatch where a
+  separate `verify` passes (tracker `nrf54l15_download_verify`). Console =
+  `/dev/cu.usbmodem0010577527403` (serial port 1; ...401 silent), 115200
+  raw; opening asserts DTR; open it before the reset. A capture opened
+  right after a load can lose bytes; the next boot reads whole. probe-rs
+  `reset` = SYSRESETREQ: ready line reasons `00000040`; lockup `00000080`.
+  FICR: `probe-rs read --chip nRF54L15 --probe P b32 0x00FFC300 12`. Never
+  touch the KB2040's port. Trap (fault path): w/o the FPCCR.LSPACT clear
+  before lowering MSPLIM, fault_outside locked up after its first record
+  line (reboot loop, reasons `00000080`); cause open (tracker
+  `nrf54l15_boot_review_residuals`).
 * Pinned external inputs: `make fetch BUILD=DIR` = only networked step;
   `tools/fetch/fetch.rb URL SHA256 DIR` (HTTPS only, <= 5 redirects, 64
   MiB cap, one 600 s deadline, no retry; tar reads the hashed bytes from

@@ -1,0 +1,13 @@
+item(id: :nrf54l15_download_verify, title: "probe-rs download --verify reports a mismatch on the nRF54L15 where a separate verify passes", severity: :medium) {
+  tag(name: :tooling).
+  idea(name: :rram_cache_stale, claim: "The mismatch comes from reading RRAM through the cache the previous firmware enabled, after the flash algorithm wrote it; settled by the same load from an image that leaves the cache off, and by probe-rs's verify path (which address range it reads, through which access port)", verdict: :untested, evidence: "").
+  body(text: """
+    On the PDK (probe-rs as installed on the development Mac), `probe-rs download --chip nRF54L15
+    --verify FW.elf` failed with "Flash content verification failed", while `probe-rs download`
+    without --verify followed by `probe-rs verify` passed, and the firmware then ran as linked.
+    The runner reports programming as verified only on positive evidence of a match from the
+    load's own verify, so it needs to know which of the two to trust before it can report
+    verified: the separate verify reads RRAM back after the write, but a download's own check
+    failing for a reason no one has named is not evidence it can drop.
+    """).
+}

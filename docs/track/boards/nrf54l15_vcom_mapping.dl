@@ -8,5 +8,13 @@ item(id: :nrf54l15_vcom_mapping, title: "Which macOS device is the PDK's serial 
     asserts DTR. Probe at N1.2: a firmware that writes a known line on UARTE20, read from each
     device with DTR asserted and not. The runner then finds the port by the probe's serial number
     and this mapping.
+
+    Found: UARTE20's output arrives on /dev/cu.usbmodem0010577527403 (the second of the
+    probe's two serial interfaces, probe serial number 001057752740), at 115200 baud with the
+    device held open, which asserts DTR; the ready line of the boot firmware read there whole on
+    each boot, and nothing arrived on ...401. One capture opened right after a probe-rs load and
+    verify lost bytes inside lines, and the same firmware read whole on the next boot, so the
+    runner's refusal of a damaged block is needed in practice. Still open: the same read with
+    DTR not asserted, which settles the DTR rule.
     """).
 }
