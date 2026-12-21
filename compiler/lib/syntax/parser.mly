@@ -527,14 +527,17 @@ bit_term:
   | name = ALNUM { node $loc (Ast.Term_name name) }
   | UNDERSCORE { node $loc Ast.Term_skip }
   | magnitude = NAT
-      { node $loc (Ast.Term_literal { negative = false; magnitude }) }
+      { node $loc
+          (Ast.Term_literal (Integer_term { negative = false; magnitude })) }
   | l = LITERAL
-      { match l with
+      { let literal term = node $loc (Ast.Term_literal term) in
+        match l with
         | Ast.Int { negative; magnitude } ->
-            node $loc (Ast.Term_literal { negative; magnitude })
-        | String _ -> node $loc Ast.Term_string
-        | Word _ | Real _ | Char _ ->
-            refuse $loc Grammar_refusal.Bit_literal_term }
+            literal (Integer_term { negative; magnitude })
+        | Word w -> literal (Word_term w)
+        | Real r -> literal (Real_term r)
+        | Char c -> literal (Char_term c)
+        | String _ -> node $loc Ast.Term_string }
   | operator = INFIX6 name = ALNUM
       { if operator <> Infix.Concat then
           refuse $loc(operator) (Grammar_refusal.Bit_pin_operator operator);

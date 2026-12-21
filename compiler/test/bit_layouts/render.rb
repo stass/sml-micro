@@ -47,6 +47,7 @@ module BitLayouts
     size_forward_reference size_names_enclosing_variable
     size_names_non_integer term_type_differs static_size_invalid
     static_misaligned static_end_beyond_int static_not_whole
+    max_not_constant size_literal_out_of_int
   ].freeze
 
   # The rules the layout check is not compared on: the verdicts on a match
@@ -106,7 +107,7 @@ module BitLayouts
       return seg[:kind].to_s unless size
 
       max = facts.one(:seg_max, layout: layout, ord: ord)
-      bound = max ? " max #{integer(max[:value])}" : ""
+      bound = max ? " max #{size_text(facts, layout, max[:node])}" : ""
       "#{seg[:kind]}(#{size_text(facts, layout, size[:node])}#{bound})"
     end
   end
@@ -119,6 +120,10 @@ module BitLayouts
     when :skip then "_"
     when :literal
       integer(facts.one(:seg_literal, layout: layout, ord: ord)[:value])
+    when :word
+      "0wx#{facts.one(:seg_literal, layout: layout, ord: ord)[:value].to_s(16).upcase}"
+    when :real then "1.5"
+    when :char then '#"a"'
     when :expr
       "(#{integer(facts.one(:seg_literal, layout: layout, ord: ord)[:value])})"
     when :string then "\"ab\""

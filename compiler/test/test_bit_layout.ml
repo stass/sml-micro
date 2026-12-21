@@ -137,23 +137,24 @@ let findings record =
 
 (* A finding as the specification keys it: the rule (for a refused
    pairing, its diagnostic's name is the rule's), the field and the name,
-   "-" where unbound. *)
+   "-" where unbound.  The specification states a literal outside [int] by
+   the literal alone, with no field. *)
 let key finding =
   let field = Option.fold ~none:"-" ~some:string_of_int finding.field in
-  let rule, name =
-    match finding.rule with
-    | Segment_refused _ -> ("segment_refused", rule_name finding.rule)
-    | Static_misaligned | Static_size_invalid | Static_end_beyond_int
-    | Static_not_whole | Width_out_of_range | Little_endian_width
-    | Unsized_not_last | Literal_out_of_field | Bytes_field_over_bits_subject
-    | Max_not_constant | Binder_repeated | Pin_names_own_binder
-    | Pin_not_in_scope | Pin_type_differs | Binder_shadows_integer_variable
-    | Binder_reuses_other_integer_type | Size_forward_reference
-    | Size_names_enclosing_variable | Size_names_non_integer
-    | Term_type_differs ->
-        (rule_name finding.rule, Option.value finding.name ~default:"-")
-  in
-  String.concat " " [ rule; field; name ]
+  let name = Option.value finding.name ~default:"-" in
+  String.concat " "
+    (match finding.rule with
+     | Segment_refused _ -> [ "segment_refused"; field; rule_name finding.rule ]
+     | Size_literal_out_of_int -> [ rule_name finding.rule; "-"; name ]
+     | Static_misaligned | Static_size_invalid | Static_end_beyond_int
+     | Static_not_whole | Width_out_of_range | Little_endian_width
+     | Unsized_not_last | Literal_out_of_field | Bytes_field_over_bits_subject
+     | Max_not_constant | Binder_repeated | Pin_names_own_binder
+     | Pin_not_in_scope | Pin_type_differs | Binder_shadows_integer_variable
+     | Binder_reuses_other_integer_type | Size_forward_reference
+     | Size_names_enclosing_variable | Size_names_non_integer
+     | Term_type_differs ->
+         [ rule_name finding.rule; field; name ])
 
 (* Every layout of the specification's cases gets exactly the
    specification's findings. *)
@@ -191,6 +192,9 @@ let pairs () =
     | "name" -> Name
     | "skip" -> Skip
     | "literal" -> Literal
+    | "word" -> Word
+    | "real" -> Real
+    | "char" -> Char
     | "pin" -> Pin
     | "expr" -> Expression
     | _ -> String
@@ -211,7 +215,7 @@ let pairs () =
     Alcotest.(list string)
     "pairings whose verdicts differ" []
     (List.filter_map differs pairs);
-  Alcotest.check Alcotest.int "every pairing" (2 * 5 * 6) (List.length pairs)
+  Alcotest.check Alcotest.int "every pairing" (2 * 5 * 9) (List.length pairs)
 
 (* Diagnostics, whole, with where they point. *)
 let diagnostic form scope source =

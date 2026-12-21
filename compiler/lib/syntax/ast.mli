@@ -85,11 +85,19 @@ type format =
       (** [bytes(n max 512)]; [bytes] and [bits] with no size are unsized,
           and [pad] always has one.  A [max] stands only beside a size. *)
 
+(** A literal written as a term.  The grammar reads every literal but a
+    string as one; the layout check decides which a field takes. *)
+type term_literal =
+  | Integer_term of { negative : bool; magnitude : Int64.t }
+      (** [5], [~3], [0x1F] *)
+  | Word_term of Int64.t  (** [0wx7E] *)
+  | Real_term of string  (** [1.5], as written *)
+  | Char_term of Source_text.character  (** [#"a"] *)
+
 type 'expression term =
   | Term_name of string  (** a binder in a pattern, a variable in a builder *)
   | Term_skip  (** [_] *)
-  | Term_literal of { negative : bool; magnitude : Int64.t }
-      (** an integer literal: [5], [~3], [0x1F] *)
+  | Term_literal of term_literal
   | Term_pin of string  (** [^name] *)
   | Term_expression of 'expression  (** [(e)] *)
   | Term_string  (** a byte-string literal, which is no term *)

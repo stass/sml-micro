@@ -1,13 +1,19 @@
-item(id: :parse_word_reserved, title: "Whether parse is a reserved word is not stated", severity: :low) {
+item(id: :parse_word_reserved, title: "The compiler does not yet reserve parse or take with as the keyword of the parse form", severity: :low) {
   body(text: """
     Design section 4 lists `parse` among the added forms and section 7 gives its form,
-    `parse e with <<layout>> of Done used => ... | Need k => ... | Bad (reason, offset) => ...`,
-    but neither says whether `parse` is a reserved word, as `case` is, or a word that only its
-    position makes a keyword, as `limit` is after `region r`. `parse` begins an expression, so
-    it cannot be read from its position alone: `parse e` is also an application of a function
-    named parse. `with` is a refused SML word (abstype) and becomes a keyword of the form.
-    Recommendation: reserve `parse`, as `region` and `at` are, with the refusal of its use as
-    a name saying that it begins the parse form. To settle by the consultation before M7.1c.
+    `parse e with <<layout>> of Done used => ... | Need k => ... | Bad (reason, offset) => ...`.
+    Whether `parse` is a reserved word was not stated: it begins an expression, so it cannot be
+    read from its position alone, since `parse e` is also an application of a function named
+    parse. Answered by the owner on 20 December 2026 after consultation (Opus-max, Astra; records
+    reviews/2026-12-20-bitsyntax-front-end-consult-{opus-max,astra}.md@5f79dd9, Q1): `parse` is a
+    reserved word, as `region` and `at` are; `with`, which the lexer refuses as an `abstype`
+    word, is the keyword of the form and stays refused elsewhere; `Done`, `Need` and `Bad` stay
+    positional, as `limit` is; a program that uses `parse` as a name is refused at the word with a
+    diagnostic that names the form. Design 4, "The word of parsing", states it with the rejected
+    contextual reading and the tests. Open for M7.1c: the lexer, the parser, the diagnostic and
+    its negative tests (`fun parse b = b`, `val parse = 1`, `datatype t = parse`). The G3 gate
+    record's frame parser (docs/gates/g3-memory-abi-calls.md, `fun parse (frame, acc)`, which
+    also uses the refused `handle`) is meant as a later test program: rename it there or when
+    it is ported.
     """).
-  asks(question: "Is parse a reserved word (recommended), or is the parse form recognized some other way?").
 }

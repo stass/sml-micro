@@ -47,6 +47,9 @@ type refusal =
   | Pad_takes_skip
   | Pin_in_builder
   | Skip_in_builder
+  | Word_literal_on_signed_field
+  | Real_literal_term
+  | Char_literal_term
 
 type rule =
   | Width_out_of_range
@@ -70,6 +73,8 @@ type rule =
   | Static_end_beyond_int
   | Static_not_whole
   | Max_not_constant  (** a [max] that is not a constant *)
+  | Size_literal_out_of_int
+      (** a literal in a size or a [max] outside [int], static or not *)
 
 (** A finding: the rule, the segment it is about (counted from 0; [None]
     for the layout as a whole), the name it is about ([None] where none),
@@ -103,7 +108,18 @@ val text : finding -> string
 
 type form_kind = Pattern_form | Builder_form
 type segment_kind = Uint | Sint | Bytes | Bits | Pad
-type term_kind = Name | Skip | Literal | Pin | Expression | String
+(** [Literal] is an integer literal; [Word], [Real] and [Char] the other
+    literal terms. *)
+type term_kind =
+  | Name
+  | Skip
+  | Literal
+  | Word
+  | Real
+  | Char
+  | Pin
+  | Expression
+  | String
 
 (** [None] for a legal pairing. *)
 val pair_verdict : form_kind -> segment_kind -> term_kind -> refusal option

@@ -275,8 +275,6 @@ let refused_form_text : Grammar_refusal.t -> string = function
   | Bit_size_literal ->
       "a size is computed in `int` from integer literals and names: write \
        the literal without its word or float form, as in `bytes(2)`"
-  | Bit_literal_term ->
-      "a literal term is an integer literal, as in `0x7E:u8` or `~1:i8`"
   | Bit_pin_operator operator ->
       Printf.sprintf
         "`%s` does not begin a term: a term is a name, `_`, an integer \

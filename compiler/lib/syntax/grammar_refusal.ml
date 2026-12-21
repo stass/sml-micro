@@ -24,7 +24,6 @@ type t =
   | Bit_max_word of { run : string; word : string }
   | Bit_size_operator of Infix.t
   | Bit_size_literal
-  | Bit_literal_term
   | Bit_pin_operator of Infix.t
 
 exception Refused of Span.t * t

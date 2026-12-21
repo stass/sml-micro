@@ -1,21 +1,47 @@
-item(id: :bitsyntax_compiler_gaps, title: "spec/bitsyntax lacks verdicts the layout check makes, and keeps int apart from i32", severity: :medium) {
+item(id: :bitsyntax_compiler_gaps, title: "The layout check differs from spec/bitsyntax on max, size literals and word literal terms", severity: :medium) {
   body(text: """
-    Found building the layout check (Bit_layout_check) against spec/bitsyntax. (1) The spec types
-    int and i32 as two types; the compiler has one integer type I32 for both, so a pin of an int
-    variable on a field that binds i32, or an int variable written to such a builder field, is
-    refused by the spec (pin_type_differs, term_type_differs) and accepted by the compiler. No case
-    exercises it. Settle in design 4 or 7 whether int is i32, then align the spec. (2) The compiler
-    refuses a max that is no constant (Max_not_constant); the spec states max as a value and has no
-    such rule or case. (3) A size literal outside int is a static size failure in the compiler;
-    the spec gives a literal its value with no range test. (4) The grammar refuses a word, real or
-    char literal as a term or in a size; the spec's term set has no such literal. Each needs a
-    spec rule with a case, or the compiler's rule dropped.
+    Found building the layout check (Bit_layout_check) against spec/bitsyntax, and settled by
+    consultation on 20 December 2026 (Opus-max, Astra; records
+    reviews/2026-12-20-bitsyntax-front-end-consult-{opus-max,astra}.md@5f79dd9, Q2-Q5; design 20).
+    spec/bitsyntax states each rule with cases, and test_bit_layout compares every finding of
+    every case with the layout check's.
 
-    Code review of the layout check adds two compiler-side defects next to (2) and (3), to fix
-    with them: a literal max that is constant but outside int (`max 4294967296`) gets
-    Max_not_constant, whose text says a max is a constant (give it its own text, or
-    Static_size_invalid); and a size literal `~2147483648` is refused as outside int although it
-    fits (`evaluate` compares a negative magnitude against the largest int, not against minus the
-    smallest).
+    The gaps as found: (1) the spec typed int and i32 as two types, where the compiler has one
+    integer type I32 for both, so a pin of an int variable on a field that binds i32, or an int
+    variable written to such a builder field, was refused by the spec (pin_type_differs,
+    term_type_differs) and accepted by the compiler; (2) the compiler refused a max that is no
+    constant (Max_not_constant) where the spec stated a max as a value with no such rule; (3) a
+    size literal outside int was a static size failure in the compiler, and the spec gave a
+    literal its value with no range test; (4) the grammar refused a word, real or char literal as
+    a term or in a size, where the spec's term set had no such literal. Code review of the layout
+    check added two compiler defects next to (2) and (3): a literal max outside int
+    (`max 4294967296`) got Max_not_constant, whose text says a max is a constant; and a size
+    literal `~2147483648` was refused as outside int although it fits (the magnitude was tested
+    before the sign).
+
+    Settled, in the spec and the layout check: (1) int is i32, with cases for a pin of an int
+    variable, an int variable written to a builder, and an integer binder reusing an int
+    variable's name ("write ^x"). (2) A max is a constant, an integer literal or the name of a
+    top-level val that no binder of the pattern shadows, in both forms; a binder, a builder's
+    variable or a parenthesized expression after max gets max_not_constant at its field. (3) A
+    literal in a size or a max is an int literal and must fit int, static or not
+    (size_literal_out_of_int, at the literal; it gives the arithmetic no value), and ~2147483648
+    fits. (4) A word literal is a term of an unsigned field in both forms and tested or written as
+    an integer literal is; on a signed field it is refused (word_literal_on_signed_field), and a
+    real or char literal term is refused with its own diagnostic. A word, real or char literal in
+    a size or a max is refused by the grammar with a diagnostic, tested in test_syntax. (6) The
+    harness (compiler/test/bit_layouts/render.rb) follows the max node, the terms word, real and
+    char, and the two new constraints.
+
+    Open: (a) The grammar takes a parenthesized size after max, so that the layout check refuses
+    `max (k * 2)` at its field as the spec's case max_expr states; a grammar that took only a
+    literal or a name would refuse it as a syntax error with no field, which the spec walk could
+    not compare. Decide whether the grammar narrows (and the spec case moves to a grammar test) or
+    this stands. (b) Design 4 says the expected type may narrow a literal; a word literal on a
+    field of 33 to 64 bits binds u64, a widening from word: confirm in design 4 that the expected
+    type gives a word literal any unsigned type it fits, as typing does. (c) Open design question
+    (spec/bitsyntax Finding 11): a max that names a top-level val whose value is outside int, such
+    as a u32 of 3000000000, is not stated; the spec and the layout check read it as a bound that
+    no int size exceeds. Recommendation: a compile error, as a size literal outside int is.
     """).
 }

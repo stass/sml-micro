@@ -89,7 +89,11 @@ let segments expression (segs : _ Ast.segment list) =
     match t.desc with
     | Term_name name -> name
     | Term_skip -> "_"
-    | Term_literal { negative; magnitude } -> literal (Int { negative; magnitude })
+    | Term_literal (Integer_term { negative; magnitude }) ->
+        literal (Int { negative; magnitude })
+    | Term_literal (Word_term w) -> literal (Word w)
+    | Term_literal (Real_term r) -> literal (Real r)
+    | Term_literal (Char_term c) -> literal (Char c)
     | Term_pin name -> "^" ^ name
     | Term_expression e -> "(" ^ expression e ^ ")"
     | Term_string -> "\"\""

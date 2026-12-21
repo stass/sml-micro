@@ -36,7 +36,6 @@ type t =
           place of [max] *)
   | Bit_size_operator of Infix.t  (** [bytes(n / 2)] *)
   | Bit_size_literal  (** [bytes(0w2)] *)
-  | Bit_literal_term  (** [0w5:u8], [#"a":u8] *)
   | Bit_pin_operator of Infix.t  (** [+x:u8] *)
 
 

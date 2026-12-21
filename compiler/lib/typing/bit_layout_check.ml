@@ -30,6 +30,9 @@ type refusal =
   | Pad_takes_skip
   | Pin_in_builder
   | Skip_in_builder
+  | Word_literal_on_signed_field
+  | Real_literal_term
+  | Char_literal_term
 
 type rule =
   | Width_out_of_range
@@ -53,6 +56,7 @@ type rule =
   | Static_end_beyond_int
   | Static_not_whole
   | Max_not_constant
+  | Size_literal_out_of_int
 
 type finding = {
   rule : rule;
@@ -63,25 +67,40 @@ type finding = {
 
 type form_kind = Pattern_form | Builder_form
 type segment_kind = Uint | Sint | Bytes | Bits | Pad
-type term_kind = Name | Skip | Literal | Pin | Expression | String
+type term_kind =
+  | Name
+  | Skip
+  | Literal
+  | Word
+  | Real
+  | Char
+  | Pin
+  | Expression
+  | String
 
 (* ------------------------------------------------------------ pairings *)
 
-(* In a pattern a term is a binder, [_], an integer literal or a pin; in a
-   builder a variable, a parenthesized expression or an integer literal,
-   and [_] only with [pad], which takes nothing else. *)
+(* In a pattern a term is a binder, [_], a literal or a pin; in a builder a
+   variable, a parenthesized expression or a literal, and [_] only with
+   [pad], which takes nothing else.  A literal is of an integer field: an
+   integer literal, or a word literal on an unsigned one. *)
 let pair_verdict form kind term =
-  let integer =
-    match kind with Uint | Sint -> true | Bytes | Bits | Pad -> false
-  in
-  let run_refusal =
-    match kind with
-    | Pad -> Pad_takes_skip
-    | Uint | Sint | Bytes | Bits -> Literal_on_bytes_field
+  let literal_on_integer_field =
+    match (term, kind) with
+    | Word, Sint -> Some Word_literal_on_signed_field
+    | Real, _ -> Some Real_literal_term
+    | Char, _ -> Some Char_literal_term
+    | Word, (Uint | Bytes | Bits | Pad)
+    | (Name | Skip | Literal | Pin | Expression | String), _ ->
+        None
   in
   match (form, term) with
   | _, String -> Some Byte_string_literal
-  | _, Literal -> if integer then None else Some run_refusal
+  | _, (Literal | Word | Real | Char) -> (
+      match kind with
+      | Pad -> Some Pad_takes_skip
+      | Bytes | Bits -> Some Literal_on_bytes_field
+      | Uint | Sint -> literal_on_integer_field)
   | Pattern_form, Expression -> Some Expression_in_pattern
   | Pattern_form, Skip -> None
   | Pattern_form, Name -> if kind = Pad then Some Pad_takes_skip else None
@@ -105,10 +124,20 @@ let widest_field = 64
 
 (* A size's value in the static context: known, failed (an overflow or a
    division by zero, as a run would fault), or unknown because it reads a
-   name that is no constant. *)
+   name that is no constant or a literal outside [int], which has no
+   value. *)
 type value = Known of int | Failed | Unknown
 
 let in_int v = if v < int_min || v > int_max then Failed else Known v
+
+(* A size literal is an [int] literal: its value where it fits [int], from
+   [~2147483648] to [2147483647]. *)
+let int_literal ~negative ~magnitude =
+  let limit = Int64.of_int (if negative then -int_min else int_max) in
+  if Int64.unsigned_compare magnitude limit > 0 then None
+  else
+    let v = Int64.to_int magnitude in
+    Some (if negative then -v else v)
 
 (* div and mod floor: the quotient rounds down, the remainder takes the
    divisor's sign. *)
@@ -123,12 +152,10 @@ let floor_mod x y =
    operation's. *)
 let rec evaluate constant (s : Ast.size) =
   match s.desc with
-  | Size_literal { negative; magnitude } ->
-      if
-        Int64.compare magnitude 0L < 0
-        || Int64.compare magnitude (Int64.of_int int_max) > 0
-      then Failed
-      else in_int ((if negative then -1 else 1) * Int64.to_int magnitude)
+  | Size_literal { negative; magnitude } -> (
+      match int_literal ~negative ~magnitude with
+      | Some v -> Known v
+      | None -> Unknown)
   | Size_name name -> (
       match constant name with Some v -> in_int v | None -> Unknown)
   | Size_operation { operator; left; right } -> (
@@ -153,6 +180,16 @@ let rec size_names (s : Ast.size) acc =
   | Size_name name -> (name, s.span) :: acc
   | Size_operation { left; right; _ } -> size_names left (size_names right acc)
 
+(* Where each literal of a size that lies outside [int] is written, in
+   the order they are written. *)
+let rec literals_out_of_int (s : Ast.size) acc =
+  match s.desc with
+  | Size_literal { negative; magnitude } ->
+      if int_literal ~negative ~magnitude = None then s.span :: acc else acc
+  | Size_name _ -> acc
+  | Size_operation { left; right; _ } ->
+      literals_out_of_int left (literals_out_of_int right acc)
+
 (* Each name a size reads once, where it is first written. *)
 let first_reads names =
   let keep kept ((name, _) as read) =
@@ -169,7 +206,8 @@ type segment = {
   little_endian : bool;
   term : term_kind;
   term_name : string option;  (** a binder's, variable's or pin's name *)
-  literal : (bool * Int64.t) option;  (** sign and magnitude *)
+  literal : (bool * Int64.t) option;
+      (** an integer or word literal's sign and magnitude *)
   size : Ast.size option;
   max : Ast.size option;
   term_span : Span.t;
@@ -195,8 +233,11 @@ let segment (s : _ Ast.segment) =
     match s.term.desc with
     | Term_name name -> (Name, Some name, None)
     | Term_skip -> (Skip, None, None)
-    | Term_literal { negative; magnitude } ->
+    | Term_literal (Integer_term { negative; magnitude }) ->
         (Literal, None, Some (negative, magnitude))
+    | Term_literal (Word_term magnitude) -> (Word, None, Some (false, magnitude))
+    | Term_literal (Real_term _) -> (Real, None, None)
+    | Term_literal (Char_term _) -> (Char, None, None)
     | Term_pin name -> (Pin, Some name, None)
     | Term_expression _ -> (Expression, None, None)
     | Term_string -> (String, None, None)
@@ -306,17 +347,24 @@ let only_if condition finding = if condition then [ finding ] else []
 
 (* --------------------------------------------------- static context *)
 
-(* The bound a run's [max] gives in the static context, and where a
-   [max] that is no constant is written. *)
+(* The bound a run's [max] gives, and where a [max] that is no constant is
+   written.  A [max] is a constant in both forms: an integer literal, or
+   the name of a constant that no binder of the pattern shadows.  A literal
+   outside [int] is refused at the literal and bounds nothing. *)
 type bound = Unbounded | Bounded of int | Bound_not_constant of Span.t
 
 let bound layout s =
   match s.max with
   | None -> Unbounded
-  | Some max -> (
-      match evaluate (constant layout) max with
-      | Known m -> Bounded m
-      | Failed | Unknown -> Bound_not_constant max.span)
+  | Some ({ desc = Size_literal { negative; magnitude }; _ } : Ast.size) ->
+      Option.fold ~none:Unbounded
+        ~some:(fun m -> Bounded m)
+        (int_literal ~negative ~magnitude)
+  | Some { desc = Size_name name; span } -> (
+      match constant layout name with
+      | Some m when binder_fields layout name = [] -> Bounded m
+      | Some _ | None -> Bound_not_constant span)
+  | Some { desc = Size_operation _; span } -> Bound_not_constant span
 
 (* A size is dynamic when it reads a name that is no constant; a builder's
    unsized operand has a dynamic length. *)
@@ -408,7 +456,7 @@ let format_findings layout j =
         (on_field j Unsized_not_last s.format_span);
       refused;
       only_if
-        (s.term = Literal && literal_outside s)
+        (literal_outside s)
         (on_field j Literal_out_of_field s.term_span);
       only_if
         (layout.subject = Some Subject_bits && s.kind = Bytes)
@@ -454,7 +502,9 @@ let term_findings layout j =
       if (not (is_pattern layout)) && differs (scope_type layout name) (binds s)
       then report name Term_type_differs
       else []
-  | (Name | Pin | Skip | Literal | Expression | String), _ -> []
+  | (Name | Pin | Skip | Literal | Word | Real | Char | Expression | String), _
+    ->
+      []
 
 (* The names of sizes: in a pattern an earlier binder or a constant, and
    in both forms an integer.  A name read twice is reported once, where it
@@ -496,6 +546,14 @@ let max_findings layout j =
   match bound layout layout.segs.(j) with
   | Bound_not_constant span -> [ on_field j Max_not_constant span ]
   | Unbounded | Bounded _ -> []
+
+(* Every literal of a size or a [max] fits [int], whether or not the size
+   is static. *)
+let size_literal_findings layout j =
+  let s = layout.segs.(j) in
+  List.filter_map Fun.id [ s.size; s.max ]
+  |> List.concat_map (fun size -> literals_out_of_int size [])
+  |> List.map (on_field j Size_literal_out_of_int)
 
 (* A static size is valid. *)
 let size_findings lengths j =
@@ -544,6 +602,7 @@ let check form ~lookup ~span segments =
         term_findings layout j;
         size_name_findings layout j;
         max_findings layout j;
+        size_literal_findings layout j;
         size_findings lengths j;
         position_findings layout lengths positions j ]
   in
@@ -561,6 +620,9 @@ let refusal_name = function
   | Pad_takes_skip -> "pad_takes_skip"
   | Pin_in_builder -> "pin_in_builder"
   | Skip_in_builder -> "skip_in_builder"
+  | Word_literal_on_signed_field -> "word_literal_on_signed_field"
+  | Real_literal_term -> "real_literal_term"
+  | Char_literal_term -> "char_literal_term"
 
 let rule_name = function
   | Width_out_of_range -> "width_out_of_range"
@@ -584,6 +646,7 @@ let rule_name = function
   | Static_end_beyond_int -> "static_end_beyond_int"
   | Static_not_whole -> "static_not_whole"
   | Max_not_constant -> "max_not_constant"
+  | Size_literal_out_of_int -> "size_literal_out_of_int"
 
 let refusal_text = function
   | Expression_in_pattern ->
@@ -612,6 +675,15 @@ let refusal_text = function
   | Skip_in_builder ->
       "a builder writes every field it names: `_` stands only with `pad`, \
        which writes zeros"
+  | Word_literal_on_signed_field ->
+      "a word literal is unsigned, and this field is signed: write an \
+       integer literal, as in `~1:i8`"
+  | Real_literal_term ->
+      "a real literal is no integer: write an integer literal, as in \
+       `0x7E:u8`"
+  | Char_literal_term ->
+      "a character literal is a `char`, not an integer: write its code as \
+       an integer literal, as in `0x61:u8` for `#\"a\"`"
 
 let text finding =
   let name = Option.value finding.name ~default:"" in
@@ -692,3 +764,6 @@ let text finding =
   | Max_not_constant ->
       "a `max` is a constant: an integer literal or a top-level `val` of an \
        integer type"
+  | Size_literal_out_of_int ->
+      "a literal in a size or a `max` is an `int` literal, and this one lies \
+       outside `int`"

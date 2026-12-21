@@ -335,9 +335,10 @@ let error_cases =
        `mod`, not `/`" );
     ( "val _ = <<_:pad>>",
       "test.sml:1:13: `pad` takes its length in bits, as in `pad(4)`" );
-    ( "val _ = <<0w5:u8>>",
-      "test.sml:1:11: a literal term is an integer literal, as in `0x7E:u8` \
-       or `~1:i8`" );
+    ( "val _ = <<x:bytes(0w2)>>",
+      "test.sml:1:19: a size is computed in `int` from integer literals and \
+       names: write the literal without its word or float form, as in \
+       `bytes(2)`" );
     (* The bound of a run is named `max`, echoed with the run written. *)
     ( "val _ = <<x:bits(n limit 4)>>",
       "test.sml:1:20: a size names its bound with `max`, not `limit`: write \
