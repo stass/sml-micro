@@ -103,7 +103,7 @@ Results:
 | Design text | Relations and constraints |
 |---|---|
 | Slots: 32-bit slots; `f32` one scalar slot; `u64`, `i64` and `real` two, views three, `unit` none | `basic`, `builtin(:unit)`, `bound(:word_bytes)` |
-| Slots: tuple components in position order, record fields in the label order this specification fixes: numeric labels by value, then the others by byte comparison | `field.ord` (an input), `label`, `number_label`, `labelled`, `label_before`; `forbid label_order` |
+| Slots: tuple components in position order, record fields in the label order this specification fixes: numeric labels by value, then the others by byte comparison | `field.ord` (an input), `label`, `number_label`, `labeled`, `label_before`; `forbid label_order` |
 | References and views: a view is owner reference, bit offset, bit length | `basic(form: :view)` = `rss` |
 | References and views: "Null appears only in slots declared nullable" | letter `n`, `slot.nullable`, `forbid null_in_nonnullable` |
 | Step 1: a datatype that reaches itself is boxed, every such datatype and not one for each cycle; it reaches through payloads, tuples and records, not through a reference | `inside`, `reaches`, `recursive`, `boxed(why: :recursive)` |

@@ -300,10 +300,10 @@ forbid constructor_order if
 # numeric labels first, by value, then the others by byte comparison, so
 # `{10 = a, 2 = b}` lays out `2` before `10` and `{a = x, B = y}` `B`
 # before `a`.
-relation labelled(product: product, ord: integer).
+relation labeled(product: product, ord: integer).
 
-labelled(product: p, ord: k) if label(product: p, ord: k).
-labelled(product: p, ord: k) if number_label(product: p, ord: k).
+labeled(product: p, ord: k) if label(product: p, ord: k).
+labeled(product: p, ord: k) if number_label(product: p, ord: k).
 
 # The label of field k sorts before the label of field k + 1.
 relation label_before(product: product, ord: integer).
@@ -317,7 +317,7 @@ label_before(product: p, ord: k) if
   label(product: p, ord: j, name: b), k = j - 1, label(product: p, ord: k, name: a), a < b.
 
 forbid label_order if
-  labelled(product: p, ord: j), k = j - 1, labelled(product: p, ord: k),
+  labeled(product: p, ord: j), k = j - 1, labeled(product: p, ord: k),
   not label_before(product: p, ord: k).
 
 # A cycle that passes through tuples, records and exempt datatypes alone.

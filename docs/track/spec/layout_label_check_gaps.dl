@@ -1,11 +1,13 @@
-item(id: :layout_label_check_gaps, title: "spec/layout's label order check misses unlabelled fields and stray labels", severity: :low) {
+item(id: :layout_label_check_gaps, title: "spec/layout's label order check misses unlabeled fields and stray labels", severity: :low) {
   tag(name: :spec).
   body(text: """
     forbid label_order compares the labels of neighboring fields only. A record whose fields 0 and
     2 carry "z" and "a" while field 1 has no label passes; a label at an ord with no field, and a
     numeric label below 1, are accepted. A dump that leaves out one label therefore escapes the
-    check. Fix: label and number_label refer to an existing field, a product with some labelled
+    check. Fix: label and number_label refer to an existing field, a product with some labeled
     fields has a label on every field, and numeric labels are 1 or above, each with a bad_ case.
-    Found by the review of the G4 alignment of spec/layout.
+    spec/codec's number_label admits 0 and below as well, so it takes the same bound and a
+    sample. Found by the review of the G4 alignment of spec/layout, and again by the review of
+    the label order of spec/codec (42f05ef0, fdb0f6f1).
     """).
 }

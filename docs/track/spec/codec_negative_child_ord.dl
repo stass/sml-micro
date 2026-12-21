@@ -1,0 +1,13 @@
+item(id: :codec_negative_child_ord, title: "spec/codec admits a record child at a negative ord, which escapes child_gap and labels_unordered", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    child_gap and labels_unordered compare an ord k only when k > 0 and its predecessor k - 1,
+    so a child at ord -1 (with or without one at 0) is neither a gap nor ordered against its
+    neighbor. A review probe admitted record fields out of label order this way. It matters once
+    the byte form exists (codec_spec_form_bytes): a codec walking children from ord 0 would
+    leave the negative ones unread, and a canonical form compared byte for byte would depend on
+    them. Fix: a forbid rule for a child (and a number_label) at an ord below 0, with a sample
+    that breaks only it. Found by the review of the codec design findings and the label order
+    (42f05ef0, fdb0f6f1).
+    """).
+}
