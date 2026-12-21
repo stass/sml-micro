@@ -1,0 +1,36 @@
+# The members of a catalog entry's policy: its ceilings, its lists and the
+# bound of each list. spec/budget's rules on a policy and spec/trace's
+# records of a load both load these facts, so the two name the same
+# members. `code` numbers a member where a format needs a number: its bit
+# in a set, or its code in an enumerated field.
+
+# The figures of an image that a policy ceiling bounds: the app's weight,
+# cap, message limit and request slots; the most blocks it owns of any pool
+# class; and the most of any of its classes for each size of a class. A
+# policy has at most one ceiling on each.
+relation ceiling_figure(id: symbol, code: 0..31) lone per id, lone per code.
+ceiling_figure(id: :weight, code: 0).
+ceiling_figure(id: :cap, code: 1).
+ceiling_figure(id: :max_message_bytes, code: 2).
+ceiling_figure(id: :pending_io, code: 3).
+ceiling_figure(id: :pool_blocks, code: 4).
+ceiling_figure(id: :slots, code: 5).
+ceiling_figure(id: :heap_space_bytes, code: 6).
+ceiling_figure(id: :stack_bytes, code: 7).
+ceiling_figure(id: :scratch_bytes, code: 8).
+ceiling_figure(id: :mailbox_bytes, code: 9).
+ceiling_figure(id: :registrations, code: 10).
+
+# The lists of a policy, in the order a load reads them, each with the most
+# members one entry's list may hold: the imports it grants, and the binding
+# of each route. A load refuses a list past its bound before it reads it.
+relation policy_list_name(id: symbol, code: 0..255, most: 1..65535)
+  lone per id, lone per code.
+policy_list_name(id: :grants, code: 0, most: 255).
+policy_list_name(id: :bindings, code: 1, most: 255).
+
+# A binding's target: a service of an app, or an endpoint of the board or
+# host manifest.
+relation binding_kind(id: symbol, code: 0..255) lone per id, lone per code.
+binding_kind(id: :app, code: 0).
+binding_kind(id: :endpoint, code: 1).

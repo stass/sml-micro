@@ -7,7 +7,7 @@
 /*
  * The trace reader's fuzz target (fuzz_trace.h) and its libFuzzer entry.
  * The input is read in both forms, as a trace and as a schedule.  Every
- * record either reader hands on must be whole and of a closed kind at its
+ * record either reader hands on must be whole and of a known kind at its
  * length, the reading must end with its refusal at the next record, and
  * the text form must round trip: a record the binary reader accepted
  * prints as a line that parses back to the same bytes, and a record the
@@ -46,7 +46,7 @@ static uint8_t printed[2 * SMLM_TRACE_RECORD_BYTES_MAX + 4096];
 static uint8_t parsed[SMLM_TRACE_RECORD_BYTES_MAX];
 static smlm_trace_text_reader_t text_reader;
 
-/* A handed-on record is whole, of a closed kind, at its kind's length. */
+/* A handed-on record is whole, of a known kind, at its kind's length. */
 static void
 check_record(const smlm_trace_record_t *rec, uint64_t index)
 {
@@ -54,7 +54,6 @@ check_record(const smlm_trace_record_t *rec, uint64_t index)
 
 	if (rec->index != index ||
 	    !smlm_trace_kind_lookup((uint8_t)rec->kind, &info) ||
-	    info.open_layout ||
 	    rec->length != info.fixed_bytes +
 	    (info.carries ? engine.event_bytes : 0) ||
 	    index >= limits.records)

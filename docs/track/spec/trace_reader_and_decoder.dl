@@ -10,11 +10,10 @@ item(id: :trace_reader_and_decoder, title: "Trace writer, reader, independent de
     text readers. The generated writer asserts each init member's width against
     include/smlmicro.h, and the POSIX port's sink reserve takes the overflow record's size from
     the generated header instead of its own 64.
-    Open: the payload of load (the image's digest and the policy, member by member) is G8a's;
-    spec/trace marks it open_layout and no reader is complete until G8a states both. G8a also
-    decides whether the app identifier stays one 32-bit field (spec/trace README, Findings 1
-    and 2). The gate defining smlm_event_t must give it fixed-width members with no padding
-    (event_record_padding). Only the load slice waits on G8a; the rest can land with M2.5c.
+    spec/trace states the load's records (load, entry, policy_item, storage, left_out) and
+    their grammar, and both readers accept them; writing and replaying them is
+    trace_load_replay. The gate defining smlm_event_t must give it fixed-width members with
+    no padding (event_record_padding).
     The independent decoder reads spec/trace by its own path, not through the generator
     that emits the writer.
     M2.5c1 landed the binary side: smlm_trace.h and the Trace module from tools/gen, the
@@ -47,9 +46,9 @@ item(id: :trace_reader_and_decoder, title: "Trace writer, reader, independent de
     schedule's host calls itself; test_smlm runs schedules end to end. Left: tranche records
     (trace_tranche_records); the entry observation of a run after the end of the engine's
     time (trace_run_after_end); the OCaml encoder and the C reader over its output, with the
-    evaluator (M8.4). A schedule that loads images waits for G8a's load layout (smlm refuses
-    it as unsupported; trace_open_layout_refusal), so M2.7's two-app starvation test in
-    logical time does too.
+    evaluator (M8.4). A schedule that loads images waits for the load's replay (smlm refuses
+    it as unsupported; trace_load_replay), so M2.7's two-app starvation test in logical time
+    does too.
     """).
   idea(name: :ocaml_trace_tables_deferred, claim: "The OCaml Trace modules generated from spec/trace (trace_types.mli, trace.mli, trace.ml in compiler/lib/tables, and tools/gen/ocaml.rb's carry, codes and offset-only paths) have no reader before the evaluator's (M8.4); generating them with M8.4 removes a module and its test_gen cases from about five milestones of builds, unless test_gen's OCaml rendering is the cheapest place to pin the layout for M8.4; settled by the owner's call at M8.4 planning", verdict: :untested, evidence: "").
 }

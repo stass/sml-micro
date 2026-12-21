@@ -17,7 +17,7 @@ item(id: :trace_reader_review_findings, title: "Trace reader: untested branches,
     (3) The reader's struct and its grammar enum are public; the runtime's pattern is
     opaque storage with a size assert (interp.h interpreter_only, admission.h).
     (4) tools/gen holds trace-specific knowledge: the kind enum's of_layouts columns name
-    fixed_bytes, carry and open_layout; the indexed layout mode names offset, fixed_bytes,
+    fixed_bytes and carry; the indexed layout mode names offset, fixed_bytes,
     max_carry and scalar; any Domain column outside an enumeration becomes text. Derive the
     per-kind facts as a spec/trace relation rendered as a plain enumeration, and give
     layouts one shape.

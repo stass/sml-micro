@@ -1,0 +1,33 @@
+# A trace whose load reads an entry with a list one past its bound: the
+# load refuses the entry and reads none of its elements, so its result
+# follows the entry. 5 records.
+# Records state the payload fields the reader's rules read.
+trace(id: :load_past_bound, mode: :trace).
+written_in(trace: :load_past_bound, form: :binary).
+engine(trace: :load_past_bound, cost_profile: 1, event_bytes: 16).
+limit(trace: :load_past_bound, name: :bytes, value: 4096).
+limit(trace: :load_past_bound, name: :records, value: 64).
+limit(trace: :load_past_bound, name: :memory, value: 65536).
+limit(trace: :load_past_bound, name: :fuel, value: 1000).
+limit(trace: :load_past_bound, name: :loads, value: 4).
+requires(trace: :load_past_bound, bytes: 4096).
+
+rec(trace: :load_past_bound, index: 0, kind: :init, zero: 0, length: 96, sequence: 0, fuel: 0).
+value(trace: :load_past_bound, index: 0, field: :format_version, value: 1).
+value(trace: :load_past_bound, index: 0, field: :cost_profile, value: 1).
+value(trace: :load_past_bound, index: 0, field: :event_bytes, value: 16).
+value(trace: :load_past_bound, index: 0, field: :queues, value: 1).
+value(trace: :load_past_bound, index: 0, field: :queue_records, value: 2).
+value(trace: :load_past_bound, index: 0, field: :apps, value: 2).
+rec(trace: :load_past_bound, index: 1, kind: :result, zero: 0, length: 16, sequence: 1, fuel: 0).
+value(trace: :load_past_bound, index: 1, field: :code, value: 0).
+rec(trace: :load_past_bound, index: 2, kind: :load, zero: 0, length: 12, sequence: 2, fuel: 0).
+value(trace: :load_past_bound, index: 2, field: :count, value: 1).
+value(trace: :load_past_bound, index: 2, field: :selection, value: 0).
+rec(trace: :load_past_bound, index: 3, kind: :entry, zero: 0, length: 104, sequence: 3, fuel: 0).
+value(trace: :load_past_bound, index: 3, field: :required, value: 1).
+value(trace: :load_past_bound, index: 3, field: :ceilings, value: 0).
+value(trace: :load_past_bound, index: 3, field: :grants, value: 256).
+value(trace: :load_past_bound, index: 3, field: :bindings, value: 0).
+rec(trace: :load_past_bound, index: 4, kind: :result, zero: 0, length: 16, sequence: 4, fuel: 0).
+value(trace: :load_past_bound, index: 4, field: :code, value: 3).

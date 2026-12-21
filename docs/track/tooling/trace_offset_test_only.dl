@@ -2,8 +2,7 @@ item(id: :trace_offset_test_only, title: "smlm_trace_offset is a product-header 
   tag(name: :simplify).
   body(text: """
     smlm_trace_offset (runtime/src/trace_reader.h:187-193) has no caller outside
-    runtime/test/fuzz_trace.c:146 and runtime/test/test_trace_text.c:90. No replay reads it; inside
-    the reader, smlm_trace_either_refused_load reads reader->at directly (trace_reader.c:573). The
+    runtime/test/fuzz_trace.c:146 and runtime/test/test_trace_text.c:90. No replay reads it. The
     fuzz assertion that the offset equals the bytes consumed checks a property no consumer depends
     on. Delete the function and both assertions; an offset returns with the consumer that needs it
     (for example a line number in a refusal, tracker trace_text_refusal_line). Found by drift

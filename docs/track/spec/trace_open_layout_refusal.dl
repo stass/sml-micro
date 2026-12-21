@@ -17,4 +17,5 @@ item(id: :trace_open_layout_refusal, title: "The trace readers refuse a load, a 
     host inherits it. The rule's refusal replaces the function; deleting
     smlm_trace_either_refused_load is the measure.
     """).
+  closed(as: :done, note: "No layout is open: open_layout, its rule and generator column, the readers' and fuzz target's special cases and smlm_trace_either_refused_load are gone; a replay host meets an accepted load record and reports a schedule that loads as unsupported in its own dispatch.").
 }

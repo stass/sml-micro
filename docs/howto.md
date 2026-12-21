@@ -2404,9 +2404,10 @@ each test's comment names its seed).
   `smlm_isa.h`, `smlm_image.h`; `ocaml.rb` -> `isa{_types.mli,.mli,.ml}`,
   `image{...}`; `gen.rb` CLI + owned-dir writer; `test_gen.rb` compiles +
   runs outputs vs model; spec/trace source = `layouts: :indexed`
-  (numbered fields, offsets from the spec's `offset`; open layout `load`
-  gets none) + `kind` `of_layouts:` (info gains fixed_bytes, carries,
-  open_layout) -> `smlm_trace.h`, OCaml `Trace`; `enum_value` -> each
+  (numbered fields, offsets from the spec's `offset`; uses `spec/budget/policy.dl`
+  + `spec/image/entry.dl`) + `kind` `of_layouts:` (info gains fixed_bytes,
+  carries) + `policy_list_name` (code, `most`: the reader's list bounds) +
+  `constant` `ceiling_figures` -> `smlm_trace.h`, OCaml `Trace`; `enum_value` -> each
   field's codes (`SMLM_TRACE_<LAYOUT>_<FIELD>_<NAME>`, OCaml ints); only
   :indexed specs get encoders (`Tables.encoders`: a fields struct + put
   function per layout; test_gen checks the bytes vs the model); field meanings must pass
@@ -2448,8 +2449,8 @@ each test's comment names its seed).
   mode; smlm includes `src/`) into a plan whole (two walks: count, fill)
   = init's config + tick_hz + arena classes, calls (start, run w/ fuel +
   deadline), `smlm_posix_intake_t` + each one's record sequence;
-  load/stop_app -> unsupported (readers refuse load as unknown_kind:
-  `is_load` peeks, `trace_open_layout_refusal`); `follow()` checks after
+  load/stop_app -> unsupported at the accepted record (`take()`; no loader
+  to call); `follow()` checks after
   each call port took exactly its intakes; exits 0 followed, refused
   (rule + record no., never line text), diverged
   (`HOST_EXIT_DIVERGED`), trace partial (`HOST_EXIT_PARTIAL`: sink
@@ -2592,8 +2593,8 @@ Run from repo root.
   `smlm --schedule` (built by `check-qemu` in `BUILD/runtime/an547-host`,
   passed as `SMLM_HOST_SMLM`) and compares traces byte for byte. Shared
   w/ smlm (`runtime/src/trace_reader.h`): `smlm_trace_either_*` (form by
-  first byte), `smlm_trace_init_config`, `smlm_trace_refusal_name`,
-  `smlm_trace_either_refused_load`; readers lib `smlm_trace_readers`
+  first byte), `smlm_trace_init_config`, `smlm_trace_refusal_name`; a load
+  record -> unsupported in `check()` (script.c); readers lib `smlm_trace_readers`
   built for the device too (not in the RT archive). ATfE ships as a macOS `.dmg`:
   `hdiutil attach` is refused in the agent sandbox; `7zz x` extracts it
   (3 symlink errors for clang++ etc. are harmless: only `lib/` used).

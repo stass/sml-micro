@@ -733,6 +733,8 @@ smlm_reports_partial_trace(smlm_unit_t *unit)
  * as is an image named beside a schedule, and a trace or a limit without
  * one.
  */
+#define	LOAD_LINE	"load at=0 count=0 selection=null\n"
+
 static void
 smlm_refuses_load(smlm_unit_t *unit)
 {
@@ -743,18 +745,16 @@ smlm_refuses_load(smlm_unit_t *unit)
 
 	dir_open(unit);
 	path_of(path, "schedule");
-	size = binary_of(INIT_LINE, binary, sizeof(binary));
-	smlm_trace_put_header(binary + size, &(smlm_trace_header_fields_t){
-	    .kind = SMLM_TRACE_KIND_LOAD, .sequence = 1 });
-	write_file(unit, "schedule", binary, size + SMLM_TRACE_HEADER_SIZE);
+	size = binary_of(INIT_LINE LOAD_LINE, binary, sizeof(binary));
+	write_file(unit, "schedule", binary, size);
 	o = run_schedule(unit, "trace");
 	SMLM_CHECK(unit, exited(&o, HOST_EXIT_REFUSED));
 	snprintf(want, sizeof(want), "smlm: %s: record 1 loads an image, "
 	    "which this build does not run (unsupported)\n", path);
 	SMLM_CHECK(unit, strcmp(o.err, want) == 0);
 	/* The text form says the same of its load line. */
-	write_file(unit, "schedule", (const uint8_t *)INIT_LINE "load at=0\n",
-	    strlen(INIT_LINE "load at=0\n"));
+	write_file(unit, "schedule", (const uint8_t *)INIT_LINE LOAD_LINE,
+	    strlen(INIT_LINE LOAD_LINE));
 	o = run_schedule(unit, "again");
 	SMLM_CHECK(unit, exited(&o, HOST_EXIT_REFUSED));
 	SMLM_CHECK(unit, strcmp(o.err, want) == 0);
@@ -762,7 +762,7 @@ smlm_refuses_load(smlm_unit_t *unit)
 	 * And with comment and empty lines, which are no records: a first
 	 * byte '#' is the text form, and the load line is found past them.
 	 */
-#define	COMMENTED	"# loads an image\n\n" INIT_LINE "# the load\nload at=0\n"
+#define	COMMENTED	"# loads an image\n\n" INIT_LINE "# the load\n" LOAD_LINE
 	write_file(unit, "schedule", (const uint8_t *)COMMENTED,
 	    strlen(COMMENTED));
 #undef COMMENTED

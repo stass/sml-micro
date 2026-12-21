@@ -1,0 +1,18 @@
+item(id: :trace_policy_item_names, title: "How a policy_item names its import or route waits for the C policy", severity: :low) {
+  tag(name: :spec).
+  needs(on: :g8b_firmware_integration).
+  body(text: """
+    spec/trace's policy_item names a grant's import and a binding's route by their position in
+    the image's list, from 0, and a binding's target by its kind and number (spec/trace
+    README, Findings 30). spec/budget states grants and routes by name, and the C catalog
+    entry's policy members are G8b's. When G8b states how a policy names an import and a
+    route, the layout follows it, and the reader bounds the position against the image's
+    lists if the replay host needs it.
+    The reader refuses by input_code_unnamed a policy_item whose target_kind names no kind and
+    an entry whose ceilings set has a bit for no figure (Findings 24). Those are values the
+    host passes in its policy, so a genuine trace of a host that passed one, which the engine
+    then refuses, is refused whole instead of replayed. When G8b states the C policy, decide
+    whether the engine can be handed such a value at all (a closed C type makes it
+    unrepresentable) or the trace records it and the replay reproduces the engine's refusal.
+    """).
+}

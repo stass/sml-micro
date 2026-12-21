@@ -80,27 +80,9 @@ engine_config_name(id: :mark_stack_entries). # entries of every process's mark s
 engine_config_name(id: :period_ms).      # the configured period, milliseconds
 engine_config_name(id: :app_slots).      # the apps one engine can hold
 
-# A binding's target: a service of an app, or an endpoint of the board or
-# host manifest.
-relation binding_kind(id: symbol).
-binding_kind(id: :app).
-binding_kind(id: :endpoint).
-
-# The figures of an image that a policy ceiling bounds: the app's weight,
-# cap, message limit and request slots; the most blocks it owns of any pool
-# class; and the most of any of its classes for each size of a class.
-relation ceiling_figure(id: symbol).
-ceiling_figure(id: :weight).
-ceiling_figure(id: :cap).
-ceiling_figure(id: :max_message_bytes).
-ceiling_figure(id: :pending_io).
-ceiling_figure(id: :pool_blocks).
-ceiling_figure(id: :slots).
-ceiling_figure(id: :heap_space_bytes).
-ceiling_figure(id: :stack_bytes).
-ceiling_figure(id: :scratch_bytes).
-ceiling_figure(id: :mailbox_bytes).
-ceiling_figure(id: :registrations).
+# The members of a policy, its lists and their bounds (ceiling_figure,
+# policy_list_name, binding_kind) are in policy.dl, which spec/trace loads
+# too.
 
 # What an entry's demand is held against at load: an arena, a pool class, a
 # driver's transfer records, a kind of native resource.
@@ -199,8 +181,6 @@ placement(line: :loader_scratch, memory: :normal, part: :diagnostics).
 #   restart_limit_most
 #   restart_window_least_ms  the least restart_window_ms
 #   turn_size                Q, the base quantum of a turn
-#   policy_list_most         the most members of one list of an entry's
-#                            policy, its grants or its bindings
 relation design_constant(name: symbol, value: integer) lone per name.
 design_constant(name: :MAXSTEP, value: 16).
 design_constant(name: :word_bytes, value: 4).
@@ -212,7 +192,6 @@ design_constant(name: :restart_limit_least, value: 1).
 design_constant(name: :restart_limit_most, value: 16).
 design_constant(name: :restart_window_least_ms, value: 1).
 design_constant(name: :turn_size, value: 128).
-design_constant(name: :policy_list_most, value: 255).
 
 # ---------------------------------------------------------------------------
 # Board description.
@@ -434,7 +413,7 @@ forbid selection_exceeds_app_slots if
   n = count { entry(app: a) }, n > s.
 
 # A list of a policy past its bound is refused before it is read.
-relation policy_list(app: app, list: symbol, listed: integer)
+relation policy_list(app: app, list: policy_list_name, listed: integer)
   lone per (app, list).
 policy_list(app: a, list: :grants, listed: n) if
   app(id: a), n = count { grant(app: a) }.
@@ -443,7 +422,7 @@ policy_list(app: a, list: :bindings, listed: n) if
 
 forbid policy_list_past_bound if
   policy_list(app: a, list: l, listed: n),
-  design_constant(name: :policy_list_most, value: m), n > m.
+  policy_list_name(id: l, most: m), n > m.
 
 # An app's number is never one the manifest gives an endpoint.
 forbid number_names_endpoint if

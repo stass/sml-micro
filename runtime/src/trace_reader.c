@@ -48,6 +48,29 @@ static_assert(SMLM_TRACE_RECORD_QUEUE_SIZE == 4, "a u32");
 static_assert(SMLM_TRACE_ROUND_FIRST_SIZE == 4, "a u32");
 static_assert(SMLM_TRACE_INIT_FORMAT_VERSION_OFFSET == 0,
     "every format version has its version first in init");
+static_assert(SMLM_TRACE_LOAD_COUNT_SIZE == 8, "a u64");
+static_assert(SMLM_TRACE_LOAD_SELECTION_SIZE == 4, "a u32");
+static_assert(SMLM_TRACE_ENTRY_CEILINGS_SIZE == 4, "a u32");
+static_assert(SMLM_TRACE_POLICY_ITEM_LIST_SIZE == 4, "a u32");
+static_assert(SMLM_TRACE_CEILING_FIGURES < 32,
+    "a bit of the set of ceilings for each figure, and one past them");
+
+/*
+ * An entry's list counts are its last fields, one u32 for each list in the
+ * order of the lists' codes, which run from 0: the count of list code is at
+ * LIST_COUNT_OFFSET(code).
+ */
+#define	LIST_COUNT_OFFSET(code)	(SMLM_TRACE_ENTRY_GRANTS_OFFSET + 4 * (code))
+static_assert(SMLM_TRACE_POLICY_LIST_NAME_GRANTS == 0, "the first list");
+static_assert(SMLM_TRACE_ENTRY_GRANTS_SIZE == 4, "a u32");
+static_assert(SMLM_TRACE_ENTRY_SIZE ==
+    LIST_COUNT_OFFSET(SMLM_TRACE_POLICY_LIST_NAME_COUNT),
+    "the list counts are the last fields of entry, one u32 each");
+#define	LIST_CODE(member, name)						\
+	static_assert(member < SMLM_TRACE_POLICY_LIST_NAME_COUNT,	\
+	    #name "'s code is below the number of lists");
+SMLM_TRACE_POLICY_LIST_NAME_LIST(LIST_CODE)
+#undef LIST_CODE
 
 /* A grammar state; ok is false when the grammar allows no such record. */
 typedef struct step {
@@ -67,7 +90,7 @@ typedef struct candidate {
 	smlm_trace_record_t	rec;
 	uint8_t			code;
 	uint8_t			zero;
-	bool			known;		/* a kind with a closed layout */
+	bool			known;		/* a kind spec/trace names */
 	bool			too_long;	/* a line past the line limit */
 	bool			malformed;	/* a line of no record of its kind */
 	smlm_trace_kind_info_t	info;
@@ -126,6 +149,17 @@ may_return(smlm_trace_ctx_t c)
 	return (in_run(c) || c == SMLM_TRACE_CTX_STOPPED);
 }
 
+/*
+ * Where a schedule, which has no result, may leave a load: after what it
+ * read, or in a load after another, which the engine may have refused for
+ * its state before it read anything.
+ */
+static bool
+load_may_end(smlm_trace_ctx_t c)
+{
+	return (c == SMLM_TRACE_CTX_REREAD || c == SMLM_TRACE_CTX_STORED);
+}
+
 static bool
 may_end(smlm_trace_mode_t mode, smlm_trace_ctx_t c)
 {
@@ -133,7 +167,7 @@ may_end(smlm_trace_mode_t mode, smlm_trace_ctx_t c)
 		return (true);
 	if (mode == SMLM_TRACE_MODE_TRACE)
 		return (c == SMLM_TRACE_CTX_FAILED);
-	return (may_return(c));
+	return (may_return(c) || load_may_end(c));
 }
 
 /* Where a host call other than init may start (spec/trace, call_from). */
@@ -141,22 +175,182 @@ static bool
 call_from(smlm_trace_mode_t mode, smlm_trace_ctx_t c)
 {
 	return (c == SMLM_TRACE_CTX_TOP ||
-	    (mode == SMLM_TRACE_MODE_SCHEDULE && may_return(c)));
+	    (mode == SMLM_TRACE_MODE_SCHEDULE &&
+	    (may_return(c) || load_may_end(c))));
 }
 
 /*
  * A decision other than the closers and the observation's period: inside
- * init or a call it stays there; inside a run of a trace it leaves any
- * observation.
+ * init, a call or what a load of a trace stored it stays there; inside a
+ * run of a trace it leaves any observation.
  */
 static step_t
 decision(const smlm_trace_reader_t *r)
 {
+	bool trace = r->mode == SMLM_TRACE_MODE_TRACE;
+
 	if (r->ctx == SMLM_TRACE_CTX_INIT || r->ctx == SMLM_TRACE_CTX_CALL)
 		return (to(r->ctx));
-	if (in_run(r->ctx) && r->mode == SMLM_TRACE_MODE_TRACE)
+	if (r->ctx == SMLM_TRACE_CTX_STORED && trace)
+		return ((step_t){ .ok = true, .ctx = SMLM_TRACE_CTX_STORED,
+		    .remain = r->remain });
+	if (in_run(r->ctx) && trace)
 		return (to(SMLM_TRACE_CTX_RUN));
 	return ((step_t){ .ok = false });
+}
+
+/*
+ * The entries c's load reads, or false when it is its record alone: a
+ * selection that is not null with a count within init's apps, unless the
+ * engine refuses the load for its state (after a start, or in a trace
+ * after a load that succeeded).  The count, the host's, is compared at its
+ * full width before it is narrowed.
+ */
+static bool
+load_reads(const smlm_trace_reader_t *r, const candidate_t *c, uint32_t *n)
+{
+	uint64_t count = smlm_trace_field(&c->rec, SMLM_TRACE_LOAD_COUNT_OFFSET,
+	    SMLM_TRACE_LOAD_COUNT_SIZE);
+
+	if (r->started || r->load_ok ||
+	    u32(c, SMLM_TRACE_LOAD_SELECTION_OFFSET) !=
+	    SMLM_TRACE_LOAD_SELECTION_GIVEN || count > r->apps)
+		return (false);
+	*n = (uint32_t)count;
+	return (true);
+}
+
+/* The count of list code of c's entry. */
+static uint32_t
+list_count(const candidate_t *c, uint32_t code)
+{
+	return (u32(c, LIST_COUNT_OFFSET(code)));
+}
+
+/* The counts of c's entry's lists, by code. */
+static void
+read_lists(const candidate_t *c,
+    uint32_t lists[SMLM_TRACE_POLICY_LIST_NAME_COUNT])
+{
+	for (uint32_t code = 0; code < SMLM_TRACE_POLICY_LIST_NAME_COUNT;
+	    code++)
+		lists[code] = list_count(c, code);
+}
+
+/*
+ * Whether c's entry has a list past its bound: the load refuses it and
+ * reads no element of any list.
+ */
+static bool
+past_bound(const candidate_t *c)
+{
+	smlm_trace_policy_list_name_info_t list;
+
+	for (uint32_t code = 0; code < SMLM_TRACE_POLICY_LIST_NAME_COUNT;
+	    code++)
+		if (smlm_trace_policy_list_name_lookup((uint8_t)code, &list) &&
+		    list_count(c, code) > list.most)
+			return (true);
+	return (false);
+}
+
+/*
+ * The elements the lists of an entry within its bounds hold: at most
+ * SMLM_TRACE_POLICY_LIST_NAME_COUNT bounds of a u16, so no sum overflows.
+ */
+static uint64_t
+items(const uint32_t *lists)
+{
+	uint64_t n = 0;
+
+	for (uint32_t code = 0; code < SMLM_TRACE_POLICY_LIST_NAME_COUNT;
+	    code++)
+		n += lists[code];
+	return (n);
+}
+
+/*
+ * The code of the list whose element is at place p (p below items(lists))
+ * among an entry's elements, read list by list in the order of their codes.
+ * The bound on code only keeps the read inside lists.
+ */
+static uint32_t
+owed_list(const uint32_t *lists, uint64_t p)
+{
+	uint32_t code = 0;
+
+	while (code + 1 < SMLM_TRACE_POLICY_LIST_NAME_COUNT &&
+	    p >= lists[code]) {
+		p -= lists[code];
+		code++;
+	}
+	return (code);
+}
+
+/*
+ * After an entry's last element, or after an entry with none: the next
+ * entry, or what the load stored, at most one observation for each entry.
+ */
+static step_t
+entry_done(const smlm_trace_reader_t *r, uint32_t remain)
+{
+	if (remain > 0)
+		return ((step_t){ .ok = true, .ctx = SMLM_TRACE_CTX_ENTRIES,
+		    .remain = remain });
+	return ((step_t){ .ok = true, .ctx = SMLM_TRACE_CTX_STORED,
+	    .remain = r->entries });
+}
+
+/*
+ * A load: its record alone, which a trace's result closes; what it stored,
+ * when it reads no entry; or its entries, read in a schedule's load after
+ * another in `reread`, where the next call or the end may follow instead.
+ */
+static step_t
+load(const smlm_trace_reader_t *r, const candidate_t *c)
+{
+	bool trace = r->mode == SMLM_TRACE_MODE_TRACE;
+	uint32_t n;
+
+	if (!load_reads(r, c, &n))
+		return (to(trace ? SMLM_TRACE_CTX_CALL : SMLM_TRACE_CTX_TOP));
+	if (n == 0)
+		return (to(SMLM_TRACE_CTX_STORED));
+	return ((step_t){ .ok = true, .remain = n,
+	    .ctx = (!trace && r->loaded) ? SMLM_TRACE_CTX_REREAD :
+	    SMLM_TRACE_CTX_ENTRIES });
+}
+
+/*
+ * An entry the load reads: alone when a list is past its bound, and the
+ * result follows; otherwise its lists' elements, if it has any.
+ */
+static step_t
+entry(const smlm_trace_reader_t *r, const candidate_t *c)
+{
+	uint32_t lists[SMLM_TRACE_POLICY_LIST_NAME_COUNT];
+
+	if (past_bound(c))
+		return (to(r->mode == SMLM_TRACE_MODE_TRACE ?
+		    SMLM_TRACE_CTX_CALL : SMLM_TRACE_CTX_TOP));
+	read_lists(c, lists);
+	if (items(lists) > 0)
+		return ((step_t){ .ok = true, .ctx = SMLM_TRACE_CTX_ITEMS,
+		    .remain = r->remain - 1 });
+	return (entry_done(r, r->remain - 1));
+}
+
+/* An element of the list owed at its place among the entry's elements. */
+static step_t
+item(const smlm_trace_reader_t *r, const candidate_t *c)
+{
+	if (u32(c, SMLM_TRACE_POLICY_ITEM_LIST_OFFSET) !=
+	    owed_list(r->lists, r->low))
+		return ((step_t){ .ok = false });
+	if (r->low + 1 < items(r->lists))
+		return ((step_t){ .ok = true, .ctx = SMLM_TRACE_CTX_ITEMS,
+		    .remain = r->remain, .low = r->low + 1 });
+	return (entry_done(r, r->remain));
 }
 
 /* The grammar: the state after c's record, from the state before it. */
@@ -173,6 +367,22 @@ step(const smlm_trace_reader_t *r, const candidate_t *c)
 			return (none);
 		return (to(trace ? SMLM_TRACE_CTX_INIT : SMLM_TRACE_CTX_TOP));
 	case SMLM_TRACE_KIND_LOAD:
+		if (!call_from(r->mode, ctx))
+			return (none);
+		return (load(r, c));
+	case SMLM_TRACE_KIND_ENTRY:
+		if (ctx != SMLM_TRACE_CTX_ENTRIES && ctx != SMLM_TRACE_CTX_REREAD)
+			return (none);
+		return (entry(r, c));
+	case SMLM_TRACE_KIND_POLICY_ITEM:
+		if (ctx != SMLM_TRACE_CTX_ITEMS)
+			return (none);
+		return (item(r, c));
+	case SMLM_TRACE_KIND_STORAGE:
+		if (ctx != SMLM_TRACE_CTX_STORED || r->remain == 0)
+			return (none);
+		return ((step_t){ .ok = true, .ctx = SMLM_TRACE_CTX_STORED,
+		    .remain = r->remain - 1 });
 	case SMLM_TRACE_KIND_START:
 	case SMLM_TRACE_KIND_STOP_APP:
 		if (!call_from(r->mode, ctx))
@@ -183,7 +393,8 @@ step(const smlm_trace_reader_t *r, const candidate_t *c)
 			return (none);
 		return (to(SMLM_TRACE_CTX_ENTRY));
 	case SMLM_TRACE_KIND_RESULT:
-		if (ctx == SMLM_TRACE_CTX_CALL)
+		if (ctx == SMLM_TRACE_CTX_CALL ||
+		    (ctx == SMLM_TRACE_CTX_STORED && trace))
 			return (to(SMLM_TRACE_CTX_TOP));
 		if (ctx != SMLM_TRACE_CTX_INIT)
 			return (none);
@@ -233,6 +444,11 @@ step(const smlm_trace_reader_t *r, const candidate_t *c)
 	case SMLM_TRACE_KIND_TURN_END:
 	case SMLM_TRACE_KIND_TRANCHE:
 		return (decision(r));
+	/* Only a load leaves an app out, among what it stored. */
+	case SMLM_TRACE_KIND_LEFT_OUT:
+		if (ctx != SMLM_TRACE_CTX_STORED)
+			return (none);
+		return (decision(r));
 	case SMLM_TRACE_KIND_OVERFLOW:
 		if (!trace || ctx == SMLM_TRACE_CTX_ENDED ||
 		    ctx == SMLM_TRACE_CTX_START || ctx == SMLM_TRACE_CTX_FAILED)
@@ -265,6 +481,29 @@ outside_configuration(const smlm_trace_reader_t *r, const candidate_t *c)
 }
 
 /*
+ * An input whose enumerated field holds a code with no name, or an entry
+ * whose set of ceilings has a bit for no figure (spec/trace,
+ * input_code_unnamed): no call is made with a value that names nothing.
+ * The enumerated fields and the count of their named codes, which run
+ * from 0, are the text form's.  Only on a record of its kind's length.
+ */
+static bool
+code_unnamed(const candidate_t *c)
+{
+	smlm_trace_text_field_t f;
+
+	if (c->info.role != SMLM_TRACE_ROLE_INPUT)
+		return (false);
+	for (size_t i = 0; smlm_trace_text_field(c->code, i, &f); i++)
+		if (!f.header && f.form == SMLM_TRACE_VALUE_FORM_ENUMERATED &&
+		    smlm_trace_field(&c->rec, f.offset, f.size) >= f.codes)
+			return (true);
+	return (c->rec.kind == SMLM_TRACE_KIND_ENTRY &&
+	    u32(c, SMLM_TRACE_ENTRY_CEILINGS_OFFSET) >>
+	    SMLM_TRACE_CEILING_FIGURES != 0);
+}
+
+/*
  * The first rule c's record breaks, by rank, or 0 when it breaks none;
  * *next is then the grammar's state after it.  A rule that reads a field
  * comes after wrong_length, so the record's length holds the field, except
@@ -284,10 +523,7 @@ judge(const smlm_trace_reader_t *r, const candidate_t *c, step_t *next)
 		return (SMLM_TRACE_REFUSAL_RULE_LINE_TOO_LONG);
 	if ((uint64_t)c->end > r->limits.bytes)
 		return (SMLM_TRACE_REFUSAL_RULE_LIMIT_BYTES);
-	/*
-	 * Counted by the header's kind, so a binary load is counted whether
-	 * or not its layout is open; a text line names no open kind.
-	 */
+	/* Counted by the header's kind, before the payload is read. */
 	if (c->code == SMLM_TRACE_KIND_LOAD && r->loads >= r->limits.loads)
 		return (SMLM_TRACE_REFUSAL_RULE_LIMIT_LOADS);
 	if (!c->known)
@@ -309,6 +545,8 @@ judge(const smlm_trace_reader_t *r, const candidate_t *c, step_t *next)
 		if (rec->length != want)
 			return (SMLM_TRACE_REFUSAL_RULE_WRONG_LENGTH);
 	}
+	if (code_unnamed(c))
+		return (SMLM_TRACE_REFUSAL_RULE_INPUT_CODE_UNNAMED);
 	if (rec->sequence != (uint32_t)rec->index)
 		return (SMLM_TRACE_REFUSAL_RULE_SEQUENCE_GAP);
 	if (r->ctx == SMLM_TRACE_CTX_ENDED)
@@ -387,6 +625,23 @@ take_init(smlm_trace_reader_t *r, const candidate_t *c)
 }
 
 /*
+ * Takes an accepted load: counts it, and keeps the entries it reads for the
+ * storage observations it may make.  In a trace the load's call stays open
+ * until the result that closes it says whether it succeeded.
+ */
+static void
+take_load(smlm_trace_reader_t *r, const candidate_t *c)
+{
+	uint32_t n;
+
+	r->loads++;
+	if (load_reads(r, c, &n))
+		r->entries = n;
+	r->loaded = true;
+	r->in_load = r->mode == SMLM_TRACE_MODE_TRACE;
+}
+
+/*
  * The record whose binary form starts at h, its header whole: the next
  * record of r, whether read from the bytes or written from a line.  The
  * caller checks that its payload is whole before reading past the header.
@@ -409,8 +664,7 @@ decode(const smlm_trace_reader_t *r, const uint8_t *h)
 		.zero = h[SMLM_TRACE_HEADER_ZERO_OFFSET],
 	};
 
-	c.known = smlm_trace_kind_lookup(c.code, &c.info) &&
-	    !c.info.open_layout;
+	c.known = smlm_trace_kind_lookup(c.code, &c.info);
 	return (c);
 }
 
@@ -432,7 +686,15 @@ take(smlm_trace_reader_t *r, const candidate_t *c, smlm_trace_record_t *out)
 	if (c->rec.kind == SMLM_TRACE_KIND_RUN)
 		r->fuel += u32(c, SMLM_TRACE_RUN_FUEL_OFFSET);
 	if (c->rec.kind == SMLM_TRACE_KIND_LOAD)
-		r->loads++;
+		take_load(r, c);
+	if (c->rec.kind == SMLM_TRACE_KIND_ENTRY)
+		read_lists(c, r->lists);
+	if (c->rec.kind == SMLM_TRACE_KIND_START)
+		r->started = true;
+	if (c->rec.kind == SMLM_TRACE_KIND_RESULT && r->in_load) {
+		r->load_ok |= u32(c, SMLM_TRACE_RESULT_CODE_OFFSET) == SMLM_OK;
+		r->in_load = false;
+	}
 	r->ctx = next.ctx;
 	r->remain = next.remain;
 	r->queue = next.queue;
@@ -567,31 +829,6 @@ const smlm_trace_reader_t *
 smlm_trace_either_reader(const smlm_trace_either_t *r)
 {
 	return (&r->text.reader);
-}
-
-bool
-smlm_trace_either_refused_load(const smlm_trace_either_t *r)
-{
-#define	NAME(member, name)	member == SMLM_TRACE_KIND_LOAD ? #name :
-	const char *const name = SMLM_TRACE_KIND_LIST(NAME) "";
-#undef NAME
-	const size_t n = __builtin_strlen(name);
-	const smlm_trace_reader_t *reader = &r->text.reader;
-	const uint8_t *bytes = reader->bytes;
-	const size_t size = reader->size, offset = reader->at;
-
-	if (reader->status != SMLM_TRACE_STATUS_REFUSED ||
-	    reader->rule != SMLM_TRACE_REFUSAL_RULE_UNKNOWN_KIND)
-		return (false);
-	if (r->binary)
-		return (offset < size &&
-		    size - offset > SMLM_TRACE_HEADER_KIND_OFFSET &&
-		    bytes[offset + SMLM_TRACE_HEADER_KIND_OFFSET] ==
-		    SMLM_TRACE_KIND_LOAD);
-	return (offset <= size && size - offset >= n &&
-	    __builtin_memcmp(bytes + offset, name, n) == 0 &&
-	    (size - offset == n ||
-	    bytes[offset + n] == ' ' || bytes[offset + n] == '\n'));
 }
 
 const char *

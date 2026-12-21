@@ -1,0 +1,54 @@
+# A complete trace with a load: init, then a load of two entries, the
+# first required with one grant and one binding, the second optional with
+# no list member; the storage of the first held its image, that of the
+# second overlaps an arena, so the second is left out; the load succeeds;
+# then start. 13 records, 644 bytes.
+# Records state the payload fields the reader's rules read.
+trace(id: :load, mode: :trace).
+written_in(trace: :load, form: :binary).
+engine(trace: :load, cost_profile: 1, event_bytes: 16).
+limit(trace: :load, name: :bytes, value: 4096).
+limit(trace: :load, name: :records, value: 64).
+limit(trace: :load, name: :memory, value: 65536).
+limit(trace: :load, name: :fuel, value: 1000).
+limit(trace: :load, name: :loads, value: 4).
+requires(trace: :load, bytes: 4096).
+
+rec(trace: :load, index: 0, kind: :init, zero: 0, length: 96, sequence: 0, fuel: 0).
+value(trace: :load, index: 0, field: :format_version, value: 1).
+value(trace: :load, index: 0, field: :cost_profile, value: 1).
+value(trace: :load, index: 0, field: :event_bytes, value: 16).
+value(trace: :load, index: 0, field: :queues, value: 2).
+value(trace: :load, index: 0, field: :queue_records, value: 4).
+value(trace: :load, index: 0, field: :apps, value: 2).
+rec(trace: :load, index: 1, kind: :result, zero: 0, length: 16, sequence: 1, fuel: 0).
+value(trace: :load, index: 1, field: :code, value: 0).
+rec(trace: :load, index: 2, kind: :load, zero: 0, length: 12, sequence: 2, fuel: 0).
+value(trace: :load, index: 2, field: :count, value: 2).
+value(trace: :load, index: 2, field: :selection, value: 0).
+rec(trace: :load, index: 3, kind: :entry, zero: 0, length: 104, sequence: 3, fuel: 0).
+value(trace: :load, index: 3, field: :required, value: 1).
+value(trace: :load, index: 3, field: :ceilings, value: 3).
+value(trace: :load, index: 3, field: :grants, value: 1).
+value(trace: :load, index: 3, field: :bindings, value: 1).
+rec(trace: :load, index: 4, kind: :policy_item, zero: 0, length: 16, sequence: 4, fuel: 0).
+value(trace: :load, index: 4, field: :list, value: 0).
+value(trace: :load, index: 4, field: :target_kind, value: 0).
+rec(trace: :load, index: 5, kind: :policy_item, zero: 0, length: 16, sequence: 5, fuel: 0).
+value(trace: :load, index: 5, field: :list, value: 1).
+value(trace: :load, index: 5, field: :target_kind, value: 1).
+rec(trace: :load, index: 6, kind: :entry, zero: 0, length: 104, sequence: 6, fuel: 0).
+value(trace: :load, index: 6, field: :required, value: 0).
+value(trace: :load, index: 6, field: :ceilings, value: 0).
+value(trace: :load, index: 6, field: :grants, value: 0).
+value(trace: :load, index: 6, field: :bindings, value: 0).
+rec(trace: :load, index: 7, kind: :storage, zero: 0, length: 12, sequence: 7, fuel: 0).
+value(trace: :load, index: 7, field: :held, value: 0).
+rec(trace: :load, index: 8, kind: :storage, zero: 0, length: 12, sequence: 8, fuel: 0).
+value(trace: :load, index: 8, field: :held, value: 2).
+rec(trace: :load, index: 9, kind: :left_out, zero: 0, length: 16, sequence: 9, fuel: 0).
+rec(trace: :load, index: 10, kind: :result, zero: 0, length: 16, sequence: 10, fuel: 0).
+value(trace: :load, index: 10, field: :code, value: 0).
+rec(trace: :load, index: 11, kind: :start, zero: 0, length: 0, sequence: 11, fuel: 0).
+rec(trace: :load, index: 12, kind: :result, zero: 0, length: 16, sequence: 12, fuel: 0).
+value(trace: :load, index: 12, field: :code, value: 0).

@@ -42,7 +42,8 @@ module TraceVectors
   ROOT = File.expand_path("../..", __dir__)
   RULES = File.join(ROOT, "spec/trace/trace.dl")
   CASES = Dir[File.join(ROOT, "spec/trace/cases/*.dl")].sort.freeze
-  PROGRAM = Strata.program(files: [RULES])
+  USES = [File.join(ROOT, "spec/budget/policy.dl"), File.join(ROOT, "spec/image/entry.dl")].freeze
+  PROGRAM = Strata.program(files: [*USES, RULES])
   FORMAT = PROGRAM.database.check!
   # A code no kind has, for a record whose kind has no row.
   UNKNOWN_CODE = 0xEE
@@ -212,8 +213,8 @@ module TraceVectors
   # word (up to the first separator) as the kind it names, or :nothing.
   def bad_line(base, index, bytes)
     word = bytes[/\A[^ ]*/]
-    closed = FORMAT.rows(:closed_kind).map(&:name)
-    named = closed.find { _1.to_s.b == word } || :nothing
+    kinds = FORMAT.rows(:kind).map(&:name)
+    named = kinds.find { _1.to_s.b == word } || :nothing
     "bad_line(trace: :#{base}, index: #{index}, word: :#{named}, bytes: #{bytes.bytesize}).\n"
   end
 
@@ -350,7 +351,7 @@ module TraceVectors
       out << ["cut#{i}", cut(text, i + 1)]
       out << ["mid#{i}", cut(text, i) + "trailing(trace: :#{base}, bytes: 5).\n"]
       out << ["unknown#{i}", without_values(text, i).sub(line, line.sub("kind: :#{kind}", "kind: :nothing"))]
-      %i[result return observe stop overflow start].each do |other|
+      %i[result return observe stop overflow start left_out].each do |other|
         next if other == kind.to_sym
 
         fixed = FORMAT.rows(:fixed_bytes, layout: other).first.bytes
@@ -374,7 +375,7 @@ module TraceVectors
     end
     # A load in place of a start: past a limit of none it is refused by
     # the limit, counted by its header's kind; within the limit by its
-    # layout, which no reader has.
+    # length, which no load's payload has.
     start = /^rec\(trace: :\w+, index: \d+, kind: :start, zero: 0, length: 0,/
     if (line = text[start])
       load = text.sub(line, line.sub("kind: :start", "kind: :load"))

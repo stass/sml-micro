@@ -37,4 +37,5 @@ item(id: :trace_spec_lags_g8a, title: "spec/trace lags gate G8a's load records a
     - The load layout closes, so the readers' open-layout special cases for it go
       (trace_open_layout_refusal).
     """).
+  closed(as: :done, note: "spec/trace states the load records and their grammar: load (count at 64 bits, null flag), entry (number, required, image length, digest, the set of ceilings and one field per spec/budget figure, a count per list), policy_item (list, position, target kind and number), storage (app, image or the spec/image storage rule broken, arena class), left_out (result's refusal value); the grammar of what a load read (its record alone when null, over the app slots or refused for its state; entries with their elements; an entry past a list bound alone; storage bounded by the count among decisions; the result), input_code_unnamed after wrong_length, and cases for each. The policy members, lists, bounds and binding kinds come from spec/budget/policy.dl and the storage rules and digest from spec/image/entry.dl, which both specifications load. Kind codes follow design 17's table. Replay of a load is trace_load_replay; Findings 27 to 33.").
 }

@@ -46,8 +46,8 @@
  * values: nothing the engine decides reads it back, so a sink that refuses
  * or is absent changes no decision.  Before each poll of the stop flag the
  * engine hands the port's poll() what the run has spent, so a port can
- * request the stop a trace recorded there.  No load record is written:
- * spec/trace leaves its payload's layout open (open_layout).
+ * request the stop a trace recorded there.  None of a load's records is
+ * written: no loader makes them.
  */
 
 #include <stdatomic.h>

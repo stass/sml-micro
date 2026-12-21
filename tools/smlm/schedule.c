@@ -156,9 +156,16 @@ take(walk_t *w, const smlm_trace_record_t *rec)
 	case SMLM_TRACE_KIND_PASS:
 	case SMLM_TRACE_KIND_TURN_END:
 	case SMLM_TRACE_KIND_TRANCHE:
+	case SMLM_TRACE_KIND_LEFT_OUT:
 	case SMLM_TRACE_KIND_OVERFLOW:
+	case SMLM_TRACE_KIND_ENTRY:
+	case SMLM_TRACE_KIND_POLICY_ITEM:
+	case SMLM_TRACE_KIND_STORAGE:
 	default:
-		/* The reader hands a schedule's input records alone. */
+		/*
+		 * The reader hands a schedule's input records alone, and what
+		 * a load reads follows its load, at which the walk stops.
+		 */
 		fputs("smlm: the trace reader handed a record no schedule "
 		    "has (a bug)\n", stderr);
 		abort();
@@ -211,10 +218,6 @@ walk(smlm_trace_either_t *r, const uint8_t *bytes, size_t size,
 		v.kind = SCHEDULE_REFUSED;
 		v.rule = smlm_trace_refusal(smlm_trace_either_reader(r),
 		    &v.sequence);
-		if (smlm_trace_either_refused_load(r)) {
-			v.kind = SCHEDULE_APPS;
-			v.record = SMLM_TRACE_KIND_LOAD;
-		}
 	} else if (w->s->calls != NULL && w->calls > 0) {
 		w->s->calls[w->calls - 1].intakes = w->intakes;
 	}

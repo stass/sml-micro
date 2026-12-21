@@ -2,7 +2,7 @@
 
 The image container version 1: header fields, directory record, section kinds, and the rules for one concrete image; and the form of the code section and the function table: the function word, the bounds of the two sections, and the three rules on their form with their order and the place each refusal names; the shape section and the constant section with the rules on each; the root-map table; and the catalog entry, its digest and the rules on its storage, the one order of the image rules in two phases, and the bound on every figure in milliseconds. Run with `ruby -I tools/strata/lib spec/image/test_image.rb`.
 
-The program is [`spec/isa/code_unit.dl`](../isa/code_unit.dl), [`spec/layout/object.dl`](../layout/object.dl), then `image.dl`. `object.dl` holds the facts of an object that this specification and `spec/layout` share: the header, the limits, the kinds of shape and the built-in shapes. The size of a code unit and the width of a PC are facts of both this specification and `spec/isa`, and that file states them once for both.
+The program is [`spec/isa/code_unit.dl`](../isa/code_unit.dl), [`spec/layout/object.dl`](../layout/object.dl), `entry.dl`, then `image.dl`. `entry.dl` holds the digest, the `place` relation with the places of the entry rules, and `entry_rule`, which `spec/trace` loads too, so a load's storage record names the observations these rules decide on. `object.dl` holds the facts of an object that this specification and `spec/layout` share: the header, the limits, the kinds of shape and the built-in shapes. The size of a code unit and the width of a PC are facts of both this specification and `spec/isa`, and that file states them once for both.
 
 ## Relations and the design they come from
 

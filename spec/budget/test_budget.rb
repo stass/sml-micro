@@ -16,7 +16,8 @@ require "strata"
 class BudgetTest < Minitest::Test
   DIR = __dir__
   RULES = File.join(DIR, "budget.dl")
-  PROGRAM = Strata.program(files: [RULES])
+  POLICY = File.join(DIR, "policy.dl")
+  PROGRAM = Strata.program(files: [POLICY, RULES])
 
   KIB = 1024
 

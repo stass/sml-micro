@@ -622,6 +622,10 @@ fields(const smlm_trace_record_t *rec, uint64_t v[4])
 		v[1] = FIELD(rec, TURN_END, CREDIT);
 		break;
 	case SMLM_TRACE_KIND_LOAD:
+	case SMLM_TRACE_KIND_ENTRY:
+	case SMLM_TRACE_KIND_POLICY_ITEM:
+	case SMLM_TRACE_KIND_STORAGE:
+	case SMLM_TRACE_KIND_LEFT_OUT:
 	case SMLM_TRACE_KIND_START:
 	case SMLM_TRACE_KIND_STOP_APP:
 	case SMLM_TRACE_KIND_TRANCHE:

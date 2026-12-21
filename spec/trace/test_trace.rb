@@ -8,14 +8,16 @@ require "strata"
 class TestTrace < Minitest::Test
   DIR = __dir__
   RULES = File.join(DIR, "trace.dl")
-  PROGRAM = Strata.program(files: [RULES])
+  # The facts spec/budget and spec/image share with this specification.
+  USES = [File.join(DIR, "..", "budget", "policy.dl"), File.join(DIR, "..", "image", "entry.dl")].freeze
+  PROGRAM = Strata.program(files: [*USES, RULES])
 
   def case_file(name) = File.join(DIR, "cases", "#{name}.dl")
 
   # Cases state traces and their records, which trace.dl does not, so they
   # are loaded as facts sources. A patch edits the rules' text.
   def db(*names, patch: nil)
-    program = patch ? Strata.program(text: patch.call(File.read(RULES))) : PROGRAM
+    program = patch ? Strata.program(files: USES, text: patch.call(File.read(RULES))) : PROGRAM
     program.database(files: names.map { case_file(_1) })
   end
 
@@ -100,24 +102,24 @@ class TestTrace < Minitest::Test
 
   def test_kinds
     m = db.check!
-    names = %i[init load start stop_app result run observe admit record stop return period
-               round verdict dispatch pass turn_end tranche overflow]
+    names = %i[init load entry policy_item storage start stop_app result run observe admit record stop
+               return period round verdict dispatch pass turn_end tranche left_out overflow]
     assert_equal names, m.rows(:kind).sort_by(&:code).map(&:name)
-    assert_equal (1..19).to_a, m.rows(:kind).map(&:code).sort
-    assert_equal %i[admit init load observe record run start stop stop_app],
+    assert_equal (1..23).to_a, m.rows(:kind).map(&:code).sort
+    assert_equal %i[admit entry init load observe policy_item record run start stop stop_app storage],
                  m.rows(:kind, role: :input).map(&:name).sort
     assert_equal [:overflow], m.rows(:kind, role: :end).map(&:name)
-    assert_equal %i[load run start stop_app init].sort, m.rows(:host_call).map(&:kind).sort
+    assert_equal %i[init load run start stop_app], m.rows(:host_call).map(&:kind).sort
   end
 
   def test_payload_lengths
     m = db.check!
-    expected = { admit: 8, dispatch: 12, init: 96, load: 0, observe: 8, overflow: 0, pass: 4,
-                 period: 8, record: 4, result: 16, return: 20, round: 4, run: 12, start: 0,
-                 stop: 4, stop_app: 4, tranche: 20, turn_end: 8, verdict: 8, header: 16 }
+    expected = { admit: 8, dispatch: 12, entry: 104, init: 96, left_out: 16, load: 12, observe: 8,
+                 overflow: 0, pass: 4, period: 8, policy_item: 16, record: 4, result: 16, return: 20,
+                 round: 4, run: 12, start: 0, stop: 4, stop_app: 4, storage: 12, tranche: 20,
+                 turn_end: 8, verdict: 8, header: 16 }
     assert_equal expected, m.rows(:fixed_bytes).to_h { [_1.layout, _1.bytes] }
     assert_equal [[:record, 65_531]], m.rows(:max_carry).map { [_1.layout, _1.bytes] }
-    assert_equal [:load], m.rows(:open_layout).map(&:layout)
   end
 
   def test_offsets
@@ -182,20 +184,14 @@ class TestTrace < Minitest::Test
     patch = lambda do |t|
       t = patched("name: :zero, type: :u8", "name: :zero, type: :u16").call(t)
       t = patched("name: :length, type: :u16", "name: :length, type: :u8").call(t)
-      t + "kind(name: :huge, code: 20, role: :output).\nlayout(name: :huge) {\n#{huge.join("\n")}\n}\n"
+      t + "kind(name: :huge, code: 24, role: :output).\nlayout(name: :huge) {\n#{huge.join("\n")}\n}\n"
     end
     assert_findings [[:violation, :payload_too_long, { l: :huge, n: 256, m: 255 }]], patch: patch
   end
 
   def test_kind_code_gap
-    assert_findings [[:violation, :kind_code_gap, { c: 20, d: 19 }]],
-                    patch: patched("kind(name: :overflow, code: 19", "kind(name: :overflow, code: 20")
-  end
-
-  def test_open_layout_with_fields
-    assert_findings [[:violation, :open_layout_with_fields, { l: :load }]],
-                    patch: patched("layout(name: :load).",
-                                   %(layout(name: :load) {\n  field(index: 0, name: :digest, type: :u32, meaning: "x").\n}))
+    assert_findings [[:violation, :kind_code_gap, { c: 24, d: 23 }]],
+                    patch: patched("kind(name: :overflow, code: 23", "kind(name: :overflow, code: 24")
   end
 
   def test_type_scalar_and_octets
@@ -218,10 +214,151 @@ class TestTrace < Minitest::Test
   # no reading.
   def test_no_reading
     patch = patched("rule: :unfinished_call) if\n", "rule: :unfinished_call) if\n  mode(name: :never),\n")
-    database = Strata.program(text: patch.call(File.read(RULES)))
+    database = Strata.program(files: USES, text: patch.call(File.read(RULES)))
                      .database(text: File.read(case_file("base")).lines
                                          .reject { |l| l =~ /index: (\d+),/ && Regexp.last_match(1).to_i >= 17 }.join)
     assert_equal [[:violation, :no_reading, { t: :base }]], database.check.findings.map { summary(_1) }
+  end
+
+  # ---- a load's records ----------------------------------------------------
+
+  # The fields of an entry: the stated ones, then a ceiling for each of
+  # spec/budget's figures and a count for each of its lists, in their codes'
+  # order; the codes of the enumerated fields come from spec/budget and
+  # spec/image.
+  def test_load_layouts
+    m = db.check!
+    entry = layout_fields(m, :entry).map(&:last)
+    figures = m.rows(:ceiling_figure).sort_by(&:code).map(&:id)
+    lists = m.rows(:policy_list_name).sort_by(&:code).map(&:id)
+    assert_equal %i[number required image_bytes digest ceilings] + figures + lists, entry
+    assert_equal %i[grants bindings], lists
+    assert_equal [[0, :u64, :count], [8, :u32, :selection]], layout_fields(m, :load)
+    codes = ->(l, f) { m.rows(:enum_value, layout: l, field: f).sort_by(&:code).map(&:name) }
+    assert_equal %i[image range_wraps range_overlaps_arena digest_differs], codes.(:storage, :held)
+    assert_equal lists, codes.(:policy_item, :list)
+    assert_equal %i[app endpoint], codes.(:policy_item, :target_kind)
+    assert_equal [figures.size], m.rows(:constant, name: :ceiling_figures).map(&:value)
+  end
+
+  # Each record of a load fits the header's length field, while the
+  # selection read whole would not: the smallest selection whose largest
+  # entries one record could not hold has eight entries.
+  def test_largest_selection_needs_records
+    m = db.check!
+    bytes = ->(l) { m.rows(:fixed_bytes, layout: l).first.bytes }
+    most = m.rows(:policy_list_name).sum(&:most)
+    max_payload = m.rows(:max_payload).first.bytes
+    largest_entry = bytes.(:entry) + most * bytes.(:policy_item)
+    assert_operator [bytes.(:load), bytes.(:entry), bytes.(:policy_item), bytes.(:storage)].max, :<=, max_payload
+    assert_equal 8, (max_payload + 1 - bytes.(:load) + largest_entry - 1) / largest_entry
+  end
+
+  def test_load_is_complete
+    assert_reading db("load"), :complete
+  end
+
+  # The largest entry: both lists at their bound, every element read.
+  def test_load_lists_at_bound
+    most = db.check!.rows(:policy_list_name, id: :grants).first.most
+    items = (0...(2 * most)).map do |n|
+      i = 4 + n
+      rec_line(:at_bound, i, :policy_item, 16) + value_line(:at_bound, i, :list, n < most ? 0 : 1) +
+        value_line(:at_bound, i, :target_kind, 0)
+    end
+    tail = [[:storage, 12, { held: 0 }], [:result, 16, { code: 0 }]].each_with_index.map do |(kind, length, values), n|
+      i = 4 + 2 * most + n
+      rec_line(:at_bound, i, kind, length) + values.map { |f, v| value_line(:at_bound, i, f, v) }.join
+    end
+    database = derived(:at_bound, ["field: :count, value: 2", "field: :count, value: 1"],
+                       ["index: 3, field: :grants, value: 1", "index: 3, field: :grants, value: #{most}"],
+                       ["index: 3, field: :bindings, value: 1", "index: 3, field: :bindings, value: #{most}"],
+                       ["name: :records, value: 64", "name: :records, value: 1024"],
+                       ["name: :bytes, value: 4096", "name: :bytes, value: 65536"],
+                       from: "load", drop_from: 4, extra: (items + tail).join)
+    assert_reading database, :complete
+  end
+
+  # A list one past its bound: the entry stands alone and the result is next.
+  def test_load_list_past_bound
+    assert_reading db("load_past_bound"), :complete
+    assert_refused [4, :out_of_place], :past_bound_items,
+                   ["index: 3, field: :grants, value: 1", "index: 3, field: :grants, value: 256"], from: "load"
+  end
+
+  # A count above init's app slots, and a null selection with entries: the
+  # load record alone, then the result.
+  def test_load_record_alone
+    [[:over_slots, ["field: :count, value: 2", "field: :count, value: 3"]],
+     [:null_selection, ["field: :selection, value: 0", "field: :selection, value: 1"]]].each do |id, edit|
+      result = rec_line(id, 3, :result, 16) + value_line(id, 3, :code, 3)
+      assert_reading derived(id, edit, from: "load", drop_from: 3, extra: result), :complete
+      assert_refused [3, :out_of_place], :"#{id}_entries", edit, from: "load"
+    end
+  end
+
+  # A load after start is refused for its state, before it reads anything.
+  def test_load_refused_for_state
+    assert_reading db("load_late"), :complete
+    entry = %i[required ceilings grants bindings].map { value_line(:late_entry, 5, _1, 0) }.join
+    assert_refused [5, :out_of_place], :late_entry,
+                   ["index: 5, kind: :result, zero: 0, length: 16", "index: 5, kind: :entry, zero: 0, length: 104"],
+                   from: "load_late", drop_values: [5], extra: entry
+  end
+
+  # left_out only among what a load stored: not inside another call.
+  def test_left_out_outside_load
+    result = rec_line(:late_left_out, 13, :result, 16) + value_line(:late_left_out, 13, :code, 0)
+    assert_refused [12, :out_of_place], :late_left_out,
+                   ["index: 12, kind: :result, zero: 0, length: 16", "index: 12, kind: :left_out, zero: 0, length: 16"],
+                   from: "load", drop_values: [12], extra: result
+  end
+
+  # A trace that stops inside what the load reads, and one cut inside a record.
+  def test_load_cut_short
+    assert_refused [5, :unfinished_call], :cut_load, from: "load", drop_from: 5
+    assert_refused [4, :truncated], :cut_item, from: "load", drop_from: 4, extra: "trailing(trace: :cut_item, bytes: 10).\n"
+  end
+
+  def test_load_out_of_order
+    assert_refused [4, :out_of_place], :grant_late, ["index: 4, field: :list, value: 0", "index: 4, field: :list, value: 1"], from: "load"
+    assert_refused [6, :out_of_place], :early_result,
+                   ["index: 6, kind: :entry, zero: 0, length: 104", "index: 6, kind: :result, zero: 0, length: 16"],
+                   from: "load", drop_values: [6], extra: value_line(:early_result, 6, :code, 3)
+    assert_refused [9, :out_of_place], :extra_storage,
+                   ["index: 9, kind: :left_out, zero: 0, length: 16", "index: 9, kind: :storage, zero: 0, length: 12"],
+                   from: "load", extra: value_line(:extra_storage, 9, :held, 0)
+  end
+
+  # An input code with no name, ranked after the length that holds it.
+  def test_input_code_unnamed
+    [[2, "index: 2, field: :selection, value: 0", "index: 2, field: :selection, value: 2"],
+     [3, "index: 3, field: :required, value: 1", "index: 3, field: :required, value: 2"],
+     [3, "index: 3, field: :ceilings, value: 3", "index: 3, field: :ceilings, value: 2048"],
+     [4, "index: 4, field: :list, value: 0", "index: 4, field: :list, value: 2"],
+     [5, "index: 5, field: :target_kind, value: 1", "index: 5, field: :target_kind, value: 2"],
+     [7, "index: 7, field: :held, value: 0", "index: 7, field: :held, value: 4"]].each_with_index do |(i, old, new), n|
+      assert_refused [i, :input_code_unnamed], :"unnamed_#{n}", [old, new], from: "load"
+    end
+    assert_refused [3, :wrong_length], :unnamed_short,
+                   ["index: 3, field: :required, value: 1", "index: 3, field: :required, value: 2"],
+                   ["index: 3, kind: :entry, zero: 0, length: 104", "index: 3, kind: :entry, zero: 0, length: 100"],
+                   ["value(trace: :unnamed_short, index: 3, field: :bindings, value: 1).\n", ""], from: "load"
+  end
+
+  # A trace's load after one that succeeded is its record alone; after one
+  # that failed it is read. A schedule's load after another is read, or is
+  # its record alone when the engine refused it for its state.
+  def test_load_after_load
+    assert_reading db("load_again"), :complete
+    failed = ["index: 5, field: :code, value: 0", "index: 5, field: :code, value: 3"]
+    assert_refused [7, :out_of_place], :again_after_failure, failed, from: "load_again"
+    read = rec_line(:again_read, 7, :entry, 104) +
+           %i[required ceilings grants bindings].map { value_line(:again_read, 7, _1, 0) }.join +
+           rec_line(:again_read, 8, :result, 16) + value_line(:again_read, 8, :code, 0)
+    assert_reading derived(:again_read, failed, from: "load_again", drop_from: 7, extra: read), :complete
+    assert_reading db("schedule_loads"), :complete
+    assert_reading db("schedule_refused"), :complete
   end
 
   # ---- part 2: readings ---------------------------------------------------
@@ -398,18 +535,12 @@ class TestTrace < Minitest::Test
   def test_call_without_result
     assert_refused [19, :unfinished_call], :no_result, drop_from: 19
   end
-  # A kind whose layout is open has no reader, whatever its length.
-  def test_open_kind_is_unknown
-    assert_refused [2, :unknown_kind], :load,
-                   ["index: 2, kind: :start, zero: 0, length: 0", "index: 2, kind: :load, zero: 0, length: 40"]
-  end
-
-  # A load past the limit on loads is counted by its header's kind, so the
-  # limit refuses it before its open layout does.
+  # A load past the limit on loads is counted by its header's kind, before
+  # its payload is read.
   def test_limit_loads
-    assert_refused [2, :limit_loads], :loads,
-                   ["index: 2, kind: :start, zero: 0, length: 0", "index: 2, kind: :load, zero: 0, length: 40"],
-                   ["name: :loads, value: 4", "name: :loads, value: 0"]
+    assert_refused [2, :limit_loads], :loads, ["name: :loads, value: 4", "name: :loads, value: 0"],
+                   ["index: 2, kind: :load, zero: 0, length: 12", "index: 2, kind: :load, zero: 0, length: 40"],
+                   from: "load"
   end
 
   # Another version is refused as such, though its init has another length.
@@ -603,7 +734,7 @@ class TestTrace < Minitest::Test
     model = db.check!
     assert_equal [[0, :at], [1, :fuel], [2, :deadline]], text_fields(model, :run)
     assert_equal [[0, :at]], text_fields(model, :start)
-    assert_equal [], text_fields(model, :load)
+    assert_equal [[0, :at], [1, :count], [2, :selection]], text_fields(model, :load)
     forms = model.rows(:field_form).to_h { [[_1.layout, _1.field], _1.form] }
     assert_equal %i[decimal enumerated hex decimal],
                  [forms[%i[header fuel]], forms[%i[verdict verdict]], forms[%i[record event]], forms[%i[run fuel]]]
@@ -654,12 +785,6 @@ class TestTrace < Minitest::Test
                                                  bad_line(:obsrve, 5, :obsrve, 20)], from: "text", drop_values: [5]
   end
 
-  # load's layout is open, so no line can be its text.
-  def test_open_kind_name
-    assert_refused [5, :unknown_kind], :load_line, ["rec(trace: :load_line, index: 5, kind: :observe, zero: 0, length: 8, sequence: 5, fuel: 0).\n",
-                                                    bad_line(:load_line, 5, :load, 20)], from: "text", drop_values: [5]
-  end
-
   def test_malformed_line
     assert_refused [5, :malformed_line], :bad_clock, ["rec(trace: :bad_clock, index: 5, kind: :observe, zero: 0, length: 8, sequence: 5, fuel: 0).\n",
                                                       bad_line(:bad_clock, 5, :observe, 21)], from: "text", drop_values: [5]
@@ -674,9 +799,9 @@ class TestTrace < Minitest::Test
     assert_refused [11, :line_too_long], :cut_long, from: "text", drop_from: 11, extra: "trailing(trace: :cut_long, bytes: 513).\n"
   end
 
-  def test_text_rec_not_closed
+  def test_text_rec_unknown_kind
     database = derived(:bogus_line, ["index: 2, kind: :start", "index: 2, kind: :bogus"], from: "text")
-    assert_equal [[:violation, :text_rec_not_closed, { t: :bogus_line, k: :bogus }]], findings_of(database)
+    assert_equal [[:violation, :text_rec_unknown_kind, { t: :bogus_line, k: :bogus }]], findings_of(database)
   end
 
   def test_text_header_not_derived

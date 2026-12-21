@@ -132,6 +132,10 @@ typedef enum smlm_trace_ctx {
 	SMLM_TRACE_CTX_OBS,
 	SMLM_TRACE_CTX_ADMIT,
 	SMLM_TRACE_CTX_STOPPED,
+	SMLM_TRACE_CTX_ENTRIES,
+	SMLM_TRACE_CTX_REREAD,
+	SMLM_TRACE_CTX_ITEMS,
+	SMLM_TRACE_CTX_STORED,
 	SMLM_TRACE_CTX_ENDED,
 } smlm_trace_ctx_t;
 
@@ -154,11 +158,27 @@ struct smlm_trace_reader {
 	smlm_trace_status_t	 status;	/* RECORD until the end */
 	smlm_trace_refusal_rule_t rule;		/* when REFUSED */
 	uint32_t		 refused_at;	/* its sequence number */
-	/* The grammar's state (spec/trace, `at`). */
+	/*
+	 * The grammar's state (spec/trace, `at`).  Inside a load, remain is
+	 * the entries or storage observations still owed and low the place
+	 * of the next list element among the current entry's.
+	 */
 	smlm_trace_ctx_t	 ctx;
 	uint32_t		 remain;
 	uint32_t		 queue;
 	uint64_t		 low;
+	/*
+	 * What the grammar of a load reads besides: the entries of the last
+	 * load that reads any, the list counts of the entry being read, and
+	 * whether a start, a load, an open load call of a trace and a load
+	 * that succeeded were read.
+	 */
+	uint32_t		 entries;
+	uint32_t		 lists[SMLM_TRACE_POLICY_LIST_NAME_COUNT];
+	bool			 started;
+	bool			 loaded;
+	bool			 in_load;
+	bool			 load_ok;
 	/* init's fields the rules read, once init is accepted. */
 	uint32_t		 apps;
 	uint32_t		 queues;
@@ -262,16 +282,6 @@ smlm_trace_status_t smlm_trace_either_next(smlm_trace_either_t *r,
 	    smlm_trace_record_t *out);
 const smlm_trace_reader_t *smlm_trace_either_reader(
 	    const smlm_trace_either_t *r);
-
-/*
- * Whether the record r refused as of no known kind is a load: load is a
- * kind of spec/trace, but its layout is undefined, so every
- * reader refuses it as unknown_kind (tracker trace_open_layout_refusal),
- * and a replay says such a schedule is unsupported, not malformed.  Reads
- * the refused record's kind code, or its line's first word, within the
- * bytes alone.
- */
-bool	smlm_trace_either_refused_load(const smlm_trace_either_t *r);
 
 /* The name spec/trace gives a refusal rule, or NULL for none. */
 const char	*smlm_trace_refusal_name(smlm_trace_refusal_rule_t rule);

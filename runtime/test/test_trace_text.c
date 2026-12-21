@@ -322,7 +322,7 @@ test_print_room(smlm_unit_t *unit)
 	CHECK_U(unit, smlm_trace_text_print(&rec, out, sizeof(out)),
 	    sizeof(want) - 1);
 	SMLM_CHECK(unit, memcmp(out, want, sizeof(want) - 1) == 0);
-	rec.kind = SMLM_TRACE_KIND_LOAD;
+	rec.kind = (smlm_trace_kind_t)UINT8_MAX;
 	CHECK_U(unit, smlm_trace_text_print(&rec, out, sizeof(out)), 0);
 }
 

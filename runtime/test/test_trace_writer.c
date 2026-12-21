@@ -254,7 +254,11 @@ write_step(smlm_trace_writer_t *w, const step_t *s)
 		    .account = (uint32_t)v[2], .cost = (uint32_t)v[3],
 		    .subject = (uint32_t)v[4] });
 		break;
-	case SMLM_TRACE_KIND_LOAD:	/* open: not written */
+	case SMLM_TRACE_KIND_LOAD:	/* a load's: no loader calls the writer */
+	case SMLM_TRACE_KIND_ENTRY:
+	case SMLM_TRACE_KIND_POLICY_ITEM:
+	case SMLM_TRACE_KIND_STORAGE:
+	case SMLM_TRACE_KIND_LEFT_OUT:
 	case SMLM_TRACE_KIND_OVERFLOW:	/* the writer's own */
 		break;
 	}
@@ -327,10 +331,15 @@ same(const smlm_trace_record_t *rec, uint64_t index, const step_t *step)
 	return (false);
 }
 
-/*
- * The script reads back complete, each record as written, and covers
- * every kind whose payload a gate has stated.
- */
+/* The records of a load: the writer writes none, because no loader calls it. */
+static bool
+load_kind(smlm_trace_kind_t kind)
+{
+	return (kind == SMLM_TRACE_KIND_LOAD || kind == SMLM_TRACE_KIND_ENTRY ||
+	    kind == SMLM_TRACE_KIND_POLICY_ITEM ||
+	    kind == SMLM_TRACE_KIND_STORAGE || kind == SMLM_TRACE_KIND_LEFT_OUT);
+}
+
 static void
 test_round_trip(smlm_unit_t *unit)
 {
@@ -359,7 +368,7 @@ test_round_trip(smlm_unit_t *unit)
 	smlm_trace_kind_info_t info;					\
 									\
 	SMLM_CHECK(unit, smlm_trace_kind_lookup(kind, &info));		\
-	SMLM_CHECK(unit, seen[kind] || info.open_layout ||		\
+	SMLM_CHECK(unit, seen[kind] || load_kind(kind) ||		\
 	    (kind) == SMLM_TRACE_KIND_OVERFLOW);			\
 } while (0);
 	SMLM_TRACE_KIND_LIST(COVERED)

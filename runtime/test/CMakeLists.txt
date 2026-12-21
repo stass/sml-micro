@@ -195,7 +195,8 @@ target_include_directories(smlm_vectors INTERFACE ${smlm_vectors_dir})
 # trace_vectors.h, so a target that links them also reaches src/.
 set(smlm_trace_vectors_dir ${CMAKE_CURRENT_BINARY_DIR}/gen/trace_vectors)
 file(GLOB_RECURSE smlm_trace_inputs CONFIGURE_DEPENDS
-    ${smlm_root}/spec/trace/*.dl ${smlm_root}/tools/gen/trace_vectors.rb
+    ${smlm_root}/spec/trace/*.dl ${smlm_root}/spec/budget/policy.dl
+    ${smlm_root}/spec/image/entry.dl ${smlm_root}/tools/gen/trace_vectors.rb
     ${smlm_root}/tools/strata/lib/*)
 add_custom_command(
     OUTPUT ${smlm_trace_vectors_dir}/smlm_trace_vectors.h

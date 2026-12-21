@@ -1,0 +1,26 @@
+# The digest that names an image and the rules on a catalog entry's storage
+# and identity: facts spec/image and spec/trace both load, so a load's
+# storage record names the same observations and the same digest as the
+# rules that decide on them.
+
+# The digest is SHA-256 (FIPS 180-4) over exactly the image's bytes.
+relation digest(algorithm: string, bytes: 1..64) lone per algorithm.
+digest(algorithm: "SHA-256 (FIPS 180-4)", bytes: 32).
+
+# The place a refusal names is fixed by its rule. spec/image adds the places
+# of its other rules. :arena_class is the memory class of an arena; a
+# :catalog_entry is the entry alone, never an address.
+relation place(name: symbol).
+place(name: :arena_class). place(name: :catalog_entry).
+
+# The rules on an entry's storage and identity, tried in the order of `rank`
+# before any other rule of the entry and before anything is reserved. A
+# range that wraps, or that shares a byte with an arena, is refused before
+# any byte of it is read; only the digest reads the image (`reads`). A
+# refusal names the class of the arena the range shares a byte with, or the
+# entry alone, and never an address.
+relation entry_rule(name: symbol, rank: 1..3, place: place, reads: 0..1)
+  lone per name, lone per rank.
+entry_rule(name: :range_wraps,          rank: 1, place: :catalog_entry, reads: 0).
+entry_rule(name: :range_overlaps_arena, rank: 2, place: :arena_class,   reads: 0).
+entry_rule(name: :digest_differs,       rank: 3, place: :catalog_entry, reads: 1).

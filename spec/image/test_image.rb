@@ -17,7 +17,7 @@ class TestImage < Minitest::Test
   # Cases state image, image_header, record and function_word, which image.dl
   # does not state, so they are loaded as facts sources.
   def db(*names, patch: nil)
-    program = patch ? Strata.program(files: [CODE_UNIT, ImageSamples::OBJECT], text: patch.call(File.read(RULES))) : PROGRAM
+    program = patch ? Strata.program(files: [CODE_UNIT, ImageSamples::OBJECT, ImageSamples::ENTRY], text: patch.call(File.read(RULES))) : PROGRAM
     program.database(files: names.map { case_file(_1) })
   end
 
@@ -635,7 +635,7 @@ class TestImage < Minitest::Test
     image = File.read(RULES)
     image = image.sub(*image_edit) if image_edit
     image = image.sub(*image_edit2) if image_edit2
-    Strata.program(files: [CODE_UNIT], text: "#{object}\n#{image}").database.check.findings.map { summary(_1) }
+    Strata.program(files: [CODE_UNIT], text: "#{object}\n#{File.read(ImageSamples::ENTRY)}\n#{image}").database.check.findings.map { summary(_1) }
   end
 
   def test_object_constraints
@@ -805,7 +805,7 @@ class TestImage < Minitest::Test
     rules = File.read(RULES)
                 .sub("rank: 5, place: :constant, checked_by: :admission", "rank: 7, place: :constant, checked_by: :admission")
                 .sub("rank: 7, place: :constant, checked_by: :verifier", "rank: 5, place: :constant, checked_by: :verifier")
-    m = Strata.program(files: [CODE_UNIT, ImageSamples::OBJECT], text: rules)
+    m = Strata.program(files: [CODE_UNIT, ImageSamples::OBJECT, ImageSamples::ENTRY], text: rules)
               .database(text: ImageSamples.form_image(:f, **ImageSamples.constant_samples.fetch(:verifier_and_admission)),
                         name: "form").check!
     assert_equal [:constant_count_out_of_range], m.rows(:first_constant_refusal).map(&:rule)
@@ -921,11 +921,12 @@ class TestImage < Minitest::Test
 
   # The digest tried before the overlap would read a range an arena holds.
   def test_image_read_before_storage_decided
-    patch = lambda { |t|
-      t.sub("rank: 2, place: :arena_class,   reads: 0", "rank: 3, place: :arena_class,   reads: 0")
-       .sub("rank: 3, place: :catalog_entry, reads: 1", "rank: 2, place: :catalog_entry, reads: 1")
-    }
-    assert_findings [[:violation, :image_read_before_storage_decided, { x: 2, y: 3 }]], patch: patch
+    entry = File.read(ImageSamples::ENTRY)
+                .sub("rank: 2, place: :arena_class,   reads: 0", "rank: 3, place: :arena_class,   reads: 0")
+                .sub("rank: 3, place: :catalog_entry, reads: 1", "rank: 2, place: :catalog_entry, reads: 1")
+    program = Strata.program(files: [CODE_UNIT, ImageSamples::OBJECT], text: [entry, File.read(RULES)])
+    assert_equal [[:violation, :image_read_before_storage_decided, { x: 2, y: 3 }]],
+                 program.database.check.findings.map { summary(_1) }
   end
 
   def test_parts

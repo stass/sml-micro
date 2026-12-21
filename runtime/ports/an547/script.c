@@ -321,8 +321,8 @@ script_trace(void *ctx, const void *bytes, size_t count)
 
 /*
  * The first reading: the schedule checked whole.  True when the reader
- * found it complete and no record of it stops an app; otherwise reports
- * why, by the record's sequence number.
+ * found it complete and no record of it loads an image or stops an app;
+ * otherwise reports why, by the record's sequence number.
  */
 static bool
 check(script_t *s, const uint8_t *bytes, size_t size)
@@ -331,12 +331,19 @@ check(script_t *s, const uint8_t *bytes, size_t size)
 	uint32_t sequence;
 
 	open_reading(s, bytes, size);
-	for (advance(s); s->status == SMLM_TRACE_STATUS_RECORD; advance(s))
+	for (advance(s); s->status == SMLM_TRACE_STATUS_RECORD; advance(s)) {
+		if (s->rec.kind == SMLM_TRACE_KIND_LOAD) {
+			say_at("refused", s->rec.sequence, ": it loads an "
+			    "image, which this build does not run "
+			    "(unsupported)\n");
+			return false;
+		}
 		if (s->rec.kind == SMLM_TRACE_KIND_STOP_APP) {
 			say_at("refused", s->rec.sequence, ": it stops an app, "
 			    "which this build does not run (unsupported)\n");
 			return false;
 		}
+	}
 	if (s->status == SMLM_TRACE_STATUS_COMPLETE)
 		return true;
 	if (s->status != SMLM_TRACE_STATUS_REFUSED) {
@@ -345,11 +352,6 @@ check(script_t *s, const uint8_t *bytes, size_t size)
 	}
 	rule = smlm_trace_refusal_name(smlm_trace_refusal(
 	    smlm_trace_either_reader(&s->reader), &sequence));
-	if (smlm_trace_either_refused_load(&s->reader)) {
-		say_at("refused", sequence, ": it loads an image, which this "
-		    "build does not run (unsupported)\n");
-		return false;
-	}
 	say_at("refused", sequence, ": ");
 	smlm_an547_puts(rule != NULL ? rule : "a rule with no name");
 	smlm_an547_puts("\n");

@@ -1,0 +1,13 @@
+item(id: :trace_reread_after_failed_load, title: "A schedule's reread follows even a load that could not succeed", severity: :low) {
+  tag(name: :spec).
+  body(text: """
+    In a schedule, which has no result, every load after another and before start is read in
+    `reread`, where its entries or the next call may follow (spec/trace README, Findings 31).
+    That is looser than needed: a load whose record stood alone (a null selection or a count
+    above init's app slots) or whose entry had a list past its bound cannot have succeeded,
+    so the engine reads the load after it, and the reader could require its entries. The
+    replay finds any difference, so nothing is misread; tightening it means load_after_load
+    in spec/trace and the reader's `loaded` flag count only a load that read all its entries,
+    with a case whose load after a refused one has no entries refused.
+    """).
+}

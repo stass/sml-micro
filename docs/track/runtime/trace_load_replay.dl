@@ -1,0 +1,29 @@
+item(id: :trace_load_replay, title: "A replay host replays no load from its records", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    spec/trace states a load's records and the reader's grammar over them; the readers accept
+    them, but no writer writes them and no replay host replays them, because no loader calls
+    the funnel that writes them. Replaying a load needs, per design 10 "The load in a trace"
+    and design 17 "Replaying":
+    - the writer writing load, entry, policy_item, storage and left_out from the funnel and
+      from each entry's storage observation, as it reads;
+    - the selection rebuilt from the records in memory the configuration bounds, counted with
+      the configuration's memory by the reader's memory limit; a call refused for its count
+      made with that count and no array;
+    - each storage observation answered by the port from its record: a negative one taken as
+      recorded with no byte read, an image found by digest among the replay host's own
+      catalog, and a schedule whose image it lacks refused (trace_reader_and_decoder);
+    - an entry reached with no storage record refused before any read, as a divergence, and
+      a storage record of another entry than the one reached a divergence too (the reader
+      bounds only their number);
+    - a schedule whose manifest digest is not the replay host's refused before any call
+      (trace_manifest_digest_unset);
+    - smlm and the an547 scripted mode reporting a schedule that loads as unsupported until
+      then.
+    Deferred to the replay, which the reader does not check: a storage record's arena_class
+    against init's arena_classes (a class the host supplied no arena of), and a grant's
+    policy_item whose target is not zero. Both go to the reader as out_of_configuration and
+    input faults with cases when the replay lands, since only then does a trace carry them
+    from a real load.
+    """).
+}

@@ -1,0 +1,31 @@
+# A trace with a load after start: the engine refuses it for its state
+# before it reads anything, so its record stands alone and its result
+# follows. 6 records.
+# Records state the payload fields the reader's rules read.
+trace(id: :load_late, mode: :trace).
+written_in(trace: :load_late, form: :binary).
+engine(trace: :load_late, cost_profile: 1, event_bytes: 16).
+limit(trace: :load_late, name: :bytes, value: 4096).
+limit(trace: :load_late, name: :records, value: 64).
+limit(trace: :load_late, name: :memory, value: 65536).
+limit(trace: :load_late, name: :fuel, value: 1000).
+limit(trace: :load_late, name: :loads, value: 4).
+requires(trace: :load_late, bytes: 4096).
+
+rec(trace: :load_late, index: 0, kind: :init, zero: 0, length: 96, sequence: 0, fuel: 0).
+value(trace: :load_late, index: 0, field: :format_version, value: 1).
+value(trace: :load_late, index: 0, field: :cost_profile, value: 1).
+value(trace: :load_late, index: 0, field: :event_bytes, value: 16).
+value(trace: :load_late, index: 0, field: :queues, value: 1).
+value(trace: :load_late, index: 0, field: :queue_records, value: 2).
+value(trace: :load_late, index: 0, field: :apps, value: 2).
+rec(trace: :load_late, index: 1, kind: :result, zero: 0, length: 16, sequence: 1, fuel: 0).
+value(trace: :load_late, index: 1, field: :code, value: 0).
+rec(trace: :load_late, index: 2, kind: :start, zero: 0, length: 0, sequence: 2, fuel: 0).
+rec(trace: :load_late, index: 3, kind: :result, zero: 0, length: 16, sequence: 3, fuel: 0).
+value(trace: :load_late, index: 3, field: :code, value: 0).
+rec(trace: :load_late, index: 4, kind: :load, zero: 0, length: 12, sequence: 4, fuel: 0).
+value(trace: :load_late, index: 4, field: :count, value: 1).
+value(trace: :load_late, index: 4, field: :selection, value: 0).
+rec(trace: :load_late, index: 5, kind: :result, zero: 0, length: 16, sequence: 5, fuel: 0).
+value(trace: :load_late, index: 5, field: :code, value: 7).

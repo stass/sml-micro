@@ -18,10 +18,9 @@
  * schedule refused at its last record runs nothing.  It is a function of
  * its inputs: it reads nothing but the bytes and allocates the plan alone.
  *
- * A schedule that loads an image is refused as unsupported: the load's
- * payload, which image it takes and the policy it gives, has no layout
- * (tracker trace_reader_and_decoder).  So is one that stops an app: only a
- * load makes one, and smlm_app_id has no definition.
+ * A schedule that loads an image is refused as unsupported, at its load
+ * record: no loader exists for a replay to call.  So is one that stops an
+ * app: only a load makes one, and smlm_app_id has no definition.
  */
 
 #ifndef SMLM_SCHEDULE_H

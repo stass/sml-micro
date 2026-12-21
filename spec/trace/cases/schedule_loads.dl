@@ -1,0 +1,45 @@
+# A schedule with three loads, which has no result to say which
+# succeeded: the first is read; the second, after it, is read too; the
+# third has no entry recorded, as when the engine refused it for its
+# state, and start follows its record, which the reader accepts after a
+# load after another. 8 records.
+# Records state the payload fields the reader's rules read.
+trace(id: :schedule_loads, mode: :schedule).
+written_in(trace: :schedule_loads, form: :binary).
+engine(trace: :schedule_loads, cost_profile: 1, event_bytes: 16).
+limit(trace: :schedule_loads, name: :bytes, value: 4096).
+limit(trace: :schedule_loads, name: :records, value: 64).
+limit(trace: :schedule_loads, name: :memory, value: 65536).
+limit(trace: :schedule_loads, name: :fuel, value: 1000).
+limit(trace: :schedule_loads, name: :loads, value: 4).
+requires(trace: :schedule_loads, bytes: 4096).
+
+rec(trace: :schedule_loads, index: 0, kind: :init, zero: 0, length: 96, sequence: 0, fuel: 0).
+value(trace: :schedule_loads, index: 0, field: :format_version, value: 1).
+value(trace: :schedule_loads, index: 0, field: :cost_profile, value: 1).
+value(trace: :schedule_loads, index: 0, field: :event_bytes, value: 16).
+value(trace: :schedule_loads, index: 0, field: :queues, value: 1).
+value(trace: :schedule_loads, index: 0, field: :queue_records, value: 2).
+value(trace: :schedule_loads, index: 0, field: :apps, value: 2).
+rec(trace: :schedule_loads, index: 1, kind: :load, zero: 0, length: 12, sequence: 1, fuel: 0).
+value(trace: :schedule_loads, index: 1, field: :count, value: 1).
+value(trace: :schedule_loads, index: 1, field: :selection, value: 0).
+rec(trace: :schedule_loads, index: 2, kind: :entry, zero: 0, length: 104, sequence: 2, fuel: 0).
+value(trace: :schedule_loads, index: 2, field: :required, value: 1).
+value(trace: :schedule_loads, index: 2, field: :ceilings, value: 0).
+value(trace: :schedule_loads, index: 2, field: :grants, value: 0).
+value(trace: :schedule_loads, index: 2, field: :bindings, value: 0).
+rec(trace: :schedule_loads, index: 3, kind: :storage, zero: 0, length: 12, sequence: 3, fuel: 0).
+value(trace: :schedule_loads, index: 3, field: :held, value: 0).
+rec(trace: :schedule_loads, index: 4, kind: :load, zero: 0, length: 12, sequence: 4, fuel: 0).
+value(trace: :schedule_loads, index: 4, field: :count, value: 1).
+value(trace: :schedule_loads, index: 4, field: :selection, value: 0).
+rec(trace: :schedule_loads, index: 5, kind: :entry, zero: 0, length: 104, sequence: 5, fuel: 0).
+value(trace: :schedule_loads, index: 5, field: :required, value: 1).
+value(trace: :schedule_loads, index: 5, field: :ceilings, value: 0).
+value(trace: :schedule_loads, index: 5, field: :grants, value: 0).
+value(trace: :schedule_loads, index: 5, field: :bindings, value: 0).
+rec(trace: :schedule_loads, index: 6, kind: :load, zero: 0, length: 12, sequence: 6, fuel: 0).
+value(trace: :schedule_loads, index: 6, field: :count, value: 1).
+value(trace: :schedule_loads, index: 6, field: :selection, value: 0).
+rec(trace: :schedule_loads, index: 7, kind: :start, zero: 0, length: 0, sequence: 7, fuel: 0).

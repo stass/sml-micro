@@ -14,9 +14,8 @@ item(id: :trace_text_reader_review_lows, title: "Findings of the review of the t
        was (record, too long, unknown kind, malformed), read by judge() at ranks 2, 5 and 6,
        and an explicit `if (size > line_max) ... else switch (parse)` in
        smlm_trace_text_next().
-    3. "Closed kind" is spelled in C twice (lookup && !open_layout, by name in trace_text.c
-       and by code in trace_reader.c's decode); spec/trace has closed_kind: generate a closed
-       flag or a by-name lookup, or keep one helper.
+    3. Done: spec/trace marks no layout open, so a kind is closed when the lookup finds it
+       and neither reader spells it again.
     4. Done: both readers (trace_reader.c, and trace_text.c with the printer) are the
        host-only library smlm_trace_readers, which smlm, the tests and the fuzz targets link;
        the archive a device links keeps only the writer.

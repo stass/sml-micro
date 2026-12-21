@@ -157,6 +157,8 @@ module Gen
 
   CODE_UNIT = "spec/isa/code_unit.dl"
   OBJECT = "spec/layout/object.dl"
+  ENTRY = "spec/image/entry.dl"
+  POLICY = "spec/budget/policy.dl"
 
   SOURCES = [
     Source.new(
@@ -186,7 +188,7 @@ module Gen
       layouts: false
     ),
     Source.new(
-      spec: :image, path: "spec/image/image.dl", uses: [CODE_UNIT, OBJECT],
+      spec: :image, path: "spec/image/image.dl", uses: [CODE_UNIT, OBJECT, ENTRY],
       constants: :constant,
       enums: [EnumSource.new(relation: :section_kind, name: :name, key: :id),
               EnumSource.new(relation: :word, name: :name),
@@ -204,12 +206,13 @@ module Gen
       layouts: :sized
     ),
     Source.new(
-      spec: :trace, path: "spec/trace/trace.dl", uses: [],
+      spec: :trace, path: "spec/trace/trace.dl", uses: [POLICY, ENTRY],
       constants: :constant,
       enums: [EnumSource.new(relation: :role, name: :name),
               EnumSource.new(relation: :kind, name: :name, key: :code,
                              of_layouts: true),
               EnumSource.new(relation: :refusal_rule, name: :name, key: :rank),
+              EnumSource.new(relation: :policy_list_name, name: :id, key: :code),
               EnumSource.new(relation: :value_form, name: :name),
               EnumSource.new(relation: :text_mark, name: :name, key: :code)],
       layouts: :indexed
@@ -309,20 +312,15 @@ module Gen
     end
 
     # The columns an enumeration whose members name layouts gains: the
-    # layout's fixed bytes (zero for an open layout), whether its record
-    # carries bytes after them, and whether a gate has yet to state its
-    # fields, so that no reader or writer handles the member's records.
+    # layout's fixed bytes and whether its record carries bytes after them.
     LAYOUT_COLUMNS = [
       Column.new(name: Name.of(:fixed_bytes), type: Int.new(low: 0, high: 65_535, hex: false)),
-      Column.new(name: Name.of(:carries), type: Flag.new),
-      Column.new(name: Name.of(:open_layout), type: Flag.new)
+      Column.new(name: Name.of(:carries), type: Flag.new)
     ].freeze
 
     def layout_cells(model, layout)
-      fixed = model.rows(:fixed_bytes, layout:).first&.bytes || 0
-      { fixed_bytes: fixed,
-        carries: model.rows(:carry, layout:).none? ? 0 : 1,
-        open_layout: model.rows(:open_layout, layout:).none? ? 0 : 1 }
+      { fixed_bytes: model.rows(:fixed_bytes, layout:).first.bytes,
+        carries: model.rows(:carry, layout:).none? ? 0 : 1 }
     end
 
     # The value of the one row of join's relation that names member: a
@@ -390,11 +388,9 @@ module Gen
     end
 
     # Layouts whose fields are numbered, with their offsets and sizes from
-    # the spec's derivation. An open layout has no fields yet, so it gets
-    # no layout: nothing may read or write its records.
+    # the spec's derivation.
     def indexed_layouts(model)
-      model.rows(:layout).reject { model.rows(:open_layout, layout: _1.name).any? }
-           .map do |layout|
+      model.rows(:layout).map do |layout|
         name = layout.name
         fields = model.rows(:field, layout: name).sort_by(&:index).map do |f|
           offset = model.rows(:offset, layout: name, index: f.index).first.offset

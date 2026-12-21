@@ -229,14 +229,14 @@ field(cursor_t *c, uint8_t code, size_t position,
 	return (true);
 }
 
-/* The closed kind whose name the size bytes at word are. */
+/* The kind whose name the size bytes at word are. */
 static bool
-closed_kind(const uint8_t *word, size_t size, uint8_t *code,
+named_kind(const uint8_t *word, size_t size, uint8_t *code,
     smlm_trace_kind_info_t *info)
 {
 	for (unsigned k = 0; k <= UINT8_MAX; k++) {
 		if (smlm_trace_kind_lookup((uint8_t)k, info) &&
-		    !info->open_layout && spells(word, size, info->name)) {
+		    spells(word, size, info->name)) {
 			*code = (uint8_t)k;
 			return (true);
 		}
@@ -255,7 +255,7 @@ smlm_trace_text_parse(const uint8_t *line, size_t size, uint32_t sequence,
 	size_t length = token(&c, &word);
 	uint8_t code;
 
-	if (!closed_kind(word, length, &code, &info))
+	if (!named_kind(word, length, &code, &info))
 		return (SMLM_TRACE_LINE_UNKNOWN_KIND);
 	/* The toolchain or the port supplies memset. */
 	__builtin_memset(record, 0, SMLM_TRACE_HEADER_SIZE + info.fixed_bytes);

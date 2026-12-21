@@ -157,24 +157,22 @@ class TestGen < Minitest::Test
   end
 
   # The rows of an enumeration, with the columns the generator adds to one
-  # whose members name layouts: the layout's fixed bytes (0 when open), and
-  # whether it carries bytes and whether it is open, as 0 or 1.
+  # whose members name layouts: the layout's fixed bytes, and whether it
+  # carries bytes, as 0 or 1.
   def enum_rows(spec, enum)
     m = spec.model
     m.rows(enum.relation).map(&:to_h).map do |row|
       next row unless enum.of_layouts
 
       layout = row.fetch(enum.name)
-      row.merge(fixed_bytes: m.rows(:fixed_bytes, layout:).first&.bytes || 0,
-                carries: m.rows(:carry, layout:).count,
-                open_layout: m.rows(:open_layout, layout:).count)
+      row.merge(fixed_bytes: m.rows(:fixed_bytes, layout:).first.bytes,
+                carries: m.rows(:carry, layout:).count)
     end
   end
 
   Extra = Data.define(:name, :type)
   LAYOUT_EXTRAS = [Extra.new(name: :fixed_bytes, type: :integer),
-                   Extra.new(name: :carries, type: :flag),
-                   Extra.new(name: :open_layout, type: :flag)].freeze
+                   Extra.new(name: :carries, type: :flag)].freeze
 
   def enum_columns(spec, enum)
     [*spec.program[enum.relation].columns, *(LAYOUT_EXTRAS if enum.of_layouts)]
@@ -184,15 +182,12 @@ class TestGen < Minitest::Test
     spec.source.enums.any? { _1.relation == relation }
   end
 
-  # The layouts a specification's tables hold: none, or every layout but an
-  # open one, which the generator leaves out.
+  # The layouts a specification's tables hold: none, or every layout.
   def layout_names(spec)
     m = spec.model
     case spec.source.layouts
     in false then []
-    in :sized then m.rows(:layout).map(&:name)
-    in :indexed
-      m.rows(:layout).map(&:name).reject { m.rows(:open_layout, layout: _1).any? }
+    in :sized | :indexed then m.rows(:layout).map(&:name)
     end
   end
 
