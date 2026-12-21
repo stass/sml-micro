@@ -1,5 +1,6 @@
 item(id: :codec_design_findings, title: "Design 12 does not name spec/codec, the home of the codec's facts", severity: :medium) {
   tag(name: :design).
+  closed(as: :done, note: "Design 12 names spec/codec for the wire form, the canonical form, the table entries, the schema rules and every descriptor's figures (One codec, Invariants, the spec table of Interfaces, Verification, the vector alternative; design 6's and design 18's spec tables too), states that a byte string's length on the wire is an int as a vector's is, and carries the C1 sentence (every alternative writes exactly its representation's slots) and the H1 sentence (the codec leaves an object only at the end of a boxed run) in Invariants; spec/codec README Findings 1 to 3 close by that text.").
   body(text: """
     Design 12 sends the codec's facts elsewhere: "One codec" says the entries a table may hold and
     the visit figures are spec/image's, Verification says spec/layout derives every descriptor's

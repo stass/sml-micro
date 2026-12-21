@@ -361,7 +361,8 @@ Precise facts that several parties must agree on live in specifications:
 |---|---|
 | The representation of datatypes and the order of record labels; the header encoding; shapes, the indexing of bitmaps, element descriptions, closure and vector shapes, the built-in shapes and the limit of each kind of shape, in words, bytes and bits | `spec/layout` |
 | The rows of the object family and of the builder family, the trailing kinds and their counts of units, the kinds of shape each row accepts, which instructions are collection points, what each instruction does to the balance, the builder run rule, and their forbidden samples | `spec/isa` |
-| The shape table, the constant section, the root-map table and its rule, the codec's entries and visit figures, and the order of admission's rules | `spec/image` |
+| The shape table, the constant section, the root-map table and its rule, and the order of admission's rules | `spec/image` |
+| The codec's table entries, its schema rules and visit figures | `spec/codec` |
 | The creation chunk and the creation pricing kind, with the rule that keeps a creation step within `MAXSTEP` | `spec/isa` |
 | The costs of each phase of collection, the units a collector step takes in each phase, the move chunk, and the most words any one step writes | `spec/sched` |
 | The RAM of the heap, the scratch, the start maps, the collector's mark bitmap, block table and mark stack, and the pending operation | `spec/budget` |

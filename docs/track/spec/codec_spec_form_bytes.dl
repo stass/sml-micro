@@ -24,9 +24,6 @@ item(id: :codec_spec_form_bytes, title: "spec/codec does not state a canonical f
     vector of count 0x55555556 refused as length_past_record (medium); visits_per_byte and
     visits_per_object checked only by the test's decoder, not derived (low); sample tokens not
     checked to be hex of eight characters, negative object numbers not refused (low).
-    Design 12 text, for design_text_after_g6: the width of a bytes count (spec/codec Findings 1,
-    taken as an i32), spec/codec as the home of the codec's facts and figures in place of
-    spec/image and spec/layout (Findings 2), the C1 and H1 sentences in its Invariants
-    (Findings 3), and which order label order is (Findings 4).
+    Design 12 text, for design_text_after_g6: which order label order is (Findings 4).
     """).
 }
