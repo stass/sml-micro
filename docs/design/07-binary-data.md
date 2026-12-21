@@ -326,7 +326,7 @@ Gate G9 makes the decisions below, before M7. Adjacent gates decide the edges: G
 
 ## Risks and open questions
 
-- **The cost floor of a chunk.** Each charge of a chunk must cover its worst path at its worst alignment on the board; if a path exceeds the floor, the profile shortens the chunk or raises its charge (`padding_work_cost_rows`).
+- **The price of a chunk.** A chunk's charge is set by the pricing rule of section 16 over its worst path at its worst alignment: the least at which the chunk fits on a measured board, with the chunk shortened where no charge within `MAXSTEP` fits. A board where the chunk is longer carries it in its own R; the charge is never raised for one board (`padding_work_cost_rows`).
 - **The cycles of a 64-bit window on a 32-bit core.** A window of 64 bits is gathered from up to nine bytes into two words there. If its worst path exceeds the floor of its charge, the profile raises the charge; whether two loads of 32 bits would be cheaper on a 32-bit board than one of 64 is a measurement, and it would change the width of a window for every target, since an image is the same everywhere (`window_load_cycles_on_32_bit_core`).
 - **How often a size names an enclosing variable.** Erlang protocol code often takes a length from an argument, which Sizes refuses in favor of a slice and a match. The M7 corpus is counted for it before the user impact stated there is relied on (`enclosing_size_refusal_corpus_count`).
 - **The joined comparison and the shared checks are stated costs that no measurement supports.** Each is settled by its counting test and a count of what it saves on the M7 corpus (`literal_run_single_compare`, `shared_clause_prefix_checks`).

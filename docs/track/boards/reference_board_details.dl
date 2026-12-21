@@ -1,23 +1,22 @@
 item(id: :reference_board_details, title: "The E8-AK board: revision, memory map, toolchain and unattended control", severity: :medium) {
-  serves(criterion: "inputs for the M55 board").
   tag(name: :hypothesis).
-  idea(name: :control_over_usb_uart, claim: "The vendor's tools can write an image and reset the board over the USB UART with no debug probe and no hand on the board, so make board runs unattended; B1.2 settles it, and a hung-board recovery without power control is part of the test",
+  idea(name: :control_over_usb_uart, claim: "The vendor's tools can write an image and reset the board over the USB UART with no debug probe and no hand on the board, so make board runs unattended; the E8 port's make board settles it, and a hung-board recovery without power control is part of the test",
        verdict: :untested, evidence: "").
   body(text: """
     Answer from the owner: the reference board is the Alif E8 on the E8-AK board, attached by its
-    USB UART. Still to record at B1.1, from the board and Alif's documents: board revision, which
+    USB UART. Still to record at the E8 port, from the board and Alif's documents: board revision, which
     M55 core is measured and its clock, the memory map, the toolchain. make board needs flashing,
     reset and recovery of a hung board under script control; with a UART alone that depends on
     the vendor's tools, and power control may need a switched USB port.
 
     Owner, 21 December 2026: the E8 is one target among many, not the reference board (design
     section 20). The RP2040 (Adafruit KB2040) and the nRF54L15-PDK are board ports with their own
-    target sections and plan rows. The M55 board on hand is an Alif DevKit-E7 carrying an
-    Ensemble E3 part (design section 25; tracker alif_e7_board_identity), and plan rows B1.1 to
+    target sections and plan rows. The M55 board on hand is the Alif DevKit with the
+    E3 part (design section 25; tracker alif_e7_board_identity), and plan rows B1.1 to
     B1.4 run on it. No E8-AK is attached: this item keeps the E8-AK's facts and the question of
     unattended control (control_over_usb_uart).
 
-    See also the Alif E7 DK the owner has (tracker alif_e7_board_identity); its facts are kept outside the tree
+    See also the Alif DevKit with the E3 part (tracker alif_e7_board_identity); its facts are kept outside the tree
     at /Volumes/Optaine/smlmicro-sources/alif-e7/FACTS.md.
     """).
 }

@@ -17,7 +17,8 @@ item(id: :stop_interval_fits_target, title: "Each board's stop bound and p99 lat
     engine work and 1 ms p99 are dropped as commitments. Each board's section and documents state
     its measured stop bound and p99 latency, its board suite keeps them from regressing, and
     POLL, Q and the chunk sizes are set by design 16's overhead rule, not by a deadline. Open
-    here: the ceiling behind the owner's "say under a few percent" is set with the first boards'
+    here: the shares behind the owner's "say under a few percent", one each for polls, ends of turns
+    and chunk boundaries (design 16, "The overhead rule"), are set with the first boards'
     records of stop-check overhead on the benchmark set; each board's bound and p99 enter its
     section; and each board suite gains the check that fails when a measured figure is worse than
     the stated one. The rest is the record of the 10 microsecond target. The third review shows

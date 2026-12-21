@@ -1,4 +1,4 @@
-item(id: :alif_e7_hp_power_for_debug, title: "The Alif E7 DK's M55-HP debug port is unreachable until the Secure Enclave boots the HP", severity: :high) {
+item(id: :alif_e7_hp_power_for_debug, title: "The Alif DevKit with the E3 part: M55-HP debug port is unreachable until the Secure Enclave boots the HP", severity: :high) {
   serves(criterion: "inputs for the M55 board").
   body(text: """
     Over the J-Link (J16, SWD) the M55-HE answers (CPUID 0x411FD220 r1p0, debug open with

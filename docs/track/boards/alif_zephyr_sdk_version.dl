@@ -1,5 +1,5 @@
 item(id: :alif_zephyr_sdk_version, title: "Which release of the Alif Zephyr SDK the Zephyr port pins", severity: :medium) {
-  serves(criterion: "inputs for the M55 board").
+  serves(criterion: "inputs for Z1").
   tag(name: :hypothesis).
   idea(name: :async_uart_with_dma, claim: "The SDK's UART driver for the M55 board supports Zephyr's asynchronous UART interface with DMA, so the reference driver of Z1.3 needs no other adapter; reading the driver and one receive and transmit at Z1.1 settle it",
        verdict: :untested, evidence: "").
@@ -8,7 +8,7 @@ item(id: :alif_zephyr_sdk_version, title: "Which release of the Alif Zephyr SDK 
     is not named: take the current one at Z1.1, record it and its SHA-256 in the plan's toolchain
     table, and treat the workspace as a pinned input.
     Owner, 21 December 2026: the E8 is one target among many (design section 20). Z1 runs on the
-    M55 board, an Alif DevKit (design section 25), and pins the release for that board; B1.5, the
+    M55 board, the Alif DevKit with the E3 part (design section 25), and pins the release for that board; B1.5, the
     exercise, runs on the nRF54L15 (nrf54l15_zephyr_version).
     """).
 }

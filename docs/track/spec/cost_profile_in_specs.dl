@@ -1,6 +1,7 @@
 item(id: :cost_profile_in_specs, title: "Cost profile 1 has no spec home beyond the bring-up instructions: engine costs, step sizes and planning figures", severity: :high) {
   body(text: """
-    Design section 11 hands cost profile 1 to specs: instruction costs, MAXSTEP, POLL, Q and R to
+    Design section 11 hands cost profile 1 to specs: instruction costs, MAXSTEP, POLL and Q (and no R: a board's R is derived from its cycle
+    table, which spec/budget is to declare, budget_spec_board_cycle_table) to
     spec/isa; engine-work costs and step sizes (collection, clearing, cleanup, expiry, mark
     removal, halt tranches) to spec/sched; the service cap, the configured period, the per-period
     mandatory formula and the planning inequality to spec/budget; the restart allowance behind H

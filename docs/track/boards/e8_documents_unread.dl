@@ -1,19 +1,18 @@
 item(id: :e8_documents_unread, title: "The design's board facts come from the E7 datasheet, not the E8's", severity: :medium) {
-  serves(criterion: "inputs for the M55 board").
   tag(name: :design).
   body(text: """
     The M55 board that the design names changed from the Alif E7 to the Alif E8 on the E8-AK board. Reference H3
-    of the design is the E7 datasheet, and section 16's illustration assumes 200 MHz. Nothing
+    of the design is the E7 datasheet. Nothing
     about the E8 has been read: its M55 cores and clocks, whether each core is configured with
     the FPU (which brings double precision, design section 15) and whether the core's
     floating-point exception outputs reach an interrupt the port must leave disabled (design
     section 14, "Floating-point state"), which MVE, memory map, tightly coupled memories,
     UART and DMA, retained memory for the crash record, low-power modes, and the license of its
-    SDK files (no Alif-licensed file enters the tree). At B1.1 fetch the E8 datasheet, the E8-AK
+    SDK files (no Alif-licensed file enters the tree). At the E8 port fetch the E8 datasheet, the E8-AK
     board guide and the SDK at pinned revisions, record version and SHA-256, replace H3, and
     correct any statement of sections 15 and 16 that the E8 contradicts.
 
-    See also the Alif E7 DK the owner has (tracker alif_e7_board_identity); its facts are kept outside the tree
+    See also the Alif DevKit with the E3 part (tracker alif_e7_board_identity); its facts are kept outside the tree
     at /Volumes/Optaine/smlmicro-sources/alif-e7/FACTS.md.
     """).
 }

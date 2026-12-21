@@ -1,27 +1,31 @@
 item(id: :fp_step_fits_maxstep, title: "A floating-point step computed in software may set a board's R and stop bound", severity: :medium) {
   tag(name: :hypothesis).
-  idea(name: :fp_steps_within_r_ceiling, claim: "With every floating-point step in the table at its worst operands (subnormal, NaN, infinite), under each offered dispatch strategy and with the runtime's 64-bit conversion routine included, each measured board's R is at most twice the R that its integer families alone give there; B2.2's cycle table settles it, board by board",
+  idea(name: :fp_steps_within_r_ceiling, claim: "With every floating-point step priced by the pricing rule of design 16 at its worst operands (subnormal, NaN, infinite), under each offered dispatch strategy and with the runtime's 64-bit conversion routine included, each measured board's R is at most twice its R0; the cycle tables of B2.2 to B2.5 settle it, board by board",
        verdict: :untested, evidence: "").
   idea(name: :raise_r_before_splitting, claim: "Where a float step sets a board's R, carrying it in that board's R and stop bound costs less than splitting one arithmetic operation into resumable steps; the stop bound computed both ways from B2.2's figures settles it, board by board",
        verdict: :untested, evidence: "").
+  idea(name: :r_over_catalog_paths, claim: "smlmc plan can derive a board's R over only the paths that the images of a catalog contain, so a catalog with no floating-point step, on a board that computes floats in software, states the bound at that board's R0; the planning report of such a catalog against the RP2040's cycle table, beside one of a catalog with floats, settles it (the loader refuses an image that the catalog does not list, design 10)",
+       verdict: :untested, evidence: "").
   body(text: """
-    Design sections 9 and 11: a floating-point step is one operation priced by its opcode alone,
-    and the cost floor measures it at its worst operands. A step computed in software costs far
-    more cycles than one in hardware. On a Cortex-M55 configured with its FPU, double precision
-    is in hardware (design reference H1, page 2-39), but conversions between floats and 64-bit
-    integers are software on every 32-bit core: the runtime's own integer routine (design
-    section 9). A core without the FPU computes every step in qualified helpers or the runtime's
-    own routines; whether the E8's cores have the FPU is e8_documents_unread. The later targets
-    compute every real step in software (cost_profile_reference_core).
-    Decided, 21 December 2026 (design section 20): no stop target is shared, POLL is set by the
-    overhead rule of design 16, and a step's worst cycles enter each board's R and bound. The
-    arithmetic below is the record of the 2,000-cycle target as first drafted.
-    Feasibility (design section 11, "POLL and the cost floor"): every path of worst cycles C and
-    price p has C <= p x R and p <= MAXSTEP, and MAXSTEP <= POLL <= floor((T - B - E) / R).
-    Raising R lowers the largest POLL. At section 16's illustration (T = 2,000, B + E = 200) a
-    1,024-cycle step at price 16 needs R = 64 and leaves POLL <= 28; a 1,800-cycle step needs
-    R = 113 and leaves POLL <= 15, below MAXSTEP = 16: no feasible POLL, so the bound reported
-    is the larger one (section 16) or the step's implementation changes. External review of
-    the floating-point design, finding H3 (records:reviews/2026-12-16-gpt-6.3-astra-floating-point.md@b2f9883).
+    Design sections 9 and 11: a floating-point step is one operation priced by its opcode alone
+    and measured at its worst operands. A step computed in software costs far more cycles than
+    one in hardware. On a Cortex-M55 configured with its FPU, double precision is in hardware
+    (design reference H1, page 2-39), but conversions between floats and 64-bit integers are
+    software on every 32-bit core: the runtime's own integer routine (design section 9). A core
+    without the FPU computes every step in qualified helpers or the runtime's own routines;
+    whether the E8's cores have the FPU is e8_documents_unread. The later targets compute every
+    real step in software (cost_profile_reference_core).
+    Decided by the owner, 21 December 2026 (design section 20; design 16, "The overhead rule"):
+    one table of prices for every target. A float step's price is the least, up to MAXSTEP, at
+    which the step fits at R0 on at least one measured board. A board where it does not fit
+    carries it in its own R and stop bound, and its section names it. POLL does not move with R.
+    One threshold serves every path that may raise a board's R (this item,
+    int64_step_fits_maxstep, scalar_row_speedup on scalar_kernel_rows): R at most twice R0. Past
+    it the step's implementation on that board is what changes, or the bound is stated as
+    measured.
+    Illustration (design 16): with R0 = 56, POLL = 32 and B + E = 200, a 1,024-cycle step priced
+    16 makes R 64 and the bound 2,248 cycles, and a 1,800-cycle step makes R 113 and the bound
+    3,816 cycles. External review of the floating-point design, finding H3
+    (records:reviews/2026-12-16-gpt-6.3-astra-floating-point.md@b2f9883).
     """).
 }

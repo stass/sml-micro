@@ -1,6 +1,6 @@
 item(id: :scalar_kernel_rows, title: "Scalar kernel rows: Math and the shortest digits run as native, bit-identical rows of the kernel family", severity: :medium) {
   tag(name: :design).
-  idea(name: :scalar_row_speedup, claim: "sin of a real and the shortest digits of a real, as scalar rows, each run at least 5 times faster than their compiled bodies on a board, and each row's worst path fits MAXSTEP x R (16 x R); settled by board cycles of the body compiled against the C, on ordinary arguments and on the operands of each row's identified worst work, with QEMU instruction counts first (plan M9b.11)",
+  idea(name: :scalar_row_speedup, claim: "sin of a real and the shortest digits of a real, as scalar rows, each run at least 5 times faster than their compiled bodies on a board, and each row's worst work fits its price at R0 on at least one measured board and leaves every measured board's R at most twice its R0 (the threshold of fp_steps_within_r_ceiling); settled by board cycles of the body compiled against the C, on ordinary arguments and on the operands of each row's identified worst work, with QEMU instruction counts first (plan M9b.11)",
        verdict: :untested, evidence: "").
   body(text: """
     Decided by consultation, Opus-max and Astra agreeing, on 18 December 2026
@@ -19,8 +19,11 @@ item(id: :scalar_kernel_rows, title: "Scalar kernel rows: Math and the shortest 
     and results only, so it is one item, one chunk and one plain step at its row's price, with
     no pending operation; its price is at most MAXSTEP and its worst path at most MAXSTEP x R; a
     function that does not fit is split by its Basis function into rows or keeps its rare path
-    as Basis code (the reduction of a very large argument of sin and cos stays Basis code); R
-    is not raised for a row; every bit pattern is handled with no undefined behavior, table
+    as Basis code (the reduction of a very large argument of sin and cos stays Basis code); by
+    the owner's decision of 21 December 2026 (design section 20; design 16, "The overhead
+    rule") a row is priced from the measured board where its worst work is shortest, is in the
+    table for every target, and enters the R of a board where it is long, which replaces the
+    consultation's rule that R is never raised for a row; every bit pattern is handled with no undefined behavior, table
     indices computed from operand bits being the risk; shared constants and tables come from
     one generator. Candidates: the shortest digits of real and of f32, and sin, cos, exp, ln,
     atan2 and pow of real. By the owner's decision of 18 December 2026 their gain is not

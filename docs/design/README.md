@@ -74,6 +74,7 @@ Short-lived data must be cheap and predictable. A packet handler can match a bor
 | 22 | Bulk kernels |
 | 23 | RP2040 |
 | 24 | nRF54L15 |
+| 25 | Alif DevKit (Cortex-M55-HP) |
 | A–C | Changes from draft 0.1, prior art, references |
 
 ## 2 Goals and scope
@@ -143,7 +144,7 @@ macOS, Linux and FreeBSD on 64-bit processors are targets of 0.1 as well, throug
 | POSIX hosts: macOS on arm64 and x86-64, Linux on x86-64 and arm64, FreeBSD on amd64 | Running programs with `smlm` or embedded in a host program, in real time; differential tests, sanitizers, schedules and trace replay in logical time. No timing claims. | 0.1 |
 | 32-bit Linux | A test build: the same behavior with 32-bit pointers and sizes, as on the M55 | Tests only |
 | Bare metal on QEMU `mps3-an547` | Architectural checks: integer execution, interrupt handoff, reset paths. No timing claims. [H2] | 0.1 |
-| Bare metal on a Cortex-M55 board (the Alif DevKit of section 25; the E8 on the E8-AK board among others) | A supported port: `make board`, functional checks, and the M55's own timing, memory and energy measurements, MVE among them, labeled by board (section 15) | 0.1 |
+| Bare metal on a Cortex-M55 board (the Alif DevKit with the E3 part, section 25; the E8 on the E8-AK board among others) | A supported port: `make board`, functional checks, and the M55's own timing, memory and energy measurements, MVE among them, labeled by board (section 15) | 0.1 |
 | Bare metal on the RP2040 (Adafruit KB2040) | A supported port: `make board`, functional checks, and the Cortex-M0+'s own measurements, labeled RP2040 (section 23) | Development and test; a supported release target once functional and vetted (section 23) |
 | Bare metal on the nRF54L15 (Nordic nRF54L15-PDK) | A supported port: `make board` through the on-board debugger, functional checks, and the Cortex-M33's own measurements, labeled nRF54L15 (section 24) | Development and test; a supported release target once functional and vetted (section 24) |
 | Zephyr on Alif's M55 boards and on the nRF54L15 | Same engine behind the port interface of section 14, in one engine thread. Functional parity with bare metal; its timings are reported beside the bare-metal ones. | 0.1 on an M55 board; development and test on the nRF54L15, as its bare-metal port (section 24) |

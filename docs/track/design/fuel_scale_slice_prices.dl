@@ -1,0 +1,18 @@
+item(id: :fuel_scale_slice_prices, title: "The bring-up slice's prices are taken as the scale of fuel: confirm how they are set", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    Design 16, "The overhead rule": a board's base R, R0, is the least R at which every path of
+    the bring-up slice fits its price, and every price is the least at which its steps fit at
+    R0 on at least one measured board. Read literally the two define each other for the slice's
+    own rows: lowering a slice price raises R0 on a board where that path sets it, which moves
+    every other price. The design text takes the one reading that is not circular: the slice's
+    prices state logical work, are the scale of fuel and are not derived from R0. The two
+    consult answers behind the owner's decision of 21 December 2026 (design section 20) differ
+    here: one reads R0 from the whole bring-up slice at its prices, the other from a small
+    named set of anchors at fixed prices (MOV, ADD and JNZ at one) and derives every other
+    price. Open, for a consult and not the owner: which rows are the scale, whether a slice
+    price that the scale leaves loose on every board is ever lowered, and where the set is
+    declared (a named subset in spec/isa and spec/sched). Until settled, cost profile 1's slice
+    prices stand as written.
+    """).
+}
