@@ -1,0 +1,24 @@
+item(id: :nrf54l15_run_frame_review_residuals, title: "Review findings left open on the nRF54L15's run frame", severity: :medium) {
+  tag(name: :residual).
+  idea(name: :tx_stop_drains, claim: "UARTE20's DMA TX STOP, after the transfer's end event, returns TXSTOPPED only once the last byte has left the line, so the drain before SYSRESETREQ loses no byte; settled by the datasheet's UARTE section and by a firmware that resets right after a long line, read on the console", verdict: :inconclusive, evidence: "On the PDK every acknowledgment and the restart firmware's begin line arrived whole before the next boot's ready line, in two runs of every case (records:measurements/2026-12-21-nrf54l15-run-frame-pdk.md@33da404); the MDK describes STOP only as stopping EasyDMA, and the datasheet's text was not read.").
+  body(text: """
+    From the review of the run frame (all fail safe: no result, never a false pass):
+    - The reader of the runner's line fills kind and value on a checksum refusal, which the
+      fuzz target and the line-check seed use; a caller that tested the kind before accepted
+      would act on a damaged line. Zero them unless accepted, giving the stated kind and value
+      a separately named field. The fuzz target's "any other line is refused for its form"
+      is then checkable (kind and value zero).
+    - The link check covers only the runtime archives: smlm_run_lines and smlm_trace_readers,
+      linked into firmware, escape the no-mutable-static and prefix checks.
+    - The run frame's line writers (begin, end, ack) and run_execution are in the port's public
+      header; a port-private header shared by console.c, run.c and startup.c would make a
+      firmware unable to open a block or take an identifier itself.
+    - smlm_run_lines exposes runtime/src on the include path of the port library and the test
+      firmware; run_line.h wants a directory of its own.
+    - A fault that interrupts a transmit inside a block gives no result instead of faulted,
+      since the interrupted chunk was counted in the block's CRC-32 whole; between 64-byte
+      chunks no newline is added, so the record joins the cut line.
+    - After the receive's stop, bytes in the UARTE's receive FIFO stay there (no flush, by the
+      errata's rule); the DMA receive test should expect or discard them.
+    """).
+}

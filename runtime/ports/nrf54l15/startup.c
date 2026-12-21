@@ -222,6 +222,8 @@ smlm_nrf54l15_reset(void)
 	    CACHE_ENABLE_ENABLE_Pos;
 	boot.reset_reasons = NRF_RESET_S->RESETREAS;
 	NRF_RESET_S->RESETREAS = boot.reset_reasons;
+	boot.watchdog_reset = (boot.reset_reasons &
+	    (RESET_RESETREAS_DOG0_Msk | RESET_RESETREAS_DOG1_Msk)) != 0;
 	boot.watchdog_running =
 	    (NRF_WDT30_S->RUNSTATUS & WDT_RUNSTATUS_RUNSTATUSWDT_Msk) != 0 ||
 	    (NRF_WDT31_S->RUNSTATUS & WDT_RUNSTATUS_RUNSTATUSWDT_Msk) != 0;
@@ -310,6 +312,9 @@ smlm_nrf54l15_hard_fault(void)
 	    "msr msplim, r2\n\t"
 	    "ldr r2, =smlm_nrf54l15_fault_stack_top\n\t"
 	    "mov sp, r2\n\t"
+#ifdef SMLM_NRF54L15_SEED_FRAME_OWN_STACK
+	    "mov r0, sp\n\t"
+#endif
 	    "b smlm_nrf54l15_fault_report\n\t"
 	    ".ltorg");
 }
@@ -335,7 +340,9 @@ fault_word(const char *name, uint32_t value)
  * The fault record: the exception number, the fault status registers,
  * each fault address register only where its valid bit is set, and the
  * return address from a frame the check admits, else that the frame is
- * missing.  Then the handler waits; a fault in here locks the core up.
+ * missing; then the firmware's own lines, and, when the boot took a start
+ * line, the end line, faulted, which makes the record the run's result.
+ * Then the handler waits; a fault in here locks the core up.
  */
 void
 smlm_nrf54l15_fault_report(uintptr_t sp, uint32_t exc_return)
@@ -344,13 +351,16 @@ smlm_nrf54l15_fault_report(uintptr_t sp, uint32_t exc_return)
 	smlm_nrf54l15_frame_t frame = smlm_nrf54l15_fault_frame(sp,
 	    exc_return, cfsr, (uintptr_t)smlm_nrf54l15_stack_limit,
 	    (uintptr_t)smlm_nrf54l15_stack_top);
+	uint64_t execution;
 
 	/*
 	 * A transmit the fault interrupted is stopped, and the record starts
-	 * on a line of its own.
+	 * on a line of its own.  The interrupted chunk's bytes were added to
+	 * the block's CRC-32 whole, so a block it was part of ends with a
+	 * checksum that does not match what arrived, and gives no result.
 	 */
-	smlm_nrf54l15_console_stop();
-	(void)smlm_nrf54l15_write("\n", 1);
+	if (smlm_nrf54l15_console_abort())
+		(void)smlm_nrf54l15_write("\n", 1);
 	fault_word("exception", __get_IPSR());
 	fault_word("cfsr", cfsr);
 	fault_word("hfsr", SCB->HFSR);
@@ -365,6 +375,9 @@ smlm_nrf54l15_fault_report(uintptr_t sp, uint32_t exc_return)
 		fault_word("pc", *(const uint32_t *)frame.return_address_at);
 	else
 		(void)smlm_nrf54l15_write_out("fault frame missing");
-	for (;;)
-		__WFI();
+	smlm_nrf54l15_fault_lines();
+	if (smlm_nrf54l15_run_execution(&execution))
+		(void)smlm_nrf54l15_write_end(execution, SMLM_RUN_RESULT_FAULTED,
+		    0);
+	smlm_nrf54l15_wait_for_good();
 }

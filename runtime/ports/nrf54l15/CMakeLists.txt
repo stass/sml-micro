@@ -54,13 +54,16 @@ endif()
 # left open (no ENABLE_APPROTECT, ENABLE_SECUREAPPROTECT or their
 # authenticated forms), with the port's freestanding flags.  nrfx's and
 # CMSIS's headers are visible to this library alone.  One library per
-# frame check: the plain one, and the seed whose range test is left out.
+# seeded fault: the plain one; the frame check without its range test; the
+# fault handler reading the frame from its own stack; and the run frame
+# acting on a runner's line whose checksum is wrong.
 get_filename_component(smlm_compiler_dir ${CMAKE_C_COMPILER} DIRECTORY)
 find_program(SMLM_LLD NAMES ld.lld HINTS ${smlm_compiler_dir} REQUIRED)
 set_source_files_properties(${smlm_nrfx_mdk}/nrf54l/system_nrf54l.c
     PROPERTIES COMPILE_OPTIONS "-w")
-foreach(variant IN ITEMS plain seed_frame_range)
-	add_library(smlm_nrf54l15_${variant} STATIC startup.c console.c
+foreach(variant IN ITEMS plain seed_frame_range seed_frame_own_stack
+    seed_line_unchecked)
+	add_library(smlm_nrf54l15_${variant} STATIC startup.c console.c run.c
 	    ${smlm_nrfx_mdk}/nrf54l/system_nrf54l.c)
 	target_compile_options(smlm_nrf54l15_${variant} PRIVATE
 	    ${SMLM_FREESTANDING} -ffunction-sections -fdata-sections)
@@ -71,10 +74,14 @@ foreach(variant IN ITEMS plain seed_frame_range)
 	    ${SMLM_CMSIS}/CMSIS/Core/Include)
 	target_include_directories(smlm_nrf54l15_${variant} PUBLIC
 	    ${CMAKE_CURRENT_SOURCE_DIR})
-	target_link_libraries(smlm_nrf54l15_${variant} PRIVATE smlm_tables)
+	target_link_libraries(smlm_nrf54l15_${variant} PUBLIC smlm_run_lines)
 endforeach()
 target_compile_definitions(smlm_nrf54l15_seed_frame_range PRIVATE
     SMLM_NRF54L15_SEED_FRAME_RANGE)
+target_compile_definitions(smlm_nrf54l15_seed_frame_own_stack PRIVATE
+    SMLM_NRF54L15_SEED_FRAME_OWN_STACK)
+target_compile_definitions(smlm_nrf54l15_seed_line_unchecked PRIVATE
+    SMLM_NRF54L15_SEED_LINE_UNCHECKED)
 
 # A firmware: test_boot.c built for one case over a port library, linked
 # with nothing implicit (the builtins give the run-time ABI helpers, the C
@@ -101,7 +108,8 @@ function(smlm_nrf54l15_firmware name case port memory)
 endfunction()
 
 set(smlm_nrf54l15_memory ${CMAKE_CURRENT_SOURCE_DIR}/nrf54l15.ld)
-foreach(case IN ITEMS boot fault fault_outside)
+foreach(case IN ITEMS pass restart early_reset watchdog fault fault_outside
+    stack_limit)
 	smlm_nrf54l15_firmware(nrf54l15_${case} ${case} plain
 	    ${smlm_nrf54l15_memory})
 endforeach()
@@ -110,11 +118,23 @@ endforeach()
 # _outside reports the frame missing.
 smlm_nrf54l15_firmware(nrf54l15_seed_frame_range fault_outside
     seed_frame_range ${smlm_nrf54l15_memory})
+# The Faults case's seed: the handler reads its own stack for the frame, so
+# the record names no address of the undefined instruction.
+smlm_nrf54l15_firmware(nrf54l15_seed_frame_own_stack fault
+    seed_frame_own_stack ${smlm_nrf54l15_memory})
+# The Run frame's seed: a firmware that skips the line's checksum, which
+# runs its test on a damaged start line.
+smlm_nrf54l15_firmware(nrf54l15_seed_line_unchecked pass seed_line_unchecked
+    ${smlm_nrf54l15_memory})
+# The Stack limit case's seed: the overrun with no limit set, which
+# overwrites the guard below the stack.
+smlm_nrf54l15_firmware(nrf54l15_seed_no_stack_limit stack_limit plain
+    ${smlm_nrf54l15_memory} SMLM_NRF54L15_SEED_NO_STACK_LIMIT)
 
-# The link check's seed: the boot firmware linked with RAM starting at the
+# The link check's seed: the pass firmware linked with RAM starting at the
 # key push area, which the sections script refuses.  It is built only by
 # its test, which expects the refusal.
-smlm_nrf54l15_firmware(nrf54l15_seed_key_push boot plain
+smlm_nrf54l15_firmware(nrf54l15_seed_key_push pass plain
     ${CMAKE_CURRENT_SOURCE_DIR}/seed_key_push.ld)
 set_target_properties(nrf54l15_seed_key_push PROPERTIES
     EXCLUDE_FROM_ALL ON)

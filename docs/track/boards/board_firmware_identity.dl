@@ -7,9 +7,10 @@ item(id: :board_firmware_identity, title: "The board firmware's build identifier
     line names the loaded build; settle what the identifier is (a hash the build derives from the
     linked image's loadable bytes, or a word the runner reads from the ELF) when the runner lands,
     with tracker an547_script_build_id's trace identifier in mind, since spec/run gives both one
-    width. The C writer of the run format's lines lives in the nRF54L15 port
-    (runtime/ports/nrf54l15/console.c, over smlm_run.h); when the RP2040's firmware writes the
-    same lines, the formatting moves to one port-neutral source both ports compile, never a second
-    copy.
+    width. The run format's CRC-32 and the reader of the runner's line are port-neutral
+    (runtime/src/run_line.c); the C writer of the firmware's lines and the block's checksum still
+    live in the nRF54L15 port (runtime/ports/nrf54l15/console.c, over smlm_run.h). When the
+    RP2040's firmware writes the same lines, the writer moves beside the reader, one source both
+    ports compile, never a second copy.
     """).
 }

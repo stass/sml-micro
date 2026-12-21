@@ -1,13 +1,20 @@
-item(id: :nrf54l15_download_verify, title: "probe-rs download --verify reports a mismatch on the nRF54L15 where a separate verify passes", severity: :medium) {
+item(id: :nrf54l15_download_verify, title: "A first probe-rs load of a new image on the nRF54L15 can leave a word wrong, and probe-rs verify exits 0 on the mismatch", severity: :high) {
   tag(name: :tooling).
-  idea(name: :rram_cache_stale, claim: "The mismatch comes from reading RRAM through the cache the previous firmware enabled, after the flash algorithm wrote it; settled by the same load from an image that leaves the cache off, and by probe-rs's verify path (which address range it reads, through which access port)", verdict: :untested, evidence: "").
+  idea(name: :rram_cache_stale, claim: "The mismatch comes from reading RRAM through the cache the previous firmware enabled, after the flash algorithm wrote it; settled by the same load from an image that leaves the cache off, and by probe-rs's verify path (which address range it reads, through which access port)", verdict: :inconclusive, evidence: "A load right after `probe-rs erase` (no firmware ran since, so nothing enabled the cache) also failed its verify. A read-back by `probe-rs read` after a failed load showed the word at 0x2004 holding the word at 0x2008's value, and the next download of the same image read back whole, so the wrong word was in RRAM or on the debugger's read path, not only in verify's comparison (records:measurements/2026-12-21-nrf54l15-run-frame-pdk.md@33da404).").
+  idea(name: :second_load_writes, claim: "A second download of the same image over a load that failed its verify writes it correctly; settled by repeated loads of a new image, each followed by a verify and a read-back diff", verdict: :confirmed, evidence: "In the run frame's board runs, 19 of 27 loads of a firmware other than the one the board held (an erased chip included) failed their first verify; one more download made each of those verify, and the firmware then ran as linked. None of 8 reloads of the image the board already held failed (records:measurements/2026-12-21-nrf54l15-run-frame-pdk.md@33da404).").
   body(text: """
-    On the PDK (probe-rs as installed on the development Mac), `probe-rs download --chip nRF54L15
-    --verify FW.elf` failed with "Flash content verification failed", while `probe-rs download`
-    without --verify followed by `probe-rs verify` passed, and the firmware then ran as linked.
-    The runner reports programming as verified only on positive evidence of a match from the
-    load's own verify, so it needs to know which of the two to trust before it can report
-    verified: the separate verify reads RRAM back after the write, but a download's own check
-    failing for a reason no one has named is not evidence it can drop.
+    On the PDK (probe-rs 0.32.0 on the development Mac), loading a firmware other than the one the
+    board holds often fails its verify: `probe-rs verify` prints "Verification failed: contents do
+    not match" and still exits 0. In one read-back the image's 10,576 bytes differed from the ELF
+    in one word, at 0x2004, which held the value of the word after it; such a firmware misbehaves
+    (it never wrote its ready line, and later boots reported a lockup). `probe-rs download
+    --verify` also fails, so neither the download's status nor verify's exit status is evidence
+    of a match.
+
+    What the runner needs: programming is verified only on positive evidence, and the runner
+    retries nothing within a run, so as things stand it would report programming failed on
+    most loads of a new firmware. Settle the cause (probe-rs's nRF54L flash algorithm, the RRAM
+    controller's write buffer on Engineering B silicon, or the debugger's read path) before
+    the runner lands, and read verify's text, not its exit status, in the runner.
     """).
 }

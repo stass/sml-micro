@@ -245,6 +245,16 @@ target_include_directories(smlm_trace_readers PUBLIC
 target_link_libraries(smlm_trace_readers PRIVATE smlm_tables)
 target_compile_options(smlm_trace_readers PRIVATE ${SMLM_FREESTANDING})
 
+# The board firmware's part of the run format shared by every board: the
+# format's CRC-32 and the reader of the runner's line, which is untrusted
+# input.  Freestanding, for the firmware, and built for the host too, for
+# its tests and fuzz target.
+add_library(smlm_run_lines STATIC ${PROJECT_SOURCE_DIR}/src/run_line.c)
+target_include_directories(smlm_run_lines INTERFACE
+    ${PROJECT_SOURCE_DIR}/src)
+target_link_libraries(smlm_run_lines PUBLIC smlm_tables)
+target_compile_options(smlm_run_lines PRIVATE ${SMLM_FREESTANDING})
+
 # The host tools over the runtime, hosted C built for the machine the build
 # runs on, so a build for a device has none: smlm-verify judges an image file
 # by the runtime's container reader and admission

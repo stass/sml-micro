@@ -2734,9 +2734,19 @@ Run from repo root.
   hard-fp multilib's helpers move operands through FPU registers.
 * nRF54L15 firmware (`check-nrf54l15`, needs `make fetch` for nrfx +
   CMSIS-Core): `test_boot.c` (one ELF per `SMLM_NRF54L15_CASE_<name>`:
-  boot, fault, fault_outside) over `smlm_nrf54l15_<variant>` (startup.c,
-  console.c, nrfx `system_nrf54l.c` w/ `-w`; vendor include dirs PRIVATE to
-  it). Link: `-T nrf54l15.ld` (MEMORY) + `-T nrf54l15_sections.ld`
+  pass, restart, early_reset, watchdog, fault, fault_outside, stack_limit;
+  seeds `nrf54l15_seed_{frame_range,frame_own_stack,line_unchecked,
+  no_stack_limit}`) over `smlm_nrf54l15_<variant>` (startup.c, console.c,
+  run.c, nrfx `system_nrf54l.c` w/ `-w`; vendor include dirs PRIVATE to it;
+  a variant per seeded fault). Run frame (run.c): `run_begin(build)` arms
+  the one RX DMA of `SMLM_RUN_RUNNER_LINE_BYTES` into .bss, writes ready,
+  waits for RX END (no flush/match/AMOUNT), stops RX, reads it by
+  `smlm_run_take`; reset -> ack, `console_drain` (TX STOP -> TXSTOPPED),
+  SYSRESETREQ; start -> begin line (opens block CRC); else `refused`,
+  WFI for good. `run_end(result, status)` -> end line. Fault record ends
+  w/ the firmware's `smlm_nrf54l15_fault_lines()` then `end ... faulted`
+  once a start line was taken. Every byte `smlm_nrf54l15_write` sends
+  which adds it to the open block's CRC. Link: `-T nrf54l15.ld` (MEMORY) + `-T nrf54l15_sections.ld`
   (placement + ASSERTs) + `--orphan-handling=error` (every non-alloc
   section, `.symtab` etc. included, must be named in the script). Seed test
   `nrf54l15_seed_key_push` builds the EXCLUDE_FROM_ALL target w/
@@ -2745,8 +2755,13 @@ Run from repo root.
 * PDK board commands (probe `1366:1059:001057752740`, `--chip nRF54L15`;
   auto-detect fails): `probe-rs download --chip nRF54L15 --probe P FW.elf`
   then `probe-rs verify ...` then `probe-rs reset ...`, each under
-  `gtimeout -k 10`. Trap: `download --verify` reports a mismatch where a
-  separate `verify` passes (tracker `nrf54l15_download_verify`). Console =
+  `gtimeout -k 10`. Traps (tracker `nrf54l15_download_verify`): `verify`
+  exits 0 on "Verification failed: contents do not match": read its text;
+  a first download of a new image often leaves one word wrong (a word
+  read back holding its neighbor's value), and a second download fixes it;
+  `download --verify` is not trusted either. Run frame cases by hand:
+  play the runner's flow w/ `RunFormat.line(:reset|:start, ...)` and read
+  the bytes after the start line w/ `RunFormat::Reader`. Console =
   `/dev/cu.usbmodem0010577527403` (serial port 1; ...401 silent), 115200
   raw; opening asserts DTR; open it before the reset. A capture opened
   right after a load can lose bytes; the next boot reads whole. probe-rs
@@ -2811,9 +2826,12 @@ Run from repo root.
   headers `DIR/runtime/<build>/gen/c/`.
 * Board run format (both boards' console lines): `spec/run` = one
   source (tags, fields + forms, CRC-32 params, bounds, reader's reasons
-  + ranks). C: `smlm_run.h` via `gen.rb c` (`smlm_tables`), port's
-  writer + runner-line reader land w/ the first port using them (w/ a
-  libFuzzer target). Ruby: `tools/board/run_format.rb` loads
+  + ranks). C: `smlm_run.h` via `gen.rb c` (`smlm_tables`); CRC-32 +
+  runner-line reader port-neutral in `runtime/src/run_line.c`
+  (`smlm_run_lines`, freestanding; `smlm_run_take` over exactly
+  `SMLM_RUN_RUNNER_LINE_BYTES`; host test `test_run_line`, libFuzzer
+  `fuzz_run_line` in `make soak`, findings `runtime/test/fuzz/run_line/`);
+  the line writer is the nRF54L15 port's (console.c). Ruby: `tools/board/run_format.rb` loads
   the checked model at require (no generated Ruby): `parse`, `line`,
   `block`, `Reader` (`feed`/`finish` -> `Reading`; bounded: one line,
   block + run bytes; first reason by rank decides). Board text ->
