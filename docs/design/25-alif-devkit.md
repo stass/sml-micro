@@ -17,7 +17,7 @@
 
 The project owner's decisions of 21 December 2026 that bind this section:
 
-- **Boards.** There is no reference board: device numbers are per board, labeled by board, and what needs an M55 waits for an M55 board. This is the M55 board at hand. A board port is for development and test until it is functional and vetted. The policy across boards is the architecture section's and section 20's to state; this section answers only for this port's abilities and limits.
+- **Boards.** There is no reference board: device numbers are per board, labeled by board, and what needs an M55 waits for an M55 board. This is the M55 board at hand. A board port is for development and test until it is functional and vetted; 0.1 keeps a Cortex-M55 bare-metal target (the architecture section, "Targets"), which this port carries once it is. The policy across boards is the architecture section's and section 20's to state; this section answers only for this port's abilities and limits.
 - **Time figures.** No time figure fixed in advance is a commitment. Each board's section states its own stop bound and latency, measured on that board, and the board's suite keeps them from regressing ("Measurements").
 - **Alif's material.** The Security Toolkit is Alif's proprietary program and may be run but never incorporated; no Alif-licensed file or excerpt enters the tree; Alif's own Zephyr may be used for the Zephyr port.
 - **The boot entry.** The one-time setup replaces the board's boot table with an entry for the port's own park image, in place of the toolkit's sample.

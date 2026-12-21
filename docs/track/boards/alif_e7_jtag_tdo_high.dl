@@ -5,4 +5,5 @@ item(id: :alif_e7_jtag_tdo_high, title: "The Alif DevKit with the E3 part: JTAG 
     board (a pin mux or jumper), the chip's debug configuration or the probe cable. Not needed
     while SWD serves.
     """).
+  closed(as: :dropped, note: "Design 25 uses SWD alone; nothing needs JTAG (Risks and open questions, JTAG).").
 }

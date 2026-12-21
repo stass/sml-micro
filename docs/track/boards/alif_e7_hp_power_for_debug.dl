@@ -1,5 +1,5 @@
 item(id: :alif_e7_hp_power_for_debug, title: "The Alif DevKit with the E3 part: M55-HP debug port is unreachable until the Secure Enclave boots the HP", severity: :high) {
-  serves(criterion: "inputs for the M55 board").
+  serves(criterion: "inputs for A1").
   body(text: """
     Over the J-Link (J16, SWD) the M55-HE answers (CPUID 0x411FD220 r1p0, debug open with
     DAUTHSTATUS 0x00FF00FF, DWT CYCCNT, PMU with 8 counters and a cycle counter, FPU single and
@@ -8,4 +8,5 @@ item(id: :alif_e7_hp_power_for_debug, title: "The Alif DevKit with the E3 part: 
     The route is an HP entry in the ATOC written with toolkit 1.103 (in progress). Until then no
     HP measurement or debug session is possible.
     """).
+  closed(as: :done, note: "An HP boot entry released the core and the HP answered at the first connect (records:measurements/2026-12-21-alif-e7-hp-attach.md@ddb3797). Design 25 makes the port's park image the one boot entry, installed once by a person (owner, 21 December 2026, design 20).").
 }

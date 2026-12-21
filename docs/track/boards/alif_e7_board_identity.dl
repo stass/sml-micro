@@ -1,5 +1,5 @@
 item(id: :alif_e7_board_identity, title: "The Alif DevKit with the E3 part: part number read, silicon revision still to record", severity: :medium) {
-  serves(criterion: "inputs for the M55 board").
+  serves(criterion: "inputs for A1").
   body(text: """
     The M55 board on hand is the Alif DevKit with the E3 part (design section 25): a DevKit-E7
     board that carries an Ensemble E3. Alif's Security Toolkit 1.103 reads ALIF_PN
@@ -18,4 +18,5 @@ item(id: :alif_e7_board_identity, title: "The Alif DevKit with the E3 part: part
     B2 set (the hp-attach record). The board facts are kept outside the tree
     (/Volumes/Optaine/smlmicro-sources/alif-e7/FACTS.md) and in the records repo.
     """).
+  closed(as: :done, note: "The part is AE302F80F55D5LE, an Ensemble E3, read by the toolkit (records:measurements/2026-12-21-alif-e7-hp-boot.md@5760aa9); design 25 rests on the E3's manuals. The silicon revision is not reconciled with the marking and stays a risk of design 25 (Silicon revision).").
 }

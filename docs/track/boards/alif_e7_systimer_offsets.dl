@@ -3,4 +3,5 @@ item(id: :alif_e7_systimer_offsets, title: "The Alif DevKit with the E3 part: sy
     The system timers at 0x1A210000 and 0x1A410000 read zero at offset 0 on the Alif DevKit with the E3 part. Find the
     counter register offsets in the hardware reference manual before any timer-based measurement.
     """).
+  closed(as: :superseded, note: "Whether the system counter counts under the port's boot entry, at which offsets, is idea system_counter_through_wfi of tracker alif_bringup_probes; design 25 falls back to a universal timer channel if it does not.").
 }

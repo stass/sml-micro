@@ -210,12 +210,12 @@ The scheduler is written against a small process abstraction, so that it can be 
 
 ### B1 · First board contact
 
-B1 is met on the RP2040 and the nRF54L15. R1 and N1 below are its port, `make board` and measurement rows for those boards, and B1.5 and B1.6b run on them. B1.1 to B1.4 are the rows of the M55 board (the Alif DevKit with the E3 part, design §25): they give that board's own figures (design §15, §16), and only the rows that name the M55 board wait for them.
+B1 is met on the RP2040 and the nRF54L15. R1 and N1 below are its port, `make board` and measurement rows for those boards, and B1.5 and B1.6b run on them. B1.1 to B1.4 are the rows of the M55 board (the Alif DevKit with the E3 part, design §25): they follow A1, the board's own bring-up, give that board's own figures (design §15, §16), and only the rows that name the M55 board wait for them.
 
 | ID | Item | Size |
 |---|---|---|
-| B1.1 | Bare-metal port of the M55 board (the Alif DevKit with the E3 part, design §25): startup, clocks, UART, the clock and alarm, the same engine build as AN547. Record board revision, memory map and toolchain. | M |
-| B1.2 | `make board` on the M55 board: build, flash, reset and power under script control, capture of output and reset cause, a timeout that recovers a hung board. Attachment, flashing and reset are as design §25 states. The PMU cycle counter with a timer or GPIO cross-check (design §16). | M |
+| B1.1 | After A1: the M55 board's bare-metal port as A1 brought it up (startup, clocks, UART, the clock and alarm, the same engine build as AN547), with the board revision, memory map and toolchain A1.9 recorded. | S |
+| B1.2 | After B1.1: `make board` on the M55 board through A1.6's runner (build, load, reset and recovery as design §25 states, capture of output and reset cause, a timeout that recovers a hung board), and the cycle counter cross-check A1.5 qualified (design §16). | S |
 | B1.3 | Measure on the M55 board, with the hand-assembled apps, under each of the three dispatch strategies: cycles per dispatch from flash and from tightly coupled memory, with block fuel charging on and off under quanta of at most `POLL`, as the engine hands out (a larger direct quantum leaves a run whose advance is not kept on the per-step path to the end of the call, design §9), and the share of fuel the per-step path runs; the worst cycles of every path for the cost floor, in both modes and under each strategy (design §11); the longest complete poll-to-poll interval over mixes of step costs, in both modes; time between stop request and return; interrupt to native dispatch for a UART interrupt; a synthetic process wake; native stack high-water marks. Block fuel charging is deleted only if it saves less than 10% of cycles against the per-step path on every measured board and host, each judged on its own records (R1.6, N1.5, B1.6a and this row); a board that it slows runs with it off (design §20; tracker `block_fuel_charging`). | M |
 | B1.4 | One DMA receive and transmit on the M55 board through a minimal native driver, with its timing and cache handling recorded. | M |
 | B1.5 | Zephyr exercise on the nRF54L15: the same engine build in one Zephyr thread with the hand-assembled apps, the clock and alarm from Zephyr kernel timers, one interrupt source posting, a second thread as an outside producer, idle and wake. Record the Zephyr release and board definition and everything the port interface assumed that Zephyr does not provide. | M |
@@ -656,7 +656,7 @@ Decided by the project owner on 15 December 2026: the name SMLMicro; the BSD-2-C
 
 | Input still needed | By |
 |---|---|
-| The M55 board's revision, memory map and toolchain, read from the board and Alif's documents (design §25; tracker items `alif_e7_board_identity`, `reference_board_details` for the E8-AK) | B1.1 |
+| The M55 board's revision, memory map and toolchain, read from the board and Alif's documents (design §25; tracker items `alif_e7_board_identity`, `reference_board_details` for the E8-AK) | A1.1, B1.1 |
 | The Zephyr release and board definition to pin for the nRF54L15-PDK (`nrf54l15_zephyr_version`) | B1.5 |
 | The release of Alif's Zephyr SDK to pin for the M55 board (`alif_zephyr_sdk_version`) | Z1 |
 | Whether the Zephyr build carries the speed target (`zephyr_build_release_targets`) | Z1 |
