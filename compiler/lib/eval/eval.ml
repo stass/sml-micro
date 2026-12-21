@@ -1062,7 +1062,7 @@ let rec evaluate run depth env (exp : Typed_tree.exp) : Value.t =
   | At { exp = built; region } ->
       placed_object run depth env exp.span built region
   | Build _ -> stop_at exp.span (Unsupported Builds)
-  | Parse { layout; _ } -> stop_at layout.span (Unsupported Bit_patterns)
+  | Parse _ -> stop_at exp.span (Unsupported Parse_forms)
 
 (* A closure of [fn rules] over [env], placed at [placed]. *)
 and closure run env placed rules : Value.t =
@@ -1382,6 +1382,7 @@ let describe_unsupported (unsupported : unsupported) =
       "a region block, which build-time evaluation may not run (open the \
        region in the process that uses it)"
   | Builds -> "a build, which this evaluator does not run"
+  | Parse_forms -> "a parse form, which this evaluator does not run"
 
 let describe_stop ({ stop; at; declaration } : stopped) =
   let why =

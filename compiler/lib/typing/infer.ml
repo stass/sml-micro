@@ -2942,8 +2942,8 @@ let match_constructors cx inner span ~shown datatype constructors =
                });
         Env.Value_name
           { name = constructor; entry = Constructor { con; scheme = client_scheme } }
-    | Some (Value _ | Constructor _ | Constructor_value _ | Primitive _) | None
-      ->
+    | Some (Value _ | Constructor _ | Constructor_value _ | Primitive _ | Build _)
+    | None ->
         fail at (Missing_constructor { datatype = shown; constructor })
   in
   let bindings = List.map constructor constructors in
