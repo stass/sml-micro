@@ -2620,6 +2620,33 @@ Run from repo root.
   multi-byte access: `-Wcast-align` refuses byte->word casts; through
   `void *` only UBSan (sanitize build) or the M0+ itself catches it. QEMU's
   only Armv6-M machine: `microbit` (256 KB flash, 16 KB RAM).
+* Pinned external inputs: `make fetch BUILD=DIR` = only networked step;
+  `tools/fetch/fetch.rb URL SHA256 DIR` (HTTPS only, <= 5 redirects, 64
+  MiB cap, one 600 s deadline, no retry; tar reads the hashed bytes from
+  the open file; per-run temp dir `.fetch-*` beside DIR; unpacks w/o top
+  dir into `BUILD/external/<name>-<sha256>`, refusing a DIR not named
+  after the pin; existing dir = done). Pins (version + SHA-256) = Makefile
+  variables (`PICO_SDK_VERSION`, `PICO_SDK_SHA256`), the build's one home;
+  plan 2 table + design appendix C restate them as the dependency record
+  (change all three together). `test_fetch.rb` (seeds: wrong hash, 6th
+  redirect, redirect to HTTP, body past cap) runs before each fetch + in
+  `check-rp2040`. Per BUILD dir: a fresh BUILD needs `make
+  fetch` again, else `check-rp2040` (so `make gate`) refuses w/ the
+  command to run. Add an input: variables + a fetch line + plan 2 row.
+* RP2040 stage 2 (in `check-rp2040`): pico-sdk's
+  `boot_stage2/compile_time_choice.S` (board header picks W25Q080)
+  assembled by CC, linked by the SDK's `boot_stage2.ld` (refuses > 252
+  bytes), `llvm-objcopy` beside CC -> `stage2_code.bin`;
+  `runtime/ports/rp2040/stage2.rb` pads + appends CRC-32/MPEG-2 ->
+  `stage2_block.bin` (build output). SDK headers want two CMake-generated
+  files: `pico/config_autogen.h` = port's `sdk/` (board header),
+  `pico/version.h` = `configure_file` of SDK's `version.h.in` w/ the
+  version read (as data) from the fetched tree's `pico_sdk_version.cmake`. Test `stage2` (`test_stage2.rb BLOCK`): CRC check
+  value, fixture `stage2_w25q080.hex` reproduced, seeded bit flips, built
+  block == fixture byte for byte. Fixture = `.boot2` of Raspberry Pi's
+  debugprobe v2.3.1 `debugprobe_on_pico.elf` (provenance + BSD-3 text in
+  its header); a pin change that alters the stage 2 -> new fixture from a
+  pico-sdk-built release of that version, never from our own output.
 * RT: `make check C=runtime BUILD=DIR` = builds `plain` (RelWithDebInfo
   + link check) + `sanitize` (ASan + UBSan, strict options set in
   `runtime/test/CMakeLists.txt`) under `DIR/runtime/`; one build: `make

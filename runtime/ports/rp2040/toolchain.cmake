@@ -19,8 +19,10 @@
 set(CMAKE_SYSTEM_NAME Generic)
 set(CMAKE_SYSTEM_PROCESSOR arm)
 set(CMAKE_C_COMPILER_TARGET thumbv6m-none-eabi)
+set(CMAKE_ASM_COMPILER_TARGET thumbv6m-none-eabi)
 set(SMLM_DEVICE_FLAGS -mcpu=cortex-m0plus -mfloat-abi=soft -mthumb)
 string(JOIN " " CMAKE_C_FLAGS_INIT ${SMLM_DEVICE_FLAGS})
+set(CMAKE_ASM_FLAGS_INIT "${CMAKE_C_FLAGS_INIT}")
 # A device has no program loader for CMake's probes to link against.
 set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
 set(SMLM_NO_FPU ON CACHE BOOL "")

@@ -51,7 +51,7 @@ endif
 	check-compiler check-runtime $(RUNTIME_BUILDS:%=check-runtime-%) \
 	check-end-to-end check-differential check-smlnj check-smlnj-status \
 	check-cbmc check-qemu check-rp2040 check-comments check-ascii \
-	check-region-authority
+	check-region-authority fetch
 
 help:
 	@echo 'make check C=<component>  unit tests of one component'
@@ -71,8 +71,12 @@ help:
 	@echo '                           which needs ARM_TOOLCHAIN=, the root of'
 	@echo '                           Arm Toolchain for Embedded,'
 	@echo '                           rp2040 for the runtime built for the'
-	@echo '                           Cortex-M0+ and its link check, which'
-	@echo '                           needs ARM_TOOLCHAIN= too)'
+	@echo '                           Cortex-M0+ and its link check, and the'
+	@echo '                           stage 2, which need ARM_TOOLCHAIN= too'
+	@echo '                           and pico-sdk from make fetch)'
+	@echo 'make fetch                 download the pinned external inputs and'
+	@echo '                           check their hashes (the one step that'
+	@echo '                           uses the network)'
 	@echo 'make spec                  every specification and model'
 	@echo 'make spec-deep             the extended explorations'
 	@echo 'make gate                  every suite, once before each commit'
@@ -279,20 +283,42 @@ check-qemu:
 # the Cortex-M0+ by CC with toolchain.cmake, an Armv6-M core with no FPU
 # and no exclusive access, and the link check on it, which admits the
 # floating-point helpers of the multilib's run-time library that the port's
-# list names.  It links no firmware, but takes the same ARM_TOOLCHAIN as
-# check-qemu, so the gate builds it wherever that toolchain is present.
+# list names; and the stage 2, assembled from pico-sdk's source and given
+# its checksum by the port's generator, compared with the block pico-sdk's
+# own tool made.  It links no firmware, but takes the same ARM_TOOLCHAIN as
+# check-qemu, so the gate builds it wherever that toolchain is present, and
+# pico-sdk from make fetch.
 ARM_MULTILIB_RP2040 = lib/clang-runtimes/arm-none-eabi/armv6m_soft_nofp_size
 
 check-rp2040:
 	@test -n '$(ARM_TOOLCHAIN)' || { echo 'make check-rp2040: set ARM_TOOLCHAIN to the root of Arm Toolchain for Embedded 23.1.0' >&2; exit 2; }
 	@test -f '$(ARM_TOOLCHAIN)/$(ARM_MULTILIB_RP2040)/lib/libclang_rt.builtins.a' || { echo 'make check-rp2040: $(ARM_TOOLCHAIN) has no multilib armv6m_soft_nofp_size' >&2; exit 2; }
+	@test -d '$(PICO_SDK)' || { echo 'make check-rp2040: pico-sdk $(PICO_SDK_VERSION) has not been fetched into $(BUILD)/external: run make fetch BUILD=$(BUILD) first, the one step that uses the network' >&2; exit 2; }
+	$(RUBY) tools/fetch/test_fetch.rb
 	$(CMAKE) -S runtime -B '$(BUILD)/runtime/rp2040' -G Ninja \
 	    -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSMLM_PORT=rp2040 \
 	    '-DCMAKE_TOOLCHAIN_FILE=$(abspath runtime/ports/rp2040/toolchain.cmake)' \
+	    '-DSMLM_PICO_SDK=$(PICO_SDK)' \
 	    '-DSMLM_RUBY:STRING=$(RUBY)'
 	$(CMAKE) --build '$(BUILD)/runtime/rp2040'
 	$(CTEST) --test-dir '$(BUILD)/runtime/rp2040' --output-on-failure \
 	    --no-tests=error --timeout 120
+
+# The pinned external inputs, each downloaded by make fetch, the one step
+# that uses the network, and checked against its SHA-256 before it is
+# unpacked into $(BUILD)/external (tools/fetch/fetch.rb).  Each unpacks
+# into a directory named after its hash, which the tool insists on, so a
+# changed pin is fetched anew.  The tool's own test, with its seeded
+# faults, runs before each fetch and in check-rp2040, which the gate runs.
+PICO_SDK_VERSION = 2.3.1
+PICO_SDK_SHA256 = 38d315b7091985134721cd3bb6a9656f0ef8462ec8dc7b62d5886bc7a9d275a2
+PICO_SDK = $(abspath $(BUILD))/external/pico-sdk-$(PICO_SDK_SHA256)
+
+fetch:
+	$(RUBY) tools/fetch/test_fetch.rb
+	$(RUBY) tools/fetch/fetch.rb \
+	    'https://github.com/raspberrypi/pico-sdk/archive/refs/tags/$(PICO_SDK_VERSION).tar.gz' \
+	    '$(PICO_SDK_SHA256)' '$(PICO_SDK)'
 
 # The long runs, in the runtime's fuzzing build (SMLM_FUZZER, which needs CC
 # set to a clang with libFuzzer): each fuzz target under libFuzzer

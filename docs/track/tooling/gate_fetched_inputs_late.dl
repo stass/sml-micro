@@ -1,0 +1,9 @@
+item(id: :gate_fetched_inputs_late, title: "make gate finds a missing fetched input only at its last suite", severity: :low) {
+  body(text: """
+    check-rp2040 refuses when pico-sdk has not been fetched into the build tree (make fetch,
+    the one networked step), with the command to run. It is the last suite in GATE, so on a
+    fresh BUILD every other suite runs first and the gate then fails at the end. Checking
+    every pinned input's directory at the start of make gate (or ordering check-rp2040 first)
+    fails a fresh tree in seconds. Raised by the review of the stage 2's commit.
+    """).
+}
