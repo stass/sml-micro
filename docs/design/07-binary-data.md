@@ -120,7 +120,7 @@ No step of a match or a build does work that grows with a size taken from data. 
 
 ### Construction
 
-Every builder names its destination: it occurs only as the argument of a build function. `Bytes.buildIn (r, <<…>>)` builds whole bytes in region `r`, `Bits.buildIn` a value of any length, and `Bytes.buildHeap` an immutable heap value that may escape. `Buffer.buildInto (w, <<…>>)` appends whole bytes to a writer (Writers). Nothing grows automatically.
+Every builder names its destination: it occurs only as the argument of a build function. `Bytes.buildIn (r, <<…>>)` builds whole bytes in region `r`, `Bits.buildIn (r, <<…>>)` a value of any length, and `Bytes.buildHeap <<…>>` an immutable heap value that may escape. `Buffer.buildInto (w, <<…>>)` appends whole bytes to a writer (Writers). Nothing grows automatically. A build function is a name that stands for a build, not a value (section 4, "Build functions"), so the application is one **build**: its destination comes first and its builder after, and the compiler and the evaluator both receive the destination and the segments together. No builder exists apart from its build, as a value, a function or an intermediate byte string, and nothing a build does is ever done for a builder alone.
 
 **Evaluate, check, write.** A build runs in three phases, and nothing is written before the third.
 
