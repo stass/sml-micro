@@ -1,0 +1,25 @@
+item(id: :nrf54l15_startup_quiescence_case, title: "The nRF54L15's Startup quiescence board case and its UARTE seed", severity: :high) {
+  serves(criterion: "inputs for N1").
+  tag(name: :residual).
+  body(text: """
+    Owed by the port's time and host loop: the first life leaves a GRTC compare pending with
+    its interrupt enabled and a UARTE receive and transmit outstanding, masks interrupts and
+    re-enters the reset path; the second life, finding the first life's mark and no reset
+    reason recorded since, checks before it unmasks that no handler ran, the compare is
+    disarmed with its event and pending interrupt clear, the UARTE has stopped, and an engine
+    initializes, and ends the block the first life opened. The GRTC and NVIC half is built:
+    startup's quiesce disables every GRTC channel and interrupt before it disables the lines
+    and clears what is pending, and smlm_nrf54l15_grtc_quiet and smlm_nrf54l15_lines_quiet
+    are the checks.
+
+    Two pieces are missing. (1) Ending the first life's block from the second needs the run
+    frame's block state (open flag, execution identifier, running CRC-32) in memory startup
+    neither copies nor clears, or the second life's lines kept out of a block it opens again;
+    the run frame holds them in .bss now. (2) The UARTE seed (a reset path without the
+    receive's stop) needs an observable of a receive still running in the second life: the
+    UARTE has no running-state register, the reset path's disable may itself end the
+    transfer, and no runner byte arrives after the start line. A probe settles which event
+    or register shows it (for example a receive armed into memory startup does not clear and
+    a byte the runner sends after the begin line).
+    """).
+}

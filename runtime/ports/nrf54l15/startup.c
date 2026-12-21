@@ -22,10 +22,11 @@
  *      (SystemInit does not apply it), and the constant-latency sub-mode,
  *      held from here on so a soft reset is made under erratum 63's
  *      condition;
- *   4. the machine quiet: every interrupt line disabled with nothing
- *      pending, and UARTE20 stopped and disabled, whatever an earlier life
- *      left running;
- *   5. the FPU's modes, both crystals, the RRAM cache, the reset reasons
+ *   4. the machine quiet: every GRTC channel and interrupt disabled,
+ *      UARTE20 stopped and disabled, and every interrupt line disabled with
+ *      nothing pending, whatever an earlier life left running;
+ *   5. the FPU's modes, both crystals, the engine's clock (the GRTC's
+ *      counter, started and never stopped), the RRAM cache, the reset reasons
  *      read and cleared, the watchdogs' state read;
  *   6. initialized data copied and zeroed data cleared, the console
  *      started, interrupts unmasked, and the firmware run.
@@ -43,6 +44,7 @@
 #include "nrf54l_erratas.h"
 
 #include "nrf54l15.h"
+#include "nrf54l15_grtc.h"
 
 /* The linker script's symbols (nrf54l15_sections.ld). */
 extern uint32_t smlm_nrf54l15_stack_limit[];
@@ -62,6 +64,10 @@ void	smlm_nrf54l15_reset(void);
 void	smlm_nrf54l15_hard_fault(void);
 [[noreturn]] void	smlm_nrf54l15_fault_report(uintptr_t sp,
 			    uint32_t exc_return);
+
+/* A firmware without a device of its own takes its interrupt as a fault. */
+[[gnu::weak, gnu::alias("smlm_nrf54l15_hard_fault")]] void
+smlm_nrf54l15_device_irq(void);
 
 /*
  * The register that keeps the peripheral power domain on, erratum 38's
@@ -95,9 +101,9 @@ typedef void (*smlm_nrf54l15_vector)(void);
 /*
  * The vector table: the initial stack pointer, the fifteen system
  * exceptions of Armv8-M, then one entry for each of the device's
- * interrupts.  The firmware enables none; an entry left zero sends a
- * stray interrupt to address 0 without the Thumb bit, which faults, and
- * the fault reports it.
+ * interrupts: the GRTC lines of the alarm, the idle's wake and the test
+ * firmware's device.  An entry left zero sends a stray interrupt to
+ * address 0 without the Thumb bit, which faults, and the fault reports it.
  */
 [[gnu::section(".vectors"), gnu::used]]
 static const smlm_nrf54l15_vector smlm_nrf54l15_vectors[16 + GPIOTE30_1_IRQn + 1] = {
@@ -113,6 +119,9 @@ static const smlm_nrf54l15_vector smlm_nrf54l15_vectors[16 + GPIOTE30_1_IRQn + 1
 	[12] = smlm_nrf54l15_hard_fault,	/* DebugMonitor */
 	[14] = smlm_nrf54l15_hard_fault,	/* PendSV */
 	[15] = smlm_nrf54l15_hard_fault,	/* SysTick */
+	[16 + SMLM_NRF54L15_IRQ_DEVICE] = smlm_nrf54l15_device_irq,
+	[16 + SMLM_NRF54L15_IRQ_ALARM] = smlm_nrf54l15_alarm_irq,
+	[16 + SMLM_NRF54L15_IRQ_WAKE] = smlm_nrf54l15_wake_irq,
 };
 
 /* What the reset path found, written once after data is cleared. */
@@ -148,20 +157,26 @@ wait_event(volatile uint32_t *event, uint32_t bound)
 }
 
 /*
- * Every interrupt line disabled and nothing pending, and UARTE20, the one
- * device a life of this firmware starts, stopped and disabled.
+ * The devices a life of this firmware starts made quiet: every GRTC
+ * channel and interrupt disabled with its events cleared, the counter left
+ * counting, and UARTE20 stopped and disabled; then every interrupt line
+ * disabled, and only after that what is pending cleared, so no source
+ * still driving a line pends it again.
  */
 static void
 quiesce(void)
 {
-	for (size_t i = 0; i < sizeof(NVIC->ICER) / sizeof(NVIC->ICER[0]); i++) {
-		NVIC->ICER[i] = 0xffffffffu;
-		NVIC->ICPR[i] = 0xffffffffu;
-	}
+	smlm_nrf54l15_grtc_quiesce();
 	NRF_UARTE20_S->INTENCLR = 0xffffffffu;
 	smlm_nrf54l15_console_stop();
 	NRF_UARTE20_S->ENABLE = UARTE_ENABLE_ENABLE_Disabled <<
 	    UARTE_ENABLE_ENABLE_Pos;
+	for (size_t i = 0; i < sizeof(NVIC->ICER) / sizeof(NVIC->ICER[0]); i++)
+		NVIC->ICER[i] = 0xffffffffu;
+	__DSB();
+	__ISB();
+	for (size_t i = 0; i < sizeof(NVIC->ICPR) / sizeof(NVIC->ICPR[0]); i++)
+		NVIC->ICPR[i] = 0xffffffffu;
 	__DSB();
 	__ISB();
 }
@@ -218,6 +233,7 @@ smlm_nrf54l15_reset(void)
 	fpu_modes();
 
 	crystals(&boot);
+	smlm_nrf54l15_clock_start();
 	NRF_ICACHE->ENABLE = CACHE_ENABLE_ENABLE_Enabled <<
 	    CACHE_ENABLE_ENABLE_Pos;
 	boot.reset_reasons = NRF_RESET_S->RESETREAS;

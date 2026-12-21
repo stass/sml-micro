@@ -309,6 +309,14 @@ endif()
 if(SMLM_HOST_TESTS AND NOT SMLM_TSAN)
 	add_subdirectory(test)
 
+	# The device ports' pure decisions, which each port's host_tests.cmake
+	# builds for this machine.
+	file(GLOB smlm_port_host_tests CONFIGURE_DEPENDS
+	    ${CMAKE_CURRENT_SOURCE_DIR}/ports/*/host_tests.cmake)
+	foreach(tests IN LISTS smlm_port_host_tests)
+		include(${tests})
+	endforeach()
+
 	# smlm's tests, which spawn the smlm of this build.
 	add_executable(test_smlm ${smlm_root}/tools/smlm/test/test_smlm.c)
 	target_include_directories(test_smlm PRIVATE src test)

@@ -20,6 +20,7 @@
 #include <stdint.h>
 
 #include "smlm_run.h"
+#include "smlmicro.h"
 
 /*
  * What the reset path found and did, for the boot's ready line and its
@@ -192,6 +193,84 @@ typedef struct smlm_nrf54l15_frame {
 smlm_nrf54l15_frame_t	smlm_nrf54l15_fault_frame(uintptr_t sp,
 			    uint32_t exc_return, uint32_t cfsr,
 			    uintptr_t stack_limit, uintptr_t stack_top);
+
+/*
+ * The engine's clock: the GRTC's count of microseconds, started by the
+ * reset path and never cleared or stopped.
+ */
+enum {
+	SMLM_NRF54L15_TICK_HZ = 1000000,
+};
+
+/*
+ * The one engine the port serves, on the arenas given: refused with
+ * SMLM_ERR_PORT while one is served or while any GRTC channel, GRTC
+ * interrupt or NVIC line is enabled or pending.  init serves it in real
+ * time, the alarm's interrupt enabled; init_scripted on the port given,
+ * with no interrupt.  quiesce disables every GRTC channel and interrupt
+ * and every NVIC line, clears what is pending, and only then forgets the
+ * engine; the counter keeps counting.
+ */
+smlm_err	smlm_nrf54l15_init(smlm_engine_t **out,
+		    const smlm_arena_t arenas[], size_t count,
+		    const smlm_config_t *cfg);
+smlm_err	smlm_nrf54l15_init_scripted(smlm_engine_t **out,
+		    const smlm_arena_t arenas[], size_t count,
+		    const smlm_config_t *cfg, const smlm_port_t *port);
+void		smlm_nrf54l15_quiesce(void);
+
+/*
+ * Posts event to queue of the served engine, from a handler or the thread,
+ * masked; false when no engine is served or the ring refused it.
+ */
+bool		smlm_nrf54l15_post(uint32_t queue, const smlm_event_t *event);
+
+/*
+ * The engine's clock, read on the engine thread alone, and its alarm: a
+ * time below 2^52 armed, any other disarmed.
+ */
+uint64_t	smlm_nrf54l15_now(void);
+void		smlm_nrf54l15_alarm(uint64_t at);
+
+/* The reset path's one start of the counter. */
+void		smlm_nrf54l15_clock_start(void);
+
+/* Whether the alarm's interrupt is pending at the NVIC. */
+bool		smlm_nrf54l15_alarm_pending(void);
+
+/*
+ * Whether every GRTC channel, GRTC interrupt and compare event is off, and
+ * whether every NVIC line is disabled with nothing pending.
+ */
+bool		smlm_nrf54l15_grtc_quiet(void);
+bool		smlm_nrf54l15_lines_quiet(void);
+
+/*
+ * The host loop's doorbell, and its idle, which returns at once when the
+ * doorbell rang or wake has come and otherwise sleeps until either, or
+ * until any interrupt.
+ */
+void		smlm_nrf54l15_doorbell_ring(void);
+void		smlm_nrf54l15_doorbell_clear(void);
+void		smlm_nrf54l15_idle_until(uint64_t wake);
+
+/* The handlers the vector table names for the alarm and the wake. */
+void		smlm_nrf54l15_alarm_irq(void);
+void		smlm_nrf54l15_wake_irq(void);
+
+/*
+ * A device for the test firmware: device_at makes a GRTC channel raise its
+ * interrupt at at (at once for a passed time) on a line of its own,
+ * between the alarm's priority and the wake's; device_fired, from its
+ * handler, clears its event and reports whether it had fired; device_off
+ * disables it, its interrupt and its line.  The handler,
+ * smlm_nrf54l15_device_irq, is the firmware's; without one, the device's
+ * interrupt is a fault.
+ */
+void		smlm_nrf54l15_device_at(uint64_t at);
+bool		smlm_nrf54l15_device_fired(void);
+void		smlm_nrf54l15_device_off(void);
+void		smlm_nrf54l15_device_irq(void);
 
 /* The firmware's code, run by the reset path once the machine is ready. */
 [[noreturn]] void	smlm_nrf54l15_main(void);

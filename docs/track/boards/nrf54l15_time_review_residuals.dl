@@ -1,0 +1,33 @@
+item(id: :nrf54l15_time_review_residuals, title: "Review findings left open on the nRF54L15's time and host loop", severity: :medium) {
+  tag(name: :residual).
+  body(text: """
+    From the review of the port's clock, alarm, doorbell and idle (none CRITICAL or HIGH):
+    - Clock test flake: readings_never_decrease ends with its last time still armed; a firing
+      between its last poll and the disarm leaves the stop flag set, and not_early's first poll
+      then reports "fired early" on a correct port (a window of microseconds per run). Consume
+      the stale stop with one poll after every closing disarm of the clock case.
+    - The test device (smlm_nrf54l15_device_at, _fired, _off, GRTC channel 3 on interrupt group
+      1, the weak handler) is in the port library and its public header, where no design names
+      it; move it into a test-only source linked only into the loop and post firmware, behind a
+      port-private header.
+    - The high-half-first seed misses when now - 1 and the prior value now + 1 s fall on either
+      side of a 2^32 us boundary (about 1 s in 71.6 min); choose the prior value in the same
+      high half. No board seed check asserts which line fails.
+    - The masking of each counter reading, and the idle's own mask, are untested: the host test
+      checks the model's interleaving hazard, and idle_closes_the_race masks before it calls
+      the idle. Reword the comments to say what is tested, or find a test that fails without
+      the mask.
+    - The reading retries the low/high pair until the high half is not busy, as the
+      datasheet's sample and nrfx do; the design says it waits for a valid count first.
+      Align the text; consider retrying on overflow too (nrfx's way), which deletes the
+      high-half-zero case.
+    - wait_stop's bound never ends for a time within NEVER_BOUND of SMLM_NEVER (no caller
+      today): compute the deadline once, saturating.
+    - device_fire, the idle tests and the host loop wait with no bound of their own; the
+      runner's deadline is the bound, which the file comment should say.
+    - Two NVIC word counts: startup's quiesce uses the whole NVIC array, clock.c the device's
+      lines; share one.
+    - clock.c's passage on an arming the handler preempts is hard to follow and leaves out a
+      preemption after the high half's write, where the new value's own firing is found.
+    """).
+}

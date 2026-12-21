@@ -2758,6 +2758,22 @@ Run from repo root.
   `nrf54l15_seed_key_push` builds the EXCLUDE_FROM_ALL target w/
   `seed_key_push.ld` and expects the ASSERT text. Lines from `smlm_run.h`
   tables (tag, field order, digits), never literals.
+* nRF54L15 time + host loop: `clock.c` (GRTC counter via
+  `SYSCOUNTER[GRTC_IRQ_GROUP]` = 2, masked active-request read; alarm =
+  CC[1] on GRTC_2 IRQ; engine pointer; `post`; `init`/`init_scripted`/
+  `quiesce`; test device = CC[3] on GRTC_1), `idle.c` (doorbell; wake =
+  CC[2] on GRTC_3, armed only inside the masked WFI), `nrf54l15_grtc.h`
+  (port-private channel/IRQ/INTEN names, `TIMEOUT > WAKETIME + 1`),
+  `grtc.h` (pure: halves -> count w/ overflow/busy; time -> compare halves
+  or disarm at >= 2^52). Host tests `nrf54l15_grtc_{plain,SEED_*}` from
+  `ports/nrf54l15/host_tests.cmake`, which `runtime/CMakeLists.txt` globs
+  as `ports/*/host_tests.cmake` in the host build (check-runtime). Board
+  firmware `test_port.c` (`clock`, `loop`, `post`; seeds
+  `nrf54l15_seed_{high_first,cut_time}`), linked w/ `smlmicro` +
+  `smlm_tables`. Trap: a test that arms a passed time in a loop hides the
+  high-half-first seed (the second arming enables the first's low half):
+  arm once over a prior future value. Startup quiesce order: GRTC off,
+  UARTE stopped, NVIC ICER, then ICPR (a still-driven line re-pends).
 * PDK board commands (probe `1366:1069:001057752740`, `--chip nRF54L15`;
   auto-detect fails; a J-Link firmware update can change the
   probe's USB product id, so select the probe by serial number): `probe-rs download --chip nRF54L15 --probe P FW.elf`
