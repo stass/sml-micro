@@ -1,0 +1,14 @@
+item(id: :alif_debugger_exit_clears_trace, title: "The debugger's exit on the Alif DevKit stops the cycle counter of a running firmware", severity: :medium) {
+  tag(name: :portability).
+  body(text: """
+    On the Alif DevKit's HP, a J-Link session that resets the core, lets it run and exits
+    turns the trace enable off as it exits, and the DWT cycle counter stops; the next connect
+    turns it on again (records:measurements/2026-12-21-alif-devkit-bringup-probes.md, the
+    first universal timer run: cycle deltas of zero after the load session ended, counting
+    again once the read session connected). Design 25's measurements have a firmware set the
+    trace enable "in the boot that runs its test"; set once at startup, it is undone by the
+    load's own exit, and every window is then refused for a counter that does not advance.
+    The fix is to set it after the start line, which the runner sends only once every
+    debugger process has exited, and to say so in design 25's "Measurements".
+    """).
+}

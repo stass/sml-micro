@@ -2773,6 +2773,24 @@ Run from repo root.
   `alif_hp_seed_pack_include`, a stand-in `soc.h` the build writes).
   Trap: J-Link `loadbin` and `r` reset the HP (AIRCR.SYSRESETREQ w/ the
   setup script; core reset, ITCM kept).
+  Bring-up probes (test set, never shipped; record in DTCM, saved by
+  `savebin` at the record symbol's address from `llvm-nm -S`):
+  `alif_hp_probe_clock` (`probe_clock.c`: system counter via
+  REFCLK_CNT_BASE0 0x1A23_0000, line 67) and `alif_hp_probe_utimer`
+  (`probe_utimer.c`: UTIMER channel 0 at 0x4800_1000, compare A =
+  request 0 = line 377). Results: records
+  `measurements/2026-12-21-alif-devkit-bringup-probes.md` + its dir (our
+  command files, transcripts, `lock_probe.rb`). Facts: system counter
+  reads 0 (count + frequency) under the park boot entry; UTIMER counts
+  at the core's rate (~400 MHz), equality compare (a passed compare
+  never fires), `d_post` 0, read-write-read span <= 72 ticks. Load w/
+  one fixed command file: pad the image w/ zeros to 256 KB, `loadbin`
+  a fixed path at 0, `savebin` 0x0 0x40000, `r`, `go`, `exit`; compare
+  the whole file. Trap: a J-Link session's exit turns DEMCR.TRCENA off
+  (CYCCNT stops in the running firmware; the next connect turns it on):
+  set it after the debugger is gone. Trap: zsh does not split `$VAR`
+  into words: drive JLinkExe from a Ruby argv (scratch helper), not a
+  shell variable.
 * Cortex-M33 build (`runtime/ports/nrf54l15/`):
   `make check C=nrf54l15 BUILD=DIR CC=<clang> ARM_TOOLCHAIN=<ATfE root>`
   -> RT archive for `-mcpu=cortex-m33 -mfpu=fpv5-sp-d16

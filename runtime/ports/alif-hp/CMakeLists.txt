@@ -103,6 +103,21 @@ smlm_alif_hp_firmware(alif_hp_skeleton SOURCES skeleton.c
     LIBRARIES smlm_alif_hp)
 target_link_options(alif_hp_skeleton PRIVATE -Wl,--entry=smlm_alif_hp_reset)
 
+# The clock probe, a bring-up firmware of the port's test set and never
+# shipped: startup's reset path, then the system counter's count, rate,
+# compare, interrupt and sleep, recorded in DTCM for a debugger to save.
+smlm_alif_hp_firmware(alif_hp_probe_clock SOURCES probe_clock.c
+    LIBRARIES smlm_alif_hp)
+target_link_options(alif_hp_probe_clock PRIVATE
+    -Wl,--entry=smlm_alif_hp_reset)
+
+# The universal timer probe, of the same set: one channel's counter, rate,
+# compare, its request lines, interrupt and sleep.
+smlm_alif_hp_firmware(alif_hp_probe_utimer SOURCES probe_utimer.c
+    LIBRARIES smlm_alif_hp)
+target_link_options(alif_hp_probe_utimer PRIVATE
+    -Wl,--entry=smlm_alif_hp_reset)
+
 # No code stores to the MRAM range through a constant address
 # (store_check.rb), in any archive or firmware of the build but the seeds.
 # Its seeds: a library whose two functions store a word and a double to

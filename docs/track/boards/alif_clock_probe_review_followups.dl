@@ -1,0 +1,17 @@
+item(id: :alif_clock_probe_review_followups, title: "Review follow-ups of the Alif clock probes and the clock's design revision", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Findings from the code review of the clock probes that were left open. (1) Design 25 says
+    the system counter "does not count"; the zero count and frequency read through
+    REFCLK_CNT_BASE0 is also what a closed CNTACR0 gives. The reading that decides it is
+    CNT_READ = 0. Cite that reading, and have a probe read CNTACR0 (0x1A22_0040) so that a
+    later Secure Enclave service knows whether to start the counter or open the frame.
+    (2) Design 25's "compare A, which raises the channel's first request" needs "(bring-up
+    record)", since the manual maps no event to a request. (3) In probe_utimer.c, rename
+    last_unmet to last_poll, split PROBE_BEHIND_TICKS into a compare value and an offset,
+    and fix the comment on `running`. (4) The d_post evidence should state that it rests on
+    40 trials with interrupts masked and no other bus master; the port's qualification under
+    load sets the bound. (5) docs/howto.md repeats measured figures that belong to the record
+    and the tracker; point to alif_bringup_probes instead.
+    """).
+}
