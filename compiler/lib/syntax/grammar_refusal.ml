@@ -15,9 +15,6 @@ type t =
   | Val_star_rec
   | Region_limit_word of string
   | Guard_equality
-  | Transparent_ascription
-  | Datatype_specification
-  | Structure_specification
   | Bit_format_unknown of string
   | Bit_format_sized of string
   | Bit_pad_unsized

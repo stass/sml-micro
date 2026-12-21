@@ -234,10 +234,15 @@ and structure_path = string list
 
 and structure_binding = {
   structure_name : string;
-  seal : signature_expression node option;
-      (** [structure S :> SIG = ...]: opaque ascription *)
+  ascription : (ascription * signature_expression node) option;
+      (** [structure S : SIG = ...] or [structure S :> SIG = ...] *)
   structure_body : structure_expression;
 }
+
+(** How a signature is ascribed: [:] keeps the structure's own definition
+    of each type the signature leaves abstract, [:>] makes it a new
+    type. *)
+and ascription = Transparent | Opaque
 
 and structure_expression =
   | Struct of dec list  (** [struct ... end] *)
@@ -259,6 +264,16 @@ and specification =
   | Type_spec of type_specification node list
       (** [type t and 'a u = ty]: one group, as a [type] declaration;
           [eqtype t and 'a u]: one group of abstract types that admit [=] *)
+  | Datatype_spec of datatype_binding node list
+      (** [datatype t = A | B of ty and u = ...]: one group, whose
+          datatypes may name each other *)
+  | Structure_spec of {
+      spec_structure : string;
+      spec_signature : signature_expression node;
+    }
+      (** [structure A : SIG]; [structure A : S and B : T] is two *)
+  | Include_spec of signature_expression node
+      (** [include SIG]; [include S T] is two *)
 
 and type_specification = {
   spec_params : string list;

@@ -297,7 +297,27 @@ let signatures =
     ( "structure P :> sig eqtype pin val led : pin val next : pin -> pin \
        end = struct type pin = int val led = 13 fun next p = p + 1 end \
        fun main () = if P.next (P.next P.led) <> P.led then 1 else 0",
-      "1" ) ]
+      "1" );
+    (* Transparent ascription and nested structures leave no trace
+       either: a client of a nested structure's type uses its
+       representation. *)
+    ( "structure Outer : sig structure Inner : sig type t \
+       val make : int -> t val get : t -> int end \
+       val twice : Inner.t -> int end = struct structure Inner = struct \
+       type t = int * int fun make n = (n, n) fun get (a, b) = a + b end \
+       fun twice t = 2 * Inner.get t end \
+       fun main () = Outer.twice (Outer.Inner.make 5) + #1 (Outer.Inner.make 1)",
+      "21" );
+    (* A datatype an [include]d signature specifies is matched on by its
+       constructors. *)
+    ( "signature ERR = sig datatype err = Short | Bad of int end \
+       structure P :> sig include ERR val check : int -> (int, err) result \
+       end = struct datatype err = Short | Bad of int fun check n = \
+       if n < 0 then Err (Bad n) else if n < 10 then Err Short else Ok n end \
+       fun code r = case r of Ok n => n | Err P.Short => 1 \
+       | Err (P.Bad n) => n \
+       fun main () = code (P.check 42) + code (P.check 3) + code (P.check ~7)",
+      "36" ) ]
 
 let main_case (text, expected) =
   Alcotest.test_case text `Quick (fun () ->

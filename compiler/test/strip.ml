@@ -148,7 +148,10 @@ and dec (d : Ast.dec) : Ast.dec =
               (fun (b : Ast.structure_binding Ast.node) ->
                 node
                   { b.desc with
-                    seal = Option.map signature b.desc.seal;
+                    ascription =
+                      Option.map
+                        (fun (kind, s) -> (kind, signature s))
+                        b.desc.ascription;
                     structure_body =
                       (match b.desc.structure_body with
                        | Struct decs -> Struct (List.map dec decs)
@@ -188,6 +191,12 @@ and specification (s : Ast.specification Ast.node) =
                       | Abstract _ as abstract -> abstract);
                   })
               types)
+     | Datatype_spec datatypes ->
+         Datatype_spec (List.map datatype_binding datatypes)
+     | Structure_spec { spec_structure; spec_signature } ->
+         Structure_spec
+           { spec_structure; spec_signature = signature spec_signature }
+     | Include_spec included -> Include_spec (signature included)
       : Ast.specification)
 
 and val_binding ({ pattern; definition } : Ast.val_binding) : Ast.val_binding

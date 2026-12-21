@@ -1,0 +1,18 @@
+item(id: :nested_specification_marks_not_held, title: "A val in a nested structure that a structure specification names has its marks fixed when its item closes", severity: :low) {
+  body(text: """
+    A sealed body holds the marks of each binder a value specification of its signature names
+    until the matching (`hold_binders`, `cx.body.specified`), so the specification fixes every
+    mark no written type fixes, as an annotation on the binder would. The names held are the
+    signature's own value specifications and those an `include` brings, not those inside a
+    `structure` specification: the binders of a nested structure's body close with their own
+    items, so a `val` there whose type a specification such as
+    `structure A : sig val f : local string -> local string end` would mark is refused with
+    `Val_marks_fixed_before` ("fixed when an earlier declaration it names closed"), where the
+    same binder at the top of the body is accepted. A `fun` is unaffected (matched by its
+    summary), and so is every `val` whose type holds no function type or whose marks are
+    written. The refusal is safe and names the way out (write the marks in the binding's type).
+    Fix: make `body.specified` a tree that a nested structure's body takes its own part of, and
+    keep the held binders of a nested body until the outer matching instead of releasing them
+    at the inner one. Test: the case above accepted, with a client seeing the marks.
+    """).
+}

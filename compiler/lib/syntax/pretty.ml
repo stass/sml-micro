@@ -192,7 +192,19 @@ let type_specification (spec : Ast.type_specification Ast.node) =
   | Abstract _ -> ""
   | Manifest definition -> " = " ^ ty_at Any definition
 
-let specification (spec : Ast.specification Ast.node) =
+let constructor (c : Ast.constructor_binding Ast.node) =
+  match c.desc.argument with
+  | None -> c.desc.constructor_name
+  | Some argument -> c.desc.constructor_name ^ " of " ^ ty_at Any argument
+
+let datatype_binding (binding : Ast.datatype_binding Ast.node) =
+  let { Ast.datatype_params; datatype_name; constructors } = binding.desc in
+  tyvars_prefix datatype_params
+  ^ datatype_name
+  ^ " = "
+  ^ String.concat " | " (List.map constructor constructors)
+
+let rec specification (spec : Ast.specification Ast.node) =
   match spec.desc with
   | Val_spec { value_name; value_ty } ->
       "val " ^ value_name ^ " : " ^ ty_at Any value_ty
@@ -206,8 +218,14 @@ let specification (spec : Ast.specification Ast.node) =
         if List.exists admits_equality types then "eqtype " else "type "
       in
       keyword ^ String.concat " and " (List.map type_specification types)
+  | Datatype_spec datatypes ->
+      "datatype " ^ String.concat " and " (List.map datatype_binding datatypes)
+  | Structure_spec { spec_structure; spec_signature } ->
+      "structure " ^ spec_structure ^ " : "
+      ^ signature_expression spec_signature
+  | Include_spec signature -> "include " ^ signature_expression signature
 
-let signature_expression (signature : Ast.signature_expression Ast.node) =
+and signature_expression (signature : Ast.signature_expression Ast.node) =
   match signature.desc with
   | Sig specs ->
       String.concat " " ([ "sig" ] @ List.map specification specs @ [ "end" ])
@@ -216,18 +234,6 @@ let signature_expression (signature : Ast.signature_expression Ast.node) =
 let signature_binding (binding : Ast.signature_binding Ast.node) =
   binding.desc.signature_name ^ " = "
   ^ signature_expression binding.desc.signature_body
-
-let constructor (c : Ast.constructor_binding Ast.node) =
-  match c.desc.argument with
-  | None -> c.desc.constructor_name
-  | Some argument -> c.desc.constructor_name ^ " of " ^ ty_at Any argument
-
-let datatype_binding (binding : Ast.datatype_binding Ast.node) =
-  let { Ast.datatype_params; datatype_name; constructors } = binding.desc in
-  tyvars_prefix datatype_params
-  ^ datatype_name
-  ^ " = "
-  ^ String.concat " | " (List.map constructor constructors)
 
 let exp_level (e : Ast.exp) =
   match e.desc with
@@ -363,9 +369,10 @@ and path names = String.concat "." names
 
 and structure_binding (binding : Ast.structure_binding Ast.node) =
   binding.desc.structure_name
-  ^ (match binding.desc.seal with
+  ^ (match binding.desc.ascription with
     | None -> ""
-    | Some signature -> " :> " ^ signature_expression signature)
+    | Some (Transparent, signature) -> " : " ^ signature_expression signature
+    | Some (Opaque, signature) -> " :> " ^ signature_expression signature)
   ^ " = "
   ^
   match binding.desc.structure_body with

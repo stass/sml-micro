@@ -99,6 +99,15 @@ type problem =
   | Equality_type_not_admitted of { name : string; declared : Types.t }
   | Missing_value of string
   | Missing_type of string
+  | Missing_structure of string
+  | Not_a_datatype of { name : string; declared : Types.t }
+  | Missing_constructor of { datatype : string; constructor : string }
+  | Unspecified_constructor of { datatype : string; constructor : string }
+  | Constructor_not_matching of {
+      name : string;
+      specified : Types.t;
+      declared : Types.t;
+    }
   | Constructor_value_pattern of string
   | Value_not_matching of {
       name : string;
@@ -644,12 +653,40 @@ let problem_text ~here = function
         "the structure declares no type `%s`, which its signature \
          specifies"
         name
+  | Missing_structure name ->
+      Printf.sprintf
+        "the structure declares no structure `%s`, which its signature \
+         specifies"
+        name
+  | Not_a_datatype { name; declared } ->
+      Printf.sprintf
+        "the structure declares the type `%s` as %s, and its signature \
+         specifies a datatype: declare `%s` with `datatype` in the \
+         structure, or specify it with `type`"
+        name (one_type declared) name
+  | Missing_constructor { datatype; constructor } ->
+      Printf.sprintf
+        "the structure declares no constructor `%s` of its datatype `%s`, \
+         which its signature specifies"
+        constructor datatype
+  | Unspecified_constructor { datatype; constructor } ->
+      Printf.sprintf
+        "the structure's datatype `%s` has the constructor `%s`, which its \
+         signature does not list: a `datatype` specification lists every \
+         constructor"
+        datatype constructor
+  | Constructor_not_matching { name; specified; declared } ->
+      let specified, declared = two_types specified declared in
+      Printf.sprintf
+        "the structure declares the constructor `%s` with type %s, and its \
+         signature specifies %s"
+        name declared specified
   | Constructor_value_pattern name ->
       Printf.sprintf
         "`%s` is a constructor its signature exports as a value, which \
-         builds as the constructor does but is no pattern: declare the \
-         datatype outside the structure for clients to match on, or \
-         export a function that tells its values apart"
+         builds as the constructor does but is no pattern: specify its \
+         datatype with a `datatype` specification for clients to match \
+         on, or export a function that tells its values apart"
         name
   | Value_not_matching { name; specified; declared } ->
       let specified, declared = two_types specified declared in

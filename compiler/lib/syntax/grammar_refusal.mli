@@ -25,9 +25,6 @@ type t =
   | Guard_equality
       (** a [fun] clause whose guard ends at an [=] outside parentheses
           that is followed by another: [fun f x if x = 0 = ...] *)
-  | Transparent_ascription  (** [structure S : SIG = ...] *)
-  | Datatype_specification  (** [datatype] in a signature *)
-  | Structure_specification  (** [structure] in a signature *)
   | Bit_format_unknown of string  (** [f32], [u8x] *)
   | Bit_format_sized of string  (** [u8(2)]: a width is in the name *)
   | Bit_pad_unsized  (** [pad] with no size *)

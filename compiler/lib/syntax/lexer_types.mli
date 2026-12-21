@@ -15,7 +15,6 @@ type refused =
 
 (** A construct of SMLMicro that this compiler does not read. *)
 type unsupported =
-  | Include_specification  (** [include] in a signature *)
   | Where_type  (** [where type] after a signature *)
 
 type problem =

@@ -90,7 +90,7 @@ let datatype_binding cx depth (binding : Ast.datatype_binding Ast.node) =
   in
   List.iter constructor constructors
 
-let specification cx depth (spec : Ast.specification Ast.node) =
+let rec specification cx depth (spec : Ast.specification Ast.node) =
   enter cx depth spec;
   match spec.desc with
   | Val_spec { value_name = _; value_ty } -> ty cx (depth + 1) value_ty
@@ -102,8 +102,13 @@ let specification cx depth (spec : Ast.specification Ast.node) =
           | Manifest definition -> ty cx (depth + 2) definition
           | Abstract _ -> ())
         types
+  | Datatype_spec datatypes ->
+      List.iter (datatype_binding cx (depth + 1)) datatypes
+  | Structure_spec { spec_structure = _; spec_signature } ->
+      signature_expression cx (depth + 1) spec_signature
+  | Include_spec signature -> signature_expression cx (depth + 1) signature
 
-let signature_expression cx depth
+and signature_expression cx depth
     (signature : Ast.signature_expression Ast.node) =
   enter cx depth signature;
   match signature.desc with
@@ -176,7 +181,10 @@ and dec cx depth (d : Ast.dec) =
   | Structure bindings ->
       List.iter
         (fun (binding : Ast.structure_binding Ast.node) ->
-          option_iter (signature_expression cx (depth + 1)) binding.desc.seal;
+          option_iter
+            (fun (_, signature) ->
+              signature_expression cx (depth + 1) signature)
+            binding.desc.ascription;
           match binding.desc.structure_body with
           | Struct decs -> List.iter inner decs
           | Alias _ -> ())

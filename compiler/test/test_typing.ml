@@ -1363,6 +1363,21 @@ let doubling_sealed () =
            (doubling_through_pair 40
               "structure M :> sig type t end = struct type t = t40 end\n")))
 
+(* Each signature includes the one before twice, so the last holds 2^40
+   specifications: the work bound stops its elaboration. *)
+let doubling_includes () =
+  let buffer = Buffer.create 2048 in
+  Buffer.add_string buffer "signature S0 = sig end\n";
+  for index = 1 to 40 do
+    Printf.bprintf buffer "signature S%d = sig include S%d S%d end\n" index
+      (index - 1) (index - 1)
+  done;
+  let diagnostic = error_of (Buffer.contents buffer) in
+  Alcotest.(check bool)
+    diagnostic
+    true
+    (String.ends_with ~suffix:"a type grows too large" diagnostic)
+
 (* A constructor's argument type is checked against the same rules. *)
 let doubling_constructor_argument () =
   within_two_seconds "a constructor of a doubled type" (fun () ->
@@ -2192,7 +2207,106 @@ let signature_cases =
       [ "int O.t * bool O.t" ] );
     ( "structure M :> sig type 'a t end = struct type 'a t = 'a list end \
        datatype 'a u = L | N of 'a u M.t",
-      [] ) ]
+      [] );
+    (* Transparent ascription hides no type: a type the signature leaves
+       abstract is the structure's definition for clients, [=] included,
+       while a value is seen only at its specified instance. *)
+    ( "structure M : sig type t val x : t end = struct type t = int \
+       val x = 4 end val y = M.x + 1",
+      [ "int"; "int" ] );
+    ( "structure M : sig type t val x : t end = struct datatype t = A | B \
+       val x = A end val e = M.x = M.x",
+      [ "t"; "bool" ] );
+    ( "signature S = sig type t val x : t end structure M : S = struct \
+       type t = int * int val x = (1, 2) end val p : int * int = M.x",
+      [ "int * int"; "int * int" ] );
+    ( "structure M : sig val id : int -> int end = struct fun id x = x end \
+       val y = M.id 3",
+      [ "'a -> 'a"; "int" ] );
+    (* A structure specification is met by the structure declared under
+       its name, nested or an alias; a later specification sees its
+       types, and an inline signature the types specified before it. *)
+    ( "structure M :> sig structure A : sig type t val x : t \
+       val f : t -> int end end = struct structure A = struct type t = int \
+       val x = 3 fun f y = y end end val n = M.A.f M.A.x",
+      [ "int"; "'a -> 'a"; "int" ] );
+    ( "structure M :> sig structure A : sig type t val x : t end \
+       val y : A.t end = struct structure A = struct type t = int \
+       val x = 1 end val y = A.x end val l = [M.y, M.A.x]",
+      [ "int"; "int"; "M.A.t list" ] );
+    ( "signature S = sig type t val x : t end structure M : sig \
+       structure A : S end = struct structure A = struct type t = int \
+       val x = 1 end end val y = M.A.x + 1",
+      [ "int"; "int" ] );
+    ( "structure M :> sig type t structure A : sig val x : t end \
+       val get : t -> int end = struct type t = int structure A = struct \
+       val x = 5 end fun get v = v end val n = M.get M.A.x",
+      [ "int"; "'a -> 'a"; "int" ] );
+    ( "structure B = struct val x = 1 end structure M :> sig structure A : \
+       sig val x : int end end = struct structure A = B end val y = M.A.x",
+      [ "int"; "int" ] );
+    (* [include] adds a signature's specifications as elaborated where it
+       is declared, which later specifications see, and its values hold
+       their binders for the matching as the signature's own do. *)
+    ( "signature S = sig type t val x : t end signature T = sig include S \
+       val f : t -> int end structure M :> T = struct type t = int val x = 2 \
+       fun f y = y end val n = M.f M.x",
+      [ "int"; "'a -> 'a"; "int" ] );
+    ( "type u = int signature S = sig val x : u end type u = bool \
+       structure M :> sig include S end = struct val x = 1 end \
+       val y = M.x + 1",
+      [ "int"; "int" ] );
+    ( "signature S = sig val x : int end signature T = sig val y : bool end \
+       structure M :> sig include S T end = struct val x = 1 val y = true \
+       end val z = (M.x, M.y)",
+      [ "int"; "bool"; "int * bool" ] );
+    ( "signature S = sig val id : local string -> local string end \
+       structure M :> sig include S end = struct val id = fn x => x end \
+       val h : local string -> local string = M.id",
+      [ "local 'a -> local 'a"; "local string -> local string" ] );
+    (* A [datatype] specification exports the structure's datatype with
+       its constructors, which clients match on, the order of the
+       constructors aside; a constructor's argument may name an abstract
+       type, which the client sees. *)
+    ( "structure M :> sig datatype e = Bad | Short of int \
+       val check : int -> e end = struct datatype e = Bad | Short of int \
+       fun check n = if n < 0 then Bad else Short n end \
+       val r = case M.check 3 of M.Bad => 0 | M.Short n => n",
+      [ "int -> e"; "int" ] );
+    ( "structure M :> sig type t datatype r = Fail of t | Done \
+       val f : int -> r end = struct type t = int datatype r = Fail of t \
+       | Done fun f n = Fail n end \
+       val g = case M.f 1 of M.Fail x => [x] | M.Done => []",
+      [ "int -> r"; "M.t list" ] );
+    ( "structure M :> sig datatype 'a tree = Leaf | Node of 'a forest \
+       and 'a forest = Nil | Cons of 'a tree * 'a forest end = struct \
+       datatype 'a tree = Node of 'a forest | Leaf and 'a forest = \
+       Cons of 'a tree * 'a forest | Nil end open M \
+       fun size Leaf = 0 | size (Node f) = 1 + sizes f \
+       and sizes Nil = 0 | sizes (Cons (t, f)) = size t + sizes f",
+      [ "'a M.tree -> int"; "'a M.forest -> int" ] );
+    ( "structure M : sig datatype c = R | G end = struct datatype c = R | G \
+       end val b = M.R = M.G",
+      [ "bool" ] );
+    (* Through [:>] a specified datatype is a new type that admits [=]
+       as the datatype does; through [:] it is the structure's own. *)
+    ( "structure M :> sig datatype c = R | G end = struct datatype c = R \
+       | G end val b = M.R = M.G",
+      [ "bool" ] );
+    ( "structure M0 = struct datatype r = A end structure M : sig \
+       datatype r = A end = M0 val x : M.r = M0.A",
+      [ "r" ] );
+    (* A signature written in place may be included, and a structure
+       specification may specify a datatype. *)
+    ( "structure M :> sig include sig type t val x : t end \
+       val f : t -> int end = struct type t = int val x = 1 fun f y = y end \
+       val n = M.f M.x",
+      [ "int"; "'a -> 'a"; "int" ] );
+    ( "structure M :> sig structure E : sig datatype e = Bad of int end \
+       val check : int -> E.e end = struct structure E = struct \
+       datatype e = Bad of int end fun check n = E.Bad n end \
+       val r = case M.check 2 of M.E.Bad n => n",
+      [ "int -> e"; "int" ] ) ]
 
 let signature_error_cases =
   [ ( "structure M :> S = struct end",
@@ -2283,20 +2397,20 @@ let signature_error_cases =
        datatype t = A | B of int end val y = case M.A of M.A => 1 | _ => 0",
       "test.sml:1:117: `A` is a constructor its signature exports as a \
        value, which builds as the constructor does but is no pattern: \
-       declare the datatype outside the structure for clients to match on, \
-       or export a function that tells its values apart" );
+       specify its datatype with a `datatype` specification for clients \
+       to match on, or export a function that tells its values apart" );
     ( "structure M :> sig type t val A : t val B : int -> t end = struct \
        datatype t = A | B of int end val f = fn M.B n => n | _ => 0",
       "test.sml:1:108: `B` is a constructor its signature exports as a \
        value, which builds as the constructor does but is no pattern: \
-       declare the datatype outside the structure for clients to match on, \
-       or export a function that tells its values apart" );
+       specify its datatype with a `datatype` specification for clients \
+       to match on, or export a function that tells its values apart" );
     ( "structure M :> sig type t val A : t val B : int -> t end = struct \
        datatype t = A | B of int end open M val f = fn A => 1 | _ => 0",
       "test.sml:1:115: `A` is a constructor its signature exports as a \
        value, which builds as the constructor does but is no pattern: \
-       declare the datatype outside the structure for clients to match on, \
-       or export a function that tells its values apart" );
+       specify its datatype with a `datatype` specification for clients \
+       to match on, or export a function that tells its values apart" );
     (* [eqtype] is met only by a definition [=] admits. *)
     ( "structure M :> sig eqtype t end = struct type t = real end",
       "test.sml:1:27: the structure declares the type `t` as real, which `=` \
@@ -2446,7 +2560,128 @@ let signature_error_cases =
        `val` binding has 'a, and a `val` meets its specification only with \
        equal marks: write the specification's marks in the binding's type, \
        write no type and the specification gives the marks, or declare \
-       `id` with `fun`" ) ]
+       `id` with `fun`" );
+    (* Transparent ascription binds only what the signature specifies,
+       checks an [eqtype] and exports a constructor met by a value
+       specification as a value, as opaque ascription does. *)
+    ( "structure M : sig val a : int end = struct val a = 1 val b = 2 end \
+       val c = M.b",
+      "test.sml:1:76: this name is not bound" );
+    ( "structure M : sig eqtype t end = struct type t = real end",
+      "test.sml:1:26: the structure declares the type `t` as real, which `=` \
+       does not admit, and its signature specifies `eqtype t`: specify \
+       `type t` and a comparison function in the signature" );
+    ( "structure M : sig type t val A : t end = struct datatype t = A | B \
+       end val f = fn M.A => 1 | _ => 0",
+      "test.sml:1:83: `A` is a constructor its signature exports as a \
+       value, which builds as the constructor does but is no pattern: \
+       specify its datatype with a `datatype` specification for clients \
+       to match on, or export a function that tells its values apart" );
+    (* A structure specification: the structure must declare one under
+       its name, matching its signature, and diagnostics name what it
+       specifies by its path. *)
+    ( "structure M :> sig structure A : sig end end = struct end",
+      "test.sml:1:30: the structure declares no structure `A`, which its \
+       signature specifies" );
+    ( "structure M :> sig structure A : sig val x : int end end = \
+       struct structure A = struct end end",
+      "test.sml:1:42: the structure declares no value `A.x`, which its \
+       signature specifies" );
+    ( "structure M :> sig structure A : sig type t = int end end = \
+       struct structure A = struct type t = bool end end",
+      "test.sml:1:43: the structure declares the type `A.t` as bool, and \
+       its signature specifies int" );
+    ( "structure M :> sig structure A : sig type t val x : t end end = \
+       struct structure A = struct type t = int val x = 1 end end \
+       val y = M.A.x + 1",
+      "test.sml:1:132: `+` does not apply to M.A.t" );
+    ( "signature S = sig structure A : sig end structure A : sig end end",
+      "test.sml:1:51: this name is specified twice in one signature" );
+    (* [include]: of a signature declared before, its names specified
+       once with the including signature's, at the [include], and its
+       abstract types new ones under [:>]. *)
+    ( "signature T = sig include S end",
+      "test.sml:1:27: this signature name is not bound" );
+    ( "signature S = sig val x : int end signature T = sig val x : int \
+       include S end",
+      "test.sml:1:73: this name is specified twice in one signature" );
+    ( "signature S = sig type t val x : t end structure M :> sig include S \
+       end = struct type t = int val x = 1 end val y = M.x + 1",
+      "test.sml:1:117: `+` does not apply to M.t" );
+    (* A [datatype] specification is met only by a datatype the structure
+       declares, at its own parameters, with exactly the constructors
+       listed, each in scope and of the type specified; a constructor
+       shares the value name space. *)
+    ( "structure M :> sig datatype e = A | B end = struct datatype e = A end",
+      "test.sml:1:37: the structure declares no constructor `B` of its \
+       datatype `e`, which its signature specifies" );
+    ( "structure M :> sig datatype e = A end = struct datatype e = A | B end",
+      "test.sml:1:29: the structure's datatype `e` has the constructor `B`, \
+       which its signature does not list: a `datatype` specification lists \
+       every constructor" );
+    ( "structure M :> sig datatype e = A end = struct type e = int end",
+      "test.sml:1:29: the structure declares the type `e` as int, and its \
+       signature specifies a datatype: declare `e` with `datatype` in the \
+       structure, or specify it with `type`" );
+    ( "datatype 'a u = U structure M :> sig datatype e = U end = \
+       struct type e = int u end",
+      "test.sml:1:47: the structure declares the type `e` as int u, and its \
+       signature specifies a datatype: declare `e` with `datatype` in the \
+       structure, or specify it with `type`" );
+    ( "structure M :> sig datatype e = A of int end = \
+       struct datatype e = A of bool end",
+      "test.sml:1:33: the structure declares the constructor `A` with type \
+       bool -> e, and its signature specifies int -> e" );
+    ( "structure M :> sig datatype e = A end = struct datatype e = A \
+       datatype f = A end",
+      "test.sml:1:33: the structure declares no constructor `A` of its \
+       datatype `e`, which its signature specifies" );
+    ( "structure M :> sig datatype e = A end = struct end",
+      "test.sml:1:29: the structure declares no type `e`, which its \
+       signature specifies" );
+    ( "structure M :> sig datatype 'a e = A end = struct datatype e = A end",
+      "test.sml:1:29: the structure declares the type `e` with 0 type \
+       parameters, and its signature specifies 1" );
+    ( "signature S = sig datatype e = A val A : e end",
+      "test.sml:1:38: this name is specified twice in one signature" );
+    (* Through [:>] a specified datatype is a new type for each
+       ascription, so no other name of the structure's datatype reaches
+       an abstract type its constructors carry. *)
+    ( "structure M0 = struct datatype r = A end structure M :> sig \
+       datatype r = A end = M0 val x : M.r = M0.A",
+      "test.sml:1:89: type mismatch in a `val` pattern and its definition: \
+       expected M.r, found r" );
+    ( "structure M = struct type t = int datatype d = D of t end \
+       structure A :> sig type t datatype d = D of t end = M \
+       val forged : A.t = case M.D 7 of A.D x => x",
+      "test.sml:1:146: type mismatch in the patterns of a match: expected d, \
+       found A.d" );
+    ( "structure M = struct type t = int datatype d = D of t end \
+       signature S = sig type t datatype d = D of t end \
+       structure A :> S = M structure B :> S = M \
+       fun f (v : A.d) = case v of B.D x => x",
+      "test.sml:1:178: type mismatch in the patterns of a match: expected \
+       A.d, found B.d" );
+    ( "structure M :> sig structure E : sig datatype e = A | B end end = \
+       struct structure E = struct datatype e = A end end",
+      "test.sml:1:55: the structure declares no constructor `B` of its \
+       datatype `E.e`, which its signature specifies" );
+    ( "signature S = sig type t val x : t end signature T = sig include S \
+       end structure A :> T = struct type t = int val x = 1 end \
+       structure B :> T = struct type t = int val x = 2 end \
+       val y = [A.x, B.x]",
+      "test.sml:1:192: type mismatch in the elements of a list: expected \
+       A.t, found B.t" );
+    (* A [val] inside a nested structure closes with its own item, so a
+       structure specification fixes none of its marks. *)
+    ( "structure M :> sig structure A : sig \
+       val f : local string -> local string end end = struct \
+       structure A = struct val f = fn x => x end end",
+      "test.sml:1:42: the signature specifies `A.f` with local string where \
+       its `val` binding has string, fixed when an earlier declaration it \
+       names closed, and a `val` meets its specification only with equal \
+       marks: write the specification's marks in that declaration, or \
+       declare `A.f` with `fun`" ) ]
 
 
 let () =
@@ -2486,6 +2721,7 @@ let () =
           Alcotest.test_case "doubling parameterized abbreviations" `Quick
             doubling_parameterized_abbreviations;
           Alcotest.test_case "doubling sealed" `Quick doubling_sealed;
+          Alcotest.test_case "doubling includes" `Quick doubling_includes;
           Alcotest.test_case "doubling constructor argument" `Quick
             doubling_constructor_argument;
           Alcotest.test_case "deep sealed" `Quick deep_sealed;

@@ -237,17 +237,6 @@ let refused_form_text : Grammar_refusal.t -> string = function
        parentheses, and another `=` follows it: parenthesize a guard that \
        compares with `=`, as in `fun f x if (x = 0) = ...`, or a body that \
        does"
-  | Transparent_ascription ->
-      "this compiler reads only opaque ascription: write \
-       `structure S :> SIG = ...`, which binds only what the signature \
-       specifies"
-  | Datatype_specification ->
-      "this compiler does not read a `datatype` in a signature: declare \
-       the datatype outside the structure and specify the values that \
-       use it"
-  | Structure_specification ->
-      "this compiler does not read a `structure` in a signature: ascribe \
-       each structure its own signature where it is declared"
   | Bit_format_unknown ("f32" | "f64" | "real") ->
       "a float on the wire is an integer field of its width and byte order, \
        such as `u32le`, converted with `F32.fromBits` or `Real.fromBits` and \
@@ -282,9 +271,6 @@ let refused_form_text : Grammar_refusal.t -> string = function
         (Infix.spelling operator)
 
 let unsupported_text : Lexer.unsupported -> string = function
-  | Include_specification ->
-      "this compiler does not read `include` in a signature: write each \
-       specification out in the signature"
   | Where_type ->
       "SMLMicro 0.1 has no `where type`: write the type out in the \
        signature as a manifest specification `type t = ty`, or ascribe the \

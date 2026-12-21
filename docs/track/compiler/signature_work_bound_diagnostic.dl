@@ -1,0 +1,11 @@
+item(id: :signature_work_bound_diagnostic, title: "The work bound met elaborating a signature says a type grows too large", severity: :low) {
+  body(text: """
+    Elaborating a signature charges each specification one step of the typing work bound, so a
+    chain of signatures that each include the one before twice (`signature S1 = sig include S0
+    S0 end`, and so on) stops at the bound instead of doubling forever. The diagnostic is the
+    bound's one text, "the types of this program take more than 20000000 steps to check: a type
+    grows too large", placed at an `include`, which names no type that grew. Fix: let the bound's
+    diagnostic name what was being checked (a signature's specifications here), as the caller of
+    `Types.charge` knows. Test: the `doubling includes` typing test, its expected text changed.
+    """).
+}

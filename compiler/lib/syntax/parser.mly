@@ -228,7 +228,7 @@ and scoped_val_star span (star : Ast.val_binding Ast.node) after body =
 %token STAR EQUALS CONS
 %token AND ANDALSO AS CASE DATATYPE DO ELSE END FN FUN IF IN LET LOCAL OF
 %token AT REGION
-%token EQTYPE OP OPEN ORELSE REC SEAL SIG SIGNATURE STRUCT STRUCTURE THEN TYPE VAL
+%token EQTYPE INCLUDE OP OPEN ORELSE REC SEAL SIG SIGNATURE STRUCT STRUCTURE THEN TYPE VAL
 %token VAL_STAR WHILE
 %token WITHTYPE
 %token LPAREN RPAREN LBRACKET RBRACKET LBRACE RBRACE
@@ -631,10 +631,13 @@ dec:
       { node $loc (Ast.Open paths) }
 
 structure_binding:
-  | structure_name = ALNUM seal = option(preceded(SEAL, signature_expression))
+  | structure_name = ALNUM ascription = option(ascription)
     EQUALS body = structure_expression
-      { node $loc { Ast.structure_name; seal; structure_body = body } }
-  | ALNUM COLON { refuse $loc($2) Grammar_refusal.Transparent_ascription }
+      { node $loc { Ast.structure_name; ascription; structure_body = body } }
+
+ascription:
+  | COLON signature = signature_expression { (Ast.Transparent, signature) }
+  | SEAL signature = signature_expression { (Ast.Opaque, signature) }
 
 (* Signatures.  A signature is declared only at the top level, as in
    SML, so the grammar reads one only among a program's declarations. *)
@@ -664,8 +667,22 @@ specification:
       { [ node $loc (Ast.Type_spec types) ] }
   | EQTYPE types = separated_nonempty_list(AND, equality_type_specification)
       { [ node $loc (Ast.Type_spec types) ] }
-  | DATATYPE { refuse $loc Grammar_refusal.Datatype_specification }
-  | STRUCTURE { refuse $loc Grammar_refusal.Structure_specification }
+  | DATATYPE datatypes = separated_nonempty_list(AND, datatype_binding)
+      { [ node $loc (Ast.Datatype_spec datatypes) ] }
+  | STRUCTURE structures = separated_nonempty_list(AND, structure_specification)
+      { structures }
+  | INCLUDE SIG specs = specifications END
+      { [ node $loc (Ast.Include_spec (node ($startpos($2), $endpos) (Ast.Sig specs))) ] }
+  | INCLUDE names = nonempty_list(included_name) { names }
+
+structure_specification:
+  | spec_structure = ALNUM COLON spec_signature = signature_expression
+      { node $loc (Ast.Structure_spec { spec_structure; spec_signature }) }
+
+(* [include S T] is [include S include T], as in SML. *)
+included_name:
+  | name = ALNUM
+      { node $loc (Ast.Include_spec (node $loc (Ast.Signature_name name))) }
 
 value_specification:
   | value_name = ALNUM COLON value_ty = ty
@@ -762,7 +779,10 @@ type_binding:
 datatype_binding:
   | datatype_params = tyvars datatype_name = ALNUM EQUALS
     constructors = separated_nonempty_list(BAR, constructor_binding)
-      { node $loc { Ast.datatype_params; datatype_name; constructors } }
+      { (* $symbolstartpos: with no parameters, the span starts at the
+           name. *)
+        node ($symbolstartpos, $endpos)
+          { Ast.datatype_params; datatype_name; constructors } }
 
 constructor_binding:
   | constructor_name = constructor_name argument = option(preceded(OF, ty))

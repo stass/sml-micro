@@ -229,13 +229,13 @@ each test's comment names its seed).
   printable ASCII; raw print won't compile,
   `test/negative/print_*_literal.ml`, `print_source_path.ml`), `Ast` (type-only
   `ast.mli`: SML core w/o exceptions + structures + signatures
-  (`Structure`: `Struct` body or `Alias` path, `seal` = `:>` signature; `Open`;
+  (`Structure`: `Struct` body or `Alias` path, `ascription` = `:` or `:>` + signature; `Open`;
   `Signature`: top level only, by grammar), every node
   `{desc; span}`; `Fun` keeps its annotations; no name spells an infix identifier: `op +` =
   `Operator`, `op :: p` = `Pat_op_con`), `Lexer` (`lexer.mll`, ocamllex; quiet: answers
   `Token`/`Problem`, refusals of design 4 w/ replacement named, a
-  qualified name ending in an infix identifier among them; `include`
-  + `where` unsupported; `:`, `datatype`/`structure` specs refused (Grammar_refusal);
+  qualified name ending in an infix identifier among them; `where`
+  unsupported; `include S T` = two `Include_spec`s;
   `*_types.mli` hold answer types; `@` + word = annotation only if the
   word names one, else the rule gives the word back and answers append;
   `val*` one token only w/o a symbolic char after `*`, else `val` + the
@@ -444,13 +444,22 @@ each test's comment names its seed).
   `Typed_tree` (type-only: every node `{desc; ty; span}`; `program` =
   every top-level dec in build-time evaluation order, Basis first; a
   structure leaves no node, its body's decs stand in its place (alias:
-  none; `:>` none: Infer.seal matches the env + gives the client one binding
+  none; `:`/`:>` none: Infer.seal matches the env + gives the client one binding
   per spec, each value its own binder at the spec scheme; signatures =
   `cx.signatures` as written (`{written_in; specifications}`), top level
-  only, checked once where declared w/ placeholder abstract types, then
-  re-elaborated at each `:>` into a client view (abstract type =
-  `Types.Abstract`, new stamp per ascription, equal only to itself) + a
-  realized view matching reads; marks: every item of a structure body
+  only, checked once where declared w/ placeholder abstract types
+  (`unrealized`), then re-elaborated at each ascription into a client view
+  (`:>` abstract type = `Types.Abstract`, new stamp per ascription, equal
+  only to itself; `:` = the structure's definition) + a realized view
+  matching reads; a `realizer` gives each abstract type + datatype spec its
+  definitions, by `path` of the `structure` specs around it (`seal` looks
+  it up in the nested structure); `include` = the named signature's specs
+  re-elaborated in its `written_in`, flattened, duplicates placed at the
+  `include`; a `datatype` spec = the structure's own datatype realized,
+  for the client that datatype under `:` and a new `Types.Abstract` under
+  `:>` (as an abstract type), constructors checked by name set + scheme
+  (`match_constructors`), bound as `Constructor` at the client scheme; each spec charges one work step (include chains);
+  marks: every item of a structure body
   closes on its own (types + marks), except the marks of binders a value
   spec of the body's signature names (`cx.body`, `hold_binders` ->
   `Types.close_declaration ~held`, waiting marks flagged `waits`, joins

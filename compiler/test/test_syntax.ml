@@ -133,7 +133,18 @@ let structure_cases =
     ( "datatype t = A | B of int * t and u = C withtype v = t",
       "datatype t = A | B of int * t and u = C withtype v = t\n" );
     ( "local val x = 1 in val y = x end; val z = 2",
-      "local val x = 1 in val y = x end\nval z = 2\n" ) ]
+      "local val x = 1 in val y = x end\nval z = 2\n" );
+    (* The module forms: transparent and opaque ascription, and each
+       specification; [include S T] is two [include]s and
+       [structure A : S and B : T] two structure specifications. *)
+    ( "structure M : S = struct structure N :> T = A.B end",
+      "structure M : S = struct structure N :> T = A.B end\n" );
+    ( "signature S = sig datatype 'a t = A | B of 'a * u and u = C \
+       structure A : T and B : sig type v end include T U \
+       include sig val x : int end end",
+      "signature S = sig datatype 'a t = A | B of 'a * u and u = C \
+       structure A : T structure B : sig type v end include T include U \
+       include sig val x : int end end\n" ) ]
 
 let structure_test (source, expected) =
   Alcotest.test_case source `Quick (fun () ->
@@ -296,21 +307,6 @@ let error_cases =
     ( "val v = #[1, 2]",
       "test.sml:1:9: `#[` is not SMLMicro 0.1 syntax: write `vector \
        [e1, ..., en]`" );
-    ( "structure S : T = struct end",
-      "test.sml:1:13: this compiler reads only opaque ascription: write \
-       `structure S :> SIG = ...`, which binds only what the signature \
-       specifies" );
-    ( "signature S = sig datatype t = A end",
-      "test.sml:1:19: this compiler does not read a `datatype` in a \
-       signature: declare the datatype outside the structure and specify \
-       the values that use it" );
-    ( "signature S = sig structure A : T end",
-      "test.sml:1:19: this compiler does not read a `structure` in a \
-       signature: ascribe each structure its own signature where it is \
-       declared" );
-    ( "signature S = sig include T end",
-      "test.sml:1:19: this compiler does not read `include` in a \
-       signature: write each specification out in the signature" );
     ( "structure M :> S where type t = int = struct end",
       "test.sml:1:18: SMLMicro 0.1 has no `where type`: write the type out \
        in the signature as a manifest specification `type t = ty`, or \

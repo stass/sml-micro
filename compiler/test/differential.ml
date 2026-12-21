@@ -2237,7 +2237,65 @@ fun main () =
   + (if Pin.next (Pin.next Pin.button) <> Pin.led then 10 else 0)
   + (if Status.ok = Status.failed then 100 else 200)
   + (if Code.of_status Status.ok = Code.of_status Status.ok then 1000
-     else 0)|} ) ]
+     else 0)|} );
+    ( "nested structures and transparent ascription",
+      int,
+      {|signature COUNTER =
+sig
+  type t
+  val start : t
+  val step : t -> t
+  val read : t -> int
+end
+structure Meter : sig
+  structure Count : COUNTER
+  structure Scale : sig val factor : int end
+  val reading : Count.t -> int
+end =
+struct
+  structure Count =
+  struct
+    type t = int * int
+    val start = (0, 1)
+    fun step (n, k) = (n + k, k + 1)
+    fun read (n, _) = n
+  end
+  structure Scale = struct val factor = 3 val hidden = 99 end
+  fun reading c = Scale.factor * Count.read c
+end
+structure Sealed :> COUNTER = Meter.Count
+fun main () =
+  let val c = Meter.Count.step (Meter.Count.step Meter.Count.start) in
+    Meter.reading c + 100 * #2 c
+    + 10000 * Sealed.read (Sealed.step Sealed.start)
+  end|} );
+    ( "datatype specifications and include",
+      int,
+      {|signature SHAPE =
+sig
+  datatype shape = Dot | Box of int * int | Group of shape list
+end
+structure Shapes :> sig
+  include SHAPE
+  type size
+  val area : shape -> size
+  val toInt : size -> int
+end =
+struct
+  datatype shape = Dot | Box of int * int | Group of shape list
+  type size = int
+  fun area Dot = 1
+    | area (Box (w, h)) = w * h
+    | area (Group shapes) = List.foldl (fn (s, n) => area s + n) 0 shapes
+  fun toInt n = n
+end
+fun count Shapes.Dot = 1
+  | count (Shapes.Box _) = 10
+  | count (Shapes.Group shapes) = List.foldl (fn (s, n) => count s + n) 0 shapes
+fun main () =
+  let val g = Shapes.Group [Shapes.Dot, Shapes.Box (2, 3), Shapes.Group [Shapes.Dot]] in
+    Shapes.toInt (Shapes.area g) + 1000 * count g
+  end|} ) ]
 
 (* Programs with chains of the combinators of Option and Result: [fn]s
    that the expanded bodies only apply, a [fun] passed by name, a [fn]

@@ -1,0 +1,13 @@
+item(id: :datatype_specification_through_abbreviation, title: "A datatype specification is met by a type abbreviation of the datatype", severity: :low) {
+  body(text: """
+    Matching a `datatype` specification asks that the structure's type be a datatype at its own
+    parameters with exactly the listed constructors in scope as its constructors. A type bound
+    by an abbreviation, as in `datatype u = A type t = u` met by `datatype t = A`, has the same
+    definition as the datatype's own name, since an abbreviation is expanded where it is
+    declared and Env keeps no record of which declaration bound a type name; so it is accepted.
+    SML '97 refuses it (an abbreviation binds no constructors), and SML/NJ asks for
+    `datatype t = datatype u`. Nothing is unsound: the constructors are the datatype's own,
+    found in scope. Settle by recording in Env whether a type name was bound by `datatype`, if a
+    ported program or the SML/NJ oracle ever shows the difference; else close as accepted.
+    """).
+}

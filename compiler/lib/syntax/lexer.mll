@@ -93,7 +93,7 @@ let reserved_words =
     ("functor", Refused_word Lexer_types.Functors);
     ("sharing", Refused_word Lexer_types.Functors);
     ("eqtype", Keyword Parser.EQTYPE);
-    ("include", Unsupported_word Lexer_types.Include_specification);
+    ("include", Keyword Parser.INCLUDE);
     ("where", Unsupported_word Lexer_types.Where_type) ]
 
 (* Runs of symbolic characters that are reserved, other than infix
@@ -321,7 +321,7 @@ let token_kind (token : Parser.token) : token_kind =
   | EOF -> "the end of the text"
   | VAL_STAR -> quoted "val*"
   | AND | ANDALSO | AS | AT | CASE | DATATYPE | DO | ELSE | END | EQTYPE | FN
-  | FUN | IF | IN | LET | LOCAL | OF | OP | OPEN | ORELSE | REC | REGION | SEAL
+  | FUN | IF | IN | INCLUDE | LET | LOCAL | OF | OP | OPEN | ORELSE | REC | REGION | SEAL
   | SIG | SIGNATURE | STRUCT | STRUCTURE | THEN | TYPE | VAL | WHILE
   | WITHTYPE | COLON | BAR | ARROW | DARROW | HASH | LBITS | RBITS ->
       reserved_spelling token
