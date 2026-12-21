@@ -18,4 +18,5 @@ item(id: :bit_pattern_decision_tree_columns, title: "Design 8 does not say how b
     either. Close in design 8 before the decision tree over bit patterns is built (plan
     M7.3f): contract and invariants only, the algorithm left to the code.
     """).
+  closed(as: :done, note: "Closed in design 8 (Match compilation, Bit patterns): a bit pattern unfolds into leaves of its subject (length, field and run values, windows, positions) and tests on them, identified across rows by the same-test relation; the length is a pattern on the view's length leaf decided by arithmetic in every setting; a window is loaded at the first node needing one of its fields, over present, unread fields live rows give a value; positions are leaves computed once by non-faulting checked arithmetic; the heuristic, the one-test invariant and the limit count bit tests as stated there; sharing has its own off switch, which also serves as the fallback past the limit. The algorithm is plan M7.3f's.").
 }

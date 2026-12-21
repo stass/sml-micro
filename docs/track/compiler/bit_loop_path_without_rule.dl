@@ -1,0 +1,14 @@
+item(id: :bit_loop_path_without_rule, title: "The byte-counting loop over a bytes value stops compilation with an internal error", severity: :high) {
+  body(text: """
+    `fun count (b : bytes, n : int) = case b of <<_:u8, rest:bytes>> => count (rest, n + 1) |
+    <<>> => n`, the loop of plan M7.3d and section 7, compiled by `smlmc build`, stops with
+    "internal error: a match whose rules miss a value". The lowering puts each bit pattern's
+    comparison of its subject's length into its rule's guard, so match compilation does not
+    know what the match check read: after the first clause's comparison fails, the second's
+    comparison with 0 is a guard whose false edge no subject takes and no row covers. Design 8
+    (Match compilation, Bit patterns, The length) makes a pattern's length facts a pattern on
+    the view's length leaf, decided by arithmetic over the lengths the subject's type admits,
+    in every setting of the pass. Fix in the lowering and match compilation (plan M7.3e or
+    before), with the loop compiled and run as its regression test.
+    """).
+}

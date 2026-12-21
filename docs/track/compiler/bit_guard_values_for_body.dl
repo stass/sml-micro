@@ -1,0 +1,13 @@
+item(id: :bit_guard_values_for_body, title: "A rule's guard cannot give its block the fields it loaded", severity: :high) {
+  tag(name: :design).
+  body(text: """
+    Found starting plan item M7.3e. A core IR rule's guard results in one bool, a tree guard's
+    variables are in scope in it alone, and its pass edge jumps with the pattern variables
+    only, so the lowering of M7.3d cuts a bit pattern's fields once in the guard and again in
+    the block. For integer fields that is two window loads where section 7 states one: the
+    telemetry header's literals are checked in the guard and its binders read in the block,
+    and so are sizes read from a field and binders that a rule's own guard and its block both
+    read.
+    """).
+  closed(as: :done, note: "Decided in design 8 (Core IR; Match compilation, Bit patterns, Values that reach a rule): a guard results in its bool followed by the scalar leaves it computed, in scope only in the subtree where it gave true, and the jump passes them to the rule's join point; a copy of a guard defines them anew; views are made in the block from the subject and the positions passed. Built by plan M7.3e. Rejected: bindings before the guard (presence compared twice), loads before the match (loads for unreached clauses, reads before presence), loads in both guard and block (two loads).").
+}
