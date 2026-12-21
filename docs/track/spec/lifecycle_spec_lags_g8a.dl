@@ -1,0 +1,14 @@
+item(id: :lifecycle_spec_lags_g8a, title: "spec/lifecycle lags gate G8a's start and app states", severity: :medium) {
+  needs(on: :g8a_admission_activation).
+  tag(name: :spec).
+  body(text: """
+    Design 10, "Activation and restart", names spec/lifecycle as the home of the app states and
+    the start. What lags, aligned once after the G8a review:
+    - An app left out at load is a state of its own that nothing enters or leaves.
+    - The host's start is made once: a second smlm_start does nothing, so "A host start after a
+      host stop" in "What is abstracted" becomes a stated fact, not a premise.
+    - A stop before smlm_start leaves the app out of the start.
+    - Retirement of a started slot is recorded on the app at the detachment; the start condition
+      reads that record and visits no slot.
+    """).
+}

@@ -1,0 +1,20 @@
+item(id: :trace_spec_lags_g8a, title: "spec/trace lags gate G8a's load layout and left_out decision", severity: :medium) {
+  needs(on: :g8a_admission_activation).
+  tag(name: :spec).
+  body(text: """
+    Design 10, "The load in a trace", and design 17's table state the facts; spec/trace holds
+    the layout. What lags, aligned once after the G8a review:
+    - load leaves open_layout: a count of entries, at most init's apps, and per entry its number,
+      required flag, image length, SHA-256 digest (32 bytes) and the policy member by member, a
+      list member as a count and its elements, each count bounded. The policy's members and
+      widths come from spec/budget (budget_spec_lags_g8a). No address is recorded.
+    - A new output kind left_out inside a load: app number; code, rule and place of the refusal.
+      Adding the row to section 17's table shifts the kind codes that follow it.
+    - result for load carries the refused entry's number, zero on success or a refusal of the
+      selection that names no entry, in place of an engine-chosen app identifier.
+    - Findings 1 to 4 close: the app field stays 32 bits (a catalog number, at most 65,535,
+      zero none), the build identifier stays 32 bits, the arena-class set stays 32 bits.
+    - A replay finds each image by digest among its own catalog's and refuses a schedule whose
+      image it lacks (trace_reader_and_decoder).
+    """).
+}

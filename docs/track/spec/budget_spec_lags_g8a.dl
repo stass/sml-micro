@@ -1,0 +1,26 @@
+item(id: :budget_spec_lags_g8a, title: "spec/budget lags gate G8a's selection, policy and planning facts", severity: :high) {
+  needs(on: :g8a_admission_activation).
+  tag(name: :spec).
+  body(text: """
+    Design 10, "Catalog, load and activation", names spec/budget as the home of the rules of a
+    selection, the policy's members and ranges, the quota-section rules and their order, the
+    order of loading and the planning test's window. What lags, aligned once after the G8a
+    review:
+    - The required closure: every route of every selected app is bound to a required app of the
+      selection or a host endpoint. The case broken_optional_app_left_out (sensor required, its
+      route bound to the optional logger) must then hold that finding (idea required_closure of
+      g8a_admission_activation). Recovery selections declared by the board description are each
+      checked by the same rule.
+    - Catalog numbers 1 to 65,535, unique, never zero; two grants of a device that is not
+      shared become a selection rule (exclusive_import_shared stays the check).
+    - The order of loading (required first, then optional, each in catalog order) decides which
+      optional apps are left out; Open 1's "each optional app tested alone" and the
+      arena_overcommitted reading for optional apps that fit one by one give way to it.
+    - The policy's members (weight, cap, quota ceilings, grants, bindings) with their ranges, and
+      that policy never resizes a figure the image states.
+    - The quota-section rules that the verifier and admission run from one generated table, and
+      their order after the class rules.
+    - The board facts of the planning test: the fuel the host gives in a period and the number
+      of grants in a period, with the test's inequality.
+    """).
+}

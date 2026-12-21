@@ -1,0 +1,12 @@
+item(id: :image_digest_cost, title: "SHA-256 of every image at each device load may lengthen boot", severity: :low) {
+  needs(on: :g8a_admission_activation).
+  tag(name: :hypothesis).
+  idea(name: :digest_affordable,
+       claim: "Hashing the reference images with the runtime's portable SHA-256 adds at most 10 percent to their load time on the E8; a timed load of each reference image with and without the digest settles it, and a port hash engine is the remedy if not",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Design 10, "Load": smlm_load computes the SHA-256 of each image's range before it reserves
+    anything, one read of every image byte per load, on the device as on a host. The cost has not
+    been measured.
+    """).
+}

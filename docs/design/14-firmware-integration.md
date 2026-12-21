@@ -13,14 +13,15 @@ smlm_err      smlm_init(smlm_engine_t **out, const smlm_arena_t arenas[],
                         const smlm_port_t *port);
 smlm_err      smlm_verify(const void *image, size_t bytes,
                           void *scratch, size_t scratch_bytes);
-smlm_err      smlm_load(smlm_engine_t *e, const smlm_image_t *image,
-                        const smlm_policy_t *policy, smlm_app_id *out);
+smlm_err      smlm_load(smlm_engine_t *e,
+                        const smlm_catalog_entry_t selection[], size_t count,
+                        smlm_refusal_t *refusal);
 smlm_err      smlm_start(smlm_engine_t *e);
 smlm_result_t smlm_run(smlm_engine_t *e, uint32_t fuel, uint64_t deadline);
 void          smlm_request_stop(smlm_engine_t *e);
 bool          smlm_post_isr(smlm_engine_t *e, uint32_t queue,
                             const smlm_event_t *event);
-smlm_err      smlm_stop(smlm_engine_t *e, smlm_app_id app);
+smlm_err      smlm_stop(smlm_engine_t *e, smlm_app_id_t app);
 void          smlm_health(const smlm_engine_t *e, smlm_health_report_t *out);
 size_t        smlm_snapshot(const smlm_engine_t *e, void *buffer, size_t bytes);
 ```
@@ -97,7 +98,24 @@ No enumeration type crosses the interface, because the size of an enumeration ty
 
 Each gate names the refusals of the calls it settles, in this form.
 
-**Who owns the memory.** From the return of `smlm_init` the arenas belong to the engine: the host neither reads nor writes them, and reaches their content only through the interface. An arena is storage that the host uses for nothing else while the engine owns it, such as a region reserved by the linker script or a static array. The descriptors, the configuration, the port structure and `*out` lie outside every arena, which the overlap check enforces, and the first three need not outlive the call. The engine keeps the port's `ctx` as a pointer and never follows it: what it points to, and whatever the port's functions reach through it, is the host's, lies outside every arena, and stays valid until the engine has ended and its arenas are quiet. The host owns the storage of each image and designates its exact range in the catalog (section 10). The bytes lie outside every arena, and `smlm_load` refuses an image that shares a byte with one. Before the first check of the image the host establishes that nothing can change or replace its bytes or make them unreadable while they are lent, whatever could write them: the host's code, another core, a DMA transfer or another bus master, or an update. The loan ends when a failed load returns or, for a successful load, when the engine ends; stopping or restarting an app does not end it. Admission reads the bytes more than once, and the interpreter, collector and codec rely on facts it established, so a byte that changed afterward would be run unchecked, with the reach of a native memory error. Every one of these changes of ownership requires the arenas to be quiet ("Ports" below).
+**Loading and starting.** `smlm_load` takes the selected catalog whole and loads the required entries first, then the optional ones (section 10, "Catalog, load and activation"). It checks in this order and returns the first refusal. A refusal of a required entry, or of the selection, refuses the call: it gives back everything the call took, fills no app slot and writes the refusal record, with the entry's number (zero for a refusal of the selection that names no single entry), the rule and its place. A refusal of an optional entry leaves that app out, reported in the health report with the same three facts, and the call goes on.
+
+| Code | Refused when | Of |
+|---|---|---|
+| `SMLM_ERR_STATE` | A selection was loaded already, or `smlm_start` was called | The call |
+| `SMLM_ERR_APPS` | More entries than app slots | The call |
+| `SMLM_ERR_CATALOG` | `selection` is null with a count above zero, or `refusal` is null; a number is zero or repeated; a device that cannot be shared is granted twice; a binding names a number outside the selection, an optional app or its own app | The selection |
+| `SMLM_ERR_STORAGE` | The entry's range wraps or shares a byte with an arena, the selection, a policy or the refusal record; checked before a byte of the range is read | The entry |
+| `SMLM_ERR_IDENTITY` | The digest of the range is not the entry's | The entry |
+| `SMLM_ERR_IMAGE` | The container or the form of the quota section is refused | The entry |
+| `SMLM_ERR_POLICY` | A requested import is not granted, a route is not bound, a quota exceeds its ceiling, the weight or cap is out of range, or a figure in milliseconds is a duration of 2⁶² ticks or more, or a scope duration of zero, at this engine's tick rate | The entry |
+| `SMLM_ERR_CAPACITY` | The demand exceeds what is left of a class's share, a pool class or a driver's transfer records, or the native resources the port can reserve (section 21) | The entry |
+| `SMLM_ERR_IMAGE` | A rule of admission, applied in the blocks reserved for the image | The entry |
+| `SMLM_ERR_CATALOG` | Once every entry is loaded, a binding names no service of its target's image, or the canonical forms of its two sides differ | The selection |
+
+`smlm_start` refuses nothing. It makes one change for each admitted app that has not been stopped, and a second call does nothing. `smlm_stop` refuses with `SMLM_ERR_NO_APP` a number that names no admitted app; a stop before `smlm_start` leaves the app out of the start, and a second stop of an app does nothing.
+
+**Who owns the memory.** From the return of `smlm_init` the arenas belong to the engine: the host neither reads nor writes them, and reaches their content only through the interface. An arena is storage that the host uses for nothing else while the engine owns it, such as a region reserved by the linker script or a static array. The descriptors, the configuration, the port structure and `*out` lie outside every arena, which the overlap check enforces, and the first three need not outlive the call. The engine keeps the port's `ctx` as a pointer and never follows it: what it points to, and whatever the port's functions reach through it, is the host's, lies outside every arena, and stays valid until the engine has ended and its arenas are quiet. The host owns the storage of each image and designates its exact range in the catalog (section 10). The bytes lie outside every arena, and `smlm_load` refuses an image that shares a byte with one. Before the first check of the image the host establishes that nothing can change or replace its bytes or make them unreadable while they are lent, whatever could write them: the host's code, another core, a DMA transfer or another bus master, or an update. The loan ends when a refused load returns, for every image of its selection; for an optional app left out, when the load returns; and for an admitted app, when the engine ends. Stopping or restarting an app does not end it. Admission reads the bytes more than once, and the interpreter, collector and codec rely on facts it established, so a byte that changed afterward would be run unchecked, with the reach of a native memory error. Every one of these changes of ownership requires the arenas to be quiet ("Ports" below).
 
 **Lent storage is untyped bytes.** Whatever type the host declared storage with that it lends the runtime, an arena or the storage a runtime interface takes from its caller, the runtime treats it as bytes and places structures of its own in it. ISO C leaves reading a declared object through another type undefined (C11 6.5 paragraphs 6 and 7; C23 keeps the rule), and the usual firmware arena has a declared type: a static array has one, and a linker-script symbol may. The runtime is therefore built without type-based alias analysis (`-fno-strict-aliasing`), every runtime source in every build, and its correctness does not depend on the type, if any, that the host gave the storage. The cost is the alias analysis the compiler gives up inside the runtime; the interpreter loop keeps its hot state in locals, so that a step loses no load to it. A host links the runtime as native code ("Building the runtime"), so a host's link-time optimization cannot re-enable strict aliasing for it. A clang build that compiles runtime sources into its own link-time-optimized program must keep the setting for them, and whether clang does is unverified (`runtime_without_strict_aliasing`).
 
@@ -205,7 +223,7 @@ The host owns the watchdog and the recovery decision. An engine that keeps retur
 - for each process: its state (running, waiting, restarting, stopped), how its last incarnation ended (by returning, by a fault, which it names, or from outside), the age of the oldest item waiting in its mailbox, and its collection counters (section 6, "Collection counters"). An item is a message or a pending registration. A message's age counts from its arrival and a registration's from the firing that made it pending, wherever its marker lies in the ring;
 - for each process class with a `heartbeat_ms`: whether that age exceeds it;
 - one progress counter per app, which the app advances with `Process.progress ()` when it completes a unit of its real work;
-- restart counts, escalations and apps that were stopped;
+- restart counts, escalations, apps that were stopped, and optional apps left out at load with the refusal that left each out (section 10);
 - event losses and quota high-water marks, and in trace and debug builds the overruns of imports.
 
 A heartbeat is a bound on responsiveness. It is not a signal that the process has to send. A process is late when an item has waited in its mailbox for longer than `heartbeat_ms`. An idle process with an empty mailbox is healthy, and a process that spins without receiving is late as soon as something is sent to it. Whether a process does useful work is a different question that only the product can answer, and the progress counter is for that: a parser advances it for each valid frame, and the host knows what rate to expect.
@@ -237,9 +255,9 @@ Time across sleep is defined by four rules. The port's clock is monotonic, keeps
 In 0.1 images are bundled with the firmware and replaced with it by the product's existing update mechanism.
 
 - **Quiescence first.** Before `smlm_init` the arenas are quiet in the four senses of "Ports" above: no transfer by hardware is outstanding in either direction, no publisher can run, the alarm is disarmed and no pointer to an earlier engine is left with a handler. Initializing an engine while a peripheral from the previous one still runs is outside the contract.
-- **Validate, reserve, then activate.** `smlm_load` is called for each app of the catalog, the required ones first and then the optional ones in catalog order. It validates and reserves and starts nothing. `smlm_start` then activates the admitted apps, and no process or adapter runs before it. If a required app cannot be admitted, nothing has run, and the host chooses a recovery start. An optional app that cannot be admitted is reported and left out.
-- **Compatibility.** The loader checks each image's import ABI and cost profile against the runtime and its digest against the catalog built with the firmware, or on a POSIX host against the catalog of the images that the host program authorized (section 21).
-- **Recovery start.** The host can initialize the engine with a subset of the catalog, for example a maintenance app only, after repeated failures. The crash record of the previous boot tells it why.
+- **Validate, reserve, then activate.** `smlm_load` takes the selected catalog in one call, loads the required apps first and then the optional ones, each in the host's order, and starts nothing (section 10, "Catalog, load and activation"). `smlm_start` then activates the admitted apps, and no process or adapter runs before it. If a required app cannot be admitted, the call is refused, nothing has run, and the host chooses a recovery start. An optional app that cannot be admitted is reported and left out; no route is bound to it, so no other app misses it.
+- **Compatibility.** The loader checks each image's import ABI and cost profile against the runtime and its digest against its entry in the catalog built with the firmware, or on a POSIX host in the catalog of the images that the host program authorized (section 21).
+- **Recovery start.** After repeated failures the host can load a subset of the catalog, for example a maintenance app only, into a fresh engine or into the same engine after a refused load. The subset is held to the same rule as the whole catalog: every route of a selected app is bound to a required app of the subset. The crash record of the previous boot tells the host why.
 - **Boot report.** The engine records the time to the first runnable process, the time to complete admission and the bytes of RAM it initialized.
 
 Updating one app independently, with rollback and state transfer, is later work.
