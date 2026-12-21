@@ -797,12 +797,17 @@ each test's comment names its seed).
   its region kept: Combinator_expansion, Known_closures) and
   `call_passing_none` (Arity_raising); negative compile tests
   `write_passed_region`, `move_placement`, `make_construct`,
-  `open_region`. Regions change only by the two operations that walk the
-  code themselves (no renaming value exported): `copy_region_block`
-  (Match_compile's guard copy: fresh region via `Core_name.region_copy`,
-  which only Core_ir may call, build check) and `body_in_place`
-  (Ssa_build: callee's body w/ its region parameter -> the region its
-  call passes). Trap: emission's
+  `open_region`. `Core_ir.func` private too: region parameter set only by
+  `Core_ir.func` (authority); `func_taking_no_region` (Arity_raising
+  clones, tests); a pass changes body/captures only via `Core_ir.updated`
+  (region kept); negative test `forge_func_region`. Regions change only
+  by the two operations that walk the code themselves (no renaming value
+  exported, no caller-built body): `copy_block` (Match_compile's guard
+  copy: Core_ir copies the structure, fresh region per region block via
+  `Core_name.region_copy`, which only Core_ir may call, build check;
+  caller gives only operand/binder renaming + a per-node step; negative
+  test `split_region_copy`) and `body_in_place` (Ssa_build: callee's body
+  w/ its region parameter -> the region its call passes). Trap: emission's
   `destination` is `None` for an operation that allocates nothing (never
   a forged heap placement),
   `Core_check` (the one checker = design 5 validation; named invariants

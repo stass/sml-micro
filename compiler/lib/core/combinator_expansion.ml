@@ -384,7 +384,7 @@ let program names combinators (p : Core_ir.program) =
     List.map
       (fun (func : Core_ir.func) ->
         let own = { cx with open_calls = [ func.name ] } in
-        let into = { func with body = block own Var_map.empty func.body } in
+        let into = Core_ir.updated func ~body:(block own Var_map.empty func.body) in
         (into, only_applied combinators func into))
       p.functions
   in
@@ -412,7 +412,7 @@ let program names combinators (p : Core_ir.program) =
       (fun ((func : Core_ir.func), candidates) ->
         match List.filter (fun a -> sole a.code) candidates with
         | [] -> func
-        | applied -> { func with body = direct applied func.body })
+        | applied -> Core_ir.updated func ~body:(direct applied func.body))
       expanded
   in
   { p with functions }

@@ -66,16 +66,14 @@ let region_ref line = in_region line (fun region -> [ new_ref line (Core_ir.in_r
    result: [bindings], then the result [1]. *)
 let func ?(parameter = u32) name bindings : Core_ir.func =
   let p = fresh "p" parameter in
-  {
-    name;
-    region = None;
-    parameters = [ p ];
-    captured = [];
-    results = [ u32 ];
-    marks = Core_type.unmarked ~parameters:[ parameter ] ~results:[ u32 ];
-    annotations = [];
-    body = { bindings = bindings p; result = [ one 1 ] };
-  }
+  Core_ir.func_taking_no_region
+    ~name
+    ~parameters:[ p ]
+    ~captured:[]
+    ~results:[ u32 ]
+    ~marks:(Core_type.unmarked ~parameters:[ parameter ] ~results:[ u32 ])
+    ~annotations:[]
+    ~body:({ bindings = bindings p; result = [ one 1 ] })
 
 (* A function that ignores its parameter. *)
 let plain ?parameter name bindings = func ?parameter name (fun _ -> bindings)
@@ -282,13 +280,13 @@ let annotating annotated (functions : Core_ir.func list) =
       match List.assoc_opt (Core_name.func_name func.name) annotated with
       | None -> func
       | Some written ->
-          {
-            func with
-            annotations =
-              List.map
-                (fun (annotation, line) -> { Core_ir.annotation; span = at line })
-                written;
-          })
+          Core_ir.func authority ~name:func.name ~region:func.region ~parameters:func.parameters
+            ~captured:func.captured ~results:func.results ~marks:func.marks
+            ~annotations:
+              (List.map
+                 (fun (annotation, line) -> { Core_ir.annotation; span = at line })
+                 written)
+            ~body:func.body)
     functions
 
 let checked layout program = List.map Effect_summary.describe (Effect_summary.check layout program)

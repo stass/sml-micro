@@ -229,6 +229,17 @@ let new_zeroed_array (_ : Core_name.authority) ~placement ~length ~element =
 let region_block (_ : Core_name.authority) ~region ~limit ~body =
   Region_block { region; limit; body }
 
+let func (_ : Core_name.authority) ~name ~region ~parameters ~captured ~results ~marks
+    ~annotations ~body =
+  { name; region; parameters; captured; results; marks; annotations; body }
+
+let func_taking_no_region ~name ~parameters ~captured ~results ~marks ~annotations ~body =
+  { name; region = None; parameters; captured; results; marks; annotations; body }
+
+let updated ?captured ?body (f : func) =
+  let captured = Option.value captured ~default:f.captured in
+  { f with captured; body = Option.value body ~default:f.body }
+
 let call_passing_none ~callee ~arguments ~contract =
   Call { callee; region = None; arguments; contract }
 
@@ -334,41 +345,82 @@ let map_operands f computation =
 
 (* [renamed_in ~from ~into block]: [block] with every operation, at any
    depth, that places an object in [from] or passes it naming [into]
-   instead.  A nested region block keeps its own region. *)
+   instead.  A nested region block keeps its own region.  Each payload is
+   rebuilt with every field named, so a region operand a payload gains
+   does not compile until it is renamed here. *)
 let rec renamed_in ~from ~into block =
   let region r = if Core_name.same_region r from then into else r in
+  let passed = Option.map region in
   let placement = function Heap -> Heap | In r -> In (region r) in
   let renamed computation =
     match computation with
-    | Call c -> Call { c with region = Option.map region c.region }
-    | Call_with_environment c ->
-        Call_with_environment { c with region = Option.map region c.region }
-    | Call_value c -> Call_value { c with region = Option.map region c.region }
-    | Fn c -> Fn { c with placement = placement c.placement }
-    | Construct c -> Construct { c with placement = placement c.placement }
-    | New_ref c -> New_ref { c with placement = placement c.placement }
-    | New_zeroed_array c -> New_zeroed_array { c with placement = placement c.placement }
-    | New_array c ->
+    | Call { callee; region; arguments; contract } ->
+        Call { callee; region = passed region; arguments; contract }
+    | Call_with_environment { callee; region; environment; arguments } ->
+        Call_with_environment { callee; region = passed region; environment; arguments }
+    | Call_value { callee; applied; region; arguments } ->
+        Call_value { callee; applied; region = passed region; arguments }
+    | Fn { code; placement = p; captures } -> Fn { code; placement = placement p; captures }
+    | Construct { constructor; placement = p; payload } ->
+        Construct { constructor; placement = placement p; payload }
+    | New_ref { placement = p; contents } -> New_ref { placement = placement p; contents }
+    | New_zeroed_array { placement = p; length; element } ->
+        New_zeroed_array { placement = placement p; length; element }
+    | New_array { placement = p; length; initial } ->
         let placement =
-          match c.placement with
-          | Placed p -> Placed (placement p)
-          | Checked r -> Checked (region r)
+          match p with Placed p -> Placed (placement p) | Checked r -> Checked (region r)
         in
-        New_array { c with placement }
+        New_array { placement; length; initial }
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Read_ref _ | Write_ref _
     | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _ | Decide _
     | Region_block _ ->
         map_sub_blocks (renamed_in ~from ~into) computation
   in
-  {
-    block with
-    bindings = List.map (fun b -> { b with computation = renamed b.computation }) block.bindings;
-  }
+  let binding { defined; computation; span } = { defined; computation = renamed computation; span } in
+  { bindings = List.map binding block.bindings; result = block.result }
 
-let copy_region_block names { region; limit; body } ~copy =
-  let fresh = Core_name.region_copy names region in
-  let limit, body = copy limit body in
-  Region_block { region = fresh; limit; body = renamed_in ~from:region ~into:fresh body }
+(* Each step is let-bound so fresh names are drawn in one order: a
+   binding's computation before the variables it defines; a rule's
+   patterns, then its guard, then its body; a region block's region before
+   its body. *)
+let copy_block names block ~operand ~binder ~step =
+  let rec copy_block { bindings; result } =
+    let bindings = List.map copy_binding bindings in
+    { bindings; result = List.map operand result }
+  and copy_binding { defined; computation; span } =
+    step ();
+    let computation = copy_computation computation in
+    { defined = List.map binder defined; computation; span }
+  and copy_computation computation =
+    match computation with
+    | Match { subjects; rules } ->
+        let subjects = List.map operand subjects in
+        Match { subjects; rules = List.map copy_rule rules }
+    | Region_block { region; limit; body } ->
+        let fresh = Core_name.region_copy names region in
+        let limit = map_limit operand limit in
+        let body = copy_block body in
+        Region_block { region = fresh; limit; body = renamed_in ~from:region ~into:fresh body }
+    | Decide _ -> invalid_arg "Core_ir.copy_block: a decision"
+    | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _
+    | Fn _ | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
+    | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ ->
+        map_operands operand computation
+  and copy_rule { patterns; guard; body } =
+    let patterns = List.map copy_pattern patterns in
+    let guard = Option.map copy_block guard in
+    { patterns; guard; body = copy_block body }
+  and copy_pattern pattern =
+    step ();
+    match pattern with
+    | Pat_wildcard | Pat_constant _ -> pattern
+    | Pat_constructor { constructor; payload } ->
+        Pat_constructor { constructor; payload = List.map copy_pattern payload }
+    | Pat_bind { var; pattern } ->
+        let var = binder var in
+        Pat_bind { var; pattern = copy_pattern pattern }
+  in
+  copy_block block
 
 let body_in_place (callee : func) call =
   let called, passed =

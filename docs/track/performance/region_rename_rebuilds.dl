@@ -1,0 +1,11 @@
+item(id: :region_rename_rebuilds, title: "The region renamings of the core IR rebuild a body a second time", severity: :low) {
+  tag(name: :hypothesis).
+  body(text: """
+    Core_ir.copy_block renames each copied region block's region over the copy's body after
+    copying it, so a guard copy rebuilds a body once more per nesting level of region blocks, and
+    Core_ir.body_in_place rebuilds a callee's body once for each build in place. Both are host
+    compile time only and unmeasured.
+    Source: deep review of the sealing of region operands, 20 December 2026.
+    """).
+  idea(name: :region_rename_once, claim: "Folding the renaming into the copy's own walk, and into Ssa_build's walk of a body built in place, removes the second rebuild; counting the bindings rebuilt over the end-to-end corpus and timing smlmc build on the largest program with and without the fold settles whether it matters", verdict: :untested, evidence: "").
+}

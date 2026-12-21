@@ -32,39 +32,35 @@ let bind defined computation : Core_ir.binding =
 (* [fun n => n], closure code. *)
 let code name : Core_ir.func =
   let n = var "n" u32 in
-  {
-    name;
-    parameters = [ n ];
-    region = None;
-    captured = [];
-    results = [ u32 ];
-    marks = Core_type.{ parameter_marks = [ Plain ]; result_marks = [ Plain ] };
-    annotations = [];
-    body = { bindings = []; result = [ Var n ] };
-  }
+  Core_ir.func_taking_no_region
+    ~name
+    ~parameters:[ n ]
+    ~captured:[]
+    ~results:[ u32 ]
+    ~marks:Core_type.{ parameter_marks = [ Plain ]; result_marks = [ Plain ] }
+    ~annotations:[]
+    ~body:({ bindings = []; result = [ Var n ] })
 
 (* A function [name] of own parameters [own] and one capture [c], a
    closure: its body is [bindings c], then a call through [c], written as
    [applied] (a known name unless said), whose result it gives. *)
 let holder ?(applied = Core_ir.Known_name) name ~own bindings : Core_ir.func =
   let c = var "c" closure and r = var "r" u32 in
-  {
-    name;
-    parameters = own @ [ c ];
-    region = None;
-    captured = [ { variable = "c"; leaves = 1; known = None } ];
-    results = [ u32 ];
-    marks = Core_type.unmarked ~parameters:own ~results:[ u32 ];
-    annotations = [];
-    body =
-      {
+  Core_ir.func_taking_no_region
+    ~name
+    ~parameters:(own @ [ c ])
+    ~captured:[ { variable = "c"; leaves = 1; known = None } ]
+    ~results:[ u32 ]
+    ~marks:(Core_type.unmarked ~parameters:own ~results:[ u32 ])
+    ~annotations:[]
+    ~body:
+      ({
         bindings =
           bindings c
           @ [ bind [ r ] (Core_ir.call_value authority
             ~region:None ~callee:(Var c) ~applied ~arguments:[ one ]) ];
         result = [ Var r ];
-      };
-  }
+      })
 
 (* A binding calling [callee] with [arguments], its result unused. *)
 let call callee arguments =
@@ -74,16 +70,15 @@ let call callee arguments =
 (* The entry: a closure of each of [codes], then [calls closures]. *)
 let main name codes calls : Core_ir.func =
   let closures = List.map (fun _ -> var "k" closure) codes in
-  {
-    name;
-    parameters = [];
-    region = None;
-    captured = [];
-    results = [ u32 ];
-    marks = Core_type.{ parameter_marks = []; result_marks = [ Plain ] };
-    annotations = [];
-    body =
-      {
+  Core_ir.func_taking_no_region
+    ~name
+    ~parameters:[]
+    ~captured:[]
+    ~results:[ u32 ]
+    ~marks:Core_type.{ parameter_marks = []; result_marks = [ Plain ] }
+    ~annotations:[]
+    ~body:
+      ({
         bindings =
           List.map2
             (fun closure code -> bind [ closure ] (Core_ir.fn authority
@@ -91,8 +86,7 @@ let main name codes calls : Core_ir.func =
             closures codes
           @ calls closures;
         result = [ one ];
-      };
-  }
+      })
 
 let validated_exn program =
   match Core_check.check program with

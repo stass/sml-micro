@@ -207,7 +207,7 @@ let wrapper_seeded_refused () =
             }
           in
           let seeded =
-            { f with body = { bindings = [ wrapper ]; result = [ Var built ] } }
+            Core_ir.updated f ~body:{ bindings = [ wrapper ]; result = [ Var built ] }
           in
           let functions =
             List.map

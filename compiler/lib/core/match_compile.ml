@@ -592,12 +592,15 @@ and guard_copy cx bound guard =
       copy_reads = Var_set.empty;
     }
   in
-  let copied = copy_block copying guard in
+  let copied =
+    match
+      Core_ir.copy_block cx.env.names guard ~operand:(copy_operand copying)
+        ~binder:(copy_var copying) ~step:(fun () -> spend cx 1)
+    with
+    | copied -> copied
+    | exception Invalid_argument _ -> Internal_error.at cx.at "a guard compiled before its copy"
+  in
   (block cx.env ~budget:(Some cx.budget) copied, copying.copy_reads)
-
-and copy_block copying (b : Core_ir.block) : Core_ir.block =
-  let bindings = List.map (copy_binding copying) b.bindings in
-  { bindings; result = List.map (copy_operand copying) b.result }
 
 and copy_operand copying (operand : Core_ir.operand) : Core_ir.operand =
   spend copying.cx 1;
@@ -618,45 +621,6 @@ and copy_var copying var =
   in
   copying.renamed <- Var_map.add var (Core_ir.Var copy) copying.renamed;
   copy
-
-and copy_binding copying (binding : Core_ir.binding) : Core_ir.binding =
-  spend copying.cx 1;
-  let computation = copy_computation copying binding.computation in
-  { binding with computation; defined = List.map (copy_var copying) binding.defined }
-
-and copy_computation copying (computation : Core_ir.computation) :
-    Core_ir.computation =
-  match computation with
-  | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
-  | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
-  | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
-  | Read_element _ | Write_element _ | Length _ ->
-      Core_ir.map_operands (copy_operand copying) computation
-  | Match { subjects; rules } ->
-      let subjects = List.map (copy_operand copying) subjects in
-      Match { subjects; rules = List.map (copy_rule copying) rules }
-  | Decide _ ->
-      Internal_error.at copying.cx.at "a guard compiled before its copy"
-  | Region_block region_block ->
-      Core_ir.copy_region_block copying.cx.env.names region_block ~copy:(fun limit body ->
-          let limit = Core_ir.map_limit (copy_operand copying) limit in
-          (limit, copy_block copying body))
-
-and copy_rule copying (rule : Core_ir.rule) : Core_ir.rule =
-  let patterns = List.map (copy_pattern copying) rule.patterns in
-  let guard = Option.map (copy_block copying) rule.guard in
-  { patterns; guard; body = copy_block copying rule.body }
-
-and copy_pattern copying (pattern : Core_ir.pattern) : Core_ir.pattern =
-  spend copying.cx 1;
-  match pattern with
-  | Pat_wildcard | Pat_constant _ -> pattern
-  | Pat_constructor r ->
-      Pat_constructor
-        { r with payload = List.map (copy_pattern copying) r.payload }
-  | Pat_bind { var; pattern } ->
-      let var = copy_var copying var in
-      Pat_bind { var; pattern = copy_pattern copying pattern }
 
 (* The program *)
 
@@ -713,7 +677,7 @@ and decision env ~budget span subjects rules : Core_ir.computation =
   Decide { joins; tree = (compile cx (Array.of_list subjects) rows).tree }
 
 let func env (func : Core_ir.func) =
-  { func with body = block env ~budget:None func.body }
+  Core_ir.updated func ~body:(block env ~budget:None func.body)
 
 let program names choice ~limit checked =
   let program = Core_check.program checked in

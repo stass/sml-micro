@@ -1,0 +1,11 @@
+item(id: :core_ir_shared_body_label, title: "Core_ir turns off the duplicate-definitions warning so that two records share the label body", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Core_ir's rule and region_block both have a field body, so core_ir.ml and core_ir.mli turn
+    off the duplicate-definitions warning over the whole recursive type group of computations,
+    where it would also hide a label shared by mistake. Renaming one of the two labels lets the
+    warning stay on; about 57 sites read or build a region block's body, so the rename is a
+    change of its own.
+    Source: deep review of the sealing of region operands, 20 December 2026.
+    """).
+}

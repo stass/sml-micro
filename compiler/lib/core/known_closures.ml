@@ -244,16 +244,13 @@ let program (program : Core_ir.program) =
     functions =
       List.map
         (fun (func : Core_ir.func) ->
-          {
-            func with
-            captured = mark func;
-            body =
-              rewrite_block Known_names
-                (Core_check.closure_code
-                   ~known:(fun var -> Var_map.find_opt var known)
-                   ~closure_object)
-                func.body;
-          })
+          Core_ir.updated func ~captured:(mark func)
+            ~body:
+              (rewrite_block Known_names
+                 (Core_check.closure_code
+                    ~known:(fun var -> Var_map.find_opt var known)
+                    ~closure_object)
+                 func.body))
         program.functions;
   }
 
@@ -266,10 +263,7 @@ let direct_calls calls validated =
     functions =
       List.map
         (fun (func : Core_ir.func) ->
-          {
-            func with
-            body =
-              rewrite_block calls (Core_check.known_closure validated) func.body;
-          })
+          Core_ir.updated func
+            ~body:(rewrite_block calls (Core_check.known_closure validated) func.body))
         program.functions;
   }

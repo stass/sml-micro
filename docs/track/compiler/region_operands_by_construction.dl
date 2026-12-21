@@ -74,24 +74,32 @@ item(id: :region_operands_by_construction, title: "No pass can make or change a 
     region exactly when its callee's type takes one). Likewise direct_call takes the region of the
     call it is handed: within one scope that region is the innermost open one anyway, and across
     scopes the region stack refuses it, so it moves no operand the checks do not see.
-Open, from the review of the sealing (HIGH, both there before it, neither a regression):
-- Core_ir.body_in_place renames over a func a pass can forge: { f with region = Some a; body =
-  code } renames a to the region the call passes across code the pass chose, so an allocation
-  moved into an inner region block and returned through its result passes Core_check and
-  Ssa_check (no check reads a region block's result). Fix: take the callee from what a pass
-  cannot forge (a lookup in the validated program, or func private with its region set only
-  with the authority and a no-region maker for Arity_raising's clones); negative compile test
-  forging a func.
-- Core_ir.copy_region_block renames over whatever body the copy callback returns, so a pass
-  can split a region block (part of its body into a fresh region whose result is used after
-  it is left). Fix: Core_ir copies the block's structure itself and takes only the variable
-  renaming callbacks (Match_compile's binder renaming, operand map, budget, copy_reads), or
-  the guard copy moves into Core_ir; negative compile test that a caller cannot hand in a body.
-Also (LOW): Core_ir.renamed_in updates payloads with { c with ... } instead of naming every
-field, so a second region field would go unrenamed; the duplicate-definitions warning is off
-over the whole recursive type group only so that rule and region_block share the label body
-(rename one instead); renamed_in rebuilds a copied body once per nesting level and
-body_in_place once per in-place build (a performance idea, unmeasured).
-Source: deep review of the sealing, 20 December 2026.
+Built, the two holes the review of the sealing found: Core_ir.func is private, its region
+parameter set only by Core_ir.func (the authority) and none by func_taking_no_region
+(Arity_raising's clones), a pass changing only its body and captures (Core_ir.updated), so
+body_in_place renames only a region parameter lowering gave with its own function (negative
+test forge_func_region); Core_ir.copy_block, in place of copy_region_block, copies the
+structure of a block itself and takes only Match_compile's operand and binder renamings and
+its budget step (negative test split_region_copy). renamed_in names every payload field. The
+shared body label and the double rebuild are core_ir_shared_body_label and
+region_rename_rebuilds.
+Open, from the review of that fix (HIGH): a pass can still split a region block.
+Core_ir.map_sub_blocks rebuilds a region block, region kept, around any body; two such
+rebuilds of one block, one passed through copy_block for a fresh region and an operand
+renaming, give the head and the tail of the block their own regions, and the tail reads a
+value of the head's region after it is left. Core_check accepts it (scope, innermost region,
+one definition all hold), and locality runs only before the passes. Options: (i) run the
+locality check again on the last core program before SSA, which derives the property and
+also closes the MEDIUM below (to settle: Locality_facts over Decide, its cost); (ii) a build
+check holding copy_block to Match_compile, as region_copy is held to Core_ir, with design 5
+stating it first. A design decision, not settled here.
+Open (MEDIUM, same review): map_sub_blocks also lets a pass return a value of a region block's
+region through the block's result with no region operand changed; that no value outlives its
+region after lowering rests on every pass, not on construction. Option (i) above closes it.
+Also (LOW, same review): Arity_raising.copy and Core_ir.copy_block walk the same structure
+(one copies decisions and refuses region blocks, the other the reverse): one copy in Core_ir
+would drop Arity_raising's own; Match_compile's guard copy reads any Invalid_argument as a
+decision in the guard (only copy_block raises one today).
+Source: deep review of the fix of the two holes, 20 December 2026.
 """).
 }

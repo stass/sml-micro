@@ -1371,16 +1371,15 @@ and push_code cx ~name ~wraps span ~own ~captured ~captures
     | Some wraps -> Core_name.wrapper cx.state.names name span ~wraps
   in
   cx.state.inner_functions <-
-    {
-      name = code;
-      region;
-      parameters = own @ captured;
-      captured = captures;
-      results = signature.results;
-      marks = signature.marks;
-      annotations = [];
-      body;
-    }
+    Core_ir.func cx.state.authority
+      ~region
+      ~name:code
+      ~parameters:(own @ captured)
+      ~captured:captures
+      ~results:signature.results
+      ~marks:signature.marks
+      ~annotations:[]
+      ~body
     :: cx.state.inner_functions;
   code
 
@@ -2049,17 +2048,16 @@ and lower_while cx builder (exp : Typed_tree.exp) ~condition ~body =
   in
   let region = taken () in
   cx.state.inner_functions <-
-    {
-      name = loop;
-      region;
-      parameters;
-      captured = records;
-      results = [];
+    Core_ir.func cx.state.authority
+      ~region
+      ~name:loop
+      ~parameters
+      ~captured:records
+      ~results:[]
       (* Every parameter of a loop is captured: it has no position to mark. *)
-      marks = Core_type.unmarked ~parameters:[] ~results:[];
-      annotations = [];
-      body = loop_body;
-    }
+      ~marks:(Core_type.unmarked ~parameters:[] ~results:[])
+      ~annotations:[]
+      ~body:loop_body
     :: cx.state.inner_functions;
   let passed =
     List.concat_map (fun (var, _) -> lookup cx exp.span var) captured
@@ -2156,20 +2154,19 @@ let lower_function state instance : Core_ir.func =
                      rules = List.map rule clauses;
                    })) )
   in
-  {
-    name = Mono.func instance;
-    region;
-    parameters = own @ List.concat_map snd captured;
-    captured = records;
-    results;
-    marks = signature.marks;
-    annotations =
-      List.map
-        (fun ({ desc; span } : Annotation.t Ast.node) : Core_ir.effect_annotation ->
-          { annotation = desc; span })
-        binding.annotations;
-    body;
-  }
+  Core_ir.func cx.state.authority
+    ~region
+    ~name:(Mono.func instance)
+    ~parameters:(own @ List.concat_map snd captured)
+    ~captured:records
+    ~results
+    ~marks:signature.marks
+    ~annotations:
+      (List.map
+         (fun ({ desc; span } : Annotation.t Ast.node) : Core_ir.effect_annotation ->
+           { annotation = desc; span })
+         binding.annotations)
+    ~body
 
 (* The program with every [Fn] whose code captures nothing replaced by the
    one constant closure of that code: the variable the [Fn] defined reads
@@ -2223,7 +2220,7 @@ let constant_closures state (program : Core_ir.program) : Core_ir.program =
     functions =
       List.map
         (fun (func : Core_ir.func) ->
-          { func with body = Core_tree.rewrite ~keep read func.body })
+          Core_ir.updated func ~body:(Core_tree.rewrite ~keep read func.body))
         program.functions;
     objects = List.rev state.objects.written;
   }
@@ -2263,7 +2260,7 @@ let unreachable_value_calls (state : state) (program : Core_ir.program) :
     program with
     functions =
       List.map
-        (fun (func : Core_ir.func) -> { func with body = block func.body })
+        (fun (func : Core_ir.func) -> Core_ir.updated func ~body:(block func.body))
         program.functions;
   }
 

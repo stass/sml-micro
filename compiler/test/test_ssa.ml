@@ -1006,16 +1006,14 @@ let chain_against_label_order () =
       ~callee:loop ~region:None ~arguments:[ Var argument ] ~contract:None
   in
   let func name parameter binding result : Core_ir.func =
-    {
-      name;
-      parameters = [ parameter ];
-      region = None;
-      captured = [];
-      results = [ Integer U32 ];
-      marks = Core_type.{ parameter_marks = [ Plain ]; result_marks = [ Plain ] };
-      annotations = [];
-      body = { bindings = [ binding ]; result = [ Var result ] };
-    }
+    Core_ir.func_taking_no_region
+      ~name
+      ~parameters:[ parameter ]
+      ~captured:[]
+      ~results:[ Integer U32 ]
+      ~marks:Core_type.{ parameter_marks = [ Plain ]; result_marks = [ Plain ] }
+      ~annotations:[]
+      ~body:({ bindings = [ binding ]; result = [ Var result ] })
   in
   let join : Core_ir.join =
     {

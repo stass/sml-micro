@@ -95,17 +95,15 @@ let big_binding =
     4
 
 let twice : Core_ir.func =
-  {
-    name = twice_name;
-    region = None;
-    captured = [];
-    parameters = [ x ];
-    results = [ u32; Bool ];
-    marks = Core_type.{ parameter_marks = [ Plain ]; result_marks = [ Plain; Plain ] };
-    annotations = [];
-    body =
-      { bindings = [ d_binding; big_binding ]; result = [ Var d; Var big ] };
-  }
+  Core_ir.func_taking_no_region
+    ~name:twice_name
+    ~captured:[]
+    ~parameters:[ x ]
+    ~results:[ u32; Bool ]
+    ~marks:Core_type.{ parameter_marks = [ Plain ]; result_marks = [ Plain; Plain ] }
+    ~annotations:[]
+    ~body:
+      ({ bindings = [ d_binding; big_binding ]; result = [ Var d; Var big ] })
 
 let area_name = Core_name.func names "area" (at 5)
 
@@ -204,20 +202,18 @@ let area_with ~circle_call ~result : Core_ir.func =
   let rules =
     [ zero_rule; circle_rule_calling circle_call; square_rule; empty_rule ]
   in
-  {
-    name = area_name;
-    region = None;
-    captured = [];
-    parameters = [ s ];
-    results = [ u32 ];
-    marks = Core_type.{ parameter_marks = [ Plain ]; result_marks = [ Plain ] };
-    annotations = [];
-    body =
-      {
+  Core_ir.func_taking_no_region
+    ~name:area_name
+    ~captured:[]
+    ~parameters:[ s ]
+    ~results:[ u32 ]
+    ~marks:Core_type.{ parameter_marks = [ Plain ]; result_marks = [ Plain ] }
+    ~annotations:[]
+    ~body:
+      ({
         bindings = [ bind [ a ] (Match { subjects = [ Var s ]; rules }) 6 ];
         result;
-      };
-  }
+      })
 
 let area = area_with ~circle_call:call_twice ~result:[ Var a ]
 
@@ -231,20 +227,18 @@ let square_binding operands =
     ~payload:operands) 13
 
 let unit_square : Core_ir.func =
-  {
-    name = unit_square_name;
-    region = None;
-    captured = [];
-    parameters = [];
-    results = [ Datatype shape ];
-    marks = Core_type.{ parameter_marks = []; result_marks = [ Plain ] };
-    annotations = [];
-    body =
-      {
+  Core_ir.func_taking_no_region
+    ~name:unit_square_name
+    ~captured:[]
+    ~parameters:[]
+    ~results:[ Datatype shape ]
+    ~marks:Core_type.{ parameter_marks = []; result_marks = [ Plain ] }
+    ~annotations:[]
+    ~body:
+      ({
         bindings = [ square_binding [ integer U32 1; integer U32 1 ] ];
         result = [ Var e ];
-      };
-  }
+      })
 
 let letter_name = Core_name.func names "first_letter" (at 14)
 
@@ -273,16 +267,15 @@ let letter_rules : Core_ir.rule list =
   ]
 
 let first_letter : Core_ir.func =
-  {
-    name = letter_name;
-    region = None;
-    captured = [];
-    parameters = [ c; b ];
-    results = [ Bool ];
-    marks = Core_type.{ parameter_marks = [ Plain; Plain ]; result_marks = [ Plain ] };
-    annotations = [];
-    body =
-      {
+  Core_ir.func_taking_no_region
+    ~name:letter_name
+    ~captured:[]
+    ~parameters:[ c; b ]
+    ~results:[ Bool ]
+    ~marks:Core_type.{ parameter_marks = [ Plain; Plain ]; result_marks = [ Plain ] }
+    ~annotations:[]
+    ~body:
+      ({
         bindings =
           [
             bind [ l ]
@@ -290,8 +283,7 @@ let first_letter : Core_ir.func =
               15;
           ];
         result = [ Var l ];
-      };
-  }
+      })
 
 let is_red_name = Core_name.func names "is_red" (at 17)
 
@@ -317,16 +309,14 @@ let square_constant : Core_ir.constant =
     }
 
 let is_red_with bindings : Core_ir.func =
-  {
-    name = is_red_name;
-    region = None;
-    captured = [];
-    parameters = [ k ];
-    results = [ Bool; Datatype shape ];
-    marks = Core_type.{ parameter_marks = [ Plain ]; result_marks = [ Plain; Plain ] };
-    annotations = [];
-    body = { bindings; result = [ Var t; Constant square_constant ] };
-  }
+  Core_ir.func_taking_no_region
+    ~name:is_red_name
+    ~captured:[]
+    ~parameters:[ k ]
+    ~results:[ Bool; Datatype shape ]
+    ~marks:Core_type.{ parameter_marks = [ Plain ]; result_marks = [ Plain; Plain ] }
+    ~annotations:[]
+    ~body:({ bindings; result = [ Var t; Constant square_constant ] })
 
 let is_red =
   is_red_with [ red_test (Equality Equal_to) (Datatype color) (Constant red) ]
@@ -423,7 +413,7 @@ let replace_function (replacement : Core_ir.func) =
   }
 
 let with_twice_bindings bindings =
-  replace_function { twice with body = { twice.body with bindings } }
+  replace_function (Core_ir.updated twice ~body:{ twice.body with bindings })
 
 let with_circle_call circle_call =
   replace_function (area_with ~circle_call ~result:[ Var a ])
@@ -469,24 +459,21 @@ let integer_constant integer n : Core_ir.constant =
    [Square] constant in its result as given. *)
 let with_square_constant payload =
   replace_function
-    {
-      is_red with
-      body =
-        {
-          is_red.body with
-          result =
-            [
-              Var t;
-              Constant (Constructed { constructor = square; payload });
-            ];
-        };
-    }
+    (Core_ir.updated is_red
+       ~body:
+         {
+           is_red.body with
+           result =
+             [
+               Var t;
+               Constant (Constructed { constructor = square; payload });
+             ];
+         })
 
 let negative_index =
   replace_function
-    {
-      unit_square with
-      body =
+    (Core_ir.updated unit_square
+      ~body:
         {
           unit_square.body with
           bindings =
@@ -497,8 +484,7 @@ let negative_index =
                   ~placement:(Core_ir.heap authority) ~payload:[])
                 13;
             ];
-        };
-    }
+        })
 
 (* The listing of a refused program names an undeclared constructor by
    its datatype and index. *)
@@ -569,14 +555,14 @@ let refusals =
           (Core_name.func_text again_name) );
     refused "more captured leaves than parameters"
       (replace_function
-         { twice with captured = [ { variable = "x"; leaves = 2; known = None } ] })
+         (Core_ir.updated twice ~captured:[ { variable = "x"; leaves = 2; known = None } ]))
       ( Exact_leaves,
         2,
         Printf.sprintf "function %s: 2 captured leaves, more than its parameters (1)"
           (Core_name.func_text twice_name) );
     refused "a capture of no leaf"
       (replace_function
-         { twice with captured = [ { variable = "u"; leaves = 0; known = None } ] })
+         (Core_ir.updated twice ~captured:[ { variable = "u"; leaves = 0; known = None } ]))
       ( Exact_leaves,
         2,
         Printf.sprintf "function %s: capture u holds no leaf"
@@ -613,9 +599,8 @@ let refusals =
       (Scope, 3, in_scope_message stranger);
     refused "a pattern variable bound in two rules"
       (replace_function
-         {
-           first_letter with
-           body =
+         (Core_ir.updated first_letter
+           ~body:
              {
                bindings =
                  [
@@ -628,8 +613,7 @@ let refusals =
                      15;
                  ];
                result = [ Var l ];
-             };
-         })
+             }))
       ( One_definition,
         19,
         Core_name.var_text twice_bound ^ " is defined twice" );
@@ -650,9 +634,8 @@ let refusals =
         "the constant's payload: a leaf of type u8 where u32 is expected" );
     refused "a constant of an undeclared constructor"
       (replace_function
-         {
-           is_red with
-           body =
+         (Core_ir.updated is_red
+           ~body:
              {
                is_red.body with
                result =
@@ -665,8 +648,7 @@ let refusals =
                           payload = [];
                         });
                  ];
-             };
-         })
+             }))
       (Declared, 17, "constructor 5 of datatype shape.0 is not declared");
     refused "a function of another supply with a declared number"
       (with_circle_call
@@ -713,14 +695,12 @@ let refusals =
       (Scope, 5, "r.8 is used outside the scope of its definition");
     refused "another function's variable"
       (replace_function
-         {
-           unit_square with
-           body =
+         (Core_ir.updated unit_square
+           ~body:
              {
                unit_square.body with
                bindings = [ square_binding [ Var x; integer U32 1 ] ];
-             };
-         })
+             }))
       (Scope, 13, "x.1 is used outside the scope of its definition");
     refused "a use before the definition"
       (with_twice_bindings [ big_binding; d_binding ])
@@ -857,16 +837,15 @@ let pk = var "k" u32 30
 let sum = var "sum" u32 31
 
 let pick : Core_ir.func =
-  {
-    name = pick_name;
-    parameters = [ py; pk ];
-    region = None;
-    captured = [ { variable = "k"; leaves = 1; known = None } ];
-    results = [ u32 ];
-    marks = Core_type.{ parameter_marks = [ Plain ]; result_marks = [ Plain ] };
-    annotations = [];
-    body =
-      {
+  Core_ir.func_taking_no_region
+    ~name:pick_name
+    ~parameters:[ py; pk ]
+    ~captured:[ { variable = "k"; leaves = 1; known = None } ]
+    ~results:[ u32 ]
+    ~marks:Core_type.{ parameter_marks = [ Plain ]; result_marks = [ Plain ] }
+    ~annotations:[]
+    ~body:
+      ({
         bindings =
           [
             bind [ sum ]
@@ -874,8 +853,7 @@ let pick : Core_ir.func =
               31;
           ];
         result = [ Var sum ];
-      };
-  }
+      })
 
 let count_name = Core_name.func names "count" (at 32)
 
@@ -886,16 +864,15 @@ let pick_p = var "pick_p" closure_type 32
 let picked = var "picked" u32 33
 
 let count_with environment : Core_ir.func =
-  {
-    name = count_name;
-    parameters = [ n; pick_p ];
-    region = None;
-    captured = [ { variable = "pick"; leaves = 1; known = Some pick_name } ];
-    results = [ u32 ];
-    marks = Core_type.{ parameter_marks = [ Plain ]; result_marks = [ Plain ] };
-    annotations = [];
-    body =
-      {
+  Core_ir.func_taking_no_region
+    ~name:count_name
+    ~parameters:[ n; pick_p ]
+    ~captured:[ { variable = "pick"; leaves = 1; known = Some pick_name } ]
+    ~results:[ u32 ]
+    ~marks:Core_type.{ parameter_marks = [ Plain ]; result_marks = [ Plain ] }
+    ~annotations:[]
+    ~body:
+      ({
         bindings =
           [
             bind [ picked ]
@@ -905,8 +882,7 @@ let count_with environment : Core_ir.func =
               33;
           ];
         result = [ Var picked ];
-      };
-  }
+      })
 
 (* tally is count's twin as closure code: a [Fn] names it, so no plain call
    enters it, and its captured parameter, known to hold a closure of pick,
@@ -920,16 +896,15 @@ let tally_p = var "pick_p" closure_type 43
 let tallied = var "tallied" u32 44
 
 let tally : Core_ir.func =
-  {
-    name = tally_name;
-    parameters = [ tn; tally_p ];
-    region = None;
-    captured = [ { variable = "pick"; leaves = 1; known = Some pick_name } ];
-    results = [ u32 ];
-    marks = Core_type.{ parameter_marks = [ Plain ]; result_marks = [ Plain ] };
-    annotations = [];
-    body =
-      {
+  Core_ir.func_taking_no_region
+    ~name:tally_name
+    ~parameters:[ tn; tally_p ]
+    ~captured:[ { variable = "pick"; leaves = 1; known = Some pick_name } ]
+    ~results:[ u32 ]
+    ~marks:Core_type.{ parameter_marks = [ Plain ]; result_marks = [ Plain ] }
+    ~annotations:[]
+    ~body:
+      ({
         bindings =
           [
             bind [ tallied ]
@@ -939,8 +914,7 @@ let tally : Core_ir.func =
               44;
           ];
         result = [ Var tallied ];
-      };
-  }
+      })
 
 let holder_name = Core_name.func names "holder" (at 34)
 
@@ -970,11 +944,10 @@ let pk2 = var "k" u32 40
 let sum2 = var "sum" u32 41
 
 let pick2 : Core_ir.func =
-  {
-    pick with
-    name = pick2_name;
-    parameters = [ py2; pk2 ];
-    body =
+  Core_ir.func_taking_no_region ~name:pick2_name ~parameters:[ py2; pk2 ]
+    ~captured:pick.captured ~results:pick.results ~marks:pick.marks
+    ~annotations:pick.annotations
+    ~body:
       {
         bindings =
           [
@@ -984,8 +957,7 @@ let pick2 : Core_ir.func =
               41;
           ];
         result = [ Var sum2 ];
-      };
-  }
+      }
 
 let c2 = var "c2" closure_type 35
 
@@ -1025,22 +997,20 @@ let holder_with
     ?(bindings = [ closure_of [ Var hk ]; closure_of_pick2; tally_closure (Var c) ])
     ?(call_value = call_value_of (Var c)) ?(call_count = call_count_with (Var c))
     ?(call_direct = call_direct_with (Var c)) () : Core_ir.func =
-  {
-    name = holder_name;
-    parameters = [ hk; hb ];
-    region = None;
-    captured = [];
-    results = [ u32; u32; u32 ];
-    marks = Core_type.{ parameter_marks = [ Plain; Plain ]; result_marks = [ Plain; Plain; Plain ] };
-    annotations = [];
-    body =
-      {
+  Core_ir.func_taking_no_region
+    ~name:holder_name
+    ~parameters:[ hk; hb ]
+    ~captured:[]
+    ~results:[ u32; u32; u32 ]
+    ~marks:Core_type.{ parameter_marks = [ Plain; Plain ]; result_marks = [ Plain; Plain; Plain ] }
+    ~annotations:[]
+    ~body:
+      ({
         bindings =
           bindings
           @ [ bind [ r1 ] call_value 37; bind [ r2 ] call_count 38; bind [ r3 ] call_direct 39 ];
         result = [ Var r1; Var r2; Var r3 ];
-      };
-  }
+      })
 
 let holder = holder_with ()
 
@@ -1116,12 +1086,11 @@ let closure_code_called_plainly func =
 (* count with [parameter] as its captured parameter, known to hold a
    closure of [code] where [code] is given. *)
 let count_capturing parameter code : Core_ir.func =
-  {
-    (count_with (Var parameter)) with
-    parameters = [ n; parameter ];
-    region = None;
-    captured = [ { variable = "pick"; leaves = 1; known = code } ];
-  }
+  let count = count_with (Var parameter) in
+  Core_ir.func_taking_no_region ~name:count.name ~parameters:[ n; parameter ]
+    ~captured:[ { variable = "pick"; leaves = 1; known = code } ]
+    ~results:count.results ~marks:count.marks ~annotations:count.annotations
+    ~body:count.body
 
 let pick_u32 = var "pick_p" u32 32
 
@@ -1162,20 +1131,18 @@ let kept = var "kept" u32_ref 50
 let kept_contents = var "contents" u32 51
 
 let keep_ref marks : Core_ir.func =
-  {
-    name = keep_ref_name;
-    parameters = [ kept ];
-    region = None;
-    captured = [];
-    results = [ u32 ];
-    marks;
-    annotations = [];
-    body =
-      {
+  Core_ir.func_taking_no_region
+    ~name:keep_ref_name
+    ~parameters:[ kept ]
+    ~captured:[]
+    ~results:[ u32 ]
+    ~marks
+    ~annotations:[]
+    ~body:
+      ({
         bindings = [ bind [ kept_contents ] (Read_ref { ref = Var kept; leaf = 0 }) 51 ];
         result = [ Var kept_contents ];
-      };
-  }
+      })
 
 let holder_of_ref_name = Core_name.func names "holder_of_ref" (at 52)
 
@@ -1188,22 +1155,21 @@ let ref_closure_program parameter_marks : Core_ir.program =
     functions =
       [
         keep_ref Core_type.{ parameter_marks; result_marks = [ Plain ] };
-        {
-          name = holder_of_ref_name;
-          parameters = [];
-          region = None;
-          captured = [];
-          results = [];
-          marks = Core_type.unmarked ~parameters:[] ~results:[];
-          annotations = [];
-          body =
-            {
+        Core_ir.func_taking_no_region
+          ~name:holder_of_ref_name
+          ~parameters:[]
+          ~captured:[]
+          ~results:[]
+          ~marks:(Core_type.unmarked ~parameters:[] ~results:[])
+          ~annotations:[]
+          ~body:
+            ({
               bindings = [ bind [ ref_closure ] (Core_ir.fn authority
                 ~placement:(Core_ir.heap authority) ~code:keep_ref_name
                 ~captures:[]) 53 ];
               result = [];
-            };
-        };
+            })
+        ;
       ];
     entries = [ holder_of_ref_name ];
     objects = [];
@@ -1404,16 +1370,16 @@ let fill_c = var "c" (Datatype shape) 61
 let fill_k = var "k" u32_ref 62
 
 let fill_placing placement : Core_ir.func =
-  {
-    name = fill_name;
-    region = Some region_r;
-    parameters = [ fill_n ];
-    captured = [];
-    results = [ u32 ];
-    marks = Core_type.unmarked ~parameters:[ () ] ~results:[ () ];
-    annotations = [];
-    body =
-      {
+  Core_ir.func authority
+    ~region:(Some region_r)
+    ~name:fill_name
+    ~parameters:[ fill_n ]
+    ~captured:[]
+    ~results:[ u32 ]
+    ~marks:(Core_type.unmarked ~parameters:[ () ] ~results:[ () ])
+    ~annotations:[]
+    ~body:
+      ({
         bindings =
           [
             bind [ fill_c ]
@@ -1425,8 +1391,7 @@ let fill_placing placement : Core_ir.func =
               ~contents:[ Var fill_n ]) 62;
           ];
         result = [ Var fill_n ];
-      };
-  }
+      })
 
 let region_s = Core_name.region authority names (Block "s") (at 70)
 
@@ -1435,32 +1400,29 @@ let step_name = Core_name.func names "step" (at 70)
 let step_m = var "m" u32 70
 
 let step : Core_ir.func =
-  {
-    name = step_name;
-    region = Some region_s;
-    parameters = [ step_m ];
-    captured = [];
-    results = [ u32 ];
-    marks = Core_type.unmarked ~parameters:[ () ] ~results:[ () ];
-    annotations = [];
-    body = { bindings = []; result = [ Var step_m ] };
-  }
+  Core_ir.func authority
+    ~region:(Some region_s)
+    ~name:step_name
+    ~parameters:[ step_m ]
+    ~captured:[]
+    ~results:[ u32 ]
+    ~marks:(Core_type.unmarked ~parameters:[ () ] ~results:[ () ])
+    ~annotations:[]
+    ~body:({ bindings = []; result = [ Var step_m ] })
 
 let plain_name = Core_name.func names "plain" (at 71)
 
 let plain_p = var "p" u32 71
 
 let plain : Core_ir.func =
-  {
-    name = plain_name;
-    region = None;
-    parameters = [ plain_p ];
-    captured = [];
-    results = [ u32 ];
-    marks = Core_type.unmarked ~parameters:[ () ] ~results:[ () ];
-    annotations = [];
-    body = { bindings = []; result = [ Var plain_p ] };
-  }
+  Core_ir.func_taking_no_region
+    ~name:plain_name
+    ~parameters:[ plain_p ]
+    ~captured:[]
+    ~results:[ u32 ]
+    ~marks:(Core_type.unmarked ~parameters:[ () ] ~results:[ () ])
+    ~annotations:[]
+    ~body:({ bindings = []; result = [ Var plain_p ] })
 
 let build_name = Core_name.func names "build" (at 63)
 
@@ -1497,16 +1459,15 @@ let call_g region =
 (* [build_with ?limit bindings result]: [build], its body one region block
    of [bindings] that gives [result]. *)
 let build_with ?(limit = Core_ir.Stated (Exact.of_int 64)) bindings result : Core_ir.func =
-  {
-    name = build_name;
-    region = None;
-    parameters = [ build_n ];
-    captured = [];
-    results = [ u32 ];
-    marks = Core_type.unmarked ~parameters:[ () ] ~results:[ () ];
-    annotations = [];
-    body =
-      {
+  Core_ir.func_taking_no_region
+    ~name:build_name
+    ~parameters:[ build_n ]
+    ~captured:[]
+    ~results:[ u32 ]
+    ~marks:(Core_type.unmarked ~parameters:[ () ] ~results:[ () ])
+    ~annotations:[]
+    ~body:
+      ({
         bindings =
           [
             bind [ build_v ]
@@ -1515,8 +1476,7 @@ let build_with ?(limit = Core_ir.Stated (Exact.of_int 64)) bindings result : Cor
               64;
           ];
         result = [ Var build_v ];
-      };
-  }
+      })
 
 let regions_program ?(fill = fill_placing (Core_ir.in_region authority region_r)) build : Core_ir.program =
   {

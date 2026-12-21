@@ -139,16 +139,14 @@ let clone names (code : Core_ir.func) name : Core_ir.func =
     Internal_error.unlocated
       "Arity_raising: a clone of code that takes a region, which would define it twice";
   let renaming, parameters = List.fold_left_map (fresh names) Var_map.empty code.parameters in
-  {
-    name;
-    region = None;
-    parameters;
-    captured = code.captured;
-    results = code.results;
-    marks = code.marks;
-    annotations = code.annotations;
-    body = copy names renaming code.body;
-  }
+  Core_ir.func_taking_no_region
+    ~name
+    ~parameters
+    ~captured:code.captured
+    ~results:code.results
+    ~marks:code.marks
+    ~annotations:code.annotations
+    ~body:(copy names renaming code.body)
 
 (* Rewriting *)
 
@@ -337,7 +335,7 @@ and rewrite state once removed reversed (b : Core_ir.binding) =
         :: reversed )
 
 let rewritten state (func : Core_ir.func) =
-  { func with body = block state (applied_once func.body) Var_map.empty func.body }
+  Core_ir.updated func ~body:(block state (applied_once func.body) Var_map.empty func.body)
 
 (* [attempt names p declined]: [p] rewritten, no code of [declined]
    cloned, and the clone of each code it cloned. *)

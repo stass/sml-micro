@@ -453,8 +453,15 @@ type effect_annotation = { annotation : Annotation.t; span : Span.t }
     passes one.  [annotations] are the effect annotations of the [fun]
     whose function it is an instance of, which its effect summary must
     keep; code lowering makes on its own (closure code, a loop) carries
-    none, and a copy of a function carries those of what it copies. *)
-type func = {
+    none, and a copy of a function carries those of what it copies.
+    Private: a function takes a region parameter only as lowering gives
+    it one (Core_ir.func), so no pass names another region its parameter;
+    a pass replaces a function's body and captures with its region
+    parameter kept (Core_ir.updated), and a function a pass makes
+    (Core_ir.func_taking_no_region) takes none: one rebuilt without the
+    region parameter it had is refused by Core_check, at its body's
+    region operands or at the calls that pass one. *)
+type func = private {
   name : Core_name.func;
   region : Core_name.region option;
   parameters : Core_name.var list;
@@ -580,7 +587,38 @@ val new_zeroed_array :
 val region_block :
   Core_name.authority -> region:Core_name.region -> limit:limit -> body:block -> computation
 
+(** [func authority ~name ~region ...]: the function of these fields,
+    taking [region] as its region parameter. *)
+val func :
+  Core_name.authority ->
+  name:Core_name.func ->
+  region:Core_name.region option ->
+  parameters:Core_name.var list ->
+  captured:capture list ->
+  results:Core_type.leaf list ->
+  marks:Core_type.marks ->
+  annotations:effect_annotation list ->
+  body:block ->
+  func
+
 (** {2 What a pass makes and rewrites} *)
+
+(** [func_taking_no_region ~name ...]: the function of these fields,
+    taking no region. *)
+val func_taking_no_region :
+  name:Core_name.func ->
+  parameters:Core_name.var list ->
+  captured:capture list ->
+  results:Core_type.leaf list ->
+  marks:Core_type.marks ->
+  annotations:effect_annotation list ->
+  body:block ->
+  func
+
+(** [updated f ?captured ?body]: [f] with the captures and body given in
+    place of its own, its name, region parameter and every other field
+    kept. *)
+val updated : ?captured:capture list -> ?body:block -> func -> func
 
 (** [call_passing_none ~callee ~arguments ~contract]: a plain direct call
     that passes no region, of a callee that takes none. *)
@@ -627,13 +665,22 @@ val map_sub_blocks : (block -> block) -> computation -> computation
 
 (** {2 The two renamings} *)
 
-(** [copy_region_block names b ~copy]: a copy of the region block [b], in
-    a new region made from [names].  [copy] gives the copy's limit and body
-    from [b]'s, with variables of its own; then every operation of that
-    body, at any depth, that places an object in [b]'s region or passes it
-    names the new region instead. *)
-val copy_region_block :
-  Core_name.supply -> region_block -> copy:(limit -> block -> limit * block) -> computation
+(** [copy_block names b ~operand ~binder ~step]: a copy of [b], a block
+    match compilation has not compiled.  Each operand it reads is replaced
+    by [operand] of it and each variable a binding defines or a pattern
+    binds by [binder] of it; every region block in it opens a new region
+    made from [names], and every operation of that block's body, at any
+    depth, that places an object in the old region or passes it names the
+    new one instead.  [step] runs once for each binding and pattern node
+    copied.  The copy has the structure of [b]: what a caller gives
+    renames variables only.  Invalid_argument where [b] holds a decision. *)
+val copy_block :
+  Core_name.supply ->
+  block ->
+  operand:(operand -> operand) ->
+  binder:(Core_name.var -> Core_name.var) ->
+  step:(unit -> unit) ->
+  block
 
 (** [body_in_place callee c]: the body of [callee], to be built in place
     of [c], a direct call of it: where [callee] takes a region, every

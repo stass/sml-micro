@@ -3059,7 +3059,10 @@ let loop_without_its_region_refused () =
             if String.starts_with ~prefix:"while."
                  (Core_name.func_text func.name)
                && Option.is_some func.region
-            then { func with region = None }
+            then
+              Core_ir.func_taking_no_region ~name:func.name ~parameters:func.parameters
+                ~captured:func.captured ~results:func.results ~marks:func.marks
+                ~annotations:func.annotations ~body:func.body
             else func)
           program.functions;
     }
