@@ -1,0 +1,15 @@
+item(id: :smallest_encoding_above_limit, title: "Design 12 does not say whether admission refuses a type none of whose values fits the limit", severity: :low) {
+  tag(name: :spec).
+  body(text: """
+    A send or spawn refuses a value above the sender's or receiver's message limit (TooLarge,
+    ArgTooLarge), so a mailbox, argument or route type whose smallest encoding exceeds the app's
+    limit makes every send, spawn or routed send of it a refusal. Nothing unsafe follows: the
+    record is sized at min(limit, largest encoding). Design 12 states no admission check for it,
+    and spec/budget admits it and carries no smallest encoding (spec/budget README, Findings
+    23). Options: (A) admit, as now, the build report showing the smallest encoding beside the
+    limit; (B) refuse at admission, with spec/layout's smallest encoding as a column of
+    spec/budget's message_type and one constraint per kind. Recommendation: B, a configuration
+    that can never deliver is a build error the report would otherwise bury; settle in the
+    design 12 text pass (design_text_after_g6) and align spec/budget with it.
+    """).
+}

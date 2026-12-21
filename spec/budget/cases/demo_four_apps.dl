@@ -22,8 +22,8 @@ arena(memory: :normal, bytes: 88832).
 arena(memory: :dma, bytes: 7552).
 
 # "Engine tables, transfer records and the event doorbells take 8 KiB":
-# 7,424 + 12 x 32 + 24 x 16.
-reservation(kind: :engine_tables, bytes: 7424).
+# 7,120 + 38 x 8 (the restart history) + 12 x 32 + 24 x 16.
+reservation(kind: :engine_tables, bytes: 7120).
 # "diagnostics plus bounded loader scratch 8 KiB".
 reservation(kind: :diagnostics, bytes: 6144).
 reservation(kind: :loader_scratch, bytes: 2048).
@@ -75,10 +75,11 @@ size(name: :transfer_record, bytes: 32).
 size(name: :doorbell_record, bytes: 16).
 size(name: :pool_class_header, bytes: 32).      # 2 x 32 + 20 x 48 = 1,024
 size(name: :pool_block_meta, bytes: 48).
+size(name: :restart_time, bytes: 8).      # a clock value
 
 # --- App sensor ------------------------------------------------------------
 
-app(id: :sensor, abi: 1, weight: 2, fuel_per_10ms: 4096, max_message_bytes: 64,
+app(id: :sensor, abi: 1, weight: 2, fuel_per_period: 4096, max_message_bytes: 64,
     pending_io: 2, required: :true) {
   app_pool_quota(pool_class: :small, blocks: 2).
   app_import(import: "sensor.rx").
@@ -103,7 +104,7 @@ app(id: :sensor, abi: 1, weight: 2, fuel_per_10ms: 4096, max_message_bytes: 64,
 
 # --- App control -----------------------------------------------------------
 
-app(id: :control, abi: 1, weight: 4, fuel_per_10ms: 8192, max_message_bytes: 64,
+app(id: :control, abi: 1, weight: 4, fuel_per_period: 8192, max_message_bytes: 64,
     pending_io: 2, required: :true) {
   app_pool_quota(pool_class: :small, blocks: 2).
   app_import(import: "actuator.set").
@@ -128,7 +129,7 @@ app(id: :control, abi: 1, weight: 4, fuel_per_10ms: 8192, max_message_bytes: 64,
 
 # --- App telemetry ---------------------------------------------------------
 
-app(id: :telemetry, abi: 1, weight: 1, fuel_per_10ms: 2048, max_message_bytes: 64,
+app(id: :telemetry, abi: 1, weight: 1, fuel_per_period: 2048, max_message_bytes: 64,
     pending_io: 2, required: :false) {
   app_pool_quota(pool_class: :small, blocks: 2).
   app_pool_quota(pool_class: :large, blocks: 2).
@@ -154,7 +155,7 @@ app(id: :telemetry, abi: 1, weight: 1, fuel_per_10ms: 2048, max_message_bytes: 6
 
 # --- App console -----------------------------------------------------------
 
-app(id: :console, abi: 1, weight: 1, fuel_per_10ms: 1024, max_message_bytes: 64,
+app(id: :console, abi: 1, weight: 1, fuel_per_period: 1024, max_message_bytes: 64,
     pending_io: 2, required: :false) {
   app_pool_quota(pool_class: :small, blocks: 2).
   app_import(import: "uart.tx").
@@ -197,46 +198,36 @@ binding(route: :console_commands, service: :control_planner).
 
 host_reachable(service: :console_shell).
 
-# --- Message schemas, one row per image that carries the type ----------------
+# --- Message types, one row per canonical form ------------------------------
 
-schema(id: :loop_input_in_control, type_name: "Control.Loop.input",
-       digest: "6c1f09ab", max_encoded_bytes: 24).
-schema(id: :loop_input_in_sensor, type_name: "Control.Loop.input",
-       digest: "6c1f09ab", max_encoded_bytes: 24).
-schema(id: :command_in_control, type_name: "Control.Planner.command",
-       digest: "e2907d15", max_encoded_bytes: 32).
-schema(id: :command_in_telemetry, type_name: "Control.Planner.command",
-       digest: "e2907d15", max_encoded_bytes: 32).
-schema(id: :command_in_console, type_name: "Control.Planner.command",
-       digest: "e2907d15", max_encoded_bytes: 32).
-schema(id: :report_in_telemetry, type_name: "Telemetry.Uplink.report",
-       digest: "41b8c3f0", max_encoded_bytes: 48).
-schema(id: :report_in_control, type_name: "Telemetry.Uplink.report",
-       digest: "41b8c3f0", max_encoded_bytes: 48).
-schema(id: :line_in_console, type_name: "Console.Logger.line",
-       digest: "0d77a2e4", max_encoded_bytes: 64).
-schema(id: :line_in_control, type_name: "Console.Logger.line",
-       digest: "0d77a2e4", max_encoded_bytes: 64).
-schema(id: :acquire_event, type_name: "Sensor.Acquire.event",
-       digest: "93aa5c06", max_encoded_bytes: 16).
-schema(id: :parser_event, type_name: "Sensor.Parser.event",
-       digest: "b05e1d72", max_encoded_bytes: 40).
-schema(id: :downlink_event, type_name: "Telemetry.Downlink.event",
-       digest: "2f6410c9", max_encoded_bytes: 16).
-schema(id: :shell_event, type_name: "Console.Shell.event",
-       digest: "7ac3e851", max_encoded_bytes: 32).
+message_type(id: :loop_input, form: "Control.Loop.input = {at : u64, x : real, y : real}",
+             largest_encoding: 24).
+message_type(id: :command, form: "Control.Planner.command = {arg0 : u64, arg1 : u64, at : u64, code : u64}",
+             largest_encoding: 32).
+message_type(id: :report, form: "Telemetry.Uplink.report = {at : u64, v0 : real, v1 : real, v2 : real, v3 : real, v4 : real}",
+             largest_encoding: 48).
+message_type(id: :line, form: "Console.Logger.line = {at : u64, w0 : u64, w1 : u64, w2 : u64, w3 : u64, w4 : u64, w5 : u64, w6 : u64}",
+             largest_encoding: 64).
+message_type(id: :acquire_event, form: "Sensor.Acquire.event = {at : u64, value : real}",
+             largest_encoding: 16).
+message_type(id: :parser_event, form: "Sensor.Parser.event = {a : real, at : u64, b : real, c : real, d : real}",
+             largest_encoding: 40).
+message_type(id: :downlink_event, form: "Telemetry.Downlink.event = {at : u64, code : u64}",
+             largest_encoding: 16).
+message_type(id: :shell_event, form: "Console.Shell.event = {arg : u64, at : u64, code : u64, key : u64}",
+             largest_encoding: 32).
 
-route_message(route: :sensor_samples, schema: :loop_input_in_sensor).
-route_message(route: :control_status, schema: :report_in_control).
-route_message(route: :control_log, schema: :line_in_control).
-route_message(route: :telemetry_commands, schema: :command_in_telemetry).
-route_message(route: :console_commands, schema: :command_in_console).
+route_message(route: :sensor_samples, type: :loop_input).
+route_message(route: :control_status, type: :report).
+route_message(route: :control_log, type: :line).
+route_message(route: :telemetry_commands, type: :command).
+route_message(route: :console_commands, type: :command).
 
-mailbox_message(process: :sensor_acquire, schema: :acquire_event).
-mailbox_message(process: :sensor_parser, schema: :parser_event).
-mailbox_message(process: :control_loop, schema: :loop_input_in_control).
-mailbox_message(process: :control_planner, schema: :command_in_control).
-mailbox_message(process: :telemetry_uplink, schema: :report_in_telemetry).
-mailbox_message(process: :telemetry_downlink, schema: :downlink_event).
-mailbox_message(process: :console_shell, schema: :shell_event).
-mailbox_message(process: :console_logger, schema: :line_in_console).
+mailbox_message(process: :sensor_acquire, type: :acquire_event).
+mailbox_message(process: :sensor_parser, type: :parser_event).
+mailbox_message(process: :control_loop, type: :loop_input).
+mailbox_message(process: :control_planner, type: :command).
+mailbox_message(process: :telemetry_uplink, type: :report).
+mailbox_message(process: :telemetry_downlink, type: :downlink_event).
+mailbox_message(process: :console_shell, type: :shell_event).
+mailbox_message(process: :console_logger, type: :line).

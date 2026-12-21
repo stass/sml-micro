@@ -8,8 +8,11 @@ item(id: :cost_profile_in_specs, title: "Cost profile 1 has no spec home beyond 
     MAXSTEP, POLL and Q only; the rest is recorded in fdda6c8:docs/design/11-fuel-and-scheduling.md
     and the retired G2 note (fdda6c8:docs/gates/g2-engine-ports-scheduling.md). Each figure enters
     its spec, with cases, in the milestone that first charges it (M2 for engine work and the
-    planning figures; the instruction family's milestone for its costs). spec/budget fixes the cap
-    per 10 ms (fuel_per_10ms) where section 11 speaks of a configured period: settle in that pass.
+    planning figures; the instruction family's milestone for its costs). spec/budget's cap key is
+    fuel_per_period, fuel per engine_config period_ms. Still to enter spec/budget, from
+    budget_spec_lags_g6: the rest of the mandatory figure (expiries, mark removals, the marks an
+    app can hold and make), the cost of a cleanup and of clearing a stack, and the price per
+    descriptor of a messaging step.
     From G4 (design section 6, Objects come into existence at the frontier): the creation chunk
     of 12 words, the header counted first (a 257-word object in 22 steps, the last writing 5
     words); the most words any one step writes, with the message step that decodes a whole

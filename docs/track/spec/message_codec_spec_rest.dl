@@ -34,5 +34,10 @@ item(id: :message_codec_spec_rest, title: "spec/codec states the wire table, for
     exactly its representation slots) and the H1 rule (the admitted structure determines the
     owner of every destination and where that ownership ends) (Findings 3), and say which order
     "label order" is (Findings 4: taken as the byte order of the labels).
+    How a reply address packs its process slot and registration slot in its one u32 word:
+    spec/budget's slot_identities_exceed_word assumes one number (the slot times the
+    registrations plus the registration slot) and derives its bound from the packing once it is
+    stated here (spec/budget README, Findings 19). The 128-word bound is also what gives every
+    sendable type a finite largest encoding, which spec/budget's message_type requires (Findings 24).
     """).
 }

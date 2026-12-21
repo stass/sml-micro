@@ -5,6 +5,7 @@ item(id: :g6_messaging, title: "G6: messaging, with spec/mailbox rewritten for t
   needs(on: :mailbox_spec_lags_g6).
   needs(on: :lifecycle_spec).
   needs(on: :budget_spec_lags_g6).
+  needs(on: :empty_ring_takes_full_record).
   tag(name: :gate).
   idea(name: :destructive_skip, claim: "A dead marker at the head is removed physically, and its slot loses the marker, before the next item is selected; then no arrival changes a selected head. The reviewer reports this from a 1,292-state exploration; the rewritten spec/mailbox reproduces or refutes it",
        verdict: :confirmed, evidence: "spec/mailbox test_no_arrival_changes_a_live_head: over every arrival step of the exhaustive bounds, with a dead marker removed in a receive step when it reaches the head, no send, firing or merge changes a live head; the one arrival that changes what the head delivers is a firing that takes over a dead marker at the head (Arrival order's bounded exception, case a1_takeover_larger). It does not make a head-sized reservation safe: variant room_from_head fails room_short on wait_then_larger (an empty ring whose first arrival is larger), so section 12 sizes the room by the type and rests nothing on the head; the spec keeps the property as a test, not a constraint").

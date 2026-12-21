@@ -3,7 +3,7 @@
 #
 # The facts of a build are the board description, the engine
 # configuration, the structure sizes the C build reports, the app
-# manifests, the host policy and the message schemas the images carry. From
+# manifests, the host policy and the message types the images carry. From
 # them the rules derive the ledger of every arena and the figures the
 # planning report prints, and the declarations and constraints reject a
 # configuration that cannot work. Where the design leaves a choice open,
@@ -69,6 +69,7 @@ size_name(id: :transfer_record).        # one transfer record of a driver
 size_name(id: :doorbell_record).        # one record of a driver's event ring
 size_name(id: :pool_class_header).      # pool metadata of one size class
 size_name(id: :pool_block_meta).        # pool metadata of one block
+size_name(id: :restart_time).           # one time of a restart history, a clock value
 
 # The guard reserve, the number of region marks, the number of mark-stack
 # entries and the period are engine configuration.
@@ -78,7 +79,9 @@ engine_config_name(id: :guard_reserve).  # alignment and guard reserve of an app
 engine_config_name(id: :mark_stack_entries). # entries of every process's mark stack
 engine_config_name(id: :period_ms).      # the configured period, milliseconds
 
-# The engine-wide reservations the board states in bytes.
+# The engine-wide reservations the board states in bytes. `engine_tables`
+# is the part of the engine tables that is not derived here: the restart
+# history is a line of its own.
 relation reservation_kind(id: symbol).
 reservation_kind(id: :engine_tables).
 reservation_kind(id: :diagnostics).
@@ -95,6 +98,7 @@ placement(line: :app_control, memory: :normal, part: :app).
 placement(line: :request_metadata, memory: :normal, part: :app).
 placement(line: :guard, memory: :normal, part: :app).
 placement(line: :engine_tables, memory: :normal, part: :engine).
+placement(line: :restart_history, memory: :normal, part: :engine).
 placement(line: :doorbells, memory: :normal, part: :engine).
 placement(line: :transfer_records, memory: :dma, part: :engine).
 placement(line: :pool_blocks, memory: :dma, part: :pools).
@@ -197,7 +201,7 @@ offered(import: cat(r, ".update"), source: :register) if
 # bytes, a ceiling this specification owns. `pending_io` is the app's
 # request slots, shared by its processes.
 relation app(id: symbol, abi: engine_abi, weight: 1..8,
-             fuel_per_10ms: 1..4294967295, max_message_bytes: 1..256,
+             fuel_per_period: 1..4294967295, max_message_bytes: 1..256,
              pending_io: 0..65535, required: boolean)
   lone per id.
 
@@ -265,25 +269,31 @@ relation binding(route: route, service: service) one per route.
 relation host_reachable(service: service).
 
 # ---------------------------------------------------------------------------
-# Message schemas, as each image carries them: message types come from the
+# Message types, as the images carry them: message types come from the
 # image, not the manifest.
 # ---------------------------------------------------------------------------
 
-# A message type and the largest encoding of a value of it. The largest
-# encoding may exceed every message limit: a value whose encoding exceeds
-# the limit is refused at the send (`TooLarge`, `ArgTooLarge`).
-relation schema(id: symbol, type_name: string, digest: string,
-                max_encoded_bytes: 1..4294967295) lone per id.
+# A message type of the build, named by the tool, with its canonical form
+# and the largest encoding of a value of it. The canonical form is the type
+# written out, names included: two images carry the same type exactly when
+# they carry the same form, and every figure of a type follows from its
+# form. So a form has one row, and two images cannot state two figures for
+# one type. A type may encode in no bytes (`unit`). The largest encoding may
+# exceed every message limit: a value whose encoding exceeds the limit is
+# refused at the send (`TooLarge`, `ArgTooLarge`).
+relation message_type(id: symbol, form: string,
+                      largest_encoding: 0..4294967295)
+  lone per id, lone per form.
 
 # The type a route sends, from the sender's image.
-relation route_message(route: route, schema: schema) one per route.
+relation route_message(route: route, type: message_type) one per route.
 
 # The type a class's mailbox takes, from its own image.
-relation mailbox_message(process: process, schema: schema) one per process.
+relation mailbox_message(process: process, type: message_type) one per process.
 
 # The argument type of a spawned class, from its own image. A started class
 # starts with `unit` and writes no argument record.
-relation spawn_argument(process: spawned, schema: schema) one per process.
+relation spawn_argument(process: spawned, type: message_type) one per process.
 
 # ---------------------------------------------------------------------------
 # Ledger: one process block.
@@ -417,6 +427,18 @@ relation engine_line(line: symbol, memory: memory_class, bytes: integer)
 
 engine_line(line: k, memory: m, bytes: n) if
   reservation(kind: k, bytes: n), placement(line: k, memory: m).
+# The restart history, one of the engine tables the board's reservation
+# does not cover: one time for each allowed restart of each slot of a class
+# that restarts.
+relation restart_history(process: process, times: integer) lone per process.
+restart_history(process: p, times: s * l) if
+  restarts(process: p), process(id: p, slots: s),
+  restart_bound(process: p, limit: l).
+
+engine_line(line: :restart_history, memory: m, bytes: n * tb) if
+  placement(line: :restart_history, memory: m),
+  size(name: :restart_time, bytes: tb),
+  n = sum(k) { restart_history(times: k) }.
 engine_line(line: :transfer_records, memory: m, bytes: n * rb) if
   placement(line: :transfer_records, memory: m),
   size(name: :transfer_record, bytes: rb),
@@ -567,8 +589,14 @@ forbid exclusive_import_shared if
 # ---------------------------------------------------------------------------
 
 forbid fuel_cap_below_maxstep if
-  app(id: a, fuel_per_10ms: f),
+  app(id: a, fuel_per_period: f),
   design_constant(name: :MAXSTEP, value: s), f < s.
+
+# A cap is fuel per configured period, so a cap needs a period: a period of
+# 0 is none. Every app has a cap.
+forbid cap_without_period if
+  engine_config(name: :period_ms, value: 0),
+  n = count { app() }, n > 0.
 
 # ---------------------------------------------------------------------------
 # Process classes.
@@ -635,9 +663,10 @@ forbid heap_space_misaligned if
 # of that slot's class in one word, so the app's process slots, times the
 # most registration slots of any of its classes, fit the values of a word.
 # The registrations count as at least one, so that an app whose classes
-# hold none still has its process slots bounded by the word. The
-# packing is this specification's choice: the slot of the app times the
-# registrations, plus the registration slot.
+# hold none still has its process slots bounded by the word. The check
+# holds for a word that packs the two as one number, the slot of the app
+# times the registrations plus the registration slot; a packing into fixed
+# bit fields would need a stricter one.
 relation slot_identity_ledger(app: app, slots: integer, registrations: integer,
                               identities: integer, word_values: integer)
   lone per app.
@@ -669,23 +698,22 @@ mailbox_capacity(process: p, usable: b - k * g) if
 # whose encoding exceeds the app's message limit, so the largest message is
 # the lesser of the limit and the type's largest encoding. A record is the
 # framing and the message padded to whole words. A message over a route is
-# bounded by both apps' limits, and route_schema_mismatch refuses a route
-# whose two sides differ in their largest encoding, so it is never larger
-# than the receiver's ordinary record.
-relation record_type(process: process, kind: symbol, schema: schema)
+# bounded by both apps' limits and binds only to a mailbox of its own type,
+# so it is never larger than the receiver's ordinary record.
+relation record_type(process: process, kind: symbol, type: message_type)
   lone per (process, kind).
-record_type(process: p, kind: :message, schema: s) if
-  mailbox_message(process: p, schema: s).
-record_type(process: p, kind: :argument, schema: s) if
-  spawn_argument(process: p, schema: s).
+record_type(process: p, kind: :message, type: t) if
+  mailbox_message(process: p, type: t).
+record_type(process: p, kind: :argument, type: t) if
+  spawn_argument(process: p, type: t).
 
 relation class_record(process: process, kind: symbol, message_bytes: integer,
                       record_bytes: integer, usable: integer)
   lone per (process, kind).
 class_record(process: p, kind: k, message_bytes: n,
              record_bytes: f + w * ((n + w - 1) / w), usable: u) if
-  record_type(process: p, kind: k, schema: s),
-  schema(id: s, max_encoded_bytes: e),
+  record_type(process: p, kind: k, type: t),
+  message_type(id: t, largest_encoding: e),
   process(id: p, app: a), app(id: a, max_message_bytes: l),
   n = min(l, e),
   mailbox_capacity(process: p, usable: u),
@@ -744,15 +772,16 @@ halt_ledger(app: a, restart_halts: r, escalation: e, traversals: r + e + 1,
 # Routes.
 # ---------------------------------------------------------------------------
 
-# One bound route with both schemas.
+# One bound route with the type it sends and the type its receiver takes.
 relation route_link(route: route, sender: app, receiver: app,
-                    process: process, sent: schema, accepted: schema)
+                    process: process, sent: message_type,
+                    accepted: message_type)
   lone per route.
 route_link(route: r, sender: a, receiver: b, process: p, sent: s,
            accepted: t) if
   route(id: r, app: a), binding(route: r, service: p),
   service(process: p, app: b),
-  route_message(route: r, schema: s), mailbox_message(process: p, schema: t).
+  route_message(route: r, type: s), mailbox_message(process: p, type: t).
 
 # "The build report lists every route with both schemas and both limits":
 # the largest encoding of the type, and the sender's and the receiver's
@@ -763,7 +792,7 @@ relation route_ledger(route: route, encoded_bytes: integer,
   lone per route.
 route_ledger(route: r, encoded_bytes: n, sender_limit: l, receiver_limit: m) if
   route_link(route: r, sender: a, receiver: b, sent: s),
-  schema(id: s, max_encoded_bytes: n),
+  message_type(id: s, largest_encoding: n),
   app(id: a, max_message_bytes: l),
   app(id: b, max_message_bytes: m).
 
@@ -771,20 +800,7 @@ route_ledger(route: r, encoded_bytes: n, sender_limit: l, receiver_limit: m) if
 forbid route_bound_within_app if
   route_link(route: r, sender: a, receiver: a).
 
-# Binding succeeds only if the two sides agree: compared here by the
-# qualified type name, the structure (its digest) and the largest encoded
-# size.
-relation route_schema_conflict(route: route, field: symbol).
-route_schema_conflict(route: r, field: :type_name) if
-  route_link(route: r, sent: s, accepted: t),
-  schema(id: s, type_name: x), schema(id: t, type_name: y), x != y.
-route_schema_conflict(route: r, field: :digest) if
-  route_link(route: r, sent: s, accepted: t),
-  schema(id: s, digest: x), schema(id: t, digest: y), x != y.
-route_schema_conflict(route: r, field: :max_encoded_bytes) if
-  route_link(route: r, sent: s, accepted: t),
-  schema(id: s, max_encoded_bytes: x), schema(id: t, max_encoded_bytes: y),
-  x != y.
-
-forbid route_schema_mismatch if
-  route_schema_conflict(route: r, field: f).
+# Binding succeeds only when both sides' canonical forms are equal: the
+# type the route sends is the type the receiver's mailbox takes.
+forbid route_forms_differ if
+  route_link(route: r, sent: s, accepted: t), s != t.

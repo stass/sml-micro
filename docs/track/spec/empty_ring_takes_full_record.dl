@@ -1,0 +1,14 @@
+item(id: :empty_ring_takes_full_record, title: "An empty mailbox ring must take a record of exactly its usable capacity", severity: :high) {
+  tag(name: :spec).
+  body(text: """
+    Design 12 (Routes between apps): "a message that is not TooLarge can always be delivered to
+    an empty mailbox". spec/budget's record_exceeds_mailbox admits a class when its largest
+    record is at most the ring's usable capacity, so the promise holds only if an empty ring
+    takes a record of exactly that size wherever its head stands: the ring resets its head when
+    it empties, or splits a record across the wrap. Padding to the start of the ring instead
+    leaves a record that fits the capacity unable to enter an empty ring, so a send returns Full
+    for good. spec/mailbox states the ring and should name this obligation with a case (a record
+    of the usable capacity into an empty ring whose head is mid-ring); the C ring follows it.
+    spec/budget README, Findings 25.
+    """).
+}

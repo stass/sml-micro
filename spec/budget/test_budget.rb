@@ -32,7 +32,7 @@ class BudgetTest < Minitest::Test
   #
   # A step that selects no row, or changes nothing, raises, so a case cannot
   # pass by missing its row. `findings` is the complete list the check
-  # reports, in its order. Six cases take more than one step, where one
+  # reports, in its order. Seven cases take more than one step, where one
   # alone would bring an unrelated finding or cannot make the point.
   BROKEN = {
     # --- Declaration checks: `one per`, `some per`, intervals, references ---
@@ -174,7 +174,7 @@ class BudgetTest < Minitest::Test
       findings: [[:exclusive_import_shared, { i: "sensor.rx", a: :logger, b: :sensor }]]
     },
     "fuel_cap_below_maxstep" => {
-      edit: [[:set, :app, { id: :logger }, { fuel_per_10ms: 8 }]],
+      edit: [[:set, :app, { id: :logger }, { fuel_per_period: 8 }]],
       findings: [[:fuel_cap_below_maxstep, { a: :logger, f: 8, s: 16 }]]
     },
     # One process started and two slots: both started at admission and
@@ -211,25 +211,37 @@ class BudgetTest < Minitest::Test
     # whose mailbox is given the same type.
     "route_bound_within_app" => {
       edit: [[:set, :binding, { route: :sensor_samples }, { service: :sensor_parser }],
-             [:set, :mailbox_message, { process: :sensor_parser }, { schema: :sample_in_logger }]],
+             [:set, :mailbox_message, { process: :sensor_parser }, { type: :logger_sample }]],
       findings: [[:route_bound_within_app, { r: :sensor_samples, a: :sensor }]]
     },
-    # The two images carry Logger.sample with different structure digests.
-    "route_schema_mismatch" => {
-      edit: [[:set, :schema, { id: :sample_in_logger }, { digest: "5d41a0c3" }]],
-      findings: [[:route_schema_mismatch, { r: :sensor_samples, f: :digest }]]
+    # The sender's image has Logger.sample with a field named `reading`
+    # where the logger's has `value`: the same shape and size, another
+    # canonical form, since names are part of it.
+    "route_forms_differ" => {
+      edit: [[:add, <<~FACTS],
+               message_type(id: :logger_sample_renamed,
+                            form: "Logger.sample = {at : u64, reading : real, seq : u64}",
+                            largest_encoding: 24).
+             FACTS
+             [:set, :route_message, { route: :sensor_samples }, { type: :logger_sample_renamed }]],
+      findings: [[:route_forms_differ, { r: :sensor_samples, s: :logger_sample_renamed, t: :logger_sample }]]
     },
-    # The receiving side states another type name.
-    "route_schema_mismatch_name" => {
-      edit: [[:set, :schema, { id: :sample_in_logger }, { type_name: "Logger.reading" }]],
-      findings: [[:route_schema_mismatch, { r: :sensor_samples, f: :type_name }]]
+    # A second row for the form of Logger.sample with a largest encoding of
+    # 200 bytes. A form has one row, so a route's two sides cannot disagree
+    # on a figure: that is what keeps a routed record within the receiver's
+    # ring, which is sized for its own type.
+    "message_type_form_twice" => {
+      edit: [[:add, <<~FACTS]],
+        message_type(id: :logger_sample_wide,
+                     form: "Logger.sample = {at : u64, seq : u64, value : real}",
+                     largest_encoding: 200).
+      FACTS
+      findings: [[:duplicate, :message_type, { form: "Logger.sample = {at : u64, seq : u64, value : real}" }]]
     },
-    # The sending side's largest encoding is 200 bytes. The logger's ring is
-    # sized for its own type only, so this leg is what keeps a routed record
-    # within it.
-    "route_schema_mismatch_size" => {
-      edit: [[:set, :schema, { id: :sample_in_sensor }, { max_encoded_bytes: 200 }]],
-      findings: [[:route_schema_mismatch, { r: :sensor_samples, f: :max_encoded_bytes }]]
+    # A period of 0 is none, and every app has a cap.
+    "cap_without_period" => {
+      edit: [[:set, :engine_config, { name: :period_ms }, { value: 0 }]],
+      findings: [[:cap_without_period, { n: 2 }]]
     },
     # The largest record of the logger's mailbox type, 12 bytes of framing
     # and 24 of message, in a ring of 24 with no registrations. The message
@@ -258,7 +270,7 @@ class BudgetTest < Minitest::Test
     },
     # A started class starts with unit and has no argument record.
     "spawn_argument_of_started_class" => {
-      edit: [[:add, "spawn_argument(process: :logger_main, schema: :worker_order)."]],
+      edit: [[:add, "spawn_argument(process: :logger_main, type: :worker_order)."]],
       findings: [[:dangling, :spawn_argument, :process, :logger_main, :logger_main]]
     },
     # restart_limit is 1 to 16: past the upper end, and below the lower.
@@ -287,8 +299,8 @@ class BudgetTest < Minitest::Test
                        start: 0, slots: 2, memory: :normal, heap_space_bytes: 1024,
                        stack_bytes: 512, scratch_bytes: 256, mailbox_bytes: 128,
                        registrations: 0, on_fault: :stop, on_exit: :stop).
-               mailbox_message(process: :sensor_helper, schema: :worker_job).
-               spawn_argument(process: :sensor_helper, schema: :worker_order).
+               mailbox_message(process: :sensor_helper, type: :worker_job).
+               spawn_argument(process: :sensor_helper, type: :worker_order).
              FACTS
              [:set, :arena, { memory: :fast }, { bytes: 4_294_967_295 }],
              [:set, :arena, { memory: :normal }, { bytes: 4_294_967_295 }]],
@@ -366,7 +378,7 @@ class BudgetTest < Minitest::Test
   # constraints.
   def test_every_constraint_fires_alone
     constraints = File.read(RULES).scan(/^forbid ([a-z0-9_]+)/).flatten.map(&:to_sym).tally
-    assert_equal 18, constraints.size
+    assert_equal 19, constraints.size
     assert_equal(
       { spawned_class_restarts: 2, restart_limit_out_of_range: 2 },
       constraints.reject { |_, count| count == 1 }
@@ -435,8 +447,11 @@ class BudgetTest < Minitest::Test
     )
     assert_equal(
       {
-        engine_tables: [:normal, 7424], transfer_records: [:dma, 384],
+        engine_tables: [:normal, 7120], transfer_records: [:dma, 384],
         doorbells: [:normal, 384],
+        # Eight classes restart, each of one slot: seven with a limit of
+        # five, control's loop with three.
+        restart_history: [:normal, (7 * 5 + 3) * 8],
         pool_blocks: [:dma, 16 * 256 + 4 * 768], pool_metadata: [:normal, 1024],
         diagnostics: [:normal, 6144], loader_scratch: [:normal, 2048]
       },
@@ -619,14 +634,18 @@ class BudgetTest < Minitest::Test
   # 44 behind its 12 bytes of framing.
   def test_record_at_limit_and_padded
     db = database("manifest_example")
-    job = db.fetch(:schema, id: :worker_job)
-    order = db.fetch(:schema, id: :worker_order)
-    db = db.replace(job, job.with(max_encoded_bytes: 100_000))
-    db = db.replace(order, order.with(max_encoded_bytes: 41))
+    job = db.fetch(:message_type, id: :worker_job)
+    order = db.fetch(:message_type, id: :worker_order)
+    wide = db.replace(job, job.with(largest_encoding: 100_000))
+    wide = wide.replace(order, order.with(largest_encoding: 41))
     assert_equal(
       { %i[sensor_worker message] => [64, 76, 128], %i[sensor_worker argument] => [41, 56, 128] },
-      records(db).select { |(process, _), _| process == :sensor_worker }
+      records(wide).select { |(process, _), _| process == :sensor_worker }
     )
+    # A type that encodes in no bytes, as `unit` does, is a record of its
+    # framing alone.
+    unit = db.replace(job, job.with(largest_encoding: 0))
+    assert_equal [0, 12, 128], records(unit).fetch(%i[sensor_worker message])
   end
 
   def records(db)

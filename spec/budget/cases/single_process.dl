@@ -20,7 +20,7 @@ arena(memory: :fast, bytes: 34688).
 arena(memory: :normal, bytes: 88832).
 arena(memory: :dma, bytes: 7552).
 
-reservation(kind: :engine_tables, bytes: 7424).
+reservation(kind: :engine_tables, bytes: 7384).   # 8 KiB with 5 x 8 of restart history
 reservation(kind: :diagnostics, bytes: 6144).
 reservation(kind: :loader_scratch, bytes: 2048).
 
@@ -62,10 +62,11 @@ size(name: :transfer_record, bytes: 32).
 size(name: :doorbell_record, bytes: 16).
 size(name: :pool_class_header, bytes: 32).
 size(name: :pool_block_meta, bytes: 48).
+size(name: :restart_time, bytes: 8).      # a clock value
 
 # --- App sensor, as one process --------------------------------------------
 
-app(id: :sensor, abi: 1, weight: 2, fuel_per_10ms: 4096, max_message_bytes: 64,
+app(id: :sensor, abi: 1, weight: 2, fuel_per_period: 4096, max_message_bytes: 64,
     pending_io: 2, required: :true) {
   app_pool_quota(pool_class: :small, blocks: 2).
   app_import(import: "sensor.rx").
@@ -90,9 +91,9 @@ grant(app: :sensor, import: "led.write").
 
 host_reachable(service: :sensor_main).
 
-# --- Message schemas -------------------------------------------------------
+# --- Message types ---------------------------------------------------------
 
-schema(id: :sensor_event, type_name: "Sensor.event", digest: "93aa5c06",
-       max_encoded_bytes: 40).
+message_type(id: :sensor_event, form: "Sensor.event = {a : real, at : u64, b : real, c : real, d : real}",
+             largest_encoding: 40).
 
-mailbox_message(process: :sensor_main, schema: :sensor_event).
+mailbox_message(process: :sensor_main, type: :sensor_event).

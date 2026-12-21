@@ -1,0 +1,13 @@
+item(id: :optional_app_cap, title: "The manifest's fuel cap is mandatory where design 11 makes it optional", severity: :low) {
+  tag(name: :spec).
+  body(text: """
+    Design 11 shares fuel by weighted deficit round robin "with an optional cap per period", and
+    design 14 accepts a period of 0 (none), with which nothing has a cap. spec/budget's manifest
+    key fuel_per_period is mandatory and at least MAXSTEP, so every app has a cap and
+    cap_without_period refuses any build with a period of 0 (README, Findings 18). Option: the key
+    becomes optional (absent: no cap), fuel_cap_below_maxstep holds for a written cap,
+    cap_without_period fires per capped app, and the halt figure is derived for capped apps only
+    (design 11: "For an app with a cap"). Found by the deep review of the spec/budget G6
+    alignment.
+    """).
+}

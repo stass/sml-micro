@@ -1,0 +1,17 @@
+item(id: :restart_history_placement, title: "The restart history is an engine line that counts left-out optional apps", severity: :medium) {
+  tag(name: :spec).
+  tag(name: :design).
+  body(text: """
+    Design 16 (RAM) places the restart history, one time per allowed restart of each slot of a
+    class that restarts, in the engine tables; design 14 sizes engine tables at initialization
+    from the configuration, which knows no manifest. spec/budget derives the history from the
+    manifests as the engine line restart_history (README, Findings 21), so an optional app's
+    history is reserved even when the app is left out and counts against the required apps' fit:
+    an optional app of 64 restarting slots at limit 16 (8 KiB) can turn its own
+    optional_app_left_out into required_app_does_not_fit. Options: (A) a per-app line reserved
+    with the app's load (part app, normal), which follows fit and leaving out by construction;
+    design 16's sentence changes to say so; (B) an engine table sized at initialization from a
+    worst case per app slot the configuration states, derived here from that figure. Found by
+    the deep review of the spec/budget G6 alignment. Recommendation: A.
+    """).
+}
