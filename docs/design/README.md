@@ -35,6 +35,7 @@ Each section of the design is its own file; this file holds sections 1-3 and the
 - [22 Bulk kernels](22-bulk-kernels.md)
 - [23 RP2040](23-rp2040.md)
 - [24 nRF54L15](24-nrf54l15.md)
+- [25 Cortex-M55-HP on the Alif DevKit](25-alif-devkit.md)
 - [Appendix A · Changes from draft 0.1](appendix-a-changes-from-draft-0-1.md)
 - [Appendix B · Prior art and source map](appendix-b-prior-art-and-source-map.md)
 - [Appendix C · References](appendix-c-references.md)
@@ -74,7 +75,7 @@ Short-lived data must be cheap and predictable. A packet handler can match a bor
 | 22 | Bulk kernels |
 | 23 | RP2040 |
 | 24 | nRF54L15 |
-| 25 | Alif DevKit (Cortex-M55-HP) |
+| 25 | Cortex-M55-HP on the Alif DevKit |
 | A–C | Changes from draft 0.1, prior art, references |
 
 ## 2 Goals and scope
