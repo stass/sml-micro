@@ -15,6 +15,11 @@ item(id: :region_limit_validated_type, title: "A region limit is an Int64.t whos
     Limit_not_count for it; Lower (lower/lower.ml:1041-1047) keeps an internal error for the state.
     See region_limit_resolved_where_read, which files this part. Opus D (a limit as any u32
     expression) is under consult and would replace both.
+    Decision (owner, 20 December 2026, design 20 "Region limits"): a limit is any expression of
+    an integer or word type, evaluated at run time (design 5, "Overview"). The limit is then a
+    value of the program and no count the build validates; reading it as a 32-bit count, a
+    negative value as zero and one too large as the largest, is one conversion in lowering. The
+    item closes as superseded when that lands.
     """).
   tag(name: :simplify).
 }

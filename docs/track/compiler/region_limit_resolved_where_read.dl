@@ -16,6 +16,11 @@ item(id: :region_limit_resolved_where_read, title: "A region limit left a name a
     pin the diagnostics.
     Opus D (a limit as any u32 expression evaluated at ENTER, with serve_region_limit) is a design
     question under consult and would remove this path entirely.
+    Decision (owner, 20 December 2026, design 20 "Region limits"): a limit is any expression of
+    an integer or word type, evaluated at run time when the block is entered (design 5,
+    "Overview"). No limit is a name to resolve, so the change above is not made; the item closes
+    as superseded when the run-time limit lands and the named limit, its scan and Limit_not_count
+    are deleted.
     Sources: M6 exit simplicity review, Astra 5 (records:reviews/2026-12-20-m6-exit-simplicity-gpt-6.3-astra.md@6889d7b), Opus 2 (records:reviews/2026-12-20-m6-exit-simplicity-opus.md@6889d7b).
     """).
 }

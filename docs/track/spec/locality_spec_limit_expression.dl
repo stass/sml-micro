@@ -1,0 +1,12 @@
+item(id: :locality_spec_limit_expression, title: "spec/locality still states a region limit as a literal or a top-level val", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    spec/locality/README.md finding A7 (closed by D5) says the n of `region r limit n in e end` is
+    an integer literal or the name of a top-level val whose value is a count below 2^32, and that
+    anything else is refused with a diagnostic proposing a top-level val. Design 5 ("Overview")
+    makes the limit any expression of an integer or word type, evaluated at run time when the
+    block is entered (owner's decision of 20 December 2026, design 20 "Region limits"). Align the
+    finding's text, and any fact or case of the spec that carries a limit as a constant, at the
+    end of this design revision.
+    """).
+}

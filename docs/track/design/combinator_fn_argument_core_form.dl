@@ -13,4 +13,5 @@ item(id: :combinator_fn_argument_core_form, title: "The core program does not te
     only removes a closure the source names once. A fun passed by name (`Option.map g a`,
     through the value wrapper lowering builds) also builds no closure.
     """).
+  closed(as: :done, note: "Design 5 (\"What the rules are checked on\", Costs) states the rule by use: a heap fn whose one use is as a combinator argument, written there or bound to a name used nowhere else, builds no closure; the owner's decision of 20 December 2026 (design 20, \"Combinators by use\"). The compiler already reads uses.").
 }

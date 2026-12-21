@@ -7,5 +7,8 @@ item(id: :serve_region_limit, title: "Process.serve's per-message region has no 
     2026-12-17, region_limit_range), serve can take the limit as an argument without a constant
     per call site; the alternatives are a limit derived from the message type's largest copy, or
     one from the manifest. Settled in design 5 and design 12 before the standard loop is built.
+    A region's limit is any integer expression evaluated at run time (design 20, "Region
+    limits"), so the limit as an argument of serve uses the mechanism every region has; which of
+    the three serve takes is still open.
     """).
 }

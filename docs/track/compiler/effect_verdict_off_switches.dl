@@ -16,5 +16,13 @@ item(id: :effect_verdict_off_switches, title: "An effect verdict depends on the 
     no annotation; do it when either changes. Known_names changes an annotated function's own
     verdict too: a call through a value it keeps enters every closure code of its type (deep
     review of M6.10b, LOW).
+    Decision (owner, 20 December 2026, design 20 "Effect annotations", revised placement;
+    records:reviews/2026-12-20-m6-design-questions-consult-opus-max.md@c3d9945, Q1): effects are
+    summarized and the annotations checked on the program the locality verdict reads, before
+    known-closure calls, arity raising and every other optimization, so no optimization switch
+    changes an effect verdict and the differential needs no reading of such a refusal. The item
+    closes when that placement lands: the check moved before the optimizations, test_cli's
+    "effect verdict and arity" refusing the curried program under both switches, and design 4's
+    seeded placement.
     """).
 }

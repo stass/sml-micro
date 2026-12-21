@@ -1,0 +1,32 @@
+item(id: :bit_match_check_length_coverage, title: "The match check refuses the two-clause bytes loop design 7 costs", severity: :high) {
+  body(text: """
+    Design 7 ("Matching a complete value") reads every check that is not static as able to pass and
+    to fail on any subject, and section 4 makes a non-exhaustive match a build error. Presence and
+    the check that no input is left over are not static, so the loop the same section costs,
+    case b of <<x:u8, rest:bytes>> => ... | <<>> => ..., is refused until it gains a last clause
+    (spec/bitsyntax case loop in forms.dl, README Finding 1). The design also does not say when the
+    checks of two clauses are the same test; spec/bitsyntax chooses one (README Finding 2). M7's
+    match check needs both settled. Options: (a) the match check reads presence and the leftover
+    check exactly, as facts about the subject's length, which the bytes loop then covers, and keeps
+    the dynamic reading for content, size, start and end checks; (b) keep the reading and change
+    the example to end with a wildcard clause. Recommendation (a): the loop is the common way to
+    walk a bytes value, and a wildcard clause there would be unreachable code the programmer must
+    write; the length partition is decidable on the patterns as written.
+    Answer (owner, 20 December 2026, after consultation (Opus-max, Astra), both advising it):
+    option (a), with the one reading for exhaustiveness and redundancy. Presence at a statically
+    known end and no leftover input after a statically known final end are facts about the
+    subject's length over the lengths its type admits (any number of bits for bits, whole bytes
+    for bytes, no upper bound); every other check that is not static may pass or fail
+    independently, the same test (Finding 2's identity) giving the same answer. The owner approved
+    the wider redundancy rejection: a clause no length reaches, such as a wildcard after the bytes
+    loop, is refused as redundant. Stated in design 7 ("Matching a complete value", Verification,
+    Alternatives considered) and design 20 ("Bit match by length").
+    Source: records:reviews/2026-12-20-bit-match-check-consult-opus-max.md@d39a79d,
+    records:reviews/2026-12-20-bit-match-check-consult-astra.md@d39a79d.
+    Open: align spec/bitsyntax with the design (case loop passes; loop_any gets clause_redundant;
+    the arith case gains <<>> so that it isolates the content tests; the two seeded readings of
+    design 7's Verification as broken variants; Findings 1 and 2 close), then M7's match check is
+    built from it.
+    """).
+  tag(name: :design).
+}

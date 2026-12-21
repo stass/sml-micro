@@ -12,6 +12,11 @@ item(id: :named_limit_refused_by_driver_order, title: "A region limit naming a l
     Write_back.program returns an error for a top-level value that is no count, so its output
     holds only byte counts (a written tree whose limit type is the count alone). Add a test_cli
     case for a region in a top-level val. From the review of the region-words change.
+    Decision (owner, 20 December 2026, design 20 "Region limits"): a limit is any expression of
+    an integer or word type, evaluated at run time when the block is entered (design 5,
+    "Overview"), so a limit that names a local is accepted and the typed tree has no named limit
+    for a stage to meet. The fix above is not made; the item closes as superseded when the
+    run-time limit lands.
     """).
   tag(name: :design).
 }

@@ -8,4 +8,5 @@ item(id: :effect_summary_place_in_design_04, title: "Design 4 says effects are s
     effect verdict's dependence on off switches chooses that).
     Source: M6 exit simplicity review, Opus 7 (records:reviews/2026-12-20-m6-exit-simplicity-opus.md@6889d7b).
     """).
+  closed(as: :done, note: "Design 4 (\"Effect annotations\") names the program: the core program the locality verdict reads, before any optimization, as the owner decided on 20 December 2026 (design 20, \"Effect annotations\", revised placement).").
 }

@@ -1,0 +1,48 @@
+item(id: :region_operands_by_construction, title: "No pass can make or change a region operand, by construction", severity: :high) {
+  tag(name: :security).
+  body(text: """
+    The locality verdict relies on every pass after lowering leaving a region operand as lowering
+    made it, and the SSA checker's region stack cannot see a pass that changes a placement and
+    its surrounding scope consistently. The core IR's interfaces let any pass do both:
+    - Core_name.region makes a region from any supply, so a pass can open a new Region_block
+      around code and place its allocations there; the stack check accepts it.
+    - Core_ir's placement, array_placement and passed region are public variants and options,
+      so a pass can write Heap, In r, Placed, Checked r or Some r on any allocation or call,
+      turning a heap allocation into one in the open region or back.
+    - Core_tree.map_regions replaces regions by any function of them.
+    Legitimate sites: Lower makes every region (block, parameter, loop) and every placement and
+    passed region; Match_compile copies a guard's region block with a fresh region and renames
+    what the copy places in it or passes (binder for binder); Ssa_build replaces the region
+    parameter of a function built in place by the region its call passes. Arity_raising builds
+    calls and clones that pass and take no region. Every other pass only carries operands.
+    The type-level part is plain OCaml: placement, array placement and passed region private
+    types readers still match on, made only with an abstract authority value; the region copy
+    and the parameter substitution as the two operations any pass may use. What OCaml cannot
+    express under this library layout is "only Lower holds the authority": Lower is a library
+    beside the passes, so any producer of the authority Lower can call, a pass can call too.
+    A root needs a decision: an authority the supply of names gives, handed by the driver to
+    lowering alone and held there by a build check naming its one caller, which design 5 does
+    not state; or the design's claim narrowed to what a pass is handed.
+    Source: records:reviews/2026-12-20-m6-exit-simplicity-gpt-6.3-astra.md (first row of
+    "Security, soundness and verdict discrepancies").
+    Decision (owner, 20 December 2026, after consultation (Opus-max, Astra)): the authority that
+    comes with the program's one supply of names, a build check that only the driver creates that
+    supply (with a test that catches a planted caller), and the operations that hold a region
+    operand sealed, so that a pass cannot give one operation the operand of another either
+    (Astra's strengthening; Opus-max had advised narrowing the claim to "makes"). "Makes or
+    changes" stands. Stated in design 5 ("After the verdict", the Top row, Verification,
+    Alternatives considered) and design 20 ("Region operands").
+    Source: records:reviews/2026-12-20-region-operands-consult-opus-max.md@01c34ad,
+    records:reviews/2026-12-20-region-operands-consult-astra.md@01c34ad.
+    Open, the implementation: private types for placement, array placement and passed region,
+    made only with the authority; sealed payloads for the operations that hold one, readable,
+    their other operands replaceable; the copy of a region block and the substitution of a
+    callee's region parameter in place of Core_tree.map_regions; no destination, in place of a
+    forged heap placement, for an operation that allocates nothing (emission); the build check
+    with its planted-caller test; negative compile tests for making an operand and for moving
+    one. Two more carry sites than the list above names: Known_closures, which changes a call's
+    form and keeps its passed region, and emission's default placement.
+    Residual, an Effects obligation that tests hold and no check: a pass that merges a heap
+    allocation with an equal region allocation, or removes or duplicates an operation whole.
+    """).
+}
