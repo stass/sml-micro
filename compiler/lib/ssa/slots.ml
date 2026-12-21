@@ -132,7 +132,7 @@ let var_set operands = Var_set.of_list (vars operands)
 
 let operands span (operation : Ssa_ir.operation) =
   match operation with
-  | Enter_region _ -> []
+  | Enter_region { region = _; limit } -> Core_tree.limit_operands limit
   | Leave_region { region = _; results } -> results
   | Compute computation -> (
   match computation with

@@ -42,6 +42,10 @@ type names
 
 val names : Core_ir.datatype_declaration list -> names
 val operand : names -> Core_ir.operand -> string
+
+(** A region's limit: the count a stated one gives, or [computed] and the
+    operand that holds it. *)
+val limit : names -> Core_ir.limit -> string
 val constant : names -> Core_ir.constant -> string
 val constructor : names -> Core_ir.constructor -> string
 

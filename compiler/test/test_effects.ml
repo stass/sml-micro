@@ -51,7 +51,7 @@ let closure ?(leaf = value_type) line code placement =
 (* A region opened at [line] around [inner region]. *)
 let in_region line inner =
   let region = Core_name.region names (Block "r") (at line) in
-  bind line [] (Region_block { region; limit = 64L; body = { bindings = inner region; result = [] } })
+  bind line [] (Region_block { region; limit = Stated (Exact.of_int 64); body = { bindings = inner region; result = [] } })
 
 (* A ref placed in a region opened around it. *)
 let region_ref line = in_region line (fun region -> [ new_ref line (In region) (one 1) ])

@@ -2784,6 +2784,56 @@ let region_block_and_at () =
       "  in (t.9)";
     ]
 
+(* What a region's limit lowers to, as the listing gives it: the count a
+   constant limit states, an integer literal or the name of a top-level
+   [val], brought to a count at build time, and [computed] for any other,
+   a local name bound to a literal among them. *)
+let region_limits_stated_and_computed () =
+  let suffix_after key line =
+    let n = String.length key and m = String.length line in
+    let rec find i =
+      if i + n > m then None
+      else if String.equal (String.sub line i n) key then
+        Some (String.sub line (i + n) (m - i - n))
+      else find (i + 1)
+    in
+    find 0
+  in
+  let limit text =
+    let lines = String.split_on_char '\n' (listing ~call:"f 1" (text ^ "\n")) in
+    match List.filter_map (suffix_after " = region ") lines with
+    | [ opening ] -> (
+        match suffix_after " limit " opening with
+        | Some limit -> limit
+        | None -> Alcotest.fail ("no limit in " ^ opening))
+    | [] | _ :: _ :: _ -> Alcotest.fail ("not one region block in " ^ text)
+  in
+  let computed limit =
+    String.length limit > 9 && String.equal (String.sub limit 0 9) "computed "
+  in
+  List.iter
+    (fun (name, text, expected) ->
+      Alcotest.(check string) name expected (limit text))
+    [
+      ("a literal", "fun f (x : int) = region r limit 64 in x end", "64");
+      ("a negative literal", "fun f (x : int) = region r limit ~1 in x end", "0");
+      ( "a top-level val",
+        "val size = 4096 fun f (x : int) = region r limit size in x end",
+        "4096" );
+      ( "a top-level val beyond 32 bits",
+        "val size : i64 = 4294967312 fun f (x : int) = region r limit size in x end",
+        "4294967295" );
+    ];
+  List.iter
+    (fun (name, text) ->
+      Alcotest.(check bool) name true (computed (limit text)))
+    [
+      ( "a local name",
+        "fun f (x : int) = let val k = 64 in region r limit k in x end end" );
+      ("an argument", "fun f (x : int) = region r limit x in x end");
+      ("a computation", "fun f (x : int) = region r limit x * 2 in x end");
+    ]
+
 (* A function's region parameter, whole or a component of its argument
    tuple, is no parameter leaf; a call passes the caller's innermost
    region, the block's in [f] and the region parameter in [twice]. *)
@@ -3039,6 +3089,8 @@ let () =
       ( "regions",
         [
           Alcotest.test_case "region block and at" `Quick region_block_and_at;
+          Alcotest.test_case "region limits stated and computed" `Quick
+            region_limits_stated_and_computed;
           Alcotest.test_case "region parameters and calls" `Quick
             region_parameters_and_calls;
           Alcotest.test_case "function types passing a region" `Quick

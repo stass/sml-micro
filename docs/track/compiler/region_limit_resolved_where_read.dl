@@ -1,4 +1,5 @@
 item(id: :region_limit_resolved_where_read, title: "A region limit left a name after write-back is found by a second walk of the written tree", severity: :low) {
+  closed(as: :superseded, note: "Superseded by the run-time limit: a region's limit is an expression evaluated when its block is entered, so no limit is a name to resolve; Typed_tree.region_limit, Write_back.written_limit, Region_check.unwritten_limit, the driver's scan, Lower's internal error and Limit_not_count are deleted.").
   tag(name: :simplify).
   body(text: """
     Infer accepts any name as a limit (typing/infer.ml:1570-1590), local ones included; Write_back

@@ -25,7 +25,8 @@ type label = int
     an operation on an object (Ssa_check refuses a match, a decision, a
     region block or a fault here: a fault is a terminator).  [Enter_region]
     opens [region] with a ceiling of [limit] bytes, which is from then on
-    the innermost open region, and [Leave_region] leaves [region], the
+    the innermost open region (it reads the limit's operand where the
+    program computes the limit), and [Leave_region] leaves [region], the
     innermost one, releasing every object placed in it, and gives the
     operands [results] as the values its instruction defines, one for
     each, in order: a region block of the core IR is the one, its body,
@@ -43,7 +44,7 @@ type label = int
     innermost open region (its [Region_stack]). *)
 type operation =
   | Compute of Core_ir.computation
-  | Enter_region of { region : Core_name.region; limit : Int64.t }
+  | Enter_region of { region : Core_name.region; limit : Core_ir.limit }
   | Leave_region of { region : Core_name.region; results : Core_ir.operand list }
 
 (** An instruction defines [defined] by [operation]; [span] locates it in

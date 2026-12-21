@@ -335,16 +335,18 @@ each test's comment names its seed).
   non-constructor application the form `Let { decs = []; body }`, so the
   spine walks (Lower `spine`, Mono `walk_head`, Region_check
   `application`) stop there + `(f x : t) y` applies the closure of
-  `f x`; constraints elsewhere leave no node. Region limit
-  (`Typed_tree.region_limit`): Infer takes an integer literal 0..2^32-1
-  (`Bytes`) or a value's name (`Named` binder), refusing anything else
-  (`Limit_not_count`); Write_back (`written_limit`) turns `Named` into
-  `Bytes` when the binder is top-level + its build-time value is an
-  integer/word in range; the driver's `written`, after write-back,
-  refuses a limit still `Named` (`Region_check.unwritten_limit`, same
-  diagnostic); any limit up to 2^32 - 1 builds (ENTER reads it from a
-  slot); region programs build from there on (test_cli
-  `region limit names`, `region programs pass lowering`; differential
+  `f x`; constraints elsewhere leave no node. Region limit = an
+  ordinary expression (`Region_block.limit`), typed in the scope around
+  the block (overload site `Types.Region_limit`: any integer/word type,
+  default `int`, so a literal >= 2^31 needs `0w`/a written type); eval
+  evaluates it for effects, ignores the value; Lower `lower_limit` ->
+  `Core_ir.limit`: `Stated` count (literal or top-level name, clamped at
+  build time by `count_of`) or `Computed` u32 operand (`counted`: tests
+  < 0 -> 0, > 2^32-1 -> 2^32-1, else Convert); SSA `Enter_region` reads
+  it (`Core_tree.limit_operands`), Select loads it into ENTER's scratch
+  word; Core/SSA print `limit 4096` vs `limit computed x.5` (the memory
+  report's constant/computed rule); region programs build from there on (test_cli
+  `region limits`, `region programs pass lowering`; differential
   `region_programs` + `region_room` (VM-only: RegionLimit stops, a
   checked array's NONE); end_to_end `regions.sml`, `refused/region_array_escapes.sml`,
   `refused/region_vector_escapes.sml`, `refused/vector_of_local_values.sml`;
@@ -370,7 +372,7 @@ each test's comment names its seed).
   closure; clears enclosing regions); a loop gets a fresh region when one is open + takes it iff
   its body names it (`named` flag, read after the body); `construction`
   = one maker of `Construct`, refuses `at` on an image singleton / slot
-  constructor (`Placement_without_object`); Write_back walks both (region name + named limit =
+  constructor (`Placement_without_object`); Write_back walks both (region name + the limit expression's names =
   reads, so a `fn` using one is not lifted); eval runs regions in the
   entry only (build time: Unsupported `Regions`): `Value.Region` = one
   entry of a block, every object carries `origin` (youngest region it

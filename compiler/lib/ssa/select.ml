@@ -858,24 +858,22 @@ let leaf layout (computation : Core_ir.computation) =
 
 (* A region's entry is ENTER, which reads the region's limit, a 32-bit
    unsigned count of bytes, from the scratch word the limit is loaded
-   into; its exit is LEAVE, which reads no slot.  The type checker refuses
-   a limit no word holds. *)
-let entered limit =
-  if Int64.unsigned_compare limit 0xFFFF_FFFFL > 0 then
-    Internal_error.unlocated "selection met a region limit no word holds"
-  else
-    let word : Core_ir.operand =
-      Constant (Integer { integer = U32; value = Exact.of_unsigned_int64 limit })
-    in
-    Selected
-      {
-        parts = [];
-        scratch = [ word ];
-        steps =
-          [ { opcode = Opcode_enter; a = Scratch 0; second = Immediate 0 } ];
-        shape = None;
-        fields = [];
-      }
+   into, a stated count or the [u32] the program computed; its exit is
+   LEAVE, which reads no slot. *)
+let entered (limit : Core_ir.limit) =
+  let word : Core_ir.operand =
+    match limit with
+    | Stated count -> Constant (Integer { integer = U32; value = count })
+    | Computed count -> count
+  in
+  Selected
+    {
+      parts = [];
+      scratch = [ word ];
+      steps = [ { opcode = Opcode_enter; a = Scratch 0; second = Immediate 0 } ];
+      shape = None;
+      fields = [];
+    }
 
 let left =
   Selected

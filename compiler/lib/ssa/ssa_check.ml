@@ -538,7 +538,12 @@ let check_instruction cx ~base scope (instruction : Ssa_ir.instruction) =
   let leaves = check_operands ~count:Exact_leaves ~types:Operand_type in
   let gives = check_gives span ~defined:instruction.defined in
   (match instruction.operation with
-  | Enter_region _ -> gives []
+  | Enter_region { region = _; limit } ->
+      (match limit with
+      | Stated _ -> ()
+      | Computed count ->
+          leaves cx scope span ~what:"a region limit" [ Integer U32 ] [ count ]);
+      gives []
   | Leave_region { region = _; results } ->
       gives (List.map (operand_type cx scope span) results)
   | Compute computation -> (

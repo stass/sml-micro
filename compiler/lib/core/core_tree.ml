@@ -103,6 +103,12 @@ let map_sub_blocks f (c : Core_ir.computation) : Core_ir.computation =
   | Read_element _ | Write_element _ | Length _ ->
       c
 
+let limit_operands (limit : Core_ir.limit) =
+  match limit with Stated _ -> [] | Computed count -> [ count ]
+
+let map_limit f (limit : Core_ir.limit) : Core_ir.limit =
+  match limit with Stated _ -> limit | Computed count -> Computed (f count)
+
 (* The operands [c] reads itself, each with whether it is the callee of a
    [Call_value]. *)
 let own_uses (c : Core_ir.computation) =
@@ -130,7 +136,7 @@ let own_uses (c : Core_ir.computation) =
   | Write_element { array; index; value } -> plain (array :: index :: value)
   | Match { subjects; rules = _ } -> plain subjects
   | Decide { joins = _; tree } -> plain (tree_operands tree)
-  | Region_block { region = _; limit = _; body = _ } -> []
+  | Region_block { limit; region = _; body = _ } -> plain (limit_operands limit)
 
 let map_operands f (c : Core_ir.computation) : Core_ir.computation =
   let fs = List.map f in
@@ -166,7 +172,8 @@ let map_operands f (c : Core_ir.computation) : Core_ir.computation =
   | Length o -> Length (f o)
   | Match { subjects; rules } -> Match { subjects = fs subjects; rules }
   | Decide { joins; tree } -> Decide { joins; tree = map_tree_operands f tree }
-  | Region_block { region = _; limit = _; body = _ } -> c
+  | Region_block { region; limit; body } ->
+      Region_block { region; limit = map_limit f limit; body }
 
 let map_regions f (c : Core_ir.computation) : Core_ir.computation =
   let placement : Core_ir.placement -> Core_ir.placement = function

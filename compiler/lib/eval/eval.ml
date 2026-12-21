@@ -238,7 +238,8 @@ let rec exp_names names (exp : Typed_tree.exp) =
       exp_names (exp_names (exp_names names condition) consequent) alternative
   | Case { subject; rules; written = _ } -> rules_names (exp_names names subject) rules
   | Fn rules -> rules_names names rules
-  | Region_block { body; region = _binder; limit = _ } -> exp_names names body
+  | Region_block { limit; body; region = _binder } ->
+      exp_names (exp_names names limit) body
   | At { exp; region } -> exp_names (Binder_map.add region () names) exp
 
 and guarded_names names guard body =
@@ -1037,8 +1038,8 @@ let rec evaluate run depth env (exp : Typed_tree.exp) : Value.t =
       let value = evaluate run (depth + 1) env subject in
       choose_rule run depth env exp.span rules value
   | Fn rules -> closure run env Value.Global rules
-  | Region_block { region; body; limit = _ } ->
-      region_block run depth env exp.span region body
+  | Region_block { region; body; limit } ->
+      region_block run depth env exp.span region limit body
   | At { exp = built; region } ->
       placed_object run depth env exp.span built region
 
@@ -1049,13 +1050,16 @@ and closure run env placed rules : Value.t =
       stamp = stamp run;
       origin = closure_origin run placed (Rules rules) env }
 
-(* [region name limit n in body end]: a region of its own for this entry,
-   bound to [name] in [body], and ended when [body] gives its value, which
-   may reach no region that has ended, this one included.  The evaluator
-   runs without resource limits, so the limit bounds nothing here.  The
-   body is not in tail position: the block must still be left. *)
-and region_block run depth env span name body =
+(* [region name limit n in body end]: [n] evaluated where the block
+   stands, then a region of its own for this entry, bound to [name] in
+   [body], and ended when [body] gives its value, which may reach no
+   region that has ended, this one included.  The evaluator runs without
+   resource limits, so the limit is evaluated for its effects and faults
+   and its value bounds nothing here.  The body is not in tail position:
+   the block must still be left. *)
+and region_block run depth env span name limit body =
   if run.build_time then stop_at span (Unsupported Regions);
+  ignore (evaluate run (depth + 1) env limit : Value.t);
   let region : Value.region = { name; entered = stamp run; ended = false } in
   run.open_regions <- run.open_regions + 1;
   let leave () =

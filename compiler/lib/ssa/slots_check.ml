@@ -97,7 +97,7 @@ let vars operands =
 
 let operands (operation : Ssa_ir.operation) =
   match operation with
-  | Enter_region _ -> []
+  | Enter_region { region = _; limit } -> Core_tree.limit_operands limit
   | Leave_region { region = _; results } -> results
   | Compute computation -> (
   match computation with

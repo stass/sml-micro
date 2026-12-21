@@ -71,17 +71,6 @@ and ('literal, 'label) pat_desc_of =
   | Pat_list of ('literal, 'label) pat_of list
   | Pat_as of { var : Value_var.t; pat : ('literal, 'label) pat_of }
 
-(** The limit of a region block. *)
-type region_limit =
-  | Bytes of Int64.t
-      (** a count of bytes below [2^32], written as a literal or written
-          back from a name *)
-  | Named of { var : Value_var.t; span : Span.t }
-      (** written as the name of a value, [var], at [span]: write-back
-          replaces it by [Bytes] when [var] is a top-level binder whose
-          value is a count of bytes below [2^32], and leaves it otherwise,
-          for the build to refuse *)
-
 type ('operation, 'literal, 'label) exp_of =
   ('operation, 'literal, 'label) exp_desc_of node
 
@@ -150,7 +139,10 @@ and ('operation, 'literal, 'label) exp_desc_of =
   | Fn of ('operation, 'literal, 'label) rule_of list
   | Region_block of {
       region : Value_var.t;  (** of type [Types.region] *)
-      limit : region_limit;
+      limit : ('operation, 'literal, 'label) exp_of;
+          (** of an integer type, evaluated each time the block is
+              entered, before the region opens, where [region] is not in
+              scope *)
       body : ('operation, 'literal, 'label) exp_of;
     }  (** [region r limit n in body end] *)
   | At of {

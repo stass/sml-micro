@@ -4,9 +4,7 @@
    where lowering compiles the primitive as Basis code (a binder bound to
    such a primitive goes straight to the body); and each use of a binder
    bound to a top-level [fun] by that function's binder, and of one bound
-   to a constructor by that constructor; a region limit named by a
-   top-level binder whose value is a count of bytes becomes that count.
-   Before the evaluator runs, each top-level [val f = fn rules] becomes
+   to a constructor by that constructor.  Before the evaluator runs, each top-level [val f = fn rules] becomes
    the function [f].  The result keeps the tree and the values it was
    evaluated to together.  Binders are unique, so no scope is tracked: a
    local binder
@@ -131,9 +129,7 @@ let rec scan_exp scan (exp : Typed_tree.exp) =
       List.iter (scan_rule scan) rules
   | Fn rules -> List.iter (scan_rule scan) rules
   | Region_block { region; limit; body } ->
-      (match limit with
-      | Named { var; span = _ } -> scan.used <- Binder_map.add var () scan.used
-      | Bytes _ -> ());
+      walk [ limit ];
       scan.bound <- Binder_map.add region () scan.bound;
       walk [ body ]
   | At { exp = placed; region } ->
@@ -248,7 +244,7 @@ let rec lift_exp lifting generalized (exp : Typed_tree.exp) : Typed_tree.exp =
             written;
           }
     | Region_block { region; limit; body } ->
-        Region_block { region; limit; body = lift body }
+        Region_block { region; limit = lift limit; body = lift body }
     | At { exp = placed; region } -> At { exp = lift placed; region }
   in
   { exp with desc }
@@ -357,7 +353,6 @@ type use =
 type context = {
   bodies : Basis_bodies.t;
   uses : use Binder_map.t;
-  values : Value.t Binder_map.t;  (* each top-level binder's value *)
 }
 
 (* What a use of each top-level binder becomes: the primitive its value
@@ -398,29 +393,7 @@ let primitive_use bodies primitive : Typed_tree.exp_desc =
   | Some body -> Var body
   | None -> Operation primitive
 
-(* A region limit named by a top-level binder whose value is a count of
-   bytes, below 2^32, becomes that count.  Any other name stays, for the
-   build to refuse (Region_check.unwritten_limit): a local binder, which
-   has no value at build time, or a value that is no such count. *)
-let written_limit values (limit : Typed_tree.region_limit) :
-    Typed_tree.region_limit =
-  let below_2_32 = Exact.of_unsigned_int64 0x1_0000_0000L in
-  match limit with
-  | Bytes _ -> limit
-  | Named { var; span = _ } -> (
-      match Binder_map.find_opt var values with
-      | None -> limit
-      | Some (value : Value.t) -> (
-          match value with
-          | Integer count
-            when Exact.compare count Exact.zero >= 0
-                 && Exact.compare count below_2_32 < 0 ->
-              Bytes (Exact.low_bits count)
-          | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-          | Ref _ | Array _ | Vector _ | Function _ | Region _ ->
-              limit))
-
-let rec exp ({ bodies; uses; values } as cx) (node : Typed_tree.exp) :
+let rec exp ({ bodies; uses } as cx) (node : Typed_tree.exp) :
     Typed_tree.exp =
   let exp = exp cx in
   let rule = rule cx in
@@ -465,8 +438,8 @@ let rec exp ({ bodies; uses; values } as cx) (node : Typed_tree.exp) :
         Case { subject = exp subject; rules = List.map rule rules; written }
     | Fn rules -> Fn (List.map rule rules)
     | Region_block { region; limit; body } ->
-        Region_block
-          { region; limit = written_limit values limit; body = exp body }
+        let limit = exp limit in
+        Region_block { region; limit; body = exp body }
     | At { exp = placed; region } -> At { exp = exp placed; region }
   in
   { node with desc }
@@ -544,13 +517,7 @@ let program checked =
       Error stopped
   | { stopped = None; bindings; steps = _; entry = _ } ->
       let bodies = Basis_bodies.resolve basis in
-      let values =
-        List.fold_left
-          (fun values (binding : Eval.binding) ->
-            Binder_map.add binding.var binding.value values)
-          Binder_map.empty bindings
-      in
-      let cx = { bodies; uses = uses_of typed bindings; values } in
+      let cx = { bodies; uses = uses_of typed bindings } in
       Ok
         {
           typed = List.map (dec cx) typed;

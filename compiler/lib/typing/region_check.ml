@@ -2,8 +2,8 @@
    [region] (see the interface).  The walk carries the region names of the
    current function body that are open at each point, innermost first; a
    [fn] rule or a [fun] clause starts its own list from its region
-   parameter.  Entry points: [known], [dec], [instance],
-   [unwritten_limit].  Callers: Infer, Driver.
+   parameter.  Entry points: [known], [dec], [instance].  Callers:
+   Infer.
 
    Bounds.  A type can be exponentially larger than the program that
    spells it, held in shared parts: [int p p ... p], with
@@ -232,7 +232,8 @@ let rec exp cx known regions (e : exp) =
               let regions = function_body cx r.pat.span [ r.pat ] in
               List.iter (exp cx known regions) (Typed_tree_walk.rule_exps r))
             rules
-      | Region_block { region; body; limit = _ } ->
+      | Region_block { region; body; limit } ->
+          exp cx known regions limit;
           exp cx known (region :: regions) body
       | At { exp = placed; region } ->
           named regions e.span region;
@@ -352,65 +353,4 @@ let instance cx span args =
   | Some ty ->
       Error { Type_error.span; problem = Region (Instance_holds_region ty) }
   | exception Refused error -> Error error
-
-exception Found of Span.t
-
-(* The first span in [program], in source order, of an expression for
-   which [stop] answers one. *)
-let first ~(stop : exp -> Span.t option) program =
-  let found span = raise (Found span) in
-  let rec exp (e : exp) =
-    Option.iter found (stop e);
-    match e.desc with
-    | Literal _ | Var _ | Con _ | Operation _ -> ()
-    | Tuple es | Sequence es | List es -> List.iter exp es
-    | Select { record; _ } -> exp record
-    | Record fields -> List.iter (fun (f : _ field) -> exp f.value) fields
-    | Let { decs; body } ->
-        List.iter dec decs;
-        exp body
-    | Apply { func = left; arg = right }
-    | Andalso { left; right }
-    | Orelse { left; right }
-    | While { condition = left; body = right } ->
-        exp left;
-        exp right
-    | If { condition; consequent; alternative } ->
-        List.iter exp [ condition; consequent; alternative ]
-    | Case { subject; rules; written = _ } ->
-        exp subject;
-        List.iter rule rules
-    | Fn rules -> List.iter rule rules
-    | Region_block { body = inner; _ } | At { exp = inner; _ } -> exp inner
-  and rule (r : rule) = List.iter exp (Typed_tree_walk.rule_exps r)
-  and dec (d : dec) =
-    match d.desc with
-    | Val bindings ->
-        List.iter
-          (fun (b : val_binding) -> exp b.definition)
-          bindings
-    | Fun { functions; generalized = _ } ->
-        List.iter
-          (fun (f : function_binding) ->
-            List.iter
-              (fun (c : clause Ast.node) ->
-                List.iter exp (Typed_tree_walk.clause_exps c.desc))
-              f.clauses)
-          functions
-    | Datatype _ -> ()
-    | Local { hidden; visible } -> List.iter dec (hidden @ visible)
-  in
-  match List.iter dec program with
-  | () -> None
-  | exception Found span -> Some span
-
-let unwritten_limit =
-  first ~stop:(fun e ->
-      match e.desc with
-      | Region_block { limit = Named { span; _ }; _ } -> Some span
-      | Region_block { limit = Bytes _; _ }
-      | Literal _ | Var _ | Con _ | Operation _ | Tuple _ | Select _
-      | Record _ | Sequence _ | List _ | Let _ | Apply _ | Andalso _
-      | Orelse _ | If _ | While _ | Case _ | Fn _ | At _ ->
-          None)
 

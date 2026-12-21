@@ -361,7 +361,7 @@ let held = Core_name.var names "held" (Integer U32) (at 17)
 let enter_region region : Ssa_ir.instruction =
   {
     defined = [];
-    operation = Enter_region { region; limit = 64L };
+    operation = Enter_region { region; limit = Stated (Exact.of_int 64) };
     span = at 13;
   }
 

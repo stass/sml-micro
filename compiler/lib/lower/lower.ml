@@ -128,7 +128,7 @@ let rec tally_exp tally (exp : Typed_tree.exp) =
       each [ subject ];
       List.iter (tally_rule tally) rules
   | Fn rules -> List.iter (tally_rule tally) rules
-  | Region_block { body; region = _; limit = _ } -> each [ body ]
+  | Region_block { limit; body; region = _ } -> each [ limit; body ]
   | At { exp = placed; region = _ } -> each [ placed ]
 
 and tally_rule tally (rule : Typed_tree.rule) =
@@ -909,6 +909,17 @@ let integer_bounds integer =
 (* The value of [integer] whose every bit is set: -1, or the greatest. *)
 let every_bit integer = Integer_arithmetic.complement integer Exact.zero
 
+(* The greatest count of bytes ENTER reads, the largest a word holds. *)
+let greatest_count = Exact.of_unsigned_int64 0xFFFF_FFFFL
+
+(* A region limit's value as the count of bytes ENTER reads, wrapping
+   none: a negative value gives 0, which opens an empty region, and one
+   above the greatest count gives that count, which opens what is left. *)
+let count_of value =
+  if Exact.compare value Exact.zero < 0 then Exact.zero
+  else if Exact.compare value greatest_count > 0 then greatest_count
+  else value
+
 (* [~x] at an integer type: [0 - x], which faults where negation does. *)
 let negation integer x : Core_ir.computation =
   Operation
@@ -936,6 +947,11 @@ let rec spine (exp : Typed_tree.exp) applied =
   | Select _ | Record _ | Sequence _ | List _ | Let _ | Andalso _ | Orelse _
   | If _ | While _ | Case _ | Fn _ | Region_block _ | At _ ->
       (exp, applied)
+
+(* Whether [var] is bound in the text of a function lowered here, a local
+   value; every binder there is tallied, so any other value is top-level,
+   one that lowering receives as its build-time value. *)
+let bound_in_code cx var = Var_map.mem var cx.state.scope.binder_types
 
 (* Whether [var] names a [fun], called directly; any other variable holds
    a value, a function value where it is applied. *)
@@ -1039,13 +1055,7 @@ let rec lower_exp ?(name = "t") cx builder (exp : Typed_tree.exp) :
            })
   | While { condition; body } -> lower_while cx builder exp ~condition ~body
   | Region_block { region; limit; body } ->
-      let limit =
-        match limit with
-        | Bytes bytes -> bytes
-        | Named _ ->
-            Internal_error.at exp.span
-              "a region limit still a name, which the driver refuses"
-      in
+      let limit = lower_limit cx builder limit in
       let region =
         Core_name.region cx.state.names (Block (Value_var.name region)) exp.span
       in
@@ -1095,7 +1105,7 @@ and lower_var cx (exp : Typed_tree.exp) var =
           | Some found -> found
           | None ->
               Internal_error.at exp.span "a value instance out of scope")
-      | Value when Var_map.mem var cx.state.scope.binder_types ->
+      | Value when bound_in_code cx var ->
           Internal_error.at exp.span "a local variable out of scope"
       | Value -> (
           match Var_map.find_opt var cx.state.values with
@@ -1606,6 +1616,100 @@ and lower_convert_option ~name cx builder (exp : Typed_tree.exp) result ~from
                  };
                ];
            })
+
+(* A region's limit, evaluated where the block stands, before its region
+   opens.  A constant limit, an integer literal or the name of a top-level
+   [val], reaches lowering as a constant and is stated; any other is
+   computed, its count brought to a [u32] here. *)
+and lower_limit cx builder (limit : Typed_tree.exp) : Core_ir.limit =
+  let stated =
+    match limit.desc with
+    | Literal _ -> true
+    | Var var -> not (bound_in_code cx var)
+    | Con _ | Operation _ | Tuple _ | Select _ | Record _ | Sequence _ | List _
+    | Let _ | Apply _ | Andalso _ | Orelse _ | If _ | While _ | Case _ | Fn _
+    | Region_block _ | At _ ->
+        false
+  in
+  match lower_exp ~name:"limit" cx builder limit with
+  | [ Constant (Integer { value; integer = _ }) ] when stated ->
+      Stated (count_of value)
+  | [ Constant (Integer { value; integer = _ }) ] ->
+      Computed (integer_constant U32 (count_of value))
+  | [ (Var var as value) ] -> (
+      match Core_name.var_type var with
+      | Integer from -> Computed (counted cx builder limit.span ~from value)
+      | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _
+      | Function _ ->
+          Internal_error.at limit.span "a region limit of no integer type")
+  | [ Constant (Float _ | Bool _ | Char _ | Constructed _ | Object _) ]
+  | [] | _ :: _ :: _ ->
+      Internal_error.at limit.span "a region limit of no integer type"
+
+(* [value], of the integer type [from], as the [u32] count [count_of]
+   gives: the bounds [from] can pass are tested first, and a value
+   within both converts unchanged. *)
+and counted cx builder span ~from value =
+  let one = function
+    | [ leaf ] -> leaf
+    | [] | _ :: _ :: _ -> Internal_error.at span "a count of no one leaf"
+  in
+  let lowest, highest = integer_bounds from in
+  let test ordering bound =
+    one @@ define cx builder "beyond" span [ Bool ]
+      (Operation
+         {
+           operation = Ordering ordering;
+           at = Integer from;
+           left = value;
+           right = integer_constant from bound;
+         })
+  in
+  let converted builder =
+    define cx builder "count" span [ Integer U32 ]
+      (Convert
+         { from = Integer from; into = Integer U32; misfit = Fault_overflow; operand = value })
+  in
+  (* Each test is true where [value] is beyond its bound, and gives the
+     count that bound stands for; the lower bound's test is bound first. *)
+  let below =
+    if Exact.compare lowest Exact.zero < 0 then
+      [ (test Less_than Exact.zero, Exact.zero) ]
+    else []
+  in
+  let above =
+    if Exact.compare highest greatest_count > 0 then
+      [ (test Greater_than greatest_count, greatest_count) ]
+    else []
+  in
+  let bounds = below @ above in
+  let tests = List.map fst bounds in
+  let wildcards = List.map (fun _ -> Core_ir.Pat_wildcard) tests in
+  let beyond index count : Core_ir.rule =
+    {
+      guard = None;
+      patterns =
+        List.mapi
+          (fun i wildcard -> if i = index then Core_ir.Pat_constant (Bool true) else wildcard)
+          wildcards;
+      body = { bindings = []; result = [ integer_constant U32 count ] };
+    }
+  in
+  match bounds with
+  | [] -> (
+      match from with
+      | U32 -> value
+      | I8 | I16 | I32 | I64 | U8 | U16 | U64 -> one (converted builder))
+  | _ :: _ ->
+      one
+        (define cx builder "count" span [ Integer U32 ]
+           (Match
+              {
+                subjects = tests;
+                rules =
+                  List.mapi (fun index (_, count) -> beyond index count) bounds
+                  @ [ { guard = None; patterns = wildcards; body = block converted } ];
+              }))
 
 (* The contract of a direct call of the known function [var], of
    [arguments] arguments, named at [used], the type of the name where the

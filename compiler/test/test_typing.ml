@@ -909,7 +909,13 @@ let region_cases =
          end end",
       [ "unit -> box" ] );
     (box ^ "val g = fn (r : region) => Box (1, 2) at r", [ "region -> box" ]);
-    ("fun f () = region r limit 0xFFFFFFFF in 1 :: [] at r end", [ "unit -> int list" ]);
+    ("fun f () = region r limit 0wxFFFFFFFF in 1 :: [] at r end", [ "unit -> int list" ]);
+    ("fun f () = region r limit 4 * 1024 in 0 end", [ "unit -> int" ]);
+    ("fun f () = region r limit ~1 in 0 end", [ "unit -> int" ]);
+    ("fun f n = region r limit n in 0 end", [ "int -> int" ]);
+    ("fun f (n : i64) = region r limit n + 1 in 0 end", [ "i64 -> int" ]);
+    ( "fun f () = let val n = 0w64 in region r limit n in 0 end end",
+      [ "unit -> int" ] );
     ( "fun f () = region r limit 64 in ref 1 at r; (fn x => x + 1) at r end",
       [ "unit -> int -> int" ] );
     ( "fun walk () = 0 \
@@ -936,21 +942,13 @@ let region_error_cases =
        is: an object placed in an outer region while an inner one is \
        open would be freed with the inner one; allocate in `b`, or end \
        its block first" );
-    ( "fun f () = region r limit 4294967296 in 0 end",
-      "test.sml:1:27: the limit of a `region` block is a count of bytes \
-       from 0 to 4294967295, written as an integer literal or as the name \
-       of a top-level `val` whose value is one: bind any other limit with \
-       a top-level `val`" );
-    ( "fun f () = region r limit 4 * 1024 in 0 end",
-      "test.sml:1:27: the limit of a `region` block is a count of bytes \
-       from 0 to 4294967295, written as an integer literal or as the name \
-       of a top-level `val` whose value is one: bind any other limit with \
-       a top-level `val`" );
-    ( "fun f () = region r limit ~1 in 0 end",
-      "test.sml:1:27: the limit of a `region` block is a count of bytes \
-       from 0 to 4294967295, written as an integer literal or as the name \
-       of a top-level `val` whose value is one: bind any other limit with \
-       a top-level `val`" );
+    ("fun f () = region r limit 4294967296 in 0 end",
+      "test.sml:1:27: this literal is outside the range of int, -2147483648 to 2147483647");
+    ("fun f () = region r limit 1.5 in 0 end",
+      "test.sml:1:27: no type admits both the limit of this `region` block and this float literal");
+    ("fun f () = region r limit \"64\" in 0 end",
+      "test.sml:1:27: the limit of this `region` block cannot be of type string");
+    ("fun f () = region r limit r in 0 end", "test.sml:1:27: this name is not bound");
     ("fun f () = region r limit 64 in (1, 2) at r end", "test.sml:1:33: `at` places the object that a constructor, `ref` \
        or `fn` builds where it is written, and this expression builds \
        none: a tuple, record, literal or name needs no placement, so \

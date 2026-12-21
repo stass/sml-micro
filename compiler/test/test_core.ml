@@ -1460,7 +1460,7 @@ let call_g region =
 
 (* [build_with ?limit bindings result]: [build], its body one region block
    of [bindings] that gives [result]. *)
-let build_with ?(limit = 64L) bindings result : Core_ir.func =
+let build_with ?(limit = Core_ir.Stated (Exact.of_int 64)) bindings result : Core_ir.func =
   {
     name = build_name;
     region = None;
@@ -1534,7 +1534,7 @@ let placed_in_outer_region =
     (Region_block
        {
          region = region_q2;
-         limit = 32L;
+         limit = Stated (Exact.of_int 32);
          body =
            {
              bindings =
@@ -1551,7 +1551,7 @@ let placed_in_outer_region =
 
 let region_q_again =
   bind [ inner_v ]
-    (Region_block { region = region_q; limit = 32L; body = { bindings = []; result = [ Var build_n ] } })
+    (Region_block { region = region_q; limit = Stated (Exact.of_int 32); body = { bindings = []; result = [ Var build_n ] } })
     72
 
 let region_refusals =
@@ -1598,8 +1598,18 @@ let region_refusals =
           (Core_name.func_text fill_name) );
     refused "a region limit of 2^32 bytes"
       (regions_program
-         (build_with ~limit:0x1_0000_0000L [ call_fill (Some region_q) ] (Var build_y)))
+         (build_with
+            ~limit:(Stated (Exact.of_unsigned_int64 0x1_0000_0000L))
+            [ call_fill (Some region_q) ] (Var build_y)))
       (Constant_range, 64, "a region limit of 4294967296 bytes, not a count below 2^32");
+    refused "a computed region limit of type i32"
+      (regions_program
+         (build_with
+            ~limit:(Computed (Constant (Integer { integer = I32; value = Exact.of_int 64 })))
+            [ call_fill (Some region_q) ] (Var build_y)))
+      ( Operand_type,
+        64,
+        "a region limit: a leaf of type int where u32 is expected" );
   ]
 
 let () =

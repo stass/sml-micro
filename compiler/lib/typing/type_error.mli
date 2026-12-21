@@ -30,6 +30,7 @@ type role =
   | Annotation  (** an annotation's type and the type of what it annotates *)
   | Selected_record  (** a field selector's argument and its record type *)
   | At_region  (** the name after [at], a region *)
+  | Region_limit  (** the limit of a [region] block, of an integer type *)
 
 (** The names of SML's REAL that SMLMicro refuses in a float structure:
     [compare] and [sign] fail only on a NaN, where [compareReal] cannot
@@ -41,9 +42,6 @@ type float_name = Float_compare | Float_sign | Float_from_large
     which region an allocation may name, and which types may hold
     [region]. *)
 type region_problem =
-  | Limit_not_count
-      (** the limit of a [region] block is neither an integer literal from
-          0 to [2^32 - 1] nor the name of a top-level value that is one *)
   | At_no_object  (** [e at r] where [e] is no construction, [ref] or [fn] *)
   | At_not_region of string  (** the name after [at] is no value in scope *)
   | Val_rec_at  (** [val rec f = (fn ...) at r] *)

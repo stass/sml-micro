@@ -19,8 +19,7 @@
     [Types.max_depth], refuses the declaration with that bound's
     diagnostic; [dec] and [instance] spend the budget of [cx].
 
-    Entry points: [known], [dec], [instance], [unwritten_limit].
-    Callers: Infer, Driver. *)
+    Entry points: [known], [dec], [instance].  Callers: Infer. *)
 
 (** The known functions ([fun]) declared so far whose region parameter is
     not their last, with the number of parameters each declares.  One per
@@ -37,9 +36,3 @@ val dec : Types.cx -> known -> Typed_tree.dec -> (unit, Type_error.t) result
     name at [span] instantiates its type variables with. *)
 val instance :
   Types.cx -> Span.t -> Types.t list -> (unit, Type_error.t) result
-
-(** [unwritten_limit program]: the span of the first region limit in
-    [program] that is still a name once top-level values are written
-    back, so that no top-level value that is a count of bytes stands
-    behind it; the build refuses it. *)
-val unwritten_limit : Typed_tree.program -> Span.t option

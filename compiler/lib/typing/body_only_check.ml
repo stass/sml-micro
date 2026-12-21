@@ -91,7 +91,7 @@ and walk_exp walk path (exp : Typed_tree.exp) =
   | Case { subject; rules; written = _ } ->
       each (subject :: List.concat_map Typed_tree_walk.rule_exps rules)
   | Fn rules -> each (List.concat_map Typed_tree_walk.rule_exps rules)
-  | Region_block { body; _ } -> each [ body ]
+  | Region_block { limit; body; region = _ } -> each [ limit; body ]
   | At { exp; _ } -> each [ exp ]
 
 (* A declaration nested in an expression is part of it. *)

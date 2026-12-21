@@ -2602,6 +2602,49 @@ let region_programs : (string * Program_gen.ty * string) list =
        fun main () = f ~1" );
     (* Its low 16 bits are the 16 bytes [region_room]'s ref faults at. *)
     ("a region limit above 65535 bytes", int, region_limit_text 65552);
+    ( "a region limit from a local value",
+      int,
+      "fun f (n : int) =\n\
+      \  let val room = n * 64 in\n\
+      \    region r limit room in Array.length (Array.newIn (r, n, 1)) end\n\
+      \  end\n\
+       fun main () = f 8\n" );
+    ( "a region limit from an argument",
+      int,
+      "fun f (n : int) = region r limit n in Array.length (Array.newIn (r, 4, 1)) end\n\
+       fun main () = f 4096\n" );
+    (* Each entry evaluates the limit once, before the body: two entries
+       give 1212, where a limit evaluated once for the function gives 122. *)
+    ( "a region limit with an effect, once per entry",
+      int,
+      "fun f (n : int) =\n\
+      \  let val trace = ref 0 val i = ref 0 in\n\
+      \    while !i < n do\n\
+      \      (region r limit (trace := !trace * 10 + 1; 64) in\n\
+      \         (ref 1 at r; trace := !trace * 10 + 2)\n\
+      \       end;\n\
+      \       i := !i + 1);\n\
+      \    !trace\n\
+      \  end\n\
+       fun main () = f 2\n" );
+    (* 2^32 + 16 opens what is left; its low 32 bits, 16, would fault at
+       the array. *)
+    ( "a 64-bit region limit beyond 32 bits",
+      int,
+      "fun f (n : i64) = region r limit n in Array.length (Array.newIn (r, 4, 1)) end\n\
+       fun main () = f 4294967312\n" );
+    ( "a u64 region limit beyond 32 bits",
+      int,
+      "fun f (n : u64) = region r limit n in Array.length (Array.newIn (r, 4, 1)) end\n\
+       fun main () = f 0wx100000010\n" );
+    ( "a u8 region limit",
+      int,
+      "fun f (n : u8) = region r limit n in Array.length (Array.newIn (r, 4, 1)) end\n\
+       fun main () = f 0w64\n" );
+    ( "the largest region limit",
+      int,
+      "fun f (n : u32) = region r limit n in Array.length (Array.newIn (r, 4, 1)) end\n\
+       fun main () = f 0wxFFFFFFFF\n" );
   ]
 
 (* Programs whose result on the VM depends on a region's room, which the
@@ -2623,6 +2666,16 @@ let region_room_programs : (string * string * (vm -> bool)) list =
   in
   [
     ("a ref past its region's limit", region_limit_text 16, region_limit);
+    (* -1 opens an empty region: read as unsigned it would open what is
+       left, and the ref would fit. *)
+    ( "a ref in a region of a negative limit",
+      "fun f (n : int) = region r limit n in (ref 1 at r; 0) end\n\
+       fun main () = f ~1\n",
+      region_limit );
+    ( "a ref in a region of a negative 64-bit limit",
+      "fun f (n : i64) = region r limit n in (ref 1 at r; 0) end\n\
+       fun main () = f ~1\n",
+      region_limit );
     ( "an array past its region's limit",
       "fun f (n : int) = region r limit 64 in \
        Array.length (Array.newIn (r, n, 1)) end\n\

@@ -16,9 +16,9 @@ let operation names (operation : Ssa_ir.operation) =
   match operation with
   | Compute computation -> Core_print.computation names computation
   | Enter_region { region; limit } ->
-      Printf.sprintf "enter region %s limit %Lu"
+      Printf.sprintf "enter region %s limit %s"
         (Core_name.region_text region)
-        limit
+        (Core_print.limit names limit)
   | Leave_region { region; results } ->
       Printf.sprintf "leave region %s giving %s"
         (Core_name.region_text region)

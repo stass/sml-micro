@@ -175,7 +175,8 @@ and computation cx substitution (c : Core_ir.computation) : Core_ir.computation 
       if cx.copying then
         Internal_error.unlocated
           "Combinator_expansion: a copy of a region block, which would define its region twice";
-      Region_block { region; limit; body = block cx substitution body }
+      Region_block
+        { region; limit = Core_tree.map_limit op limit; body = block cx substitution body }
 
 (* Which subjects of a copied match stay: a function of several clauses
    matches its parameters, so the parameter a combinator only applies

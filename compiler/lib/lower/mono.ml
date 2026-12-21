@@ -675,7 +675,7 @@ and register_exp within registry (exp : Typed_tree.exp) =
       exps registry (subject :: rule_bodies rules)
   | Fn rules ->
       register_exps (inner_within exp within) registry (rule_bodies rules)
-  | Region_block { body; region = _; limit = _ } -> exps registry [ body ]
+  | Region_block { limit; body; region = _ } -> exps registry [ limit; body ]
   | At { exp = placed; region = _ } -> exps registry [ placed ]
 
 and register_exps within registry exps =
@@ -1470,7 +1470,7 @@ let rec walk_exp cx (exp : Typed_tree.exp) =
   | Case { subject; rules; written = _ } ->
       walk [ subject ];
       List.iter (walk_rule cx) rules
-  | Region_block { body; region = _; limit = _ } -> walk [ body ]
+  | Region_block { limit; body; region = _ } -> walk [ limit; body ]
   | At { exp = placed; region = _ } -> walk [ placed ]);
   spread_node cx exp.span exp.ty
 

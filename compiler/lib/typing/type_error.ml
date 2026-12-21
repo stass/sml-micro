@@ -24,11 +24,11 @@ type role =
   | Annotation
   | Selected_record
   | At_region
+  | Region_limit
 
 type float_name = Float_compare | Float_sign | Float_from_large
 
 type region_problem =
-  | Limit_not_count
   | At_no_object
   | At_not_region of string
   | Val_rec_at
@@ -175,13 +175,9 @@ let role_text = function
   | Annotation -> "a type annotation"
   | Selected_record -> "the record a field selector applies to"
   | At_region -> "the name after `at`, which is a region"
+  | Region_limit -> "the limit of a `region` block, a count of bytes"
 
 let region_text one_type = function
-  | Limit_not_count ->
-      "the limit of a `region` block is a count of bytes from 0 to \
-       4294967295, written as an integer literal or as the name of a \
-       top-level `val` whose value is one: bind any other limit with a \
-       top-level `val`"
   | At_no_object ->
       "`at` places the object that a constructor, `ref` or `fn` builds \
        where it is written, and this expression builds none: a tuple, \
@@ -305,6 +301,9 @@ let use_text ~here (use : Types.use) =
   | Float_literal ->
       if String.equal place "" then "this float literal"
       else "the float literal" ^ place
+  | Region_limit ->
+      if String.equal place "" then "the limit of this `region` block"
+      else "the limit of the `region` block" ^ place
 
 let overload_note ~here (use : Types.use) (overload : Overload.t) =
   match overload with
@@ -346,7 +345,7 @@ let fixed_note ~here = function
       | Overloaded overload ->
           if Span.equal use.span here then ""
           else overload_note ~here use overload
-      | Integer_literal | Word_literal | Float_literal -> "")
+      | Integer_literal | Word_literal | Float_literal | Region_limit -> "")
   | Some (Selection selection) -> selection_note ~here selection
 
 (* What kind of number a type is, for the division hints. *)
@@ -404,7 +403,7 @@ let overload_refused ~here (use : Types.use) (overload : Overload.t) ty =
 let not_admitted_text ~here (use : Types.use) ty =
   match use.site with
   | Overloaded overload -> overload_refused ~here use overload ty
-  | Integer_literal | Word_literal | Float_literal ->
+  | Integer_literal | Word_literal | Float_literal | Region_limit ->
       Printf.sprintf
         "%s cannot be of type %s"
         (use_text ~here use)
@@ -430,9 +429,10 @@ let float_structure : Types.float_format -> string = function
 let refused_by_float_literal (first : Types.use) (second : Types.use) =
   match (first.site, second.site) with
   | Overloaded overload, Float_literal -> Some overload
-  | Overloaded _, (Overloaded _ | Integer_literal | Word_literal)
-  | ( (Integer_literal | Word_literal | Float_literal),
-      (Overloaded _ | Integer_literal | Word_literal | Float_literal) ) ->
+  | Overloaded _, (Overloaded _ | Integer_literal | Word_literal | Region_limit)
+  | ( (Integer_literal | Word_literal | Float_literal | Region_limit),
+      ( Overloaded _ | Integer_literal | Word_literal | Float_literal
+      | Region_limit ) ) ->
       None
 
 (* The definition of a `val*` is a `result`.  An `option` is brought into

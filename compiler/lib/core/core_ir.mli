@@ -86,6 +86,20 @@ type placement = Heap | In of Core_name.region
     region's ceiling leaves no room for it. *)
 type array_placement = Placed of placement | Checked of Core_name.region
 
+(** The limit of a region block, the count of bytes [ENTER] reads, which
+    the source's limit gives once it is evaluated, before the region opens:
+    a negative value gives 0 and one above [2^32 - 1] gives [2^32 - 1], so
+    no value wraps.  The two forms differ only in what the memory report
+    says of the region. *)
+type limit =
+  | Stated of Exact.t
+      (** a constant limit, written as an integer literal or the name of a
+          top-level [val]: the count, from 0 to [2^32 - 1], the report
+          states *)
+  | Computed of operand
+      (** any other limit: an operand of type [u32] that holds the count,
+          defined before the block *)
+
 (** The integer operations of the Basis: [quot]
     truncates toward zero and faults [DivideByZero], and [Overflow] for
     the signed minimum by [~1]; [rem] is the remainder that goes with it;
@@ -299,9 +313,8 @@ type computation =
   | Decide of { joins : join list; tree : tree }
       (** a match after match compilation: the tree runs, and the block of the
           join point it jumps to gives the leaves the decision defines. *)
-  | Region_block of { region : Core_name.region; limit : Int64.t; body : block }
-      (** opens [region], with a ceiling of [limit] bytes (below [2^32]),
-          runs [body], in which it is the innermost open region until a
+  | Region_block of { region : Core_name.region; limit : limit; body : block }
+      (** opens [region], with a ceiling of [limit] bytes, runs [body], in which it is the innermost open region until a
           nested block opens another, then leaves it, releasing every
           object placed in it; it defines the leaves of [body]'s result *)
 

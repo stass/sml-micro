@@ -140,9 +140,17 @@ let rec pattern_text cx (pattern : Core_ir.pattern) =
   | Pat_bind { var; pattern } ->
       Core_name.var_text var ^ " as " ^ pattern_text cx pattern
 
+(* A region's limit: the count a stated limit gives, or the operand that
+   holds a computed one. *)
+let limit_text cx (limit : Core_ir.limit) =
+  match limit with
+  | Stated count -> Exact.to_string count
+  | Computed count -> "computed " ^ operand_text cx count
+
 (* A region block's opening line: its region and its limit. *)
-let region_opening region limit =
-  Printf.sprintf "region %s limit %Ld" (Core_name.region_text region) limit
+let region_opening cx region limit =
+  Printf.sprintf "region %s limit %s" (Core_name.region_text region)
+    (limit_text cx limit)
 
 (* [leaf_text cx computation] is a computation as text: the operation and
    its type, then its operands; a match, a decision or a region block by
@@ -219,7 +227,7 @@ let leaf_text cx (computation : Core_ir.computation) =
   | Length indexed -> Printf.sprintf "length %s" (operand_text cx indexed)
   | Match _ -> "match"
   | Decide _ -> "decide"
-  | Region_block { region; limit; body = _ } -> region_opening region limit
+  | Region_block { region; limit; body = _ } -> region_opening cx region limit
 
 (* Blocks.  A binding's computation is on its line; a match's rules
    follow it, one level deeper, each rule's block one level deeper still. *)
@@ -244,7 +252,7 @@ and binding cx depth (binding : Core_ir.binding) =
       tree cx (depth + 1) decision;
       List.iteri (join cx (depth + 1)) joins
   | Region_block { region; limit; body } ->
-      line cx depth (start ^ region_opening region limit);
+      line cx depth (start ^ region_opening cx region limit);
       block cx (depth + 1) body
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
   | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
@@ -350,6 +358,7 @@ let names datatypes =
   { out = Buffer.create 0; declarations = declarations_of datatypes }
 
 let operand = operand_text
+let limit = limit_text
 let constant = constant_text
 let constructor = constructor_text
 let typed_var = typed_var_text

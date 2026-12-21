@@ -328,11 +328,6 @@ let check_passed_region scope span ~callee ~takes (region : Core_name.region opt
         (Printf.sprintf "the call passes %s to %s, which takes no region"
            (Core_name.region_text region) callee)
 
-(* A region's ceiling is a count of bytes below 2^32. *)
-let check_limit span limit =
-  if Int64.compare limit 0L < 0 || Int64.compare limit 0x1_0000_0000L >= 0 then
-    fail Constant_range span
-      (Printf.sprintf "a region limit of %Ld bytes, not a count below 2^32" limit)
 
 (* [constant_type cx span constant] is the constant's type, once it is a
    value of that type. *)
@@ -382,6 +377,22 @@ let operand_type cx scope span (operand : Core_ir.operand) =
             (Printf.sprintf "%s is used outside the scope of its definition"
                (Core_name.var_text var)));
       Core_name.var_type var
+
+(* A region's ceiling is a count of bytes below 2^32: a stated one in
+   range, a computed one a [u32] defined before the block. *)
+let check_limit cx scope span (limit : Core_ir.limit) =
+  match limit with
+  | Stated count ->
+      if
+        Exact.compare count Exact.zero < 0
+        || Exact.compare count (Exact.of_unsigned_int64 0xFFFF_FFFFL) > 0
+      then
+        fail Constant_range span
+          (Printf.sprintf "a region limit of %s bytes, not a count below 2^32"
+             (Exact.to_string count))
+  | Computed count ->
+      expect_type span ~what:"a region limit" ~expected:(Integer U32)
+        (operand_type cx scope span count)
 
 (* [check_operands cx scope span ~what expected operands]: the operands
    are exactly the leaves [expected] gives the types of. *)
@@ -899,8 +910,8 @@ and check_computation cx scope span ~result_types
       List.iter (check_join cx scope span ~result_types) joins;
       check_tree cx scope span ~joins tree
   | Region_block { region; limit; body } ->
+      check_limit cx scope span limit;
       define_region cx region;
-      check_limit span limit;
       check_block cx
         { scope with open_regions = region :: scope.open_regions }
         span ~result_types body

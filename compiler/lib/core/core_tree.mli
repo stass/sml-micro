@@ -30,6 +30,14 @@ val sub_blocks : Core_ir.computation -> (role * Core_ir.block) list
 val map_sub_blocks :
   (Core_ir.block -> Core_ir.block) -> Core_ir.computation -> Core_ir.computation
 
+(** The operand a region's limit reads: none for a stated limit. *)
+val limit_operands : Core_ir.limit -> Core_ir.operand list
+
+(** [map_limit f limit]: [limit] with the operand it reads replaced by [f]
+    of it. *)
+val map_limit :
+  (Core_ir.operand -> Core_ir.operand) -> Core_ir.limit -> Core_ir.limit
+
 (** [map_operands f c]: [c] with each operand it reads itself replaced by
     [f] of it, the switch subjects and jump arguments of a decision's
     tree included; the operands of its nested blocks unchanged. *)

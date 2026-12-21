@@ -24,6 +24,7 @@ val program : Ssa_ir.program -> string
 
 (** [operation names operation] is how an instruction's operation reads
     in a listing: a leaf computation as the core IR prints it, a region's
-    entry as [enter region r.3 limit 256] and its exit, with the results
+    entry as [enter region r.3 limit 256], or [limit computed n.5] where
+    the program computes it, and its exit, with the results
     it gives, as [leave region r.3 giving (x.4, 1:int)]. *)
 val operation : Core_print.names -> Ssa_ir.operation -> string

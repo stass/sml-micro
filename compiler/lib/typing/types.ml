@@ -121,6 +121,7 @@ type site =
   | Integer_literal
   | Word_literal
   | Float_literal
+  | Region_limit
 
 type use = { site : site; span : Span.t }
 
@@ -801,7 +802,7 @@ type demand =
   | Arithmetic  (* [+ - *], [~] *)
   | Absolute_value  (* [abs] *)
   | Float_division  (* [/] *)
-  | Integer_division  (* [div mod] *)
+  | Any_integer  (* [div mod], a region's limit *)
   | Ordering
   | Equality
   | Integer_constant  (* an integer literal *)
@@ -811,7 +812,7 @@ type demand =
 let operation_demand : Infix.operation -> demand = function
   | Arithmetic (Add | Subtract | Multiply) -> Arithmetic
   | Arithmetic Float_divide -> Float_division
-  | Arithmetic (Floor_divide | Floor_modulo) -> Integer_division
+  | Arithmetic (Floor_divide | Floor_modulo) -> Any_integer
   | Ordering _ -> Ordering
   | Equality _ -> Equality
 
@@ -826,18 +827,19 @@ let demand use =
   | Integer_literal -> Integer_constant
   | Word_literal -> Word_constant
   | Float_literal -> Float_constant
+  | Region_limit -> Any_integer
 
 (* Arithmetic over the integer and float types, [/] over the
    floats, [div] and [mod] over the integers, ordering also over [char],
-   [=] over [unit], nullary enums and the scalars other than floats; an
-   integer literal over the integer types, a word literal over the
+   [=] over [unit], nullary enums and the scalars other than floats; a
+   region's limit and an integer literal over the integer types, a word literal over the
    unsigned ones, a float literal over the floats; [~] as arithmetic,
    [abs] over the signed integer types and the floats only. *)
 let admitted = function
   | Arithmetic -> [ Signed; Unsigned; Floating ]
   | Absolute_value -> [ Signed; Floating ]
   | Float_division -> [ Floating ]
-  | Integer_division | Integer_constant -> [ Signed; Unsigned ]
+  | Any_integer | Integer_constant -> [ Signed; Unsigned ]
   | Ordering -> [ Signed; Unsigned; Floating; Character ]
   | Equality -> [ Signed; Unsigned; Character; Enumerated ]
   | Word_constant -> [ Unsigned ]
@@ -846,7 +848,7 @@ let admitted = function
 let demand_rank = function
   | Arithmetic -> 0
   | Float_division -> 1
-  | Integer_division -> 2
+  | Any_integer -> 2
   | Ordering -> 3
   | Equality -> 4
   | Integer_constant -> 5
@@ -904,7 +906,7 @@ let merge_uses uses more =
 let is_literal use =
   match use.site with
   | Integer_literal | Word_literal | Float_literal -> true
-  | Overloaded _ -> false
+  | Overloaded _ | Region_limit -> false
 
 (* Two uses no one family admits, one of [first] and one of [second].
    Among the sets [admitted] lists, any whose every two meet have a

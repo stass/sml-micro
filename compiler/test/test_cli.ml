@@ -101,38 +101,34 @@ let builds name text =
       Alcotest.failf "%s: refused: %s" name (String.concat "\n" lines)
   | Error (Internal text) -> Alcotest.failf "%s: internal: %s" name text
 
-(* A region limit named by a top-level value is read once top-level values
-   are written back: a count of bytes builds, up to the largest limit an
-   image can hold, and a local name, a negative value or a value that is no
-   integer is refused at the name, which fails when the check is skipped or
-   reads the name before write-back. *)
-let region_limit_names () =
-  let limit_text =
-    "the limit of a `region` block is a count of bytes from 0 to \
-     4294967295, written as an integer literal or as the name of a \
-     top-level `val` whose value is one: bind any other limit with a \
-     top-level `val`"
-  in
-  let main = " fun main () = f ()" in
-  builds "named count"
-    ("val size = 4 * 1024 fun f () = region r limit size in 0 end" ^ main);
-  builds "qualified count"
-    ("structure S = struct val size = 0w64 end fun f () = region r limit \
-      S.size in 0 end" ^ main);
-  builds "largest count"
-    ("val size : u32 = 0wxFFFFFFFF fun f () = region r limit size in 0 end"
-    ^ main);
+(* A region's limit is any expression of an integer type, evaluated where
+   the block stands: a literal, a top-level name, a local one, an argument,
+   a computation and a value of any width build, and the limit is refused
+   only for its type or for naming the region it opens, which is not in
+   scope there. *)
+let region_limits () =
+  let main = " fun main () = f 64" in
+  List.iter
+    (fun (name, text) -> builds name (text ^ main))
+    [ ("named count", "val size = 4 * 1024 fun f (_ : int) = region r limit size in 0 end");
+      ( "qualified count",
+        "structure S = struct val size = 0w64 end fun f (_ : int) = region r \
+         limit S.size in 0 end" );
+      ( "largest count",
+        "val size : u32 = 0wxFFFFFFFF fun f (_ : int) = region r limit size in 0 end" );
+      ( "a 64-bit count",
+        "val size : i64 = 4294967296 fun f (_ : int) = region r limit size in 0 end" );
+      ("a negative count", "val size = ~1 fun f (_ : int) = region r limit size in 0 end");
+      ("a local name", "fun f (_ : int) = let val n = 64 in region r limit n in 0 end end");
+      ("an argument", "fun f n = region r limit n in 0 end");
+      ("a computed count", "fun f n = region r limit n * 2 + 16 in 0 end") ];
   List.iter
     (fun (text, expected) ->
       Alcotest.(check string) text expected (refusal (text ^ main)))
-    [ ( "val size : i64 = 4294967296 fun f () = region r limit size in 0 end",
-        "p.sml:1:55: " ^ limit_text );
-      ( "val size = ~1 fun f () = region r limit size in 0 end",
-        "p.sml:1:41: " ^ limit_text );
-      ( "val size = \"64\" fun f () = region r limit size in 0 end",
-        "p.sml:1:43: " ^ limit_text );
-      ( "fun f () = let val n = 64 in region r limit n in 0 end end",
-        "p.sml:1:45: " ^ limit_text ) ]
+    [ ( "val size = \"64\" fun f (_ : int) = region r limit size in 0 end",
+        "p.sml:1:50: the limit of this `region` block cannot be of type string" );
+      ( "fun f (_ : int) = region r limit r in 0 end",
+        "p.sml:1:34: this name is not bound" ) ]
 
 (* A program that uses a region passes typing, Mono and Lower and builds,
    unless a stage refuses it: the entry's absence, or lowering, which
@@ -1153,7 +1149,7 @@ let () =
     "smlmc"
     [ ( "cli",
         [ Alcotest.test_case "stub names its item" `Quick stub_names_its_item;
-          Alcotest.test_case "region limit names" `Quick region_limit_names;
+          Alcotest.test_case "region limits" `Quick region_limits;
           Alcotest.test_case "region programs pass lowering" `Quick
             region_programs_pass_lowering;
           Alcotest.test_case "locality diagnostics" `Quick locality_diagnostics;

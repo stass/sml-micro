@@ -1,0 +1,11 @@
+item(id: :program_gen_computed_limits, title: "Generated differential programs write only literal region limits", severity: :low) {
+  body(text: """
+    compiler/test/program_gen.ml draws a region's limit from region_limits as an int literal, so
+    the QCheck differential runs never meet a computed limit, a limit with an effect or a limit
+    of another integer type, the paths of Lower.lower_limit and counted that the fixed cases in
+    differential.ml cover one by one. Let the generator sometimes take the limit from an
+    integer variable in scope, of any integer type. From the review of the run-time limit
+    change.
+    """).
+  tag(name: :tooling).
+}

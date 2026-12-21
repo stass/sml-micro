@@ -1,4 +1,5 @@
 item(id: :locality_spec_limit_expression, title: "spec/locality still states a region limit as a literal or a top-level val", severity: :low) {
+  closed(as: :done, note: "spec/locality/README.md finding A7 states the limit as any expression of an integer type evaluated at entry; no fact or case of the spec carries a limit.").
   tag(name: :design).
   body(text: """
     spec/locality/README.md finding A7 (closed by D5) says the n of `region r limit n in e end` is

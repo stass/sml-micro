@@ -9,6 +9,8 @@ item(id: :serve_region_limit, title: "Process.serve's per-message region has no 
     one from the manifest. Settled in design 5 and design 12 before the standard loop is built.
     A region's limit is any integer expression evaluated at run time (design 20, "Region
     limits"), so the limit as an argument of serve uses the mechanism every region has; which of
-    the three serve takes is still open.
+    the three serve takes is still open. The compiler evaluates a limit at entry and ENTER reads
+    the count from a slot, so a limit serve takes as an argument needs nothing further of the
+    compiler.
     """).
 }

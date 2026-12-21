@@ -250,6 +250,9 @@ type site =
   | Integer_literal  (** [5], [~0x1F] *)
   | Word_literal  (** [0w5] *)
   | Float_literal  (** [1.5], [6.02E23] *)
+  | Region_limit
+      (** the limit of a [region] block, a count of bytes of any integer
+          type *)
 
 type use = { site : site; span : Span.t }
 

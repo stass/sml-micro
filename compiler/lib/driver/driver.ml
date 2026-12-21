@@ -72,18 +72,10 @@ let checked closed =
   | Ok checked -> checked
   | Error errors -> refuse_each (List.map Match_check.describe errors)
 
-(* The program written back.  A region limit is read once top-level values
-   are written back; one still a name is refused here, where lowering
-   cannot read it. *)
+(* The program written back. *)
 let written checked =
   match Write_back.program checked with
-  | Ok written -> (
-      let tree = Write_back.typed written in
-      match Region_check.unwritten_limit tree with
-      | Some span ->
-          refuse
-            (Type_error.describe { span; problem = Region Limit_not_count })
-      | None -> written)
+  | Ok written -> written
   | Error stopped -> refuse (Eval.describe_stop stopped)
 
 let settled names written =

@@ -196,7 +196,8 @@ let rewritten (blocks : Ssa_ir.block array) removed =
         }
     | Leave_region { region; results } ->
         { instruction with operation = Leave_region { region; results = List.map operand results } }
-    | Enter_region _ -> instruction
+    | Enter_region { region; limit } ->
+        { instruction with operation = Enter_region { region; limit = Core_tree.map_limit operand limit } }
   in
   List.map
     (fun (block : Ssa_ir.block) ->

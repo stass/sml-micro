@@ -648,6 +648,7 @@ and copy_computation copying (computation : Core_ir.computation) :
           (Core_name.region_span region)
       in
       copying.regions <- (region, copy) :: copying.regions;
+      let limit = Core_tree.map_limit (copy_operand copying) limit in
       Region_block { region = copy; limit; body = copy_block copying body }
 
 (* [copy_region copying region]: the copy's region for [region], which is

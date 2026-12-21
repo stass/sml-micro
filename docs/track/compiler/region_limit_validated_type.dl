@@ -20,6 +20,12 @@ item(id: :region_limit_validated_type, title: "A region limit is an Int64.t whos
     value of the program and no count the build validates; reading it as a 32-bit count, a
     negative value as zero and one too large as the largest, is one conversion in lowering. The
     item closes as superseded when that lands.
+    With the run-time limit, the named limit and Select's internal error are gone, but a constant
+    limit is Core_ir.Stated of an Exact.t that lowering's count_of keeps from 0 to 2^32 - 1 and
+    Core_check refuses out of range after every pass: still a range every producer keeps, found
+    loudly. Fix by construction: a count type whose one constructor clamps (count_of), so a
+    Stated count cannot be out of range and Core_check's range check can go. From the review of
+    the run-time limit change.
     """).
   tag(name: :simplify).
 }

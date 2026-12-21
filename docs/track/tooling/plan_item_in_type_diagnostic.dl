@@ -9,7 +9,7 @@ item(id: :plan_item_in_type_diagnostic, title: "A diagnostic names a plan item",
     from M6.3 on", which the driver also prints when a top-level value's evaluation at
     build time meets a region. Say what is missing instead ("checked once effect
     summaries exist", "not compiled yet", "not evaluated yet") and update the tests that
-    match the text (compiler/test/test_cli.ml region_limit_names among them).
+    match the text.
     """).
   tag(name: :simplify).
 }

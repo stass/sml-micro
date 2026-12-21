@@ -1,4 +1,5 @@
 item(id: :named_limit_refused_by_driver_order, title: "A region limit naming a local is refused only by the order of the driver's calls", severity: :medium) {
+  closed(as: :superseded, note: "Superseded by the run-time limit: a limit that names a local is accepted, the typed tree has no named limit, and the evaluator evaluates every limit as the compiled program does.").
   body(text: """
     Typed_tree.region_limit can still be Named after write-back: only Driver.written calling
     Region_check.unwritten_limit before Mono keeps it from the later stages, the caller-ordered

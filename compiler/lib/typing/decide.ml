@@ -140,6 +140,7 @@ let rec exp (node : pending_exp) : Typed_tree.exp =
         Case { subject; rules = List.map rule rules; written }
     | Fn rules -> Fn (List.map rule rules)
     | Region_block { region; limit; body } ->
+        let limit = exp limit in
         Region_block { region; limit; body = exp body }
     | At { exp = placed; region } -> At { exp = exp placed; region }
   in
