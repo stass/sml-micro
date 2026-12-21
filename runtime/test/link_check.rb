@@ -24,11 +24,15 @@
 #   unused_helper      every floating-point helper the build's list names is
 #                      one the runtime references, so the list admits no
 #                      helper beyond those the build links
+#   unqualified_helper every floating-point helper the build's list names is
+#                      marked qualified, so the runtime links no helper
+#                      that has not passed the float vectors as linked
 #
 # A build for a core with both float formats in hardware has no list and
 # admits no floating-point helper.  A build for a core without them names
-# its list in SMLM_FLOAT_HELPERS: one helper per line, first word, with the
-# evidence of its qualification after it; # starts a comment.
+# its list in SMLM_FLOAT_HELPERS: one helper per line, first word, then its
+# qualification, qualified or unqualified, then the evidence; # starts a
+# comment.
 #
 # The check reads symbols, not section contents, and judges sections by name:
 # it misses a writable datum that has no symbol, an object that a section
@@ -88,10 +92,12 @@ module LinkCheck
   def self.findings(archive, objdump:, imports_archive:, helpers: [])
     entries = symbols(archive, objdump)
     referenced = imports(entries)
-    unlisted = referenced - imports(symbols(imports_archive, objdump)) - helpers
+    listed = helpers.map(&:name)
+    unlisted = referenced - imports(symbols(imports_archive, objdump)) - listed
     entries.flat_map { |format, entry| broken_rules(entry, format) } +
       unlisted.map { |name| Finding.new(rule: :unlisted_import, symbol: name, section: UNDEFINED) } +
-      (helpers - referenced).map { |name| Finding.new(rule: :unused_helper, symbol: name, section: UNDEFINED) }
+      (listed - referenced).map { |name| Finding.new(rule: :unused_helper, symbol: name, section: UNDEFINED) } +
+      helpers.reject(&:qualified).map { Finding.new(rule: :unqualified_helper, symbol: _1.name, section: UNDEFINED) }
   end
 
   # The run-time ABI's floating-point helpers: arithmetic, comparisons and
@@ -99,6 +105,9 @@ module LinkCheck
   # never admits an atomic function, a math function or another import.
   FLOAT_HELPER = /\A__aeabi_(?:[fd](?:add|sub|rsub|mul|div|cmp[a-z]+|2[a-z]+)|u?[il]2[fd]|ul2[fd])\z/
   QUALIFICATIONS = %w[qualified unqualified].freeze
+
+  # A helper a list names, and whether the list marks it qualified.
+  Helper = Data.define(:name, :qualified)
 
   # The helpers a list file names: the first word of each line that is not
   # blank or a comment, each a floating-point helper followed by its
@@ -110,7 +119,7 @@ module LinkCheck
       raise Error, "#{path}: #{name} is not a floating-point helper" unless FLOAT_HELPER.match?(name)
       raise Error, "#{path}: #{name} has no qualification" unless QUALIFICATIONS.include?(qualification)
 
-      name
+      Helper.new(name, qualification == "qualified")
     end
   end
 
@@ -211,8 +220,23 @@ class TestLinkCheck < Minitest::Test
 
   # A helper the list names that the runtime does not reference.
   def test_extra_helper_breaks_unused_helper
+    unreferenced = LinkCheck::Helper.new("__aeabi_unreferenced", true)
     assert_equal [[:unused_helper, "__aeabi_unreferenced"]],
-                 rules_broken("SMLM_RUNTIME", helpers: HELPERS + ["__aeabi_unreferenced"])
+                 rules_broken("SMLM_RUNTIME", helpers: HELPERS + [unreferenced])
+  end
+
+  # The build's own list with its first helper marked unqualified.
+  unless HELPERS.empty?
+    def test_unqualified_helper_breaks_unqualified_helper
+      Dir.mktmpdir do |dir|
+        path = File.join(dir, "helpers.txt")
+        first = HELPERS.first.name
+        text = File.read(ENV.fetch("SMLM_FLOAT_HELPERS"))
+        File.write(path, text.sub(/^#{first}\s+\Kqualified\b/, "unqualified"))
+        assert_equal [[:unqualified_helper, first]],
+                     rules_broken("SMLM_RUNTIME", helpers: LinkCheck.helpers(path))
+      end
+    end
   end
 
   # A list naming an atomic function, which would admit it, is refused.

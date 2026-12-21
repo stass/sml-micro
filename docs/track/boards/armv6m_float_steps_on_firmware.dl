@@ -1,0 +1,22 @@
+item(id: :armv6m_float_steps_on_firmware, title: "The float vectors have not run through the runtime's steps on an Armv6-M firmware as linked", severity: :high) {
+  serves(criterion: "inputs for R1").
+  tag(name: :residual).
+  idea(name: :float_vectors_on_rp2040_firmware, claim: "Every vector of spec/isa/float_vectors.txt, run through the runtime's own float steps on the RP2040's firmware as linked, gives the stated result: the steps call the qualified helpers only at operands of the classes their qualification covers, including the conversions to an i32 under floor, ceiling and to nearest, whose truncation, x - t and comparisons with one half and with the range's ends reach f2iz, d2iz, i2f, i2d, fsub, dsub and the comparison helpers at operands no helper row states; R1.3's firmware, or a microbit firmware with a slot harness over the steps, settles it",
+       verdict: :untested, evidence: "").
+  idea(name: :final_link_resolves_qualified_helpers, claim: "A check of each Armv6-M firmware's final link (its map file or the defining archive of each __aeabi_ symbol) shows that every float helper the runtime references resolves from the qualified libclang_rt.builtins.a of Arm Toolchain for Embedded 23.1.0's armv6m_soft_nofp_size, never from pico-sdk, a host toolchain's libgcc or another version; R1.3's first firmware settles it",
+       verdict: :untested, evidence: "").
+  idea(name: :qualification_fault_seed, claim: "A seeded build of the qualification firmware that faults in a helper ends with status 2 through its fault handler rather than at the runner's deadline",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Design 14 asks that each build run the float vectors on its firmware as linked. The
+    qualification (armv6m_float_helper_qualification) applies each of the 24 helpers to the
+    vectors of its own step on QEMU's microbit, a Cortex-M0, linked with the same run-time
+    library; it does not run the runtime's steps, and the RP2040's firmware does not exist yet.
+    Operands that only the conversions to an i32 other than truncation pass to the helpers
+    (the fraction x - t after a large cancellation, the comparisons with one half and with the
+    range's ends) were partly covered by added vectors (FSUB and FSUB64 cancellations, neighbors
+    one ulp apart at 2^31 and one half), not by running those steps. Nothing yet ties a
+    firmware's final link to the qualified library: the link check reads the archive's
+    undefined names only.
+    """).
+}

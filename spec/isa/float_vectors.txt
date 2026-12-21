@@ -43,7 +43,8 @@ FADD 3f800000 7f800001 7fc00000
 FADD ffc00001 3f800000 7fc00000
 
 # f32 subtraction: x - x is +0, -0 - +0 is -0; the largest subnormal; 1
-# less 2^-24 exact, less 2^-25 a tie to even; infinities; signaling NaNs.
+# less 2^-24 exact, less 2^-25 a tie to even; infinities; signaling NaNs;
+# 2^23 + 1 less 2^23, a cancellation that shifts the result left 23 bits.
 FSUB 3f800000 3f800000 00000000
 FSUB 80000000 00000000 80000000
 FSUB 00000000 00000000 00000000
@@ -52,6 +53,7 @@ FSUB 3f800000 33800000 3f7fffff
 FSUB 3f800000 33000000 3f800000
 FSUB 7f800000 7f800000 7fc00000
 FSUB 7f800001 7f800001 7fc00000
+FSUB 4b000001 4b000000 3f800000
 
 # f32 multiplication: exact; ties to even after an odd and an even last
 # bit; a product rounded down; results below the smallest normal, a tie at
@@ -106,7 +108,11 @@ FSQRT - ffc00001 7fc00000
 # f32 comparisons: -0 equals +0 and is not below it; a NaN, quiet or
 # signaling, is unordered, equal to nothing, itself included; negative
 # numbers in order of value, not of pattern (-2 < -1); the infinities;
-# the smallest subnormal against zero.
+# the smallest subnormal against zero. Each of equal, below and at most
+# also meets unequal numbers, equal infinities and subnormals, and a NaN,
+# quiet or signaling, in A alone and in B alone, so each comparison has
+# its unordered case on either side, and neighbors one ulp apart at 2^31
+# and one half, where a conversion's range test and rounding compare.
 FEQ 00000000 80000000 1
 FLT 80000000 00000000 0
 FLE 80000000 00000000 1
@@ -125,6 +131,19 @@ FLE c0000000 bf800000 1
 FLT ff800000 7f800000 1
 FLT 00000000 00000001 1
 FLT 00000001 00000000 0
+FEQ 3f800000 40000000 0
+FEQ 7f800000 7f800000 1
+FEQ 00000001 00000001 1
+FEQ 3f800000 7fc00000 0
+FLT 3f800000 7f800001 0
+FLE 7f800001 3f800000 0
+FLE 00000000 80000000 1
+FLE 40000000 3f800000 0
+FEQ 7fc00000 3f800000 0
+FLT 4effffff 4f000000 1
+FLT 3effffff 3f000000 1
+FLE ff800000 7f800000 1
+FLE 00000001 00000000 0
 
 # real: 1 3ff0000000000000, 2 4000000000000000, 3 4008000000000000, 0.5
 # 3fe0000000000000, 10 4024000000000000, 2^-53 3ca0000000000000,
@@ -153,13 +172,17 @@ FADD64 7ff8000000000042 3ff0000000000000 7ff8000000000000
 FADD64 3ff0000000000000 7ff0000000000001 7ff8000000000000
 FADD64 fff8000000000001 3ff0000000000000 7ff8000000000000
 
-# real subtraction.
+# real subtraction: as the f32 one; cancellations of neighbors that leave
+# one ulp, 2^31 - 0.5 less 2^31 - 1 and 2^53 + 2 less 2^53, whose result
+# shifts left by about 30 and 52 bits.
 FSUB64 3ff0000000000000 3ff0000000000000 0000000000000000
 FSUB64 8000000000000000 0000000000000000 8000000000000000
 FSUB64 0010000000000000 0000000000000001 000fffffffffffff
 FSUB64 3ff0000000000000 3ca0000000000000 3fefffffffffffff
 FSUB64 3ff0000000000000 3c90000000000000 3ff0000000000000
 FSUB64 7ff0000000000000 7ff0000000000000 7ff8000000000000
+FSUB64 41dfffffffe00000 41dfffffffc00000 3fe0000000000000
+FSUB64 4340000000000001 4340000000000000 4000000000000000
 
 # real multiplication: exact; ties to even after an odd and an even last
 # bit; results below the smallest normal; overflow; zero times infinity.
@@ -195,7 +218,7 @@ FSQRT64 - 7ff0000000000000 7ff0000000000000
 FSQRT64 - 0000000000000001 1e60000000000000
 FSQRT64 - fff8000000000001 7ff8000000000000
 
-# real comparisons.
+# real comparisons: as the f32 ones.
 FEQ64 0000000000000000 8000000000000000 1
 FLT64 8000000000000000 0000000000000000 0
 FLE64 8000000000000000 0000000000000000 1
@@ -206,6 +229,25 @@ FLT64 c000000000000000 bff0000000000000 1
 FLT64 bff0000000000000 c000000000000000 0
 FLE64 fff0000000000000 7ff0000000000000 1
 FLT64 0000000000000000 0000000000000001 1
+FEQ64 3ff0000000000000 3ff0000000000000 1
+FEQ64 3ff0000000000000 4000000000000000 0
+FEQ64 7ff0000000000001 7ff0000000000001 0
+FEQ64 3ff0000000000000 7ff8000000000000 0
+FEQ64 fff0000000000000 fff0000000000000 1
+FEQ64 0000000000000001 0000000000000001 1
+FLT64 3ff0000000000000 7ff0000000000001 0
+FLT64 0000000000000001 0000000000000000 0
+FLT64 fff0000000000000 c000000000000000 1
+FLT64 3ff0000000000000 3ff0000000000000 0
+FLE64 7ff8000000000000 3ff0000000000000 0
+FLE64 3ff0000000000000 3ff0000000000000 1
+FLE64 4000000000000000 3ff0000000000000 0
+FLE64 0000000000000000 8000000000000000 1
+FLE64 0000000000000001 0000000000000000 0
+FEQ64 7ff0000000000001 3ff0000000000000 0
+FLT64 41dfffffffffffff 41e0000000000000 1
+FLE64 41e0000000000000 41dfffffffffffff 0
+FLT64 c1e0000000200000 c1e00000001fffff 1
 
 # Conversions into a float: B the source, at its width (an f32 or an i32 a
 # word, a real, an i64 or a u64 a pair), the result A's format.
@@ -336,6 +378,9 @@ UL2D - fffffffffffffc00 43f0000000000000
 # with no fraction); each side of each edge of i32, the f32 neighbors of
 # 2^31 and -2^31 (2^31 - 128 fits, 2^31 faults, -2^31 fits, -2^31 - 256
 # faults); NaNs (quiet, signaling, a negative payload) and infinities.
+# Truncation also meets each edge that fits and the least subnormals of
+# both signs, since the step truncates through the same conversion that
+# every rounding starts from.
 F2IM - 3fc00000 00000001
 F2IP - 3fc00000 00000002
 F2IZ - 3fc00000 00000001
@@ -371,6 +416,11 @@ F2IN - ffc00042 overflow
 F2IM - 7f800001 overflow
 F2IP - 7f800000 overflow
 F2IZ - ff800000 overflow
+F2IZ - 4effffff 7fffff80
+F2IZ - cf000000 80000000
+F2IZ - cf000001 overflow
+F2IZ - 00000001 00000000
+F2IZ - 80000001 00000000
 
 # real to i32: the ties 2.5 and 0.5 and -0.75, the least negative
 # subnormal, -0 (0); at the top of i32, 2^31 - 1 (fits), 2^31 - 0.5 (floor and
@@ -381,6 +431,8 @@ F2IZ - ff800000 overflow
 # -2^31 - 1 + 2^-21 (ceiling and truncation -2^31, floor and nearest
 # over), -2^31 - 1 (over); NaNs (quiet, a payload in the low word alone, a
 # negative one), infinities, the largest real (2^64 and more: over).
+# Truncation also meets 2^31 - 1, -2^31 and the least subnormals of both
+# signs.
 D2IN - 4004000000000000 00000002
 D2IN - 3fe0000000000000 00000000
 D2IM - bfe8000000000000 ffffffff
@@ -418,6 +470,10 @@ D2IM - fff8000000000000 overflow
 D2IP - 7ff0000000000000 overflow
 D2IN - fff0000000000000 overflow
 D2IZ - 7fefffffffffffff overflow
+D2IZ - 41dfffffffc00000 7fffffff
+D2IZ - c1e0000000000000 80000000
+D2IZ - 0000000000000001 00000000
+D2IZ - 8000000000000001 00000000
 
 # f32 to i64: 2.5 and -2.5 and -0.75; the least subnormals of both signs
 # (floor -1, ceiling 0 and 1, nearest 0) and -0 (0); 2^-41 and -2^-41

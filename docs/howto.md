@@ -2603,7 +2603,7 @@ Run from repo root.
   built for the device too (not in the RT archive). ATfE ships as a macOS `.dmg`:
   `hdiutil attach` is refused in the agent sandbox; `7zz x` extracts it
   (3 symlink errors for clang++ etc. are harmless: only `lib/` used).
-* Armv6-M build (`runtime/ports/rp2040/`, no firmware yet): `make check
+* Armv6-M build (`runtime/ports/rp2040/`, no RP2040 firmware yet): `make check
   C=rp2040 BUILD=DIR CC=<clang> ARM_TOOLCHAIN=<ATfE root>` -> RT archive
   for `-mcpu=cortex-m0plus -mfloat-abi=soft` (`toolchain.cmake`,
   `-DSMLM_PORT=rp2040`) under `DIR/runtime/rp2040` + link check
@@ -2614,12 +2614,28 @@ Run from repo root.
   (assertion in `src/defs.h`: lock-free xor port-supplied
   `__atomic_load_4/store_4/exchange_4`; link check admits those three via
   `link_imports.c`, seed `link_seeds/atomic_update.c`). Float helpers
-  admitted = `float_helpers.txt` (each line helper + qualification;
-  `unused_helper` refuses a stale line). A new RT float operation on this
-  build -> new `__aeabi_` import -> add to list, qualify. Unaligned
-  multi-byte access: `-Wcast-align` refuses byte->word casts; through
-  `void *` only UBSan (sanitize build) or the M0+ itself catches it. QEMU's
-  only Armv6-M machine: `microbit` (256 KB flash, 16 KB RAM).
+  admitted = `float_helpers.txt` lines marked `qualified` (`unused_helper`
+  refuses a stale line, `unqualified_helper` an `unqualified` one; seed
+  test marks the first unqualified). Qualification run: firmware
+  `qualify_float_helpers.c` + `microbit.ld` on QEMU `microbit` (Cortex-M0,
+  256 KB flash, 16 KB RAM; QEMU's only Armv6-M machine), linked w/ the
+  multilib's `libclang_rt.builtins.a` (Makefile passes
+  `SMLM_ARM_RUNTIMES`); applies each listed helper to its step's float
+  vectors from `tools/gen/float_helper_vectors.rb` (step -> helper map;
+  FLT/FLE also give fcmpgt/fcmpge swapped; overflow vectors dropped = the
+  step's range test; NaN result = any NaN, step canonicalizes); prints a
+  line per helper, exits 0; CTest `qemu_qualify_float_helpers` +
+  `..._seed_flush` (subnormals flushed, must exit 1). Qualified line =
+  `COUNT vectors, TEST`; generator refuses a wrong COUNT and a listed
+  helper w/o vectors. A new RT float operation on this build -> new
+  `__aeabi_` import -> add to list + to the generator's step map + the
+  firmware's switch, mark qualified w/ count. Edge class missing for a
+  helper -> add hand-worked vectors to `spec/isa/float_vectors.txt` (all
+  its readers rerun: `test_isa.rb -n /float/`, evaluator, process
+  vectors, differential). Generic QEMU runner:
+  `an547/qemu_run.rb --machine NAME`. Unaligned multi-byte access:
+  `-Wcast-align` refuses byte->word casts; through `void *` only UBSan
+  (sanitize build) or the M0+ itself catches it.
 * Pinned external inputs: `make fetch BUILD=DIR` = only networked step;
   `tools/fetch/fetch.rb URL SHA256 DIR` (HTTPS only, <= 5 redirects, 64
   MiB cap, one 600 s deadline, no retry; tar reads the hashed bytes from

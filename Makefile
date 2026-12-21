@@ -283,11 +283,13 @@ check-qemu:
 # the Cortex-M0+ by CC with toolchain.cmake, an Armv6-M core with no FPU
 # and no exclusive access, and the link check on it, which admits the
 # floating-point helpers of the multilib's run-time library that the port's
-# list names; and the stage 2, assembled from pico-sdk's source and given
-# its checksum by the port's generator, compared with the block pico-sdk's
-# own tool made.  It links no firmware, but takes the same ARM_TOOLCHAIN as
-# check-qemu, so the gate builds it wherever that toolchain is present, and
-# pico-sdk from make fetch.
+# list names, and only those the list marks qualified; the firmware that
+# qualifies them, which applies each to the float vectors on QEMU's microbit
+# machine, an Armv6-M core; and the stage 2, assembled from pico-sdk's source
+# and given its checksum by the port's generator, compared with the block
+# pico-sdk's own tool made.  It takes the same ARM_TOOLCHAIN and QEMU as
+# check-qemu, so the gate runs it wherever those are present, and pico-sdk
+# from make fetch.
 ARM_MULTILIB_RP2040 = lib/clang-runtimes/arm-none-eabi/armv6m_soft_nofp_size
 
 check-rp2040:
@@ -299,6 +301,7 @@ check-rp2040:
 	    -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSMLM_PORT=rp2040 \
 	    '-DCMAKE_TOOLCHAIN_FILE=$(abspath runtime/ports/rp2040/toolchain.cmake)' \
 	    '-DSMLM_PICO_SDK=$(PICO_SDK)' \
+	    '-DSMLM_ARM_RUNTIMES=$(ARM_TOOLCHAIN)/$(ARM_MULTILIB_RP2040)' \
 	    '-DSMLM_RUBY:STRING=$(RUBY)'
 	$(CMAKE) --build '$(BUILD)/runtime/rp2040'
 	$(CTEST) --test-dir '$(BUILD)/runtime/rp2040' --output-on-failure \

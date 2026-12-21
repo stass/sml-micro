@@ -2,32 +2,36 @@
 # toolchain.cmake builds it for the Cortex-M0+, which has no FPU: the
 # compiler-rt of Arm Toolchain for Embedded 23.1.0, multilib
 # armv6m_soft_nofp_size, computes every f32 and real step through them.
-# The link check admits these and no other.  One helper per line, then its
-# qualification: "qualified" with the run that passed the float vectors
-# through the runtime's steps on an Armv6-M core with the helpers as linked,
-# or "unqualified" while no such run exists.  No firmware with float steps
-# runs while a helper it links is unqualified.
-__aeabi_d2f	unqualified
-__aeabi_d2iz	unqualified
-__aeabi_dadd	unqualified
-__aeabi_dcmpeq	unqualified
-__aeabi_dcmpge	unqualified
-__aeabi_dcmpgt	unqualified
-__aeabi_dcmple	unqualified
-__aeabi_dcmplt	unqualified
-__aeabi_ddiv	unqualified
-__aeabi_dmul	unqualified
-__aeabi_dsub	unqualified
-__aeabi_f2d	unqualified
-__aeabi_f2iz	unqualified
-__aeabi_fadd	unqualified
-__aeabi_fcmpeq	unqualified
-__aeabi_fcmpge	unqualified
-__aeabi_fcmpgt	unqualified
-__aeabi_fcmple	unqualified
-__aeabi_fcmplt	unqualified
-__aeabi_fdiv	unqualified
-__aeabi_fmul	unqualified
-__aeabi_fsub	unqualified
-__aeabi_i2d	unqualified
-__aeabi_i2f	unqualified
+# The link check admits these, each only while it is marked qualified, and
+# no other.  One helper per line, then its qualification: "qualified" with
+# the run that passed the float vectors through the helper as linked on an
+# Armv6-M core, as "COUNT vectors, TEST", the count the vectors' generator
+# gives the helper and checks; or "unqualified" while no such run passes,
+# which fails the link check.  TEST is the CTest test of that run, the
+# firmware on QEMU's microbit machine.  A helper's domain is the operands
+# the runtime's step passes it: a conversion to an i32 tests the range
+# first, so no vector that overflows reaches its helper.
+__aeabi_d2f	qualified	23 vectors, qemu_qualify_float_helpers
+__aeabi_d2iz	qualified	10 vectors, qemu_qualify_float_helpers
+__aeabi_dadd	qualified	16 vectors, qemu_qualify_float_helpers
+__aeabi_dcmpeq	qualified	9 vectors, qemu_qualify_float_helpers
+__aeabi_dcmpge	qualified	9 vectors, qemu_qualify_float_helpers
+__aeabi_dcmpgt	qualified	11 vectors, qemu_qualify_float_helpers
+__aeabi_dcmple	qualified	9 vectors, qemu_qualify_float_helpers
+__aeabi_dcmplt	qualified	11 vectors, qemu_qualify_float_helpers
+__aeabi_ddiv	qualified	10 vectors, qemu_qualify_float_helpers
+__aeabi_dmul	qualified	10 vectors, qemu_qualify_float_helpers
+__aeabi_dsub	qualified	8 vectors, qemu_qualify_float_helpers
+__aeabi_f2d	qualified	11 vectors, qemu_qualify_float_helpers
+__aeabi_f2iz	qualified	9 vectors, qemu_qualify_float_helpers
+__aeabi_fadd	qualified	18 vectors, qemu_qualify_float_helpers
+__aeabi_fcmpeq	qualified	9 vectors, qemu_qualify_float_helpers
+__aeabi_fcmpge	qualified	10 vectors, qemu_qualify_float_helpers
+__aeabi_fcmpgt	qualified	12 vectors, qemu_qualify_float_helpers
+__aeabi_fcmple	qualified	10 vectors, qemu_qualify_float_helpers
+__aeabi_fcmplt	qualified	12 vectors, qemu_qualify_float_helpers
+__aeabi_fdiv	qualified	14 vectors, qemu_qualify_float_helpers
+__aeabi_fmul	qualified	14 vectors, qemu_qualify_float_helpers
+__aeabi_fsub	qualified	9 vectors, qemu_qualify_float_helpers
+__aeabi_i2d	qualified	4 vectors, qemu_qualify_float_helpers
+__aeabi_i2f	qualified	9 vectors, qemu_qualify_float_helpers
