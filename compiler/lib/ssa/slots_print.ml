@@ -59,7 +59,7 @@ let terminator names buffer (ssa : Ssa_ir.terminator) (slots : Slots_ir.terminat
       List.iter (move names buffer) moves;
       let target =
         match ssa with
-        | Jump { target; _ } -> string_of_int target
+        | Jump { target; _ } | Exit { target; _ } -> string_of_int target
         | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> "?"
       in
       Printf.bprintf buffer "    jump %s\n" target
@@ -67,7 +67,9 @@ let terminator names buffer (ssa : Ssa_ir.terminator) (slots : Slots_ir.terminat
       let subject =
         match ssa with
         | Switch { subject; _ } -> Core_print.operand names subject
-        | Jump _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> "?"
+        | Jump _ | Exit _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _
+        | Fault _ ->
+            "?"
       in
       Printf.bprintf buffer "    switch %s%s\n" subject (scratch_text scratch)
   | Return { first; words; moves } ->
@@ -80,7 +82,7 @@ let terminator names buffer (ssa : Ssa_ir.terminator) (slots : Slots_ir.terminat
         | Tail_call { callee; _ } | Tail_call_with_environment { callee; _ } ->
             Core_name.func_text callee
         | Tail_call_value _ -> "a function value"
-        | Jump _ | Switch _ | Return _ | Fault _ -> "?"
+        | Jump _ | Exit _ | Switch _ | Return _ | Fault _ -> "?"
       in
       Printf.bprintf buffer "    tailcall %s %d x%d\n" callee first words
   | Fault -> Buffer.add_string buffer "    fault\n"

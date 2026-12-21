@@ -46,6 +46,7 @@ type invariant =
   | Total_switch
   | Reachable
   | Region_stack
+  | Exits
 
 type failure = { invariant : invariant; span : Span.t; what : string }
 
@@ -101,6 +102,7 @@ let invariant_name = function
   | Total_switch -> "total switch"
   | Reachable -> "reachable"
   | Region_stack -> "region stack"
+  | Exits -> "exits"
 
 let fail invariant span what = raise (Violation { invariant; span; what })
 
@@ -286,13 +288,13 @@ let tail_passes scope ~takes =
 
 (* [region_step ~base regions instruction]: the regions open after
    [instruction], where [regions] are open before it: an entry pushes its
-   region, and an exit pops its own, which must be the innermost and one
+   region, and a leave pops its own, which must be the innermost and one
    the function entered, not its region parameter [base]. *)
 let region_step ~base regions (instruction : Ssa_ir.instruction) =
   match instruction.operation with
   | Compute _ -> regions
   | Enter_region { region; limit = _ } -> region :: regions
-  | Leave_region { region; results = _ } -> (
+  | Leave_region { region } -> (
       let named = Core_name.region_text region in
       match regions with
       | top :: outer
@@ -302,12 +304,12 @@ let region_step ~base regions (instruction : Ssa_ir.instruction) =
       | top :: _ when List.length regions > List.length base ->
           fail Region_stack instruction.span
             (Printf.sprintf
-               "an exit of %s where the innermost open region is %s" named
+               "a leave of %s where the innermost open region is %s" named
                (Core_name.region_text top))
       | _ :: _ | [] ->
           fail Region_stack instruction.span
             (Printf.sprintf
-               "an exit of %s where the function has entered no region" named))
+               "a leave of %s where the function has entered no region" named))
 
 (* Definitions and uses *)
 
@@ -530,10 +532,11 @@ let closure cx scope span code captures : Core_type.leaf =
     expected captures;
   closure_type span declaration
 
-(* [check_instruction cx ~base scope instruction]: [instruction] is
-   checked where [scope] is seen, and the scope after it is returned;
-   [base] is the function's region parameter. *)
-let check_instruction cx ~base scope (instruction : Ssa_ir.instruction) =
+(* [check_instruction cx ~base ~parameters scope instruction]:
+   [instruction] is checked where [scope] is seen, and the scope after it
+   is returned; [base] is the function's region parameter and
+   [parameters] those of the instruction's block, which a leave gives. *)
+let check_instruction cx ~base ~parameters scope (instruction : Ssa_ir.instruction) =
   let span = instruction.span in
   let leaves = check_operands ~count:Exact_leaves ~types:Operand_type in
   let gives = check_gives span ~defined:instruction.defined in
@@ -544,8 +547,7 @@ let check_instruction cx ~base scope (instruction : Ssa_ir.instruction) =
       | Computed count ->
           leaves cx scope span ~what:"a region limit" [ Integer U32 ] [ count ]);
       gives []
-  | Leave_region { region = _; results } ->
-      gives (List.map (operand_type cx scope span) results)
+  | Leave_region { region = _ } -> gives (List.map Core_name.var_type parameters)
   | Compute computation -> (
   match computation with
   | Operation { at; _ } ->
@@ -622,7 +624,7 @@ let check_instruction cx ~base scope (instruction : Ssa_ir.instruction) =
         "a match, a decision, a fault or a region block is not an \
          instruction"));
   (* its operands are read where [scope] is seen and its definitions made
-     where it has run: an exit's in the scope it returns to *)
+     where it has run: a leave's in the scope it returns to *)
   List.fold_left (define cx span)
     { scope with regions = region_step ~base scope.regions instruction }
     instruction.defined
@@ -636,7 +638,7 @@ let target_block span blocks label =
 
 let successors (terminator : Ssa_ir.terminator) =
   match terminator with
-  | Jump { target; _ } -> [ target ]
+  | Jump { target; _ } | Exit { target; _ } -> [ target ]
   | Switch { cases; default; _ } ->
       List.map
         (fun (case : Ssa_ir.case) ->
@@ -753,6 +755,9 @@ let check_terminator cx scope blocks (func : Ssa_ir.func) (block : Ssa_ir.block)
   | Jump { target; arguments } ->
       let passed = List.map (operand_type cx scope span) arguments in
       check_edge span ~what:"the jump" passed (target_block span blocks target)
+  | Exit { target; arguments } ->
+      let passed = List.map (operand_type cx scope span) arguments in
+      check_edge span ~what:"the exit" passed (target_block span blocks target)
   | Switch { subject; cases; default } ->
       let subject = operand_type cx scope span subject in
       List.iter (check_case cx span blocks ~subject) cases;
@@ -812,7 +817,7 @@ let stack_text regions =
    instruction, and never its own region parameter, so a region's name
    stands for one opening of it: a value placed in a region is then live
    exactly where the region's name is on the stack, which the rule on uses
-   after an exit relies on. *)
+   after a leave relies on. *)
 let entered_once (func : Ssa_ir.func) (blocks : Ssa_ir.block array) =
   let enter entered (instruction : Ssa_ir.instruction) =
     match instruction.operation with
@@ -866,7 +871,7 @@ let region_stacks (func : Ssa_ir.func) (blocks : Ssa_ir.block array) =
                  "a return or a tail call with %d regions the function \
                   entered open"
                  (List.length regions - List.length base))
-        | Jump _ | Switch _ | Return _ | Tail_call _
+        | Jump _ | Exit _ | Switch _ | Return _ | Tail_call _
         | Tail_call_with_environment _ | Tail_call_value _ | Fault _ ->
             List.iter
               (fun target -> visit target regions)
@@ -875,12 +880,62 @@ let region_stacks (func : Ssa_ir.func) (blocks : Ssa_ir.block array) =
   visit 0 base;
   Array.map (Option.value ~default:base) stacks
 
+(* [leaves_region block]: [block] leaves a region, its first instruction
+   a leave. *)
+let leaves_region (block : Ssa_ir.block) =
+  match block.instructions with
+  | { operation = Leave_region _; _ } :: _ -> true
+  | { operation = Compute _ | Enter_region _; _ } :: _ | [] -> false
+
+(* [check_exits blocks] ([Exits]): a leave heads its block, which only
+   exits enter, and an exit enters only such a block.  So what a leave
+   gives is what its exits pass, which only SSA building makes and no
+   pass changes, and no jump, switch or later instruction joins it.  An
+   entry block headed by a leave, which no edge enters, is refused by
+   [Region_stack]: the function has entered no region there. *)
+let check_exits (blocks : Ssa_ir.block array) =
+  Array.iteri
+    (fun label (block : Ssa_ir.block) ->
+      List.iteri
+        (fun index (instruction : Ssa_ir.instruction) ->
+          match instruction.operation with
+          | Leave_region { region } when index > 0 ->
+              fail Exits instruction.span
+                (Printf.sprintf
+                   "a leave of %s that is instruction %d of block %d, not its first"
+                   (Core_name.region_text region) index label)
+          | Leave_region _ | Compute _ | Enter_region _ -> ())
+        block.instructions;
+      let by_exit =
+        match block.terminator with
+        | Exit _ -> true
+        | Jump _ | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _
+        | Tail_call_value _ | Fault _ ->
+            false
+      in
+      List.iter
+        (fun target ->
+          match (by_exit, leaves_region (target_block block.span blocks target)) with
+          | true, true | false, false -> ()
+          | false, true ->
+              fail Exits block.span
+                (Printf.sprintf
+                   "block %d goes to block %d, which leaves a region, by other than an exit"
+                   label target)
+          | true, false ->
+              fail Exits block.span
+                (Printf.sprintf
+                   "block %d exits to block %d, which leaves no region" label target))
+        (successors block.terminator))
+    blocks
+
 let check_function cx (func : Ssa_ir.func) =
   let span = Core_name.func_span func.name in
   ignore (entry span func);
   List.iter (check_leaf cx span) func.results;
   let blocks = Array.of_list func.blocks in
   let { Dominators.order; idom } = dominators blocks in
+  check_exits blocks;
   let stacks = region_stacks func blocks in
   let base = Option.to_list func.region in
   let children = Array.make (Array.length blocks) [] in
@@ -896,7 +951,9 @@ let check_function cx (func : Ssa_ir.func) =
         block.parameters
     in
     let scope =
-      List.fold_left (check_instruction cx ~base) scope block.instructions
+      List.fold_left
+        (check_instruction cx ~base ~parameters:block.parameters)
+        scope block.instructions
     in
     check_terminator cx scope blocks func block;
     List.iter (walk scope) children.(label)

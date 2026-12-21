@@ -95,10 +95,13 @@ let vars operands =
       match operand with Var var -> Some var | Constant _ -> None)
     operands
 
-let operands (operation : Ssa_ir.operation) =
+(* [operands ~parameters operation]: what [operation] reads, in an
+   instruction of the block whose parameters are [parameters], which a
+   leave gives. *)
+let operands ~parameters (operation : Ssa_ir.operation) =
   match operation with
   | Enter_region { region = _; limit } -> Core_tree.limit_operands limit
-  | Leave_region { region = _; results } -> results
+  | Leave_region { region = _ } -> List.map (fun var -> Core_ir.Var var) parameters
   | Compute computation -> (
   match computation with
   | Operation { left; right; _ } | Integer_operation { left; right; _ } ->
@@ -159,11 +162,11 @@ let liveness (flows : Select.flow array) (blocks : Ssa_ir.block array) =
   in
   let passed_to label position predecessor =
     match blocks.(predecessor).terminator with
-    | Jump { target; arguments } when target = label ->
+    | (Jump { target; arguments } | Exit { target; arguments }) when target = label ->
         List.iter
           (fun argument -> before_terminator argument predecessor)
           (vars [ List.nth arguments position ])
-    | Jump _ | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _
+    | Jump _ | Exit _ | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _
     | Tail_call_value _ | Fault _ ->
         ()
   in
@@ -192,10 +195,10 @@ let liveness (flows : Select.flow array) (blocks : Ssa_ir.block array) =
         (fun index (instruction : Ssa_ir.instruction) ->
           List.iter
             (fun var -> pending := (var, label, index) :: !pending)
-            (vars (operands instruction.operation)))
+            (vars (operands ~parameters:block.parameters instruction.operation)))
         instructions.(label);
       match block.terminator with
-      | Jump _ -> ()
+      | Jump _ | Exit _ -> ()
       | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _
       | Fault _ ->
           List.iter
@@ -358,7 +361,7 @@ let assigned_kind (instruction : Slots_ir.instruction) =
 
 let terminator_kind (terminator : Ssa_ir.terminator) =
   match terminator with
-  | Jump _ -> "a jump"
+  | Jump _ | Exit _ -> "a jump"
   | Switch _ -> "a switch"
   | Return _ -> "a return"
   | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ -> "a tail call"
@@ -567,7 +570,9 @@ let no_clobber fx =
                  (set_words fx
                     (Var_set.union across
                        (Var_set.of_list
-                          (vars (operands instruction.operation)))))
+                          (vars
+                             (operands ~parameters:fx.blocks.(label).parameters
+                                instruction.operation)))))
                  instruction.defined)
       | Call _ -> ());
   iter_terminators fx (fun label (block : Ssa_ir.block) (slots : Slots_ir.terminator) ->
@@ -587,7 +592,8 @@ let no_clobber fx =
 let operand_overlap fx =
   iter_instructions fx (fun label index (instruction : Ssa_ir.instruction) _ ->
       let operand_vars =
-        Var_set.of_list (vars (operands instruction.operation))
+        Var_set.of_list
+          (vars (operands ~parameters:fx.blocks.(label).parameters instruction.operation))
       in
       let live_after = fx.before.(label).(index + 1) in
       (* The result may take the first slot of its selection's first
@@ -607,7 +613,7 @@ let operand_overlap fx =
             Var_set.remove first operand_vars
         | Some _ | None -> operand_vars
       in
-      (* A call's results come back in its window, and an exit's are
+      (* A call's results come back in its window, and a leave's are
          placed from its operands by its moves alone, as a jump's
          parameters are: no step reads an operand once a result is
          written. *)
@@ -634,8 +640,8 @@ let operand_overlap fx =
                     fx.blocks.(target).parameters
               | Value_case _ -> ())
             cases
-      | Switch { subject = Constant _; _ } | Jump _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _
-      | Fault _ ->
+      | Switch { subject = Constant _; _ } | Jump _ | Exit _ | Return _ | Tail_call _
+      | Tail_call_with_environment _ | Tail_call_value _ | Fault _ ->
           ())
     fx.blocks
 
@@ -688,7 +694,7 @@ let result_run fx =
                  | Some first, (Some _ | None) -> Some (first + width fx result)
                  | None, expected -> expected)
                None defined)
-      (* an exit's results each take their own place, as parameters do *)
+      (* a leave's results each take their own place, as parameters do *)
       | Compute _, Leave_region _, _ | Compute _, _, ([] | [ _ ]) | Call _, _, _ -> ())
 
 (* Simultaneous placements *)
@@ -777,11 +783,11 @@ let compute_placement fx label index (instruction : Ssa_ir.instruction) moves sc
       (set_words fx (Var_set.union read (Var_set.diff fx.before.(label).(index + 1) defined)))
     ~wanted moves
 
-(* A region's exit loads nothing into scratch words and places each
-   operand at the result it gives where that result is live, as one
+(* A region's leave loads nothing into scratch words and places each
+   parameter at the result it gives where that result is live, as one
    simultaneous assignment that keeps what is live across it. *)
-let exit_placement fx label index (instruction : Ssa_ir.instruction) results moves scratch =
-  let what = Printf.sprintf "the exit of instruction %d of block %d" index label in
+let leave_placement fx label index (instruction : Ssa_ir.instruction) results moves scratch =
+  let what = Printf.sprintf "the leave of instruction %d of block %d" index label in
   scratch_count fx what scratch 0;
   let live_after = fx.before.(label).(index + 1) in
   placement fx ("the moves of " ^ what)
@@ -813,13 +819,15 @@ let simultaneous fx =
             moves
       | Compute { moves; scratch; _ }, None -> (
           match instruction.operation with
-          | Leave_region { region = _; results } ->
-              exit_placement fx label index instruction results moves scratch
+          | Leave_region { region = _ } ->
+              leave_placement fx label index instruction
+                (List.map (fun var -> Core_ir.Var var) fx.blocks.(label).parameters)
+                moves scratch
           | Compute _ | Enter_region _ -> compute_placement fx label index instruction moves scratch)
       | (Call _ | Compute _), _ -> ());
   iter_terminators fx (fun label (block : Ssa_ir.block) (slots : Slots_ir.terminator) ->
       match (block.terminator, slots) with
-      | Jump { target; arguments }, Jump { moves } ->
+      | (Jump { target; arguments } | Exit { target; arguments }), Jump { moves } ->
           placement fx
             (Printf.sprintf "the moves of the jump of block %d" label)
             ~preserve:(set_words fx fx.out.(label))
@@ -836,7 +844,8 @@ let simultaneous fx =
             (Printf.sprintf "the switch of block %d" label)
             scratch
             (Select.switch_words (Select.switch fx.layout subject))
-      | ( (Jump _ | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _),
+      | ( ( Jump _ | Exit _ | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _
+          | Tail_call_value _ | Fault _ ),
           (Jump _ | Switch _ | Return _ | Tail_call _ | Fault) ) ->
           ())
 

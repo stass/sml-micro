@@ -283,12 +283,13 @@ let nested_while_keeps_slots () =
 
 (* Two nested region blocks, each giving two leaves, one of them a heap
    ref: the inner body ends in a conditional, so its exit joins two
-   edges, and the outer body gives the inner block's leaves on.  Each exit
-   renames what its body gives in place: the results take the slots of
-   the operands they rename, which die there, and no exit moves a word.
-   f moves 7 words in all (the two limits and the constants its
-   computations load, and the swap into the inner join's slots) in a
-   frame of 3. *)
+   edges, and the outer body gives the inner block's leaves on.  Each
+   leave renames its block's parameters in place: the results take the
+   slots of the parameters they rename, which die there, and no leave
+   moves a word; the only moves at the region exits are the inner exits'
+   swap into the inner join's slots, two words.  f moves 7 words in all
+   (the two limits and the constants its computations load, and that
+   swap) in a frame of 3. *)
 let nested_exits_text =
   "fun f (x : int, y : int) =\n\
   \  let\n\
@@ -310,50 +311,61 @@ let ssa_function checked (f : Slots_ir.func) =
     (fun (func : Ssa_ir.func) -> Core_name.same_func func.name f.name)
     (Ssa_check.program checked).functions
 
-(* [f] with [change] applied to the moves of each region exit. *)
-let map_exit_moves (ssa : Ssa_ir.func) change (f : Slots_ir.func) =
+(* [f] with [exit] applied to the moves of each exit, a jump that ends a
+   region block's body, and [leave] to those of each leave. *)
+let map_region_moves (ssa : Ssa_ir.func) ~exit ~leave (f : Slots_ir.func) =
   {
     f with
     blocks =
       List.map2
-        (fun (block : Ssa_ir.block) (assigned : Slots_ir.block) ->
+        (fun (block : Ssa_ir.block) (assigned : Slots_ir.block) : Slots_ir.block ->
           {
-            assigned with
+            terminator =
+              (match (block.terminator, assigned.terminator) with
+              | Exit _, Jump { moves } -> Jump { moves = exit moves }
+              | ( ( Exit _ | Jump _ | Switch _ | Return _ | Tail_call _
+                  | Tail_call_with_environment _ | Tail_call_value _ | Fault _ ),
+                  (Jump _ | Switch _ | Return _ | Tail_call _ | Fault) ) ->
+                  assigned.terminator);
             instructions =
               List.map2
                 (fun (instruction : Ssa_ir.instruction) (slots : Slots_ir.instruction) ->
                   match (instruction.operation, slots) with
                   | Leave_region _, Compute compute ->
-                      Slots_ir.Compute { compute with moves = change compute.moves }
+                      Slots_ir.Compute { compute with moves = leave compute.moves }
                   | (Compute _ | Enter_region _ | Leave_region _), (Compute _ | Call _) -> slots)
                 block.instructions assigned.instructions;
           })
         ssa.blocks f.blocks;
   }
 
-(* The moves of [f]'s region exits. *)
-let exit_moves ssa f =
-  let count = ref 0 in
-  ignore
-    (map_exit_moves ssa
-       (fun moves ->
-         count := !count + List.length moves;
-         moves)
-       f);
-  !count
+(* [f] with [change] applied to the moves of each region exit: those of
+   its exits and of the leaves they enter. *)
+let map_exit_moves ssa change f = map_region_moves ssa ~exit:change ~leave:change f
+
+(* The moves of [f]'s exits and those of its leaves. *)
+let exit_and_leave_moves ssa f =
+  let exits = ref 0 and leaves = ref 0 in
+  let counted count moves =
+    count := !count + List.length moves;
+    moves
+  in
+  ignore (map_region_moves ssa ~exit:(counted exits) ~leave:(counted leaves) f);
+  (!exits, !leaves)
 
 let nested_exits_keep_slots () =
   let _, checked, slots = assigned_exn ~basis:true nested_exits_text in
   let f = function_named slots "f" in
-  Alcotest.(check (triple int int int))
-    ("moves, exit moves and frame of f\n"
+  let exits, leaves = exit_and_leave_moves (ssa_function checked f) f in
+  Alcotest.(check (list int))
+    ("moves, exit moves, leave moves and frame of f\n"
     ^ Slots_print.program (Ssa_check.program checked) slots)
-    (7, 0, 3)
-    (move_count f + List.length (compute_moves f), exit_moves (ssa_function checked f) f, f.frame)
+    [ 7; 2; 0; 3 ]
+    [ move_count f + List.length (compute_moves f); exits; leaves; f.frame ]
 
 (* A region block giving x, which is live after it, and a constant: its one
-   way out gives them to the exit directly, which copies x, since x keeps
-   its slot, and loads 1: two moves, both the exit's. *)
+   exit passes them to the block that leaves the region, which copies x,
+   since x keeps its slot, and loads 1: two moves, both the exit's. *)
 let copying_exit_text =
   "fun f (x : int) =\n\
   \  let val (a, b) = region r limit 64 in (x, 1) end in a + b + x end\n\
@@ -362,10 +374,10 @@ let copying_exit_text =
 let copying_exit () =
   let _, checked, slots = assigned_exn copying_exit_text in
   let f = function_named slots "f" in
-  Alcotest.(check int)
-    ("exit moves of f\n" ^ Slots_print.program (Ssa_check.program checked) slots)
-    2
-    (exit_moves (ssa_function checked f) f)
+  Alcotest.(check (pair int int))
+    ("exit and leave moves of f\n" ^ Slots_print.program (Ssa_check.program checked) slots)
+    (2, 0)
+    (exit_and_leave_moves (ssa_function checked f) f)
 
 (* [count] values live at once and the scratch word each subtraction
    loads its constant into: a function of [count] + 1 slots, the last value
@@ -1251,7 +1263,7 @@ let () =
             while_keeps_slots;
           Alcotest.test_case "a nested while keeps its caller's slots" `Quick
             nested_while_keeps_slots;
-          Alcotest.test_case "nested region exits move nothing" `Quick
+          Alcotest.test_case "nested region leaves move nothing" `Quick
             nested_exits_keep_slots;
           Alcotest.test_case "an exit copying a live value and a constant" `Quick
             copying_exit;

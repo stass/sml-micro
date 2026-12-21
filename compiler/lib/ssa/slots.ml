@@ -130,10 +130,13 @@ let vars operands =
 
 let var_set operands = Var_set.of_list (vars operands)
 
-let operands span (operation : Ssa_ir.operation) =
+(* [operands span ~parameters operation]: what [operation] reads, in an
+   instruction of the block whose parameters are [parameters], which a
+   leave gives. *)
+let operands span ~parameters (operation : Ssa_ir.operation) =
   match operation with
   | Enter_region { region = _; limit } -> Core_tree.limit_operands limit
-  | Leave_region { region = _; results } -> results
+  | Leave_region { region = _ } -> List.map (fun var -> Core_ir.Var var) parameters
   | Compute computation -> (
   match computation with
   | Operation { left; right; _ } | Integer_operation { left; right; _ } ->
@@ -171,7 +174,7 @@ let case_target (case : Ssa_ir.case) =
 
 let successors (terminator : Ssa_ir.terminator) =
   match terminator with
-  | Jump { target; _ } -> [ target ]
+  | Jump { target; _ } | Exit { target; _ } -> [ target ]
   | Switch { cases; default; _ } ->
       List.map case_target cases @ Option.to_list default
   | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> []
@@ -208,7 +211,7 @@ let reverse_postorder (blocks : Ssa_ir.block array) =
 let terminator_uses (blocks : Ssa_ir.block array) entry (flow : Select.flow)
     (terminator : Ssa_ir.terminator) =
   match terminator with
-  | Jump { target; arguments } ->
+  | Jump { target; arguments } | Exit { target; arguments } ->
       var_set
         (List.concat
            (List.map2
@@ -233,7 +236,8 @@ let live_after_instructions blocks entry flow (block : Ssa_ir.block) live_out =
     after.(index) <- !live;
     live :=
       Var_set.union
-        (var_set (operands instruction.span instruction.operation))
+        (var_set
+           (operands instruction.span ~parameters:block.parameters instruction.operation))
         (Var_set.diff !live (Var_set.of_list instruction.defined))
   done;
   (after, !live)
@@ -505,8 +509,10 @@ let place_run cx ~avoid defined =
 
 (* A result avoids what is live after its instruction and every operand
    but a shared first one; several results are one run. *)
-let place_results cx (instruction : Ssa_ir.instruction) selection ~live_after =
-  let operands = operands instruction.span instruction.operation in
+let place_results cx label (instruction : Ssa_ir.instruction) selection ~live_after =
+  let operands =
+    operands instruction.span ~parameters:cx.blocks.(label).parameters instruction.operation
+  in
   let shared_var = shared_first cx selection live_after in
   let defined = Var_set.of_list instruction.defined in
   let operand_vars =
@@ -551,9 +557,10 @@ let written_words cx var written =
    on entry holds a reference: the values live across it and its
    operands.  A computation that places no part (a ref's write, an
    element's read or write) has only its scratch operands to load. *)
-let compute cx (instruction : Ssa_ir.instruction) (selection : Select.t) ~live_after :
+let compute cx label (instruction : Ssa_ir.instruction) (selection : Select.t) ~live_after :
     Slots_ir.instruction =
   let span = instruction.span in
+  let parameters = cx.blocks.(label).parameters in
   let result =
     match instruction.defined with
     | [ result ] -> Some result
@@ -576,7 +583,7 @@ let compute cx (instruction : Ssa_ir.instruction) (selection : Select.t) ~live_a
         (Int_set.union result_words
            (words cx
               (Var_set.union across
-                 (var_set (operands span instruction.operation)))))
+                 (var_set (operands span ~parameters instruction.operation)))))
       (Select.scratch_words cx.layout selection)
   in
   let into first sources =
@@ -607,7 +614,7 @@ let compute cx (instruction : Ssa_ir.instruction) (selection : Select.t) ~live_a
           roots =
             reference_slots cx
               (Var_set.union across
-                 (var_set (operands span instruction.operation)));
+                 (var_set (operands span ~parameters instruction.operation)));
         })
       (Select.reserved selection)
   in
@@ -683,15 +690,16 @@ let place_call cx (instruction : Ssa_ir.instruction) ~live_after window :
       roots = reference_slots cx live_after;
     }
 
-(* A region's exit gives its operands as the values it defines, as a jump
-   gives its arguments to its target's parameters: each result first tries
-   the slot of the operand it renames where the exit is that operand's
-   last use, which no other result takes, so a renaming moves nothing, and
-   its moves place each live result's words as one simultaneous assignment
-   that keeps what is live across the exit.  Its step reads no slot.
-   Unlike a jump's argument, an exit's operand is a use like any
-   instruction's, live up to the exit even where its result is dead. *)
-let place_exit cx (instruction : Ssa_ir.instruction) results ~live_after :
+(* A region's leave gives its block's parameters as the values it
+   defines, as a jump gives its arguments to its target's parameters: each
+   result first tries the slot of the parameter it renames where the leave
+   is that parameter's last use, which no other result takes, so a
+   renaming moves nothing, and its moves place each live result's words as
+   one simultaneous assignment that keeps what is live across the leave.
+   Its step reads no slot.  Unlike a jump's argument, a parameter the leave
+   gives is a use like any instruction's operand, live up to the leave even
+   where its result is dead. *)
+let place_leave cx (instruction : Ssa_ir.instruction) results ~live_after :
     Slots_ir.instruction =
   let across = Var_set.diff live_after (Var_set.of_list instruction.defined) in
   let dying (operand : Core_ir.operand) =
@@ -743,7 +751,10 @@ let place_instruction cx label index (instruction : Ssa_ir.instruction) :
     Slots_ir.instruction =
   let live_after = cx.live_after.(label).(index) in
   match instruction.operation with
-  | Leave_region { region = _; results } -> place_exit cx instruction results ~live_after
+  | Leave_region { region = _ } ->
+      place_leave cx instruction
+        (List.map (fun var -> Core_ir.Var var) cx.blocks.(label).parameters)
+        ~live_after
   | Compute (Call _ | Call_value _ | Call_with_environment _) ->
       place_call cx instruction ~live_after
         (Option.get (Select.call_window instruction.operation))
@@ -755,8 +766,8 @@ let place_instruction cx label index (instruction : Ssa_ir.instruction) :
   | Enter_region _ -> (
       match Select.computation cx.layout instruction.operation with
       | Selected selection ->
-          place_results cx instruction selection ~live_after;
-          compute cx instruction selection ~live_after
+          place_results cx label instruction selection ~live_after;
+          compute cx label instruction selection ~live_after
       | By_convention ->
           Internal_error.at instruction.span "selection placed by the calling convention no call")
 
@@ -830,7 +841,7 @@ let span_moves cx span operands =
 let terminator_slots cx label : Slots_ir.terminator =
   let block = cx.blocks.(label) in
   match block.terminator with
-  | Jump { target; arguments } ->
+  | Jump { target; arguments } | Exit { target; arguments } ->
       Jump { moves = jump_moves cx block.span target arguments }
   | Switch { subject; _ } -> (
       (* The case constants are loaded where nothing live after the
@@ -940,7 +951,7 @@ let use_sites layout blocks order live_after =
   in
   let add_terminator (terminator : Ssa_ir.terminator) =
     match terminator with
-    | Jump { target; arguments } ->
+    | Jump { target; arguments } | Exit { target; arguments } ->
         List.iteri
           (fun position (argument : Core_ir.operand) ->
             match argument with
@@ -976,7 +987,7 @@ let edges (blocks : Ssa_ir.block array) =
   Array.iter
     (fun (block : Ssa_ir.block) ->
       match block.terminator with
-      | Jump { target; arguments } ->
+      | Jump { target; arguments } | Exit { target; arguments } ->
           incoming.(target) <- arguments :: incoming.(target)
       | Switch { subject; cases; _ } -> List.iter (add_case subject) cases
       | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> ())

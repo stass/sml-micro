@@ -27,22 +27,24 @@ type label = int
     opens [region] with a ceiling of [limit] bytes, which is from then on
     the innermost open region (it reads the limit's operand where the
     program computes the limit), and [Leave_region] leaves [region], the
-    innermost one, releasing every object placed in it, and gives the
-    operands [results] as the values its instruction defines, one for
+    innermost one, releasing every object placed in it, and gives its
+    block's parameters as the values its instruction defines, one for
     each, in order: a region block of the core IR is the one, its body,
-    then the other, and the leaves the body gives are read where the
-    region is still open and named afresh once it is left, so no use
-    after the exit names a value defined while the region was open.  The
-    names are all Ssa_check holds an exit to: that no result references an
-    object of the region it leaves is the locality verdict's, given on the
-    region block's result.  A region has no value at run time: an allocation placed in a region is
+    then the other.  Every end of the body is an [Exit] to the block the
+    leave heads, which passes it the leaves the body gives, read where the
+    region is still open; the leave names them afresh once it is left, so
+    no use after the exit names a value defined while the region was
+    open.  That no leave given references an object of the region left is
+    the locality verdict's, given on the region block's result, and an
+    exit keeps it: only a core region block makes one, and no pass changes
+    what it passes (Ssa_region).  A region has no value at run time: an allocation placed in a region is
     placed in the innermost one open, and a call that passes a region
     passes nothing,
     since the region it passes is the innermost one open at the call and
     so at the callee's entry.  So a region stays a name here, and
     Ssa_check holds every placement, passed region and exit to naming the
     innermost open region (its [Region_stack]).  Only a core region block
-    makes an [Enter_region] or a [Leave_region] (Ssa_region). *)
+    makes an [Enter_region], a [Leave_region] or an [Exit] (Ssa_region). *)
 type operation =
   | Compute of Core_ir.computation
   | Enter_region of Ssa_region.enter
@@ -70,6 +72,10 @@ type case =
 
 type terminator =
   | Jump of { target : label; arguments : Core_ir.operand list }
+  | Exit of Ssa_region.exit
+      (** a jump that ends a region block's body: it goes to the block
+          that leaves the region, which nothing else enters, and passes
+          that block's parameters, the leaves the body gives *)
   | Switch of {
       subject : Core_ir.operand;
       cases : case list;

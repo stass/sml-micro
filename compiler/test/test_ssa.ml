@@ -359,7 +359,7 @@ let total = Core_name.var names "total" (Integer U32) (at 20)
 let held = Core_name.var names "held" (Integer U32) (at 17)
 
 (* A region block of [region], as lowering makes one: an SSA region
-   instruction is made only from one. *)
+   instruction or exit is made only from one. *)
 let opened region : Core_ir.region_block =
   match
     Core_ir.region_block authority ~region ~limit:(Stated (Exact.of_int 64))
@@ -375,21 +375,67 @@ let opened region : Core_ir.region_block =
 let enter_region region : Ssa_ir.instruction =
   { defined = []; operation = Enter_region (Ssa_region.enter (opened region)); span = at 13 }
 
-(* [leaving region ~gives defined]: the exit of [region] giving [gives]
-   as [defined]. *)
-let leaving region ~gives defined : Ssa_ir.instruction =
-  { defined; operation = Leave_region (Ssa_region.leave (opened region) gives); span = at 14 }
+(* [leave_instruction region defined]: the leave of [region], defining
+   [defined] from its block's parameters. *)
+let leave_instruction region defined : Ssa_ir.instruction =
+  { defined; operation = Leave_region (Ssa_region.leave (opened region)); span = at 14 }
 
+(* [exit_to region target arguments]: an exit of [region]'s block to
+   [target], passing [arguments]. *)
+let exit_to region target arguments : Ssa_ir.terminator =
+  Exit (Ssa_region.exit (opened region) ~target arguments)
+
+(* A step of a region sample's straight-line code: an instruction, or
+   the leave of [region], which ends the block before it with an exit
+   passing [gives] to a new block, whose parameters take them and whose
+   leave defines [defined] from them. *)
+type step =
+  | Run of Ssa_ir.instruction
+  | Leave of { region : Core_name.region; gives : Core_ir.operand list; defined : Core_name.var list }
+
+let leaving region ~gives defined = Leave { region; gives; defined }
 let leave_region region = leaving region ~gives:[] []
 
-let enter = enter_region region
+(* [chain ~parameters ~next steps terminator]: the blocks [steps] then
+   [terminator] make, the first taking [parameters] and each leave
+   starting a new one, labeled from [next] on. *)
+let chain ~parameters ~next steps terminator =
+  let rec blocks next parameters instructions steps =
+    match steps with
+    | [] -> [ block ~parameters ~instructions:(List.rev instructions) terminator ]
+    | Run instruction :: rest -> blocks next parameters (instruction :: instructions) rest
+    | Leave { region; gives; defined } :: rest ->
+        let given =
+          List.map
+            (fun var ->
+              Core_name.var names (Core_name.var_name var) (Core_name.var_type var) (at 21))
+            defined
+        in
+        block ~parameters ~instructions:(List.rev instructions)
+          (exit_to region next gives)
+        :: blocks (next + 1) given [ leave_instruction region defined ] rest
+  in
+  blocks next parameters [] steps
+
+(* [in_f_block steps terminator]: f's return arm runs [steps], then
+   [terminator]. *)
+let in_f_block steps terminator =
+  match chain ~parameters:[] ~next:(List.length f_blocks) steps terminator with
+  | first :: rest -> base ~f_blocks:(replace 1 first f_blocks @ rest) ()
+  | [] -> Alcotest.fail "a chain of no block"
+
+let returning steps = in_f_block steps (Return [ u32 1 ])
+
+let enter = Run (enter_region region)
 let leave = leave_region region
 let placed_in region =
   instruction [ cell ] (Core_ir.new_ref authority
     ~placement:(Core_ir.in_region authority region) ~contents:[ u32 1 ])
 let placed_ref = placed_in region
 let read_cell = instruction [ held ] (Read_ref { ref = Var cell; leaf = 0 })
-let returning instructions = block ~instructions (Return [ u32 1 ])
+let heap_ref =
+  instruction [ cell ]
+    (Core_ir.new_ref authority ~placement:(Core_ir.heap authority) ~contents:[ u32 1 ])
 
 (* [call callee region]: a call of [callee] passing [region] and 0. *)
 let call callee region =
@@ -416,89 +462,82 @@ let taking_region taking (program : Ssa_ir.program) =
           else func)
         program.functions }
 
-(* f's return arm opens r and jumps to a new block 3, passing [passed];
-   block 3 takes it as [given], leaves r giving [gives] as [kept], then
-   runs [after]. *)
-let exit_block ~passed ?(gives = [ Core_ir.Var given ]) after =
+(* f's return arm opens r, places [cell] on the heap and goes to a new
+   block 3 by [edge] (an exit by default), passing [passed]; block 3 takes it as
+   [given], leaves r, defining [defined] (by default [kept]), then runs
+   [after]. *)
+let exit_block ?(edge = exit_to region 3) ?(defined = [ kept ]) ~passed after =
   base
     ~f_blocks:
       (replace 1
-         (block ~instructions:[ enter; placed_ref ]
-            (Jump { target = 3; arguments = [ passed ] }))
+         (block ~instructions:[ enter_region region; heap_ref ] (edge [ passed ]))
          f_blocks
       @ [
           block ~parameters:[ given ]
-            ~instructions:(leaving region ~gives [ kept ] :: after)
+            ~instructions:(leave_instruction region defined :: after)
             (Return [ u32 1 ]);
         ])
     ()
 
 let read_kept = instruction [ held ] (Read_ref { ref = Var kept; leaf = 0 })
 
-(* f's arms 1 and 2 each open a region, [first] and [second], and jump to
+(* f's arms 1 and 2 each open a region, [first] and [second], and exit to
    a new block 3, which leaves [first]. *)
 let joined first second =
   base
     ~f_blocks:
       (replace 1
-         (block
-            ~instructions:[ enter_region first ]
-            (Jump { target = 3; arguments = [] }))
+         (block ~instructions:[ enter_region first ] (exit_to first 3 []))
          (replace 2
-            (block
-               ~instructions:[ enter_region second ]
-               (Jump { target = 3; arguments = [] }))
+            (block ~instructions:[ enter_region second ] (exit_to second 3 []))
             f_blocks)
-      @ [ block ~instructions:[ leave_region first ] (Return [ u32 1 ]) ])
+      @ [ block ~instructions:[ leave_instruction first [] ] (Return [ u32 1 ]) ])
     ()
 
-let in_g_block instructions =
-  base
-    ~g_blocks:(replace 1 { (List.nth g_blocks 1) with instructions } g_blocks)
-    ()
+let in_g_block steps =
+  let second = List.nth g_blocks 1 in
+  match
+    chain ~parameters:second.parameters ~next:(List.length g_blocks) steps
+      second.terminator
+  with
+  | first :: rest -> base ~g_blocks:(replace 1 first g_blocks @ rest) ()
+  | [] -> Alcotest.fail "a chain of no block"
 
 let region_programs =
   [
     ( "a balanced region block",
-      with_f_block 1 (returning [ enter; placed_ref; leave ]) );
+      returning [ enter; Run placed_ref; leave ] );
     ( "a placement outside a block in a function taking a region",
-      taking_region [ f; g ] (with_f_block 1 (returning [ placed_ref ])) );
+      taking_region [ f; g ] (returning [ Run placed_ref ]) );
     ( "nested region blocks, each placement in the innermost",
-      with_f_block 1
-        (returning
-           [
-             enter;
-             enter_region inner;
-             placed_in inner;
-             leave_region inner;
-             leave;
-           ]) );
-    ( "a scalar read in a region used after its exit",
-      with_f_block 1
-        (block
-           ~instructions:[ enter; placed_ref; read_cell; leave ]
-           (Return [ Var held ])) );
-    ( "a reference an exit gives, used after it",
+      returning
+        [
+          enter;
+          Run (enter_region inner);
+          Run (placed_in inner);
+          leave_region inner;
+          leave;
+        ] );
+    ( "a scalar read in a region used after its leave",
+      in_f_block [ enter; Run placed_ref; Run read_cell; leave ] (Return [ Var held ]) );
+    ( "a heap reference an exit gives, used after the leave",
       exit_block ~passed:(Var cell) [ read_kept ] );
     ( "nested exits giving a reference and a constant",
-      with_f_block 1
-        (block
-           ~instructions:
-             [
-               enter;
-               enter_region inner;
-               instruction [ cell ] (Core_ir.new_ref authority
-                 ~placement:(Core_ir.heap authority) ~contents:[ u32 1 ]);
-               leaving inner ~gives:[ Var cell; u32 2 ] [ given; count ];
-               leaving region ~gives:[ Var given; Var count ] [ kept; total ];
-               read_kept;
-             ]
-           (Return [ Var total ])) );
+      in_f_block
+        [
+          enter;
+          Run (enter_region inner);
+          Run heap_ref;
+          leaving inner ~gives:[ Var cell; u32 2 ] [ given; count ];
+          leaving region ~gives:[ Var given; Var count ] [ kept; total ];
+          Run read_kept;
+        ]
+        (Return [ Var total ]) );
     ( "a tail call passing the function's region",
       taking_region [ f; g ] (base ()) );
     ( "a call passing the innermost region",
       in_g_block
-        [ enter_region inner; call f (Some inner); leave_region inner ]
+        [ Run (enter_region inner); Run (call f (Some inner)); leave_region inner ]
       |> taking_region [ f; g ] );
   ]
 
@@ -507,56 +546,49 @@ let region_forbidden =
     ( "a join reached inside a region and outside it",
       Ssa_check.Region_stack,
       with_f_block 2
-        { (f_block 2) with instructions = enter :: (f_block 2).instructions } );
+        { (f_block 2) with instructions = enter_region region :: (f_block 2).instructions } );
     ( "a join reached inside two regions at the same depth",
       Region_stack,
       joined region inner );
     ( "a return inside a region",
       Region_stack,
-      with_f_block 1 (returning [ enter; placed_ref ]) );
+      returning [ enter; Run placed_ref ] );
     ( "a tail call inside a region",
       Region_stack,
       base
         ~g_blocks:
           (replace 1
-             { (List.nth g_blocks 1) with instructions = [ enter ] }
+             { (List.nth g_blocks 1) with instructions = [ enter_region region ] }
              g_blocks)
         () );
-    ( "a region's exit with none open",
+    ( "a region's leave with none open",
       Region_stack,
-      with_f_block 1 (returning [ leave ]) );
-    ( "an exit of the function's region parameter",
+      returning [ leave ] );
+    ( "a leave of the function's region parameter",
       Region_stack,
-      taking_region [ f; g ] (with_f_block 1 (returning [ leave ])) );
-    ( "an exit of a region that is not the innermost",
+      taking_region [ f; g ] (returning [ leave ]) );
+    ( "a leave of a region that is not the innermost",
       Region_stack,
-      with_f_block 1
-        (returning [ enter; enter_region inner; leave; leave_region inner ]) );
+      returning [ enter; Run (enter_region inner); leave; leave_region inner ] );
     ( "a region entered twice",
       Region_stack,
-      with_f_block 1 (returning [ enter; leave; enter; leave ]) );
+      returning [ enter; leave; enter; leave ] );
     ( "one region entered on each of two edges into a join",
       Region_stack,
       joined region region );
     ( "an entry of the function's region parameter",
       Region_stack,
-      taking_region [ f; g ] (with_f_block 1 (returning [ enter; leave ])) );
+      taking_region [ f; g ] (returning [ enter; leave ]) );
     ( "a placement outside a block in a function taking no region",
       Region_stack,
-      with_f_block 1 (returning [ placed_ref ]) );
+      returning [ Run placed_ref ] );
     ( "a placement in a region already left",
       Region_stack,
-      with_f_block 1
-        (returning
-           [ enter_region inner; enter; leave; placed_ref; leave_region inner ])
-    );
+      returning [ Run (enter_region inner); enter; leave; Run placed_ref; leave_region inner ] );
     ( "a placement in an outer region",
       Region_stack,
-      with_f_block 1
-        (returning
-           [ enter; enter_region inner; placed_ref; leave_region inner; leave ])
-    );
-    ( "a reference used after its region's exit",
+      returning [ enter; Run (enter_region inner); Run placed_ref; leave_region inner; leave ] );
+    ( "a reference used after its region's leave",
       Region_stack,
       exit_block ~passed:(Var cell)
         [ instruction [ held ] (Read_ref { ref = Var cell; leaf = 0 }) ] );
@@ -564,22 +596,45 @@ let region_forbidden =
       Region_stack,
       exit_block ~passed:(Var cell)
         [ instruction [ held ] (Read_ref { ref = Var given; leaf = 0 }) ] );
-    ( "an exit giving fewer results than it defines",
+    ( "a leave defining more values than its block's parameters",
       Exact_leaves,
-      exit_block ~passed:(Var cell) ~gives:[] [ read_kept ] );
-    ( "an exit giving a result at another type than it defines",
-      Operand_type,
-      exit_block ~passed:(Var cell) ~gives:[ u32 1 ] [ read_kept ] );
+      exit_block ~passed:(Var cell) ~defined:[ kept; total ] [ read_kept ] );
+    ( "an exit passing a leaf at another type than its target takes",
+      Exact_edges,
+      exit_block ~passed:(u32 1) [ read_kept ] );
+    ( "a jump into a block that leaves a region",
+      Exits,
+      exit_block
+        ~edge:(fun arguments -> Jump { target = 3; arguments })
+        ~passed:(Var cell) [ read_kept ] );
+    ( "an exit into a block that leaves no region",
+      Exits,
+      base
+        ~f_blocks:
+          (replace 1
+             (block ~instructions:[ enter_region region ] (exit_to region 3 []))
+             f_blocks
+          @ [
+              block (exit_to region 4 []);
+              block ~instructions:[ leave_instruction region [] ] (Return [ u32 1 ]);
+            ])
+        () );
+    ( "a leave that is not its block's first instruction",
+      Exits,
+      with_f_block 1
+        (block
+           ~instructions:[ enter_region region; leave_instruction region [] ]
+           (Return [ u32 1 ])) );
     ( "a call passing no region to a callee that takes one",
       Region_stack,
-      in_g_block [ call f None ] |> taking_region [ f; g ] );
+      in_g_block [ Run (call f None) ] |> taking_region [ f; g ] );
     ( "a call passing a region to a callee that takes none",
       Region_stack,
-      in_g_block [ call f (Some region) ] |> taking_region [ g ] );
+      in_g_block [ Run (call f (Some region)) ] |> taking_region [ g ] );
     ( "a call passing a region that is not the innermost",
       Region_stack,
       in_g_block
-        [ enter_region inner; call f (Some region); leave_region inner ]
+        [ Run (enter_region inner); Run (call f (Some region)); leave_region inner ]
       |> taking_region [ f; g ] );
     ( "a tail call of a callee taking a region from a function taking none",
       Region_stack,
@@ -754,7 +809,7 @@ let self_jump () =
         match terminator with
         | Jump { target = 0; _ } -> (jumps + 1, calls)
         | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ -> (jumps, calls + 1)
-        | Jump _ | Switch _ | Return _ | Fault _ -> (jumps, calls))
+        | Jump _ | Exit _ | Switch _ | Return _ | Fault _ -> (jumps, calls))
       (0, 0) (terminators sum)
   in
   Alcotest.(check (pair int int)) "self jumps, tail calls" (1, 0) (self_jumps, tail_calls);
@@ -785,7 +840,7 @@ let self_tail_call_off () =
        (fun (terminator : Ssa_ir.terminator) ->
          match terminator with
          | Jump { target = 0; _ } -> true
-         | Jump _ | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> false)
+         | Jump _ | Exit _ | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> false)
        (terminators sum));
   Alcotest.(check bool)
     "a tail call of itself" true
@@ -793,7 +848,7 @@ let self_tail_call_off () =
        (fun (terminator : Ssa_ir.terminator) ->
          match terminator with
          | Tail_call { callee; _ } -> Core_name.same_func callee sum.name
-         | Jump _ | Switch _ | Return _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> false)
+         | Jump _ | Exit _ | Switch _ | Return _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> false)
        (terminators sum))
 
 (* A decision that is not the last binding continues in a block of one
@@ -810,7 +865,7 @@ let continuation () =
          (fun (terminator : Ssa_ir.terminator) ->
            match terminator with
            | Jump { target; _ } -> target = label
-           | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> false)
+           | Exit _ | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> false)
          (terminators f))
   in
   let continuations =
@@ -877,7 +932,7 @@ let payload_case () =
       Alcotest.(check (list (option (list int))))
         "fields read" [ Some [ 0 ]; Some [] ] (List.map fields cases);
       Alcotest.(check int) "blocks" 3 (List.length g.blocks)
-  | Switch _ | Jump _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ ->
+  | Switch _ | Jump _ | Exit _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ ->
       Alcotest.failf "not a switch on t:\n%s" (Ssa_print.program ssa)
 
 (* While loops, built as blocks of the function they stand in *)
@@ -888,7 +943,7 @@ let jumps (func : Ssa_ir.func) =
     (fun (terminator : Ssa_ir.terminator) ->
       match terminator with
       | Jump { target; arguments } -> Some (target, arguments)
-      | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> None)
+      | Exit _ | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> None)
     (terminators func)
 
 (* [loop_entries func] are the labels other than the entry that a jump
@@ -903,7 +958,7 @@ let loop_entries (func : Ssa_ir.func) =
           (fun label (block : Ssa_ir.block) ->
             match block.terminator with
             | Jump { target; _ } when target > 0 && target <= label -> [ target ]
-            | Jump _ | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> [])
+            | Jump _ | Exit _ | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> [])
           func.blocks))
 
 (* [parameters_after_entry func] are the parameters of [func]'s blocks
@@ -935,7 +990,7 @@ let calls (func : Ssa_ir.func) =
       +
       match block.terminator with
       | Tail_call _ -> 1
-      | Jump _ | Switch _ | Return _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> 0)
+      | Jump _ | Exit _ | Switch _ | Return _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> 0)
     0 func.blocks
 
 let function_names (program : Ssa_ir.program) =
@@ -1393,7 +1448,7 @@ let built (func : Ssa_ir.func) =
       +
       match block.terminator with
       | Tail_call _ | Jump { target = 0; _ } -> 1
-      | Jump _ | Switch _ | Return _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> 0)
+      | Exit _ | Jump _ | Switch _ | Return _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> 0)
     0 func.blocks
 
 (* [case_targets func] are the labels a constructor case of [func] jumps
@@ -1409,7 +1464,7 @@ let case_targets (func : Ssa_ir.func) =
               | Constructor_case { target; _ } -> Some target
               | Value_case _ -> None)
             cases
-      | Jump _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> [])
+      | Exit _ | Jump _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ -> [])
     func.blocks
 
 (* [trivial_parameters names func] are the parameters of [func], other
@@ -1580,7 +1635,7 @@ let terminator_form (t : Ssa_ir.terminator) =
   match t with
   | Tail_call_value _ -> Some Value_tail
   | Tail_call_with_environment _ -> Some Environment_tail
-  | Jump _ | Switch _ | Return _ | Tail_call _ | Fault _ -> None
+  | Exit _ | Jump _ | Switch _ | Return _ | Tail_call _ | Fault _ -> None
 
 let function_value_counts program =
   let forms =
@@ -1767,7 +1822,7 @@ let closure_entry_jumped_to () =
                   target = 0;
                   arguments = List.map (fun var -> Core_ir.Var var) entry.parameters;
                 }
-          | (Jump _ | Switch _ | Tail_call _ | Tail_call_with_environment _
+          | (Exit _ | Jump _ | Switch _ | Tail_call _ | Tail_call_with_environment _
             | Tail_call_value _ | Fault _) as kept ->
               kept
         in
@@ -1989,7 +2044,7 @@ let capture_added () =
               ];
           terminator = Tail_call_value { callee = Var built; arguments };
         }
-    | Return _ | Jump _ | Switch _ | Tail_call _ | Tail_call_with_environment _
+    | Exit _ | Return _ | Jump _ | Switch _ | Tail_call _ | Tail_call_with_environment _
     | Tail_call_value _ | Fault _ ->
         block
   in
@@ -2073,6 +2128,39 @@ let direct_code_closed () =
   in
   refused_at_allocation captures seeded
 
+(* A region body whose result is a join's parameter that both arms pass
+   the same value, x: the exit passes the parameter, a use no pass may
+   rewrite, so trivial-parameter removal keeps it and the program stays
+   valid. *)
+let trivial_join_exit_text =
+  "fun f (x : int, c : bool) =\n\
+  \  let\n\
+  \    val (a, b) = region r limit 64 in let val y = if c then x else x in (y, 1) end end\n\
+  \  in a + b end\n\
+   fun main () = f (1, true) + f (2, false)\n"
+
+let exit_keeps_trivial_join () =
+  let _, _, ssa = held_exn trivial_join_exit_text in
+  let f = function_named ssa "f" in
+  let parameters = List.concat_map (fun (block : Ssa_ir.block) -> block.parameters) f.blocks in
+  let passes_parameter (block : Ssa_ir.block) =
+    match block.terminator with
+    | Exit { target = _; arguments } ->
+        List.exists
+          (fun (argument : Core_ir.operand) ->
+            match argument with
+            | Var var -> List.exists (Core_name.same_var var) parameters
+            | Constant _ -> false)
+          arguments
+    | Jump _ | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _
+    | Tail_call_value _ | Fault _ ->
+        false
+  in
+  Alcotest.(check bool)
+    ("an exit passes the join's parameter\n" ^ Ssa_print.program ssa)
+    true
+    (List.exists passes_parameter f.blocks)
+
 let () =
   Alcotest.run "ssa"
     [
@@ -2091,6 +2179,8 @@ let () =
         [
           Alcotest.test_case "listing of a loop" `Quick loop_listing;
           Alcotest.test_case "a self tail call is a jump" `Quick self_jump;
+          Alcotest.test_case "an exit keeps a trivial join's parameter" `Quick
+            exit_keeps_trivial_join;
           Alcotest.test_case "the off switch keeps the tail call" `Quick
             self_tail_call_off;
           Alcotest.test_case "a decision that continues" `Quick continuation;

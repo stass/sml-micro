@@ -858,7 +858,7 @@ let leaf layout (computation : Core_ir.computation) =
 
 (* A region's entry is ENTER, which reads the region's limit, a 32-bit
    unsigned count of bytes, from the scratch word the limit is loaded
-   into, a stated count or the [u32] the program computed; its exit is
+   into, a stated count or the [u32] the program computed; its leave is
    LEAVE, which reads no slot. *)
 let entered (limit : Core_ir.limit) =
   let word : Core_ir.operand =
@@ -917,7 +917,7 @@ let tail_call_window (terminator : Ssa_ir.terminator) =
   | Tail_call_value { callee; arguments } -> Some { closure = Some callee; arguments }
   | Tail_call_with_environment { environment; arguments; _ } ->
       Some { closure = Some environment; arguments }
-  | Jump _ | Switch _ | Return _ | Fault _ -> None
+  | Jump _ | Exit _ | Switch _ | Return _ | Fault _ -> None
 
 let window_operands window = Option.to_list window.closure @ window.arguments
 
@@ -1119,7 +1119,8 @@ let way_reads layout ~parameters way =
 
 let flow layout ~constructor_of ~parameters (terminator : Ssa_ir.terminator) =
   match terminator with
-  | Jump { target; arguments } -> { targets = [ target ]; reads = arguments }
+  | Jump { target; arguments } | Exit { target; arguments } ->
+      { targets = [ target ]; reads = arguments }
   | Switch { subject; cases; default } -> (
       match switch layout subject with
       | Static -> (

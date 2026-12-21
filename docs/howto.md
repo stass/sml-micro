@@ -1053,14 +1053,19 @@ each test's comment names its seed).
   `Call_with_environment` = instructions; `Ssa_build` raises an internal
   error on a plain call of closure code; regions erased: an instruction's
   `operation` = `Compute` | `Enter_region {region; limit}` |
-  `Leave_region {region; results}` (private `Ssa_region` payloads, made
-  only from a core `Region_block`), `func.region` (its region parameter); a
+  `Leave_region {region}`, terminator `Exit {target; arguments}` (private
+  `Ssa_region` payloads, made only from a core `Region_block`; an exit's
+  arguments have no mapper, only `relabel`; only Ssa_build names
+  `Ssa_region.exit`, `make check-region-authority`), `func.region` (its region parameter); a
   placement / passed region = the innermost open; Ssa_build builds a block
-  as Enter, body, then an exit block whose params (new names, from the
-  program's `Core_name.supply`, so `Ssa_build.program self names checked`)
-  take the body's leaves and whose first instruction = Leave giving them
-  as the region block's own leaves (`defined`); so a call ending a region
-  body is no tail call; the exit's params are ordinary (trivial ones go), and has a function built in place's region parameter
+  as Enter, body ending in `Exit`s, then an exit block whose params (new
+  names, from the program's `Core_name.supply`, so `Ssa_build.program self
+  names checked`) take the body's leaves and whose first instruction =
+  Leave giving its block's params as the region block's own leaves
+  (`defined`); `Ssa_check` `Exits`: only `Exit`s enter a Leave-headed
+  block, an `Exit` enters only one; so a call ending a region body is no
+  tail call; Trivial_parameters never removes an exit block's params or a
+  value an `Exit` passes (it cannot rewrite the `Exit`), and has a function built in place's region parameter
   stand for the region its call passes (`Core_ir.body_in_place`)), `Ssa_check` (only way to a validated SSA
   program; `check captures program`: `captures` = `Ssa_check.captures a`
   of `a : Locality_check.accepted`, the abstract token only
@@ -1157,10 +1162,11 @@ each test's comment names its seed).
   symbolic slots; invariants named), `Slots_print` (listing w/ `v@slot`).
   Algorithm: liveness dataflow; greedy lowest free run per definition in
   reverse postorder, preferences first (two-address first operand,
-  parameter slot, call window, span word); a region exit's results each
-  prefer the slot of the operand they rename where it dies (`place_exit`;
-  `Slots_check.exit_placement`), so an exit moves nothing in the common
-  case (counting test "nested region exits move nothing"); record slot = above everything
+  parameter slot, call window, span word); `Exit` = a jump to Slots; a
+  leave's results each prefer the slot of the block parameter they rename
+  where it dies (`place_leave`; `Slots_check.leave_placement`), so a leave
+  moves nothing in the common case (counting test "nested region leaves
+  move nothing"); record slot = above everything
   live across the call; parallel moves via `sequential` (one
   temporary). Trap: a move list handed to `placement` must keep the
   in-place (self) moves, or the temporary can land on a word in place;

@@ -19,7 +19,7 @@ end)
 (* The operands [terminator] reads. *)
 let terminator_operands (terminator : Ssa_ir.terminator) =
   match terminator with
-  | Jump { target = _; arguments } -> arguments
+  | Jump { target = _; arguments } | Exit { target = _; arguments } -> arguments
   | Switch { subject; cases = _; default = _ } -> [ subject ]
   | Return operands -> operands
   | Tail_call { callee = _; arguments } -> arguments
@@ -55,7 +55,8 @@ let reads (func : Ssa_ir.func) =
                      operand)
                    computation
                   : Core_ir.computation)
-          | Leave_region { region = _; results } -> List.iter read results
+          | Leave_region { region = _ } ->
+              List.iter (fun parameter -> read (Var parameter)) block.parameters
           | Enter_region { region = _; limit } ->
               List.iter read (Core_tree.limit_operands limit))
         block.instructions;
@@ -106,7 +107,7 @@ let switch_on (terminator : Ssa_ir.terminator) =
   match terminator with
   | Switch { subject = Var var; cases; default } -> Some (var, cases, default)
   | Switch { subject = Constant _; cases = _; default = _ }
-  | Jump _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ ->
+  | Jump _ | Exit _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ ->
       None
 
 (* [func] with each comparison that only a switch reads in its plain form
@@ -228,14 +229,14 @@ let known_cases counts (func : Ssa_ir.func) =
         match sent target arguments with
         | Some known -> { block with terminator = Jump { target = known; arguments = [] } }
         | None -> block)
-    | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ ->
+    | Exit _ | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _ | Tail_call_value _ | Fault _ ->
         block
   in
   { func with blocks = List.map block func.blocks }
 
 let successors (terminator : Ssa_ir.terminator) =
   match terminator with
-  | Jump { target; arguments = _ } -> [ target ]
+  | Jump { target; arguments = _ } | Exit { target; arguments = _ } -> [ target ]
   | Switch { subject = _; cases; default } ->
       List.map
         (fun (case : Ssa_ir.case) ->
@@ -249,6 +250,7 @@ let successors (terminator : Ssa_ir.terminator) =
 let relabeled label_of (terminator : Ssa_ir.terminator) : Ssa_ir.terminator =
   match terminator with
   | Jump { target; arguments } -> Jump { target = label_of target; arguments }
+  | Exit exit -> Exit (Ssa_region.relabel label_of exit)
   | Switch { subject; cases; default } ->
       let case (case : Ssa_ir.case) : Ssa_ir.case =
         match case with

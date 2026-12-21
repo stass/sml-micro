@@ -863,7 +863,7 @@ let terminator cx ~next ~parameters (block : Ssa_ir.block)
     (slots : Slots_ir.terminator) =
   let at = block.span in
   match (block.terminator, slots) with
-  | Jump { target; _ }, Jump { moves } ->
+  | (Jump { target; _ } | Exit { target; _ }), Jump { moves } ->
       continue_along cx ~at ~next { target; moves; loads = [] }
   | Switch { subject; cases; default }, Switch { scratch } ->
       write_switch cx ~next ~parameters
@@ -902,7 +902,7 @@ let terminator cx ~next ~parameters (block : Ssa_ir.block)
           | Immediate -> words
           | (Slot_b | Constant | Delta | Function | Shape | Word_index) as operand ->
               operand_not_given operand))
-  | ( ( Jump _ | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _
+  | ( ( Jump _ | Exit _ | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _
       | Tail_call_value _ | Fault _ ),
       (Jump _ | Switch _ | Return _ | Tail_call _ | Fault) ) ->
       Internal_error.at block.span "emission met slots of another terminator"
@@ -918,7 +918,7 @@ let terminator cx ~next ~parameters (block : Ssa_ir.block)
    jump. *)
 let goes_on_to cx (block : Ssa_ir.block) =
   match block.terminator with
-  | Jump { target; _ } -> Some target
+  | Jump { target; _ } | Exit { target; _ } -> Some target
   | Switch { subject; cases; default } -> (
       let switch = { subject; cases; default; span = block.span } in
       match Select.switch cx.layout subject with

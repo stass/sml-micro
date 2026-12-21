@@ -7,10 +7,18 @@
    resolves to its first operand, and rewrites the blocks once: a removed
    parameter leaves its block's parameters and every jump's arguments, and
    each use names the operand it stood for.  The entry's parameters are the
-   function's and a switch's target is passed nothing or the payload reads, so
-   neither is a candidate. *)
+   function's, a switch's target is passed nothing or the payload reads,
+   and an exit's target is passed what the exit passes, which no pass may
+   change, so none is a candidate; nor is a value an exit passes, whose use
+   there no pass may rewrite. *)
 
 module Var_map = Map.Make (struct
+  type t = Core_name.var
+
+  let compare = Core_name.compare_var
+end)
+
+module Var_set = Set.Make (struct
   type t = Core_name.var
 
   let compare = Core_name.compare_var
@@ -60,20 +68,36 @@ let case_target (case : Ssa_ir.case) =
   match case with
   | Value_case { target; _ } | Constructor_case { target; _ } -> target
 
-(* [switch_targets blocks] are the labels a switch goes to.  A
+(* [fixed_targets blocks] are the labels a switch or an exit goes to.  A
    constructor case's target reads its parameters from the payload; a
-   value case's and a default's take none; so none is a candidate. *)
-let switch_targets (blocks : Ssa_ir.block array) =
+   value case's and a default's take none; so none is a candidate.  The
+   block an exit goes to, which leaves a region, is entered only by exits
+   (Ssa_check holds it), and an exit's arguments are sealed: no pass can
+   drop one or change what it passes, so that block's parameters must be
+   kept.  The values the exits pass are [pinned] for the same reason:
+   removing one would leave a use in an exit naming it.  Both follow from
+   the exit's type, and a pass that got either wrong would be refused by
+   Ssa_check (a count that differs, or a name with no definition). *)
+let fixed_targets (blocks : Ssa_ir.block array) =
   Array.fold_left
-    (fun targets (block : Ssa_ir.block) ->
+    (fun (targets, pinned) (block : Ssa_ir.block) ->
       match block.terminator with
       | Switch { cases; default; _ } ->
-          Label_set.union targets
-            (Label_set.of_list (Option.to_list default @ List.map case_target cases))
+          ( Label_set.union targets
+              (Label_set.of_list (Option.to_list default @ List.map case_target cases)),
+            pinned )
+      | Exit { target; arguments } ->
+          let passed =
+            List.filter_map
+              (fun (operand : Core_ir.operand) ->
+                match operand with Var var -> Some var | Constant _ -> None)
+              arguments
+          in
+          (Label_set.add target targets, Var_set.union (Var_set.of_list passed) pinned)
       | Jump _ | Return _ | Tail_call _ | Tail_call_with_environment _
       | Tail_call_value _ | Fault _ ->
-          targets)
-    Label_set.empty blocks
+          (targets, pinned))
+    (Label_set.empty, Var_set.empty) blocks
 
 (* [passed_to blocks span target arguments] pairs the parameters of the
    block [target] with the [arguments] a jump passes them. *)
@@ -102,19 +126,24 @@ let add_edge edges (parameter, (operand : Core_ir.operand)) =
   { edges with incoming = add_to parameter operand edges.incoming; receivers }
 
 let edges (blocks : Ssa_ir.block array) =
-  let excluded = Label_set.add 0 (switch_targets blocks) in
+  let targets, pinned = fixed_targets blocks in
+  let excluded = Label_set.add 0 targets in
   let candidates =
     List.concat
       (List.mapi
          (fun label (block : Ssa_ir.block) ->
-           if Label_set.mem label excluded then [] else block.parameters)
+           if Label_set.mem label excluded then []
+           else
+             List.filter
+               (fun parameter -> not (Var_set.mem parameter pinned))
+               block.parameters)
          (Array.to_list blocks))
   in
   let add_jump edges (block : Ssa_ir.block) =
     match block.terminator with
     | Jump { target; arguments } when not (Label_set.mem target excluded) ->
         List.fold_left add_edge edges (passed_to blocks block.span target arguments)
-    | Jump _ | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _
+    | Jump _ | Exit _ | Switch _ | Return _ | Tail_call _ | Tail_call_with_environment _
     | Tail_call_value _ | Fault _ ->
         edges
   in
@@ -185,7 +214,7 @@ let rewritten (blocks : Ssa_ir.block array) removed =
           }
     | Tail_call_value { callee; arguments } ->
         Tail_call_value { callee = operand callee; arguments = List.map operand arguments }
-    | Fault _ -> terminator
+    | Exit _ | Fault _ -> terminator
   in
   let instruction (instruction : Ssa_ir.instruction) =
     match instruction.operation with
@@ -194,8 +223,7 @@ let rewritten (blocks : Ssa_ir.block array) removed =
           instruction with
           operation = Compute (Core_ir.map_operands operand computation);
         }
-    | Leave_region leave ->
-        { instruction with operation = Leave_region (Ssa_region.map_leave operand leave) }
+    | Leave_region _ -> instruction
     | Enter_region enter ->
         { instruction with operation = Enter_region (Ssa_region.map_enter operand enter) }
   in

@@ -57,21 +57,26 @@ type invariant =
   | Region_stack
       (** every point of a function has a stack of open regions, by name:
           the function's region parameter, where it takes one, at the
-          bottom; an entry pushes its region and an exit pops it.  A
+          bottom; an entry pushes its region and a leave pops it.  A
           function enters each region at one instruction, never its own
           region parameter, so a name stands for one opening.  Every
-          edge into a block arrives with the same stack; an exit, an
+          edge into a block arrives with the same stack; a leave, an
           allocation placed in a region and a call passing one name the
           top; a call passes a region exactly where its callee takes one,
           a tail call passing the function's own; a value that can hold a
           reference, defined while a region was open, is not used once
-          that region is left: an exit reads its results while its region
-          is open and defines their new names once it is left, as every
-          instruction defines its values where it has run (that a result
-          references no object of the region it leaves is the locality
-          verdict's, not checked here); and a return or
+          that region is left: a leave reads its block's parameters while
+          its region is open and defines their new names once it is left,
+          as every instruction defines its values where it has run (that
+          what the exits pass references no object of the region left is
+          the locality verdict's, not checked here); and a return or
           a tail call stands where every region the function entered is
           left, so the caller's innermost region is its own again *)
+  | Exits
+      (** a leave is the first instruction of its block, which only
+          exits ([Ssa_ir.Exit]) enter, and an exit enters only such a
+          block: what a region gives is what its exits pass, which only
+          SSA building makes and no pass changes *)
 
 type failure = { invariant : invariant; span : Span.t; what : string }
 

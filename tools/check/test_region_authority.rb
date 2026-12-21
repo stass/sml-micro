@@ -9,6 +9,7 @@ class TestRegionAuthority < Minitest::Test
   # Kept apart so this file's fixtures read as the words they plant.
   SUPPLY = "program_names"
   COPY = "region_copy"
+  EXIT = "Ssa_region.exit"
 
   def tree(files)
     Dir.mktmpdir do |root|
@@ -33,12 +34,15 @@ class TestRegionAuthority < Minitest::Test
       "compiler/lib/core/match_compile.ml" => "let names, authority = Core_name.#{SUPPLY} ()\n",
       "compiler/lib/ssa/ssa_build.ml" => "let x = 1\nlet r = Core_name.#{COPY} names r\n",
       "compiler/lib/ssa/select.ml" => "open Core_name\nlet names = #{SUPPLY} ()\n",
+      "compiler/lib/ssa/switch_folding.ml" => "let forged b = Ssa_ir.Exit (#{EXIT} b ~target:0 [])\n",
     }
     assert_equal [
       "compiler/lib/core/match_compile.ml:1: #{SUPPLY} outside its sites: " \
       "let names, authority = Core_name.#{SUPPLY} ()",
       "compiler/lib/ssa/select.ml:2: #{SUPPLY} outside its sites: let names = #{SUPPLY} ()",
       "compiler/lib/ssa/ssa_build.ml:2: #{COPY} outside its sites: let r = Core_name.#{COPY} names r",
+      "compiler/lib/ssa/switch_folding.ml:1: #{EXIT} outside its sites: " \
+      "let forged b = Ssa_ir.Exit (#{EXIT} b ~target:0 [])",
     ], found(planted)
   end
 
@@ -49,6 +53,9 @@ class TestRegionAuthority < Minitest::Test
       "compiler/lib/core/core_name.mli" => "val #{SUPPLY} : unit -> supply * authority\n",
       "compiler/test/test_core.ml" => "let names, authority = Core_name.#{SUPPLY} ()\n",
       "compiler/lib/core/other.ml" => "let #{SUPPLY}s_count = 0\n",
+      "compiler/lib/ssa/ssa_build.ml" => "let x = Exit (#{EXIT} opened ~target arguments)\n",
+      "compiler/lib/ssa/ssa_ir.mli" => "  | Exit of #{EXIT}\n",
+      "compiler/lib/ssa/slots.ml" => "let leaves = Ssa_region.exits\n",
     }
     assert_empty found(allowed)
   end

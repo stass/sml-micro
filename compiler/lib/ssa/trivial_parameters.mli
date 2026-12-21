@@ -7,8 +7,11 @@
     loop's variable passed back unchanged, a join point passed the operand
     its variable is bound to, a continuation reached by one join body, or a
     join that a pass left with one incoming edge.  The entry's parameters
-    are the function's, and a switch's target is passed nothing or the
-    payload leaves it reads, so neither is a candidate.  A chain resolves
+    are the function's, a switch's target is passed nothing or the
+    payload leaves it reads, and the block an exit goes to is passed what
+    the exit passes, which no pass can change, so none of them is a
+    candidate; nor is a value an exit passes, since that use of it cannot
+    be rewritten.  A chain resolves
     to the operand at its root.  A cycle of parameters that are all copies
     of one value, none of them trivial, stays. *)
 

@@ -32,10 +32,12 @@ end)
 
 (* Where a core block's result goes when the block ends: returned from
    the function, passed to a block that continues after a decision or a
-   call built in place, or given by a function built in place to [exit],
-   where the call that built it would have given it.  A block another
-   block may go to once it ends (a continuation, a guard's pass and fail
-   trees, a decision's join points) is reserved, and a tree built, only
+   call built in place, given by a function built in place to [exit],
+   where the call that built it would have given it, or given by a
+   region block's body to the block that leaves its region
+   ([Exit_region]).  A block another block may go to once it ends (a
+   continuation, a guard's pass and fail trees, a decision's join points)
+   is reserved, and a tree built, only
    when a block reaches it ([lazy]): code that never ends (a fault, a
    decision whose every join body faults, a loop that never ends) names
    no successor, so every block built is reachable.
@@ -47,6 +49,9 @@ type continuation =
   | Return_result
   | Continue of Ssa_ir.label Lazy.t
   | Leave of continuation
+  | Exit_region of { opened : Core_ir.region_block; exit : Ssa_ir.label Lazy.t }
+      (* the body of the region block [opened]: its result is passed by an
+         exit to [exit], which leaves the region *)
   | Branch of { pass : Ssa_ir.label Lazy.t; fail : Ssa_ir.label Lazy.t }
       (* a guard's: its one [bool] leaf picks [pass] or [fail] *)
 
@@ -100,6 +105,9 @@ let rec end_block fx block span continuation result =
   | Continue label ->
       finish fx block span (Jump { target = Lazy.force label; arguments = result })
   | Leave exit -> end_block fx block span exit result
+  | Exit_region { opened; exit } ->
+      finish fx block span
+        (Exit (Ssa_region.exit opened ~target:(Lazy.force exit) result))
   | Branch { pass; fail } -> (
       match result with
       | [ subject ] ->
@@ -117,12 +125,12 @@ let rec end_block fx block span continuation result =
    in the function as written. *)
 let written_tail = function
   | Return_result | Leave _ -> true
-  | Continue _ | Branch _ -> false
+  | Continue _ | Exit_region _ | Branch _ -> false
 
 (* [returns continuation]: a block ending there returns from the host. *)
 let rec returns = function
   | Return_result -> true
-  | Continue _ | Branch _ -> false
+  | Continue _ | Exit_region _ | Branch _ -> false
   | Leave exit -> returns exit
 
 (* What a call is where it stands. *)
@@ -255,15 +263,15 @@ and instruction fx block span continuation (binding : Core_ir.binding)
   bindings fx block span continuation rest result
 
 (* [region_block fx block span continuation binding opened rest result]:
-   [block] enters the region of the region block [opened], its body follows, and every way out
-   of it jumps to a new block, made only if the body reaches it, whose
-   parameters take the leaves the body gives, one new value for each leaf
-   [binding] defines.  That block leaves the region, defining [binding]'s
-   leaves from its parameters, before the rest of the core block.  The
-   body's result never goes straight to [continuation], even where
-   [binding] passes on its block's position: the region must still be
-   left, so a call the body ends with is no tail call, as
-   One_continuation already counts it. *)
+   [block] enters the region of the region block [opened], its body
+   follows, and every way out of it is an exit to a new block, made only
+   if the body reaches it, whose parameters take the leaves the body
+   gives, one new value for each leaf [binding] defines.  That block
+   leaves the region, defining [binding]'s leaves from its parameters,
+   before the rest of the core block.  The body's result never goes
+   straight to [continuation], even where [binding] passes on its block's
+   position: the region must still be left, so a call the body ends with
+   is no tail call, as One_continuation already counts it. *)
 and region_block fx block span continuation (binding : Core_ir.binding)
     (opened : Core_ir.region_block) rest result =
   let body = opened.body in
@@ -271,7 +279,7 @@ and region_block fx block span continuation (binding : Core_ir.binding)
     { defined = []; operation = Enter_region (Ssa_region.enter opened); span }
     :: block.instructions;
   let exit = lazy (reserve fx) in
-  bindings fx block span (Continue exit) body.bindings body.result;
+  bindings fx block span (Exit_region { opened; exit }) body.bindings body.result;
   if Lazy.is_val exit then begin
     let given =
       List.map
@@ -285,10 +293,7 @@ and region_block fx block span continuation (binding : Core_ir.binding)
       [
         {
           defined = binding.defined;
-          operation =
-            Leave_region
-              (Ssa_region.leave opened
-                 (List.map (fun var -> Core_ir.Var var) given));
+          operation = Leave_region (Ssa_region.leave opened);
           span;
         };
       ];

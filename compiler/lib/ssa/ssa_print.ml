@@ -19,10 +19,7 @@ let operation names (operation : Ssa_ir.operation) =
       Printf.sprintf "enter region %s limit %s"
         (Core_name.region_text region)
         (Core_print.limit names limit)
-  | Leave_region { region; results } ->
-      Printf.sprintf "leave region %s giving %s"
-        (Core_name.region_text region)
-        (operands names results)
+  | Leave_region { region } -> "leave region " ^ Core_name.region_text region
 
 let instruction names out (instruction : Ssa_ir.instruction) =
   let defined =
@@ -57,6 +54,8 @@ let terminator names out (terminator : Ssa_ir.terminator) =
   match terminator with
   | Jump { target; arguments } ->
       line out 2 (Printf.sprintf "jump %d %s" target (operands names arguments))
+  | Exit { target; arguments } ->
+      line out 2 (Printf.sprintf "exit %d %s" target (operands names arguments))
   | Switch { subject; cases; default } ->
       line out 2 ("switch " ^ Core_print.operand names subject);
       List.iter (case names out) cases;
