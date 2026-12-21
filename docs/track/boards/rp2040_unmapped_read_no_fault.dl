@@ -12,4 +12,5 @@ item(id: :rp2040_unmapped_read_no_fault, title: "A read below SRAM does not faul
     the "Unverified facts" entry closes with this probe. Design change first, then this item
     closes.
     """).
+  closed(as: :done, note: "Design 23 states the datasheet's bus-error claim against the board's read, makes the MPU guard the only barrier in \"The stack and its guard\", drops the entry from \"Unverified facts\", and its stack-containment verification reads below SRAM inside the guard, with the seed of a guard setup without its enable bit letting that read succeed.").
 }
