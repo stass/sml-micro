@@ -1,0 +1,15 @@
+item(id: :run_reader_one_decision, title: "Run reader: one place decides the reading; bounds and raw values checked at the boundary", severity: :low) {
+  tag(name: :tooling).
+  tag(name: :simplify).
+  body(text: """
+    In tools/board/run_format.rb the reading is written in three places (close, decide, finish),
+    the helpers append to the caller's reasons array, and correctness depends on count running
+    before close, the sequencing shape the project rules ask to convert: take should collect a
+    line's reasons as a value and decide once (reason by rank, else the end line's result).
+    Reader.new accepts any limit value, though limits only lower a bound: refuse values outside
+    1 to the spec's bound. RunFormat.parse is public and returns field values as plain Strings
+    of target text; they are printable ASCII, but it is a second way target text could reach a
+    sink: make it the Reader's, or wrap text values. TargetText defines == without eql? and
+    hash.
+    """).
+}

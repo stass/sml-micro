@@ -1,0 +1,11 @@
+item(id: :run_trace_line_bound, title: "spec/run: nothing checks that the longest trace record fits line_bytes", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    A trace record in the scripted mode is one untagged line of 2 bytes per record byte plus the
+    newline, against line_bytes (256). spec/trace's longest record (entry, about 124 bytes by a
+    review's count) is near that, and one or two more ceiling figures or a longer event would
+    make a valid scripted run read line_too_long, found only on the board. Fix: spec/run loads
+    spec/trace's facts and forbids 2 times the longest record plus 1 above line_bytes, or both
+    specs check one named record bound.
+    """).
+}

@@ -16,7 +16,7 @@ CTEST ?= ctest
 CBMC ?= cbmc
 
 # Suites that make gate runs: every suite that exists so far.
-GATE = check-comments check-ascii check-region-authority spec check-gen check-compiler check-runtime check-cbmc \
+GATE = check-comments check-ascii check-region-authority spec check-gen check-runner check-compiler check-runtime check-cbmc \
 	check-end-to-end check-differential check-smlnj check-smlnj-status \
 	check-qemu check-rp2040 check-nrf54l15
 
@@ -47,7 +47,7 @@ endif
 endif
 
 .DELETE_ON_ERROR:
-.PHONY: help check spec spec-deep check-gen gate soak board \
+.PHONY: help check spec spec-deep check-gen check-runner gate soak board \
 	check-compiler check-runtime $(RUNTIME_BUILDS:%=check-runtime-%) \
 	check-end-to-end check-differential check-smlnj check-smlnj-status \
 	check-cbmc check-qemu check-rp2040 check-nrf54l15 check-comments \
@@ -133,6 +133,12 @@ check-tla/%:
 check-gen:
 	mkdir -p '$(BUILD)/tmp'
 	TMPDIR='$(BUILD)/tmp' $(RUBY) -I tools/strata/lib tools/gen/test_gen.rb
+
+# The board runners' host side: the run reader and writers
+# (tools/board/run_format.rb, from spec/run), their funnel for target output,
+# and the replay of the reader's fuzz findings.
+check-runner:
+	$(RUBY) tools/board/test_run_format.rb
 
 # Comments cite no design document, plan item or docs/ path: the check's
 # own seeded-fault test, then the check over the tree.
@@ -365,6 +371,8 @@ soak:
 	SOAK_TIME='$(SOAK_TIME)' SOAK_SEEDS='$(SOAK_SEEDS)' \
 	    SOAK_SEED='$(SOAK_SEED)' \
 	    $(CMAKE) --build '$(BUILD)/runtime/soak' --target soak
+	$(RUBY) tools/board/fuzz_run_format.rb --time '$(SOAK_TIME)' \
+	    --seed '$(SOAK_SEED)' --dir '$(BUILD)/soak/run_format'
 
 board:
 	@echo 'make board: no board suite exists yet (plan item B1.2)' >&2; exit 2

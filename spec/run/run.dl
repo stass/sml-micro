@@ -1,0 +1,475 @@
+# spec/run: the console lines of a board run, between a board's runner on
+# the host and its test firmware, and the reading the runner takes from the
+# lines that follow its start line.
+#
+# A line is ASCII ended by one newline (0x0a). A tagged line is its tag,
+# then each field preceded by one space; the untagged line is one field
+# alone. A hex field is lower-case digits of an exact count, so every value
+# has one spelling. The firmware writes ready, ack, refused, begin, at,
+# out, trace and end lines; the runner writes reset and start lines, all
+# of one fixed length, so the firmware receives one by a transfer of that
+# length.
+#
+# A block is everything from a begin line through the end line after it:
+# the begin line names the build and the execution, the body holds the
+# test's own lines, and the end line gives the execution again, the
+# result, the status and last a CRC-32 over every byte of the block before
+# the checksum's digits. A line the runner sends carries a CRC-32 over its
+# own bytes before the checksum's digits.
+
+# ---------------------------------------------------------------- constants
+#
+# The figures the port's C and the runner share. Bounds are the reader's:
+# it holds at most one line, keeps no block past its bound and stops
+# reading a run past its bound.
+
+relation constant(name: symbol, value: integer) lone per name.
+
+constant(name: :line_bytes, value: 256).         # the longest line, its newline included
+constant(name: :block_bytes, value: 1048576).    # the most bytes from a begin line through its end line
+constant(name: :run_bytes, value: 4194304).      # the most bytes the reader takes after the start line
+constant(name: :point_chars, value: 32).         # the longest name of a progress point
+
+# CRC-32 as zlib and IEEE 802.3 compute it: reflected input and output,
+# the polynomial 0x04C11DB7 written reflected, all ones before and after.
+constant(name: :crc_polynomial, value: 0xEDB88320).
+constant(name: :crc_initial, value: 0xFFFFFFFF).
+constant(name: :crc_final_xor, value: 0xFFFFFFFF).
+constant(name: :crc_check, value: 0xCBF43926).   # the CRC-32 of the nine bytes 123456789
+
+# ---------------------------------------------------------------- forms
+#
+# digits: the exact count of a hex form's lower-case digits; 0 for a form
+# that is not hex.
+
+relation form(name: symbol, digits: 0..64) lone per name.
+
+form(name: :identifier, digits: 16).  # a 64-bit value: an execution identifier, a reset value
+form(name: :word, digits: 8).         # a 32-bit value: a build identifier, reset reasons, a status, a checksum
+form(name: :flag, digits: 0).         # 0 or 1
+form(name: :result, digits: 0).       # the word of a result
+form(name: :refusal, digits: 0).      # the word of a refusal
+form(name: :point, digits: 0).        # 1 to point_chars of a-z, 0-9 and _
+form(name: :text, digits: 0).         # 1 or more printable ASCII bytes (0x20 to 0x7e), spaces included, to the line's end
+form(name: :record, digits: 0).       # 2 or more hex digits, an even count: a trace record's bytes
+
+relation hex_digit(char: string, value: 0..15) lone per char, lone per value.
+
+hex_digit(char: "0", value: 0).
+hex_digit(char: "1", value: 1).
+hex_digit(char: "2", value: 2).
+hex_digit(char: "3", value: 3).
+hex_digit(char: "4", value: 4).
+hex_digit(char: "5", value: 5).
+hex_digit(char: "6", value: 6).
+hex_digit(char: "7", value: 7).
+hex_digit(char: "8", value: 8).
+hex_digit(char: "9", value: 9).
+hex_digit(char: "a", value: 10).
+hex_digit(char: "b", value: 11).
+hex_digit(char: "c", value: 12).
+hex_digit(char: "d", value: 13).
+hex_digit(char: "e", value: 14).
+hex_digit(char: "f", value: 15).
+
+# The result an end line gives, its word, and whether its status is the
+# firmware's own (1) or zero (0).
+relation result(name: symbol, word: string, status: 0..1) lone per name, lone per word.
+
+result(name: :passed, word: "passed", status: 0).
+result(name: :failed, word: "failed", status: 1).
+result(name: :faulted, word: "faulted", status: 0).
+
+# Why the firmware refused the runner's line: its checksum, its form, or a
+# start line in a boot that found a watchdog running.
+relation refusal(name: symbol, word: string) lone per name, lone per word.
+
+refusal(name: :checksum, word: "checksum").
+refusal(name: :form, word: "form").
+refusal(name: :watchdog, word: "watchdog").
+
+# ---------------------------------------------------------------- lines
+
+relation direction(name: symbol).
+
+direction(name: :target).   # the firmware writes it
+direction(name: :runner).   # the runner writes it
+
+# Where a line stands: a boot's own line, outside any block; the line that
+# opens a block; a line of a block's body; the line that closes a block;
+# a line the runner sends.
+relation place(name: symbol).
+
+place(name: :boot).
+place(name: :opens).
+place(name: :body).
+place(name: :closes).
+place(name: :sent).
+
+relation line_kind(name: symbol, tag: string, from: direction, place: place)
+  lone per name, lone per tag.
+
+line_kind(name: :ready, tag: "ready", from: :target, place: :boot).      # a boot waits for one line
+line_kind(name: :ack, tag: "ack", from: :target, place: :boot).          # a reset line taken; the boot resets
+line_kind(name: :refused, tag: "refused", from: :target, place: :boot).  # a line refused; the boot takes no other
+line_kind(name: :begin, tag: "begin", from: :target, place: :opens).
+line_kind(name: :at, tag: "at", from: :target, place: :body).            # the test reached a named point
+line_kind(name: :out, tag: "out", from: :target, place: :body).          # the test's own text
+line_kind(name: :trace, tag: "", from: :target, place: :body).           # one trace record, untagged
+line_kind(name: :end, tag: "end", from: :target, place: :closes).
+line_kind(name: :reset, tag: "reset", from: :runner, place: :sent).      # reset with this value
+line_kind(name: :start, tag: "start", from: :runner, place: :sent).      # run the test as this execution
+
+relation field(kind: line_kind, position: 1..8, name: symbol, form: form)
+  lone per (kind, position), lone per (kind, name).
+
+field(kind: :ready, position: 1, name: :build, form: :word).
+field(kind: :ready, position: 2, name: :reasons, form: :word).
+field(kind: :ready, position: 3, name: :watchdog, form: :flag).
+field(kind: :ack, position: 1, name: :reset_value, form: :identifier).
+field(kind: :refused, position: 1, name: :why, form: :refusal).
+field(kind: :begin, position: 1, name: :build, form: :word).
+field(kind: :begin, position: 2, name: :execution, form: :identifier).
+field(kind: :begin, position: 3, name: :reasons, form: :word).
+field(kind: :at, position: 1, name: :point, form: :point).
+field(kind: :out, position: 1, name: :text, form: :text).
+field(kind: :trace, position: 1, name: :record, form: :record).
+field(kind: :end, position: 1, name: :execution, form: :identifier).
+field(kind: :end, position: 2, name: :result, form: :result).
+field(kind: :end, position: 3, name: :status, form: :word).
+field(kind: :end, position: 4, name: :checksum, form: :word).
+field(kind: :reset, position: 1, name: :reset_value, form: :identifier).
+field(kind: :reset, position: 2, name: :checksum, form: :word).
+field(kind: :start, position: 1, name: :execution, form: :identifier).
+field(kind: :start, position: 2, name: :checksum, form: :word).
+
+# The bytes a line's checksum covers: the line's own before the checksum's
+# digits, or the block's.
+relation checksum(kind: line_kind, covers: symbol) lone per kind.
+
+checksum(kind: :end, covers: :block).
+checksum(kind: :reset, covers: :line).
+checksum(kind: :start, covers: :line).
+
+# Each field of each kind as one member, for the C tables.
+relation line_field(id: symbol, kind: line_kind, position: 1..8, form: form) lone per id.
+
+line_field(id: i, kind: k, position: p, form: f) if
+  field(kind: k, position: p, name: n, form: f), i = symbol(cat(string(k), "_", string(n))).
+
+relation fields_of(kind: line_kind, count: integer) lone per kind.
+
+fields_of(kind: k, count: n) if line_kind(name: k), n = count { field(kind: k) }.
+
+# A kind with a field of no fixed width.
+relation variable(kind: line_kind).
+
+variable(kind: k) if field(kind: k, form: f), form(name: f, digits: 0).
+
+# The length of a line whose fields all have a fixed width: the tag, each
+# field with the space before it, and the newline. The untagged line has a
+# record, of no fixed width, so it has none.
+relation fixed_bytes(kind: line_kind, bytes: integer) lone per kind.
+
+fixed_bytes(kind: k, bytes: b) if
+  line_kind(name: k, tag: t), not variable(kind: k),
+  s = sum(d) { field(kind: k, form: f), form(name: f, digits: d) },
+  fields_of(kind: k, count: n), b = length(t) + s + n + 1.
+
+constant(name: :runner_line_bytes, value: b) if
+  b = max(x) { line_kind(name: k, from: :runner), fixed_bytes(kind: k, bytes: x) }.
+
+# ---------------------------------------------------------------- the format's rules
+
+# A tag is lower-case letters with one that no hex digit is, so no trace
+# record can be read as a tagged line.
+relation lower_letter(char: string).
+
+lower_letter(char: c) if hex_digit(char: c, value: v), v >= 10.
+lower_letter(char: "g").  lower_letter(char: "h").  lower_letter(char: "i").
+lower_letter(char: "j").  lower_letter(char: "k").  lower_letter(char: "l").
+lower_letter(char: "m").  lower_letter(char: "n").  lower_letter(char: "o").
+lower_letter(char: "p").  lower_letter(char: "q").  lower_letter(char: "r").
+lower_letter(char: "s").  lower_letter(char: "t").  lower_letter(char: "u").
+lower_letter(char: "v").  lower_letter(char: "w").  lower_letter(char: "x").
+lower_letter(char: "y").  lower_letter(char: "z").
+
+relation tag_position(at: 1..16).
+
+tag_position(at: 1).
+tag_position(at: j) if tag_position(at: i), j = i + 1, j <= 16.
+
+relation tag_letter(tag: string, at: integer).
+
+tag_letter(tag: t, at: j) if line_kind(tag: t), tag_position(at: j), j <= length(t),
+  c = substr(t, j, 1), lower_letter(char: c).
+
+relation letter_past_hex(tag: string).
+
+letter_past_hex(tag: t) if tag_letter(tag: t, at: j), c = substr(t, j, 1), not hex_digit(char: c).
+
+forbid tag_reads_as_hex if line_kind(tag: t), length(t) >= 1, not letter_past_hex(tag: t).
+forbid tag_not_letters if line_kind(tag: t), length(t) >= 1, n = count { tag_letter(tag: t) },
+  n != length(t).
+
+# Fields are numbered from 1 with no gap; a field of a variable length, or
+# a checksum, is the line's last.
+forbid field_gap if field(kind: k, position: p), p > 1, q = p - 1, not field(kind: k, position: q).
+relation open_ended(form: form).
+
+open_ended(form: :text).
+open_ended(form: :record).
+
+forbid variable_not_last if field(kind: k, position: p, form: f), open_ended(form: f),
+  fields_of(kind: k, count: n), p != n.
+forbid checksum_not_last if checksum(kind: k), fields_of(kind: k, count: n),
+  not field(kind: k, position: n, name: :checksum).
+forbid checksum_without_field if field(kind: k, name: :checksum), not checksum(kind: k).
+
+# The untagged line is one record field alone, and only it is untagged.
+forbid untagged_not_record if line_kind(name: k, tag: ""), not field(kind: k, position: 1, form: :record).
+forbid untagged_not_record if line_kind(name: k, tag: ""), fields_of(kind: k, count: n), n != 1.
+forbid record_tagged if field(kind: k, form: :record), line_kind(name: k, tag: t), length(t) >= 1.
+
+# The runner's lines have one fixed length, so one receive of that length
+# takes any of them, and each carries a checksum over itself.
+forbid sent_line_variable if line_kind(name: k, from: :runner), variable(kind: k).
+forbid sent_lengths_differ if line_kind(name: k, from: :runner), fixed_bytes(kind: k, bytes: b),
+  constant(name: :runner_line_bytes, value: m), b != m.
+forbid sent_line_unchecked if line_kind(name: k, from: :runner), not checksum(kind: k, covers: :line).
+forbid sent_line_placed if line_kind(name: k, from: :runner, place: p), p != :sent.
+forbid sent_line_placed if line_kind(name: k, from: :target, place: :sent).
+
+# One line opens a block and one closes it, the closing one with the
+# execution, the result and a checksum over the block.
+forbid block_frame_differs if n = count { line_kind(place: :opens) }, n != 1.
+forbid block_frame_differs if n = count { line_kind(place: :closes) }, n != 1.
+forbid block_frame_differs if line_kind(name: k, place: :closes), not checksum(kind: k, covers: :block).
+forbid block_frame_differs if line_kind(name: k, place: :opens), not field(kind: k, name: :execution, form: :identifier).
+forbid block_frame_differs if line_kind(name: k, place: :closes), not field(kind: k, name: :execution, form: :identifier).
+forbid block_frame_differs if line_kind(name: k, place: :closes), not field(kind: k, name: :result, form: :result).
+forbid block_frame_differs if checksum(kind: k, covers: :block), line_kind(name: k, place: p), p != :closes.
+
+# Every line of a fixed length fits the reader's line.
+forbid line_bound_short if fixed_bytes(kind: k, bytes: b), constant(name: :line_bytes, value: m), b > m.
+forbid line_bound_short if line_kind(name: :at, tag: t), constant(name: :point_chars, value: c),
+  constant(name: :line_bytes, value: m), length(t) + 1 + c + 1 > m.
+forbid bounds_disordered if constant(name: :line_bytes, value: l), constant(name: :block_bytes, value: b), l > b.
+forbid bounds_disordered if constant(name: :block_bytes, value: b), constant(name: :run_bytes, value: r), b > r.
+
+# ---------------------------------------------------------------- the reading
+#
+# A run's lines after the start line, as the reader takes them, and its
+# reading: a result, or the reason there is none. The reader takes lines
+# in order and stops at the first reason; it reads nothing after the end
+# line of the first block.
+
+relation reason(name: symbol, rank: 1..32) lone per name, lone per rank.
+
+reason(name: :line_too_long, rank: 1).    # a line, or the bytes after the last newline, past line_bytes
+reason(name: :run_too_large, rank: 2).    # the run's bytes past run_bytes
+reason(name: :restart, rank: 3).          # a ready line: the board restarted
+reason(name: :refused, rank: 4).          # the firmware refused the start line
+reason(name: :malformed, rank: 5).        # inside the block, a line that is no line of the format
+reason(name: :out_of_place, rank: 6).     # inside the block, a line that is not the body's or the end
+reason(name: :block_too_large, rank: 7).  # the block's bytes past block_bytes
+reason(name: :checksum, rank: 8).         # the end line's checksum is not the block's
+reason(name: :other_build, rank: 9).      # the block names another build
+reason(name: :other_execution, rank: 10). # the block names another execution
+reason(name: :interrupted, rank: 11).     # the run ended inside the block
+reason(name: :no_block, rank: 12).        # the run ended with no block
+
+forbid reason_is_result if reason(name: r), result(name: r).
+
+# A run: the build the runner loaded and the execution it sent.
+relation run(id: symbol, build: string, execution: string) lone per id.
+# The bounds a reader may be given lower, and a bound lowered for one run.
+relation limit_name(name: symbol).
+
+limit_name(name: :line_bytes).
+limit_name(name: :block_bytes).
+limit_name(name: :run_bytes).
+
+relation limit(run: run, name: limit_name, value: 1..100000000) lone per (run, name).
+# The lines that arrived: a line of the format with its fields' values (a
+# checksum's value is the right one unless damaged says otherwise); a
+# line, newline included, that is no line of the format; and the bytes
+# after the last newline.
+relation got(run: run, ord: 1..100000, kind: line_kind) lone per (run, ord).
+relation value(run: run, ord: 1..100000, field: symbol, text: string) lone per (run, ord, field).
+relation damaged(run: run, ord: 1..100000).
+relation garbled(run: run, ord: 1..100000, bytes: 1..100000000) lone per (run, ord).
+relation partial(run: run, ord: 1..100000, bytes: 1..100000000) lone per run.
+# The reading a case expects.
+relation expected(run: run, outcome: symbol) lone per run.
+
+relation arrived(run: run, ord: integer, bytes: integer) lone per (run, ord).
+relation measured(run: run, ord: integer, field: symbol, bytes: integer) lone per (run, ord, field).
+
+measured(run: r, ord: o, field: n, bytes: b) if got(run: r, ord: o, kind: k), field(kind: k, name: n),
+  value(run: r, ord: o, field: n, text: v), b = length(v).
+measured(run: r, ord: o, field: n, bytes: d) if got(run: r, ord: o, kind: k), checksum(kind: k),
+  field(kind: k, name: n, form: f), n = :checksum, form(name: f, digits: d).
+arrived(run: r, ord: o, bytes: b) if got(run: r, ord: o, kind: k), line_kind(name: k, tag: t), length(t) >= 1,
+  s = sum(x) { measured(run: r, ord: o, bytes: x) }, fields_of(kind: k, count: n), b = length(t) + s + n + 1.
+arrived(run: r, ord: o, bytes: b) if got(run: r, ord: o, kind: k), line_kind(name: k, tag: ""),
+  value(run: r, ord: o, text: v), b = length(v) + 1.
+arrived(run: r, ord: o, bytes: b) if garbled(run: r, ord: o, bytes: b).
+arrived(run: r, ord: o, bytes: b) if partial(run: r, ord: o, bytes: b).
+
+relation bound_of(run: run, name: symbol, value: integer) lone per (run, name).
+
+bound_of(run: r, name: n, value: v) if run(id: r), limit(run: r, name: n, value: v).
+bound_of(run: r, name: n, value: v) if run(id: r), limit_name(name: n), constant(name: n, value: v),
+  not limit(run: r, name: n).
+
+relation opened(run: run, ord: integer) lone per run.
+relation closed(run: run, ord: integer) lone per run.
+
+opened(run: r, ord: b) if run(id: r), b = min(o) { got(run: r, ord: o, kind: k), line_kind(name: k, place: :opens) }.
+closed(run: r, ord: e) if opened(run: r, ord: b),
+  e = min(o) { got(run: r, ord: o, kind: k), line_kind(name: k, place: :closes), o > b }.
+
+# The lines the reader takes: all, or those through the end line.
+relation taken(run: run, ord: integer).
+
+taken(run: r, ord: o) if arrived(run: r, ord: o), not closed(run: r).
+taken(run: r, ord: o) if arrived(run: r, ord: o), closed(run: r, ord: e), o <= e.
+
+relation inside(run: run, ord: integer).
+
+inside(run: r, ord: o) if taken(run: r, ord: o), opened(run: r, ord: b), o > b, not closed(run: r).
+inside(run: r, ord: o) if taken(run: r, ord: o), opened(run: r, ord: b), closed(run: r, ord: e), o > b, o < e.
+
+relation within(run: run, ord: integer).
+
+within(run: r, ord: o) if inside(run: r, ord: o).
+within(run: r, ord: o) if taken(run: r, ord: o), opened(run: r, ord: o).
+within(run: r, ord: o) if taken(run: r, ord: o), closed(run: r, ord: o).
+
+relation event(run: run, ord: integer, reason: reason).
+
+event(run: r, ord: o, reason: :line_too_long) if taken(run: r, ord: o), arrived(run: r, ord: o, bytes: b),
+  bound_of(run: r, name: :line_bytes, value: m), b > m.
+event(run: r, ord: o, reason: :run_too_large) if taken(run: r, ord: o),
+  s = sum(x) { arrived(run: r, ord: j, bytes: x), j <= o },
+  bound_of(run: r, name: :run_bytes, value: m), s > m.
+event(run: r, ord: o, reason: :block_too_large) if within(run: r, ord: o), opened(run: r, ord: b),
+  s = sum(x) { arrived(run: r, ord: j, bytes: x), j >= b, j <= o },
+  bound_of(run: r, name: :block_bytes, value: m), s > m.
+event(run: r, ord: o, reason: :restart) if taken(run: r, ord: o), got(run: r, ord: o, kind: :ready).
+event(run: r, ord: o, reason: :refused) if taken(run: r, ord: o), got(run: r, ord: o, kind: :refused),
+  not inside(run: r, ord: o).
+event(run: r, ord: o, reason: :malformed) if inside(run: r, ord: o), garbled(run: r, ord: o).
+event(run: r, ord: o, reason: :out_of_place) if inside(run: r, ord: o), got(run: r, ord: o, kind: k),
+  k != :ready, line_kind(name: k, place: p), p != :body.
+event(run: r, ord: o, reason: :other_build) if opened(run: r, ord: o), run(id: r, build: x),
+  value(run: r, ord: o, field: :build, text: v), v != x.
+event(run: r, ord: o, reason: :other_execution) if within(run: r, ord: o), got(run: r, ord: o, kind: k),
+  line_kind(name: k, place: p), p != :body, run(id: r, execution: x),
+  value(run: r, ord: o, field: :execution, text: v), v != x.
+event(run: r, ord: o, reason: :checksum) if closed(run: r, ord: o), damaged(run: r, ord: o).
+
+relation first_event(run: run, ord: integer) lone per run.
+
+first_event(run: r, ord: o) if run(id: r), o = min(j) { event(run: r, ord: j) }.
+
+relation reading(run: run, outcome: symbol) lone per run.
+
+reading(run: r, outcome: x) if first_event(run: r, ord: o),
+  n = min(k) { event(run: r, ord: o, reason: y), reason(name: y, rank: k) }, reason(name: x, rank: n).
+reading(run: r, outcome: x) if not first_event(run: r), closed(run: r, ord: e),
+  value(run: r, ord: e, field: :result, text: w), result(name: x, word: w).
+reading(run: r, outcome: :interrupted) if not first_event(run: r), opened(run: r), not closed(run: r).
+reading(run: r, outcome: :no_block) if run(id: r), not first_event(run: r), not opened(run: r).
+
+forbid reading_differs if expected(run: r, outcome: x), not reading(run: r, outcome: x).
+
+# What a result rests on, stated apart from the reading's rules: a block
+# that opens with the run's build and execution, closes with its
+# execution and a checksum that matches, and holds no ready line.
+relation earned(run: run).
+
+earned(run: r) if run(id: r, build: x, execution: y), opened(run: r, ord: b), closed(run: r, ord: e),
+  value(run: r, ord: b, field: :build, text: x), value(run: r, ord: b, field: :execution, text: y),
+  value(run: r, ord: e, field: :execution, text: y), not damaged(run: r, ord: e),
+  not ready_before_end(run: r).
+
+relation ready_before_end(run: run).
+
+ready_before_end(run: r) if closed(run: r, ord: e), got(run: r, ord: o, kind: :ready), o < e.
+
+forbid result_unearned if reading(run: r, outcome: x), result(name: x), not earned(run: r).
+
+# ---------------------------------------------------------------- a case's own form
+#
+# A line of a kind has every field but its checksum, each of its form; a
+# result whose status is not the firmware's has status zero; only a line
+# with a checksum is damaged; the partial line is the last.
+
+forbid value_missing if got(run: r, ord: o, kind: k), field(kind: k, name: n), n != :checksum,
+  not value(run: r, ord: o, field: n).
+forbid value_extra if value(run: r, ord: o, field: n), got(run: r, ord: o, kind: k), not field(kind: k, name: n).
+forbid value_extra if value(run: r, ord: o), not got(run: r, ord: o).
+forbid value_extra if value(run: r, ord: o, field: :checksum).
+forbid line_twice if got(run: r, ord: o), garbled(run: r, ord: o).
+forbid line_twice if partial(run: r, ord: o), arrived(run: r, ord: j), j >= o, not partial(run: r, ord: j).
+forbid damaged_unchecked if damaged(run: r, ord: o), got(run: r, ord: o, kind: k), not checksum(kind: k).
+forbid damaged_unchecked if damaged(run: r, ord: o), not got(run: r, ord: o).
+forbid ord_gap if arrived(run: r, ord: o), o > 1, p = o - 1, not arrived(run: r, ord: p).
+forbid run_misfit if run(id: r, build: x), not of_form(text: x, form: :word).
+forbid run_misfit if run(id: r, execution: x), not of_form(text: x, form: :identifier).
+
+forbid value_misfit if got(run: r, ord: o, kind: k), field(kind: k, name: n, form: f),
+  value(run: r, ord: o, field: n, text: v), not of_form(text: v, form: f).
+forbid status_misfit if got(run: r, ord: o, kind: :end), value(run: r, ord: o, field: :result, text: w),
+  result(word: w, status: 0), not value(run: r, ord: o, field: :status, text: "00000000").
+
+# Whether a text is of a form. A text that a case states is checked a
+# character at a time, up to the longest line.
+relation stated(text: string).
+
+stated(text: v) if value(text: v).
+stated(text: v) if run(build: v).
+stated(text: v) if run(execution: v).
+
+relation char_at(text: string, at: integer, char: string).
+
+char_at(text: v, at: 1, char: c) if stated(text: v), length(v) >= 1, c = substr(v, 1, 1).
+char_at(text: v, at: j, char: c) if char_at(text: v, at: i), j = i + 1, length(v) >= j, c = substr(v, j, 1).
+
+relation hex_count(text: string, count: integer) lone per text.
+
+hex_count(text: v, count: n) if stated(text: v), n = count { char_at(text: v, char: c), hex_digit(char: c) }.
+
+relation point_char(char: string).
+
+point_char(char: c) if lower_letter(char: c).
+point_char(char: c) if hex_digit(char: c, value: v), v < 10.
+point_char(char: "_").
+
+relation point_count(text: string, count: integer) lone per text.
+
+point_count(text: v, count: n) if stated(text: v), n = count { char_at(text: v, char: c), point_char(char: c) }.
+
+# Printable ASCII: a byte from space (0x20) to tilde (0x7e). Strata's
+# strings are UTF-8, so a case states such bytes only as their
+# characters; a byte outside the range is a garbled line's.
+relation printable_count(text: string, count: integer) lone per text.
+
+printable_count(text: v, count: n) if stated(text: v),
+  n = count { char_at(text: v, char: c), c >= " ", c <= "~" }.
+
+relation of_form(text: string, form: form).
+
+of_form(text: v, form: f) if stated(text: v), form(name: f, digits: d), d >= 1, length(v) = d,
+  hex_count(text: v, count: d).
+of_form(text: "0", form: :flag).
+of_form(text: "1", form: :flag).
+of_form(text: v, form: :result) if result(word: v).
+of_form(text: v, form: :refusal) if refusal(word: v).
+of_form(text: v, form: :point) if stated(text: v), length(v) >= 1, constant(name: :point_chars, value: m),
+  length(v) <= m, point_count(text: v, count: n), n = length(v).
+of_form(text: v, form: :text) if stated(text: v), length(v) >= 1, printable_count(text: v, count: n), n = length(v).
+of_form(text: v, form: :record) if stated(text: v), length(v) >= 2, length(v) / 2 * 2 = length(v),
+  hex_count(text: v, count: n), n = length(v).

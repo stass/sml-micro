@@ -1,0 +1,13 @@
+item(id: :run_format_ruby_cross_checks, title: "Run format: the Ruby side's CRC and forms are not checked against the spec's own statement", severity: :medium) {
+  tag(name: :tooling).
+  body(text: """
+    The runners' Ruby computes the CRC-32 with Zlib and checks only the spec's crc_check against
+    it; the polynomial, initial value and final xor reach only the C header, so editing them
+    changes C alone and nothing on the host fails. The forms are stated twice, in run.dl's
+    of_form and in RunFormat::FORMS, compared only on the values the cases state (a CR before
+    the newline slipped through this way and was fixed). Fix: a host test with a bitwise CRC
+    built from the three parameters, equal to crc_check and to Zlib on a few inputs; a table of
+    boundary texts per form (CR, tab, 0x7f, a point of 32 and 33 characters, an odd record,
+    upper-case hex, empty, a lone space) judged by both of_form and FORMS, which must agree.
+    """).
+}

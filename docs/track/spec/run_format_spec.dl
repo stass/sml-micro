@@ -15,4 +15,5 @@ item(id: :run_format_spec, title: "One run-format spec for the board runners' co
     or runner that uses it, RP2040's R1.5 or nRF54L15's N1.2, whichever comes first; the other
     takes it from there. Designs 23 and 24 each name it where they describe their console lines.
     """).
+  closed(as: :done, note: "spec/run declares the lines, their forms, the CRC-32, the bounds and the reading; gen.rb renders smlm_run.h for the port's C, tools/board/run_format.rb reads the model for the runners' Ruby, its tests read spec/run's cases as bytes, and its fuzz target runs in make soak with its findings replayed by check-runner. The port's C writer and its reader of the runner's line, with that reader's fuzz target, land with the first port that uses them. No byte count: the CRC-32 and block_bytes cover it.").
 }

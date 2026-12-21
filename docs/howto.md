@@ -2707,6 +2707,21 @@ Run from repo root.
   failing `runtime/cmake/c23_probe.c`; c-style.md "Language and
   compiler"); generated
   headers `DIR/runtime/<build>/gen/c/`.
+* Board run format (both boards' console lines): `spec/run` = one
+  source (tags, fields + forms, CRC-32 params, bounds, reader's reasons
+  + ranks). C: `smlm_run.h` via `gen.rb c` (`smlm_tables`), port's
+  writer + runner-line reader land w/ the first port using them (w/ a
+  libFuzzer target). Ruby: `tools/board/run_format.rb` loads
+  the checked model at require (no generated Ruby): `parse`, `line`,
+  `block`, `Reader` (`feed`/`finish` -> `Reading`; bounded: one line,
+  block + run bytes; first reason by rank decides). Board text ->
+  `TargetText` (`tools/board/target_text.rb`), shown only via
+  `escaped`. Vectors = spec cases as bytes (`run_vectors.rb`, line
+  lengths checked vs model `arrived`). `make check-runner` = reader
+  tests + fuzz promises over seeds + committed findings
+  (`tools/board/fuzz/run_format/`). New line kind/field: edit
+  `spec/run/run.dl` + a case; Ruby follows; a new form needs a
+  matcher in `RunFormat::FORMS` (load fails otherwise).
 * Soak: `make soak CC=<clang w/ libFuzzer> BUILD=DIR` (Mac: Homebrew
   `/usr/local/opt/llvm/bin/clang`; FreeBSD: `clang23`; Apple clang
   refused at configure; CC change -> remove `DIR/runtime/soak`).
@@ -2719,6 +2734,10 @@ Run from repo root.
   600) w/ grown corpus `test/soak/NAME/corpus/`; then
   `test_schedules` over `SOAK_SEEDS` seeds (default 100000) from the
   seed. Seed = `SOAK_SEED` or random, printed first w/ rerun command.
+  Then the run reader's Ruby fuzz target (`tools/board/fuzz_run_format.rb`,
+  seeded mutation, not coverage-guided) for `SOAK_TIME` s; findings ->
+  `DIR/soak/run_format/findings/`, commit by hand to
+  `tools/board/fuzz/run_format/`.
   Exit 1 on finding, failure, missing summary, deadline hit. Finding ->
   `test/soak/NAME/findings/`, report prints replay + minimize commands
   (w/ the run's ASan + UBSan options); one run per DIR at a time;

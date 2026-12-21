@@ -1,0 +1,285 @@
+# Runs as the reader takes them after the start line, one per reading:
+# each result, and each reason there is none. Every run loaded build
+# 1234abcd and sent execution 00112233445566ff.
+
+# A test that passes: progress, its own text and a trace record.
+run(id: :passes, build: "1234abcd", execution: "00112233445566ff").
+got(run: :passes, ord: 1, kind: :begin).
+value(run: :passes, ord: 1, field: :build, text: "1234abcd").
+value(run: :passes, ord: 1, field: :execution, text: "00112233445566ff").
+value(run: :passes, ord: 1, field: :reasons, text: "00000004").
+got(run: :passes, ord: 2, kind: :at).
+value(run: :passes, ord: 2, field: :point, text: "engine_ready").
+got(run: :passes, ord: 3, kind: :out).
+value(run: :passes, ord: 3, field: :text, text: "dispatch 412 cycles, strategy switch").
+got(run: :passes, ord: 4, kind: :trace).
+value(run: :passes, ord: 4, field: :record, text: "0100000a2b").
+got(run: :passes, ord: 5, kind: :end).
+value(run: :passes, ord: 5, field: :execution, text: "00112233445566ff").
+value(run: :passes, ord: 5, field: :result, text: "passed").
+value(run: :passes, ord: 5, field: :status, text: "00000000").
+expected(run: :passes, outcome: :passed).
+
+# A test that fails with its own status.
+run(id: :fails, build: "1234abcd", execution: "00112233445566ff").
+got(run: :fails, ord: 1, kind: :begin).
+value(run: :fails, ord: 1, field: :build, text: "1234abcd").
+value(run: :fails, ord: 1, field: :execution, text: "00112233445566ff").
+value(run: :fails, ord: 1, field: :reasons, text: "00000004").
+got(run: :fails, ord: 2, kind: :end).
+value(run: :fails, ord: 2, field: :execution, text: "00112233445566ff").
+value(run: :fails, ord: 2, field: :result, text: "failed").
+value(run: :fails, ord: 2, field: :status, text: "0000002a").
+expected(run: :fails, outcome: :failed).
+
+# A fault after the start line: the fault record, then the end line.
+run(id: :faults, build: "1234abcd", execution: "00112233445566ff").
+got(run: :faults, ord: 1, kind: :begin).
+value(run: :faults, ord: 1, field: :build, text: "1234abcd").
+value(run: :faults, ord: 1, field: :execution, text: "00112233445566ff").
+value(run: :faults, ord: 1, field: :reasons, text: "00000004").
+got(run: :faults, ord: 2, kind: :out).
+value(run: :faults, ord: 2, field: :text, text: "fault cfsr 00010000 hfsr 40000000 pc 000012f4").
+got(run: :faults, ord: 3, kind: :end).
+value(run: :faults, ord: 3, field: :execution, text: "00112233445566ff").
+value(run: :faults, ord: 3, field: :result, text: "faulted").
+value(run: :faults, ord: 3, field: :status, text: "00000000").
+expected(run: :faults, outcome: :faulted).
+
+# Lines before the block are evidence: a fault record, a damaged line and
+# an end line left from an earlier block start nothing.
+run(id: :evidence_first, build: "1234abcd", execution: "00112233445566ff").
+got(run: :evidence_first, ord: 1, kind: :out).
+value(run: :evidence_first, ord: 1, field: :text, text: "boot noise").
+garbled(run: :evidence_first, ord: 2, bytes: 9).
+got(run: :evidence_first, ord: 3, kind: :end).
+value(run: :evidence_first, ord: 3, field: :execution, text: "ffeeddccbbaa9988").
+value(run: :evidence_first, ord: 3, field: :result, text: "passed").
+value(run: :evidence_first, ord: 3, field: :status, text: "00000000").
+got(run: :evidence_first, ord: 4, kind: :begin).
+value(run: :evidence_first, ord: 4, field: :build, text: "1234abcd").
+value(run: :evidence_first, ord: 4, field: :execution, text: "00112233445566ff").
+value(run: :evidence_first, ord: 4, field: :reasons, text: "00000004").
+got(run: :evidence_first, ord: 5, kind: :end).
+value(run: :evidence_first, ord: 5, field: :execution, text: "00112233445566ff").
+value(run: :evidence_first, ord: 5, field: :result, text: "passed").
+value(run: :evidence_first, ord: 5, field: :status, text: "00000000").
+expected(run: :evidence_first, outcome: :passed).
+
+# Nothing after the end line is read: a later restart changes nothing.
+run(id: :after_end, build: "1234abcd", execution: "00112233445566ff").
+got(run: :after_end, ord: 1, kind: :begin).
+value(run: :after_end, ord: 1, field: :build, text: "1234abcd").
+value(run: :after_end, ord: 1, field: :execution, text: "00112233445566ff").
+value(run: :after_end, ord: 1, field: :reasons, text: "00000004").
+got(run: :after_end, ord: 2, kind: :end).
+value(run: :after_end, ord: 2, field: :execution, text: "00112233445566ff").
+value(run: :after_end, ord: 2, field: :result, text: "passed").
+value(run: :after_end, ord: 2, field: :status, text: "00000000").
+got(run: :after_end, ord: 3, kind: :ready).
+value(run: :after_end, ord: 3, field: :build, text: "1234abcd").
+value(run: :after_end, ord: 3, field: :reasons, text: "00000001").
+value(run: :after_end, ord: 3, field: :watchdog, text: "0").
+expected(run: :after_end, outcome: :passed).
+
+# A stale block, complete and checked, of an earlier execution.
+run(id: :stale_block, build: "1234abcd", execution: "00112233445566ff").
+got(run: :stale_block, ord: 1, kind: :begin).
+value(run: :stale_block, ord: 1, field: :build, text: "1234abcd").
+value(run: :stale_block, ord: 1, field: :execution, text: "ffeeddccbbaa9988").
+value(run: :stale_block, ord: 1, field: :reasons, text: "00000004").
+got(run: :stale_block, ord: 2, kind: :end).
+value(run: :stale_block, ord: 2, field: :execution, text: "ffeeddccbbaa9988").
+value(run: :stale_block, ord: 2, field: :result, text: "passed").
+value(run: :stale_block, ord: 2, field: :status, text: "00000000").
+expected(run: :stale_block, outcome: :other_execution).
+
+# The end line names another execution than the begin line.
+run(id: :end_other, build: "1234abcd", execution: "00112233445566ff").
+got(run: :end_other, ord: 1, kind: :begin).
+value(run: :end_other, ord: 1, field: :build, text: "1234abcd").
+value(run: :end_other, ord: 1, field: :execution, text: "00112233445566ff").
+value(run: :end_other, ord: 1, field: :reasons, text: "00000004").
+got(run: :end_other, ord: 2, kind: :end).
+value(run: :end_other, ord: 2, field: :execution, text: "00112233445566fe").
+value(run: :end_other, ord: 2, field: :result, text: "passed").
+value(run: :end_other, ord: 2, field: :status, text: "00000000").
+expected(run: :end_other, outcome: :other_execution).
+
+# A block of another build.
+run(id: :other_build, build: "1234abcd", execution: "00112233445566ff").
+got(run: :other_build, ord: 1, kind: :begin).
+value(run: :other_build, ord: 1, field: :build, text: "1234abce").
+value(run: :other_build, ord: 1, field: :execution, text: "00112233445566ff").
+value(run: :other_build, ord: 1, field: :reasons, text: "00000004").
+got(run: :other_build, ord: 2, kind: :end).
+value(run: :other_build, ord: 2, field: :execution, text: "00112233445566ff").
+value(run: :other_build, ord: 2, field: :result, text: "passed").
+value(run: :other_build, ord: 2, field: :status, text: "00000000").
+expected(run: :other_build, outcome: :other_build).
+
+# The end line's checksum is not the block's: a byte changed on the way.
+run(id: :damaged, build: "1234abcd", execution: "00112233445566ff").
+got(run: :damaged, ord: 1, kind: :begin).
+value(run: :damaged, ord: 1, field: :build, text: "1234abcd").
+value(run: :damaged, ord: 1, field: :execution, text: "00112233445566ff").
+value(run: :damaged, ord: 1, field: :reasons, text: "00000004").
+got(run: :damaged, ord: 2, kind: :end).
+value(run: :damaged, ord: 2, field: :execution, text: "00112233445566ff").
+value(run: :damaged, ord: 2, field: :result, text: "passed").
+value(run: :damaged, ord: 2, field: :status, text: "00000000").
+damaged(run: :damaged, ord: 2).
+expected(run: :damaged, outcome: :checksum).
+
+# A ready line inside the block: the board restarted during the test.
+run(id: :restart_inside, build: "1234abcd", execution: "00112233445566ff").
+got(run: :restart_inside, ord: 1, kind: :begin).
+value(run: :restart_inside, ord: 1, field: :build, text: "1234abcd").
+value(run: :restart_inside, ord: 1, field: :execution, text: "00112233445566ff").
+value(run: :restart_inside, ord: 1, field: :reasons, text: "00000004").
+got(run: :restart_inside, ord: 2, kind: :at).
+value(run: :restart_inside, ord: 2, field: :point, text: "seeded_hang").
+got(run: :restart_inside, ord: 3, kind: :ready).
+value(run: :restart_inside, ord: 3, field: :build, text: "1234abcd").
+value(run: :restart_inside, ord: 3, field: :reasons, text: "00000008").
+value(run: :restart_inside, ord: 3, field: :watchdog, text: "0").
+got(run: :restart_inside, ord: 4, kind: :begin).
+value(run: :restart_inside, ord: 4, field: :build, text: "1234abcd").
+value(run: :restart_inside, ord: 4, field: :execution, text: "00112233445566ff").
+value(run: :restart_inside, ord: 4, field: :reasons, text: "00000004").
+got(run: :restart_inside, ord: 5, kind: :end).
+value(run: :restart_inside, ord: 5, field: :execution, text: "00112233445566ff").
+value(run: :restart_inside, ord: 5, field: :result, text: "passed").
+value(run: :restart_inside, ord: 5, field: :status, text: "00000000").
+expected(run: :restart_inside, outcome: :restart).
+
+# A ready line before the block: a restart between the start line and
+# the test.
+run(id: :restart_before, build: "1234abcd", execution: "00112233445566ff").
+got(run: :restart_before, ord: 1, kind: :ready).
+value(run: :restart_before, ord: 1, field: :build, text: "1234abcd").
+value(run: :restart_before, ord: 1, field: :reasons, text: "00000004").
+value(run: :restart_before, ord: 1, field: :watchdog, text: "0").
+expected(run: :restart_before, outcome: :restart).
+
+# The firmware refused the start line.
+run(id: :refused, build: "1234abcd", execution: "00112233445566ff").
+got(run: :refused, ord: 1, kind: :refused).
+value(run: :refused, ord: 1, field: :why, text: "checksum").
+expected(run: :refused, outcome: :refused).
+
+# A line inside the block that is no line of the format.
+run(id: :malformed, build: "1234abcd", execution: "00112233445566ff").
+got(run: :malformed, ord: 1, kind: :begin).
+value(run: :malformed, ord: 1, field: :build, text: "1234abcd").
+value(run: :malformed, ord: 1, field: :execution, text: "00112233445566ff").
+value(run: :malformed, ord: 1, field: :reasons, text: "00000004").
+garbled(run: :malformed, ord: 2, bytes: 12).
+got(run: :malformed, ord: 3, kind: :end).
+value(run: :malformed, ord: 3, field: :execution, text: "00112233445566ff").
+value(run: :malformed, ord: 3, field: :result, text: "passed").
+value(run: :malformed, ord: 3, field: :status, text: "00000000").
+expected(run: :malformed, outcome: :malformed).
+
+# A second begin line inside the block.
+run(id: :begin_twice, build: "1234abcd", execution: "00112233445566ff").
+got(run: :begin_twice, ord: 1, kind: :begin).
+value(run: :begin_twice, ord: 1, field: :build, text: "1234abcd").
+value(run: :begin_twice, ord: 1, field: :execution, text: "00112233445566ff").
+value(run: :begin_twice, ord: 1, field: :reasons, text: "00000004").
+got(run: :begin_twice, ord: 2, kind: :begin).
+value(run: :begin_twice, ord: 2, field: :build, text: "1234abcd").
+value(run: :begin_twice, ord: 2, field: :execution, text: "00112233445566ff").
+value(run: :begin_twice, ord: 2, field: :reasons, text: "00000004").
+got(run: :begin_twice, ord: 3, kind: :end).
+value(run: :begin_twice, ord: 3, field: :execution, text: "00112233445566ff").
+value(run: :begin_twice, ord: 3, field: :result, text: "passed").
+value(run: :begin_twice, ord: 3, field: :status, text: "00000000").
+expected(run: :begin_twice, outcome: :out_of_place).
+
+# A block past its bound, here lowered to 81 bytes: the begin line takes
+# 41, the end line 46.
+run(id: :block_bound, build: "1234abcd", execution: "00112233445566ff").
+limit(run: :block_bound, name: :block_bytes, value: 81).
+got(run: :block_bound, ord: 1, kind: :begin).
+value(run: :block_bound, ord: 1, field: :build, text: "1234abcd").
+value(run: :block_bound, ord: 1, field: :execution, text: "00112233445566ff").
+value(run: :block_bound, ord: 1, field: :reasons, text: "00000004").
+got(run: :block_bound, ord: 2, kind: :end).
+value(run: :block_bound, ord: 2, field: :execution, text: "00112233445566ff").
+value(run: :block_bound, ord: 2, field: :result, text: "passed").
+value(run: :block_bound, ord: 2, field: :status, text: "00000000").
+expected(run: :block_bound, outcome: :block_too_large).
+
+# A run past its bound, here lowered to 60 bytes, before its block ends.
+run(id: :run_bound, build: "1234abcd", execution: "00112233445566ff").
+limit(run: :run_bound, name: :run_bytes, value: 60).
+got(run: :run_bound, ord: 1, kind: :out).
+value(run: :run_bound, ord: 1, field: :text, text: "evidence").
+got(run: :run_bound, ord: 2, kind: :begin).
+value(run: :run_bound, ord: 2, field: :build, text: "1234abcd").
+value(run: :run_bound, ord: 2, field: :execution, text: "00112233445566ff").
+value(run: :run_bound, ord: 2, field: :reasons, text: "00000004").
+got(run: :run_bound, ord: 3, kind: :end).
+value(run: :run_bound, ord: 3, field: :execution, text: "00112233445566ff").
+value(run: :run_bound, ord: 3, field: :result, text: "passed").
+value(run: :run_bound, ord: 3, field: :status, text: "00000000").
+expected(run: :run_bound, outcome: :run_too_large).
+
+# A line past its bound, here lowered to the begin line's 41 bytes: the
+# out line takes 45.
+run(id: :long_line, build: "1234abcd", execution: "00112233445566ff").
+limit(run: :long_line, name: :line_bytes, value: 41).
+got(run: :long_line, ord: 1, kind: :begin).
+value(run: :long_line, ord: 1, field: :build, text: "1234abcd").
+value(run: :long_line, ord: 1, field: :execution, text: "00112233445566ff").
+value(run: :long_line, ord: 1, field: :reasons, text: "00000004").
+got(run: :long_line, ord: 2, kind: :out).
+value(run: :long_line, ord: 2, field: :text, text: "a line of forty-two bytes, newline in it").
+expected(run: :long_line, outcome: :line_too_long).
+
+# The run ends inside the block, in the middle of a line.
+run(id: :interrupted, build: "1234abcd", execution: "00112233445566ff").
+got(run: :interrupted, ord: 1, kind: :begin).
+value(run: :interrupted, ord: 1, field: :build, text: "1234abcd").
+value(run: :interrupted, ord: 1, field: :execution, text: "00112233445566ff").
+value(run: :interrupted, ord: 1, field: :reasons, text: "00000004").
+got(run: :interrupted, ord: 2, kind: :at).
+value(run: :interrupted, ord: 2, field: :point, text: "seeded_hang").
+partial(run: :interrupted, ord: 3, bytes: 7).
+expected(run: :interrupted, outcome: :interrupted).
+
+# A fault before the start line was taken: evidence, and no block.
+run(id: :no_block, build: "1234abcd", execution: "00112233445566ff").
+got(run: :no_block, ord: 1, kind: :out).
+value(run: :no_block, ord: 1, field: :text, text: "fault cfsr 00010000 hfsr 40000000 frame missing").
+expected(run: :no_block, outcome: :no_block).
+
+# Nothing arrived.
+run(id: :silent, build: "1234abcd", execution: "00112233445566ff").
+expected(run: :silent, outcome: :no_block).
+
+# Two reasons at the end line: the checksum and another execution; the
+# checksum ranks first.
+run(id: :tie_end, build: "1234abcd", execution: "00112233445566ff").
+got(run: :tie_end, ord: 1, kind: :begin).
+value(run: :tie_end, ord: 1, field: :build, text: "1234abcd").
+value(run: :tie_end, ord: 1, field: :execution, text: "00112233445566ff").
+value(run: :tie_end, ord: 1, field: :reasons, text: "00000004").
+got(run: :tie_end, ord: 2, kind: :end).
+value(run: :tie_end, ord: 2, field: :execution, text: "00112233445566fe").
+value(run: :tie_end, ord: 2, field: :result, text: "passed").
+value(run: :tie_end, ord: 2, field: :status, text: "00000000").
+damaged(run: :tie_end, ord: 2).
+expected(run: :tie_end, outcome: :checksum).
+
+# Two reasons at one body line, here past the block's bound lowered to
+# 50 bytes: a garbled line; malformed ranks first.
+run(id: :tie_body, build: "1234abcd", execution: "00112233445566ff").
+limit(run: :tie_body, name: :block_bytes, value: 50).
+got(run: :tie_body, ord: 1, kind: :begin).
+value(run: :tie_body, ord: 1, field: :build, text: "1234abcd").
+value(run: :tie_body, ord: 1, field: :execution, text: "00112233445566ff").
+value(run: :tie_body, ord: 1, field: :reasons, text: "00000004").
+garbled(run: :tie_body, ord: 2, bytes: 12).
+expected(run: :tie_body, outcome: :malformed).

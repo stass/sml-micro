@@ -172,10 +172,10 @@ smlm_check_c23()
 
 include(cmake/dispatch.cmake)
 
-# The instruction, image, trace and collector tables (smlm_isa.h,
-# smlm_image.h, smlm_trace.h, smlm_sched.h), generated from spec/isa,
-# spec/image, spec/trace and spec/sched by tools/gen/gen.rb into a directory it owns in the
-# build tree.  The command reruns when any specification, the generator or the
+# The instruction, image, trace, collector and run-format tables
+# (smlm_isa.h, smlm_image.h, smlm_trace.h, smlm_sched.h, smlm_run.h),
+# generated from spec/isa, spec/image, spec/trace, spec/sched and spec/run
+# by tools/gen/gen.rb into a directory it owns in the build tree.  The command reruns when any specification, the generator or the
 # Strata library changes; the generator rewrites only headers whose text
 # changed, so Ninja (restat) recompiles nothing when none did.  Targets get
 # the headers by linking smlm_tables.
@@ -196,13 +196,15 @@ file(GLOB_RECURSE smlm_tables_inputs CONFIGURE_DEPENDS
 add_custom_command(
     OUTPUT ${smlm_tables_dir}/smlm_isa.h ${smlm_tables_dir}/smlm_image.h
         ${smlm_tables_dir}/smlm_trace.h ${smlm_tables_dir}/smlm_sched.h
+        ${smlm_tables_dir}/smlm_run.h
     COMMAND ${SMLM_RUBY} ${smlm_root}/tools/gen/gen.rb c ${smlm_tables_dir}
     DEPENDS ${smlm_tables_inputs}
-    COMMENT "Generating the C tables of spec/isa, spec/image, spec/trace and spec/sched"
+    COMMENT "Generating the C tables of spec/isa, spec/image, spec/trace, spec/sched and spec/run"
     VERBATIM)
 add_library(smlm_tables INTERFACE
     ${smlm_tables_dir}/smlm_isa.h ${smlm_tables_dir}/smlm_image.h
-    ${smlm_tables_dir}/smlm_trace.h ${smlm_tables_dir}/smlm_sched.h)
+    ${smlm_tables_dir}/smlm_trace.h ${smlm_tables_dir}/smlm_sched.h
+    ${smlm_tables_dir}/smlm_run.h)
 target_include_directories(smlm_tables INTERFACE ${smlm_tables_dir})
 
 # One archive of the runtime, its sources compiled with the given

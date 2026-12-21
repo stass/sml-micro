@@ -1,0 +1,12 @@
+item(id: :run_reader_per_line_cost, title: "The run reader's cost per short line far exceeds its byte bound", severity: :medium) {
+  tag(name: :tooling).
+  body(text: """
+    The reader in tools/board/run_format.rb bounds a run at run_bytes (4 MiB), but keeps every
+    line it took as a TargetText, two Strings and an object per line. A review run of 4 MiB of
+    newlines held about 8.4 million objects, about 547 MB and 15.6 s of CPU, reading no_block. A
+    broken or hostile board sending short lines costs the host far more than the stated bound.
+    Fix: keep the run as one binary buffer with line offsets and build TargetText on demand, or
+    name a bound on the lines kept in spec/run; drop the second copy (TargetText already
+    copies).
+    """).
+}

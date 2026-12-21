@@ -3,11 +3,11 @@
 # frozen_string_literal: true
 
 # The table generator: renders the tables of spec/isa, spec/image,
-# spec/trace and spec/sched (SOURCES in tables.rb) for one language into a
-# directory it owns; spec/sched only in C.
+# spec/trace, spec/sched and spec/run (SOURCES in tables.rb) for one
+# language into a directory it owns; spec/sched and spec/run only in C.
 #
 #   ruby tools/gen/gen.rb c DIR       smlm_isa.h, smlm_image.h, smlm_trace.h,
-#                                     smlm_sched.h
+#                                     smlm_sched.h, smlm_run.h
 #   ruby tools/gen/gen.rb ocaml DIR   isa_types.mli, isa.mli, isa.ml and
 #                                     image_types.mli, image.mli, image.ml and
 #                                     trace_types.mli, trace.mli, trace.ml

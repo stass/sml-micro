@@ -1,0 +1,18 @@
+item(id: :run_spec_unsampled_bodies, title: "spec/run: constraint bodies with no sample, and rules that only keep facts in step", severity: :low) {
+  tag(name: :spec).
+  tag(name: :simplify).
+  body(text: """
+    Several bodies of spec/run's constraints fire on no test sample: untagged_not_record's count
+    body, sent_line_placed's target body, six of block_frame_differs' seven bodies,
+    line_bound_short's at-line body, bounds_disordered's line-over-block body, value_extra
+    without got, damaged_unchecked without got, run_misfit's execution body. block_frame_differs
+    has no bindings and seven meanings; line_twice also means a partial line that is not last.
+    Some facts are stated three times and held together by rules: place :sent with from :runner,
+    checksum covers :line with the runner's lines, covers :block with place :closes; deriving
+    covers (and :sent) deletes sent_line_placed, sent_line_unchecked and one block_frame_differs
+    body, and closes the open symbol column covers. The k != :ready exclusion in out_of_place
+    changes no reading (restart outranks it). tag_position's 16 and field positions 1..8 are
+    bounds without names. Fix: sample each remaining body, split or rename the rules, derive the
+    duplicated facts.
+    """).
+}

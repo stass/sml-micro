@@ -3,7 +3,7 @@
 
 require "strata"
 
-# The tables of spec/isa, spec/image, spec/trace and spec/sched, read from the checked Strata model
+# The tables of spec/isa, spec/image, spec/trace, spec/sched and spec/run, read from the checked Strata model
 # into a value both renderers (c.rb, ocaml.rb) share. Every name, number and
 # type comes from the model and the declarations of its relations; SOURCES
 # says only which relations are tables and what shape each has. gen.rb is
@@ -222,6 +222,21 @@ module Gen
       languages: %w[c],
       constants: :constant,
       enums: [EnumSource.new(relation: :collector_step, name: :phase)],
+      layouts: false
+    ),
+    # The board runs' console lines: the port's C writes and reads them;
+    # the runner's Ruby reads the model itself (tools/board/run_format.rb).
+    Source.new(
+      spec: :run, path: "spec/run/run.dl", uses: [], languages: %w[c],
+      constants: :constant,
+      enums: [EnumSource.new(relation: :direction, name: :name),
+              EnumSource.new(relation: :place, name: :name),
+              EnumSource.new(relation: :form, name: :name),
+              EnumSource.new(relation: :line_kind, name: :name),
+              EnumSource.new(relation: :line_field, name: :id),
+              EnumSource.new(relation: :checksum, name: :kind),
+              EnumSource.new(relation: :result, name: :name),
+              EnumSource.new(relation: :refusal, name: :name)],
       layouts: false
     )
   ].freeze
