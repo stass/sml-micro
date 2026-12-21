@@ -10,7 +10,8 @@ let value_call_fits layout (callee : Core_type.leaf) =
   | Function { parameters; results; _ } ->
       Layout.count layout parameters <= max_argument_words
       && Layout.count layout results <= max_result_words
-  | Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ ->
+  | Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _
+  | Owner ->
       Internal_error.unlocated "Call_limits: a call through a leaf not a function"
 
 type reason =
@@ -79,7 +80,7 @@ exception Refused of error
    payload is judged at its own declaration. *)
 let rec check_elements layout span (leaf : Core_type.leaf) =
   match leaf with
-  | Integer _ | Float _ | Bool | Char | Datatype _ -> ()
+  | Integer _ | Float _ | Bool | Char | Datatype _ | Owner -> ()
   | Ref held -> List.iter (check_elements layout span) held
   | Function { parameters; results; _ } ->
       List.iter (check_elements layout span) parameters;

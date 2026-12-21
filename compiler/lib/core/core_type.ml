@@ -36,6 +36,7 @@ type leaf =
   | Ref of leaf list
   | Array of leaf list
   | Vector of leaf list
+  | Owner
   | Function of function_type
 
 and function_type = {
@@ -48,7 +49,7 @@ and function_type = {
 let borrows = function
   | Integer _ | Float _ | Bool | Char -> false
   | Datatype datatype -> not datatype.enumeration
-  | Ref _ | Array _ | Vector _ | Function _ -> true
+  | Ref _ | Array _ | Vector _ | Owner | Function _ -> true
 
 (* The one place a leaf meets its mark: [Plain] wherever the leaf does
    not borrow, so a mark there can make no two types differ. *)
@@ -81,7 +82,7 @@ let rec equal a b =
   match (a, b) with
   | Integer x, Integer y -> x = y
   | Float x, Float y -> x = y
-  | Bool, Bool | Char, Char -> true
+  | Bool, Bool | Char, Char | Owner, Owner -> true
   | Datatype x, Datatype y -> same_datatype x y
   | Ref x, Ref y | Array x, Array y | Vector x, Vector y ->
       List.equal equal x y
@@ -91,7 +92,7 @@ let rec equal a b =
       && List.equal equal x.results y.results
       && x.marks = y.marks
   | ( ( Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _
-      | Vector _ | Function _ ),
+      | Vector _ | Owner | Function _ ),
       _ ) ->
       false
 
@@ -107,6 +108,7 @@ let rec hash leaf =
   | Ref leaves -> Hashtbl.hash (5, List.map hash leaves)
   | Array leaves -> Hashtbl.hash (6, List.map hash leaves)
   | Vector leaves -> Hashtbl.hash (7, List.map hash leaves)
+  | Owner -> 9
   | Function { passes_region; parameters; results; marks } ->
       Hashtbl.hash
         (8, passes_region, List.map hash parameters, List.map hash results, marks)
@@ -133,6 +135,7 @@ let rank = function
   | Array _ -> 6
   | Vector _ -> 7
   | Function _ -> 8
+  | Owner -> 9
 
 let mark_rank = function Plain -> 0 | Local -> 1
 
@@ -157,7 +160,7 @@ let rec compare a b =
           marks x.marks.result_marks y.marks.result_marks;
         ])
   | ( ( Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _
-      | Vector _ | Function _ ),
+      | Vector _ | Owner | Function _ ),
       _ ) ->
       Int.compare (rank a) (rank b)
 
@@ -171,6 +174,7 @@ let rec text = function
   | Ref held -> held_text held ^ " ref"
   | Array element -> held_text element ^ " array"
   | Vector element -> held_text element ^ " vector"
+  | Owner -> "owner"
   | Function { passes_region; parameters; results; marks } ->
       let region = if passes_region then [ "region" ] else [] in
       "(" ^ marked_text region parameters marks.parameter_marks ^ " -> "

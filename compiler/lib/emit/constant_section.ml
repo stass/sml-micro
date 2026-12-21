@@ -6,11 +6,13 @@
 (* How an object's payload is laid out: a vector's elements by its
    element description, after the count word where it has one, a
    constructor's payload words in order, or none for a closure that
-   captures nothing. *)
+   captures nothing, or a byte string's count of bytes and then its
+   bytes. *)
 type payload =
   | Vector_payload of { element : Layout.element; count_word : bool }
   | Constructor_payload
   | No_payload
+  | Byte_payload
 
 type placed = {
   constant : Core_ir.constant_object;
@@ -96,6 +98,10 @@ let place_object shapes (constant : Core_ir.constant_object) =
       | Bitmap (_ :: _) | Element _ | Named_array _ ->
           Internal_error.at constant.span
             "a constant closure whose shape states captures")
+  | Byte_string bytes ->
+      ( (Image.builtin_shape_info Byte_string).id,
+        Byte_payload,
+        1 + data_words (Packed One_byte) (String.length bytes) )
 
 let place shapes objects =
   let rec go offset placed = function
@@ -133,8 +139,9 @@ let construction t id =
   match t.(id).constant.contents with
   | Construction { constructor; payload } -> (constructor, payload)
   | Singleton constructor -> (constructor, [])
-  | Elements _ | Closure _ ->
-      Internal_error.unlocated "a constructor read from a constant vector or closure"
+  | Elements _ | Closure _ | Byte_string _ ->
+      Internal_error.unlocated
+        "a constructor read from a constant vector, closure or byte string"
   | exception Invalid_argument _ ->
       Internal_error.unlocated
         "a reference to a constant object the program lacks"
@@ -201,8 +208,14 @@ let write_object buffer ~words placed =
           "a constructor's payload of other words than its shape";
       List.iter (put_word buffer) written
   | No_payload, (Singleton _ | Closure _) -> ()
-  | (Vector_payload _ | Constructor_payload | No_payload),
-    (Elements _ | Construction _ | Singleton _ | Closure _) ->
+  | Byte_payload, Byte_string bytes ->
+      (* the padding after the last byte zero, as in every constant *)
+      put_word buffer (String.length bytes);
+      let data = Bytes.make ((payload_words - 1) * word_bytes) '\000' in
+      Bytes.blit_string bytes 0 data 0 (String.length bytes);
+      Buffer.add_bytes buffer data
+  | (Vector_payload _ | Constructor_payload | No_payload | Byte_payload),
+    (Elements _ | Construction _ | Singleton _ | Closure _ | Byte_string _) ->
       Internal_error.at constant.span "an object placed as other than it holds"
 
 let bytes t ~words =

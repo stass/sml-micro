@@ -23,6 +23,14 @@ val of_bytes : string -> t
 (** The number of bits. *)
 val length : t -> int
 
+(** [owner value] and [at value]: the owner [value] is a view of, and the
+    position of its first bit there.  Only the writing of a top-level
+    value as a constant reads them, to write each owner once, its views
+    as offsets into it; no result of evaluation depends on them. *)
+val owner : t -> string
+
+val at : t -> int
+
 (** [bit value position] is the bit at [position], counted from the
     value's first bit: [0] or [1].  [Invalid_argument] outside the
     value. *)

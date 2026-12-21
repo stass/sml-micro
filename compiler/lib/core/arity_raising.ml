@@ -237,7 +237,7 @@ let attempt names (p : Core_ir.program) declined =
           (fun map (o : Core_ir.constant_object) ->
             match o.contents with
             | Closure code -> Int_map.add o.object_id code map
-            | Elements _ | Construction _ | Singleton _ -> map)
+            | Elements _ | Construction _ | Singleton _ | Byte_string _ -> map)
           Int_map.empty p.objects;
       declined;
       clones = Func_map.empty;

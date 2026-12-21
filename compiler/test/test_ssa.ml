@@ -2013,7 +2013,9 @@ let capture_added () =
     match ssa.objects with
     | [ { object_id; object_type; contents = Closure code; span = _ } ] ->
         (object_id, object_type, code)
-    | [ { contents = Elements _ | Construction _ | Singleton _; _ } ] | [] | _ :: _ :: _ ->
+    | [ { contents = Elements _ | Construction _ | Singleton _ | Byte_string _; _ } ]
+    | []
+    | _ :: _ :: _ ->
         Alcotest.fail "f's fn is not the program's one constant closure"
   in
   let the_closure : Core_ir.operand -> bool = function

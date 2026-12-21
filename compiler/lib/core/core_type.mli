@@ -52,6 +52,11 @@ type leaf =
   | Ref of leaf list  (** a [ref] holding a value of these leaves *)
   | Array of leaf list  (** an [array] of elements of these leaves *)
   | Vector of leaf list  (** a [vector] of elements of these leaves *)
+  | Owner
+      (** the first leaf of a [bytes] or [bits] value, a view: one
+          reference to the object its bits lie in, a byte or bit string
+          or a loan descriptor.  The view's other two leaves are [int]s,
+          its bit offset in that object and its bit length. *)
   | Function of function_type
       (** a function value, one reference to a closure *)
 

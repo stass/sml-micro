@@ -225,7 +225,7 @@ let comparison_opcode (leaf : Core_type.leaf) : Isa.opcode =
       | false, false -> Opcode_ltu
       | false, true -> Opcode_ltu64)
   | Char -> Opcode_ltu
-  | Float _ | Bool | Datatype _ | Ref _ | Array _ | Vector _ | Function _ ->
+  | Float _ | Bool | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Function _ ->
       Internal_error.unlocated "selection met an ordering of no integer"
 
 (* A float operation: each operation in each format is an opcode of its own.
@@ -270,6 +270,8 @@ let operation scratch (operation : Infix.operation) (at : Core_type.leaf) ~left 
       Internal_error.unlocated "selection met arithmetic on no integer"
   | _, Function _ ->
       Internal_error.unlocated "selection met an operation on a function value, which typing refuses"
+  | _, Owner ->
+      Internal_error.unlocated "selection met an operation on a view's owner, which typing refuses"
   | Equality equality, _ -> (
       let equal = match equality with Equal_to -> true | Not_equal_to -> false in
       let after = if equal then no_after else negation in
@@ -438,7 +440,7 @@ let integer_of (leaf : Core_type.leaf) : Types.integer =
   match leaf with
   | Integer integer -> integer
   | Char -> U8
-  | Float _ | Bool | Datatype _ | Ref _ | Array _ | Vector _ | Function _ ->
+  | Float _ | Bool | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Function _ ->
       Internal_error.unlocated "selection met a conversion of no integer"
 
 let words_of integer = if wide integer then 2 else 1
@@ -521,7 +523,7 @@ let into_float (source : Core_type.leaf) (target : Types.float_format) : Isa.opc
   | Integer U64, F64 -> Opcode_ul2d
   | (Float F32, F32 | Float F64, F64)
   | Integer (I8 | I16 | U8 | U16 | U32), (F32 | F64)
-  | (Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Function _), (F32 | F64) ->
+  | (Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Function _), (F32 | F64) ->
       no_float_opcode ()
 
 let into_integer (source : Types.float_format) (target : Types.integer)
@@ -552,8 +554,9 @@ let float_conversion_opcode ~(from : Core_type.leaf) ~(into : Core_type.leaf)
   | Nearest_float, _, Float target -> into_float from target
   | Rounded rounding, Float source, Integer target -> into_integer source target rounding
   | (Nearest_float | Rounded _ | Fault_overflow | Keep_low_bits | Same_bits),
-    (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Function _),
-    (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Function _) ->
+    (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Function _),
+    (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Function _)
+    ->
       no_float_opcode ()
 
 (* Whether [constructor] is its datatype's null constructor, as layout
@@ -636,7 +639,8 @@ let cell_words layout (ref : Core_ir.operand) leaf =
             | None -> Internal_error.unlocated "selection met a ref holding no such leaf"
           in
           { shape = Layout.Object cell; var; words; start = Layout.count layout before }
-      | Integer _ | Float _ | Bool | Char | Datatype _ | Array _ | Vector _ | Function _ ->
+      | Integer _ | Float _ | Bool | Char | Datatype _ | Array _ | Vector _ | Owner | Function _
+        ->
           Internal_error.unlocated "selection met a ref operation on no ref")
   | Constant _ -> Internal_error.unlocated "selection met a ref that is a constant"
 
@@ -652,7 +656,7 @@ let held_fields layout ref leaf access =
 let element_leaves (indexed : Core_ir.operand) =
   match operand_leaf indexed with
   | Array element | Vector element -> element
-  | Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Function _ ->
+  | Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Owner | Function _ ->
       Internal_error.unlocated "selection met an element operation on no array or vector"
 
 let element_words layout indexed = Layout.count layout (element_leaves indexed)
@@ -669,7 +673,9 @@ let packed_extension layout indexed =
         (fun (leaf : Core_type.leaf) ->
           match leaf with
           | Integer integer when signed integer -> [ immediate Opcode_sext (bits integer) ]
-          | Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Function _ -> [])
+          | Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner
+          | Function _ ->
+              [])
         leaves
 
 (* An allocation at [placement]: on the heap, the heap's selection; in a
@@ -1016,7 +1022,7 @@ let switch layout (subject : Core_ir.operand) =
           Compare { equal; below = comparison_opcode (Integer integer) }
       | Char -> unsigned_compare
       | Float _ -> Internal_error.unlocated "selection met a switch on a float, which typing refuses"
-      | Ref _ | Array _ | Vector _ | Function _ ->
+      | Ref _ | Array _ | Vector _ | Owner | Function _ ->
           Internal_error.unlocated "selection met a switch on an object, which typing refuses")
 
 let switch_words switch =
@@ -1059,7 +1065,13 @@ let known_case ~constructor_of (subject : Core_ir.operand) (cases : Ssa_ir.case 
   | Constant (Constructed { constructor; _ }) -> constructor_case constructor
   | Constant (Object { object_id; object_type = Datatype _ }) ->
       constructor_case (constructor_of object_id)
-  | Constant (Object { object_type = Integer _ | Float _ | Bool | Char | Ref _ | Array _ | Vector _ | Function _; _ }) ->
+  | Constant
+      (Object
+         {
+           object_type =
+             Integer _ | Float _ | Bool | Char | Ref _ | Array _ | Vector _ | Owner | Function _;
+           _;
+         }) ->
       Internal_error.unlocated "selection met a switch on a constant object of no datatype"
   | Constant ((Integer _ | Float _ | Bool _ | Char _) as subject) -> value_case subject
 
@@ -1074,7 +1086,7 @@ let object_constructor (objects : Core_ir.constant_object list) =
         match o.contents with
         | Construction { constructor; _ } | Singleton constructor ->
             Object_map.add o.object_id constructor constructors
-        | Elements _ | Closure _ -> constructors)
+        | Elements _ | Closure _ | Byte_string _ -> constructors)
       Object_map.empty objects
   in
   fun object_id ->

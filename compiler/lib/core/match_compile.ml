@@ -172,7 +172,9 @@ let complete cx (leaf : Core_type.leaf) heads =
       List.compare_length_with heads
         (Array.length (constructors cx datatype))
       = 0
-  | Integer _ | Float _ | Char | Ref _ | Array _ | Vector _ | Function _ -> false
+  | Integer _ | Float _ | Char | Ref _ | Array _ | Vector _ | Owner | Function _
+    ->
+      false
 
 (* [every_value leaf heads]: the distinct [heads] name every value of an
    integer or character [leaf].  The count of a 64-bit type's values does
@@ -187,7 +189,8 @@ let every_value (leaf : Core_type.leaf) heads =
       let range = Types.integer_range integer in
       Int64.equal named (Int64.add range.negative_limit range.positive_limit)
   | Char -> Int64.equal named 255L
-  | Float _ | Bool | Datatype _ | Ref _ | Array _ | Vector _ | Function _ ->
+  | Float _ | Bool | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Function _
+    ->
       false
 
 (* Rows *)

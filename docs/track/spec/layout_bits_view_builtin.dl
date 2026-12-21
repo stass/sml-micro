@@ -1,0 +1,12 @@
+item(id: :layout_bits_view_builtin, title: "spec/layout declares bytes as a view but not bits, and the compiler's layout facts write a view's owner as a plain reference", severity: :low) {
+  body(text: """
+    Found while compiling views. spec/layout has builtin(id: :bytes, form: :view), the slots rss,
+    and no builtin for bits, which section 6 also makes a view of three slots. The compiler spreads
+    either into three core leaves (Core_type.Owner, then two ints), and the layout facts its test
+    writes (compiler/test/layout/layout_facts.ml) declare the Owner leaf as reference(id: :owner),
+    as they declare a function type, so a case with a view never meets the spec's view form. The
+    slots agree (one reference, two scalars). Fix: add the bits builtin to the spec with a case,
+    and have the facts writer map the three leaves of a view back to the spec's view form, so the
+    spec checks the compiler's view layout as it checks the rest.
+    """).
+}

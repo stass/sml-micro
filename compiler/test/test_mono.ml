@@ -124,18 +124,25 @@ let entries () =
   check "v" "the entry v is not a function a top-level fun declares";
   check "D" "the entry D is not a function a top-level fun declares"
 
-(* A bit pattern reaches lowering typed, and is refused as not compiled,
-   with the type of its subject. *)
+(* A bit pattern with a field that reads its input reaches
+   monomorphization typed, and is refused as not compiled: an integer
+   field bound, a literal, a size read from an earlier field. *)
 let bit_pattern_refused () =
-  Alcotest.(check string)
-    "a bit pattern"
-    "a `bytes` or `bits` value, a bit pattern, a parse form or a \
-     `Parse.failure` is not compiled yet; instantiation path: main.0"
-    (Mono.describe_error
-       (Walk
-          (refusal
-             "fun f (s : bytes) = case s of <<x:u8, _:bytes>> => x | _ => \
-              0w0\nfun main () = ignore f\n")))
+  List.iter
+    (fun text ->
+      Alcotest.(check string)
+        text
+        "a bit pattern field that reads its input (an integer field bound \
+         or compared, a literal, a pin, or a size read from the input) is \
+         not compiled yet; instantiation path: main.0 -> f.2 (used at \
+         test.sml:2:22)"
+        (Mono.describe_error (Walk (refusal text))))
+    [ "fun f (s : bytes) = case s of <<x:u8, _:bytes>> => x | _ => \
+       0w0\nfun main () = ignore f\n";
+      "fun f (s : bytes) = case s of <<7:u8, _:bytes>> => 1 | _ => \
+       0\nfun main () = ignore f\n";
+      "fun f (s : bytes) = case s of <<n:u8, b:bytes(n), _:bytes>> => b | _ \
+       => s\nfun main () = ignore f\n" ]
 
 (* A build reaches monomorphization typed, and is refused as not compiled,
    also where its type is no bit string, and so is a value of the types of
@@ -173,17 +180,19 @@ let build_refused () =
    refused as not compiled. *)
 let parse_refused () =
   List.iter
-    (fun text ->
+    (fun (text, path) ->
       Alcotest.(check string)
         text
-        "a `bytes` or `bits` value, a bit pattern, a parse form or a \
-         `Parse.failure` is not compiled yet; instantiation path: main.0"
+        ("a parse form or a `Parse.failure` is not compiled yet; \
+          instantiation path: " ^ path)
         (Mono.describe_error (Walk (refusal text))))
-    [ "fun f (b : bytes) = parse b with <<x:u8>> of Done n => n | Need k => \
-       k | Bad (_, i) => i\nfun main () = ignore f\n";
-      "fun main () = ignore Parse.Length\n";
-      "structure S :> sig type t val x : t end = struct type t = \
-       Parse.failure val x = Parse.Alignment end\nfun main () = ignore S.x\n" ]
+    [ ( "fun f (b : bytes) = parse b with <<x:u8>> of Done n => n | Need k \
+         => k | Bad (_, i) => i\nfun main () = ignore f\n",
+        "main.0 -> f.2 (used at test.sml:2:22)" );
+      ("fun main () = ignore Parse.Length\n", "main.0");
+      ( "structure S :> sig type t val x : t end = struct type t = \
+         Parse.failure val x = Parse.Alignment end\nfun main () = ignore S.x\n",
+        "main.0" ) ]
 
 (* Every entry is checked before any walk: the first refused in the order
    given stops the build, even past an entry whose walk would refuse. *)

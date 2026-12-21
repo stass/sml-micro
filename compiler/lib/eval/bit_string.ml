@@ -10,6 +10,8 @@ let view owner ~at ~length =
 let of_bytes owner = view owner ~at:0 ~length:(8 * String.length owner)
 
 let length value = value.length
+let owner value = value.owner
+let at value = value.at
 
 let bit value position =
   if position < 0 || position >= value.length then

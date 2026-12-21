@@ -1,0 +1,11 @@
+item(id: :view_offset_seed_differential, title: "No differential test sees a view's offset until a pattern loads", severity: :low) {
+  body(text: """
+    A pattern that only cuts its subject reads lengths alone, so a compiled program whose cut
+    skips its checked addition to the offset computes every result the evaluator does: the seeded
+    fault (the cut's view keeps its subject's offset) passes every differential program and is
+    caught only by the counting test of cuts in test_lower. Once integer fields are loaded through
+    windows, add differential programs that read a field after a cut of a bytes and of a bits
+    remainder, and repeat the seed against them.
+    """).
+  tag(name: :residual).
+}

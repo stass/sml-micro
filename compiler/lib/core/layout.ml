@@ -81,7 +81,7 @@ let leaf_words representation_of (leaf : Core_type.leaf) =
   | Integer (I64 | U64) | Float F64 -> [ Scalar; Scalar ]
   | Integer (I8 | I16 | I32 | U8 | U16 | U32) | Float F32 | Bool | Char -> [ Scalar ]
   | Datatype datatype -> representation_words (representation_of datatype)
-  | Ref _ | Array _ | Vector _ | Function _ -> [ Reference ]
+  | Ref _ | Array _ | Vector _ | Owner | Function _ -> [ Reference ]
 
 (* Step 1 *)
 
@@ -95,7 +95,7 @@ let payload_instances (declaration : Core_ir.datatype_declaration) =
           (* An object holds its leaves in an object of its own, so step 1
              does not look through it. *)
           | Integer _ | Float _ | Bool | Char | Ref _ | Array _ | Vector _
-          | Function _ ->
+          | Owner | Function _ ->
               None)
         constructor.payload_types)
     declaration.constructors
@@ -284,8 +284,8 @@ let represent span payloads =
    decided without expanding the payload (spec/layout's [occupies]): the
    words of a boxed instance depend on whether it has a nullary
    constructor, and its payloads may hold it.  A leaf occupies a word
-   when it is a scalar, a ref, an array or a vector (one reference
-   word), an instance step 1 boxes, an instance of two or
+   when it is a scalar, a ref, an array, a vector or a view's owner (one
+   reference word), an instance step 1 boxes, an instance of two or
    more constructors, or one of one constructor with a payload leaf that
    occupies one.  The recursion passes only through instances step 1 did
    not box, which form no cycle; [known] keeps each answer. *)
@@ -293,8 +293,8 @@ let occupancy declared boxed =
   let known = ref Datatype_map.empty in
   let rec occupies (leaf : Core_type.leaf) =
     match leaf with
-    | Integer _ | Float _ | Bool | Char | Ref _ | Array _ | Vector _ | Function _
-      ->
+    | Integer _ | Float _ | Bool | Char | Ref _ | Array _ | Vector _ | Owner
+    | Function _ ->
         true
     | Datatype datatype -> (
         match Datatype_map.find_opt datatype !known with
@@ -494,7 +494,8 @@ let element t leaves =
   | [ Integer (U16 | I16) ] -> Packed Two_bytes
   | [
       ( Integer (I32 | U32 | I64 | U64)
-      | Float _ | Bool | Datatype _ | Ref _ | Array _ | Vector _ | Function _ );
+      | Float _ | Bool | Datatype _ | Ref _ | Array _ | Vector _ | Owner
+      | Function _ );
     ]
   | [] | _ :: _ :: _ ->
       Run (List.concat_map (words t) leaves)
@@ -527,7 +528,7 @@ let object_shape t id (leaf : Core_type.leaf) =
     | Ref leaves -> (Shape_kind_cell, leaves)
     | Array leaves -> (Shape_kind_array, leaves)
     | Vector leaves -> (Shape_kind_vector, leaves)
-    | Integer _ | Float _ | Bool | Char | Datatype _ | Function _ ->
+    | Integer _ | Float _ | Bool | Char | Datatype _ | Owner | Function _ ->
         Internal_error.unlocated "a shape asked of a type that is no object"
   in
   (* object.dl's [described] says how a kind's payload is read. *)
@@ -544,16 +545,17 @@ let object_shape t id (leaf : Core_type.leaf) =
    closed under elements and under the array a vector freezes ("Vectors":
    the vector shape names the array shape it freezes), each once, in the
    order first reached, with the position of the root that reached it
-   first. *)
+   first.  A view's owner names none: the object it refers to has a
+   built-in shape. *)
 let object_types roots =
   let inside : Core_type.leaf -> Core_type.leaf list = function
     | Ref leaves | Array leaves -> leaves
     | Vector leaves -> leaves @ [ Core_type.Array leaves ]
-    | Integer _ | Float _ | Bool | Char | Datatype _ | Function _ -> []
+    | Integer _ | Float _ | Bool | Char | Datatype _ | Owner | Function _ -> []
   in
   let rec visit span (seen, order) (leaf : Core_type.leaf) =
     match leaf with
-    | Integer _ | Float _ | Bool | Char | Datatype _ | Function _ ->
+    | Integer _ | Float _ | Bool | Char | Datatype _ | Owner | Function _ ->
         (seen, order)
     | Ref _ | Array _ | Vector _ ->
         if Leaf_set.mem leaf seen then (seen, order)

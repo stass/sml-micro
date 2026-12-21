@@ -2798,6 +2798,78 @@ let region_room runner =
 
 (* Each written program gives a value, equal on both sides, and a region
    past its limit stops the VM. *)
+(* Views and patterns that only cut them, over frames the build computes
+   as top-level values: each result an [int] made from lengths, which is
+   all such a pattern reads. *)
+let view_programs : (string * Program_gen.ty * string) list =
+  let count_bytes =
+    {|fun count (b : bytes, n : int) =
+  case b of <<_:u8, rest:bytes>> => count (rest, n + 1) | _ => n
+|}
+  in
+  [ (* The loop over a bytes value, two clauses each tested from its
+       start: five bytes, then a frame of none. *)
+    ( "the loop counting bytes",
+      int,
+      {|val frame = Bytes.buildHeap <<1:u8, 2:u8, 3:u8, 4:u8, 5:u8>>
+val empty = Bytes.buildHeap <<>>
+|}
+      ^ count_bytes
+      ^ {|fun main () = count (frame, 0) * 10 + count (empty, 0)
+|} );
+    (* A bits remainder cut from a bytes subject after a skipped integer
+       field, matched one bit at a time by a function over bits; a
+       subject too short for the first clause takes the second. *)
+    ( "bits remainders of a bytes subject",
+      int,
+      {|val frame = Bytes.buildHeap <<0xA5:u8, 0x3C:u8>>
+val empty = Bytes.buildHeap <<>>
+fun bits_in (b : bits, n : int) =
+  case b of <<_:u1, rest:bits>> => bits_in (rest, n + 1) | _ => n
+fun after_three (b : bytes) =
+  case b of <<_:u3, r:bits>> => bits_in (r, 0) | _ => 99
+fun main () = after_three frame * 1000 + after_three empty
+|} );
+    (* Fields of static size: pad, bits and bytes, the leftover input
+       compared exactly; the first clause misses by one byte, the second
+       matches; a binder the body does not use makes no view. *)
+    ( "fields of static size and leftover input",
+      int,
+      {|val frame = Bytes.buildHeap <<1:u8, 2:u8, 3:u8, 4:u8, 5:u8>>
+|}
+      ^ count_bytes
+      ^ {|fun bits_in (b : bits, n : int) =
+  case b of <<_:u1, rest:bits>> => bits_in (rest, n + 1) | _ => n
+fun fields (b : bytes) =
+  case b of
+    <<_:pad(4), x:bits(4), _:u16, y:bytes(1)>> => 1
+  | <<_:pad(4), x:bits(12), unused:bytes(1), y:bytes(2)>> =>
+      bits_in (x, 0) * 100 + count (y, 0) * 10
+  | _ => 7
+fun main () = fields frame
+|} );
+    (* Views passed through calls, tuples, records, a closure and a
+       boxed datatype's payload, and two top-level views of one owner. *)
+    ( "views through calls and datatypes",
+      int,
+      {|datatype packet = Empty | Data of bytes * int
+val frame = Bytes.buildHeap <<1:u8, 2:u8, 3:u8, 4:u8, 5:u8, 6:u8>>
+val tail = case frame of <<_:u8, t:bytes>> => t | _ => frame
+|}
+      ^ count_bytes
+      ^ {|fun split (b : bytes) = case b of <<h:bytes(2), t:bytes>> => (h, t) | _ => (b, b)
+fun wrap b = Data (b, 7)
+fun use p = case p of Data (b, k) => count (b, 0) + k | Empty => 0
+fun main () =
+  let
+    val (h, t) = split frame
+    val r = {head = h, tail = t}
+    val f = fn () => count (#tail r, 0)
+  in
+    count (#head r, 0) * 1000 + f () * 100 + use (wrap t) + count (tail, 0) * 10000
+  end
+|} ) ]
+
 let written_programs_agree runner =
   List.iter
     (fun (name, ty, text) ->
@@ -2810,7 +2882,7 @@ let written_programs_agree runner =
           prerr_endline (Printf.sprintf "differential: %s: %s" name why);
           exit 1)
     (written_programs @ function_value_programs @ combinator_programs
-   @ stress_programs @ signature_programs @ region_programs);
+   @ stress_programs @ signature_programs @ region_programs @ view_programs);
   region_room runner;
   List.iter
     (fun (name, text) ->

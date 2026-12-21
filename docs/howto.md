@@ -1208,6 +1208,26 @@ each test's comment names its seed).
   singleton object = `Core_ir.Singleton constructor`, header alone; its
   payload's one value is never spelled out (it doubles per nesting level
   of `C of t * t`); emission refuses a shape giving it payload words.
+  Views (`bytes`, `bits`): `Mono.view_leaves` = three core leaves,
+  `Core_type.Owner` (one reference word, built-in shape, no shape of its
+  own) + bit offset + bit length (`int`); calls, tuples, records,
+  payloads, closures carry them as any leaves. Top-level view =
+  `Lower.view_constants`: owner = `Core_ir.Byte_string` object (type
+  `Owner`, one per evaluator owner by identity, `Owner_bytes`), written
+  by `Constant_section` (built-in byte-string shape, count word, bytes,
+  zero pad); offset/length = `int` constants. `Lower.with_leaves` pairs
+  a value's atoms w/ leaves (a view = 3). Bit patterns: Mono admits only
+  cut-only ones (`Mono.cuts_only`: bytes/bits/pad of static size or
+  unsized last, integer `_`), else `Unsupported Bit_fields_read`;
+  `Lower.lower_pat` binds the subject's 3 leaves + returns a
+  `bit_subject`; `rule_of` puts one length comparison per pattern
+  (`length_test`: `=` end, or `>=` sized end w/ unsized last) in the
+  rule's guard, cuts used fields in guard/body (`cut_fields`: owner,
+  offset + start (one checked `+`, none at 0), width or length - start).
+  The match check gives a bit pattern that can fail no coverage, so a
+  bit match ends w/ `_` (`<<>>` last is refused as not exhaustive) and
+  no lowered last rule has a guard. Counting test `test_lower` "cuts of bit patterns"; differential
+  `view_programs`. `Parse` + `Parse.failure` = `Unsupported Parse_forms`.
   Refs (core `New_ref` / `Read_ref` / `Write_ref`, one leaf each, lowered
   from `ref` / `!` / `:=` in `Lower`): `New_ref` = a boxed
   construction of the cell's shape (`ref ()` = ALLOC of B = 0);

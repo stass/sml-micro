@@ -297,12 +297,16 @@ type source =
   | Closure_code of Core_name.func
   | Function_code of Core_name.func
   | Holding of int
+  | Owner_bytes of string
 
 module Object_table = Hashtbl.Make (struct
   type t = Core_type.leaf * source
 
   let equal (leaf, source) (leaf', source') =
     (match (source, source') with
+    (* The evaluator's owner of a view, by identity: every view cut from
+       one owner names one object, and owners built apart are apart. *)
+    | Owner_bytes owner, Owner_bytes owner' -> owner == owner'
     | Evaluated stamp, Evaluated stamp' -> Int.equal stamp stamp'
     | Singleton index, Singleton index' -> Int.equal index index'
     | Closure_code code, Closure_code code' -> Core_name.same_func code code'
@@ -310,7 +314,7 @@ module Object_table = Hashtbl.Make (struct
         Core_name.same_func callee callee'
     | Holding number, Holding number' -> Int.equal number number'
     | ( ( Evaluated _ | Singleton _ | Closure_code _ | Function_code _
-        | Holding _ ),
+        | Holding _ | Owner_bytes _ ),
         _ ) ->
         false)
     && Core_type.equal leaf leaf'
@@ -326,7 +330,8 @@ module Object_table = Hashtbl.Make (struct
         | Singleton index -> index
         | Closure_code code -> Hashtbl.hash (Core_name.func_text code)
         | Function_code callee -> Hashtbl.hash (Core_name.func_text callee)
-        | Holding number -> number )
+        | Holding number -> number
+        | Owner_bytes owner -> String.length owner )
 end)
 
 (* The constant objects written so far: the number each got, and the
@@ -429,7 +434,7 @@ let value_type span (callee : Core_ir.operand) : Core_type.function_type =
   match leaf with
   | Function function_type -> function_type
   | Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _
-  | Vector _ ->
+  | Vector _ | Owner ->
       Internal_error.at span "a call through what is no function value"
 
 (* The region parameter of code whose closures or calls have type
@@ -461,7 +466,8 @@ let zeroed_array cx builder ~name (exp : Typed_tree.exp) result placement length
       define cx builder name exp.span result
         (Core_ir.new_zeroed_array cx.state.authority
           ~placement ~length ~element)
-  | [] | [ (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Vector _ | Function _) ]
+  | []
+  | [ (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Vector _ | Owner | Function _) ]
   | _ :: _ :: _ ->
       Internal_error.at exp.span "an array of zeros of no array type"
 
@@ -543,7 +549,8 @@ let constructor_at cx span ty (con : Constructor.t) : Core_ir.constructor =
   (* [ref] is the one constructor of an object: applied, it is a new ref
      (lowered before this is asked); matched, it is not compiled yet. *)
   | [ Ref _ ] -> refuse Ref_pattern span
-  | [] | [ (Integer _ | Float _ | Bool | Char | Array _ | Vector _ | Function _) ]
+  | []
+  | [ (Integer _ | Float _ | Bool | Char | Array _ | Vector _ | Owner | Function _) ]
   | _ :: _ :: _ ->
       Internal_error.at span "a constructor not of a datatype instance"
 
@@ -655,6 +662,36 @@ let rec atoms (value : Value.t) =
   | Vector _ | Function _ | Region _ | Bit_string _ ->
       [ value ]
 
+(* The view an atom of a top-level value is, with where it was placed;
+   none for any other atom. *)
+let view_of (atom : Value.t) =
+  match atom with
+  | Bit_string { bits; home } -> Some (bits, home)
+  | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _ | Ref _
+  | Array _ | Vector _ | Function _ | Region _ ->
+      None
+
+let held_view (constant : Mono.constant) =
+  match constant with
+  | Data atom -> view_of atom
+  | Function _ | Construction _ | Elements _ -> None
+
+(* Each of [atoms] with its leaves, cut in order from [leaves]: three for
+   an atom [is_view] says is a view (Mono.view_leaves), one for any
+   other. *)
+let rec with_leaves span leaves atoms ~is_view =
+  match atoms with
+  | [] ->
+      if List.is_empty leaves then []
+      else Internal_error.at span "a top-level value of other leaves than its type"
+  | atom :: atoms ->
+      let count = if is_view atom then List.length Mono.view_leaves else 1 in
+      if List.length leaves < count then
+        Internal_error.at span "a top-level value of other leaves than its type";
+      let own = List.filteri (fun index _ -> index < count) leaves in
+      let rest = List.filteri (fun index _ -> index >= count) leaves in
+      (own, atom) :: with_leaves span rest atoms ~is_view
+
 (* One constant node more of [nodes], refused past them. *)
 let charge_constant span nodes =
   decr nodes;
@@ -702,7 +739,8 @@ let rec value_constant state span nodes (leaf : Core_type.leaf)
          so no top-level value holds one. *)
       Internal_error.at span "a top-level value holding a ref or an array"
   | _, Bit_string _ ->
-      Internal_error.at span "a top-level bytes or bits value"
+      (* [value_constants] gives a view its three leaves. *)
+      Internal_error.at span "a bytes or bits value as one leaf"
   | _, Region _ ->
       (* Build-time evaluation stops at a region block. *)
       Internal_error.at span "a top-level value holding a region"
@@ -710,16 +748,53 @@ let rec value_constant state span nodes (leaf : Core_type.leaf)
   | Function _, _ ->
       (* Mono's walk gives every function value apart (Mono.constant). *)
       Internal_error.at span "a function value among a top-level value's data"
-  | ( (Integer _ | Float _ | Bool | Char | Datatype _),
+  | ( (Integer _ | Float _ | Bool | Char | Datatype _ | Owner),
       ( Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
       | Ref _ | Array _ | Vector _ | Function _ ) ) ->
       Internal_error.at span "a top-level value not of its type"
 
-(* The constants of [atoms], one atom of a value for each of [leaves]. *)
+(* The constants of [atoms], one atom of a value for each of [leaves], a
+   view for three. *)
 and value_constants state span nodes leaves atoms =
-  if List.compare_lengths leaves atoms <> 0 then
-    Internal_error.at span "a top-level value of other leaves than its type"
-  else List.map2 (value_constant state span nodes) leaves atoms
+  List.concat_map
+    (fun (leaves, (atom : Value.t)) ->
+      match (view_of atom, leaves) with
+      | Some (bits, home), _ -> view_constants state span nodes bits home
+      | None, [ leaf ] -> [ value_constant state span nodes leaf atom ]
+      | None, ([] | _ :: _ :: _) ->
+          Internal_error.at span "a top-level value of other leaves than its type")
+    (with_leaves span leaves atoms ~is_view:(fun atom ->
+         Option.is_some (view_of atom)))
+
+(* A view a top-level value holds, as the constants of its three leaves
+   (Mono.view_leaves): its owner, the one byte string object that every
+   view cut from the same owner names, and its bit offset and bit length
+   in it.  The owner counts one constant node, as each reference to an
+   object does. *)
+and view_constants state span nodes bits (home : Value.origin) :
+    Core_ir.constant list =
+  (match home with
+  | Global -> ()
+  | Local _ -> Internal_error.at span "a top-level bytes value placed in a region");
+  charge_constant span nodes;
+  let owner = Bit_string.owner bits in
+  (* every bit position of the owner fits the [int] of an offset *)
+  if String.length owner > Int32.to_int Int32.max_int / 8 then
+    refuse Constant_too_large span;
+  let int value : Core_ir.constant =
+    Integer { integer = I32; value = Exact.of_int value }
+  in
+  [
+    Object
+      {
+        object_id =
+          object_for state span Owner (Owner_bytes owner) (fun () ->
+              Byte_string owner);
+        object_type = Owner;
+      };
+    int (Bit_string.at bits);
+    int (Bit_string.length bits);
+  ]
 
 (* Records and tuples *)
 
@@ -817,13 +892,27 @@ let rec pattern_vars cx (pat : Typed_tree.pat) =
   | Pat_literal _ | Pat_con _ | Pat_list _ | Pat_bits _ ->
       Internal_error.at pat.span "parameters for a pattern that can fail"
 
-(* [pat] as one core pattern for each leaf, and [env] with what it
-   binds. *)
-let rec lower_pat cx env (pat : Typed_tree.pat) : Core_ir.pattern list * _ =
+(* A bit pattern met among a rule's patterns: the variables those patterns
+   bind its subject's three leaves to (Mono.view_leaves), and the pattern,
+   whose checks the rule's guard makes and whose fields its body cuts
+   ([lower_rule]). *)
+type bit_subject = {
+  owner : Core_name.var;
+  offset : Core_name.var;
+  length : Core_name.var;
+  pattern : Typed_tree.bit_pattern;
+  span : Span.t;
+}
+
+(* [pat] as one core pattern for each leaf, [env] with what it binds, and
+   the bit patterns inside it, in the order written. *)
+let rec lower_pat cx env (pat : Typed_tree.pat) :
+    Core_ir.pattern list * _ * bit_subject list =
   match pat.desc with
   | Pat_wildcard ->
       ( List.map (fun _ -> Core_ir.Pat_wildcard) (leaves cx pat.span pat.ty),
-        env )
+        env,
+        [] )
   | Pat_bind var ->
       let vars =
         List.map
@@ -833,9 +922,10 @@ let rec lower_pat cx env (pat : Typed_tree.pat) : Core_ir.pattern list * _ =
       ( List.map
           (fun var -> Core_ir.Pat_bind { var; pattern = Pat_wildcard })
           vars,
-        Var_map.add var (operands vars) env )
+        Var_map.add var (operands vars) env,
+        [] )
   | Pat_as { var; pat = inner } ->
-      let inner_patterns, env = lower_pat cx env inner in
+      let inner_patterns, env, bits = lower_pat cx env inner in
       let bound =
         List.map2
           (fun leaf pattern ->
@@ -843,48 +933,50 @@ let rec lower_pat cx env (pat : Typed_tree.pat) : Core_ir.pattern list * _ =
             (bound, Core_ir.Pat_bind { var = bound; pattern }))
           (leaves cx pat.span pat.ty) inner_patterns
       in
-      (List.map snd bound, Var_map.add var (operands (List.map fst bound)) env)
+      ( List.map snd bound,
+        Var_map.add var (operands (List.map fst bound)) env,
+        bits )
   | Pat_literal literal ->
-      ( [ Pat_constant (literal_constant pat.span literal) ],
-        env )
+      ([ Pat_constant (literal_constant pat.span literal) ], env, [])
   | Pat_con { con; arg = _ } when is_bool con ->
       ( [ Pat_constant (Bool (Constructor.equal con Constructor.bool_true)) ],
-        env )
+        env,
+        [] )
   | Pat_con { con; arg } ->
       let constructor = constructor_at cx pat.span pat.ty con in
-      let payload, env =
-        match arg with None -> ([], env) | Some arg -> lower_pat cx env arg
+      let payload, env, bits =
+        match arg with
+        | None -> ([], env, [])
+        | Some arg -> lower_pat cx env arg
       in
-      ([ Pat_constructor { constructor; payload } ], env)
+      ([ Pat_constructor { constructor; payload } ], env, bits)
   | Pat_tuple parts -> lower_pats cx env parts
   | Pat_record fields ->
-      let patterns, env =
-        List.fold_left
-          (fun (found, env) (position, ty) ->
+      List.fold_left
+          (fun (found, env, bits) (position, ty) ->
             match field_pattern fields position with
             | Some field ->
-                let patterns, env = lower_pat cx env field in
-                (found @ patterns, env)
+                let patterns, env, more = lower_pat cx env field in
+                (found @ patterns, env, bits @ more)
             | None ->
                 ( found
                   @ List.map
                       (fun _ -> Core_ir.Pat_wildcard)
                       (leaves cx pat.span ty),
-                  env ))
-          ([], env)
+                  env,
+                  bits ))
+          ([], env, [])
           (List.mapi
              (fun position ty -> (position, ty))
              (field_types pat.span pat.ty))
-      in
-      (patterns, env)
   | Pat_list elements ->
       let datatype = constructor_at cx pat.span pat.ty Constructor.nil in
-      let lowered, env =
+      let lowered, env, bits =
         List.fold_left
-          (fun (found, env) element ->
-            let patterns, env = lower_pat cx env element in
-            (found @ [ patterns ], env))
-          ([], env) elements
+          (fun (found, env, bits) element ->
+            let patterns, env, more = lower_pat cx env element in
+            (found @ [ patterns ], env, bits @ more))
+          ([], env, []) elements
       in
       let nil =
         Core_ir.Pat_constructor { constructor = datatype; payload = [] }
@@ -894,16 +986,34 @@ let rec lower_pat cx env (pat : Typed_tree.pat) : Core_ir.pattern list * _ =
           { constructor = { datatype with index = Constructor.cons.index };
             payload = element @ [ tail ] }
       in
-      ([ List.fold_right cons lowered nil ], env)
-  | Pat_bits _ ->
-      Internal_error.at pat.span "a bit pattern, which monomorphization refuses"
+      ([ List.fold_right cons lowered nil ], env, bits)
+  | Pat_bits pattern ->
+      let leaf name leaf = fresh cx name pat.span leaf in
+      let subject =
+        match Mono.view_leaves with
+        | [ owner; offset; length ] ->
+            {
+              owner = leaf "owner" owner;
+              offset = leaf "offset" offset;
+              length = leaf "length" length;
+              pattern;
+              span = pat.span;
+            }
+        | [] | [ _ ] | [ _; _ ] | _ :: _ :: _ :: _ :: _ ->
+            Internal_error.at pat.span "a view of other than three leaves"
+      in
+      ( List.map
+          (fun var -> Core_ir.Pat_bind { var; pattern = Pat_wildcard })
+          [ subject.owner; subject.offset; subject.length ],
+        env,
+        [ subject ] )
 
 and lower_pats cx env pats =
   List.fold_left
-    (fun (found, env) pat ->
-      let patterns, env = lower_pat cx env pat in
-      (found @ patterns, env))
-    ([], env) pats
+    (fun (found, env, bits) pat ->
+      let patterns, env, more = lower_pat cx env pat in
+      (found @ patterns, env, bits @ more))
+    ([], env, []) pats
 
 (* Integers *)
 
@@ -1086,11 +1196,16 @@ let rec lower_exp ?(name = "t") cx builder (exp : Typed_tree.exp) :
   | Case { subject; rules; written = _ } ->
       let subjects = lower_exp cx builder subject in
       let rule (rule : Typed_tree.rule) : Core_ir.rule =
-        let patterns, env = lower_pat cx cx.env rule.pat in
-        lower_rule { cx with env } patterns rule.guard rule.body
+        let patterns, env, bits = lower_pat cx cx.env rule.pat in
+        lower_rule { cx with env } patterns bits rule.guard rule.body
       in
-      define cx builder name exp.span (leaves cx exp.span exp.ty)
-        (Match { subjects; rules = List.map rule rules })
+      let result = leaves cx exp.span exp.ty in
+      define cx builder name exp.span result
+        (Match
+           {
+             subjects;
+             rules = List.map rule rules;
+           })
   | Build _ -> Internal_error.at exp.span "a build, which monomorphization refuses"
   | Parse _ ->
       Internal_error.at exp.span "a parse form, which monomorphization refuses"
@@ -1225,7 +1340,8 @@ and construct ~name ~placed cx builder span ty con payload =
   | [ Ref _ ] ->
       define cx builder name span result
         (Core_ir.new_ref cx.state.authority ~placement:placed ~contents:payload)
-  | [] | [ (Integer _ | Float _ | Bool | Char | Datatype _ | Array _ | Vector _ | Function _) ]
+  | []
+  | [ (Integer _ | Float _ | Bool | Char | Datatype _ | Array _ | Vector _ | Owner | Function _) ]
   | _ :: _ :: _ ->
       construction ~name ~placed cx builder span result
         (constructor_at cx span ty con)
@@ -1268,9 +1384,16 @@ and construction ~name ~(placed : Core_ir.placement) cx builder span result
    split its type differently among type variables hold two.  Each node
    is charged as [value_constant] charges it. *)
 and held_constants cx span leaves (constants : Mono.constant list) =
-  if List.compare_lengths leaves constants <> 0 then
-    Internal_error.at span "a top-level value of other leaves than its type"
-  else List.map2 (held_constant cx span) leaves constants
+  List.concat_map
+    (fun (leaves, (constant : Mono.constant)) ->
+      match (held_view constant, leaves) with
+      | Some (bits, home), _ ->
+          view_constants cx.state span cx.state.constant_nodes bits home
+      | None, [ leaf ] -> [ held_constant cx span leaf constant ]
+      | None, ([] | _ :: _ :: _) ->
+          Internal_error.at span "a top-level value of other leaves than its type")
+    (with_leaves span leaves constants ~is_view:(fun constant ->
+         Option.is_some (held_view constant)))
 
 and held_constant cx span (leaf : Core_type.leaf) (constant : Mono.constant) :
     Core_ir.constant =
@@ -1298,7 +1421,7 @@ and held_constant cx span (leaf : Core_type.leaf) (constant : Mono.constant) :
           object_type = leaf;
         }
   | ( ( Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _
-      | Vector _ | Function _ ),
+      | Vector _ | Owner | Function _ ),
       (Function _ | Construction _ | Elements _) ) ->
       Internal_error.at span "a top-level value not of its type"
 
@@ -1455,7 +1578,7 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
       | [ (Bool | Datatype _ as at); _ ] ->
           compute builder
             (Operation { operation = Equality equality; at; left; right })
-      | [ (Integer _ | Float _ | Char | Ref _ | Array _ | Vector _ | Function _); _ ]
+      | [ (Integer _ | Float _ | Char | Ref _ | Array _ | Vector _ | Owner | Function _); _ ]
       | [] | [ _ ] | _ :: _ :: _ :: _ ->
           Internal_error.at exp.span "a constructor equality off an enumeration")
   | Integer_operation { operation; at }, [ left; right ] ->
@@ -1664,7 +1787,7 @@ and lower_limit cx builder (limit : Typed_tree.exp) : Core_ir.limit =
       match Core_name.var_type var with
       | Integer from -> Computed (counted cx builder limit.span ~from value)
       | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _
-      | Function _ ->
+      | Owner | Function _ ->
           Internal_error.at limit.span "a region limit of no integer type")
   | [ Constant (Float _ | Bool _ | Char _ | Constructed _ | Object _) ]
   | [] | _ :: _ :: _ ->
@@ -1855,11 +1978,149 @@ and lower_function_value ~name cx builder (head : Typed_tree.exp) var callee
   closure_of ~name ~placed:(Core_ir.heap cx.state.authority) cx builder span ty first
     (pass_captures cx span captured @ given)
 
-(* A rule of a match whose [patterns] bound the variables of [cx]: its
-   guard and its body, each a block of its own. *)
-and lower_rule cx patterns guard body : Core_ir.rule =
-  let lowered exp = block (fun builder -> lower_exp cx builder exp) in
-  { patterns; guard = Option.map lowered guard; body = lowered body }
+(* A rule of a match whose [patterns] bound the variables of [cx] and the
+   subjects of the bit patterns [bits]: its guard and its body, each a
+   block of its own ([rule_of]). *)
+and lower_rule cx patterns bits guard (body : Typed_tree.exp) : Core_ir.rule =
+  rule_of cx patterns bits guard ~scope:[ body ] (fun cx builder ->
+      lower_exp cx builder body)
+
+(* The rule of [patterns], [bits] and [guard] whose body [body] gives in
+   [cx] with the fields of [bits] it uses, all of which [scope] holds.
+   Bit patterns make the rule's checks part of its guard: each pattern's
+   one comparison of its subject's length, in the order written, each
+   made only if those before it passed, and then [guard].  A rule whose
+   bit patterns compare nothing and that has no guard of its own has
+   none. *)
+and rule_of cx patterns bits guard ~scope body : Core_ir.rule =
+  let cut cx builder exps = { cx with env = cut_fields cx builder exps bits } in
+  let own_guard =
+    Option.map
+      (fun guard builder -> lower_exp (cut cx builder [ guard ]) builder guard)
+      guard
+  in
+  let guard =
+    match (List.filter_map length_test bits, own_guard) with
+    | [], None -> None
+    | [], Some own -> Some (block own)
+    | tests, own -> Some (block (fun builder -> all_pass cx builder tests own))
+  in
+  { patterns; guard; body = block (fun builder -> body (cut cx builder scope) builder) }
+
+(* [tests] made in order, each only if those before it passed, and then
+   [last], if any: the [bool] that all passed.  One test and no [last] is
+   the test alone. *)
+and all_pass cx builder tests last =
+  match (tests, last) with
+  | [], None -> [ Core_ir.Constant (Bool true) ]
+  | [], Some last -> last builder
+  | [ (span, test) ], None -> define cx builder "matched" span [ Bool ] test
+  | (span, test) :: rest, _ ->
+      let passed = define cx builder "matched" span [ Bool ] test in
+      define cx builder "matched" span [ Bool ]
+        (Match
+           {
+             subjects = passed;
+             rules =
+               bool_rules
+                 ~on_true:(fun builder -> all_pass cx builder rest last)
+                 ~on_false:(fun _ -> [ Constant (Bool false) ]);
+           })
+
+(* The one comparison of a bit pattern over its subject: no input left
+   over, the subject's length equal to the end of the last field, or,
+   where the last field is unsized and takes the rest, every field
+   present, the length at least the end of the sized fields; none when
+   that end is 0.  Every other check of a pattern that reads no input is
+   static. *)
+and length_test { length; pattern; span; owner = _; offset = _ } =
+  let sized_end =
+    match List.rev (field_ends pattern) with
+    | [] -> 0
+    | (_, last_end) :: _ -> last_end
+  in
+  let compare ordering =
+    Some
+      ( span,
+        Core_ir.Operation
+          {
+            operation = ordering;
+            at = Integer I32;
+            left = Var length;
+            right = integer_constant I32 (Exact.of_int sized_end);
+          } )
+  in
+  if not (takes_rest pattern) then compare (Equality Equal_to)
+  else if sized_end = 0 then None
+  else compare (Ordering Greater_or_equal)
+
+(* The fields of [pattern] with the start of each, and the end of the
+   last field of static width, the start of an unsized last one. *)
+and field_ends ({ fields; schedule } : Typed_tree.bit_pattern) =
+  List.rev
+    (snd
+       (List.fold_left
+          (fun (index, ends) field ->
+            let start = match ends with [] -> 0 | (_, last_end) :: _ -> last_end in
+            match Bit_layout_check.static_width schedule index with
+            | Some width -> (index + 1, ((field, start), start + width) :: ends)
+            | None -> (index + 1, ((field, start), start) :: ends))
+          (0, []) fields))
+
+(* Whether [pattern]'s last field is unsized, taking what is left. *)
+and takes_rest ({ fields; _ } : Typed_tree.bit_pattern) =
+  match List.rev fields with
+  | { format = Bit_run { size = None; _ }; _ } :: _ -> true
+  | [] | { format = Bit_run { size = Some _; _ } | Bit_integer _; _ } :: _ -> false
+
+(* [cx]'s variables with the fields of [bits] bound that [exps] use, each
+   cut from its subject as a view of the subject's owner: at the
+   subject's offset plus the field's start, one checked addition, none
+   at start 0; of the field's static width or, for the unsized last
+   field, the subject's length less that start.  A field [exps] do not
+   use makes nothing, and neither does a skipped one. *)
+and cut_fields cx builder exps bits =
+  if List.is_empty bits then cx.env
+  else
+    let used = uses_in cx exps in
+    List.fold_left
+      (fun env { owner; offset; length; pattern; span = _ } ->
+        List.fold_left
+          (fun env (((field : Typed_tree.bit_field), start), field_end) ->
+            match field.term with
+            | Bit_bind { var; ty = _ } when Var_set.mem var used ->
+                let span = field.term_span in
+                let checked_add operation left =
+                  if start = 0 then left
+                  else
+                    List.hd
+                      (define cx builder "cut" span [ Integer I32 ]
+                         (Operation
+                            {
+                              operation = Arithmetic operation;
+                              at = Integer I32;
+                              left;
+                              right = integer_constant I32 (Exact.of_int start);
+                            }))
+                in
+                let view_length =
+                  match field.format with
+                  | Bit_run { size = None; _ } -> checked_add Subtract (Var length)
+                  | Bit_run { size = Some _; _ } | Bit_integer _ ->
+                      integer_constant I32 (Exact.of_int (field_end - start))
+                in
+                Var_map.add var
+                  [ Core_ir.Var owner; checked_add Add (Var offset); view_length ]
+                  env
+            | Bit_bind _ | Bit_skip | Bit_literal _ | Bit_pin _ -> env)
+          env (field_ends pattern))
+      cx.env bits
+
+(* The values [exps] name. *)
+and uses_in cx exps =
+  let tally = new_tally cx.state.mono (ref Var_map.empty) (ref Var_set.empty) in
+  List.iter (tally_exp tally) exps;
+  tally.uses
 
 (* [fn rules] as a function value: its code is a function of its own, closure
    code, whose own parameters are the leaves of the argument and whose
@@ -1907,12 +2168,16 @@ and lower_fn ~name ~placed cx builder (exp : Typed_tree.exp) rules =
         block (fun builder -> lower_exp { inside with env } builder rule.body)
     | None ->
         let rule (rule : Typed_tree.rule) : Core_ir.rule =
-          let patterns, env = lower_pat inside inside.env rule.pat in
-          lower_rule { inside with env } patterns rule.guard rule.body
+          let patterns, env, bits = lower_pat inside inside.env rule.pat in
+          lower_rule { inside with env } patterns bits rule.guard rule.body
         in
         block (fun builder ->
             define inside builder "t" exp.span results
-              (Match { subjects = operands own; rules = List.map rule rules }))
+              (Match
+                 {
+                   subjects = operands own;
+                   rules = List.map rule rules;
+                 }))
   in
   let code =
     push_code cx ~name ~wraps:None exp.span ~own
@@ -1997,14 +2262,19 @@ and bind_patterns cx builder ~whole bound continue =
           (scope (bind_simple at start pat found))
           builder ~whole rest continue
       else
-        let patterns, env = lower_pat at start pat in
-        let body =
-          block (fun builder ->
-              bind_patterns (scope env) builder ~whole rest continue)
+        let patterns, env, bits = lower_pat at start pat in
+        let result = leaves cx (whole : Typed_tree.exp).span whole.ty in
+        let rule =
+          rule_of { at with env } patterns bits None ~scope:[ whole ]
+            (fun inside builder ->
+              bind_patterns (scope inside.env) builder ~whole rest continue)
         in
-        define cx builder "t" pat.span
-          (leaves cx (whole : Typed_tree.exp).span whole.ty)
-          (Match { subjects = found; rules = [ { patterns; guard = None; body } ] })
+        define cx builder "t" pat.span result
+          (Match
+             {
+               subjects = found;
+               rules = [ rule ];
+             })
 
 (* [while condition do body] as a loop function that takes the variables
    of the function it stands in, as a nested function does, tests
@@ -2161,8 +2431,8 @@ let lower_function state instance : Core_ir.func =
             first.desc.params
         in
         let rule (clause : Typed_tree.clause Ast.node) : Core_ir.rule =
-          let patterns, env = lower_pats cx cx.env clause.desc.params in
-          lower_rule { cx with env } patterns clause.desc.clause_guard
+          let patterns, env, bits = lower_pats cx cx.env clause.desc.params in
+          lower_rule { cx with env } patterns bits clause.desc.clause_guard
             clause.desc.clause_body
         in
         ( own,

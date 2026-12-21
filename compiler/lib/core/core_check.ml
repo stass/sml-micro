@@ -148,7 +148,7 @@ let roles (program : Core_ir.program) : Core_name.func -> role =
   let of_object names (constant : Core_ir.constant_object) =
     match constant.contents with
     | Closure code -> Func_set.add code names
-    | Elements _ | Construction _ | Singleton _ -> names
+    | Elements _ | Construction _ | Singleton _ | Byte_string _ -> names
   in
   let closure_code =
     List.fold_left of_object
@@ -207,7 +207,7 @@ let declaration cx span datatype =
 
 let rec check_leaf cx span leaf =
   match (leaf : Core_type.leaf) with
-  | Integer _ | Float _ | Bool | Char -> ()
+  | Integer _ | Float _ | Bool | Char | Owner -> ()
   | Datatype datatype -> ignore (declaration cx span datatype)
   | Ref held | Array held | Vector held -> List.iter (check_leaf cx span) held
   | Function { parameters; results; _ } ->
@@ -303,7 +303,10 @@ let check_array_option cx span ~result_types (array : Core_type.leaf) =
     | [ Core_type.Datatype datatype ] ->
         is_array_option (declaration cx span datatype) array
     | []
-    | [ (Integer _ | Float _ | Bool | Char | Ref _ | Array _ | Vector _ | Function _) ]
+    | [
+        ( Integer _ | Float _ | Bool | Char | Ref _ | Array _ | Vector _ | Owner
+        | Function _ );
+      ]
     | _ :: _ :: _ ->
         false
   in
@@ -434,7 +437,7 @@ let operation_result ~nullary (operation : Infix.operation)
       (Bool | Char | Datatype _) )
   | Ordering _, (Bool | Datatype _)
   | ( (Arithmetic _ | Ordering _ | Equality _),
-      (Ref _ | Array _ | Vector _ | Function _) ) ->
+      (Ref _ | Array _ | Vector _ | Owner | Function _) ) ->
       None
 
 (* Decisions *)
@@ -471,7 +474,8 @@ let value_count cx span (subject : Core_type.leaf) =
   | Bool -> Some 2
   | Datatype datatype ->
       Some (List.length (declaration cx span datatype).constructors)
-  | Integer _ | Float _ | Char | Ref _ | Array _ | Vector _ | Function _ -> None
+  | Integer _ | Float _ | Char | Ref _ | Array _ | Vector _ | Owner | Function _ ->
+      None
 
 let check_total cx span ~subject cases default =
   let keys = List.sort_uniq String.compare (List.map case_key cases) in
@@ -520,8 +524,8 @@ let conversion_defined ~(from : Core_type.leaf) ~(into : Core_type.leaf)
   | (Bool | Char | Datatype _), Float _
   | Integer _, (Bool | Datatype _)
   | (Bool | Datatype _), Integer _
-  | (Ref _ | Array _ | Vector _ | Function _), _
-  | _, (Ref _ | Array _ | Vector _ | Function _) ->
+  | (Ref _ | Array _ | Vector _ | Owner | Function _), _
+  | _, (Ref _ | Array _ | Vector _ | Owner | Function _) ->
       false
 
 (* The type of a shift's count, a [word], and of the other operand of
@@ -578,7 +582,7 @@ let held_leaf (ref : Core_type.leaf) leaf =
             (Printf.sprintf "the ref holds no leaf %d: it holds %d" leaf
                (List.length held)))
   | ( Integer _ | Float _ | Bool | Char | Datatype _ | Array _ | Vector _
-    | Function _ ) as
+    | Owner | Function _ ) as
     other ->
       Error
         (Printf.sprintf "a ref's operation is applied to a %s"
@@ -590,7 +594,7 @@ let element_leaves ~writable (indexed : Core_type.leaf) =
   match indexed with
   | Array element -> Ok element
   | Vector element when not writable -> Ok element
-  | ( Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Vector _
+  | ( Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Vector _ | Owner
     | Function _ ) as other ->
       Error
         (Printf.sprintf "an element operation is applied to a %s, not %s"
@@ -721,7 +725,8 @@ let closure_code ~known ~closure_object (operand : Core_ir.operand) =
 let closure_object objects object_id =
   match Int_map.find_opt object_id objects with
   | Some ({ contents = Closure code; _ } : Core_ir.constant_object) -> Some code
-  | Some { contents = Elements _ | Construction _ | Singleton _; _ } | None ->
+  | Some { contents = Elements _ | Construction _ | Singleton _ | Byte_string _; _ }
+  | None ->
       None
 
 (* [check_known cx span ~what code operand]: [operand] is a closure of
@@ -850,7 +855,7 @@ and check_computation cx scope span ~result_types
             arguments;
           check_gives span ~result_types results
       | ( Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _
-        | Vector _ ) as other ->
+        | Vector _ | Owner ) as other ->
           fail Operand_type span
             (Printf.sprintf "a call through a leaf of type %s"
                (Core_type.text other)))
@@ -977,7 +982,7 @@ and check_case cx scope span ~joins ~subject (case : Core_ir.case) =
           fail Operand_type span "a constant case on a float leaf"
       | Datatype _ ->
           fail Operand_type span "a constant case on a datatype leaf"
-      | Ref _ | Array _ | Vector _ ->
+      | Ref _ | Array _ | Vector _ | Owner ->
           fail Operand_type span "a constant case on an object leaf"
       | Function _ ->
           fail Operand_type span "a constant case on a function leaf");
@@ -1102,10 +1107,11 @@ let check_payload_types cx (declaration : Core_ir.datatype_declaration) =
 (* [declare_object cx position constant] declares the program's constant
    object at [position] once it is numbered by that position and holds a
    value of its type: elements each of exactly a vector's element leaves,
-   at their types, or a construction or singleton of its datatype.  Its
-   contents are checked while only the objects before it are declared, so
-   an object references only earlier ones and no reference runs in a
-   cycle. *)
+   at their types, a construction or singleton of its datatype, a
+   closure of its function type, or a byte string a view's owner refers
+   to.  Its contents are checked while only the objects before it are
+   declared, so an object references only earlier ones and no reference
+   runs in a cycle. *)
 let declare_object cx position (constant : Core_ir.constant_object) =
   let span = constant.span in
   if constant.object_id <> position then
@@ -1149,9 +1155,13 @@ let declare_object cx position (constant : Core_ir.constant_object) =
              constant.object_id (Core_name.func_text code));
       expect_type span ~what:"the constant closure"
         ~expected:(closure_type span declaration) constant.object_type
+  | Owner, Byte_string _ ->
+      (* Any bytes: the byte string holds no reference and no constant of
+         its own. *)
+      ()
   | ( (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _
-      | Vector _ | Function _) as other ),
-      (Elements _ | Construction _ | Singleton _ | Closure _) ->
+      | Vector _ | Owner | Function _) as other ),
+      (Elements _ | Construction _ | Singleton _ | Closure _ | Byte_string _) ->
       fail Operand_type span
         (Printf.sprintf "constant object %d of type %s holds no value of it"
            constant.object_id (Core_type.text other)));

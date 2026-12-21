@@ -549,7 +549,7 @@ let built (objects : Core_ir.constant_object list) (value : Core_ir.constant) =
          construction has no payload. *)
       | { contents = Singleton constructor; _ } ->
           Core_ir.Constructed { constructor; payload = [] }
-      | { contents = Elements _ | Closure _; _ } -> value)
+      | { contents = Elements _ | Closure _ | Byte_string _; _ } -> value)
   | Integer _ | Float _ | Bool _ | Char _ | Constructed _ -> value
 
 (* [matches objects bound pattern value] is [bound] with what [pattern]
@@ -677,7 +677,7 @@ let rec samples (program : Core_ir.program) named depth (leaf : Core_type.leaf)
              | Integer _ | Float _ | Bool _ | Constructed _ | Object _ -> false)
            named
   | Float format -> [ Float (Float_pattern.of_bits format 0L) ]
-  | Ref _ | Array _ | Vector _ -> []
+  | Ref _ | Array _ | Vector _ | Owner -> []
   | Function _ ->
       invalid_arg "Test_Match_Compile: a function type is not compiled yet"
   | Datatype datatype ->

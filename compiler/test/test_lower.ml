@@ -1452,7 +1452,7 @@ let captured_no_leaf () =
            (fun (constant : Core_ir.constant_object) ->
              match constant.contents with
              | Closure _ -> true
-             | Elements _ | Construction _ | Singleton _ -> false)
+             | Elements _ | Construction _ | Singleton _ | Byte_string _ -> false)
            program.objects))
     [
       ( "a captured unit",
@@ -1682,8 +1682,8 @@ let object_integers (constant_object : Core_ir.constant_object) =
           Alcotest.fail "an element other than one integer")
     (match constant_object.contents with
     | Elements elements -> elements
-    | Construction _ | Singleton _ | Closure _ ->
-        Alcotest.fail "a constructor's object or a closure, no vector")
+    | Construction _ | Singleton _ | Closure _ | Byte_string _ ->
+        Alcotest.fail "a constructor's object, a closure or bytes, no vector")
 
 (* A top-level table a function reads is the vector the evaluator built,
    written as one constant object, and the program holds no instance of
@@ -1738,7 +1738,7 @@ let constant_sharing () =
         (referenced_objects
            (match outer.contents with
            | Elements elements -> List.concat elements
-           | Construction _ | Singleton _ | Closure _ -> []));
+           | Construction _ | Singleton _ | Closure _ | Byte_string _ -> []));
       Alcotest.(check bool) "inner rows before the outer" true
         (first.object_id < outer.object_id && second.object_id < outer.object_id)
   | objects -> Alcotest.failf "%d objects of a vector of vectors" (List.length objects));
@@ -1796,7 +1796,7 @@ let constant_objects_linear () =
             (fun (constant_object : Core_ir.constant_object) ->
               match constant_object.contents with
               | Elements _ -> true
-              | Construction _ | Singleton _ | Closure _ -> false)
+              | Construction _ | Singleton _ | Closure _ | Byte_string _ -> false)
             program.objects));
     time
   in
@@ -2435,7 +2435,8 @@ let rec constants_text (constants : Core_ir.constant list) =
        constants)
 
 (* Each constant object of a constructor as text: its number, the
-   constructor's number and its payload; a vector as [vector]. *)
+   constructor's number and its payload; a vector as [vector]; a byte
+   string as [bytes] and its bytes, escaped. *)
 let objects_text (program : Core_ir.program) =
   List.map
     (fun (constant_object : Core_ir.constant_object) ->
@@ -2447,6 +2448,8 @@ let objects_text (program : Core_ir.program) =
           Printf.sprintf "#%d: %d singleton" constant_object.object_id
             constructor.index
       | Elements _ -> Printf.sprintf "#%d: vector" constant_object.object_id
+      | Byte_string bytes ->
+          Printf.sprintf "#%d: bytes %S" constant_object.object_id bytes
       | Closure code ->
           Printf.sprintf "#%d: closure of %s" constant_object.object_id
             (Core_name.func_text code))
@@ -2546,7 +2549,7 @@ let object_nodes (program : Core_ir.program) =
       | Elements elements ->
           List.fold_left (fun sum e -> sum + all e) 0 elements
       | Construction { payload; _ } -> all payload
-      | Singleton _ | Closure _ -> 0)
+      | Singleton _ | Closure _ | Byte_string _ -> 0)
     0 program.objects
 
 (* An image singleton whose payload's types nest deep is one node, its
@@ -2641,6 +2644,69 @@ let unreached_bit_patterns () =
        \  let fun h (s : bytes) = case s of <<_:u8>> => 1 | _ => 0\n\
        \      val g = fn y => fn (<<_:u8>> : bytes) => y | _ => y\n\
        \  in x end\n")
+
+(* The operations of [program] at [int], counted by the operation each
+   makes, guards included, and the reads of an object's elements or
+   length, which a pattern that only cuts never makes. *)
+let int_operations (program : Core_ir.program) =
+  let counts = Hashtbl.create 8 in
+  let reads = ref 0 in
+  let bump key = Hashtbl.replace counts key (1 + Option.value ~default:0 (Hashtbl.find_opt counts key)) in
+  let rec in_block (block : Core_ir.block) = List.iter in_binding block.bindings
+  and in_binding (binding : Core_ir.binding) =
+    match binding.computation with
+    | Operation { operation; at; _ } ->
+        if Core_type.equal at (Integer I32) then bump operation
+    | Read_element _ | Length _ -> incr reads
+    | Match { rules; _ } ->
+        List.iter
+          (fun (rule : Core_ir.rule) ->
+            Option.iter in_block rule.guard;
+            in_block rule.body)
+          rules
+    | Decide { joins; _ } ->
+        List.iter (fun (join : Core_ir.join) -> in_block join.join_body) joins
+    | Region_block _ ->
+        invalid_arg "Test_lower: a region block among cuts"
+    | Integer_operation _ | Convert _ | Fault _ | Call _
+    | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
+    | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
+    | Write_element _ ->
+        ()
+  in
+  List.iter (fun (func : Core_ir.func) -> in_block func.body) program.functions;
+  let count operation = Option.value ~default:0 (Hashtbl.find_opt counts operation) in
+  (count, !reads)
+
+(* The counting test of bit patterns that only cut their subject: each
+   clause compares the subject's length once (none for the last, [_]);
+   a field its body uses is cut by one checked addition to the offset,
+   none at start 0, and an unsized last field's length by one
+   subtraction; a binder the body does not use and a skipped field cut
+   nothing; nothing reads the input. *)
+let cut_counts () =
+  let lowered text =
+    match lower (checked_exn ~basis:true (with_main "f frame" text)) with
+    | Ok lowered -> lowered
+    | Error message -> Alcotest.fail message
+  in
+  let _, program =
+    lowered
+      "val frame = Bytes.buildHeap <<1:u8, 2:u8, 3:u8>>\n\
+       fun g (b : bytes) = 1\n\
+       fun h (b : bits) = 2\n\
+       fun f (b : bytes) =\n\
+      \  case b of\n\
+      \    <<_:u8, x:bytes(1), unused:bytes(1)>> => g x\n\
+      \  | <<y:bits(4), _:pad(4), z:bytes>> => g z * h y\n\
+      \  | _ => 0\n"
+  in
+  let count, reads = int_operations program in
+  Alcotest.(check int) "length equal" 1 (count (Equality Equal_to));
+  Alcotest.(check int) "length at least" 1 (count (Ordering Greater_or_equal));
+  Alcotest.(check int) "offset additions" 2 (count (Arithmetic Add));
+  Alcotest.(check int) "remainder subtractions" 1 (count (Arithmetic Subtract));
+  Alcotest.(check int) "reads" 0 reads
 
 let no_allocation_added () =
   let mono, program =
@@ -3216,6 +3282,7 @@ let () =
           Alcotest.test_case "no allocation added" `Quick no_allocation_added;
           Alcotest.test_case "unreached bit patterns" `Quick
             unreached_bit_patterns;
+          Alcotest.test_case "cuts of bit patterns" `Quick cut_counts;
           Alcotest.test_case "value constructions" `Quick value_constructions;
           Alcotest.test_case "uses in values" `Quick uses_in_values;
           Alcotest.test_case "deterministic" `Quick deterministic;

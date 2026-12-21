@@ -241,7 +241,8 @@ let rec positions st marked =
              let holds =
                match leaf with
                | Core_type.Function f -> Some (function_type st f)
-               | Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ ->
+               | Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _
+               | Owner ->
                    None
              in
              [ { index = i + 1; mark; holds } ]
@@ -300,7 +301,9 @@ let value_row st place v ~lies ~closure =
   if lies then within st place id;
   (match Core_name.var_type v with
   | Function f when not closure -> emit st (Function { value = id; type_ = function_type st f })
-  | Function _ | Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ -> ());
+  | Function _ | Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _
+  | Owner ->
+      ());
   id
 
 let closure_object st (c : Core_ir.constant) =
@@ -312,7 +315,8 @@ let closure_object st (c : Core_ir.constant) =
           st.objects
       with
       | Some { contents = Closure code; _ } -> Some code
-      | Some { contents = Elements _ | Construction _ | Singleton _; _ } | None -> None)
+      | Some { contents = Elements _ | Construction _ | Singleton _ | Byte_string _; _ } | None ->
+          None)
   | Integer _ | Float _ | Bool _ | Char _ | Constructed _ -> None
 
 (* The value an operand stands for, or [None] for a data leaf.  A
@@ -333,7 +337,9 @@ let operand_value st place (o : Core_ir.operand) =
           | Some code, Function f ->
               emit st (Closure { value = id; code = func_name st code; type_ = function_type st f })
           | None, Function f -> emit st (Function { value = id; type_ = function_type st f })
-          | _, (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _) -> ());
+          | _, (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner)
+            ->
+              ());
           Some id
       | Some _ | None -> None)
 
@@ -456,7 +462,7 @@ let on_object operand ~array ~vector : Primitive.named =
   match operand_leaf operand with
   | Some (Array _) -> array
   | Some (Vector _) -> vector
-  | Some (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Function _) | None ->
+  | Some (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Owner | Function _) | None ->
       invalid_arg "Locality_facts: an element operation on no array or vector"
 
 let rec block st place (b : Core_ir.block) =
@@ -541,7 +547,7 @@ and computation st place ~tail ({ defined; computation = c; span } : Core_ir.bin
           | Function f ->
               emit st
                 (Closure { value = id; code = func_name st code; type_ = function_type st f })
-          | Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ ->
+          | Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner ->
               invalid_arg "Locality_facts: a closure is a function value");
           (match (placement, captures) with
           | Heap, [] -> emit st (Standalone id)

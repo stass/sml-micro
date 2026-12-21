@@ -18,6 +18,7 @@ type contents =
   | Construction of { constructor : constructor; payload : constant list }
   | Singleton of constructor
   | Closure of Core_name.func
+  | Byte_string of string
 
 type constant_object = {
   object_id : int;

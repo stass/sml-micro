@@ -66,7 +66,7 @@ let objects_of shapes =
 
 let elements : Core_type.leaf -> Core_type.leaf list = function
   | Ref leaves | Array leaves | Vector leaves -> leaves
-  | Integer _ | Float _ | Bool | Char | Datatype _ | Function _ -> []
+  | Integer _ | Float _ | Bool | Char | Datatype _ | Owner | Function _ -> []
 
 let naming layout shapes =
   let datatypes =
@@ -107,11 +107,16 @@ let naming layout shapes =
    result, so one symbol stands for them all. *)
 let function_type = "fn"
 
+(* A view's owner is one reference slot to an object of a built-in shape,
+   which leads nowhere, as a function type's does. *)
+let owner_type = "owner"
+
 let leaf_name naming (leaf : Core_type.leaf) =
   match leaf with
   | Datatype datatype -> Datatype_map.find datatype naming.datatypes
   | Integer _ | Float _ | Bool | Char -> Core_type.text leaf
   | Function _ -> function_type
+  | Owner -> owner_type
   | Ref _ | Array _ | Vector _ -> Leaf_map.find leaf naming.objects
 
 (* An element as the specification states it: no leaf is [unit], one leaf
@@ -162,6 +167,7 @@ let declarations layout table checked =
   let buffer = Buffer.create 1024 in
   Buffer.add_string buffer "scalar(id: :bool).\n";
   Printf.bprintf buffer "reference(id: :%s).\n" function_type;
+  Printf.bprintf buffer "reference(id: :%s).\n" owner_type;
   List.iter
     (fun (declaration : Core_ir.datatype_declaration) ->
       let name = Datatype_map.find declaration.declared naming.datatypes in

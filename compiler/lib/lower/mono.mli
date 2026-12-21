@@ -40,9 +40,11 @@ type entry_error = { entry_name : string; refusal : entry_refusal }
 (** What the core IR cannot hold yet; each joins with its feature. *)
 type unsupported =
   | String_type  (** a [string] *)
-  | Bit_strings
-      (** a [bytes] or [bits] value, a bit pattern, a parse form or a
-          [Parse.failure] *)
+  | Parse_forms  (** a parse form or a [Parse.failure] *)
+  | Bit_fields_read
+      (** a bit pattern with a field that reads its input: an integer
+          field bound or compared, a literal, a pin, or a size read from
+          the input *)
   | Builds
       (** a build function applied to its builder, a writer, or a
           [Buffer.buildError] *)
@@ -190,8 +192,14 @@ val value_place : value_instance -> place
 (** [leaves t place span ty] is [ty], a type at [place], spread into
     leaves; [span] is the construct whose type it is.  [region] spreads
     into none, and a function type passes a region where its argument is
-    [region] or a tuple with a [region] component. *)
+    [region] or a tuple with a [region] component.  A [bytes] or [bits]
+    value is the three leaves of [view_leaves]. *)
 val leaves : t -> place -> Span.t -> Types.t -> Core_type.leaf list
+
+(** The leaves of a view, a [bytes] or [bits] value: [Owner], the
+    reference to the object its bits lie in, then its bit offset in that
+    object and its bit length, each an [int]. *)
+val view_leaves : Core_type.leaf list
 
 (** [signature t place span ty ~arguments]: the positions of a function
     of [arguments] arguments, one or more, whose type is [ty] at [place]:

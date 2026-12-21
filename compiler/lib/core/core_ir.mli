@@ -52,17 +52,19 @@ type constant =
     no word: its header alone, the constructor standing for its one value,
     so that value is never spelled out, however deep its payload's types
     nest.  Or a closure of closure code that captures nothing: its header
-    alone, its shape naming the code. *)
+    alone, its shape naming the code.  Or a byte string of the built-in
+    shape, holding these bytes, the owner of the views that name it. *)
 type contents =
   | Elements of constant list list
   | Construction of { constructor : constructor; payload : constant list }
   | Singleton of constructor
   | Closure of Core_name.func
+  | Byte_string of string
 
 (** An object the image holds as a constant, of type [object_type]: a
     vector type for [Elements], the constructor's datatype for a
     [Construction] or a [Singleton], the code's function type for a
-    [Closure].
+    [Closure], [Owner] for a [Byte_string].
     [object_id] numbers it among the program's objects,
     and every reference to it names that number, so an object that
     several constants reach is one object.  [span] is the use that reached

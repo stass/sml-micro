@@ -26,9 +26,33 @@
 
 type unsupported =
   | String_type
-  | Bit_strings
+  | Parse_forms
+  | Bit_fields_read
   | Builds
   | Captured_polymorphic_value
+
+(* The leaves of a [bytes] or [bits] value, a view: the reference to the
+   object its bits lie in, its bit offset in that object and its bit
+   length. *)
+let view_leaves : Core_type.leaf list = [ Owner; Integer I32; Integer I32 ]
+
+(* Whether every field of [pattern] is matched by arithmetic on its
+   subject's offset and length alone, reading no bit of the input: a
+   [bytes], [bits] or [pad] field of static size or the last field,
+   unsized, and an integer field skipped with [_].  Its checks are then
+   presence and leftover input, each a comparison of the length. *)
+let cuts_only ({ fields; schedule } : Typed_tree.bit_pattern) =
+  List.for_all
+    (fun (index, ({ term; format; _ } : Typed_tree.bit_field)) ->
+      match (format, term) with
+      | Bit_integer _, Bit_skip -> true
+      | Bit_run { size = None; _ }, (Bit_bind _ | Bit_skip) -> true
+      | Bit_run { size = Some _; _ }, (Bit_bind _ | Bit_skip) ->
+          Option.is_some (Bit_layout_check.static_width schedule index)
+      | (Bit_integer _ | Bit_run _), (Bit_bind _ | Bit_literal _ | Bit_pin _)
+        ->
+          false)
+    (List.mapi (fun index field -> (index, field)) fields)
 
 (* Mono reads every type through Types.revealed_view, which views an
    abstract type as its representation, so none reaches a decision. *)
@@ -487,9 +511,11 @@ let arity (binding : Typed_tree.function_binding) =
 
 let unsupported_text = function
   | String_type -> "a string value is not compiled yet"
-  | Bit_strings ->
-      "a `bytes` or `bits` value, a bit pattern, a parse form or a \
-       `Parse.failure` is not compiled yet"
+  | Parse_forms -> "a parse form or a `Parse.failure` is not compiled yet"
+  | Bit_fields_read ->
+      "a bit pattern field that reads its input (an integer field bound or \
+       compared, a literal, a pin, or a size read from the input) is not \
+       compiled yet"
   | Builds -> "a build, a writer or a `Buffer.buildError` is not compiled yet"
   | Captured_polymorphic_value ->
       "a polymorphic value used inside a nested function or loop its val \
@@ -1026,7 +1052,7 @@ let rec spread_counted maker assignment span ty : leaves =
   | Constructed _ when Types.is_output ty ->
       refuse maker (Unsupported Builds) span
   | Constructed _ when Types.is_parse_failure ty ->
-      refuse maker (Unsupported Bit_strings) span
+      refuse maker (Unsupported Parse_forms) span
   | Function { domain; range } ->
       let domain_marks, range_marks = function_marks span ty in
       [
@@ -1067,7 +1093,7 @@ and spread_constructed maker assignment span tycon args : leaves =
   | Builtin Char -> [ Char ]
   | Builtin (Float format) -> [ Float format ]
   | Builtin String -> refuse maker (Unsupported String_type) span
-  | Builtin (Bytes | Bits) -> refuse maker (Unsupported Bit_strings) span
+  | Builtin (Bytes | Bits) -> view_leaves
   | Builtin Ref -> [ Ref (held maker assignment span args) ]
   | Builtin Array -> [ Array (held maker assignment span args) ]
   | Builtin Vector -> [ Vector (held maker assignment span args) ]
@@ -1121,7 +1147,7 @@ let structure_nodes leaves =
   and over_leaf count (leaf : Core_type.leaf) =
     let count = count + 1 in
     match leaf with
-    | Integer _ | Float _ | Bool | Char | Datatype _ -> count
+    | Integer _ | Float _ | Bool | Char | Datatype _ | Owner -> count
     | Ref held | Array held | Vector held -> over_leaves count held
     | Function { parameters; results; _ } ->
         over_leaves (over_leaves count parameters) results
@@ -1492,7 +1518,7 @@ let rec walk_exp cx (exp : Typed_tree.exp) =
   | At { exp = placed; region = _ } -> walk [ placed ]
   | Build _ -> refuse (maker cx) (Unsupported Builds) exp.span
   | Parse { layout; _ } ->
-      refuse (maker cx) (Unsupported Bit_strings) layout.span);
+      refuse (maker cx) (Unsupported Parse_forms) layout.span);
   spread_node cx exp.span exp.ty
 
 (* The function position of an application.  An inner application's
@@ -1644,9 +1670,9 @@ and walk_pat cx (pat : Typed_tree.pat) =
       List.iter
         (fun (field : (_, _) Typed_tree.field) -> walk_pat cx field.value)
         fields
-  | Pat_bits _ ->
-      (* its type, [bytes] or [bits], is refused as unsupported above *)
-      ()
+  | Pat_bits pattern ->
+      if not (cuts_only pattern) then
+        refuse (maker cx) (Unsupported Bit_fields_read) pat.span
 
 let walk_instance state instance =
   let cx =
@@ -1693,7 +1719,7 @@ let rec reached_by leaves =
       | Datatype datatype -> [ datatype ]
       | Ref held | Array held | Vector held -> reached_by held
       | Function { parameters; results; _ } -> reached_by (parameters @ results)
-      | Integer _ | Float _ | Bool | Char -> [])
+      | Integer _ | Float _ | Bool | Char | Owner -> [])
     leaves
 
 let referenced (declaration : Core_ir.datatype_declaration) =

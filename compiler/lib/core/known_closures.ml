@@ -181,7 +181,8 @@ let program (program : Core_ir.program) =
       (fun ({ object_id = id; contents; _ } : Core_ir.constant_object) ->
         match contents with
         | Closure code when id = object_id -> Some code
-        | Closure _ | Elements _ | Construction _ | Singleton _ -> None)
+        | Closure _ | Elements _ | Construction _ | Singleton _ | Byte_string _ ->
+            None)
       program.objects
   in
   let sites = sites_of declarations bindings in
