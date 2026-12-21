@@ -355,14 +355,14 @@ let truth span (value : Value.t) =
     when Constructor.equal con Constructor.bool_false ->
       false
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-  | Ref _ | Array _ | Vector _ | Function _ | Region _ ->
+  | Ref _ | Array _ | Vector _ | Function _ | Region _ | Bit_string _ ->
       not_a span "a bool"
 
 let record_fields span (value : Value.t) =
   match value with
   | Record fields -> fields
   | Integer _ | Float _ | Char _ | String _ | Constructed _
-  | Ref _ | Array _ | Vector _ | Function _ | Region _ ->
+  | Ref _ | Array _ | Vector _ | Function _ | Region _ | Bit_string _ ->
       not_a span "a record"
 
 (* The field at [position] (Typed_tree.position): a value's fields stand
@@ -378,7 +378,7 @@ let pair span (value : Value.t) =
   | Record fields when Iarray.length fields = 2 ->
       (Iarray.get fields 0, Iarray.get fields 1)
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-  | Ref _ | Array _ | Vector _ | Function _ | Region _ ->
+  | Ref _ | Array _ | Vector _ | Function _ | Region _ | Bit_string _ ->
       not_a span "a pair"
 
 (* The cell at the head of a list value. *)
@@ -394,7 +394,7 @@ let list_cell span (value : Value.t) =
       let head, tail = pair span cell in
       Cons_cell { head; tail }
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-  | Ref _ | Array _ | Vector _ | Function _ | Region _ ->
+  | Ref _ | Array _ | Vector _ | Function _ | Region _ | Bit_string _ ->
       not_a span "a list"
 
 (* A list value's length, by a loop along its spine that keeps nothing. *)
@@ -431,14 +431,14 @@ let integer_of span (value : Value.t) =
   match value with
   | Integer n -> n
   | Float _ | Char _ | String _ | Record _ | Constructed _
-  | Ref _ | Array _ | Vector _ | Function _ | Region _ ->
+  | Ref _ | Array _ | Vector _ | Function _ | Region _ | Bit_string _ ->
       not_a span "an integer"
 
 let float_of span (value : Value.t) =
   match value with
   | Float pattern -> pattern
   | Integer _ | Char _ | String _ | Record _ | Constructed _
-  | Ref _ | Array _ | Vector _ | Function _ | Region _ ->
+  | Ref _ | Array _ | Vector _ | Function _ | Region _ | Bit_string _ ->
       not_a span "a float"
 
 (* A float that typing gave [format]; one of the other format is a typing
@@ -454,22 +454,29 @@ let char_of span (value : Value.t) =
   match value with
   | Char c -> c
   | Integer _ | Float _ | String _ | Record _ | Constructed _
-  | Ref _ | Array _ | Vector _ | Function _ | Region _ ->
+  | Ref _ | Array _ | Vector _ | Function _ | Region _ | Bit_string _ ->
       not_a span "a char"
 
 let string_of span (value : Value.t) =
   match value with
   | String s -> s
   | Integer _ | Float _ | Char _ | Record _ | Constructed _
-  | Ref _ | Array _ | Vector _ | Function _ | Region _ ->
+  | Ref _ | Array _ | Vector _ | Function _ | Region _ | Bit_string _ ->
       not_a span "a string"
+
+let bit_string_of span (value : Value.t) =
+  match value with
+  | Bit_string bits -> bits
+  | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
+  | Ref _ | Array _ | Vector _ | Function _ | Region _ ->
+      not_a span "a bytes or bits value"
 
 (* The cell a ref value names. *)
 let cell_of span (value : Value.t) =
   match value with
   | Ref cell -> cell
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-  | Array _ | Vector _ | Function _ | Region _ ->
+  | Array _ | Vector _ | Function _ | Region _ | Bit_string _ ->
       not_a span "a ref"
 
 (* The locations an array value names. *)
@@ -477,14 +484,14 @@ let slots_of span (value : Value.t) =
   match value with
   | Array array -> array.slots
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-  | Ref _ | Vector _ | Function _ | Region _ ->
+  | Ref _ | Vector _ | Function _ | Region _ | Bit_string _ ->
       not_a span "an array"
 
 let elements_of span (value : Value.t) =
   match value with
   | Vector { elements; _ } -> elements
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-  | Ref _ | Array _ | Function _ | Region _ ->
+  | Ref _ | Array _ | Function _ | Region _ | Bit_string _ ->
       not_a span "a vector"
 
 (* An [int] index or length as a host integer; typing gave it [int], so
@@ -515,14 +522,14 @@ let nullary_of span (value : Value.t) =
   match value with
   | Constructed { con; arg = None; _ } -> con
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-  | Ref _ | Array _ | Vector _ | Function _ | Region _ ->
+  | Ref _ | Array _ | Vector _ | Function _ | Region _ | Bit_string _ ->
       not_a span "a constructor without an argument"
 
 let is_unit span (value : Value.t) =
   match value with
   | Record fields when Iarray.length fields = 0 -> true
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-  | Ref _ | Array _ | Vector _ | Function _ | Region _ ->
+  | Ref _ | Array _ | Vector _ | Function _ | Region _ | Bit_string _ ->
       not_a span "unit"
 
 (* [unit]'s one value is equal to itself; an enumeration's values ([bool],
@@ -688,7 +695,7 @@ let conversion run span (into : Types.integer) (misfit : Primitive.misfit) n =
 let region_of span : Value.t -> Value.region = function
   | Region region -> region
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _ | Ref _
-  | Array _ | Vector _ | Function _ ->
+  | Array _ | Vector _ | Function _ | Bit_string _ ->
       not_a span "a region"
 
 (* [Array.newIn (r, n, x)]: an array of [n] elements, each [x], placed in
@@ -870,7 +877,7 @@ let same_literal span (denoted : Value.t) value =
   | Char c -> Source_text.compare_character c (char_of span value) = 0
   | String s -> Source_text.compare s (string_of span value) = 0
   | Float _ | Record _ | Constructed _
-  | Ref _ | Array _ | Vector _ | Function _ | Region _ ->
+  | Ref _ | Array _ | Vector _ | Function _ | Region _ | Bit_string _ ->
       not_a span "a literal"
 
 let literal_matches (pat : Typed_tree.pat) literal value =
@@ -900,7 +907,9 @@ let rec matches run (pat : Typed_tree.pat) (value : Value.t) scope =
   | Pat_record fields ->
       fields_match run pat.span fields (record_fields pat.span value) scope
   | Pat_list pats -> list_matches run pat.span pats value scope
-  | Pat_bits _ -> stop_at pat.span (Unsupported Bit_patterns)
+  | Pat_bits fields ->
+      charge run pat.span (List.length fields);
+      Bit_match.matches scope fields (bit_string_of pat.span value)
 
 and constructor_matches run pat con arg value scope =
   match (value : Value.t) with
@@ -913,7 +922,7 @@ and constructor_matches run pat con arg value scope =
   | Ref cell when Constructor.equal con Constructor.ref_cell ->
       argument_matches run pat arg (Some (cell.contents :> Value.t)) scope
   | Integer _ | Float _ | Char _ | String _ | Record _
-  | Ref _ | Array _ | Vector _ | Function _ | Region _ ->
+  | Ref _ | Array _ | Vector _ | Function _ | Region _ | Bit_string _ ->
       not_a pat.span "constructed"
 
 and argument_matches run pat arg found scope =
@@ -1088,7 +1097,7 @@ and placed_object run depth env span (built : Typed_tree.exp) name =
     match lookup span name env with
     | Region region -> Local region
     | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-    | Ref _ | Array _ | Vector _ | Function _ ->
+    | Ref _ | Array _ | Vector _ | Function _ | Bit_string _ ->
         not_a span "a region"
   in
   charge run built.span 1;
@@ -1145,7 +1154,7 @@ and application run depth env span func arg =
   match func_value with
   | Function { func; _ } -> apply_function run depth span func arg_value
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-  | Ref _ | Array _ | Vector _ | Region _ ->
+  | Ref _ | Array _ | Vector _ | Region _ | Bit_string _ ->
       not_a span "a function"
 
 and conjunction run depth env left right =
@@ -1182,7 +1191,7 @@ and apply_function run depth span (func : Value.func) arg =
         match func with
         | Function { func; _ } -> apply_function run (depth + 1) span func arg
         | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-        | Ref _ | Array _ | Vector _ | Region _ ->
+        | Ref _ | Array _ | Vector _ | Region _ | Bit_string _ ->
             not_a span "a function"
       in
       primitive_result run ~apply span primitive arg
@@ -1319,7 +1328,7 @@ let run_entry stamps step_bound ({ var; value } : binding) =
       | exception Stop_at { stop; at } ->
           Error ({ stop; at; declaration = span } : stopped))
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-  | Ref _ | Array _ | Vector _ | Region _ ->
+  | Ref _ | Array _ | Vector _ | Region _ | Bit_string _ ->
       not_a span "a function"
 
 let program ?(step_bound = step_bound) ?entry typed =
@@ -1361,7 +1370,6 @@ let describe_unsupported (unsupported : unsupported) =
   | Regions ->
       "a region block, which build-time evaluation may not run (open the \
        region in the process that uses it)"
-  | Bit_patterns -> "a bit pattern, which this evaluator does not match"
 
 let describe_stop ({ stop; at; declaration } : stopped) =
   let why =

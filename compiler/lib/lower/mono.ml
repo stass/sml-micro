@@ -386,7 +386,8 @@ let kept_stamp span (value : Value.t) =
   match value with
   | Constructed { stamp; _ } | Vector { stamp; _ } | Function { stamp; _ } ->
       Some stamp
-  | Integer _ | Float _ | Char _ | String _ | Ref _ | Array _ | Region _ ->
+  | Integer _ | Float _ | Char _ | String _ | Ref _ | Array _ | Region _
+  | Bit_string _ ->
       None
   | Record _ -> Internal_error.at span "a record as an atom of a value"
 
@@ -1422,7 +1423,7 @@ let rec constant_atoms atom span ty (value : Value.t) : constant list =
   | Record _, (Variable _ | Function _ | Constructed _) ->
       Internal_error.at span "a top-level value not of its type"
   | ( ( Integer _ | Float _ | Char _ | String _ | Constructed _ | Ref _
-      | Array _ | Vector _ | Function _ | Region _ ),
+      | Array _ | Vector _ | Function _ | Region _ | Bit_string _ ),
       _ ) ->
       [ atom ty value ]
 
@@ -1547,7 +1548,7 @@ and new_constant cx span ty (value : Value.t) : constant =
   in
   match value with
   | Integer _ | Float _ | Char _ | String _ | Ref _ | Array _ | Region _
-  | Constructed { arg = None; _ } ->
+  | Bit_string _ | Constructed { arg = None; _ } ->
       Data value
   | Function { func; _ } ->
       Function (function_constant cx span ty ~applied:value func)

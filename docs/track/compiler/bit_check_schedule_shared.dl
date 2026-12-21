@@ -1,0 +1,15 @@
+item(id: :bit_check_schedule_shared, title: "Which checks a bit layout has and where each falls due is decided twice, by typing and by the evaluator", severity: :medium) {
+  body(text: """
+    Found by the code review of the evaluator's bit matching. The layout check in typing
+    (Bit_layout_check: size arithmetic in int, positions and phases, what each check reads) and
+    the evaluator (Bit_match: has_check, reads, due, size_value, phase) each derive the static and
+    dynamic checks of a layout and compute sizes. They agree today; a disagreement shows only as
+    an internal error at run time ("a static check fails"). Bit_match also decides that a size
+    name is a constant when it is no binder of the layout, rather than reading typing's verdict.
+    Lowering will need the same schedule, a third copy. Fix: one module produces each field's
+    checks with its due field or static mark and the static widths, carried in the typed tree's
+    Pat_bits, and one size evaluator over a name-to-value function serves typing (constants) and
+    the evaluator (the scope).
+    """).
+  tag(name: :simplify).
+}

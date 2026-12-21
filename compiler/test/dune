@@ -163,6 +163,20 @@
  (libraries syntax exact scalar alcotest qcheck-core qcheck-alcotest))
 
 (test
+ (name test_bit_match)
+ (modules test_bit_match)
+ (deps %{workspace_root}/spec/bytes/telemetry.txt)
+ (libraries
+  syntax
+  typing
+  exact
+  eval
+  basis_testing
+  alcotest
+  qcheck-core
+  qcheck-alcotest))
+
+(test
  (name test_eval)
  (modules test_eval)
  (libraries syntax typing scalar eval basis_testing alcotest))

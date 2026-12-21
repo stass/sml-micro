@@ -1,0 +1,11 @@
+item(id: :eval_bit_string_origin, title: "The evaluator gives every bytes or bits value the global origin, which a view of lent input will not have", severity: :low) {
+  body(text: """
+    Found by the code review of the evaluator's bit matching. Value.Bit_string reaches no region
+    (Value.origin answers Global), true while every such value is immutable and owned by the
+    program. A view of lent input is local to its scope, so once the evaluator models loans a
+    view cut from one must carry that scope's origin, or the evaluator would accept a view that
+    escapes it. Lowering treats a top-level bytes or bits value as an internal error while Mono
+    takes it as data; they agree only because Mono refuses the bytes and bits types earlier.
+    """).
+  tag(name: :design).
+}

@@ -383,7 +383,7 @@ let uses_of typed (bindings : Eval.binding list) =
           Binder_map.add binding.var (Constructor_value con) found
       | Function { func = Closure _ | Recursive _; _ }
       | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-      | Ref _ | Array _ | Vector _ | Region _ ->
+      | Ref _ | Array _ | Vector _ | Region _ | Bit_string _ ->
           found)
     Binder_map.empty bindings
 

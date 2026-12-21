@@ -565,7 +565,7 @@ let applied_stamp span (applied : Value.t) =
   match applied with
   | Function { stamp; _ } -> stamp
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _ | Ref _
-  | Array _ | Vector _ | Region _ ->
+  | Array _ | Vector _ | Region _ | Bit_string _ ->
       Internal_error.at span "an applied constant that is no function value"
 
 (* Where the values of [constructor] lie, as layout places them. *)
@@ -649,7 +649,7 @@ let rec atoms (value : Value.t) =
   | Record fields ->
       List.concat_map atoms (Iarray.to_list fields)
   | Integer _ | Float _ | Char _ | String _ | Constructed _ | Ref _ | Array _
-  | Vector _ | Function _ | Region _ ->
+  | Vector _ | Function _ | Region _ | Bit_string _ ->
       [ value ]
 
 (* One constant node more of [nodes], refused past them. *)
@@ -698,6 +698,8 @@ let rec value_constant state span nodes (leaf : Core_type.leaf)
       (* Build-time evaluation stops at the creation of a ref or an array,
          so no top-level value holds one. *)
       Internal_error.at span "a top-level value holding a ref or an array"
+  | _, Bit_string _ ->
+      Internal_error.at span "a top-level bytes or bits value"
   | _, Region _ ->
       (* Build-time evaluation stops at a region block. *)
       Internal_error.at span "a top-level value holding a region"

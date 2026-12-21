@@ -9,7 +9,6 @@ type unsupported =
   | Regions
       (** a region block, which build-time evaluation does not run: a
           region exists only while the program runs *)
-  | Bit_patterns  (** a bit pattern, which the evaluator does not match *)
 
 (** A language fault of SMLMicro: spec/isa's list, the type a compiled
     program's fault has (Core_ir.fault), so the two compare without a

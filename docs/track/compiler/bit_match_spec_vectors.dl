@@ -1,0 +1,19 @@
+item(id: :bit_match_spec_vectors, title: "The evaluator's bit matching is not run over the bit-syntax specification's parse vectors", severity: :medium) {
+  body(text: """
+    Found by the code review of the evaluator's bit matching (Bit_match). The specification of
+    bit syntax states about a hundred parse results (expect_parse in its cases prefix, competition
+    and views, some with expect_value and expect_view), the oracle for the order rule, but
+    test_bit_match replays only the telemetry frame lines of spec/bytes and hand-worked cases. Two
+    planted faults pass every committed test: an end check that always passes, and a size name
+    whose value does not fit int taken as valid (spec cases nb_fc and np_80 catch both); division
+    by zero and multiplication overflow in a size are also untested. The reviewer's probe ran 76
+    of the cases by hand with no difference. Fix: the renderer of the specification's layouts
+    (compiler/test/bit_layouts/render.rb) also writes each input (owner, offset, length), its
+    given values and its expected facts, and test_bit_match replays them through Bit_match.parse.
+    Also untested: the extension property (a result holds for every longer input) as a QCheck
+    property over generated layouts and truncated or corrupted encodings, and Need on every prefix
+    of the telemetry frame (the fixture's boundaries line, which lags the rule for Need: tracker
+    telemetry_need_per_extent).
+    """).
+  tag(name: :spec).
+}

@@ -56,6 +56,8 @@ type t =
           whole, never through an array *)
   | Function of { func : func; stamp : int; origin : origin }
   | Region of region  (** a region's name, passed to a function *)
+  | Bit_string of Bit_string.t
+      (** a [bytes] or [bits] value, immutable, which reaches no region *)
 
 (** A ref cell: a location whose contents [:=] replaces.  A
     location is its record: two refs are the same location exactly when

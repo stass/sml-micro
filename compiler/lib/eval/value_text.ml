@@ -27,6 +27,24 @@ let record_pieces fields =
   (Text "(" :: separated (fun v -> [ Whole v ]) (Iarray.to_list fields))
   @ [ Text ")" ]
 
+(* A bytes or bits value as the builder that makes it: each byte a [u8]
+   field in hexadecimal, and the bits after the last whole byte one field
+   of their width, so [<<0xA7:u8, 0x1:u3>>]. *)
+let bit_string_text bits =
+  let length = Bit_string.length bits in
+  let field at width =
+    let rec value i n =
+      if i = width then n
+      else value (i + 1) ((2 * n) + Bit_string.bit bits (at + i))
+    in
+    Printf.sprintf "0x%X:u%d" (value 0 0) width
+  in
+  let fields =
+    List.init ((length + 7) / 8) (fun k ->
+        field (8 * k) (min 8 (length - (8 * k))))
+  in
+  "<<" ^ String.concat ", " fields ^ ">>"
+
 (* The elements of a list, by a loop along its spine. *)
 let list_elements value =
   let rec walk (value : Value.t) elements =
@@ -35,7 +53,7 @@ let list_elements value =
       when Constructor.equal con Constructor.cons && Iarray.length cell = 2 ->
         walk (Iarray.get cell 1) (Iarray.get cell 0 :: elements)
     | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-    | Ref _ | Array _ | Vector _ | Function _ | Region _ ->
+    | Ref _ | Array _ | Vector _ | Function _ | Region _ | Bit_string _ ->
         List.rev elements
   in
   walk value []
@@ -107,6 +125,7 @@ let pieces_of shown (value : Value.t) =
       :: elements_pieces (Iarray.to_list elements :> Value.t list)
   | Function _ -> [ Text "fn" ]
   | Region _ -> [ Text "region" ]
+  | Bit_string bits -> [ Text (bit_string_text bits) ]
 
 (* A constructor's argument is parenthesized when it is itself an
    application: a constructor applied to an argument, as [SOME (SOME 1)],
@@ -117,7 +136,9 @@ let argument_pieces (value : Value.t) =
       [ Text "("; Whole value; Text ")" ]
   | Float _ | Ref _ | Array _ | Vector _ ->
       [ Text "("; Whole value; Text ")" ]
-  | Integer _ | Char _ | String _ | Record _ | Constructed _ | Function _ | Region _ ->
+  | Integer _ | Char _ | String _ | Record _ | Constructed _ | Function _
+  | Region _
+  | Bit_string _ ->
       [ Whole value ]
 
 let describe value =
