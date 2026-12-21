@@ -1,0 +1,12 @@
+item(id: :nrf54l15_board_configurator, title: "Whether the nRF54L15-PDK's Board Configurator defaults stand", severity: :low) {
+  serves(criterion: "inputs for N1").
+  tag(name: :question).
+  body(text: """
+    The PDK's VDD (default 1.8 V), the analog switches that connect the serial ports and SWD,
+    and LED power are set only through Nordic's Board Configurator in nRF Connect for Desktop
+    (user guide 2.2.1, 2.9). The defaults appear adequate for design section 24: the console on
+    serial port 1, SWD connected, 128 MHz at 1.8 V. Recommendation: keep them and record them at
+    N1.2; changing any needs Nordic's GUI by hand.
+    """).
+  asks(question: "nRF54L15-PDK: keep the Board Configurator's defaults (VDD 1.8 V, serial ports and SWD connected)? Recommendation: yes; a change needs Nordic's GUI by hand.").
+}

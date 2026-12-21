@@ -34,6 +34,7 @@ Each section of the design is its own file; this file holds sections 1-3 and the
 - [21 POSIX hosts](21-posix-hosts.md)
 - [22 Bulk kernels](22-bulk-kernels.md)
 - [23 RP2040](23-rp2040.md)
+- [24 nRF54L15](24-nrf54l15.md)
 - [Appendix A · Changes from draft 0.1](appendix-a-changes-from-draft-0-1.md)
 - [Appendix B · Prior art and source map](appendix-b-prior-art-and-source-map.md)
 - [Appendix C · References](appendix-c-references.md)
@@ -72,6 +73,7 @@ Short-lived data must be cheap and predictable. A packet handler can match a bor
 | 21 | POSIX hosts |
 | 22 | Bulk kernels |
 | 23 | RP2040 |
+| 24 | nRF54L15 |
 | A–C | Changes from draft 0.1, prior art, references |
 
 ## 2 Goals and scope
@@ -132,7 +134,7 @@ Only one thread mutates an engine. Interrupts and other cores post bounded recor
 
 The first device target is little-endian Thumb code on one Cortex-M55, with the Alif E8 as reference board (section 15). FPU, MVE, TCM, caches and performance counters are optional and discovered from the board configuration. The bytecode ISA requires no board-specific feature: floating point runs on the FPU where the core has one and in the compiler's helper routines where it does not, with the same results (section 9).
 
-The Espressif ESP32-S3, whose cores are Xtensa LX7, and the ESP32-P4, whose high-performance cores are RISC-V, are later targets [H10] [H11]. The language, the compiler, the instruction set, the image format and the portable runtime stay portable to them: what depends on a core, a board or an operating system sits behind the port interface of section 14 or in a target's own section, as section 15 does for the M55. Their ports and their board evidence are outside 0.1. The RP2040, two Cortex-M0+ cores implementing Armv6-M, is a supported port with its own section (section 23), and the portable runtime meets that architecture's limits: no unaligned access, no divide instruction, no exclusive access.
+The Espressif ESP32-S3, whose cores are Xtensa LX7, and the ESP32-P4, whose high-performance cores are RISC-V, are later targets [H10] [H11]. The language, the compiler, the instruction set, the image format and the portable runtime stay portable to them: what depends on a core, a board or an operating system sits behind the port interface of section 14 or in a target's own section, as section 15 does for the M55. Their ports and their board evidence are outside 0.1. The RP2040, two Cortex-M0+ cores implementing Armv6-M, is a supported port with its own section (section 23), and the portable runtime meets that architecture's limits: no unaligned access, no divide instruction, no exclusive access. The nRF54L15, one Cortex-M33 implementing Armv8-M Mainline with a single-precision FPU, is a supported port with its own section (section 24): the portable runtime builds for it unchanged, and its board is a real one on which `make board` runs while no E8 is at hand.
 
 macOS, Linux and FreeBSD on 64-bit processors are targets of 0.1 as well, through the POSIX port (section 21). A host runs images of the same format under the same rules as a board, offers console streams, arguments, time and files as the drivers of its own board manifest, and makes no timing claim.
 
@@ -142,7 +144,8 @@ macOS, Linux and FreeBSD on 64-bit processors are targets of 0.1 as well, throug
 | 32-bit Linux | A test build: the same behavior with 32-bit pointers and sizes, as on the M55 | Tests only |
 | Bare metal on QEMU `mps3-an547` | Architectural checks: integer execution, interrupt handoff, reset paths. No timing claims. [H2] | 0.1 |
 | Bare metal on a physical M55 board | All timing, memory and energy measurements. Reference: Alif E8 on the E8-AK board. | 0.1 |
-| Bare metal on the RP2040 (Adafruit KB2040) | A supported port and the real board until an E8 is at hand: `make board`, functional checks, and measurements labeled RP2040 that never stand for the E8's (section 23) | Supported port; whether 0.1 names it is open (section 23) |
+| Bare metal on the RP2040 (Adafruit KB2040) | A supported port and a real board until an E8 is at hand: `make board`, functional checks, and measurements labeled RP2040 that never stand for the E8's (section 23) | Supported port; whether 0.1 names it is open (section 23) |
+| Bare metal on the nRF54L15 (Nordic nRF54L15-PDK) | A supported port and a real board until an E8 is at hand: `make board` through the on-board debugger, functional checks, and measurements labeled nRF54L15 that never stand for the E8's (section 24) | Supported port; whether 0.1 names it is open (section 24) |
 | Zephyr on the Alif E8 | Same engine behind the port interface of section 14, in one engine thread. Functional parity with bare metal; its timings are reported beside the bare-metal ones. | 0.1 |
 | FreeRTOS | Same engine behind the port interface of section 14. | Later |
 

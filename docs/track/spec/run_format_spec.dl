@@ -1,0 +1,18 @@
+item(id: :run_format_spec, title: "One run-format spec for the board runners' console lines", severity: :medium) {
+  serves(criterion: "inputs for R1").
+  serves(criterion: "inputs for N1").
+  tag(name: :spec).
+  body(text: """
+    The RP2040 (design 23) and nRF54L15 (design 24) runners exchange the same kinds of console
+    line with their test firmware: the ready line, the runner's start line (and, on the
+    nRF54L15, its reset line with a fresh value and the firmware's acknowledgment of that
+    value), the test's progress lines and the result block, whose end line
+    carries the execution identifier, the result and last a CRC-32 over every byte of the block
+    before it, the result included; a byte count is optional. The port's C writes and reads these
+    lines and each runner's Ruby reads and writes them, so they are one fact for two languages
+    and both boards: one spec under spec/ declares them, the generator gives the C and Ruby
+    sides, and the reader's fuzz target and test set are shared. It lands before the first port
+    or runner that uses it, RP2040's R1.5 or nRF54L15's N1.2, whichever comes first; the other
+    takes it from there. Designs 23 and 24 each name it where they describe their console lines.
+    """).
+}

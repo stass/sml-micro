@@ -1,0 +1,18 @@
+item(id: :nrf54l15_ram_extent, title: "Whether the nRF54L15's upper 64 KB of RAM and the reserved ranges are usable", severity: :medium) {
+  serves(criterion: "inputs for N1").
+  tag(name: :hypothesis).
+  idea(name: :upper_ram_usable, claim: "With the RISC-V coprocessor and the key management unit idle, 0x20030000 to 0x2003FDFF is the core's to use; settled by a Nordic source that says so (why nrfx's linker script stops at 192 KB) together with a pattern test at N1.2 that writes, reads back and keeps it across a SYSRESETREQ reset; a read-back alone does not settle it",
+       verdict: :untested, evidence: "probe-rs read on 21 December 2026: 0x2002FFF8 and 0x2003FDF8 readable through the debug port, 0x20040000 faults. Shows the range is mapped, not that the core may use it.").
+  body(text: """
+    The datasheet and Zephyr give 256 KB of RAM; nrfx v4.7.1's linker script gives 192 KB (RAM1
+    64 KB) while its memory header says 128 KB for RAM2. The likely reason, the top kept for the
+    coprocessor, is unverified. Also unverified: whether the key push area at 0x20000000 to
+    0x2000005F (Zephyr's devicetree) and the coprocessor's saved context at 0x2003FE00 to
+    0x2003FFFF (datasheet Figure 2) may be used when those units are idle. Until settled the port
+    links 192 KB, which already leaves the context range out, and leaves the key push area
+    unused (design section 24). If the idea holds, the link grows to 256 KB less the context
+    range; the key push area stays reserved on its own, whatever the link's extent. The goal
+    configuration (code in RRAM, 128 KiB arena) fits 192 KB; configurations with the
+    interpreter in RAM run with a smaller arena (review M2).
+    """).
+}

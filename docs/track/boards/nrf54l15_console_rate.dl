@@ -1,0 +1,9 @@
+item(id: :nrf54l15_console_rate, title: "Whether the nRF54L15 console should run faster than 115200 baud", severity: :low) {
+  idea(name: :console_at_1mbaud, claim: "Raising UARTE20 from 115200 baud to 1 Mbaud, the highest rate the PDK's debugger serial port carries (user guide 3.1.3), shortens an N1 make board run enough to matter; settled by the measured suite time and the share spent on console bytes at 115200, then the console tests at 1 Mbaud",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Design 24 runs the console at 115200 baud, Zephyr's rate on this board. A faster rate is a
+    second configuration to qualify (the console tests, the DTR rule, lost bytes), so it waits
+    for a measured suite time that needs it.
+    """).
+}

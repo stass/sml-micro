@@ -1,0 +1,12 @@
+item(id: :trustzone_single_image_wording, title: "Design 14's TrustZone sentence does not say how a port with no secure firmware runs", severity: :low) {
+  tag(name: :design).
+  closed(as: :superseded, note: "Design 24 states the all-secure image as the nRF54L15 board's development and test configuration, not design 14's deployment, so design 14 stays as written; whether any release offers the image is the owner's, recommended development and test only in 0.1 (nrf54l15_release_scope, nrf54l15_secure_deployment_scope).").
+  body(text: """
+    Design 14, "Security partitioning", puts the engine in the non-secure world on a TrustZone-M
+    target and leaves "an interpreter in the secure world" out of 0.1. The nRF54L15 port runs one
+    all-secure image with no non-secure world, which design 24 argues is not that case (nothing
+    beside it to defend). Fix: one sentence in design 14 saying that a port with no secure
+    firmware runs one image in Secure state, as a core without the Security Extension does, and
+    that the excluded case is an interpreter beside a non-secure world.
+    """).
+}

@@ -1,0 +1,12 @@
+item(id: :nrf54l15_cmsis_core_pin, title: "Pin the CMSIS-Core headers the nRF54L15 port compiles with nrfx", severity: :medium) {
+  serves(criterion: "inputs for N1").
+  tag(name: :tooling).
+  body(text: """
+    nrfx v4.7.1's nrf54l15_application.h includes core_cm33.h, which nrfx does not carry; its
+    doc/main_page.dox asks the user to add Arm's CMSIS headers. Fetch CMSIS-Core (Apache-2.0)
+    from Arm's repository at a release nrfx v4.7.1 builds with, by the separate explicit step,
+    verify its SHA-256, and record release, commit and SHA-256 in the plan's toolchain row
+    beside nrfx (design 24, "What the port takes from nrfx and CMSIS"). Only the port's C sees
+    it. Before N1.2.
+    """).
+}

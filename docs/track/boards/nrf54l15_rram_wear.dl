@@ -1,0 +1,17 @@
+item(id: :nrf54l15_rram_wear, title: "RRAM wear of the nRF54L15-PDK under make board", severity: :medium) {
+  serves(criterion: "inputs for N1").
+  tag(name: :residual).
+  idea(name: :one_firmware_per_suite, claim: "Linking the port's tests into one firmware, the test chosen by the start line, cuts loads per suite from one per test to one; settled by counting load attempts per make board run before and after",
+       verdict: :untested, evidence: "").
+  idea(name: :writes_per_load, claim: "A load makes at most one physical write per RRAM wordline it covers, so a board's writes per wordline are at most its load attempts; settled by probe-rs 0.32.0's flash algorithm and flasher (flashing/flasher.rs 391-415, 626-649) and the RRAMC write-buffer configuration it uses, read for how often one wordline is written per load",
+       verdict: :untested, evidence: "").
+  body(text: """
+    RRAM endures at least 10,000 writes per wordline (datasheet 11.16), and every load rewrites
+    the lowest wordlines: at 300 loads a day and one write per wordline per load, the minimum
+    is reached in about 33 days. Physical writes per load and Engineering B's endurance are
+    unverified, so design 24 converts no load count into a fraction of the endurance and sets
+    no retirement count: the runner skips a load whose image the board holds verified and
+    reports with each run whether it attempted one, and a worn wordline shows as a failed
+    verify, reported as programming failed. N1.6 records the load attempts of N1's runs.
+    """).
+}

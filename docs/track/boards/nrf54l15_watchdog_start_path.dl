@@ -1,0 +1,10 @@
+item(id: :nrf54l15_watchdog_start_path, title: "A start path on the nRF54L15 for firmware that runs a watchdog", severity: :low) {
+  body(text: """
+    A watchdog keeps running across every soft reset (datasheet 5.8.10), so one started by a
+    test can reset the board during a later load or run. N1's test firmware starts none, and a
+    firmware that finds one running refuses to start its test (design 24, "Starting a run").
+    M9c's health scenarios start one; before they run on this board, the runner needs a start
+    path that a running watchdog cannot interrupt, such as a full reset before the load, or the
+    watchdog configured to pause while the core is halted.
+    """).
+}

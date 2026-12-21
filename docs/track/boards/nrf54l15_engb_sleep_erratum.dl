@@ -1,0 +1,14 @@
+item(id: :nrf54l15_engb_sleep_erratum, title: "Erratum 38 keeps the nRF54L15's peripheral domain on, so idle figures are not representative", severity: :medium) {
+  tag(name: :residual).
+  body(text: """
+    Engineering B erratum 38: the CPU can reset or misbehave when it wakes from sleep by a DMA
+    transfer from the low-power domain or an interrupt while the peripheral domain goes idle. The
+    workaround keeps the peripheral domain on, about 20 uA in System ON. The board's FICR words
+    0x00FFC340 and 0x00FFC344 read 0x1C and 0x01, for which nrfx v4.7.1's predicate reports the
+    erratum; SystemInit does not apply the workaround, so the port's reset path does (design
+    section 24). Development images also hold the
+    constant-latency sub-mode for erratum 63. No idle-current or wake-latency figure from this
+    board stands for production silicon; a production DK (PCA10156 0.9.2 or later) would be
+    needed for those.
+    """).
+}

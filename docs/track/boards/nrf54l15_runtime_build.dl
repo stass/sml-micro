@@ -1,0 +1,15 @@
+item(id: :nrf54l15_runtime_build, title: "The runtime built for the nRF54L15's Cortex-M33", severity: :medium) {
+  serves(criterion: "inputs for N1").
+  idea(name: :m33_builds_unchanged, claim: "The runtime archive builds for thumbv8m.main with FPv5-SP hard float under all three dispatch strategies with ATfE 23.1.0, with the lock-free assertion holding",
+       verdict: :confirmed, evidence: "21 December 2026, ATfE 23.1.0 clang, -mcpu=cortex-m33 -mfpu=fpv5-sp-d16 -mfloat-abi=hard, RelWithDebInfo, runtime at b044e0a9: configure passes the musttail and computed-goto probes; libsmlmicro.a builds with no warning; text 101914 bytes with musttail (interp.c 62198), 79986 with computed goto (interp.c 40270), unlinked.").
+  body(text: """
+    The archive references, besides its own symbols: __aeabi_ldivmod, __aeabi_uldivmod,
+    __aeabi_memclr, __aeabi_memclr4, __aeabi_memclr8; the double-precision helpers __aeabi_dadd,
+    dsub, dmul, ddiv, dcmpeq, dcmplt, dcmple, dcmpge, dcmpgt, d2f, f2d, d2iz, i2d; and sqrt,
+    which must not stay unresolved. This is the M55-without-double-precision case of tracker
+    clang_device_toolchain, which qualifies the helpers and gives the runtime's own real square
+    root; N1.1 adds this build's list to the link check. ATfE's multilib for the core is
+    armv8m.main_hard_fp_unaligned_size, built for size; its memory functions' cost is measured
+    at N1.5.
+    """).
+}

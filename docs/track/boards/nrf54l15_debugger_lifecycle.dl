@@ -1,0 +1,22 @@
+item(id: :nrf54l15_debugger_lifecycle, title: "Prove on the nRF54L15-PDK the probe-rs operations the runner uses", severity: :medium) {
+  serves(criterion: "inputs for N1").
+  tag(name: :tooling).
+  closed(as: :superseded, note: "Design 24's board contract narrowed after the simplicity review (Opus, Astra): the start word, its claim and the wait on DHCSR.C_DEBUGEN are gone; the runner sends a reset line and a start line on the console after every probe-rs process has exited, and issues no debugger operation during capture. What remains of the debugger's lifecycle, whether its teardown releases the debug power request, is the residual nrf54l15_debug_power_after_teardown.").
+  idea(name: :session_end_leaves_debug_interface_mode, claim: "When a probe-rs 0.32.0 invocation ends, the J-Link OB holds no debug power request, so the nRF54L15 is in normal mode and a lockup resets it (datasheet 5.8.10, 9.3); settled by the lockup case of design section 24, whose next ready line reports the lockup reason",
+       verdict: :untested, evidence: "Moved to nrf54l15_debug_power_after_teardown as teardown_releases_debug_power; the runner no longer relies on it.").
+  idea(name: :start_word_write_leaves_firmware_running, claim: "A probe-rs write of the start word while the firmware waits on it halts and resumes the core twice (when the session opens and when it closes) and changes nothing else the firmware relies on; settled at N1.3 by twenty runs whose blocks carry the written identifier",
+       verdict: :untested, evidence: "Not run: the start word is cut from design 24; no debugger write to target memory remains but the load.").
+  idea(name: :claim_after_debug_enable_clears_is_late_enough, claim: "A firmware that claims its identifier only once DHCSR.C_DEBUGEN reads clear starts its test after probe-rs's teardown has also cleared DEMCR and released the debug power request, because the claim's reset and the next boot outlast the teardown; settled at N1.3 by measurement runs whose cycle counter stays enabled and advancing in every window, and by the lockup case resetting the chip",
+       verdict: :untested, evidence: "Not run: the claim and the DHCSR read are cut from design 24; the start line follows the exit of every probe-rs process.").
+  idea(name: :identity_read_is_harmless, claim: "A probe-rs read of FICR's device identifier before the load changes no state the next load or run relies on; settled at N1.3 by the same runs",
+       verdict: :untested, evidence: "Design 24 states the attach's side effects (halt, resume, debug register writes) and relies on none of them; the load and the firmware's own reset follow it.").
+  body(text: """
+    probe-rs 0.32.0 halts and resumes a running core when a session opens (clearing
+    breakpoints, session.rs halted_access), resumes all cores after some commands (read), and
+    at a session's end writes DHCSR and DEMCR to zero and releases the debug port's power
+    request (architecture/arm/sequences.rs debug_core_stop, debug_port_stop). Design section 24
+    takes no verdict from the debugger and no start from it: the runner identifies the chip,
+    loads, verifies and resets, and every probe-rs process exits before the console's reset
+    and start lines.
+    """).
+}

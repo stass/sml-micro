@@ -1,0 +1,15 @@
+item(id: :nrf54l15_runner_reset_paths, title: "The nRF54L15 runner's reset paths under erratum 63", severity: :medium) {
+  serves(criterion: "inputs for N1").
+  tag(name: :tooling).
+  closed(as: :superseded, note: "Design 24's board contract narrowed: after every probe-rs process has exited, the runner sends a reset line, the firmware resets itself by SYSRESETREQ in the constant-latency sub-mode it holds from boot, and the runner sends the start line only after the next ready line reports a soft reset alone; every startup also makes the machine quiet. No test starts after a reset the debugger makes, and the runner needs no pin reset; erase-all is a recovery a person starts.").
+  idea(name: :constant_latency_covers_debugger_reset, claim: "With the firmware holding the constant-latency sub-mode, probe-rs's reset (SYSRESETREQ written through the debug port) leaves the device fully reset every time; N1.3's test of twenty consecutive resets, each with one start line, settles it",
+       verdict: :untested, evidence: "Not run: no test starts after probe-rs's reset (design 24); the load's reset is covered by its verify and by startup quiescence.").
+  body(text: """
+    probe-rs 0.32.0's nRF54L sequence overrides only the erase-all unlock; its ordinary reset is
+    the Cortex-M default, SYSRESETREQ (probe-rs/src/architecture/arm/sequences.rs), made with
+    no constant latency guaranteed. Erratum 63 asks for constant latency before SYSRESETREQ
+    and a pin reset, not a soft reset, through CTRL-AP. Design 24 answers with the
+    firmware's own reset on the console's reset line, and keeps the AN547 port's re-entry test
+    of startup quiescence for what a partial reset leaves running.
+    """).
+}

@@ -1,0 +1,29 @@
+item(id: :nrf54l15_debug_open_at_boot, title: "What an nRF54L15 release image does with debug access", severity: :high) {
+  tag(name: :question).
+  tag(name: :security).
+  body(text: """
+    Every power-on, brownout, pin reset and tamper reset closes the nRF54L15's debug access until
+    firmware opens it through TAMPC (datasheet 7.8.6.5, 9.2; nan_047 page 14). Development images
+    open it in SystemInit at every boot, so make board can always reach the core; anyone with
+    physical access to SWD or to the on-board probe's USB can then read and write all memory
+    (design section 24, "Security"). If the owner answers nrf54l15_release_scope with
+    "development and test only in 0.1", as recommended, no release image exists in 0.1 and
+    this item holds the options for a later release configuration:
+    (a) the same as development: debug open;
+    (b) debug closed: the release image opens none of the ordinary, secure or coprocessor debug
+        accesses (nrfx opens each separately), UICR left erased; erase-all, which wipes RRAM,
+        UICR, SICR and RAM first, is the way back in; costs nothing at run time. Not opening is
+        not enough alone: access opened by an earlier image persists across soft, watchdog and
+        lockup resets, and access opened by erase-all across soft and lockup resets only, until
+        a closing reset (datasheet 9.2). So (b) is a provisioning guarantee: programming ends
+        with a pin or power-on reset, and provisioning checks that the debugger cannot reach
+        the core through the ordinary, secure and auxiliary accesses;
+    (c) (b) plus UICR's erase protection: erasable through the debug port only by the
+        datasheet's cooperative mechanism the running firmware must permit (9.6.2.1); product
+        provisioning, not the port's.
+    For such a release, (b) with its provisioning check, stated in the product's board
+    manifest. The same configuration decides the voltage glitch detector, which nrfx's
+    SystemInit disables by default when present (system_nrf54l.c 311-318; datasheet 7.8.2).
+    """).
+  asks(question: "nRF54L15 release-image debug state: answered with nrf54l15_release_scope. Recommendation: development and test only in 0.1, so no release image needs a debug policy now; for a later release configuration, close every debug access at boot with UICR erased, guaranteed by provisioning (option (b) in this item).").
+}

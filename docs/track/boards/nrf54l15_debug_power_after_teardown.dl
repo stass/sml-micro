@@ -1,0 +1,19 @@
+item(id: :nrf54l15_debug_power_after_teardown, title: "probe-rs's teardown may leave the nRF54L15's debug power requested", severity: :medium) {
+  serves(criterion: "inputs for N1").
+  tag(name: :residual).
+  idea(name: :teardown_releases_debug_power, claim: "After every probe-rs 0.32.0 process of a run has exited, the J-Link OB holds no debug power request, so the nRF54L15 is in normal mode and a lockup resets it (datasheet 5.8.10, 9.3); settled by design 24's lockup case at N1.3, whose next ready line reports the lockup when the chip resets and which ends with no block by the deadline when it does not",
+       verdict: :untested, evidence: "").
+  body(text: """
+    probe-rs 0.32.0 ends a session by clearing DHCSR and DEMCR and then releasing the debug
+    port's power request, and discards an error from that release (architecture/arm/
+    sequences.rs 895-945, communication_interface.rs 207-233); the datasheet (9.3) also asks
+    for a pin reset after a return to normal mode. So the runner promises only that its
+    probe-rs processes have exited before the reset line and that it issues no debugger
+    operation during capture (design 24, "What the runner promises about the debugger"). If
+    the request stands, a lockup does not reset the chip and a sleep figure may differ: the
+    lockup shows as no block by the deadline, never a pass. The lockup case is the board's
+    qualification and N1.6 records what it saw. A test that claims lockup recovery needs an
+    observed restart. If the request is found standing, the measurement records say so and
+    the reset tool comes back to design 24.
+    """).
+}

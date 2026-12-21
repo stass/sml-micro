@@ -1,0 +1,13 @@
+item(id: :nrf54l15_board_silicon_probe, title: "Identify the silicon on the nRF54L15-PDK", severity: :high) {
+  serves(criterion: "inputs for N1").
+  tag(name: :hypothesis).
+  closed(as: :done, note: "A read-only probe-rs 0.32.0 read of FICR on 21 December 2026 gave INFO.PART 0x00054B15 and INFO.VARIANT 0x41414242 (AABB: Engineering B, QFN48); the Engineering B errata and nrfx v4.7.1 apply (design section 24).").
+  body(text: """
+    The PDK exists with Engineering A silicon (PCA10156 0.2.1 and 0.3.0, dropped by current nrfx
+    and Zephyr, no published errata) and with Engineering B (0.8.1, the public PDK release). Which
+    one is attached decides the MDK and the errata baseline. Probe: probe-rs read --chip nRF54L15
+    b32 0x00FFC31C 2 (FICR INFO.PART, INFO.VARIANT); auto-detection fails, so the chip is named.
+    Also read: FICR 0x00FFC340 and 0x00FFC344 = 0x1C and 0x01, for which nrfx's predicate of
+    erratum 38 reports the erratum present.
+    """).
+}
