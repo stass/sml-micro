@@ -592,7 +592,7 @@ let rec pattern_binders (pat : Typed_tree.pat) =
       List.concat_map
         (fun (field : (_, _) Typed_tree.field) -> pattern_binders field.value)
         fields
-  | Pat_bits fields -> Typed_tree_walk.bit_binders fields
+  | Pat_bits { fields; _ } -> Typed_tree_walk.bit_binders fields
 
 (* A [val] inside a function whose type generalizes variables: each
    variable it binds names its value instances.  A top-level [val], and

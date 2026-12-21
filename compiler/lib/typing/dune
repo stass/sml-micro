@@ -5,7 +5,11 @@
 ; and its initial contents (Initial), the rule for `=` (Equality), the
 ; regularity of recursive datatypes (Regular), type
 ; errors (Type_error), the inference walk and its entry point (Infer), the
-; exhaustiveness and redundancy of matches (Match_check).  Pure: no I/O.
+; exhaustiveness and redundancy of matches (Match_check), the verdicts on
+; a bit layout and the schedule of its checks (Bit_layout_check), with the
+; one evaluator of a size (Bit_size) and the integer operations of
+; SMLMicro on exact integers it computes with (Integer_arithmetic), which
+; the evaluator and lowering share.  Pure: no I/O.
 
 (library
  (name typing)

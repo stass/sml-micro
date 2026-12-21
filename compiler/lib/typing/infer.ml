@@ -869,9 +869,12 @@ let bind_variable cx env scope span name ty =
    ([check_subjects]), so that a [bits] subject gets the layout check's
    own diagnostic. *)
 
-let fail_layout = function
-  | [] -> ()
-  | ({ span; _ } : Bit_layout_check.finding) :: _ as findings ->
+(* The schedule of a layout the layout check accepts; a refused one fails
+   at its first finding. *)
+let accept_layout ~span = function
+  | Ok schedule -> schedule
+  | Error [] -> Internal_error.at span "a layout refused with no finding"
+  | Error (({ span; _ } : Bit_layout_check.finding) :: _ as findings) ->
       fail span (Bit_layout findings)
 
 let layout_type ty : Bit_layout_check.name_type =
@@ -934,33 +937,22 @@ let fix_open cx env span name expected =
         unify cx span Bit_layout_name ~expected ~found:scheme.body
   | Some (Constructor _ | Constructor_value _ | Primitive _ | Build _) | None -> ()
 
-(* A size literal of an accepted layout, which fits [int]. *)
-let size_value ~negative magnitude =
-  let value = Int64.to_int magnitude in
-  if negative then -value else value
-
-let rec bit_size env earlier (size : Ast.size) : Typed_tree.bit_size =
-  match size.desc with
-  | Size_literal { negative; magnitude } ->
-      Bit_size_literal (size_value ~negative magnitude)
-  | Size_name name -> Bit_size_var (layout_var env earlier size.span name)
-  | Size_operation { operator; left; right } ->
-      Bit_size_operation
-        {
-          operator;
-          left = bit_size env earlier left;
-          right = bit_size env earlier right;
-        }
+(* A size of an accepted layout, whose literals fit [int]. *)
+let bit_size env earlier (size : Ast.size) : Typed_tree.bit_size =
+  Bit_size.map (layout_var env earlier size.span) (Bit_size.of_ast size)
 
 (* The bound an accepted [max] gives: a literal or a constant. *)
 let bit_max cx env (max : Ast.size) =
-  match max.desc with
-  | Size_literal { negative; magnitude } -> size_value ~negative magnitude
-  | Size_name name -> (
-      match Var_map.find_opt (layout_var env [] max.span name) cx.constants with
+  match bit_size env [] max with
+  | Literal value -> (
+      match Exact.to_small_int value with
+      | Some value -> value
+      | None -> Internal_error.at max.span "an accepted max beyond int")
+  | Name var -> (
+      match Var_map.find_opt var cx.constants with
       | Some value -> value
       | None -> Internal_error.at max.span "an accepted max is no constant")
-  | Size_operation _ ->
+  | Operation _ ->
       Internal_error.at max.span "an accepted max is an expression"
 
 let bit_format cx env earlier (format : Ast.format) : Typed_tree.bit_format =
@@ -988,10 +980,12 @@ let check_subjects cx scope =
     (fun { subject; segments; lookup; layout_span } ->
       (match layout_type subject with
       | Bit_string ->
-          fail_layout
-            (Bit_layout_check.check
-               (Pattern { subject = Some Subject_bits })
-               ~lookup ~span:layout_span segments);
+          let (_ : Bit_layout_check.schedule) =
+            accept_layout ~span:layout_span
+              (Bit_layout_check.check
+                 (Pattern { subject = Some Subject_bits })
+                 ~lookup ~span:layout_span segments)
+          in
           Internal_error.at layout_span
             "a bytes field over a bits subject the layout check accepted"
       | Byte_string | Integer _ | Other -> ());
@@ -1131,9 +1125,11 @@ and infer_param cx env scope (pat : Ast.pat) =
 
 and infer_bit_pattern cx env scope span segments =
   let lookup = layout_lookup cx env in
-  fail_layout
-    (Bit_layout_check.check (Pattern { subject = None }) ~lookup ~span
-       segments);
+  let schedule =
+    accept_layout ~span
+      (Bit_layout_check.check (Pattern { subject = None }) ~lookup ~span
+         segments)
+  in
   let field (earlier, fields) (segment : unit Ast.segment) =
     let format = bit_format cx env earlier segment.format.desc in
     let term_span = segment.term.span in
@@ -1173,7 +1169,7 @@ and infer_bit_pattern cx env scope span segments =
   if List.exists has_bytes_field segments then
     scope.bytes_layouts <-
       { subject; segments; lookup; layout_span = span } :: scope.bytes_layouts;
-  pat_node (Pat_bits (List.rev fields)) subject span
+  pat_node (Pat_bits { fields = List.rev fields; schedule }) subject span
 
 (* With [...], the record type has at least the fields listed. *)
 and infer_pat_record cx env scope span ~flexible fields =
@@ -1705,8 +1701,12 @@ and infer_builder cx env span ~whole_bytes segments =
       ->
         layout_lookup cx env name
   in
-  fail_layout
-    (Bit_layout_check.check (Builder { whole_bytes }) ~lookup ~span segments);
+  (* A build has every value before it starts and makes its checks in
+     field order, so it does not read its schedule. *)
+  let (_ : Bit_layout_check.schedule) =
+    accept_layout ~span
+      (Bit_layout_check.check (Builder { whole_bytes }) ~lookup ~span segments)
+  in
   let rec fix_size (size : Ast.size) =
     match size.desc with
     | Size_literal _ -> ()

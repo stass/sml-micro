@@ -11,8 +11,12 @@
     inputs alone and returns every finding, in field order; the caller
     decides how to report them.
 
-    Callers: typing, and the test that compares the findings with those of
-    the specification of bit syntax on every layout of its cases. *)
+    An accepted layout gets its schedule, which typing carries in the
+    pattern and the evaluator follows.
+
+    Callers: typing, and the test that compares the findings and the
+    schedules with those of the specification of bit syntax on every
+    layout of its cases. *)
 
 (** The type of a name in scope, as far as a rule reads it.  [int] is the
     integer type [I32]. *)
@@ -93,15 +97,56 @@ type finding = {
     their own type; [None] for [pad] and for a width outside 1 to 64. *)
 val field_type : _ Ast.segment -> Types.t option
 
+(** The schedule of an accepted layout's checks, the one statement of
+    which checks each field has and when each is made, which typing
+    carries in a bit pattern and every later reader of the pattern
+    follows.
+
+    A pattern's field has up to five checks.  Presence: the value reaches
+    the field's end.  Content, for a literal or a pin: the field holds its
+    value.  Size, for a sized run: its size is valid.  Start, for a
+    little-endian integer field or a [bytes] field: it starts on a byte
+    boundary.  End, for every field but a pattern's final unsized one: its
+    end fits [int].  A builder's fields have the last three.
+
+    A check is static when every width it reads is static: an integer
+    field's, or a run's whose size names only constants; typing has made
+    it, with the run-time arithmetic.  Every other check falls due at a
+    field: presence and content at their own; a size, start or end at the
+    last field whose binder the sizes it reads name.  So a pattern's
+    check never reads a binder before it has a value.  A builder's
+    widths that are not static (a size naming a variable, an unsized
+    operand) are known at their own field, and its checks fall due by
+    the same rule; a build has every value before it starts and makes
+    its checks in field order, so it does not read its schedule. *)
+type schedule
+
+type check = Presence | Content | Size | Start | End
+type due = Static | Due_at of int
+
 (** [check form ~lookup ~span segments]: every finding on the layout
-    [segments], whose whole text is at [span], in field order.  [lookup]
-    gives the names in scope around the layout. *)
+    [segments], whose whole text is at [span], in field order, or the
+    layout's schedule when there is none.  [lookup] gives the names in
+    scope around the layout. *)
 val check :
   form ->
   lookup:(string -> scope_name option) ->
   span:Span.t ->
   _ Ast.segment list ->
-  finding list
+  (schedule, finding list) result
+
+(** [checks schedule j] is field [j]'s checks with their dues, in the
+    order presence, content, size, start, end. *)
+val checks : schedule -> int -> (check * due) list
+
+(** [due_at schedule d] is every check that falls due at field [d], each
+    with its field, in the order they are made: by field, and for one
+    field in the order of [checks]. *)
+val due_at : schedule -> int -> (int * check) list
+
+(** [static_width schedule j] is field [j]'s width in bits when it is
+    static, and [None] when it is known only at its due field. *)
+val static_width : schedule -> int -> int option
 
 (** The name of a rule in the specification of bit syntax; for a refused
     pairing, the name of its diagnostic. *)

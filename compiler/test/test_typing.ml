@@ -1957,7 +1957,7 @@ and pat_types (pat : Typed_tree.pat) =
       List.concat_map
         (fun { Typed_tree.value; _ } -> pat_types value)
         fields
-  | Pat_bits fields -> List.map snd (Typed_tree_walk.bit_binders fields))
+  | Pat_bits { fields; _ } -> List.map snd (Typed_tree_walk.bit_binders fields))
 
 and dec_types (dec : Typed_tree.dec) =
   match dec.desc with

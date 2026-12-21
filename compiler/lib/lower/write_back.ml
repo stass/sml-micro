@@ -81,7 +81,7 @@ let rec pattern_binders found (pat : Typed_tree.pat) =
         (fun found (field : (_, _) Typed_tree.field) ->
           pattern_binders found field.value)
         found fields
-  | Pat_bits fields ->
+  | Pat_bits { fields; _ } ->
       List.fold_left
         (fun found (var, _) -> Binder_map.add var () found)
         found

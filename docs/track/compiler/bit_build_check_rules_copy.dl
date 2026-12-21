@@ -1,0 +1,14 @@
+item(id: :bit_build_check_rules_copy, title: "A build and the evaluator's matching restate which checks a field has and how each is made", severity: :medium) {
+  body(text: """
+    Found by the code review of the shared schedule of a layout's checks. Bit_layout_check gives a
+    build a schedule too, but Bit_build does not read it: its check_field states again which fields
+    have a start check (a little-endian integer field, a bytes field), that every field has an end,
+    the size's range, and that every field but a bytes field moves the byte phase. Bit_match.make
+    also restates the phase rule and the size's range, which typing's static pass states for static
+    sizes. A change to which fields have a start check, or to what moves the phase, must land in
+    typing and in Bit_build together, and nothing fails if only one changes. Fix: the per-check
+    rules (the phase over a width function, a size's validity in bits) in one place that typing's
+    static pass, Bit_match and Bit_build call, and Bit_build following the build's schedule.
+    """).
+  tag(name: :simplify).
+}

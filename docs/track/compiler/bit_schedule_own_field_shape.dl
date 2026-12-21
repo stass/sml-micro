@@ -1,0 +1,15 @@
+item(id: :bit_schedule_own_field_shape, title: "A layout's schedule can state a size, start or end check due at its own field, which the evaluator cannot follow", severity: :low) {
+  body(text: """
+    Found by the code review of the shared schedule of a layout's checks. Bit_layout_check.schedule
+    stores every check as Static or Due_at a field, so it can hold a pattern's size, start or end
+    check due at its own field; only the refusal rules (an unsized field not last, a forward
+    reference, an enclosing variable) keep that out, and Bit_match.take_field meets it as an
+    internal error. Presence and content are stored as dues although always at their own field,
+    and content is stated by the schedule and by the typed term. due_at walks every field per call,
+    so one parse costs a number of steps quadratic in the fields (host only). Fix: give each field
+    its own checks apart from the checks keyed by the field they fall due at, assert that a later
+    check falls due at an earlier field once when the schedule is made, and index the checks by due
+    field then.
+    """).
+  tag(name: :simplify).
+}

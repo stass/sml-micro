@@ -111,61 +111,8 @@ let pair_verdict form kind term =
 
 (* -------------------------------------------------------- size values *)
 
-(* [int] is 32-bit two's complement. *)
-let int_min = -(1 lsl 31)
-let int_max = (1 lsl 31) - 1
 let byte_bits = 8
 let widest_field = 64
-
-(* A size's value in the static context: known, failed (an overflow or a
-   division by zero, as a run would fault), or unknown because it reads a
-   name that is no constant or a literal outside [int], which has no
-   value. *)
-type value = Known of int | Failed | Unknown
-
-let in_int v = if v < int_min || v > int_max then Failed else Known v
-
-(* A size literal is an [int] literal: its value where it fits [int], from
-   [~2147483648] to [2147483647]. *)
-let int_literal ~negative ~magnitude =
-  let limit = Int64.of_int (if negative then -int_min else int_max) in
-  if Int64.unsigned_compare magnitude limit > 0 then None
-  else
-    let v = Int64.to_int magnitude in
-    Some (if negative then -v else v)
-
-(* div and mod floor: the quotient rounds down, the remainder takes the
-   divisor's sign. *)
-let floor_div x y =
-  if x mod y <> 0 && (x < 0) <> (y < 0) then (x / y) - 1 else x / y
-
-let floor_mod x y =
-  let r = x mod y in
-  if r <> 0 && (r < 0) <> (y < 0) then r + y else r
-
-(* The operands are evaluated left to right, and the first failure is the
-   operation's. *)
-let rec evaluate constant (s : Ast.size) =
-  match s.desc with
-  | Size_literal { negative; magnitude } -> (
-      match int_literal ~negative ~magnitude with
-      | Some v -> Known v
-      | None -> Unknown)
-  | Size_name name -> (
-      match constant name with Some v -> in_int v | None -> Unknown)
-  | Size_operation { operator; left; right } -> (
-      match evaluate constant left with
-      | (Failed | Unknown) as left -> left
-      | Known x -> (
-          match evaluate constant right with
-          | (Failed | Unknown) as right -> right
-          | Known y -> (
-              match operator with
-              | Size_add -> in_int (x + y)
-              | Size_sub -> in_int (x - y)
-              | Size_mul -> in_int (x * y)
-              | Size_div -> if y = 0 then Failed else in_int (floor_div x y)
-              | Size_mod -> if y = 0 then Failed else in_int (floor_mod x y))))
 
 (* The names a size reads, each with where it is written, in the order
    they are written. *)
@@ -180,7 +127,9 @@ let rec size_names (s : Ast.size) acc =
 let rec literals_out_of_int (s : Ast.size) acc =
   match s.desc with
   | Size_literal { negative; magnitude } ->
-      if int_literal ~negative ~magnitude = None then s.span :: acc else acc
+      if Integer_arithmetic.literal I32 ~negative magnitude = None then
+        s.span :: acc
+      else acc
   | Size_name _ -> acc
   | Size_operation { left; right; _ } ->
       literals_out_of_int left (literals_out_of_int right acc)
@@ -353,84 +302,152 @@ type bound = Unbounded | Bounded of int | Bound_not_constant of Span.t
 let bound layout s =
   match s.max with
   | None -> Unbounded
-  | Some ({ desc = Size_literal { negative; magnitude }; _ } : Ast.size) ->
-      (match int_literal ~negative ~magnitude with
-       | Some m -> Bounded m
-       | None -> Unbounded)
+  | Some { desc = Size_literal { negative; magnitude }; _ } -> (
+      match
+        Option.bind
+          (Integer_arithmetic.literal I32 ~negative magnitude)
+          Exact.to_small_int
+      with
+      | Some m -> Bounded m
+      | None -> Unbounded)
   | Some { desc = Size_name name; span } -> (
       match constant layout name with
       | Some m when binder_fields layout name = [] -> Bounded m
       | Some _ | None -> Bound_not_constant span)
   | Some { desc = Size_operation _; span } -> Bound_not_constant span
 
-(* A size is dynamic when it reads a name that is no constant; a builder's
-   unsized operand has a dynamic length. *)
-let dynamic layout s =
-  let no_constant (name, _) = constant layout name = None in
-  (match s.size with
-   | Some size -> List.exists no_constant (size_names size [])
-   | None -> false)
-  || ((not (is_pattern layout)) && unsized s)
+(* ------------------------------------------------------------ schedule *)
+
+(* The schedule of a layout's checks.  A check reads the widths of fields,
+   and a width is known at a due field: an integer field's always (it is
+   static), a sized run's once the last binder its size names is taken,
+   an unsized run's at its own field.  A check falls due at the last due
+   field of the widths it reads, and is static when it reads only static
+   widths. *)
+
+type check = Presence | Content | Size | Start | End
+type due = Static | Due_at of int
+
+type schedule = {
+  checks : (check * due) list array;
+  widths : int option array;
+}
+
+(* The later of two dues; a static one is the earliest. *)
+let later a b =
+  match (a, b) with
+  | Static, d | d, Static -> d
+  | Due_at i, Due_at j -> Due_at (max i j)
+
+let latest dues = List.fold_left later Static dues
+
+(* When field [j]'s width is known.  A size name that is a constant is
+   static, as the static context reads it even where a binder of the
+   layout shadows it (a pattern doing so is refused); a binder's is known
+   at its field; any other name's at the field itself, as a builder's
+   variable is. *)
+let width_due layout j =
+  let s = layout.segs.(j) in
+  match s.size with
+  | _ when is_integer s -> Static
+  | None -> Due_at j
+  | Some size ->
+      let name_due (name, _) =
+        match (constant layout name, binder_fields layout name) with
+        | Some _, _ -> Static
+        | None, [] -> Due_at j
+        | None, binders -> Due_at (List.fold_left max 0 binders)
+      in
+      latest (List.map name_due (size_names size []))
+
+(* A field's width moves the byte phase of the fields after it, but for a
+   [bytes] field, which holds whole bytes. *)
+let moves_phase s = s.kind <> Bytes
+
+(* Field [j]'s checks with their dues.  A pattern's field is present, and
+   holds its literal or its pin's value, when the field is taken.  A
+   sized run's size reads its own width; a start (a little-endian integer
+   field's or a [bytes] field's) the widths that move the phase before
+   it; an end every width up to its own, which a pattern's final unsized
+   field does not have, as it takes the rest of the value. *)
+let field_checks layout width_dues j =
+  let s = layout.segs.(j) in
+  let reads keep last =
+    latest
+      (List.filter_map
+         (fun i -> if keep layout.segs.(i) then Some width_dues.(i) else None)
+         (List.init (last + 1) Fun.id))
+  in
+  let content = s.literal <> None || s.term = Pin in
+  let has_start = (is_integer s && s.little_endian) || s.kind = Bytes in
+  let has_end = not (is_pattern layout && unsized s && is_last layout j) in
+  List.concat
+    [ only_if (is_pattern layout) (Presence, Due_at j);
+      only_if (is_pattern layout && content) (Content, Due_at j);
+      only_if (s.size <> None) (Size, width_dues.(j));
+      only_if has_start (Start, reads moves_phase (j - 1));
+      only_if has_end (End, reads (fun _ -> true) j) ]
 
 (* A field's length in bits in the static context: known; a static size
    that is not valid, negative, above its [max] or failing in [int], with
-   where it is written; or unknown. *)
+   where it is written; or unknown, for a width that is not static or a
+   size with a literal outside [int], which is refused at the literal. *)
 type length = Length of int | Invalid_size of Span.t | Length_unknown
 
-(* A run's length from its [size], at most [max] where it has one. *)
-let run_length layout s (size : Ast.size) ~max =
+(* A static size's value in bits, with the constants it names. *)
+let static_length layout s (written : Ast.size) =
+  let constant_value name =
+    match constant layout name with
+    | Some v -> Exact.of_int v
+    | None -> Internal_error.at written.span "a static size names no constant"
+  in
+  (* A refused [max] bounds nothing: the size is still checked. *)
+  let max =
+    match bound layout s with
+    | Bounded m -> Some m
+    | Unbounded | Bound_not_constant _ -> None
+  in
   let within v =
     v >= 0 && Option.fold ~none:true ~some:(fun m -> v <= m) max
   in
   let bits_per_unit = if s.kind = Bytes then byte_bits else 1 in
-  match evaluate (constant layout) size with
-  | Known v when within v -> Length (v * bits_per_unit)
-  | Known _ | Failed ->
-      if dynamic layout s then Length_unknown else Invalid_size size.span
-  | Unknown -> Length_unknown
+  match Bit_size.value constant_value (Bit_size.of_ast written) with
+  | Ok v -> (
+      match Exact.to_small_int v with
+      | Some v when within v -> Length (v * bits_per_unit)
+      | Some _ | None -> Invalid_size written.span)
+  | Error (Fault _) -> Invalid_size written.span
+  | Error Literal_beyond_int -> Length_unknown
 
-let length layout s =
-  if is_integer s then Length s.width
-  else
-    match s.size with
-    | None -> Length_unknown
-    | Some size -> (
-        match bound layout s with
-        | Bounded m -> run_length layout s size ~max:(Some m)
-        | Unbounded | Bound_not_constant _ ->
-            (* A refused [max] bounds nothing: the size is still checked. *)
-            run_length layout s size ~max:None)
+let length layout width_dues j =
+  let s = layout.segs.(j) in
+  match (width_dues.(j), s.size) with
+  | _ when is_integer s -> Length s.width
+  | Static, Some size -> static_length layout s size
+  | (Static | Due_at _), _ -> Length_unknown
 
 let known = function
   | Length n -> Some n
   | Invalid_size _ | Length_unknown -> None
 
-(* Where a field starts in bits and its phase modulo a byte, where
-   known. *)
-type position = { start : int option; phase : int option }
+(* The sum of the lengths of the fields before [j] that [keep] selects,
+   where each is known. *)
+let sum_before layout lengths keep j =
+  List.fold_left
+    (fun sum i ->
+      if keep layout.segs.(i) then
+        Option.bind sum (fun sum -> Option.map (( + ) sum) (known lengths.(i)))
+      else sum)
+    (Some 0) (List.init j Fun.id)
 
-let origin = { start = Some 0; phase = Some 0 }
-let off_byte at = Option.fold ~none:false ~some:(fun p -> p <> 0) at.phase
+(* Where field [j] starts modulo a byte, where known; [j] may be the
+   count of fields, for the end of the layout. *)
+let phase layout lengths j =
+  Option.map
+    (fun n -> n mod byte_bits)
+    (sum_before layout lengths moves_phase j)
 
-(* The position after field [j], from the one before it.  A phase reads
-   only the integer, bits and pad fields, since a bytes field holds whole
-   bytes. *)
-let advance layout lengths j at =
-  let n = known lengths.(j) in
-  let start = Option.bind at.start (fun a -> Option.map (( + ) a) n) in
-  let phase =
-    if layout.segs.(j).kind = Bytes then at.phase
-    else
-      Option.bind at.phase (fun p ->
-          Option.map (fun n -> (p + n) mod byte_bits) n)
-  in
-  { start; phase }
-
-(* The position before each field, and after the last. *)
-let positions layout lengths =
-  let step (at, reached) j = (advance layout lengths j at, at :: reached) in
-  let after, before = List.fold_left step (origin, []) (fields layout) in
-  Array.of_list (List.rev (after :: before))
+let off_byte = Option.fold ~none:false ~some:(fun p -> p <> 0)
 
 (* ------------------------------------------------------------- rules *)
 
@@ -553,46 +570,49 @@ let size_literal_findings layout j =
   |> List.concat_map (fun size -> literals_out_of_int size [])
   |> List.map (on_field j Size_literal_out_of_int)
 
-(* A static size is valid. *)
-let size_findings lengths j =
-  match lengths.(j) with
-  | Invalid_size span -> [ on_field j Static_size_invalid span ]
-  | Length _ | Length_unknown -> []
-
-(* A field read or written at an address starts on a byte boundary, and
-   every field with an end ends within [int]; a pattern's last unsized
-   field takes the rest of the subject and has no end of its own. *)
-let position_findings layout lengths positions j =
+(* The static checks of field [j], made with the run-time arithmetic: a
+   size is valid, a field read or written at an address starts on a byte
+   boundary, and a field with an end ends within [int].  A check that
+   reads a length a static size failed to give is not made: that size is
+   its own finding. *)
+let static_findings layout lengths checks j =
   let s = layout.segs.(j) in
-  let at = positions.(j) in
-  let has_start = (is_integer s && s.little_endian) || s.kind = Bytes in
-  let has_end = not (is_pattern layout && unsized s && is_last layout j) in
-  let beyond_int =
-    match (at.start, known lengths.(j)) with
-    | Some start, Some n -> start + n > int_max
-    | None, _ | _, None -> false
+  let static_finding = function
+    | Size, Static -> (
+        match lengths.(j) with
+        | Invalid_size span -> [ on_field j Static_size_invalid span ]
+        | Length _ | Length_unknown -> [])
+    | Start, Static ->
+        only_if
+          (off_byte (phase layout lengths j))
+          (on_field j Static_misaligned s.format_span)
+    | End, Static ->
+        let start = sum_before layout lengths (fun _ -> true) j in
+        let beyond_int =
+          match (start, known lengths.(j)) with
+          | Some start, Some n ->
+              not (Integer_arithmetic.fits I32 (Exact.of_int (start + n)))
+          | None, _ | _, None -> false
+        in
+        only_if beyond_int (on_field j Static_end_beyond_int s.format_span)
+    | (Presence | Content | Size | Start | End), (Static | Due_at _) -> []
   in
-  List.concat
-    [ only_if
-        (has_start && off_byte at)
-        (on_field j Static_misaligned s.format_span);
-      only_if
-        (has_end && beyond_int)
-        (on_field j Static_end_beyond_int s.format_span) ]
+  List.concat_map static_finding checks.(j)
 
 (* A value built for a destination of whole bytes ends on a byte
    boundary. *)
-let whole_findings layout positions ~span =
+let whole_findings layout lengths ~span =
   only_if
-    (layout.whole_bytes && off_byte positions.(count layout))
+    (layout.whole_bytes && off_byte (phase layout lengths (count layout)))
     { rule = Static_not_whole; field = None; name = None; span }
 
 (* ------------------------------------------------------------- check *)
 
 let check form ~lookup ~span segments =
   let layout = read_layout form ~lookup segments in
-  let lengths = Array.map (length layout) layout.segs in
-  let positions = positions layout lengths in
+  let width_dues = Array.init (count layout) (width_due layout) in
+  let checks = Array.init (count layout) (field_checks layout width_dues) in
+  let lengths = Array.init (count layout) (length layout width_dues) in
   let field_findings j =
     List.concat
       [ format_findings layout j;
@@ -601,11 +621,28 @@ let check form ~lookup ~span segments =
         size_name_findings layout j;
         max_findings layout j;
         size_literal_findings layout j;
-        size_findings lengths j;
-        position_findings layout lengths positions j ]
+        static_findings layout lengths checks j ]
   in
-  List.concat_map field_findings (fields layout)
-  @ whole_findings layout positions ~span
+  match
+    List.concat_map field_findings (fields layout)
+    @ whole_findings layout lengths ~span
+  with
+  | [] -> Ok { checks; widths = Array.map known lengths }
+  | findings -> Error findings
+
+let checks schedule j = schedule.checks.(j)
+
+let due_at schedule d =
+  List.concat
+    (List.mapi
+       (fun j checks ->
+         List.filter_map
+           (fun (check, due) ->
+             if due = Due_at d then Some (j, check) else None)
+           checks)
+       (Array.to_list schedule.checks))
+
+let static_width schedule j = schedule.widths.(j)
 
 let field_type segment_written =
   let s = segment segment_written in

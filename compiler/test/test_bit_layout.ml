@@ -26,6 +26,9 @@ type record = {
           for a constant, its value *)
   source : string;
   expected : string list;
+  schedule : string list option;
+      (** a pattern's size, start and end checks, each with its due field
+          or [static], where the specification states them *)
 }
 
 let integer_type = function
@@ -48,7 +51,7 @@ let data = "bit_layouts.txt"
 
 let empty =
   { id = ""; form = Pattern { subject = None }; destination = ""; scope = [];
-    written_scope = []; source = ""; expected = [] }
+    written_scope = []; source = ""; expected = []; schedule = None }
 
 (* One line of the data read into the record being read. *)
 let read_record_line current line =
@@ -83,6 +86,12 @@ let read_record_line current line =
   | "source" :: _ -> { current with source = rest_after "source " }
   | "finding" :: _ ->
       { current with expected = rest_after "finding " :: current.expected }
+  | [ "schedule" ] -> { current with schedule = Some [] }
+  | "check" :: _ -> (
+      match current.schedule with
+      | Some checks ->
+          { current with schedule = Some (rest_after "check " :: checks) }
+      | None -> Alcotest.failf "%s: a check before its schedule" data)
   | _ -> Alcotest.failf "%s: unreadable line %S" data line
 
 (* The records of the data, and its pairings. *)
@@ -156,21 +165,31 @@ let builder source (exp : Ast.exp) =
   | Parse _ ->
       Alcotest.failf "%s: not read as a builder" source
 
-(* The findings on a layout, read through the grammar of its form: a bit
-   pattern as the pattern of a [val], a builder as its value. *)
-let findings record =
+(* A pattern's text read by the compiler's grammar, as the pattern of a
+   [val]. *)
+let pattern_of record =
+  let { Ast.pattern; _ } =
+    only_binding record.source ("val " ^ record.source ^ " = ()")
+  in
+  pattern
+
+(* The layout check's verdict on a layout, read through the grammar of
+   its form: a bit pattern as the pattern of a [val], a builder as its
+   value. *)
+let verdict record =
   let lookup name = List.assoc_opt name record.scope in
   let source = record.source in
   match record.form with
   | Pattern _ ->
-      let { Ast.pattern; _ } =
-        only_binding source ("val " ^ source ^ " = ()")
-      in
+      let pattern = pattern_of record in
       check record.form ~lookup ~span:pattern.span (bit_pattern source pattern)
   | Builder _ ->
       let { Ast.definition; _ } = only_binding source ("val _ = " ^ source) in
       check record.form ~lookup ~span:definition.span
         (builder source definition)
+
+let findings record =
+  match verdict record with Ok _ -> [] | Error findings -> findings
 
 (* A finding as the specification keys it: the rule (for a refused
    pairing, its diagnostic's name is the rule's), the field and the name,
@@ -214,6 +233,85 @@ let spec_layouts () =
     (List.filter_map differs records);
   Alcotest.check Alcotest.bool "the cases hold refused layouts" true
     (List.exists (fun r -> r.expected <> []) records)
+
+(* A check as the specification keys it: the field, the check and the
+   field it falls due at, or [static].  The specification's schedule
+   holds the checks that read widths. *)
+let check_key j ((check : check), due) =
+  let due = match due with Static -> "static" | Due_at d -> string_of_int d in
+  let key name = Some (Printf.sprintf "%d %s %s" j name due) in
+  match check with
+  | Size -> key "size"
+  | Start -> key "start"
+  | End -> key "end"
+  | Presence | Content -> None
+
+(* Every pattern of a case the specification accepts gets the
+   specification's schedule: the same size, start and end checks, each
+   static or due at the same field. *)
+let spec_schedules () =
+  let records, _ = read data in
+  let scheduled =
+    List.filter_map
+      (fun record -> Option.map (fun s -> (record, s)) record.schedule)
+      records
+  in
+  let differs (record, expected) =
+    let count =
+      List.length (bit_pattern record.source (pattern_of record))
+    in
+    let got =
+      match verdict record with
+      | Error _ -> [ "refused" ]
+      | Ok schedule ->
+          List.concat
+            (List.init count (fun j ->
+                 List.filter_map (check_key j) (checks schedule j)))
+    in
+    let got = List.sort compare got in
+    let expected = List.sort compare expected in
+    if got = expected then None
+    else
+      Some
+        (Printf.sprintf "%s %s: specification [%s], compiler [%s]" record.id
+           record.source
+           (String.concat "; " expected)
+           (String.concat "; " got))
+  in
+  Alcotest.check
+    Alcotest.(list string)
+    "patterns whose schedules differ" []
+    (List.filter_map differs scheduled);
+  Alcotest.check Alcotest.bool "the cases hold checks due at a field" true
+    (List.exists
+       (fun (_, checks) ->
+         List.exists
+           (fun c -> not (String.ends_with ~suffix:"static" c))
+           checks)
+       scheduled)
+
+(* The static context reads a constant even where a binder of the pattern
+   shadows it, and computes a size's left operand first, whatever its
+   right holds: refused layouts keep their static findings. *)
+let static_context () =
+  let rules source constant =
+    let record =
+      { empty with
+        id = "static context";
+        scope = [ ("n", { name_type = Integer I32; constant = Some constant }) ];
+        source }
+    in
+    List.map (fun finding -> rule_name finding.rule) (findings record)
+  in
+  let expect source constant expected =
+    Alcotest.check Alcotest.(list string) source expected (rules source constant)
+  in
+  expect "<<n:u8, x:bits(n), y:u16le>>" 3
+    [ "binder_reuses_other_integer_type"; "static_misaligned" ];
+  expect "<<n:u8, x:bits(n)>>" (-1)
+    [ "binder_reuses_other_integer_type"; "static_size_invalid" ];
+  expect "<<x:bits((1 div 0) + 99999999999)>>" 0
+    [ "size_literal_out_of_int"; "static_size_invalid" ]
 
 let pairs () =
   let _, pairs = read data in
@@ -387,7 +485,7 @@ let front_end_layouts () =
 let diagnostic form scope source =
   let record =
     { id = "golden"; form; destination = ""; scope; written_scope = [];
-      source; expected = [] }
+      source; expected = []; schedule = None }
   in
   List.map (fun f -> Span.describe f.span ^ ": " ^ text f) (findings record)
 
@@ -461,6 +559,10 @@ let () =
   Alcotest.run "bit_layout"
     [ ( "specification",
         [ Alcotest.test_case "every layout of the cases" `Quick spec_layouts;
+          Alcotest.test_case "the schedule of every accepted pattern" `Quick
+            spec_schedules;
+          Alcotest.test_case "the static context of a refused layout" `Quick
+            static_context;
           Alcotest.test_case "every pairing" `Quick pairs;
           Alcotest.test_case "the reasons of parse" `Quick reasons;
           Alcotest.test_case "every layout through the front end" `Quick

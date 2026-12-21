@@ -96,7 +96,7 @@ let rec pat (node : (Ast.literal, Ast.label) pat_of) : Typed_tree.pat =
         Pat_record (List.map (positioned node.span positions pat) fields)
     | Pat_list elements -> Pat_list (List.map pat elements)
     | Pat_as { var; pat = inner } -> Pat_as { var; pat = pat inner }
-    | Pat_bits fields -> Pat_bits fields
+    | Pat_bits pattern -> Pat_bits pattern
   in
   { node with desc }
 

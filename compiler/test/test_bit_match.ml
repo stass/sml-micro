@@ -25,12 +25,12 @@ let typed_exn text =
    clause of each of its functions, by the function's name. *)
 type program = {
   scope : Value.env;
-  functions : (string * Typed_tree.bit_field list list) list;
+  functions : (string * Typed_tree.bit_pattern list) list;
 }
 
 let layout (pat : Typed_tree.pat) =
   match pat.desc with
-  | Pat_bits fields -> fields
+  | Pat_bits pattern -> pattern
   | Pat_wildcard | Pat_literal _ | Pat_bind _ | Pat_con _ | Pat_tuple _
   | Pat_record _ | Pat_list _ | Pat_as _ ->
       Alcotest.fail "a clause whose parameter is not a bit pattern"
@@ -102,11 +102,11 @@ let placed ~fill ~shift value =
 (* A value on the heap: the tests read values that reach no region. *)
 let heap_value bits = Value.Bit_string { bits; home = Global }
 
-let parse program fields value =
-  Bit_match.parse program.scope fields ~home:Global value
+let parse program pattern value =
+  Bit_match.parse program.scope pattern ~home:Global value
 
-let matches program fields value =
-  Bit_match.matches program.scope fields ~home:Global value
+let matches program pattern value =
+  Bit_match.matches program.scope pattern ~home:Global value
 
 (* --- Outcomes as text *)
 
@@ -117,7 +117,8 @@ let reason_text : Bit_match.reason -> string = function
 
 (* "done USED NAME=VALUE ...", the layout's binders in field order;
    "need K"; "bad REASON OFFSET". *)
-let outcome_text fields (outcome : Bit_match.outcome) =
+let outcome_text (pattern : Typed_tree.bit_pattern)
+    (outcome : Bit_match.outcome) =
   match outcome with
   | Done { used; scope } ->
       let binding (var, _) =
@@ -126,7 +127,7 @@ let outcome_text fields (outcome : Bit_match.outcome) =
       in
       String.concat " "
         (("done " ^ string_of_int used)
-        :: List.map binding (Typed_tree_walk.bit_binders fields))
+        :: List.map binding (Typed_tree_walk.bit_binders pattern.fields))
   | Need k -> "need " ^ string_of_int k
   | Bad { reason; offset } ->
       Printf.sprintf "bad %s %d" (reason_text reason) offset
@@ -134,13 +135,13 @@ let outcome_text fields (outcome : Bit_match.outcome) =
 (* The outcome of the first clause of [name] on [value]; the same outcome
    must come wherever the value lies in an owner. *)
 let parse_text program name value =
-  let fields = List.hd (clauses program name) in
-  let text = outcome_text fields (parse program fields value) in
+  let pattern = List.hd (clauses program name) in
+  let text = outcome_text pattern (parse program pattern value) in
   List.iter
     (fun (fill, shift) ->
       let moved = placed ~fill ~shift value in
       let again =
-        outcome_text fields (parse program fields moved)
+        outcome_text pattern (parse program pattern moved)
       in
       if again <> text then
         Alcotest.failf "%s at bit %d among %d bits: %s, not %s" name shift fill
@@ -153,12 +154,12 @@ let parse_text program name value =
 let match_text program name value =
   let rec first index = function
     | [] -> "no clause"
-    | fields :: rest -> (
-        match matches program fields value with
+    | pattern :: rest -> (
+        match matches program pattern value with
         | Some scope ->
             let used = Bit_string.length value in
             let outcome = Bit_match.Done { used; scope } in
-            Printf.sprintf "clause %d: %s" index (outcome_text fields outcome)
+            Printf.sprintf "clause %d: %s" index (outcome_text pattern outcome)
         | None -> first (index + 1) rest)
   in
   first 1 (clauses program name)
@@ -283,7 +284,7 @@ let telemetry () =
       "fun telemetry (<<0xA7:u8, 1:u3, flags:u5, n:u16be, t:i16le, \
        body:bytes(n max 512)>>) = ()"
   in
-  let fields = List.hd (clauses program "telemetry") in
+  let pattern = List.hd (clauses program "telemetry") in
   let frames =
     In_channel.with_open_text telemetry_file In_channel.input_lines
     |> List.filter_map (fun line ->
@@ -298,12 +299,12 @@ let telemetry () =
   List.iter
     (fun (hex, result) ->
       let value = bytes hex in
-      let outcome = parse program fields value in
+      let outcome = parse program pattern value in
       let bound scope name =
         let var, _ =
           List.find
             (fun (var, _) -> Value_var.name var = name)
-            (Typed_tree_walk.bit_binders fields)
+            (Typed_tree_walk.bit_binders pattern.fields)
         in
         Value_text.describe (Binder_map.find var scope)
       in
@@ -313,7 +314,7 @@ let telemetry () =
           Alcotest.(check int) hex used got_used;
           Alcotest.(check bool) (hex ^ " matches whole")
             (used = Bit_string.length value)
-            (Option.is_some (matches program fields value));
+            (Option.is_some (matches program pattern value));
           let rec pairs = function
             | key :: text :: rest -> (key, int_of_string text) :: pairs rest
             | [] | [ _ ] -> []
@@ -335,7 +336,7 @@ let telemetry () =
               | other -> Alcotest.failf "an unknown name %s" other)
             (pairs named)
       | expected, (Done _ | Need _ | Bad _) ->
-          let got = String.split_on_char ' ' (outcome_text fields outcome) in
+          let got = String.split_on_char ' ' (outcome_text pattern outcome) in
           Alcotest.(check (list string)) hex expected
             (List.filteri (fun i _ -> i < List.length expected) got))
     frames
@@ -482,17 +483,17 @@ let encoded_reads_back =
     ~count:150 ~print:layout_source gen_layout
     (fun ((segments, _, rest) as layout) ->
       let program = program (layout_source layout) in
-      let fields = List.hd (clauses program "f") in
+      let pattern = List.hd (clauses program "f") in
       let written = String.concat "" (List.map encode segments) ^ rest in
       let value = placed ~fill:1 ~shift:3 (of_bit_text written) in
-      match matches program fields value with
+      match matches program pattern value with
       | None -> QCheck2.Test.fail_reportf "no match on %s" written
       | Some scope ->
           let bound name =
             let var, _ =
               List.find
                 (fun (var, _) -> Value_var.name var = name)
-                (Typed_tree_walk.bit_binders fields)
+                (Typed_tree_walk.bit_binders pattern.fields)
             in
             Binder_map.find var scope
           in
@@ -565,14 +566,14 @@ let widths () =
               let value =
                 placed ~fill:1 ~shift:3 (of_bit_text (encode segment))
               in
-              let fields = List.hd (clauses program (name segment)) in
+              let pattern = List.hd (clauses program (name segment)) in
               let expected =
                 Value_text.describe (Integer (exact_of ~signed n))
               in
               let got =
-                match matches program fields value with
+                match matches program pattern value with
                 | Some scope -> (
-                    match Typed_tree_walk.bit_binders fields with
+                    match Typed_tree_walk.bit_binders pattern.fields with
                     | [ (var, _) ] ->
                         Value_text.describe (Binder_map.find var scope)
                     | _ -> "binders")
@@ -707,13 +708,8 @@ let given_scope vector scope vars =
       | None -> scope)
     scope vars
 
-let rec size_vars : Typed_tree.bit_size -> _ = function
-  | Bit_size_literal _ -> []
-  | Bit_size_var var -> [ var ]
-  | Bit_size_operation { left; right; _ } -> size_vars left @ size_vars right
-
 let format_vars : Typed_tree.bit_format -> _ = function
-  | Bit_run { size = Some size; _ } -> size_vars size
+  | Bit_run { size = Some size; _ } -> Bit_size.names size
   | Bit_run { size = None; _ } | Bit_integer _ -> []
 
 (* The hexadecimal text of [bits] as the specification writes a view: its
@@ -751,9 +747,9 @@ let input_lines vector =
            (String.concat " " (one_line vector "source")))
   in
   let body, scope = typed_body vector text in
-  let fields =
+  let pattern =
     match[@warning "-fragile-match"] body.desc with
-    | Parse { layout = { desc = Pat_bits fields; _ }; _ } -> fields
+    | Parse { layout = { desc = Pat_bits pattern; _ }; _ } -> pattern
     | _ -> Alcotest.failf "%s: the body is no parse form" vector.name
   in
   let pins =
@@ -763,11 +759,11 @@ let input_lines vector =
         | Bit_pin var -> [ var ]
         | Bit_bind _ | Bit_skip | Bit_literal _ -> [])
         @ format_vars field.format)
-      fields
+      pattern.fields
   in
   let scope = given_scope vector scope pins in
   let input = written_view vector (one_line vector "owner") in
-  match Bit_match.parse scope fields ~home:Global input with
+  match Bit_match.parse scope pattern ~home:Global input with
   | Need k -> [ Printf.sprintf "expect need %d none" k ]
   | Bad { reason; offset } ->
       [ Printf.sprintf "expect bad %d %s" offset (reason_text reason) ]
@@ -776,7 +772,7 @@ let input_lines vector =
         match
           List.find_opt
             (fun (var, _) -> Value_var.name var = name)
-            (Typed_tree_walk.bit_binders fields)
+            (Typed_tree_walk.bit_binders pattern.fields)
         with
         | Some (var, _) -> Binder_map.find var scope
         | None -> Alcotest.failf "%s: no binder %s" vector.name name
@@ -948,7 +944,7 @@ let extension =
     gen
     (fun (((segments, is_bytes, rest) as layout), flipped) ->
       let program = program (layout_source layout) in
-      let fields = List.hd (clauses program "f") in
+      let pattern = List.hd (clauses program "f") in
       let written = String.concat "" (List.map encode segments) ^ rest in
       let written =
         String.mapi
@@ -965,7 +961,7 @@ let extension =
       in
       let prefix p = Bit_string.sub value ~at:0 ~length:p in
       let results =
-        List.map (fun p -> (p, parse program fields (prefix p))) lengths
+        List.map (fun p -> (p, parse program pattern (prefix p))) lengths
       in
       let holds (p, (result : Bit_match.outcome))
           (q, (later : Bit_match.outcome)) =
@@ -987,9 +983,9 @@ let extension =
               holds earlier later
               || QCheck2.Test.fail_reportf "%d bits: %s; %d bits: %s"
                    (fst earlier)
-                   (outcome_text fields (snd earlier))
+                   (outcome_text pattern (snd earlier))
                    (fst later)
-                   (outcome_text fields (snd later)))
+                   (outcome_text pattern (snd later)))
             results)
         results)
 

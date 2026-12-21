@@ -227,7 +227,7 @@ let rec simplify cx (pat : Typed_tree.pat) =
   | Pat_tuple pats -> product cx Tuple_shape pats
   | Pat_record fields -> record cx pat.ty fields
   | Pat_list pats -> list_pattern (List.map (simplify cx) pats)
-  | Pat_bits fields -> bit_pattern pat.span fields
+  | Pat_bits { fields; _ } -> bit_pattern pat.span fields
 
 (* A bit pattern that binds or skips the whole subject matches every
    value; any other may fail. *)

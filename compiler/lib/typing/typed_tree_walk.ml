@@ -31,16 +31,10 @@ let build_exps (destination : _ Build_form.destination) segments =
   | Bytes_heap -> build_operands segments
 
 let build_size_vars (segments : _ Typed_tree.build_segment list) =
-  let rec reads (size : Typed_tree.bit_size) =
-    match size with
-    | Bit_size_literal _ -> []
-    | Bit_size_var var -> [ var ]
-    | Bit_size_operation { left; right; operator = _ } -> reads left @ reads right
-  in
   List.concat_map
     (fun (segment : _ Typed_tree.build_segment) ->
       match segment.field_format with
-      | Bit_run { size = Some size; _ } -> reads size
+      | Bit_run { size = Some size; _ } -> Bit_size.names size
       | Bit_run { size = None; _ } | Bit_integer _ -> [])
     segments
 

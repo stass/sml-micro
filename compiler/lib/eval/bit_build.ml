@@ -64,8 +64,6 @@ let evaluate ~operand ~scope segments =
 
 (* --- Check *)
 
-let int_max = (1 lsl 31) - 1
-
 let operand_bits (field : evaluated) =
   match field.value with
   | Some (Bit_string { bits; _ }) -> bits
@@ -121,7 +119,8 @@ let check_field (field : evaluated) ~start ~phase =
   | Bit_integer { endian = Big_endian; _ }
   | Bit_run { run = Bits_run | Pad_run; _ } -> ());
   let width = width field in
-  if start + width > int_max then fail Overflow format_at;
+  if not (Integer_arithmetic.fits I32 (Exact.of_int (start + width))) then
+    fail Overflow format_at;
   (match field.format with
   | Bit_integer { signed; width; _ } ->
       if not (fits_field ~signed ~width (integer_operand field)) then

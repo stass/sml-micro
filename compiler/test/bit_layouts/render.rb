@@ -17,15 +17,19 @@
 #   constant NAME TYPE VALUE            (each top-level val of the case)
 #   source <<TERM:FORMAT, ...>>
 #   finding RULE FIELD NAME             (FIELD and NAME "-" where unbound)
+#   schedule                            (a pattern of a case with no finding)
+#   check FIELD CHECK DUE               (its size, start and end checks)
 #   end
 #
 # The findings are the specification's own, from checking the case file
 # with the specification: every violation of a rule the layout check
 # makes, FIELD the segment it binds as j and NAME the diagnostic r or the
-# name x.  Every other violation must be of a rule named as not compared,
-# and the case must have no finding but violations; anything else stops
-# the renderer with a message naming it.  After the layouts, one line per
-# pairing of a form, a format and a term:
+# name x.  A pattern of a case file with no finding also has its
+# schedule: each size, start and end check of a field, with the field it
+# falls due at, or `static`.  Every other violation must be of a rule
+# named as not compared, and the case must have no finding but
+# violations; anything else stops the renderer with a message naming it.
+# After the layouts, one line per pairing of a form, a format and a term:
 #
 #   pair FORM KIND TERM legal | pair FORM KIND TERM DIAGNOSTIC
 #
@@ -209,11 +213,27 @@ module BitLayouts
       .uniq.sort
   end
 
-  def layout_record(out, file, facts, violations, layout)
+  def layout_record(out, file, facts, violations, layout, model)
     out.puts "layout #{file} #{layout}"
     layout_lines(out, facts, layout)
     finding_lines(violations, layout).each { out.puts _1 }
+    if model && facts.one(:pattern, id: layout)
+      schedule_lines(model, layout).each { out.puts _1 }
+    end
     out.puts "end"
+  end
+
+  # The schedule of a pattern: each check it has with its due field.
+  def schedule_lines(model, layout)
+    dues = model.query("due(layout: l, ord: j, check: c, field: d)")
+                .select { _1.l == layout }.to_h { [[_1.j, _1.c], _1.d] }
+    checks = model.query("has_check(layout: l, ord: j, check: c)")
+                  .select { _1.l == layout }
+                  .map do |check|
+                    due = dues.fetch([check.j, check.c], "static")
+                    "check #{check.j} #{check.c} #{due}"
+                  end
+    ["schedule", *checks.sort]
   end
 
   # A layout's form, subject, names in scope and source.
@@ -314,11 +334,13 @@ module BitLayouts
       file = File.basename(path, ".dl")
       database = program.database(text: case_text(path), name: file)
       facts = Facts.new(program, database)
-      violations = compared(database.check.findings, file)
+      findings = database.check.findings
+      violations = compared(findings, file)
+      model = database.check! if findings.empty?
       layouts = facts.all(:pattern).map { _1[:id] } +
                 facts.all(:builder).map { _1[:id] }
       layouts.sort.each do |layout|
-        layout_record(out, file, facts, violations, layout)
+        layout_record(out, file, facts, violations, layout, model)
       end
     end
     pairs(program, out)

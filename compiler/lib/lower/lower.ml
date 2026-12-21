@@ -157,7 +157,7 @@ and tally_pat tally (pat : Typed_tree.pat) =
       List.iter
         (fun (field : (_, _) Typed_tree.field) -> tally_pat tally field.value)
         fields
-  | Pat_bits fields ->
+  | Pat_bits { fields; _ } ->
       List.iter
         (fun (var, ty) -> bind_at ty var)
         (Typed_tree_walk.bit_binders fields)

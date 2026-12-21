@@ -57,16 +57,9 @@ type ('label, 'value) field = { label : 'label; value : 'value }
 (** A bit pattern's field as typing leaves it, once the layout check has
     accepted it: every name resolved to its binder, a size's literal an
     [int] value and a [max] the value of its constant. *)
-type bit_size =
-  | Bit_size_literal of int
-  | Bit_size_var of Value_var.t
-      (** in a pattern, a binder of an earlier field or a constant; in a
-          build, a variable in scope *)
-  | Bit_size_operation of {
-      operator : Ast.size_operator;
-      left : bit_size;
-      right : bit_size;
-    }
+type bit_size = Value_var.t Bit_size.t
+(** A size's names are, in a pattern, binders of earlier fields and
+    constants; in a build, variables in scope. *)
 
 type bit_format =
   | Bit_integer of { signed : bool; width : int; endian : Ast.endian }
@@ -88,6 +81,14 @@ type bit_field = {
   format : bit_format;
   term_span : Span.t;
   format_span : Span.t;
+}
+
+(** A bit pattern: its fields in field order, and the schedule of their
+    checks the layout check gave, which every reader of the pattern
+    follows. *)
+type bit_pattern = {
+  fields : bit_field list;
+  schedule : Bit_layout_check.schedule;
 }
 
 (** A builder's term as typing leaves it, once the layout check has
@@ -125,9 +126,8 @@ and ('literal, 'label) pat_desc_of =
           the type's labels are [1] to [n] *)
   | Pat_list of ('literal, 'label) pat_of list
   | Pat_as of { var : Value_var.t; pat : ('literal, 'label) pat_of }
-  | Pat_bits of bit_field list
-      (** in field order; the node's type is [bytes] or [bits], the
-          subject's *)
+  | Pat_bits of bit_pattern
+      (** the node's type is [bytes] or [bits], the subject's *)
 
 type ('operation, 'literal, 'label) exp_of =
   ('operation, 'literal, 'label) exp_desc_of node

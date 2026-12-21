@@ -927,10 +927,10 @@ let rec matches run (pat : Typed_tree.pat) (value : Value.t) scope =
   | Pat_record fields ->
       fields_match run pat.span fields (record_fields pat.span value) scope
   | Pat_list pats -> list_matches run pat.span pats value scope
-  | Pat_bits fields ->
-      charge run pat.span (List.length fields);
+  | Pat_bits pattern ->
+      charge run pat.span (List.length pattern.fields);
       let bits, home = bit_string_of pat.span value in
-      Bit_match.matches scope fields ~home bits
+      Bit_match.matches scope pattern ~home bits
 
 and constructor_matches run pat con arg value scope =
   match (value : Value.t) with
@@ -1186,19 +1186,19 @@ and build run depth env span destination segments =
    read by Bit_match, and the arm of the outcome taken in tail position,
    with its binders; the layout's binders are in scope in [Done] only. *)
 and parse_form run depth env subject ~home (layout : Typed_tree.pat) arms =
-  let fields =
+  let pattern =
     match layout.desc with
-    | Pat_bits fields -> fields
+    | Pat_bits pattern -> pattern
     | Pat_wildcard | Pat_literal _ | Pat_bind _ | Pat_con _ | Pat_tuple _
     | Pat_record _ | Pat_list _ | Pat_as _ ->
         Internal_error.at layout.span "Eval: a parse layout"
   in
-  charge run layout.span (List.length fields);
+  charge run layout.span (List.length pattern.fields);
   let bind var value env =
     Option.fold var ~none:env ~some:(fun var -> Binder_map.add var value env)
   in
   let integer n = Value.Integer (Exact.of_int n) in
-  match Bit_match.parse env fields ~home subject with
+  match Bit_match.parse env pattern ~home subject with
   | Done { used; scope } ->
       evaluate run depth (bind arms.used (integer used) scope) arms.on_done
   | Need k ->

@@ -13,9 +13,9 @@
     value, read with its width, byte order and signedness, equals the
     whole value of the literal or the pinned name.
 
-    The order rule.  A size, start or end check reads the binders its sizes
-    name, and its due field is the last field it reads; a check that reads
-    none is static, and typing has made it.  The fields are taken in order:
+    The order rule.  The layout check gave the pattern its schedule: which
+    checks each field has and the field each falls due at, or that it is
+    static, which typing has made.  The fields are taken in order:
     presence ([Need] when the value is short), then content, then the
     binding; then every check due at that field, in the order of the fields
     they belong to and, for one field, size, start, end.  The first check
@@ -49,23 +49,23 @@ type outcome =
       (** the first failed check, at the start of the last field it
           reads, in bits *)
 
-(** [parse scope fields ~home value] reads [value] with the layout
-    [fields], whose pins and constants [scope] gives values; [home] is the
+(** [parse scope pattern ~home value] reads [value] with the layout
+    [pattern], whose pins and constants [scope] gives values; [home] is the
     youngest region [value] reaches, which every view bound from it
     reaches too. *)
 val parse :
   Value.env ->
-  Typed_tree.bit_field list ->
+  Typed_tree.bit_pattern ->
   home:Value.origin ->
   Bit_string.t ->
   outcome
 
-(** [matches scope fields ~home value] is [scope] with the layout's
+(** [matches scope pattern ~home value] is [scope] with the layout's
     binders added when the layout reads all of [value], and [None] when it
     does not match; [home] is as for [parse]. *)
 val matches :
   Value.env ->
-  Typed_tree.bit_field list ->
+  Typed_tree.bit_pattern ->
   home:Value.origin ->
   Bit_string.t ->
   Value.env option
