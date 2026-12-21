@@ -1,0 +1,25 @@
+item(id: :per_step_instruction_budget, title: "No instruction budget per step kind names the handlers that cost too much", severity: :medium) {
+  tag(name: :hypothesis).
+  serves(criterion: "release targets hold").
+  body(text: """
+    The "No wasted work" rule asks each common operation for a stated cost and a counting test,
+    but no figure exists for the steps that ML-style programs (tier 3) run most: a field load, a
+    small constructor allocation, a known call plus its return, and a branch on a boolean. A
+    statically typed interpreter has no type test left in these steps; what remains in each is
+    plumbing: fetch and dispatch, frame-base reload, operand extraction and address arithmetic,
+    slot loads and stores, the heap bound test isolation needs, and fuel settlement at branches.
+    Typed step forms do not touch that plumbing; leaner operand access and values kept in machine
+    registers across steps do. A budget per step kind, in native instructions, turns "too slow"
+    into a named handler: four nested out-of-line calls per field load
+    (object_access_inline_path) is the shape it catches. OCaml's bytecode interpreter, ocamlrun,
+    is the natural comparison target for a statically typed ML VM, since it runs the same
+    programs with similar steps.
+    Needed: once settled, the figures are stated costs in design 9 or 16 with counting tests in
+    the gate (host instruction counts per step kind over a fixed program), so a handler that
+    grows past its figure fails at its commit. Related: call_benchmark (call_return_budget),
+    process_allocation_count (small_constructor_budget), decode_after_dispatch (operand fetch),
+    cold_steps_out_of_loop (the dispatch head).
+    """).
+  idea(name: :per_step_budget_against_ocamlrun, claim: "Running ocamlrun and smlm on the same SML/NJ and MLton tier-3 programs on the host and counting native instructions per executed step by step kind shows field loads, small allocations and calls with returns as the steps furthest from ocamlrun's; a first budget of at most 12 host instructions for a field load, 40 for a two-field constructor and 80 for a known call plus return is met by the optimizing compiler's output; host instruction counts per step kind (per-PC counts for the denominator) settle it", verdict: :untested, evidence: "").
+  idea(name: :plumbing_share_per_step, claim: "Splitting the five hottest steps of the richards, deltablue and nbody ports into dispatch, operand access, slot traffic, checks, fuel and the step's own work, by QEMU AN547 M55 instruction counts of each part, shows the parts other than the work above half of every step's instructions, which ranks operand decode, slot traffic, bound tests and fuel settlement above dispatch alone as the levers; the per-part breakdown settles it", verdict: :untested, evidence: "").
+}

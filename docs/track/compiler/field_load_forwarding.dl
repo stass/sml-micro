@@ -9,7 +9,15 @@ item(id: :field_load_forwarding, title: "Repeated field loads across joins, and 
     runs. The cost to weigh is a larger image to admit at every device load. Related:
     design8_inlining_cap_unimplemented (the cap design 8 states), two_address_mov_share's
     emitter_peephole_fusion (the truth-test fold), jump_threading (dropped).
+    On call- and object-heavy code these passes remove whole steps where a dispatch-level change
+    only trims each one, so they rank above the remaining dispatch-level ideas; closure
+    environment loads are the same shape (constant_closure_environment_loads). Design 8's SSA
+    optimizations would name load forwarding over immutable fields and loop-invariant loads,
+    each with its off switch.
     """).
+  idea(name: :loop_invariant_field_loads, claim: "Hoisting loads of immutable fields out of loops, together with forwarding, removes at least 5% of QEMU AN547 M55 instructions on the deltablue or richards port or on some tier-3 ML program, and no program runs more than 0.2% more; the pass off and on over tier 1 and tier 3 settles it", verdict: :untested, evidence: "").
+  idea(name: :check_elimination_from_forward_facts, claim: "Removing a bound or tag check whose outcome a dominating check or a forwarded load already established removes a further share of executed steps on top of forwarding on the richards and havlak ports, with no change to output, fuel beyond the removed steps, or any fault the differential suite exercises; QEMU AN547 counts with the pass off and on settle it", verdict: :untested, evidence: "").
+  idea(name: :gain_explained_by_removed_steps, claim: "For each landed optimization pass, the steps it removes times their measured cost per step explain its measured gain within 20%; a gain larger than that is a soundness question before it is recorded, and the pass's code review names, for each deleted step, the fact that proves it dead; the per-PC counts and per-step costs of each pass off and on settle it", verdict: :untested, evidence: "").
   idea(name: :field_load_forwarding_across_joins, claim: "Forwarding immutable field loads across joins removes executed loads on the bench/ programs by a share the record states, with no change to output or fuel beyond the removed steps; per-PC executed counts before and after, then board cycles, and admission time per code word for the image size change, settle it", verdict: :untested, evidence: "").
   idea(name: :inline_call_free_callees, claim: "Inlining call-free callees whose result is returned, under a size cap, removes more executed instructions than the image growth costs at admission on every bench/ program; per-PC counts, image size and admission instructions per code word before and after settle it", verdict: :untested, evidence: "").
 }

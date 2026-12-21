@@ -1,0 +1,15 @@
+item(id: :per_commit_instruction_count_diff, title: "A runtime commit's effect on executed instructions is seen only when someone measures", severity: :medium) {
+  tag(name: :tooling).
+  body(text: """
+    Correctness and isolation changes, and new cold cases in the interpreter, can slow the hot
+    loop as much as an optimization speeds it: a larger dispatch head or one more check per step
+    adds a few percent to every program. Measured only on performance commits, such a cost is
+    found by bisect after a board run misses its target. QEMU AN547 gives exact M55 instruction
+    counts and the gate already runs it, so a count over the benchmark set costs one run per
+    program. Needed: a gate step, for commits touching runtime/ or the compiler's emission, that
+    prints each program's executed instruction count against the parent commit and fails above
+    a declared threshold unless the commit records the reason. The threshold and the program
+    list are named facts, not figures in the step's code.
+    """).
+  idea(name: :count_diff_catches_seeded_slowdown, claim: "The step reports a seeded 1% slowdown in one hot step against the parent, attributed to the programs that run it, and reports zero change for a documentation-only commit; the seeded commit and a doc-only commit run through the step settle it", verdict: :untested, evidence: "").
+}

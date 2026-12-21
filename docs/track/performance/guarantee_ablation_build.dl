@@ -1,0 +1,16 @@
+item(id: :guarantee_ablation_build, title: "What all the isolation guarantees together cost per step is not measured", severity: :medium) {
+  tag(name: :hypothesis).
+  serves(criterion: "release targets hold").
+  body(text: """
+    Speed work is planned without knowing how much of a step's cost the guarantees take: heap
+    bound tests, fuel and work charging, the trust checks on calls, and the collector's time.
+    What is not a guarantee is representation and per-step work, and that is where the plan's
+    effort belongs unless the guarantees are the larger part. Needed: one measurement build with
+    a switch per guarantee (never shipped, never in a release archive), so each can be removed
+    alone and all together, and the collector's cycles read from its own counters. Design 16's
+    Optimization order would take this as its first measurement, before any speed item is
+    ranked. The no-charge build of block_fuel_charging's fuel_off_ceiling is this build with only
+    the fuel switch off, so the two ideas share one build.
+    """).
+  idea(name: :guarantee_share_of_step, claim: "Default against all guarantees removed on tier 1, by QEMU AN547 instruction counts and then E8 cycles, gives a ratio between 1.1 and 1.3, with heap bound tests the largest single lever and fuel and work charging next; above 1.3 the guarantees themselves become the first speed target, below it representation and per-step work are; the two runs, and one run per switch, settle it", verdict: :untested, evidence: "").
+}

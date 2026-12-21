@@ -1,4 +1,4 @@
-item(id: :host_evidence_verdicts, title: "A speed idea refuted on host or QEMU counts is not refuted for a board", severity: :low) {
+item(id: :host_evidence_verdicts, title: "A speed idea refuted on host or QEMU counts is not refuted for a board", severity: :medium) {
   tag(name: :question).
   body(text: """
     Instruction counts from QEMU or a host can miss both the sign and the size of a board
