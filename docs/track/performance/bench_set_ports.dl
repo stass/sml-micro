@@ -22,7 +22,7 @@ item(id: :bench_set_ports, title: "Port the benchmark set to SMLMicro and C", se
     twenty-four.sml line 37): design section 4 decides that float arithmetic gives IEEE 754's
     infinities and NaN and never faults, so the port divides as the SML does.
     Ported, each with its check value from the evaluator, the VM and native C in its ORIGIN.md:
-    Tak, Towers, Queens, Permute, List, Storage, Bounce, binary-trees.
+    Tak, Towers, Queens, Permute, List, Storage, Bounce, binary-trees, Richards.
     The ports' values were checked by hand, through the differential harness's evaluator and
     runner; nothing in the gate reruns them, which a bench check (or the timing harness's
     check of each run) should. The differential runner caps a run at 2^20 fuel: Storage's

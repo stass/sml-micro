@@ -2370,7 +2370,7 @@ each test's comment names its seed).
   point-in-time; cite `records:PATH@COMMIT`.
 * `bench/README.md` = the one list of the benchmark set (tiers, sources,
   pins, licenses, status, C versions); criteria + porting rules in design
-  16 "Benchmark set"; suite pins + hashes = appendix C P1-P7. No ports yet.
+  16 "Benchmark set"; suite pins + hashes = appendix C P1-P7.
 * `docs/track/` tracker facts; areas `gates`, `spec`, `boards`,
   `performance`, `runtime`, `project`; `release.dl` = criteria + tag names.
 * `spec/<name>/`: `isa` (instruction table + word fields; operand roles

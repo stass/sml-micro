@@ -71,7 +71,7 @@ language, so a result compares across languages and implementations.
 
 | Benchmark | Source | License | Needs | Status | C version |
 |---|---|---|---|---|---|
-| Richards | Octane `richards.js` [P2], [P6]; AWFY's check values | BSD-3-Clause (V8 authors) | Records with mutable fields, dispatch over task kinds | M5 | Written from `richards.js` |
+| Richards | Octane `richards.js` [P2], [P6]; AWFY's check values | BSD-3-Clause (V8 authors) | Records with mutable fields, dispatch over task kinds | ported | Written from `richards.js` |
 | DeltaBlue | AWFY [P1] | Refers to Wolczko's terms (see below) | Records, mutable fields, object identity, growable vectors | M5 | Written from AWFY's ports |
 | Havlak | AWFY [P1] | MIT, Apache-2.0 | Growable vectors, sets and identity dictionaries grown past 256 elements | M6 | Written from AWFY's Java and C++ ports |
 | Json | AWFY [P1] | MIT | A 29 KB byte-string constant, byte access, parse errors as a result | M5 | Written from AWFY's ports |

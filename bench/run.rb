@@ -81,7 +81,7 @@ module BenchRun
   C_VALUE = /\A(-?\d+)\z/
 
   PROGRAMS = [
-    *%w[bounce list permute queens storage towers].map do |name|
+    *%w[bounce list permute queens richards storage towers].map do |name|
       Program.new(name: name, stem: name, constant: 'innerIterations', awfy: name.capitalize,
                   c_result: C_VALUE)
     end,
