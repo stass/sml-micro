@@ -86,10 +86,15 @@ static script_t script;
 static_assert(SMLM_TRACE_RECORD_EVENT_OFFSET == SMLM_TRACE_RECORD_SIZE,
     "the event follows the record's fixed fields");
 
+/* Counted here: a freestanding port's C library need not give strlen. */
 static void
 put_text(const char *text)
 {
-	smlm_scripted_write(text, __builtin_strlen(text));
+	size_t length = 0;
+
+	while (text[length] != '\0')
+		length++;
+	smlm_scripted_write(text, length);
 }
 
 static void
@@ -123,10 +128,10 @@ say_at(const char *what, uint32_t sequence, const char *rest)
 	put_text(rest);
 }
 
-
 /*
  * The arenas of the classes init names (bit c for class code c), sized for
- * cfg and based in the arenas the port places; their count in *count.
+ * cfg and based in the arenas the port places, each asked for once; their
+ * count in *count.
  * False when the engine refuses cfg or the set, or a class has no placed
  * arena or needs more than it holds.
  */
@@ -134,25 +139,29 @@ static bool
 arenas_of(const smlm_config_t *cfg, uint32_t classes,
     smlm_arena_t arenas[CLASSES], size_t *count)
 {
+	size_t placed[CLASSES];
 	uint32_t known = 0;
 
 	*count = 0;
 	for (smlm_memory_class c = SMLM_MEMORY_FAST; c <= SMLM_MEMORY_DMA; c++) {
+		smlm_arena_t place;
+
 		known |= 1u << c;
 		if ((classes & (1u << c)) == 0)
 			continue;
-		if (smlm_scripted_arena(c).bytes == 0)
+		place = smlm_scripted_arena(c);
+		if (place.bytes == 0)
 			return false;
-		arenas[(*count)++] = (smlm_arena_t){
-		    .base = smlm_scripted_arena(c).base, .memory_class = c };
+		placed[*count] = place.bytes;
+		arenas[(*count)++] = (smlm_arena_t){ .base = place.base,
+		    .memory_class = c };
 	}
 	if ((classes & ~known) != 0)
 		return false;
 	if (smlm_size_arenas(arenas, *count, cfg) != SMLM_OK)
 		return false;
 	for (size_t i = 0; i < *count; i++)
-		if (arenas[i].bytes >
-		    smlm_scripted_arena(arenas[i].memory_class).bytes)
+		if (arenas[i].bytes > placed[i])
 			return false;
 	return true;
 }
@@ -176,7 +185,7 @@ required(void *ctx, const uint8_t *init)
 	if (!arenas_of(&cfg, classes, arenas, &count))
 		return UINT64_MAX;
 	for (size_t i = 0; i < count; i++)
-		sum += arenas[i].bytes;		/* two below 4 GiB each */
+		sum += arenas[i].bytes;		/* at most CLASSES, each below 4 GiB */
 	return sum;
 }
 

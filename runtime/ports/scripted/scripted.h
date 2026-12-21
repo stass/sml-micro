@@ -26,7 +26,7 @@
  *
  * smlm_scripted_arena returns the arena the port's link places for a memory
  * class: its base and its size in bytes, zero when the port places none of
- * that class.
+ * that class; the same answer on every call.
  *
  * smlm_scripted_init makes the port's one engine on the mode's port, whose
  * clock, stop and trace come from the schedule, with no interrupt of the

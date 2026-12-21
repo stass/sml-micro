@@ -6,7 +6,8 @@ item(id: :nrf54l15_scripted_mode, title: "The nRF54L15's scripted logical-time m
     The port's time and host loop builds smlm_nrf54l15_init_scripted (attach without the
     alarm's interrupt) but no scripted mode: the replay of a linked schedule, its trace to the
     console as hex lines inside the result block, and the comparison with smlm's trace that the
-    AN547 makes for its schedules (follow, malformed, ring_full, diverge, load). The runner then compares the block's trace lines with smlm's, leaving out
+    AN547 makes for its schedules (follow, malformed, ring_full, diverge, load).
+    The runner then compares the block's trace lines with smlm's, leaving out
     init's build identifier. Seed: one changed record in the firmware's schedule.
 
     What holds the nRF54L15 half: the shared mode writes raw console text, "trace HEX"
@@ -18,6 +19,13 @@ item(id: :nrf54l15_scripted_mode, title: "The nRF54L15's scripted logical-time m
     a trace record and a text line, each port rendering its own form (the AN547 keeps its
     lines, the nRF54L15 writes trace and out lines through its block writer); and spec/run
     states what a record over the line limit is (simplest: the mode's limits refuse such a
-    schedule before it runs), a finding for spec/run's README.
+    schedule before it runs). This item is the gap's one record until spec/run's README
+    lists it.
+
+    From the review of the shared module: its CLASSES (FAST to DMA, contiguous) repeats
+    engine.c's count of memory classes; smlmicro.h exporting the last class would be the one
+    source (simplify). And no link check limits what a firmware resolves from the C library
+    to the four memory functions: a strlen the module once pulled in was caught by reading
+    the link map, not by the build.
     """).
 }
