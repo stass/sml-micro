@@ -1,0 +1,13 @@
+item(id: :eval_writer_builds, title: "The evaluator does not run a build into a writer", severity: :low) {
+  tag(name: :residual).
+  body(text: """
+    The evaluator runs builds into a region and onto the heap (Bit_build), but a build into a
+    writer stops as Unsupported Writer_builds: a writer exists only inside the callback of a
+    scoped operation that acquires an output block, and the evaluator runs none. What an append
+    returns (Ok, Err TooLarge, Err Full) depends on the block's room, a resource, so by the
+    differential contract it is an input to the evaluator taken from the VM's recorded run, as a
+    send's Full is. Needed once a test program can acquire a writer: the evaluator's writer as
+    a record of capacity and count fed by the recorded outcomes, with the spec's writer cases
+    replayed through it.
+    """).
+}

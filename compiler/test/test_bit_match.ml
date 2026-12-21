@@ -99,6 +99,15 @@ let placed ~fill ~shift value =
   done;
   Bit_string.view (Bytes.to_string store) ~at:shift ~length
 
+(* A value on the heap: the tests read values that reach no region. *)
+let heap_value bits = Value.Bit_string { bits; home = Global }
+
+let parse program fields value =
+  Bit_match.parse program.scope fields ~home:Global value
+
+let matches program fields value =
+  Bit_match.matches program.scope fields ~home:Global value
+
 (* --- Outcomes as text *)
 
 let reason_text : Bit_match.reason -> string = function
@@ -126,12 +135,12 @@ let outcome_text fields (outcome : Bit_match.outcome) =
    must come wherever the value lies in an owner. *)
 let parse_text program name value =
   let fields = List.hd (clauses program name) in
-  let text = outcome_text fields (Bit_match.parse program.scope fields value) in
+  let text = outcome_text fields (parse program fields value) in
   List.iter
     (fun (fill, shift) ->
       let moved = placed ~fill ~shift value in
       let again =
-        outcome_text fields (Bit_match.parse program.scope fields moved)
+        outcome_text fields (parse program fields moved)
       in
       if again <> text then
         Alcotest.failf "%s at bit %d among %d bits: %s, not %s" name shift fill
@@ -145,7 +154,7 @@ let match_text program name value =
   let rec first index = function
     | [] -> "no clause"
     | fields :: rest -> (
-        match Bit_match.matches program.scope fields value with
+        match matches program fields value with
         | Some scope ->
             let used = Bit_string.length value in
             let outcome = Bit_match.Done { used; scope } in
@@ -289,7 +298,7 @@ let telemetry () =
   List.iter
     (fun (hex, result) ->
       let value = bytes hex in
-      let outcome = Bit_match.parse program.scope fields value in
+      let outcome = parse program fields value in
       let bound scope name =
         let var, _ =
           List.find
@@ -304,7 +313,7 @@ let telemetry () =
           Alcotest.(check int) hex used got_used;
           Alcotest.(check bool) (hex ^ " matches whole")
             (used = Bit_string.length value)
-            (Option.is_some (Bit_match.matches program.scope fields value));
+            (Option.is_some (matches program fields value));
           let rec pairs = function
             | key :: text :: rest -> (key, int_of_string text) :: pairs rest
             | [] | [ _ ] -> []
@@ -321,7 +330,7 @@ let telemetry () =
               | "temperature" -> expect key integer "t"
               | "body_at" ->
                   let body = Bit_string.sub value ~at:n ~length:(used - n) in
-                  expect key (Value_text.describe (Bit_string body)) "body"
+                  expect key (Value_text.describe (heap_value body)) "body"
               | "version" -> ()
               | other -> Alcotest.failf "an unknown name %s" other)
             (pairs named)
@@ -476,7 +485,7 @@ let encoded_reads_back =
       let fields = List.hd (clauses program "f") in
       let written = String.concat "" (List.map encode segments) ^ rest in
       let value = placed ~fill:1 ~shift:3 (of_bit_text written) in
-      match Bit_match.matches program.scope fields value with
+      match matches program fields value with
       | None -> QCheck2.Test.fail_reportf "no match on %s" written
       | Some scope ->
           let bound name =
@@ -501,9 +510,9 @@ let encoded_reads_back =
                  | Integer { n; signed; _ } ->
                      same x (Integer (exact_of ~signed n))
                  | Run { bits; _ } | Counted { bits; _ } ->
-                     same x (Bit_string (of_bit_text bits)))
+                     same x (heap_value (of_bit_text bits)))
                segments)
-          && same "rest" (Bit_string (of_bit_text rest)))
+          && same "rest" (heap_value (of_bit_text rest)))
 
 (* Every integer format, read back from what the encoder writes for the
    edges of its range and a pattern of alternating bits. *)
@@ -561,7 +570,7 @@ let widths () =
                 Value_text.describe (Integer (exact_of ~signed n))
               in
               let got =
-                match Bit_match.matches program.scope fields value with
+                match matches program fields value with
                 | Some scope -> (
                     match Typed_tree_walk.bit_binders fields with
                     | [ (var, _) ] ->
@@ -574,6 +583,416 @@ let widths () =
       | Run _ | Counted _ -> ())
     formats
 
+(* --- The specification's vectors *)
+
+(* One parse input or build of the bit-syntax specification, as the renderer writes it:
+   its first line, then every line up to [end]: its layout, the values
+   given and the results stated. *)
+type vector = { name : string; lines : string list }
+
+let vectors_file = "bit_vectors.txt"
+
+let read_vectors () =
+  let lines = In_channel.with_open_text vectors_file In_channel.input_lines in
+  let step (vectors, current) line =
+    match (current, line) with
+    | None, _ -> (vectors, Some { name = line; lines = [] })
+    | Some vector, "end" ->
+        ({ vector with lines = List.rev vector.lines } :: vectors, None)
+    | Some vector, _ ->
+        (vectors, Some { vector with lines = line :: vector.lines })
+  in
+  match List.fold_left step ([], None) lines with
+  | vectors, None -> List.rev vectors
+  | _, Some vector ->
+      Alcotest.failf "%s: %s has no end" vectors_file vector.name
+
+(* The lines of [vector] that start with [key], each as its other words. *)
+let lines_of vector key =
+  List.filter_map
+    (fun line ->
+      match String.split_on_char ' ' line with
+      | first :: rest when first = key -> Some rest
+      | _ :: _ | [] -> None)
+    vector.lines
+
+let one_line vector key =
+  match lines_of vector key with
+  | [ rest ] -> rest
+  | [] | _ :: _ :: _ -> Alcotest.failf "%s: not one %s line" vector.name key
+
+(* A view as written: the owner's bytes in hexadecimal ("-" for none), its
+   first bit and its number of bits. *)
+let written_view vector = function
+  | [ hex; at; length ] ->
+      let hex = if hex = "-" then "" else hex in
+      let owner =
+        String.init
+          (String.length hex / 2)
+          (fun i -> Char.chr (int_of_string ("0x" ^ String.sub hex (2 * i) 2)))
+      in
+      Bit_string.view owner ~at:(int_of_string at)
+        ~length:(int_of_string length)
+  | _ -> Alcotest.failf "%s: a view of other than three words" vector.name
+
+(* A value as the specification writes it, as a literal of the language. *)
+let literal_text value =
+  if String.starts_with ~prefix:"-" value then
+    "~" ^ String.sub value 1 (String.length value - 1)
+  else value
+
+(* The program a vector's layout stands in: each constant a top-level
+   [val], each variable a parameter of [the_test] after [parameters], and
+   [body] its body. *)
+let vector_program vector ~parameters ~body =
+  let constant = function
+    | [ name; ty; value ] ->
+        Printf.sprintf "val %s : %s = %s" name ty (literal_text value)
+    | _ -> Alcotest.failf "%s: a constant line" vector.name
+  in
+  let variable = function
+    | [ name; ty ] -> Printf.sprintf "(%s : %s)" name ty
+    | _ -> Alcotest.failf "%s: a variable line" vector.name
+  in
+  let parameters =
+    parameters @ List.map variable (lines_of vector "variable")
+  in
+  String.concat "\n"
+    (List.map constant (lines_of vector "constant")
+    @ [ Printf.sprintf "fun the_test %s = %s" (String.concat " " parameters)
+          body ])
+
+(* The typed body of [the_test] in [text], and the program's top-level
+   values as a scope. *)
+let typed_body vector text =
+  let typed = typed_exn text in
+  let outcome = Eval.program typed in
+  Option.iter
+    (fun stopped -> Alcotest.fail (Eval.describe_stop stopped))
+    outcome.stopped;
+  let scope =
+    List.fold_left
+      (fun scope (binding : Eval.binding) ->
+        Binder_map.add binding.var binding.value scope)
+      Binder_map.empty outcome.bindings
+  in
+  let body (dec : Typed_tree.dec) =
+    match dec.desc with
+    | Fun { functions = [ { var; clauses = [ clause ]; _ } ]; _ }
+      when Value_var.name var = "the_test" ->
+        Some clause.desc.clause_body
+    | Fun _ | Val _ | Datatype _ | Local _ -> None
+  in
+  match List.filter_map body (Basis_fixture.program_part typed) with
+  | [ body ] -> (body, scope)
+  | [] | _ :: _ :: _ -> Alcotest.failf "%s: no function the_test" vector.name
+
+(* [scope] with each name the vector gives a value bound, through every
+   binder of [vars] that has that name. *)
+let given_scope vector scope vars =
+  let given =
+    List.map
+      (function
+        | [ name; value ] -> (name, value)
+        | _ -> Alcotest.failf "%s: a given line" vector.name)
+      (lines_of vector "given")
+  in
+  List.fold_left
+    (fun scope var ->
+      match List.assoc_opt (Value_var.name var) given with
+      | Some value ->
+          Binder_map.add var
+            (Value.Integer (Exact.of_int (int_of_string value)))
+            scope
+      | None -> scope)
+    scope vars
+
+let rec size_vars : Typed_tree.bit_size -> _ = function
+  | Bit_size_literal _ -> []
+  | Bit_size_var var -> [ var ]
+  | Bit_size_operation { left; right; _ } -> size_vars left @ size_vars right
+
+let format_vars : Typed_tree.bit_format -> _ = function
+  | Bit_run { size = Some size; _ } -> size_vars size
+  | Bit_run { size = None; _ } | Bit_integer _ -> []
+
+(* The hexadecimal text of [bits] as the specification writes a view: its
+   bytes, the bits after its end zero, "-" for none; then 0 and its
+   length. *)
+let view_text bits =
+  let length = Bit_string.length bits in
+  let byte i =
+    let rec from k acc =
+      if k = 8 then acc
+      else
+        let p = (8 * i) + k in
+        let bit = if p < length then Bit_string.bit bits p else 0 in
+        from (k + 1) ((2 * acc) + bit)
+    in
+    Printf.sprintf "%02X" (from 0 0)
+  in
+  let hex = String.concat "" (List.init ((length + 7) / 8) byte) in
+  Printf.sprintf "%s 0 %d" (if hex = "" then "-" else hex) length
+
+(* A parse input: the layout as the layout of a parse form over a subject
+   of the stated type, read by Bit_match on the stated view; the outcome
+   and every value and view the vector states Done binds.  A view is
+   compared by its bits and length, as nothing can observe where it
+   lies. *)
+let input_lines vector =
+  let subject = String.concat " " (one_line vector "subject") in
+  let text =
+    vector_program vector
+      ~parameters:[ Printf.sprintf "(the_subject : %s)" subject ]
+      ~body:
+        (Printf.sprintf
+           "parse the_subject with %s of Done the_used => the_used | Need \
+            the_need => the_need | Bad (_, the_offset) => the_offset"
+           (String.concat " " (one_line vector "source")))
+  in
+  let body, scope = typed_body vector text in
+  let fields =
+    match[@warning "-fragile-match"] body.desc with
+    | Parse { layout = { desc = Pat_bits fields; _ }; _ } -> fields
+    | _ -> Alcotest.failf "%s: the body is no parse form" vector.name
+  in
+  let pins =
+    List.concat_map
+      (fun (field : Typed_tree.bit_field) ->
+        (match field.term with
+        | Bit_pin var -> [ var ]
+        | Bit_bind _ | Bit_skip | Bit_literal _ -> [])
+        @ format_vars field.format)
+      fields
+  in
+  let scope = given_scope vector scope pins in
+  let input = written_view vector (one_line vector "owner") in
+  match Bit_match.parse scope fields ~home:Global input with
+  | Need k -> [ Printf.sprintf "expect need %d none" k ]
+  | Bad { reason; offset } ->
+      [ Printf.sprintf "expect bad %d %s" offset (reason_text reason) ]
+  | Done { used; scope } ->
+      let bound name =
+        match
+          List.find_opt
+            (fun (var, _) -> Value_var.name var = name)
+            (Typed_tree_walk.bit_binders fields)
+        with
+        | Some (var, _) -> Binder_map.find var scope
+        | None -> Alcotest.failf "%s: no binder %s" vector.name name
+      in
+      let value = function
+        | [ name; _ ] -> (
+            match[@warning "-fragile-match"] bound name with
+            | Integer n ->
+                let n = Exact.to_string n in
+                let n =
+                  if String.starts_with ~prefix:"~" n then
+                    "-" ^ String.sub n 1 (String.length n - 1)
+                  else n
+                in
+                Printf.sprintf "value %s %s" name n
+            | other -> "value " ^ name ^ " " ^ Value_text.describe other)
+        | _ -> Alcotest.failf "%s: a value line" vector.name
+      in
+      let view = function
+        | [ name; at; length ] -> (
+            match[@warning "-fragile-match"] bound name with
+            | Bit_string { bits; _ } ->
+                let at = int_of_string at in
+                let same =
+                  at + Bit_string.length bits <= Bit_string.length input
+                  && view_text bits
+                     = view_text
+                         (Bit_string.sub input ~at
+                            ~length:(Bit_string.length bits))
+                in
+                Printf.sprintf "view %s %s %d" name
+                  (if same then string_of_int at else "elsewhere")
+                  (Bit_string.length bits)
+            | other ->
+                String.concat " "
+                  [ "view"; name; Value_text.describe other; length ])
+        | _ -> Alcotest.failf "%s: a view line" vector.name
+      in
+      (Printf.sprintf "expect done %d none" used
+      :: List.map value (lines_of vector "value"))
+      @ List.map view (lines_of vector "view")
+
+let fault_text : Isa.fault -> string = function
+  | Overflow -> "overflow"
+  | Divide_by_zero -> "divide_by_zero"
+  | Bounds -> "bounds"
+  | Region_limit | Heap_limit | Object_too_large | Stack_limit | Loan_expired
+  | Quota | Unreachable ->
+      "a fault no build raises"
+
+(* A build: the layout as the builder of the build function of its
+   destination, run by Bit_build with each operand the vector's view or
+   given value; its fault or the value it builds. *)
+let build_lines vector =
+  let place, call =
+    match one_line vector "form" with
+    | [ "builder"; "bytes_in" ] ->
+        ("(the_region : region)", "Bytes.buildIn (the_region, ")
+    | [ "builder"; "bits_in" ] ->
+        ("(the_region : region)", "Bits.buildIn (the_region, ")
+    | [ "builder"; "bytes_heap" ] -> ("()", "Bytes.buildHeap (")
+    | [ "builder"; "writer" ] ->
+        ("(the_writer : Buffer.writer)", "Buffer.buildInto (the_writer, ")
+    | _ -> Alcotest.failf "%s: a build of another destination" vector.name
+  in
+  let text =
+    vector_program vector ~parameters:[ place ]
+      ~body:(call ^ String.concat " " (one_line vector "source") ^ ")")
+  in
+  let body, scope = typed_body vector text in
+  let destination, segments =
+    match[@warning "-fragile-match"] body.desc with
+    | Build { destination; segments } -> (destination, segments)
+    | _ -> Alcotest.failf "%s: the body is no build" vector.name
+  in
+  let operand_name (segment : Typed_tree.exp Typed_tree.build_segment) =
+    match[@warning "-fragile-match"] segment.operand with
+    | Build_operand { desc = Var var; _ } -> Some (Value_var.name var)
+    | Build_operand _ | Build_literal _ | Build_zeros -> None
+  in
+  let views =
+    List.map
+      (function
+        | ord :: view -> (
+            match operand_name (List.nth segments (int_of_string ord)) with
+            | Some name -> (name, written_view vector view)
+            | None ->
+                Alcotest.failf "%s: operand %s names no variable" vector.name
+                  ord)
+        | [] -> Alcotest.failf "%s: an operand line" vector.name)
+      (lines_of vector "operand")
+  in
+  let vars =
+    List.concat_map
+      (fun (segment : Typed_tree.exp Typed_tree.build_segment) ->
+        (match[@warning "-fragile-match"] segment.operand with
+        | Build_operand { desc = Var var; _ } -> [ var ]
+        | Build_operand _ | Build_literal _ | Build_zeros -> [])
+        @ format_vars segment.field_format)
+      segments
+  in
+  let scope = given_scope vector scope vars in
+  let operand (exp : Typed_tree.exp) : Value.t =
+    match[@warning "-fragile-match"] exp.desc with
+    | Var var -> (
+        match List.assoc_opt (Value_var.name var) views with
+        | Some bits -> heap_value bits
+        | None -> Binder_map.find var scope)
+    | Literal (Integer_value { value; _ }) -> Integer value
+    | _ -> Alcotest.failf "%s: an operand of another form" vector.name
+  in
+  match
+    Bit_build.build ~operand ~scope
+      ~whole_bytes:(Build_form.whole_bytes destination)
+      ~charge:ignore segments
+  with
+  | Ok bits -> [ "built " ^ view_text bits ]
+  | Error { fault; _ } -> [ "fault " ^ fault_text fault ]
+
+(* Every vector's results are exactly the ones the specification states. *)
+let spec_vectors () =
+  let vectors = read_vectors () in
+  let stated vector =
+    List.filter
+      (fun line ->
+        List.exists
+          (fun key -> String.starts_with ~prefix:(key ^ " ") line)
+          [ "expect"; "value"; "view"; "fault"; "built" ])
+      vector.lines
+  in
+  let count kind =
+    List.length
+      (List.filter
+         (fun vector -> String.starts_with ~prefix:(kind ^ " ") vector.name)
+         vectors)
+  in
+  Alcotest.(check bool) "inputs and builds are read" true
+    (count "input" > 0 && count "build" > 0);
+  List.iter
+    (fun vector ->
+      let got =
+        if String.starts_with ~prefix:"input " vector.name then
+          input_lines vector
+        else build_lines vector
+      in
+      Alcotest.(check (list string)) vector.name (stated vector) got)
+    vectors
+
+(* The result of a parse holds for every input that extends it: a [Bad]
+   stays the same [Bad], no input longer by fewer than [k] bits than one
+   that needs [k] gives [Done], and with a final unsized field a [Done]
+   stays [Done] with the whole input.  Checked on every prefix of an
+   encoded value with one bit flipped, a [bytes] subject cut at whole
+   bytes. *)
+let extension =
+  let gen =
+    QCheck2.Gen.(
+      let* ((segments, _, rest) as layout) = gen_layout in
+      let length =
+        String.length (String.concat "" (List.map encode segments) ^ rest)
+      in
+      let+ flipped = int_range 0 (max 0 (length - 1)) in
+      (layout, flipped))
+  in
+  QCheck2.Test.make ~name:"a parse result holds for every longer input"
+    ~count:60
+    ~print:(fun (layout, flipped) ->
+      Printf.sprintf "%s, bit %d flipped" (layout_source layout) flipped)
+    gen
+    (fun (((segments, is_bytes, rest) as layout), flipped) ->
+      let program = program (layout_source layout) in
+      let fields = List.hd (clauses program "f") in
+      let written = String.concat "" (List.map encode segments) ^ rest in
+      let written =
+        String.mapi
+          (fun i c ->
+            if i <> flipped then c else if c = '0' then '1' else '0')
+          written
+      in
+      let value = of_bit_text written in
+      let step = if is_bytes then 8 else 1 in
+      let lengths =
+        List.filter
+          (fun p -> p mod step = 0)
+          (List.init (Bit_string.length value + 1) Fun.id)
+      in
+      let prefix p = Bit_string.sub value ~at:0 ~length:p in
+      let results =
+        List.map (fun p -> (p, parse program fields (prefix p))) lengths
+      in
+      let holds (p, (result : Bit_match.outcome))
+          (q, (later : Bit_match.outcome)) =
+        q <= p
+        ||
+        match (result, later) with
+        | Bad { reason; offset }, Bad later ->
+            reason = later.reason && offset = later.offset
+        | Bad _, (Need _ | Done _) -> false
+        | Need k, Done _ -> q - p >= k
+        | Need _, (Need _ | Bad _) -> true
+        | Done _, Done { used; _ } -> used = q
+        | Done _, (Need _ | Bad _) -> false
+      in
+      List.for_all
+        (fun earlier ->
+          List.for_all
+            (fun later ->
+              holds earlier later
+              || QCheck2.Test.fail_reportf "%d bits: %s; %d bits: %s"
+                   (fst earlier)
+                   (outcome_text fields (snd earlier))
+                   (fst later)
+                   (outcome_text fields (snd later)))
+            results)
+        results)
+
 let () =
   Alcotest.run "bit_match"
     [ ( "fields",
@@ -584,6 +1003,11 @@ let () =
       ( "matches",
         [ Alcotest.test_case "clauses fall through" `Quick fall_through;
           Alcotest.test_case "telemetry frames" `Quick telemetry ] );
+      ( "specification",
+        [ Alcotest.test_case "parse inputs and builds" `Quick spec_vectors;
+          QCheck_alcotest.to_alcotest
+            ~rand:(Random.State.make [| 73 |])
+            extension ] );
       ( "encoder",
         [ QCheck_alcotest.to_alcotest
             ~rand:(Random.State.make [| 72 |])

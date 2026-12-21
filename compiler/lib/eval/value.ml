@@ -17,7 +17,7 @@ type t =
   | Vector of { elements : global iarray; stamp : int; home : origin }
   | Function of { func : func; stamp : int; origin : origin }
   | Region of region
-  | Bit_string of Bit_string.t
+  | Bit_string of { bits : Bit_string.t; home : origin }
 
 and cell = { mutable contents : global; placed : origin }
 
@@ -49,7 +49,8 @@ let youngest a b =
 
 let rec origin value =
   match value with
-  | Integer _ | Float _ | Char _ | String _ | Bit_string _ -> Global
+  | Integer _ | Float _ | Char _ | String _ -> Global
+  | Bit_string { home; _ } -> home
   | Array slots -> slots.home
   | Vector { home; _ } -> home
   | Record fields ->

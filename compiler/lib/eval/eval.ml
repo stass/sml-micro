@@ -475,7 +475,7 @@ let string_of span (value : Value.t) =
 
 let bit_string_of span (value : Value.t) =
   match value with
-  | Bit_string bits -> bits
+  | Bit_string { bits; home } -> (bits, home)
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
   | Ref _ | Array _ | Vector _ | Function _ | Region _ ->
       not_a span "a bytes or bits value"
@@ -700,6 +700,17 @@ let conversion run span (into : Types.integer) (misfit : Primitive.misfit) n =
   | None_option -> option_value run (if fits then Some (Integer n) else None)
   | Keep_low_bits -> Integer (Integer_arithmetic.truncate into n)
 
+(* The constructor of [Parse.failure] that names [reason]. *)
+let parse_failure span (reason : Bit_match.reason) =
+  let name = Types.parse_reason_name reason in
+  match
+    List.find_opt
+      (fun (con : Constructor.t) -> con.name = name)
+      (Constructor.of_datatype Types.parse_failure_datatype)
+  with
+  | Some con -> con
+  | None -> Internal_error.at span ("Eval: no constructor " ^ name)
+
 (* The region a region argument names. *)
 let region_of span : Value.t -> Value.region = function
   | Region region -> region
@@ -918,7 +929,8 @@ let rec matches run (pat : Typed_tree.pat) (value : Value.t) scope =
   | Pat_list pats -> list_matches run pat.span pats value scope
   | Pat_bits fields ->
       charge run pat.span (List.length fields);
-      Bit_match.matches scope fields (bit_string_of pat.span value)
+      let bits, home = bit_string_of pat.span value in
+      Bit_match.matches scope fields ~home bits
 
 and constructor_matches run pat con arg value scope =
   match (value : Value.t) with
@@ -1024,6 +1036,17 @@ let group_scope run span (group : Typed_tree.function_binding list) env =
 (* The walk: SML's dynamic semantics, one function per construct.  Each
    expression evaluated counts one step. *)
 
+(* The arms of a parse form, with the binders each gives its body. *)
+type arms = {
+  used : Value_var.t option;
+  on_done : Typed_tree.exp;
+  need : Value_var.t option;
+  on_need : Typed_tree.exp;
+  reason : Value_var.t option;
+  offset : Value_var.t option;
+  on_bad : Typed_tree.exp;
+}
+
 let rec evaluate run depth env (exp : Typed_tree.exp) : Value.t =
   if depth > max_depth then stop_at exp.span Too_deep;
   charge run exp.span 1;
@@ -1061,8 +1084,16 @@ let rec evaluate run depth env (exp : Typed_tree.exp) : Value.t =
       region_block run depth env exp.span region limit body
   | At { exp = built; region } ->
       placed_object run depth env exp.span built region
-  | Build _ -> stop_at exp.span (Unsupported Builds)
-  | Parse _ -> stop_at exp.span (Unsupported Parse_forms)
+  | Build { destination; segments } ->
+      build run depth env exp.span destination segments
+  | Parse
+      { subject; layout; used; on_done; need; on_need; reason; offset; on_bad }
+    ->
+      let subject, home =
+        bit_string_of subject.span (evaluate run (depth + 1) env subject)
+      in
+      let arms = { used; on_done; need; on_need; reason; offset; on_bad } in
+      parse_form run depth env subject ~home layout arms
 
 (* A closure of [fn rules] over [env], placed at [placed]. *)
 and closure run env placed rules : Value.t =
@@ -1122,6 +1153,62 @@ and placed_object run depth env span (built : Typed_tree.exp) name =
   | Sequence _ | List _ | Let _ | Andalso _ | Orelse _ | If _ | While _
   | Case _ | Region_block _ | At _ | Build _ | Parse _ ->
       Internal_error.at built.span "Eval: `at` on an expression that builds no object"
+
+(* A build: its destination, then its segments by Bit_build's three
+   phases, each operand evaluated in turn; a fault stops at the segment
+   that failed, or at the build for the value as a whole.  The value is
+   placed where the destination says.  The evaluator has no writer, which
+   only a scoped operation of a running program acquires. *)
+and build run depth env span destination segments =
+  let home : Value.origin =
+    match (destination : _ Build_form.destination) with
+    | Bytes_in region | Bits_in region ->
+        Local (region_of region.span (evaluate run (depth + 1) env region))
+    | Bytes_heap -> Global
+    | Writer _ -> stop_at span (Unsupported Writer_builds)
+  in
+  charge run span (List.length segments);
+  let operand exp = evaluate run (depth + 1) env exp in
+  (* Writing the value is bulk work, one step for each byte, taken before
+     the value is made. *)
+  let charge length = charge run span ((length + 7) / 8) in
+  match
+    Bit_build.build ~operand ~scope:env
+      ~whole_bytes:(Build_form.whole_bytes destination)
+      ~charge segments
+  with
+  | Ok bits -> Bit_string { bits; home }
+  | Error { fault; at } ->
+      stop_at (Option.value at ~default:span) (Fault fault)
+
+(* [parse subject with <<layout>> of Done used => ... | Need k => ... |
+   Bad (reason, offset) => ...]: the subject evaluated once, its layout
+   read by Bit_match, and the arm of the outcome taken in tail position,
+   with its binders; the layout's binders are in scope in [Done] only. *)
+and parse_form run depth env subject ~home (layout : Typed_tree.pat) arms =
+  let fields =
+    match layout.desc with
+    | Pat_bits fields -> fields
+    | Pat_wildcard | Pat_literal _ | Pat_bind _ | Pat_con _ | Pat_tuple _
+    | Pat_record _ | Pat_list _ | Pat_as _ ->
+        Internal_error.at layout.span "Eval: a parse layout"
+  in
+  charge run layout.span (List.length fields);
+  let bind var value env =
+    Option.fold var ~none:env ~some:(fun var -> Binder_map.add var value env)
+  in
+  let integer n = Value.Integer (Exact.of_int n) in
+  match Bit_match.parse env fields ~home subject with
+  | Done { used; scope } ->
+      evaluate run depth (bind arms.used (integer used) scope) arms.on_done
+  | Need k ->
+      evaluate run depth (bind arms.need (integer k) env) arms.on_need
+  | Bad { reason; offset } ->
+      let reason = constructor_value run (parse_failure layout.span reason) in
+      let env =
+        bind arms.reason reason (bind arms.offset (integer offset) env)
+      in
+      evaluate run depth env arms.on_bad
 
 and constructor_value run (con : Constructor.t) : Value.t =
   if con.has_argument then
@@ -1381,8 +1468,9 @@ let describe_unsupported (unsupported : unsupported) =
   | Regions ->
       "a region block, which build-time evaluation may not run (open the \
        region in the process that uses it)"
-  | Builds -> "a build, which this evaluator does not run"
-  | Parse_forms -> "a parse form, which this evaluator does not run"
+  | Writer_builds ->
+      "a build into a writer, which only a scoped operation of a running \
+       program provides"
 
 let describe_stop ({ stop; at; declaration } : stopped) =
   let why =

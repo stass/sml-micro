@@ -1,0 +1,21 @@
+item(id: :bit_match_test_gaps, title: "Bit-syntax evaluator tests: silenced warnings and missing cases", severity: :medium) {
+  body(text: """
+    The tests of the evaluator's bit syntax leave these open:
+    (1) test_bit_match.ml and test_bit_layout.ml silence warning 4 with
+    match[@warning "-fragile-match"] on typed-tree and value matches, which the OCaml guide
+    forbids; write the matches out, or add extractor helpers that list the other constructors
+    once.
+    (2) No test shows that a size fault in the first phase of a build leaves later operands
+    unevaluated (<<_:pad(8 div z), e:u8>> where e would fault must give DivideByZero).
+    (3) No region test of a view stored into a ref (Region_stored), nor of a heap copy of a
+    region view (Bytes.buildHeap <<rest:bytes>>) leaving its block legally, which would catch
+    home being over-approximated.
+    (4) The extension property generates only layouts ending in an unsized run, so a Done
+    without a remainder is never extended.
+    (5) The view position check of the replayed parse inputs is vacuous on owners of uniform
+    bytes.
+    (6) Build-time evaluation gives a top-level bytes value; no Mono test pins that a
+    program using one is refused as Unsupported Bit_strings rather than reaching lowering's
+    internal error.
+    """).
+}

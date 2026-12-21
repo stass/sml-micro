@@ -9,8 +9,9 @@ type unsupported =
   | Regions
       (** a region block, which build-time evaluation does not run: a
           region exists only while the program runs *)
-  | Builds  (** a build, which the evaluator does not run *)
-  | Parse_forms  (** a parse form, which the evaluator does not run *)
+  | Writer_builds
+      (** a build into a writer: the evaluator runs no scoped operation,
+          the only maker of a writer *)
 
 (** A language fault of SMLMicro: spec/isa's list, the type a compiled
     program's fault has (Core_ir.fault), so the two compare without a

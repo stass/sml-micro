@@ -691,17 +691,26 @@ let build_error = Con { tycon = Datatype build_error_datatype; args = [] }
    literal or a pin its field does not equal, an invalid size or an end
    beyond [int], or a field off its byte boundary.  The reason of the
    [Bad] arm of [parse], whatever a program binds to [Parse]. *)
+type parse_reason = Literal | Length | Alignment
+
+let parse_reason_name = function
+  | Literal -> "Literal"
+  | Length -> "Length"
+  | Alignment -> "Alignment"
+
 let parse_failure_datatype =
   {
     stamp = -4;
     name = "failure";
     datatype_arity = 0;
     constructors =
-      [|
-        { constructor_name = "Literal"; has_argument = false };
-        { constructor_name = "Length"; has_argument = false };
-        { constructor_name = "Alignment"; has_argument = false };
-      |];
+      Array.map
+        (fun reason ->
+          {
+            constructor_name = parse_reason_name reason;
+            has_argument = false;
+          })
+        [| Literal; Length; Alignment |];
     enum = true;
   }
 

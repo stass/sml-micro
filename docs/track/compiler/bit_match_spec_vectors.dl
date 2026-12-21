@@ -16,4 +16,5 @@ item(id: :bit_match_spec_vectors, title: "The evaluator's bit matching is not ru
     telemetry_need_per_extent).
     """).
   tag(name: :spec).
+  closed(as: :done, note: "compiler/test/bit_layouts/render.rb writes every parse input (101) and build (32) of spec/bitsyntax/cases with its layout, given values and stated results to bit_vectors.txt; test_bit_match replays them through Bit_match.parse and Bit_build.build and compares the complete stated results. Seeds: an end check that always passes fails competition u_00big; a size name beyond int taken as valid fails builds au1; division by zero giving 0 fails; multiplication not range-checked fails builds ab_max. The extension property runs as a QCheck property over generated layouts, every prefix of an encoding with one bit flipped. Need on every prefix of the telemetry frame stays with telemetry_need_per_extent.").
 }

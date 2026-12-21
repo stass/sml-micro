@@ -5,6 +5,7 @@
 # to be compared with.
 #
 #   ruby -I STRATA_LIB render.rb SPEC_DIR > OUT
+#   ruby -I STRATA_LIB render.rb SPEC_DIR vectors > OUT
 #
 # Every pattern and builder of every case file of SPEC_DIR/cases is
 # written as one record:
@@ -32,8 +33,23 @@
 #
 #   reason ID
 #
-# Nothing here judges a layout; it only writes the specification's facts
-# and verdicts in the compiler's notation.
+# With `vectors`, it writes instead every parse input and every build of
+# the cases, each with its layout as above (its findings left out: a case
+# with a vector has none but violations of the rules not compared), the
+# values the case gives and the results the specification states:
+#
+#   input FILE ID | build FILE ID
+#   form ... / subject ... / variable ... / constant ... / source ...
+#   owner HEX AT BITS                   (an input's view of its owner)
+#   given NAME VALUE                    (each value the case gives a name)
+#   operand ORD HEX AT BITS             (a build's bytes or bits operand)
+#   expect OUTCOME N REASON             (an input's parse: done, need, bad)
+#   value NAME VALUE | view NAME AT BITS  (what Done binds)
+#   fault FAULT | built HEX BITS        (a build's fault or its value)
+#   end
+#
+# Nothing here judges a layout or runs one; it only writes the
+# specification's facts and verdicts in the compiler's notation.
 
 require "strata"
 
@@ -195,6 +211,13 @@ module BitLayouts
 
   def layout_record(out, file, facts, violations, layout)
     out.puts "layout #{file} #{layout}"
+    layout_lines(out, facts, layout)
+    finding_lines(violations, layout).each { out.puts _1 }
+    out.puts "end"
+  end
+
+  # A layout's form, subject, names in scope and source.
+  def layout_lines(out, facts, layout)
     out.puts "form #{form(facts, layout)}"
     subject = subject(facts, layout) unless facts.one(:builder, id: layout)
     out.puts "subject #{subject}" if subject
@@ -206,8 +229,77 @@ module BitLayouts
                "#{constant[:value]}"
     end
     out.puts "source #{source(facts, layout)}"
-    finding_lines(violations, layout).each { out.puts _1 }
+  end
+
+  def view_text(facts, id)
+    view = facts.one(:view, id: id)
+    hex = view[:owner].delete(" ").upcase
+    "#{hex.empty? ? "-" : hex} #{view[:at]} #{view[:bits]}"
+  end
+
+  def given_lines(out, facts, context)
+    facts.all(:given, context: context).sort_by { _1[:name] }.each do |given|
+      out.puts "given #{given[:name]} #{given[:value]}"
+    end
+  end
+
+  def input_record(out, file, facts, input)
+    out.puts "input #{file} #{input[:id]}"
+    layout_lines(out, facts, input[:layout])
+    out.puts "owner #{view_text(facts, input[:view])}"
+    given_lines(out, facts, input[:id])
+    expected = facts.one(:expect_parse, input: input[:id])
+    raise Error, "#{file}: input #{input[:id]} states no result" unless expected
+
+    out.puts "expect #{expected[:outcome]} #{expected[:n]} #{expected[:reason]}"
+    facts.all(:expect_value, input: input[:id]).sort_by { _1[:name] }.each do |value|
+      out.puts "value #{value[:name]} #{value[:value]}"
+    end
+    facts.all(:expect_view, input: input[:id]).sort_by { _1[:name] }.each do |view|
+      out.puts "view #{view[:name]} #{view[:at]} #{view[:bits]}"
+    end
     out.puts "end"
+  end
+
+  def build_record(out, file, facts, build)
+    out.puts "build #{file} #{build[:id]}"
+    layout_lines(out, facts, build[:layout])
+    given_lines(out, facts, build[:id])
+    facts.all(:operand, build: build[:id]).sort_by { _1[:ord] }.each do |operand|
+      out.puts "operand #{operand[:ord]} #{view_text(facts, operand[:view])}"
+    end
+    fault = facts.one(:expect_fault, build: build[:id])
+    built = facts.one(:expect_built, build: build[:id])
+    if fault
+      out.puts "fault #{fault[:fault]}"
+    elsif built
+      out.puts "built #{view_text(facts, built[:view])}"
+    else
+      raise Error, "#{file}: build #{build[:id]} states no result"
+    end
+    out.puts "end"
+  end
+
+  # Every parse input and build of the cases, in file and id order.
+  def render_vectors(spec_dir, out)
+    program = Strata.program(files: [File.join(spec_dir, "bitsyntax.dl")])
+    Dir[File.join(spec_dir, "cases", "*.dl")].sort.each do |path|
+      file = File.basename(path, ".dl")
+      database = program.database(text: case_text(path), name: file)
+      facts = Facts.new(program, database)
+      next if facts.all(:input).empty? && facts.all(:build).empty?
+
+      compared(database.check.findings, file).each do |violation|
+        raise Error, "#{file}: a case with vectors and the finding " \
+                     "#{violation.label}"
+      end
+      facts.all(:input).sort_by { _1[:id] }.each do |input|
+        input_record(out, file, facts, input)
+      end
+      facts.all(:build).sort_by { _1[:id] }.each do |build|
+        build_record(out, file, facts, build)
+      end
+    end
   end
 
   def case_text(path)
@@ -260,7 +352,11 @@ end
 
 if $PROGRAM_NAME == __FILE__
   begin
-    BitLayouts.render(ARGV.fetch(0), $stdout)
+    case ARGV
+    in [spec_dir] then BitLayouts.render(spec_dir, $stdout)
+    in [spec_dir, "vectors"] then BitLayouts.render_vectors(spec_dir, $stdout)
+    else abort "usage: render.rb SPEC_DIR [vectors]"
+    end
   rescue BitLayouts::Error => e
     abort "render.rb: #{e.message}"
   end

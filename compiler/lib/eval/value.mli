@@ -21,6 +21,7 @@
     Origins.  A region block, each time the running program enters it, is
     a [region] of its own, open until the block is left.  A value reaches
     a region when it is the region's name, an object placed in it ([at]),
+    a [bytes] or [bits] value built in it or cut from one that reaches it,
     or holds such a value: an object through its fields, a closure through
     the values its code names from its scope.  What a ref, an array slot
     and a vector element hold is [global]: it reaches no region, so the
@@ -56,8 +57,10 @@ type t =
           whole, never through an array *)
   | Function of { func : func; stamp : int; origin : origin }
   | Region of region  (** a region's name, passed to a function *)
-  | Bit_string of Bit_string.t
-      (** a [bytes] or [bits] value, immutable, which reaches no region *)
+  | Bit_string of { bits : Bit_string.t; home : origin }
+      (** a [bytes] or [bits] value, immutable: [home] is the region a
+          build placed it in, or that of the value it was cut from, or
+          [Global] *)
 
 (** A ref cell: a location whose contents [:=] replaces.  A
     location is its record: two refs are the same location exactly when

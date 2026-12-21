@@ -220,9 +220,18 @@ val build_error : t
     to an output block, also behind an abstract type. *)
 val is_output : t -> bool
 
+(** Why a parse can never match an input or anything that extends it: a
+    literal or pin its field does not equal, an invalid size or an end
+    beyond [int], or a field off its byte boundary. *)
+type parse_reason = Literal | Length | Alignment
+
+(** [parse_reason_name reason]: the name of the constructor of
+    [parse_failure_datatype] that stands for [reason]. *)
+val parse_reason_name : parse_reason -> string
+
 (** [parse_failure_datatype]: [failure] of the Basis structure [Parse],
-    the reason of the [Bad] arm of [parse]: [Literal], [Length] and
-    [Alignment] in that order; [parse_failure] is its type. *)
+    the reason of the [Bad] arm of [parse], one constructor for each
+    [parse_reason] in declaration order; [parse_failure] is its type. *)
 val parse_failure_datatype : datatype
 
 val parse_failure : t

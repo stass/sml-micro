@@ -34,7 +34,7 @@
     rejects the clause, so for a match the order decides nothing. *)
 
 (** Why no value that extends the one read can match. *)
-type reason =
+type reason = Types.parse_reason =
   | Literal  (** a literal or pin that its field does not equal *)
   | Length  (** a size that is not valid, or an end beyond [int] *)
   | Alignment  (** a field that must start on a byte boundary does not *)
@@ -49,12 +49,34 @@ type outcome =
       (** the first failed check, at the start of the last field it
           reads, in bits *)
 
-(** [parse scope fields value] reads [value] with the layout [fields],
-    whose pins and constants [scope] gives values. *)
-val parse : Value.env -> Typed_tree.bit_field list -> Bit_string.t -> outcome
+(** [parse scope fields ~home value] reads [value] with the layout
+    [fields], whose pins and constants [scope] gives values; [home] is the
+    youngest region [value] reaches, which every view bound from it
+    reaches too. *)
+val parse :
+  Value.env ->
+  Typed_tree.bit_field list ->
+  home:Value.origin ->
+  Bit_string.t ->
+  outcome
 
-(** [matches scope fields value] is [scope] with the layout's binders
-    added when the layout reads all of [value], and [None] when it does
-    not match. *)
+(** [matches scope fields ~home value] is [scope] with the layout's
+    binders added when the layout reads all of [value], and [None] when it
+    does not match; [home] is as for [parse]. *)
 val matches :
-  Value.env -> Typed_tree.bit_field list -> Bit_string.t -> Value.env option
+  Value.env ->
+  Typed_tree.bit_field list ->
+  home:Value.origin ->
+  Bit_string.t ->
+  Value.env option
+
+(** [size scope ~at size] computes [size] in [int], with the names
+    [scope] gives: [Overflow] when a name's value does not fit [int] or an
+    operation overflows, [Divide_by_zero] for a zero divisor, the left
+    operand's failure first.  [at] is the size's place, for an internal
+    error. *)
+val size :
+  Value.env ->
+  at:Span.t ->
+  Typed_tree.bit_size ->
+  (int, Integer_arithmetic.fault) result

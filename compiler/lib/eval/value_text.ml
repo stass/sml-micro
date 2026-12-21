@@ -125,7 +125,7 @@ let pieces_of shown (value : Value.t) =
       :: elements_pieces (Iarray.to_list elements :> Value.t list)
   | Function _ -> [ Text "fn" ]
   | Region _ -> [ Text "region" ]
-  | Bit_string bits -> [ Text (bit_string_text bits) ]
+  | Bit_string { bits; _ } -> [ Text (bit_string_text bits) ]
 
 (* A constructor's argument is parenthesized when it is itself an
    application: a constructor applied to an argument, as [SOME (SOME 1)],

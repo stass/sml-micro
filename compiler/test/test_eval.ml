@@ -337,19 +337,38 @@ let refs_at_build_time =
     ( "fun incr r = r := !r + 1 val v = if true then 1 else !(ref 2)",
       [ "incr = fn"; "v = 1" ] ) ]
 
-(* A build is typed and refused where the evaluator meets it. *)
+(* Builds and parse forms at build time: a heap build's three phases, each
+   phase's fault at its segment, and a parse form's three arms with their
+   binders, the reason a constructor of Parse.failure. *)
 let builds_at_build_time =
-  [ ( "val b = Bytes.buildHeap <<1:u8>>",
-      [ at ~line:1 ~column:9 ~declaration:1
-          "unsupported: a build, which this evaluator does not run" ] );
-    ( "fun f (x : u8) = Bytes.buildHeap <<x:u8>> val n = 1",
-      [ "f = fn"; "n = 1" ] );
-    (* A parse form is refused where the evaluator meets it; its reason is
-       an ordinary value. *)
-    ( "val v = parse Bytes.buildHeap <<>> with <<x:u8>> of Done n => n | \
-       Need k => k | Bad (_, i) => i",
-      [ at ~line:1 ~column:9 ~declaration:1
-          "unsupported: a parse form, which this evaluator does not run" ] );
+  [ ( "val b = Bytes.buildHeap <<1:u8, 0x0203:u16, ~1:i4, 5:u4>> \
+       val n = parse b with <<1:u8, _:u16, rest:bytes>> of Done u => u \
+       | Need k => k | Bad (_, i) => i",
+      [ "b = <<0x1:u8, 0x2:u8, 0x3:u8, 0xF5:u8>>"; "n = 32" ] );
+    ( "val b = Bytes.buildHeap <<7:u8>> \
+       val n = parse b with <<_:u8, y:u16>> of Done u => u | Need k => k \
+       | Bad (_, i) => i",
+      [ "b = <<0x7:u8>>"; "n = 16" ] );
+    ( "val b = Bytes.buildHeap <<7:u8>> \
+       val r = parse b with <<3:u8>> of Done _ => NONE | Need _ => NONE \
+       | Bad (r, i) => SOME (r, i)",
+      [ "b = <<0x7:u8>>"; "r = SOME (Literal, 0)" ] );
+    (* An integer outside its field. *)
+    ( "fun f (x : u8) = Bytes.buildHeap <<x:u4, 0:u4>> val b = f 0w16",
+      [ "f = fn"; at ~line:1 ~column:36 ~declaration:49 "fault Overflow" ] );
+    (* A size whose name's value does not fit int, then one that divides
+       by zero: the first phase, before the later operands. *)
+    ( "fun f (n : u32) = Bytes.buildHeap <<0:u8, _:pad(n)>> \
+       val b = f 0w3000000000",
+      [ "f = fn"; at ~line:1 ~column:45 ~declaration:54 "fault Overflow" ] );
+    ( "fun f (z : int) = Bytes.buildHeap <<_:pad(8 div z)>> val b = f 0",
+      [ "f = fn";
+        at ~line:1 ~column:39 ~declaration:54 "fault DivideByZero" ] );
+    (* A negative size, then a value that is not whole bytes. *)
+    ( "fun f (n : int) = Bytes.buildHeap <<_:pad(n)>> val b = f ~1",
+      [ "f = fn"; at ~line:1 ~column:39 ~declaration:48 "fault Bounds" ] );
+    ( "fun f (n : int) = Bytes.buildHeap <<_:pad(n)>> val b = f 4",
+      [ "f = fn"; at ~line:1 ~column:19 ~declaration:48 "fault Bounds" ] );
     ( "fun f (b : bytes) = parse b with <<x:u8>> of Done n => n | Need k => \
        k | Bad (_, i) => i val r = Parse.Length",
       [ "f = fn"; "r = Length" ] ) ]
@@ -852,7 +871,18 @@ let stored ~name ~store ~into text =
          into) )
 
 let regions =
-  [ (* A block's result. *)
+  [ (* A value built in a region, and a view cut from it by a parse. *)
+    ( "fun main () = region r limit 64 in parse Bytes.buildIn (r, <<1:u8, \
+       2:u8>>) with <<_:u8, rest:bytes>> of Done u => u | Need k => k | Bad \
+       (_, i) => i end",
+      "16" );
+    dangling ~name:"r"
+      "fun main () = region r limit 64 in Bytes.buildIn (r, <<1:u8>>) end";
+    dangling ~name:"r"
+      "fun main () = region r limit 64 in parse Bytes.buildIn (r, <<1:u8, \
+       2:u8>>) with <<_:u8, rest:bytes>> of Done _ => SOME rest | Need _ => \
+       NONE | Bad (_, _) => NONE end";
+    (* A block's result. *)
     ( tree ^ size
       ^ "fun main () = region r limit 64 in size (Node (Leaf, 1, Leaf) at r) \
          end",

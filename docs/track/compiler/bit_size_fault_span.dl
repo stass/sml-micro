@@ -1,0 +1,8 @@
+item(id: :bit_size_fault_span, title: "Which span a build's size fault is reported at", severity: :low) {
+  body(text: """
+    The evaluator reports a size's Overflow or DivideByZero at the whole field format span
+    (pad(8 div z)), not at the operation that failed. Nothing disagrees yet; once compiled
+    builds are compared with the evaluator, both must report the same span. Settle it with
+    the compiler's lowering of sizes and pin it in a differential case.
+    """).
+}

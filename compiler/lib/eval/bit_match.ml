@@ -1,6 +1,6 @@
 open Typed_tree
 
-type reason = Literal | Length | Alignment
+type reason = Types.parse_reason = Literal | Length | Alignment
 
 type outcome =
   | Done of { used : int; scope : Value.env }
@@ -146,8 +146,6 @@ let required_value scope field = function
 
 (* --- Sizes, computed in [int] *)
 
-let in_int n = if Integer_arithmetic.fits I32 n then Some n else None
-
 let operation : Ast.size_operator -> Infix.arithmetic = function
   | Size_add -> Add
   | Size_sub -> Subtract
@@ -155,28 +153,45 @@ let operation : Ast.size_operator -> Infix.arithmetic = function
   | Size_div -> Floor_divide
   | Size_mod -> Floor_modulo
 
-(* A size's value, or [None] when a name's value does not fit [int] or
-   an operation overflows or divides by zero. *)
-let rec size_value scope field = function
-  | Bit_size_literal n -> in_int (Exact.of_int n)
+(* A size's value in [int]: [Overflow] when a name's value does not fit
+   [int] or an operation overflows, [Divide_by_zero] for a zero divisor;
+   the left operand is computed first, and its failure is the size's.  A
+   literal fits [int]: typing refuses one that does not. *)
+let rec size_value scope ~at :
+    _ -> (Exact.t, Integer_arithmetic.fault) result = function
+  | Bit_size_literal n -> Ok (Exact.of_int n)
   | Bit_size_var var -> (
       match Binder_map.find_opt var scope with
-      | Some value -> in_int (integer_of field value)
-      | None -> internal field "a size names no value in scope")
+      | Some (Value.Integer n) ->
+          if Integer_arithmetic.fits I32 n then Ok n else Error Overflow
+      | Some
+          ( Float _ | Char _ | String _ | Record _ | Constructed _ | Ref _
+          | Array _ | Vector _ | Function _ | Region _ | Bit_string _ )
+      | None ->
+          Internal_error.at at "Bit_match: a size names no integer in scope")
   | Bit_size_operation { operator; left; right } ->
-      Option.bind (size_value scope field left) (fun a ->
-          Option.bind (size_value scope field right) (fun b ->
-              Result.to_option
-                (Integer_arithmetic.arithmetic I32 (operation operator) a b)))
+      Result.bind (size_value scope ~at left) (fun a ->
+          Result.bind (size_value scope ~at right) (fun b ->
+              Integer_arithmetic.arithmetic I32 (operation operator) a b))
+
+(* An [int] value is a host [int]: the evaluator runs on 64-bit hosts. *)
+let size scope ~at size =
+  Result.map
+    (fun n ->
+      match Exact.to_small_int n with
+      | Some n -> n
+      | None -> Internal_error.at at "Bit_match: an int beyond the host's")
+    (size_value scope ~at size)
 
 (* --- The order rule *)
 
-(* The state of one reading of a value: the layout, the value, each
-   field's width in
-   bits once it is known, and the scope with the binders taken so far. *)
+(* The state of one reading of a value: the layout, the value and the
+   region it lives in, each field's width in bits once it is known, and
+   the scope with the binders taken so far. *)
 type cx = {
   layout : bit_field array;
   value : Bit_string.t;
+  home : Value.origin;
   widths : int option array;
   mutable scope : Value.env;
 }
@@ -209,18 +224,16 @@ let make cx j check =
   match check with
   | Size -> (
       match field.format with
-      | Bit_run { run; size = Some size; max } -> (
+      | Bit_run { run; size = Some written; max } -> (
           let unit =
             match run with Bytes_run -> 8 | Bits_run | Pad_run -> 1
           in
           let within n =
             n >= 0 && Option.fold ~none:true ~some:(( <= ) n) max
           in
-          match
-            Option.bind (size_value cx.scope field size) Exact.to_small_int
-          with
-          | Some n when within n -> Ok (Some (unit * n))
-          | Some _ | None -> Error Length)
+          match size cx.scope ~at:field.format_span written with
+          | Ok n when within n -> Ok (Some (unit * n))
+          | Ok _ | Error _ -> Error Length)
       | Bit_run { size = None; _ } | Bit_integer _ ->
           internal field "a size check of a field with no size")
   | Start -> if phase cx j = 0 then Ok None else Error Alignment
@@ -250,7 +263,10 @@ let bind cx j ~at =
       cx.scope <- Binder_map.add var (Value.Integer n) cx.scope
   | Bit_bind { var; _ }, Bit_run _ ->
       let view = Bit_string.sub cx.value ~at ~length:(width cx j) in
-      cx.scope <- Binder_map.add var (Value.Bit_string view) cx.scope
+      cx.scope <-
+        Binder_map.add var
+          (Value.Bit_string { bits = view; home = cx.home })
+          cx.scope
   | (Bit_skip | Bit_literal _ | Bit_pin _), _ -> ()
 
 (* The content check of field [j], which is present. *)
@@ -265,7 +281,7 @@ let content cx j ~at =
             (integer_value cx.value ~at ~width ~signed ~endian)
       | Bit_run _ -> internal field "a literal or pin on a run of bits")
 
-let parse scope fields value =
+let parse scope fields ~home value =
   let layout = Array.of_list fields in
   let count = Array.length layout in
   let widths =
@@ -276,7 +292,7 @@ let parse scope fields value =
         | Bit_run _ -> None)
       layout
   in
-  let cx = { layout; value; widths; scope } in
+  let cx = { layout; value; home; widths; scope } in
   let all_checks = checks layout in
   let make_due due_field =
     List.find_map
@@ -318,7 +334,7 @@ let parse scope fields value =
   in
   take 0
 
-let matches scope fields value =
-  match parse scope fields value with
+let matches scope fields ~home value =
+  match parse scope fields ~home value with
   | Done { used; scope } when used = Bit_string.length value -> Some scope
   | Done _ | Need _ | Bad _ -> None
