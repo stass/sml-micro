@@ -129,7 +129,8 @@ let marks program name =
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Fn _
     | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
     | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
-    | Length _ | Match _ | Decide _ | Region_block _ ->
+    | Length _
+    | Load_window _ | Reverse_bytes _ | Match _ | Decide _ | Region_block _ ->
         "another computation"
   in
   known @ [ call ]

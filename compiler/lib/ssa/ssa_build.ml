@@ -224,7 +224,8 @@ let rec bindings fx block span continuation (rest : Core_ir.binding list)
           | Instruction ->
               instruction fx block span continuation binding computation rest result)
       | ( Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _
-        | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ ) as computation ->
+        | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
+        | Load_window _ | Reverse_bytes _ ) as computation ->
           instruction fx block span continuation binding computation rest result
       | Fault fault -> finish fx block span (Fault fault)
       | Decide { joins; tree } ->

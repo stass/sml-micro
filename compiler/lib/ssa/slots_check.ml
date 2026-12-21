@@ -106,7 +106,8 @@ let operands ~parameters (operation : Ssa_ir.operation) =
   match computation with
   | Operation { left; right; _ } | Integer_operation { left; right; _ } ->
       [ left; right ]
-  | Convert { operand; _ } -> [ operand ]
+  | Convert { operand; _ } | Reverse_bytes { operand; _ } -> [ operand ]
+  | Load_window { owner; offset; _ } -> [ owner; offset ]
   | Call { arguments; _ } -> arguments
   | Call_value { callee; arguments; _ } -> callee :: arguments
   | Call_with_environment { environment; arguments; _ } -> environment :: arguments

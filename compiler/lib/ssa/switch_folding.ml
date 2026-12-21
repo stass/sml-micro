@@ -86,7 +86,8 @@ let plain (computation : Core_ir.computation) : Core_ir.computation option =
       Option.map (fun operation -> Core_ir.Operation { operation; at; left; right }) complement)
   | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _ | Fn _
   | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
-  | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _
+  | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
+  | Load_window _ | Reverse_bytes _ | Match _
   | Decide _ | Region_block _ ->
       None
 

@@ -1463,7 +1463,8 @@ and constant_closure cx span (leaf : Core_type.leaf)
             | Call _ | Call_with_environment _ | Call_value _ | Construct _
             | New_ref _ | Read_ref _ | Write_ref _ | New_array _
             | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
-            | Length _ | Match _ | Decide _ | Region_block _ ),
+            | Length _
+            | Load_window _ | Reverse_bytes _ | Match _ | Decide _ | Region_block _ ),
             _ ) ->
             not_a_closure ())
     | [ _ ], ([] | Constant _ :: _ | Var _ :: _ :: _)
@@ -2482,7 +2483,8 @@ let constant_closures state (program : Core_ir.program) : Core_ir.program =
             | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
             | Call_with_environment _ | Call_value _ | Construct _ | New_ref _
             | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _
-            | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _
+            | Freeze _ | Read_element _ | Write_element _ | Length _
+            | Load_window _ | Reverse_bytes _ | Match _
             | Decide _ | Region_block _ ),
             _ ) ->
             closures)
@@ -2563,7 +2565,8 @@ let unreachable_value_calls (state : state) (program : Core_ir.program) :
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
     | Call_with_environment _ | Call_value _ | Fn _ | Construct _ | New_ref _
     | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
-    | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ | Region_block _ ->
+    | Read_element _ | Write_element _ | Length _
+    | Load_window _ | Reverse_bytes _ | Match _ | Decide _ | Region_block _ ->
         { binding with computation = Core_ir.map_sub_blocks bindings binding.computation }
   in
   {

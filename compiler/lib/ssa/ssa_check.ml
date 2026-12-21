@@ -427,13 +427,15 @@ let scalar_operands (computation : Core_ir.computation) =
   match computation with
   | Operation { left; right; _ } | Integer_operation { left; right; _ } ->
       [ left; right ]
-  | Convert { operand; _ } -> [ operand ]
-  | Fault _ | Call _ | Fn _ | Call_value _ | Call_with_environment _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _
-  | Decide _ | Region_block _ ->
+  | Convert { operand; _ } | Reverse_bytes { operand; _ } -> [ operand ]
+  | Load_window { owner; offset; _ } -> [ owner; offset ]
+  | Fault _ | Call _ | Fn _ | Call_value _ | Call_with_environment _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
+  | Match _ | Decide _ | Region_block _ ->
       []
 
-(* An operation, an integer operation or a conversion, judged by the one
-   statement of its types the core IR's checker judges it by. *)
+(* An operation, an integer operation, a conversion, a window load or a
+   byte reversal, judged by the one statement of its types the core IR's
+   checker judges it by. *)
 let check_scalar cx scope span (instruction : Ssa_ir.instruction) computation =
   match Core_check.operand_and_result_types cx.datatype_list computation with
   | Some (Ok (operand_types, gives)) ->
@@ -553,7 +555,7 @@ let check_instruction cx ~base ~parameters scope (instruction : Ssa_ir.instructi
   | Operation { at; _ } ->
       check_leaf cx span at;
       check_scalar cx scope span instruction computation
-  | Integer_operation _ | Convert _ ->
+  | Integer_operation _ | Convert _ | Load_window _ | Reverse_bytes _ ->
       check_scalar cx scope span instruction computation
   | Call { callee; region; arguments; contract = _ } ->
       gives

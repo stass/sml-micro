@@ -69,7 +69,8 @@ let counts (func : Core_ir.func) =
       | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
       | Call_with_environment _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _
       | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
-      | Length _ | Match _ | Decide _ | Region_block _ ->
+      | Length _
+      | Load_window _ | Reverse_bytes _ | Match _ | Decide _ | Region_block _ ->
           (closures, value_calls))
     (0, 0) (computations func.body)
 

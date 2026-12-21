@@ -1,4 +1,4 @@
-item(id: :element_scratch_copies, title: "Each element read or write copies its array and index into scratch words", severity: :low) {
+item(id: :element_scratch_copies, title: "Each element access and window load copies its two-slot base into scratch words", severity: :medium) {
   body(text: """
     LDE and STE read the array reference at slot B and the index at slot B + 1, and STE reads the
     element from A on. Select copies the array and the index (and a written element's words) into
@@ -7,6 +7,11 @@ item(id: :element_scratch_copies, title: "Each element read or write copies its 
     array where both are values (a loop's i beside a), or a written value at A where it is
     computed, and drop the copies; the cost is a placement preference across instructions, which
     Slots has for call windows only. Found in M5.3c4b1.
+    LDW reads its base, an owner word and a bit offset, from slots B and B + 1 the same way, and
+    Select copies both into scratch words for every window load: two MOV steps per load, even
+    where the base is the first two slots of a view, which a view parameter or a view that a cut
+    defines already holds side by side.
     """).
   idea(name: :adjacent_array_and_index, claim: "Placing an element access's index in the slot after its array, and a written element where STE reads it, removes most of the scratch MOV steps of element accesses without raising frame sizes; settled by the dynamic MOV count in scratch positions before LDE and STE over the differential and end-to-end array programs, and the frame-size change", verdict: :untested, evidence: "").
+  idea(name: :view_slots_as_window_base, claim: "Reading a window load's base from the view's own owner and offset slots where they are adjacent removes the two MOV steps of most window loads; settled by the dynamic MOV count before LDW over the bit-pattern differential programs", verdict: :untested, evidence: "").
 }

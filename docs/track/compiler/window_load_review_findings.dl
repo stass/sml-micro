@@ -1,0 +1,31 @@
+item(id: :window_load_review_findings, title: "Review findings of the window load and byte reversal in the core program", severity: :medium) {
+  body(text: """
+    Findings of the code review of the core computations Load_window and Reverse_bytes, not
+    fixed with them:
+    (1) Each computation's operand list is written by hand five times (Core_ir.map_operands,
+    Core_tree.own_uses, Slots.operands, Slots_check.operands, Ssa_check.scalar_operands, plus
+    the operands Core_check.check_computation passes to check_scalar). Exhaustiveness forces a
+    new constructor into each, but not the right operands: a Slots list missing the offset lets
+    its slot be reused before the scratch copy reads it, a silent wrong result. Derive
+    Slots.operands for Compute from Core_tree.own_uses and have scalar_signature return its
+    operands with their types; keep Slots_check's copy only if independence is its purpose,
+    said in its comment.
+    (2) A Select.Bit_window anywhere but the B of an LDW step (an A, a field store's source, the
+    B of another opcode) is read as a scratch offset with its window ignored. Emit.write_step
+    should fail where the step's B is a Bit_window exactly when the opcode's trailing kind is
+    not the window, and second_slot refuse it in A and in field stores.
+    (3) Select's Load_window arm places the offset at base + 1 because an Owner is one word;
+    a check (or a layout fact) should say so, as for LDE's array and index.
+    (4) Core_check's Reverse_bytes arm classifies its type by equality, not an exhaustive
+    match, and its diagnostics ("a reversal of 1 bytes at u32") do not say what is wrong.
+    (5) Test classifiers in test_lower (array_operations, int_operations) and test_slots
+    (constructors) fold the two new computations into other labels.
+    (6) No hand-built program runs a window load on the runtime from the compiler side; the
+    differential harness (compiler/test/differential.ml) runs raw sections and could take one.
+    The lowering of integer fields brings such programs from source (plan M7.3e3).
+    (7) Design 8's lists of instruction kinds and its Costs section do not name the window load,
+    and Costs states no copy of a two-slot base, which every LDW makes today
+    (element_scratch_copies).
+    """).
+  tag(name: :simplify).
+}

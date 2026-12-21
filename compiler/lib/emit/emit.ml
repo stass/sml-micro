@@ -306,8 +306,9 @@ let shape_id cx subject = Layout.shape_id cx.shapes subject
 let second_slot cx ~result ~(scratch : Slots_ir.scratch option) (second : Select.second) =
   match (second, scratch) with
   | Value { var; word }, _ -> first cx var + word
-  | Scratch offset, Some scratch -> scratch.first + offset
-  | Scratch _, None ->
+  | (Scratch offset | Bit_window { base = offset; _ }), Some scratch ->
+      scratch.first + offset
+  | (Scratch _ | Bit_window _), None ->
       Internal_error.unlocated "emission met a step reading scratch words it has none of"
   | Result_word word, _ -> result () + word
   | Immediate number, _ -> number
@@ -342,12 +343,25 @@ let write_step cx ~at ~result ~(scratch : Slots_ir.scratch option) ~shape
   in
   let a = second_slot cx ~result ~scratch step.a in
   let b = second_slot cx ~result ~scratch step.second in
+  let window =
+    match step.second with
+    | Bit_window { width; displacement; base = _ } -> Some (width, displacement)
+    | Value _ | Scratch _ | Result_word _ | Immediate _ -> None
+  in
   add cx ~at
     (made step.opcode (function
       | Slot_a -> a
       | Slot_b | Immediate | Constant -> b
       | Shape -> shape ()
-      | (Delta | Function | Word_index | Width | Displacement) as operand -> operand_not_given operand))
+      | Width as operand -> (
+          match window with
+          | Some (width, _) -> width
+          | None -> operand_not_given operand)
+      | Displacement as operand -> (
+          match window with
+          | Some (_, displacement) -> displacement
+          | None -> operand_not_given operand)
+      | (Delta | Function | Word_index) as operand -> operand_not_given operand))
 
 (* The first slot of the result's place: of the one result, or of the
    run the results of an element read take, found from its first result
@@ -376,7 +390,8 @@ let destination (operation : Ssa_ir.operation) : Core_ir.array_placement option 
   | Compute
       ( Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
       | Call_with_environment _ | Call_value _ | Read_ref _ | Write_ref _
-      | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _
+      | Freeze _ | Read_element _ | Write_element _ | Length _
+      | Load_window _ | Reverse_bytes _ | Match _
       | Decide _ | Region_block _ )
   | Enter_region _ | Leave_region _ ->
       None
@@ -456,7 +471,8 @@ let compute cx (instruction : Ssa_ir.instruction)
           ( Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
           | Call_with_environment _ | Call_value _ | Construct _ | New_ref _
           | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _
-          | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _
+          | Freeze _ | Read_element _ | Write_element _ | Length _
+          | Load_window _ | Reverse_bytes _ | Match _
           | Decide _ | Region_block _ )
       | Enter_region _ | Leave_region _ ->
           ());
@@ -505,7 +521,8 @@ let call cx (instruction : Ssa_ir.instruction) ~record placements roots =
       ( Fn _ | Operation _ | Integer_operation _ | Convert _ | Fault _
       | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
       | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
-      | Length _ | Match _ | Decide _ | Region_block _ )
+      | Length _
+      | Load_window _ | Reverse_bytes _ | Match _ | Decide _ | Region_block _ )
   | Enter_region _ | Leave_region _ ->
       Internal_error.at instruction.span "emission met a call slot of no call"
 

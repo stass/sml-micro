@@ -368,7 +368,8 @@ let opened region : Core_ir.region_block =
   | Region_block opened -> opened
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _
   | Fn _ | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
-  | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _
+  | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
+  | Load_window _ | Reverse_bytes _ | Match _
   | Decide _ ->
       Alcotest.fail "a region block maker made another operation"
 
@@ -826,6 +827,7 @@ let self_jump () =
                 | Fn _ | Call_value _ | Call_with_environment _ ->
                     invalid_arg "Test_ssa: a function value is not compiled yet"
                 | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
+                | Load_window _ | Reverse_bytes _
                 | Fault _ | Match _ | Decide _ | Region_block _ ->
                     false)
               block.instructions)
@@ -982,6 +984,7 @@ let calls (func : Ssa_ir.func) =
                | Fn _ | Call_value _ | Call_with_environment _ ->
                    invalid_arg "Test_ssa: a function value is not compiled yet"
                | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
+               | Load_window _ | Reverse_bytes _
                | Fault _ | Match _ | Decide _ | Region_block _ ->
                    false)
              block.instructions)
@@ -1317,6 +1320,7 @@ let instruction_calls (func : Ssa_ir.func) =
              | Fn _ | Call_value _ | Call_with_environment _ ->
                  invalid_arg "Test_ssa: a function value is not compiled yet"
              | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
+             | Load_window _ | Reverse_bytes _
              | Fault _ | Match _ | Decide _ | Region_block _ ->
                  false)
            block.instructions)
@@ -1425,7 +1429,8 @@ let rec leaf_bindings (block : Core_ir.block) =
   List.fold_left
     (fun (count, fault) (binding : Core_ir.binding) ->
       match binding.computation with
-      | Operation _ | Integer_operation _ | Convert _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ ->
+      | Operation _ | Integer_operation _ | Convert _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
+      | Load_window _ | Reverse_bytes _ ->
           (count + 1, fault)
       | Fault _ -> (count, true)
       | Decide _ | Region_block _ ->
@@ -1516,7 +1521,8 @@ let rec calls_in_place verdict (block : Core_ir.block) =
             count (Core_tree.sub_blocks binding.computation)
       | Fn _ | Call_value _ | Call_with_environment _ ->
           invalid_arg "Test_ssa: a function value is not compiled yet"
-      | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Fault _
+      | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
+      | Load_window _ | Reverse_bytes _ | Fault _
       | Match _ ->
           count)
     0 block.bindings
@@ -1628,7 +1634,8 @@ let instruction_form (i : Ssa_ir.instruction) =
   | Call_with_environment _ -> Some Environment_call
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _
   | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
-  | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ | Region_block _ ->
+  | Read_element _ | Write_element _ | Length _
+  | Load_window _ | Reverse_bytes _ | Match _ | Decide _ | Region_block _ ->
       None
 
 let terminator_form (t : Ssa_ir.terminator) =
@@ -1766,7 +1773,8 @@ let seeded seed program (i : Ssa_ir.instruction) : Core_ir.computation option =
       ( Fn _ | Call_with_environment _ | Call_value _ | Operation _ | Integer_operation _
       | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _
       | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
-      | Length _ | Match _ | Decide _ | Region_block _ ) ) ->
+      | Length _
+      | Load_window _ | Reverse_bytes _ | Match _ | Decide _ | Region_block _ ) ) ->
       None
 
 let capture_dropped () =
@@ -1856,7 +1864,8 @@ let allocation_of : Core_ir.computation -> _ = function
   | Call_with_environment _ | Call_value _ | Operation _ | Integer_operation _
   | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _
   | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
-  | Length _ | Match _ | Decide _ | Region_block _ ->
+  | Length _
+  | Load_window _ | Reverse_bytes _ | Match _ | Decide _ | Region_block _ ->
       None
 
 let var_of : Core_ir.operand -> _ = function Var var -> Some var | Constant _ -> None
@@ -1866,7 +1875,8 @@ let var_of : Core_ir.operand -> _ = function Var var -> Some var | Constant _ ->
 let read_of : Core_ir.computation -> _ = function
   | Read_ref { ref; leaf = _ } -> var_of ref
   | Fn _ | Call_with_environment _ | Call_value _ | Operation _ | Integer_operation _
-  | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Length _ | Write_ref _
+  | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Length _
+  | Load_window _ | Reverse_bytes _ | Write_ref _
   | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
   | Match _ | Decide _ | Region_block _ ->
       None
@@ -2090,7 +2100,8 @@ let direct_code_closed () =
     | Fn _ | Call_with_environment _ | Call_value _ | Operation _ | Integer_operation _
     | Convert _ | Fault _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _
     | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
-    | Length _ | Match _ | Decide _ | Region_block _ ->
+    | Length _
+    | Load_window _ | Reverse_bytes _ | Match _ | Decide _ | Region_block _ ->
         None
   in
   let closure_of_g (block : Ssa_ir.block) =

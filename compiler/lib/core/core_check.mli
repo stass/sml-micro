@@ -147,7 +147,8 @@ val closure_code :
 val invariant_name : invariant -> string
 
 (** [operand_and_result_types datatypes computation]: for an operation,
-    an integer operation or a conversion, the types of its operands and
+    an integer operation, a conversion, a window load or a byte reversal,
+    the types of its operands and
     the type of the leaf it defines, or what is wrong where it is not
     defined at its types; [None] for any other computation.  It is the
     one statement of these facts, which this checker and the SSA checker

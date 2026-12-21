@@ -128,6 +128,13 @@ type computation =
   | Read_element of { indexed : operand; index : operand }
   | Write_element of { array : operand; index : operand; value : operand list }
   | Length of operand
+  | Load_window of {
+      owner : operand;
+      offset : operand;
+      width : int;
+      displacement : int;
+    }
+  | Reverse_bytes of { at : Types.integer; count : int; operand : operand }
   | Match of { subjects : operand list; rules : rule list }
   | Decide of { joins : join list; tree : tree }
   | Region_block of region_block
@@ -197,6 +204,9 @@ type program = {
 }
 
 (* The makers take the authority as proof that lowering calls them. *)
+let window_integer width : Types.integer =
+  if width <= Isa.slot_bits then U32 else U64
+
 let heap (_ : Core_name.authority) = Heap
 
 let in_region (_ : Core_name.authority) region = In region
@@ -309,7 +319,8 @@ let rebuild_sub_blocks f computation =
   | Region_block { region; limit; body } -> Region_block { region; limit; body = f body }
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _
   | Fn _ | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
-  | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ ->
+  | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
+  | Load_window _ | Reverse_bytes _ ->
       computation
 
 let map_sub_blocks f computation =
@@ -350,6 +361,10 @@ let map_operands f computation =
   | Write_element { array; index; value } ->
       Write_element { array = f array; index = f index; value = fs value }
   | Length operand -> Length (f operand)
+  | Load_window { owner; offset; width; displacement } ->
+      Load_window { owner = f owner; offset = f offset; width; displacement }
+  | Reverse_bytes { at; count; operand } ->
+      Reverse_bytes { at; count; operand = f operand }
   | Match { subjects; rules } -> Match { subjects = fs subjects; rules }
   | Decide { joins; tree } -> Decide { joins; tree = map_tree_operands f tree }
   | Region_block { region; limit; body } -> Region_block { region; limit = map_limit f limit; body }
@@ -383,7 +398,8 @@ let rec renamed_in ~from ~into block =
         in
         New_array { placement; length; initial }
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Read_ref _ | Write_ref _
-    | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _ | Decide _
+    | Freeze _ | Read_element _ | Write_element _ | Length _
+    | Load_window _ | Reverse_bytes _ | Match _ | Decide _
     | Region_block _ ->
         rebuild_sub_blocks (renamed_in ~from ~into) computation
   in
@@ -446,7 +462,8 @@ let copy_block names block ~free ~step =
         Region_block { region = fresh; limit; body = renamed_in ~from:region ~into:fresh body }
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _
     | Fn _ | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
-    | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ ->
+    | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
+    | Load_window _ | Reverse_bytes _ ->
         map_operands operand computation
   and copy_rule { patterns; guard; body } =
     let patterns = List.map copy_pattern patterns in
@@ -516,7 +533,8 @@ let body_in_place (callee : func) call =
     | Call { callee; region; _ } | Call_with_environment { callee; region; _ } -> (callee, region)
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Fn _ | Call_value _ | Construct _
     | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
-    | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ | Region_block _ ->
+    | Read_element _ | Write_element _ | Length _
+    | Load_window _ | Reverse_bytes _ | Match _ | Decide _ | Region_block _ ->
         invalid_arg "Core_ir.body_in_place: not a direct call"
   in
   if not (Core_name.same_func called callee.name) then

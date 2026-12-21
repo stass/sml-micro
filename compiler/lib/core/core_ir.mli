@@ -332,6 +332,28 @@ type computation =
   | Length of operand
       (** the count of elements of an array or a vector; it defines one
           [int] *)
+  | Load_window of {
+      owner : operand;
+      offset : operand;
+      width : int;
+      displacement : int;
+    }
+      (** the window load, the one computation that reads the bits of a
+          [bytes] or [bits] value: the [width] bits (1 to 64) from bit
+          [offset] plus [displacement] (a constant from 0 to the largest
+          the instruction set's window holds) of the extent that [owner],
+          an [Owner] leaf, gives the executing process, the first bit most
+          significant.  [offset] is an [int], read as an unsigned word, so
+          a negative one gives a window outside every extent.  It defines
+          one leaf, a [u32] for a width up to 32 and a [u64] above, whose
+          bits above the window are zero, and faults with [Bounds] where
+          the window is not wholly inside the extent, or [owner] gives
+          none *)
+  | Reverse_bytes of { at : Types.integer; count : int; operand : operand }
+      (** the low [count] bytes of [operand], of type [at], in reverse
+          order, with zeros above them: [at] is [u32] with a [count] of 2
+          to 4, or [u64] with 2 to 8.  It defines one leaf of type [at]
+          and never faults *)
   | Match of { subjects : operand list; rules : rule list }
       (** the first rule whose patterns match the subjects runs; it
           defines the leaves of that rule's block result.  There is at
@@ -501,6 +523,11 @@ type program = {
   entries : Core_name.func list;
   objects : constant_object list;
 }
+
+(** [window_integer width] is the type of the leaf a [Load_window] of
+    [width] bits defines: [u32] where the window fits in one slot, [u64]
+    above. *)
+val window_integer : int -> Types.integer
 
 (** {1 Region operands}
 

@@ -22,6 +22,11 @@ type second =
   | Immediate of int
       (** B holds this number; for [LI], whose B takes none, the number
           its trailing unit loads *)
+  | Bit_window of { base : int; width : int; displacement : int }
+      (** for [LDW]: B reads the load's base, an owner word and a bit
+          offset, from the instruction's scratch words at offset [base],
+          and the trailing unit holds the window, [width] bits at
+          [displacement] bits past the offset *)
 
 (** One step: [a] is where its A field points, the result's place at a
     word ([Result_word]) or the scratch words ([Scratch]). *)
@@ -87,7 +92,13 @@ type shape = Allocated of Layout.subject | Named of Layout.subject
     nowhere: LDE's A is the immediate 0).  An element write copies the
     array, the index and the element into the scratch words, which STE
     reads, and defines nothing.  A length is LEN from the object's own
-    slot into the result. *)
+    slot into the result.
+
+    A window load copies the owner and the offset into two scratch words,
+    which LDW reads as its base ([Bit_window]), and writes the window's
+    words at the result's place.  A byte reversal's one part is its
+    operand, and its one step is REV, or REV64 for a pair, with the count
+    of bytes in B. *)
 type t = {
   parts : part list;
   scratch : Core_ir.operand list;

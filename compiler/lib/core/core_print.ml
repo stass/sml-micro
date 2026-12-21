@@ -225,6 +225,12 @@ let leaf_text cx (computation : Core_ir.computation) =
         (Printf.sprintf "write %s[%s]" (operand_text cx array) (operand_text cx index))
         (List.map (operand_text cx) value)
   | Length indexed -> Printf.sprintf "length %s" (operand_text cx indexed)
+  | Load_window { owner; offset; width; displacement } ->
+      Printf.sprintf "window %s %s at %d width %d" (operand_text cx owner)
+        (operand_text cx offset) displacement width
+  | Reverse_bytes { at; count; operand } ->
+      Printf.sprintf "reverse@%s %d %s" (Types.integer_name at) count
+        (operand_text cx operand)
   | Match _ -> "match"
   | Decide _ -> "decide"
   | Region_block { region; limit; body = _ } -> region_opening cx region limit
@@ -256,6 +262,7 @@ and binding cx depth (binding : Core_ir.binding) =
       block cx (depth + 1) body
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
   | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
+  | Load_window _ | Reverse_bytes _
   | Call_with_environment _ | Fn _ | Call_value _ ->
       line cx depth (start ^ leaf_text cx binding.computation)
 

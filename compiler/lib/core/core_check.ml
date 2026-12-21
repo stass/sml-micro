@@ -131,7 +131,8 @@ let roles (program : Core_ir.program) : Core_name.func -> role =
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
     | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _
     | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _
-    | Write_element _ | Length _ | Match _ | Decide _ | Region_block _ ->
+    | Write_element _ | Length _
+    | Load_window _ | Reverse_bytes _ | Match _ | Decide _ | Region_block _ ->
         names
   in
   let of_function names (func : Core_ir.func) =
@@ -537,9 +538,10 @@ let right_operand_type (operation : Core_ir.integer_operation) at :
   | Quotient | Remainder | And | Or | Xor -> Integer at
 
 (* [scalar_signature ~nullary computation]: for an operation, an integer
-   operation or a conversion, the types of its operands and the type of
-   the leaf it defines, or what is wrong where it is not defined at its
-   types; [None] for any other computation. *)
+   operation, a conversion, a window load or a byte reversal, the types
+   of its operands and the type of the leaf it defines, or what is wrong
+   where it is not defined at its types; [None] for any other
+   computation. *)
 let scalar_signature ~nullary (computation : Core_ir.computation) =
   match computation with
   | Operation { operation; at; left = _; right = _ } -> (
@@ -566,6 +568,29 @@ let scalar_signature ~nullary (computation : Core_ir.computation) =
                 | Nearest_float -> " to the nearest float"
                 | Rounded rounding ->
                     " by " ^ Float_rounding.name rounding)))
+  | Load_window { width; displacement; owner = _; offset = _ } ->
+      (* The instruction's window holds these and no other: a wider
+         window, or one farther from its base, has no encoding. *)
+      if width < 1 || width > Isa.window_bits_max then
+        Some (Error (Printf.sprintf "a window of %d bits" width))
+      else if displacement < 0 || displacement > Isa.window_displacement_max
+      then
+        Some
+          (Error (Printf.sprintf "a window %d bits from its base" displacement))
+      else
+        let gives = Core_ir.window_integer width in
+        Some (Ok ([ Owner; Integer I32 ], Integer gives))
+  | Reverse_bytes { at; count; operand = _ } ->
+      (* The reversal leaves zeros above the bytes it reverses, a value of
+         an unsigned word or pair, not of a narrower or a signed type. *)
+      let bytes = (Types.integer_form at).bits / 8 in
+      if (at = U32 || at = U64) && count >= 2 && count <= bytes then
+        Some (Ok ([ Integer at ], Integer at))
+      else
+        Some
+          (Error
+             (Printf.sprintf "a reversal of %d bytes at %s" count
+                (Types.integer_name at)))
   | Fault _ | Call _ | Call_with_environment _ | Fn _ | Call_value _
   | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
   | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
@@ -710,7 +735,8 @@ let closures_defined (binding : Core_ir.binding) =
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
   | Call_with_environment _ | Call_value _ | Construct _ | New_ref _
   | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
-  | Read_element _ | Write_element _ | Length _ | Match _ | Decide _
+  | Read_element _ | Write_element _ | Length _
+  | Load_window _ | Reverse_bytes _ | Match _ | Decide _
   | Region_block _ ->
       []
 
@@ -791,8 +817,11 @@ and check_computation cx scope span ~result_types
       check_scalar cx scope span ~result_types computation [ left; right ]
   | Integer_operation { left; right; operation = _; at = _ } ->
       check_scalar cx scope span ~result_types computation [ left; right ]
-  | Convert { operand; from = _; into = _; misfit = _ } ->
+  | Convert { operand; from = _; into = _; misfit = _ }
+  | Reverse_bytes { operand; at = _; count = _ } ->
       check_scalar cx scope span ~result_types computation [ operand ]
+  | Load_window { owner; offset; width = _; displacement = _ } ->
+      check_scalar cx scope span ~result_types computation [ owner; offset ]
   (* It never gives its leaves, so they may be of any declared type. *)
   | Fault _ -> List.iter (check_leaf cx span) result_types
   | Call { callee = func; region; arguments; contract } ->
@@ -935,7 +964,8 @@ and operand_elements cx scope span ~writable indexed =
   | Ok element -> element
   | Error what -> fail Operand_type span what
 
-(* An operation, an integer operation or a conversion, judged by the one
+(* An operation, an integer operation, a conversion, a window load or a
+   byte reversal, judged by the one
    statement of its types, [scalar_signature]. *)
 and check_scalar cx scope span ~result_types computation operands =
   match

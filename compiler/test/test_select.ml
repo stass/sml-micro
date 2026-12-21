@@ -8,8 +8,9 @@
    operand (a variable by its name, a constant by its value) and its
    words, a scratch constant its value and words, and a step its
    mnemonic, "@w" when A is the result's word w, then B: "x.w" a slot of
-   x from word w, "sN" scratch word N, "rN" the result's word N, or the
-   immediate number. *)
+   x from word w, "sN" scratch word N, "rN" the result's word N, the
+   immediate number, or for a window load "sN wW+D": its base at scratch
+   word N and its window of W bits, D bits past the base's offset. *)
 
 let span =
   { Span.file = Source_text.path "test.sml";
@@ -88,7 +89,7 @@ let step_text ({ opcode; a; second } : Select.step) =
     | Result_word 0 -> ""
     | Result_word word -> Printf.sprintf "@%d" word
     | Scratch offset -> Printf.sprintf "@s%d" offset
-    | Value _ | Immediate _ -> "@?"
+    | Value _ | Immediate _ | Bit_window _ -> "@?"
   in
   let b =
     match second with
@@ -96,6 +97,8 @@ let step_text ({ opcode; a; second } : Select.step) =
     | Scratch offset -> Printf.sprintf "s%d" offset
     | Result_word offset -> Printf.sprintf "r%d" offset
     | Immediate number -> string_of_int number
+    | Bit_window { base; width; displacement } ->
+        Printf.sprintf "s%d w%d+%d" base width displacement
   in
   Printf.sprintf "%s%s %s" (Isa.opcode_info opcode).mnemonic a b
 
@@ -271,6 +274,29 @@ let object_accesses () =
       (Length held, " /  / LEN v.0");
       (Read_element { indexed = table; index = integer I32 2 }, " / object:1 2:1 / LDE s0");
       (Read_element { indexed = held; index = integer I32 2 }, " / v:1 2:1 / LDE s0");
+    ]
+
+(* A window load copies its base, the owner and then the offset, into two
+   consecutive scratch words, a value's from its slot as a constant
+   object's image reference, and LDW names the window; a byte reversal
+   is its operand at the result's place and REV or REV64 by the count. *)
+let bit_data () =
+  let owner = var "o" Owner and offset = var "p" (Integer I32) in
+  let image_owner : Core_ir.operand = Constant (Object { object_id = 0; object_type = Owner }) in
+  let window ~owner ~offset width displacement : Core_ir.computation =
+    Load_window { owner; offset; width; displacement }
+  in
+  let reverse at count operand : Core_ir.computation = Reverse_bytes { at; count; operand } in
+  check_rows "bit data"
+    [
+      (window ~owner ~offset 1 0, " / o:1 p:1 / LDW s0 w1+0");
+      (window ~owner ~offset 16 8, " / o:1 p:1 / LDW s0 w16+8");
+      (window ~owner ~offset 33 7, " / o:1 p:1 / LDW s0 w33+7");
+      (window ~owner:image_owner ~offset:(integer I32 0) 64 1023, " / object:1 0:1 / LDW s0 w64+1023");
+      (reverse U32 2 (var "x" (Integer U32)), "x:1 /  / REV 2");
+      (reverse U32 4 (integer U32 0x1234), "4660:1 /  / REV 4");
+      (reverse U64 3 (var "y" (Integer U64)), "y:2 /  / REV64 3");
+      (reverse U64 8 (var "y" (Integer U64)), "y:2 /  / REV64 8");
     ]
 
 let operation operation at left right : Core_ir.computation = Operation { operation; at; left; right }
@@ -481,5 +507,6 @@ let () =
           Alcotest.test_case "float conversions" `Quick float_conversions;
           Alcotest.test_case "switches" `Quick switches;
           Alcotest.test_case "object accesses" `Quick object_accesses;
+          Alcotest.test_case "bit data" `Quick bit_data;
         ] );
     ]

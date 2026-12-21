@@ -67,6 +67,7 @@ let rec calls_in graph nodes ~holder ~tail ~guarded (block : Core_ir.block) =
             end
         | Fn _ | Operation _ | Integer_operation _ | Convert _ | Fault _ | Construct _ | New_ref _
         | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
+        | Load_window _ | Reverse_bytes _
         | Call_value _ | Match _ | Decide _ | Region_block _ -> ());
         (* A body gives the binding's leaves, so it is in tail position
            where the binding passes it; a guard's leaf only decides. *)

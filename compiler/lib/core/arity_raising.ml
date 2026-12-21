@@ -62,7 +62,8 @@ let callees (block : Core_ir.block) =
       | Operation _ | Integer_operation _ | Convert _ | Fault _ | Fn _
       | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _
       | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _
-      | Write_element _ | Length _ | Match _ | Decide _ | Region_block _ ->
+      | Write_element _ | Length _
+      | Load_window _ | Reverse_bytes _ | Match _ | Decide _ | Region_block _ ->
           [])
     (Core_tree.bindings block)
 
@@ -106,7 +107,8 @@ let builds_closure state (func : Core_ir.func) =
       | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
       | Call_with_environment _ | Call_value _ | Construct _ | New_ref _
       | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
-      | Read_element _ | Write_element _ | Length _ | Match _ | Decide _
+      | Read_element _ | Write_element _ | Length _
+      | Load_window _ | Reverse_bytes _ | Match _ | Decide _
       | Region_block _ ->
           None)
 
@@ -213,7 +215,8 @@ and rewrite state once removed reversed (b : Core_ir.binding) =
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call_with_environment _
   | Fn _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _
   | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
-  | Length _ | Match _ | Decide _ | Region_block _ ->
+  | Length _
+  | Load_window _ | Reverse_bytes _ | Match _ | Decide _ | Region_block _ ->
       ( removed,
         { b with computation = Core_ir.map_sub_blocks (bindings state once removed) b.computation }
         :: reversed )

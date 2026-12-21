@@ -141,7 +141,8 @@ let operands span ~parameters (operation : Ssa_ir.operation) =
   match computation with
   | Operation { left; right; _ } | Integer_operation { left; right; _ } ->
       [ left; right ]
-  | Convert { operand; _ } -> [ operand ]
+  | Convert { operand; _ } | Reverse_bytes { operand; _ } -> [ operand ]
+  | Load_window { owner; offset; _ } -> [ owner; offset ]
   | Call _ | Call_value _ | Call_with_environment _ ->
       Select.window_operands (Option.get (Select.call_window operation))
   | Fn { captures; _ } -> captures
@@ -761,7 +762,8 @@ let place_instruction cx label index (instruction : Ssa_ir.instruction) :
   | Compute
       ( Fn _ | Operation _ | Integer_operation _ | Convert _ | Construct _
       | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _
-      | Freeze _ | Read_element _ | Write_element _ | Length _ | Fault _
+      | Freeze _ | Read_element _ | Write_element _ | Length _
+      | Load_window _ | Reverse_bytes _ | Fault _
       | Match _ | Decide _ | Region_block _ )
   | Enter_region _ -> (
       match Select.computation cx.layout instruction.operation with
@@ -945,7 +947,8 @@ let use_sites layout blocks order live_after =
         ( Fn _ | Operation _ | Integer_operation _ | Convert _ | Construct _
         | New_ref _ | Read_ref _ | Write_ref _ | New_array _
         | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
-        | Length _ | Fault _ | Match _ | Decide _ | Region_block _ )
+        | Length _
+        | Load_window _ | Reverse_bytes _ | Fault _ | Match _ | Decide _ | Region_block _ )
     | Enter_region _ | Leave_region _ ->
         ()
   in

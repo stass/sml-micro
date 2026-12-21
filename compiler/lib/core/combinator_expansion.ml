@@ -157,7 +157,8 @@ and binding cx substitution reversed (b : Core_ir.binding) =
   | Operation _ | Integer_operation _ | Convert _ | Fault _
   | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
   | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
-  | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ | Region_block _ ->
+  | Read_element _ | Write_element _ | Length _
+  | Load_window _ | Reverse_bytes _ | Match _ | Decide _ | Region_block _ ->
       let computation = computation cx substitution b.computation in
       let substitution, defined = define_all cx substitution b.defined in
       (substitution, { b with defined; computation } :: reversed)
@@ -168,7 +169,8 @@ and computation cx substitution (c : Core_ir.computation) : Core_ir.computation 
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
   | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
   | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
-  | Read_element _ | Write_element _ | Length _ ->
+  | Read_element _ | Write_element _ | Length _
+  | Load_window _ | Reverse_bytes _ ->
       Core_ir.map_operands op c
   | Match o ->
       let subjects = List.map op o.subjects in
@@ -324,7 +326,8 @@ and direct_binding applied (b : Core_ir.binding) =
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
   | Call_with_environment _ | Fn _ | Construct _ | New_ref _
   | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
-  | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ | Region_block _ ->
+  | Read_element _ | Write_element _ | Length _
+  | Load_window _ | Reverse_bytes _ | Match _ | Decide _ | Region_block _ ->
       Some { b with computation = Core_ir.map_sub_blocks (direct applied) b.computation }
 
 (* The variables [body] passes as an argument of a call of a combinator. *)
@@ -343,7 +346,8 @@ let combinator_arguments combinators body =
       | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
       | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
       | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
-      | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ | Region_block _ ->
+      | Read_element _ | Write_element _ | Length _
+      | Load_window _ | Reverse_bytes _ | Match _ | Decide _ | Region_block _ ->
           [])
     (Core_tree.bindings body)
 
@@ -370,7 +374,8 @@ let only_applied combinators (original : Core_ir.func) (expanded : Core_ir.func)
           | Call_value _ | Construct _
           | New_ref _ | Read_ref _ | Write_ref _ | New_array _
           | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
-          | Length _ | Match _ | Decide _ | Region_block _ ),
+          | Length _
+          | Load_window _ | Reverse_bytes _ | Match _ | Decide _ | Region_block _ ),
           _ ) ->
           None)
     (Core_tree.bindings expanded.body)
@@ -403,7 +408,8 @@ let program authority names combinators (p : Core_ir.program) =
             | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
             | Call_with_environment _ | Call_value _ | Construct _ | New_ref _
             | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _
-            | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _
+            | Freeze _ | Read_element _ | Write_element _ | Length _
+            | Load_window _ | Reverse_bytes _ | Match _
             | Decide _ | Region_block _ ->
                 None)
           (Core_tree.bindings func.body))

@@ -45,7 +45,8 @@ let sub_blocks (c : Core_ir.computation) =
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
   | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
   | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
-  | Read_element _ | Write_element _ | Length _ ->
+  | Read_element _ | Write_element _ | Length _
+  | Load_window _ | Reverse_bytes _ ->
       []
 
 let limit_operands (limit : Core_ir.limit) =
@@ -59,8 +60,13 @@ let own_uses (c : Core_ir.computation) =
   | Operation { operation = _; at = _; left; right }
   | Integer_operation { operation = _; at = _; left; right } ->
       plain [ left; right ]
-  | Convert { from = _; into = _; misfit = _; operand } | Freeze operand | Length operand ->
+  | Convert { from = _; into = _; misfit = _; operand }
+  | Freeze operand
+  | Length operand
+  | Reverse_bytes { at = _; count = _; operand } ->
       plain [ operand ]
+  | Load_window { owner; offset; width = _; displacement = _ } ->
+      plain [ owner; offset ]
   | Fault _ -> []
   | New_zeroed_array { length; element = _; placement = _ } -> plain [ length ]
   | Call { arguments; callee = _; region = _; contract = _ } -> plain arguments
@@ -102,7 +108,8 @@ let opens_region block =
       | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
       | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
       | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
-      | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ ->
+      | Read_element _ | Write_element _ | Length _
+      | Load_window _ | Reverse_bytes _ | Match _ | Decide _ ->
           false)
     (bindings block)
 

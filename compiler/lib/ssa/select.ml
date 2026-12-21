@@ -12,6 +12,7 @@ type second =
   | Scratch of int
   | Result_word of int
   | Immediate of int
+  | Bit_window of { base : int; width : int; displacement : int }
 
 type step = { opcode : Isa.opcode; a : second; second : second }
 type part = { operand : Core_ir.operand; words : int }
@@ -858,6 +859,28 @@ let leaf layout (computation : Core_ir.computation) =
           shape = Some (Named (Object (operand_leaf indexed)));
           fields = [];
         }
+  | Load_window { owner; offset; width; displacement } ->
+      (* LDW reads its base from two consecutive slots, the owner word and
+         then the bit offset, so both are loaded into the scratch words in
+         that order; it writes the window's one or two words at the
+         result's place. *)
+      let base = load scratch owner in
+      ignore (load scratch offset);
+      Selected
+        {
+          parts = [];
+          scratch = loaded scratch;
+          steps =
+            [ { opcode = Opcode_ldw; a = Result_word 0;
+                second = Bit_window { base; width; displacement } } ];
+          shape = None;
+          fields = [];
+        }
+  | Reverse_bytes { at; count; operand } ->
+      (* REV and REV64 reverse the low bytes of their A in place, the
+         count in B. *)
+      let opcode : Isa.opcode = if wide at then Opcode_rev64 else Opcode_rev in
+      Selected (selection scratch ~first:operand [ immediate opcode count ])
   | Call _ | Call_value _ | Call_with_environment _ -> By_convention
   | Fault _ | Match _ | Decide _ | Region_block _ ->
       Internal_error.unlocated "selection met a computation that is not a leaf"
@@ -909,7 +932,8 @@ let leaf_window (computation : Core_ir.computation) =
       Some { closure = Some environment; arguments }
   | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _
   | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _
-  | Write_element _ | Length _ | Fn _ | Fault _ | Match _ | Decide _ | Region_block _ ->
+  | Write_element _ | Length _
+  | Load_window _ | Reverse_bytes _ | Fn _ | Fault _ | Match _ | Decide _ | Region_block _ ->
       None
 
 let call_window (operation : Ssa_ir.operation) =
@@ -964,7 +988,7 @@ let scratch_words layout t = Layout.count layout (List.map operand_leaf t.scratc
 let step_values t =
   let value = function
     | Value { var; _ } -> Some var
-    | Scratch _ | Result_word _ | Immediate _ -> None
+    | Scratch _ | Result_word _ | Immediate _ | Bit_window _ -> None
   in
   List.filter_map (fun step -> value step.second) t.steps
   @ List.concat_map

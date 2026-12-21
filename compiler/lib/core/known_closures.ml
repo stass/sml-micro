@@ -93,7 +93,8 @@ let sites_of declarations bindings =
       | Operation _ | Integer_operation _ | Convert _ | Fault _
       | Call_with_environment _ | Call_value _ | Construct _ | New_ref _
       | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _
-      | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _
+      | Freeze _ | Read_element _ | Write_element _ | Length _
+      | Load_window _ | Reverse_bytes _ | Match _
       | Decide _ | Region_block _ ->
           [])
     bindings
@@ -159,7 +160,8 @@ and rewrite calls code_of (computation : Core_ir.computation) :
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
   | Call_with_environment _ | Fn _ | Construct _ | New_ref _ | Read_ref _
   | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
-  | Read_element _ | Write_element _ | Length _ | Match _ | Decide _
+  | Read_element _ | Write_element _ | Length _
+  | Load_window _ | Reverse_bytes _ | Match _ | Decide _
   | Region_block _ ->
       Core_ir.map_sub_blocks (rewrite_bindings calls code_of) computation
 

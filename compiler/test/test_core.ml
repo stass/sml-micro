@@ -1597,7 +1597,8 @@ let copy_renames_its_own () =
     | Region_block opened -> opened
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _
     | Fn _ | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
-    | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _
+    | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
+    | Load_window _ | Reverse_bytes _ | Match _
     | Decide _ ->
         Alcotest.fail "the copy holds no region block"
   in
@@ -1607,7 +1608,8 @@ let copy_renames_its_own () =
     | Operation { left; operation = _; at = _; right = _ } -> left
     | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _ | Fn _
     | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
-    | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _
+    | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
+    | Load_window _ | Reverse_bytes _ | Match _
     | Decide _ | Region_block _ ->
         Alcotest.fail "the block's copy holds no operation"
   in
@@ -1694,7 +1696,8 @@ let copy_renames_a_decision () =
     | Decide { joins; tree } -> (joins, tree)
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _
     | Fn _ | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
-    | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _
+    | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
+    | Load_window _ | Reverse_bytes _ | Match _
     | Region_block _ ->
         Alcotest.fail "the copy holds no decision"
   in
@@ -1713,7 +1716,8 @@ let copy_renames_a_decision () =
     | Operation { left; operation = _; at = _; right = _ } -> left
     | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _ | Fn _
     | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
-    | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _
+    | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
+    | Load_window _ | Reverse_bytes _ | Match _
     | Decide _ | Region_block _ ->
         Alcotest.fail "the join's copy holds no operation"
   in
@@ -1728,7 +1732,8 @@ let copy_renames_a_decision () =
     | Operation { left; operation = _; at = _; right = _ } -> left
     | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _ | Fn _
     | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
-    | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _
+    | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
+    | Load_window _ | Reverse_bytes _ | Match _
     | Decide _ | Region_block _ ->
         Alcotest.fail "the guard's copy holds no operation"
   in
@@ -1791,7 +1796,8 @@ let clone_returns_the_copy () =
         Core_name.same_var (read_var "the clone's read" left) parameter_copy
     | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _
     | Fn _ | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
-    | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _
+    | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
+    | Load_window _ | Reverse_bytes _ | Match _
     | Decide _ | Region_block _ ->
         false
   in
@@ -1881,6 +1887,100 @@ let region_refusals =
         "a region limit: a leaf of type int where u32 is expected" );
   ]
 
+(* The window load and the byte reversal, in a function of an owner and
+   an offset: [loaded] the 16 bits 8 bits past the offset, [reversed]
+   their two bytes swapped.  Each refusal replaces one of the two. *)
+let window_owner = var "o" Owner 30
+let window_offset = var "p" (Integer I32) 30
+let loaded = var "l" u32 31
+let reversed = var "v" u32 32
+let window_name = Core_name.func names "window" (at 30)
+
+let window_load : Core_ir.computation =
+  Load_window { owner = Var window_owner; offset = Var window_offset; width = 16; displacement = 8 }
+
+let window_program ?(load = window_load)
+    ?(reverse = Core_ir.Reverse_bytes { at = U32; count = 2; operand = Var loaded }) () :
+    Core_ir.program =
+  let window =
+    Core_ir.func authority ~region:None
+      ~name:window_name
+      ~captured:[] ~parameters:[ window_owner; window_offset ] ~results:[ u32 ]
+      ~marks:Core_type.{ parameter_marks = [ Plain; Plain ]; result_marks = [ Plain ] }
+      ~annotations:[]
+      ~body:{ bindings = [ bind [ loaded ] load 31; bind [ reversed ] reverse 32 ];
+              result = [ Var reversed ] }
+  in
+  { datatypes = []; functions = [ window ]; entries = []; objects = [] }
+
+let window_accepted () =
+  match Core_check.check (window_program ()) with
+  | Ok validated ->
+      Alcotest.(check string) "listing"
+        (String.concat "\n"
+           [
+             "fun window.85 (o.81 : owner, p.82 : int) : (u32) =";
+             "  let l.83 : u32 = window o.81 p.82 at 8 width 16";
+             "  let v.84 : u32 = reverse@u32 2 l.83";
+             "  in (v.84)";
+             "";
+           ])
+        (Core_print.program (Core_check.program validated))
+  | Error failure -> Alcotest.fail failure.what
+
+let window_load_with ~width ~displacement : Core_ir.computation =
+  Load_window { owner = Var window_owner; offset = Var window_offset; width; displacement }
+
+(* The edges of the window: 32 bits is one slot's u32, 33 bits a u64,
+   and the largest displacement is accepted. *)
+let window_edges () =
+  let gives width displacement integer =
+    let defined = var "e" (Integer integer) 33 in
+    let load = window_load_with ~width ~displacement in
+    let program = window_program () in
+    let func = List.hd program.functions in
+    let body : Core_ir.block =
+      { func.body with bindings = func.body.bindings @ [ bind [ defined ] load 33 ] }
+    in
+    match Core_check.check { program with functions = [ Core_ir.with_body authority func body ] } with
+    | Ok _ -> ()
+    | Error failure -> Alcotest.fail failure.what
+  in
+  gives 32 0 U32;
+  gives 33 0 U64;
+  gives 64 1023 U64
+
+let window_refusals =
+  [
+    refused "a window of no bits"
+      (window_program ~load:(window_load_with ~width:0 ~displacement:8) ())
+      (Operation_type, 31, "a window of 0 bits");
+    refused "a window wider than 64 bits"
+      (window_program ~load:(window_load_with ~width:65 ~displacement:8) ())
+      (Operation_type, 31, "a window of 65 bits");
+    refused "a window past the largest displacement"
+      (window_program ~load:(window_load_with ~width:16 ~displacement:1024) ())
+      (Operation_type, 31, "a window 1024 bits from its base");
+    refused "a window of 33 bits defining a u32"
+      (window_program ~load:(window_load_with ~width:33 ~displacement:8) ())
+      (Operand_type, 31, "a defined leaf: a leaf of type u32 where u64 is expected");
+    refused "a window loaded from an int"
+      (window_program
+         ~load:(Load_window { owner = Var window_offset; offset = Var window_offset; width = 16;
+                              displacement = 8 })
+         ())
+      (Operand_type, 31, "the operands: a leaf of type int where owner is expected");
+    refused "a reversal of more bytes than a u32 holds"
+      (window_program ~reverse:(Reverse_bytes { at = U32; count = 5; operand = Var loaded }) ())
+      (Operation_type, 32, "a reversal of 5 bytes at u32");
+    refused "a reversal of one byte"
+      (window_program ~reverse:(Reverse_bytes { at = U32; count = 1; operand = Var loaded }) ())
+      (Operation_type, 32, "a reversal of 1 bytes at u32");
+    refused "a reversal at a signed type"
+      (window_program ~reverse:(Reverse_bytes { at = I32; count = 2; operand = Var loaded }) ())
+      (Operation_type, 32, "a reversal of 2 bytes at int");
+  ]
+
 let () =
   Alcotest.run "core"
     [
@@ -1908,4 +2008,8 @@ let () =
         :: Alcotest.test_case "a clone reads its own parameters and returns the copy's result"
              `Quick clone_returns_the_copy
         :: region_refusals );
+      ( "bit data",
+        Alcotest.test_case "a window load and a byte reversal, printed" `Quick window_accepted
+        :: Alcotest.test_case "the widths and displacement at a window's edges" `Quick window_edges
+        :: window_refusals );
     ]

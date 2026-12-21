@@ -139,7 +139,8 @@ let computation_step layout span (computation : Core_ir.computation) =
   | Call { callee; _ } | Call_with_environment { callee; _ } -> Enters (Named callee)
   | Call_value { callee; _ } -> Enters (Value_of (value_type span callee))
   | Operation _ | Integer_operation _ | Convert _ | Read_ref _ | Write_ref _ | Freeze _
-  | Read_element _ | Write_element _ | Length _ | Fault _ ->
+  | Read_element _ | Write_element _ | Length _
+  | Load_window _ | Reverse_bytes _ | Fault _ ->
       Plain
   (* What runs inside these is in their nested blocks, whose bindings the
      walk visits on their own; opening a region allocates nothing. *)

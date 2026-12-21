@@ -1225,6 +1225,73 @@ let named_fault () =
   check_function emitted "f" [ "last slot 0"; "FAULT 3" ];
   check_function emitted "g" [ "last slot 0"; "FAULT 9" ]
 
+(* The window load and the byte reversal.  No source program makes either,
+   so the SSA is built by hand: [narrow (o, p)] loads the 16 bits 8
+   bits past p of the owner o and reverses their two bytes, and
+   [wide (o, p)] loads the 64 bits 1 bit past p and reverses all eight.
+   In each, o is in slot 0 and p in slot 1, and the window at the
+   result's place from slot 2, one slot for 16 bits and a pair for 64;
+   the base is copied into the two scratch words above it (MOV), LDW
+   names them and the window's width and displacement, and REV or REV64
+   reverses the window in place by its count, the result sharing the
+   window's slots since the window dies there. *)
+let bit_data () =
+  let names = fst (Core_name.program_names ()) in
+  let at = { Span.file = Source_text.path "test.sml"; start = { line = 1; column = 1 };
+             stop = { line = 1; column = 2 } } in
+  let var name leaf = Core_name.var names name leaf at in
+  let loading name ~width ~displacement ~count : Ssa_ir.func =
+    let o = var "o" Owner and p = var "p" (Integer I32) in
+    let integer = Core_ir.window_integer width in
+    let x = var "x" (Integer integer) and y = var "y" (Integer integer) in
+    let instruction defined computation : Ssa_ir.instruction =
+      { defined = [ defined ]; operation = Compute computation; span = at }
+    in
+    {
+      name = Core_name.func names name at;
+      role = Direct;
+      results = [ Integer integer ];
+      marks = Core_type.{ parameter_marks = [ Plain; Plain ]; result_marks = [ Plain ] };
+      region = None;
+      blocks =
+        [ { parameters = [ o; p ];
+            instructions =
+              [ instruction x (Load_window { owner = Var o; offset = Var p; width; displacement });
+                instruction y (Reverse_bytes { at = integer; count; operand = Var x }) ];
+            terminator = Return [ Var y ]; span = at } ];
+    }
+  in
+  let program : Ssa_ir.program =
+    { datatypes = []; objects = [];
+      functions =
+        [ loading "narrow" ~width:16 ~displacement:8 ~count:2;
+          loading "wide" ~width:64 ~displacement:1 ~count:8 ] }
+  in
+  let layout = Result.get_ok (Layout.program []) in
+  let checked =
+    match Ssa_check.check Ssa_check.no_captures program with
+    | Ok checked -> checked
+    | Error failure -> Alcotest.fail (Ssa_check.invariant_name failure.invariant)
+  in
+  let shapes =
+    Result.get_ok
+      (Layout.shapes layout
+         (Result.get_ok
+            (Core_check.check { datatypes = []; functions = []; entries = []; objects = [] })))
+  in
+  let emitted =
+    match slotted layout shapes checked with
+    | Error message -> Alcotest.fail message
+    | Ok (layout, shapes, checked) -> (
+        match emit_every layout shapes checked with
+        | Ok emitted -> (checked, codes emitted.functions)
+        | Error refusal -> Alcotest.fail (Emit.describe refusal))
+  in
+  check_function emitted "narrow"
+    [ "last slot 4"; "MOV r3,r0"; "MOV r4,r1"; "LDW r2,r3,16,8"; "REV r2,2"; "RET r2,1" ];
+  check_function emitted "wide"
+    [ "last slot 5"; "MOV r4,r0"; "MOV r5,r1"; "LDW r2,r4,64,1"; "REV64 r2,8"; "RET r2,2" ]
+
 (* Refusals *)
 
 let reason_name (reason : Emit.reason) =
@@ -2088,6 +2155,7 @@ let () =
           Alcotest.test_case "calls through aliases stay calls through a value with direct value calls off" `Quick
             alias_calls_kept;
           Alcotest.test_case "a named language fault" `Quick named_fault;
+          Alcotest.test_case "window loads and byte reversals" `Quick bit_data;
           Alcotest.test_case "the constant section" `Quick constant_section_bytes;
           Alcotest.test_case "a boxed element of a constant object" `Quick
             boxed_element_accepted;

@@ -487,7 +487,8 @@ and nested st place ~tail (c : Core_ir.computation) =
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
     | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
     | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
-    | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ ->
+    | Read_element _ | Write_element _ | Length _
+    | Load_window _ | Reverse_bytes _ | Match _ | Decide _ ->
         place.block
   in
   List.iter
@@ -505,7 +506,8 @@ and computation st place ~tail ({ defined; computation = c; span } : Core_ir.bin
   let place = { place with site = span } in
   let native = native st place ~tail ~defined in
   match c with
-  | Operation _ | Integer_operation _ | Convert _ | Fault _ ->
+  | Operation _ | Integer_operation _ | Convert _ | Fault _ | Load_window _
+  | Reverse_bytes _ ->
       List.iter
         (fun v ->
           if borrows v then

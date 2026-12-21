@@ -799,7 +799,15 @@ each test's comment names its seed).
   andb/orb/xorb, shifts by a u32 count) / `Convert` (integer <-> integer
   faulting Overflow, char <-> u8) / `Fault f` (`Core_ir.fault` =
   generated `Isa.fault`; Basis gives `Bounds`; defines any leaves,
-  never gives them) / `Call` (direct) / `Construct` /
+  never gives them) / `Load_window {owner; offset; width; displacement}`
+  (LDW: u32 to 32 bits, u64 above = `Core_ir.window_integer`; faults
+  Bounds; width + displacement limits = `Isa.window_bits_max`,
+  `window_displacement_max`, judged in `Core_check.scalar_signature`) /
+  `Reverse_bytes {at; count; operand}` (REV/REV64; u32 2..4, u64 2..8);
+  only hand-built tests make either (test_core, test_select,
+  test_emit "window loads and byte reversals"; select: base copied to
+  2 scratch words, `Select.Bit_window` = LDW's B + trailing window,
+  emitted by `Emit.write_step`) / `Call` (direct) / `Construct` /
   `Match` (leaf patterns, rules in order; `if`/`andalso` = match on bool)
   / `Decide` (after match compilation: `joins` = rule bodies w/ the
   pattern vars as parameters, `tree` = `Switch` on one leaf (value or
