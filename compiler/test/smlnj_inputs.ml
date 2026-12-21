@@ -175,8 +175,11 @@ let rec samples cx ty =
         (combine ~cap:tuple_cap cx
            (List.map (fun (f : Types.field) -> samples cx f.field_ty) fields))
   | Function { domain; range } -> callbacks cx domain range
-  | Constructed { tycon = Datatype datatype; args = [] } ->
+  | Constructed { tycon = Datatype datatype; args = [] }
+    when not (List.is_empty (Types.constructors datatype)) ->
       constructor_names cx ty datatype
+  (* A datatype with no constructors, such as [writer], has no value to
+     sample. *)
   | Constructed { tycon = Datatype _ | Abstract _; _ } -> unsupported ty
   | Constructed { tycon = Builtin builtin; args } -> (
       match (builtin, args) with

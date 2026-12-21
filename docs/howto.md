@@ -170,7 +170,9 @@ each test's comment names its seed).
   SML/NJ oracle, level 1 (M4.14a-b, design 18): `test/smlnj_oracle.ml`
   (public bindings from `Infer.program`'s env minus `Initial`'s;
   classification check; `Primitive` structure written from
-  `Primitive.all`; SML/NJ via `Spawn`; framed answers by byte length,
+  `Initial.basis_environment`'s `Primitive` (substructures,
+  compiler-made datatypes, no-value types as `unit`, build functions
+  left out); SML/NJ via `Spawn`; framed answers by byte length,
   `read_answers` = only reader; untrusted text only via `shown`).
   SML files `test/smlnj/` (`shim.sml`: `NJ` = SML/NJ's own structures,
   sized types (`i32` = SML/NJ `int`, stand-ins `i8 i16 u16 f32`),
@@ -192,7 +194,10 @@ each test's comment names its seed).
   `Not_loaded FILE`. `compare_cases` takes only `qualify`'s `qualified`.
   New Basis binding -> `test_smlnj` (in
   `@runtest`, no SML/NJ) names it until classified; a pairing's type is
-  checked only by the SML/NJ run. Run against SML/NJ: `dune build
+  checked only by the SML/NJ run. Trap: change to `basis/` or to
+  `Initial`'s `Primitive` -> run `make check-smlnj` (the stub loads
+  anything).
+  Run against SML/NJ: `dune build
   @compiler/test/smlnj` = `make check C=smlnj` (in `make gate`; `sml`
   from `$SML` or PATH, missing -> fails; not in `@runtest`). It also
   runs design 18's seeded faults on real SML/NJ (`smlnj_level1.ml`). `smlnj_stub.exe` (env `SMLNJ_STUB`) fakes

@@ -1,0 +1,15 @@
+item(id: :smlnj_primitive_constructors_with_datatype, title: "SML/NJ oracle assumes each Primitive constructor is bound beside its datatype", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    Smlnj_oracle writes the structure Primitive from the one the compiler binds: a
+    compiler-made datatype becomes an SML datatype declaring all its constructors, and a
+    constructor binding is skipped as written by its datatype. That holds only because
+    Initial binds each datatype's type name and constructors in the same substructure. A
+    constructor bound where its type is not would fail SML/NJ's load with an unbound name
+    rather than the oracle's own diagnostic; a type bound without its constructors would put
+    names in scope in SML/NJ that the compiler does not bind; one datatype bound under two
+    names would become two SML datatypes. Needed: the writer checks that every constructor
+    binding's datatype is written in the same structure and every written datatype's
+    constructors are bound there, and stops the run naming the binding otherwise.
+    """).
+}

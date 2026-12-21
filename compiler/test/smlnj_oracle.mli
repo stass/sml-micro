@@ -167,8 +167,10 @@ val compare_cases :
 
 (** {1 Pieces the tests reach} *)
 
-(** [primitive_structure ()] is the SML text of the structure Primitive:
-    one value for each named primitive of the compiler. *)
+(** [primitive_structure ()] is the SML text of the structure Primitive,
+    written from the one the compiler binds for the Basis: each named
+    primitive as its value, and each substructure with the datatypes and
+    types the compiler makes in it; build functions are left out. *)
 val primitive_structure : unit -> string
 
 (** [sml_string text] is [text] as an SML string literal. *)

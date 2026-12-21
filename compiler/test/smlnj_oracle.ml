@@ -509,14 +509,79 @@ let primitive_value (named : Primitive.named) =
   | Float_to_integer { from = F32; into; rounding = r } ->
       Printf.sprintf "Shim.realToInteger %s %s" (rounding r) (integer into)
 
-let primitive_structure () =
-  let value named =
-    Printf.sprintf "  val %s = %s\n" (Primitive.name named)
-      (primitive_value named)
+(* The SML text of the structure [env] binds as [path], written from what
+   the compiler binds there, so that every name the Basis reaches through
+   it exists in SML/NJ.
+
+   What is written: a named primitive as its SML value; a substructure as
+   a structure; a datatype the compiler makes as an SML datatype with its
+   constructors in the compiler's order; a type with no value a program
+   can build, such as [writer], as [unit], which only lets the Basis load.
+   [Env.bindings] gives every value before any type or structure, so a
+   value's text names only structures outside [Primitive].
+
+   What is left out: a build function, which is no value (SML/NJ has no
+   builders, and the classification leaves it out too); a constructor,
+   which its datatype writes.
+
+   What stops the run: a binding of any other kind, which this text cannot
+   express; the failure names the binding. *)
+let rec structure_text path env =
+  let indent = String.make (2 * List.length path) ' ' in
+  let qualified name = String.concat "." (List.rev (name :: path)) in
+  let cannot name what =
+    failwith
+      (Printf.sprintf "the SML/NJ oracle cannot write %s, %s"
+         (qualified name) what)
   in
-  "structure Primitive = struct\n"
-  ^ String.concat "" (List.map value Primitive.all)
-  ^ "end\n"
+  let constructor_name (c : Types.declared_constructor) = c.constructor_name in
+  let has_argument (c : Types.declared_constructor) = c.has_argument in
+  let binding (b : Env.binding) =
+    match b with
+    | Value_name { name; entry = Primitive (Named_reference named) } ->
+        Printf.sprintf "%sval %s = %s\n" indent name (primitive_value named)
+    | Value_name
+        { entry = Build _ | Constructor _ | Constructor_value _; _ } ->
+        ""
+    | Value_name { name; entry = Value _ } ->
+        cannot name "a value declared in source, which has no SML text here"
+    | Value_name { name; entry = Primitive (Overload_reference _) } ->
+        cannot name "an overloaded operator"
+    | Type_name { name; definition } -> (
+        match Types.view definition.body with
+        | Constructed { tycon = Datatype datatype; args = [] }
+          when List.is_empty definition.quantified -> (
+            match Types.constructors datatype with
+            | [] -> Printf.sprintf "%stype %s = unit\n" indent name
+            | constructors when List.exists has_argument constructors ->
+                cannot name
+                  "a datatype with a constructor that takes an argument"
+            | constructors ->
+                Printf.sprintf "%sdatatype %s = %s\n" indent name
+                  (String.concat " | "
+                     (List.map constructor_name constructors)))
+        | Constructed { tycon = Datatype _ | Builtin _ | Abstract _; _ }
+        | Variable _ | Function _ | Tuple _ | Record _ ->
+            cannot name "a type other than a datatype of no parameters")
+    | Structure_name { name; structure } ->
+        Printf.sprintf "%sstructure %s = struct\n%s%send\n" indent name
+          (structure_text (name :: path) structure)
+          indent
+    | Opened _ ->
+        failwith
+          (Printf.sprintf
+             "the SML/NJ oracle cannot write %s, which opens a structure"
+             (String.concat "." (List.rev path)))
+  in
+  String.concat "" (List.map binding (Env.bindings env))
+
+let primitive_structure () =
+  match Env.find_structure Initial.basis_environment [ "Primitive" ] with
+  | Some primitive ->
+      "structure Primitive = struct\n"
+      ^ structure_text [ "Primitive" ] primitive
+      ^ "end\n"
+  | None -> failwith "the compiler binds no structure Primitive for the Basis"
 
 (* Running SML/NJ *)
 
