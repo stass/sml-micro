@@ -8,7 +8,11 @@ item(id: :integer_field_load_cost_contract, title: "The instruction that loads a
     The cost is stated per window, not per field. GET8 cannot serve: it needs a byte-aligned
     offset and a whole byte, and a 64-bit field that starts at bit 1 spans nine bytes. Section
     9's row for the matching family names the read of an integer and no more, and spec/isa has
-    no row for a binary load but GET8. M7 settles in section 9 and spec/isa the form of the
+    no row for a binary load but GET8. That row also names a begin match, a demand of bits, a
+    slice, a commit and a restore, operations that hold matching state in the VM, while section
+    7 lowers a whole-value pattern to scalar cursor operations on slots, window loads and
+    decision trees: the revision keeps only the operations the lowering needs, and says whether
+    GET8 stays or becomes the 8-bit case of the window load. M7 settles in section 9 and spec/isa the form of the
     window load (it resolves the owner once, tests the range of bits it reads under section 7's
     two bounds, touches no byte that holds none of them, and gives the window's bits) and how a
     field is cut out with its width, signedness and byte order; the spec/isa rows and their

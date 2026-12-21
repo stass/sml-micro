@@ -1,0 +1,21 @@
+item(id: :bit_pattern_decision_tree_columns, title: "Design 8 does not say how bit patterns enter the clause matrix of match compilation", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    Found splitting plan item M7.3. Design section 8 (Match compilation, Scope) says that bit
+    patterns "compile with the binary cursors of section 7 and join this pass with them", and
+    section 7 (Matching a complete value; Costs) states what the joined tree must achieve: the
+    presence tests, loads and content checks of fields that clauses share made once for the
+    case, and no comparison that an earlier clause's failed presence test decides. Neither
+    section states the interface the pass needs: which checks of a bit pattern become columns
+    of the matrix and how two rows' checks are one column (the same-test relation of
+    spec/bitsyntax, which the match check also reads); what the cases of such a column are (a
+    presence test is a comparison of the length with an end, constant or read from a binder);
+    where a window load sits on a path, so that it is made once for the rows that share it and
+    only after the presence of its last field; how positions and sizes that read binders are
+    values the tree computes; and how the column heuristic, the invariant "one test of a column
+    on a path" and the tree's limit count bit checks. The off switch that compiles each clause
+    from its start, which the seeded faults of section 7's counting tests need, is not named
+    either. Close in design 8 before the decision tree over bit patterns is built (plan
+    M7.3f): contract and invariants only, the algorithm left to the code.
+    """).
+}
