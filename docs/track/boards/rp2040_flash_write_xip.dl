@@ -1,8 +1,14 @@
 item(id: :rp2040_flash_write_xip, title: "Writing the RP2040's flash at run time needs SRAM code, masked interrupts and a quiet core 1", severity: :low) {
   tag(name: :residual).
   body(text: """
-    Design 23: no firmware of 0.1 writes flash, so the loader's promise that an image stays
-    unchanged holds. A later flash backend of the store (plan section 7) must call the boot ROM's
+    Design 23 ("Boot, memory and the engine's arenas"): no firmware of 0.1 links a flash erase or
+    program routine, and its flash commands (the stage 2's setup, the read of the unique
+    identifier) run in startup before any image is admitted, so the loader's promise that an
+    image stays unchanged holds. The W25Q080 stage 2 is not read-only: it writes the flash's
+    status register when quad enable is clear, which can remove block protection (pico-sdk
+    boot2_w25q080.S lines 71-83); R1.3 reads back the JEDEC identifier and status registers to
+    check its fit with the board's part. Any later flash command, the identifier read included,
+    must stay outside the time an image is lent. A later flash backend of the store (plan section 7) must call the boot ROM's
     flash routines from SRAM, with no interrupt handler or vector table in flash and core 1 out of
     flash, because XIP is unusable between the routines' first and last calls (design reference
     H16, 2.8.3.1.3; pico-sdk hardware_flash/flash.h lines 15-31), flush the XIP cache, re-enter

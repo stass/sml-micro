@@ -1,0 +1,16 @@
+item(id: :rp2040_crash_record_retention, title: "The crash record on the RP2040 depends on SRAM surviving a watchdog reset", severity: :medium) {
+  serves(criterion: "inputs for R1").
+  tag(name: :hypothesis).
+  tag(name: :portability).
+  idea(name: :sram_retained_across_watchdog, claim: "SRAM banks 0 to 4 keep their contents across a watchdog reset and the boot ROM's flash boot, so section 17's crash record can live in a range startup does not clear, outside the arenas and outside SRAM5, which the ROM uses; settled by an R1.3 board test that writes a pattern, forces a watchdog reset and reads it back, and by the same across an evidence boot",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Design 23 ("Unattended control", "Faults"). Watchdog scratch registers 0 to 3 hold only the
+    reset record and a partial fault record: Armv6-M gives the HardFault handler no fault address
+    and no cause (Armv6-M ARM B1.5.14), and four words cannot hold section 17's crash record. Until
+    retention is shown, the port reports the crash record as unsupported. If the test shows
+    retention, the port reserves the range, writes the crash record there as section 17 says, and
+    the evidence boot reports its checked fields; if it does not, the limitation stays stated in
+    the port's README and this item closes as dropped with the measurement.
+    """).
+}

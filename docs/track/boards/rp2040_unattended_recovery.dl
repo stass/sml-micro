@@ -3,18 +3,23 @@ item(id: :rp2040_unattended_recovery, title: "Unattended recovery of the KB2040 
   tag(name: :hypothesis).
   tag(name: :question).
   idea(name: :watchdog_to_bootsel, claim: "Arming the watchdog first in startup and booting the ROM's USB loader after a watchdog timeout, with the reset interface for cooperative firmware, recovers every hang after the arming with no hand: 100 consecutive make board load-and-run cycles, with seeded hangs in the interpreter, in a handler with interrupts masked and before USB enumerates, end each time in a state picotool drives",
+       verdict: :refuted, evidence: "The boot ROM's reboot into BOOTSEL, PICOBOOT's reboot after a load (picotool main.cpp) and the reset interface's flash reboot (pico-sdk usb_reset.c) all go through the watchdog, so a rule on the reason register alone sends every load back to BOOTSEL; healthy idle with no wake time starves the feed, and a wedged USB controller is never caught (records:reviews/2026-12-21-gpt-6.3-astra-rp2040-design.md@2f8430e, H2, H3). Superseded by idea reset_record.").
+  idea(name: :reset_record, claim: "A reset record in watchdog scratch registers 0 to 3, read before anything else in startup and cleared by every deliberate reboot, with a run deadline gating the feed and an idle that never sleeps past the next feed, brings every hang, lockup, fault, stalled USB and passed deadline after the classification to BOOTSEL within two resets, and never takes a deliberate reboot for a hang: 100 consecutive make board load-and-run cycles mixing passing firmware, repeated loads, recovery then another load, and the seeded failures of design 23 end each time with the expected evidence and the board answering picotool for its flash identifier",
        verdict: :untested, evidence: "").
   idea(name: :scratch_boot_independent_of_flash, claim: "Watchdog scratch registers set before a hang can make the boot ROM itself enter BOOTSEL on the timeout, whatever the flash holds; unverified until the datasheet's watchdog boot (2.8.1.1) and the ROM's reset_usb_boot are read for it",
-       verdict: :untested, evidence: "").
+       verdict: :inconclusive, evidence: "Datasheet 2.8.1.1 read: watchdog boot jumps to an entry point and stack given in scratch 4 to 7, which must be code already in SRAM, and the ROM zeroes scratch 4 before the jump; it does not enter BOOTSEL itself. A recovery routine in SRAM would need SRAM to survive a watchdog reset (unverified, probe of R1.3); design 23 rejects it while the reset record covers every failure after the classification. Revisit if that probe shows retention and the hangs before classification matter.").
   body(text: """
-    Design 23 ("Console, USB and unattended control"). What software cannot recover: a hang
-    before the watchdog is armed, a fault handler that fails, a board that does not enumerate
-    (erratum RP2040-E5 among the causes). Those need BOOT and RST pressed by a person. Hardware
-    options, derived from the KB2040 schematic and untested: drive the castellated RST pad low
-    from a host-controlled line (a USB GPIO adapter or a second microcontroller) to reset; hold
-    TP1 (the BOOT net, a test point on no castellated pad, location unverified) low across that
-    reset to enter BOOTSEL; or switch the board's USB port power with a hub that a script
-    controls (nothing read covers such hubs). Each is a board change.
+    Design 23 ("The reset record", "Unattended control"). What software cannot recover: a hang or
+    fault before startup has classified the reset and armed the watchdog, a firmware whose first
+    instructions fault on every boot, and a board whose boot ROM does not enumerate (errata
+    RP2040-E5 and E16 among the causes; the ROM has no E5 workaround and runs clk_sys equal to
+    clk_usb). Those need BOOT and RST pressed by a person; a power cycle alone runs the same stage 2
+    and startup again. Hardware options, derived from the KB2040 schematic and untested: drive the
+    castellated RST pad low from a host-controlled line (a USB GPIO adapter or a second
+    microcontroller) to reset, and hold TP1 (the BOOT net, a test point on no castellated pad,
+    location unverified) low across that reset to enter BOOTSEL; or switch the board's USB port
+    power with a hub that a script controls (nothing read covers such hubs), which gives a power
+    cycle but cannot force BOOTSEL. Each is a board change.
     """).
-  asks(question: "KB2040 unattended control: may we wire the RST pad (and a wire to TP1 for BOOT) to a host-controlled line, or use a USB hub with switchable port power, so a board that hangs before its watchdog is armed recovers without a hand? Recommendation: RST plus TP1 to a small USB GPIO adapter, once the software recovery's 100-cycle test shows what remains.").
+  asks(question: "KB2040 unattended control: may we wire the RST pad and a wire to TP1 (BOOT) to a host-controlled line, or use a USB hub with switchable port power, so a board that hangs before its startup classifies the reset, or whose BOOTSEL does not enumerate, recovers without a hand? A switchable hub only power-cycles and cannot force BOOTSEL, so it does not cover a startup that fails on every boot. Recommendation: RST plus TP1 to a small USB GPIO adapter, once the reset record's 100-cycle test shows what remains.").
 }

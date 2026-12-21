@@ -2,10 +2,10 @@ item(id: :armv6m_runtime_constraints, title: "The runtime does not build for Arm
   serves(criterion: "inputs for R1").
   tag(name: :design).
   tag(name: :hypothesis).
-  idea(name: :port_access_functions, claim: "Port-supplied __atomic_load_4, __atomic_store_4 and __atomic_exchange_4 (one aligned access with barriers; the exchange with interrupts masked, one core) keep every ring and stop-flag test passing on the RP2040 and lose no stop request under a handler storm; R1.1 and the stop-flag test of design 23 settle it",
+  idea(name: :port_access_functions, claim: "Port-supplied __atomic_load_4, __atomic_store_4 and __atomic_exchange_4 (one aligned access with barriers; the exchange with PRIMASK set and the incoming mask restored, one core, maskable requesters only) keep every ring and stop-flag test passing on the RP2040, and no request made after an exchange's load is erased when the requesting interrupt is pended between the exchange's load and store; R1.1 and the stop-flag test of design 23 settle it",
        verdict: :untested, evidence: "").
   idea(name: :aligned_code_fetch, claim: "The interpreter's code-unit fetch can read aligned halfwords directly because the image format aligns code; a memcpy of unknown alignment compiles to a memcpy call on thumbv6m, so R1.6 sees a measurable dispatch cost if it is used",
-       verdict: :untested, evidence: "").
+       verdict: :refuted, evidence: "Design 9 promises admitted code's borrowed storage no alignment and rejects reading sections as integer arrays; design 10 aligns sections only relative to the image, which may start at any address, so a halfword fetch can fault on a valid image (records:reviews/2026-12-21-gpt-6.3-astra-rp2040-design.md@2f8430e, H1). runtime/src/load.h already reads every code unit through smlm_load_le, byte by byte, with no memcpy, so no call arises; R1.6 measures that load's cost.").
   body(text: """
     Design 23 ("Armv6-M and the portable runtime") and design 14 ("The queues"). Probe on
     2026-12-21, tree at b044e0a9, Arm Toolchain for Embedded 23.1.0's clang 23.1.0,
@@ -27,11 +27,16 @@ item(id: :armv6m_runtime_constraints, title: "The runtime does not build for Arm
       compiler-rt in armv6m_soft_nofp_size defines the division helpers. sqrt and sqrtf need the
       runtime's own square root on a build without an FPU (tracker clang_device_toolchain), and
       the float helpers need qualification for this build.
-    - A two-byte memcpy of unknown alignment compiles to a call to memcpy.
+    - A two-byte memcpy of unknown alignment compiles to a call to memcpy; the code-unit load
+      does not use one (load.h assembles bytes).
     - Unlinked text of the runtime's objects with the switch strategy, engine.c and ring.c left
       out: about 83 KB, of which interp.c is about 38 KB.
-    Still open: the audit of every multi-byte access (code-unit fetch, bit-syntax reads, container
-    fields, trace records) for natural alignment; UBSan's alignment check on the hosts covers typed
-    accesses, the board covers the rest.
+    Still open, all in R1.1: the audit of every multi-byte access (bit-syntax reads, container
+    fields, trace records) for natural alignment or byte assembly, with admitted code kept on
+    design 9's byte loads; UBSan's alignment check on the hosts covers typed accesses, images run
+    at odd and two-mod-four addresses on the board cover the rest. The runtime's own square root
+    on a build without an FPU (steps.h calls sqrt and sqrtf, which design 14 forbids there), and
+    the qualification of every soft-float helper the Armv6-M build links, before the first
+    firmware with float steps runs; B2.3 measures their costs.
     """).
 }
