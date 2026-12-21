@@ -195,7 +195,7 @@ Precise facts that several parties must agree on live in specifications, never h
 | Fact | Specification |
 |---|---|
 | Wire vectors of the telemetry frame and its split points | `spec/bytes` (byte fixtures) |
-| Opcodes, operand forms and costs of the matching and builder instructions, including the chunk rows | `spec/isa` |
+| Opcodes, operand forms and costs of the window load and the builder instructions, including the chunk rows | `spec/isa` |
 | The representation of views and of `result`, and when a result is flat or boxed | `spec/layout` |
 | Where views, writers and callback results may flow | `spec/locality` |
 | The legal segment pairs and the verdict on each other form, the static verdicts, and the vectors of competing errors, views and builds | `spec/bitsyntax` |
