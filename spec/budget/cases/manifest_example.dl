@@ -4,7 +4,9 @@
 # specification states (worker: memory normal, registrations 0, on_exit stop; parser:
 # slots 1). The worker does not restart and has no heartbeat, so it has no
 # restart_bound and no heartbeat row. A second app, logger, receives the
-# route. Every broken case of the test is this configuration with one edit.
+# route. Both apps are required, in the host's order sensor then logger,
+# so the route of the required sensor has a receiver every load admits.
+# Every broken case of the test is this configuration with one edit.
 # The worker's argument type is wider than its message type.
 # Expected: no findings.
 
@@ -23,7 +25,10 @@ reservation(kind: :loader_scratch, bytes: 1024).
 engine_config(name: :region_marks, value: 16).
 engine_config(name: :guard_reserve, value: 512).
 engine_config(name: :period_ms, value: 10).
+engine_config(name: :app_slots, value: 8).
 engine_config(name: :mark_stack_entries, value: 32).
+
+host_window(fuel_per_period: 1000000, grants_per_period: 1).
 
 pool_class(id: :small, block_bytes: 256, blocks: 8).
 
@@ -59,8 +64,10 @@ size(name: :restart_time, bytes: 8).      # a clock value
 
 # --- App sensor ------------------------------------------------------------
 
-app(id: :sensor, abi: 1, weight: 2, fuel_per_period: 4096, max_message_bytes: 64,
-    pending_io: 2, required: :true) {
+app(id: :sensor, abi: 1, weight: 2, max_message_bytes: 64,
+    pending_io: 2) {
+  app_cap(fuel_per_period: 4096).
+  entry(number: 1, position: 1, required: :true).
   app_import(import: "sensor.rx").
   app_import(import: "clock.monotonic").
   app_pool_quota(pool_class: :small, blocks: 2).
@@ -80,8 +87,10 @@ app(id: :sensor, abi: 1, weight: 2, fuel_per_period: 4096, max_message_bytes: 64
 
 # --- App logger ------------------------------------------------------------
 
-app(id: :logger, abi: 1, weight: 1, fuel_per_period: 1024, max_message_bytes: 64,
-    pending_io: 1, required: :false) {
+app(id: :logger, abi: 1, weight: 1, max_message_bytes: 64,
+    pending_io: 1) {
+  app_cap(fuel_per_period: 1024).
+  entry(number: 2, position: 2, required: :true).
   app_import(import: "clock.monotonic").
   app_import(import: "led.write").
   app_pool_quota(pool_class: :small, blocks: 1).
@@ -95,12 +104,12 @@ app(id: :logger, abi: 1, weight: 1, fuel_per_period: 1024, max_message_bytes: 64
 
 # --- Host policy -----------------------------------------------------------
 
-grant(app: :sensor, import: "sensor.rx").
-grant(app: :sensor, import: "clock.monotonic").
-grant(app: :logger, import: "clock.monotonic").
-grant(app: :logger, import: "led.write").
+grant(app: :sensor, import: "sensor.rx", item: 1).
+grant(app: :sensor, import: "clock.monotonic", item: 2).
+grant(app: :logger, import: "clock.monotonic", item: 1).
+grant(app: :logger, import: "led.write", item: 2).
 
-binding(route: :sensor_samples, service: :logger_main).
+binding(route: :sensor_samples, kind: :app, target: :logger_main, item: 1).
 
 host_reachable(service: :logger_main).
 

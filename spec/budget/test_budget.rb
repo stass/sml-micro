@@ -94,8 +94,14 @@ class BudgetTest < Minitest::Test
     # Host policy grants led.read to app logger, whose manifest does not
     # list it.
     "grant_not_requested" => {
-      edit: [[:add, 'grant(app: :logger, import: "led.read").']],
+      edit: [[:add, 'grant(app: :logger, import: "led.read", item: 3).']],
       findings: [[:dangling, :grant, :app_import, { app: :logger, import: "led.read" }]]
+    },
+    # Host policy grants sensor.rx to app sensor twice, as two members of
+    # its list: an import with more than one grant.
+    "grant_twice" => {
+      edit: [[:add, 'grant(app: :sensor, import: "sensor.rx", item: 3).']],
+      findings: [[:duplicate, :grant, { app: :sensor, import: "sensor.rx" }]]
     },
     # Host policy binds the route samples to nothing, so app sensor is not
     # admitted.
@@ -103,10 +109,30 @@ class BudgetTest < Minitest::Test
       edit: [[:drop, :binding, { route: :sensor_samples }]],
       findings: [[:missing, :binding, { route: :sensor_samples }]]
     },
-    # logger_writer is no process class.
-    "route_bound_to_missing_service" => {
-      edit: [[:set, :binding, { route: :sensor_samples }, { service: :logger_writer }]],
-      findings: [[:dangling, :binding, :service, :sensor_samples, :logger_writer]]
+    # Host policy binds the route samples twice, to the same service.
+    "binding_twice" => {
+      edit: [[:add, "binding(route: :sensor_samples, kind: :app, target: :logger_main, item: 2)."]],
+      findings: [[:duplicate, :binding, { route: :sensor_samples }]]
+    },
+    # A binding names a route the image does not have.
+    "binding_without_route" => {
+      edit: [[:add, "binding(route: :sensor_status, kind: :app, target: :logger_main, item: 2)."]],
+      findings: [[:dangling, :binding, :route, :sensor_status, :sensor_status]]
+    },
+    # The selection has no entry for app logger.
+    "entry_missing" => {
+      edit: [[:drop, :entry, { app: :logger }]],
+      findings: [[:missing, :entry, { app: :logger }]]
+    },
+    # A number is never zero.
+    "number_out_of_range" => {
+      edit: [[:set, :entry, { app: :logger }, { number: 0 }]],
+      findings: [[:misfit, :entry, :number, :logger, 0]]
+    },
+    # Two entries with the number 1.
+    "number_repeated" => {
+      edit: [[:set, :entry, { app: :logger }, { number: 1 }]],
+      findings: [[:duplicate, :entry, { number: 1 }]]
     },
 
     # --- Constraints. Every label is the only finding of the case named ----
@@ -118,15 +144,14 @@ class BudgetTest < Minitest::Test
       edit: [[:set, :arena, { memory: :dma }, { bytes: 2048 }]],
       findings: [[:arena_overcommitted, { m: :dma, c: 2048, n: 2176 }]]
     },
-    # The second way to overcommit an arena. App sensor is optional too.
-    # Beside the engine-wide lines (7,712) sensor fits (8,088: two worker
-    # blocks of 2,728 and 2,632 of app lines) and logger fits (7,128), but
-    # both together need 22,928. The design gives no order of admission, so
-    # neither app is named.
-    "optional_apps_do_not_fit_together" => {
+    # Two optional apps that fit one by one and not together. Both apps are
+    # optional; sensor comes first in the host's order and is admitted, so
+    # logger, beside it, is left out.
+    "optional_apps_fit_in_order" => {
       edit: [[:set, :arena, { memory: :normal }, { bytes: 20_480 }],
-             [:set, :app, { id: :sensor }, { required: :false }]],
-      findings: [[:arena_overcommitted, { m: :normal, c: 20_480, n: 22_928 }]]
+             [:set, :entry, { app: :sensor }, { required: :false }],
+             [:set, :entry, { app: :logger }, { required: :false }]],
+      findings: [[:optional_app_left_out, { a: :logger, k: :arena, i: :normal, u: 15_216, s: 12_768 }]]
     },
     # An error: the parser block of the required
     # app sensor is 8,608 bytes: a heap of 4,096 with a bitmap and a table of
@@ -134,24 +159,35 @@ class BudgetTest < Minitest::Test
     # stack, scratch, mailbox, registrations and control of 3,840.
     "required_app_does_not_fit" => {
       edit: [[:set, :arena, { memory: :fast }, { bytes: 8192 }]],
-      findings: [[:required_app_does_not_fit, { a: :sensor, m: :fast, n: 8608, c: 8192 }]]
+      findings: [[:required_app_does_not_fit, { a: :sensor, n: 1, k: :arena, i: :fast, u: 8608, s: 8192 }]]
     },
-    # A report. The engine-wide lines and the required app sensor need
-    # 15,800; with the optional app logger it would be 22,928. The app is
-    # left out and what remains fits, so the arena is not overcommitted.
+    # Both required apps exceed what the normal arena leaves, 100 bytes.
+    # The first refusal refuses the call and the load reaches no later
+    # entry, so only sensor is reported.
+    "required_app_does_not_fit_first" => {
+      edit: [[:set, :arena, { memory: :normal }, { bytes: 7812 }]],
+      findings: [[:required_app_does_not_fit, { a: :sensor, n: 1, k: :arena, i: :normal, u: 8088, s: 100 }]]
+    },
+    # A required app bound to an optional app that does not fit. Logger is optional, and beside the
+    # engine-wide lines and the required app sensor it does not fit. It is
+    # left out, a report, and so is the route of the required sensor that
+    # it would receive.
     "optional_app_left_out" => {
-      edit: [[:set, :arena, { memory: :normal }, { bytes: 20_480 }]],
-      findings: [[:optional_app_left_out, { a: :logger, m: :normal, n: 22_928, c: 20_480 }]]
+      edit: [[:set, :entry, { app: :logger }, { required: :false }],
+             [:set, :arena, { memory: :normal }, { bytes: 20_480 }]],
+      findings: [[:optional_app_left_out, { a: :logger, k: :arena, i: :normal, u: 15_216, s: 12_768 }],
+                 [:required_route_may_close, { r: :sensor_samples, a: :sensor, b: :logger }]]
     },
     # A left-out app's restart history is not reserved. logger_main keeps
     # 16 times (128 bytes) and the arena holds exactly the engine-wide lines
-    # and sensor (15,800), its own history of 40 bytes included. Logger's
-    # history is part of logger's share (7,216) only, so logger is left out
-    # and sensor fits; counted beside sensor, it would push sensor out.
+    # and sensor, its own history of 40 bytes included. Logger's history is
+    # part of logger's share only, so logger is left out and sensor fits.
     "optional_app_left_out_with_history" => {
-      edit: [[:set, :restart_bound, { process: :logger_main }, { limit: 16 }],
+      edit: [[:set, :entry, { app: :logger }, { required: :false }],
+             [:set, :restart_bound, { process: :logger_main }, { limit: 16 }],
              [:set, :arena, { memory: :normal }, { bytes: 15_800 }]],
-      findings: [[:optional_app_left_out, { a: :logger, m: :normal, n: 23_016, c: 15_800 }]]
+      findings: [[:optional_app_left_out, { a: :logger, k: :arena, i: :normal, u: 15_304, s: 8088 }],
+                 [:required_route_may_close, { r: :sensor_samples, a: :sensor, b: :logger }]]
     },
     # A parser heap of 1,966,080,000 bytes takes 35/32 of that with its
     # bitmap, table and start map, 2,150,400,000, so with its other lines
@@ -163,29 +199,86 @@ class BudgetTest < Minitest::Test
       findings: [[:process_block_too_large, { p: :sensor_parser, b: 2_150_404_128, l: 2**31 }]]
     },
     # App sensor, which is granted the driver's import sensor.rx, has two
-    # request slots.
-    "driver_records_short" => {
+    # request slots and the driver one transfer record: the required app
+    # does not fit the driver.
+    "driver_records_exceeded" => {
       edit: [[:set, :driver, { id: :sensor_bus }, { transfer_records: 1 }]],
-      findings: [[:driver_records_short, { d: :sensor_bus, n: 2, t: 1 }]]
+      findings: [[:required_app_does_not_fit, { a: :sensor, n: 1, k: :driver, i: :sensor_bus, u: 2, s: 1 }]]
     },
-    # With the quotas of sensor (2) and logger (1), a receive queue of six
-    # makes nine of the eight blocks of the class small.
-    "pool_blocks_short" => {
+    # A receive queue of six leaves two of the eight blocks of the class
+    # small. Sensor's quota takes both, and logger's does not fit.
+    "pool_quota_exceeded" => {
       edit: [[:set, :driver, { id: :sensor_bus }, { receive_queue: 6 }]],
-      findings: [[:pool_blocks_short, { k: :small, q: 3, r: 6, b: 8 }]]
+      findings: [[:required_app_does_not_fit, { a: :logger, n: 2, k: :pool, i: :small, u: 3, s: 2 }]]
+    },
+    # A receive queue of nine exceeds the eight blocks of the class small by
+    # itself. No app has a quota of the class.
+    "pool_blocks_short" => {
+      edit: [[:drop, :app_pool_quota, { app: :sensor, pool_class: :small }],
+             [:drop, :app_pool_quota, { app: :logger, pool_class: :small }],
+             [:set, :driver, { id: :sensor_bus }, { receive_queue: 9 }]],
+      findings: [[:pool_blocks_short, { k: :small, q: 0, r: 9, b: 8 }]]
+    },
+    # The host allows one thread, and each grant of clock.monotonic holds
+    # one. Sensor takes it, and the required logger does not fit.
+    "native_resources_exceeded" => {
+      edit: [[:add, <<~FACTS]],
+        native_limit(kind: :threads, count: 1).
+        import_native(import: "clock.monotonic", kind: :threads, count: 1).
+      FACTS
+      findings: [[:required_app_does_not_fit, { a: :logger, n: 2, k: :native, i: :threads, u: 2, s: 1 }]]
     },
     # Apps sensor and logger are both granted sensor.rx, which the board
     # does not share between apps. The request comes with the grant.
     "exclusive_import_shared" => {
       edit: [[:add, <<~FACTS]],
         app_import(app: :logger, import: "sensor.rx").
-        grant(app: :logger, import: "sensor.rx").
+        grant(app: :logger, import: "sensor.rx", item: 3).
       FACTS
       findings: [[:exclusive_import_shared, { i: "sensor.rx", a: :logger, b: :sensor }]]
     },
+    # The engine has one app slot and the selection two entries.
+    "selection_exceeds_app_slots" => {
+      edit: [[:set, :engine_config, { name: :app_slots }, { value: 1 }]],
+      findings: [[:selection_exceeds_app_slots, { s: 1, n: 2 }]]
+    },
+    # The manifest gives the number 2, logger's, to an endpoint.
+    "number_names_endpoint" => {
+      edit: [[:add, "endpoint(id: :host_exit, number: 2)."]],
+      findings: [[:number_names_endpoint, { a: :logger, n: 2, e: :host_exit }]]
+    },
+    # Logger's policy lists 256 grants, one past the bound, each of an
+    # import its manifest requests.
+    "policy_list_past_bound" => {
+      edit: [[:add, (1..254).map { |n| <<~FACTS }.join]],
+        board_import(id: "spare.#{n}", shared: :true).
+        app_import(app: :logger, import: "spare.#{n}").
+        grant(app: :logger, import: "spare.#{n}", item: #{n + 2}).
+      FACTS
+      findings: [[:policy_list_past_bound, { a: :logger, l: :grants, n: 256, m: 255 }]]
+    },
+    # Sensor's policy has a heap ceiling of 2,048 bytes, and its parser's
+    # heap is 4,096. The image is refused as it is, never shrunk.
+    "figure_above_ceiling" => {
+      edit: [[:add, "ceiling(app: :sensor, figure: :heap_space_bytes, value: 2048)."]],
+      findings: [[:figure_above_ceiling, { a: :sensor, f: :heap_space_bytes, c: 2048, v: 4096 }]]
+    },
+    # Logger's manifest leaves its cap out, so it is uncapped, and its
+    # policy has a finite cap ceiling.
+    "figure_above_ceiling_absent_cap" => {
+      edit: [[:drop, :app_cap, { app: :logger }],
+             [:add, "ceiling(app: :logger, figure: :cap, value: 2048)."]],
+      findings: [[:figure_above_ceiling, { a: :logger, c: 2048 }]]
+    },
     "fuel_cap_below_maxstep" => {
-      edit: [[:set, :app, { id: :logger }, { fuel_per_period: 8 }]],
+      edit: [[:set, :app_cap, { app: :logger }, { fuel_per_period: 8 }]],
       findings: [[:fuel_cap_below_maxstep, { a: :logger, f: 8, s: 16 }]]
+    },
+    # The host gives 4,096 fuel in a period in one grant. The caps, 5,120,
+    # and the turn in flight, 128, exceed it less one fragment of 15.
+    "caps_exceed_host_fuel" => {
+      edit: [[:set, :host_window, {}, { fuel_per_period: 4096 }]],
+      findings: [[:caps_exceed_host_fuel, { c: 5120, q: 128, x: 15, f: 4096 }]]
     },
     # One process started and two slots: both started at admission and
     # spawned.
@@ -217,12 +310,31 @@ class BudgetTest < Minitest::Test
       edit: [[:set, :process, { id: :sensor_parser }, { heap_space_bytes: 4098 }]],
       findings: [[:heap_space_misaligned, { p: :sensor_parser, h: 4098, a: 4 }]]
     },
-    # The route samples of app sensor is bound to the parser of app sensor,
-    # whose mailbox is given the same type.
-    "route_bound_within_app" => {
-      edit: [[:set, :binding, { route: :sensor_samples }, { service: :sensor_parser }],
-             [:set, :mailbox_message, { process: :sensor_parser }, { type: :logger_sample }]],
-      findings: [[:route_bound_within_app, { r: :sensor_samples, a: :sensor }]]
+    # The route samples is bound to logger_writer, which is no service.
+    "binding_target_unknown" => {
+      edit: [[:set, :binding, { route: :sensor_samples }, { target: :logger_writer }]],
+      findings: [[:binding_target_unknown, { r: :sensor_samples, p: :logger_writer }]]
+    },
+    # The route samples is bound to the endpoint host_log, which the
+    # manifest lacks: a catalog built for another board.
+    "binding_target_unknown_endpoint" => {
+      edit: [[:set, :binding, { route: :sensor_samples }, { kind: :endpoint, target: :host_log }]],
+      findings: [[:binding_target_unknown, { r: :sensor_samples, e: :host_log }]]
+    },
+    # A report. The required sensor's route is bound to the optional
+    # logger, which fits here; a load that leaves logger out closes it.
+    "required_route_may_close" => {
+      edit: [[:set, :entry, { app: :logger }, { required: :false }]],
+      findings: [[:required_route_may_close, { r: :sensor_samples, a: :sensor, b: :logger }]]
+    },
+    # A report. The board declares a recovery selection of sensor alone,
+    # which leaves out the receiver of sensor's route.
+    "required_route_may_close_recovery" => {
+      edit: [[:add, <<~FACTS]],
+        recovery_selection(id: :maintenance).
+        recovery_member(selection: :maintenance, app: :sensor).
+      FACTS
+      findings: [[:required_route_may_close, { s: :maintenance, a: :sensor, r: :sensor_samples, b: :logger }]]
     },
     # The sender's image has Logger.sample with a field named `reading`
     # where the logger's has `value`: the same shape and size, another
@@ -248,10 +360,11 @@ class BudgetTest < Minitest::Test
       FACTS
       findings: [[:duplicate, :message_type, { form: "Logger.sample = {at : u64, seq : u64, value : real}" }]]
     },
-    # A period of 0 is none, and every app has a cap.
+    # A period of 0 is none, and logger has a cap. Sensor's cap is left out.
     "cap_without_period" => {
-      edit: [[:set, :engine_config, { name: :period_ms }, { value: 0 }]],
-      findings: [[:cap_without_period, { n: 2 }]]
+      edit: [[:drop, :app_cap, { app: :sensor }],
+             [:set, :engine_config, { name: :period_ms }, { value: 0 }]],
+      findings: [[:cap_without_period, { a: :logger }]]
     },
     # The largest record of the logger's mailbox type, 12 bytes of framing
     # and 24 of message, in a ring of 24 with no registrations. The message
@@ -379,27 +492,65 @@ class BudgetTest < Minitest::Test
     assert_equal CLEAN.sort, files.sort
   end
 
-  # A constraint that has never fired proves nothing. Every
-  # label has a case named after it in which it is the only finding, so no
-  # constraint holds only in the company of another. The labels
+  # A constraint that has never fired proves nothing. Every label has a
+  # case named after it that holds it, and a case in which it is the only
+  # finding, so no constraint holds only in the company of another. The
+  # labels binding_target_unknown, figure_above_ceiling, required_route_may_close,
   # spawned_class_restarts and restart_limit_out_of_range each name two
-  # constraints that bind different variables, so a
-  # label needs as many cases, told apart by the variables bound, as it has
-  # constraints.
+  # constraints that bind different variables, so a label needs as many
+  # cases, told apart by the variables bound, as it has constraints.
   def test_every_constraint_fires_alone
     constraints = File.read(RULES).scan(/^forbid ([a-z0-9_]+)/).flatten.map(&:to_sym).tally
-    assert_equal 19, constraints.size
+    assert_equal 24, constraints.size
     assert_equal(
-      { spawned_class_restarts: 2, restart_limit_out_of_range: 2 },
+      {
+        binding_target_unknown: 2, figure_above_ceiling: 2, required_route_may_close: 2,
+        spawned_class_restarts: 2, restart_limit_out_of_range: 2
+      },
       constraints.reject { |_, count| count == 1 }
     )
     alone = BROKEN.values.map { _1.fetch(:findings) }.select { _1.size == 1 }.map(&:first)
     constraints.each do |label, count|
       assert BROKEN.key?(label.to_s), "no case named after #{label}"
-      assert_equal [label], BROKEN.fetch(label.to_s).fetch(:findings).map(&:first)
+      assert_includes BROKEN.fetch(label.to_s).fetch(:findings).map(&:first), label
       variables = alone.select { _1.first == label }.map { _1.last.keys }.uniq
       assert_operator variables.size, :>=, count, "a constraint of #{label} never fires alone"
     end
+  end
+
+  # The constraints a load does not run as this specification's rules: the
+  # image's rules, which the build checks here on the manifests and the
+  # image checks at load in its header and body; the reports of the
+  # planning tool; and the arena and pool checks of the configuration
+  # alone, which no entry decides.
+  BUILD_ONLY = %i[
+    class_started_and_spawned spawned_class_restarts restart_bound_missing
+    restart_limit_out_of_range restart_window_too_short heap_space_misaligned
+    process_block_too_large slot_identities_exceed_word record_exceeds_mailbox
+    fuel_cap_below_maxstep route_forms_differ
+    optional_app_left_out required_route_may_close caps_exceed_host_fuel
+    arena_overcommitted pool_blocks_short
+  ].freeze
+
+  # Every other constraint is a rule of the load and has its place in the
+  # one order. required_app_does_not_fit is the outcome of
+  # capacity_exceeded for a required entry.
+  def test_every_load_rule_has_its_phase
+    labels = File.read(RULES).scan(/^forbid ([a-z0-9_]+)/).flatten.map(&:to_sym).uniq
+    rules = database("manifest_example").check!.rows(:load_rule).map(&:rule)
+    assert_equal [], labels - BUILD_ONLY - rules - [:required_app_does_not_fit]
+    assert_includes rules, :capacity_exceeded
+  end
+
+  # The load order: the required entries in the host's order, then the
+  # optional ones. Sensor is listed first and optional, logger second and
+  # required, so logger is loaded first.
+  def test_load_order_puts_required_first
+    db = database("manifest_example")
+    sensor = db.fetch(:entry, app: :sensor)
+    model = db.replace(sensor, sensor.with(required: :false)).check!
+    assert_equal({ logger: 1, sensor: 2 }, model.rows(:load_order).to_h { [_1.app, _1.rank] })
+    assert_equal %i[logger sensor], model.rows(:admitted).map(&:app).sort
   end
 
   # --- The RAM illustration -------------------------------------------------
@@ -487,12 +638,16 @@ class BudgetTest < Minitest::Test
     total = model.fetch(:ledger_total)
     assert_equal [128 * KIB, 100 * KIB + 1280 + 304], [total.capacity, total.reserved]
     assert_equal 26.75 * KIB, total.capacity - total.reserved + 304
-    # The engine-wide lines and the two required apps, per arena.
+    # Every app is admitted, in the order the host lists them, and what is
+    # left of each arena once the engine-wide lines are reserved.
     assert_equal(
-      { fast: [0, 34_688], normal: [17_024, 22_032], dma: [7552, 7552] },
-      model.rows(:arena_base).to_h { [_1.memory, [_1.engine, _1.required]] }
+      { sensor: 1, control: 2, telemetry: 3, console: 4 },
+      model.rows(:admitted).to_h { [_1.app, _1.rank] }
     )
-    assert_equal %i[console control sensor telemetry], model.rows(:fitting).map(&:app)
+    assert_equal(
+      { fast: 34_688, normal: 71_808, dma: 0 },
+      model.rows(:resource, kind: :arena).to_h { [_1.id, _1.supply] }
+    )
     # Per app and memory class, as the planning report prints it.
     assert_equal(
       {

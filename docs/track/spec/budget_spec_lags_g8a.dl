@@ -44,4 +44,5 @@ item(id: :budget_spec_lags_g8a, title: "spec/budget lags gate G8a's selection, p
     - The board facts of the planning test: the fuel the host gives in a period and the number
       of grants in a period, with the test's inequality.
     """).
+  closed(as: :done, note: "spec/budget states the selection (entries, numbers, app slots, list bounds, endpoint numbers, exclusive devices), the policy (exact agreement with items, ceilings, optional cap), the load order and phases (load_phase, load_rule) with capacity predicted entry by entry over arenas, pools, drivers and native resources, the binding report required_route_may_close for optional receivers and declared recovery selections, and the planning test's host facts; findings 27 to 35 of its README").
 }

@@ -27,7 +27,10 @@ reservation(kind: :loader_scratch, bytes: 2048).
 engine_config(name: :region_marks, value: 16).
 engine_config(name: :guard_reserve, value: 384).
 engine_config(name: :period_ms, value: 10).
+engine_config(name: :app_slots, value: 8).
 engine_config(name: :mark_stack_entries, value: 32).
+
+host_window(fuel_per_period: 1000000, grants_per_period: 1).
 
 pool_class(id: :small, block_bytes: 256, blocks: 16).
 pool_class(id: :large, block_bytes: 768, blocks: 4).
@@ -66,8 +69,10 @@ size(name: :restart_time, bytes: 8).      # a clock value
 
 # --- App sensor, as one process --------------------------------------------
 
-app(id: :sensor, abi: 1, weight: 2, fuel_per_period: 4096, max_message_bytes: 64,
-    pending_io: 2, required: :true) {
+app(id: :sensor, abi: 1, weight: 2, max_message_bytes: 64,
+    pending_io: 2) {
+  app_cap(fuel_per_period: 4096).
+  entry(number: 1, position: 1, required: :true).
   app_pool_quota(pool_class: :small, blocks: 2).
   app_import(import: "sensor.rx").
   app_import(import: "uart.tx").
@@ -84,10 +89,10 @@ app(id: :sensor, abi: 1, weight: 2, fuel_per_period: 4096, max_message_bytes: 64
 
 # --- Host policy -----------------------------------------------------------
 
-grant(app: :sensor, import: "sensor.rx").
-grant(app: :sensor, import: "uart.tx").
-grant(app: :sensor, import: "clock.monotonic").
-grant(app: :sensor, import: "led.write").
+grant(app: :sensor, import: "sensor.rx", item: 1).
+grant(app: :sensor, import: "uart.tx", item: 2).
+grant(app: :sensor, import: "clock.monotonic", item: 3).
+grant(app: :sensor, import: "led.write", item: 4).
 
 host_reachable(service: :sensor_main).
 

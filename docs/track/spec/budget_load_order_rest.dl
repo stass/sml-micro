@@ -1,0 +1,24 @@
+item(id: :budget_load_order_rest, title: "spec/budget's load model: untested recursion properties and open order details", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    The deep review of the spec/budget G8a alignment found these unfixed in that change:
+    - Seeded faults in the entry-by-entry capacity model pass the suite: a refused entry that
+      keeps its demand; no `used` row after a refused entry; optional_app_left_out without
+      `not call_refused()`; planning_test summing uncapped or left-out apps; the recovery form
+      of required_route_may_close without its required sender; the zero-demand rule of
+      fits_through. Each needs a case derived from manifest_example (both apps optional with
+      the first refused; each refused on another resource; logger required and refused with an
+      optional sensor too big; an uncapped admitted app under a tiny host_window; a left-out
+      capped app; a recovery selection with an optional sender).
+    - The order of the several bindings one entry completes is not stated (README, Findings 36).
+    - Q (`turn_size`) is copied from spec/isa as a design constant, while spec/sched takes a
+      quantum as a case fact: one source for both (README, Findings 37).
+    - load_rule names are checked in one direction only: the declaration rules
+      (import_without_one_grant, number_repeated, ...) exist only there and in the README.
+    - An arena or pool whose engine-wide share exceeds it gives a second finding with a
+      negative supply beside arena_overcommitted or pool_blocks_short.
+    - Nothing checks that load_rule ranks agree with load_phase ranks.
+    - Readability: fits_through has no comment on its meaning; the `used` rules are split
+      around `refusal`, which names only capacity refusals (capacity_refusal reads better).
+    """).
+}

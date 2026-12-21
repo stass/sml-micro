@@ -1,0 +1,11 @@
+item(id: :budget_recovery_selection_capacity, title: "spec/budget predicts the apps left out for the full catalog only", severity: :low) {
+  tag(name: :spec).
+  body(text: """
+    Design 10 has the build check each recovery selection the board description declares.
+    spec/budget reports required_route_may_close per declared recovery selection, but its
+    capacity prediction (load_order, used, admitted, refusal) runs on the full catalog. Leaving
+    apps out is not monotone for optional apps: removing one can let an earlier optional app in
+    and push a later one out. Option: a selection column on the load relations, the full
+    catalog as one selection. Found by the G8a alignment of spec/budget (README, Not modeled).
+    """).
+}

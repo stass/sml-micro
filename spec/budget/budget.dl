@@ -78,6 +78,82 @@ engine_config_name(id: :region_marks).   # region marks of every process
 engine_config_name(id: :guard_reserve).  # alignment and guard reserve of an app, bytes
 engine_config_name(id: :mark_stack_entries). # entries of every process's mark stack
 engine_config_name(id: :period_ms).      # the configured period, milliseconds
+engine_config_name(id: :app_slots).      # the apps one engine can hold
+
+# A binding's target: a service of an app, or an endpoint of the board or
+# host manifest.
+relation binding_kind(id: symbol).
+binding_kind(id: :app).
+binding_kind(id: :endpoint).
+
+# The figures of an image that a policy ceiling bounds: the app's weight,
+# cap, message limit and request slots; the most blocks it owns of any pool
+# class; and the most of any of its classes for each size of a class.
+relation ceiling_figure(id: symbol).
+ceiling_figure(id: :weight).
+ceiling_figure(id: :cap).
+ceiling_figure(id: :max_message_bytes).
+ceiling_figure(id: :pending_io).
+ceiling_figure(id: :pool_blocks).
+ceiling_figure(id: :slots).
+ceiling_figure(id: :heap_space_bytes).
+ceiling_figure(id: :stack_bytes).
+ceiling_figure(id: :scratch_bytes).
+ceiling_figure(id: :mailbox_bytes).
+ceiling_figure(id: :registrations).
+
+# What an entry's demand is held against at load: an arena, a pool class, a
+# driver's transfer records, a kind of native resource.
+relation resource_kind(id: symbol).
+resource_kind(id: :arena).
+resource_kind(id: :pool).
+resource_kind(id: :driver).
+resource_kind(id: :native).
+
+# The one order of a load. The call and the selection are decided once, in
+# the pass that reads the selection; then each entry in load order, in the
+# phases from storage to bindings. The rules of `header`, `body` and
+# `storage` are the image's and are listed with it, not here.
+relation load_phase(id: symbol, rank: 1..8) lone per id, lone per rank.
+load_phase(id: :call, rank: 1).
+load_phase(id: :selection, rank: 2).
+load_phase(id: :storage, rank: 3).
+load_phase(id: :header, rank: 4).
+load_phase(id: :policy, rank: 5).
+load_phase(id: :capacity, rank: 6).
+load_phase(id: :body, rank: 7).
+load_phase(id: :bindings, rank: 8).
+
+# Each rule of this specification that a load runs, with its phase and its
+# rank in the one order: an input breaking several rules gets the refusal
+# of the lowest rank. The binding decision tests both forms for an address
+# before it compares them. A rule
+# named after a constraint is that constraint; the others are declarations
+# (`entry`, `grant`, `binding`) or a fact of the call that no build fact
+# holds (`call_state`, `selection_null`). `capacity_exceeded` is the rule
+# whose outcomes are `required_app_does_not_fit` and `optional_app_left_out`;
+# `forms_differ` and `address_on_route` are the outcomes of the binding
+# decision, which `route_forms_differ` checks at build for the first.
+relation load_rule(rule: symbol, phase: load_phase, rank: 1..18)
+  lone per rule, lone per rank.
+load_rule(rule: :call_state, phase: :call, rank: 1).
+load_rule(rule: :selection_exceeds_app_slots, phase: :selection, rank: 2).
+load_rule(rule: :selection_null, phase: :selection, rank: 3).
+load_rule(rule: :policy_list_past_bound, phase: :selection, rank: 4).
+load_rule(rule: :number_out_of_range, phase: :selection, rank: 5).
+load_rule(rule: :number_repeated, phase: :selection, rank: 6).
+load_rule(rule: :number_names_endpoint, phase: :selection, rank: 7).
+load_rule(rule: :exclusive_import_shared, phase: :selection, rank: 8).
+load_rule(rule: :import_without_one_grant, phase: :policy, rank: 9).
+load_rule(rule: :grant_without_request, phase: :policy, rank: 10).
+load_rule(rule: :route_without_one_binding, phase: :policy, rank: 11).
+load_rule(rule: :binding_without_route, phase: :policy, rank: 12).
+load_rule(rule: :figure_above_ceiling, phase: :policy, rank: 13).
+load_rule(rule: :cap_without_period, phase: :policy, rank: 14).
+load_rule(rule: :capacity_exceeded, phase: :capacity, rank: 15).
+load_rule(rule: :binding_target_unknown, phase: :bindings, rank: 16).
+load_rule(rule: :address_on_route, phase: :bindings, rank: 17).
+load_rule(rule: :forms_differ, phase: :bindings, rank: 18).
 
 # The engine-wide reservations the board states in bytes.
 relation reservation_kind(id: symbol).
@@ -122,6 +198,9 @@ placement(line: :loader_scratch, memory: :normal, part: :diagnostics).
 #   restart_limit_least,     the range of restart_limit
 #   restart_limit_most
 #   restart_window_least_ms  the least restart_window_ms
+#   turn_size                Q, the base quantum of a turn
+#   policy_list_most         the most members of one list of an entry's
+#                            policy, its grants or its bindings
 relation design_constant(name: symbol, value: integer) lone per name.
 design_constant(name: :MAXSTEP, value: 16).
 design_constant(name: :word_bytes, value: 4).
@@ -132,6 +211,8 @@ design_constant(name: :max_object_words, value: 256).
 design_constant(name: :restart_limit_least, value: 1).
 design_constant(name: :restart_limit_most, value: 16).
 design_constant(name: :restart_window_least_ms, value: 1).
+design_constant(name: :turn_size, value: 128).
+design_constant(name: :policy_list_most, value: 255).
 
 # ---------------------------------------------------------------------------
 # Board description.
@@ -191,6 +272,29 @@ offered(import: cat(r, ".update"), source: :register) if
   board_register(id: r, readable: m, writable: w, effect: :none),
   m != 0, w != 0.
 
+# An endpoint of the board or host manifest and its number. Apps and
+# endpoints share one number space, so that a sender identity names one
+# sender.
+relation endpoint(id: symbol, number: 1..65535) lone per id, lone per number.
+
+# The host's limit on a kind of native resource, from the engine
+# configuration.
+relation native_limit(kind: symbol, count: 0..4294967295) lone per kind.
+
+# The native resources one grant of an import holds, per kind, from the
+# manifest. The host program prepares them; a load only counts them.
+relation import_native(import: board_import, kind: native_limit,
+                       count: 1..65535) lone per (import, kind).
+
+# The host's window, for the planning test: the fuel the host gives in one
+# period, and the number of grants it gives it in.
+relation host_window(fuel_per_period: 1..4294967295,
+                     grants_per_period: 1..4294967295) one.
+
+# A recovery selection the board description declares, and its apps.
+relation recovery_selection(id: symbol).
+relation recovery_member(selection: recovery_selection, app: app).
+
 # ---------------------------------------------------------------------------
 # App manifests, one relation per table.
 # ---------------------------------------------------------------------------
@@ -199,9 +303,21 @@ offered(import: cat(r, ".update"), source: :register) if
 # bytes, a ceiling this specification owns. `pending_io` is the app's
 # request slots, shared by its processes.
 relation app(id: symbol, abi: engine_abi, weight: 1..8,
-             fuel_per_period: 1..4294967295, max_message_bytes: 1..256,
-             pending_io: 0..65535, required: boolean)
+             max_message_bytes: 1..256, pending_io: 0..65535)
   lone per id.
+
+# [app] fuel_per_period: the app's cap, fuel per configured period. The key
+# may be left out, and an app without it is uncapped.
+relation app_cap(app: app, fuel_per_period: 1..4294967295)
+  lone per app, in app(app).
+
+# The app's entry in the catalog: its number, its place in the host's
+# order and whether it is required. Written inside the block of its app.
+# Every app of the build has one, numbers are never zero, above 65,535 or
+# repeated, and no two entries share a place in the host's order.
+relation entry(app: app, number: 1..65535, position: 1..65535,
+               required: boolean)
+  one per app, lone per number, lone per position, in app(app).
 
 # [app] imports: one row per entry. An import the board does not offer is
 # a dangling reference.
@@ -245,13 +361,13 @@ relation route(id: symbol, app: app, name: symbol)
 # Host policy: a request is not a grant.
 # ---------------------------------------------------------------------------
 
-# "An app whose requested import is not granted, or whose route is not
-# bound, is not admitted." So every request has its grant: a request
-# without one is a missing row. "The rights of an app are exactly its routes
-# and imports", so policy grants nothing the manifest does not name: a grant
-# without its request is a dangling reference.
-relation grant(app: symbol, import: string)
-  some per (app, import), in app_import(app, import).
+# Policy agrees with the image exactly. Each requested import has exactly
+# one grant: a request without one is a missing row, and two grants of it,
+# two members of the list, are a duplicate. Each grant names a request: a
+# grant without one is a dangling reference. `item` is the member's place
+# in the policy's list of grants.
+relation grant(app: symbol, import: string, item: 1..65535)
+  one per (app, import), lone per (app, item), in app_import(app, import).
 
 # A class with exactly one process started at admission has a service.
 relation service(process: process, app: app) lone per process.
@@ -261,10 +377,91 @@ service(process: p, app: a) if process(id: p, app: a, start: 1).
 relation spawned(process: process).
 spawned(process: p) if process(id: p, start: 0).
 
-# Every route is bound, and to a service that exists.
-relation binding(route: route, service: service) one per route.
+# Each route has exactly one binding, and each binding names a route. A
+# binding's target is a service of an app (`kind` `app`) or an endpoint of
+# the manifest (`endpoint`). `item` is the member's place in the policy's
+# list of bindings.
+relation binding(route: route, kind: binding_kind, target: symbol,
+                 item: 1..65535) one per route.
 
 relation host_reachable(service: service).
+
+# A policy's ceilings. A figure without a ceiling has none. Policy never
+# changes a figure the image states: a ceiling admits or refuses it.
+relation ceiling(app: app, figure: ceiling_figure, value: 0..4294967295)
+  lone per (app, figure).
+
+# The figures of an app that ceilings bound, as its image states them.
+relation stated_figure(app: app, figure: ceiling_figure, value: integer)
+  lone per (app, figure).
+stated_figure(app: a, figure: :weight, value: n) if app(id: a, weight: n).
+stated_figure(app: a, figure: :cap, value: n) if
+  app_cap(app: a, fuel_per_period: n).
+stated_figure(app: a, figure: :max_message_bytes, value: n) if
+  app(id: a, max_message_bytes: n).
+stated_figure(app: a, figure: :pending_io, value: n) if
+  app(id: a, pending_io: n).
+stated_figure(app: a, figure: :pool_blocks, value: n) if
+  app_pool_quota(app: a), n = max(b) { app_pool_quota(app: a, blocks: b) }.
+stated_figure(app: a, figure: :slots, value: n) if
+  process(app: a), n = max(s) { process(app: a, slots: s) }.
+stated_figure(app: a, figure: :heap_space_bytes, value: n) if
+  process(app: a), n = max(s) { process(app: a, heap_space_bytes: s) }.
+stated_figure(app: a, figure: :stack_bytes, value: n) if
+  process(app: a), n = max(s) { process(app: a, stack_bytes: s) }.
+stated_figure(app: a, figure: :scratch_bytes, value: n) if
+  process(app: a), n = max(s) { process(app: a, scratch_bytes: s) }.
+stated_figure(app: a, figure: :mailbox_bytes, value: n) if
+  process(app: a), n = max(s) { process(app: a, mailbox_bytes: s) }.
+stated_figure(app: a, figure: :registrations, value: n) if
+  process(app: a), n = max(s) { process(app: a, registrations: s) }.
+
+forbid figure_above_ceiling if
+  ceiling(app: a, figure: f, value: c), stated_figure(app: a, figure: f, value: v),
+  v > c.
+
+# A cap the manifest leaves out is unlimited, so a finite cap ceiling
+# refuses it: the ceiling's rule, binding no figure the image states.
+forbid figure_above_ceiling if
+  ceiling(app: a, figure: :cap, value: c), not app_cap(app: a).
+
+# ---------------------------------------------------------------------------
+# The selection: the rules on the whole of it, decided once.
+# ---------------------------------------------------------------------------
+
+forbid selection_exceeds_app_slots if
+  engine_config(name: :app_slots, value: s),
+  n = count { entry(app: a) }, n > s.
+
+# A list of a policy past its bound is refused before it is read.
+relation policy_list(app: app, list: symbol, listed: integer)
+  lone per (app, list).
+policy_list(app: a, list: :grants, listed: n) if
+  app(id: a), n = count { grant(app: a) }.
+policy_list(app: a, list: :bindings, listed: n) if
+  app(id: a), n = count { route(id: r, app: a), binding(route: r) }.
+
+forbid policy_list_past_bound if
+  policy_list(app: a, list: l, listed: n),
+  design_constant(name: :policy_list_most, value: m), n > m.
+
+# An app's number is never one the manifest gives an endpoint.
+forbid number_names_endpoint if
+  entry(app: a, number: n), endpoint(id: e, number: n).
+
+# ---------------------------------------------------------------------------
+# The order of a load: the required entries, then the optional ones, each
+# group in the host's order.
+# ---------------------------------------------------------------------------
+
+relation load_order(app: app, rank: integer) lone per app, lone per rank.
+load_order(app: a, rank: n) if
+  entry(app: a, position: p, required: :true),
+  n = count { entry(position: q, required: :true), q <= p }.
+load_order(app: a, rank: r + n) if
+  entry(app: a, position: p, required: :false),
+  r = count { entry(required: :true) },
+  n = count { entry(position: q, required: :false), q <= p }.
 
 # ---------------------------------------------------------------------------
 # Message types, as the images carry them: message types come from the
@@ -476,73 +673,22 @@ engine_part(part: g, bytes: n) if
 # arenas.
 # ---------------------------------------------------------------------------
 
-# What the engine cannot start without, per arena: the engine-wide lines
-# (`engine`), and those together with the lines of the required apps
-# (`required`).
-relation arena_base(memory: memory_class, capacity: integer, engine: integer,
-                    required: integer) lone per memory.
-arena_base(memory: m, capacity: c, engine: y, required: x + y) if
+# The capacity an entry's demand is held against, per resource: what is
+# left of an arena once the engine-wide lines are reserved; the blocks of a
+# pool class less the receive queues of the drivers that draw from it; a
+# driver's transfer records; the host's limit on a kind of native resource.
+relation resource(kind: resource_kind, id: symbol, supply: integer)
+  lone per (kind, id).
+resource(kind: :arena, id: m, supply: c - y) if
   arena(memory: m, bytes: c),
-  y = sum(b) { engine_line(memory: m, bytes: b) },
-  x = sum(b) { app(id: a, required: :true),
-               app_line(app: a, memory: m, bytes: b) }.
-
-# "A required app that does not fit is an error. An optional app that does
-# not fit is reported and left out." A required app does not fit an arena
-# in which it has a share when the engine-wide lines and the required apps
-# together exceed it. An optional app does not fit when its own share,
-# beside those, exceeds it. Optional apps are tested one by one, so the
-# result does not depend on an order of admission.
-relation unfit(app: app, memory: memory_class, need: integer,
-               capacity: integer) lone per (app, memory).
-unfit(app: a, memory: m, need: n, capacity: c) if
-  app(id: a, required: :true), app_memory(app: a, memory: m),
-  arena_base(memory: m, capacity: c, required: n), n > c.
-unfit(app: a, memory: m, need: n + s, capacity: c) if
-  app(id: a, required: :false), app_memory(app: a, memory: m, bytes: s),
-  arena_base(memory: m, capacity: c, required: n), n + s > c.
-
-# An error: the engine does not start.
-forbid required_app_does_not_fit if
-  app(id: a, required: :true),
-  unfit(app: a, memory: m, need: n, capacity: c).
-
-# A report, not an error: the engine starts without the app.
-forbid optional_app_left_out if
-  app(id: a, required: :false),
-  unfit(app: a, memory: m, need: n, capacity: c).
-
-# The apps that fit. The ledger of an arena counts these only.
-relation fitting(app: app).
-fitting(app: a) if app(id: a), not unfit(app: a).
-
-relation arena_ledger(memory: memory_class, capacity: integer, apps: integer,
-                      engine: integer, reserved: integer) lone per memory.
-arena_ledger(memory: m, capacity: c, apps: x, engine: y, reserved: x + y) if
-  arena_base(memory: m, capacity: c, engine: y),
-  x = sum(b) { fitting(app: a), app_line(app: a, memory: m, bytes: b) }.
-
-relation ledger_total(capacity: integer, reserved: integer) lone.
-ledger_total(capacity: c, reserved: n) if
-  c = sum(x) { arena(bytes: x) },
-  n = sum(y) { arena_ledger(reserved: y) }.
-
-# A configuration is rejected when any arena is overcommitted. The apps
-# that do not fit are named by the two constraints above and set aside
-# here, so this one holds for what is left: engine-wide lines that exceed
-# an arena by themselves, or optional apps that each fit beside the
-# required ones and do not fit together. The design gives no order in which
-# one of those would be left out.
-forbid arena_overcommitted if
-  arena_ledger(memory: m, capacity: c, reserved: n), n > c.
-
-# ---------------------------------------------------------------------------
-# Drivers and pools: per driver, its transfer records cover the request
-# slots of every app granted one of its imports; per pool class, the blocks
-# cover the apps' quotas together with the drivers' receive queues. The
-# check is a worst case, because `pending_io` is not divided between
-# drivers.
-# ---------------------------------------------------------------------------
+  y = sum(b) { engine_line(memory: m, bytes: b) }.
+resource(kind: :pool, id: k, supply: b - r) if
+  pool_class(id: k, blocks: b),
+  r = sum(n) { driver(pool_class: k, receive_queue: n) }.
+resource(kind: :driver, id: d, supply: t) if
+  driver(id: d, transfer_records: t).
+resource(kind: :native, id: k, supply: n) if
+  native_limit(kind: k, count: n).
 
 # An app can submit to a driver when it holds a grant for one of the
 # driver's imports.
@@ -550,24 +696,138 @@ relation driver_app(driver: driver, app: app).
 driver_app(driver: d, app: a) if
   grant(app: a, import: i), driver_import(import: i, driver: d).
 
-# The whole `pending_io` of every such app counts against each driver.
+# An entry's demand on every resource, 0 where it has none: its lines in an
+# arena; its quota of a pool class; the whole of its `pending_io` against
+# each driver it can submit to, a worst case, because `pending_io` is not
+# divided between drivers; and the native resources its grants hold.
+relation demand(app: app, kind: resource_kind, id: symbol, amount: integer)
+  lone per (app, kind, id).
+demand(app: a, kind: :arena, id: m, amount: n) if
+  app(id: a), arena(memory: m),
+  n = sum(b) { app_line(app: a, memory: m, bytes: b) }.
+demand(app: a, kind: :pool, id: k, amount: n) if
+  app(id: a), pool_class(id: k),
+  n = sum(b) { app_pool_quota(app: a, pool_class: k, blocks: b) }.
+demand(app: a, kind: :driver, id: d, amount: n) if
+  app(id: a), driver(id: d),
+  n = sum(q) { driver_app(driver: d, app: a), app(id: a, pending_io: q) }.
+demand(app: a, kind: :native, id: k, amount: n) if
+  app(id: a), native_limit(kind: k),
+  n = sum(c) { grant(app: a, import: i), import_native(import: i, kind: k, count: c) }.
+
+# The resources in a fixed order, so that an entry is checked against each
+# in turn.
+relation resource_index(kind: resource_kind, id: symbol, index: integer)
+  lone per (kind, id).
+resource_index(kind: k, id: i, index: x + y) if
+  resource(kind: k, id: i),
+  x = count { resource(kind: j), j < k },
+  y = count { resource(kind: k, id: g), g <= i }.
+
+# The load, entry by entry. `used` is what the entries admitted up to a
+# rank hold of a resource. An entry fits when every resource on which it
+# has a demand holds it beside what is used, and is then admitted; it is
+# refused on each resource that does not, and holds nothing. Its
+# reservation is the last taken, so giving it back is always possible.
+relation used(rank: integer, kind: resource_kind, id: symbol, amount: integer)
+  lone per (rank, kind, id).
+used(rank: 0, kind: k, id: i, amount: 0) if resource(kind: k, id: i).
+
+relation fits_through(rank: integer, index: integer).
+fits_through(rank: n, index: 0) if load_order(rank: n).
+fits_through(rank: n, index: x) if
+  fits_through(rank: n, index: y), x = y + 1,
+  load_order(app: a, rank: n), resource_index(kind: k, id: i, index: x),
+  demand(app: a, kind: k, id: i, amount: d), d < 1.
+fits_through(rank: n, index: x) if
+  fits_through(rank: n, index: y), x = y + 1,
+  load_order(app: a, rank: n), m = n - 1, resource_index(kind: k, id: i, index: x),
+  demand(app: a, kind: k, id: i, amount: d),
+  used(rank: m, kind: k, id: i, amount: u),
+  resource(kind: k, id: i, supply: s), u + d <= s.
+
+relation admitted(app: app, rank: integer) lone per app.
+admitted(app: a, rank: n) if
+  load_order(app: a, rank: n), fits_through(rank: n, index: x),
+  x = count { resource() }.
+
+# An entry's capacity refusal on one resource: its demand beside what is
+# used exceeds what the resource holds.
+relation refusal(app: app, rank: integer, kind: resource_kind, id: symbol,
+                 need: integer, supply: integer) lone per (app, kind, id).
+refusal(app: a, rank: n, kind: k, id: i, need: u + d, supply: s) if
+  load_order(app: a, rank: n), m = n - 1,
+  demand(app: a, kind: k, id: i, amount: d), d > 0,
+  used(rank: m, kind: k, id: i, amount: u),
+  resource(kind: k, id: i, supply: s), u + d > s.
+
+used(rank: n, kind: k, id: i, amount: u + d) if
+  admitted(app: a, rank: n), m = n - 1,
+  used(rank: m, kind: k, id: i, amount: u),
+  demand(app: a, kind: k, id: i, amount: d).
+used(rank: n, kind: k, id: i, amount: u) if
+  refusal(rank: n), m = n - 1, used(rank: m, kind: k, id: i, amount: u).
+
+# A refusal of a required entry refuses the call, and the load reaches no
+# later entry.
+relation call_refused(rank: integer).
+call_refused(rank: n) if
+  refusal(app: a, rank: n), entry(app: a, required: :true).
+
+# "A required app that does not fit is an error." The first refusal of a
+# required entry, on each resource it exceeds.
+forbid required_app_does_not_fit if
+  refusal(app: a, rank: n, kind: k, id: i, need: u, supply: s),
+  entry(app: a, required: :true),
+  not call_refused_before(rank: n).
+
+relation call_refused_before(rank: integer).
+call_refused_before(rank: n) if
+  load_order(rank: n), call_refused(rank: m), m < n.
+
+# A report, not an error: "An optional app that does not fit is reported
+# and left out", and the load goes on. It assumes each entry's storage
+# holds its image.
+forbid optional_app_left_out if
+  refusal(app: a, kind: k, id: i, need: u, supply: s),
+  entry(app: a, required: :false),
+  not call_refused().
+
+relation arena_ledger(memory: memory_class, capacity: integer, apps: integer,
+                      engine: integer, reserved: integer) lone per memory.
+arena_ledger(memory: m, capacity: c, apps: x, engine: y, reserved: x + y) if
+  arena(memory: m, bytes: c),
+  y = sum(b) { engine_line(memory: m, bytes: b) },
+  x = sum(b) { admitted(app: a), app_line(app: a, memory: m, bytes: b) }.
+
+relation ledger_total(capacity: integer, reserved: integer) lone.
+ledger_total(capacity: c, reserved: n) if
+  c = sum(x) { arena(bytes: x) },
+  n = sum(y) { arena_ledger(reserved: y) }.
+
+# The admitted apps fit by construction, so an arena is overcommitted only
+# when the engine-wide lines exceed it by themselves.
+forbid arena_overcommitted if
+  arena_ledger(memory: m, capacity: c, reserved: n), n > c.
+
+# Per driver: the request slots of the admitted apps that can submit to
+# it, and its transfer records.
 relation driver_ledger(driver: driver, requests: integer,
                        transfer_records: integer) lone per driver.
 driver_ledger(driver: d, requests: n, transfer_records: t) if
   driver(id: d, transfer_records: t),
-  n = sum(q) { driver_app(driver: d, app: a), app(id: a, pending_io: q) }.
+  n = sum(q) { admitted(app: a), demand(app: a, kind: :driver, id: d, amount: q) }.
 
-forbid driver_records_short if
-  driver_ledger(driver: d, requests: n, transfer_records: t), n > t.
-
-# Per pool class: the quotas of all apps, the receive queues of the drivers
-# that draw from the class, and its blocks.
+# Per pool class: the quotas of the admitted apps, the receive queues of
+# the drivers that draw from the class, and its blocks. The quotas fit by
+# construction, so the blocks are short only when the receive queues exceed
+# them by themselves.
 relation pool_ledger(pool_class: pool_class, quotas: integer,
                      receive_queues: integer, blocks: integer)
   lone per pool_class.
 pool_ledger(pool_class: k, quotas: q, receive_queues: r, blocks: b) if
   pool_class(id: k, blocks: b),
-  q = sum(n) { app_pool_quota(pool_class: k, blocks: n) },
+  q = sum(n) { admitted(app: a), app_pool_quota(app: a, pool_class: k, blocks: n) },
   r = sum(n) { driver(pool_class: k, receive_queue: n) }.
 
 forbid pool_blocks_short if
@@ -578,26 +838,46 @@ forbid pool_blocks_short if
 # Imports.
 # ---------------------------------------------------------------------------
 
-# Requests and grants agree row for row, by the declaration of `grant`.
-
-# Whether a device is shared between apps.
+# A selection rule: it counts the grants of every entry of the selection,
+# admitted or not.
 forbid exclusive_import_shared if
   board_import(id: i, shared: :false),
   grant(app: a, import: i), grant(app: b, import: i), a < b.
 
 # ---------------------------------------------------------------------------
-# Scheduling caps.
+# Scheduling caps and the planning test.
 # ---------------------------------------------------------------------------
 
 forbid fuel_cap_below_maxstep if
-  app(id: a, fuel_per_period: f),
+  app_cap(app: a, fuel_per_period: f),
   design_constant(name: :MAXSTEP, value: s), f < s.
 
 # A cap is fuel per configured period, so a cap needs a period: a period of
-# 0 is none. Every app has a cap.
+# 0 is none.
 forbid cap_without_period if
-  engine_config(name: :period_ms, value: 0),
-  n = count { app() }, n > 0.
+  engine_config(name: :period_ms, value: 0), app_cap(app: a).
+
+# The planning test checks the caps of the admitted apps, and Q for the one
+# turn dispatched before a period, against the fuel the host gives in a
+# period less one fragment for each grant. A fragment is what a grant can
+# leave that no step fits, less than MAXSTEP. An admitted app without a cap
+# leaves the test without a sum: it has no row, and `planning_uncapped`
+# names the app.
+relation planning_uncapped(app: app).
+planning_uncapped(app: a) if admitted(app: a), not app_cap(app: a).
+
+relation planning_test(caps: integer, turn: integer, fragments: integer,
+                       host_fuel: integer) lone.
+planning_test(caps: c, turn: q, fragments: g * (s - 1), host_fuel: f) if
+  host_window(fuel_per_period: f, grants_per_period: g),
+  design_constant(name: :turn_size, value: q),
+  design_constant(name: :MAXSTEP, value: s),
+  c = sum(x) { admitted(app: a), app_cap(app: a, fuel_per_period: x) },
+  not planning_uncapped().
+
+# A report: the configuration cannot fit the host's window.
+forbid caps_exceed_host_fuel if
+  planning_test(caps: c, turn: q, fragments: x, host_fuel: f), c + q > f - x.
 
 # ---------------------------------------------------------------------------
 # Process classes.
@@ -764,7 +1044,7 @@ relation halt_ledger(app: app, restart_halts: integer, escalation: integer,
                      tranches_per_host_stop: integer) lone per app.
 halt_ledger(app: a, restart_halts: r, escalation: e, traversals: r + e + 1,
             tranches: (r + e + 1) * s, tranches_per_host_stop: s) if
-  app_slots(app: a, slots: s),
+  app_cap(app: a), app_slots(app: a, slots: s),
   r = sum(h) { app_restart_halts(app: a, halts: h) },
   c = count { restarts(process: p), process(id: p, app: a) },
   e = min(1, c).
@@ -780,7 +1060,7 @@ relation route_link(route: route, sender: app, receiver: app,
   lone per route.
 route_link(route: r, sender: a, receiver: b, process: p, sent: s,
            accepted: t) if
-  route(id: r, app: a), binding(route: r, service: p),
+  route(id: r, app: a), binding(route: r, kind: :app, target: p),
   service(process: p, app: b),
   route_message(route: r, type: s), mailbox_message(process: p, type: t).
 
@@ -797,11 +1077,29 @@ route_ledger(route: r, encoded_bytes: n, sender_limit: l, receiver_limit: m) if
   app(id: a, max_message_bytes: l),
   app(id: b, max_message_bytes: m).
 
-# A route is bound to a service of another app.
-forbid route_bound_within_app if
-  route_link(route: r, sender: a, receiver: a).
+
+# A binding names a service of an app's image or an endpoint of the
+# manifest. A missing endpoint is a catalog built for another board, not an
+# absent app, so it is refused, not closed.
+forbid binding_target_unknown if
+  binding(route: r, kind: :app, target: p), not service(process: p).
+forbid binding_target_unknown if
+  binding(route: r, kind: :endpoint, target: e), not endpoint(id: e).
 
 # Binding succeeds only when both sides' canonical forms are equal: the
-# type the route sends is the type the receiver's mailbox takes.
+# type the route sends is the type the receiver's mailbox takes. Checked at
+# build for every binding to an app, admitted or not.
 forbid route_forms_differ if
   route_link(route: r, sent: s, accepted: t), s != t.
+
+# A report: a required app's route to an app the load may not admit, an
+# optional app, or one that a declared recovery selection leaves out. The
+# binding is valid, and every send on it returns `Closed` while its receiver
+# is not admitted.
+forbid required_route_may_close if
+  route_link(route: r, sender: a, receiver: b),
+  entry(app: a, required: :true), entry(app: b, required: :false).
+forbid required_route_may_close if
+  recovery_member(selection: s, app: a), entry(app: a, required: :true),
+  route_link(route: r, sender: a, receiver: b),
+  not recovery_member(selection: s, app: b).

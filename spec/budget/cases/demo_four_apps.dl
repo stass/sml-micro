@@ -7,7 +7,9 @@
 # 448, registration 96, mark stack 32 x 8, app control 1,536, request
 # metadata 2 x 256, pool metadata 1,024) come out as printed: "The control
 # lines of the illustration stand in for structure sizes that do not exist
-# yet." Expected: no findings.
+# yet." Every app is required, since control's routes go to telemetry and
+# console, and the host lists them in the order of this file. Expected: no
+# findings.
 
 # --- Board ---------------------------------------------------------------
 
@@ -33,7 +35,10 @@ reservation(kind: :loader_scratch, bytes: 2048).
 engine_config(name: :region_marks, value: 16).
 engine_config(name: :guard_reserve, value: 384).
 engine_config(name: :period_ms, value: 10).
+engine_config(name: :app_slots, value: 8).
 engine_config(name: :mark_stack_entries, value: 32).
+
+host_window(fuel_per_period: 1000000, grants_per_period: 1).
 
 # "16 x 256 bytes plus 4 x 768 bytes plus 1,024 bytes of metadata". The
 # quotas and receive queues below take every block: small 8 + 8, large 2 + 2.
@@ -81,8 +86,10 @@ size(name: :restart_time, bytes: 8).      # a clock value
 
 # --- App sensor ------------------------------------------------------------
 
-app(id: :sensor, abi: 1, weight: 2, fuel_per_period: 4096, max_message_bytes: 64,
-    pending_io: 2, required: :true) {
+app(id: :sensor, abi: 1, weight: 2, max_message_bytes: 64,
+    pending_io: 2) {
+  app_cap(fuel_per_period: 4096).
+  entry(number: 1, position: 1, required: :true).
   app_pool_quota(pool_class: :small, blocks: 2).
   app_import(import: "sensor.rx").
   app_import(import: "clock.monotonic").
@@ -106,8 +113,10 @@ app(id: :sensor, abi: 1, weight: 2, fuel_per_period: 4096, max_message_bytes: 64
 
 # --- App control -----------------------------------------------------------
 
-app(id: :control, abi: 1, weight: 4, fuel_per_period: 8192, max_message_bytes: 64,
-    pending_io: 2, required: :true) {
+app(id: :control, abi: 1, weight: 4, max_message_bytes: 64,
+    pending_io: 2) {
+  app_cap(fuel_per_period: 8192).
+  entry(number: 2, position: 2, required: :true).
   app_pool_quota(pool_class: :small, blocks: 2).
   app_import(import: "actuator.set").
   app_import(import: "clock.monotonic").
@@ -131,8 +140,10 @@ app(id: :control, abi: 1, weight: 4, fuel_per_period: 8192, max_message_bytes: 6
 
 # --- App telemetry ---------------------------------------------------------
 
-app(id: :telemetry, abi: 1, weight: 1, fuel_per_period: 2048, max_message_bytes: 64,
-    pending_io: 2, required: :false) {
+app(id: :telemetry, abi: 1, weight: 1, max_message_bytes: 64,
+    pending_io: 2) {
+  app_cap(fuel_per_period: 2048).
+  entry(number: 3, position: 3, required: :true).
   app_pool_quota(pool_class: :small, blocks: 2).
   app_pool_quota(pool_class: :large, blocks: 2).
   app_import(import: "radio.tx").
@@ -157,8 +168,10 @@ app(id: :telemetry, abi: 1, weight: 1, fuel_per_period: 2048, max_message_bytes:
 
 # --- App console -----------------------------------------------------------
 
-app(id: :console, abi: 1, weight: 1, fuel_per_period: 1024, max_message_bytes: 64,
-    pending_io: 2, required: :false) {
+app(id: :console, abi: 1, weight: 1, max_message_bytes: 64,
+    pending_io: 2) {
+  app_cap(fuel_per_period: 1024).
+  entry(number: 4, position: 4, required: :true).
   app_pool_quota(pool_class: :small, blocks: 2).
   app_import(import: "uart.tx").
   app_import(import: "uart.rx").
@@ -180,23 +193,23 @@ app(id: :console, abi: 1, weight: 1, fuel_per_period: 1024, max_message_bytes: 6
 
 # --- Host policy -----------------------------------------------------------
 
-grant(app: :sensor, import: "sensor.rx").
-grant(app: :sensor, import: "clock.monotonic").
-grant(app: :sensor, import: "led.write").
-grant(app: :control, import: "actuator.set").
-grant(app: :control, import: "clock.monotonic").
-grant(app: :telemetry, import: "radio.tx").
-grant(app: :telemetry, import: "radio.rx").
-grant(app: :telemetry, import: "clock.monotonic").
-grant(app: :console, import: "uart.tx").
-grant(app: :console, import: "uart.rx").
-grant(app: :console, import: "clock.monotonic").
+grant(app: :sensor, import: "sensor.rx", item: 1).
+grant(app: :sensor, import: "clock.monotonic", item: 2).
+grant(app: :sensor, import: "led.write", item: 3).
+grant(app: :control, import: "actuator.set", item: 1).
+grant(app: :control, import: "clock.monotonic", item: 2).
+grant(app: :telemetry, import: "radio.tx", item: 1).
+grant(app: :telemetry, import: "radio.rx", item: 2).
+grant(app: :telemetry, import: "clock.monotonic", item: 3).
+grant(app: :console, import: "uart.tx", item: 1).
+grant(app: :console, import: "uart.rx", item: 2).
+grant(app: :console, import: "clock.monotonic", item: 3).
 
-binding(route: :sensor_samples, service: :control_loop).
-binding(route: :control_status, service: :telemetry_uplink).
-binding(route: :control_log, service: :console_logger).
-binding(route: :telemetry_commands, service: :control_planner).
-binding(route: :console_commands, service: :control_planner).
+binding(route: :sensor_samples, kind: :app, target: :control_loop, item: 1).
+binding(route: :control_status, kind: :app, target: :telemetry_uplink, item: 1).
+binding(route: :control_log, kind: :app, target: :console_logger, item: 2).
+binding(route: :telemetry_commands, kind: :app, target: :control_planner, item: 1).
+binding(route: :console_commands, kind: :app, target: :control_planner, item: 1).
 
 host_reachable(service: :console_shell).
 

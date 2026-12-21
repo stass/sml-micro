@@ -10,4 +10,5 @@ item(id: :optional_app_cap, title: "The manifest's fuel cap is mandatory where d
     (design 11: "For an app with a cap"). Found by the deep review of the spec/budget G6
     alignment.
     """).
+  closed(as: :done, note: "The cap key is optional in spec/budget (app_cap): absent is uncapped, a finite cap ceiling refuses it, cap_without_period holds per capped app and the halt figure is derived for capped apps only").
 }

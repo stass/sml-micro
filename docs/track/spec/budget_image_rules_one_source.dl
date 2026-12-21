@@ -1,0 +1,13 @@
+item(id: :budget_image_rules_one_source, title: "Image rules are stated in spec/budget until spec/image states them", severity: :medium) {
+  tag(name: :spec).
+  needs(on: :image_spec_lags_g8a).
+  body(text: """
+    Design 10 makes the header and body rules the image's, run by the verifier and admission
+    from one generated table. spec/budget still checks those that read the manifest:
+    class_started_and_spawned, spawned_class_restarts, restart_bound_missing, the restart
+    ranges, heap_space_misaligned, process_block_too_large, slot_identities_exceed_word,
+    record_exceeds_mailbox, fuel_cap_below_maxstep and the weight and message limit intervals
+    (README, Findings 34). Once spec/image states them, spec/budget names them and keeps only
+    the ledger they feed, or both specs derive them from one source.
+    """).
+}
