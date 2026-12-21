@@ -12,4 +12,5 @@ item(id: :region_exit_renaming_implicit, title: "A region's exit renames the val
     dissolve and Ssa_check's exception becomes "the values a Leave_region defines".
     """).
   tag(name: :simplify).
+  closed(as: :done, note: "Leave_region carries the operands its region block gives (results) and its instruction defines the block's leaves; Ssa_build makes the exit block's parameters new values from the program's name supply. Ssa_check reads every instruction's operands in the scope before it and makes its definitions in the scope after its region step, so after_exits and Trivial_parameters' region-exit exclusion are gone and an exit block's parameters follow the ordinary rules. Slots places each result at the slot of the operand it renames where that operand dies; the counting test 'nested region exits move nothing' keeps 7 moves and a frame of 3 for f, the figures measured on the parameter convention, with no move at either exit. Seed: defining an instruction's values before its region step fails four Ssa_check samples and the counting test.").
 }

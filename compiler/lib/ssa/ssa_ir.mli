@@ -26,10 +26,17 @@ type label = int
     region block or a fault here: a fault is a terminator).  [Enter_region]
     opens [region] with a ceiling of [limit] bytes, which is from then on
     the innermost open region, and [Leave_region] leaves [region], the
-    innermost one, releasing every object placed in it: a region block of
-    the core IR is the one, its body, then the other.  A region has no
-    value at run time: an allocation placed in a region is placed in the
-    innermost one open, and a call that passes a region passes nothing,
+    innermost one, releasing every object placed in it, and gives the
+    operands [results] as the values its instruction defines, one for
+    each, in order: a region block of the core IR is the one, its body,
+    then the other, and the leaves the body gives are read where the
+    region is still open and named afresh once it is left, so no use
+    after the exit names a value defined while the region was open.  The
+    names are all Ssa_check holds an exit to: that no result references an
+    object of the region it leaves is the locality verdict's, given on the
+    region block's result.  A region has no value at run time: an allocation placed in a region is
+    placed in the innermost one open, and a call that passes a region
+    passes nothing,
     since the region it passes is the innermost one open at the call and
     so at the callee's entry.  So a region stays a name here, and
     Ssa_check holds every placement, passed region and exit to naming the
@@ -37,7 +44,7 @@ type label = int
 type operation =
   | Compute of Core_ir.computation
   | Enter_region of { region : Core_name.region; limit : Int64.t }
-  | Leave_region of { region : Core_name.region }
+  | Leave_region of { region : Core_name.region; results : Core_ir.operand list }
 
 (** An instruction defines [defined] by [operation]; [span] locates it in
     the source. *)

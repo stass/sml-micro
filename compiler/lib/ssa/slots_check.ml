@@ -97,7 +97,8 @@ let vars operands =
 
 let operands (operation : Ssa_ir.operation) =
   match operation with
-  | Enter_region _ | Leave_region _ -> []
+  | Enter_region _ -> []
+  | Leave_region { region = _; results } -> results
   | Compute computation -> (
   match computation with
   | Operation { left; right; _ } | Integer_operation { left; right; _ } ->
@@ -606,9 +607,13 @@ let operand_overlap fx =
             Var_set.remove first operand_vars
         | Some _ | None -> operand_vars
       in
-      match call_parts instruction.operation with
-      | Some _ -> ()
-      | None ->
+      (* A call's results come back in its window, and an exit's are
+         placed from its operands by its moves alone, as a jump's
+         parameters are: no step reads an operand once a result is
+         written. *)
+      match (call_parts instruction.operation, instruction.operation) with
+      | Some _, _ | None, Leave_region _ -> ()
+      | None, (Compute _ | Enter_region _) ->
           List.iter
             (fun result ->
               disjoint_words fx Operand_overlap "the result" result
@@ -670,8 +675,8 @@ let call_window fx =
 let result_run fx =
   iter_instructions fx
     (fun label index (instruction : Ssa_ir.instruction) (slots : Slots_ir.instruction) ->
-      match (slots, instruction.defined) with
-      | Compute _, (_ :: _ :: _ as defined) ->
+      match (slots, instruction.operation, instruction.defined) with
+      | Compute _, (Compute _ | Enter_region _), (_ :: _ :: _ as defined) ->
           ignore
             (List.fold_left
                (fun expected result ->
@@ -683,7 +688,8 @@ let result_run fx =
                  | Some first, (Some _ | None) -> Some (first + width fx result)
                  | None, expected -> expected)
                None defined)
-      | Compute _, ([] | [ _ ]) | Call _, _ -> ())
+      (* an exit's results each take their own place, as parameters do *)
+      | Compute _, Leave_region _, _ | Compute _, _, ([] | [ _ ]) | Call _, _, _ -> ())
 
 (* Simultaneous placements *)
 
@@ -771,6 +777,25 @@ let compute_placement fx label index (instruction : Ssa_ir.instruction) moves sc
       (set_words fx (Var_set.union read (Var_set.diff fx.before.(label).(index + 1) defined)))
     ~wanted moves
 
+(* A region's exit loads nothing into scratch words and places each
+   operand at the result it gives where that result is live, as one
+   simultaneous assignment that keeps what is live across it. *)
+let exit_placement fx label index (instruction : Ssa_ir.instruction) results moves scratch =
+  let what = Printf.sprintf "the exit of instruction %d of block %d" index label in
+  scratch_count fx what scratch 0;
+  let live_after = fx.before.(label).(index + 1) in
+  placement fx ("the moves of " ^ what)
+    ~preserve:(set_words fx (Var_set.diff live_after (Var_set.of_list instruction.defined)))
+    ~wanted:
+      (List.concat
+         (List.map2
+            (fun result operand ->
+              match Var_map.find_opt result fx.first with
+              | Some first when Var_set.mem result live_after -> wanted_from fx first [ operand ]
+              | Some _ | None -> [])
+            instruction.defined results))
+    moves
+
 let simultaneous fx =
   iter_instructions fx
     (fun label index (instruction : Ssa_ir.instruction) (slots : Slots_ir.instruction) ->
@@ -786,7 +811,11 @@ let simultaneous fx =
             ~preserve:(set_words fx across)
             ~wanted:(wanted_from fx (record + 1) arguments)
             moves
-      | Compute { moves; scratch; _ }, None -> compute_placement fx label index instruction moves scratch
+      | Compute { moves; scratch; _ }, None -> (
+          match instruction.operation with
+          | Leave_region { region = _; results } ->
+              exit_placement fx label index instruction results moves scratch
+          | Compute _ | Enter_region _ -> compute_placement fx label index instruction moves scratch)
       | (Call _ | Compute _), _ -> ());
   iter_terminators fx (fun label (block : Ssa_ir.block) (slots : Slots_ir.terminator) ->
       match (block.terminator, slots) with

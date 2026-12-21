@@ -51,9 +51,17 @@
     the off switch of the optimization.  Both run the same. *)
 type self_tail_call = Jump_to_entry | Tail_call
 
-(** [program self checked] is the SSA form of [checked].  [checked] must
-    hold no match, as match compilation leaves it: a match is a compiler
-    error, raised as [Invalid_argument].
+(** [program self names checked] is the SSA form of [checked], whose
+    values [names] numbered; the new values it makes come from [names].
+    [checked] must hold no match, as match compilation leaves it: a match
+    is a compiler error, raised as [Invalid_argument].
+
+    A region block enters its region, and every way out of its body jumps
+    to a block whose parameters, new values, take the leaves the body
+    gives; that block leaves the region, which defines the region block's
+    own leaves from those parameters.  Those parameters are removed when
+    trivial, as any block's are, so an exit reached one way gives the
+    body's own operands.
 
     Each function keeps its role in [checked] (Core_check.role).  Closure
     code takes its own parameters in its entry block and its captured ones
@@ -64,4 +72,4 @@ type self_tail_call = Jump_to_entry | Tail_call
     function of its own is.  A plain call of closure code breaks the
     core checker's one-entry rule: a compiler error, raised as
     [Internal_error.Stop] at the call and never repaired. *)
-val program : self_tail_call -> Core_check.t -> Ssa_ir.program
+val program : self_tail_call -> Core_name.supply -> Core_check.t -> Ssa_ir.program

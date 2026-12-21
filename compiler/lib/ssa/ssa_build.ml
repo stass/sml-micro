@@ -57,7 +57,8 @@ type continuation =
       (* a guard's: its one [bool] leaf picks [pass] or [fail] *)
 
 (* The function being built: its name, the role of every function of the
-   program (Core_check.role), the self-tail-call switch, the
+   program (Core_check.role), the self-tail-call switch, the supply that
+   names the program's values, the
    program's functions with one continuation, the entry block of each
    one built in this function so far, the region parameter of each one
    built so far that takes one, mapped to the region its call passes, and
@@ -66,6 +67,7 @@ type fx = {
   name : Core_name.func;
   role : Core_name.func -> Core_check.role;
   self : self_tail_call;
+  names : Core_name.supply;
   in_place : Core_ir.func Func_map.t;
   mutable entries : Ssa_ir.label Func_map.t;
   mutable passed_regions : Core_name.region Region_map.t;
@@ -270,12 +272,14 @@ and instruction fx block span continuation (binding : Core_ir.binding)
 
 (* [region_block fx block span continuation binding region limit body
    rest result]: [block] enters the region, [body] follows, and every way out
-   of it jumps to a new block, made only if the body reaches it, that
-   takes the leaves [binding] defines and leaves the region before the
-   rest of the core block.  The body's result never goes straight to
-   [continuation], even where [binding] passes on its block's position:
-   the region must still be left, so a call the body ends with is no tail
-   call, as One_continuation already counts it. *)
+   of it jumps to a new block, made only if the body reaches it, whose
+   parameters take the leaves the body gives, one new value for each leaf
+   [binding] defines.  That block leaves the region, defining [binding]'s
+   leaves from its parameters, before the rest of the core block.  The
+   body's result never goes straight to [continuation], even where
+   [binding] passes on its block's position: the region must still be
+   left, so a call the body ends with is no tail call, as
+   One_continuation already counts it. *)
 and region_block fx block span continuation (binding : Core_ir.binding) region
     limit (body : Core_ir.block) rest result =
   block.instructions <-
@@ -284,9 +288,24 @@ and region_block fx block span continuation (binding : Core_ir.binding) region
   let exit = lazy (reserve fx) in
   bindings fx block span (Continue exit) body.bindings body.result;
   if Lazy.is_val exit then begin
-    let after = start (Lazy.force exit) binding.defined in
+    let given =
+      List.map
+        (fun var ->
+          Core_name.var fx.names (Core_name.var_name var) (Core_name.var_type var)
+            (Core_name.var_span var))
+        binding.defined
+    in
+    let after = start (Lazy.force exit) given in
     after.instructions <-
-      [ { defined = []; operation = Leave_region { region }; span } ];
+      [
+        {
+          defined = binding.defined;
+          operation =
+            Leave_region
+              { region; results = List.map (fun var -> Core_ir.Var var) given };
+          span;
+        };
+      ];
     bindings fx after span continuation rest result
   end
 
@@ -429,12 +448,13 @@ let entry_role (role : Core_check.role) (func : Core_ir.func) =
             (Core_name.func_span func.name)
             "a function with fewer parameters than its captures' leaves")
 
-let func self role in_place (func : Core_ir.func) : Ssa_ir.func =
+let func self names role in_place (func : Core_ir.func) : Ssa_ir.func =
   let fx =
     {
       name = func.name;
       role;
       self;
+      names;
       in_place;
       entries = Func_map.empty;
       passed_regions = Region_map.empty;
@@ -462,7 +482,7 @@ let func self role in_place (func : Core_ir.func) : Ssa_ir.func =
     blocks = Trivial_parameters.removed blocks;
   }
 
-let program self checked : Ssa_ir.program =
+let program self names checked : Ssa_ir.program =
   let program = Core_check.program checked in
   let continuations = One_continuation.derive checked in
   let verdict (func : Core_ir.func) =
@@ -483,7 +503,7 @@ let program self checked : Ssa_ir.program =
     datatypes = program.datatypes;
     functions =
       List.map
-        (func self (Core_check.role checked) in_place)
+        (func self names (Core_check.role checked) in_place)
         (List.filter own program.functions);
     objects = program.objects;
   }

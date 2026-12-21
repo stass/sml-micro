@@ -292,7 +292,7 @@ let region_step ~base regions (instruction : Ssa_ir.instruction) =
   match instruction.operation with
   | Compute _ -> regions
   | Enter_region { region; limit = _ } -> region :: regions
-  | Leave_region { region } -> (
+  | Leave_region { region; results = _ } -> (
       let named = Core_name.region_text region in
       match regions with
       | top :: outer
@@ -538,7 +538,9 @@ let check_instruction cx ~base scope (instruction : Ssa_ir.instruction) =
   let leaves = check_operands ~count:Exact_leaves ~types:Operand_type in
   let gives = check_gives span ~defined:instruction.defined in
   (match instruction.operation with
-  | Enter_region _ | Leave_region _ -> gives []
+  | Enter_region _ -> gives []
+  | Leave_region { region = _; results } ->
+      gives (List.map (operand_type cx scope span) results)
   | Compute computation -> (
   match computation with
   | Operation { at; _ } ->
@@ -614,8 +616,11 @@ let check_instruction cx ~base scope (instruction : Ssa_ir.instruction) =
       fail Leaf_computation span
         "a match, a decision, a fault or a region block is not an \
          instruction"));
-  let scope = List.fold_left (define cx span) scope instruction.defined in
-  { scope with regions = region_step ~base scope.regions instruction }
+  (* its operands are read where [scope] is seen and its definitions made
+     where it has run: an exit's in the scope it returns to *)
+  List.fold_left (define cx span)
+    { scope with regions = region_step ~base scope.regions instruction }
+    instruction.defined
 
 (* Terminators *)
 
@@ -865,18 +870,6 @@ let region_stacks (func : Ssa_ir.func) (blocks : Ssa_ir.block array) =
   visit 0 base;
   Array.map (Option.value ~default:base) stacks
 
-(* [after_exits regions instructions]: the regions open once the exits
-   [instructions] begin with have run, where [regions] are open before
-   them ([region_stacks] checked each exit). *)
-let rec after_exits regions (instructions : Ssa_ir.instruction list) =
-  match (regions, instructions) with
-  | _ :: outer, { operation = Leave_region _; _ } :: rest ->
-      after_exits outer rest
-  | [], _
-  | _ :: _, []
-  | _ :: _, { operation = Compute _ | Enter_region _; _ } :: _ ->
-      regions
-
 let check_function cx (func : Ssa_ir.func) =
   let span = Core_name.func_span func.name in
   ignore (entry span func);
@@ -892,17 +885,13 @@ let check_function cx (func : Ssa_ir.func) =
     (List.rev order);
   let rec walk scope label =
     let block : Ssa_ir.block = blocks.(label) in
-    (* a block that begins by leaving regions is the exit of each: its
-       parameters are the result the exit names, defined once it has run *)
     let scope =
       List.fold_left (define cx block.span)
-        { scope with regions = after_exits stacks.(label) block.instructions }
+        { scope with regions = stacks.(label) }
         block.parameters
     in
     let scope =
-      List.fold_left (check_instruction cx ~base)
-        { scope with regions = stacks.(label) }
-        block.instructions
+      List.fold_left (check_instruction cx ~base) scope block.instructions
     in
     check_terminator cx scope blocks func block;
     List.iter (walk scope) children.(label)

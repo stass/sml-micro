@@ -44,7 +44,8 @@ type instruction =
           then [moves], in the order they run, which
           place its selection's parts at its result's place (the
           two-address copy, or the load of a constant; a constructor's
-          tag, payload and zero words) and load its scratch constants, in
+          tag, payload and zero words; a region exit's live results from
+          the operands it gives) and load its scratch constants, in
           Select's order, into [scratch]; when one of its steps is a
           collection point, [step_roots] is that step's root map: the
           reference slots live on entry to the step, which are those

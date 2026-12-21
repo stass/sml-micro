@@ -162,12 +162,13 @@ let validated_ssa stage (verdict : (Ssa_check.t, Ssa_check.failure) result) =
            ^ Ssa_check.invariant_name failure.invariant
            ^ ": " ^ failure.what))
 
-(* The SSA form of [decided], its closures held to [captures], those of
-   the core program the locality verdict read. *)
-let ssa switches captures decided =
+(* The SSA form of [decided], whose values [names] numbered, its closures
+   held to [captures], those of the core program the locality verdict
+   read. *)
+let ssa switches names captures decided =
   let built =
     validated_ssa ""
-      (Ssa_check.check captures (Ssa_build.program Jump_to_entry decided))
+      (Ssa_check.check captures (Ssa_build.program Jump_to_entry names decided))
   in
   validated_ssa "after switch folding: " (Switch_folding.program switches built)
 
@@ -275,7 +276,8 @@ let compiled options ~path text =
   in
   effects_held layout decided;
   let assigned =
-    assigned layout (ssa options.switches (Ssa_check.captures accepted) decided)
+    assigned layout
+      (ssa options.switches names (Ssa_check.captures accepted) decided)
   in
   let constants = placed_constants shapes assigned in
   let emitted = emitted options layout shapes constants assigned in

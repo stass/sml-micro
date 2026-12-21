@@ -65,8 +65,11 @@ type invariant =
           top; a call passes a region exactly where its callee takes one,
           a tail call passing the function's own; a value that can hold a
           reference, defined while a region was open, is not used once
-          that region is left, except as a parameter of the block that
-          leaves it, which is the result its exit names; and a return or
+          that region is left: an exit reads its results while its region
+          is open and defines their new names once it is left, as every
+          instruction defines its values where it has run (that a result
+          references no object of the region it leaves is the locality
+          verdict's, not checked here); and a return or
           a tail call stands where every region the function entered is
           left, so the caller's innermost region is its own again *)
 

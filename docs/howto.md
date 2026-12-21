@@ -990,10 +990,13 @@ each test's comment names its seed).
   `Call_with_environment` = instructions; `Ssa_build` raises an internal
   error on a plain call of closure code; regions erased: an instruction's
   `operation` = `Compute` | `Enter_region {region; limit}` |
-  `Leave_region {region}`, `func.region` (its region parameter); a
+  `Leave_region {region; results}`, `func.region` (its region parameter); a
   placement / passed region = the innermost open; Ssa_build builds a block
-  as Enter, body, Leave in the exit block, so a call ending a region body
-  is no tail call, and maps a function built in place's region parameter
+  as Enter, body, then an exit block whose params (new names, from the
+  program's `Core_name.supply`, so `Ssa_build.program self names checked`)
+  take the body's leaves and whose first instruction = Leave giving them
+  as the region block's own leaves (`defined`); so a call ending a region
+  body is no tail call; the exit's params are ordinary (trivial ones go), and maps a function built in place's region parameter
   to the region its call passes (`passed_regions`, applied by
   `Core_tree.map_regions`)), `Ssa_check` (only way to a validated SSA
   program; `check captures program`: `captures` = `Ssa_check.captures a`
@@ -1013,9 +1016,11 @@ each test's comment names its seed).
   function's region at the bottom, `region_step`; `entered_once`: each
   region entered at one instruction, never the region param), same stack on every
   edge, exit / placement / passed region = the top, call region iff the
-  callee takes one, no borrowing value used after its region is left
-  except as a param of the block that leaves it (`after_exits`), stack =
-  base at return / tail call),
+  callee takes one, no borrowing value used after its region is left,
+  stack = base at return / tail call; every instruction reads its operands
+  in the scope before it + defines in the scope after `region_step`, so an
+  exit's results = new values outside the region; a pass needs no rule for
+  exits: they are operands like any other),
   `Ssa_print`, `Ssa_build` (decision-form `Core_check.t` -> SSA; tail
   calls selected while walking; `Jump_to_entry` / `Tail_call` = off
   switch for self tail calls; every function `One_continuation` (in
@@ -1035,8 +1040,7 @@ each test's comment names its seed).
   order (keeps block layout); at the end, per function,
   `Trivial_parameters.removed` removes every
   trivial block parameter (Braun et al.; work list, chains resolved;
-  entry, switch targets + region exits never: an exit's parameters
-  rename the region body's values for `Region_stack`), so an unchanged loop variable
+  entry + switch targets never), so an unchanged loop variable
   or a join passed one operand is no parameter; no `Ssa_check` invariant
   for it: every SSA pass editing edges/operands reruns
   `Trivial_parameters.removed` on its result), `Switch_folding` (takes
@@ -1090,7 +1094,10 @@ each test's comment names its seed).
   symbolic slots; invariants named), `Slots_print` (listing w/ `v@slot`).
   Algorithm: liveness dataflow; greedy lowest free run per definition in
   reverse postorder, preferences first (two-address first operand,
-  parameter slot, call window, span word); record slot = above everything
+  parameter slot, call window, span word); a region exit's results each
+  prefer the slot of the operand they rename where it dies (`place_exit`;
+  `Slots_check.exit_placement`), so an exit moves nothing in the common
+  case (counting test "nested region exits move nothing"); record slot = above everything
   live across the call; parallel moves via `sequential` (one
   temporary). Trap: a move list handed to `placement` must keep the
   in-place (self) moves, or the temporary can land on a word in place;

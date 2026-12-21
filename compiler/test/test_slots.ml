@@ -281,6 +281,92 @@ let nested_while_keeps_slots () =
   let f = function_named slots "f" in
   Alcotest.(check (pair int int)) "moves and frame of f" (0, 2) (move_count f, f.frame)
 
+(* Two nested region blocks, each giving two leaves, one of them a heap
+   ref: the inner body ends in a conditional, so its exit joins two
+   edges, and the outer body gives the inner block's leaves on.  Each exit
+   renames what its body gives in place: the results take the slots of
+   the operands they rename, which die there, and no exit moves a word.
+   f moves 7 words in all (the two limits and the constants its
+   computations load, and the swap into the inner join's slots) in a
+   frame of 3. *)
+let nested_exits_text =
+  "fun f (x : int, y : int) =\n\
+  \  let\n\
+  \    val (a, b) =\n\
+  \      region r limit 64 in\n\
+  \        let\n\
+  \          val (c, d) =\n\
+  \            region s limit 64 in\n\
+  \              if x < y then (x + y, ref x) else (x - y, ref y)\n\
+  \            end\n\
+  \        in (c * 2, d) end\n\
+  \      end\n\
+  \  in a + !b end\n\
+   fun main () = f (1, 2) + f (3, 4)\n"
+
+(* The SSA function of [slots]' function [f], which [checked] holds. *)
+let ssa_function checked (f : Slots_ir.func) =
+  List.find
+    (fun (func : Ssa_ir.func) -> Core_name.same_func func.name f.name)
+    (Ssa_check.program checked).functions
+
+(* [f] with [change] applied to the moves of each region exit. *)
+let map_exit_moves (ssa : Ssa_ir.func) change (f : Slots_ir.func) =
+  {
+    f with
+    blocks =
+      List.map2
+        (fun (block : Ssa_ir.block) (assigned : Slots_ir.block) ->
+          {
+            assigned with
+            instructions =
+              List.map2
+                (fun (instruction : Ssa_ir.instruction) (slots : Slots_ir.instruction) ->
+                  match (instruction.operation, slots) with
+                  | Leave_region _, Compute compute ->
+                      Slots_ir.Compute { compute with moves = change compute.moves }
+                  | (Compute _ | Enter_region _ | Leave_region _), (Compute _ | Call _) -> slots)
+                block.instructions assigned.instructions;
+          })
+        ssa.blocks f.blocks;
+  }
+
+(* The moves of [f]'s region exits. *)
+let exit_moves ssa f =
+  let count = ref 0 in
+  ignore
+    (map_exit_moves ssa
+       (fun moves ->
+         count := !count + List.length moves;
+         moves)
+       f);
+  !count
+
+let nested_exits_keep_slots () =
+  let _, checked, slots = assigned_exn ~basis:true nested_exits_text in
+  let f = function_named slots "f" in
+  Alcotest.(check (triple int int int))
+    ("moves, exit moves and frame of f\n"
+    ^ Slots_print.program (Ssa_check.program checked) slots)
+    (7, 0, 3)
+    (move_count f + List.length (compute_moves f), exit_moves (ssa_function checked f) f, f.frame)
+
+(* A region block giving x, which is live after it, and a constant: its one
+   way out gives them to the exit directly, which copies x, since x keeps
+   its slot, and loads 1: two moves, both the exit's. *)
+let copying_exit_text =
+  "fun f (x : int) =\n\
+  \  let val (a, b) = region r limit 64 in (x, 1) end in a + b + x end\n\
+   fun main () = f 1 + f 2\n"
+
+let copying_exit () =
+  let _, checked, slots = assigned_exn copying_exit_text in
+  let f = function_named slots "f" in
+  Alcotest.(check int)
+    ("exit moves of f\n" ^ Slots_print.program (Ssa_check.program checked) slots)
+    2
+    (exit_moves (ssa_function checked f) f)
+
 (* [count] values live at once and the scratch word each subtraction
    loads its constant into: a function of [count] + 1 slots, the last value
    taking x's slot as x dies, its constant a word above every live one. *)
@@ -568,6 +654,22 @@ let refused_by ?basis invariant text name change () =
       Alcotest.(check string)
         "invariant"
         (Slots_check.invariant_name invariant)
+        (Slots_check.invariant_name failure.invariant)
+
+(* The same exit without its moves leaves its results' slots holding
+   other words. *)
+let exit_without_moves () =
+  let layout, checked, slots = assigned_exn copying_exit_text in
+  let ssa = ssa_function checked (function_named slots "f") in
+  match
+    Slots_check.check layout checked
+      (map_function "f" (map_exit_moves ssa (fun _ -> [])) slots)
+  with
+  | Ok _ -> Alcotest.fail "the changed assignment is accepted"
+  | Error failure ->
+      Alcotest.(check string)
+        "invariant"
+        (Slots_check.invariant_name Simultaneous)
         (Slots_check.invariant_name failure.invariant)
 
 (* A comparison of two i64 values copies its first operand's pair to the
@@ -1149,6 +1251,10 @@ let () =
             while_keeps_slots;
           Alcotest.test_case "a nested while keeps its caller's slots" `Quick
             nested_while_keeps_slots;
+          Alcotest.test_case "nested region exits move nothing" `Quick
+            nested_exits_keep_slots;
+          Alcotest.test_case "an exit copying a live value and a constant" `Quick
+            copying_exit;
           Alcotest.test_case "a constant second operand of a subtraction" `Quick
             non_commutative_constant;
           Alcotest.test_case "a constant operand of an addition" `Quick commutative_constant;
@@ -1170,7 +1276,8 @@ let () =
         @ List.map
             (fun (name, invariant, text, func, change) ->
               Alcotest.test_case name `Quick (refused_by ~basis:true invariant text func change))
-            (forbidden_fields @ forbidden_elements) );
+            (forbidden_fields @ forbidden_elements)
+        @ [ Alcotest.test_case "an exit without its moves" `Quick exit_without_moves ] );
       ( "generator",
         [
           generated "jump to entry" Ssa_build.Jump_to_entry;

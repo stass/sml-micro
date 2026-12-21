@@ -19,7 +19,10 @@ let operation names (operation : Ssa_ir.operation) =
       Printf.sprintf "enter region %s limit %Lu"
         (Core_name.region_text region)
         limit
-  | Leave_region { region } -> "leave region " ^ Core_name.region_text region
+  | Leave_region { region; results } ->
+      Printf.sprintf "leave region %s giving %s"
+        (Core_name.region_text region)
+        (operands names results)
 
 let instruction names out (instruction : Ssa_ir.instruction) =
   let defined =

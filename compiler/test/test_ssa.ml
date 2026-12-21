@@ -353,6 +353,9 @@ let region = Core_name.region names (Block "r") (at 11)
 let inner = Core_name.region names (Block "s") (at 15)
 let cell = Core_name.var names "cell" (Ref [ Integer U32 ]) (at 12)
 let kept = Core_name.var names "kept" (Ref [ Integer U32 ]) (at 16)
+let given = Core_name.var names "given" (Ref [ Integer U32 ]) (at 18)
+let count = Core_name.var names "count" (Integer U32) (at 19)
+let total = Core_name.var names "total" (Integer U32) (at 20)
 let held = Core_name.var names "held" (Integer U32) (at 17)
 
 let enter_region region : Ssa_ir.instruction =
@@ -362,8 +365,12 @@ let enter_region region : Ssa_ir.instruction =
     span = at 13;
   }
 
-let leave_region region : Ssa_ir.instruction =
-  { defined = []; operation = Leave_region { region }; span = at 14 }
+(* [leaving region ~gives defined]: the exit of [region] giving [gives]
+   as [defined]. *)
+let leaving region ~gives defined : Ssa_ir.instruction =
+  { defined; operation = Leave_region { region; results = gives }; span = at 14 }
+
+let leave_region region = leaving region ~gives:[] []
 
 let enter = enter_region region
 let leave = leave_region region
@@ -399,8 +406,9 @@ let taking_region taking (program : Ssa_ir.program) =
         program.functions }
 
 (* f's return arm opens r and jumps to a new block 3, passing [passed];
-   block 3 takes it as [kept], leaves r, then runs [after]. *)
-let exit_block ~passed after =
+   block 3 takes it as [given], leaves r giving [gives] as [kept], then
+   runs [after]. *)
+let exit_block ~passed ?(gives = [ Core_ir.Var given ]) after =
   base
     ~f_blocks:
       (replace 1
@@ -408,10 +416,13 @@ let exit_block ~passed after =
             (Jump { target = 3; arguments = [ passed ] }))
          f_blocks
       @ [
-          block ~parameters:[ kept ] ~instructions:(leave :: after)
+          block ~parameters:[ given ]
+            ~instructions:(leaving region ~gives [ kept ] :: after)
             (Return [ u32 1 ]);
         ])
     ()
+
+let read_kept = instruction [ held ] (Read_ref { ref = Var kept; leaf = 0 })
 
 (* f's arms 1 and 2 each open a region, [first] and [second], and jump to
    a new block 3, which leaves [first]. *)
@@ -456,9 +467,21 @@ let region_programs =
         (block
            ~instructions:[ enter; placed_ref; read_cell; leave ]
            (Return [ Var held ])) );
-    ( "a reference passed to the block that leaves its region",
-      exit_block ~passed:(Var cell)
-        [ instruction [ held ] (Read_ref { ref = Var kept; leaf = 0 }) ] );
+    ( "a reference an exit gives, used after it",
+      exit_block ~passed:(Var cell) [ read_kept ] );
+    ( "nested exits giving a reference and a constant",
+      with_f_block 1
+        (block
+           ~instructions:
+             [
+               enter;
+               enter_region inner;
+               instruction [ cell ] (New_ref { placement = Heap; contents = [ u32 1 ] });
+               leaving inner ~gives:[ Var cell; u32 2 ] [ given; count ];
+               leaving region ~gives:[ Var given; Var count ] [ kept; total ];
+               read_kept;
+             ]
+           (Return [ Var total ])) );
     ( "a tail call passing the function's region",
       taking_region [ f; g ] (base ()) );
     ( "a call passing the innermost region",
@@ -525,6 +548,16 @@ let region_forbidden =
       Region_stack,
       exit_block ~passed:(Var cell)
         [ instruction [ held ] (Read_ref { ref = Var cell; leaf = 0 }) ] );
+    ( "a reference the exit's block takes, used after the exit",
+      Region_stack,
+      exit_block ~passed:(Var cell)
+        [ instruction [ held ] (Read_ref { ref = Var given; leaf = 0 }) ] );
+    ( "an exit giving fewer results than it defines",
+      Exact_leaves,
+      exit_block ~passed:(Var cell) ~gives:[] [ read_kept ] );
+    ( "an exit giving a result at another type than it defines",
+      Operand_type,
+      exit_block ~passed:(Var cell) ~gives:[ u32 1 ] [ read_kept ] );
     ( "a call passing no region to a callee that takes one",
       Region_stack,
       in_g_block [ call f None ] |> taking_region [ f; g ] );
@@ -623,7 +656,7 @@ let built_and_folded ?(names = Core_name.supply ()) self (closed : Match_check.c
     if List.equal String.equal (verdicts checked) (verdicts decided) then Ok ()
     else Error "One_continuation: match compilation changed a verdict"
   in
-  let ssa = Ssa_build.program self decided in
+  let ssa = Ssa_build.program self names decided in
   (* [refused stage failure] names the program [stage] gave Ssa_check: the
      SSA form, or the folding of that form, which is listed. *)
   let refused stage (failure : Ssa_check.failure) =
@@ -994,7 +1027,7 @@ let chain_against_label_order () =
   match Core_check.check program with
   | Error failure -> Alcotest.fail failure.what
   | Ok checked -> (
-      let ssa = Ssa_build.program Jump_to_entry checked in
+      let ssa = Ssa_build.program Jump_to_entry names checked in
       match (Ssa_check.check Ssa_check.no_captures ssa, ssa.functions) with
       | Error failure, _ -> Alcotest.fail failure.what
       | Ok _, [ func ] ->

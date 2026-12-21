@@ -132,7 +132,8 @@ let var_set operands = Var_set.of_list (vars operands)
 
 let operands span (operation : Ssa_ir.operation) =
   match operation with
-  | Enter_region _ | Leave_region _ -> []
+  | Enter_region _ -> []
+  | Leave_region { region = _; results } -> results
   | Compute computation -> (
   match computation with
   | Operation { left; right; _ } | Integer_operation { left; right; _ } ->
@@ -682,10 +683,67 @@ let place_call cx (instruction : Ssa_ir.instruction) ~live_after window :
       roots = reference_slots cx live_after;
     }
 
+(* A region's exit gives its operands as the values it defines, as a jump
+   gives its arguments to its target's parameters: each result first tries
+   the slot of the operand it renames where the exit is that operand's
+   last use, which no other result takes, so a renaming moves nothing, and
+   its moves place each live result's words as one simultaneous assignment
+   that keeps what is live across the exit.  Its step reads no slot.
+   Unlike a jump's argument, an exit's operand is a use like any
+   instruction's, live up to the exit even where its result is dead. *)
+let place_exit cx (instruction : Ssa_ir.instruction) results ~live_after :
+    Slots_ir.instruction =
+  let across = Var_set.diff live_after (Var_set.of_list instruction.defined) in
+  let dying (operand : Core_ir.operand) =
+    match operand with
+    | Var var when not (Var_set.mem var live_after) -> Some var
+    | Var _ | Constant _ -> None
+  in
+  let renamed = List.filter_map dying results in
+  (* the words of the dying operands other results rename *)
+  let others_renamed operand =
+    let own = dying operand in
+    words cx
+      (Var_set.of_list
+         (List.filter
+            (fun var -> not (Option.equal Core_name.same_var own (Some var)))
+            renamed))
+  in
+  ignore
+    (List.fold_left2
+       (fun avoid result operand ->
+         place cx ~avoid:(Int_set.union avoid (others_renamed operand)) ~shared:None
+           ~preferred:
+             (Option.to_list (Option.bind (dying operand) (slot cx))
+             @ preferred_by_uses cx result)
+           ~written:(width cx.layout result) result;
+         Int_set.union avoid (words cx (Var_set.singleton result)))
+       (words cx across) instruction.defined results);
+  let moves =
+    List.concat
+      (List.map2
+         (fun result operand ->
+           match slot cx result with
+           | Some first when Var_set.mem result live_after ->
+               List.mapi
+                 (fun offset source -> { Slots_ir.destination = first + offset; source })
+                 (sources cx instruction.span operand)
+           | Some _ | None -> [])
+         instruction.defined results)
+  in
+  Compute
+    {
+      reservation = None;
+      moves = placement ~preserve:(words cx across) moves;
+      scratch = None;
+      step_roots = None;
+    }
+
 let place_instruction cx label index (instruction : Ssa_ir.instruction) :
     Slots_ir.instruction =
   let live_after = cx.live_after.(label).(index) in
   match instruction.operation with
+  | Leave_region { region = _; results } -> place_exit cx instruction results ~live_after
   | Compute (Call _ | Call_value _ | Call_with_environment _) ->
       place_call cx instruction ~live_after
         (Option.get (Select.call_window instruction.operation))
@@ -694,7 +752,7 @@ let place_instruction cx label index (instruction : Ssa_ir.instruction) :
       | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _
       | Freeze _ | Read_element _ | Write_element _ | Length _ | Fault _
       | Match _ | Decide _ | Region_block _ )
-  | Enter_region _ | Leave_region _ -> (
+  | Enter_region _ -> (
       match Select.computation cx.layout instruction.operation with
       | Selected selection ->
           place_results cx instruction selection ~live_after;

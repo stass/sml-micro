@@ -30,8 +30,8 @@ let terminator_operands (terminator : Ssa_ir.terminator) =
 
 (* How many times each variable of [func] is read, by its instructions
    and its terminators.  An instruction computes a leaf computation, whose
-   operands Core_tree.map_operands visits, or enters or leaves a region,
-   which reads no variable. *)
+   operands Core_tree.map_operands visits, enters a region, which reads
+   no variable, or leaves one, reading the results it gives. *)
 let reads (func : Ssa_ir.func) =
   let counts = ref Var_map.empty in
   let read (operand : Core_ir.operand) =
@@ -54,7 +54,8 @@ let reads (func : Ssa_ir.func) =
                      operand)
                    computation
                   : Core_ir.computation)
-          | Enter_region _ | Leave_region _ -> ())
+          | Leave_region { region = _; results } -> List.iter read results
+          | Enter_region _ -> ())
         block.instructions;
       List.iter read (terminator_operands block.terminator))
     func.blocks;

@@ -1,0 +1,15 @@
+item(id: :ssa_operation_operands_one_function, title: "Each SSA pass lists the operands of an instruction's operation by its own match", severity: :medium) {
+  body(text: """
+    Found by the review of the change that gave Leave_region its results. Slots.operands,
+    Slots_check.operands, Switch_folding.reads, Trivial_parameters.rewritten and Ssa_check each
+    match Ssa_ir.operation to find or rewrite its operands, and Emit and Select match
+    `Leave_region _` with a wildcard that compiles unchanged when a field is added. So adding an
+    operand to an operation compiles everywhere, and every pass reading operands must be found by
+    hand: a pass that misses one treats the operand as unread (a use count, a liveness). Fix the
+    class: one Ssa_ir operands / map_operands over an operation, beside Core_tree.map_operands,
+    used by Switch_folding, Trivial_parameters and Slots (Slots_check keeps its own on purpose, as
+    the independent check), and record patterns with every field named where a pass deliberately
+    ignores operands, so a new field forces a look.
+    """).
+  tag(name: :simplify).
+}

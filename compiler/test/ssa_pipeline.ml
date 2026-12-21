@@ -67,17 +67,17 @@ let core arity (closed : Match_check.checked) =
          direct)
   in
   let* decided = Result.map_error core_refused (Core_check.check decided) in
-  Ok (Mono.layout mono, shapes, accepted, decided)
+  Ok (Mono.layout mono, shapes, accepted, names, decided)
 
 let decided ?(arity = Arity_raising.Raise) closed =
-  Result.map (fun (layout, _, _, decided) -> (layout, decided)) (core arity closed)
+  Result.map (fun (layout, _, _, _, decided) -> (layout, decided)) (core arity closed)
 
 let compiled ?(switches = Switch_folding.Fold) self closed =
   let ( let* ) = Result.bind in
-  let* layout, shapes, accepted, decided = core Keep_arity closed in
+  let* layout, shapes, accepted, names, decided = core Keep_arity closed in
   let ssa_refused stage (failure : Ssa_check.failure) =
     "Ssa_check: " ^ stage ^ Ssa_check.invariant_name failure.invariant
   in
-  let* built = Result.map_error (ssa_refused "") (Ssa_check.check (Ssa_check.captures accepted) (Ssa_build.program self decided)) in
+  let* built = Result.map_error (ssa_refused "") (Ssa_check.check (Ssa_check.captures accepted) (Ssa_build.program self names decided)) in
   let* folded = Result.map_error (ssa_refused "after switch folding: ") (Switch_folding.program switches built) in
   Ok (layout, shapes, folded)
