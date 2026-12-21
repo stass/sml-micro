@@ -2740,6 +2740,33 @@ Run from repo root.
   `an547/qemu_run.rb --machine NAME`. Unaligned multi-byte access:
   `-Wcast-align` refuses byte->word casts; through `void *` only UBSan
   (sanitize build) or the M0+ itself catches it.
+* Alif DevKit HP build (`runtime/ports/alif-hp/`, Cortex-M55-HP of the
+  E3 part): `make check C=alif-hp BUILD=DIR CC=<clang> ARM_TOOLCHAIN=<ATfE
+  root>` (needs CMSIS-Core from `make fetch`). Runtime archive w/
+  `-mcpu=cortex-m55+nomve -mfloat-abi=hard` (`toolchain.cmake`; no MVE
+  in runtime/port objects, startup still opens CP10/CP11) + link check
+  (no float helper admitted); multilib
+  `armv8.1m.main_hard_fpdp_nomve_unaligned`. Port header `alif_hp.h` =
+  the CMSIS device header (core config from the ID registers, NVIC 480
+  lines + 8 prio bits from the E3 manual 2.1.1; no device IRQ yet);
+  `alif_hp_port.h` = port interface (`smlm_alif_hp_firmware`, the
+  firmware's entry). Link `-T alif_hp.ld` (ITCM 0/256K, DTCM
+  0x2000_0000/1M; no MRAM region) + `-T alif_hp_sections.ld` (vectors at
+  0, code + DTCM load image in ITCM; rodata + data one copied range in
+  DTCM; bss; 8K stack). Firmware: `alif_hp_park` (`park.c`: own vectors,
+  `cpsid i` + `b .`, every system exception into the same loop; no
+  startup) and `alif_hp_skeleton` (`startup.c` reset path + `skeleton.c`
+  record at DTCM `smlm_alif_hp_skeleton`: `SKEL`, copied word, CPACR,
+  CCR, FPSCR). Each gets `<name>.bin` (objcopy) beside the ELF. Build
+  checks: `store_check.rb` (no store whose base register holds a
+  constant in MRAM 0x8000_0000-0x82FF_FFFF; follows movw/movt, mov #imm,
+  literal-pool ldr per function; seed `alif_hp_seed_store`) and
+  `include_check.rb` (every header in `ninja -t deps` of every target not
+  named `alif_hp_seed_*` lies under runtime include/src/test, the port
+  dir, CMSIS-Core, the clang resource dir or `gen/`; seed
+  `alif_hp_seed_pack_include`, a stand-in `soc.h` the build writes).
+  Trap: J-Link `loadbin` and `r` reset the HP (AIRCR.SYSRESETREQ w/ the
+  setup script; core reset, ITCM kept).
 * Cortex-M33 build (`runtime/ports/nrf54l15/`):
   `make check C=nrf54l15 BUILD=DIR CC=<clang> ARM_TOOLCHAIN=<ATfE root>`
   -> RT archive for `-mcpu=cortex-m33 -mfpu=fpv5-sp-d16
@@ -3111,6 +3138,49 @@ Run from repo root.
   needed, specs aligned once, one external review, owner accepts, tracker
   item closed w/ note. `docs/gates/` notes are legacy: each is folded into
   its subsystem file, then deleted.
+* **Set up an Alif DevKit for test runs** (once per board, attended; a
+  person runs it, never a tool of ours). Alif's Security Toolkit is run
+  as Alif's own program from its own directory outside every repo; none
+  of its files, configs, generated packages or output enter a repo or a
+  record. Start from a cold boot of a board under the factory boot table
+  or the park image (no engine reads MRAM); any other state is out of
+  scope (tracker `alif_setup_unknown_board_state`). Inputs: the park
+  image `alif_hp_park.bin` from `make check C=alif-hp` (under
+  `DIR/runtime/alif-hp/ports/alif-hp/`), its SHA-256 written down.
+  1. In the toolkit's own settings, set its serial port to the board's
+     Secure Enclave UART, the first channel of the board's USB bridge
+     (on the bench Mac `/dev/cu.usbmodem2201`; the console is the
+     second). Check: the toolkit's read-only device query answers and
+     names part `AE302F80F55D5LE` and life-cycle state DM. Its first
+     command after the Enclave sat idle may get no answer; the next
+     works.
+  2. Write, in the toolkit's application boot-table configuration, one
+     entry and nothing else: the image file `alif_hp_park.bin` (a copy
+     whose SHA-256 is the one written down), loaded to 0x5000_0000 (the
+     HP ITCM's global address, E3 manual Table 9-1), booted on the
+     M55-HP, unsigned. Check: no other image entry, and the device
+     configuration is the toolkit's default.
+  3. Before writing, the person confirms that the write replaces the
+     whole application boot table: every entry now on the board goes,
+     its application device configuration included, which this toolkit
+     cannot build again. The board's earlier package is backed up
+     outside every repo if it may be wanted.
+  4. Generate the boot table with the toolkit's table generator, then
+     write it with the toolkit's MRAM writer, over the Secure Enclave
+     UART. Nothing else is written: no life-cycle, key, OTP or Secure
+     Enclave update.
+  5. Cold-boot the board (power cycle, or one J16 reset pulse). Check:
+     the toolkit's boot-table read lists the one entry, loaded and
+     booted on the M55-HP.
+  6. Setup check (until the runner's own exists, by hand): J-Link over
+     SWD, `-USB <probe serial>`, the HP device and its setup file, with
+     a command file of `connect`, `halt`, `regs`, `savebin <file> 0x0
+     <park size in hex>`, `go`, `exit` (no `loadbin`, no `r`). Compare
+     the saved file whole with the built `alif_hp_park.bin` (`cmp`); the
+     halt reads PC = the loop's branch (`smlm_alif_hp_park+0x4`), MSP =
+     the image's word 0, PRIMASK 1. Only equal bytes are a board set up:
+     an HP that answers proves nothing, as one already running an HP
+     image answers either way. Unequal -> repeat from step 1's cold boot.
 * **Run a benchmark on the bench runner** (stopgap `bench_runner_stopgap`,
   until `smlm` starts a process w/ an object memory; design 16 "Host
   performance"). `runtime/test/bench_runner.c`, one binary per strategy

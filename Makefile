@@ -18,7 +18,7 @@ CBMC ?= cbmc
 # Suites that make gate runs: every suite that exists so far.
 GATE = check-comments check-ascii check-region-authority spec check-gen check-runner check-compiler check-runtime check-cbmc \
 	check-end-to-end check-differential check-smlnj check-smlnj-status \
-	check-qemu check-rp2040 check-nrf54l15
+	check-qemu check-rp2040 check-nrf54l15 check-alif-hp
 
 # A gate host whose platform has no SML/NJ release at the minimum version sets
 # SMLNJ_NOT_RUN to the reason on make's command line: check-smlnj then compares nothing and
@@ -50,7 +50,8 @@ endif
 .PHONY: help check spec spec-deep check-gen check-runner gate soak board \
 	check-compiler check-runtime $(RUNTIME_BUILDS:%=check-runtime-%) \
 	check-end-to-end check-differential check-smlnj check-smlnj-status \
-	check-cbmc check-qemu check-rp2040 check-nrf54l15 check-comments \
+	check-cbmc check-qemu check-rp2040 check-nrf54l15 check-alif-hp \
+	check-comments \
 	check-ascii check-region-authority fetch
 
 help:
@@ -78,7 +79,14 @@ help:
 	@echo '                           Cortex-M33 and its link check, and the'
 	@echo '                           port firmware built and link-checked,'
 	@echo '                           which need ARM_TOOLCHAIN= too and nrfx'
-	@echo '                           and CMSIS-Core from make fetch)'
+	@echo '                           and CMSIS-Core from make fetch,'
+	@echo '                           alif-hp for the runtime built for the'
+	@echo '                           Cortex-M55-HP of the Alif DevKit and its'
+	@echo '                           link check, the park image and the'
+	@echo '                           skeleton firmware built, and the build'
+	@echo '                           checks with their seeds, which need'
+	@echo '                           ARM_TOOLCHAIN= too and CMSIS-Core from'
+	@echo '                           make fetch)'
 	@echo 'make fetch                 download the pinned external inputs and'
 	@echo '                           check their hashes (the one step that'
 	@echo '                           uses the network)'
@@ -347,6 +355,30 @@ check-nrf54l15:
 	    '-DSMLM_RUBY:STRING=$(RUBY)'
 	$(CMAKE) --build '$(BUILD)/runtime/nrf54l15'
 	$(CTEST) --test-dir '$(BUILD)/runtime/nrf54l15' --output-on-failure \
+	    --no-tests=error --timeout 120
+
+# The Alif DevKit's HP core build (runtime/ports/alif-hp): the runtime
+# archive built for the Cortex-M55-HP by CC with toolchain.cmake, its
+# scalar FPU of both precisions and no MVE instruction, under each of the
+# three dispatch strategies, and the link check on each; the park image
+# and the skeleton firmware, compiled with CMSIS-Core's headers from make
+# fetch and linked into ITCM and DTCM, built only, never run here; and the
+# checks that no code stores to the MRAM range and that the build reads no
+# header from outside its named inputs, each with its seed.  It takes the
+# same ARM_TOOLCHAIN as check-qemu, so the gate runs it wherever that is
+# present.
+check-alif-hp:
+	@test -n '$(ARM_TOOLCHAIN)' || { echo 'make check-alif-hp: set ARM_TOOLCHAIN to the root of Arm Toolchain for Embedded 23.1.0' >&2; exit 2; }
+	@test -f '$(ARM_TOOLCHAIN)/$(ARM_MULTILIB)/lib/libclang_rt.builtins.a' || { echo 'make check-alif-hp: $(ARM_TOOLCHAIN) has no multilib armv8.1m.main_hard_fpdp_nomve_unaligned' >&2; exit 2; }
+	@test -d '$(CMSIS)' || { echo 'make check-alif-hp: CMSIS-Core $(CMSIS_VERSION) has not been fetched into $(BUILD)/external: run make fetch BUILD=$(BUILD) first, the one step that uses the network' >&2; exit 2; }
+	$(CMAKE) -S runtime -B '$(BUILD)/runtime/alif-hp' -G Ninja \
+	    -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSMLM_PORT=alif-hp \
+	    '-DCMAKE_TOOLCHAIN_FILE=$(abspath runtime/ports/alif-hp/toolchain.cmake)' \
+	    '-DSMLM_CMSIS=$(CMSIS)' \
+	    '-DSMLM_ARM_RUNTIMES=$(ARM_TOOLCHAIN)/$(ARM_MULTILIB)' \
+	    '-DSMLM_RUBY:STRING=$(RUBY)'
+	$(CMAKE) --build '$(BUILD)/runtime/alif-hp'
+	$(CTEST) --test-dir '$(BUILD)/runtime/alif-hp' --output-on-failure \
 	    --no-tests=error --timeout 120
 
 # The pinned external inputs, each downloaded by make fetch, the one step

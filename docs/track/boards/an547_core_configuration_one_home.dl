@@ -13,5 +13,12 @@ item(id: :an547_core_configuration_one_home, title: "The M55 core configuration 
     neutrality"). Fix: the port's CMake derives the multilib from ARM_TOOLCHAIN in one
     variable beside the flags; the Makefile passes only the toolchain root; the plan row
     names the port's toolchain file instead of restating it.
+
+    The Alif DevKit's HP port repeats the same configuration: runtime/ports/alif-hp/
+    toolchain.cmake holds the same triple and flags, its CMakeLists.txt the multilib in its
+    cache doc and error text, and check-alif-hp reuses ARM_MULTILIB. Its plan row (A1.1) also
+    restates the core as "-mcpu=cortex-m55 ... and MVE", where design 15 compiles the runtime
+    and the port without MVE (only override objects with it). One M55 toolchain file under
+    runtime/ports/arm-m that both ports include would remove the copy.
     """).
 }

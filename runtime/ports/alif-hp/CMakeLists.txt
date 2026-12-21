@@ -1,0 +1,146 @@
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# The Alif DevKit's HP core build: the runtime archive as toolchain.cmake
+# builds it for the Cortex-M55-HP under each of the three dispatch
+# strategies, with the link check on each; the port library and its
+# firmware, linked into ITCM and DTCM, built and checked only, never run
+# here; and the port's build checks, each with its seed.  Configured by the
+# top-level Makefile's check-alif-hp with toolchain.cmake and
+# SMLM_PORT=alif-hp.
+
+if(SMLM_NO_FPU OR SMLM_NO_FPU_DP OR SMLM_PORT_SHARED_WORDS)
+	message(FATAL_ERROR "The HP core has an FPU of double precision and "
+	    "exclusive access: configure with ports/alif-hp/toolchain.cmake, "
+	    "which sets none of SMLM_NO_FPU, SMLM_NO_FPU_DP and "
+	    "SMLM_PORT_SHARED_WORDS")
+endif()
+
+# The core builds every strategy; one the compiler stops building for it
+# is a failure here, not a strategy quietly left out.
+if(NOT smlm_dispatch_offered STREQUAL SMLM_DISPATCH_STRATEGIES)
+	message(FATAL_ERROR "${CMAKE_C_COMPILER} builds only "
+	    "${smlm_dispatch_offered} of the dispatch strategies "
+	    "${SMLM_DISPATCH_STRATEGIES} for the Cortex-M55")
+endif()
+
+# The core computes both float formats in hardware, so the link check
+# admits no floating-point helper.
+set(SMLM_SANITIZE OFF)
+include(${PROJECT_SOURCE_DIR}/test/link_check.cmake)
+
+set(SMLM_ARM_RUNTIMES "" CACHE PATH
+    "The multilib directory of Arm's toolchain for embedded for this core: \
+lib/clang-runtimes/arm-none-eabi/armv8.1m.main_hard_fpdp_nomve_unaligned")
+foreach(library libclang_rt.builtins.a libc.a)
+	if(NOT EXISTS "${SMLM_ARM_RUNTIMES}/lib/${library}")
+		message(FATAL_ERROR "The HP firmware links ${library} from Arm "
+		    "Toolchain for Embedded: set SMLM_ARM_RUNTIMES to its "
+		    "multilib directory armv8.1m.main_hard_fpdp_nomve_unaligned; "
+		    "\"${SMLM_ARM_RUNTIMES}/lib/${library}\" does not exist")
+	endif()
+endforeach()
+
+# CMSIS-Core, unpacked by make fetch after its hash matched the pin: only
+# its headers are compiled, and the port supplies the device header they
+# ask for (alif_hp.h).
+set(SMLM_CMSIS "" CACHE PATH "CMSIS_6 as make fetch unpacked it")
+set(smlm_cmsis_core ${SMLM_CMSIS}/CMSIS/Core/Include)
+if(NOT EXISTS "${smlm_cmsis_core}/core_cm55.h")
+	message(FATAL_ERROR "The HP firmware compiles CMSIS-Core's headers: "
+	    "set SMLM_CMSIS to the directory make fetch unpacked it into")
+endif()
+
+get_filename_component(smlm_compiler_dir ${CMAKE_C_COMPILER} DIRECTORY)
+find_program(SMLM_LLD NAMES ld.lld HINTS ${smlm_compiler_dir} REQUIRED)
+find_program(SMLM_OBJCOPY NAMES llvm-objcopy HINTS ${smlm_compiler_dir}
+    REQUIRED)
+
+# The port library: startup, with the port's freestanding flags.
+# CMSIS-Core's headers reach the port's sources and its firmware, never
+# the runtime.
+add_library(smlm_alif_hp STATIC startup.c)
+target_compile_options(smlm_alif_hp PRIVATE ${SMLM_FREESTANDING}
+    -ffunction-sections -fdata-sections)
+target_include_directories(smlm_alif_hp SYSTEM PUBLIC ${smlm_cmsis_core})
+target_include_directories(smlm_alif_hp PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+
+# A firmware: its sources over the libraries given, linked with nothing
+# implicit (the builtins give the run-time ABI helpers, the C library the
+# memory functions alone), by the memory script and the sections script;
+# and its load image, the ELF's loadable bytes from the base of ITCM, as
+# the binary a debugger writes or a boot entry names.
+function(smlm_alif_hp_firmware name)
+	cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "SOURCES;LIBRARIES")
+	add_executable(${name} ${arg_SOURCES})
+	target_compile_options(${name} PRIVATE ${SMLM_FREESTANDING}
+	    -ffunction-sections -fdata-sections)
+	target_include_directories(${name} SYSTEM PRIVATE ${smlm_cmsis_core})
+	target_include_directories(${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	target_link_libraries(${name} PRIVATE ${arg_LIBRARIES}
+	    ${SMLM_ARM_RUNTIMES}/lib/libc.a
+	    ${SMLM_ARM_RUNTIMES}/lib/libclang_rt.builtins.a)
+	target_link_options(${name} PRIVATE -nostdlib --ld-path=${SMLM_LLD}
+	    -Wl,-T,${CMAKE_CURRENT_SOURCE_DIR}/alif_hp.ld
+	    -Wl,-T,${CMAKE_CURRENT_SOURCE_DIR}/alif_hp_sections.ld
+	    -Wl,--gc-sections -Wl,--orphan-handling=error
+	    -Wl,-Map,$<TARGET_FILE:${name}>.map)
+	set_target_properties(${name} PROPERTIES SUFFIX .elf LINK_DEPENDS
+	    "${CMAKE_CURRENT_SOURCE_DIR}/alif_hp.ld;${CMAKE_CURRENT_SOURCE_DIR}/alif_hp_sections.ld")
+	add_custom_command(TARGET ${name} POST_BUILD
+	    COMMAND ${SMLM_OBJCOPY} -O binary $<TARGET_FILE:${name}>
+	    ${CMAKE_CURRENT_BINARY_DIR}/${name}.bin
+	    BYPRODUCTS ${CMAKE_CURRENT_BINARY_DIR}/${name}.bin)
+endfunction()
+
+# The park image, the boot entry of a board set up for test runs: its own
+# vector table and loop, with no startup and no library.
+smlm_alif_hp_firmware(alif_hp_park SOURCES park.c)
+target_link_options(alif_hp_park PRIVATE -Wl,--entry=smlm_alif_hp_park)
+
+# The skeleton firmware: startup's reset path, then a record of it that a
+# debugger reads.
+smlm_alif_hp_firmware(alif_hp_skeleton SOURCES skeleton.c
+    LIBRARIES smlm_alif_hp)
+target_link_options(alif_hp_skeleton PRIVATE -Wl,--entry=smlm_alif_hp_reset)
+
+# No code stores to the MRAM range (store_check.rb), in the runtime
+# archive, the port library or a firmware.  Its seed: a library whose one
+# function stores a word to MRAM through a constant address, refused.
+add_test(NAME alif_hp_store_check COMMAND ${SMLM_RUBY}
+    ${CMAKE_CURRENT_SOURCE_DIR}/store_check.rb ${CMAKE_OBJDUMP}
+    $<TARGET_FILE:smlmicro> $<TARGET_FILE:smlm_alif_hp>
+    $<TARGET_FILE:alif_hp_park> $<TARGET_FILE:alif_hp_skeleton>)
+add_library(alif_hp_seed_store STATIC seed_mram_store.c)
+target_compile_options(alif_hp_seed_store PRIVATE ${SMLM_FREESTANDING})
+add_test(NAME alif_hp_seed_store COMMAND ${SMLM_RUBY}
+    ${CMAKE_CURRENT_SOURCE_DIR}/store_check.rb ${CMAKE_OBJDUMP}
+    $<TARGET_FILE:alif_hp_seed_store>)
+set_tests_properties(alif_hp_seed_store PROPERTIES PASS_REGULAR_EXPRESSION
+    "smlm_alif_hp_seed_store at 0x[0-9a-f]+: str[^ ]* stores to 0x80001000, in the MRAM range")
+
+# The build reads no header from outside its named inputs
+# (include_check.rb), so no file of Alif's device pack: the allowed roots
+# are the runtime's sources, CMSIS-Core's headers, the compiler's own
+# headers and the generated sources.  Every target but the seeds is
+# checked.  Its seed: a library whose source includes a stand-in header
+# from a directory outside those roots, refused.
+execute_process(COMMAND ${CMAKE_C_COMPILER} -print-resource-dir
+    OUTPUT_VARIABLE smlm_resource_dir OUTPUT_STRIP_TRAILING_WHITESPACE
+    COMMAND_ERROR_IS_FATAL ANY)
+set(smlm_include_roots ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/src
+    ${PROJECT_SOURCE_DIR}/test ${CMAKE_CURRENT_SOURCE_DIR}
+    ${smlm_cmsis_core} ${smlm_resource_dir} ${PROJECT_BINARY_DIR}/gen)
+add_test(NAME alif_hp_include_check COMMAND ${SMLM_RUBY}
+    ${CMAKE_CURRENT_SOURCE_DIR}/include_check.rb ${CMAKE_MAKE_PROGRAM}
+    ${CMAKE_BINARY_DIR} --except alif_hp_seed_ ${smlm_include_roots})
+set(smlm_seed_pack ${CMAKE_BINARY_DIR}/seed_pack)
+file(WRITE ${smlm_seed_pack}/soc.h
+    "/* An empty stand-in for a header of a device pack. */\n")
+add_library(alif_hp_seed_pack_include STATIC seed_pack_include.c)
+target_compile_options(alif_hp_seed_pack_include PRIVATE ${SMLM_FREESTANDING})
+target_include_directories(alif_hp_seed_pack_include PRIVATE ${smlm_seed_pack})
+add_test(NAME alif_hp_seed_pack_include COMMAND ${SMLM_RUBY}
+    ${CMAKE_CURRENT_SOURCE_DIR}/include_check.rb ${CMAKE_MAKE_PROGRAM}
+    ${CMAKE_BINARY_DIR} --only alif_hp_seed_pack_include ${smlm_include_roots})
+set_tests_properties(alif_hp_seed_pack_include PROPERTIES
+    PASS_REGULAR_EXPRESSION "reads [^ ]*/seed_pack/soc.h, outside the build's allowed include roots")
