@@ -19,7 +19,10 @@
 #include "nrf54l15_grtc.h"
 #include "test_device.h"
 
-/* Channel DEVICE raising its event at at; its line's priority is the start's. */
+/*
+ * Channel DEVICE raising its event at at; its line's priority is set by
+ * smlm_nrf54l15_clock_start.
+ */
 void
 smlm_nrf54l15_device_at(uint64_t at)
 {

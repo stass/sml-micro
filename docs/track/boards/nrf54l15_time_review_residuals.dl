@@ -13,6 +13,14 @@ item(id: :nrf54l15_time_review_residuals, title: "Review findings left open on t
       runner's deadline is the bound, which the file comment should say.
     - Two NVIC word counts: startup's quiesce uses the whole NVIC array, clock.c the device's
       lines; share one.
+    - The counter chokepoint allows counter.c every name it guards, the RRAM
+      controller's included (an RRAM rule allowing no source needs the check to run with
+      none allowed), and does not match RRAMC's ERASE registers: settle from the datasheet
+      whether an erase needs CONFIG.WEN, else add them. Only the TASKS_STOP seed and the
+      SHORTS seed exist; the MODE, macro and RRAM alternatives have none.
+    - The port library keeps the test device's vector slot (a weak handler that faults),
+      and counter.c sets its line's priority, so GRTC channel 3 and GRTC_1 stay reserved in
+      every firmware; harmless, or move the priority into device_at.
     - clock.c's passage on an arming the handler preempts is hard to follow and leaves out a
       preemption after the high half's write, where the new value's own firing is found.
     """).

@@ -954,7 +954,8 @@ set_tests_properties(shape_table_chokepoint_seed_refused PROPERTIES
 # enables RRAM writes: the check refuses any C source of the tree but the
 # port's one start of the counter that names the counter's enable, clear or
 # stop, or the RRAM controller's write configuration.  Its seed tree holds
-# the start, which may, and a source that stops the counter, refused.
+# the start, which may, and two sources refused: one stops the counter,
+# one clears it by a shortcut.
 add_test(NAME counter_chokepoint COMMAND ${SMLM_RUBY}
     ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_check.rb counter ${smlm_root}
     runtime/ports/nrf54l15/counter.c runtime/test/chokepoint_seeds)
@@ -962,7 +963,8 @@ add_test(NAME counter_chokepoint_seed_refused COMMAND ${SMLM_RUBY}
     ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_check.rb counter
     ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_seeds ports/counter.c)
 set_tests_properties(counter_chokepoint_seed_refused PROPERTIES
-    PASS_REGULAR_EXPRESSION "ports/stops_counter.c: names NRF_GRTC_S->TASKS_STOP")
+    PASS_REGULAR_EXPRESSION
+    "ports/clears_by_shortcut.c: names SHORTS.*ports/stops_counter.c: names TASKS_STOP")
 
 # The fuzzing build (SMLM_FUZZER, runtime/CMakeLists.txt): the target as a
 # libFuzzer binary, compiled from its own source since libFuzzer supplies

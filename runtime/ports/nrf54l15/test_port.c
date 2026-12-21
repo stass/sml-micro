@@ -146,6 +146,8 @@ disarm(void)
 /*
  * Polls, arming at before each, until a stop or until NEVER_BOUND past
  * at; reports whether a stop came, and when the clock was read after it.
+ * For a time within NEVER_BOUND of SMLM_NEVER the runner's deadline is the
+ * bound.
  */
 static bool
 wait_stop(uint64_t at, uint64_t *seen)

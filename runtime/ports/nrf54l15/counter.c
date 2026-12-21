@@ -5,14 +5,15 @@
  */
 
 /*
- * The one start of the GRTC's system counter, the engine's clock, at boot.
+ * The one start of the GRTC's system counter, the engine's clock, at boot,
+ * with the priorities of the GRTC's interrupt lines the port uses.
  *
  * The engine's clock needs no extension of its own only because the counter
  * is never cleared, stopped or turned off once started: it then stays below
  * 2^52 while the device can be powered.  This file is the only source the
- * build lets name the counter's enable, its clear task or its stop task
- * (chokepoint_check.rb, rule counter), so a second site fails the build
- * rather than waiting for review.
+ * build lets name the counter's enable, its clear or stop task or a shortcut
+ * to the clear (chokepoint_check.rb, rule counter), so a second site fails
+ * the build rather than waiting for review.
  */
 
 #include "nrf.h"

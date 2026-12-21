@@ -22,13 +22,16 @@
 #
 # counter: only the nRF54L15 port's one start of the GRTC's system counter
 # (runtime/ports/nrf54l15/counter.c) names the counter's enable (the GRTC's
-# MODE register or its SYSCOUNTEREN field) or its clear or stop task, and
-# no source names the RRAM controller's write configuration: the engine's
+# MODE register or its SYSCOUNTEREN field), its clear or stop task, or a
+# shortcut that triggers the clear (SHORTS), or the RRAM controller's write
+# configuration: the engine's
 # clock never wraps only while the counter is never cleared or stopped, and
 # an image in RRAM stays unchanged while an engine lives only while no
-# firmware path programs RRAM.  Names of the device headers only; the
-# vendor's driver library, which has functions of its own for both, is not
-# compiled.
+# firmware path programs RRAM.  The task and shortcut members are matched
+# by their bare names, so a pointer alias or a dereference still names them;
+# no other source of the tree triggers a task of either name on any device.
+# The vendor's driver headers (nrf_grtc.h, nrf_rramc.h and their nrfy_
+# forms), which reach every guarded register, are refused by name.
 #
 # What the check sees is names: a source that reads a field at a literal
 # offset, includes a source that defines the macro (#include "object.c"), or
@@ -71,8 +74,10 @@ module ChokepointCheck
     ),
     "counter" => Rule.new(
       files: "**/*.{c,h,inc,def}",
-      pattern: /(?<name>NRF_GRTC\w*[ \t]*->[ \t]*(?:MODE|TASKS_CLEAR|TASKS_STOP)\b|
-                \bGRTC_(?:MODE_SYSCOUNTEREN|TASKS_CLEAR|TASKS_STOP)\w*|
+      pattern: /(?<name>\b(?:TASKS_CLEAR|TASKS_STOP|SHORTS)\b|
+                NRF_GRTC\w*[ \t]*->[ \t]*MODE\b|
+                \bGRTC_(?:MODE_SYSCOUNTEREN|TASKS_CLEAR|TASKS_STOP|SHORTS)\w*|
+                \bNRF_GRTC_TASK_(?:CLEAR|STOP)\b|\bnrfy?_(?:grtc|rramc)\w*|
                 NRF_RRAMC\w*[ \t]*->[ \t]*CONFIG\b|\bRRAMC_CONFIG_WEN\w*)/x,
       verb: "names",
       guards: "name the GRTC counter's enable, clear or stop or RRAM's write enable"
