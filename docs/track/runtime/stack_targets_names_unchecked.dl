@@ -1,0 +1,4 @@
+item(id: :stack_targets_names_unchecked, title: "The stack bound trusts which caller a declared target is listed under", severity: :medium) {
+  tag(name: :tooling).
+  body(text: "The bound refuses a function whose address the image holds (a word of a loaded section or a movw and movt pair) when no line of stack_targets.txt names it, and a caller line whose name more than one linked function has; so a new, renamed or misspelled callback fails the build. A target listed under the wrong caller still lowers the bound without a finding; targets derived from the call graph section's type identifiers (clang's -fexperimental-call-graph-section), or every address-taken function as the default set that the file only narrows, would close it. The restart target is a name no function has, so nothing verifies that its jump resets the stack.").
+}

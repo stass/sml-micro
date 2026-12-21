@@ -38,6 +38,9 @@ target_include_directories(smlm_an547 PRIVATE ${PROJECT_SOURCE_DIR}/src
 target_link_libraries(smlm_an547 PUBLIC smlmicro smlm_trace_readers
     PRIVATE smlm_tables)
 
+# The whole-program stack bound of every firmware, on its one stack.
+include(${PROJECT_SOURCE_DIR}/ports/arm-m/stack_bound.cmake)
+
 # One firmware: a test program over the port and the runtime.  The link
 # takes nothing implicitly: the linker script places every section and
 # asserts the runtime's writable sections empty, the builtins give the
@@ -54,6 +57,8 @@ function(smlm_an547_firmware name)
 	    -Wl,-Map,$<TARGET_FILE:${name}>.map)
 	set_target_properties(${name} PROPERTIES SUFFIX .elf
 	    LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/an547.ld)
+	smlm_stack_bound(${name} MCPU cortex-m55 VECTORS smlm_an547_vectors
+	    STACK smlm_an547_stack_limit,smlm_an547_stack_top)
 endfunction()
 
 # Each firmware's test: its run under QEMU must end with the status given.

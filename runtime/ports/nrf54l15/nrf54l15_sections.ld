@@ -32,8 +32,13 @@ SMLM_NRF54L15_CONTEXT_START = 0x2003FE00;
 /* The saved context's start, for a test of the RAM above the link. */
 smlm_nrf54l15_context_start = SMLM_NRF54L15_CONTEXT_START;
 
-/* The stacks: fixed sizes, the main stack's limit in MSPLIM (startup.c). */
-SMLM_NRF54L15_STACK_BYTES = 8K;
+/*
+ * The stacks: fixed sizes, the main stack's limit in MSPLIM (startup.c).
+ * Each is the largest whole-program bound of the firmwares (the .stack
+ * report beside each ELF) rounded up to 512 bytes; the build fails when a
+ * firmware's bound exceeds its stack.
+ */
+SMLM_NRF54L15_STACK_BYTES = 2560;
 SMLM_NRF54L15_FAULT_STACK_BYTES = 1K;
 
 ENTRY(smlm_nrf54l15_reset)
@@ -119,6 +124,7 @@ SECTIONS
 	/* What is never loaded: the build's attributes, symbols and debug data. */
 	.ARM.attributes 0 : { *(.ARM.attributes) }
 	.comment 0 : { *(.comment) }
+	.stack_sizes 0 : { *(.stack_sizes) }
 	.debug_abbrev 0 : { *(.debug_abbrev) }
 	.debug_addr 0 : { *(.debug_addr) }
 	.debug_aranges 0 : { *(.debug_aranges) }

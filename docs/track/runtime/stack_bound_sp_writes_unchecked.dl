@@ -1,0 +1,4 @@
+item(id: :stack_bound_sp_writes_unchecked, title: "The stack bound trusts .stack_sizes for our functions and reads library frames with a deny-list", severity: :medium) {
+  tag(name: :tooling).
+  body(text: "Writes to sp in our own functions (inline asm such as test_boot.c's overrun, naked functions) are not checked, and the --switch claim that the HardFault handler moves to its stack before pushing is taken on trust. The library frame reader misses conditional pushes (pushne, vpushne), post-indexed negative writeback (str r0, [sp], #-4) and ldmdb sp!. An allow-list (strip condition and width suffixes; every instruction using sp implicitly, as destination or as writeback base matches a recognized form or is refused), run over every function with the switch verified, would close it. Fall-through from one library entry into the next is not an edge either; the compiler-rt entries checked end in a return or a branch, picolibc's were not checked.").
+}

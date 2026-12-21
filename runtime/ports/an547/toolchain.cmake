@@ -20,6 +20,7 @@ set(CMAKE_SYSTEM_NAME Generic)
 set(CMAKE_SYSTEM_PROCESSOR arm)
 set(CMAKE_C_COMPILER_TARGET thumbv8.1m.main-none-eabihf)
 set(SMLM_DEVICE_FLAGS -mcpu=cortex-m55+nomve -mfloat-abi=hard -mthumb)
-string(JOIN " " CMAKE_C_FLAGS_INIT ${SMLM_DEVICE_FLAGS})
+# Each function's frame size in .stack_sizes, which the stack bound reads.
+string(JOIN " " CMAKE_C_FLAGS_INIT ${SMLM_DEVICE_FLAGS} -fstack-size-section)
 # A device has no program loader for CMake's probes to link against.
 set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)

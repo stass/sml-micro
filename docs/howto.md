@@ -3105,6 +3105,35 @@ Run from repo root.
   sets it); a test binary run by hand gets no `ASAN_OPTIONS` (CTest sets
   them).
 
+* Stack bound (M-profile firmwares): `runtime/ports/arm-m/stack_bound.rb`,
+  wired by `stack_bound.cmake` (`smlm_stack_bound(<fw> MCPU VECTORS STACK
+  [SWITCH] [SEED])`) as a build step writing `<fw>.stack` beside the ELF
+  (written only on success, so a refused firmware is rechecked); reads
+  `.stack_sizes` (`-fstack-size-section`, set in the ports'
+  `toolchain.cmake`), `llvm-objdump --mcpu=` (without `--mcpu` FP
+  instructions decode as `<unknown>`, refused as `undecoded_code`), the
+  vector table, and `smlm_stack_ir` (runtime sources as text IR) for
+  musttail. Rules: `recursion`, `unproven_tail_cycle`,
+  `undeclared_indirect`, `undeclared_target`, `ambiguous_caller`, `missing_stack_record`, `unknown_stack_write`,
+  `undecoded_code`, `branch_into_function`, `stack_below_bound`. Seeds
+  `nrf54l15_seed_stack_<rule>` (ctest builds `<seed>_stack`, expects the
+  rule). Trap: a new call through a pointer, or inlining moving one, fails
+  with `undeclared_indirect` naming the function: add its line to
+  `runtime/ports/arm-m/stack_targets.txt` with every target. A linker
+  script with `--orphan-handling=error` must place `.stack_sizes`. The
+  nRF54L15's stack sizes (`nrf54l15_sections.ld`) are the largest bound
+  rounded up to 512 bytes; when a bound passes its stack, raise the size.
+  Trap (`undeclared_target`): an address is taken when a data word holds
+  it (non-code sections; in code only the `$d`-marked literal pools and
+  tables) or a movw/movt pair builds it; never scan instruction words, a
+  pair of Thumb halfwords (`ldr.w r0, [r9]` = `0x0000f8d9`) spells a
+  function's address; movw/movt are matched predicated too (`movwne`
+  in an IT block).
+* Stack bound exception frame: 172 bytes = `PushStack` (Armv8-M
+  ARM DDI0553 B.z, E2.1.335, p. 2061: 0x20 + 0x48 FP caller + 0x40 FP
+  callee with FPCCR_S.TS, frame pointer aligned down to 8; PDF SHA-256
+  468594b2...7a72).
+
 ## Playbooks
 
 * **Add a spec case.** Facts in `spec/<name>/cases/`, or an edit of a base

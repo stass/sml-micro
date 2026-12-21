@@ -1,0 +1,40 @@
+# The targets of the calls through a pointer in the M-profile firmwares,
+# for the stack bound (stack_bound.rb): each line names a function whose
+# code calls or jumps through a register, then every function that call
+# may reach.  A name a firmware does not link is skipped.  The bound
+# refuses a function that calls through a register and has no line here,
+# so a call that inlining moves into another function fails the build
+# until its line moves with it; each set below is listed under the
+# function that makes the call and under the functions it is inlined into.
+#
+# The target restart instead says the jump sets the stack pointer to the
+# main stack's top and enters the reset handler, whose own path the main
+# stack's bound already holds.
+
+# The scheduler's environment (smlm_sched_env_t), which smlm_run fills;
+# its step is never set.
+smlm_sched_run: call observe poll no_mandatory decided
+ask: call
+call_worker: call
+apply_step: poll
+report: decided
+runnable: no_mandatory
+
+# The port's callbacks (smlm_port_t): now and alarm from the nRF54L15's and
+# the AN547's clock.c, the scripted mode and the AN547 engine test; poll
+# and trace from the scripted mode alone.
+observe: port_now script_now test_now
+call: port_alarm script_alarm test_alarm
+smlm_run: port_alarm script_alarm test_alarm call observe poll no_mandatory decided
+poll: script_poll
+emit: script_trace
+
+# The loader's fill (smlm_fill_t).
+smlm_engine_load: admit_into
+
+# The trace reader's engine (smlm_trace_engine_t), from the scripted mode.
+judge: required
+take: required
+
+# The quiet case's second life, which restarts from the reset handler.
+leave_sources_running: restart

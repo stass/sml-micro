@@ -1,0 +1,4 @@
+item(id: :stack_bound_self_tail_recursion, title: "The stack bound cannot see recursion the optimizer turned into a loop", severity: :medium) {
+  tag(name: :tooling).
+  body(text: "A self tail call that is not musttail, and mutual tail recursion that inlining makes self recursion, become a loop in the binary and in the optimized IR, so the recursion rule (only musttail) is not enforced for them; another build of the same source may recurse without bound. The bound of this build stays sound. Taking the rule's call graph from unoptimized IR (-Xclang -disable-llvm-passes), where every source call and musttail mark is present, and keeping the binary for the bound, would close it.").
+}

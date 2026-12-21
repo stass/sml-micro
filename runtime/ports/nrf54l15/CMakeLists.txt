@@ -91,11 +91,20 @@ target_compile_definitions(smlm_nrf54l15_seed_cut_time PRIVATE
 target_compile_definitions(smlm_nrf54l15_seed_keep_receive PRIVATE
     SMLM_NRF54L15_SEED_KEEP_RECEIVE)
 
+# The whole-program stack bound of every firmware: the main stack holds the
+# reset path and the handlers that preempt it, and the HardFault handler's
+# stack, which it moves to before anything is pushed, the fault record's
+# path.
+include(${PROJECT_SOURCE_DIR}/ports/arm-m/stack_bound.cmake)
+set(smlm_nrf54l15_stack_bound MCPU cortex-m33 VECTORS smlm_nrf54l15_vectors
+    STACK smlm_nrf54l15_stack_limit,smlm_nrf54l15_stack_top
+    SWITCH smlm_nrf54l15_hard_fault,smlm_nrf54l15_fault_stack_limit,smlm_nrf54l15_fault_stack_top)
+
 # A firmware: test_boot.c built for one case over a port library, linked
 # with nothing implicit (the builtins give the run-time ABI helpers, the C
 # library the memory functions alone), by the memory script and the
-# sections script, which check every placement.  Its build identifier is
-# the first word of the SHA-256 of its name.
+# sections script, which check every placement, and checked by the stack
+# bound.  Its build identifier is the first word of the SHA-256 of its name.
 function(smlm_nrf54l15_firmware name source case port memory)
 	string(SHA256 build ${name})
 	string(SUBSTRING ${build} 0 8 build)
@@ -113,6 +122,7 @@ function(smlm_nrf54l15_firmware name source case port memory)
 	    -Wl,-Map,$<TARGET_FILE:${name}>.map)
 	set_target_properties(${name} PROPERTIES SUFFIX .elf LINK_DEPENDS
 	    "${memory};${CMAKE_CURRENT_SOURCE_DIR}/nrf54l15_sections.ld")
+	smlm_stack_bound(${name} ${smlm_nrf54l15_stack_bound})
 endfunction()
 
 set(smlm_nrf54l15_memory ${CMAKE_CURRENT_SOURCE_DIR}/nrf54l15.ld)
@@ -240,9 +250,30 @@ smlm_nrf54l15_script(seed_changed ${smlm_changed_schedule})
 
 smlm_nrf54l15_firmware(nrf54l15_seed_key_push test_boot.c pass plain
     ${CMAKE_CURRENT_SOURCE_DIR}/seed_key_push.ld)
-set_target_properties(nrf54l15_seed_key_push PROPERTIES
-    EXCLUDE_FROM_ALL ON)
+set_target_properties(nrf54l15_seed_key_push nrf54l15_seed_key_push_stack
+    PROPERTIES EXCLUDE_FROM_ALL ON)
 add_test(NAME nrf54l15_seed_key_push COMMAND ${CMAKE_COMMAND}
     --build ${CMAKE_BINARY_DIR} --target nrf54l15_seed_key_push)
 set_tests_properties(nrf54l15_seed_key_push PROPERTIES
     PASS_REGULAR_EXPRESSION "lies in the key management unit's push area")
+
+# The stack bound's seeds (seed_stack.c), each built only by its test,
+# which expects the bound's refusal for its rule.
+add_library(smlm_nrf54l15_seed_unrecorded STATIC seed_stack_unrecorded.c)
+target_compile_options(smlm_nrf54l15_seed_unrecorded PRIVATE
+    ${SMLM_FREESTANDING} -fno-stack-size-section)
+set_target_properties(smlm_nrf54l15_seed_unrecorded PROPERTIES
+    EXCLUDE_FROM_ALL ON)
+foreach(rule IN ITEMS recursion missing_stack_record undeclared_indirect
+    undeclared_target stack_below_bound)
+	set(seed nrf54l15_seed_stack_${rule})
+	smlm_nrf54l15_firmware(${seed} seed_stack.c pass plain
+	    ${smlm_nrf54l15_memory} SMLM_NRF54L15_SEED_STACK_${rule})
+	target_link_libraries(${seed} PRIVATE smlm_nrf54l15_seed_unrecorded)
+	set_target_properties(${seed} ${seed}_stack PROPERTIES
+	    EXCLUDE_FROM_ALL ON)
+	add_test(NAME ${seed} COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR}
+	    --target ${seed}_stack)
+	set_tests_properties(${seed} PROPERTIES
+	    PASS_REGULAR_EXPRESSION "stack bound: ${rule}: ")
+endforeach()
