@@ -1,18 +1,12 @@
-item(id: :fuel_scale_slice_prices, title: "The bring-up slice's prices are taken as the scale of fuel: confirm how they are set", severity: :medium) {
+item(id: :fuel_scale_slice_prices, title: "The bring-up slice's prices are the fixed scale of fuel", severity: :medium) {
   tag(name: :design).
+  closed(as: :done, note: "Decided, 21 December 2026 (design section 20; design 16, The overhead rule): the bring-up slice's prices are the fixed scale of fuel, a named subset of spec/isa and spec/sched, never derived from R0. Both consult answers fix the slice: records:reviews/2026-12-21-fuel-price-rule-consult-opus-max.md@11a4328 (each board's unit is anchored on the bring-up slice, whose prices are fixed) and records:reviews/2026-12-21-fuel-price-rule-consult-astra.md@11a4328 (the fuel scale is fixed independently of measurements, on anchors with fixed logical prices). The named subset in the specs is budget_spec_board_cycle_table").
   body(text: """
     Design 16, "The overhead rule": a board's base R, R0, is the least R at which every path of
-    the bring-up slice fits its price, and every price is the least at which its steps fit at
-    R0 on at least one measured board. Read literally the two define each other for the slice's
-    own rows: lowering a slice price raises R0 on a board where that path sets it, which moves
-    every other price. The design text takes the one reading that is not circular: the slice's
-    prices state logical work, are the scale of fuel and are not derived from R0. The two
-    consult answers behind the owner's decision of 21 December 2026 (design section 20) differ
-    here: one reads R0 from the whole bring-up slice at its prices, the other from a small
-    named set of anchors at fixed prices (MOV, ADD and JNZ at one) and derives every other
-    price. Open, for a consult and not the owner: which rows are the scale, whether a slice
-    price that the scale leaves loose on every board is ever lowered, and where the set is
-    declared (a named subset in spec/isa and spec/sched). Until settled, cost profile 1's slice
-    prices stand as written.
+    the bring-up slice fits its price, and every other price is the least at which its steps
+    fit at R0 on at least one measured board. If the slice's own prices followed the same rule
+    the two would define each other: lowering a slice price raises R0 on a board where that
+    path sets it, which moves every other price. So the slice's prices are fixed: they state
+    logical work, are the scale of fuel, and no board's records derive or lower them.
     """).
 }

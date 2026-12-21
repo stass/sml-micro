@@ -1,17 +1,22 @@
-item(id: :budget_spec_board_cycle_table, title: "Lagging spec: spec/budget declares no board cycle table, and nothing derives R0, R and the stop bound from one", severity: :medium) {
+item(id: :budget_spec_board_cycle_table, title: "Lagging spec: no board cycle table in spec/budget, no named bring-up slice in spec/isa and spec/sched, and nothing derives R0, R and the stop bound", severity: :medium) {
   tag(name: :spec).
   body(text: """
     Design 16 ("Own figures and shared figures", "The overhead rule") and the precise-facts
     table of design 11: a board's cycle table, the worst cycles of every path there, is
-    board-description data beside its port, declared by spec/budget as host_window is. smlmc
-    plan derives the board's R0, its R and its stop bound from that table and the costs of
-    spec/isa and spec/sched, and the board suite gates the table and the derived bound.
+    board-description data beside its port, declared by spec/budget as host_window is. The
+    bring-up slice, whose fixed prices are the scale of fuel, is a named subset of the rows of
+    spec/isa and spec/sched. smlmc plan derives the board's R0 from the table over that subset,
+    and its R and its stop bound from the table and every cost of spec/isa and spec/sched; the
+    board suite gates the table and the derived bound.
     spec/budget declares host_window (spec/budget/budget.dl) and no cycle table, no R0 and no
-    R. Align once, at the end of the design revision that states the rule: the relation, its
-    path column a closed set taken from the rows of spec/isa and spec/sched, the bring-up slice
-    as a named subset, the derivation of R0, R and the bound, and one broken sample per rule (a
-    path whose cycles raise R above the stated figure; a path missing from the table).
-    spec/isa holds the costs and no R, so nothing lags there; if its README or rules restate
-    the cost floor as a rule on costs, align that text with design 16 in the same pass.
+    R. spec/isa names the slice's instructions as its family bringup (opcodes 00 to 0F) and
+    does not state that their costs are the fixed scale; spec/sched marks no row of engine work
+    as part of the slice. Align once, at the end of the design revision that states the rule:
+    the subset as a fact that both specs state, the family in spec/isa serving if it fits; in
+    spec/budget the cycle-table relation, its path column a closed set taken from those rows,
+    the derivation of R0, R and the bound, and one broken sample per rule (a path whose cycles
+    raise R above the stated figure; a path missing from the table; a slice row whose price is
+    derived). spec/isa holds no R. If a spec README or rule restates the cost floor as a rule
+    on costs, align that text with design 16 in the same pass.
     """).
 }

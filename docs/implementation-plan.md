@@ -595,7 +595,7 @@ M10 repeats on the candidate build what M9d.9 and the board checkpoints already 
 
 | ID | Item | Size |
 |---|---|---|
-| M10.1 | The demo on each device target the release names, on that target's own board, under the combined conditions of the release gate (design §16), run from `make board` on each build the board has. The bare-metal build carries the release targets. A target without its own board's evidence is not named. | M |
+| M10.1 | The demo on each device target the release names, on that target's own board, under the combined conditions of the release gate (design §16), run from `make board` on each build the board has. The bare-metal build carries the speed target of design §16; the Zephyr build passes the functional gates and reports its figures beside it. A target without its own board's evidence is not named. | M |
 | M10.2 | The benchmark set of `bench/README.md` with its C baselines, the three latencies per driver, energy, native and VM stack peaks; the benchmark set also on each host platform against its own baselines. Results go to the records repository. | L |
 | M10.3 | Tuning inside the contracts already fixed: each platform's default dispatch strategy, measured again on compiled programs, and memory placement. Check the RAM and flash budgets against measured sizes. Freeze the port interface, and of the bulk kernel family of design §22 what its "What a release freezes" names: the instruction's form and the id, operand block and meaning of every row that ships, the `CRC` rows and the scalar rows that landed; a changed meaning changes the image identification. The table's other columns, the kernel run's contents and the override interface stay open. | L |
 | M10.4 | Packaging: for each release host platform of design §21, standalone binaries of `smlmc`, `smlm-verify`, `smlm` and `smlm-inspect`, the runtime library and the POSIX port library with their headers, built from a clean checkout in continuous integration, the FreeBSD archive on the oldest supported FreeBSD release in a virtual machine or jail, never on a development branch; offline installation, tested by installing each archive on a clean machine of its platform, each supported FreeBSD release among them, and running the examples and the embedding examples; the oldest release of each operating system the binaries support; `smlm` in the trace profile, with the cost of that profile measured on intake-heavy workloads before the release (tracker `smlm_build_profile`); a runtime source distribution that carries the generated files, the CMake module and the Zephyr module, dependency files, machine-readable diagnostics, compatibility identifiers, retention of debug files with each released build. | L |
@@ -640,7 +640,7 @@ Decided by the project owner on 15 December 2026: the name SMLMicro; the BSD-2-C
 | The M55 board's revision, memory map and toolchain, read from the board and Alif's documents (design §25; tracker items `alif_e7_board_identity`, `reference_board_details` for the E8-AK) | B1.1 |
 | The Zephyr release and board definition to pin for the nRF54L15-PDK (`nrf54l15_zephyr_version`) | B1.5 |
 | The release of Alif's Zephyr SDK to pin for the M55 board (`alif_zephyr_sdk_version`) | Z1 |
-| Whether the Zephyr build carries the release targets (`zephyr_build_release_targets`) | Z1 |
+| Whether the Zephyr build carries the speed target (`zephyr_build_release_targets`) | Z1 |
 | Review of each gate's decisions in its design file | Each gate |
 
 ## 7 After 0.1
