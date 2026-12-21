@@ -210,3 +210,11 @@ expect_fault(build: :emit2, fault: :overflow).
 builder(id: :wb, dest: :bytes_in).
 seg(layout: :wb, ord: 0, kind: :uint, term: :word). int_format(layout: :wb, ord: 0, width: 8, endian: :be). seg_literal(layout: :wb, ord: 0, value: 126).
 build(id: :wb1, layout: :wb). expect_built(build: :wb1, view: :wb1_out). view(id: :wb1_out, owner: "7E", at: 0, bits: 8).
+
+# <<x:u8, y:u16le>> into Bytes.buildHeap: a heap value of whole bytes.
+builder(id: :heap8, dest: :bytes_heap).
+variable(layout: :heap8, name: :x, type: :u8). variable(layout: :heap8, name: :y, type: :u16).
+seg(layout: :heap8, ord: 0, kind: :uint, term: :name). int_format(layout: :heap8, ord: 0, width: 8, endian: :be). seg_name(layout: :heap8, ord: 0, name: :x).
+seg(layout: :heap8, ord: 1, kind: :uint, term: :name). int_format(layout: :heap8, ord: 1, width: 16, endian: :le). seg_name(layout: :heap8, ord: 1, name: :y).
+build(id: :heap8a, layout: :heap8). given(context: :heap8a, name: :x, value: 171). given(context: :heap8a, name: :y, value: 258).
+expect_built(build: :heap8a, view: :heap8a_out). view(id: :heap8a_out, owner: "AB 02 01", at: 0, bits: 24).
