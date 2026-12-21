@@ -701,8 +701,8 @@ below_cost(interp_t *in, process_t *p, uint32_t quantum, uint32_t cost)
  * reported, at the start and after a YIELD, a call with a quantum of zero
  * asks first.  spent is the fuel the process has spent, last the answer of
  * the last call that was given fuel, need the fuel the pending step needs,
- * or 0 when no call has said, and reads the count of GET8 steps that read
- * a byte.
+ * or 0 when no call has said, and reads the count of window loads that
+ * read their window.
  */
 typedef struct stepper stepper_t;
 
@@ -765,7 +765,7 @@ single_step(stepper_t *s)
 	s->spent += given;
 	if (!status_agrees(s->p, got.result))
 		return ("a call's result disagrees with the status it left");
-	if (op == SMLM_ISA_OPCODE_GET8 &&
+	if (op == SMLM_ISA_OPCODE_LDW &&
 	    got.result != SMLM_ISA_RESULT_FAULTED)
 		s->reads++;
 	if (smlm_is_end(got.result))
@@ -983,7 +983,7 @@ enter_first_unfunded(interp_t in, uint32_t calls)
  * A quantum smaller than the pending step: at every point of every process
  * of spec/isa, every quantum below the pending step's cost returns out of
  * fuel with that cost as the need, leaves its whole quantum and changes no
- * byte of the process; the faulting steps of get8_none, full and
+ * byte of the process; the faulting steps of window_none, full and
  * leave_unopened included.  enter_first keeps doing so for sixty-four calls
  * each of 0 and of 1, and under the banking adapter, which adds the fuel one
  * call leaves to the next quantum, its ENTER commits on the second call of
@@ -1168,7 +1168,7 @@ calls(uint32_t op)
 
 /*
  * Whether op ends most random runs that reach it: it ends the process, or
- * it faults in most states a random program is in, GET8 on a view of
+ * it faults in most states a random program is in, LDW on a base of
  * random words, LEAVE with no region open and TAG, which reaches no object
  * in a process without object memory.  Such an opcode is drawn a
  * quarter as often as the others, so that runs last.
@@ -1181,7 +1181,7 @@ mostly_ends(uint32_t op)
 	(void)smlm_isa_opcode_lookup((uint8_t)op, &opcode);
 	return (opcode.flow == SMLM_ISA_FLOW_END ||
 	    opcode.flow == SMLM_ISA_FLOW_RETURN ||
-	    op == SMLM_ISA_OPCODE_GET8 || op == SMLM_ISA_OPCODE_LEAVE ||
+	    op == SMLM_ISA_OPCODE_LDW || op == SMLM_ISA_OPCODE_LEAVE ||
 	    op == SMLM_ISA_OPCODE_TAG);
 }
 
@@ -1212,6 +1212,21 @@ draw_opcode(rng_t *r, bool loops, bool last)
 			continue;
 		return (n);
 	}
+}
+
+/*
+ * The trailing unit of a window load naming a window of width bits (1 to
+ * 64) at displacement bits, packed by the generated window fields.
+ */
+static uint32_t
+window_unit(uint32_t width, uint32_t displacement)
+{
+	smlm_isa_window_field_info_t d = { .width = 0 }, w = { .width = 0 };
+
+	(void)smlm_isa_window_field_lookup(SMLM_ISA_WINDOW_FIELD_WIDTH, &w);
+	(void)smlm_isa_window_field_lookup(SMLM_ISA_WINDOW_FIELD_DISPLACEMENT,
+	    &d);
+	return (((width - 1) << w.shift) | (displacement << d.shift));
 }
 
 /*
@@ -1263,6 +1278,10 @@ draw_operands(rng_t *r, uint32_t op, uint32_t last_slot)
 	/* A random program has one function, which a call names. */
 	if (opcode.trailing == SMLM_ISA_TRAILING_FN)
 		d.k = 0;
+	/* A window's value lies in the frame: one slot below the last. */
+	if (opcode.a == SMLM_ISA_OPERAND_WINDOW_OUT &&
+	    d.a + smlm_window_slots(d.k) - 1 > last_slot)
+		d.a = last_slot - 1;
 	return (d);
 }
 
@@ -1274,16 +1293,17 @@ draw_operands(rng_t *r, uint32_t op, uint32_t last_slot)
  * branches to any instruction, forward or back, and ends with any
  * instruction that does not fall through.  Its frame is 3 to 32 slots, or
  * sometimes 256, so that operands past 15 take a WIDE prefix.  Half the
- * GET8s that fit are led by three LIs that put a view of the test object
- * in their view slots: its owner word, a bit offset of 0 to 24 and a bit
- * length of 8 to 64, so that some GET8s read a byte.
+ * window loads that fit are led by two LIs that put a base of the test
+ * object in their base slots, its owner word and a bit offset of 0 to 31,
+ * and name a window of 1 to 64 bits at a displacement of 0 to 31, so that
+ * some window loads read their window.
  */
 static void
 random_program(rng_t *r, bool loops, program_t *out)
 {
 	draft_t drafts[MAX_UNITS], d;
 	uint32_t pc[MAX_UNITS + 1];
-	uint32_t budget, count, i, last_slot, used, view[3];
+	uint32_t base[2], budget, count, i, last_slot, used;
 
 	last_slot = draw(r, 8) == 0 ? MAX_FRAME - 1 : 2 + draw(r, 30);
 	budget = 4 + draw(r, MAX_UNITS - 3);
@@ -1292,16 +1312,18 @@ random_program(rng_t *r, bool loops, program_t *out)
 	/* Every instruction is at most three units: a prefix, a word, k. */
 	while (used + 3 + 3 <= budget) {
 		d = draw_operands(r, draw_opcode(r, loops, false), last_slot);
-		if (d.op == SMLM_ISA_OPCODE_GET8 && draw(r, 2) == 0 &&
-		    used + 4 * 3 + 3 <= budget) {
-			view[0] = OWNER;
-			view[1] = 8 * draw(r, 4);
-			view[2] = 8 * (1 + draw(r, 8));
-			for (i = 0; i < 3; i++) {
+		if (d.op == SMLM_ISA_OPCODE_LDW && draw(r, 2) == 0 &&
+		    used + 3 * 3 + 3 <= budget) {
+			base[0] = OWNER;
+			base[1] = draw(r, 32);
+			d.k = window_unit(1 + draw(r, 64), draw(r, 32));
+			if (d.a + smlm_window_slots(d.k) - 1 > last_slot)
+				d.a = last_slot - 1;
+			for (i = 0; i < 2; i++) {
 				drafts[count] = (draft_t){
 					.op = SMLM_ISA_OPCODE_LI,
 					.a = d.b + i,
-					.k = view[i],
+					.k = base[i],
 				};
 				used += instr_units(SMLM_ISA_OPCODE_LI, d.b + i, 0);
 				count++;
@@ -1361,7 +1383,8 @@ struct breach {
 /*
  * What a run against the reference found: the count of calls that kept
  * every promise; the promise the next one broke, if one did; the results
- * the calls returned, a bit for each; the GET8 steps that read a byte; and
+ * the calls returned, a bit for each; the window loads that read their
+ * window; and
  * whether the process ended.
  */
 typedef struct verdict verdict_t;
@@ -1743,7 +1766,7 @@ object_bytes(uint8_t *bytes)
  * MAX_UNITS steps and each call that can pay for one runs one, so after its
  * random quanta it must end within MAX_UNITS more quanta of MAXSTEP
  * (progress under a schedule that funds the pending step).  Over the seeds
- * the calls return every result and some GET8s read a byte, so the
+ * the calls return every result and some window loads read, so the
  * programs reach the boundaries of YIELD and of faults as well as those of
  * the quanta.
  */
@@ -2171,79 +2194,73 @@ test_yield_and_fault(smlm_unit_t *unit)
 }
 
 /*
- * GET8: edits of the get8
- * program of spec/isa, over the bytes 11 22 33 44 under the owner word 7.
- * The program is LI r1,7; LI r2,0; LI r3,32; GET8 r0,r1,0 at PC 6; GET8
- * r4,r1,3 at PC 8; ADD r0,r4; HALT r0 at PC 11.  Where a GET8 faults, a
- * first call stops before it, showing what the reads before it gave in r0,
- * and a call of 2 pays for the fault alone.  Unedited, the program reads
- * byte 3 and halts with 55 hex, so k one lower than in the first edit reads;
- * the view of one byte reads its byte.  Byte 3 of an object of three bytes
- * faults inside the view's 32 bits, and the owner word 0 is null even for
- * an object given under it.
+ * LDW: edits of the window program of spec/isa, over the bytes 11 22 33 44
+ * 55 66 77 88 99 under the owner word 7.  The program is LI r1,7; LI r2,0;
+ * LDW r0,r1,8,0 at PC 4; LDW r3,r1,8,24 at PC 6; LDW r4,r1,64,4 at PC 8;
+ * ADD r0,r3; HALT r0 at PC 11.  Where a load faults, a first call stops
+ * before it, showing what the loads before it gave in r0, and a call of 2
+ * pays for the fault alone.  Unedited, the program halts with 55 hex.  A
+ * window that ends at the owner's last bit reads, one a bit longer faults;
+ * an offset negative as an int faults rather than wrapping onto the bytes;
+ * a 64-bit window whose A is B + 1 reads its base before writing.  The
+ * 64-bit window overruns an object of eight bytes, and the owner word 0 is
+ * null even for an object given under it.
  */
 static void
-test_get8_edits(smlm_unit_t *unit)
+test_window_edits(smlm_unit_t *unit)
 {
-#define	GET8_STOPS(r0_before, pc_at) \
-	{ .quantum = (pc_at) == 6 ? 3 : 5, \
+#define	WINDOW_STOPS(r0_before, pc_at) \
+	{ .quantum = (pc_at) - 2, \
 	    .result = SMLM_ISA_RESULT_OUT_OF_FUEL, .payload = 2, .left = 0, \
 	    .pc = (pc_at), .r0 = (r0_before), .check_r0 = true }, \
 	{ .quantum = 2, .result = SMLM_ISA_RESULT_FAULTED, \
 	    .payload = SMLM_ISA_FAULT_BOUNDS, .left = 0, .pc = (pc_at) }
-#define	GET8_HALTS(value) \
+#define	WINDOW_HALTS(value) \
 	{ .quantum = 64, .result = SMLM_ISA_RESULT_HALTED, \
-	    .payload = (value), .left = 55, .pc = 11 }
+	    .payload = (value), .left = 54, .pc = 11 }
 	static const case_run_t cases[] = {
-		{ "get8 unedited", "isa/get8/get8", { { 0 } },
-		    { GET8_HALTS(0x55) } },
-		{ "byte 4 of a four-byte owner", "isa/get8/get8",
-		    { { 9, 0x0003, 0x0004 } }, { GET8_STOPS(0x11, 8) } },
-		{ "an offset of 4 bits", "isa/get8/get8",
-		    { { 3, 0x0000, 0x0004 } }, { GET8_STOPS(0, 6) } },
-		{ "owner word 8", "isa/get8/get8",
-		    { { 1, 0x0007, 0x0008 } }, { GET8_STOPS(0, 6) } },
-		{ "a view of 40 bits", "isa/get8/get8",
-		    { { 5, 0x0020, 0x0028 } }, { GET8_HALTS(0x55) } },
-		{ "a view of 40 bits, byte 4", "isa/get8/get8",
-		    { { 5, 0x0020, 0x0028 }, { 9, 0x0003, 0x0004 } },
-		    { GET8_STOPS(0x11, 8) } },
-		{ "a view of 24 bits", "isa/get8/get8",
-		    { { 5, 0x0020, 0x0018 } }, { GET8_STOPS(0x11, 8) } },
-		{ "a view from byte 1", "isa/get8/get8",
-		    { { 3, 0x0000, 0x0008 } }, { GET8_STOPS(0x22, 8) } },
-		{ "a view of one byte", "isa/get8/get8",
-		    { { 5, 0x0020, 0x0008 }, { 9, 0x0003, 0x0000 } },
-		    { GET8_HALTS(0x22) } },
-		{ "a view of 12 bits, byte 1", "isa/get8/get8",
-		    { { 5, 0x0020, 0x000C }, { 9, 0x0003, 0x0001 } },
-		    { GET8_STOPS(0x11, 8) } },
-		{ "a view of 12 bits, byte 0 twice", "isa/get8/get8",
-		    { { 5, 0x0020, 0x000C }, { 9, 0x0003, 0x0000 } },
-		    { GET8_HALTS(0x22) } },
+		{ "window unedited", "isa/window/window", { { 0 } },
+		    { WINDOW_HALTS(0x55) } },
+		{ "one bit, bit 3", "isa/window/window",
+		    { { 5, 0x0007, 0x00C0 } }, { WINDOW_HALTS(0x45) } },
+		{ "32 bits from bit 0", "isa/window/window",
+		    { { 5, 0x0007, 0x001F } }, { WINDOW_HALTS(0x11223388) } },
+		{ "an offset of 1 bit", "isa/window/window",
+		    { { 3, 0x0000, 0x0001 } }, { WINDOW_HALTS(0xAA) } },
+		{ "64 bits ending at the last bit", "isa/window/window",
+		    { { 9, 0x013F, 0x023F } }, { WINDOW_HALTS(0x55) } },
+		{ "64 bits one bit past the end", "isa/window/window",
+		    { { 9, 0x013F, 0x027F } }, { WINDOW_STOPS(0x11, 8) } },
+		{ "owner word 8", "isa/window/window",
+		    { { 1, 0x0007, 0x0008 } }, { WINDOW_STOPS(0, 4) } },
+		{ "offset FFFF0000", "isa/window/window",
+		    { { 2, 0x0120, 0xC620 }, { 3, 0x0000, 0xFFFF } },
+		    { WINDOW_STOPS(0, 4) } },
+		{ "64 bits into B + 1", "isa/window/window",
+		    { { 8, 0x4041, 0x4021 } }, { WINDOW_HALTS(0x12233456) } },
 	};
-	/* Over the first three bytes alone, under the owner word 7. */
+	/* Over the first eight bytes alone, under the owner word 7. */
 	static const case_run_t short_object[] = {
-		{ "byte 3 of a three-byte object", "isa/get8/get8", { { 0 } },
-		    { GET8_STOPS(0x11, 8) } },
+		{ "64 bits past an object of eight bytes", "isa/window/window",
+		    { { 0 } }, { WINDOW_STOPS(0x11, 8) } },
 	};
-	/* Over the four bytes under the owner word 0. */
+	/* Over the nine bytes under the owner word 0. */
 	static const case_run_t owner_zero[] = {
-		{ "owner word 0", "isa/get8/get8", { { 1, 0x0007, 0x0000 } },
-		    { GET8_STOPS(0, 6) } },
+		{ "owner word 0", "isa/window/window", { { 1, 0x0007, 0x0000 } },
+		    { WINDOW_STOPS(0, 4) } },
 	};
-#undef GET8_STOPS
-#undef GET8_HALTS
+#undef WINDOW_STOPS
+#undef WINDOW_HALTS
 	const smlm_process_vector_t *v;
 
-	v = smlm_process_vector_named("isa/get8/get8");
-	SMLM_CHECK(unit, v->byte_count == 4 && v->owner == 7);
+	v = smlm_process_vector_named("isa/window/window");
+	SMLM_CHECK(unit, v->byte_count == 9 && v->owner == 7);
 	SMLM_CHECK(unit, cases_hold(cases, COUNT(cases), NULL));
 	SMLM_CHECK(unit, cases_hold(short_object, COUNT(short_object),
-	    &(smlm_test_object_t){ .bytes = v->bytes, .count = 3,
+	    &(smlm_test_object_t){ .bytes = v->bytes, .count = 8,
 	    .owner = 7 }));
 	SMLM_CHECK(unit, cases_hold(owner_zero, COUNT(owner_zero),
-	    &(smlm_test_object_t){ .bytes = v->bytes, .count = 4,
+	    &(smlm_test_object_t){ .bytes = v->bytes, .count = 9,
 	    .owner = 0 }));
 }
 
@@ -2263,31 +2280,32 @@ emit_word(program_t *p, uint32_t slot, uint32_t temp, uint32_t word)
 	emit(p, SMLM_ISA_OPCODE_OR, slot, temp, 0);
 }
 
-/* The words of a view in slots 1 to 3 and the k of a GET8 through it. */
-typedef struct view view_t;
+/* The base of a window load in slots 1 and 2, and its window. */
+typedef struct base base_t;
 
-struct view {
+struct base {
 	uint32_t	owner;
 	uint32_t	offset;		/* in bits */
-	uint32_t	length;		/* in bits */
-	uint32_t	k;
+	uint32_t	width;		/* 1 to 64 */
+	uint32_t	displacement;	/* in bits */
+	bool		high;		/* halt with the high word of a pair */
 };
 
 /*
- * Runs GET8 r0,r1,k and HALT r0 after code that builds the view in r1 to
- * r3, on the test object of random programs, in a lineup, with one quantum
- * more than the program can spend, and checks the outcome against the
- * three tests the contract states on the view's words,
- * computed here without wrapping: the bit offset is a multiple of eight,
- * 8k + 8 is at most the bit length, and the owner word is the object's
- * with a byte at offset / 8 + k.  Then the HALT returns that byte, and
- * otherwise GET8 faults with Bounds at its PC.  The lineup's comparison
- * makes every mode and the reference agree; the watchdog names the calls
- * what, with the seed.  Returns what went wrong, if anything; *reads is
- * whether a byte was expected.
+ * Runs LDW r5,r1,window and HALT r5, or HALT of the high word in r6 when
+ * base->high, after code that builds the base in r1 and r2, on the test
+ * object of random programs, in a lineup, with one quantum more than the
+ * program can spend, and checks the outcome against the contract computed
+ * here bit by bit, without wrapping: the owner word is the object's and not
+ * 0, and offset + displacement + width is at most eight times the bytes.
+ * Then the HALT returns the window's bits, the first most significant, and
+ * otherwise LDW faults with Bounds at its PC.  The lineup's comparison makes
+ * every mode and the reference agree; the watchdog names the calls what,
+ * with the seed.  Returns what went wrong, if anything; *reads is whether
+ * the window was expected to read.
  */
 static breach_t
-get8_as_expected(const char *what, uint64_t seed, const view_t *view,
+window_as_expected(const char *what, uint64_t seed, const base_t *base,
     const smlm_test_object_t *object, bool *reads)
 {
 	interp_t in = { .run = honest };
@@ -2296,21 +2314,30 @@ get8_as_expected(const char *what, uint64_t seed, const view_t *view,
 	lineup_t l;
 	smlm_call_t got;
 	breach_t b;
-	uint64_t index;
-	uint32_t get8_pc, quantum;
+	uint64_t bit, expected, first, i;
+	uint32_t ldw_pc, quantum, word;
 
-	index = view->offset / 8 + (uint64_t)view->k;
-	*reads = view->offset % 8 == 0 &&
-	    8 * (uint64_t)view->k + 8 <= view->length &&
-	    view->owner == object->owner && index < object->count;
+	first = (uint64_t)base->offset + base->displacement;
+	*reads = base->owner != 0 && base->owner == object->owner &&
+	    first + base->width <= 8 * (uint64_t)object->count;
+	expected = 0;
+	for (i = 0; *reads && i < base->width; i++) {
+		bit = first + i;
+		expected = (expected << 1) |
+		    ((object->bytes[bit / 8] >> (7 - bit % 8)) & 1u);
+	}
+	word = base->high && base->width > 32 ? (uint32_t)(expected >> 32) :
+	    (uint32_t)expected;
 
-	begin(&program, 4);
-	emit_word(&program, 1, 4, view->owner);
-	emit_word(&program, 2, 4, view->offset);
-	emit_word(&program, 3, 4, view->length);
-	get8_pc = (uint32_t)program.units;
-	emit(&program, SMLM_ISA_OPCODE_GET8, 0, 1, view->k);
-	emit(&program, SMLM_ISA_OPCODE_HALT, 0, 0, 0);
+	begin(&program, 6);
+	emit_word(&program, 1, 4, base->owner);
+	emit_word(&program, 2, 4, base->offset);
+	ldw_pc = (uint32_t)program.units;
+	emit(&program, SMLM_ISA_OPCODE_LDW, 5, 1,
+	    window_unit(base->width, base->displacement));
+	if (base->high && base->width > 32)
+		emit(&program, SMLM_ISA_OPCODE_MOV, 5, 6, 0);
+	emit(&program, SMLM_ISA_OPCODE_HALT, 5, 0, 0);
 	sections = sections_of(&program);
 	quantum = 2 * SMLM_ISA_MAXSTEP * (uint32_t)program.units;
 	if (!open_lineup(&l, &in, what, seed, &sections, 0, 0, object))
@@ -2319,26 +2346,25 @@ get8_as_expected(const char *what, uint64_t seed, const view_t *view,
 	/* The processes under test agree; the first speaks for all. */
 	b = lineup_call(&l, quantum, &got);
 	if (b.promise == NULL && *reads &&
-	    (got.result != SMLM_ISA_RESULT_HALTED ||
-	    got.value != object->bytes[index]))
-		b = breach(&l, NULL, "GET8 did not read the expected byte");
+	    (got.result != SMLM_ISA_RESULT_HALTED || got.value != word))
+		b = breach(&l, NULL, "LDW did not read the expected bits");
 	else if (b.promise == NULL && !*reads &&
 	    (got.result != SMLM_ISA_RESULT_FAULTED ||
 	    got.fault != SMLM_ISA_FAULT_BOUNDS ||
-	    smlm_process_pc(l.under_test[0].process).raw != get8_pc))
+	    smlm_process_pc(l.under_test[0].process).raw != ldw_pc))
 		b = breach(&l, NULL,
-		    "GET8 did not fault with Bounds at its PC");
+		    "LDW did not fault with Bounds at its PC");
 	close_lineup(&l);
 	return (b);
 }
 
 /*
- * A hostile owner: random words, edge values half the time, in
- * the three slots of a view, built with LI, ADD and OR, then GET8 through
- * it.  The object is an allocation of exactly its bytes, so a read past it
- * is a sanitizer report.  The listed owner with offset 0, length 8 and k
- * 0 reads byte 0, and the seeds reach both outcomes, so an expected
- * outcome that is always Bounds fails.
+ * A hostile owner: random words, edge values half the time, in the two
+ * slots of a base, built with LI, ADD and OR, and a random window, then LDW
+ * through it.  The object is an allocation of exactly its bytes, so a read
+ * past it is a sanitizer report.  The listed owner with offset 0 and a
+ * window of 8 bits at 0 reads byte 0, and the seeds reach both outcomes, so
+ * an expected outcome that is always Bounds fails.
  */
 static void
 test_hostile_owner(smlm_unit_t *unit)
@@ -2347,15 +2373,15 @@ test_hostile_owner(smlm_unit_t *unit)
 		0, OWNER, OWNER + 1, OWNER | 0x10000, UINT32_MAX,
 	};
 	static const uint32_t offsets[] = {
-		0, 4, 8, 8 * (OBJECT_BYTES - 1), 8 * OBJECT_BYTES,
-		UINT32_MAX - 7, UINT32_C(1) << 31,
+		0, 1, 7, 8, 8 * OBJECT_BYTES - 64, 8 * OBJECT_BYTES - 1,
+		8 * OBJECT_BYTES, UINT32_MAX, UINT32_MAX - 7, UINT32_C(1) << 31,
 	};
-	static const uint32_t lengths[] = {
-		0, 7, 8, 16, 8 * OBJECT_BYTES, UINT32_MAX,
+	static const uint32_t widths[] = { 1, 7, 8, 9, 32, 33, 63, 64 };
+	static const uint32_t displacements[] = {
+		0, 1, 8, SMLM_ISA_WINDOW_DISPLACEMENT_MAX,
 	};
-	static const uint32_t ks[] = { 0, 1, 2, 15, 16, 0xFFFF };
 	smlm_test_object_t object;
-	view_t view;
+	base_t base;
 	rng_t r;
 	uint64_t first, last, seed;
 	breach_t b;
@@ -2370,8 +2396,8 @@ test_hostile_owner(smlm_unit_t *unit)
 		.owner = OWNER,
 	};
 
-	view = (view_t){ .owner = OWNER, .offset = 0, .length = 8, .k = 0 };
-	b = get8_as_expected("hostile owner", 0, &view, &object, &reads);
+	base = (base_t){ .owner = OWNER, .offset = 0, .width = 8 };
+	b = window_as_expected("hostile owner", 0, &base, &object, &reads);
 	if (b.promise != NULL || !reads) {
 		fprintf(stderr, "test_schedules: the listed owner's byte 0, "
 		    "%s: %s\n", b.promise != NULL ? b.culprit : "the lineup",
@@ -2385,23 +2411,26 @@ test_hostile_owner(smlm_unit_t *unit)
 	fixed = seed_range(&first, &last);
 	for (seed = first; seed <= last; seed++) {
 		r = (rng_t){ .state = seed };
-		view.owner = draw(&r, 2) == 0 ?
+		base.owner = draw(&r, 2) == 0 ?
 		    pick(&r, owners, COUNT(owners)) : draw_word(&r);
-		view.offset = draw(&r, 2) == 0 ?
+		base.offset = draw(&r, 2) == 0 ?
 		    pick(&r, offsets, COUNT(offsets)) :
-		    8 * draw(&r, 2 * OBJECT_BYTES);
-		view.length = draw(&r, 2) == 0 ?
-		    pick(&r, lengths, COUNT(lengths)) : draw_word(&r);
-		view.k = draw(&r, 2) == 0 ? pick(&r, ks, COUNT(ks)) :
-		    draw(&r, 1u << 16);
-		b = get8_as_expected("hostile owner", seed, &view, &object,
+		    draw(&r, 8 * OBJECT_BYTES);
+		base.width = draw(&r, 2) == 0 ?
+		    pick(&r, widths, COUNT(widths)) : 1 + draw(&r, 64);
+		base.displacement = draw(&r, 2) == 0 ?
+		    pick(&r, displacements, COUNT(displacements)) :
+		    draw(&r, 64);
+		base.high = draw(&r, 2) == 0;
+		b = window_as_expected("hostile owner", seed, &base, &object,
 		    &reads);
 		if (b.promise != NULL) {
 			fprintf(stderr, "test_schedules: seed %llu, owner %#x, "
-			    "offset %#x, length %#x, k %u, %s: %s; rerun with "
-			    "SMLM_SEED=%llu\n", (unsigned long long)seed,
-			    view.owner, view.offset, view.length, view.k,
-			    b.culprit, b.promise, (unsigned long long)seed);
+			    "offset %#x, width %u, displacement %u, %s: %s; "
+			    "rerun with SMLM_SEED=%llu\n",
+			    (unsigned long long)seed, base.owner, base.offset,
+			    base.width, base.displacement, b.culprit, b.promise,
+			    (unsigned long long)seed);
 			free(bytes);
 			SMLM_CHECK(unit, false);
 		}
@@ -2581,7 +2610,7 @@ test_run_that_does_not_fit(smlm_unit_t *unit)
 /*
  * A fault at each position of a run: a run of
  * four steps, one of which faults, the others NOP, then HALT.  The step
- * that faults is LEAVE with no region open, GET8 of a view with a null
+ * that faults is LEAVE with no region open, LDW of a base with a null
  * owner, or ENTER with every mark in use: a prefix of REGION_MARKS ENTERs
  * and a JMP to the next instruction, which ends the prefix's run, fills
  * them, and the first call pays exactly the prefix.  Under every second
@@ -2594,18 +2623,18 @@ static void
 test_fault_in_run(smlm_unit_t *unit)
 {
 	static const uint32_t faulting[] = {
-		SMLM_ISA_OPCODE_LEAVE, SMLM_ISA_OPCODE_GET8,
+		SMLM_ISA_OPCODE_LEAVE, SMLM_ISA_OPCODE_LDW,
 		SMLM_ISA_OPCODE_ENTER,
 	};
 	interp_t in = { .run = honest };
 	smlm_sections_t sections;
 	program_t program;
 	verdict_t v;
-	uint32_t at, f, i, prefix, q, quanta[5], view;
+	uint32_t at, base, f, i, prefix, q, quanta[5];
 
 	for (f = 0; f < COUNT(faulting); f++) {
-		/* GET8 reads the view in slots 1 to 3, all zero. */
-		view = faulting[f] == SMLM_ISA_OPCODE_GET8 ? 1 : 0;
+		/* LDW reads the base in slots 1 and 2, both zero. */
+		base = faulting[f] == SMLM_ISA_OPCODE_LDW ? 1 : 0;
 		for (at = 0; at < 4; at++) {
 			begin(&program, 3);
 			prefix = 0;
@@ -2621,7 +2650,7 @@ test_fault_in_run(smlm_unit_t *unit)
 					emit(&program, SMLM_ISA_OPCODE_NOP,
 					    0, 0, 0);
 				else
-					emit(&program, faulting[f], 0, view, 0);
+					emit(&program, faulting[f], 0, base, 0);
 			emit(&program, SMLM_ISA_OPCODE_HALT, 0, 0, 0);
 			sections = sections_of(&program);
 			for (q = 0; q <= 8; q++) {
@@ -2803,7 +2832,7 @@ static const smlm_unit_case_t once[] = {
 	SMLM_UNIT_CASE(test_single_step_seeded_failures),
 	SMLM_UNIT_CASE(test_large_quanta),
 	SMLM_UNIT_CASE(test_yield_and_fault),
-	SMLM_UNIT_CASE(test_get8_edits),
+	SMLM_UNIT_CASE(test_window_edits),
 	SMLM_UNIT_CASE(test_equal_prefixes),
 	SMLM_UNIT_CASE(test_equal_prefixes_seeded_failure),
 	SMLM_UNIT_CASE(test_exact_work_seeded_failure),

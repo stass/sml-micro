@@ -29,7 +29,8 @@ type refusal =
 let operand_text (operand : Instruction.operand) value =
   match operand with
   | Slot_a | Slot_b -> "r" ^ Int.to_string value
-  | Immediate | Constant | Function | Shape | Word_index -> Int.to_string value
+  | Immediate | Constant | Function | Shape | Word_index | Width | Displacement ->
+    Int.to_string value
   | Delta when value < 0 -> Int.to_string value
   | Delta -> "+" ^ Int.to_string value
 
@@ -37,8 +38,8 @@ let operand_value (t : Instruction.t) (operand : Instruction.operand) =
   match operand with
   | Slot_a -> t.a
   | Slot_b | Immediate -> t.b
-  | Constant | Delta | Function | Shape -> t.imm
-  | Word_index -> t.index
+  | Constant | Delta | Function | Shape | Width -> t.imm
+  | Word_index | Displacement -> t.index
 
 let line (t : Instruction.t) =
   let mnemonic = (Isa.opcode_info t.opcode).mnemonic in

@@ -20,10 +20,10 @@ module IsaSamples
   # float_vectors, which FloatVectors lays out (database). The other cases
   # add rows to the opcode table.
   PROGRAM_CASES = %w[
-    allocation alu calls checked classes closure_calls division division_edges edges elements enter_first faults fields freeze get8 golden
+    allocation alu calls checked classes closure_calls division division_edges edges elements enter_first faults fields freeze golden
     jump_forward_after_jmp leave_unopened
-    float_frame float_vectors immediates pair_edges pair_frame pairs refusals region_marks_full regions ret shifts two wide_frame wide_ok
-    widths yield zero_view
+    float_frame float_vectors immediates pair_edges pair_frame pairs refusals region_marks_full regions ret reversal shifts two wide_frame wide_ok
+    widths window yield zero_view
   ].freeze
 
   # A refused program by name: [case file, program, steps]. A step gives a
@@ -56,6 +56,12 @@ module IsaSamples
     # Each immediate one above the top of its range (31 becomes 32: the prefix
     # nibble 2 and the field 0), and SEXT and ZEXT from 0 bits, below the
     # bottom of theirs.
+    # Each byte reversal by 1 byte, below the bottom of its range, and by one
+    # byte more than its A holds, above the top.
+    reversal_rev_1: ["reversal", :reversal, [[:recode, 13, 0xDE01]]],
+    reversal_rev_5: ["reversal", :reversal, [[:recode, 13, 0xDE05]]],
+    reversal_rev64_1: ["reversal", :reversal, [[:recode, 16, 0xDF31]]],
+    reversal_rev64_9: ["reversal", :reversal, [[:recode, 16, 0xDF39]]],
     shifts_shl_32: ["shifts", :shifts, [[:recode, 7, 0xFF02], [:recode, 8, 0x1B20]]],
     shifts_sar_32: ["shifts", :shifts, [[:recode, 13, 0xFF02], [:recode, 14, 0x1C40]]],
     widths_sext_32: ["widths", :widths, [[:recode, 10, 0xFF02], [:recode, 11, 0xC220]]],

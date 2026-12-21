@@ -2,7 +2,7 @@ item(id: :random_programs_fault_early, title: "Random programs of test_schedules
   tag(name: :hypothesis).
   body(text: """
     runtime/test/test_schedules.c draws random programs from every opcode row and draws an
-    opcode that ends most runs (HALT, GET8, LEAVE: mostly_ends()) a quarter as often. The six
+    opcode that ends most runs (HALT, LDW, LEAVE: mostly_ends()) a quarter as often. The six
     divisions fault with DivideByZero whenever B is 0, which every slot is at the start, and
     a fit to a small width faults on most random words, so a random run may now end at its
     first division or fit, and fewer runs reach the later steps, the check points and the

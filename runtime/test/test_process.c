@@ -14,7 +14,7 @@
  * The start's two rules, which no
  * specification states, are tested on
  * the vectors' programs, and a seeded failure of the specification runs on
- * one of them, edited.  GET8's bounds are test_schedules.c's.
+ * one of them, edited.  The window load's bounds are test_schedules.c's.
  *
  * Every stack is an allocation of exactly its words, so a write past it is
  * a sanitizer report, and is filled with a pattern before the start, so a

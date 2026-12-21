@@ -23,7 +23,9 @@ type t = private {
     trailing shape ID (zero-extended; admission judges it against the
     shape table and the row's kinds) and a field's word index, the unit
     after its shape ID (zero-extended; admission judges it against the
-    shape's payload). *)
+    shape's payload), and a window load's width (1 to 64) and displacement
+    in bits, which share one trailing unit, every value of which names a
+    window. *)
 type operand =
   | Slot_a
   | Slot_b
@@ -33,6 +35,8 @@ type operand =
   | Function
   | Shape
   | Word_index
+  | Width
+  | Displacement
 
 (** [operands opcode] is the operands of the opcode, in the order an
     instruction is written: A, B, then the trailing unit. *)

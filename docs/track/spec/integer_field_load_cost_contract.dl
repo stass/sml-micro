@@ -1,22 +1,17 @@
-item(id: :integer_field_load_cost_contract, title: "spec/isa has no rows for design 9's window load and byte reversal", severity: :medium) {
+item(id: :integer_field_load_cost_contract, title: "The window load's counts of loads, owner resolutions and range tests are not visible to tests", severity: :medium) {
   tag(name: :spec).
   body(text: """
-    Design section 9 ("The window load"; "Integers") states the one instruction that reads
-    binary data: a load of 1 to 64 bits at a constant displacement from a base (an owner word
-    and a bit offset in two slots), in one step, with one resolution of the owner for the
-    executing process and one range test of exactly the bits it reads, giving the bits as an
-    unsigned big-endian value in one slot or two, faulting only with Bounds, of the table
-    pricing kind. Fields are cut out of it by the integer family, which gains a byte reversal of
-    the low n bytes (n from 2 to 4, and to 8 in the 64-bit form) for the le format. GET8 and the
-    rest of the old 40-4F row are deleted. spec/isa lags: the two rows (the load's destination
-    span derived from its width, its base a slot operand of two slots read, its trailing kind
-    encoded so that every value names a width from 1 to 64 and a displacement), the reversal's
-    immediate range, GET8's removal with its cases (get8, zero_view) moved to the window load
-    (the owner-isolation and short-storage cases carry over; GET8's alignment and view-length
-    expectations, runtime/test/test_schedules.c ~2202-2223, do not, since the window load
-    reads any bit position and never the view's length),
-    and the provisional prices (window_load_cycles_on_32_bit_core). M7.3c aligns the spec with
-    the instruction family; the counting tests of design 7 and 9 settle the idea below.
+    Design section 9 ("The window load") states one load per window, with one resolution of
+    the owner for the executing process and one range test of exactly the bits it reads, and
+    has the host test build count window loads, owner resolutions and range tests and record
+    which bytes of an owner each load reads. spec/isa states the load (LDW, its window unit,
+    its base and its derived destination span) and the byte reversals (REV, REV64), and the
+    runtime's step reads through the test byte object; nothing counts yet. Remaining: the
+    counters and byte records in the host test build, the hand-assembled matrix (every start
+    modulo eight, every width, overrun and end of owner, host and target suites) and the owner
+    function for byte and bit strings (M7.3c2); the counting tests of design 7 and 9 that read
+    the counts settle the idea below (M7.3e, M7.3f). The charge stays provisional
+    (window_load_cycles_on_32_bit_core).
     Sources: records:reviews/2026-12-17-gpt-6.3-astra-g9-cross.md@08c905c (A4);
     records:studies/2026-12-18-otp-binary-matching-vs-design7.md@00d3879 (R1, K1, K4).
     """).

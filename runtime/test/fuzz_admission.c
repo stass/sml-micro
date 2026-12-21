@@ -409,7 +409,7 @@ branches_land(const smlm_code_t *code, const smlm_function_t *function,
  * side under the schedule (run_scheduled); then starts it once more, from
  * the code admitted without them, as the reference that checks the fuel
  * they spent.  All are given the same test byte object, whose bytes none
- * writes, so that GET8 reads the same in each.
+ * writes, so that a window load reads the same in each.
  */
 static void
 run_entry_function(const smlm_code_t *charged, const smlm_code_t *per_step,

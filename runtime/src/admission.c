@@ -1022,6 +1022,7 @@ decode(const smlm_code_t *code, uint32_t pc, uint32_t end,
 	case SMLM_ISA_TRAILING_K:
 	case SMLM_ISA_TRAILING_FN:
 	case SMLM_ISA_TRAILING_SHAPE:
+	case SMLM_ISA_TRAILING_WINDOW:
 		decoded->imm = (int32_t)smlm_code_unit_at(code->code,
 		    at + 1);
 		break;
@@ -1077,6 +1078,16 @@ operand_breach(const smlm_code_t *code, const smlm_decoded_t *decoded,
 		breach(&least, SMLM_ISA_REASON_FUNCTION_ID_OUT_OF_RANGE);
 
 	shape_operand_breach(&least, code, decoded, last_slot);
+
+	/*
+	 * A window's value fills one slot or two by its width; field_breach
+	 * judged its first slot as any write's, so the second of a window
+	 * wider than a slot lies in the frame too (slot_out_of_frame).
+	 */
+	if (decoded->opcode.a == SMLM_ISA_OPERAND_WINDOW_OUT &&
+	    decoded->a + smlm_window_slots((uint32_t)decoded->imm) - 1 >
+	    last_slot)
+		breach(&least, SMLM_ISA_REASON_SLOT_OUT_OF_FRAME);
 
 	if (decoded->opcode.test_only && code->role != SMLM_ISA_ROLE_TEST)
 		breach(&least, SMLM_ISA_REASON_TEST_ONLY_IN_APP);

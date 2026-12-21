@@ -1,0 +1,12 @@
+item(id: :window_load_tests_owed, title: "Fixed cases owed for the window load's wrap and the byte reversal's widths", severity: :low) {
+  tag(name: :spec).
+  body(text: """
+    The window load's fixed cases fault an offset negative as an int at displacement 0, which a
+    position computed in 32 bits also faults; the case that catches that defect, offset
+    2^32 - 1 with a displacement of 1 (LI and LIH to FFFFFFFF, unit 0x0047), is reached only by
+    chance in the hostile-owner test. The byte reversal is checked by the spec case alone (REV
+    by 2, 3, 4; REV64 by 8, 5): a table test of REV and REV64 for every n against a byte-swap
+    reference, with ones above the n bytes, is owed. Both belong with the hand-assembled
+    window matrix of M7.3c2. Found by the M7.3c1 review.
+    """).
+}

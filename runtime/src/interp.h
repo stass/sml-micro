@@ -27,8 +27,8 @@
  * The caller of the start states the entry function, the stack and the
  * scratch size, and the start applies to them the rules that class
  * admission applies where a class table exists.  A process may be given
- * one test byte object, the stopgap that GET8 reads until byte objects
- * exist, and its object memory (object.h), which the steps of the object
+ * one test byte object, the stopgap that the window load reads until
+ * byte objects exist, and its object memory (object.h), which the steps of the object
  * family reach through the one resolver.
  */
 
@@ -60,9 +60,9 @@ struct smlm_process_storage {
 };
 
 /*
- * The one test byte object: a run of count bytes that
- * GET8 reads through the owner word owner, in the process it is given to
- * and in no other.  The bytes are readable for the whole count and are not
+ * The one test byte object: a run of count bytes that the window load
+ * reads through the owner word owner, in the process it is given to and in
+ * no other.  The bytes are readable for the whole count and are not
  * written while the process lives.  An owner word of zero is null, which
  * denotes no bytes, so an object given under it is never read.
  */

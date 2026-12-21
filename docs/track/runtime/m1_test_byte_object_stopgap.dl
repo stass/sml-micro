@@ -3,14 +3,14 @@ item(id: :m1_test_byte_object_stopgap, title: "Replace M1's one test byte object
   body(text: """
     The interpreter's binary load reads bytes through one test byte object that its owner
     function returns (design 9, "The window load", the owner function). The interpreter's
-    load is GET8, which design 9 deletes; M7.3c replaces it with the window load and the
-    test object with the owner lookup of design 6 for byte and bit strings.
+    load is the window load (LDW); M7.3c2 replaces the test object with the owner lookup of
+    design 6 for byte and bit strings.
     Bound to one process at its start (smlm_test_object_t, given to smlm_process_start in
     runtime/src/interp.h) and not written while it lives; the replacement keeps a
     per-process lookup that gives only initialized bytes the process was given.
     The start stores the object as given, so an object under owner 0 keeps its bytes: the
-    lookup GET8 uses (readable() in runtime/src/steps.h) gives nothing for the word 0 before
-    it compares owners, and test_get8_edits in runtime/test/test_schedules.c gives an object
+    lookup the window load uses (readable() in runtime/src/steps.h) gives nothing for the word
+    0 before it compares owners, and test_window_edits in runtime/test/test_schedules.c gives an object
     under owner 0. The replacement keeps that order.
     G1 round-2 fixes: the object is readable for its whole count, not written, and overlaps no
     writable storage.

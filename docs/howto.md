@@ -2035,7 +2035,10 @@ each test's comment names its seed).
   stack of `uint32_t` words) + M1 start `smlm_process_start` (`smlm_start_outcome_t`: started or
   the first generated `smlm_isa_class_rule_t` a request breaks,
   `entry_function_missing`, `entry_frame_exceeds_stack`; optional
-  `smlm_test_object_t`, GET8's stopgap; its one owner lookup `readable()`)
+  `smlm_test_object_t`, the window load's stopgap owner; its one owner
+  lookup `readable()`; `window_bits()` = the load's one range test +
+  gather, the window unit's fields via `smlm_window_width()` etc. in
+  `load.h`)
   + `smlm_interpret` (process + `smlm_fuel_t` quantum ->
   `smlm_call_t`: result, its payload, fuel left; no fuel work: only
   `smlm_interpret_by()` reports it, as `smlm_fuel_work_t` (64-bit
@@ -2171,7 +2174,9 @@ each test's comment names its seed).
   `test_schedules.c` = M1.4: design 9's fuel contract under quanta
   (single step + table costs, below-cost calls,
   random programs under random quanta vs a single-step reference
-  process, GET8 edits incl. short object + owner word 0, hostile owner;
+  process, window-load edits (`test_window_edits`) incl. short object +
+  owner word 0, hostile owner (random base + window vs a bit-by-bit
+  expectation);
   expected-call tables = `case_run_t`); `lineup_t` = one process per mode
   under the same
   quanta + one reference in `smlm_reference_mode` under the single-step
@@ -2298,7 +2303,13 @@ each test's comment names its seed).
   (`operand`: reads, writes, immediate) on each opcode row as `a`, `b`, an
   immediate's range as `low`/`high`, `faults` for an opcode that states its
   own commit; admission's `field_breach()` reads these and names no
-  opcode; new instruction = row + meaning, no admission case; admission by
+  opcode; new instruction = row + meaning, no admission case, unless its
+  span or trailing unit is derived: a new trailing kind = a case in
+  `decode()`'s switch (admission.c), `instr` + a decode relation in
+  isa.dl, `Instruction` operands (OCaml) + asm/dis; a span derived from
+  the unit (`:window_out`) = a clause beside `slot_out_of_frame` in isa.dl,
+  admission.c and `dest` in the run; packed unit fields = an enum relation
+  (`window_field`) added to tools/gen/tables.rb's isa Source; admission by
   function w/ refusals as rows, run of a process derived once, calls under
   finite schedules; G1; integers: `signed` reads a slot signed, results
   via `wraps` (mod 2^32) or `checked` (signed range, else Overflow); 64-bit

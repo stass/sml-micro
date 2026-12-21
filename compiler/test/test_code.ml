@@ -76,13 +76,17 @@ let wide_programs () =
       [ 0xFFF0; 0x01F0; 0x0005; 0xFFCF; 0x028F; 0xFF1C; 0x0308; 0xFF10;
         0x0500; 0x0001; 0x0000; 0xFF10; 0x0700 ];
   check_program
-    ~name:"GET8 over r253"
-    ~text:"GET8 r0,r253,0\nHALT r0\n"
-    ~units:[ 0xFF0F; 0x0B0D; 0x0000; 0x0700 ];
+    ~name:"LDW over r254"
+    ~text:"LDW r0,r254,8,0\nHALT r0\n"
+    ~units:[ 0xFF0F; 0x400E; 0x0007; 0x0700 ];
   check_program
-    ~name:"GET8 over r15"
-    ~text:"GET8 r0,r15,0\nHALT r0\n"
-    ~units:[ 0x0B0F; 0x0000; 0x0700 ];
+    ~name:"LDW of 64 bits at 4, 1 bit at 1023"
+    ~text:"LDW r4,r1,64,4\nLDW r0,r1,1,1023\nHALT r0\n"
+    ~units:[ 0x4041; 0x013F; 0x4001; 0xFFC0; 0x0700 ];
+  check_program
+    ~name:"REV and REV64"
+    ~text:"REV r1,3\nREV64 r3,8\nHALT r0\n"
+    ~units:[ 0xDE13; 0xDF38; 0x0700 ];
   check_program
     ~name:"the finite-run programs"
     ~text:"ENTER r0\nLEAVE\nLI r0,7\nYIELD\nJMP +0\n"
@@ -247,6 +251,8 @@ let sample_values (operand : Instruction.operand) =
   | Function -> [ 0; 1; 65535 ]
   | Shape -> [ 0; 4; 65535 ]
   | Word_index -> [ 0; 1; 65535 ]
+  | Width -> [ 1; 8; 32; 33; 64 ]
+  | Displacement -> [ 0; 1; 1023 ]
 
 (* Every assignment of [values o] to each operand o of an opcode that
    [Instruction.make] accepts: a counted A is 0 when its count is. *)
@@ -324,7 +330,8 @@ let leading_units_table () =
   let add opcode a b =
     let assignment =
       [ (Instruction.Slot_a, a); (Slot_b, b); (Immediate, b); (Constant, 0);
-        (Delta, 0); (Function, 0); (Shape, 0); (Word_index, 0) ]
+        (Delta, 0); (Function, 0); (Shape, 0); (Word_index, 0); (Width, 1);
+        (Displacement, 0) ]
     in
     match Instruction.make opcode (fun operand -> List.assoc operand assignment) with
     | Error _ -> ()
@@ -436,7 +443,10 @@ let assembler_errors () =
   asm_error ~text:"JMP -32769" ~line:1 ~column:5 (Out_of_range Delta);
   asm_error ~text:"MOV r1,r2,r3" ~line:1 ~column:10 Expected_end_of_line;
   asm_error ~text:"NOP r0" ~line:1 ~column:5 Expected_end_of_line;
-  asm_error ~text:"GET8 r0,r300,0" ~line:1 ~column:9 (Out_of_range Slot_b);
+  asm_error ~text:"LDW r0,r300,8,0" ~line:1 ~column:8 (Out_of_range Slot_b);
+  asm_error ~text:"LDW r0,r1,0,0" ~line:1 ~column:11 (Out_of_range Width);
+  asm_error ~text:"LDW r0,r1,65,0" ~line:1 ~column:11 (Out_of_range Width);
+  asm_error ~text:"LDW r0,r1,8,1024" ~line:1 ~column:13 (Out_of_range Displacement);
   (* The leftmost error is reported, whatever its kind. *)
   asm_error ~text:"MOV r999,x" ~line:1 ~column:5 (Out_of_range Slot_a);
   asm_error ~text:"MOV r9999999999,x" ~line:1 ~column:5 (Out_of_range Slot_a);
@@ -485,7 +495,8 @@ let bound_values (operand : Instruction.operand) =
   let { Instruction.low; high } = Instruction.range operand in
   match operand with
   | Slot_a | Slot_b | Immediate -> List.init (high - low + 1) (fun i -> low + i)
-  | Constant | Delta | Function | Shape | Word_index -> [ low; high ]
+  | Constant | Delta | Function | Shape | Word_index | Width | Displacement ->
+    [ low; high ]
 
 let check_line_fits ~per_unit_limit t =
   let line_bytes = String.length (Dis.line t) + 1 in
@@ -511,7 +522,11 @@ let source_bound_admits_any_listing () =
    ranges and the edge of the WIDE prefix. *)
 let operand_gen (operand : Instruction.operand) =
   let { Instruction.low; high } = Instruction.range operand in
-  let edges = [ low; low + 1; 0; 15; 16; high - 1; high ] in
+  let edges =
+    List.filter
+      (fun v -> low <= v && v <= high)
+      [ low; low + 1; 0; 15; 16; high - 1; high ]
+  in
   Gen.map
     (fun value -> (operand, value))
     (Gen.oneof [ Gen.int_range low high; Gen.oneof_list edges ])

@@ -214,8 +214,10 @@ static const uint8_t *readable(const smlm_process_t *process, uint32_t owner,
 static inline uint32_t room(const smlm_hot_t *r);
 static inline uint32_t trailing(const smlm_hot_t *r,
     const smlm_operands_t *o);
-static bool	view_byte(const smlm_process_t *process, const uint32_t *view,
-    uint32_t k, uint32_t *byte);
+static inline uint64_t reverse_bytes(uint64_t value, uint32_t n);
+static inline void set_pair(uint32_t *slots, uint32_t i, uint64_t v);
+static bool	window_bits(const smlm_process_t *process, uint32_t owner,
+    uint64_t first, uint32_t width, uint64_t *bits);
 
 /*
  * The opcode byte of the unit at pc, which a strategy selects the step by:
@@ -627,17 +629,30 @@ meaning_leave(smlm_hot_t *r, const smlm_operands_t *o SMLM_UNUSED,
 }
 
 /*
- * GET8 A,B,k: A becomes byte k of the view in B, B+1 and B+2, which lie in
- * the frame; Bounds when the view has no byte k.
+ * LDW A,B,window: the window load.  B is the base, an owner word and a bit
+ * offset; the trailing unit names a width w and a displacement d.  A
+ * becomes the w bits from bit offset + d of the bytes the owner word gives
+ * this process, the first bit most significant: in A alone for w up to a
+ * slot's bits, as the low and high words of a pair from A above, which
+ * admission keeps inside the frame.  Bounds, writing nothing, when the
+ * window is not wholly inside those bytes.  Both slots of B are read before
+ * A is written, so A may overlap B.  The offset is read unsigned and the
+ * position computed in 64 bits, so no base wraps onto the owner's bytes.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_get8(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_ldw(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 {
-	uint32_t byte;
+	uint32_t unit = trailing(r, o);
+	uint32_t width = smlm_window_width(unit);
+	uint64_t bits, first;
 
-	if (!view_byte(r->process, &r->slots[o->b], trailing(r, o), &byte))
+	first = (uint64_t)r->slots[o->b + 1] + smlm_window_displacement(unit);
+	if (!window_bits(r->process, r->slots[o->b], first, width, &bits))
 		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
-	r->slots[o->a] = byte;
+	if (width <= SMLM_ISA_SLOT_BITS)
+		r->slots[o->a] = (uint32_t)bits;
+	else
+		set_pair(r->slots, o->a, bits);
 	return (SMLM_STEP_GO_ON);
 }
 
@@ -1791,6 +1806,24 @@ meaning_fitu64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED
 }
 
 /*
+ * REV, REV64 A,n: the low n bytes of A, a word or a pair, in reverse order,
+ * zeros above them; admission keeps n from 2 to the bytes of A.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_rev(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	r->slots[o->a] = (uint32_t)reverse_bytes(r->slots[o->a], o->b);
+	return (SMLM_STEP_GO_ON);
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_rev64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	set_pair(r->slots, o->a, reverse_bytes(pair_at(r->slots, o->a), o->b));
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
  * Floating point: an f32 is the
  * pattern in one slot, a real the pattern in the pair from its slot.  An
  * arithmetic step computes in its declared type, rounded once (contraction
@@ -2913,32 +2946,51 @@ past(smlm_isa_opcode_t op, const smlm_operands_t *o)
 	return (o->word_at + length(op));
 }
 
+/* The low n bytes of value, n at most 8, in reverse order. */
+static inline uint64_t
+reverse_bytes(uint64_t value, uint32_t n)
+{
+	uint64_t reversed = 0;
+
+	for (uint32_t i = 0; i < n; i++) {
+		reversed = (reversed << 8) | (value & 0xFFu);
+		value >>= 8;
+	}
+	return (reversed);
+}
+
 /*
- * Whether the view in view[0], view[1] and view[2] (owner, bit offset, bit
- * length) has a byte k, which is then *byte: the bit offset is a multiple of
- * eight, 8k + 8 is at most the bit
- * length, and the bytes this process may read through the owner word hold
- * one at offset / 8 + k.  These are tests of one load, not of the view.
- * No sum wraps: k is below 2^16, so 8k + 8 is at most 2^19, and
- * offset / 8 + k is below 2^29 + 2^16.  Each slot is read once.
+ * Whether the width bits (1 to 64) from bit first of the bytes this process
+ * may read through owner lie inside them, which are then *bits, the first
+ * most significant.  The owner is resolved once and tested once, on exactly
+ * those bits: first + width is at most eight times the count.  The sum
+ * cannot wrap, since first is below 2^33 and the count below 2^32.  Each
+ * byte holding a bit of the window gives those bits, and no other byte is
+ * read.  Each shift is by at most 8, and the bits gathered never pass
+ * width, so none is lost.
  */
 static bool
-view_byte(const smlm_process_t *process, const uint32_t *view, uint32_t k,
-    uint32_t *byte)
+window_bits(const smlm_process_t *process, uint32_t owner, uint64_t first,
+    uint32_t width, uint64_t *bits)
 {
 	const uint8_t *bytes;
-	uint32_t count, index, length_bits, offset, owner;
+	uint64_t gathered, position;
+	uint32_t count, left, lead, take;
 
-	owner = view[0];
-	offset = view[1];
-	length_bits = view[2];
-	if (offset % 8 != 0 || 8 * k + 8 > length_bits)
-		return (false);
 	bytes = readable(process, owner, &count);
-	index = offset / 8 + k;
-	if (bytes == NULL || index >= count)
+	if (bytes == NULL || first + width > 8 * (uint64_t)count)
 		return (false);
-	*byte = bytes[index];
+	gathered = 0;
+	position = first;
+	for (left = width; left > 0; left -= take) {
+		lead = (uint32_t)(position % 8);
+		take = 8 - lead < left ? 8 - lead : left;
+		gathered = (gathered << take) |
+		    ((bytes[position / 8] >> (8 - lead - take)) &
+		    ((1u << take) - 1u));
+		position += take;
+	}
+	*bits = gathered;
 	return (true);
 }
 

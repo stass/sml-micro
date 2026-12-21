@@ -40,6 +40,8 @@ type operand =
   | Function
   | Shape
   | Word_index
+  | Width
+  | Displacement
 
 type range = { low : int; high : int }
 
@@ -91,6 +93,7 @@ let trailing_operand (trailing : Isa.trailing) =
   | Trailing_fn -> [ Function ]
   | Trailing_shape -> [ Shape ]
   | Trailing_field -> [ Shape; Word_index ]
+  | Trailing_window -> [ Width; Displacement ]
 
 (* The VM places an immediate in B only; spec/isa states no row with one
    in A, and one would be refused here rather than encoded wrongly. *)
@@ -117,6 +120,8 @@ let range = function
   | Delta ->
     let half = 1 lsl (unit_bits - 1) in
     { low = -half; high = half - 1 }
+  | Width -> { low = 1; high = Isa.window_bits_max }
+  | Displacement -> { low = 0; high = Isa.window_displacement_max }
 
 let within operand value =
   let { low; high } = range operand in
@@ -126,8 +131,8 @@ let with_operand t (operand, value) =
   match operand with
   | Slot_a -> { t with a = value }
   | Slot_b | Immediate -> { t with b = value }
-  | Constant | Delta | Function | Shape -> { t with imm = value }
-  | Word_index -> { t with index = value }
+  | Constant | Delta | Function | Shape | Width -> { t with imm = value }
+  | Word_index | Displacement -> { t with index = value }
 
 (* Each operand's value is asked once, so the value checked is the value
    kept. *)
@@ -147,12 +152,30 @@ let make opcode value =
 let needs_prefix t =
   t.a > field_max A || t.b > field_max B
 
+(* A window load's unit: its width less one and its displacement, each in
+   its window field. *)
+let window_shift field = (Isa.window_field_info field).shift
+
+let window_unit ~width ~displacement =
+  ((width - 1) lsl window_shift Isa_types.Width)
+  lor (displacement lsl window_shift Isa_types.Displacement)
+
+let window_of_unit unit =
+  let get field =
+    let { Isa_types.shift; width; _ } : Isa_types.window_field_info =
+      Isa.window_field_info field
+    in
+    (unit lsr shift) land ((1 lsl width) - 1)
+  in
+  (get Isa_types.Width + 1, get Isa_types.Displacement)
+
 let trailing_units t =
   match (Isa.opcode_info t.opcode).trailing with
   | Trailing_none -> []
   | Trailing_k | Trailing_fn | Trailing_shape -> [ t.imm ]
   | Trailing_s -> [ t.imm land ((1 lsl unit_bits) - 1) ]
   | Trailing_field -> [ t.imm; t.index ]
+  | Trailing_window -> [ window_unit ~width:t.imm ~displacement:t.index ]
 
 let encode t =
   let low field value = value land field_max field in
@@ -185,6 +208,7 @@ let read_trailing units (trailing : Isa.trailing) ~at =
   | Trailing_k | Trailing_fn | Trailing_shape -> (get 0, 0)
   | Trailing_s -> (signed (get 0), 0)
   | Trailing_field -> (get 0, get 1)
+  | Trailing_window -> window_of_unit (get 0)
 
 let opcode_of_word word =
   match Isa.opcode_of_number (field_of word Op) with

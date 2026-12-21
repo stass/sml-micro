@@ -165,6 +165,7 @@ module Gen
       spec: :isa, path: "spec/isa/isa.dl", uses: [CODE_UNIT, OBJECT],
       constants: :constant,
       enums: [EnumSource.new(relation: :word_field, name: :name),
+              EnumSource.new(relation: :window_field, name: :name),
               EnumSource.new(relation: :trailing, name: :name),
               EnumSource.new(relation: :operand, name: :name),
               EnumSource.new(relation: :flow, name: :name),

@@ -1,0 +1,16 @@
+item(id: :window_out_span_enumerated, title: "The span of a window load's destination is known in some checkers and not others", severity: :medium) {
+  tag(name: :simplify).
+  body(text: """
+    A window wider than a slot writes A and A + 1. Admission (runtime/src/admission.c, the
+    window clause after shape_operand_breach), spec/isa (slot_out_of_frame and dest) and the
+    random programs (draw_operands in runtime/test/test_schedules.c) derive that span from the
+    trailing unit; runtime/test/instr.c field_fits, which fuzz_admission.c's
+    instructions_hold uses as the independent check of what admission admitted, and the
+    root-map shadow (runtime/test/shadow.c, count = roles[0].writes) take the role's one
+    written slot. So the fuzzer would not catch a missing admission clause, and the shadow
+    would not mark A + 1 written once the compiler emits LDW. Fix by construction: one span
+    function of the opcode row, B and the trailing unit (in load.h) that every checker calls,
+    so a role whose span the unit derives has no place to be forgotten; the admission comment
+    that a new instruction needs no case goes with it. Found by the M7.3c1 review.
+    """).
+}

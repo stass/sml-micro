@@ -88,6 +88,40 @@ smlm_unit_field_width(smlm_isa_word_field_t field)
 }
 
 /*
+ * The window that the trailing unit of a window load names: its width, the
+ * width field plus one, from 1 to 64; its displacement in bits; and the
+ * slots its value fills, one for a width up to a slot's bits and two above.
+ * Every value of the unit names a window.
+ */
+static inline uint32_t
+smlm_window_field(uint32_t unit, smlm_isa_window_field_t field)
+{
+	smlm_isa_window_field_info_t info = { .width = 0 };
+
+	(void)smlm_isa_window_field_lookup(field, &info);
+	return (smlm_bits(unit, info.shift, info.width));
+}
+
+static inline uint32_t
+smlm_window_width(uint32_t unit)
+{
+	return (smlm_window_field(unit, SMLM_ISA_WINDOW_FIELD_WIDTH) + 1);
+}
+
+static inline uint32_t
+smlm_window_displacement(uint32_t unit)
+{
+	return (smlm_window_field(unit, SMLM_ISA_WINDOW_FIELD_DISPLACEMENT));
+}
+
+static inline uint32_t
+smlm_window_slots(uint32_t unit)
+{
+	return ((smlm_window_width(unit) + SMLM_ISA_SLOT_BITS - 1) /
+	    SMLM_ISA_SLOT_BITS);
+}
+
+/*
  * The operands of an instruction as smlm_operands_at() reads them: the
  * opcode field of its instruction word, not yet looked up; A and B with a
  * prefix's nibbles above the word's fields; and word_at, the position of

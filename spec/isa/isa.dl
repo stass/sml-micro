@@ -95,7 +95,6 @@ operand(name: :none,      reads: 0, writes: 0, immediate: 0, counted: 0).
 operand(name: :read,      reads: 1, writes: 0, immediate: 0, counted: 0).  # a word read
 operand(name: :write,     reads: 0, writes: 1, immediate: 0, counted: 0).  # a word written
 operand(name: :update,    reads: 1, writes: 1, immediate: 0, counted: 0).  # read, then written
-operand(name: :view,      reads: 3, writes: 0, immediate: 0, counted: 0).  # a view (GET8's B)
 operand(name: :immediate, reads: 0, writes: 0, immediate: 1, counted: 0).  # a number in the field
 operand(name: :read_pair,    reads: 2, writes: 0, immediate: 0, counted: 0).  # a 64-bit value read
 operand(name: :update_pair,  reads: 2, writes: 2, immediate: 0, counted: 0).  # read, then written
@@ -122,10 +121,49 @@ operand(name: :payload,      reads: 1, writes: 0, immediate: 0, counted: 0).
 operand(name: :element_in,   reads: 1, writes: 0, immediate: 0, counted: 0).
 operand(name: :element_out,  reads: 0, writes: 1, immediate: 0, counted: 0).
 operand(name: :indexed,      reads: 2, writes: 0, immediate: 0, counted: 0).
+# A window load's B is its base, an owner word and a bit offset in two slots,
+# both read. Its A is the window's value: one slot for a window of at most
+# slot_bits bits, two above, a span derived from the width that the trailing
+# kind :window holds (the window clause of slot_out_of_frame below); it
+# writes at least its first slot.
+operand(name: :base,         reads: 2, writes: 0, immediate: 0, counted: 0).
+operand(name: :window_out,   reads: 0, writes: 1, immediate: 0, counted: 0).
 
 relation trailing(name: symbol, unit: 0..2) lone per name.
 trailing(name: :none, unit: 0). trailing(name: :k, unit: 1). trailing(name: :s, unit: 1).
 trailing(name: :fn, unit: 1). trailing(name: :shape, unit: 1). trailing(name: :field, unit: 2).
+trailing(name: :window, unit: 1).
+
+# The unit of the trailing kind :window: a window's width less one and its
+# displacement in bits, each `width` bits of the unit from bit `shift`. The
+# two fields fill the unit and the width field's values are the widths 1 to
+# two slots' bits, so every value of the unit names a window and admission has
+# no rule for it. The largest displacement is the displacement field's top
+# value (`window_displacement_max`, derived). The decoder below and the
+# generators read these rows.
+relation window_field(name: symbol, shift: 0..15, width: 1..16) lone per name.
+window_field(name: :width,        shift: 0, width: 6).
+window_field(name: :displacement, shift: 6, width: 10).
+constant(name: :window_bits_max, value: shl(1, w)) if window_field(name: :width, width: w).
+constant(name: :window_displacement_max, value: shl(1, w) - 1) if
+  window_field(name: :displacement, width: w).
+
+forbid window_field_outside_unit if
+  window_field(name: f, shift: s, width: w), constant(name: :code_unit_bytes, value: n),
+  s + w > 8 * n.
+forbid window_fields_overlap if
+  window_field(name: f, shift: s1, width: w1), window_field(name: g, shift: s2, width: w2),
+  f < g, s1 < s2 + w2, s2 < s1 + w1.
+# A bit of the unit outside both fields would be a value that names no window.
+forbid window_fields_leave_a_bit if
+  constant(name: :code_unit_bytes, value: n),
+  window_field(name: :width, width: w1), window_field(name: :displacement, width: w2),
+  w1 + w2 != 8 * n.
+# A window gives its bits in one slot or two, so it holds at most two slots'
+# bits; a narrower width field leaves out a 64-bit field, which a pattern reads
+# in one load.
+forbid window_not_two_slots if
+  constant(name: :window_bits_max, value: m), constant(name: :slot_bits, value: w), m != 2 * w.
 
 # ---------------------------------------------------------------------------
 # What each instruction does to control. A flow's falls_through: the next
@@ -214,7 +252,6 @@ opcode(number: 0x07, mnemonic: "HALT",  trailing: :none, a: :read, b: :none, low
 opcode(number: 0x08, mnemonic: "YIELD", trailing: :none, a: :none, b: :none, low: 0, high: 0, flow: :pause, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0x09, mnemonic: "ENTER", trailing: :none, a: :read, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0x0A, mnemonic: "LEAVE", trailing: :none, a: :none, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x0B, mnemonic: "GET8",  trailing: :k, a: :write, b: :view, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0x0C, mnemonic: "EQ",    trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0x0D, mnemonic: "AND",   trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0x0E, mnemonic: "SHR",   trailing: :none, a: :update, b: :immediate, low: 0, high: 31, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
@@ -456,6 +493,16 @@ balance_effect(mnemonic: m, effect: :passes) if
   opcode(mnemonic: m, flow: fl, collection_point: 0), not heap_fixed_payload(mnemonic: m),
   flow(name: fl, falls_through: 1), fl != :call.
 
+# LDW A,B,w,d: the window load, the one instruction that reads binary data.
+# B is the base, an owner word and a bit offset; the trailing unit holds the
+# window, a width w and a displacement d (`window_field`). The step reads the
+# w bits from bit offset + d of the bytes the owner word gives the executing
+# process, the first bit most significant, into A: one slot for w up to
+# slot_bits, two above. A window that is not wholly inside those bytes, or an
+# owner word that gives none, faults with Bounds and writes nothing. One price
+# for every window and outcome, provisional until a board measurement sets it.
+opcode(number: 0x40, mnemonic: "LDW",   trailing: :window, a: :window_out, b: :base, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
+
 # FAULT n ends the process with the language fault whose number is n (`fault`
 # below) and writes nothing. It is a slow-path operation of 70-7F, admitted in
 # an app, since Basis code ends a process with it. Its range is the numbers of
@@ -497,6 +544,10 @@ opcode(number: 0xDA, mnemonic: "LT64",   trailing: :none, a: :compare_pair, b: :
 opcode(number: 0xDB, mnemonic: "LTU64",  trailing: :none, a: :compare_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0xDC, mnemonic: "FITS64", trailing: :none, a: :read_pair, b: :immediate, low: 0, high: 63, flow: :seq, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0xDD, mnemonic: "FITU64", trailing: :none, a: :read_pair, b: :immediate, low: 0, high: 63, flow: :seq, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
+# REV and REV64 A,n: the low n bytes of A in reverse order, zeros above them;
+# n runs from 2 to the bytes of A (`reversal_range_not_bytes_of_a`).
+opcode(number: 0xDE, mnemonic: "REV",    trailing: :none, a: :update, b: :immediate, low: 2, high: 4, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xDF, mnemonic: "REV64",  trailing: :none, a: :update_pair, b: :immediate, low: 2, high: 8, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
 # The arithmetic and comparisons, each operation in each format an opcode of
 # its own, in the forms of the integers: an f32 in one slot, a real in the
 # pair from its slot. A square root is A <- op B; a real comparison writes 0
@@ -580,6 +631,16 @@ forbid immediate_reaches_width if
   opcode(number: n, a: ra, b: r, high: hi), operand(name: r, immediate: 1),
   operand(name: ra, reads: x, writes: y),
   constant(name: :slot_bits, value: w), hi >= w * max(max(x, y), 1).
+
+# A byte reversal reverses at least two bytes, since one is itself, and at most
+# the bytes of A, a word or a pair.
+relation reverses(mnemonic: opcode).
+reverses(mnemonic: "REV"). reverses(mnemonic: "REV64").
+forbid reversal_range_not_bytes_of_a if
+  reverses(mnemonic: m), opcode(mnemonic: m, low: lo), lo != 2.
+forbid reversal_range_not_bytes_of_a if
+  reverses(mnemonic: m), opcode(mnemonic: m, a: r, high: hi), operand(name: r, reads: x),
+  constant(name: :slot_bits, value: w), hi * 8 != w * x.
 
 # 11: a step costs between 1 and MAXSTEP fuel.
 forbid cost_above_maxstep if
@@ -669,10 +730,10 @@ relation family(name: symbol, behavior: string) lone per name.
 relation family_range(family: family, lo: 0..255, hi: 0..255) lone per lo.
 
 family(name: :bringup, behavior: "Bring-up slice").
-family(name: :integers, behavior: "Integers: the operations on words, their second forms on 64-bit values in two slots, the two width operations and the load of a high half. A check faults before the step writes anything.").
+family(name: :integers, behavior: "Integers: the operations on words, their second forms on 64-bit values in two slots, the two width operations, the byte reversal and the load of a high half. A check faults before the step writes anything.").
 family(name: :calls, behavior: "Direct call, closure call, tail call, return. Calls check frame bounds.").
 family(name: :memory, behavior: "Reserve, allocate in heap or region, load tag or field, store, index, length. Enforce bounds and mutability.").
-family(name: :matching, behavior: "Begin match, demand bits, read integer, test literal, slice, commit, restore. A mismatch jumps to a verified clause continuation.").
+family(name: :binary_data, behavior: "Binary data: the window load. A match keeps no state in the VM: its presence tests, comparisons, views of fields and choice among clauses are integer instructions and ordinary branches on slots.").
 family(name: :builders, behavior: "Reserve builder, emit integer, bulk copy, seal, discard. Track the private writer and progress.").
 family(name: :processes, behavior: "Spawn, send, receive, monitor, timer, native import, scoped call. Reserve the host request before publication.").
 family(name: :floats, behavior: "Floating point on f32 in one slot and real in two: arithmetic, square root, rounding to an integral value, comparison, conversions, each operation in each format an opcode of its own. A result depends on the operand patterns alone.").
@@ -682,7 +743,7 @@ family_range(family: :bringup, lo: 0x00, hi: 0x0F).
 family_range(family: :integers, lo: 0x10, hi: 0x1F).
 family_range(family: :calls, lo: 0x20, hi: 0x2F).
 family_range(family: :memory, lo: 0x30, hi: 0x3F).
-family_range(family: :matching, lo: 0x40, hi: 0x4F).
+family_range(family: :binary_data, lo: 0x40, hi: 0x4F).
 family_range(family: :builders, lo: 0x50, hi: 0x5F).
 family_range(family: :processes, lo: 0x60, hi: 0x6F).
 family_range(family: :poll_profile, lo: 0x70, hi: 0x7F).
@@ -897,8 +958,8 @@ head(prog: p, fn: f, pc: pc, at: at, op: op, mnemonic: name,
   unit_field(prog: p, pc: at, field: :b, value: b, width: nb),
   opcode(number: op, mnemonic: name, trailing: t), trailing(name: t, unit: n).
 
-# A decoded instruction; imm is 0 without a trailing unit, k for :k, :fn and
-# :shape, the shape ID for :field, and the two's complement reading of the
+# A decoded instruction; imm is 0 without a trailing unit, k for :k, :fn,
+# :shape and :window (its fields are `window`), the shape ID for :field, and the two's complement reading of the
 # unit for :s. A field's word index is `field_index`.
 relation instr(prog: program, fn: integer, pc: integer, op: integer,
                mnemonic: opcode, a: integer, b: integer, imm: integer,
@@ -923,6 +984,10 @@ instr(prog: p, fn: f, pc: pc, op: op, mnemonic: name, a: a, b: b, imm: k, units:
   q = at + 1, span(prog: p, fn: f, hi: hi), q < hi, unit(prog: p, pc: q, value: k).
 instr(prog: p, fn: f, pc: pc, op: op, mnemonic: name, a: a, b: b, imm: k, units: n) if
   head(prog: p, fn: f, pc: pc, at: at, op: op, mnemonic: name, a: a, b: b,
+       units: n, trailing: :window),
+  q = at + 1, span(prog: p, fn: f, hi: hi), q < hi, unit(prog: p, pc: q, value: k).
+instr(prog: p, fn: f, pc: pc, op: op, mnemonic: name, a: a, b: b, imm: k, units: n) if
+  head(prog: p, fn: f, pc: pc, at: at, op: op, mnemonic: name, a: a, b: b,
        units: n, trailing: :field),
   q = at + 2, span(prog: p, fn: f, hi: hi), q < hi, r = at + 1, unit(prog: p, pc: r, value: k).
 instr(prog: p, fn: f, pc: pc, op: op, mnemonic: name, a: a, b: b, imm: k, units: n) if
@@ -941,6 +1006,16 @@ relation field_index(prog: program, fn: integer, pc: integer, index: integer).
 field_index(prog: p, fn: f, pc: pc, index: i) if
   head(prog: p, fn: f, pc: pc, at: at, trailing: :field),
   q = at + 2, span(prog: p, fn: f, hi: hi), q < hi, unit(prog: p, pc: q, value: i).
+
+# The window an instruction of the kind :window names: its unit's width field
+# plus one, and its displacement field.
+relation window(prog: program, fn: integer, pc: integer, width: integer,
+                displacement: integer).
+window(prog: p, fn: f, pc: pc, width: band(shr(k, s1), shl(1, w1) - 1) + 1,
+       displacement: band(shr(k, s2), shl(1, w2) - 1)) if
+  instr(prog: p, fn: f, pc: pc, op: op, imm: k), opcode(number: op, trailing: :window),
+  window_field(name: :width, shift: s1, width: w1),
+  window_field(name: :displacement, shift: s2, width: w2).
 
 # A branch delta counts from the end of the instruction.
 relation branch(prog: program, fn: integer, pc: integer, target: integer).
@@ -1008,6 +1083,13 @@ breach(prog: p, fn: f, pc: pc, reason: :slot_out_of_frame) if
   head(prog: p, fn: f, pc: pc, mnemonic: name), range(mnemonic: name, low: lo, high: hi),
   n >= lo, n <= hi,
   n > 0, function(prog: p, id: f, last_slot: l), v + n - 1 > l.
+# A window's value spans one slot per slot_bits bits of its width: the second
+# slot of a window wider than one slot lies past the function's last slot (its
+# first slot is judged as any write's above).
+breach(prog: p, fn: f, pc: pc, reason: :slot_out_of_frame) if
+  operand_at(prog: p, fn: f, pc: pc, field: :a, value: v, operand: :window_out),
+  window(prog: p, fn: f, pc: pc, width: w), constant(name: :slot_bits, value: b),
+  n = (w + b - 1) / b, function(prog: p, id: f, last_slot: l), v + n - 1 > l.
 # A function ID names no function of the program.
 breach(prog: p, fn: f, pc: pc, reason: :function_id_out_of_range) if
   instr(prog: p, fn: f, pc: pc, op: op, imm: k), opcode(number: op, trailing: :fn),
@@ -1365,29 +1447,41 @@ fault_of(proc: x, spent: sp, fault: :region_limit) if
 fault_of(proc: x, spent: sp, fault: :region_limit) if
   ex(proc: x, spent: sp, mnemonic: "LEAVE"),
   region(proc: x, spent: sp, depth: 0).
-# GET8: the view in slots B, B+1 and B+2 is owner, bit offset, bit length.
-relation view(proc: process, spent: integer, owner: integer,
-              offset: integer, length: integer, k: integer).
-view(proc: x, spent: sp, owner: ow, offset: off, length: len, k: k) if
-  ex(proc: x, spent: sp, mnemonic: "GET8", b: b, imm: k),
+# LDW: the base in slots B and B+1 is an owner word and a bit offset, the
+# offset read unsigned; the window's first bit is the offset plus the
+# displacement, without wrapping.
+relation window_load(proc: process, spent: integer, owner: integer, first: integer,
+                     width: integer).
+window_load(proc: x, spent: sp, owner: ow, first: o + d, width: w) if
+  ex(proc: x, spent: sp, pc: pc, mnemonic: "LDW", b: b), process(id: x, prog: p),
+  window(prog: p, pc: pc, width: w, displacement: d),
   slot(proc: x, spent: sp, slot: b, value: ow),
-  b1 = b + 1, slot(proc: x, spent: sp, slot: b1, value: off),
-  b2 = b + 2, slot(proc: x, spent: sp, slot: b2, value: len).
+  b1 = b + 1, slot(proc: x, spent: sp, slot: b1, value: o).
 # The bytes a process may read through an owner word: those of the object
 # this process holds under that word, and no others.
 relation readable(proc: process, owner: integer, index: integer, value: integer).
 readable(proc: x, owner: ow, index: i, value: v) if
   object(proc: x, owner: ow), object_byte(proc: x, index: i, value: v).
-# The view has a byte k when the bit offset is a multiple of eight, 8k + 8 is
-# at most the bit length, and the owner holds a byte at index offset / 8 + k.
-# Otherwise Bounds.
+# The bytes run from index 0 without a gap, so a window lies inside them when
+# the byte of its last bit is readable. Otherwise Bounds.
 fault_of(proc: x, spent: sp, fault: :bounds) if
-  view(proc: x, spent: sp, offset: off), off mod 8 != 0.
-fault_of(proc: x, spent: sp, fault: :bounds) if
-  view(proc: x, spent: sp, length: len, k: k), 8 * k + 8 > len.
-fault_of(proc: x, spent: sp, fault: :bounds) if
-  view(proc: x, spent: sp, owner: ow, offset: off, k: k),
-  i = off / 8 + k, not readable(proc: x, owner: ow, index: i).
+  window_load(proc: x, spent: sp, owner: ow, first: q, width: w),
+  i = (q + w - 1) / 8, not readable(proc: x, owner: ow, index: i).
+# The window's bits from its first up to bit `at`, the first most
+# significant: each byte holding bits of the window adds the t of them it
+# holds, so the value never has more bits than the window.
+relation gathered(proc: process, spent: integer, at: integer, value: integer).
+gathered(proc: x, spent: sp, at: q, value: 0) if
+  window_load(proc: x, spent: sp, first: q).
+gathered(proc: x, spent: sp, at: p + t, value: shl(v, t) + band(shr(u, 8 - l - t), shl(1, t) - 1)) if
+  gathered(proc: x, spent: sp, at: p, value: v),
+  window_load(proc: x, spent: sp, owner: ow, first: q, width: w), p < q + w,
+  l = p mod 8, t = min(8 - l, q + w - p), i = p / 8,
+  readable(proc: x, owner: ow, index: i, value: u).
+relation window_value(proc: process, spent: integer, value: integer) lone per (proc, spent).
+window_value(proc: x, spent: sp, value: v) if
+  window_load(proc: x, spent: sp, first: q, width: w), e = q + w,
+  gathered(proc: x, spent: sp, at: e, value: v).
 
 # FAULT n faults with the fault numbered n, which admission's range
 # guarantees, and never commits.
@@ -1398,7 +1492,7 @@ outcome(proc: x, spent: sp, effect: :fault) if
   fault_of(proc: x, spent: sp).
 # A step of an opcode that cannot fault commits; an opcode that can states its
 # own condition. An opcode whose A writes commits exactly when its step has a
-# value to write (GET8, the integer operations that fault, ex_write below);
+# value to write (LDW, the integer operations that fault, ex_write below);
 # ENTER, LEAVE and the fits, which write no slot, state theirs here and under
 # "Integers".
 outcome(proc: x, spent: sp, effect: :commit) if
@@ -1590,12 +1684,17 @@ ex_write(proc: x, spent: sp, slot: a, value: shl(a, r) + pc + n) if
 outcome(proc: x, spent: sp, effect: :commit) if
   ex(proc: x, spent: sp, mnemonic: name), opcode(mnemonic: name, flow: :tail),
   callee_frame(proc: x, spent: sp, hi: hi), stack_words(proc: x, words: w), hi <= w.
-# GET8: slot A becomes byte k of the view, zero-extended.
+# LDW: A becomes the window's value, in one slot up to slot_bits bits and as
+# low and high words above.
 ex_write(proc: x, spent: sp, slot: a, value: v) if
-  ex(proc: x, spent: sp, mnemonic: "GET8", a: a),
-  view(proc: x, spent: sp, owner: ow, offset: off, length: len, k: k),
-  off mod 8 = 0, 8 * k + 8 <= len, i = off / 8 + k,
-  readable(proc: x, owner: ow, index: i, value: v).
+  ex(proc: x, spent: sp, mnemonic: "LDW", a: a), window_value(proc: x, spent: sp, value: v),
+  window_load(proc: x, spent: sp, width: w), word_bits(bits: b), w <= b.
+ex_write(proc: x, spent: sp, slot: a, value: v mod m) if
+  ex(proc: x, spent: sp, mnemonic: "LDW", a: a), window_value(proc: x, spent: sp, value: v),
+  window_load(proc: x, spent: sp, width: w), word_bits(bits: b, modulus: m), w > b.
+ex_write(proc: x, spent: sp, slot: a + 1, value: v / m) if
+  ex(proc: x, spent: sp, mnemonic: "LDW", a: a), window_value(proc: x, spent: sp, value: v),
+  window_load(proc: x, spent: sp, width: w), word_bits(bits: b, modulus: m), w > b.
 
 # ---------------------------------------------------------------------------
 # Integers. A slot holds a word, u32 here; `signed` reads each slot that a
@@ -1756,6 +1855,27 @@ ex_write(proc: x, spent: sp, slot: a, value: l + m - shl(1, n)) if
 ex_write(proc: x, spent: sp, slot: a, value: band(u, shl(1, n) - 1)) if
   ex(proc: x, spent: sp, mnemonic: "ZEXT", a: a, b: n),
   slot(proc: x, spent: sp, slot: a, value: u).
+
+# REV and REV64 by n: byte j of A, counted from the low end, becomes byte
+# n - 1 - j, and the bytes above the n are zeros. `done` counts the bytes
+# moved so far.
+relation reversal(proc: process, spent: integer, a: integer, source: integer,
+                  count: integer, done: integer, value: integer).
+reversal(proc: x, spent: sp, a: a, source: u, count: n, done: 0, value: 0) if
+  ex(proc: x, spent: sp, mnemonic: "REV", a: a, b: n),
+  slot(proc: x, spent: sp, slot: a, value: u).
+reversal(proc: x, spent: sp, a: a, source: u, count: n, done: 0, value: 0) if
+  ex(proc: x, spent: sp, mnemonic: "REV64", a: a, b: n),
+  pair(proc: x, spent: sp, slot: a, value: u).
+reversal(proc: x, spent: sp, a: a, source: u, count: n, done: j + 1,
+         value: v * 256 + band(shr(u, 8 * j), 255)) if
+  reversal(proc: x, spent: sp, a: a, source: u, count: n, done: j, value: v), j < n.
+ex_write(proc: x, spent: sp, slot: a, value: v) if
+  ex(proc: x, spent: sp, mnemonic: "REV"),
+  reversal(proc: x, spent: sp, a: a, count: n, done: n, value: v).
+pair_value(proc: x, spent: sp, a: a, value: v, checked: 0) if
+  ex(proc: x, spent: sp, mnemonic: "REV64"),
+  reversal(proc: x, spent: sp, a: a, count: n, done: n, value: v).
 
 # FITS and FITU to n bits write nothing. FITS commits when signed A equals
 # the sign extension of its low n bits: from -2^(n-1) to 2^(n-1) - 1, and
@@ -2509,13 +2629,17 @@ stack_word(proc: x, spent: sp + k, index: b + i, value: w) if
   outcome(proc: x, spent: sp, effect: :commit), base(proc: x, spent: sp, base: b),
   ex_write(proc: x, spent: sp, slot: i, value: w).
 # The slots a paid step writes when it commits, `n` of them from `lo`: those
-# from A that A's role writes (none for a role that writes nothing), or for a
-# counted A the B slots from slot 0 that its words move to.
+# from A that A's role writes (none for a role that writes nothing), for a
+# window's value the slots its width fills, or for a counted A the B slots
+# from slot 0 that its words move to.
 relation dest(proc: process, spent: integer, lo: integer, n: integer)
   one per (proc, spent), in ex(proc, spent).
 dest(proc: x, spent: sp, lo: a, n: w) if
   ex(proc: x, spent: sp, mnemonic: name, a: a), opcode(mnemonic: name, a: r),
-  operand(name: r, writes: w, counted: 0).
+  operand(name: r, writes: w, counted: 0), r != :window_out.
+dest(proc: x, spent: sp, lo: a, n: (w + b - 1) / b) if
+  ex(proc: x, spent: sp, mnemonic: name, a: a), opcode(mnemonic: name, a: :window_out),
+  window_load(proc: x, spent: sp, width: w), word_bits(bits: b).
 dest(proc: x, spent: sp, lo: 0, n: b) if
   ex(proc: x, spent: sp, mnemonic: name, b: b), opcode(mnemonic: name, a: r),
   operand(name: r, counted: 1).

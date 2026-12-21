@@ -115,22 +115,22 @@ class TestIsa < Minitest::Test
 
   def test_table_shape
     m = model
-    assert_equal [*0x00..0x24, *0x30..0x3C, 0x70, *0x80..0xAF, *0xC0..0xDD], m.rows(:opcode).map(&:number).sort
+    assert_equal [*0x00..0x0A, *0x0C..0x24, *0x30..0x3C, 0x40, 0x70, *0x80..0xAF, *0xC0..0xDF], m.rows(:opcode).map(&:number).sort
     assert_equal({ maxstep: 16, poll: 32, turn_size: 128, code_unit_bytes: 2, slot_bits: 32,
                    region_marks: 16, wide_prefix: 0xFF, call_words: 13, creation_chunk: 12, record_pc_bits: 24,
                    a_values: 256, b_values: 256, canonical_nan_f32: 0x7FC00000,
-                   canonical_nan_real_high: 0x7FF80000 },
+                   canonical_nan_real_high: 0x7FF80000, window_bits_max: 64, window_displacement_max: 1023 },
                  m.rows(:constant).to_h { [_1.name, _1.value] })
     assert_equal ["HALT"], m.rows(:opcode, test_only: 1).map(&:mnemonic)
     assert_equal %w[ALLOCN RESERVE], m.rows(:opcode, collection_point: 1).map(&:mnemonic).sort
     assert_equal %w[ALLOC ALLOCN ALLOCR ALLOCRN RESERVE TRYALLOCRN], m.rows(:opcode, resumes: 1).map(&:mnemonic).sort
     assert_equal %w[RET TAILCALL TAILCALLC], m.rows(:opcode, pricing: :table_plus_count).map(&:mnemonic).sort
     assert_equal [], m.rows(:opcode, intake: 1).to_a
-    assert_equal [0x09, 0x0A, 0x0B, *0x14..0x19, *0x30..0x34, 0x38, 0x39, 0x3A, 0x83, 0x84, *0x88..0x8A, *0x94..0x97, *0xA0..0xA7, *0xAC..0xAF, 0xC9, 0xCC], m.rows(:opcode).select { _1.cost == 2 }.map(&:number).sort
+    assert_equal [0x09, 0x0A, *0x14..0x19, *0x30..0x34, 0x38, 0x39, 0x3A, 0x40, 0x83, 0x84, *0x88..0x8A, *0x94..0x97, *0xA0..0xA7, *0xAC..0xAF, 0xC9, 0xCC], m.rows(:opcode).select { _1.cost == 2 }.map(&:number).sort
     assert_equal [0x35, 0x36, 0x37, 0x3B, 0x3C, 0x8B, 0x8C, *0xCD..0xD2], m.rows(:opcode).select { _1.cost == 4 }.map(&:number).sort
     assert_equal 9, m.rows(:family).count
-    assert_equal (0..15).to_a, m.rows(:family_of, family: :bringup).map(&:number).sort
-    assert_equal [*0x10..0x1F, *0xC0..0xDD], m.rows(:family_of, family: :integers).map(&:number).sort
+    assert_equal [*0..10, *12..15], m.rows(:family_of, family: :bringup).map(&:number).sort
+    assert_equal [*0x10..0x1F, *0xC0..0xDF], m.rows(:family_of, family: :integers).map(&:number).sort
     assert_equal [[0x10, 0x1F], [0xC0, 0xDF]],
                  m.rows(:family_range, family: :integers).map { [_1.lo, _1.hi] }.sort
   end
@@ -145,18 +145,22 @@ class TestIsa < Minitest::Test
   def test_operands
     m = model
     assert_equal({ none: [0, 0, 0, 0], read: [1, 0, 0, 0], write: [0, 1, 0, 0], update: [1, 1, 0, 0],
-                   view: [3, 0, 0, 0], immediate: [0, 0, 1, 0], read_pair: [2, 0, 0, 0],
+                   immediate: [0, 0, 1, 0], read_pair: [2, 0, 0, 0],
                    update_pair: [2, 2, 0, 0], compare_pair: [2, 1, 0, 0], write_pair: [0, 2, 0, 0],
                    moved: [0, 0, 0, 1], payload: [1, 0, 0, 0], element_in: [1, 0, 0, 0],
-                   element_out: [0, 1, 0, 0], indexed: [2, 0, 0, 0], record_closure: [2, 1, 0, 0] },
+                   element_out: [0, 1, 0, 0], indexed: [2, 0, 0, 0], record_closure: [2, 1, 0, 0],
+                   base: [2, 0, 0, 0], window_out: [0, 1, 0, 0] },
                  m.rows(:operand).to_h { [_1.name, [_1.reads, _1.writes, _1.immediate, _1.counted]] })
-    assert_equal({ none: 0, k: 1, s: 1, fn: 1, shape: 1, field: 2 }, m.rows(:trailing).to_h { [_1.name, _1.unit] })
-    get8 = m.fetch(:opcode, mnemonic: "GET8")
-    assert_equal [:k, :write, :view], [get8.trailing, get8.a, get8.b]
+    assert_equal({ none: 0, k: 1, s: 1, fn: 1, shape: 1, field: 2, window: 1 }, m.rows(:trailing).to_h { [_1.name, _1.unit] })
+    ldw = m.fetch(:opcode, mnemonic: "LDW")
+    assert_equal [0x40, :window, :window_out, :base, :table], [ldw.number, ldw.trailing, ldw.a, ldw.b, ldw.pricing]
+    # The window unit: the width less one in 6 bits, so 1 to 64, and the
+    # displacement in the other 10, so 0 to 1023.
+    assert_equal [64, 1023], %i[window_bits_max window_displacement_max].map { m.fetch(:constant, name: _1).value }
     shr = m.fetch(:opcode, mnemonic: "SHR")
     assert_equal [:none, :update, :immediate, 0, 31], [shr.trailing, shr.a, shr.b, shr.low, shr.high]
     assert_equal %w[ADDO ADDO64 ALLOC ALLOCN ALLOCR ALLOCRN CALL CALLC D2IM D2IN D2IP D2IZ D2LM D2LN D2LP D2LZ DIV DIV64 DIVU DIVU64 ENTER F2IM F2IN
-                    F2IP F2IZ F2LM F2LN F2LP F2LZ FAULT FITS FITS64 FITU FITU64 FREEZE GET8 LDE LDF LEAVE LEN MOD MOD64 MULO
+                    F2IP F2IZ F2LM F2LN F2LP F2LZ FAULT FITS FITS64 FITU FITU64 FREEZE LDE LDF LDW LEAVE LEN MOD MOD64 MULO
                     MULO64 QUOT QUOT64 REM REM64 REMU REMU64 RESERVE STE STF SUBO SUBO64 TAG TAILCALL TAILCALLC TRYALLOCRN],
                  m.rows(:opcode, faults: 1).map(&:mnemonic).sort
     # Every immediate and its range: shift counts below the width of A,
@@ -167,7 +171,7 @@ class TestIsa < Minitest::Test
     assert_equal({ "SHR" => [0, 31], "SHL" => [0, 31], "SAR" => [0, 31], "SEXT" => [1, 31],
                    "ZEXT" => [1, 31], "FITS" => [0, 31], "FITU" => [0, 31], "FAULT" => [1, 10], "SHL64" => [0, 63],
                    "SHR64" => [0, 63], "SAR64" => [0, 63], "FITS64" => [0, 63], "FITU64" => [0, 63],
-                   "RET" => [0, 13], "TAILCALL" => [0, 13], "TAILCALLC" => [1, 13] },
+                   "RET" => [0, 13], "TAILCALL" => [0, 13], "TAILCALLC" => [1, 13], "REV" => [2, 4], "REV64" => [2, 8] },
                  m.rows(:range).select { immediates.include?(_1.mnemonic) }
                   .to_h { [_1.mnemonic, [_1.low, _1.high]] })
     ret = m.fetch(:opcode, mnemonic: "RET")
@@ -180,7 +184,7 @@ class TestIsa < Minitest::Test
     assert_equal [[:read, :immediate]] * 2, %w[FITS FITU].map { m.fetch(:opcode, mnemonic: _1) }.map { [_1.a, _1.b] }
     # The second forms: pairs, a count in one slot, a comparison writing the
     # first slot of A, a fit reading a pair.
-    assert_equal({ update_pair: 18, compare_pair: 3, read_pair: 2 },
+    assert_equal({ update_pair: 19, compare_pair: 3, read_pair: 2, update: 1 },
                  m.rows(:opcode).select { _1.number >= 0xC7 }.map(&:a).tally)
     assert_equal %w[SARV64 SHLV64 SHRV64], m.rows(:opcode, a: :update_pair, b: :read).map(&:mnemonic).sort
     lih = m.fetch(:opcode, mnemonic: "LIH")
@@ -241,7 +245,8 @@ class TestIsa < Minitest::Test
       "family: :poll_profile)" => "family: :poll)",
       "reason: :runs_off_end) if" => "reason: :runs_of_end) if",
       "result: :yielded, left: l" => "result: :yield, left: l",
-      "fault: :bounds) if\n  view(proc: x, spent: sp, offset: off)," => "fault: :bound) if\n  view(proc: x, spent: sp, offset: off),",
+      "fault: :bounds) if\n  window_load(proc: x, spent: sp, owner: ow, first: q, width: w)," =>
+        "fault: :bound) if\n  window_load(proc: x, spent: sp, owner: ow, first: q, width: w),",
       "status: :halted) if" => "status: :ended) if",
       "pc: at, field: :op, value: op),\n  not opcode" => "pc: at, field: :opcode, value: op),\n  not opcode" }.each do |old, new|
       assert_raises(Strata::ProgramError, new) { patched(old => new) }
@@ -323,8 +328,28 @@ class TestIsa < Minitest::Test
                  findings(db(rules: rules))
   end
 
+  # Each constraint on the window unit and the reversal's range, broken
+  # alone: a width field of 5 bits leaves a bit and holds 32 widths; a
+  # displacement field from bit 7 runs past the unit, and one from bit 5
+  # overlaps the width; REV by up to 5 bytes, and REV64 from 1.
+  def test_window_unit_and_reversal_constraints
+    width = "window_field(name: :width,        shift: 0, width: 6)."
+    displacement = "window_field(name: :displacement, shift: 6, width: 10)."
+    rev = 'mnemonic: "REV",    trailing: :none, a: :update, b: :immediate, low: 2, high: 4,'
+    rev64 = 'mnemonic: "REV64",  trailing: :none, a: :update_pair, b: :immediate, low: 2, high: 8,'
+    {
+      { width => width.sub("width: 6", "width: 5") } => %i[window_fields_leave_a_bit window_not_two_slots],
+      { displacement => displacement.sub("shift: 6", "shift: 7") } => %i[window_field_outside_unit],
+      { displacement => displacement.sub("shift: 6", "shift: 5") } => %i[window_fields_overlap],
+      { rev => rev.sub("high: 4", "high: 5") } => %i[reversal_range_not_bytes_of_a],
+      { rev64 => rev64.sub("low: 2", "low: 1") } => %i[reversal_range_not_bytes_of_a]
+    }.each do |edits, names|
+      assert_equal names, findings(db(rules: patched(edits))).map { _1[1] }.sort, edits.inspect
+    end
+  end
+
   def test_test_only_outside_70_7f
-    assert_equal [[:violation, :test_only_outside_70_7f, { n: 0xDF, m: "XDF" }]],
+    assert_equal [[:violation, :test_only_outside_70_7f, { n: 0x4F, m: "X4F" }]],
                  findings(db("test_only_misplaced"))
   end
 
@@ -1631,10 +1656,11 @@ class TestIsa < Minitest::Test
     jmp_to_end: [[[0, 2, 0, :branch_target_not_start]], :branch_target_not_start],
     halt_r16_15: [[[0, 1, 0, :slot_out_of_frame]], :slot_out_of_frame],
     halt_r16: [[], nil],
-    get8_r253: [[], nil],
-    get8_r254: [[[0, 1, 0, :slot_out_of_frame]], :slot_out_of_frame],
-    get8_r15_17: [[], nil],
-    get8_r15_16: [[[0, 1, 0, :slot_out_of_frame]], :slot_out_of_frame],
+    ldw_r254: [[], nil],
+    ldw_r255: [[[0, 1, 0, :slot_out_of_frame]], :slot_out_of_frame],
+    ldw_a16_32: [[], nil],
+    ldw_a16_33: [[[0, 1, 0, :slot_out_of_frame]], :slot_out_of_frame],
+    ldw_b16: [[[0, 1, 0, :slot_out_of_frame]], :slot_out_of_frame],
     yield_alone: [[[0, 2, 0, :runs_off_end]], :runs_off_end]
   }.freeze
 
@@ -1733,6 +1759,15 @@ class TestIsa < Minitest::Test
     assert_equal [[0, 0, :ready], [1, 2, :ready], [2, 3, :ready], [3, 3, :halted]], points(m, :yield)
   end
 
+  # Each reversal gives its low n bytes in reverse order and zeros above
+  # them: REV by 2, 3 and 4 of ABCD1234, REV64 by 8 and 5 of 9ABC5678ABCD1234.
+  def test_reversal
+    m = model("reversal")
+    assert_equal [15, 18, :halted], ending(m, :reversal)
+    assert_equal [0x3412, 0x3412CD, 0x3412CDAB, 0x7856BC9A, 0x3412CDAB, 0x12CDAB78, 0x34],
+                 (0..6).map { m.fetch(:slot, proc: :reversal, spent: 14, slot: _1).value }
+  end
+
   # A fault is paid for and ends the process at the instruction, with the
   # slots as they were.
   def test_zero_view
@@ -1782,42 +1817,44 @@ class TestIsa < Minitest::Test
   end
 
   # One program, three processes: the owner word 7 means a different object
-  # in each, or none.
-  def test_get8_owner_word_is_per_process
-    m = model("get8")
-    assert_equal [9, 11, :halted], ending(m, :get8)
-    assert_equal 0x55, m.fetch(:halt_value, proc: :get8).value
-    assert_equal 0x05, m.fetch(:halt_value, proc: :get8_other).value
-    assert_equal [5, 6, :faulted], ending(m, :get8_none)
-    assert_equal :bounds, m.fetch(:fault_name, proc: :get8_none).fault
+  # in each, or none. The 64-bit window at bit 4 reads nine bytes.
+  def test_window_owner_word_is_per_process
+    m = model("window")
+    assert_equal [10, 11, :halted], ending(m, :window)
+    assert_equal 0x55, m.fetch(:halt_value, proc: :window).value
+    assert_equal [0x56677889, 0x12233445], [4, 5].map { m.fetch(:slot, proc: :window, spent: 9, slot: _1).value }
+    assert_equal [8, 8, :faulted], ending(m, :window_other)
+    assert_equal [0x01, 0x04], [0, 3].map { m.fetch(:slot, proc: :window_other, spent: 8, slot: _1).value }
+    assert_equal [0, 0], [4, 5].map { m.fetch(:slot, proc: :window_other, spent: 8, slot: _1).value }
+    assert_equal [4, 4, :faulted], ending(m, :window_none)
+    %i[window_other window_none].each { assert_equal :bounds, m.fetch(:fault_name, proc: _1).fault }
   end
 
-  # Edits of get8, each asserting its end. A read's value
-  # is slot 0 at the fuel after the first GET8.
-  def test_get8_edits
-    edit = ->(*pairs) { pairs.each_slice(2).reduce(db("get8")) { |d, (at, v)| recode(d, :get8, at, v) }.check! }
+  # Edits of window, each asserting its end: the halt value is slot 0 plus
+  # slot 3, or the step that faults with Bounds and its spent fuel.
+  def test_window_edits
+    edit = ->(*pairs) { pairs.each_slice(2).reduce(db("window")) { |d, (at, v)| recode(d, :window, at, v) }.check! }
     halts = lambda do |value, *pairs|
       e = edit.(*pairs)
-      assert_equal [[9, 11, :halted], value], [ending(e, :get8), e.fetch(:halt_value, proc: :get8).value], pairs.inspect
+      assert_equal [[10, 11, :halted], value], [ending(e, :window), e.fetch(:halt_value, proc: :window).value], pairs.inspect
       e
     end
     faults = lambda do |spent, pc, *pairs|
       e = edit.(*pairs)
-      assert_equal [[spent, pc, :faulted], :bounds], [ending(e, :get8), e.fetch(:fault_name, proc: :get8).fault], pairs.inspect
+      assert_equal [[spent, pc, :faulted], :bounds], [ending(e, :window), e.fetch(:fault_name, proc: :window).fault], pairs.inspect
       e
     end
-    faults.(7, 8, 9, 4)              # byte 4 of a four-byte owner
-    faults.(5, 6, 3, 4)              # an offset of 4 bits
-    faults.(5, 6, 1, 8)              # an owner word that denotes nothing
-    halts.(0x55, 5, 0x28)            # a view of 40 bits
-    faults.(7, 8, 5, 0x28, 9, 4)     # the same, byte 4
-    faults.(7, 8, 5, 0x18)           # a view of 24 bits: byte 3 is past it
-    shifted = faults.(7, 8, 3, 8)    # the view starts at byte 1
-    assert_equal 0x22, shifted.fetch(:slot, proc: :get8, spent: 7, slot: 0).value
-    halts.(0x22, 5, 8, 9, 0)         # a view of one byte
-    twelve = faults.(7, 8, 5, 12, 9, 1) # 12 bits: byte 1 needs 16
-    assert_equal 0x11, twelve.fetch(:slot, proc: :get8, spent: 7, slot: 0).value
-    halts.(0x22, 5, 12, 9, 0)        # 12 bits, byte 0 twice
+    halts.(0x45, 5, 0x00C0)                # one bit, bit 3 of 11
+    halts.(0x11223388, 5, 0x001F)          # 32 bits from bit 0
+    halts.(0xAA, 3, 1)                     # offset 1: 22 and 88
+    whole = halts.(0x55, 9, 0x023F)        # 64 bits from bit 8: ends at the last bit
+    assert_equal [0x66778899, 0x22334455], [4, 5].map { whole.fetch(:slot, proc: :window, spent: 9, slot: _1).value }
+    over = faults.(8, 8, 9, 0x027F)        # 64 bits from bit 9: one bit past the end
+    assert_equal [0, 0], [4, 5].map { over.fetch(:slot, proc: :window, spent: 8, slot: _1).value }
+    faults.(4, 4, 1, 8)                    # an owner word that denotes nothing
+    faults.(4, 4, 1, 0)                    # the null owner word
+    faults.(4, 4, 2, 0xC620, 3, 0xFFFF)    # offset FFFF0000, negative as an int
+    halts.(0x12233456, 8, 0x4021)          # LDW r2,r1,64,4: A is B + 1
   end
 
   def test_wide_frame_run
@@ -1931,11 +1968,11 @@ class TestIsa < Minitest::Test
     assert_equal [[:violation, :b_written, { n: 2, r: :update, w: 1 }]], findings(rules.database)
   end
 
-  # GET8 marked as an opcode that cannot fault: a step that faults also
+  # LDW marked as an opcode that cannot fault: a step that faults also
   # commits, two outcomes at one point.
-  def test_variant_get8_without_faults
-    rules = patched('mnemonic: "GET8",  trailing: :k, a: :write, b: :view, low: 0, high: 0, flow: :seq, faults: 1,' =>
-                    'mnemonic: "GET8",  trailing: :k, a: :write, b: :view, low: 0, high: 0, flow: :seq, faults: 0,')
+  def test_variant_ldw_without_faults
+    rules = patched('a: :window_out, b: :base, low: 0, high: 0, flow: :seq, faults: 1,' =>
+                    'a: :window_out, b: :base, low: 0, high: 0, flow: :seq, faults: 0,')
     assert_includes kinds(rules.database(text: File.read(File.join(DIR, "cases/zero_view.dl")))), %i[duplicate outcome]
   end
 
