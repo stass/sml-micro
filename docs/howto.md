@@ -3274,7 +3274,7 @@ Run from repo root.
   builds + a sweep:
   `records:measurements/2026-12-21-host-bench-mac/scripts/@b985046`;
   p620 setup + counter sweep:
-  `records:measurements/2026-12-21-host-bench-p620-counters/scripts/`.
+  `records:measurements/2026-12-21-host-bench-p620-counters/scripts/@4a76cf9`.
 * **Update imported Strata/strata-track.** Both together: `git archive`
   of the paths `ORIGIN.md` lists, replace dir, rerun all specs +
   `tools/track`, rewrite both `ORIGIN.md` (revision, archive SHA-256,
