@@ -1,0 +1,25 @@
+item(id: :bit_lowering_plan, title: "Bit pattern lowering decides and emits in one continuation-passing walk", severity: :medium) {
+  body(text: """
+    From the code review of the lowering of integer fields through windows.
+    (1) Lower.subject_fields walks a pattern's fields and emits the core program as it goes,
+    with eight local closures in continuation-passing style, so what is checked, loaded and cut
+    is interleaved with how it is emitted. Fix: a pure plan per pattern (each field's place and
+    width, its checks with their due fields, the windows, the cuts, the runs, the views) that a
+    small emitter reads; the plan is a function of the pattern and the fields read.
+    (2) Whether a rule needs a guard is read from Bit_test.tested, while the checks the walk makes
+    come from the walk itself; they agree today (every check the walk makes is a Bit_test test), and
+    a disagreement is an internal error at compile time. With the plan of (1), a rule needs a guard
+    exactly when its plan holds a check.
+    (3) With sharing off the walk makes a field's size and start checks when it reaches the field,
+    not after the field they fall due at, as design 8 says the guard does ("in the order rule's
+    order"). Only the fuel a rejected clause spends differs, never the result. Either make the
+    checks due at a field after taking it (Bit_layout_check.due_at) or state the order in design 8.
+    (4) Lower.position emits a new i64 addition at each use of a place after a width read from the
+    input (presence, load base, view offset, rest length), and an anchored view costs an i64
+    addition, a conversion and an i32 addition where design 7 states one checked addition. Compute
+    each place's i64 and its owner offset once.
+    (5) rule_of takes the guard's walked variables out of a callback through a ref, which relies on
+    the block builder calling it once; and it walks the rule's expressions twice with uses_in.
+    """).
+  tag(name: :simplify).
+}

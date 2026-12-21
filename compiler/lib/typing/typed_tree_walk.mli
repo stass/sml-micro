@@ -11,6 +11,10 @@ val rule_exps :
     order. *)
 val bit_binders : Typed_tree.bit_field list -> (Value_var.t * Types.t) list
 
+(** The variables a bit pattern's fields pin, each with the type its field
+    binds, in field order. *)
+val bit_pins : Typed_tree.bit_field list -> (Value_var.t * Types.t) list
+
 (** The guard, if any, then the body. *)
 val clause_exps :
   ('operation, 'literal, 'label) Typed_tree.clause_of ->

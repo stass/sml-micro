@@ -198,18 +198,22 @@ let unsized s =
 
 (* The type a field binds: an integer field the smallest of 8, 16, 32 and
    64 bits that holds its width, with its signedness. *)
+let field_integer ~signed ~width : Types.integer =
+  match (List.find (fun bits -> width <= bits) [ 8; 16; 32; 64 ], signed) with
+  | 8, false -> U8
+  | 8, true -> I8
+  | 16, false -> U16
+  | 16, true -> I16
+  | 32, false -> U32
+  | 32, true -> I32
+  | _, false -> U64
+  | _, true -> I64
+
 let binds s =
   match s.kind with
-  | Uint | Sint ->
-      let signed = s.kind = Sint in
-      let pick (bits, unsigned, signed_type) =
-        if s.width <= bits then Some (if signed then signed_type else unsigned)
-        else None
-      in
-      List.find_map pick
-        [ (8, Types.U8, Types.I8); (16, U16, I16); (32, U32, I32);
-          (64, U64, I64) ]
-      |> Option.map (fun integer -> Integer integer)
+  | (Uint | Sint) when s.width <= 64 ->
+      Some (Integer (field_integer ~signed:(s.kind = Sint) ~width:s.width))
+  | Uint | Sint -> None
   | Bytes -> Some Byte_string
   | Bits -> Some Bit_string
   | Pad -> None

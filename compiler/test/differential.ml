@@ -2886,6 +2886,37 @@ fun main () =
   end
 |} ) ]
 
+(* The matches of Bit_programs: the hand-written ones, the bit-syntax
+   specification's parse inputs read as whole values, and the telemetry
+   frames with every prefix of each, each giving the evaluator's value,
+   never a fault, and compiled, never refused. *)
+let bit_programs_agree runner ~vectors ~telemetry =
+  let ty = Program_gen.Integer I32 in
+  let frames, subjects, telemetry_text =
+    Bit_programs.telemetry_program (In_channel.with_open_bin telemetry In_channel.input_all)
+  in
+  let spec = Bit_programs.spec_programs (In_channel.with_open_bin vectors In_channel.input_all) in
+  List.iter
+    (fun (name, text) ->
+      match check ~refusal:Refusal_fails runner ~basis:(Basis.declarations ()) ty text with
+      | Agreed "value" -> ()
+      | Agreed kind ->
+          prerr_endline (Printf.sprintf "differential: %s gives %s, not a value" name kind);
+          exit 1
+      | No_verdict why ->
+          prerr_endline (Printf.sprintf "differential: %s gives no verdict: %s" name why);
+          exit 1
+      | exception Failed why ->
+          prerr_endline (Printf.sprintf "differential: %s: %s" name why);
+          exit 1)
+    (Bit_programs.written_programs @ spec
+    @ [ ("the telemetry frames and their prefixes", telemetry_text) ]);
+  Printf.printf
+    "differential: bit matches agree: %d written, %d layouts of the bit-syntax inputs, %d \
+     telemetry frames as %d subjects with their prefixes\n"
+    (List.length Bit_programs.written_programs)
+    (List.length spec) frames subjects
+
 let written_programs_agree runner =
   List.iter
     (fun (name, ty, text) ->
@@ -3697,17 +3728,20 @@ let () =
   let usage () =
     prerr_endline
       "usage: differential.exe RUNNER SEEDED_RUNNER NAN_SEEDED_RUNNER VECTORS MATH_VECTORS \
-       WORK_DIR [COUNT]";
+       BIT_VECTORS TELEMETRY WORK_DIR [COUNT]";
     exit 2
   in
-  let runner, seeded, seeded_nan, vectors_file, math_file, work_dir, count =
+  let runner, seeded, seeded_nan, vectors_file, math_file, (bit_vectors, telemetry), work_dir, count =
     match Array.to_list Sys.argv with
-    | [ _; runner; seeded; seeded_nan; vectors_file; math_file; work_dir ] ->
-        (runner, seeded, seeded_nan, vectors_file, math_file, work_dir, default_count)
-    | [ _; runner; seeded; seeded_nan; vectors_file; math_file; work_dir; count ] -> (
+    | [ _; runner; seeded; seeded_nan; vectors_file; math_file; bit_vectors; telemetry; work_dir ] ->
+        ( runner, seeded, seeded_nan, vectors_file, math_file, (bit_vectors, telemetry), work_dir,
+          default_count )
+    | [ _; runner; seeded; seeded_nan; vectors_file; math_file; bit_vectors; telemetry; work_dir; count ]
+      -> (
         match int_of_string_opt count with
         | Some count when count > 0 ->
-            (runner, seeded, seeded_nan, vectors_file, math_file, work_dir, count)
+            ( runner, seeded, seeded_nan, vectors_file, math_file, (bit_vectors, telemetry),
+              work_dir, count )
         | _ -> usage ())
     | _ -> usage ()
   in
@@ -3717,6 +3751,7 @@ let () =
   if not (seeded_runner_bites { path = seeded; work_dir }) then (
     prerr_endline "differential: the seeded runner's disagreeing modes were not caught";
     exit 1);
+  bit_programs_agree { path = runner; work_dir } ~vectors:bit_vectors ~telemetry;
   written_programs_agree { path = runner; work_dir };
   if not (field_seed_caught { path = runner; work_dir } ~opcode:Opcode_ldf seeded_field_text)
   then (

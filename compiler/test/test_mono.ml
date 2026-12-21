@@ -124,26 +124,6 @@ let entries () =
   check "v" "the entry v is not a function a top-level fun declares";
   check "D" "the entry D is not a function a top-level fun declares"
 
-(* A bit pattern with a field that reads its input reaches
-   monomorphization typed, and is refused as not compiled: an integer
-   field bound, a literal, a size read from an earlier field. *)
-let bit_pattern_refused () =
-  List.iter
-    (fun text ->
-      Alcotest.(check string)
-        text
-        "a bit pattern field that reads its input (an integer field bound \
-         or compared, a literal, a pin, or a size read from the input) is \
-         not compiled yet; instantiation path: main.0 -> f.2 (used at \
-         test.sml:2:22)"
-        (Mono.describe_error (Walk (refusal text))))
-    [ "fun f (s : bytes) = case s of <<x:u8, _:bytes>> => x | _ => \
-       0w0\nfun main () = ignore f\n";
-      "fun f (s : bytes) = case s of <<7:u8, _:bytes>> => 1 | _ => \
-       0\nfun main () = ignore f\n";
-      "fun f (s : bytes) = case s of <<n:u8, b:bytes(n), _:bytes>> => b | _ \
-       => s\nfun main () = ignore f\n" ]
-
 (* A build reaches monomorphization typed, and is refused as not compiled,
    also where its type is no bit string, and so is a value of the types of
    writing to an output block. *)
@@ -919,7 +899,6 @@ let () =
         [
           Alcotest.test_case "entries" `Quick entries;
           Alcotest.test_case "entry before walk" `Quick entry_before_walk;
-          Alcotest.test_case "bit pattern refused" `Quick bit_pattern_refused;
           Alcotest.test_case "build refused" `Quick build_refused;
           Alcotest.test_case "parse refused" `Quick parse_refused;
           Alcotest.test_case "reached from entries" `Quick reached_from_entries;

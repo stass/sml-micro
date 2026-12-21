@@ -16,6 +16,15 @@ let bit_binders (fields : Typed_tree.bit_field list) =
       | Bit_skip | Bit_literal _ | Bit_pin _ -> None)
     fields
 
+let bit_pins (fields : Typed_tree.bit_field list) =
+  List.filter_map
+    (fun (field : Typed_tree.bit_field) ->
+      match (field.term, field.format) with
+      | Bit_pin var, Bit_integer { signed; width; _ } ->
+          Some (var, Types.constructed (Builtin (Integer (Bit_layout_check.field_integer ~signed ~width))) [])
+      | Bit_pin _, Bit_run _ | (Bit_bind _ | Bit_skip | Bit_literal _), _ -> None)
+    fields
+
 let build_operands (segments : _ Typed_tree.build_segment list) =
   List.filter_map
     (fun (segment : _ Typed_tree.build_segment) ->

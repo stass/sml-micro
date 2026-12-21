@@ -2783,6 +2783,91 @@ let guard_gives_cuts () =
         (Core_type.equal (Core_name.var_type offset) (Integer I32))
   | _ -> Alcotest.fail "not one guard giving one leaf"
 
+(* The window loads of [program], guards and nested matches included,
+   each as its width and displacement, and the number of its rules that
+   have a guard. *)
+let window_loads (program : Core_ir.program) =
+  let loads = ref [] and guarded = ref 0 in
+  let rec in_block (block : Core_ir.block) = List.iter in_binding block.bindings
+  and in_binding (binding : Core_ir.binding) =
+    match binding.computation with
+    | Load_window { width; displacement; _ } -> loads := (width, displacement) :: !loads
+    | Match { rules; _ } ->
+        List.iter
+          (fun (rule : Core_ir.rule) ->
+            Option.iter
+              (fun (guard : Core_ir.guard) ->
+                incr guarded;
+                in_block guard.test)
+              rule.guard;
+            in_block rule.body)
+          rules
+    | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
+    | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
+    | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
+    | Read_element _ | Write_element _ | Length _ | Reverse_bytes _ | Decide _
+    | Region_block _ ->
+        ()
+  in
+  List.iter (fun (func : Core_ir.func) -> in_block func.body) program.functions;
+  (List.rev !loads, !guarded)
+
+(* The windows a layout's fields with a value are read through, each one
+   load: the telemetry header with its literals in one, a field without
+   a value spanned, a 64-bit field at bit 1 alone, fields past 64 bits in
+   a second window, a window after a size read from the input loaded at
+   a computed base.  A rule whose pattern checks nothing beyond its
+   length loads in its body and has no guard. *)
+let integer_field_loads () =
+  let loads ?(main = "f frame") text =
+    match lower (checked_exn ~basis:true (with_main main text)) with
+    | Ok (_, program) -> window_loads program
+    | Error message -> Alcotest.fail message
+  in
+  let frame = "val frame = Bytes.buildHeap <<1:u8, 2:u8, 3:u8>>\n" in
+  let windows name expected (found, guarded) =
+    Alcotest.(check (list (pair int int))) name expected found;
+    guarded
+  in
+  let guarded =
+    windows "telemetry header" [ (48, 0) ]
+      (loads
+         (frame
+         ^ "fun f (b : bytes) =\n\
+           \  case b of\n\
+           \    <<0xA7:u8, 1:u3, flags:u5, n:u16, t:i16le, body:bytes(n max 512)>> =>\n\
+           \      U8.toInt flags + U16.toInt n + I16.toInt t\n\
+           \  | _ => 0\n"))
+  in
+  Alcotest.(check int) "telemetry guard" 1 guarded;
+  let guarded =
+    windows "a field without a value spanned" [ (48, 0) ]
+      (loads
+         (frame
+         ^ "fun f (b : bytes) =\n\
+           \  case b of <<a:u8, body:bytes(4), c:u8>> => U8.toInt a + U8.toInt c | _ => 0\n"))
+  in
+  Alcotest.(check int) "no check beyond the length, no guard" 0 guarded;
+  ignore
+    (windows "a 64-bit field at bit 1" [ (64, 1) ]
+       (loads
+          (frame
+          ^ "fun f (b : bytes) =\n\
+            \  case b of <<_:u1, x:u64, _:bits>> => U64.toInt (U64.andb (x, 0w1)) | _ => 0\n")));
+  ignore
+    (windows "a second window past 64 bits" [ (64, 0); (8, 64) ]
+       (loads
+          (frame
+          ^ "fun f (b : bytes) =\n\
+            \  case b of <<a:u32, c:u32, d:u8>> => U32.toInt (U32.andb (a, c)) + U8.toInt d\n\
+            \  | _ => 0\n")));
+  ignore
+    (windows "a window after a size read from the input" [ (8, 0); (16, 0) ]
+       (loads
+          (frame
+          ^ "fun f (b : bytes) =\n\
+            \  case b of <<n:u8, _:bytes(n), x:u16>> => U16.toInt x | _ => 0\n")))
+
 let no_allocation_added () =
   let mono, program =
     lowered_exn ~call:"f 1"
@@ -3359,6 +3444,7 @@ let () =
             unreached_bit_patterns;
           Alcotest.test_case "cuts of bit patterns" `Quick cut_counts;
           Alcotest.test_case "a guard gives its body the cuts it made" `Quick guard_gives_cuts;
+          Alcotest.test_case "loads of integer fields" `Quick integer_field_loads;
           Alcotest.test_case "value constructions" `Quick value_constructions;
           Alcotest.test_case "uses in values" `Quick uses_in_values;
           Alcotest.test_case "deterministic" `Quick deterministic;

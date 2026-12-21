@@ -8,4 +8,5 @@ item(id: :view_offset_seed_differential, title: "No differential test sees a vie
     remainder, and repeat the seed against them.
     """).
   tag(name: :residual).
+  closed(as: :done, note: "Integer fields load through windows: the differential programs of compiler/test/bit_programs.ml cut views of bytes and bits subjects at offsets inside their owners (the bit-syntax inputs) and read fields from them. Seeded: a cut view that keeps its subject offset fails the differential (a pin and a run of literals: VM 248880, evaluator 557027).").
 }

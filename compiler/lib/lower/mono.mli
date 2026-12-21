@@ -41,10 +41,6 @@ type entry_error = { entry_name : string; refusal : entry_refusal }
 type unsupported =
   | String_type  (** a [string] *)
   | Parse_forms  (** a parse form or a [Parse.failure] *)
-  | Bit_fields_read
-      (** a bit pattern with a field that reads its input: an integer
-          field bound or compared, a literal, a pin, or a size read from
-          the input *)
   | Builds
       (** a build function applied to its builder, a writer, or a
           [Buffer.buildError] *)

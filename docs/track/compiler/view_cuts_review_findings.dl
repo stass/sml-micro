@@ -2,21 +2,18 @@ item(id: :view_cuts_review_findings, title: "Review findings on views and cut-on
   body(text: """
     From the code review of views in compiled programs and of bit patterns that only cut their
     subject.
-    (1) Which fields can be cut is decided twice: Mono.cuts_only admits a pattern, and
-    Lower.field_ends, takes_rest and cut_fields handle each field kind again (a field with no static
-    width counts as width 0, an integer binder would be cut as a view). Fix: one function beside
-    cuts_only gives a typed cut plan per pattern (each field's start, a static width or the rest,
-    whether it binds) or a refusal; Mono refuses on the refusal and Lower reads the plan, so an
-    integer binder or a width that is not static cannot reach a cut.
+    (1) Lowering decides and emits a bit pattern's work in one pass (Lower.subject_fields walks
+    the fields and emits as it goes); see bit_lowering_plan for the typed plan that would separate
+    the two.
     (2) No test checks the emitted byte-string constant: the count word, the payload words, the
     zero padding after the last byte, and that two top-level views of one owner share one object.
     Fix: a test that lowers and emits frame and a view cut from it, asserting one Byte_string
     object, the views (0, 40) and (8, 32) and the words [header; 5; 0x04030201; 0x00000005], with
     a seed that pads with a non-zero byte.
-    (3) No test covers several bit patterns in one rule (the chained tests of all_pass), a rule's
-    own guard after its length tests with the guard's cuts, or a bit pattern inside a tuple, a
-    constructor or an as-pattern. Fix: differential programs for each.
-    (4) A field used by both a rule's guard and its body is cut twice, once in each block.
+    (3) No test covers a bit pattern inside an as-pattern; several bit patterns in one rule, a
+    rule's own guard, a tuple and a constructor's payload are in the differential programs of
+    compiler/test/bit_programs.ml.
+    (4) Fixed: a rule's guard cuts each field once and gives the body what it computed.
     (5) The bound in view_constants (an owner's bit positions fit int) can never fire before the
     constant section's own limit on one object, and would refuse with the message for too many
     constant nodes. Fix: delete it or refuse with the byte length.

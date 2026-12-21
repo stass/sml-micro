@@ -1234,19 +1234,35 @@ each test's comment names its seed).
   `Owner`, one per evaluator owner by identity, `Owner_bytes`), written
   by `Constant_section` (built-in byte-string shape, count word, bytes,
   zero pad); offset/length = `int` constants. `Lower.with_leaves` pairs
-  a value's atoms w/ leaves (a view = 3). Bit patterns: Mono admits only
-  cut-only ones (`Mono.cuts_only`: bytes/bits/pad of static size or
-  unsized last, integer `_`), else `Unsupported Bit_fields_read`;
+  a value's atoms w/ leaves (a view = 3). Bit patterns (sharing off,
+  the only lowering until match compilation shares bit tests):
   `Lower.lower_pat` binds the subject's 3 leaves + returns a
-  `bit_subject`; the length leaf's pattern = `length_pattern` (`=` end,
-  or `>=` sized end w/ unsized last, wildcard at 0), nothing compared in
-  a guard; `rule_of`: no source guard -> body cuts its used fields; a
-  source guard -> it cuts fields guard or body use and gives the body
-  the additions of the body's fields (`cut_fields ~cuts`; owner, offset
-  + start (one checked `+`, none at 0), width or length - start).
-  The match check reads lengths exactly, so `<<_:u8, r:bytes>> | <<>>`
-  is exhaustive. Counting tests `test_lower` "cuts of bit patterns", "a guard gives its body the cuts it made"; `test_match_compile` "the loop over bytes"; differential
-  `view_programs`. `Parse` + `Parse.failure` = `Unsupported Parse_forms`.
+  `bit_subject`; the length leaf's pattern = `length_pattern` =
+  `Bit_test.lengths` (the match check's reading; wildcard at 0).
+  `rule_of`: `Bit_test.tested` false + no source guard -> body loads
+  + cuts its fields (no guard: a guard there leaves a `false` subtree
+  no row covers); else the rule's guard walks every field
+  (`subject_fields`, CPS: each check a `Match` on a bool whose `false`
+  block = `bit_exit.failed`), then the source guard, and gives the body
+  each read field's computed leaves (`given_fields`: an integer's value;
+  a view's offset unless at start 0, length unless static or whole).
+  Walk: places `bit_place` (anchor = `i64` after a width read from
+  input, + constant delta); sizes in `i64`, every name/op result range-
+  checked to `int`, divisor tested, `max` + `>= 0` (`size_value`); a
+  start check (`land 7`) where the schedule says due; no end check
+  (presence implies it); windows from `Bit_windows.divide` (greedy, <=
+  64 bits, no width read from input inside), each `Load_window` at its
+  last field after its end is compared w/ the length (static prefix:
+  the length pattern did); `cut_field` (shift, reversal for `le`,
+  low-bits conversion or mask/sign shifts); runs of adjacent literal/
+  pin fields one equality (`compare_run`, pins range-tested first,
+  `fits`); views made last, after the exact-end or rest-start compare.
+  A pin or size constant = `cx.state.values` (`top_integer`). Tests
+  `test_lower` "cuts of bit patterns", "a guard gives its body the cuts
+  it made", "loads of integer fields"; `test_match_compile` "the loop
+  over bytes"; differential `view_programs` + `Bit_programs` (written
+  matches, every spec/bitsyntax parse input as a whole value grouped by
+  layout, telemetry frames + every prefix, each its own owner). `Parse` + `Parse.failure` = `Unsupported Parse_forms`.
   Refs (core `New_ref` / `Read_ref` / `Write_ref`, one leaf each, lowered
   from `ref` / `!` / `:=` in `Lower`): `New_ref` = a boxed
   construction of the cell's shape (`ref ()` = ALLOC of B = 0);

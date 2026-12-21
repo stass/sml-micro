@@ -20,10 +20,7 @@ item(id: :window_load_review_findings, title: "Review findings of the window loa
     match, and its diagnostics ("a reversal of 1 bytes at u32") do not say what is wrong.
     (5) Test classifiers in test_lower (array_operations, int_operations) and test_slots
     (constructors) fold the two new computations into other labels.
-    (6) No hand-built program runs a window load on the runtime from the compiler side; the
-    differential harness (compiler/test/differential.ml) runs raw sections and could take one.
-    The lowering of integer fields brings such programs from source (plan M7.3e3).
-    (7) Design 8's lists of instruction kinds and its Costs section do not name the window load,
+    (6) Design 8's lists of instruction kinds and its Costs section do not name the window load,
     and Costs states no copy of a two-slot base, which every LDW makes today
     (element_scratch_copies).
     """).

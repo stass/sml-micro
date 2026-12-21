@@ -27,7 +27,6 @@
 type unsupported =
   | String_type
   | Parse_forms
-  | Bit_fields_read
   | Builds
   | Captured_polymorphic_value
 
@@ -35,24 +34,6 @@ type unsupported =
    object its bits lie in, its bit offset in that object and its bit
    length. *)
 let view_leaves : Core_type.leaf list = [ Owner; Integer I32; Integer I32 ]
-
-(* Whether every field of [pattern] is matched by arithmetic on its
-   subject's offset and length alone, reading no bit of the input: a
-   [bytes], [bits] or [pad] field of static size or the last field,
-   unsized, and an integer field skipped with [_].  Its checks are then
-   presence and leftover input, each a comparison of the length. *)
-let cuts_only ({ fields; schedule } : Typed_tree.bit_pattern) =
-  List.for_all
-    (fun (index, ({ term; format; _ } : Typed_tree.bit_field)) ->
-      match (format, term) with
-      | Bit_integer _, Bit_skip -> true
-      | Bit_run { size = None; _ }, (Bit_bind _ | Bit_skip) -> true
-      | Bit_run { size = Some _; _ }, (Bit_bind _ | Bit_skip) ->
-          Option.is_some (Bit_layout_check.static_width schedule index)
-      | (Bit_integer _ | Bit_run _), (Bit_bind _ | Bit_literal _ | Bit_pin _)
-        ->
-          false)
-    (List.mapi (fun index field -> (index, field)) fields)
 
 (* Mono reads every type through Types.revealed_view, which views an
    abstract type as its representation, so none reaches a decision. *)
@@ -512,10 +493,6 @@ let arity (binding : Typed_tree.function_binding) =
 let unsupported_text = function
   | String_type -> "a string value is not compiled yet"
   | Parse_forms -> "a parse form or a `Parse.failure` is not compiled yet"
-  | Bit_fields_read ->
-      "a bit pattern field that reads its input (an integer field bound or \
-       compared, a literal, a pin, or a size read from the input) is not \
-       compiled yet"
   | Builds -> "a build, a writer or a `Buffer.buildError` is not compiled yet"
   | Captured_polymorphic_value ->
       "a polymorphic value used inside a nested function or loop its val \
@@ -1670,9 +1647,11 @@ and walk_pat cx (pat : Typed_tree.pat) =
       List.iter
         (fun (field : (_, _) Typed_tree.field) -> walk_pat cx field.value)
         fields
-  | Pat_bits pattern ->
-      if not (cuts_only pattern) then
-        refuse (maker cx) (Unsupported Bit_fields_read) pat.span
+  | Pat_bits { fields; _ } ->
+      (* A pin reads the variable it names, as a use of it does. *)
+      List.iter
+        (fun (var, ty) -> walk_exp cx { desc = Var var; ty; span = pat.span })
+        (Typed_tree_walk.bit_pins fields)
 
 let walk_instance state instance =
   let cx =

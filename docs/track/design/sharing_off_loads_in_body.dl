@@ -1,0 +1,15 @@
+item(id: :sharing_off_loads_in_body, title: "With sharing off, a rule with no bit check loads its fields in its body, not in a step", severity: :low) {
+  body(text: """
+    Design 8 ("Values that reach a rule", "The off switch and the fallback") has a rule whose
+    bit pattern makes no check beyond its length take its loads as a step before its jump or
+    its own guard. The core program's rule has patterns, a guard and a body and no step, so
+    lowering (Lower.rule_of) makes those loads in the rule's body when it has no guard of its
+    own, and in its guard when it has one: the same loads, each once, after the length patterns
+    have established every field's presence, and no guard whose false subtree no row covers.
+    The join point takes the subject's three leaves rather than the loaded values. Either the
+    design says the body or guard loads them with sharing off, or the core rule gains a step
+    that match compilation turns into the tree's Step; decide with the sharing of bit tests
+    (M7.3f), which makes loads steps of the tree.
+    """).
+  tag(name: :design).
+}

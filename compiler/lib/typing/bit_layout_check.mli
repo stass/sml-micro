@@ -97,6 +97,10 @@ type finding = {
     their own type; [None] for [pad] and for a width outside 1 to 64. *)
 val field_type : _ Ast.segment -> Types.t option
 
+(** [field_integer ~signed ~width] is the integer type an integer field
+    of [width] bits (1 to 64) binds, as [field_type] reads it. *)
+val field_integer : signed:bool -> width:int -> Types.integer
+
 (** The schedule of an accepted layout's checks, the one statement of
     which checks each field has and when each is made, which typing
     carries in a bit pattern and every later reader of the pattern

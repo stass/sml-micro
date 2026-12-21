@@ -207,7 +207,8 @@ check-end-to-end:
 check-differential:
 	mkdir -p '$(abspath $(BUILD))/differential'
 	RUBY='$(RUBY)' $(DUNE) build --root . \
-	  --build-dir '$(abspath $(BUILD))/compiler' compiler/test/differential.exe
+	  --build-dir '$(abspath $(BUILD))/compiler' compiler/test/differential.exe \
+	  compiler/test/bit_vectors.txt
 	$(CMAKE) -S runtime -B '$(BUILD)/runtime/plain' -G Ninja \
 	    -DSMLM_HOST_TESTS=ON '-DSMLM_RUBY:STRING=$(RUBY)' $(RUNTIME_FLAGS_plain)
 	$(CMAKE) --build '$(BUILD)/runtime/plain' \
@@ -218,7 +219,8 @@ check-differential:
 	    '$(abspath $(BUILD))/runtime/plain/test/differential_runner_seeded' \
 	    '$(abspath $(BUILD))/runtime/plain/test/differential_runner_seeded_nan' \
 	    spec/isa/float_vectors.txt compiler/test/float_reference/math.txt \
-	    '$(abspath $(BUILD))/differential'
+	    '$(abspath $(BUILD))/compiler/default/compiler/test/bit_vectors.txt' \
+	    spec/bytes/telemetry.txt '$(abspath $(BUILD))/differential'
 
 # The Basis against SML/NJ's, level 1: every
 # paired binding on generated inputs, and the seeded faults
