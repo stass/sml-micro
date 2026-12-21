@@ -1,8 +1,8 @@
 item(id: :block_fuel_charging, title: "Charging fuel per run of plain steps, exactly", severity: :medium) {
   tag(name: :hypothesis).
-  idea(name: :block_charge_saves_10_percent, claim: "Paying a run's advance at once when it fits, and running the per-step path otherwise, saves at least 10% cycles per iteration on the sum-down and byte-scan loops against per-step charging, with no change to any answer under G1's schedules; the on/off measurements of R1.6, N1.5 and B1.3 settle it, board by board",
+  idea(name: :block_charge_saves_10_percent, claim: "Paying a run's advance at once when it fits, and running the per-step path otherwise, saves at least 10% cycles per iteration on the sum-down and byte-scan loops against per-step charging, with no change to any answer under G1's schedules; the on/off measurements of R1.6, N1.5, B1.3 and B1.6a settle it, board by board and host by host, and it is refuted only if every one of them shows less",
        verdict: :untested, evidence: "").
-  idea(name: :advances_in_fast_arena, claim: "Keeping the advances in TCM shortens each check point measurably on the E8; B1.3 settles it",
+  idea(name: :advances_in_fast_arena, claim: "Keeping the advances in TCM shortens each check point measurably on an M55 board; B1.3 settles it",
        verdict: :untested, evidence: "").
   idea(name: :listing_share_per_call, claim: "With quanta of POLL, the share of fuel run step by step (the last run of each call) stays under a stated percentage on the sum-down and byte-scan loops; B1.3 settles it, tied to poll_boundary_overhead",
        verdict: :untested, evidence: "").
@@ -27,9 +27,10 @@ item(id: :block_fuel_charging, title: "Charging fuel per run of plain steps, exa
     Simplicity review at the M1 exit: Opus (H1) judges the gain possibly small (runs end at every
     branch, call and collection point; POLL caps amortization) and proposes removal until measured
     or a deletion criterion at B1.3; Astra keeps it through B1.3 and reconsiders with the owner if
-    the benefit is small. Converged: keep through B1.3 with the criterion that it is deleted if
-    block_charge_saves_10_percent is refuted on the boards measured; what follows when boards
-    disagree is open. Simplicity review at the M1 exit:
+    the benefit is small. Converged: keep through B1.3 with a deletion criterion.
+    Decided after consultation, 21 December 2026 (design section 20): it stays unless every
+    measured board, hosts included, shows a gain under 10 percent, and a board that it slows runs
+    with it off, which design 9's two charging modes allow. Simplicity review at the M1 exit:
     records:reviews/2026-12-16-opus-simplicity-m1.md and
     records:reviews/2026-12-16-gpt-6.3-astra-simplicity-m1.md.
     OCaml bytecode lessons (records:reviews/2026-12-17-ocaml-bytecode-lessons.md@5ef4e62): the

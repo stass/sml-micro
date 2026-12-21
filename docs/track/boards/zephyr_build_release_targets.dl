@@ -6,9 +6,10 @@ item(id: :zephyr_build_release_targets, title: "Whether the Zephyr build carries
     must pass in any case: differential tests, constant stack over a million tail calls, no heap
     allocation on the designated receive path, no leaked grant or block after repeated restarts,
     correct accounting at every interruption point, the specifications passing, the reference
-    driver run on the board. Targets, which are measured figures: at most 10 microseconds of
-    uninterrupted engine work, under 1 ms at the 99th percentile from input to handler under the
-    four-app load, and the 64 KiB flash and the RAM budgets. Under Zephyr the kernel's own
+    driver run on the board. Measured figures, which the board's section states and its board suite
+    keeps: the stop bound and the p99 latency from input to handler under the four-app load (the
+    10 microsecond and 1 ms commitments are dropped, design section 20), and the 64 KiB flash and
+    the RAM budgets. Under Zephyr the kernel's own
     interrupt and scheduling latency is added and is not the engine's to control.
     """).
 }

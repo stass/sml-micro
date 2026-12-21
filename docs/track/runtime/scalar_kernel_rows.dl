@@ -70,7 +70,7 @@ item(id: :scalar_kernel_rows, title: "Scalar kernel rows: Math and the shortest 
     real, where C runs a few hundred cycles; the C of the candidates at 150 to 700 cycles on
     a core with a double-precision unit; a call as Basis code at ten to twenty times the
     time and fuel of a row; the reduction of a very large argument at about ten times the
-    path of an ordinary one; at design 16's illustrative 2,000-cycle stop target MAXSTEP x R
+    path of an ordinary one; at design 16's illustrative 2,000-cycle stop bound MAXSTEP x R
     is under 2,000 cycles, and under 1,000 with POLL at twice MAXSTEP; pow and the digits of
     a real are the likeliest to need a split, a small measured R multiplies the splits, and
     the consultation proposed that a function that does not fit after one split stays Basis

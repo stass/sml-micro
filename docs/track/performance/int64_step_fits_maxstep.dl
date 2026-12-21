@@ -1,14 +1,14 @@
-item(id: :int64_step_fits_maxstep, title: "A 64-bit multiplication or division step may cost more than MAXSTEP x R cycles", severity: :medium) {
+item(id: :int64_step_fits_maxstep, title: "A 64-bit multiplication or division step may set a board's R and stop bound", severity: :medium) {
   tag(name: :hypothesis).
-  idea(name: :int64_steps_fit_on_e8, claim: "Every 64-bit multiplication and division step of the integer family on a board, at its worst operands and under each offered dispatch strategy, costs at most MAXSTEP x R cycles at the measured R; a cycle table of those steps on the board settles it",
+  idea(name: :int64_steps_within_r_ceiling, claim: "With every 64-bit multiplication and division step of the integer family in the table at its worst operands, under each offered dispatch strategy, each measured board's R is at most the R that its other integer steps give there; a cycle table of those steps on each board settles it",
        verdict: :untested, evidence: "").
   body(text: """
     Design 9 "Integers": a 32-bit core has no instruction for a 64-bit multiplication or
     division, so the runtime computes those steps with routines (its own code or the compiler's
     run-time library), each one step with one table price that the cost floor sets at its
     worst operands, as for a float step computed in software (fp_step_fits_maxstep, whose
-    feasibility rule of design 11 applies unchanged: R rises while a POLL of at least MAXSTEP
-    remains). No plan row measures the integer family's worst cycles: B2.2 measures the float
+    rule of design 11 applies unchanged: the step's worst cycles enter each board's R and
+    bound). No plan row measures the integer family's worst cycles: B2.2 measures the float
     family. Add the 64-bit integer steps to that measurement, or give them a B2 row. Raised by
     the simplicity reviews records:reviews/2026-12-16-opus-simplicity-m41-m42.md@cc62a06
     (item 5) and records:reviews/2026-12-16-gpt-6.3-astra-simplicity-m41-m42.md@cc62a06

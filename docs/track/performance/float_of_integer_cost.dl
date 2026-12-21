@@ -11,6 +11,6 @@ item(id: :float_of_integer_cost, title: "The conversions from a 64-bit integer t
     80 on the M55 and 70 to 95 on x86-64. Static counts, not cycles: no board measurement
     yet.
     """).
-  idea(name: :clz_bit_length, claim: "a bit length from the core's count-leading-zeros instruction (two CLZ on the M55 for a pair) in place of the binary search shortens these steps by a third; settled by a cycle count of each step at its worst operand on the E8 (plan B2.2), with the symbol check of M4.12e proving no __clzdi2 call on each supported core",
+  idea(name: :clz_bit_length, claim: "a bit length from the core's count-leading-zeros instruction (two CLZ on the M55 for a pair) in place of the binary search shortens these steps by a third; settled by a cycle count of each step at its worst operand on each measured board (plan B2.2), with the symbol check of M4.12e proving no __clzdi2 call on each supported core",
        verdict: :untested, evidence: "").
 }

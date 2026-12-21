@@ -1,6 +1,6 @@
 item(id: :observation_gap_on_board, title: "The longest time between observations on the board", severity: :medium) {
   tag(name: :hypothesis).
-  idea(name: :gap_within_tolerance, claim: "The longest time between two observations on a board is within the timeout tolerance the retired G2 note (fdda6c8:docs/gates/g2-engine-ports-scheduling.md) states (a timeout can be early by the age of the last observation); B1.3 settles it",
+  idea(name: :gap_within_tolerance, claim: "The longest time between two observations on a board is within the timeout tolerance the retired G2 note (fdda6c8:docs/gates/g2-engine-ports-scheduling.md) states (a timeout can be early by the age of the last observation); each board's measurement (R1.6, N1.5, B1.3) settles it for that board",
        verdict: :untested, evidence: "").
   body(text: """
     Under the revised G2 an observation reads the clock; a deadline is checked against the last

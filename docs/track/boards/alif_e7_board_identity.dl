@@ -1,5 +1,5 @@
 item(id: :alif_e7_board_identity, title: "The Alif E7 DK: part number and silicon revision still to read from the toolkit", severity: :medium) {
-  serves(criterion: "inputs for B1").
+  serves(criterion: "inputs for the M55 board").
   body(text: """
     The owner has an Alif E7 development kit. Facts so far (records:measurements/2026-12-21-alif-e7-board-state.md@993ced8):
     the Secure Enclave boot output reads SEROM v0.47.42, SES B0 EVALUATION_BOARD v0.79.0 of Aug 18

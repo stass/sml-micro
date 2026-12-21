@@ -1,8 +1,8 @@
 item(id: :e8_documents_unread, title: "The design's board facts come from the E7 datasheet, not the E8's", severity: :medium) {
-  serves(criterion: "inputs for B1").
+  serves(criterion: "inputs for the M55 board").
   tag(name: :design).
   body(text: """
-    The reference board changed from the Alif E7 to the Alif E8 on the E8-AK board. Reference H3
+    The M55 board that the design names changed from the Alif E7 to the Alif E8 on the E8-AK board. Reference H3
     of the design is the E7 datasheet, and section 16's illustration assumes 200 MHz. Nothing
     about the E8 has been read: its M55 cores and clocks, whether each core is configured with
     the FPU (which brings double precision, design section 15) and whether the core's

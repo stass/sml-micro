@@ -1,20 +1,26 @@
-item(id: :stop_interval_fits_target, title: "The longest poll-to-poll interval may not fit the 10 microsecond target", severity: :high) {
+item(id: :stop_interval_fits_target, title: "Each board's stop bound and p99 latency are unmeasured, and the overhead rule's ceiling is not set", severity: :high) {
   serves(criterion: "release targets hold").
   tag(name: :hypothesis).
-  idea(name: :poll_32_is_enough, claim: "With POLL at 32 the longest complete poll-to-poll interval on a measured board stays under the target for every legal mix of step costs; the measurements of R1.6, N1.5 and B1.3 settle it, board by board",
+  idea(name: :poll_32_is_enough, claim: "With POLL at 32 and Q at 128 the work of checking for stops stays within the overhead rule's ceiling on the benchmark set on every measured board, and the longest complete poll-to-poll interval stays within POLL x R + B there for every legal mix of step costs; the measurements of R1.6, N1.5 and B1.3 settle it, board by board",
        verdict: :untested, evidence: "").
-  idea(name: :lower_poll, claim: "If it does not, a POLL of 16 meets the target at an acceptable dispatch cost; the same benchmark at both values settles it",
+  idea(name: :lower_poll, claim: "A POLL of 16 also stays within the overhead rule's ceiling on every measured board, and so is the smaller figure the rule chooses, halving POLL x R in each board's bound; the same benchmark at both values settles it",
        verdict: :untested, evidence: "").
-  idea(name: :cost_floor_from_cycles, claim: "If every path of every instruction costs at least its worst cycles on a board divided by that target's R, with POLL times R plus the state save within 2,000 cycles, the poll-to-poll interval fits the target by construction (records:studies/2026-12-16-fuel-accounting.md@e6a4038); B1.3's per-instruction worst-cycle table compared with the cost profile settles it",
+  idea(name: :cost_floor_from_cycles, claim: "With R the least number under which every path of every instruction fits its price on a board, the longest poll-to-poll interval measured there never exceeds POLL x R + B, the constructed figure (records:studies/2026-12-16-fuel-accounting.md@e6a4038); each board's per-instruction worst-cycle table and its measured interval settle it",
        verdict: :untested, evidence: "").
-  idea(name: :message_step_fits, claim: "The longest message step of G6 (an atomic send or receive decoding up to 128 words, at most L + 8 codec actions) fits the service target on a measured board; the board measurement of that step settles it, and a failure reopens private_decode on g6_messaging",
+  idea(name: :message_step_fits, claim: "The longest message step of G6 (an atomic send or receive decoding up to 128 words, at most L + 8 codec actions) does not set a measured board's R: its worst cycles divided by its price stay at or under the R that the rest of the table gives there; the board measurement of that step settles it, and a failure reopens private_decode on g6_messaging",
        verdict: :untested, evidence: "").
   idea(name: :per_board_published_bound, claim: "Alternative to the fixed 10 microsecond and 1 ms targets of design 16, not decided: keep design 11's inequality as the rule, fix POLL, Q and named overhead fractions (poll, turn end, metering) in the spec, and compute and publish per board, core and cache configuration R, P, B, E and the resulting stop bound in cycles and microseconds, with the longest observed poll-to-poll interval as its check; a deployment that states a stop target has it checked by the planning report, and a target missed only on a slow board does not block the others; B1.3 on the E8 and the same table on the RP2040 and nRF54L15, with the longest observed interval in the four-app workload at most the computed bound on every board and a seeded unsplit path above MAXSTEP x R making it exceed the bound, settle whether the alternative holds; the choice is the owner's", verdict: :untested, evidence: "").
   idea(name: :port_now_in_b, claim: "Each observation reads the port's clock once (design 11), so the cycles of port.now are a direct term of B and of each turn end, and they vary by port (bare-metal timer, Zephyr's kernel time, POSIX clock_gettime, RP2040 timer, nRF54L15 GRTC); cycles per port.now measured on the E8 bare metal and under Zephyr (B1.5), the RP2040, the nRF54L15 and the POSIX hosts, each entered in that board's B, settle it", verdict: :untested, evidence: "").
   idea(name: :longest_step_two_sizes, claim: "A per-unit price band says nothing about how long one indivisible attempt runs, and the floor table covers only paths someone listed; the four-app workload plus one app per resumable family (collection, message encode and decode, bulk chunk, clearing) at two input sizes 8 times apart, measured beside a 1 ms ticker with setup kept apart from the measured phase, shows a longest poll-to-poll interval that does not grow with size and stays within the computed bound; growth with size marks a missing split; that E8 run settles it", verdict: :untested, evidence: "").
   body(text: """
-    Design section 16 targets a stop within about 10 microseconds on each device target held to
-    it (the M55 target; the RP2040 and the nRF54L15 report their bounds). The third review shows
+    Decided by the owner, 21 December 2026 (design section 20): 10 microseconds of uninterrupted
+    engine work and 1 ms p99 are dropped as commitments. Each board's section and documents state
+    its measured stop bound and p99 latency, its board suite keeps them from regressing, and
+    POLL, Q and the chunk sizes are set by design 16's overhead rule, not by a deadline. Open
+    here: the ceiling behind the owner's "say under a few percent" is set with the first boards'
+    records of stop-check overhead on the benchmark set; each board's bound and p99 enter its
+    section; and each board suite gains the check that fails when a measured figure is worse than
+    the stated one. The rest is the record of the 10 microsecond target. The third review shows
     the design's own illustration does not bound it: three cost-10 steps fit between polls, and at
     900 cycles each that is 13.5 microseconds at 200 MHz before state is saved
     (records:reviews/2026-12-15-gpt-6.3-astra-round3.md@346fb88 finding D5). The measurement of B1.3 over mixes

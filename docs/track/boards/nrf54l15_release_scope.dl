@@ -1,7 +1,7 @@
 item(id: :nrf54l15_release_scope, title: "The nRF54L15 port becomes a release target once functional and vetted", severity: :medium) {
   needs(on: :nrf54l15_debug_open_at_boot).
   body(text: """
-    The owner made the nRF54L15 a supported port and an interim board (design section 20, 21
+    The owner made the nRF54L15 a supported port (design section 20, 21
     December 2026). Answered by the owner, 21 December 2026: "Both rp2040 and nrf should be
     supported release targets, but only after they are functional and vetted, development only
     for now." The port is development and test only: the board make board and the board checks

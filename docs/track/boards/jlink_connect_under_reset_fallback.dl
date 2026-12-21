@@ -1,5 +1,5 @@
 item(id: :jlink_connect_under_reset_fallback, title: "A failed J-Link attach on the Alif E7 DK pulses J16's reset line and cold-boots the chip", severity: :medium) {
-  serves(criterion: "inputs for B1").
+  serves(criterion: "inputs for the M55 board").
   tag(name: :tooling).
   asks(question: "May debug sessions use J16's reset line as a deliberate recovery path?").
   body(text: """

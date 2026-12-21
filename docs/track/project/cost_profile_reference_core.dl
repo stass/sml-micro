@@ -1,14 +1,18 @@
-item(id: :cost_profile_reference_core, title: "One cost profile serves every target: how prices, POLL and the stop target are fixed across cores whose R differs", severity: :medium) {
+item(id: :cost_profile_reference_core, title: "One cost profile serves every target: shared prices, POLL, turn size and chunk sizes, and each board its own R and bound", severity: :medium) {
   tag(name: :portability).
+  closed(as: :done, note: "Decided on 21 December 2026 (design section 20): one profile whose prices, MAXSTEP, POLL, turn size and chunk sizes every target shares, set by the overhead rule of design 16; R, B, E, P, the stop bound and the p99 latency are each board's own").
   body(text: """
-    Owner, 21 December 2026: no board is the reference board, and device numbers come from any
-    board (design section 20). Design section 11 gives each measured target its own R under one
-    cost profile; the RP2040 (Cortex-M0+, no FPU) and the nRF54L15 (Cortex-M33, single-precision
-    FPU) are measured first, so the question below is live with them and does not wait for the
-    ESP32 ports. Open with it: whether POLL is one figure or one per target; which device targets
-    are held to section 16's stop target and which only report their bound (design 15 is held,
-    design 23 and 24 report); and how a price is set where two cores' cycles for one path differ
-    in ratio, since prices and chunk sizes are one figure for every target.
+    Decided, 21 December 2026 (design section 20: the owner on boards and time figures; Opus-max
+    and Astra, converged, on the rest): one cost profile serves every target. Its prices, MAXSTEP,
+    POLL, the turn size Q and the chunk sizes are one set, chosen by design 16's overhead rule
+    over the measured boards; POLL is part of what the profile's number identifies, so a trace
+    recorded under another POLL is refused, not misreplayed. R, B, E and P, and the stop bound and
+    p99 latency built from them, are each board's own in each configuration of core and caches:
+    measured, published in its section, kept by its board suite. One board's records never set
+    another's figure, and a shared figure is a bound each board's records satisfy separately,
+    never a value combined across records. No stop target is shared, so no core's deadline sets
+    POLL for the others, and a path whose cycles differ in ratio between cores enters each
+    board's R. What follows is the question as it stood, kept as the record.
     The ESP32-S3 (Xtensa LX7) and the ESP32-P4 (RISC-V) are later targets (design section 3). A
     cost profile is one table for every target, and on each measured target every path of every
     instruction and tranche costs at least its worst cycles there divided by that target's R

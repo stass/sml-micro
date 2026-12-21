@@ -1,6 +1,6 @@
 item(id: :rp2040_release_scope, title: "The RP2040 port becomes a release target once functional and vetted", severity: :medium) {
   body(text: """
-    Owner, 21 December 2026: add an RP2040 port as an interim board, "We'd want to support it
+    Owner, 21 December 2026: add an RP2040 port, "We'd want to support it
     anyway". Design 23 makes it a supported port. Answered by the owner, 21 December 2026: "Both
     rp2040 and nrf should be supported release targets, but only after they are functional and
     vetted, development only for now." The port is development and test only: the board make
