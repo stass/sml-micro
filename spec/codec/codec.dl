@@ -208,9 +208,13 @@ named(kind: :constructor).
 # qualified name; a constructor's its name; others have the name "".
 relation node(id: symbol, kind: node_kind, name: string) lone per id.
 
-# A child, with the label of a record field ("" elsewhere).
+# A child, with the label of a record field that is a name ("" for a
+# numeric label and for a child of anything else).
 relation child(parent: node, ord: integer, node: node, label: string)
   lone per (parent, ord), lone per node.
+
+# The numeric label of a record field, such as `2` in `{1 = x, 2 = y}`.
+relation number_label(parent: node, ord: integer, value: integer) lone per (parent, ord).
 
 # A form: the version of the wire encoding, the qualified name of the
 # message type, and the root of its tree.
@@ -260,6 +264,9 @@ differs(a: x, b: y) if
   compared(a: x, b: y), m = count { child(parent: x) }, n = count { child(parent: y) }, m != n.
 differs(a: p, b: q) if
   compared(a: p, b: q), child(parent: p, ord: k, label: l), child(parent: q, ord: k, label: m), l != m.
+differs(a: p, b: q) if
+  compared(a: p, b: q), number_label(parent: p, ord: k, value: m), number_label(parent: q, ord: k, value: n),
+  m != n.
 differs(a: p, b: q) if
   compared(a: p, b: q), child(parent: p, ord: k, node: x), child(parent: q, ord: k, node: y), differs(a: x, b: y).
 
@@ -339,18 +346,44 @@ forbid constructor_misplaced if
 forbid name_differs if node(id: x, kind: k, name: m), m != "", not named(kind: k).
 forbid name_differs if node(id: x, kind: k, name: ""), named(kind: k).
 
-# A child has a label exactly when its parent is a record. Prevents a
-# record field without a name and two forms that differ only in a label
-# no reader looks at.
-forbid label_differs if child(parent: p, label: ""), node(id: p, kind: :record).
-forbid label_differs if child(parent: p, label: l), l != "", not node(id: p, kind: :record).
+# A field of a record.
+relation field_of(parent: node, ord: integer).
 
-# A record's fields are in label order, each label after the one before it
-# in byte order. Prevents one record type having two forms, and two fields
-# of one label.
+field_of(parent: p, ord: k) if child(parent: p, ord: k), node(id: p, kind: :record).
+
+# A record field with a label, a name or a number.
+relation labeled(parent: node, ord: integer).
+
+labeled(parent: p, ord: k) if field_of(parent: p, ord: k), child(parent: p, ord: k, label: l), l != "".
+labeled(parent: p, ord: k) if field_of(parent: p, ord: k), number_label(parent: p, ord: k).
+
+# A child has a label exactly when it is a record field, and a field has
+# one label, a name or a number. Prevents a record field without a label,
+# a field read under two labels, and two forms that differ only in a label
+# no reader looks at.
+forbid label_differs if field_of(parent: p, ord: k), not labeled(parent: p, ord: k).
+forbid label_differs if child(parent: p, ord: k, label: l), l != "", number_label(parent: p, ord: k).
+forbid label_differs if child(parent: p, label: l), l != "", not node(id: p, kind: :record).
+forbid label_differs if number_label(parent: p, ord: k), not field_of(parent: p, ord: k).
+
+# A record's fields are in label order, the order of the layout: numeric
+# labels first, by value, then names in byte order, so `{2 = a, 10 = b}`
+# lists `2` before `10`. `label_before` holds when the label of field k
+# sorts before the label of field k + 1.
+relation label_before(parent: node, ord: integer).
+
+label_before(parent: p, ord: k) if
+  number_label(parent: p, ord: k, value: a), j = k + 1, number_label(parent: p, ord: j, value: b), a < b.
+label_before(parent: p, ord: k) if
+  number_label(parent: p, ord: k), j = k + 1, child(parent: p, ord: j, label: m), m != "".
+label_before(parent: p, ord: k) if
+  child(parent: p, ord: k, label: l), l != "", j = k + 1, child(parent: p, ord: j, label: m), l < m.
+
+# Prevents one record type having two forms, a form whose field order is
+# not its layout's, and two fields of one label.
 forbid labels_unordered if
-  node(id: p, kind: :record), child(parent: p, ord: k, label: m), k > 0, j = k - 1,
-  child(parent: p, ord: j, label: l), l >= m.
+  labeled(parent: p, ord: k), k > 0, j = k - 1, labeled(parent: p, ord: j),
+  not label_before(parent: p, ord: j).
 
 # ---------------------------------------------------------------- descriptors
 #

@@ -1,5 +1,6 @@
 item(id: :codec_label_order, title: "spec/codec orders record labels by bytes where design 12 and spec/layout order numeric labels by value", severity: :medium) {
   tag(name: :spec).
+  closed(as: :done, note: "spec/codec states a numeric label as its value (number_label) and labels_unordered takes spec/layout's order, numeric labels by value and then names in byte order; route binding compares numeric labels too. cases/forms.dl's {2 : u8, 10 : u16, id : u8} is admitted and binds, and the test refuses {10, 2, id}, {2, 2, id} and {2, id, 10}; the byte-order rule refused {2, 10} and admitted {10, 2}. README Finding 4 closes by design 12's sentence.").
   body(text: """
     spec/codec's labels_unordered compares labels as strings, and its README Finding 4 says so
     ("10 sorts before 2"). Design 12 (Alternatives considered, "Record fields in label order, the

@@ -60,3 +60,42 @@ child(parent: :fo, ord: 0, node: :fo_n, label: "n").
 child(parent: :fo, ord: 1, node: :fo_vec, label: "to").
 child(parent: :fo_vec, ord: 0, node: :fo_to, label: "").
 route(id: :address_in_element, sender: :fanout, receiver: :fanout).
+
+# {2 : u8, 10 : u16, id : u8}: numeric labels by value, so 2 before 10,
+# then names; written by two images, the same form. Byte order of the
+# labels would put 10 first.
+form(id: :numbered_a, version: 1, name: "hub.numbered", root: :na).
+node(id: :na, kind: :record, name: "").
+node(id: :na_2, kind: :leaf, name: "u8").
+node(id: :na_10, kind: :leaf, name: "u16").
+node(id: :na_id, kind: :leaf, name: "u8").
+child(parent: :na, ord: 0, node: :na_2, label: "").
+child(parent: :na, ord: 1, node: :na_10, label: "").
+child(parent: :na, ord: 2, node: :na_id, label: "id").
+number_label(parent: :na, ord: 0, value: 2).
+number_label(parent: :na, ord: 1, value: 10).
+
+form(id: :numbered_b, version: 1, name: "hub.numbered", root: :nb).
+node(id: :nb, kind: :record, name: "").
+node(id: :nb_2, kind: :leaf, name: "u8").
+node(id: :nb_10, kind: :leaf, name: "u16").
+node(id: :nb_id, kind: :leaf, name: "u8").
+child(parent: :nb, ord: 0, node: :nb_2, label: "").
+child(parent: :nb, ord: 1, node: :nb_10, label: "").
+child(parent: :nb, ord: 2, node: :nb_id, label: "id").
+number_label(parent: :nb, ord: 0, value: 2).
+number_label(parent: :nb, ord: 1, value: 10).
+route(id: :same_numbered, sender: :numbered_a, receiver: :numbered_b).
+
+# {2 : u8, 11 : u16, id : u8}: another numeric label, another form.
+form(id: :numbered_c, version: 1, name: "hub.numbered", root: :nc).
+node(id: :nc, kind: :record, name: "").
+node(id: :nc_2, kind: :leaf, name: "u8").
+node(id: :nc_11, kind: :leaf, name: "u16").
+node(id: :nc_id, kind: :leaf, name: "u8").
+child(parent: :nc, ord: 0, node: :nc_2, label: "").
+child(parent: :nc, ord: 1, node: :nc_11, label: "").
+child(parent: :nc, ord: 2, node: :nc_id, label: "id").
+number_label(parent: :nc, ord: 0, value: 2).
+number_label(parent: :nc, ord: 1, value: 11).
+route(id: :numbers_differ, sender: :numbered_a, receiver: :numbered_c).

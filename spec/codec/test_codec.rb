@@ -122,7 +122,8 @@ class TestCodec < Minitest::Test
     assert_findings [], db
     assert_equal [
       %i[address_in_element address_on_route], %i[float_against_int forms_differ],
-      %i[real_against_u64 forms_differ], %i[same_reply binds], %i[vector_against_bytes forms_differ]
+      %i[numbers_differ forms_differ], %i[real_against_u64 forms_differ], %i[same_numbered binds],
+      %i[same_reply binds], %i[vector_against_bytes forms_differ]
     ], rows(db, :binding)
   end
 
@@ -201,12 +202,30 @@ class TestCodec < Minitest::Test
     assert_findings [%i[label_differs fo]], derived("forms", ['label: "n")', 'label: "")'])
     assert_findings [%i[label_differs ra_vec]], derived("forms", ['child(parent: :ra_vec, ord: 0, node: :ra_u16, label: "")',
                                                                   'child(parent: :ra_vec, ord: 0, node: :ra_u16, label: "x")'])
+    # A field with a name and a number.
+    assert_findings [%i[label_differs na]], derived("forms", ['node: :na_2, label: "")', 'node: :na_2, label: "two")'])
+    # A numeric label on a vector's element, and on no field of a record.
+    assert_findings [%i[label_differs ra_vec]], derived("forms", added: "number_label(parent: :ra_vec, ord: 0, value: 1).")
+    assert_findings [%i[label_differs na]], derived("forms", added: "number_label(parent: :na, ord: 3, value: 12).")
   end
 
-  # Fields out of label order, and two fields of one label.
+  # Fields out of label order, and two fields of one label. Numeric labels
+  # sort by value, so `forms`'s {2, 10, id} is in order and {10, 2, id} is
+  # not, where the byte order of the labels would judge both the other way;
+  # a name sorts after every number.
   def test_labels_unordered
     assert_findings [%i[labels_unordered fo]], derived("forms", ['label: "n")', 'label: "zz")'])
     assert_findings [%i[labels_unordered fo]], derived("forms", ['label: "to")', 'label: "n")'])
+    assert_findings [%i[labels_unordered na]],
+                    derived("forms", ['number_label(parent: :na, ord: 0, value: 2)', 'number_label(parent: :na, ord: 0, value: 10)'],
+                            ['number_label(parent: :na, ord: 1, value: 10)', 'number_label(parent: :na, ord: 1, value: 2)'])
+    assert_findings [%i[labels_unordered na]],
+                    derived("forms", ['number_label(parent: :na, ord: 1, value: 10)', 'number_label(parent: :na, ord: 1, value: 2)'])
+    # {2, id, 10}: a name before a number.
+    assert_findings [%i[labels_unordered na]],
+                    derived("forms", ['node: :na_10, label: "")', 'node: :na_10, label: "id")'],
+                            ['node: :na_id, label: "id")', 'node: :na_id, label: "")'],
+                            ['number_label(parent: :na, ord: 1, value: 10)', 'number_label(parent: :na, ord: 2, value: 10)'])
   end
 
   # ------------------------------------------------------------ descriptors: ownership
