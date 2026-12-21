@@ -3,12 +3,25 @@ item(id: :empty_ring_takes_full_record, title: "An empty mailbox ring must take 
   body(text: """
     Design 12 (Routes between apps): "a message that is not TooLarge can always be delivered to
     an empty mailbox". spec/budget's record_exceeds_mailbox admits a class when its largest
-    record is at most the ring's usable capacity, so the promise holds only if an empty ring
-    takes a record of exactly that size wherever its head stands: the ring resets its head when
-    it empties, or splits a record across the wrap. Padding to the start of the ring instead
-    leaves a record that fits the capacity unable to enter an empty ring, so a send returns Full
-    for good. spec/mailbox states the ring and should name this obligation with a case (a record
-    of the usable capacity into an empty ring whose head is mid-ring); the C ring follows it.
-    spec/budget README, Findings 25.
+    record is at most the ring's usable capacity, so the promise holds only if a record takes
+    exactly its size in the ring wherever the head stands. spec/mailbox abstracts ring positions
+    (a send fits when its units fit), so its empty_area_refuses and largest_into_empty_area do
+    not express this; spec/budget only assumes it (README, Findings 25).
+
+    Open design question: section 12 does not say how the ring places a record that reaches its
+    end. Resetting the head when the ring empties is not enough: a ring holding only a marker
+    mid-ring (four units, two slots: large message at 0-1, marker at 2, message received) has
+    free units 3, 0, 1, one set aside for slot 2's marker; padding unit 3 either takes that unit
+    (a later firing finds no room) or, charged to the message area, refuses the large message.
+    Options: (a) split a record across the ring's end: no RAM cost, the codec writes and reads
+    through a cursor that wraps; (b) pad to the start and size every ring with slack of the
+    largest record less one unit: up to one record of RAM per mailbox, and Full then depends on
+    positions. Recommendation (a). Proposed text for section 12, Arrival order, after "Ring
+    space for one marker is set aside...": "A record takes exactly its size in the ring wherever
+    the head stands: one that reaches the ring's end continues at its start, so an empty message
+    area takes the largest message whatever markers the ring holds." Once settled, spec/mailbox
+    adds ring positions, a case with the head mid-ring and a marker present when the largest
+    message enters, and a padding variant firing empty_area_refuses alone; the C ring follows.
+    spec/mailbox README, Findings 4.
     """).
 }
