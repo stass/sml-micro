@@ -11,7 +11,7 @@ let at = { Span.file = Source_text.path "test.sml";
            start = { line = 1; column = 1 };
            stop = { line = 1; column = 2 } }
 
-let names = Core_name.supply ()
+let names, authority = Core_name.program_names ()
 
 let u32 : Core_type.leaf = Integer U32
 
@@ -84,7 +84,7 @@ let main name codes calls : Core_ir.func =
       {
         bindings =
           List.map2
-            (fun closure code -> bind [ closure ] (Fn { code; placement = Heap; captures = [] }))
+            (fun closure code -> bind [ closure ] (Fn { code; placement = Core_ir.heap authority; captures = [] }))
             closures codes
           @ calls closures;
         result = [ one ];

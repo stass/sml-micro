@@ -46,7 +46,7 @@ let settle ?basis ?(entries = [ "main" ]) text =
     | Error stopped -> Alcotest.fail (Eval.describe_stop stopped)
   in
   ( closed,
-    Mono.program (Core_name.supply ()) written (List.map long_name entries) )
+    Mono.program (fst (Core_name.program_names ())) written (List.map long_name entries) )
 
 let settled_exn ?basis ?entries text =
   match settle ?basis ?entries text with

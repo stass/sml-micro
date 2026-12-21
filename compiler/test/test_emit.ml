@@ -1180,7 +1180,7 @@ let boxed_element_accepted () =
   | Error (Refused messages) -> Alcotest.fail (String.concat "\n" messages)
 
 let named_fault () =
-  let names = Core_name.supply () in
+  let names = fst (Core_name.program_names ()) in
   let at line =
     { Span.file = Source_text.path "test.sml";
       start = { line; column = 1 };

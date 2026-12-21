@@ -44,14 +44,6 @@ val map_limit :
 val map_operands :
   (Core_ir.operand -> Core_ir.operand) -> Core_ir.computation -> Core_ir.computation
 
-(** [map_regions f c]: [c] with each region it places an object in or
-    passes to a callee replaced by [f] of it; a region block's own region
-    and the regions of its nested blocks unchanged. *)
-val map_regions :
-  (Core_name.region -> Core_name.region) ->
-  Core_ir.computation ->
-  Core_ir.computation
-
 (** Every operand [block] reads, nested blocks and trees included, each
     with whether it is the callee of a [Call_value]. *)
 val uses : Core_ir.block -> (Core_ir.operand * bool) list

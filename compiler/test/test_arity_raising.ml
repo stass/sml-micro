@@ -37,12 +37,12 @@ let raised_with_layout switch text =
     | Ok written -> written
     | Error stopped -> Alcotest.fail (Eval.describe_stop stopped)
   in
-  let names = Core_name.supply () in
+  let names, authority = Core_name.program_names () in
   match Mono.program names written [ { qualifiers = []; name = "main" } ] with
   | Error error -> Alcotest.fail (Mono.describe_error error)
   | Ok mono -> (
       let expansion = Combinator_expansion.of_checked checked in
-      match Lower.program expansion mono with
+      match Lower.program authority expansion mono with
       | Error error -> Alcotest.fail (Lower.describe_error error)
       | Ok program ->
           let layout = Mono.layout mono in
@@ -193,14 +193,15 @@ let wrapper_seeded_refused () =
       match closure_code object_id with
       | None -> Alcotest.fail "f's result is not a constant closure"
       | Some code -> (
+          let seeded_names, authority = Core_name.program_names () in
           let built =
-            Core_name.var (Core_name.supply ()) "seeded" object_type
+            Core_name.var seeded_names "seeded" object_type
               (Core_name.func_span code)
           in
           let wrapper : Core_ir.binding =
             {
               defined = [ built ];
-              computation = Fn { code; placement = Heap; captures = [ Var x ] };
+              computation = Fn { code; placement = Core_ir.heap authority; captures = [ Var x ] };
               span = Core_name.func_span code;
             }
           in

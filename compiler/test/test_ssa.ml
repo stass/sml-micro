@@ -24,7 +24,7 @@ let at line =
   { Span.file = Source_text.path "test.sml";
     start = { line; column = 1 };
     stop = { line; column = 2 } }
-let names = Core_name.supply ()
+let names, authority = Core_name.program_names ()
 let datatypes = Core_type.supply ()
 let u32 n = Core_ir.Constant (Integer { integer = U32; value = Exact.of_int n })
 
@@ -349,8 +349,8 @@ let forbidden =
    leaves it, which Ssa_check accepts, as it accepts the ref placed outside
    any block in a function whose region parameter is r.  Each forbidden
    sample breaks the region stack one way. *)
-let region = Core_name.region names (Block "r") (at 11)
-let inner = Core_name.region names (Block "s") (at 15)
+let region = Core_name.region authority names (Block "r") (at 11)
+let inner = Core_name.region authority names (Block "s") (at 15)
 let cell = Core_name.var names "cell" (Ref [ Integer U32 ]) (at 12)
 let kept = Core_name.var names "kept" (Ref [ Integer U32 ]) (at 16)
 let given = Core_name.var names "given" (Ref [ Integer U32 ]) (at 18)
@@ -375,7 +375,7 @@ let leave_region region = leaving region ~gives:[] []
 let enter = enter_region region
 let leave = leave_region region
 let placed_in region =
-  instruction [ cell ] (New_ref { placement = In region; contents = [ u32 1 ] })
+  instruction [ cell ] (New_ref { placement = Core_ir.in_region authority region; contents = [ u32 1 ] })
 let placed_ref = placed_in region
 let read_cell = instruction [ held ] (Read_ref { ref = Var cell; leaf = 0 })
 let returning instructions = block ~instructions (Return [ u32 1 ])
@@ -476,7 +476,7 @@ let region_programs =
              [
                enter;
                enter_region inner;
-               instruction [ cell ] (New_ref { placement = Heap; contents = [ u32 1 ] });
+               instruction [ cell ] (New_ref { placement = Core_ir.heap authority; contents = [ u32 1 ] });
                leaving inner ~gives:[ Var cell; u32 2 ] [ given; count ];
                leaving region ~gives:[ Var given; Var count ] [ kept; total ];
                read_kept;
@@ -610,7 +610,9 @@ let verdicts checked =
    [compiled self closed] leaves out the folded form.  The
    verdict of One_continuation on each function is the same before match
    compilation and after it, as the compiler requires of every lowering pass. *)
-let built_and_folded ?(names = Core_name.supply ()) self (closed : Match_check.checked) =
+let built_and_folded ?(program_names = Core_name.program_names ()) self
+    (closed : Match_check.checked) =
+  let names, authority = program_names in
   let ( let* ) = Result.bind in
   let* written =
     Result.map_error Eval.describe_stop (Write_back.program closed)
@@ -620,7 +622,7 @@ let built_and_folded ?(names = Core_name.supply ()) self (closed : Match_check.c
       (Mono.program names written [ { qualifiers = []; name = "main" } ])
   in
   let* lowered =
-    Result.map_error Lower.describe_error (Lower.program
+    Result.map_error Lower.describe_error (Lower.program authority
           (Combinator_expansion.of_checked closed)
           mono)
   in
@@ -677,8 +679,8 @@ let compiled self closed =
 (* [held_exn text]: the supply [text]'s names were made from, the captures
    the verdict on [text] read, and the validated SSA form of [text]. *)
 let held_exn ?basis text =
-  let names = Core_name.supply () in
-  match Result.bind (typed ?basis (parse_exn text)) (built_and_folded ~names Jump_to_entry) with
+  let ((names, _) as program_names) = Core_name.program_names () in
+  match Result.bind (typed ?basis (parse_exn text)) (built_and_folded ~program_names Jump_to_entry) with
   | Ok (_, verdict, ssa, _) -> (names, verdict, ssa)
   | Error message -> Alcotest.fail message
 
@@ -1832,7 +1834,7 @@ let recaptured (program : Ssa_ir.program) ~code ~captures ~entry ~allocated =
             incr changed;
             {
               i with
-              operation = Compute (Fn { code; placement = Heap; captures = allocated });
+              operation = Compute (Fn { code; placement = Core_ir.heap authority; captures = allocated });
             }
         | Some _ | None -> i)
     | Enter_region _ | Leave_region _ -> i
@@ -1966,7 +1968,7 @@ let capture_added () =
             @ [
                 {
                   defined = [ built ];
-                  operation = Compute (Fn { code; placement = Heap; captures = [] });
+                  operation = Compute (Fn { code; placement = Core_ir.heap authority; captures = [] });
                   span = block.span;
                 };
               ];
@@ -2030,7 +2032,7 @@ let direct_code_closed () =
                   i with
                   defined = [ Core_name.var names "w" closure_type i.span ];
                   operation =
-                    Compute (Fn { code = g.name; placement = Heap; captures = [ x ] });
+                    Compute (Fn { code = g.name; placement = Core_ir.heap authority; captures = [ x ] });
                 };
                 i;
               ]

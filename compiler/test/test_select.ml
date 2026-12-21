@@ -15,7 +15,7 @@ let span =
   { Span.file = Source_text.path "test.sml";
     start = { line = 1; column = 1 };
     stop = { line = 1; column = 1 } }
-let names = Core_name.supply ()
+let names, authority = Core_name.program_names ()
 let types = Core_type.supply ()
 
 let declare name constructors : Core_ir.datatype_declaration =
@@ -229,7 +229,7 @@ let conversions () =
    use. *)
 
 let construct (declaration : Core_ir.datatype_declaration) index payload : Core_ir.computation =
-  Construct { constructor = { datatype = declaration.declared; index }; placement = Heap; payload }
+  Construct { constructor = { datatype = declaration.declared; index }; placement = Core_ir.heap authority; payload }
 
 let constructions () =
   check_rows "constructor"

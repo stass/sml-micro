@@ -126,8 +126,8 @@ let effects_held layout checked =
 (* The core program the locality rules accepted, after its verdicts on the
    limits of a call and on the effect annotations, which no later stage
    changes, and the shapes of its objects. *)
-let lowered expansion mono =
-  match Lower.program expansion mono with
+let lowered authority expansion mono =
+  match Lower.program authority expansion mono with
   | Error error -> refuse (at error.span (Lower.describe_error error))
   | Ok lowered -> (
       let accepted =
@@ -265,13 +265,13 @@ type t = {
 }
 
 let compiled options ~path text =
-  let names = Core_name.supply () in
+  let names, authority = Core_name.program_names () in
   let elaborated = checked (typed (parsed ~path text)) in
   let program = written elaborated in
   let mono = settled names program in
   let layout = Mono.layout mono in
   let expansion = Combinator_expansion.of_checked elaborated in
-  let accepted, shapes = lowered expansion mono in
+  let accepted, shapes = lowered authority expansion mono in
   let decided =
     decided names
       (raised options names layout (Locality_check.program accepted))

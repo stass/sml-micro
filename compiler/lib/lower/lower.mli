@@ -47,8 +47,10 @@ type error = { reason : reason; span : Span.t }
 (** [describe_error error] is the refusal as one line, without its span. *)
 val describe_error : error -> string
 
-(** [program mono] is the core program of the instances [mono]
-    settled, the datatype instances as [Mono.datatypes] declares them, the
+(** [program authority expansion mono] is the core program of the
+    instances [mono] settled, every region, placement and passed region in
+    it made with [authority], the program's, which only lowering holds;
+    the datatype instances as [Mono.datatypes] declares them, the
     functions in the order of [Mono.functions], each followed by the
     functions of its [while] loops and the codes of its [fn]s, in the
     order lowered, and the entries of [Mono.entries],
@@ -58,4 +60,5 @@ val describe_error : error -> string
     (Combinator_expansion) before the known closures are found
     (Known_closures). *)
 val program :
+  Core_name.authority ->
   Combinator_expansion.t -> Mono.t -> (Core_ir.program, error) result

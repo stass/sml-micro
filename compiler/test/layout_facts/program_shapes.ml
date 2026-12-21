@@ -32,10 +32,10 @@ let of_file path =
     in
     let* mono =
       Result.map_error Mono.describe_error
-        (Mono.program (Core_name.supply ()) written
+        (Mono.program (fst (Core_name.program_names ())) written
            [ { qualifiers = []; name = "main" } ])
     in
-    let* core = Result.map_error Lower.describe_error (Lower.program
+    let* core = Result.map_error Lower.describe_error (Lower.program (snd (Core_name.program_names ()))
           (Combinator_expansion.of_checked checked)
           mono) in
     let layout = Mono.layout mono in

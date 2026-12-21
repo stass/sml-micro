@@ -44,5 +44,30 @@ item(id: :region_operands_by_construction, title: "No pass can make or change a 
     form and keeps its passed region, and emission's default placement.
     Residual, an Effects obligation that tests hold and no check: a pass that merges a heap
     allocation with an equal region allocation, or removes or duplicates an operation whole.
+    Built: the authority (Core_name.program_names, made only by the driver, build check
+    check-region-authority with its planted-caller test); Core_name.region, Core_ir's
+    placements and checked array placements made only with it (negative compile tests
+    make_*.ml); Core_tree.map_regions gone, in its place Core_ir.copy_region_block and
+    Core_ir.substitute_parameter, whose pairing comes from the copied block and from the call
+    and its callee, applied by Core_ir.renamed; emission's destination is none for an
+    operation that allocates nothing.
+    Open: the sealing. A pass still writes [Some r] on a call, moves a placement to another
+    operation ({ c with placement = other.placement }, or Core_ir.placed of another's), or
+    builds a Region_block or a function whose region is another's or one region_copy made
+    (Core_name.region_copy has one allowed caller under the build check, but nothing types its
+    result to the copy). To do: private payload records for Call, Call_with_environment,
+    Call_value, Fn, Construct, New_ref, New_array, New_zeroed_array and Region_block, readable,
+    with makers taking the authority, rewriters of their ordinary operands that keep the
+    operand (Core_tree.map_operands and map_sub_blocks over them), the call-form changes
+    Known_closures and Combinator_expansion make (Call_value to Call_with_environment or Call,
+    keeping the region), a call that passes nothing for Arity_raising; then the negative
+    compile tests for writing [Some r] and for moving an operand; and whether func.region is
+    sealed as well. Review of the first part (MEDIUM): a region_renaming is a value a pass
+    can keep and apply to operations it picks, so make the two operations do the renaming
+    themselves (Core_ir walks the copied body; a callee's body built in place with its region
+    parameter replaced) and export no renaming; that also drops Ssa_build.in_place's repeated
+    region check (LOW). The SSA IR's Enter_region, Leave_region and func.region are writable
+    too (MEDIUM): seal them with the rest. Design 5 does not yet state the region_copy site
+    of the build check (LOW): one sentence there.
     """).
 }

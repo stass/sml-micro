@@ -139,9 +139,9 @@ type copying = {
   from_tree : Core_ir.operand Var_map.t;
   mutable renamed : Core_ir.operand Var_map.t;
   mutable copy_reads : Var_set.t;
-  mutable regions : (Core_name.region * Core_name.region) list;
-      (** each region a region block of the copy opens, with the new
-          region its copy opens instead *)
+  mutable renaming : Core_ir.region_renaming;
+      (** each region a region block of the copy opens, standing for the
+          new region its copy opens instead *)
 }
 
 let spend cx amount =
@@ -593,7 +593,7 @@ and guard_copy cx bound guard =
       from_tree = bound;
       renamed = bound;
       copy_reads = Var_set.empty;
-      regions = [];
+      renaming = Core_ir.no_renaming;
     }
   in
   let copied = copy_block copying guard in
@@ -635,33 +635,19 @@ and copy_computation copying (computation : Core_ir.computation) :
   | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
   | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
   | Read_element _ | Write_element _ | Length _ ->
-      Core_tree.map_regions (copy_region copying)
+      Core_ir.renamed copying.renaming
         (Core_tree.map_operands (copy_operand copying) computation)
   | Match { subjects; rules } ->
       let subjects = List.map (copy_operand copying) subjects in
       Match { subjects; rules = List.map (copy_rule copying) rules }
   | Decide _ ->
       Internal_error.at copying.cx.at "a guard compiled before its copy"
-  | Region_block { region; limit; body } ->
-      let copy =
-        Core_name.region copying.cx.env.names (Core_name.region_binder region)
-          (Core_name.region_span region)
-      in
-      copying.regions <- (region, copy) :: copying.regions;
-      let limit = Core_tree.map_limit (copy_operand copying) limit in
-      Region_block { region = copy; limit; body = copy_block copying body }
-
-(* [copy_region copying region]: the copy's region for [region], which is
-   [region] itself where the copy does not open it (the function's region
-   or a block's around the match). *)
-and copy_region copying region =
-  match
-    List.find_opt
-      (fun (opened, _) -> Core_name.same_region opened region)
-      copying.regions
-  with
-  | Some (_, copy) -> copy
-  | None -> region
+  | Region_block _ ->
+      Core_ir.copy_region_block copying.cx.env.names copying.renaming computation
+        ~copy:(fun renaming limit body ->
+          copying.renaming <- renaming;
+          let limit = Core_tree.map_limit (copy_operand copying) limit in
+          (limit, copy_block copying body))
 
 and copy_rule copying (rule : Core_ir.rule) : Core_ir.rule =
   let patterns = List.map (copy_pattern copying) rule.patterns in

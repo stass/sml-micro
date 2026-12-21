@@ -46,14 +46,14 @@ let written_back (closed : Match_check.checked) =
    and the lowered program of a closed program, or the first refusal. *)
 let lower (closed : Match_check.checked) =
   let written = written_back closed in
-  let names = Core_name.supply () in
+  let names, authority = Core_name.program_names () in
   match Mono.program names written [ { qualifiers = []; name = "main" } ] with
   | Error (Entry _ as error) -> Error (Mono.describe_error error)
   | Error (Walk _ as error) ->
       Error ("monomorphization: " ^ Mono.describe_error error)
   | Ok mono -> (
       match
-        Lower.program
+        Lower.program authority
           (Combinator_expansion.of_checked closed)
           mono
       with
@@ -185,12 +185,12 @@ let call_limits mono program =
 let refusal ?basis ~call text =
   let closed = checked_exn ?basis (with_main call text) in
   let written = written_back closed in
-  let names = Core_name.supply () in
+  let names, authority = Core_name.program_names () in
   match Mono.program names written [ { qualifiers = []; name = "main" } ] with
   | Error (Walk walk as error) -> (Mono.describe_error error, walk.span)
   | Error (Entry _ as error) -> Alcotest.fail (Mono.describe_error error)
   | Ok mono -> (
-      match Lower.program
+      match Lower.program authority
           (Combinator_expansion.of_checked closed)
           mono with
       | Error error -> (Lower.describe_error error, error.span)
@@ -2131,7 +2131,7 @@ let builder_scheme_checked () =
             | Error _ -> Alcotest.fail "match check"
             | Ok checked ->
                 ignore
-                  (Mono.program (Core_name.supply ()) (written_back checked)
+                  (Mono.program (fst (Core_name.program_names ())) (written_back checked)
                      [ { qualifiers = []; name = "main" } ])))
   in
   Alcotest.(check string) "internal error"

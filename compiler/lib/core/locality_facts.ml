@@ -342,10 +342,12 @@ let borrowing_value st place operand =
   | Some value -> value
   | None -> invalid_arg "Locality_facts: an operand of a borrowing type"
 
+let region_allocation st id region = emit st (Region_alloc { value = id; region = region_name st region })
+
 let allocation st id (placement : Core_ir.placement) =
   match placement with
   | Heap -> emit st (Heap_alloc id)
-  | In r -> emit st (Region_alloc { value = id; region = region_name st r })
+  | In region -> region_allocation st id region
 
 let store st place ~target value =
   let id = mint st st.store_names (Source.Site place.site) in
@@ -597,7 +599,7 @@ and computation st place ~tail ({ defined; computation = c; span } : Core_ir.bin
       List.iter
         (fun v ->
           let target = value_row st place v ~lies:true ~closure:false in
-          allocation st target (In region);
+          region_allocation st target region;
           List.iter
             (fun operand -> Option.iter (store st place ~target) (operand_value st place operand))
             initial)

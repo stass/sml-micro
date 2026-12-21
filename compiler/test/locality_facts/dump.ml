@@ -46,12 +46,12 @@ let facts ~path text =
   in
   let* mono =
     later Mono.describe_error
-      (Mono.program (Core_name.supply ()) written
+      (Mono.program (fst (Core_name.program_names ())) written
          [ { qualifiers = []; name = "main" } ])
   in
   let* core =
     later Lower.describe_error
-      (Lower.program (Combinator_expansion.of_checked checked) mono)
+      (Lower.program (snd (Core_name.program_names ())) (Combinator_expansion.of_checked checked) mono)
   in
   match Core_check.check core with
   | Ok validated -> Ok (Locality_facts.rows (Mono.layout mono) validated)

@@ -359,8 +359,9 @@ each test's comment names its seed).
   `Vector.fromListIn`/`tabulateIn` = builders w/ bodies
   `vectorFromListIn`/`vectorTabulateIn`, which take `arrayZeroedIn`
   (core `New_zeroed_array` placed `In` the innermost region -> ALLOCRN). Trap: a computation
-  gaining a region must join `Core_tree.map_regions` (inlining renames
-  regions there), else Ssa_check's Region_stack fails. Mono: `region` spreads
+  gaining a region must join `Core_ir.renamed` (a copied region block and
+  a function built in place rename regions there), else Ssa_check's
+  Region_stack fails. Mono: `region` spreads
   to no leaf, a function type passes one where its domain is `region` or
   a tuple w/ a `region` component (`passes_region` in mono.ml, also ORed
   over `Mono.signature`'s arguments). Lower never reads a region's source
@@ -751,9 +752,16 @@ each test's comment names its seed).
   bool, char, datatype instance = abstract identity w/ span; no tuple,
   unit or type variable representable), `Core_name` (vars carry their
   leaf type + binder span; funcs; regions (`Core_name.region`, a name,
-  no value, no type); one supply, numbers in creation order
-  -> listings deterministic; identity = the value (`same_var`), never
-  the number: two supplies collide), `Core_ir` (type-only: constants =
+  no value, no type; made only w/ `Core_name.authority`); one supply
+  (`Core_name.program_names ()` = supply + authority; only the driver
+  calls it, lowering alone gets the authority: build check `make
+  check-region-authority`, tools/check/region_authority.rb, word search
+  over compiler/lib w/ planted-caller test; tests outside lib make their
+  own), numbers in creation order -> listings deterministic; identity = the value (`same_var`), never
+  the number: two supplies collide), `Core_ir` (types + region operand
+  makers: placements private, made only w/ the authority (`Core_ir.heap`,
+  `in_region`, `checked`; `placed` wraps one lowering made); negative
+  compile tests `test/negative/make_*.ml`; constants =
   scalars + `Constructed` (a datatype value, e.g. a top-level value),
   `Char` = `Source_text.character`; operands,
   bindings `{defined; computation; span}`, computations `Operation`
@@ -778,10 +786,15 @@ each test's comment names its seed).
   Internal_error: Arity_raising never clones code w/ a region nor
   removes a call passing one; Combinator_expansion keeps such calls and
   `fn ... at r`; neither clones nor expands code that takes or opens a
-  region (tracker `region_code_not_cloned`); Match_compile's guard copy
-  gives a copied `Region_block` a fresh region + renames placements and
-  passed regions in it (`Core_tree.map_regions`, also
-  Ssa_build's in-place rename),
+  region (tracker `region_code_not_cloned`); regions change only by the
+  two renamings the program pairs (`Core_ir.region_renaming`):
+  `copy_region_block` (Match_compile's guard copy: fresh region via
+  `Core_name.region_copy`, which only Core_ir may call, build check) and
+  `substitute_parameter` (Ssa_build: callee's region parameter -> the
+  region its call passes); each applied per operation by
+  `Core_ir.renamed`; no renaming a pass chooses. Trap: emission's
+  `destination` is `None` for an operation that allocates nothing (never
+  a forged heap placement),
   `Core_check` (the one checker = design 5 validation; named invariants
   `One_definition`, `Scope`, `Declared`, `Operand_type`,
   `Operation_type`, `Exact_leaves`, `Constant_range`, `Total_switch`,
@@ -998,9 +1011,9 @@ each test's comment names its seed).
   program's `Core_name.supply`, so `Ssa_build.program self names checked`)
   take the body's leaves and whose first instruction = Leave giving them
   as the region block's own leaves (`defined`); so a call ending a region
-  body is no tail call; the exit's params are ordinary (trivial ones go), and maps a function built in place's region parameter
-  to the region its call passes (`passed_regions`, applied by
-  `Core_tree.map_regions`)), `Ssa_check` (only way to a validated SSA
+  body is no tail call; the exit's params are ordinary (trivial ones go), and has a function built in place's region parameter
+  stand for the region its call passes (`Core_ir.substitute_parameter`
+  into `fx.renaming`, applied by `Core_ir.renamed`)), `Ssa_check` (only way to a validated SSA
   program; `check captures program`: `captures` = `Ssa_check.captures a`
   of `a : Locality_check.accepted`, the abstract token only
   `Locality_check.verdict layout checked` makes (wraps the very

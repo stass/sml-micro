@@ -331,6 +331,7 @@ type objects = {
 
 type state = {
   names : Core_name.supply;
+  authority : Core_name.authority;
   mono : Mono.t;
   scope : scope;
   values : Value.t Var_map.t;
@@ -426,7 +427,7 @@ let value_type span (callee : Core_ir.operand) : Core_type.function_type =
 (* The region parameter of code whose closures or calls have type
    [signature]: a fresh region exactly where that type passes one. *)
 let region_parameter cx span (signature : Core_type.function_type) =
-  if signature.passes_region then Some (Core_name.region cx.state.names Parameter span)
+  if signature.passes_region then Some (Core_name.region cx.state.authority cx.state.names Parameter span)
   else None
 
 (* [cx] entering the body of code of its own: [env] the operands of the
@@ -976,7 +977,7 @@ let rec lower_exp ?(name = "t") cx builder (exp : Typed_tree.exp) :
       | Function { domain; range } ->
           lower_one_argument_value ~name ~code_name:con.name cx builder exp
             ~domain (fun cx builder payload ->
-              construct ~name ~placed:Core_ir.Heap cx builder exp.span range con
+              construct ~name ~placed:(Core_ir.heap cx.state.authority) cx builder exp.span range con
                 payload)
       | Variable _ | Tuple _ | Record _ | Constructed _ ->
           [ Constant (nullary_constant cx exp.span exp.ty con) ])
@@ -990,7 +991,7 @@ let rec lower_exp ?(name = "t") cx builder (exp : Typed_tree.exp) :
                 (leaves cx exp.span range) primitive ~arg_ty:domain operand)
       | Variable _ | Tuple _ | Record _ | Constructed _ ->
           Internal_error.at exp.span "a primitive not of a function type")
-  | Fn rules -> lower_fn ~name ~placed:Core_ir.Heap cx builder exp rules
+  | Fn rules -> lower_fn ~name ~placed:(Core_ir.heap cx.state.authority) cx builder exp rules
   | Tuple parts -> List.concat (lower_each cx builder parts)
   | Record fields ->
       (* Lowered in source order, the order of evaluation, then laid out
@@ -1057,7 +1058,8 @@ let rec lower_exp ?(name = "t") cx builder (exp : Typed_tree.exp) :
   | Region_block { region; limit; body } ->
       let limit = lower_limit cx builder limit in
       let region =
-        Core_name.region cx.state.names (Block (Value_var.name region)) exp.span
+        Core_name.region cx.state.authority cx.state.names (Block (Value_var.name region))
+          exp.span
       in
       let inside = { cx with innermost = Some (opening region) } in
       define cx builder name exp.span (leaves cx exp.span exp.ty)
@@ -1068,7 +1070,8 @@ let rec lower_exp ?(name = "t") cx builder (exp : Typed_tree.exp) :
              body = block (fun builder -> lower_exp inside builder body);
            })
   | At { exp = placed; region = _ } ->
-      lower_placed ~name cx builder placed (Core_ir.In (innermost cx exp.span))
+      lower_placed ~name cx builder placed
+        (Core_ir.in_region cx.state.authority (innermost cx exp.span))
   | Case { subject; rules; written = _ } ->
       let subjects = lower_exp cx builder subject in
       let rule (rule : Typed_tree.rule) : Core_ir.rule =
@@ -1131,7 +1134,7 @@ and lower_list cx builder (exp : Typed_tree.exp) elements =
   let lowered = lower_each cx builder elements in
   let list_leaf = leaves cx exp.span exp.ty in
   let cell element tail =
-    construction ~name:"list" ~placed:Core_ir.Heap cx builder exp.span list_leaf cons
+    construction ~name:"list" ~placed:(Core_ir.heap cx.state.authority) cx builder exp.span list_leaf cons
       (element @ tail)
   in
   List.fold_right cell lowered
@@ -1144,7 +1147,7 @@ and lower_apply ~name cx builder (exp : Typed_tree.exp) =
   | Var var, _ when is_known_function cx var ->
       lower_call ~name cx builder exp head var applied
   | Con con, [ (_, arg) ] ->
-      construct ~name ~placed:Core_ir.Heap cx builder exp.span exp.ty con
+      construct ~name ~placed:(Core_ir.heap cx.state.authority) cx builder exp.span exp.ty con
         (lower_exp cx builder arg)
   | Operation primitive, [ (_, arg) ] ->
       lower_primitive ~name cx builder exp result primitive ~arg_ty:arg.ty
@@ -1350,7 +1353,7 @@ and lower_one_argument_value ~name ~code_name cx builder
       ~signature:(signature cx exp.span exp.ty ~arguments:1)
       body
   in
-  closure_of ~name ~placed:Core_ir.Heap cx builder exp.span exp.ty code []
+  closure_of ~name ~placed:(Core_ir.heap cx.state.authority) cx builder exp.span exp.ty code []
 
 (* Closure code of its own, beside the other inner code of the instance
    being lowered: [own] its own parameters, [captured] the parameters of
@@ -1492,27 +1495,44 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
       []
   | New_array, length :: initial ->
       define cx builder name exp.span result
-        (New_array { placement = Placed Heap; length; initial })
+        (New_array
+           {
+             placement = Core_ir.placed (Core_ir.heap cx.state.authority);
+             length;
+             initial;
+           })
   | New_array_in, length :: initial ->
       (* The region argument has no leaves: the array goes to the
          innermost region, the only one typing lets the call name. *)
       define cx builder name exp.span result
         (New_array
-           { placement = Placed (In (innermost cx exp.span)); length; initial })
+           {
+             placement =
+               Core_ir.placed
+                 (Core_ir.in_region cx.state.authority (innermost cx exp.span));
+             length;
+             initial;
+           })
   | Try_new_array_in, length :: initial ->
       define cx builder name exp.span result
         (New_array
-           { placement = Checked (innermost cx exp.span); length; initial })
+           {
+             placement = Core_ir.checked cx.state.authority (innermost cx exp.span);
+             length;
+             initial;
+           })
   | Element_read, [ indexed; index ] ->
       define cx builder name exp.span result (Read_element { indexed; index })
   | Element_write, array :: index :: value ->
       ignore (define cx builder name exp.span [] (Write_element { array; index; value }));
       []
   | Object_length, [ indexed ] -> define cx builder name exp.span result (Length indexed)
-  | New_zeroed_array, [ length ] -> zeroed_array cx builder ~name exp result Heap length
+  | New_zeroed_array, [ length ] -> zeroed_array cx builder ~name exp result (Core_ir.heap cx.state.authority) length
   | New_zeroed_array_in, [ length ] ->
       (* As for [New_array_in], the region argument has no leaves. *)
-      zeroed_array cx builder ~name exp result (In (innermost cx exp.span)) length
+      zeroed_array cx builder ~name exp result
+        (Core_ir.in_region cx.state.authority (innermost cx exp.span))
+        length
   | Freeze, [ array ] -> define cx builder name exp.span result (Freeze array)
   | Body _, _ ->
       Internal_error.at exp.span
@@ -1562,7 +1582,7 @@ and lower_convert_option ~name cx builder (exp : Typed_tree.exp) result ~from
              operand = x;
            })
     in
-    construction ~name ~placed:Core_ir.Heap cx builder exp.span result some value
+    construction ~name ~placed:(Core_ir.heap cx.state.authority) cx builder exp.span result some value
   in
   let test ordering bound =
     define cx builder "fits" exp.span [ Bool ]
@@ -1812,7 +1832,7 @@ and lower_function_value ~name cx builder (head : Typed_tree.exp) var callee
       let inside = entered cx ~env:Var_map.empty ~innermost in
       block (fun builder ->
           if j + 1 < arity then
-            closure_of ~name:function_name ~placed:Core_ir.Heap inside builder span
+            closure_of ~name:function_name ~placed:(Core_ir.heap inside.state.authority) inside builder span
               range (code_of (j + 1))
               (operands (passed @ held @ own))
           else
@@ -1832,7 +1852,7 @@ and lower_function_value ~name cx builder (head : Typed_tree.exp) var callee
   let given_count = List.length applied in
   let ty = if given_count = 0 then head.ty else snd steps.(given_count - 1) in
   let first = code_of given_count in
-  closure_of ~name ~placed:Core_ir.Heap cx builder span ty first
+  closure_of ~name ~placed:(Core_ir.heap cx.state.authority) cx builder span ty first
     (pass_captures cx span captured @ given)
 
 (* A rule of a match whose [patterns] bound the variables of [cx]: its
@@ -2007,7 +2027,7 @@ and lower_while cx builder (exp : Typed_tree.exp) ~condition ~body =
   let parameters = List.concat_map snd captured in
   let loop_region =
     Option.map
-      (fun _ -> opening (Core_name.region cx.state.names Loop exp.span))
+      (fun _ -> opening (Core_name.region cx.state.authority cx.state.names Loop exp.span))
       cx.innermost
   in
   let taken () =
@@ -2273,10 +2293,11 @@ let unreachable_value_calls (state : state) (program : Core_ir.program) :
         program.functions;
   }
 
-let program expansion mono =
+let program authority expansion mono =
   let state =
     {
       names = Mono.supply mono;
+      authority;
       mono;
       scope = scope_of mono;
       values =

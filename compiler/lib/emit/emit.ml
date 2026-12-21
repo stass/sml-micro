@@ -361,23 +361,23 @@ let result_slot cx (instruction : Ssa_ir.instruction) =
   from 0 instruction.defined
 
 (* Where [operation] places the object it allocates, if it allocates
-   one: an operation that names no placement allocates in the heap. *)
-let destination (operation : Ssa_ir.operation) : Core_ir.array_placement =
+   one: [None] for an operation that allocates nothing. *)
+let destination (operation : Ssa_ir.operation) : Core_ir.array_placement option =
   match operation with
   | Compute
       ( Fn { placement; _ }
       | Construct { placement; _ }
       | New_ref { placement; _ }
       | New_zeroed_array { placement; _ } ) ->
-      Placed placement
-  | Compute (New_array { placement; _ }) -> placement
+      Some (Core_ir.placed placement)
+  | Compute (New_array { placement; _ }) -> Some placement
   | Compute
       ( Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
       | Call_with_environment _ | Call_value _ | Read_ref _ | Write_ref _
       | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _
       | Decide _ | Region_block _ )
   | Enter_region _ | Leave_region _ ->
-      Placed Heap
+      None
 
 (* The opcodes that allocate in [destination]. *)
 let destination_opcodes : Core_ir.array_placement -> Isa.opcode list = function
@@ -397,7 +397,11 @@ let allocates opcode =
    object, header included, where the shape it names fixes them. *)
 let allocation_site cx ~at (operation : Ssa_ir.operation)
     ~(shape : Select.shape option) opcode =
-  let destination = destination operation in
+  let destination =
+    match destination operation with
+    | Some destination -> destination
+    | None -> Internal_error.at at "emission met an allocation by an operation that allocates nothing"
+  in
   if not (List.mem opcode (destination_opcodes destination)) then
     Internal_error.at at
       "emission met an allocation whose opcode disagrees with its placement";

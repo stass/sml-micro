@@ -26,7 +26,7 @@ let core_refused (failure : Core_check.failure) =
 (* The stages through the core program the locality rules accepted and
    the verdict on the limits of a call: the program the effect check
    reads, before any optimization. *)
-let through_acceptance names (closed : Match_check.checked) =
+let through_acceptance (names, authority) (closed : Match_check.checked) =
   let ( let* ) = Result.bind in
   let* written =
     Result.map_error Eval.describe_stop (Write_back.program closed)
@@ -35,7 +35,7 @@ let through_acceptance names (closed : Match_check.checked) =
     Result.map_error Mono.describe_error
       (Mono.program names written [ { qualifiers = []; name = "main" } ])
   in
-  let* lowered = Result.map_error Lower.describe_error (Lower.program
+  let* lowered = Result.map_error Lower.describe_error (Lower.program authority
           (Combinator_expansion.of_checked closed)
           mono) in
   let* checked = Result.map_error core_refused (Core_check.check lowered) in
@@ -56,9 +56,9 @@ let through_acceptance names (closed : Match_check.checked) =
 (* The stages through the core program SSA construction takes, with the
    arity of known functions raised as [arity] says. *)
 let core arity closed =
-  let names = Core_name.supply () in
+  let ((names, _) as program_names) = Core_name.program_names () in
   let ( let* ) = Result.bind in
-  let* mono, checked, accepted = through_acceptance names closed in
+  let* mono, checked, accepted = through_acceptance program_names closed in
   let* shapes =
     Result.map_error Layout.describe_too_large_object
       (Layout.shapes (Mono.layout mono) checked)
@@ -79,7 +79,7 @@ let core arity closed =
 let accepted closed =
   Result.map
     (fun (mono, _, accepted) -> (Mono.layout mono, Locality_check.program accepted))
-    (through_acceptance (Core_name.supply ()) closed)
+    (through_acceptance (Core_name.program_names ()) closed)
 
 let decided ?(arity = Arity_raising.Raise) closed =
   Result.map (fun (layout, _, _, _, decided) -> (layout, decided)) (core arity closed)

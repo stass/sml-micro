@@ -18,7 +18,10 @@ type region = { region_id : int; region_binder : region_binder; region_at : Span
 
 type supply = { mutable next_id : int }
 
-let supply () = { next_id = 0 }
+(* Holding one is the proof: the value says nothing. *)
+type authority = unit
+
+let program_names () = ({ next_id = 0 }, ())
 
 let next supply =
   let id = supply.next_id in
@@ -36,8 +39,11 @@ let wrapper supply name span ~wraps =
 
 let wrapped func = func.func_wraps
 
-let region supply binder span =
+let region (() : authority) supply binder span =
   { region_id = next supply; region_binder = binder; region_at = span }
+
+let region_copy supply region =
+  { region with region_id = next supply }
 
 let var_type var = var.leaf
 

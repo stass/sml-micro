@@ -46,7 +46,7 @@ let lowered (closed : Match_check.checked) =
     | Ok written -> written
     | Error stopped -> Alcotest.fail (Eval.describe_stop stopped)
   in
-  let names = Core_name.supply () in
+  let names, authority = Core_name.program_names () in
   let mono =
     match Mono.program names written [ { qualifiers = []; name = "main" } ] with
     | Error (Entry _ as error) -> Error (Mono.describe_error error)
@@ -57,7 +57,7 @@ let lowered (closed : Match_check.checked) =
   match mono with
   | Error message -> Error message
   | Ok mono -> (
-      match Lower.program
+      match Lower.program authority
           (Combinator_expansion.of_checked closed)
           mono with
       | Error error -> Error ("lowering: " ^ Lower.describe_error error)

@@ -31,11 +31,11 @@ let lowered text =
     | Ok written -> written
     | Error stopped -> Alcotest.fail (Eval.describe_stop stopped)
   in
-  let names = Core_name.supply () in
+  let names, authority = Core_name.program_names () in
   match Mono.program names written [ { qualifiers = []; name = "main" } ] with
   | Error error -> Alcotest.fail (Mono.describe_error error)
   | Ok mono -> (
-      match Lower.program (Combinator_expansion.of_checked checked) mono with
+      match Lower.program authority (Combinator_expansion.of_checked checked) mono with
       | Error error -> Alcotest.fail (Lower.describe_error error)
       | Ok program -> (
           match Core_check.check program with

@@ -28,7 +28,16 @@ type region_binder = Block of string | Parameter | Loop
     from each other, numbered in the order they are made. *)
 type supply
 
-val supply : unit -> supply
+(** What making a region or a region operand takes: only lowering holds
+    it.  No function but [program_names] makes one, and only the driver
+    calls that, which a build check holds; a supply of its own would give a
+    pass an authority that works on the program's regions too, so it is the
+    making of a supply that the check holds, not the handing on of one. *)
+type authority
+
+(** [program_names ()] is the program's one supply of names, with the
+    authority that comes with it. *)
+val program_names : unit -> supply * authority
 
 (** [var supply name leaf span] is a new variable of type [leaf] for the
     source name [name], bound at [span]. *)
@@ -38,9 +47,16 @@ val var : supply -> string -> Core_type.leaf -> Span.t -> var
     declared at [span]. *)
 val func : supply -> string -> Span.t -> func
 
-(** [region supply binder span] is a new region bound by [binder] at
-    [span]: the region block, the function or the while loop. *)
-val region : supply -> region_binder -> Span.t -> region
+(** [region authority supply binder span] is a new region bound by
+    [binder] at [span]: the region block, the function or the while loop. *)
+val region : authority -> supply -> region_binder -> Span.t -> region
+
+(** [region_copy supply region] is a new region bound as [region] is,
+    for the copy of the block that binds it.  Core_ir's copy of a region
+    block is its one caller, which a build check holds: it renames what the
+    copy places in [region] or passes to the new region, binder for
+    binder, and a new region no operand names holds nothing. *)
+val region_copy : supply -> region -> region
 
 (** [wrapper supply name span ~wraps] is a new function as [func] makes
     one, marked as the value wrapper of [wraps]: the last [fn] that lowering

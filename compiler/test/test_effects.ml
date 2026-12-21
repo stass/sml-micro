@@ -19,7 +19,7 @@ let at line =
     start = { line; column = 1 };
     stop = { line; column = 2 } }
 
-let names = Core_name.supply ()
+let names, authority = Core_name.program_names ()
 let u32 : Core_type.leaf = Integer U32
 let one n = Core_ir.Constant (Integer { integer = U32; value = Exact.of_int n })
 let fresh name leaf = Core_name.var names name leaf (at 1)
@@ -50,11 +50,11 @@ let closure ?(leaf = value_type) line code placement =
 
 (* A region opened at [line] around [inner region]. *)
 let in_region line inner =
-  let region = Core_name.region names (Block "r") (at line) in
+  let region = Core_name.region authority names (Block "r") (at line) in
   bind line [] (Region_block { region; limit = Stated (Exact.of_int 64); body = { bindings = inner region; result = [] } })
 
 (* A ref placed in a region opened around it. *)
-let region_ref line = in_region line (fun region -> [ new_ref line (In region) (one 1) ])
+let region_ref line = in_region line (fun region -> [ new_ref line (Core_ir.in_region authority region) (one 1) ])
 
 (* A function of one parameter leaf of [parameter] type and one [u32]
    result: [bindings], then the result [1]. *)
@@ -118,7 +118,7 @@ let chain () =
   [
     plain a [ call 10 b (one 1); call 11 c (one 1) ];
     plain b [ call 20 c (one 1) ];
-    plain c [ new_ref 30 Heap (one 1) ];
+    plain c [ new_ref 30 (Core_ir.heap authority) (one 1) ];
     plain d [ call 40 b (one 1) ];
   ]
 
@@ -135,7 +135,7 @@ let recursion () =
     summary
       [
         plain loop [ call 49 loop (one 1) ];
-        plain grow [ new_ref 50 Heap (one 1); call 51 grow (one 1) ];
+        plain grow [ new_ref 50 (Core_ir.heap authority) (one 1); call 51 grow (one 1) ];
       ]
   in
   expect summary loop ~heap:"none" ~region:"none";
@@ -163,13 +163,13 @@ let mutual_recursion () =
    code. *)
 let closures () =
   let body = named "body" and builds = named "builds" and placed = named "placed" in
-  let _, on_heap = closure 80 body Heap in
+  let _, on_heap = closure 80 body (Core_ir.heap authority) in
   let summary =
     summary
       [
-        plain body [ new_ref 82 Heap (one 1) ];
+        plain body [ new_ref 82 (Core_ir.heap authority) (one 1) ];
         plain builds [ on_heap ];
-        plain placed [ in_region 81 (fun region -> [ snd (closure 81 body (In region)) ]) ];
+        plain placed [ in_region 81 (fun region -> [ snd (closure 81 body (Core_ir.in_region authority region)) ]) ];
       ]
   in
   expect summary builds ~heap:"a closure of body at 80" ~region:"none";
@@ -187,18 +187,18 @@ let calls_through_values () =
   let other_type : Core_type.leaf =
     Function (Core_type.unmarked_function ~parameters:[ Bool ] ~results:[ u32 ])
   in
-  let built, build = closure 92 pure Heap in
+  let built, build = closure 92 pure (Core_ir.heap authority) in
   let summary =
     summary
       [
         plain pure [];
-        plain heavy [ new_ref 90 Heap (one 1) ];
+        plain heavy [ new_ref 90 (Core_ir.heap authority) (one 1) ];
         plain ~parameter:Bool other [ region_ref 91 ];
         plain lone [ region_ref 96 ];
         plain makes
           [
-            snd (closure 97 heavy Heap);
-            snd (closure ~leaf:other_type 97 other Heap);
+            snd (closure 97 heavy (Core_ir.heap authority));
+            snd (closure ~leaf:other_type 97 other (Core_ir.heap authority));
             call 97 lone (one 1);
           ];
         func ~parameter:value_type apply (fun f -> [ call_value 93 (Var f) (one 1) ]);
@@ -217,7 +217,7 @@ let ties_in_call_order () =
   let program ~through_first =
     let heavy = named "heavy" in
     let through = named "through" and direct = named "direct" and top = named "top" in
-    let environment, build = closure 121 heavy Heap in
+    let environment, build = closure 121 heavy (Core_ir.heap authority) in
     let through_func =
       func ~parameter:value_type through (fun f -> [ call_value 122 (Var f) (one 1) ])
     and direct_func =
@@ -253,13 +253,13 @@ let ties_in_call_order () =
 let value_call_edges () =
   let calls = 300 and codes = 200 in
   let code_names = List.init codes (fun i -> named (Printf.sprintf "code%d" i)) in
-  let code _ name = plain name [ new_ref 130 Heap (one 1) ] in
+  let code _ name = plain name [ new_ref 130 (Core_ir.heap authority) (one 1) ] in
   let builds = named "builds" and applies = named "applies" in
   let summary =
     summary
       (List.mapi code code_names
       @ [
-          plain builds (List.map (fun name -> snd (closure 131 name Heap)) code_names);
+          plain builds (List.map (fun name -> snd (closure 131 name (Core_ir.heap authority))) code_names);
           func ~parameter:value_type applies (fun f -> List.init calls (fun _ -> call_value 132 (Var f) (one 1)));
         ])
   in
@@ -295,7 +295,7 @@ let violations annotated functions =
 let annotations () =
   let both = named "both" and regional = named "regional" in
   let functions =
-    chain () @ [ plain regional [ region_ref 100 ]; plain both [ new_ref 101 Heap (one 1); region_ref 102 ] ]
+    chain () @ [ plain regional [ region_ref 100 ]; plain both [ new_ref 101 (Core_ir.heap authority) (one 1); region_ref 102 ] ]
   in
   let check name expected annotated = Alcotest.(check (list string)) name expected (violations annotated functions) in
   check "@noheap through a chain"
@@ -331,16 +331,16 @@ let arrays_and_environments () =
   let new_array line placement =
     bind line [ fresh "array" (Array [ u32 ]) ] (New_array { placement; length; initial = [ one 1 ] })
   in
-  let environment, build = closure 112 body Heap in
+  let environment, build = closure 112 body (Core_ir.heap authority) in
   let summary =
     summary
       [
-        plain heap_array [ new_array 110 (Placed Heap) ];
-        plain placed_array [ in_region 111 (fun region -> [ new_array 111 (Placed (In region)) ]) ];
+        plain heap_array [ new_array 110 (Core_ir.placed (Core_ir.heap authority)) ];
+        plain placed_array [ in_region 111 (fun region -> [ new_array 111 (Core_ir.placed (Core_ir.in_region authority region)) ]) ];
         plain zeroed
           [
             bind 113 [ fresh "array" (Array [ u32 ]) ]
-              (New_zeroed_array { placement = Heap; length; element = [ u32 ] });
+              (New_zeroed_array { placement = Core_ir.heap authority; length; element = [ u32 ] });
           ];
         plain body [ region_ref 115 ];
         plain with_environment

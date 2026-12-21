@@ -16,7 +16,7 @@ CTEST ?= ctest
 CBMC ?= cbmc
 
 # Suites that make gate runs: every suite that exists so far.
-GATE = check-comments check-ascii spec check-gen check-compiler check-runtime check-cbmc \
+GATE = check-comments check-ascii check-region-authority spec check-gen check-compiler check-runtime check-cbmc \
 	check-end-to-end check-differential check-smlnj check-smlnj-status \
 	check-qemu
 
@@ -50,7 +50,7 @@ endif
 .PHONY: help check spec spec-deep check-gen gate soak board \
 	check-compiler check-runtime $(RUNTIME_BUILDS:%=check-runtime-%) \
 	check-end-to-end check-differential check-smlnj check-smlnj-status \
-	check-cbmc check-qemu check-comments check-ascii
+	check-cbmc check-qemu check-comments check-ascii check-region-authority
 
 help:
 	@echo 'make check C=<component>  unit tests of one component'
@@ -134,6 +134,13 @@ check-comments:
 check-ascii:
 	$(RUBY) tools/check/test_ascii_sources.rb
 	$(RUBY) tools/check/ascii_sources.rb .
+
+# Only the driver makes the program's supply of names, whose authority makes
+# every region operand, and only the copy of a region block makes a region
+# without it: the check's own seeded-fault test, then the check over the tree.
+check-region-authority:
+	$(RUBY) tools/check/test_region_authority.rb
+	$(RUBY) tools/check/region_authority.rb .
 
 # The compiler (compiler/, in the dune project at the repository root, which
 # also reads spec/ and tools/ to generate its tables): builds everything and

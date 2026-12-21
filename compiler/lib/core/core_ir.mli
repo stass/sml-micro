@@ -77,14 +77,15 @@ type constant_object = {
 type operand = Var of Core_name.var | Constant of constant
 
 (** Where an allocation places its object: the collected heap, or the
-    region [In] names. *)
-type placement = Heap | In of Core_name.region
+    region [In] names.  Private: only the makers under "Region operands"
+    below make one. *)
+type placement = private Heap | In of Core_name.region
 
 (** Where a new array of a length and an initial value goes: [Placed] as
     any allocation is, faulting where its room is short, or [Checked] in
     a region, which gives the [NONE] of the array's option where the
     region's ceiling leaves no room for it. *)
-type array_placement = Placed of placement | Checked of Core_name.region
+type array_placement = private Placed of placement | Checked of Core_name.region
 
 (** The limit of a region block, the count of bytes [ENTER] reads, which
     the source's limit gives once it is evaluated, before the region opens:
@@ -461,3 +462,57 @@ type program = {
   entries : Core_name.func list;
   objects : constant_object list;
 }
+
+(** {1 Region operands}
+
+    Only lowering makes a region (Core_name.region), a placement or a
+    region a call passes: each takes the authority (Core_name.authority)
+    lowering alone holds.  A later pass carries each operand with its
+    operation, and renames regions only as the program pairs them: a copy
+    of a region block takes a new region, binder for binder, and a function
+    built in place has its region parameter stand for the region its call
+    passes, as each of its parameters stands for its argument.  No renaming
+    over regions is the pass's own choice. *)
+
+val heap : Core_name.authority -> placement
+
+val in_region : Core_name.authority -> Core_name.region -> placement
+
+(** [placed placement]: an array placed as any allocation is, at
+    [placement], which lowering made. *)
+val placed : placement -> array_placement
+
+val checked : Core_name.authority -> Core_name.region -> array_placement
+
+(** Regions that stand for others, each pair from one of the two
+    operations below. *)
+type region_renaming
+
+(** Renames nothing. *)
+val no_renaming : region_renaming
+
+(** [copy_region_block names renaming c ~copy]: the copy of the region
+    block [c], in a new region made from [names] before [copy] runs.
+    [copy renaming' limit body] gives the copy's limit and body, renaming
+    each operation of the body by [renaming'], which is [renaming] with
+    [c]'s region standing for the new one, so what the copy places in it or
+    passes names the new region.  Invalid_argument where [c] is not a
+    region block. *)
+val copy_region_block :
+  Core_name.supply ->
+  region_renaming ->
+  computation ->
+  copy:(region_renaming -> limit -> block -> limit * block) ->
+  computation
+
+(** [substitute_parameter renaming callee call]: [renaming] with
+    [callee]'s region parameter standing for the region [call] passes,
+    renamed by [renaming], for [callee]'s body built in place of [call].
+    Invalid_argument where [call] is not a direct call of [callee], or
+    passes a region where [callee] takes none or none where it takes one. *)
+val substitute_parameter : region_renaming -> func -> computation -> region_renaming
+
+(** [renamed renaming c]: [c] with each region it places an object in or
+    passes to a callee replaced by the region that stands for it in [renaming];
+    a region block's own region and its body unchanged. *)
+val renamed : region_renaming -> computation -> computation

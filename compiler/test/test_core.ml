@@ -11,7 +11,7 @@ let at line =
     start = { line; column = 1 };
     stop = { line; column = 2 } }
 
-let names = Core_name.supply ()
+let names, authority = Core_name.program_names ()
 
 let datatypes = Core_type.supply ()
 
@@ -225,7 +225,7 @@ let unit_square_name = Core_name.func names "unit_square" (at 12)
 let e = var "e" (Datatype shape) 13
 
 let square_binding operands =
-  bind [ e ] (Construct { constructor = square; placement = Heap; payload = operands }) 13
+  bind [ e ] (Construct { constructor = square; placement = Core_ir.heap authority; payload = operands }) 13
 
 let unit_square : Core_ir.func =
   {
@@ -448,13 +448,13 @@ let twice_bound_rules : Core_ir.rule list =
 
 (* A variable of another supply, whose number is that of [x]. *)
 let stranger =
-  let other = Core_name.supply () in
+  let other, _ = Core_name.program_names () in
   ignore (Core_name.var other "first" u32 (at 21));
   Core_name.var other "stranger" u32 (at 21)
 
 (* A function and a datatype of other supplies, whose numbers are those
    of [twice] and [shape]. *)
-let lookalike_func = Core_name.func (Core_name.supply ()) "other" (at 22)
+let lookalike_func = Core_name.func (fst (Core_name.program_names ())) "other" (at 22)
 
 let lookalike_datatype =
   Core_type.datatype (Core_type.supply ()) "ghost" (at 22) ~enumeration:false
@@ -492,7 +492,7 @@ let negative_index =
                 (Construct
                    {
                      constructor = { datatype = shape; index = -1 };
-                     placement = Heap;
+                     placement = Core_ir.heap authority;
                      payload = [];
                    })
                 13;
@@ -983,12 +983,12 @@ let c2 = var "c2" closure_type 35
 
 let cc = var "cc" closure_type 35
 
-let closure_of captures = bind [ c ] (Fn { placement = Heap; code = pick_name; captures }) 35
+let closure_of captures = bind [ c ] (Fn { placement = Core_ir.heap authority; code = pick_name; captures }) 35
 
-let closure_of_pick2 = bind [ c2 ] (Fn { placement = Heap; code = pick2_name; captures = [ Var hk ] }) 35
+let closure_of_pick2 = bind [ c2 ] (Fn { placement = Core_ir.heap authority; code = pick2_name; captures = [ Var hk ] }) 35
 
 (* A closure of tally, whose capture is known to hold a closure of pick. *)
-let tally_closure captured = bind [ cc ] (Fn { placement = Heap; code = tally_name; captures = [ captured ] }) 35
+let tally_closure captured = bind [ cc ] (Fn { placement = Core_ir.heap authority; code = tally_name; captures = [ captured ] }) 35
 
 let call_value_of callee : Core_ir.computation =
   Call_value { callee; applied = Known_name; region = None; arguments = [ integer U32 1 ] }
@@ -1056,7 +1056,7 @@ let closures_accepted () =
 let joined_bindings =
   [
     closure_of [ Var hk ];
-    bind [ other ] (Fn { placement = Heap; code = pick_name; captures = [ integer U32 5 ] }) 35;
+    bind [ other ] (Fn { placement = Core_ir.heap authority; code = pick_name; captures = [ integer U32 5 ] }) 35;
     bind [ joined ]
       (Match
          {
@@ -1178,7 +1178,7 @@ let ref_closure_program parameter_marks : Core_ir.program =
           annotations = [];
           body =
             {
-              bindings = [ bind [ ref_closure ] (Fn { placement = Heap; code = keep_ref_name; captures = [] }) 53 ];
+              bindings = [ bind [ ref_closure ] (Fn { placement = Core_ir.heap authority; code = keep_ref_name; captures = [] }) 53 ];
               result = [];
             };
         };
@@ -1226,7 +1226,7 @@ let function_refusals =
               [
                 closure_of [ Var hk ];
                 closure_of_pick2;
-                bind [ cc ] (Fn { placement = Heap; code = count_name; captures = [ Var c ] }) 35;
+                bind [ cc ] (Fn { placement = Core_ir.heap authority; code = count_name; captures = [ Var c ] }) 35;
               ]
             ()))
       (One_entry, 38, closure_code_called_plainly count_name);
@@ -1259,7 +1259,7 @@ let function_refusals =
                              patterns = [ Pat_wildcard ];
                              body =
                                {
-                                 bindings = [ bind [ other ] (Fn { placement = Heap; code = pick2_name; captures = [ Var hk ] }) 35 ];
+                                 bindings = [ bind [ other ] (Fn { placement = Core_ir.heap authority; code = pick2_name; captures = [ Var hk ] }) 35 ];
                                  result = [ Var other ];
                                };
                            };
@@ -1365,7 +1365,7 @@ let function_refusals =
    fun step s m = m        (closure code: a function value of it passes s)
    fun plain p = p *)
 
-let region_r = Core_name.region names (Block "r") (at 60)
+let region_r = Core_name.region authority names (Block "r") (at 60)
 
 let fill_name = Core_name.func names "fill" (at 60)
 
@@ -1391,13 +1391,13 @@ let fill_placing placement : Core_ir.func =
             bind [ fill_c ]
               (Construct { constructor = circle; placement; payload = [ Var fill_n ] })
               61;
-            bind [ fill_k ] (New_ref { placement = In region_r; contents = [ Var fill_n ] }) 62;
+            bind [ fill_k ] (New_ref { placement = Core_ir.in_region authority region_r; contents = [ Var fill_n ] }) 62;
           ];
         result = [ Var fill_n ];
       };
   }
 
-let region_s = Core_name.region names (Block "s") (at 70)
+let region_s = Core_name.region authority names (Block "s") (at 70)
 
 let step_name = Core_name.func names "step" (at 70)
 
@@ -1435,7 +1435,7 @@ let build_name = Core_name.func names "build" (at 63)
 
 let build_n = var "n2" u32 63
 
-let region_q = Core_name.region names (Block "q") (at 64)
+let region_q = Core_name.region authority names (Block "q") (at 64)
 
 let build_v = var "v" u32 64
 
@@ -1453,7 +1453,7 @@ let build_z = var "z" u32 67
 let call_fill region = bind [ build_y ] (Call { contract = None; callee = fill_name; region; arguments = [ Var build_n ] }) 65
 
 let closure_of_step =
-  bind [ build_g ] (Fn { code = step_name; placement = In region_q; captures = [] }) 66
+  bind [ build_g ] (Fn { code = step_name; placement = Core_ir.in_region authority region_q; captures = [] }) 66
 
 let call_g region =
   bind [ build_z ] (Call_value { callee = Var build_g; applied = Function_value; region; arguments = [ Var build_y ] }) 67
@@ -1481,7 +1481,7 @@ let build_with ?(limit = Core_ir.Stated (Exact.of_int 64)) bindings result : Cor
       };
   }
 
-let regions_program ?(fill = fill_placing (In region_r)) build : Core_ir.program =
+let regions_program ?(fill = fill_placing (Core_ir.in_region authority region_r)) build : Core_ir.program =
   {
     datatypes = [ shape_declaration ];
     functions = [ fill; build; step; plain ];
@@ -1523,7 +1523,7 @@ let regions_accepted () =
 
 (* A region nested in [build]'s, on lines 72 and 73, where [Circle n2] is
    placed in the outer one. *)
-let region_q2 = Core_name.region names (Block "q2") (at 72)
+let region_q2 = Core_name.region authority names (Block "q2") (at 72)
 
 let inner_v = var "inner" u32 72
 
@@ -1541,7 +1541,7 @@ let placed_in_outer_region =
                [
                  bind [ inner_c ]
                    (Construct
-                      { constructor = circle; placement = In region_q; payload = [ Var build_n ] })
+                      { constructor = circle; placement = Core_ir.in_region authority region_q; payload = [ Var build_n ] })
                    73;
                ];
              result = [ Var build_n ];
@@ -1558,7 +1558,7 @@ let region_refusals =
   let q = Core_name.region_text region_q in
   [
     refused "an allocation in a region of another function"
-      (regions_program ~fill:(fill_placing (In region_q))
+      (regions_program ~fill:(fill_placing (Core_ir.in_region authority region_q))
          (build_with [ call_fill (Some region_q) ] (Var build_y)))
       ( Region_scope,
         61,

@@ -24,12 +24,6 @@
 
 type self_tail_call = Jump_to_entry | Tail_call
 
-module Region_map = Map.Make (struct
-  type t = Core_name.region
-
-  let compare = Core_name.compare_region
-end)
-
 module Func_map = Map.Make (struct
   type t = Core_name.func
 
@@ -61,8 +55,8 @@ type continuation =
    names the program's values, the
    program's functions with one continuation, the entry block of each
    one built in this function so far, the region parameter of each one
-   built so far that takes one, mapped to the region its call passes, and
-   its blocks by label, each filled once. *)
+   built so far that takes one standing for the region its call passes,
+   and its blocks by label, each filled once. *)
 type fx = {
   name : Core_name.func;
   role : Core_name.func -> Core_check.role;
@@ -70,7 +64,7 @@ type fx = {
   names : Core_name.supply;
   in_place : Core_ir.func Func_map.t;
   mutable entries : Ssa_ir.label Func_map.t;
-  mutable passed_regions : Core_name.region Region_map.t;
+  mutable renaming : Core_ir.region_renaming;
   blocks : Ssa_ir.block option Dynarray.t;
 }
 
@@ -196,14 +190,6 @@ let rec sure_joins (tree : Core_ir.tree) =
       @ Option.fold ~none:[] ~some:sure_joins default
   | Guard _ -> []
 
-(* [passed_region fx region]: the region [region] stands for in the
-   function being built.  A function built in place is entered under the
-   regions of its host, so its region parameter stands for the region its
-   call passes, as each of its parameters stands for its argument; any
-   other region stands for itself. *)
-let passed_region fx region =
-  Option.value (Region_map.find_opt region fx.passed_regions) ~default:region
-
 (* [bindings fx block span continuation bindings result] fills [block]
    with the rest of a core block: [bindings], then [result] given to
    [continuation].  [span] locates the construct the block ends with. *)
@@ -226,7 +212,7 @@ let rec bindings fx block span continuation (rest : Core_ir.binding list)
           | Enter entry -> finish fx block span (Jump { target = entry; arguments })
           | Build_here func ->
               end_with fx span continuation binding ~passes rest result
-                (fun exit -> in_place fx block span exit func region arguments)
+                (fun exit -> in_place fx block span exit func computation region arguments)
           | Tail -> finish fx block span (tail_call fx callee arguments)
           | Instruction ->
               instruction fx block span continuation binding computation rest result)
@@ -264,7 +250,7 @@ and instruction fx block span continuation (binding : Core_ir.binding)
     {
       defined = binding.defined;
       operation =
-        Compute (Core_tree.map_regions (passed_region fx) computation);
+        Compute (Core_ir.renamed fx.renaming computation);
       span;
     }
     :: block.instructions;
@@ -326,18 +312,16 @@ and end_with fx span continuation (binding : Core_ir.binding) ~passes rest
         (start (Lazy.force label) binding.defined)
         span continuation rest result
 
-(* [in_place fx block span exit func region arguments]: [block] ends with
-   the first call reached of [func], a function with one continuation,
-   passing [region] and [arguments]: a jump to a new entry block with
+(* [in_place fx block span exit func call region arguments]: [block]
+   ends with [call], the first call reached of [func], a function with
+   one continuation, passing [region] and [arguments]: a jump to a new entry block with
    [func]'s parameters, where [func]'s body follows, its region parameter
    standing for [region], and [func]'s result goes to [exit]. *)
-and in_place fx block span exit (func : Core_ir.func) region arguments =
+and in_place fx block span exit (func : Core_ir.func) call region arguments =
   let entry = reserve fx in
   fx.entries <- Func_map.add func.name entry fx.entries;
   (match (func.region, region) with
-  | Some parameter, Some passed ->
-      fx.passed_regions <-
-        Region_map.add parameter (passed_region fx passed) fx.passed_regions
+  | Some _, Some _ -> fx.renaming <- Core_ir.substitute_parameter fx.renaming func call
   | None, None -> ()
   | Some _, None ->
       Internal_error.at span
@@ -457,7 +441,7 @@ let func self names role in_place (func : Core_ir.func) : Ssa_ir.func =
       names;
       in_place;
       entries = Func_map.empty;
-      passed_regions = Region_map.empty;
+      renaming = Core_ir.no_renaming;
       blocks = Dynarray.create ();
     }
   in
