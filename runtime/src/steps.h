@@ -1995,7 +1995,7 @@ meaning_fdiv64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_fsqrt64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 {
-#ifdef SMLM_NO_FPU
+#if defined(SMLM_NO_FPU) || defined(SMLM_NO_FPU_DP)
 	set_f64_bits(r->slots, o->a, smlm_soft_sqrt64(pair_at(r->slots, o->b)));
 #else
 	set_f64(r->slots, o->a, __builtin_sqrt(f64_at(r->slots, o->b)));

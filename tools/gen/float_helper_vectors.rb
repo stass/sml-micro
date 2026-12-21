@@ -8,9 +8,10 @@
 #   ruby tools/gen/float_helper_vectors.rb LIST DIR
 #                                       smlm_float_helper_vectors.h
 #
-# A build for a core without an FPU computes each float step through a
-# run-time ABI helper. Each vector of a step whose helper the list names
-# becomes a row: the helper, its operands and the result the vector states.
+# A build for a core with no hardware for a float format computes that
+# format's steps through run-time ABI helpers. Each vector of a step whose
+# helper the list names becomes a row: the helper, its operands and the
+# result the vector states.
 # A comparison's vector also gives the mirrored helper its operands swapped
 # (A < B is B > A, A <= B is B >= A). A conversion to an i32 that the vector
 # says overflows gives no row: the step tests the range first and never
@@ -47,6 +48,10 @@ module Gen
       "F2IZ" => "f2iz", "D2IZ" => "d2iz"
     }.freeze
     SWAPPED = { "FLT" => "fcmpgt", "FLE" => "fcmpge", "FLT64" => "dcmpgt", "FLE64" => "dcmpge" }.freeze
+
+    # Every helper a list may name: the closed set the qualification
+    # firmware dispatches over, whichever of them a build's list names.
+    HELPERS = (STEP.values + SWAPPED.values).map { "__aeabi_#{_1}" }.freeze
 
     # The helpers whose result is an i32, never a NaN.
     INTEGER_RESULT = %w[f2iz d2iz].freeze
@@ -99,9 +104,9 @@ module Gen
       end
     end
 
-    def header(lines, table)
-      enum = lines.map { "\tSMLM_HELPER_#{_1.helper.delete_prefix('__aeabi_').upcase},\n" }.join
-      names = lines.map { "\t\"#{_1.helper}\",\n" }.join
+    def header(table)
+      enum = HELPERS.map { "\tSMLM_HELPER_#{_1.delete_prefix('__aeabi_').upcase},\n" }.join
+      names = HELPERS.map { "\t\"#{_1}\",\n" }.join
       rows = table.map do |r|
         format("\t{ SMLM_HELPER_%s, 0x%016XU, 0x%016XU, 0x%016XU, %s },\t/* %s */\n",
                r.helper.delete_prefix("__aeabi_").upcase, r.a, r.b, r.result, r.nan, r.mnemonic)
@@ -115,7 +120,11 @@ module Gen
         #include <stdbool.h>
         #include <stdint.h>
 
-        /* The helpers of the list, in its order. */
+        /*
+         * Every helper of a float step.  The table below holds rows for the
+         * helpers the build's list names, in its order, and none for the
+         * others.
+         */
         typedef enum smlm_helper {
         #{enum}} smlm_helper_t;
 
@@ -152,7 +161,7 @@ module Gen
       list, dir = argv
       model = IsaSamples.program.database.check!
       lines = lines(list)
-      Gen.write(dir, { "smlm_float_helper_vectors.h" => header(lines, table(lines, rows(FloatVectors.vectors(model)))) })
+      Gen.write(dir, { "smlm_float_helper_vectors.h" => header(table(lines, rows(FloatVectors.vectors(model)))) })
       0
     rescue Strata::Rejected => e
       e.findings.each { err.puts(_1) }

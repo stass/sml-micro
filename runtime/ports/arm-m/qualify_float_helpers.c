@@ -5,14 +5,15 @@
  */
 
 /*
- * The qualification of the floating-point helpers this port's runtime
- * links: a firmware for QEMU's microbit machine, whose Cortex-M0 executes
- * the Armv6-M instruction set of the RP2040's Cortex-M0+, linked with the
- * same run-time library the port links.  It applies each helper of the
+ * The qualification of the floating-point helpers an M-profile port's
+ * runtime links: a firmware for a QEMU machine whose core executes the
+ * port's instruction set, compiled with the port's flags and linked with
+ * the same run-time library the port links.  It applies each helper of the
  * port's list to every row the generated table gives it and compares the
  * result with the row's: bit for bit, or, where the row's result is a NaN,
  * as any NaN of the result's format, since the runtime's step makes every
- * NaN result the canonical one.
+ * NaN result the canonical one.  The dispatch covers every helper of a
+ * float step; the table has rows only for those the port's list names.
  *
  * The firmware reports over semihosting: a line per mismatch, then a line
  * per helper with its count of rows and of mismatches, and ends the run
@@ -28,10 +29,11 @@
 #include "smlm_float_helper_vectors.h"
 
 /*
- * The helpers, as the run-time ABI defines them for the soft-float
- * procedure-call standard: an f32 passes and returns in one core register
- * as its pattern, a real in a pair, so each is declared on the integer of
- * its pattern's width and no float type enters this file.  A comparison
+ * The helpers, as the run-time ABI defines them: they follow the base
+ * procedure-call standard even in a build whose floats pass in FPU
+ * registers, so an f32 passes and returns in one core register as its
+ * pattern and a real in a pair; each is declared on the integer of its
+ * pattern's width and no float type enters this file.  A comparison
  * returns 1 when its relation holds and 0 otherwise, a NaN operand making
  * every relation false.
  */
@@ -61,7 +63,7 @@ int32_t		__aeabi_f2iz(uint32_t);
 int32_t		__aeabi_d2iz(uint64_t);
 
 /* What the linker script places. */
-extern uint32_t smlm_m0_stack_top[];
+extern uint32_t smlm_qualify_stack_top[];
 
 /* A helper's result: its pattern, and whether that is a NaN. */
 typedef struct {
@@ -245,17 +247,36 @@ matches(const smlm_helper_vector_t *v, result_t r)
 	return (v->nan ? r.nan : r.bits == v->result);
 }
 
-[[noreturn]] void smlm_m0_reset(void);
-[[noreturn]] void smlm_m0_fault(void);
+/*
+ * On a core with an FPU, which reset leaves disabled, full access to it
+ * for the privileged code this firmware runs as: the coprocessor access
+ * control register's fields for CP10 and CP11, then the barriers after
+ * which the next instruction may use the FPU.  A build whose run-time
+ * library was compiled for that FPU may use it inside a helper.
+ */
+static void
+enable_fpu(void)
+{
+#if defined(__ARM_FP)
+	volatile uint32_t *const cpacr = (volatile uint32_t *)0xE000ED88u;
+
+	*cpacr |= UINT32_C(0xF) << 20;
+	__asm__ volatile ("dsb\n\tisb" ::: "memory");
+#endif
+}
+
+[[noreturn]] void smlm_qualify_reset(void);
+[[noreturn]] void smlm_qualify_fault(void);
 
 [[noreturn]] void
-smlm_m0_reset(void)
+smlm_qualify_reset(void)
 {
 	size_t rows[COUNT(smlm_helper_names)] = { 0 };
 	size_t failed[COUNT(smlm_helper_names)] = { 0 };
 	bool all;
 	line_t l;
 
+	enable_fpu();
 	l.length = 0;
 	for (size_t i = 0; i < COUNT(smlm_helper_vectors); i++) {
 		const smlm_helper_vector_t *v = &smlm_helper_vectors[i];
@@ -281,6 +302,8 @@ smlm_m0_reset(void)
 	}
 	all = true;
 	for (size_t h = 0; h < COUNT(smlm_helper_names); h++) {
+		if (rows[h] == 0)	/* not on the port's list */
+			continue;
 		put_text(&l, smlm_helper_names[h]);
 		put_text(&l, " ");
 		put_decimal(&l, rows[h]);
@@ -288,14 +311,14 @@ smlm_m0_reset(void)
 		put_decimal(&l, failed[h]);
 		put_text(&l, " mismatched");
 		write_line(&l);
-		all = all && rows[h] != 0 && failed[h] == 0;
+		all = all && failed[h] == 0;
 	}
 	finish(all ? 0 : 1);
 }
 
 /* Any other exception: a fault in a helper or here. */
 [[noreturn]] void
-smlm_m0_fault(void)
+smlm_qualify_fault(void)
 {
 	line_t l;
 
@@ -309,16 +332,17 @@ typedef void (*vector_t)(void);
 
 /*
  * The vector table: the initial stack pointer, reset, and the system
- * exceptions of Armv6-M, NMI and HardFault; the core takes no interrupt,
- * since none is enabled.
+ * exceptions of Armv6-M, NMI and HardFault.  A core of a later architecture
+ * (Armv7-M, Armv8-M) escalates its configurable faults, which reset leaves disabled, to
+ * HardFault; the core takes no interrupt, since none is enabled.
  */
 [[gnu::section(".vectors"), gnu::used]]
-static const vector_t smlm_m0_vectors[16] = {
-	[0] = (vector_t)(uintptr_t)smlm_m0_stack_top,
-	[1] = smlm_m0_reset,
-	[2] = smlm_m0_fault,
-	[3] = smlm_m0_fault,
-	[11] = smlm_m0_fault,		/* SVCall */
-	[14] = smlm_m0_fault,		/* PendSV */
-	[15] = smlm_m0_fault,		/* SysTick */
+static const vector_t smlm_qualify_vectors[16] = {
+	[0] = (vector_t)(uintptr_t)smlm_qualify_stack_top,
+	[1] = smlm_qualify_reset,
+	[2] = smlm_qualify_fault,
+	[3] = smlm_qualify_fault,
+	[11] = smlm_qualify_fault,		/* SVCall */
+	[14] = smlm_qualify_fault,		/* PendSV */
+	[15] = smlm_qualify_fault,		/* SysTick */
 };

@@ -18,7 +18,7 @@ CBMC ?= cbmc
 # Suites that make gate runs: every suite that exists so far.
 GATE = check-comments check-ascii check-region-authority spec check-gen check-compiler check-runtime check-cbmc \
 	check-end-to-end check-differential check-smlnj check-smlnj-status \
-	check-qemu check-rp2040
+	check-qemu check-rp2040 check-nrf54l15
 
 # A gate host whose platform has no SML/NJ release at the minimum version sets
 # SMLNJ_NOT_RUN to the reason on make's command line: check-smlnj then compares nothing and
@@ -50,8 +50,8 @@ endif
 .PHONY: help check spec spec-deep check-gen gate soak board \
 	check-compiler check-runtime $(RUNTIME_BUILDS:%=check-runtime-%) \
 	check-end-to-end check-differential check-smlnj check-smlnj-status \
-	check-cbmc check-qemu check-rp2040 check-comments check-ascii \
-	check-region-authority fetch
+	check-cbmc check-qemu check-rp2040 check-nrf54l15 check-comments \
+	check-ascii check-region-authority fetch
 
 help:
 	@echo 'make check C=<component>  unit tests of one component'
@@ -73,7 +73,10 @@ help:
 	@echo '                           rp2040 for the runtime built for the'
 	@echo '                           Cortex-M0+ and its link check, and the'
 	@echo '                           stage 2, which need ARM_TOOLCHAIN= too'
-	@echo '                           and pico-sdk from make fetch)'
+	@echo '                           and pico-sdk from make fetch,'
+	@echo '                           nrf54l15 for the runtime built for the'
+	@echo '                           Cortex-M33 and its link check, which'
+	@echo '                           need ARM_TOOLCHAIN= too)'
 	@echo 'make fetch                 download the pinned external inputs and'
 	@echo '                           check their hashes (the one step that'
 	@echo '                           uses the network)'
@@ -305,6 +308,29 @@ check-rp2040:
 	    '-DSMLM_RUBY:STRING=$(RUBY)'
 	$(CMAKE) --build '$(BUILD)/runtime/rp2040'
 	$(CTEST) --test-dir '$(BUILD)/runtime/rp2040' --output-on-failure \
+	    --no-tests=error --timeout 120
+
+# The nRF54L15's build (runtime/ports/nrf54l15): the runtime archive built
+# for the Cortex-M33 by CC with toolchain.cmake, an Armv8-M Mainline core
+# whose FPU computes f32 alone, under each of the three dispatch strategies,
+# and the link check on each, which admits the double-precision helpers of
+# the multilib's run-time library that the port's list names, and only those
+# the list marks qualified; and the firmware that qualifies them, which
+# applies each to the float vectors on QEMU's mps2-an505 machine, a
+# Cortex-M33 with the same FPU.  It takes the same ARM_TOOLCHAIN and QEMU as
+# check-qemu, so the gate runs it wherever those are present.
+ARM_MULTILIB_NRF54L15 = lib/clang-runtimes/arm-none-eabi/armv8m.main_hard_fp_unaligned_size
+
+check-nrf54l15:
+	@test -n '$(ARM_TOOLCHAIN)' || { echo 'make check-nrf54l15: set ARM_TOOLCHAIN to the root of Arm Toolchain for Embedded 23.1.0' >&2; exit 2; }
+	@test -f '$(ARM_TOOLCHAIN)/$(ARM_MULTILIB_NRF54L15)/lib/libclang_rt.builtins.a' || { echo 'make check-nrf54l15: $(ARM_TOOLCHAIN) has no multilib armv8m.main_hard_fp_unaligned_size' >&2; exit 2; }
+	$(CMAKE) -S runtime -B '$(BUILD)/runtime/nrf54l15' -G Ninja \
+	    -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSMLM_PORT=nrf54l15 \
+	    '-DCMAKE_TOOLCHAIN_FILE=$(abspath runtime/ports/nrf54l15/toolchain.cmake)' \
+	    '-DSMLM_ARM_RUNTIMES=$(ARM_TOOLCHAIN)/$(ARM_MULTILIB_NRF54L15)' \
+	    '-DSMLM_RUBY:STRING=$(RUBY)'
+	$(CMAKE) --build '$(BUILD)/runtime/nrf54l15'
+	$(CTEST) --test-dir '$(BUILD)/runtime/nrf54l15' --output-on-failure \
 	    --no-tests=error --timeout 120
 
 # The pinned external inputs, each downloaded by make fetch, the one step

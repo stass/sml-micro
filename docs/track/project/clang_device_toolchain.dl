@@ -1,5 +1,7 @@
 item(id: :clang_device_toolchain, title: "The pieces of a clang build for the Cortex-M55 are named but unverified, and its floating-point helpers unqualified", severity: :high) {
   tag(name: :tooling).
+  idea(name: :single_precision_fpu_build, claim: "A core whose FPU has no double precision keeps its f32 steps on the FPU and computes its real steps through qualified __aeabi_d* helpers and the runtime's own real square root, chosen by the core fact SMLM_NO_FPU_DP, with no sqrt import; settled for the Cortex-M33 by N1.1, and the M55 with +nofp.dp needs only its own list and qualification run",
+       verdict: :implemented, evidence: "21 December 2026: runtime/ports/nrf54l15 (tracker nrf54l15_runtime_build, idea m33_real_helpers_qualify): 13 helpers, 141 rows on QEMU 11.1.2 mps2-an505 with ATfE 23.1.0's armv8m.main_hard_fp_unaligned_size, no mismatch; link check under switch, goto and tail admits exactly those 13 and no sqrt.").
   body(text: """
     The plan's toolchain table (section 2, "Device") builds the runtime and the bare-metal ports
     with clang 20 or later for thumbv8.1m.main-none-eabi. Settled for bare metal by M2.6a's first Arm build (runtime/ports/an547/README.md): the

@@ -5,8 +5,8 @@
  */
 
 /*
- * The runtime's own square root of an f32 and of a real, for a core with no
- * FPU, which has no square root instruction and no C math library to call.
+ * The runtime's own square root of an f32 and of a real, for a format the
+ * core has no square root instruction for, with no C math library to call.
  * Each takes and returns the IEEE 754 binary pattern and computes in
  * integers alone, so it calls no floating-point helper, and rounds the exact
  * root once, to nearest: the same result as a correctly rounded hardware

@@ -34,7 +34,7 @@ smlmicro/
   spec/            Strata specifications, tla/ (TLA+ models and their runner),
                    and data files for byte-level examples
   compiler/        OCaml, dune: bin/smlmc, lib/{syntax,typing,eval,core,ssa,emit}, test/
-  runtime/         C23, CMake: include/smlmicro.h, src/, ports/{posix,an547,e8,zephyr,rp2040,nrf54l15}, test/
+  runtime/         C23, CMake: include/smlmicro.h, src/, ports/{posix,an547,e8,zephyr,rp2040,nrf54l15} and ports/arm-m (what the M-profile ports share), test/
   basis/           the Basis library in SMLMicro
   examples/        telemetry, the four demo apps, board manifests, the reference driver,
                    host programs and embedding examples

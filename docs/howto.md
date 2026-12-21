@@ -2616,15 +2616,20 @@ Run from repo root.
   `link_imports.c`, seed `link_seeds/atomic_update.c`). Float helpers
   admitted = `float_helpers.txt` lines marked `qualified` (`unused_helper`
   refuses a stale line, `unqualified_helper` an `unqualified` one; seed
-  test marks the first unqualified). Qualification run: firmware
-  `qualify_float_helpers.c` + `microbit.ld` on QEMU `microbit` (Cortex-M0,
-  256 KB flash, 16 KB RAM; QEMU's only Armv6-M machine), linked w/ the
+  test marks the first unqualified). Qualification run: one mechanism for
+  every M-profile port, `runtime/ports/arm-m/` (not a port):
+  `smlm_qualify_float_helpers(MACHINE MEMORY MULTILIB)` in
+  `qualify_float_helpers.cmake` builds `qualify_float_helpers.c` w/ the
+  port's flags, linked by the port's MEMORY script (here `microbit.ld`:
+  QEMU `microbit`, Cortex-M0, 256 KB flash, 16 KB RAM; QEMU's only Armv6-M
+  machine) + shared `qualify_float_helpers.ld` (sections), w/ the
   multilib's `libclang_rt.builtins.a` (Makefile passes
   `SMLM_ARM_RUNTIMES`); applies each listed helper to its step's float
   vectors from `tools/gen/float_helper_vectors.rb` (step -> helper map;
   FLT/FLE also give fcmpgt/fcmpge swapped; overflow vectors dropped = the
-  step's range test; NaN result = any NaN, step canonicalizes); prints a
-  line per helper, exits 0; CTest `qemu_qualify_float_helpers` +
+  step's range test; NaN result = any NaN, step canonicalizes; enum = all
+  24 helpers, rows only for listed ones); prints a line per listed
+  helper, exits 0; CTest `qemu_qualify_float_helpers` +
   `..._seed_flush` (subnormals flushed, must exit 1). Qualified line =
   `COUNT vectors, TEST`; generator refuses a wrong COUNT and a listed
   helper w/o vectors. A new RT float operation on this build -> new
@@ -2636,6 +2641,19 @@ Run from repo root.
   `an547/qemu_run.rb --machine NAME`. Unaligned multi-byte access:
   `-Wcast-align` refuses byte->word casts; through `void *` only UBSan
   (sanitize build) or the M0+ itself catches it.
+* Cortex-M33 build (`runtime/ports/nrf54l15/`, no nRF54L15 firmware yet):
+  `make check C=nrf54l15 BUILD=DIR CC=<clang> ARM_TOOLCHAIN=<ATfE root>`
+  -> RT archive for `-mcpu=cortex-m33 -mfpu=fpv5-sp-d16
+  -mfloat-abi=hard` (`toolchain.cmake`) under `DIR/runtime/nrf54l15` +
+  link check under all three strategies (musttail builds here; the port
+  refuses a configure offering fewer). Core fact `SMLM_NO_FPU_DP` (FPU w/o
+  double precision): FSQRT64 = own `smlm_soft_sqrt64`, FSQRT stays
+  `vsqrt.f32` (`SMLM_NO_FPU` implies both; steps.h tests either).
+  `float_helpers.txt` = the 13 `__aeabi_d*`/`f2d`/`i2d` real helpers;
+  qualified on QEMU `mps2-an505` (Cortex-M33 w/ SP FPU, Secure; `an505.ld`:
+  code at 0x10000000 where VTOR_S points, stack in SRAM 0x30000000) by
+  the shared firmware, which enables CP10/CP11 when `__ARM_FP`: the
+  hard-fp multilib's helpers move operands through FPU registers.
 * Pinned external inputs: `make fetch BUILD=DIR` = only networked step;
   `tools/fetch/fetch.rb URL SHA256 DIR` (HTTPS only, <= 5 redirects, 64
   MiB cap, one 600 s deadline, no retry; tar reads the hashed bytes from

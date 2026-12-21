@@ -1,9 +1,9 @@
 item(id: :qemu_runner_and_helper_list_readers, title: "The QEMU runner lives in the AN547 port, and the float helper list has two readers", severity: :low) {
   tag(name: :simplify).
   body(text: """
-    runtime/ports/an547/qemu_run.rb runs any QEMU machine (--machine) and the RP2040 build's
-    qualification firmware uses it from the AN547 port's directory; it belongs beside the
-    runtime's shared test tools. runtime/ports/rp2040/float_helpers.txt is read by
+    runtime/ports/an547/qemu_run.rb runs any QEMU machine (--machine) and the M-profile ports'
+    shared qualification firmware uses it from the AN547 port's directory; it belongs beside
+    that firmware in runtime/ports/arm-m. Each port's float_helpers.txt is read by
     runtime/test/link_check.rb (LinkCheck.helpers) and by tools/gen/float_helper_vectors.rb
     (lines), each checking the helper and qualification words: one reader both load would
     remove the second.

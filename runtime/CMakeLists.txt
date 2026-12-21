@@ -122,17 +122,25 @@ if(SMLM_X86_32)
 	list(APPEND SMLM_FREESTANDING -msse2 -mfpmath=sse)
 endif()
 
-# Two facts of a device's core that its toolchain file states.  A core with
-# no FPU (SMLM_NO_FPU) has no square root instruction and no C math library
-# to call, so the runtime computes square roots itself (src/soft_sqrt.h).  A
-# core without exclusive access (SMLM_PORT_SHARED_WORDS) has no lock-free
-# 32-bit atomic, so its port supplies the functions the compiler calls for
-# the shared words instead (src/defs.h).
-option(SMLM_NO_FPU "The core has no FPU: the runtime's own square root" OFF)
+# Facts of a device's core that its toolchain file states.  There is no C
+# math library to call, so where the core has no square root instruction
+# the runtime computes the root itself (src/soft_sqrt.h): with no FPU
+# (SMLM_NO_FPU), the root of an f32 and of a real; with an FPU of single
+# precision only (SMLM_NO_FPU_DP), the root of a real alone.  A core
+# without exclusive access (SMLM_PORT_SHARED_WORDS)
+# has no lock-free 32-bit atomic, so its port supplies the functions the
+# compiler calls for the shared words instead (src/defs.h).
+option(SMLM_NO_FPU "The core has no FPU: the runtime's own square roots" OFF)
+option(SMLM_NO_FPU_DP
+    "The core's FPU has no double precision: the runtime's own real square root"
+    OFF)
 option(SMLM_PORT_SHARED_WORDS
     "The port supplies the shared words' access functions" OFF)
 if(SMLM_NO_FPU)
 	list(APPEND SMLM_FREESTANDING -DSMLM_NO_FPU)
+endif()
+if(SMLM_NO_FPU_DP)
+	list(APPEND SMLM_FREESTANDING -DSMLM_NO_FPU_DP)
 endif()
 # clang warns of every such call (-Watomic-alignment); on this build the
 # calls are the design, and the link check bounds them to the three.

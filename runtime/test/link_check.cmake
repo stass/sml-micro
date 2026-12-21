@@ -30,9 +30,10 @@ if(NOT SMLM_SANITIZE)
 	endforeach()
 
 	# What a build adds to the check: the list of floating-point helpers
-	# that a build for a core without an FPU names in SMLM_FLOAT_HELPERS
-	# before it includes this file, and, where the port supplies the shared
-	# words' access functions, the seed of a fourth atomic function.
+	# that a build for a core without hardware for a float format names in
+	# SMLM_FLOAT_HELPERS before it includes this file, and, where the port
+	# supplies the shared words' access functions, the seed of a fourth
+	# atomic function.
 	set(link_extra_env)
 	if(SMLM_FLOAT_HELPERS)
 		list(APPEND link_extra_env "SMLM_FLOAT_HELPERS=${SMLM_FLOAT_HELPERS}")

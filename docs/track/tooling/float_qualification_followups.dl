@@ -1,0 +1,24 @@
+item(id: :float_qualification_followups, title: "The shared float helper qualification states its multilib twice and leaves some claims unchecked", severity: :medium) {
+  tag(name: :simplify).
+  body(text: """
+    Review of the Cortex-M33 build. (1) Multilib one source: the qualification function's
+    MULTILIB serves only its diagnostic, while the library linked comes from
+    SMLM_ARM_RUNTIMES, which the Makefile composes from ARM_MULTILIB_RP2040 or
+    ARM_MULTILIB_NRF54L15; a different hard-float multilib passed there would qualify a
+    library the list does not name. The function should build the path from ARM_TOOLCHAIN and
+    MULTILIB itself, which also removes the Makefile's duplicate test -f. (2) FPU facts:
+    SMLM_NO_FPU and SMLM_NO_FPU_DP are two booleans of which three states mean something, so a
+    double-precision decision tests both (steps.h FSQRT64); one option naming the FPU's
+    formats (none, single, double), or SMLM_NO_FPU implying SMLM_NO_FPU_DP in CMake and the
+    host twin, would make it one fact; the toolchain file also states single precision in
+    -mfpu and in the option. No host twin runs the process vectors with SMLM_NO_FPU_DP alone,
+    the mix this build ships (the link check pins the selection: a wrong one imports sqrt).
+    (3) The sections script leaves .ARM.exidx an orphan, placed by lld into FLASH; place or
+    discard it and link with --orphan-handling=error. (4) The firmware does not check that
+    QEMU's FPU has the target's precision (MVFR0 at 0xE000EF40; QEMU 11.1.2's M33 has none
+    for double): a helper using .f64 instructions would pass on QEMU and fault on silicon.
+    (5) The Makefile's help omits that check-rp2040 and check-nrf54l15 need QEMU and run the
+    qualification, and "the gate runs it wherever those are present" is wrong: without
+    ARM_TOOLCHAIN the target exits 2 and the gate fails.
+    """).
+}

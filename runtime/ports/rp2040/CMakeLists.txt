@@ -103,68 +103,11 @@ add_custom_target(stage2_block ALL DEPENDS stage2_block.bin)
 add_test(NAME stage2 COMMAND ${SMLM_RUBY}
     ${CMAKE_CURRENT_SOURCE_DIR}/test_stage2.rb
     ${CMAKE_CURRENT_BINARY_DIR}/stage2_block.bin)
-# The qualification of those helpers: a firmware for QEMU's microbit
-# machine, a Cortex-M0 of the same Armv6-M instruction set, linked with the
-# run-time library this port links (SMLM_ARM_RUNTIMES, the multilib's
-# directory).  It applies each listed helper to the float vectors of its
-# step (smlm_float_helper_vectors.h, generated from them and the list) and
-# ends with status 0 when every result matches.  Its seeded build, whose
-# results stand for a helper that flushes subnormals, must end with status
-# 1.  A line of the list marked qualified states the number of vectors the
-# generator gives its helper, which the generator checks.
-find_program(SMLM_LLD NAMES ld.lld REQUIRED)
-find_program(SMLM_QEMU NAMES qemu-system-arm REQUIRED)
-set(SMLM_ARM_RUNTIMES "" CACHE PATH
-    "The multilib directory of Arm's toolchain for embedded for this core: \
-lib/clang-runtimes/arm-none-eabi/armv6m_soft_nofp_size")
-foreach(library libclang_rt.builtins.a libc.a)
-	if(NOT EXISTS "${SMLM_ARM_RUNTIMES}/lib/${library}")
-		message(FATAL_ERROR "The qualification firmware links "
-		    "${library} from Arm's toolchain for embedded: set "
-		    "SMLM_ARM_RUNTIMES to its multilib directory for Armv6-M "
-		    "with no FPU, <toolchain>/lib/clang-runtimes/arm-none-eabi/"
-		    "armv6m_soft_nofp_size; "
-		    "\"${SMLM_ARM_RUNTIMES}/lib/${library}\" does not exist")
-	endif()
-endforeach()
 
-set(helper_vectors_dir ${CMAKE_CURRENT_BINARY_DIR}/gen/float_helpers)
-add_custom_command(
-    OUTPUT ${helper_vectors_dir}/smlm_float_helper_vectors.h
-    COMMAND ${SMLM_RUBY} ${smlm_root}/tools/gen/float_helper_vectors.rb
-        ${SMLM_FLOAT_HELPERS} ${helper_vectors_dir}
-    DEPENDS ${smlm_tables_inputs} ${SMLM_FLOAT_HELPERS}
-        ${smlm_root}/spec/isa/samples.rb
-        ${smlm_root}/spec/isa/float_vectors.rb
-        ${smlm_root}/spec/isa/float_vectors.txt
-    COMMENT "Generating the float helpers' vectors"
-    VERBATIM)
-
-# The firmware links nothing implicitly: the linker script places every
-# section and asserts the writable ones empty, the builtins give the
-# helpers, and the C library the memory functions alone.
-set(qualify_builds qualify_float_helpers qualify_float_helpers_seed_flush)
-foreach(build IN LISTS qualify_builds)
-	add_executable(${build} qualify_float_helpers.c
-	    ${helper_vectors_dir}/smlm_float_helper_vectors.h)
-	target_compile_options(${build} PRIVATE ${SMLM_FREESTANDING})
-	target_include_directories(${build} PRIVATE ${helper_vectors_dir})
-	target_link_libraries(${build} PRIVATE
-	    ${SMLM_ARM_RUNTIMES}/lib/libc.a
-	    ${SMLM_ARM_RUNTIMES}/lib/libclang_rt.builtins.a)
-	target_link_options(${build} PRIVATE -nostdlib --ld-path=${SMLM_LLD}
-	    -Wl,-T,${CMAKE_CURRENT_SOURCE_DIR}/microbit.ld -Wl,--gc-sections)
-	set_target_properties(${build} PROPERTIES SUFFIX .elf
-	    LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/microbit.ld)
-endforeach()
-target_compile_definitions(qualify_float_helpers_seed_flush PRIVATE
-    SMLM_QUALIFY_SEED_FLUSH)
-
-set(qualify_statuses 0 1)
-foreach(build status IN ZIP_LISTS qualify_builds qualify_statuses)
-	add_test(NAME qemu_${build} COMMAND ${SMLM_RUBY}
-	    ${PROJECT_SOURCE_DIR}/ports/an547/qemu_run.rb --qemu ${SMLM_QEMU}
-	    --machine microbit --timeout 60 --expect-status ${status}
-	    --log ${CMAKE_CURRENT_BINARY_DIR}/${build}.log
-	    $<TARGET_FILE:${build}>)
-endforeach()
+# The qualification of those helpers, by the firmware the M-profile ports
+# share, on QEMU's microbit machine, a Cortex-M0 of the same Armv6-M
+# instruction set.
+include(${PROJECT_SOURCE_DIR}/ports/arm-m/qualify_float_helpers.cmake)
+smlm_qualify_float_helpers(MACHINE microbit
+    MEMORY ${CMAKE_CURRENT_SOURCE_DIR}/microbit.ld
+    MULTILIB armv6m_soft_nofp_size)
