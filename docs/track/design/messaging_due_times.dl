@@ -1,0 +1,27 @@
+item(id: :messaging_due_times, title: "Design 12 names no worker, key or account for the due times G6 adds", severity: :high) {
+  tag(name: :design).
+  body(text: """
+    Section 11 ("Each source has one order for its pending work") makes a gate that adds a due time
+    name the worker whose unit that time makes pending at the observation that reaches it, the
+    unit's key in that worker's order, and the account that pays for it, so a host that enters at
+    the wake time it was given finds a unit to run. G6 adds three: a receiveBy or receiveFromBy
+    deadline, a process restart's wait (the doubling backoff of "The restart rule") and an app
+    restart's wait. Section 14 lists receiveBy deadlines and restart backoff among the wake sources
+    only; section 12 states none of the three. Without them a host that enters at the wake time may
+    find nothing runnable, so a receiveBy never times out and a restart never happens.
+    Review: records:reviews/2026-12-18-gpt-6.3-astra-g6-revision4.md@4701d05, HIGH (11:147 with the
+    G6 item); first raised as Astra finding 4 of the simplicity round.
+    Earlier proposal (G6 third revision, sent to G2; g2_engine_ports_scheduling): the source of
+    timers serves them, keyed as a registration of the process after its registration slots
+    (receiveBy at position 256, backoff at 257), so ties order by deadline, app slot, process slot.
+    Section 11 adopted the timer order but not these positions.
+    Open for the design, each with the account: which worker makes a waiting receive ready at its
+    deadline (the timer source's unit, paid as service work, or the process's own turn, its empty
+    step paid by the app as section 11 prices it); the key and worker of a process restart's wake
+    (a generation-bound unit, canceled_restart_wait); the app restart's (one unit per app, or the
+    started slot whose policy asked for it); and whether the restart decision's work is inside the
+    detachment's constant price or counted in section 16's B. Technical: settle by consultation
+    (Opus-max, Astra), then one paragraph in section 12 and the case in spec/lifecycle or the
+    scheduler model if the key needs one.
+    """).
+}

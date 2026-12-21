@@ -1,0 +1,14 @@
+item(id: :codec_label_order, title: "spec/codec orders record labels by bytes where design 12 and spec/layout order numeric labels by value", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    spec/codec's labels_unordered compares labels as strings, and its README Finding 4 says so
+    ("10 sorts before 2"). Design 12 (Alternatives considered, "Record fields in label order, the
+    order of the layout") makes the canonical form's order the layout's, and spec/layout fixes it:
+    numeric labels by value, then the others by byte comparison. A record with numeric labels of
+    two digits gets a canonical form whose field order differs from its layout, so a codec built
+    from spec/codec would walk the slots in another order than the layout places them, or the
+    samples would pin the wrong form. Fix: spec/codec takes spec/layout's order (a numeric label
+    compared by value), a sample with labels 2 and 10 in each direction, and Finding 4 closes by
+    design 12's sentence. Before M8's codec code.
+    """).
+}

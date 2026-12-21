@@ -1,0 +1,18 @@
+item(id: :codec_design_findings, title: "Design 12 does not name spec/codec, the home of the codec's facts", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    Design 12 sends the codec's facts elsewhere: "One codec" says the entries a table may hold and
+    the visit figures are spec/image's, Verification says spec/layout derives every descriptor's
+    figures and spec/image states the schema rules, and the vector alternative cites spec/image for
+    the wire form. spec/codec holds all of them, with the round-3 C1 and H1 answers
+    (alternative_slots_differ, end_action_differs) and the figures of every descriptor; design 12
+    never names it, so a reader of the gate cannot find where its critical finding was answered.
+    spec/codec README Findings 1 to 3 (the count of a bytes value is an int as every count is; the
+    home of the codec's facts; the C1 and H1 invariants as design sentences) cite
+    message_codec_spec_rest, which closed without moving them. Fix: design 12 names spec/codec where
+    it names spec/image or spec/layout for the codec, and Invariants carries in one sentence each
+    that a decoded alternative writes exactly its representation's layout and that the codec leaves
+    an object only at the end of a boxed run; then the README findings close by that text.
+    Design text only; no open question.
+    """).
+}

@@ -6,6 +6,8 @@ item(id: :g6_messaging, title: "G6: messaging, with spec/mailbox rewritten for t
   needs(on: :lifecycle_spec).
   needs(on: :budget_spec_lags_g6).
   needs(on: :empty_ring_takes_full_record).
+  needs(on: :messaging_due_times).
+  needs(on: :codec_design_findings).
   tag(name: :gate).
   idea(name: :destructive_skip, claim: "A dead marker at the head is removed physically, and its slot loses the marker, before the next item is selected; then no arrival changes a selected head. The reviewer reports this from a 1,292-state exploration; the rewritten spec/mailbox reproduces or refutes it",
        verdict: :confirmed, evidence: "spec/mailbox test_no_arrival_changes_a_live_head: over every arrival step of the exhaustive bounds, with a dead marker removed in a receive step when it reaches the head, no send, firing, merge or reply changes a live head (re-run on the rewrite with reply targets, timeouts and restarts: 5,946 states); the one arrival that changes what the head delivers is a firing that takes over a dead marker at the head (Arrival order's bounded exception, case a1_takeover_larger). It does not make a head-sized reservation safe: variant room_from_head fails room_short on wait_then_larger (an empty ring whose first arrival is larger), so section 12 sizes the room by the type and rests nothing on the head; the spec keeps the property as a test, not a constraint").
@@ -124,5 +126,32 @@ item(id: :g6_messaging, title: "G6: messaging, with spec/mailbox rewritten for t
     outcome word. The evidence that blocks closing G6 is what G6 needs, not the reverse, so
     message_codec_spec, mailbox_spec_lags_g6, lifecycle_spec and budget_spec_lags_g6 are ready
     while the gate waits on them.
+
+    Closing check against the last review's blocker table (revision4, "Previously recorded
+    CRITICAL/HIGH blockers") and its two new HIGH: answered are the flat datatype's zero slots
+    (CRITICAL; spec/codec alternative_slots_differ, message_codec_spec), the inline alternative in
+    a boxed constructor (HIGH; spec/codec end_action_differs), ring framing, spawn argument capacity
+    and packed slot indices (HIGH; spec/budget record_exceeds_mailbox with k = argument,
+    empty_ring_takes_full_record, spec/codec reply address packing), the mailbox and lifecycle
+    models (HIGH; mailbox_spec_lags_g6, lifecycle_spec), a host stop leaving a restart armed and
+    the start condition against retirement (HIGH; design 12 "A stop overrides a restart", "Failure
+    and supervision"); the two HIGH of the review of the lifecycle decisions
+    (records:reviews/2026-12-18-gpt-6.3-astra-lifecycle-decisions-review.md) are answered in design 12
+    ("Failure and supervision": every spawned slot not retired is free at the start change) and
+    spec/lifecycle (restart_waits_on_retired covers a process restart). The replies round 2 found no CRITICAL or HIGH. Remaining before closing:
+    (1) messaging_due_times (high): the revision4 HIGH on due times is unanswered; design 12 names
+    no worker, key or account for a receiveBy deadline, a process restart's wait or an app
+    restart's wait (section 14 lists them as wake sources only). Needs a consultation.
+    (2) codec_design_findings (medium): design 12 sends the codec's facts to spec/image and
+    spec/layout, never naming spec/codec, where the round-3 C1 and H1 answers live; spec/codec's
+    Findings 1 to 3 point at the closed message_codec_spec_rest. Design text only, no question.
+    Not gate blockers (spec or implementation work that waits on G6 and lands before or with M8's
+    code): receive_span_includes_form_words, message_schema_node_bound, send_walk_tests_view_as_range,
+    codec_spec_form_bytes, codec_label_order, codec_descriptor_limit, codec_reads_layout_facts,
+    mailbox_spec_review_residuals, reply_quota_retirement, lifecycle_time_alive,
+    smallest_encoding_above_limit, optional_app_cap, canceled_restart_wait, late_reply_after_timeout
+    and monitor_end_reason (impl at M8), design_text_after_g6, plan_wording_after_g6,
+    send_price_by_type, mandatory_figure_is_loose, cost_profile_in_specs; G7b keeps its own three
+    HIGH.
     """).
 }
