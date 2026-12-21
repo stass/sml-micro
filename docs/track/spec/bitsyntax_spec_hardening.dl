@@ -26,6 +26,19 @@ item(id: :bitsyntax_spec_hardening, title: "spec/bitsyntax: per-body samples, in
     (9) node_undefined checks only the root node of a max, not its subtree. (10) The term
     :literal means an integer literal beside :word, :real and :char; rename it :integer.
     (11) A max on a pad field is accepted; add a shape constraint.
+
+    From the review of the layout check that follows the max node and size literals: (1) no case
+    has a refused max over a static size, so the rule that a refused max bounds nothing and the
+    size is still checked (static_size_invalid, static_misaligned, static_not_whole after it) is
+    pinned only by a compiler golden; add a refused case such as <<p:bits(3 max (k * 2)),
+    x:u16le>>. (2) Shadowing is not stated alike: max_constant requires that no variable shadows
+    the constant, but name_value, dynamic_length and size_names_enclosing_variable read
+    constant_name and ignore a variable of the same name, where the compiler resolves the
+    innermost name; settle that the variable wins and add a builder case <<d:bytes(k)>> with a
+    variable k shadowing a constant k. (3) A word literal on a signed field that is also outside
+    it gets both word_literal_on_signed_field and literal_out_of_field; consider giving
+    literal_out_of_field only on a legal pairing. (4) size_literal_out_of_int is keyed by the
+    literal node with no field, so the compiler's walk cannot check the field it reports.
     """).
   tag(name: :simplify).
 }

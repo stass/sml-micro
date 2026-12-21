@@ -9,5 +9,9 @@ item(id: :bit_syntax_parse_diagnostics, title: "Some malformed bit-syntax sizes 
     `val b=<<1:u8>>` lexes `=<<` as one symbolic identifier (as SML reads `=~1`), so the user sees
     "a literal is not expected here"; the symbolic-run splitter could split a run at its first
     `<<` or `>>` anywhere, not only at its start. Negative test for each.
+
+    The grammar's Bit_size_literal text says to write the literal "without its word or float
+    form", which is wrong advice for a character literal in a size (`bytes(#"a")`): name the
+    literal's type and say a size takes int literals.
     """).
 }

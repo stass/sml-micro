@@ -246,6 +246,31 @@ let goldens () =
     [ "layout.sml:1:21: a `max` is a constant: an integer literal or a \
        top-level `val` of an integer type" ]
     (diagnostic pattern [ ("m", int) ] "<<p:bytes(4 max m)>>");
+  let k = { name_type = Integer I32; constant = Some 1 } in
+  Alcotest.check
+    Alcotest.(list string)
+    "a refused max bounds nothing, and the size is still checked"
+    [ "layout.sml:1:21: a `max` is a constant: an integer literal or a \
+       top-level `val` of an integer type";
+      "layout.sml:1:32: the field must start on a byte boundary, and the \
+       fields before it end off one" ]
+    (diagnostic pattern [ ("k", k) ] "<<p:bits(3 max (k * 2)), x:u16le>>");
+  Alcotest.check
+    Alcotest.(list string)
+    "a max literal outside int, refused at the literal"
+    [ "layout.sml:1:21: a literal in a size or a `max` is an `int` literal, \
+       and this one lies outside `int`" ]
+    (diagnostic pattern [] "<<p:bytes(2 max 4294967296)>>");
+  Alcotest.check
+    Alcotest.(list string)
+    "word, real and character literal terms on integer fields"
+    [ "layout.sml:1:7: a word literal is unsigned, and this field is \
+       signed: write an integer literal, as in `~1:i8`";
+      "layout.sml:1:15: a real literal is no integer: write an integer \
+       literal, as in `0x7E:u8`";
+      "layout.sml:1:23: a character literal is a `char`, not an integer: \
+       write its code as an integer literal, as in `0x61:u8` for `#\"a\"`" ]
+    (diagnostic pattern [] "<<0w1:i8, 1.5:u8, #\"a\":u8>>");
   Alcotest.check
     Alcotest.(list string)
     "an integer binder that reuses a variable's name"

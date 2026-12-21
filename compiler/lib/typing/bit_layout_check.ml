@@ -85,22 +85,17 @@ type term_kind =
    [pad], which takes nothing else.  A literal is of an integer field: an
    integer literal, or a word literal on an unsigned one. *)
 let pair_verdict form kind term =
-  let literal_on_integer_field =
-    match (term, kind) with
-    | Word, Sint -> Some Word_literal_on_signed_field
-    | Real, _ -> Some Real_literal_term
-    | Char, _ -> Some Char_literal_term
-    | Word, (Uint | Bytes | Bits | Pad)
-    | (Name | Skip | Literal | Pin | Expression | String), _ ->
-        None
-  in
   match (form, term) with
   | _, String -> Some Byte_string_literal
   | _, (Literal | Word | Real | Char) -> (
-      match kind with
-      | Pad -> Some Pad_takes_skip
-      | Bytes | Bits -> Some Literal_on_bytes_field
-      | Uint | Sint -> literal_on_integer_field)
+      match (kind, term) with
+      | Pad, _ -> Some Pad_takes_skip
+      | (Bytes | Bits), _ -> Some Literal_on_bytes_field
+      | Sint, Word -> Some Word_literal_on_signed_field
+      | (Uint | Sint), Real -> Some Real_literal_term
+      | (Uint | Sint), Char -> Some Char_literal_term
+      | (Uint | Sint), (Literal | Word) -> None
+      | (Uint | Sint), (Name | Skip | Pin | Expression | String) -> None)
   | Pattern_form, Expression -> Some Expression_in_pattern
   | Pattern_form, Skip -> None
   | Pattern_form, Name -> if kind = Pad then Some Pad_takes_skip else None
@@ -349,17 +344,19 @@ let only_if condition finding = if condition then [ finding ] else []
 
 (* The bound a run's [max] gives, and where a [max] that is no constant is
    written.  A [max] is a constant in both forms: an integer literal, or
-   the name of a constant that no binder of the pattern shadows.  A literal
-   outside [int] is refused at the literal and bounds nothing. *)
+   the name of a constant that no binder of the pattern shadows ([lookup]
+   gives the innermost name, so a variable in scope that shadows a
+   constant is no constant).  A literal outside [int] is refused at the
+   literal and bounds nothing. *)
 type bound = Unbounded | Bounded of int | Bound_not_constant of Span.t
 
 let bound layout s =
   match s.max with
   | None -> Unbounded
   | Some ({ desc = Size_literal { negative; magnitude }; _ } : Ast.size) ->
-      Option.fold ~none:Unbounded
-        ~some:(fun m -> Bounded m)
-        (int_literal ~negative ~magnitude)
+      (match int_literal ~negative ~magnitude with
+       | Some m -> Bounded m
+       | None -> Unbounded)
   | Some { desc = Size_name name; span } -> (
       match constant layout name with
       | Some m when binder_fields layout name = [] -> Bounded m
@@ -399,9 +396,10 @@ let length layout s =
     | None -> Length_unknown
     | Some size -> (
         match bound layout s with
-        | Unbounded -> run_length layout s size ~max:None
         | Bounded m -> run_length layout s size ~max:(Some m)
-        | Bound_not_constant _ -> Length_unknown)
+        | Unbounded | Bound_not_constant _ ->
+            (* A refused [max] bounds nothing: the size is still checked. *)
+            run_length layout s size ~max:None)
 
 let known = function
   | Length n -> Some n

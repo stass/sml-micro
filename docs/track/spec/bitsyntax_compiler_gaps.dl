@@ -1,4 +1,4 @@
-item(id: :bitsyntax_compiler_gaps, title: "The layout check differs from spec/bitsyntax on max, size literals and word literal terms", severity: :medium) {
+item(id: :bitsyntax_compiler_gaps, title: "Bit syntax: the max grammar, word literal widening and a max constant outside int are open", severity: :medium) {
   body(text: """
     Found building the layout check (Bit_layout_check) against spec/bitsyntax, and settled by
     consultation on 20 December 2026 (Opus-max, Astra; records
@@ -29,7 +29,8 @@ item(id: :bitsyntax_compiler_gaps, title: "The layout check differs from spec/bi
     fits. (4) A word literal is a term of an unsigned field in both forms and tested or written as
     an integer literal is; on a signed field it is refused (word_literal_on_signed_field), and a
     real or char literal term is refused with its own diagnostic. A word, real or char literal in
-    a size or a max is refused by the grammar with a diagnostic, tested in test_syntax. (6) The
+    a size or a max is refused by the grammar with a diagnostic; test_syntax tests only
+    bytes(0w2), and a max literal, a real and a char literal need a case each. (5) The
     harness (compiler/test/bit_layouts/render.rb) follows the max node, the terms word, real and
     char, and the two new constraints.
 
@@ -37,7 +38,9 @@ item(id: :bitsyntax_compiler_gaps, title: "The layout check differs from spec/bi
     `max (k * 2)` at its field as the spec's case max_expr states; a grammar that took only a
     literal or a name would refuse it as a syntax error with no field, which the spec walk could
     not compare. Decide whether the grammar narrows (and the spec case moves to a grammar test) or
-    this stands. (b) Design 4 says the expected type may narrow a literal; a word literal on a
+    this stands. Either way, `bytes(n max k * 2)`, unparenthesized, gets the parser's generic
+    syntax error, not the constant diagnostic, and `max (512)` or `max (k)` is accepted as the
+    literal or name inside: decide whether a parenthesized literal or name is a constant. (b) Design 4 says the expected type may narrow a literal; a word literal on a
     field of 33 to 64 bits binds u64, a widening from word: confirm in design 4 that the expected
     type gives a word literal any unsigned type it fits, as typing does. (c) Open design question
     (spec/bitsyntax Finding 11): a max that names a top-level val whose value is outside int, such
