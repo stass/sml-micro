@@ -3235,20 +3235,35 @@ Run from repo root.
   /usr/local/opt/lua@5.4/bin/lua < /dev/null` (`T` = baselines dir below;
   `--awfy` optional (w/o it the AWFY ports = unsupported); `--rounds N`
   default 5, `--min-seconds S` default 1, `--timeout SECS` per run,
-  `--only a,b`, `--impls a,b`, `--probe-build P`). Reports time per unit
+  `--only a,b`, `--impls a,b`, `--probe-build P`, `--metric
+  wall|instructions|cycles`, `--cpu N`, `--pmc-instructions EV`,
+  `--pmc-cycles EV`). Reports value per unit
   of work by difference: (t(large) - t(small)) / (W(large) - W(small)), so
-  startup + image load cancel; unit + check value = the `- Harness:` line
+  startup + image load cancel; a non-positive difference in any measure = failed; unit +
+  check value = the `- Harness:` line
   of `bench/<b>/ORIGIN.md` (format: `bench/README.md` Layout; never a copy
   in `run.rb`). Iteration benchmarks: counts 1 and a power of two found by
-  doubling per implementation (large run >= min-seconds); binary-trees:
-  every implementation at the line's two sizes. Warm-up at count 1 first
+  doubling per implementation (t(N) - t(1) >= min-seconds); binary-trees:
+  every implementation at the line's two sizes. Warm-up at count 1 (binary-trees: at both sizes) first
   (trap: on macOS a new executable's first launch takes about 0.3 s, so
-  w/o it the doubling stops early). Rounds run every implementation in turn
-  (small, large), median over rounds + spread (max/min). Each invocation
+  w/o it the doubling stops early). Probes run at their plain runner's
+  counts; a probe build identical to the plain one is refused. Rounds run
+  every implementation in turn (small, large), median over rounds + spread
+  (max/min). **Counter mode** (`--metric instructions` or `cycles`):
+  rounds run under the host's counter tool, user-mode instructions +
+  cycles both recorded, tables add IPC; FreeBSD `pmcstat -p EV -p EV -o F
+  --` (events from `pmccontrol -L`; p620 AMD Zen 3: `ex_ret_instr,usr`,
+  `ls_not_halted_cyc,usr`), Linux `perf stat -x , -e
+  instructions:u,cycles:u` (untested), macOS = every cell unsupported.
+  Trap: pmcstat exits 0 whatever its command did, so exit status comes
+  from the uncounted warm-up/calibration runs at the same counts. `--cpu`
+  = `cpuset -l` / `taskset -c`; on p620 run under `~/bin/heavy`, which
+  confines to CPUs 64-127, so pin inside that range. Each invocation
   gets its own `$BUILD/bench-run/run-*/` (artifacts, one SMLMicro image
-  per count, run logs); writes only `OUT/table.md` + `OUT/results.json`
+  per count, run logs); writes only `OUT/table.md` + `OUT/results.json`,
+  rewritten after each benchmark
   (OUT outside the tree: records repo). Statuses: ok, failed, timed out,
-  unsupported (missing tool, input or AWFY port). AWFY archive SHA-256
+  unsupported (missing tool, input, counter tool or AWFY port). AWFY archive SHA-256
   checked before unpacking; QuickJS runs AWFY's JS through a CommonJS shim
   in `run.rb`. **Layout probe**: `clang -O2 -c bench/layout_pad.c -o
   P/layout_pad.o`, configure `P/runtime/plain` as for BUILD plus
@@ -3257,7 +3272,9 @@ Run from repo root.
   `bench_runner_*`, pass `--probe-build P`: `smlmicro-<s>-probe` columns +
   a noise-floor table (probe / plain median). Script that does both
   builds + a sweep:
-  `records:measurements/2026-12-21-host-bench-mac/scripts/`.
+  `records:measurements/2026-12-21-host-bench-mac/scripts/@b985046`;
+  p620 setup + counter sweep:
+  `records:measurements/2026-12-21-host-bench-p620-counters/scripts/`.
 * **Update imported Strata/strata-track.** Both together: `git archive`
   of the paths `ORIGIN.md` lists, replace dir, rerun all specs +
   `tools/track`, rewrite both `ORIGIN.md` (revision, archive SHA-256,
@@ -3284,4 +3301,10 @@ Run from repo root.
   relocation truncated). Context: `lua fib.lua`, `luajit -joff fib.lua`,
   `qjs fib.js`, `ocamlc -o fib.byte fib.ml && ocamlrun fib.byte`. A result
   records each tool's revision (design 16); no fetched source enters the
-  tree. On p620 the same pins are built there.
+  tree. On p620 the same pins are built there (traps: WAMR's `freebsd`
+  platform lacks darwin's reference-types default, so pass
+  `-DWAMR_BUILD_REF_TYPES=1` or every clang 23 module is refused, and it
+  forces software bound checks; clang23 has no wasm32 builtins, so the
+  sweep uses a copy of its binary beside a resource dir holding
+  Homebrew wasi-runtimes' `libclang_rt.builtins.a`; no wasm3, wamrc,
+  LuaJIT, QuickJS, Lua 5.5 there).

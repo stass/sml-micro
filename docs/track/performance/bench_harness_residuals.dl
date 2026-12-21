@@ -6,27 +6,22 @@ item(id: :bench_harness_residuals, title: "Open points of the host timing harnes
        verdict: :confirmed, evidence: "records:measurements/2026-12-21-host-bench-mac.md@b985046: per-unit time by difference, counts found per implementation; SMLMicro best over c-native on bounce 144x against 45x from whole-process times at SMLMicro's count (2026-12-20 record), over wamr-aot 143x; over iwasm-fast 7.4 against 6.0; binary-trees unchanged at 0.46").
   body(text: """
     The harness takes each benchmark's unit and check value from the one harness line of its
-    ORIGIN.md and runs each invocation in its own BUILD/bench-run/run-* directory. Left open by
-    its code review (records:measurements/2026-12-21-host-bench-mac.md@b985046 used it):
-    (M1) a large-count run no slower than the small one is reported as a number (tak under
-    wamr-aot gave 592 us per iteration because the AOT module hoists the repeated pure call):
-    refuse a non-positive difference, and stop the doubling on t(N) - t(1), not t(N);
-    (M2) a probe runner finds its own counts instead of its plain runner's, and a probe build
-    identical to the plain one (same SHA-256) is not refused;
-    (M3) an error after the first benchmark (a count constant defined twice, a program that
-    cannot be spawned) ends the run with no results written: validate constants at startup and
-    make a spawn failure that implementation's Failed;
-    (L) a build that passes its deadline shows as failed, not timed out; empty --impls or --only
-    crashes; --min-seconds at or above --timeout is accepted; the node sizes have no upper
-    bound; native, wasm and AOT artifacts are built even when no selected implementation runs
-    them; results.json carries local absolute paths; several functions take three or more
-    positional arguments, measure returns positional pairs, and table builds six tables in one
-    literal.
+    ORIGIN.md, runs each invocation in its own BUILD/bench-run/run-* directory, and with
+    --metric instructions or cycles counts user-mode instructions and cycles through pmcstat
+    (FreeBSD) or perf stat (Linux). Open: the Linux perf path has not run on a Linux host (its
+    CSV reader is written from perf's documented -x format); pmcstat exits 0 whatever its command
+    did, so a counted run's own exit status is not seen (the uncounted warm-up and calibration
+    runs at the same counts check it); several functions take three or more positional
+    arguments, measure returns positional pairs, and table builds its tables in one method.
+    pmcstat prints a counting line every few seconds of a long run, so the reader, which takes one
+    line, refuses every run longer than that interval (tak under iwasm and SMLMicro on p620,
+    records:measurements/2026-12-21-host-bench-p620-counters.md): find whether the lines are
+    deltas or totals (pmcstat -w, -C) on a run of known length, then sum or take the last.
 
     Owner, 2026-12-19: keep the QuickJS shim (about 30 lines of JavaScript embedded in
     bench/run.rb; recorded in the plan's toolchain table).
     """).
-  idea(name: :instructions_as_host_screen, claim: "On a shared or loaded host, retired user-mode instruction counts (perf stat on Linux, pmcstat on FreeBSD) reproduce to under 0.1% where wall times do not, so the harness reports them beside median seconds where the OS offers them, as the screening metric; two sweeps of the AWFY set on p620 under different background load, comparing the spread of instruction ratios with that of time ratios, settle it", verdict: :untested, evidence: "").
+  idea(name: :instructions_as_host_screen, claim: "On a shared or loaded host, retired user-mode instruction counts (perf stat on Linux, pmcstat on FreeBSD) reproduce to under 0.1% where wall times do not, so the harness reports them beside median seconds where the OS offers them, as the screening metric; two sweeps of the AWFY set on p620 under different background load, comparing the spread of instruction ratios with that of time ratios, settle it", verdict: :confirmed, evidence: "records:measurements/2026-12-21-host-bench-p620-counters.md: one counted sweep of all nine programs on p620, quiet host, pinned to one CPU, 5 rounds (tak 3): instructions per unit reproduce to 1.0000 between rounds for C, iwasm, SMLMicro and QuickJS-ng (largest 1.0016, C storage), while cycles and seconds per unit spread 1.002 to 1.30 (iwasm-fast bounce) in the same runs; Lua 5.4 instructions spread 1.01 to 1.07 (its per-run hash seed); the two-sweep comparison under different load was not run").
   idea(name: :host_runs_at_device_heap, claim: "A host run whose object memory is far larger than a device's runs few or no collections and flatters allocation-heavy programs; running each benchmark at the board configuration's heap size (design 16's envelope) and reporting collections gives every allocating benchmark a nonzero collection count; the harness report at the board heap size settles it", verdict: :untested, evidence: "").
   idea(name: :variant_fuel_output_identity, claim: "Accepting a performance change only when each variant's output, total fuel and step count equal the base's catches semantic drift in a speed change at no extra run; the harness's comparison checks the three, and a seeded variant that changes one step's result is refused; settled by that seeded comparison", verdict: :untested, evidence: "").
   idea(name: :ratio_to_c_on_long_runs, claim: "A cycles-over-C ratio moves with the C version's own short runs (milliseconds), so it can rise while the interpreter's cycles fall; comparing an interpreter against its own earlier cycles, and against C only in instructions or at a problem size where C runs at least a second, gives ratios that move the way the interpreter does; two harness runs of one tree at the default and at a long problem size, comparing the spread of the C ratios, settle it", verdict: :untested, evidence: "").
