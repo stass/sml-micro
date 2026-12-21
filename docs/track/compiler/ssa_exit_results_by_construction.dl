@@ -1,0 +1,21 @@
+item(id: :ssa_exit_results_by_construction, title: "A region exit's results in the SSA form are sealed only where Ssa_build makes them", severity: :medium) {
+  body(text: """
+    Ssa_region.leave takes any results and Ssa_region.map_leave replaces them by any function, and
+    Ssa_check reads only their types, so an SSA pass could return a value allocated in the departing
+    region through its exit; test_ssa.ml's "a reference an exit gives, used after it" accepts such
+    a program (a ref placed in the region, passed to the exit block and read after the exit).
+    Lowering cannot produce that program: the core block's result naming a value of its region is
+    refused by the locality verdict (block_result_borrows_block), and after it no core pass can
+    write a block's result. Ssa_build makes each exit's results the exit block's parameters, fresh
+    names, and Trivial_parameters is the one other user of map_leave, replacing a removed trivial
+    parameter by the value every jump passed it. Sealing the leave alone does not close it: what
+    reaches the exit comes through jump arguments, ordinary operands every SSA pass rewrites. By
+    construction it needs either jumps into an exit block whose arguments only a renaming of the
+    program's own values may change, or Ssa_check holding that no exit result is defined by an
+    allocation placed in the region left (a check of placement, not of the locality rules). Then
+    the test_ssa sample becomes a refused case or is deleted with that reason.
+    Source: records:reviews/2026-12-20-region-split-consult-astra.md@3f14458 ("an analogous SSA
+    opening"); analysis in the change that sealed core block results.
+    """).
+  tag(name: :security).
+}

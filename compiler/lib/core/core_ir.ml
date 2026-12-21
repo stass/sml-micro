@@ -236,9 +236,12 @@ let func (_ : Core_name.authority) ~name ~region ~parameters ~captured ~results 
 let func_taking_no_region ~name ~parameters ~captured ~results ~marks ~annotations ~body =
   { name; region = None; parameters; captured; results; marks; annotations; body }
 
-let updated ?captured ?body (f : func) =
+let updated ?captured ?bindings (f : func) =
   let captured = Option.value captured ~default:f.captured in
-  { f with captured; body = Option.value body ~default:f.body }
+  let bindings = Option.value bindings ~default:f.body.bindings in
+  { f with captured; body = { bindings; result = f.body.result } }
+
+let with_body (_ : Core_name.authority) (f : func) body = { f with body }
 
 let call_passing_none ~callee ~arguments ~contract =
   Call { callee; region = None; arguments; contract }
@@ -287,7 +290,12 @@ let rec map_tree_operands f tree =
       let fail = map_tree_operands f fail in
       Guard { guard; pass; fail }
 
-let map_sub_blocks f computation =
+(* [rebuild_sub_blocks f computation]: [computation] with each block one
+   level down replaced by [f] of it, its result included.  Kept to this
+   file: a pass outside it rewrites bindings only (map_sub_blocks), and
+   lowering, which writes results, holds the authority
+   (rewrite_sub_blocks). *)
+let rebuild_sub_blocks f computation =
   match computation with
   | Match { subjects; rules } ->
       let rule { patterns; guard; body } =
@@ -305,6 +313,11 @@ let map_sub_blocks f computation =
   | Fn _ | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
   | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ ->
       computation
+
+let map_sub_blocks f computation =
+  rebuild_sub_blocks (fun { bindings; result } -> { bindings = f bindings; result }) computation
+
+let rewrite_sub_blocks (_ : Core_name.authority) f computation = rebuild_sub_blocks f computation
 
 let map_limit f limit = match limit with Stated _ -> limit | Computed count -> Computed (f count)
 
@@ -374,16 +387,43 @@ let rec renamed_in ~from ~into block =
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Read_ref _ | Write_ref _
     | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _ | Decide _
     | Region_block _ ->
-        map_sub_blocks (renamed_in ~from ~into) computation
+        rebuild_sub_blocks (renamed_in ~from ~into) computation
   in
   let binding { defined; computation; span } = { defined; computation = renamed computation; span } in
   { bindings = List.map binding block.bindings; result = block.result }
 
+(* The copy's own variables: each variable the copied block defines,
+   mapped to its copy as the copy defines it. *)
+module Var_map = Map.Make (struct
+  type t = Core_name.var
+
+  let compare = Core_name.compare_var
+end)
+
 (* Each step is let-bound so fresh names are drawn in one order: a
    binding's computation before the variables it defines; a rule's
    patterns, then its guard, then its body; a region block's region before
-   its body. *)
-let copy_block names block ~operand ~binder ~step =
+   its body; a decision's tree before its joins, a switch's default before
+   its cases, and a guard step's fail before its pass before its guard;
+   a join's parameters before its body and a case's fields before its
+   tree.  A read of a variable the copy defines names its copy; [free]
+   is asked only for one the block reads from outside it. *)
+let copy_block names block ~free ~step =
+  let copies = ref Var_map.empty in
+  let operand (o : operand) =
+    step ();
+    match o with
+    | Constant _ -> o
+    | Var var -> (
+        match Var_map.find_opt var !copies with Some copy -> Var copy | None -> free var)
+  in
+  let binder var =
+    let copy =
+      Core_name.var names (Core_name.var_name var) (Core_name.var_type var) (Core_name.var_span var)
+    in
+    copies := Var_map.add var copy !copies;
+    copy
+  in
   let rec copy_block { bindings; result } =
     let bindings = List.map copy_binding bindings in
     { bindings; result = List.map operand result }
@@ -396,12 +436,14 @@ let copy_block names block ~operand ~binder ~step =
     | Match { subjects; rules } ->
         let subjects = List.map operand subjects in
         Match { subjects; rules = List.map copy_rule rules }
+    | Decide { joins; tree } ->
+        let tree = copy_tree tree in
+        Decide { joins = List.map copy_join joins; tree }
     | Region_block { region; limit; body } ->
         let fresh = Core_name.region_copy names region in
         let limit = map_limit operand limit in
         let body = copy_block body in
         Region_block { region = fresh; limit; body = renamed_in ~from:region ~into:fresh body }
-    | Decide _ -> invalid_arg "Core_ir.copy_block: a decision"
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _
     | Fn _ | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
     | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ ->
@@ -419,6 +461,26 @@ let copy_block names block ~operand ~binder ~step =
     | Pat_bind { var; pattern } ->
         let var = binder var in
         Pat_bind { var; pattern = copy_pattern pattern }
+  and copy_join { join_parameters; join_body } =
+    let join_parameters = List.map binder join_parameters in
+    { join_parameters; join_body = copy_block join_body }
+  and copy_tree tree =
+    match tree with
+    | Jump { join; arguments } -> Jump { join; arguments = List.map operand arguments }
+    | Switch { subject; cases; default } ->
+        let subject = operand subject in
+        let default = Option.map copy_tree default in
+        Switch { subject; cases = List.map copy_case cases; default }
+    | Guard { guard; pass; fail } ->
+        let fail = copy_tree fail in
+        let pass = copy_tree pass in
+        Guard { guard = copy_block guard; pass; fail }
+  and copy_case case =
+    match case with
+    | Value_case { value; tree } -> Value_case { value; tree = copy_tree tree }
+    | Constructor_case { constructor; fields; tree } ->
+        let fields = List.map (Option.map binder) fields in
+        Constructor_case { constructor; fields; tree = copy_tree tree }
   in
   copy_block block
 

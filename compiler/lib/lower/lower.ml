@@ -2222,12 +2222,33 @@ let constant_closures state (program : Core_ir.program) : Core_ir.program =
         | None -> operand)
     | Constant _ -> operand
   in
+  (* Every block at any depth without the bindings [keep] refuses, and
+     every operand it reads, its result included, through [read]: a
+     result may name a removed closure, so this rewrite writes results,
+     which lowering alone does. *)
+  let rec rewrite (block : Core_ir.block) : Core_ir.block =
+    {
+      bindings =
+        List.filter_map
+          (fun (b : Core_ir.binding) ->
+            if keep b then
+              Some
+                {
+                  b with
+                  computation =
+                    Core_ir.rewrite_sub_blocks state.authority rewrite
+                      (Core_ir.map_operands read b.computation);
+                }
+            else None)
+          block.bindings;
+      result = List.map read block.result;
+    }
+  in
   {
     program with
     functions =
       List.map
-        (fun (func : Core_ir.func) ->
-          Core_ir.updated func ~body:(Core_tree.rewrite ~keep read func.body))
+        (fun (func : Core_ir.func) -> Core_ir.with_body state.authority func (rewrite func.body))
         program.functions;
     objects = List.rev state.objects.written;
   }
@@ -2250,8 +2271,7 @@ let unreachable_value_calls (state : state) (program : Core_ir.program) :
     | Constant (Integer _ | Float _ | Bool _ | Char _ | Constructed _) ->
         Internal_error.unlocated "Lower: a call through a scalar"
   in
-  let rec block (block : Core_ir.block) =
-    { block with bindings = List.map binding block.bindings }
+  let rec bindings bindings = List.map binding bindings
   and binding (binding : Core_ir.binding) =
     match binding.computation with
     | Call_value { callee; applied = _; region = _; arguments = _ }
@@ -2261,13 +2281,13 @@ let unreachable_value_calls (state : state) (program : Core_ir.program) :
     | Call_with_environment _ | Call_value _ | Fn _ | Construct _ | New_ref _
     | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
     | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ | Region_block _ ->
-        { binding with computation = Core_ir.map_sub_blocks block binding.computation }
+        { binding with computation = Core_ir.map_sub_blocks bindings binding.computation }
   in
   {
     program with
     functions =
       List.map
-        (fun (func : Core_ir.func) -> Core_ir.updated func ~body:(block func.body))
+        (fun (func : Core_ir.func) -> Core_ir.updated func ~bindings:(bindings func.body.bindings))
         program.functions;
   }
 
@@ -2312,7 +2332,7 @@ let program authority expansion mono =
         (unreachable_value_calls state
            (constant_closures state
               (Known_closures.program
-                 (Combinator_expansion.program state.names combinators
+                 (Combinator_expansion.program state.authority state.names combinators
                     {
                       Core_ir.datatypes = Mono.datatypes mono;
                       functions;

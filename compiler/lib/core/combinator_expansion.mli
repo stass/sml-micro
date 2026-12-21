@@ -45,11 +45,16 @@ val of_checked : Match_check.checked -> t
     expands. *)
 val expands : t -> Value_var.t -> bool
 
-(** [program names combinators p] is [p] with every plain [Call] of a
-    function among [combinators] expanded and the function values
-    passed to them that are only applied made direct calls, as above;
-    the new variables are made from [names], the supply that numbered
-    [p].  The functions of [p] keep their order, and the combinators
-    stay, for their other uses. *)
+(** [program authority names combinators p] is [p] with every plain
+    [Call] of a function among [combinators] expanded and the function
+    values passed to them that are only applied made direct calls, as
+    above; the new variables are made from [names], the supply that
+    numbered [p].  An expansion writes what a block results in, so it
+    takes lowering's [authority].  The functions of [p] keep their order,
+    and the combinators stay, for their other uses. *)
 val program :
-  Core_name.supply -> Core_name.func list -> Core_ir.program -> Core_ir.program
+  Core_name.authority ->
+  Core_name.supply ->
+  Core_name.func list ->
+  Core_ir.program ->
+  Core_ir.program

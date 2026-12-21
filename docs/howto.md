@@ -793,21 +793,28 @@ each test's comment names its seed).
   `Construct`, `New_ref`, `New_array`, `New_zeroed_array`,
   `Region_block`) have private payload records: readable + matchable,
   made only by Core_ir's makers (authority, so only Lower and tests),
-  rebuilt only by `Core_ir.map_operands` / `map_sub_blocks` (region kept),
+  rebuilt only by `Core_ir.map_operands` / `map_sub_blocks` (region kept;
+  `map_sub_blocks` takes a `binding list -> binding list`: a pass never
+  writes a region block's result (rule + join bodies are plain records), negative test `split_region_block`; only Lower
+  writes results, w/ the authority: `Core_ir.rewrite_sub_blocks`,
+  `Core_ir.with_body`, also handed to `Combinator_expansion.program`),
   `direct_call` / `direct_call_with_environment` (Call_value made direct,
   its region kept: Combinator_expansion, Known_closures) and
   `call_passing_none` (Arity_raising); negative compile tests
   `write_passed_region`, `move_placement`, `make_construct`,
   `open_region`. `Core_ir.func` private too: region parameter set only by
   `Core_ir.func` (authority); `func_taking_no_region` (Arity_raising
-  clones, tests); a pass changes body/captures only via `Core_ir.updated`
-  (region kept); negative test `forge_func_region`. Regions change only
+  clones, tests); a pass changes bindings/captures only via
+  `Core_ir.updated ?bindings` (region + result kept); negative test
+  `forge_func_region`. Regions change only
   by the two operations that walk the code themselves (no renaming value
   exported, no caller-built body): `copy_block` (Match_compile's guard
-  copy: Core_ir copies the structure, fresh region per region block via
-  `Core_name.region_copy`, which only Core_ir may call, build check;
-  caller gives only operand/binder renaming + a per-node step; negative
-  test `split_region_copy`) and `body_in_place` (Ssa_build: callee's body
+  copy, Arity_raising's clone body: Core_ir copies the structure,
+  decisions included, a fresh variable per binder and a fresh region per
+  region block via `Core_name.region_copy`, which only Core_ir may call,
+  build check; caller gives only `~free` (what stands for a variable read
+  from outside) + a per-node/operand step; negative tests
+  `split_region_copy`, `rename_inside_copy`) and `body_in_place` (Ssa_build: callee's body
   w/ its region parameter -> the region its call passes). Trap: emission's
   `destination` is `None` for an operation that allocates nothing (never
   a forged heap placement),
@@ -1432,7 +1439,8 @@ each test's comment names its seed).
   whose code captures nothing -> `Lower.constant_closures` (last step of
   `Lower.program`, after `Known_closures`) makes it the one constant
   object of contents `Core_ir.Closure code` (via `object_for`, a header
-  alone) and rewrites the var's uses to it (`Core_tree.rewrite ~keep`;
+  alone) and rewrites the var's uses to it (Lower's own `rewrite`, which
+  writes results under the authority; negative test `write_block_result`;
   `Core_tree.bindings` = every nested binding); so a call through it is
   `Call_with_environment` w/ a constant env, a known capture may receive
   it (`Core_check.closure_code ~closure_object`), closure code may be

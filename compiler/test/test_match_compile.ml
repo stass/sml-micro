@@ -1082,7 +1082,7 @@ let map_first_decision change (program : Core_ir.program) =
   in
   let func (func : Core_ir.func) =
     Core_ir.updated func
-      ~body:{ func.body with bindings = List.map binding func.body.bindings }
+      ~bindings:(List.map binding func.body.bindings)
   in
   { program with functions = List.map func program.functions }
 

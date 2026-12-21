@@ -1,6 +1,7 @@
 (* Arity_raising: full applications of a function that only builds a
-   closure made direct calls of a clone of the closure's code.  Two walks:
-   [copy] makes a clone's body, [block] rewrites the calls. *)
+   closure made direct calls of a clone of the closure's code.  A clone's
+   body is the core IR's copy of the code's; [bindings] rewrites the
+   calls. *)
 
 module Var_map = Map.Make (struct
   type t = Core_name.var
@@ -21,132 +22,34 @@ module Func_set = Set.Make (Func_order)
 
 type switch = Raise | Keep_arity
 
-(* Copies *)
-
-(* The variable a copied body uses in place of [var]: its copy, or [var]
-   itself where the copy does not define it. *)
-let copied renaming var =
-  Option.value ~default:var (Var_map.find_opt var renaming)
-
-let copied_operand renaming (o : Core_ir.operand) : Core_ir.operand =
-  match o with Var var -> Var (copied renaming var) | Constant _ -> o
-
-let fresh names renaming var =
-  let copy =
-    Core_name.var names (Core_name.var_name var) (Core_name.var_type var)
-      (Core_name.var_span var)
-  in
-  (Var_map.add var copy renaming, copy)
-
-(* [copy names renaming block]: [block] with every variable it defines
-   new, read through [renaming], which maps each variable defined so far
-   to its copy. *)
-let rec copy names renaming (block : Core_ir.block) : Core_ir.block =
-  let renaming, reversed =
-    List.fold_left
-      (fun (renaming, reversed) (b : Core_ir.binding) ->
-        let computation = copy_computation names renaming b.computation in
-        let renaming, defined = List.fold_left_map (fresh names) renaming b.defined in
-        (renaming, { b with defined; computation } :: reversed))
-      (renaming, []) block.bindings
-  in
-  {
-    bindings = List.rev reversed;
-    result = List.map (copied_operand renaming) block.result;
-  }
-
-and copy_computation names renaming (c : Core_ir.computation) : Core_ir.computation =
-  let op = copied_operand renaming in
-  match c with
-  | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
-  | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
-  | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
-  | Read_element _ | Write_element _ | Length _ ->
-      Core_ir.map_operands op c
-  | Match o ->
-      Match { subjects = List.map op o.subjects; rules = List.map (copy_rule names renaming) o.rules }
-  | Decide o ->
-      Decide
-        {
-          joins = List.map (copy_join names renaming) o.joins;
-          tree = copy_tree names renaming o.tree;
-        }
-  | Region_block _ ->
-      Internal_error.unlocated
-        "Arity_raising: a copy of a region block, which would define its region twice"
-
-and copy_rule names renaming (r : Core_ir.rule) : Core_ir.rule =
-  let renaming, patterns = List.fold_left_map (copy_pattern names) renaming r.patterns in
-  {
-    patterns;
-    guard = Option.map (copy names renaming) r.guard;
-    body = copy names renaming r.body;
-  }
-
-and copy_pattern names renaming (p : Core_ir.pattern) =
-  match p with
-  | Pat_wildcard | Pat_constant _ -> (renaming, p)
-  | Pat_constructor o ->
-      let renaming, payload = List.fold_left_map (copy_pattern names) renaming o.payload in
-      (renaming, Pat_constructor { o with payload })
-  | Pat_bind o ->
-      let renaming, var = fresh names renaming o.var in
-      let renaming, pattern = copy_pattern names renaming o.pattern in
-      (renaming, Pat_bind { var; pattern })
-
-and copy_join names renaming (j : Core_ir.join) : Core_ir.join =
-  let renaming, join_parameters = List.fold_left_map (fresh names) renaming j.join_parameters in
-  { join_parameters; join_body = copy names renaming j.join_body }
-
-and copy_tree names renaming (t : Core_ir.tree) : Core_ir.tree =
-  match t with
-  | Jump o -> Jump { o with arguments = List.map (copied_operand renaming) o.arguments }
-  | Switch o ->
-      Switch
-        {
-          subject = copied_operand renaming o.subject;
-          cases = List.map (copy_case names renaming) o.cases;
-          default = Option.map (copy_tree names renaming) o.default;
-        }
-  | Guard o ->
-      Guard
-        {
-          guard = copy names renaming o.guard;
-          pass = copy_tree names renaming o.pass;
-          fail = copy_tree names renaming o.fail;
-        }
-
-and copy_case names renaming (c : Core_ir.case) : Core_ir.case =
-  match c with
-  | Value_case o -> Value_case { o with tree = copy_tree names renaming o.tree }
-  | Constructor_case o ->
-      let renaming, fields =
-        List.fold_left_map
-          (fun renaming field ->
-            match field with
-            | None -> (renaming, None)
-            | Some var ->
-                let renaming, var = fresh names renaming var in
-                (renaming, Some var))
-          renaming o.fields
-      in
-      Constructor_case { o with fields; tree = copy_tree names renaming o.tree }
-
 (* The clone of [code], named [name]: direct code of the same parameters,
    captures and results, its body a copy. *)
 let clone names (code : Core_ir.func) name : Core_ir.func =
   if Option.is_some code.region then
     Internal_error.unlocated
       "Arity_raising: a clone of code that takes a region, which would define it twice";
-  let renaming, parameters = List.fold_left_map (fresh names) Var_map.empty code.parameters in
+  let parameters =
+    List.map
+      (fun var ->
+        (var, Core_name.var names (Core_name.var_name var) (Core_name.var_type var)
+                (Core_name.var_span var)))
+      code.parameters
+  in
+  (* A function is closed: what its body reads from outside it is a
+     parameter, captures included, read as its copy. *)
+  let free var : Core_ir.operand =
+    match List.find_opt (fun (parameter, _) -> Core_name.same_var parameter var) parameters with
+    | Some (_, copy) -> Var copy
+    | None -> Internal_error.unlocated "Arity_raising: code that reads a variable it does not bind"
+  in
   Core_ir.func_taking_no_region
     ~name
-    ~parameters
+    ~parameters:(List.map snd parameters)
     ~captured:code.captured
     ~results:code.results
     ~marks:code.marks
     ~annotations:code.annotations
-    ~body:(copy names renaming code.body)
+    ~body:(Core_ir.copy_block names code.body ~free ~step:ignore)
 
 (* Rewriting *)
 
@@ -185,9 +88,11 @@ let callees (block : Core_ir.block) =
           [])
     (Core_tree.bindings block)
 
-(* Code is cloned only where the walk does not decline it and it opens
-   no region: a clone of its region parameter or of a region block would
-   define that region twice. *)
+(* Code is cloned only where the walk does not decline it and it takes
+   no region, since a clone of its region parameter would define that
+   region twice.  Code that opens a region block is not cloned either:
+   the copy would give the block a fresh region, and no test holds a
+   clone of such code. *)
 let clonable state code =
   let func = find state code in
   (not (Func_set.mem code state.declined))
@@ -284,17 +189,18 @@ let applied state { builder; arguments = given } arguments =
       in
       (code, arguments @ List.map captured captures)
 
-(* [block state once removed b]: [b] with each call of a function that
-   builds a closure, whose answer is applied once, removed, and the
-   application a call of the clone.  [removed] holds the closures removed
-   in the blocks that enclose [b], whose application [b] may hold. *)
-let rec block state once removed (b : Core_ir.block) : Core_ir.block =
+(* [bindings state once removed bs]: the bindings [bs] of a block with
+   each call of a function that builds a closure, whose answer is applied
+   once, removed, and the application a call of the clone; what the block
+   results in stays.  [removed] holds the closures removed in the blocks
+   that enclose [bs], whose application [bs] may hold. *)
+let rec bindings state once removed bindings =
   let _, reversed =
     List.fold_left
       (fun (removed, reversed) binding -> rewrite state once removed reversed binding)
-      (removed, []) b.bindings
+      (removed, []) bindings
   in
-  { b with bindings = List.rev reversed }
+  List.rev reversed
 
 and rewrite state once removed reversed (b : Core_ir.binding) =
   (* The answer of [builder] called with [arguments], removed where its
@@ -331,11 +237,12 @@ and rewrite state once removed reversed (b : Core_ir.binding) =
   | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
   | Length _ | Match _ | Decide _ | Region_block _ ->
       ( removed,
-        { b with computation = Core_ir.map_sub_blocks (block state once removed) b.computation }
+        { b with computation = Core_ir.map_sub_blocks (bindings state once removed) b.computation }
         :: reversed )
 
 let rewritten state (func : Core_ir.func) =
-  Core_ir.updated func ~body:(block state (applied_once func.body) Var_map.empty func.body)
+  Core_ir.updated func
+    ~bindings:(bindings state (applied_once func.body) Var_map.empty func.body.bindings)
 
 (* [attempt names p declined]: [p] rewritten, no code of [declined]
    cloned, and the clone of each code it cloned. *)

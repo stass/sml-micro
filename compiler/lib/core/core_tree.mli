@@ -2,7 +2,7 @@
     it reads, the walks over every block of a function built on them, and
     whether two operands are the same.
 
-    [sub_blocks], with Core_ir.map_sub_blocks for rebuilding (Core_ir
+    [sub_blocks], with Core_ir.map_sub_blocks for rebuilding their bindings (Core_ir
     rebuilds every computation, since only it may rebuild one that holds a
     region operand), is the one place that knows where nested code lives; a
     walk that must look into every block of a function recurses through
@@ -38,15 +38,6 @@ val bindings : Core_ir.block -> Core_ir.binding list
 (** [opens_region block]: [block], or a block nested in it, holds a
     [Region_block]. *)
 val opens_region : Core_ir.block -> bool
-
-(** [rewrite ~keep f block]: [block] without the bindings [keep] refuses,
-    at every depth, and with every operand it reads replaced by [f] of it,
-    nested blocks and trees included. *)
-val rewrite :
-  keep:(Core_ir.binding -> bool) ->
-  (Core_ir.operand -> Core_ir.operand) ->
-  Core_ir.block ->
-  Core_ir.block
 
 (** [same_constant a b]: [a] and [b] are the same value: equal scalars
     of one type, or the constructor of one datatype at one index applied

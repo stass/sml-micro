@@ -63,8 +63,10 @@ let expands t binder = List.exists (Value_var.equal binder) t.binders
    program declares them; [open_calls] the functions whose expansion
    encloses the walk, innermost first; [copying] whether the walk is in a
    copied body, where every variable defined is made new, since the
-   original body keeps its own. *)
+   original body keeps its own; [authority] lowering's, which writes
+   what a block results in, as an expansion does. *)
 type context = {
+  authority : Core_name.authority;
   names : Core_name.supply;
   combinators : Core_ir.func list;
   open_calls : Core_name.func list;
@@ -181,7 +183,8 @@ and computation cx substitution (c : Core_ir.computation) : Core_ir.computation 
       if cx.copying then
         Internal_error.unlocated
           "Combinator_expansion: a copy of a region block, which would define its region twice";
-      Core_ir.map_sub_blocks (block cx substitution) (Core_ir.map_operands op region_block)
+      Core_ir.rewrite_sub_blocks cx.authority (block cx substitution)
+        (Core_ir.map_operands op region_block)
 
 (* Which subjects of a copied match stay: a function of several clauses
    matches its parameters, so the parameter a combinator only applies
@@ -293,10 +296,9 @@ type applied = { value : Core_name.var; code : Core_name.func; captures : Core_i
 let find_applied applied var =
   List.find_opt (fun a -> Core_name.same_var a.value var) applied
 
-(* [direct applied block]: [block] without the [Fn]s of [applied], each
+(* [direct applied bindings]: [bindings] without the [Fn]s of [applied], each
    call through one a plain call of its code. *)
-let rec direct applied (block : Core_ir.block) : Core_ir.block =
-  { block with bindings = List.filter_map (direct_binding applied) block.bindings }
+let rec direct applied bindings = List.filter_map (direct_binding applied) bindings
 
 and direct_binding applied (b : Core_ir.binding) =
   match b.computation with
@@ -372,19 +374,19 @@ let only_applied combinators (original : Core_ir.func) (expanded : Core_ir.func)
           None)
     (Core_tree.bindings expanded.body)
 
-let program names combinators (p : Core_ir.program) =
+let program authority names combinators (p : Core_ir.program) =
   let combinators =
     List.filter
       (fun (func : Core_ir.func) ->
         List.exists (Core_name.same_func func.name) combinators)
       p.functions
   in
-  let cx = { names; combinators; open_calls = []; copying = false } in
+  let cx = { authority; names; combinators; open_calls = []; copying = false } in
   let expanded =
     List.map
       (fun (func : Core_ir.func) ->
         let own = { cx with open_calls = [ func.name ] } in
-        let into = Core_ir.updated func ~body:(block own Var_map.empty func.body) in
+        let into = Core_ir.with_body authority func (block own Var_map.empty func.body) in
         (into, only_applied combinators func into))
       p.functions
   in
@@ -412,7 +414,7 @@ let program names combinators (p : Core_ir.program) =
       (fun ((func : Core_ir.func), candidates) ->
         match List.filter (fun a -> sole a.code) candidates with
         | [] -> func
-        | applied -> Core_ir.updated func ~body:(direct applied func.body))
+        | applied -> Core_ir.updated func ~bindings:(direct applied func.body.bindings))
       expanded
   in
   { p with functions }

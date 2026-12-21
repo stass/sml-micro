@@ -615,10 +615,11 @@ val func_taking_no_region :
   body:block ->
   func
 
-(** [updated f ?captured ?body]: [f] with the captures and body given in
-    place of its own, its name, region parameter and every other field
-    kept. *)
-val updated : ?captured:capture list -> ?body:block -> func -> func
+(** [updated f ?captured ?bindings]: [f] with the captures and the
+    bindings of its body given in place of its own, its name, region
+    parameter, what its body results in and every other field kept.  A pass
+    rewrites what a function computes, never what it returns. *)
+val updated : ?captured:capture list -> ?bindings:binding list -> func -> func
 
 (** [call_passing_none ~callee ~arguments ~contract]: a plain direct call
     that passes no region, of a callee that takes none. *)
@@ -655,30 +656,47 @@ val map_limit : (operand -> operand) -> limit -> limit
     unchanged. *)
 val map_operands : (operand -> operand) -> computation -> computation
 
-(** [map_sub_blocks f c]: [c] with each block it holds one level down
-    (Core_tree.sub_blocks) replaced by [f] of it; everything else of [c],
-    operands and region operand included, unchanged.  [f] is applied in
-    the order Core_tree.sub_blocks lists the blocks but for a rule, whose
-    body it is applied to before its guard: an [f] that draws fresh names
-    names them in this order. *)
-val map_sub_blocks : (block -> block) -> computation -> computation
+(** [map_sub_blocks f c]: [c] with the bindings of each block it holds one
+    level down (Core_tree.sub_blocks) replaced by [f] of them; what each
+    such block results in, and everything else of [c], operands and region
+    operand included, unchanged.  So a pass never splits a region block
+    or returns a value of its region through the block's result: writing
+    a result is making a block.  [f] is applied in the order
+    Core_tree.sub_blocks lists the blocks but for a rule, whose body it is
+    applied to before its guard: an [f] that draws fresh names names them
+    in this order. *)
+val map_sub_blocks : (binding list -> binding list) -> computation -> computation
+
+(** {2 What lowering alone rewrites} *)
+
+(** [rewrite_sub_blocks authority f c]: [c] with each block it holds one
+    level down replaced by [f] of it, what it results in included, in the
+    order of map_sub_blocks; the region operand of [c] unchanged.  Only
+    lowering, which holds the authority, writes what a block results in. *)
+val rewrite_sub_blocks :
+  Core_name.authority -> (block -> block) -> computation -> computation
+
+(** [with_body authority f body]: [f] with [body] in place of its own,
+    what it results in included. *)
+val with_body : Core_name.authority -> func -> block -> func
 
 (** {2 The two renamings} *)
 
-(** [copy_block names b ~operand ~binder ~step]: a copy of [b], a block
-    match compilation has not compiled.  Each operand it reads is replaced
-    by [operand] of it and each variable a binding defines or a pattern
-    binds by [binder] of it; every region block in it opens a new region
-    made from [names], and every operation of that block's body, at any
-    depth, that places an object in the old region or passes it names the
-    new one instead.  [step] runs once for each binding and pattern node
-    copied.  The copy has the structure of [b]: what a caller gives
-    renames variables only.  Invalid_argument where [b] holds a decision. *)
+(** [copy_block names b ~free ~step]: a copy of [b], every variable it
+    defines (by a binding, a pattern, a join's parameters or a case's
+    fields) a new one, and each read of such a variable a read of its
+    copy; a read of a variable [b] does not define is replaced by [free]
+    of it, which is asked of no other.  Every region block in it opens a
+    new region made from [names], and every operation of that block's
+    body, at any depth, that places an object in the old region or passes
+    it names the new one instead.  [step] runs once for each binding,
+    pattern node and operand copied.  The copy has the structure of [b]
+    and what [b] results in: a caller says what stands for the block's
+    free variables, nothing else. *)
 val copy_block :
   Core_name.supply ->
   block ->
-  operand:(operand -> operand) ->
-  binder:(Core_name.var -> Core_name.var) ->
+  free:(Core_name.var -> operand) ->
   step:(unit -> unit) ->
   block
 

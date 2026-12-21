@@ -106,23 +106,6 @@ let opens_region block =
           false)
     (bindings block)
 
-let rec rewrite ~keep f (block : Core_ir.block) : Core_ir.block =
-  {
-    bindings =
-      List.filter_map
-        (fun (b : Core_ir.binding) ->
-          if keep b then
-            Some
-              {
-                b with
-                computation =
-                  Core_ir.map_sub_blocks (rewrite ~keep f) (Core_ir.map_operands f b.computation);
-              }
-          else None)
-        block.bindings;
-    result = List.map f block.result;
-  }
-
 let rec same_constant (a : Core_ir.constant) (b : Core_ir.constant) =
   match (a, b) with
   | Integer a, Integer b ->

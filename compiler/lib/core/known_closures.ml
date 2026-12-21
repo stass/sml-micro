@@ -138,18 +138,11 @@ let made_direct calls (applied : Core_ir.applied) =
   | All, (Known_name | Function_value) | Known_names, Known_name -> true
   | Known_names, Function_value -> false
 
-let rec rewrite_block calls code_of (block : Core_ir.block) : Core_ir.block =
-  {
-    block with
-    bindings =
-      List.map
-        (fun (binding : Core_ir.binding) ->
-          {
-            binding with
-            computation = rewrite calls code_of binding.computation;
-          })
-        block.bindings;
-  }
+let rec rewrite_bindings calls code_of bindings =
+  List.map
+    (fun (binding : Core_ir.binding) ->
+      { binding with computation = rewrite calls code_of binding.computation })
+    bindings
 
 (* A call [calls] names, through a closure of code [code_of] knows,
    becomes a direct call of that code. *)
@@ -168,7 +161,7 @@ and rewrite calls code_of (computation : Core_ir.computation) :
   | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
   | Read_element _ | Write_element _ | Length _ | Match _ | Decide _
   | Region_block _ ->
-      Core_ir.map_sub_blocks (rewrite_block calls code_of) computation
+      Core_ir.map_sub_blocks (rewrite_bindings calls code_of) computation
 
 let program (program : Core_ir.program) =
   let declarations =
@@ -245,12 +238,12 @@ let program (program : Core_ir.program) =
       List.map
         (fun (func : Core_ir.func) ->
           Core_ir.updated func ~captured:(mark func)
-            ~body:
-              (rewrite_block Known_names
+            ~bindings:
+              (rewrite_bindings Known_names
                  (Core_check.closure_code
                     ~known:(fun var -> Var_map.find_opt var known)
                     ~closure_object)
-                 func.body))
+                 func.body.bindings))
         program.functions;
   }
 
@@ -264,6 +257,8 @@ let direct_calls calls validated =
       List.map
         (fun (func : Core_ir.func) ->
           Core_ir.updated func
-            ~body:(rewrite_block calls (Core_check.known_closure validated) func.body))
+            ~bindings:
+              (rewrite_bindings calls (Core_check.known_closure validated)
+                 func.body.bindings))
         program.functions;
   }

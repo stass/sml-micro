@@ -130,17 +130,6 @@ type built = { tree : Core_ir.tree; reads : Var_set.t }
 
 type built_case = { case : Core_ir.case; case_reads : Var_set.t }
 
-(* A copy of a guard being made: [from_tree] maps each variable of the rule
-   to the operand the tree bound it to; [renamed] maps those and each
-   variable the guard defines to its new one; [copy_reads] collects the
-   variables the tree bound that the copy reads. *)
-type copying = {
-  cx : cx;
-  from_tree : Core_ir.operand Var_map.t;
-  mutable renamed : Core_ir.operand Var_map.t;
-  mutable copy_reads : Var_set.t;
-}
-
 let spend cx amount =
   cx.budget.spent <- cx.budget.spent + amount;
   if cx.budget.spent > cx.env.limit then raise (Too_large cx.budget.owner)
@@ -584,43 +573,16 @@ and case cx columns index head named untested : built_case =
    against that work too, so the copies on every path, nested ones
    included, stay under one limit. *)
 and guard_copy cx bound guard =
-  let copying =
-    {
-      cx;
-      from_tree = bound;
-      renamed = bound;
-      copy_reads = Var_set.empty;
-    }
+  let copy_reads = ref Var_set.empty in
+  let free var : Core_ir.operand =
+    match Var_map.find_opt var bound with
+    | Some operand ->
+        copy_reads := operand_reads operand !copy_reads;
+        operand
+    | None -> Var var
   in
-  let copied =
-    match
-      Core_ir.copy_block cx.env.names guard ~operand:(copy_operand copying)
-        ~binder:(copy_var copying) ~step:(fun () -> spend cx 1)
-    with
-    | copied -> copied
-    | exception Invalid_argument _ -> Internal_error.at cx.at "a guard compiled before its copy"
-  in
-  (block cx.env ~budget:(Some cx.budget) copied, copying.copy_reads)
-
-and copy_operand copying (operand : Core_ir.operand) : Core_ir.operand =
-  spend copying.cx 1;
-  match operand with
-  | Constant _ -> operand
-  | Var var -> (
-      match Var_map.find_opt var copying.renamed with
-      | Some operand ->
-          if Var_map.mem var copying.from_tree then
-            copying.copy_reads <- operand_reads operand copying.copy_reads;
-          operand
-      | None -> operand)
-
-and copy_var copying var =
-  let copy =
-    Core_name.var copying.cx.env.names (Core_name.var_name var)
-      (Core_name.var_type var) (Core_name.var_span var)
-  in
-  copying.renamed <- Var_map.add var (Core_ir.Var copy) copying.renamed;
-  copy
+  let copied = Core_ir.copy_block cx.env.names guard ~free ~step:(fun () -> spend cx 1) in
+  (block cx.env ~budget:(Some cx.budget) copied, !copy_reads)
 
 (* The program *)
 
@@ -629,7 +591,9 @@ and copy_var copying var =
    the match that copies it), and otherwise each against work of its
    own. *)
 and block env ~budget (body : Core_ir.block) : Core_ir.block =
-  { body with bindings = List.map (binding env ~budget) body.bindings }
+  { body with bindings = bindings env ~budget body.bindings }
+
+and bindings env ~budget bindings = List.map (binding env ~budget) bindings
 
 and binding env ~budget (binding : Core_ir.binding) : Core_ir.binding =
   match binding.computation with
@@ -641,7 +605,7 @@ and binding env ~budget (binding : Core_ir.binding) : Core_ir.binding =
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | New_ref _
   | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
   | Call_with_environment _ | Fn _ | Call_value _ | Decide _ | Region_block _ ->
-      { binding with computation = Core_ir.map_sub_blocks (block env ~budget) binding.computation }
+      { binding with computation = Core_ir.map_sub_blocks (bindings env ~budget) binding.computation }
 
 (* [decision env ~budget span subjects rules]: the rules' blocks, their
    own matches compiled first, become join points, and the tree compiles
@@ -677,7 +641,7 @@ and decision env ~budget span subjects rules : Core_ir.computation =
   Decide { joins; tree = (compile cx (Array.of_list subjects) rows).tree }
 
 let func env (func : Core_ir.func) =
-  Core_ir.updated func ~body:(block env ~budget:None func.body)
+  Core_ir.updated func ~bindings:(bindings env ~budget:None func.body.bindings)
 
 let program names choice ~limit checked =
   let program = Core_check.program checked in

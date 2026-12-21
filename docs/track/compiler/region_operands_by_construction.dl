@@ -101,5 +101,24 @@ Also (LOW, same review): Arity_raising.copy and Core_ir.copy_block walk the same
 would drop Arity_raising's own; Match_compile's guard copy reads any Invalid_argument as a
 decision in the guard (only copy_block raises one today).
 Source: deep review of the fix of the two holes, 20 December 2026.
+  Built, the results: Core_ir.map_sub_blocks takes a binding list -> binding list and keeps what
+  each sub-block results in, and Core_ir.updated takes ?bindings and keeps a function's result,
+  so a pass rewrites bindings and no pass splits a region block or returns a value of its region
+  through its result (negative test split_region_block). Writing a result is making a block:
+  Core_ir.rewrite_sub_blocks and Core_ir.with_body take the authority; Core_tree.rewrite is
+  Lower's own (negative test write_block_result) and Combinator_expansion.program is handed the
+  authority by Lower. Core_ir.copy_block draws a fresh variable binder for binder, as it draws a
+  fresh region, and its caller supplies only ~free (what stands for a variable read from outside
+  the block) and ~step (negative test rename_inside_copy; unit test "the copy of a region block
+  renames what it defines", which fails with the copy seeded to hand inner reads to ~free). It
+  copies decisions too, so Arity_raising's clone body is a copy_block and its own copy is gone,
+  as is Match_compile's catch of Invalid_argument (the LOW). Images of the 81 programs under
+  compiler/test and bench are byte-identical before and after. The SSA side, where a region
+  exit's results are not sealed, is ssa_exit_results_by_construction. The residuals (an
+  operation removed, duplicated or merged whole; a computation replaced by another of its type)
+  stay in design 5.
 """).
+idea(name: :post_pass_block_result_check, claim: "Running the locality rule block_result_borrows_block over the core programs the passes produce for the differential corpus, in tests only, shows whether a computation replaced by another of its type (the residual sealing leaves) returns a value of a region through a block's result in places the poisoning VM misses, since the VM sees only a dangling value that is read through; settled by that test over the corpus with optimizations off and on",
+     verdict: :untested, evidence: "").
+closed(as: :done, note: "No pass can make, move or re-scope a region operand or write what a region block or a function results in: the authority, the sealed payloads and functions, the two transformations of regions taking their pairing from the program, and results kept by every rebuild a pass has. The SSA exit's results are ssa_exit_results_by_construction.").
 }

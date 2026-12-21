@@ -1,0 +1,13 @@
+item(id: :arity_raising_clones_region_openers, title: "Arity raising could clone code that opens a region block", severity: :low) {
+  body(text: """
+    Arity_raising's clone body is Core_ir.copy_block, which gives each region block a fresh
+    region, so the reason clonable refuses code that opens a region block (that a clone would
+    define the region twice) no longer holds. The refusal was kept so the sealing change left
+    every image byte-identical. Dropping it lets closures whose code opens a region be made
+    direct; it needs a test of such a clone (checker, region stack, differential) and image
+    differences explained.
+    """).
+  idea(name: :drop_opens_region_refusal, claim: "Removing Core_tree.opens_region from Arity_raising.clonable keeps every test passing and raises the arity of calls of builders whose code opens a region block; settled by the compiler suites and the differential suite with the refusal removed, and a count of the programs whose images change",
+       verdict: :untested, evidence: "").
+  tag(name: :simplify).
+}

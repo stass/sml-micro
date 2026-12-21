@@ -1,0 +1,25 @@
+item(id: :clone_writes_function_result, title: "Core_ir.func_taking_no_region lets a pass write what a function returns", severity: :medium) {
+  body(text: """
+    Core_ir.updated keeps a function's result and Core_ir.with_body takes the authority, but
+    Core_ir.func_taking_no_region takes a whole body, result included, without it, so a pass after
+    the verdict can rebuild any function that takes no region around a result of its choosing and
+    put it in the program's public function list. No region escape follows that the stated
+    residuals do not already cover (inside such a function a region's values live only in region
+    block bodies, whose results stay sealed), but the claim that a pass keeps a function's result
+    does not hold by construction. Arity_raising's clone is the one caller outside tests. Fix: a
+    Core_ir clone of a function under a new name (fresh parameters, body by copy_block) in place
+    of func_taking_no_region; tests use Core_ir.func with the authority; a negative compile test
+    for a function built around a chosen result.
+    Also from the same review (LOW): rename_inside_copy's comment claims more than the interfaces
+    hold (a pass can still retarget a read inside the copy through map_sub_blocks and map_operands,
+    the stated residual of a reference replaced by another of its type), so it should say only
+    that the copy takes no renaming of inner reads; write_block_result pins the removed name
+    Core_tree.rewrite and adds little beside split_region_block; copy_block's decision branch is
+    reached by no caller and no test (Arity_raising runs before match compilation); and copy_block
+    names a rule's guard before its body where Arity_raising's old copy named the body first, so
+    a clone of code holding a guarded match would number its variables differently (the 81
+    programs of the identity run build byte-identical images).
+    Source: deep review of the change sealing region block results, 20 December 2026.
+    """).
+  tag(name: :security).
+}

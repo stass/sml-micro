@@ -413,7 +413,7 @@ let replace_function (replacement : Core_ir.func) =
   }
 
 let with_twice_bindings bindings =
-  replace_function (Core_ir.updated twice ~body:{ twice.body with bindings })
+  replace_function (Core_ir.with_body authority twice { twice.body with bindings })
 
 let with_circle_call circle_call =
   replace_function (area_with ~circle_call ~result:[ Var a ])
@@ -459,8 +459,7 @@ let integer_constant integer n : Core_ir.constant =
    [Square] constant in its result as given. *)
 let with_square_constant payload =
   replace_function
-    (Core_ir.updated is_red
-       ~body:
+    (Core_ir.with_body authority is_red
          {
            is_red.body with
            result =
@@ -472,8 +471,7 @@ let with_square_constant payload =
 
 let negative_index =
   replace_function
-    (Core_ir.updated unit_square
-      ~body:
+    (Core_ir.with_body authority unit_square
         {
           unit_square.body with
           bindings =
@@ -599,8 +597,7 @@ let refusals =
       (Scope, 3, in_scope_message stranger);
     refused "a pattern variable bound in two rules"
       (replace_function
-         (Core_ir.updated first_letter
-           ~body:
+         (Core_ir.with_body authority first_letter
              {
                bindings =
                  [
@@ -634,8 +631,7 @@ let refusals =
         "the constant's payload: a leaf of type u8 where u32 is expected" );
     refused "a constant of an undeclared constructor"
       (replace_function
-         (Core_ir.updated is_red
-           ~body:
+         (Core_ir.with_body authority is_red
              {
                is_red.body with
                result =
@@ -695,8 +691,7 @@ let refusals =
       (Scope, 5, "r.8 is used outside the scope of its definition");
     refused "another function's variable"
       (replace_function
-         (Core_ir.updated unit_square
-           ~body:
+         (Core_ir.with_body authority unit_square
              {
                unit_square.body with
                bindings = [ square_binding [ Var x; integer U32 1 ] ];
@@ -1551,6 +1546,89 @@ let region_q_again =
       ~body:{ bindings = []; result = [ Var build_n ] })
     72
 
+(* The copy of a region block renames what it defines itself: the block's
+   result and the copy's result name the copies of what the block
+   computes, and its caller is asked only about the one variable read
+   from outside the block. *)
+let copy_renames_its_own () =
+  let outside = var "outside" u32 90 in
+  let sum = var "sum" u32 91 in
+  let held = var "held" u32 92 in
+  let block : Core_ir.block =
+    {
+      bindings =
+        [
+          bind [ held ]
+            (Core_ir.region_block authority ~region:region_r ~limit:(Stated (Exact.of_int 32))
+               ~body:
+                 {
+                   bindings =
+                     [
+                       bind [ sum ]
+                         (Operation
+                            {
+                              operation = Arithmetic Add;
+                              at = u32;
+                              left = Var outside;
+                              right = integer U32 1;
+                            })
+                         91;
+                     ];
+                   result = [ Var sum ];
+                 })
+            92;
+        ];
+      result = [ Var held ];
+    }
+  in
+  let asked = ref [] in
+  let free var =
+    asked := var :: !asked;
+    integer U32 7
+  in
+let copied = Core_ir.copy_block names block ~free ~step:ignore in
+  let only what = function [ x ] -> x | [] | _ :: _ :: _ -> Alcotest.fail (what ^ ", not one") in
+  let var what (o : Core_ir.operand) =
+    match o with Var v -> v | Constant _ -> Alcotest.fail (what ^ ", a constant")
+  in
+  let held_binding = only "the copy's bindings" copied.bindings in
+  let opened =
+    match held_binding.computation with
+    | Region_block opened -> opened
+    | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _
+    | Fn _ | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
+    | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _
+    | Decide _ ->
+        Alcotest.fail "the copy holds no region block"
+  in
+  let sum_binding = only "the block's bindings" opened.body.bindings in
+  let read =
+    match sum_binding.computation with
+    | Operation { left; operation = _; at = _; right = _ } -> left
+    | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _ | Fn _
+    | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
+    | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _
+    | Decide _ | Region_block _ ->
+        Alcotest.fail "the block's copy holds no operation"
+  in
+  let sum_copy = only "what the inner binding defines" sum_binding.defined in
+  let held_copy = only "what the region block defines" held_binding.defined in
+  let fresh what copy original =
+    Alcotest.(check bool) what false (Core_name.same_var copy original)
+  in
+  fresh "the inner value is a new variable" sum_copy sum;
+  fresh "the block's value is a new variable" held_copy held;
+  Alcotest.(check bool) "the region is a new one" false
+    (Core_name.same_region opened.region region_r);
+  Alcotest.(check bool) "the free read is what the caller gave" true
+    (match read with Constant _ -> true | Var _ -> false);
+  Alcotest.(check bool) "the block results in the inner copy" true
+    (Core_name.same_var (var "the block's result" (only "the block's result" opened.body.result)) sum_copy);
+  Alcotest.(check bool) "the copy results in the block's copy" true
+    (Core_name.same_var (var "the copy's result" (only "the copy's result" copied.result)) held_copy);
+  Alcotest.(check bool) "the caller is asked about the free variable alone" true
+    (match !asked with [ only ] -> Core_name.same_var only outside | [] | _ :: _ :: _ -> false)
+
 let region_refusals =
   let q = Core_name.region_text region_q in
   [
@@ -1631,5 +1709,7 @@ let () =
       ( "regions",
         Alcotest.test_case "a region block, placements and calls that pass a region" `Quick
           regions_accepted
+        :: Alcotest.test_case "the copy of a region block renames what it defines" `Quick
+             copy_renames_its_own
         :: region_refusals );
     ]
