@@ -29,4 +29,5 @@ item(id: :bit_match_check_length_coverage, title: "The match check refuses the t
     built from it.
     """).
   tag(name: :design).
+  closed(as: :done, note: "spec/bitsyntax follows the decision: a clause admits every length from the greatest static end of a field it tests for presence, or the one static end of a last field that is not a remainder, in whole units of the subject type's kind; every other check that is not static is a free test under the design's identity. A clause is redundant when earlier clauses whose free tests are all among its own cover its lengths, or when its type admits none; the end of a match is judged as a clause with no free test. Case loop is exhaustive, the wildcard of loop_any is redundant, arith gains <<>>, the consult's accepted and refused examples are cases in forms.dl, and the two seeds of design 7's Verification (bits lengths read as whole bytes; a clause with a free test let to cover) are tests that each change the verdicts. README Findings 1 and 2 are closed; M7's match check is built from the spec.").
 }

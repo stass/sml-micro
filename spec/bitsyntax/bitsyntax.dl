@@ -92,10 +92,11 @@ relation integer_type(id: type).
 integer_type(id: :int).
 integer_type(id: t) if field_type(id: t).
 
-relation subject_type(id: symbol).
+# A subject's type, and the unit its length is a whole number of.
+relation subject_type(id: symbol, unit: integer) lone per id.
 
-subject_type(id: :bytes).
-subject_type(id: :bits).
+subject_type(id: :bytes, unit: b) if byte_bits(n: b).
+subject_type(id: :bits, unit: 1).
 
 # Where a builder writes: Bytes.buildIn, Bits.buildIn, Bytes.buildHeap,
 # Buffer.buildInto. Only bits_in takes a value that is not whole bytes.
@@ -1033,18 +1034,65 @@ forbid reassembly_differs if expect_wait(reassembly: r, wait: 0), waits(reassemb
 
 # ---------------------------------------------------------------- the match check
 #
-# The match check reads a check that is not static as able both to pass and
-# to fail on any subject. A clause's tests are its checks that are not
-# static: the presence of every field but a remainder, the content of every
-# literal and pin, its size, start and end checks that read a field, and,
-# with no remainder, that no input is left over. Two clauses make the same
-# test when the segments up to the field have the same formats and sizes,
-# a size's binders named by their field, and a content test also the same
-# literal or pin. Under that reading a clause is redundant exactly when an
-# earlier clause's tests are all among its own, and a match is exhaustive
-# exactly when one clause has no test.
-relation clause(match: symbol, ord: integer, layout: layout) lone per (match, ord).
+# The match check reads the subject's length exactly and every other check
+# that is not static as able both to pass and to fail on any subject. Two
+# checks are facts about the length: the presence of a field whose end is
+# static says that the length is at least that end, and no input left over
+# after a last field whose end is static says that it is exactly that end.
+# A clause thus admits every length from a constant up, or one length. The
+# lengths are those the subject's type admits, whole units of its kind,
+# with no upper bound.
+#
+# Every other check that is not static is a free test: the content of a
+# literal or a pin, a size, start or end check that reads a field, and
+# presence or leftover input at an end that reads one. Two clauses make the
+# same free test when it is the same check of a field and they agree on the
+# formats and sizes of the segments up to and including it, a size's
+# binders named by their field, and, for a content test, on the literal or
+# the pinned name.
+#
+# A clause is redundant when every length it admits is admitted by an
+# earlier clause whose free tests are all among its own, which includes a
+# clause that admits no length. A match is exhaustive when the clauses with
+# no free test admit every length: its end is judged as a clause after them
+# all that admits every length and makes no free test.
+relation match(id: symbol, type: subject_type) lone per id.
+relation clause(match: match, ord: integer, layout: layout) lone per (match, ord).
 
+subject(layout: l, type: t) if clause(match: m, layout: l), match(id: m, type: t).
+
+relation unit_of(match: match, bits: integer) lone per match.
+
+unit_of(match: m, bits: u) if match(id: m, type: t), subject_type(id: t, unit: u).
+
+relation clause_layout(layout: layout).
+
+clause_layout(layout: l) if clause(layout: l).
+
+# The least length a clause admits: the greatest static end of a field it
+# tests for presence, or zero. A remainder's end is never static.
+relation floor_at(layout: layout, bits: integer).
+
+floor_at(layout: l, bits: 0) if clause_layout(layout: l).
+floor_at(layout: l, bits: e) if clause_layout(layout: l), fend(context: l, at: e).
+
+relation at_least(layout: layout, bits: integer) lone per layout.
+
+at_least(layout: l, bits: n) if clause_layout(layout: l), n = max(e) { floor_at(layout: l, bits: e) }.
+
+# The one length a clause admits when no input may be left over after a
+# last field whose end is static, or when it has no field.
+relation exactly(layout: layout, bits: integer) lone per layout.
+
+exactly(layout: l, bits: e) if
+  clause_layout(layout: l), last(layout: l, ord: j), not remainder(layout: l, ord: j), fend(context: l, ord: j, at: e).
+exactly(layout: l, bits: 0) if clause_layout(layout: l), not seg(layout: l).
+
+# A free test is named by a text that spells its check and the formats and
+# sizes of the segments up to its field; two clauses make the same test
+# exactly when the texts are equal. A field's end is not static only when a
+# size up to it reads a binder, so its presence test comes with its due end
+# check.
 relation node_text(layout: layout, node: symbol, text: string) lone per (layout, node).
 
 node_text(layout: l, node: n, text: string(v)) if size_lit(layout: l, node: n, value: v).
@@ -1075,35 +1123,95 @@ relation prefix(layout: layout, ord: integer, text: string) lone per (layout, or
 
 prefix(layout: l, ord: j, text: t) if seg(layout: l, ord: j), t = join(p, "|") { piece(layout: l, ord: i, text: p), i <= j }.
 
-relation clause_layout(layout: layout).
+relation free_test(layout: layout, text: string).
 
-clause_layout(layout: l) if clause(layout: l).
-
-relation test(layout: layout, text: string).
-
-test(layout: l, text: cat("present ", t)) if
-  clause_layout(layout: l), prefix(layout: l, ord: j, text: t), not remainder(layout: l, ord: j).
-test(layout: l, text: cat("content ", t, " = ", string(v))) if
+free_test(layout: l, text: cat("present ", t)) if
+  clause_layout(layout: l), prefix(layout: l, ord: j, text: t), not remainder(layout: l, ord: j),
+  not fend(context: l, ord: j).
+free_test(layout: l, text: cat("content ", t, " = ", string(v))) if
   clause_layout(layout: l), prefix(layout: l, ord: j, text: t), seg(layout: l, ord: j, term: :literal),
   seg_literal(layout: l, ord: j, value: v).
-test(layout: l, text: cat("content ", t, " = ^", string(x))) if
+free_test(layout: l, text: cat("content ", t, " = ^", string(x))) if
   clause_layout(layout: l), prefix(layout: l, ord: j, text: t), pin(layout: l, ord: j, name: x).
-test(layout: l, text: cat(string(c), " ", t)) if
+free_test(layout: l, text: cat(string(c), " ", t)) if
   clause_layout(layout: l), prefix(layout: l, ord: j, text: t), due(layout: l, ord: j, check: c).
-test(layout: l, text: cat("whole ", t)) if
-  clause_layout(layout: l), last(layout: l, ord: j), prefix(layout: l, ord: j, text: t), not remainder(layout: l, ord: j).
-test(layout: l, text: "whole") if clause_layout(layout: l), not seg(layout: l).
+free_test(layout: l, text: cat("whole ", t)) if
+  clause_layout(layout: l), last(layout: l, ord: j), prefix(layout: l, ord: j, text: t), not remainder(layout: l, ord: j),
+  not fend(context: l, ord: j).
 
-relation not_within(match: symbol, earlier: integer, later: integer).
+# Where lengths are judged: at each clause, against the clauses before it,
+# and at the end of the match, against them all.
+relation match_end(match: match, at: integer) lone per match.
 
-not_within(match: m, earlier: a, later: b) if
+match_end(match: m, at: n + 1) if match(id: m), n = max(b) { clause(match: m, ord: b) }.
+
+relation position(match: match, at: integer).
+
+position(match: m, at: b) if clause(match: m, ord: b).
+position(match: m, at: n) if match_end(match: m, at: n).
+
+# An earlier clause with a free test that the position does not make
+# covers no length there. The end makes no free test.
+relation blocked(match: match, earlier: integer, at: integer).
+
+blocked(match: m, earlier: a, at: b) if
   clause(match: m, ord: a, layout: x), clause(match: m, ord: b, layout: y), a < b,
-  test(layout: x, text: t), not test(layout: y, text: t).
+  free_test(layout: x, text: t), not free_test(layout: y, text: t).
+blocked(match: m, earlier: a, at: n) if match_end(match: m, at: n), clause(match: m, ord: a, layout: x), free_test(layout: x).
 
-relation catch_all(match: symbol).
+relation covering(match: match, earlier: integer, at: integer).
 
-catch_all(match: m) if clause(match: m, layout: l), not test(layout: l).
+covering(match: m, earlier: a, at: b) if
+  position(match: m, at: b), clause(match: m, ord: a), a < b, not blocked(match: m, earlier: a, at: b).
 
-forbid clause_redundant if
-  clause(match: m, ord: b), clause(match: m, ord: a), a < b, not not_within(match: m, earlier: a, later: b).
-forbid match_not_exhaustive if clause(match: m), not catch_all(match: m).
+# What the covering clauses admit at a position: every length from the
+# least floor among those with no one length, and the one lengths of the
+# others that the subject's type admits.
+relation open_from(match: match, at: integer, bits: integer) lone per (match, at).
+
+open_from(match: m, at: b, bits: n) if
+  position(match: m, at: b),
+  n = min(f) { covering(match: m, earlier: a, at: b), clause(match: m, ord: a, layout: x), not exactly(layout: x),
+               at_least(layout: x, bits: f) }.
+
+relation point_covered(match: match, at: integer, bits: integer).
+
+point_covered(match: m, at: b, bits: e) if
+  covering(match: m, earlier: a, at: b), clause(match: m, ord: a, layout: x), exactly(layout: x, bits: e),
+  unit_of(match: m, bits: u), e mod u = 0.
+
+# The range a position asks to be covered when it is not one length: a
+# clause's floor up, or at the end every length.
+relation open_wanted(match: match, at: integer, bits: integer) lone per (match, at).
+
+open_wanted(match: m, at: b, bits: s) if
+  clause(match: m, ord: b, layout: y), not exactly(layout: y), at_least(layout: y, bits: s).
+open_wanted(match: m, at: n, bits: 0) if match_end(match: m, at: n).
+
+relation covered(match: match, at: integer).
+
+covered(match: m, at: b) if
+  clause(match: m, ord: b, layout: y), exactly(layout: y, bits: e), point_covered(match: m, at: b, bits: e).
+covered(match: m, at: b) if
+  clause(match: m, ord: b, layout: y), exactly(layout: y, bits: e), open_from(match: m, at: b, bits: n), n <= e.
+covered(match: m, at: b) if open_wanted(match: m, at: b, bits: s), open_from(match: m, at: b, bits: n), n <= s.
+# Below the open range, every length the type admits from s is one of the
+# covering clauses' one lengths: there are as many of them as multiples of
+# the unit from s up to n.
+covered(match: m, at: b) if
+  open_wanted(match: m, at: b, bits: s), open_from(match: m, at: b, bits: n), n > s, unit_of(match: m, bits: u),
+  k = count { point_covered(match: m, at: b, bits: e), e >= s, e < n }, k = (n + u - 1) / u - (s + u - 1) / u.
+
+# A clause whose one length the subject's type does not admit.
+relation reaches_none(match: match, ord: integer).
+
+reaches_none(match: m, ord: b) if
+  clause(match: m, ord: b, layout: y), exactly(layout: y, bits: e), unit_of(match: m, bits: u), e mod u != 0.
+
+relation exhaustive(match: match).
+
+exhaustive(match: m) if match_end(match: m, at: n), covered(match: m, at: n).
+
+forbid clause_redundant if clause(match: m, ord: b), covered(match: m, at: b).
+forbid clause_redundant if reaches_none(match: m, ord: b).
+forbid match_not_exhaustive if match(id: m), not exhaustive(match: m).

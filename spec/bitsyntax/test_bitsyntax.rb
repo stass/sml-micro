@@ -129,10 +129,17 @@ class TestBitsyntax < Minitest::Test
     ], database("refused")
   end
 
+  # The match check's verdicts on the matches of forms.dl.
+  MATCHES = [
+    [:clause_redundant, :loop_any, 2], [:clause_redundant, :repeat, 1], [:clause_redundant, :heads_swapped, 1],
+    [:clause_redundant, :unreached, 0], [:match_not_exhaustive, :arith], [:match_not_exhaustive, :bits_loop],
+    [:match_not_exhaustive, :counted_loop], [:clause_redundant, :nibble_gap, 1], [:match_not_exhaustive, :nibble_gap],
+    [:match_not_exhaustive, :counted_sizes], [:match_not_exhaustive, :pinned_loop]
+  ].freeze
+
   # The accepted forms compile; the matches give the match check's verdicts.
   def test_forms_and_matches
-    assert_findings [[:match_not_exhaustive, :loop], [:match_not_exhaustive, :arith], [:clause_redundant, :repeat, 1]],
-                    database("forms")
+    assert_findings MATCHES, database("forms")
   end
 
   # ---- each vector constraint fires on a wrong expectation ------------------
@@ -195,8 +202,29 @@ class TestBitsyntax < Minitest::Test
   # The match check reading every dynamic check as passing: a clause after a
   # clause with dynamic checks is then redundant.
   def test_seed_dynamic_read_as_passing
-    seed = patched("  test(layout: x, text: t), not test(layout: y, text: t).",
-                   "  test(layout: x, text: t), not test(layout: y, text: t), t = \"static\".")
-    assert_includes findings(database("forms", program: seed)), [:clause_redundant, :impossible, 1]
+    seed = patched("  free_test(layout: x, text: t), not free_test(layout: y, text: t).",
+                   "  free_test(layout: x, text: t), not free_test(layout: y, text: t), t = \"static\".")
+    assert_findings MATCHES + [[:clause_redundant, :impossible, 1], [:clause_redundant, :arith, 1], [:clause_redundant, :tags, 1],
+                               [:clause_redundant, :counted_rest, 1], [:clause_redundant, :counted_sizes, 1]],
+                    database("forms", program: seed)
+  end
+
+  # The lengths of a bits subject read as whole bytes: the loop with a bits
+  # remainder is accepted, and a subject of three bits selects no clause.
+  def test_seed_bits_read_as_bytes
+    seed = patched("unit_of(match: m, bits: u) if match(id: m, type: t), subject_type(id: t, unit: u).",
+                   "unit_of(match: m, bits: u) if match(id: m), byte_bits(n: u).")
+    assert_findings MATCHES - [[:match_not_exhaustive, :bits_loop]] + [[:clause_redundant, :filled, 1]],
+                    database("forms", program: seed)
+  end
+
+  # A clause with a free test let to cover the lengths it admits: the loop
+  # over a counted field is accepted, and the subject 05 AA selects no
+  # clause.
+  def test_seed_free_test_covers
+    seed = patched("blocked(match: m, earlier: a, at: n) if match_end(match: m, at: n), clause(match: m, ord: a, layout: x), free_test(layout: x).\n", "")
+    assert_findings MATCHES - [[:match_not_exhaustive, :counted_loop], [:match_not_exhaustive, :arith],
+                               [:match_not_exhaustive, :counted_sizes], [:match_not_exhaustive, :pinned_loop]],
+                    database("forms", program: seed)
   end
 end

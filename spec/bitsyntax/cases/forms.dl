@@ -19,18 +19,20 @@ seg(layout: :skips, ord: 0, kind: :bytes, term: :skip). seg_size(layout: :skips,
 seg(layout: :skips, ord: 1, kind: :uint, term: :skip). int_format(layout: :skips, ord: 1, width: 8, endian: :be).
 seg(layout: :skips, ord: 2, kind: :pad, term: :skip). seg_size(layout: :skips, ord: 2, node: :t). size_lit(layout: :skips, node: :t, value: 8).
 
-# Matches. A wildcard clause is a pattern of one unsized remainder _,
-# which tests nothing.
+# Matches. A match states its subject's type. A wildcard clause is a pattern
+# of one unsized remainder _, which admits every length and makes no free
+# test.
 pattern(id: :wild).
 seg(layout: :wild, ord: 0, kind: :bits, term: :skip).
 
-# The loop of the design: <<x:u8, rest:bytes>> | <<>>. Under the dynamic
-# reading the presence of x and the empty input are independent tests, so
-# the match needs a last clause.
+# The loop over a bytes value: <<x:u8, rest:bytes>> | <<>>. The first clause
+# admits every length from 8 bits up, the second the empty subject, so the
+# match is exhaustive and a wildcard after it is redundant.
 pattern(id: :head).
 seg(layout: :head, ord: 0, kind: :uint, term: :name). int_format(layout: :head, ord: 0, width: 8, endian: :be). seg_name(layout: :head, ord: 0, name: :x).
 seg(layout: :head, ord: 1, kind: :bytes, term: :name). seg_name(layout: :head, ord: 1, name: :rest).
 pattern(id: :nothing).
+match(id: :loop, type: :bytes). match(id: :loop_any, type: :bytes).
 clause(match: :loop, ord: 0, layout: :head). clause(match: :loop, ord: 1, layout: :nothing).
 clause(match: :loop_any, ord: 0, layout: :head). clause(match: :loop_any, ord: 1, layout: :nothing). clause(match: :loop_any, ord: 2, layout: :wild).
 
@@ -42,6 +44,7 @@ seg(layout: :never, ord: 1, kind: :pad, term: :skip). seg_size(layout: :never, o
 size_op(layout: :never, node: :s, fn: :add, left: :m, right: :o). size_op(layout: :never, node: :m, fn: :mul, left: :e, right: :x).
 size_lit(layout: :never, node: :e, value: 8). size_ref(layout: :never, node: :x, name: :n). size_lit(layout: :never, node: :o, value: 1).
 seg(layout: :never, ord: 2, kind: :bytes, term: :name). seg_name(layout: :never, ord: 2, name: :p). seg_size(layout: :never, ord: 2, node: :t). size_lit(layout: :never, node: :t, value: 1).
+match(id: :impossible, type: :bytes).
 clause(match: :impossible, ord: 0, layout: :never). clause(match: :impossible, ord: 1, layout: :head). clause(match: :impossible, ord: 2, layout: :wild).
 
 # <<t:u8, 0:u8, rest:bytes>> and the same layout with other binder names:
@@ -58,15 +61,110 @@ pattern(id: :tag1).
 seg(layout: :tag1, ord: 0, kind: :uint, term: :name). int_format(layout: :tag1, ord: 0, width: 8, endian: :be). seg_name(layout: :tag1, ord: 0, name: :t).
 seg(layout: :tag1, ord: 1, kind: :uint, term: :literal). int_format(layout: :tag1, ord: 1, width: 8, endian: :be). seg_literal(layout: :tag1, ord: 1, value: 1).
 seg(layout: :tag1, ord: 2, kind: :bytes, term: :name). seg_name(layout: :tag1, ord: 2, name: :rest).
+match(id: :repeat, type: :bytes). match(id: :tags, type: :bytes).
 clause(match: :repeat, ord: 0, layout: :tag0). clause(match: :repeat, ord: 1, layout: :tag0b). clause(match: :repeat, ord: 2, layout: :wild).
 clause(match: :tags, ord: 0, layout: :tag0). clause(match: :tags, ord: 1, layout: :tag1). clause(match: :tags, ord: 2, layout: :wild).
 
-# <<0:u1, rest:bits>> | <<1:u1, rest:bits>>: coverage that only arithmetic
-# shows needs a last clause.
+# <<0:u1, rest:bits>> | <<1:u1, rest:bits>> | <<>> over bits: coverage that
+# needs a field's value needs a last clause.
 pattern(id: :bit0).
 seg(layout: :bit0, ord: 0, kind: :uint, term: :literal). int_format(layout: :bit0, ord: 0, width: 1, endian: :be). seg_literal(layout: :bit0, ord: 0, value: 0).
 seg(layout: :bit0, ord: 1, kind: :bits, term: :name). seg_name(layout: :bit0, ord: 1, name: :rest).
 pattern(id: :bit1).
 seg(layout: :bit1, ord: 0, kind: :uint, term: :literal). int_format(layout: :bit1, ord: 0, width: 1, endian: :be). seg_literal(layout: :bit1, ord: 0, value: 1).
 seg(layout: :bit1, ord: 1, kind: :bits, term: :name). seg_name(layout: :bit1, ord: 1, name: :rest).
-clause(match: :arith, ord: 0, layout: :bit0). clause(match: :arith, ord: 1, layout: :bit1).
+match(id: :arith, type: :bits).
+clause(match: :arith, ord: 0, layout: :bit0). clause(match: :arith, ord: 1, layout: :bit1). clause(match: :arith, ord: 2, layout: :nothing).
+
+# <<a:u16, r:bytes>> | <<x:u8, r:bytes>> | <<>> is exhaustive; with the
+# first two clauses swapped, the wider head admits no length the narrower
+# one does not, and is redundant.
+pattern(id: :head16).
+seg(layout: :head16, ord: 0, kind: :uint, term: :name). int_format(layout: :head16, ord: 0, width: 16, endian: :be). seg_name(layout: :head16, ord: 0, name: :a).
+seg(layout: :head16, ord: 1, kind: :bytes, term: :name). seg_name(layout: :head16, ord: 1, name: :r).
+match(id: :heads, type: :bytes). match(id: :heads_swapped, type: :bytes).
+clause(match: :heads, ord: 0, layout: :head16). clause(match: :heads, ord: 1, layout: :head). clause(match: :heads, ord: 2, layout: :nothing).
+clause(match: :heads_swapped, ord: 0, layout: :head). clause(match: :heads_swapped, ord: 1, layout: :head16). clause(match: :heads_swapped, ord: 2, layout: :nothing).
+
+# Over a bits subject: <<x:u1, r:bits>> | <<>> is exhaustive, and
+# <<x:u8, r:bits>> | <<>> leaves the lengths of one to seven bits to no
+# clause.
+pattern(id: :bit_head).
+seg(layout: :bit_head, ord: 0, kind: :uint, term: :name). int_format(layout: :bit_head, ord: 0, width: 1, endian: :be). seg_name(layout: :bit_head, ord: 0, name: :x).
+seg(layout: :bit_head, ord: 1, kind: :bits, term: :name). seg_name(layout: :bit_head, ord: 1, name: :r).
+pattern(id: :byte_head).
+seg(layout: :byte_head, ord: 0, kind: :uint, term: :name). int_format(layout: :byte_head, ord: 0, width: 8, endian: :be). seg_name(layout: :byte_head, ord: 0, name: :x).
+seg(layout: :byte_head, ord: 1, kind: :bits, term: :name). seg_name(layout: :byte_head, ord: 1, name: :r).
+match(id: :bit_loop, type: :bits). match(id: :bits_loop, type: :bits).
+clause(match: :bit_loop, ord: 0, layout: :bit_head). clause(match: :bit_loop, ord: 1, layout: :nothing).
+clause(match: :bits_loop, ord: 0, layout: :byte_head). clause(match: :bits_loop, ord: 1, layout: :nothing).
+
+# One lengths fill the lengths below an open clause over bits:
+# <<>> | <<a:u1>> | <<b:u2, r:bits>> is exhaustive.
+pattern(id: :one_bit).
+seg(layout: :one_bit, ord: 0, kind: :uint, term: :name). int_format(layout: :one_bit, ord: 0, width: 1, endian: :be). seg_name(layout: :one_bit, ord: 0, name: :a).
+pattern(id: :two_bits).
+seg(layout: :two_bits, ord: 0, kind: :uint, term: :name). int_format(layout: :two_bits, ord: 0, width: 2, endian: :be). seg_name(layout: :two_bits, ord: 0, name: :b).
+seg(layout: :two_bits, ord: 1, kind: :bits, term: :name). seg_name(layout: :two_bits, ord: 1, name: :r).
+match(id: :filled, type: :bits).
+clause(match: :filled, ord: 0, layout: :nothing). clause(match: :filled, ord: 1, layout: :one_bit). clause(match: :filled, ord: 2, layout: :two_bits).
+
+# A size read from the input: <<n:u8, p:bytes(n), r:bytes>> | <<>> makes
+# free tests in its first clause, which then covers no length.
+pattern(id: :counted).
+seg(layout: :counted, ord: 0, kind: :uint, term: :name). int_format(layout: :counted, ord: 0, width: 8, endian: :be). seg_name(layout: :counted, ord: 0, name: :n).
+seg(layout: :counted, ord: 1, kind: :bytes, term: :name). seg_name(layout: :counted, ord: 1, name: :p). seg_size(layout: :counted, ord: 1, node: :s). size_ref(layout: :counted, node: :s, name: :n).
+seg(layout: :counted, ord: 2, kind: :bytes, term: :name). seg_name(layout: :counted, ord: 2, name: :r).
+match(id: :counted_loop, type: :bytes).
+clause(match: :counted_loop, ord: 0, layout: :counted). clause(match: :counted_loop, ord: 1, layout: :nothing).
+
+# <<x:u8, y:u4>> over a bytes subject admits no length: the clause is
+# redundant though it is the first.
+pattern(id: :twelve).
+seg(layout: :twelve, ord: 0, kind: :uint, term: :name). int_format(layout: :twelve, ord: 0, width: 8, endian: :be). seg_name(layout: :twelve, ord: 0, name: :x).
+seg(layout: :twelve, ord: 1, kind: :uint, term: :name). int_format(layout: :twelve, ord: 1, width: 4, endian: :be). seg_name(layout: :twelve, ord: 1, name: :y).
+match(id: :unreached, type: :bytes).
+clause(match: :unreached, ord: 0, layout: :twelve). clause(match: :unreached, ord: 1, layout: :wild).
+
+# One lengths count only when the type admits them: over bytes,
+# <<>> | <<a:u4>> | <<x:u16, r:bytes>> leaves the one-byte subject to no
+# clause, and its second clause admits no length.
+pattern(id: :nibble).
+seg(layout: :nibble, ord: 0, kind: :uint, term: :name). int_format(layout: :nibble, ord: 0, width: 4, endian: :be). seg_name(layout: :nibble, ord: 0, name: :a).
+match(id: :nibble_gap, type: :bytes).
+clause(match: :nibble_gap, ord: 0, layout: :nothing). clause(match: :nibble_gap, ord: 1, layout: :nibble). clause(match: :nibble_gap, ord: 2, layout: :head16).
+
+# A floor that is not whole bytes: <<x:u4, r:bits>> | <<>> over bytes is
+# exhaustive, since every length from four bits up is a whole byte from
+# eight up.
+pattern(id: :nibble_head).
+seg(layout: :nibble_head, ord: 0, kind: :uint, term: :name). int_format(layout: :nibble_head, ord: 0, width: 4, endian: :be). seg_name(layout: :nibble_head, ord: 0, name: :x).
+seg(layout: :nibble_head, ord: 1, kind: :bits, term: :name). seg_name(layout: :nibble_head, ord: 1, name: :r).
+match(id: :nibble_loop, type: :bytes).
+clause(match: :nibble_loop, ord: 0, layout: :nibble_head). clause(match: :nibble_loop, ord: 1, layout: :nothing).
+
+# Leftover input after a last end that reads a binder is a free test:
+# <<n:u8, p:bytes(n)>> | <<n:u8, p:bytes(n), r:bytes>> | _ has no redundant
+# clause, since 01 AA BB selects the second.
+pattern(id: :counted_exact).
+seg(layout: :counted_exact, ord: 0, kind: :uint, term: :name). int_format(layout: :counted_exact, ord: 0, width: 8, endian: :be). seg_name(layout: :counted_exact, ord: 0, name: :n).
+seg(layout: :counted_exact, ord: 1, kind: :bytes, term: :name). seg_name(layout: :counted_exact, ord: 1, name: :p). seg_size(layout: :counted_exact, ord: 1, node: :s). size_ref(layout: :counted_exact, node: :s, name: :n).
+match(id: :counted_rest, type: :bytes).
+clause(match: :counted_rest, ord: 0, layout: :counted_exact). clause(match: :counted_rest, ord: 1, layout: :counted). clause(match: :counted_rest, ord: 2, layout: :wild).
+
+# Sizes are part of a free test: after <<n:u8, p:bytes(n), r:bytes>>, the
+# clause <<n:u8, p:bytes(n + 1), r:bytes>> is not redundant.
+pattern(id: :counted_more).
+seg(layout: :counted_more, ord: 0, kind: :uint, term: :name). int_format(layout: :counted_more, ord: 0, width: 8, endian: :be). seg_name(layout: :counted_more, ord: 0, name: :n).
+seg(layout: :counted_more, ord: 1, kind: :bytes, term: :name). seg_name(layout: :counted_more, ord: 1, name: :p). seg_size(layout: :counted_more, ord: 1, node: :s).
+size_op(layout: :counted_more, node: :s, fn: :add, left: :x, right: :o). size_ref(layout: :counted_more, node: :x, name: :n). size_lit(layout: :counted_more, node: :o, value: 1).
+seg(layout: :counted_more, ord: 2, kind: :bytes, term: :name). seg_name(layout: :counted_more, ord: 2, name: :r).
+match(id: :counted_sizes, type: :bytes).
+clause(match: :counted_sizes, ord: 0, layout: :counted). clause(match: :counted_sizes, ord: 1, layout: :counted_more). clause(match: :counted_sizes, ord: 2, layout: :nothing).
+
+# A pin is a free test: <<^q:u8, r:bytes>> | <<>> needs a last clause.
+pattern(id: :pinned_head). variable(layout: :pinned_head, name: :q, type: :u8).
+seg(layout: :pinned_head, ord: 0, kind: :uint, term: :pin). int_format(layout: :pinned_head, ord: 0, width: 8, endian: :be). seg_name(layout: :pinned_head, ord: 0, name: :q).
+seg(layout: :pinned_head, ord: 1, kind: :bytes, term: :name). seg_name(layout: :pinned_head, ord: 1, name: :r).
+match(id: :pinned_loop, type: :bytes).
+clause(match: :pinned_loop, ord: 0, layout: :pinned_head). clause(match: :pinned_loop, ord: 1, layout: :nothing).

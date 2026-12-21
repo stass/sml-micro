@@ -11,10 +11,13 @@ item(id: :bitsyntax_spec_hardening, title: "spec/bitsyntax: per-body samples, in
     action.op (type it writer_op and drop action_unknown); failure.at means a field for need and
     an offset otherwise. (4) Bounds: the event key encoding assumes fewer than 256 segments; the
     literal 8 stands where bound byte_bits exists; check.rank is unused. (5) Readability: present
-    is unused; the >= 0 guards after min and max aggregates do nothing. (6) The match check's
-    same-test text includes signedness, so <<x:u8>> | <<y:i8>> is not redundant though both test
-    the same presence (README Finding 2). (7) A pattern size naming a non-integer constant is
-    reported as size_names_enclosing_variable.
+    is unused; the >= 0 guards after min and max aggregates do nothing. (6) A pattern size naming
+    a non-integer constant is reported as size_names_enclosing_variable. (7) Match shapes: a
+    builder layout can be named as a clause (no counterpart of input_of_builder), and scope is
+    stated per layout while the pin key ^x assumes every clause of a match shares one scope, so a
+    case can give two clauses different variables named x whose pins are identified. Add a
+    clause_of_builder constraint and derive one scope per match or refuse clauses of one match
+    with different variable facts.
     """).
   tag(name: :simplify).
 }
