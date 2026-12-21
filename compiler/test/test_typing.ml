@@ -954,7 +954,11 @@ let bit_error_cases =
       "test.sml:1:66: type mismatch in the condition of `if`: expected bool, \
        found int" );
     ( "val b = <<1:u8>>",
-      "test.sml:1:9: this compiler parses builders but does not type them" ) ]
+      "test.sml:1:9: this compiler parses builders but does not type them" );
+    ( "fun f b = parse b with <<x:u8>> of Done n => n | Need k => k | Bad \
+       (_, i) => i",
+      "test.sml:1:11: this compiler parses the parse form but does not type \
+       it" ) ]
 
 let error_test (text, expected) =
   Alcotest.test_case text `Quick (fun () ->

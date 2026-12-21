@@ -1,0 +1,29 @@
+item(id: :parse_form_grammar_gaps, title: "The parse form's grammar fixes its arm order and misplaces some diagnostics", severity: :medium) {
+  body(text: """
+    Found by the code review of the parse form's grammar. (1) The grammar takes the arms only
+    in the order Done, Need, Bad; design 7 says only that each is written once, so the order is
+    a rejection the design does not state. Recommended: accept any order, reading the arms as
+    `case` reads its rules and checking in the action that each word stands once with its shape
+    (one binder for Done and Need, two for Bad); this also gives every body the same grammar
+    and lets Pretty print the arms as it prints alternatives. (2) Only a misplaced arm of the
+    expected shape reaches the arm-word refusal: `Bad (r, i) => ...` first, a Bad arm second
+    and a repeated Done or Need arm third each get a bare syntax error; the fix of (1) removes
+    this. (3) Every syntax error at `with` gets the "`with` is a reserved word" text, also
+    inside a started parse form whose subject is incomplete (`parse (f x with`, `parse if c
+    then a with`), and `parse parse with` reports `with`, not the misused second `parse`: give
+    that text only when no parse subject is open (count the PARSE tokens read against the WITH
+    tokens shifted in Parse's token loop), else the incomplete-subject or generic text. (4)
+    Nesting does not enter the arm binder nodes, so the bound misses them by one level (leaves,
+    no stack risk). (5) The arm words are spelled in Grammar_refusal.arm_word, in Pretty's
+    literal text and in the refusal's text: have Pretty and the text use arm_word. The
+    Refused_form comment ("an SML core form that SMLMicro leaves out") fits neither
+    Parse_arm_word nor Region_limit_word. (6) The production does not say why the Done and Need
+    bodies are `exp` and the Bad body `exp_over(operand)`, nor that a `case` or `fn` in an
+    earlier arm takes the following arms (which can never misparse silently: the form then
+    cannot complete). (7) The `with` text joins two clauses with "and": split them. (8) No
+    span test of the form, its layout or its binders; ast_gen generates no Parse tree (nor
+    Region or Bits), so its round trip rests on two cases in test_syntax.
+    """).
+  asks(question: "The parse form's arms: accept them in any order, each once (recommended; design 7 says only that each is written once), or keep the fixed order Done, Need, Bad and state it in design 4 as a rejection with its reason?").
+  tag(name: :design).
+}

@@ -16,4 +16,5 @@ item(id: :parse_word_reserved, title: "The compiler does not yet reserve parse o
     also uses the refused `handle`) is meant as a later test program: rename it there or when
     it is ported.
     """).
+  closed(as: :done, note: "The lexer reads parse and with as keywords and the grammar the form, its three arms in the order Done, Need, Bad, each binder a name or _; a syntax error at parse or with names the form and asks for another name (test_syntax: fun parse b = b, val parse = 1, datatype t = parse, {parse = 1}, val with = 1; seed: parse unreserved fails them). Typing of the form is parse_form_typing.").
 }

@@ -185,6 +185,24 @@ and exp_desc =
       (** [e at r]: the object [e] builds is placed in the region [r];
           [at] binds as [:] does, so [x :: xs at r] places the cell *)
   | Bits of exp segment list  (** a builder, [<<(n + 1):u8, p:bytes>>] *)
+  | Parse of {
+      subject : exp;
+      layout : unit segment list node;
+      used : arm_binder;
+      on_done : exp;
+      need : arm_binder;
+      on_need : exp;
+      reason : arm_binder;
+      offset : arm_binder;
+      on_bad : exp;
+    }
+      (** [parse subject with <<layout>> of Done used => on_done
+          | Need need => on_need | Bad (reason, offset) => on_bad]: the
+          three arms, each written once and in this order.  The binders of
+          [layout] are in scope in [on_done] only. *)
+
+(** A binder of an arm of [parse]: [Some name], or [None] for [_]. *)
+and arm_binder = string option node
 
 and rule = {
   pat : pat;

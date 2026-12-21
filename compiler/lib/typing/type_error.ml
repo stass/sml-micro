@@ -76,6 +76,7 @@ type problem =
   | Val_rec_not_variable
   | Val_rec_not_fn
   | Builder_untyped
+  | Parse_untyped
   | Bit_layout of Bit_layout_check.finding list
   | Bit_subject_open
   | Literal_out_of_range of Types.integer
@@ -573,6 +574,8 @@ let problem_text ~here = function
   | Val_rec_not_variable -> "`val rec` binds a name, not a pattern"
   | Val_rec_not_fn -> "`val rec` binds a `fn` expression"
   | Builder_untyped -> "this compiler parses builders but does not type them"
+  | Parse_untyped ->
+      "this compiler parses the parse form but does not type it"
   | Bit_layout [] -> Internal_error.unlocated "a bit layout with no finding"
   | Bit_layout (first :: _) -> Bit_layout_check.text first
   | Bit_subject_open ->

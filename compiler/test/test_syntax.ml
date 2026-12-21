@@ -32,6 +32,16 @@ let structure_cases =
   [
     ( "fun f () = region r limit Sizes.buffer in 0 end",
       "fun f () = region r limit Sizes.buffer in 0 end\n" );
+    ( "fun f b = parse b with <<x:u8>> of Done n => n | Need k => k | Bad \
+       (r, i) => i",
+      "fun f b = parse b with <<x:u8>> of Done n => n | Need k => k | Bad \
+       (r, i) => i\n" );
+    (* Every binder of an arm may be `_`; the last arm's body extends as
+       far as it can, and a `case` in an earlier arm is parenthesized. *)
+    ( "val v = parse s with <<>> of Done _ => (case u of A => 1 | B => 2) \
+       | Need _ => 0 | Bad (_, _) => f x : int",
+      "val v = parse s with <<>> of Done _ => (case u of A => 1 | B => 2) \
+       | Need _ => 0 | Bad (_, _) => f x : int\n" );
  ( "val x = let val* a = f 1 in Ok a end",
       "val x = let val* a = f 1 in Ok a end\n" );
     (* A `val*` scopes over the declarations after it and the body. *)
@@ -257,6 +267,11 @@ let multibyte =
 
 let qualified = "SMLMicro 0.1 has no qualified operator names: "
 
+let parse_word =
+  "`parse` is a reserved word, which opens the parse form, as in `parse e \
+   with <<x:u8>> of Done n => ... | Need k => ... | Bad (r, i) => ...`; as \
+   a name, choose another"
+
 let val_star_outside_let =
   "`val*` stands only among the declarations of a `let`, which passes its \
    `Err` on; not at the top level, in a structure or in a `local`: match \
@@ -295,9 +310,6 @@ let error_cases =
     ( "infixr 5 ++",
       "test.sml:1:1: SMLMicro 0.1 has no fixity declarations: apply the \
        function in prefix form" );
-    ( "val with = 1",
-      "test.sml:1:5: SMLMicro has no `abstype`: declare the type in a \
-       structure with an opaque signature (`:>`)" );
     ( "functor F (X : S) = X",
       "test.sml:1:1: SMLMicro 0.1 has no functors or sharing \
        constraints: write a structure for each use" );
@@ -402,6 +414,28 @@ let error_cases =
   "test.sml:1:5: `region` is a reserved word, which opens a region, as \
    in `region r limit n in e end`, and names the type of a region; as \
    a name, choose another" );
+( "fun parse b = b",
+  "test.sml:1:5: " ^ parse_word );
+( "val parse = 1",
+  "test.sml:1:5: " ^ parse_word );
+( "datatype t = parse",
+  "test.sml:1:14: " ^ parse_word );
+( "val r = {parse = 1}",
+  "test.sml:1:10: " ^ parse_word );
+( "val with = 1",
+  "test.sml:1:5: `with` is a reserved word, which stands only in the \
+   parse form, as in `parse e with <<x:u8>> of ...`; SMLMicro has no \
+   `abstype`, and as a name, choose another" );
+( "val v = parse s with <<x:u8>> of Need k => 0 | Done n => n | Bad (r, \
+   i) => 0",
+  "test.sml:1:34: the arms of `parse` are `Done used => ...`, `Need k => \
+   ...` and `Bad (reason, offset) => ...`, each once and in that order: \
+   write `Done` here, not `Need`" );
+( "val v = parse s with <<x:u8>> of Done n => n | Need k => 0 | Fail (r, \
+   i) => 0",
+  "test.sml:1:62: the arms of `parse` are `Done used => ...`, `Need k => \
+   ...` and `Bad (reason, offset) => ...`, each once and in that order: \
+   write `Bad` here, not `Fail`" );
 ( "datatype t = at",
   "test.sml:1:14: `at` is a reserved word, which places what an \
    expression builds in a region, as in `e at r`; as a name, choose \

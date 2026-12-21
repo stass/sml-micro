@@ -65,6 +65,10 @@ let label_of_nat magnitude = Printf.sprintf "%Lu" magnitude
 let refuse loc form =
   raise (Grammar_refusal.Refused (Span.of_lexing loc, form))
 
+let check_arm_word loc expected word =
+  if word <> Grammar_refusal.arm_word expected then
+    refuse loc (Grammar_refusal.Parse_arm_word { expected; word })
+
 (* The format a word spells, with the size in its parentheses: [u16le] is
    an unsigned integer 16 bits wide in little-endian order, the width read
    as written for the layout check to bound; [bytes], [bits] and [pad]
@@ -176,7 +180,7 @@ let rec leading_equality (start : Span.position) (exp : Ast.exp) =
       leading_equality start left
   | Literal _ | Name _ | Operator _ | Selector _ | Tuple _ | Sequence _
   | List _ | Record _ | Let _ | Val_star _ | Apply _ | If _ | While _
-  | Case _ | Fn _ | Region _ | Bits _ ->
+  | Case _ | Fn _ | Region _ | Bits _ | Parse _ ->
       false
 
 (* A declaration of a `let`: an ordinary one, or a `val*`. *)
@@ -227,7 +231,7 @@ and scoped_val_star span (star : Ast.val_binding Ast.node) after body =
 %token <Infix.t> INFIX7 INFIX6 INFIXR5 INFIX4 INFIX3 INFIX0
 %token STAR EQUALS CONS
 %token AND ANDALSO AS CASE DATATYPE DO ELSE END FN FUN IF IN LET LOCAL OF
-%token AT REGION
+%token AT REGION PARSE WITH
 %token EQTYPE INCLUDE OP OPEN ORELSE REC SEAL SIG SIGNATURE STRUCT STRUCTURE THEN TYPE VAL
 %token VAL_STAR WHILE
 %token WITHTYPE
@@ -459,6 +463,42 @@ exp_over(operand):
   | CASE subject = exp OF rules = rules(exp_over(operand))
       { node $loc (Ast.Case { subject; rules }) }
   | FN rules = rules(exp_over(operand)) { node $loc (Ast.Fn rules) }
+  | PARSE subject = exp WITH layout = parse_layout OF
+    used = done_head DARROW on_done = exp BAR
+    need = need_head DARROW on_need = exp BAR
+    bad = bad_head DARROW on_bad = exp_over(operand)
+      { let (reason, offset) = bad in
+        node $loc
+          (Ast.Parse
+             { subject; layout; used; on_done; need; on_need; reason; offset;
+               on_bad }) }
+
+parse_layout:
+  | LBITS segments = separated_list(COMMA, segment) RBITS
+      { node $loc (List.map pattern_segment segments) }
+
+(* The heads of the arms of `parse`.  The word that opens an arm is not
+   reserved, since only its place decides it, as `limit` after `region r`;
+   each head is its own rule so that a wrong word is refused as soon as
+   its arm's binders are read. *)
+done_head:
+  | word = ALNUM used = arm_binder
+      { check_arm_word $loc(word) Grammar_refusal.Done_arm word;
+        used }
+
+need_head:
+  | word = ALNUM need = arm_binder
+      { check_arm_word $loc(word) Grammar_refusal.Need_arm word;
+        need }
+
+bad_head:
+  | word = ALNUM LPAREN reason = arm_binder COMMA offset = arm_binder RPAREN
+      { check_arm_word $loc(word) Grammar_refusal.Bad_arm word;
+        (reason, offset) }
+
+arm_binder:
+  | name = ALNUM { node $loc (Some name) }
+  | UNDERSCORE { node $loc None }
 
 rules(body):
   | r = rule(body) %prec below_BAR { [ r ] }

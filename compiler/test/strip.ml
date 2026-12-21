@@ -119,6 +119,19 @@ let rec exp (e : Ast.exp) : Ast.exp =
          Region { region; limit = exp limit; body = exp body }
      | At { exp = e; region } -> At { exp = exp e; region }
      | Bits segments -> Bits (List.map (segment exp) segments)
+     | Parse
+         { subject; layout; used; on_done; need; on_need; reason; offset;
+           on_bad } ->
+         Parse
+           { subject = exp subject;
+             layout = node (List.map (segment Fun.id) layout.desc);
+             used = node used.desc;
+             on_done = exp on_done;
+             need = node need.desc;
+             on_need = exp on_need;
+             reason = node reason.desc;
+             offset = node offset.desc;
+             on_bad = exp on_bad }
       : Ast.exp_desc)
 
 and rule ({ pat = p; guard; body } : Ast.rule) : Ast.rule =

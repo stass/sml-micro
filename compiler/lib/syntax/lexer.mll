@@ -45,9 +45,9 @@ type problem = Lexer_types.problem
 
 type outcome = Lexer_types.outcome
 
-(* SML's reserved words that are not infix identifiers, the words of
-   Standard ML that SMLMicro reserves but does not read, and the names of
-   the annotations. *)
+(* The reserved words that are not infix identifiers: SML's, SMLMicro's
+   own, the words of Standard ML that SMLMicro reserves but does not read,
+   and the names of the annotations. *)
 let reserved_words =
   List.map
     (fun annotation -> (Annotation.name annotation, Annotation_word annotation))
@@ -71,6 +71,7 @@ let reserved_words =
     ("op", Keyword Parser.OP);
     ("orelse", Keyword Parser.ORELSE);
     ("open", Keyword Parser.OPEN);
+    ("parse", Keyword Parser.PARSE);
     ("rec", Keyword Parser.REC);
     ("region", Keyword Parser.REGION);
     ("sig", Keyword Parser.SIG);
@@ -81,12 +82,12 @@ let reserved_words =
     ("type", Keyword Parser.TYPE);
     ("val", Keyword Parser.VAL);
     ("while", Keyword Parser.WHILE);
+    ("with", Keyword Parser.WITH);
     ("withtype", Keyword Parser.WITHTYPE);
     ("exception", Refused_word Lexer_types.Exception_declaration);
     ("raise", Refused_word Lexer_types.Raise);
     ("handle", Refused_word Lexer_types.Handle);
     ("abstype", Refused_word Lexer_types.Abstype);
-    ("with", Refused_word Lexer_types.Abstype);
     ("infix", Refused_word Lexer_types.Fixity_declarations);
     ("infixr", Refused_word Lexer_types.Fixity_declarations);
     ("nonfix", Refused_word Lexer_types.Fixity_declarations);
@@ -323,7 +324,8 @@ let token_kind (token : Parser.token) : token_kind =
   | AND | ANDALSO | AS | AT | CASE | DATATYPE | DO | ELSE | END | EQTYPE | FN
   | FUN | IF | IN | INCLUDE | LET | LOCAL | OF | OP | OPEN | ORELSE | REC | REGION | SEAL
   | SIG | SIGNATURE | STRUCT | STRUCTURE | THEN | TYPE | VAL | WHILE
-  | WITHTYPE | COLON | BAR | ARROW | DARROW | HASH | LBITS | RBITS ->
+  | WITH | WITHTYPE | PARSE | COLON | BAR | ARROW | DARROW | HASH | LBITS
+  | RBITS ->
       reserved_spelling token
 
 let describe_kind (kind : token_kind) = kind

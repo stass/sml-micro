@@ -123,7 +123,8 @@ let builder source (exp : Ast.exp) =
   | Bits segments -> segments
   | Literal _ | Name _ | Operator _ | Selector _ | Tuple _ | Sequence _
   | List _ | Record _ | Let _ | Val_star _ | Apply _ | Infix _ | Constraint _
-  | Andalso _ | Orelse _ | If _ | While _ | Case _ | Fn _ | Region _ | At _ ->
+  | Andalso _ | Orelse _ | If _ | While _ | Case _ | Fn _ | Region _ | At _
+  | Parse _ ->
       Alcotest.failf "%s: not read as a builder" source
 
 (* The findings on a layout, read through the grammar of its form: a bit

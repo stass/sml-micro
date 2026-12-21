@@ -120,6 +120,8 @@ type problem =
   | Val_rec_not_fn
   | Builder_untyped
       (** a builder, which this compiler parses and does not type *)
+  | Parse_untyped
+      (** the parse form, which this compiler parses and does not type *)
   | Bit_layout of Bit_layout_check.finding list
       (** the layout check's findings on a bit pattern, in field order;
           never empty, and the diagnostic is the first's *)

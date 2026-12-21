@@ -1013,7 +1013,8 @@ let note_constant cx (pattern : pending_pat) (definition : Ast.exp) =
     | Literal (Real _ | Char _ | String _)
     | Name _ | Operator _ | Selector _ | Tuple _ | Sequence _ | List _
     | Record _ | Let _ | Val_star _ | Apply _ | Infix _ | Andalso _
-    | Orelse _ | If _ | While _ | Case _ | Fn _ | Region _ | At _ | Bits _ ->
+    | Orelse _ | If _ | While _ | Case _ | Fn _ | Region _ | At _ | Bits _
+    | Parse _ ->
         None
   in
   match (pattern.desc, literal definition) with
@@ -1431,7 +1432,7 @@ let val_rec_function ({ pattern; definition } : Ast.val_binding) =
     | Literal _ | Name _ | Operator _ | Selector _ | Tuple _ | Sequence _
     | List _ | Record _ | Let _ | Val_star _ | Apply _ | Infix _
     | Constraint _ | Andalso _ | Orelse _ | If _ | While _ | Case _
-    | Region _ | At _ | Bits _ ->
+    | Region _ | At _ | Bits _ | Parse _ ->
         fail definition.span Val_rec_not_fn
   in
   let source_clause ({ pat; guard; body } : Ast.rule) =
@@ -1581,6 +1582,7 @@ let rec infer_exp ?opened cx env (exp : Ast.exp) : pending_exp =
       infer_region cx env span region limit body
   | At { exp; region } -> infer_at cx env span exp region
   | Bits _ -> fail span Builder_untyped
+  | Parse _ -> fail span Parse_untyped
 
 (* A known function or a primitive named here takes the marks expected of
    it on its spine, unless [opened] is false: the definition of a

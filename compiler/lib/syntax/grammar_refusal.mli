@@ -34,8 +34,17 @@ type t =
   | Bit_size_operator of Infix.t  (** [bytes(n / 2)] *)
   | Bit_size_literal  (** [bytes(0w2)] *)
   | Bit_pin_operator of Infix.t  (** [+x:u8] *)
+  | Parse_arm_word of { expected : parse_arm; word : string }
+      (** an arm of [parse] that does not open with the word its place
+          takes: [... of Need k => ...] where [Done] stands first *)
+
+(** The arms of [parse], in the order the form writes them. *)
+and parse_arm = Done_arm | Need_arm | Bad_arm
 
 
 (** Raised by a semantic action of the grammar at the span of the form;
     Parse turns it into its error. *)
 exception Refused of Span.t * t
+
+(** The word that opens an arm of [parse]: [Done], [Need] or [Bad]. *)
+val arm_word : parse_arm -> string

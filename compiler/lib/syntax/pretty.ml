@@ -243,7 +243,7 @@ let exp_level (e : Ast.exp) =
   | Apply _ -> Applied
   | Infix _ -> Infixed
   | Constraint _ | Andalso _ | Orelse _ | If _ | While _ | Case _ | Fn _
-  | At _ ->
+  | At _ | Parse _ ->
       Any
 
 (* [alternatives] writes the elements of a `|` list: each but the last is
@@ -302,6 +302,21 @@ and exp (e : Ast.exp) =
           "end" ]
   | At { exp = placed; region } -> exp_at Infixed placed ^ " at " ^ region
   | Bits segs -> segments (exp_at Any) segs
+  | Parse
+      { subject; layout; used; on_done; need; on_need; reason; offset; on_bad }
+    ->
+      (* An arm other than the last is followed by `|`, so its body admits
+         only the infixed level, as in [alternatives]. *)
+      let binder (b : Ast.arm_binder) =
+        match b.desc with Some name -> name | None -> "_"
+      in
+      String.concat " "
+        [ "parse"; exp_at Any subject; "with";
+          segments (fun () -> "()") layout.desc; "of Done"; binder used; "=>";
+          exp_at Infixed on_done; "| Need"; binder need; "=>";
+          exp_at Infixed on_need; "| Bad";
+          "(" ^ binder reason ^ ", " ^ binder offset ^ ")"; "=>";
+          exp_at Any on_bad ]
 
 and sequence es = String.concat "; " (List.map (exp_at Any) es)
 
@@ -317,7 +332,7 @@ and block_body body =
   | Literal _ | Name _ | Operator _ | Selector _ | Tuple _ | List _
   | Record _ | Let _ | Val_star _ | Apply _ | Infix _ | Constraint _
   | Andalso _ | Orelse _ | If _ | While _ | Case _ | Fn _ | Region _ | At _
-  | Bits _ ->
+  | Bits _ | Parse _ ->
       exp_at Any body
 
 and rule (r : Ast.rule) ~body_limit =

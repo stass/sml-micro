@@ -162,6 +162,13 @@ let rec exp cx depth (e : Ast.exp) =
       inner body
   | At { exp = placed; _ } -> inner placed
   | Bits segs -> List.iter (segment cx (depth + 1) (exp cx (depth + 2))) segs
+  | Parse { subject; layout; on_done; on_need; on_bad; _ } ->
+      inner subject;
+      enter cx (depth + 1) layout;
+      List.iter (segment cx (depth + 2) ignore) layout.desc;
+      inner on_done;
+      inner on_need;
+      inner on_bad
 
 and dec cx depth (d : Ast.dec) =
   enter cx depth d;

@@ -22,5 +22,13 @@ type t =
   | Bit_size_operator of Infix.t
   | Bit_size_literal
   | Bit_pin_operator of Infix.t
+  | Parse_arm_word of { expected : parse_arm; word : string }
+
+and parse_arm = Done_arm | Need_arm | Bad_arm
 
 exception Refused of Span.t * t
+
+let arm_word = function
+  | Done_arm -> "Done"
+  | Need_arm -> "Need"
+  | Bad_arm -> "Bad"

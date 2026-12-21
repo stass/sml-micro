@@ -76,6 +76,11 @@ let rec exp_occurrences (exp : Ast.exp) =
   | Fn rules -> List.concat_map rule_occurrences rules
   | Region { limit; body; _ } -> exp_occurrences limit @ exp_occurrences body
   | At { exp; _ } -> exp_occurrences exp
+  | Parse { subject; on_done; on_need; on_bad; _ } ->
+      exp_occurrences subject
+      @ exp_occurrences on_done
+      @ exp_occurrences on_need
+      @ exp_occurrences on_bad
   | Bits segments ->
       List.concat_map
         (fun (segment : Ast.exp Ast.segment) ->

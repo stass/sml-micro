@@ -94,9 +94,11 @@ let annotation_follows lexbuf =
    and so does an error at an annotation that `fun` does not follow; both
    are reported at the annotation, as misplaced.  An error at an
    annotation before `fun` is a declaration where none may start, reported
-   as any unexpected token.  An error at `at` or `region`, which SML leaves
-   free as names, says what the word is for, since a program ported from
-   SML meets it where it names a value, constructor or type. *)
+   as any unexpected token.  An error at one of SMLMicro's own reserved
+   words (`at`, `region`, `parse`, and `with`, which SML reserves for the
+   `abstype` that SMLMicro leaves out) says what the word is for, since a
+   program ported from SML meets it where it names a value, constructor or
+   type. *)
 let syntax_error lexbuf ~previous ~current =
   let token, span = current in
   let misplaced =
@@ -109,14 +111,16 @@ let syntax_error lexbuf ~previous ~current =
           (annotation_of previous_token)
     | None, None -> None
   in
-  let region_word : Parse_types.region_word option =
+  let reserved_word : Parse_types.reserved_word option =
     if token = Parser.AT then Some At_word
     else if token = Parser.REGION then Some Region_word
+    else if token = Parser.PARSE then Some Parse_word
+    else if token = Parser.WITH then Some With_word
     else None
   in
-  match (misplaced, region_word) with
+  match (misplaced, reserved_word) with
   | Some (annotation, span), _ -> fail span (Misplaced_annotation annotation)
-  | None, Some word -> fail span (Region_word word)
+  | None, Some word -> fail span (Reserved_word word)
   | None, None -> fail span (Unexpected (Lexer.token_kind token))
 
 (* The parser between tokens: it runs until it needs the next token, takes
@@ -269,6 +273,13 @@ let refused_form_text : Grammar_refusal.t -> string = function
         "`%s` does not begin a term: a term is a name, `_`, an integer \
          literal, a pin `^name` or a parenthesized expression"
         (Infix.spelling operator)
+  | Parse_arm_word { expected; word } ->
+      Printf.sprintf
+        "the arms of `parse` are `Done used => ...`, `Need k => ...` and \
+         `Bad (reason, offset) => ...`, each once and in that order: write \
+         `%s` here, not `%s`"
+        (Grammar_refusal.arm_word expected)
+        word
 
 let unsupported_text : Lexer.unsupported -> string = function
   | Where_type ->
@@ -334,13 +345,21 @@ let problem_text : problem -> string = function
         "`%s` is an effect annotation, which stands only before `fun`; to \
          append, write a blank after `@`"
         (Annotation.spelling annotation)
-  | Region_word At_word ->
+  | Reserved_word At_word ->
       "`at` is a reserved word, which places what an expression builds in \
        a region, as in `e at r`; as a name, choose another"
-  | Region_word Region_word ->
+  | Reserved_word Region_word ->
       "`region` is a reserved word, which opens a region, as in `region r \
        limit n in e end`, and names the type of a region; as a name, choose \
        another"
+  | Reserved_word Parse_word ->
+      "`parse` is a reserved word, which opens the parse form, as in `parse \
+       e with <<x:u8>> of Done n => ... | Need k => ... | Bad (r, i) => \
+       ...`; as a name, choose another"
+  | Reserved_word With_word ->
+      "`with` is a reserved word, which stands only in the parse form, as \
+       in `parse e with <<x:u8>> of ...`; SMLMicro has no `abstype`, and as \
+       a name, choose another"
   | Refused_form form -> refused_form_text form
   | Too_deep -> Printf.sprintf "nested more than %d deep" max_nesting
 

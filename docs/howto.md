@@ -316,7 +316,13 @@ each test's comment names its seed).
   `region r`, `at` binds as `:`; a name spelled `at`/`region` (value,
   constructor, type, label, structure) = syntax error at the word whose
   text names its use in regions + asks for another name (Parse's
-  description of the unexpected token; tests: test_syntax); type
+  description of the unexpected token; tests: test_syntax); `parse` +
+  `with` the same (`Parse_types.reserved_word`, one text each; `with`
+  stands only in the parse form, `abstype` still refused at the lexer);
+  `Done`/`Need`/`Bad` words only by place (`done_head` etc. in
+  `parser.mly`, `Parse_arm_word`); `Ast.Parse` typed as
+  `Parse_untyped` (tracker `parse_form_typing`); trap: `o` is the infix
+  compose operator, never a binder in a test; type
   `region` = `Types.region`, a
   constructorless datatype of reserved stamp, bound by name in Initial;
   `Region_check` (typing/) holds the rules on region names + types:

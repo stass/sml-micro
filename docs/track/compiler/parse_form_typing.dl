@@ -1,0 +1,22 @@
+item(id: :parse_form_typing, title: "The parse form is parsed but not typed: the type of a Bad reason is not stated", severity: :medium) {
+  body(text: """
+    The compiler reads `parse e with <<layout>> of Done used => ... | Need k => ... | Bad
+    (reason, offset) => ...` and typing refuses it as untyped (Type_error.Parse_untyped). Typing
+    it reuses the typing of bit patterns: the subject a `bytes` or `bits` value, the layout
+    checked and typed as a bit pattern over it, the layout's binders in scope in the Done arm
+    only, the three bodies of one type; the typed tree gains the form and the later stages
+    refuse it as unsupported until M7.2 and M7.3. `used`, `k` and `offset` count bits, so they
+    read as `int`, the type design 7 computes sizes in. What blocks it: design 7 names the
+    reasons of `Bad` (`Literal`, `Length`, `Alignment`) but no type holds them, and no Basis or
+    initial-environment declaration gives one, so the `reason` binder has no type. Recommended:
+    a datatype of the three reasons in the initial environment beside `result`, such as
+    `datatype parse_failure = Literal | Length | Alignment`; consult before deciding, since its
+    name and home cross design 4, 7 and the Basis. Typing must also decide, as the code review
+    of the grammar found: an arm binder that names a constructor (`Done NONE`, `Bad (Bad,
+    Bad)`), the two binders of Bad alike (`Bad (r, r)`), and a Done binder that shadows a
+    binder of the layout (`<<x:u8>> of Done x => ...`). The arm order is parse_form_grammar_gaps.
+    """).
+  asks(question: "Which type holds the reason of a parse form's Bad arm, and where is it declared? Recommended: datatype parse_failure = Literal | Length | Alignment in the initial environment beside result (design 7 names the constructors, no type). Consult (Opus-max, Astra) first.").
+  needs(on: :parse_word_reserved).
+  tag(name: :design).
+}
