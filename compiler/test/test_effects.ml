@@ -66,7 +66,7 @@ let region_ref line = in_region line (fun region -> [ new_ref line (Core_ir.in_r
    result: [bindings], then the result [1]. *)
 let func ?(parameter = u32) name bindings : Core_ir.func =
   let p = fresh "p" parameter in
-  Core_ir.func_taking_no_region
+  Core_ir.func authority ~region:None
     ~name
     ~parameters:[ p ]
     ~captured:[]

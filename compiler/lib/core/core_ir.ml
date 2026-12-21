@@ -233,9 +233,6 @@ let func (_ : Core_name.authority) ~name ~region ~parameters ~captured ~results 
     ~annotations ~body =
   { name; region; parameters; captured; results; marks; annotations; body }
 
-let func_taking_no_region ~name ~parameters ~captured ~results ~marks ~annotations ~body =
-  { name; region = None; parameters; captured; results; marks; annotations; body }
-
 let updated ?captured ?bindings (f : func) =
   let captured = Option.value captured ~default:f.captured in
   let bindings = Option.value bindings ~default:f.body.bindings in
@@ -400,6 +397,10 @@ module Var_map = Map.Make (struct
   let compare = Core_name.compare_var
 end)
 
+(* A new variable of [var]'s name, type and span. *)
+let fresh_var names var =
+  Core_name.var names (Core_name.var_name var) (Core_name.var_type var) (Core_name.var_span var)
+
 (* Each step is let-bound so fresh names are drawn in one order: a
    binding's computation before the variables it defines; a rule's
    patterns, then its guard, then its body; a region block's region before
@@ -418,9 +419,7 @@ let copy_block names block ~free ~step =
         match Var_map.find_opt var !copies with Some copy -> Var copy | None -> free var)
   in
   let binder var =
-    let copy =
-      Core_name.var names (Core_name.var_name var) (Core_name.var_type var) (Core_name.var_span var)
-    in
+    let copy = fresh_var names var in
     copies := Var_map.add var copy !copies;
     copy
   in
@@ -483,6 +482,32 @@ let copy_block names block ~free ~step =
         Constructor_case { constructor; fields; tree = copy_tree tree }
   in
   copy_block block
+
+(* A function is closed: what its body reads from outside it is one of
+   its parameters, captures included, read in the clone as the parameter's
+   copy.  The parameters are drawn before the body's variables. *)
+let clone names (code : func) ~name =
+  if Option.is_some code.region then
+    invalid_arg "Core_ir.clone: a function that takes a region";
+  let copies = List.map (fun var -> (var, fresh_var names var)) code.parameters in
+  let free var =
+    let own (parameter, _) = Core_name.same_var parameter var in
+    match List.find_opt own copies with
+    | Some (_, copy) -> Var copy
+    | None ->
+        invalid_arg "Core_ir.clone: a body that reads a variable the function does not bind"
+  in
+  let body = copy_block names code.body ~free ~step:ignore in
+  {
+    name;
+    region = None;
+    parameters = List.map snd copies;
+    captured = code.captured;
+    results = code.results;
+    marks = code.marks;
+    annotations = code.annotations;
+    body;
+  }
 
 let body_in_place (callee : func) call =
   let called, passed =

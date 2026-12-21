@@ -3058,6 +3058,7 @@ let loop_without_its_region_refused () =
         | Ok _ -> program
         | Error message -> Alcotest.fail message)
   in
+  let _, authority = Core_name.program_names () in
   let seeded =
     {
       program with
@@ -3068,7 +3069,7 @@ let loop_without_its_region_refused () =
                  (Core_name.func_text func.name)
                && Option.is_some func.region
             then
-              Core_ir.func_taking_no_region ~name:func.name ~parameters:func.parameters
+              Core_ir.func authority ~region:None ~name:func.name ~parameters:func.parameters
                 ~captured:func.captured ~results:func.results ~marks:func.marks
                 ~annotations:func.annotations ~body:func.body
             else func)

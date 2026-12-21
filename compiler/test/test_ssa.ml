@@ -1006,7 +1006,7 @@ let chain_against_label_order () =
       ~callee:loop ~region:None ~arguments:[ Var argument ] ~contract:None
   in
   let func name parameter binding result : Core_ir.func =
-    Core_ir.func_taking_no_region
+    Core_ir.func authority ~region:None
       ~name
       ~parameters:[ parameter ]
       ~captured:[]

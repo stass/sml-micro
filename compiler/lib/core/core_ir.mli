@@ -457,10 +457,11 @@ type effect_annotation = { annotation : Annotation.t; span : Span.t }
     Private: a function takes a region parameter only as lowering gives
     it one (Core_ir.func), so no pass names another region its parameter;
     a pass replaces a function's body and captures with its region
-    parameter kept (Core_ir.updated), and a function a pass makes
-    (Core_ir.func_taking_no_region) takes none: one rebuilt without the
-    region parameter it had is refused by Core_check, at its body's
-    region operands or at the calls that pass one. *)
+    parameter kept (Core_ir.updated), and a function a pass makes is a
+    clone of one that takes none (Core_ir.clone), so no pass drops a
+    region parameter; a function lowering builds without the region
+    parameter its body uses is refused by Core_check, at its body's region
+    operands or at the calls that pass one. *)
 type func = private {
   name : Core_name.func;
   region : Core_name.region option;
@@ -603,17 +604,15 @@ val func :
 
 (** {2 What a pass makes and rewrites} *)
 
-(** [func_taking_no_region ~name ...]: the function of these fields,
-    taking no region. *)
-val func_taking_no_region :
-  name:Core_name.func ->
-  parameters:Core_name.var list ->
-  captured:capture list ->
-  results:Core_type.leaf list ->
-  marks:Core_type.marks ->
-  annotations:effect_annotation list ->
-  body:block ->
-  func
+(** [clone names code ~name]: a function named [name] that computes what
+    [code] does: new parameters, one for each of [code]'s, drawn from
+    [names], and a copy of [code]'s body (copy_block) reading them; its
+    captures, results, marks and annotations those of [code].  A pass
+    makes a function only as a clone, so its result operands are the
+    copies of [code]'s, which Core_ir.updated keeps.  Invalid_argument
+    where [code] takes a region, or its body reads a variable that is not
+    one of its parameters. *)
+val clone : Core_name.supply -> func -> name:Core_name.func -> func
 
 (** [updated f ?captured ?bindings]: [f] with the captures and the
     bindings of its body given in place of its own, its name, region

@@ -803,13 +803,15 @@ each test's comment names its seed).
   `call_passing_none` (Arity_raising); negative compile tests
   `write_passed_region`, `move_placement`, `make_construct`,
   `open_region`. `Core_ir.func` private too: region parameter set only by
-  `Core_ir.func` (authority); `func_taking_no_region` (Arity_raising
-  clones, tests); a pass changes bindings/captures only via
-  `Core_ir.updated ?bindings` (region + result kept); negative test
-  `forge_func_region`. Regions change only
+  `Core_ir.func` (authority; tests hold one too); a pass makes a
+  function only by `Core_ir.clone` (Arity_raising: new name, fresh
+  parameters, body by `copy_block`, result the copy's; refuses code
+  taking a region) and changes bindings/captures only via
+  `Core_ir.updated ?bindings` (region + result kept); negative tests
+  `forge_func_region`, `build_function_result` (clone takes no body). Regions change only
   by the two operations that walk the code themselves (no renaming value
   exported, no caller-built body): `copy_block` (Match_compile's guard
-  copy, Arity_raising's clone body: Core_ir copies the structure,
+  copy, `Core_ir.clone`'s body: Core_ir copies the structure,
   decisions included, a fresh variable per binder and a fresh region per
   region block via `Core_name.region_copy`, which only Core_ir may call,
   build check; caller gives only `~free` (what stands for a variable read
@@ -1440,7 +1442,7 @@ each test's comment names its seed).
   `Lower.program`, after `Known_closures`) makes it the one constant
   object of contents `Core_ir.Closure code` (via `object_for`, a header
   alone) and rewrites the var's uses to it (Lower's own `rewrite`, which
-  writes results under the authority; negative test `write_block_result`;
+  writes results under the authority);
   `Core_tree.bindings` = every nested binding); so a call through it is
   `Call_with_environment` w/ a constant env, a known capture may receive
   it (`Core_check.closure_code ~closure_object`), closure code may be

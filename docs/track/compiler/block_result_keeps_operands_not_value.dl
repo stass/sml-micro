@@ -1,0 +1,20 @@
+item(id: :block_result_keeps_operands_not_value, title: "A pass keeps a block's result operands, not what defines them", severity: :low) {
+  body(text: """
+    The design's risk on a reference replaced by another of its type says a region block's exit
+    result is held by the construction that keeps the result lowering wrote. That holds of the
+    result operands only: block, rule and join are public records, so a pass can replace the
+    binding that defines a function's or a region block's result variable (Core_ir.updated
+    ?bindings, Core_ir.map_sub_blocks) with a computation of its choosing, for example a Match of
+    no subjects whose one rule results in a chosen operand, and the function or block then
+    returns that operand. This is the residual the design names (a computation replaced by
+    another of its type), not a new hole. Fix: word the design's sentence, and any interface
+    comment claiming more, as keeping the result operands lowering wrote, what defines them being
+    the stated residual. Making block, rule and join private is the structural fix, a design
+    question since Match_compile builds decisions and joins.
+    Also: no test covers copy_block's renaming of a Constructor_case's field binders.
+    Source: deep review of the change replacing func_taking_no_region by Core_ir.clone,
+    20 December 2026.
+    """).
+  tag(name: :design).
+  tag(name: :residual).
+}

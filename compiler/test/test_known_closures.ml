@@ -32,7 +32,7 @@ let bind defined computation : Core_ir.binding =
 (* [fun n => n], closure code. *)
 let code name : Core_ir.func =
   let n = var "n" u32 in
-  Core_ir.func_taking_no_region
+  Core_ir.func authority ~region:None
     ~name
     ~parameters:[ n ]
     ~captured:[]
@@ -46,7 +46,7 @@ let code name : Core_ir.func =
    [applied] (a known name unless said), whose result it gives. *)
 let holder ?(applied = Core_ir.Known_name) name ~own bindings : Core_ir.func =
   let c = var "c" closure and r = var "r" u32 in
-  Core_ir.func_taking_no_region
+  Core_ir.func authority ~region:None
     ~name
     ~parameters:(own @ [ c ])
     ~captured:[ { variable = "c"; leaves = 1; known = None } ]
@@ -70,7 +70,7 @@ let call callee arguments =
 (* The entry: a closure of each of [codes], then [calls closures]. *)
 let main name codes calls : Core_ir.func =
   let closures = List.map (fun _ -> var "k" closure) codes in
-  Core_ir.func_taking_no_region
+  Core_ir.func authority ~region:None
     ~name
     ~parameters:[]
     ~captured:[]

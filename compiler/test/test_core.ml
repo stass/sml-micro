@@ -95,7 +95,7 @@ let big_binding =
     4
 
 let twice : Core_ir.func =
-  Core_ir.func_taking_no_region
+  Core_ir.func authority ~region:None
     ~name:twice_name
     ~captured:[]
     ~parameters:[ x ]
@@ -202,7 +202,7 @@ let area_with ~circle_call ~result : Core_ir.func =
   let rules =
     [ zero_rule; circle_rule_calling circle_call; square_rule; empty_rule ]
   in
-  Core_ir.func_taking_no_region
+  Core_ir.func authority ~region:None
     ~name:area_name
     ~captured:[]
     ~parameters:[ s ]
@@ -227,7 +227,7 @@ let square_binding operands =
     ~payload:operands) 13
 
 let unit_square : Core_ir.func =
-  Core_ir.func_taking_no_region
+  Core_ir.func authority ~region:None
     ~name:unit_square_name
     ~captured:[]
     ~parameters:[]
@@ -267,7 +267,7 @@ let letter_rules : Core_ir.rule list =
   ]
 
 let first_letter : Core_ir.func =
-  Core_ir.func_taking_no_region
+  Core_ir.func authority ~region:None
     ~name:letter_name
     ~captured:[]
     ~parameters:[ c; b ]
@@ -309,7 +309,7 @@ let square_constant : Core_ir.constant =
     }
 
 let is_red_with bindings : Core_ir.func =
-  Core_ir.func_taking_no_region
+  Core_ir.func authority ~region:None
     ~name:is_red_name
     ~captured:[]
     ~parameters:[ k ]
@@ -832,7 +832,7 @@ let pk = var "k" u32 30
 let sum = var "sum" u32 31
 
 let pick : Core_ir.func =
-  Core_ir.func_taking_no_region
+  Core_ir.func authority ~region:None
     ~name:pick_name
     ~parameters:[ py; pk ]
     ~captured:[ { variable = "k"; leaves = 1; known = None } ]
@@ -859,7 +859,7 @@ let pick_p = var "pick_p" closure_type 32
 let picked = var "picked" u32 33
 
 let count_with environment : Core_ir.func =
-  Core_ir.func_taking_no_region
+  Core_ir.func authority ~region:None
     ~name:count_name
     ~parameters:[ n; pick_p ]
     ~captured:[ { variable = "pick"; leaves = 1; known = Some pick_name } ]
@@ -891,7 +891,7 @@ let tally_p = var "pick_p" closure_type 43
 let tallied = var "tallied" u32 44
 
 let tally : Core_ir.func =
-  Core_ir.func_taking_no_region
+  Core_ir.func authority ~region:None
     ~name:tally_name
     ~parameters:[ tn; tally_p ]
     ~captured:[ { variable = "pick"; leaves = 1; known = Some pick_name } ]
@@ -939,7 +939,7 @@ let pk2 = var "k" u32 40
 let sum2 = var "sum" u32 41
 
 let pick2 : Core_ir.func =
-  Core_ir.func_taking_no_region ~name:pick2_name ~parameters:[ py2; pk2 ]
+  Core_ir.func authority ~region:None ~name:pick2_name ~parameters:[ py2; pk2 ]
     ~captured:pick.captured ~results:pick.results ~marks:pick.marks
     ~annotations:pick.annotations
     ~body:
@@ -992,7 +992,7 @@ let holder_with
     ?(bindings = [ closure_of [ Var hk ]; closure_of_pick2; tally_closure (Var c) ])
     ?(call_value = call_value_of (Var c)) ?(call_count = call_count_with (Var c))
     ?(call_direct = call_direct_with (Var c)) () : Core_ir.func =
-  Core_ir.func_taking_no_region
+  Core_ir.func authority ~region:None
     ~name:holder_name
     ~parameters:[ hk; hb ]
     ~captured:[]
@@ -1082,7 +1082,7 @@ let closure_code_called_plainly func =
    closure of [code] where [code] is given. *)
 let count_capturing parameter code : Core_ir.func =
   let count = count_with (Var parameter) in
-  Core_ir.func_taking_no_region ~name:count.name ~parameters:[ n; parameter ]
+  Core_ir.func authority ~region:None ~name:count.name ~parameters:[ n; parameter ]
     ~captured:[ { variable = "pick"; leaves = 1; known = code } ]
     ~results:count.results ~marks:count.marks ~annotations:count.annotations
     ~body:count.body
@@ -1126,7 +1126,7 @@ let kept = var "kept" u32_ref 50
 let kept_contents = var "contents" u32 51
 
 let keep_ref marks : Core_ir.func =
-  Core_ir.func_taking_no_region
+  Core_ir.func authority ~region:None
     ~name:keep_ref_name
     ~parameters:[ kept ]
     ~captured:[]
@@ -1150,7 +1150,7 @@ let ref_closure_program parameter_marks : Core_ir.program =
     functions =
       [
         keep_ref Core_type.{ parameter_marks; result_marks = [ Plain ] };
-        Core_ir.func_taking_no_region
+        Core_ir.func authority ~region:None
           ~name:holder_of_ref_name
           ~parameters:[]
           ~captured:[]
@@ -1410,7 +1410,7 @@ let plain_name = Core_name.func names "plain" (at 71)
 let plain_p = var "p" u32 71
 
 let plain : Core_ir.func =
-  Core_ir.func_taking_no_region
+  Core_ir.func authority ~region:None
     ~name:plain_name
     ~parameters:[ plain_p ]
     ~captured:[]
@@ -1454,7 +1454,7 @@ let call_g region =
 (* [build_with ?limit bindings result]: [build], its body one region block
    of [bindings] that gives [result]. *)
 let build_with ?(limit = Core_ir.Stated (Exact.of_int 64)) bindings result : Core_ir.func =
-  Core_ir.func_taking_no_region
+  Core_ir.func authority ~region:None
     ~name:build_name
     ~parameters:[ build_n ]
     ~captured:[]
@@ -1586,7 +1586,7 @@ let copy_renames_its_own () =
     asked := var :: !asked;
     integer U32 7
   in
-let copied = Core_ir.copy_block names block ~free ~step:ignore in
+  let copied = Core_ir.copy_block names block ~free ~step:ignore in
   let only what = function [ x ] -> x | [] | _ :: _ :: _ -> Alcotest.fail (what ^ ", not one") in
   let var what (o : Core_ir.operand) =
     match o with Var v -> v | Constant _ -> Alcotest.fail (what ^ ", a constant")
@@ -1628,6 +1628,198 @@ let copied = Core_ir.copy_block names block ~free ~step:ignore in
     (Core_name.same_var (var "the copy's result" (only "the copy's result" copied.result)) held_copy);
   Alcotest.(check bool) "the caller is asked about the free variable alone" true
     (match !asked with [ only ] -> Core_name.same_var only outside | [] | _ :: _ :: _ -> false)
+
+(* The copy of a decision renames what its guard steps and joins define:
+   the guard's result names its copy, the join's body reads its own
+   parameter's copy, and the jumps' reads of a variable from outside are
+   what the caller gave. *)
+let copy_renames_a_decision () =
+  let outside = var "outside" u32 93 in
+  let tested = var "tested" Bool 94 in
+  let parameter = var "parameter" u32 95 in
+  let next = var "next" u32 96 in
+  let chosen = var "chosen" u32 97 in
+  let add left : Core_ir.computation =
+    Operation { operation = Arithmetic Add; at = u32; left; right = integer U32 1 }
+  in
+  let guard : Core_ir.block =
+    {
+      bindings =
+        [
+          bind [ tested ]
+            (Operation
+               {
+                 operation = Equality Equal_to;
+                 at = u32;
+                 left = Var outside;
+                 right = integer U32 0;
+               })
+            94;
+        ];
+      result = [ Var tested ];
+    }
+  in
+  let join : Core_ir.join =
+    {
+      join_parameters = [ parameter ];
+      join_body =
+        { bindings = [ bind [ next ] (add (Var parameter)) 96 ]; result = [ Var next ] };
+    }
+  in
+  let jump argument : Core_ir.tree = Jump { join = 0; arguments = [ argument ] } in
+  let block : Core_ir.block =
+    {
+      bindings =
+        [
+          bind [ chosen ]
+            (Decide
+               {
+                 joins = [ join ];
+                 tree =
+                   Guard { guard; pass = jump (Var outside); fail = jump (integer U32 2) };
+               })
+            97;
+        ];
+      result = [ Var chosen ];
+    }
+  in
+  let free (_ : Core_name.var) = integer U32 7 in
+  let copied = Core_ir.copy_block names block ~free ~step:ignore in
+  let only what = function [ x ] -> x | [] | _ :: _ :: _ -> Alcotest.fail (what ^ ", not one") in
+  let var what (o : Core_ir.operand) =
+    match o with Var v -> v | Constant _ -> Alcotest.fail (what ^ ", a constant")
+  in
+  let joins, tree =
+    match (only "the copy's bindings" copied.bindings).computation with
+    | Decide { joins; tree } -> (joins, tree)
+    | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _
+    | Fn _ | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
+    | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _
+    | Region_block _ ->
+        Alcotest.fail "the copy holds no decision"
+  in
+  let guard_copy, pass =
+    match tree with
+    | Guard { guard; pass; fail = _ } -> (guard, pass)
+    | Jump _ | Switch _ -> Alcotest.fail "the copy's tree is no guard step"
+  in
+  let tested_binding = only "the guard's bindings" guard_copy.bindings in
+  let tested_copy = only "what the guard defines" tested_binding.defined in
+  let join_copy = only "the copy's joins" joins in
+  let parameter_copy = only "the join's parameters" join_copy.join_parameters in
+  let next_binding = only "the join's bindings" join_copy.join_body.bindings in
+  let read =
+    match next_binding.computation with
+    | Operation { left; operation = _; at = _; right = _ } -> left
+    | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _ | Fn _
+    | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
+    | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _
+    | Decide _ | Region_block _ ->
+        Alcotest.fail "the join's copy holds no operation"
+  in
+  let same what copy original =
+    Alcotest.(check bool) what true (Core_name.same_var copy original)
+  in
+  let fresh what copy original =
+    Alcotest.(check bool) what false (Core_name.same_var copy original)
+  in
+  let guard_read =
+    match tested_binding.computation with
+    | Operation { left; operation = _; at = _; right = _ } -> left
+    | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _ | Fn _
+    | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
+    | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _
+    | Decide _ | Region_block _ ->
+        Alcotest.fail "the guard's copy holds no operation"
+  in
+  fresh "the guard's value is a new variable" tested_copy tested;
+  Alcotest.(check bool) "the guard's free read is what the caller gave" true
+    (match guard_read with Constant _ -> true | Var _ -> false);
+  same "the join results in its binding's copy"
+    (var "the join's result" (only "the join's result" join_copy.join_body.result))
+    (only "what the join's binding defines" next_binding.defined);
+  fresh "the join's parameter is a new variable" parameter_copy parameter;
+  same "the guard results in its copy"
+    (var "the guard's result" (only "the guard's result" guard_copy.result))
+    tested_copy;
+  same "the join reads its parameter's copy" (var "the join's read" read) parameter_copy;
+  Alcotest.(check bool) "the jump's free read is what the caller gave" true
+    (match pass with
+     | Jump { join = _; arguments = [ argument ] } -> (
+         match argument with Constant _ -> true | Var _ -> false)
+     | Jump _ | Switch _ | Guard _ -> false)
+
+(* A clone has a new parameter for each of the code's, a body reading
+   them, and the copy's result; code that takes a region is refused. *)
+let clone_returns_the_copy () =
+  let parameter = var "parameter" u32 98 in
+  let next = var "next" u32 99 in
+  let marks = Core_type.{ parameter_marks = [ Plain ]; result_marks = [ Plain ] } in
+  let code region =
+    Core_ir.func authority ~name:(Core_name.func names "code" (at 98)) ~region
+      ~parameters:[ parameter ] ~captured:[] ~results:[ u32 ] ~marks ~annotations:[]
+      ~body:
+        {
+          bindings =
+            [
+              bind [ next ]
+                (Operation
+                   {
+                     operation = Arithmetic Add;
+                     at = u32;
+                     left = Var parameter;
+                     right = integer U32 1;
+                   })
+                99;
+            ];
+          result = [ Var next ];
+        }
+  in
+  let name = Core_name.func names "clone" (at 98) in
+  let original = code None in
+  let clone = Core_ir.clone names original ~name in
+  let only what = function [ x ] -> x | [] | _ :: _ :: _ -> Alcotest.fail (what ^ ", not one") in
+  let parameter_copy = only "the clone's parameters" clone.parameters in
+  let next_binding = only "the clone's bindings" clone.body.bindings in
+  let next_copy = only "what the clone's binding defines" next_binding.defined in
+  let read_var what (o : Core_ir.operand) =
+    match o with Var v -> v | Constant _ -> Alcotest.fail (what ^ ", a constant")
+  in
+  let reads_its_parameter =
+    match next_binding.computation with
+    | Operation { left; operation = _; at = _; right = _ } ->
+        Core_name.same_var (read_var "the clone's read" left) parameter_copy
+    | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _
+    | Fn _ | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
+    | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _
+    | Decide _ | Region_block _ ->
+        false
+  in
+  Alcotest.(check bool) "the clone has the name given" true
+    (Core_name.compare_func clone.name name = 0);
+  Alcotest.(check bool) "the parameter is a new variable" false
+    (Core_name.same_var parameter_copy parameter);
+  Alcotest.(check bool) "the body reads the new parameter" true reads_its_parameter;
+  Alcotest.(check bool) "the clone returns the copy's result" true
+    (Core_name.same_var
+       (read_var "the clone's result" (only "the clone's result" clone.body.result))
+       next_copy);
+  Alcotest.(check bool) "the clone keeps the results and marks" true
+    (clone.results = original.results && clone.marks = original.marks);
+  Alcotest.(check bool) "the clone keeps the captures and annotations" true
+    (clone.captured == original.captured && clone.annotations == original.annotations);
+  Alcotest.check_raises "code that takes a region is refused"
+    (Invalid_argument "Core_ir.clone: a function that takes a region") (fun () ->
+      ignore (Core_ir.clone names (code (Some region_r)) ~name));
+  let unbound = var "unbound" u32 100 in
+  let reads_unbound : Core_ir.computation =
+    Operation
+      { operation = Arithmetic Add; at = u32; left = Var unbound; right = integer U32 1 }
+  in
+  let open_code = Core_ir.updated original ~bindings:[ bind [ next ] reads_unbound 100 ] in
+  Alcotest.check_raises "a body reading a variable it does not bind is refused"
+    (Invalid_argument "Core_ir.clone: a body that reads a variable the function does not bind")
+    (fun () -> ignore (Core_ir.clone names open_code ~name))
 
 let region_refusals =
   let q = Core_name.region_text region_q in
@@ -1711,5 +1903,9 @@ let () =
           regions_accepted
         :: Alcotest.test_case "the copy of a region block renames what it defines" `Quick
              copy_renames_its_own
+        :: Alcotest.test_case "the copy of a decision renames what it defines" `Quick
+             copy_renames_a_decision
+        :: Alcotest.test_case "a clone reads its own parameters and returns the copy's result"
+             `Quick clone_returns_the_copy
         :: region_refusals );
     ]

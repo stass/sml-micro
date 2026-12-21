@@ -1,8 +1,9 @@
 (* expect-error: This extra argument is not expected *)
-(* A copy of a region block whose caller renamed the reads inside it could
-   point a read at another definition, a value of the copied region
-   returned through the copy's result.  The copy renames its own
-   variables; its caller says only what stands for a free one. *)
+(* A caller that renamed the reads inside a copy could point a read at
+   another definition than the one the block reads.  The copy takes no
+   renaming of the reads inside it: it renames the variables it defines
+   itself, and its caller says only what stands for a variable the block
+   reads from outside it. *)
 
 let copy names (block : Core_ir.block) (rename : Core_ir.operand -> Core_ir.operand) :
     Core_ir.block =

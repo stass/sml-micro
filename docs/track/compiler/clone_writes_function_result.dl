@@ -22,4 +22,5 @@ item(id: :clone_writes_function_result, title: "Core_ir.func_taking_no_region le
     Source: deep review of the change sealing region block results, 20 December 2026.
     """).
   tag(name: :security).
+  closed(as: :done, note: "Core_ir.clone replaces func_taking_no_region: a pass makes a function only as a clone of one that takes no region, its parameters fresh and its body a copy_block copy, so its result is the copy's; tests build functions with Core_ir.func and the authority; negative test build_function_result (the clone takes no body); write_block_result removed; Arity_raising reports a refused clone as an internal error; rename_inside_copy's comment says only that the copy takes no renaming of inner reads; unit tests of a decision's copy and of a clone. Declined: copy_block keeps one variable order (guard before body, as Match_compile's copy had), since numbering is not observable and the 81 programs of the identity run build byte-identical images.").
 }

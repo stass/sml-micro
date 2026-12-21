@@ -1,7 +1,6 @@
 (* Arity_raising: full applications of a function that only builds a
-   closure made direct calls of a clone of the closure's code.  A clone's
-   body is the core IR's copy of the code's; [bindings] rewrites the
-   calls. *)
+   closure made direct calls of a clone of the closure's code.  A clone is
+   the core IR's (Core_ir.clone); [bindings] rewrites the calls. *)
 
 module Var_map = Map.Make (struct
   type t = Core_name.var
@@ -22,34 +21,13 @@ module Func_set = Set.Make (Func_order)
 
 type switch = Raise | Keep_arity
 
-(* The clone of [code], named [name]: direct code of the same parameters,
-   captures and results, its body a copy. *)
+(* The clone of [code], named [name]: direct code of the same captures and
+   results, its parameters new and its body a copy.  Code that takes a
+   region, or reads a variable it does not bind, is a bug of an earlier
+   stage, reported as one. *)
 let clone names (code : Core_ir.func) name : Core_ir.func =
-  if Option.is_some code.region then
-    Internal_error.unlocated
-      "Arity_raising: a clone of code that takes a region, which would define it twice";
-  let parameters =
-    List.map
-      (fun var ->
-        (var, Core_name.var names (Core_name.var_name var) (Core_name.var_type var)
-                (Core_name.var_span var)))
-      code.parameters
-  in
-  (* A function is closed: what its body reads from outside it is a
-     parameter, captures included, read as its copy. *)
-  let free var : Core_ir.operand =
-    match List.find_opt (fun (parameter, _) -> Core_name.same_var parameter var) parameters with
-    | Some (_, copy) -> Var copy
-    | None -> Internal_error.unlocated "Arity_raising: code that reads a variable it does not bind"
-  in
-  Core_ir.func_taking_no_region
-    ~name
-    ~parameters:(List.map snd parameters)
-    ~captured:code.captured
-    ~results:code.results
-    ~marks:code.marks
-    ~annotations:code.annotations
-    ~body:(Core_ir.copy_block names code.body ~free ~step:ignore)
+  try Core_ir.clone names code ~name
+  with Invalid_argument what -> Internal_error.unlocated ("Arity_raising: " ^ what)
 
 (* Rewriting *)
 
