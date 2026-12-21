@@ -248,6 +248,40 @@ let refused_form_text : Grammar_refusal.t -> string = function
   | Structure_specification ->
       "this compiler does not read a `structure` in a signature: ascribe \
        each structure its own signature where it is declared"
+  | Bit_format_unknown ("f32" | "f64" | "real") ->
+      "a float on the wire is an integer field of its width and byte order, \
+       such as `u32le`, converted with `F32.fromBits` or `Real.fromBits` and \
+       built from `toBits`"
+  | Bit_format_unknown word ->
+      Printf.sprintf
+        "`%s` is no format: write `uN` or `iN` with a width from 1 to 64 and \
+         an optional `le` or `be`, as in `u16le`, or `bytes`, `bits`, \
+         `bytes(size)`, `bits(size)` or `pad(size)`"
+        word
+  | Bit_format_sized word ->
+      Printf.sprintf
+        "`%s` takes no size, its width is in its name: a run of bytes or \
+         bits is `bytes(size)` or `bits(size)`"
+        word
+  | Bit_pad_unsized -> "`pad` takes its length in bits, as in `pad(4)`"
+  | Bit_max_word { run; word } ->
+      Printf.sprintf
+        "a size names its bound with `max`, not `%s`: write `%s(n max 512)`"
+        word run
+  | Bit_size_operator operator ->
+      Printf.sprintf
+        "a size is computed with `+`, `-`, `*`, `div` and `mod`, not `%s`"
+        (Infix.spelling operator)
+  | Bit_size_literal ->
+      "a size is computed in `int` from integer literals and names: write \
+       the literal without its word or float form, as in `bytes(2)`"
+  | Bit_literal_term ->
+      "a literal term is an integer literal, as in `0x7E:u8` or `~1:i8`"
+  | Bit_pin_operator operator ->
+      Printf.sprintf
+        "`%s` does not begin a term: a term is a name, `_`, an integer \
+         literal, a pin `^name` or a parenthesized expression"
+        (Infix.spelling operator)
 
 let unsupported_text : Lexer.unsupported -> string = function
   | Include_specification ->
@@ -257,9 +291,6 @@ let unsupported_text : Lexer.unsupported -> string = function
       "SMLMicro 0.1 has no `where type`: write the type out in the \
        signature as a manifest specification `type t = ty`, or ascribe the \
        signature transparently with `:` where the type is to stay visible"
-  | Bit_syntax ->
-      "`<<` and `>>` delimit bit syntax, which this compiler does not read; \
-       shifts are named functions"
 
 (* What a program writes instead of a qualified operator name: the operator
    with `op`, or the Basis function it names. *)

@@ -32,6 +32,28 @@ let rec ty cx depth (t : Ast.ty) =
       inner range
   | Ty_local marked -> inner marked
 
+let rec size cx depth (s : Ast.size) =
+  enter cx depth s;
+  match s.desc with
+  | Size_literal _ | Size_name _ -> ()
+  | Size_operation { operator = _; left; right } ->
+      size cx (depth + 1) left;
+      size cx (depth + 1) right
+
+(* A segment's term and format stand one deeper than the binary, and its
+   sizes one deeper than the format. *)
+let segment cx depth expression (s : _ Ast.segment) =
+  enter cx depth s.term;
+  (match s.term.desc with
+   | Term_expression e -> expression e
+   | Term_name _ | Term_skip | Term_literal _ | Term_pin _ | Term_string -> ());
+  enter cx depth s.format;
+  match s.format.desc with
+  | Integer_format _ -> ()
+  | Run_format { run = _; size = sized; max } ->
+      option_iter (size cx (depth + 1)) sized;
+      option_iter (size cx (depth + 1)) max
+
 let rec pat cx depth (p : Ast.pat) =
   enter cx depth p;
   let inner = pat cx (depth + 1) in
@@ -49,6 +71,7 @@ let rec pat cx depth (p : Ast.pat) =
       inner constrained;
       ty cx (depth + 1) t
   | Pat_as { alias = _; pat = layered } -> inner layered
+  | Pat_bits segs -> List.iter (segment cx (depth + 1) ignore) segs
 
 let type_binding cx depth (binding : Ast.type_binding Ast.node) =
   enter cx depth binding;
@@ -133,6 +156,7 @@ let rec exp cx depth (e : Ast.exp) =
       inner limit;
       inner body
   | At { exp = placed; _ } -> inner placed
+  | Bits segs -> List.iter (segment cx (depth + 1) (exp cx (depth + 2))) segs
 
 and dec cx depth (d : Ast.dec) =
   enter cx depth d;

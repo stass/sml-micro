@@ -26,6 +26,36 @@ let rec ty (t : Ast.ty) : Ast.ty =
      | Ty_local marked -> Ty_local (ty marked)
       : Ast.ty_desc)
 
+let rec size (s : Ast.size) : Ast.size =
+  node
+    (match s.desc with
+     | (Size_literal _ | Size_name _) as leaf -> leaf
+     | Size_operation { operator; left; right } ->
+         Size_operation { operator; left = size left; right = size right }
+      : Ast.size_desc)
+
+let format (f : Ast.format Ast.node) : Ast.format Ast.node =
+  node
+    (match f.desc with
+     | Integer_format _ as integer -> integer
+     | Run_format { run; size = sized; max } ->
+         Run_format
+           { run; size = Option.map size sized; max = Option.map size max })
+
+(* [segment expression s] strips [s], the expression of a parenthesized
+   term by [expression]. *)
+let segment expression (s : _ Ast.segment) : _ Ast.segment =
+  let term : _ Ast.term =
+    match s.term.desc with
+    | Term_name name -> Term_name name
+    | Term_skip -> Term_skip
+    | Term_literal literal -> Term_literal literal
+    | Term_pin name -> Term_pin name
+    | Term_expression e -> Term_expression (expression e)
+    | Term_string -> Term_string
+  in
+  { term = node term; format = format s.format }
+
 let rec pat (p : Ast.pat) : Ast.pat =
   node
     (match p.desc with
@@ -41,6 +71,7 @@ let rec pat (p : Ast.pat) : Ast.pat =
      | Pat_constraint { pat = p; ty = t } ->
          Pat_constraint { pat = pat p; ty = ty t }
      | Pat_as { alias; pat = p } -> Pat_as { alias; pat = pat p }
+     | Pat_bits segments -> Pat_bits (List.map (segment Fun.id) segments)
       : Ast.pat_desc)
 
 let type_binding (binding : Ast.type_binding Ast.node) =
@@ -87,6 +118,7 @@ let rec exp (e : Ast.exp) : Ast.exp =
      | Region { region; limit; body } ->
          Region { region; limit = exp limit; body = exp body }
      | At { exp = e; region } -> At { exp = exp e; region }
+     | Bits segments -> Bits (List.map (segment exp) segments)
       : Ast.exp_desc)
 
 and rule ({ pat = p; guard; body } : Ast.rule) : Ast.rule =

@@ -319,12 +319,29 @@ let error_cases =
     (* A signature is declared at the top level only, as in SML. *)
     ( "structure M = struct signature S = sig end end",
       "test.sml:1:22: syntax error: `signature` is not expected here" );
+    (* `<<` opens a builder, so a shift written with it reads as one. *)
     ( "val y = x << 2",
-      "test.sml:1:11: `<<` and `>>` delimit bit syntax, which this \
-       compiler does not read; shifts are named functions" );
-    ( "val y = x <<= 2",
-      "test.sml:1:11: `<<` and `>>` delimit bit syntax, which this \
-       compiler does not read; shifts are named functions" );
+      "test.sml:1:15: syntax error: the end of the text is not expected \
+       here" );
+    ( "val _ = <<x:f32>>",
+      "test.sml:1:13: a float on the wire is an integer field of its width \
+       and byte order, such as `u32le`, converted with `F32.fromBits` or \
+       `Real.fromBits` and built from `toBits`" );
+    ( "val _ = <<x:u8(2)>>",
+      "test.sml:1:13: `u8` takes no size, its width is in its name: a run \
+       of bytes or bits is `bytes(size)` or `bits(size)`" );
+    ( "val _ = <<x:bytes(n / 2)>>",
+      "test.sml:1:19: a size is computed with `+`, `-`, `*`, `div` and \
+       `mod`, not `/`" );
+    ( "val _ = <<_:pad>>",
+      "test.sml:1:13: `pad` takes its length in bits, as in `pad(4)`" );
+    ( "val _ = <<0w5:u8>>",
+      "test.sml:1:11: a literal term is an integer literal, as in `0x7E:u8` \
+       or `~1:i8`" );
+    (* The bound of a run is named `max`, echoed with the run written. *)
+    ( "val _ = <<x:bits(n limit 4)>>",
+      "test.sml:1:20: a size names its bound with `max`, not `limit`: write \
+       `bits(n max 512)`" );
     ( "val x\xc3\xa9 = 1",
       "test.sml:1:6: a character that starts no token" );
     ("val x = a . b", "test.sml:1:11: a character that starts no token");

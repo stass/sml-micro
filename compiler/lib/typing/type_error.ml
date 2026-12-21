@@ -74,6 +74,7 @@ type problem =
   | Clause_arity_differs
   | Val_rec_not_variable
   | Val_rec_not_fn
+  | Bit_syntax_untyped
   | Literal_out_of_range of Types.integer
   | Float_literal_infinite of Types.float_format
   | Float_literal_pattern
@@ -546,6 +547,8 @@ let problem_text ~here = function
        of its function"
   | Val_rec_not_variable -> "`val rec` binds a name, not a pattern"
   | Val_rec_not_fn -> "`val rec` binds a `fn` expression"
+  | Bit_syntax_untyped ->
+      "this compiler parses bit patterns and builders but does not type them"
   | Literal_out_of_range integer ->
       Printf.sprintf
         "this literal is outside the range of %s, %s"

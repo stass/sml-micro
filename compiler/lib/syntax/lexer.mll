@@ -105,8 +105,8 @@ let reserved_symbols =
     ("->", Keyword Parser.ARROW);
     ("#", Keyword Parser.HASH);
     (":>", Keyword Parser.SEAL);
-    ("<<", Unsupported_word Lexer_types.Bit_syntax);
-    (">>", Unsupported_word Lexer_types.Bit_syntax) ]
+    ("<<", Keyword Parser.LBITS);
+    (">>", Keyword Parser.RBITS) ]
 
 (* The token of an infix identifier carries its precedence level: SML's
    initial basis, which the grammar's precedence declarations order. *)
@@ -141,12 +141,8 @@ let classify table ~identifier name : outcome =
 let classify_alnum name =
   classify reserved_words ~identifier:(fun x -> Parser.ALNUM x) name
 
-(* `<<` and `>>` are tokens of their own, so a run that starts with one is
-   bit syntax, not an identifier such as `<<=`. *)
 let classify_symbolic run : outcome =
-  if String.starts_with ~prefix:"<<" run || String.starts_with ~prefix:">>" run
-  then Problem (Unsupported Bit_syntax)
-  else classify reserved_symbols ~identifier:(fun x -> Parser.SYMBOLIC x) run
+  classify reserved_symbols ~identifier:(fun x -> Parser.SYMBOLIC x) run
 
 (* "A.B." is the qualifiers A and B. *)
 let qualifiers_of path =
@@ -268,6 +264,17 @@ let append_before_word lexbuf = give_back lexbuf ~kept:1 (infix_token Append)
    character gives back all but `val`. *)
 let val_before_symbol lexbuf = give_back lexbuf ~kept:3 Parser.VAL
 
+(* `<<` and `>>` delimit bit syntax and are tokens of their own: a run of
+   symbolic characters that starts with one is that token, and the rule
+   that read the run gives the rest back, so `<<^p:u8>>` opens with `<<`
+   before `^` and `<<>>` is the empty binary.  So no identifier starts with
+   either, and `x << 2` is a builder where an operand belongs. *)
+let symbolic_run lexbuf run =
+  if String.starts_with ~prefix:"<<" run then give_back lexbuf ~kept:2 Parser.LBITS
+  else if String.starts_with ~prefix:">>" run then
+    give_back lexbuf ~kept:2 Parser.RBITS
+  else classify_symbolic run
+
 let quoted spelling = "`" ^ spelling ^ "`"
 
 let reserved_spelling token =
@@ -316,7 +323,7 @@ let token_kind (token : Parser.token) : token_kind =
   | AND | ANDALSO | AS | AT | CASE | DATATYPE | DO | ELSE | END | EQTYPE | FN
   | FUN | IF | IN | LET | LOCAL | OF | OP | OPEN | ORELSE | REC | REGION | SEAL
   | SIG | SIGNATURE | STRUCT | STRUCTURE | THEN | TYPE | VAL | WHILE
-  | WITHTYPE | COLON | BAR | ARROW | DARROW | HASH ->
+  | WITHTYPE | COLON | BAR | ARROW | DARROW | HASH | LBITS | RBITS ->
       reserved_spelling token
 
 let describe_kind (kind : token_kind) = kind
@@ -378,7 +385,7 @@ rule token = parse
       { match Annotation.of_name word with
         | Some annotation -> emit (ANNOTATION annotation)
         | None -> append_before_word lexbuf }
-  | symbolic as run { classify_symbolic run }
+  | symbolic as run { symbolic_run lexbuf run }
   | '(' { emit LPAREN }
   | ')' { emit RPAREN }
   | '[' { emit LBRACKET }

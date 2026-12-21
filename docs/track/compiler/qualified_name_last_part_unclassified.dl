@@ -17,5 +17,14 @@ item(id: :qualified_name_last_part_unclassified, title: "The lexer does not clas
     `classify` tables as an unqualified identifier, an infix identifier giving
     `Qualified_operator`, a refused or unsupported word its existing refusal, and a keyword a
     plain refusal that a reserved word cannot end a qualified name; a negative case for each.
+
+    With `<<` and `>>` read as the brackets of bit syntax, the code review of the bit-syntax
+    grammar found the unqualified forms lost their refusal too: `val y = x << 2` reads `<<2` as a
+    builder argument and fails "syntax error: the end of the text is not expected here", pointing
+    past the end; `f >>= g` and `op >> (1, 2)` fail "`>>` is not expected here" with no hint.
+    Builders are atomic expressions (`f <<x:u8>>` applies `f`), so the refusal cannot be a plain
+    `exp LBITS` production; candidates: a syntax error while a `<<` is open that started after a
+    complete expression names the shift functions, and a `>>` where an infix operator belongs
+    says it closes bit syntax and names them. Negative tests for `x << 2`, `x >>= f`, `op >>`.
     """).
 }

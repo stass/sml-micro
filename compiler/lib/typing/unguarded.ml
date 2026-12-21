@@ -41,6 +41,7 @@ let rec pat_occurrences (pat : Ast.pat) =
         fields
   | Pat_constraint { pat; ty } -> pat_occurrences pat @ ty_occurrences ty
   | Pat_as { alias = _; pat } -> pat_occurrences pat
+  | Pat_bits _ -> []
 
 (* A [let]'s declarations scope what they name (they guard it, in the
    sense of "unguarded", not a rule's guard), so only its body counts. *)
@@ -75,6 +76,14 @@ let rec exp_occurrences (exp : Ast.exp) =
   | Fn rules -> List.concat_map rule_occurrences rules
   | Region { limit; body; _ } -> exp_occurrences limit @ exp_occurrences body
   | At { exp; _ } -> exp_occurrences exp
+  | Bits segments ->
+      List.concat_map
+        (fun (segment : Ast.exp Ast.segment) ->
+          match segment.term.desc with
+          | Term_expression exp -> exp_occurrences exp
+          | Term_name _ | Term_skip | Term_literal _ | Term_pin _ | Term_string ->
+              [])
+        segments
 
 and rule_occurrences ({ pat; guard; body } : Ast.rule) =
   pat_occurrences pat

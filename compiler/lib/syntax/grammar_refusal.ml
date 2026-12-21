@@ -18,5 +18,13 @@ type t =
   | Transparent_ascription
   | Datatype_specification
   | Structure_specification
+  | Bit_format_unknown of string
+  | Bit_format_sized of string
+  | Bit_pad_unsized
+  | Bit_max_word of { run : string; word : string }
+  | Bit_size_operator of Infix.t
+  | Bit_size_literal
+  | Bit_literal_term
+  | Bit_pin_operator of Infix.t
 
 exception Refused of Span.t * t

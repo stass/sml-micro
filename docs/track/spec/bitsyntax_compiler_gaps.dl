@@ -1,0 +1,21 @@
+item(id: :bitsyntax_compiler_gaps, title: "spec/bitsyntax lacks verdicts the layout check makes, and keeps int apart from i32", severity: :medium) {
+  body(text: """
+    Found building the layout check (Bit_layout_check) against spec/bitsyntax. (1) The spec types
+    int and i32 as two types; the compiler has one integer type I32 for both, so a pin of an int
+    variable on a field that binds i32, or an int variable written to such a builder field, is
+    refused by the spec (pin_type_differs, term_type_differs) and accepted by the compiler. No case
+    exercises it. Settle in design 4 or 7 whether int is i32, then align the spec. (2) The compiler
+    refuses a max that is no constant (Max_not_constant); the spec states max as a value and has no
+    such rule or case. (3) A size literal outside int is a static size failure in the compiler;
+    the spec gives a literal its value with no range test. (4) The grammar refuses a word, real or
+    char literal as a term or in a size; the spec's term set has no such literal. Each needs a
+    spec rule with a case, or the compiler's rule dropped.
+
+    Code review of the layout check adds two compiler-side defects next to (2) and (3), to fix
+    with them: a literal max that is constant but outside int (`max 4294967296`) gets
+    Max_not_constant, whose text says a max is a constant (give it its own text, or
+    Static_size_invalid); and a size literal `~2147483648` is refused as outside int although it
+    fits (`evaluate` compares a negative magnitude against the largest int, not against minus the
+    smallest).
+    """).
+}

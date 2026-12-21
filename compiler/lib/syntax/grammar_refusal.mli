@@ -28,6 +28,17 @@ type t =
   | Transparent_ascription  (** [structure S : SIG = ...] *)
   | Datatype_specification  (** [datatype] in a signature *)
   | Structure_specification  (** [structure] in a signature *)
+  | Bit_format_unknown of string  (** [f32], [u8x] *)
+  | Bit_format_sized of string  (** [u8(2)]: a width is in the name *)
+  | Bit_pad_unsized  (** [pad] with no size *)
+  | Bit_max_word of { run : string; word : string }
+      (** [bytes(n limit 4)]: [run] the format written, [word] the word in
+          place of [max] *)
+  | Bit_size_operator of Infix.t  (** [bytes(n / 2)] *)
+  | Bit_size_literal  (** [bytes(0w2)] *)
+  | Bit_literal_term  (** [0w5:u8], [#"a":u8] *)
+  | Bit_pin_operator of Infix.t  (** [+x:u8] *)
+
 
 (** Raised by a semantic action of the grammar at the span of the form;
     Parse turns it into its error. *)

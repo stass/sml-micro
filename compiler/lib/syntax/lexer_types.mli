@@ -17,7 +17,6 @@ type refused =
 type unsupported =
   | Include_specification  (** [include] in a signature *)
   | Where_type  (** [where type] after a signature *)
-  | Bit_syntax  (** [<<] and [>>] *)
 
 type problem =
   | Unexpected_character  (** a byte that starts no token here *)

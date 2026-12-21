@@ -829,6 +829,7 @@ let rec infer_pat cx env scope (pat : Ast.pat) : pending_pat =
   let span = pat.span in
   match pat.desc with
   | Pat_wildcard -> pat_node Pat_wildcard (fresh cx) span
+  | Pat_bits _ -> fail span Bit_syntax_untyped
   | Pat_literal literal ->
       pat_node (Pat_literal literal) (pattern_literal_type cx span literal) span
   | Pat_name long_name -> infer_pat_name cx env scope span long_name
@@ -895,7 +896,7 @@ and infer_param cx env scope (pat : Ast.pat) =
       let var = bind_variable cx env scope span alias inner.ty in
       (pat_node (Pat_as { var; pat = inner }) inner.ty span, marks)
   | Pat_wildcard | Pat_literal _ | Pat_name _ | Pat_con _ | Pat_op_con _
-  | Pat_cons _ | Pat_list _ | Pat_record { flexible = true; _ } ->
+  | Pat_cons _ | Pat_list _ | Pat_record { flexible = true; _ } | Pat_bits _ ->
       let pat = infer_pat cx env scope pat in
       (pat, Types.open_marks cx.types pat.ty)
 
@@ -1148,7 +1149,8 @@ let val_rec_function ({ pattern; definition } : Ast.val_binding) =
     | Pat_name { qualifiers = []; name } -> name
     | Pat_name { qualifiers = _ :: _; _ }
     | Pat_wildcard | Pat_literal _ | Pat_con _ | Pat_op_con _ | Pat_cons _
-    | Pat_tuple _ | Pat_list _ | Pat_record _ | Pat_constraint _ | Pat_as _ ->
+    | Pat_tuple _ | Pat_list _ | Pat_record _ | Pat_constraint _ | Pat_as _
+    | Pat_bits _ ->
         fail pattern.span Val_rec_not_variable
   in
   let rules =
@@ -1158,7 +1160,7 @@ let val_rec_function ({ pattern; definition } : Ast.val_binding) =
     | Literal _ | Name _ | Operator _ | Selector _ | Tuple _ | Sequence _
     | List _ | Record _ | Let _ | Val_star _ | Apply _ | Infix _
     | Constraint _ | Andalso _ | Orelse _ | If _ | While _ | Case _
-    | Region _ | At _ ->
+    | Region _ | At _ | Bits _ ->
         fail definition.span Val_rec_not_fn
   in
   let source_clause ({ pat; guard; body } : Ast.rule) =
@@ -1307,6 +1309,7 @@ let rec infer_exp ?opened cx env (exp : Ast.exp) : pending_exp =
   | Region { region; limit; body } ->
       infer_region cx env span region limit body
   | At { exp; region } -> infer_at cx env span exp region
+  | Bits _ -> fail span Bit_syntax_untyped
 
 (* A known function or a primitive named here takes the marks expected of
    it on its spine, unless [opened] is false: the definition of a

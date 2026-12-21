@@ -374,3 +374,31 @@
   basis_testing
   math_testing
   qcheck-core))
+
+; The layout check of bit syntax against the bit-syntax specification: the
+; generator writes every layout of the specification's cases with the
+; specification's findings, and the verdict on every pairing;
+; test_bit_layout compares.
+
+(rule
+ (targets bit_layouts.txt)
+ (deps
+  bit_layouts/render.rb
+  %{workspace_root}/spec/bitsyntax/bitsyntax.dl
+  (glob_files %{workspace_root}/spec/bitsyntax/cases/*.dl)
+  (source_tree %{workspace_root}/tools/strata/lib))
+ (action
+  (with-stdout-to
+   bit_layouts.txt
+   (run
+    %{env:RUBY=ruby}
+    -I
+    %{workspace_root}/tools/strata/lib
+    bit_layouts/render.rb
+    %{workspace_root}/spec/bitsyntax))))
+
+(test
+ (name test_bit_layout)
+ (modules test_bit_layout)
+ (deps bit_layouts.txt)
+ (libraries syntax typing alcotest))

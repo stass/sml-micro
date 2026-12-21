@@ -151,6 +151,18 @@ structure Pairs :> sig type ('a, 'b) p = 'a * 'b and u = int
 structure E :> EMPTY = Pairs
 |}
 
+(* Bit syntax: patterns with binders, pins, literals, sizes and a
+   remainder, and builders with expression terms and padding. *)
+let bit_syntax =
+  {|
+fun frame b = case b of
+    <<0xA7:u8, version:u3, flags:u5, len:u16, t:i16le,
+      payload:bytes(len max 512), rest:bytes>> => payload
+  | <<^magic:u8, n:u8, _:pad(4), x:bits((n * 8) div 2 + 1 mod 3), r:bits>> => r
+  | <<>> => b
+val out = <<(n + 1):u8, 0:u4, _:pad(4), p:bytes, ~1:i8, ("ab"):bytes(2)>>
+|}
+
 let programs =
   [ counter; lists; datatypes; expressions; declarations; annotations;
-    structures; errors; signatures ]
+    structures; errors; signatures; bit_syntax ]

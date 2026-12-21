@@ -51,6 +51,52 @@ let literal : Ast.literal -> string = function
   | Char character -> "#\"" ^ Source_text.escaped_character character ^ "\""
   | String text -> "\"" ^ Source_text.escaped text ^ "\""
 
+(* Bit syntax.  Sizes are written fully parenthesized, so no precedence is
+   left to the reader. *)
+
+let rec size (s : Ast.size) =
+  match s.desc with
+  | Size_literal { negative; magnitude } -> literal (Int { negative; magnitude })
+  | Size_name name -> name
+  | Size_operation { operator; left; right } ->
+      let spelling : Ast.size_operator -> string = function
+        | Size_add -> "+"
+        | Size_sub -> "-"
+        | Size_mul -> "*"
+        | Size_div -> "div"
+        | Size_mod -> "mod"
+      in
+      "(" ^ size left ^ " " ^ spelling operator ^ " " ^ size right ^ ")"
+
+let format (f : Ast.format Ast.node) =
+  match f.desc with
+  | Integer_format { signed; width; endian } ->
+      (if signed then "i" else "u")
+      ^ string_of_int width
+      ^ (match endian with Little_endian -> "le" | Big_endian -> "")
+  | Run_format { run; size = sized; max } ->
+      let name = match run with Bytes_run -> "bytes" | Bits_run -> "bits" | Pad_run -> "pad" in
+      (match sized with
+       | None -> name
+       | Some s ->
+           let bound = match max with None -> "" | Some m -> " max " ^ size m in
+           name ^ "(" ^ size s ^ bound ^ ")")
+
+(* [segments expression segs] writes a binary; [expression] writes the
+   expression of a parenthesized term. *)
+let segments expression (segs : _ Ast.segment list) =
+  let term (t : _ Ast.term Ast.node) =
+    match t.desc with
+    | Term_name name -> name
+    | Term_skip -> "_"
+    | Term_literal { negative; magnitude } -> literal (Int { negative; magnitude })
+    | Term_pin name -> "^" ^ name
+    | Term_expression e -> "(" ^ expression e ^ ")"
+    | Term_string -> "\"\""
+  in
+  let segment (s : _ Ast.segment) = term s.term ^ ":" ^ format s.format in
+  "<<" ^ String.concat ", " (List.map segment segs) ^ ">>"
+
 let record fields value =
   let field ({ label; value = v } : _ Ast.field) = value label v in
   "{" ^ comma_list (List.map field fields) ^ "}"
@@ -87,7 +133,7 @@ and ty (t : Ast.ty) =
 let pat_level (p : Ast.pat) =
   match p.desc with
   | Pat_wildcard | Pat_literal _ | Pat_name _ | Pat_tuple _ | Pat_list _
-  | Pat_record _ ->
+  | Pat_record _ | Pat_bits _ ->
       Atomic
   | Pat_con _ | Pat_op_con _ -> Applied
   | Pat_cons _ -> Infixed
@@ -112,6 +158,7 @@ and pat (p : Ast.pat) =
       pat_at Infixed constrained ^ " : " ^ ty_at Any t
   | Pat_as { alias; pat = layered } ->
       alias ^ " as " ^ pat_at Any layered
+  | Pat_bits segs -> segments (fun () -> "()") segs
 
 and pat_record fields ~flexible =
   let field ({ label; value } : _ Ast.field) =
@@ -181,7 +228,7 @@ let datatype_binding (binding : Ast.datatype_binding Ast.node) =
 let exp_level (e : Ast.exp) =
   match e.desc with
   | Literal _ | Name _ | Operator _ | Selector _ | Tuple _ | Sequence _
-  | List _ | Record _ | Let _ | Val_star _ | Region _ ->
+  | List _ | Record _ | Let _ | Val_star _ | Region _ | Bits _ ->
       Atomic
   | Apply _ -> Applied
   | Infix _ -> Infixed
@@ -244,6 +291,7 @@ and exp (e : Ast.exp) =
         [ "region"; region; "limit"; exp_at Any limit; "in"; block_body body;
           "end" ]
   | At { exp = placed; region } -> exp_at Infixed placed ^ " at " ^ region
+  | Bits segs -> segments (exp_at Any) segs
 
 and sequence es = String.concat "; " (List.map (exp_at Any) es)
 
@@ -258,7 +306,8 @@ and block_body body =
   | Sequence es -> sequence es
   | Literal _ | Name _ | Operator _ | Selector _ | Tuple _ | List _
   | Record _ | Let _ | Val_star _ | Apply _ | Infix _ | Constraint _
-  | Andalso _ | Orelse _ | If _ | While _ | Case _ | Fn _ | Region _ | At _ ->
+  | Andalso _ | Orelse _ | If _ | While _ | Case _ | Fn _ | Region _ | At _
+  | Bits _ ->
       exp_at Any body
 
 and rule (r : Ast.rule) ~body_limit =

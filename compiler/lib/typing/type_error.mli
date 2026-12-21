@@ -115,6 +115,9 @@ type problem =
   | Clause_arity_differs
   | Val_rec_not_variable
   | Val_rec_not_fn
+  | Bit_syntax_untyped
+      (** a bit pattern or a builder, which this compiler parses and does
+          not type *)
   | Literal_out_of_range of Types.integer
   | Float_literal_infinite of Types.float_format
       (** a float literal that rounds to an infinity in its format *)

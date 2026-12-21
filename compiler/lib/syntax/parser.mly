@@ -65,6 +65,79 @@ let label_of_nat magnitude = Printf.sprintf "%Lu" magnitude
 let refuse loc form =
   raise (Grammar_refusal.Refused (Span.of_lexing loc, form))
 
+(* The format a word spells, with the size in its parentheses: [u16le] is
+   an unsigned integer 16 bits wide in little-endian order, the width read
+   as written for the layout check to bound; [bytes], [bits] and [pad]
+   take a size, which [pad] needs. *)
+let bit_format loc word sized : Ast.format Ast.node =
+  let integer signed width_text endian =
+    if width_text <> ""
+       && String.for_all (fun c -> c >= '0' && c <= '9') width_text
+    then
+      Option.map
+        (fun width -> Ast.Integer_format { signed; width; endian })
+        (int_of_string_opt width_text)
+    else None
+  in
+  let integer_spelling () =
+    let length = String.length word in
+    let signed = word.[0] = 'i' in
+    if word.[0] <> 'u' && not signed then None
+    else if length > 3 && String.ends_with ~suffix:"le" word then
+      integer signed (String.sub word 1 (length - 3)) Ast.Little_endian
+    else if length > 3 && String.ends_with ~suffix:"be" word then
+      integer signed (String.sub word 1 (length - 3)) Ast.Big_endian
+    else integer signed (String.sub word 1 (length - 1)) Ast.Big_endian
+  in
+  let run run =
+    match (run, sized) with
+    | Ast.Pad_run, None -> refuse loc Grammar_refusal.Bit_pad_unsized
+    | (Ast.Bytes_run | Ast.Bits_run), None ->
+        Ast.Run_format { run; size = None; max = None }
+    | _, Some (size, max) -> Ast.Run_format { run; size = Some size; max }
+  in
+  let format =
+    match word with
+    | "bytes" -> run Ast.Bytes_run
+    | "bits" -> run Ast.Bits_run
+    | "pad" -> run Ast.Pad_run
+    | _ ->
+        (match (integer_spelling (), sized) with
+         | Some format, None -> format
+         | Some _, Some _ -> refuse loc (Grammar_refusal.Bit_format_sized word)
+         | None, _ -> refuse loc (Grammar_refusal.Bit_format_unknown word))
+  in
+  node loc format
+
+let size_operator loc (operator : Infix.t) : Ast.size_operator =
+  match operator with
+  | Plus -> Size_add
+  | Minus -> Size_sub
+  | Times -> Size_mul
+  | Div -> Size_div
+  | Mod -> Size_mod
+  | Equal | Cons | Divide | Concat | Append | Not_equal | Less | Greater
+  | Less_equal | Greater_equal | Assign | Compose | Before ->
+      refuse loc (Grammar_refusal.Bit_size_operator operator)
+
+let size_operation loc operator left right =
+  let operator = size_operator loc operator in
+  node loc (Ast.Size_operation { operator; left; right })
+
+(* A bit pattern holds no expression: a parenthesized term keeps only its
+   place, for the layout check to refuse. *)
+let pattern_segment (segment : Ast.exp Ast.segment) : unit Ast.segment =
+  let term : unit Ast.term =
+    match segment.term.desc with
+    | Term_name name -> Term_name name
+    | Term_skip -> Term_skip
+    | Term_literal literal -> Term_literal literal
+    | Term_pin name -> Term_pin name
+    | Term_expression _ -> Term_expression ()
+    | Term_string -> Term_string
+  in
+  { term = { segment.term with desc = term }; format = segment.format }
+
 (* A value identifier as the grammar reads it, before it knows whether the
    identifier binds or names: a name, or an infix identifier written with
    `op`, which stays its operator.  No production turns an operator into a
@@ -103,7 +176,7 @@ let rec leading_equality (start : Span.position) (exp : Ast.exp) =
       leading_equality start left
   | Literal _ | Name _ | Operator _ | Selector _ | Tuple _ | Sequence _
   | List _ | Record _ | Let _ | Val_star _ | Apply _ | If _ | While _
-  | Case _ | Fn _ | Region _ ->
+  | Case _ | Fn _ | Region _ | Bits _ ->
       false
 
 (* A declaration of a `let`: an ordinary one, or a `val*`. *)
@@ -160,6 +233,7 @@ and scoped_val_star span (star : Ast.val_binding Ast.node) after body =
 %token WITHTYPE
 %token LPAREN RPAREN LBRACKET RBRACKET LBRACE RBRACE
 %token COMMA COLON SEMICOLON DOTS UNDERSCORE BAR ARROW DARROW HASH
+%token LBITS RBITS
 %token EOF
 
 %nonassoc below_BAR
@@ -325,6 +399,8 @@ atomic_pat:
   | LBRACE fs = pat_fields RBRACE
       { let (fields, flexible) = fs in
         node $loc (Ast.Pat_record { fields; flexible }) }
+  | LBITS segments = separated_list(COMMA, segment) RBITS
+      { node $loc (Ast.Pat_bits (List.map pattern_segment segments)) }
 
 pat_fields:
   | DOTS { ([], true) }
@@ -433,12 +509,66 @@ atomic_exp:
       { node $loc (Ast.List es) }
   | LBRACE fs = separated_list(COMMA, exp_field) RBRACE
       { node $loc (Ast.Record fs) }
+  | LBITS segments = separated_list(COMMA, segment) RBITS
+      { node $loc (Ast.Bits segments) }
   | LET decs = let_decs IN body = let_body END
       { let_scope (Span.of_lexing $loc) decs body }
   | REGION region = ALNUM word = ALNUM limit = exp IN body = let_body END
       { if word <> "limit" then
           refuse $loc(word) (Grammar_refusal.Region_limit_word word);
         node $loc (Ast.Region { region; limit; body }) }
+
+(* Bit syntax: the segments of a bit pattern and of a builder *)
+
+segment:
+  | term = bit_term COLON format = bit_format { { Ast.term; format } }
+
+bit_term:
+  | name = ALNUM { node $loc (Ast.Term_name name) }
+  | UNDERSCORE { node $loc Ast.Term_skip }
+  | magnitude = NAT
+      { node $loc (Ast.Term_literal { negative = false; magnitude }) }
+  | l = LITERAL
+      { match l with
+        | Ast.Int { negative; magnitude } ->
+            node $loc (Ast.Term_literal { negative; magnitude })
+        | String _ -> node $loc Ast.Term_string
+        | Word _ | Real _ | Char _ ->
+            refuse $loc Grammar_refusal.Bit_literal_term }
+  | operator = INFIX6 name = ALNUM
+      { if operator <> Infix.Concat then
+          refuse $loc(operator) (Grammar_refusal.Bit_pin_operator operator);
+        node $loc (Ast.Term_pin name) }
+  | LPAREN e = exp RPAREN { node $loc (Ast.Term_expression e) }
+
+bit_format:
+  | word = ALNUM { bit_format $loc word None }
+  | word = ALNUM LPAREN size = size RPAREN
+      { bit_format $loc word (Some (size, None)) }
+  | word = ALNUM LPAREN size = size bound = ALNUM max = size_atom RPAREN
+      { let format = bit_format $loc word (Some (size, Some max)) in
+        if bound <> "max" then
+          refuse $loc(bound)
+            (Grammar_refusal.Bit_max_word { run = word; word = bound });
+        format }
+
+size:
+  | s = size_atom { s }
+  | l = size o = INFIX7 r = size { size_operation $loc o l r }
+  | l = size STAR r = size { size_operation $loc Infix.Times l r }
+  | l = size o = INFIX6 r = size { size_operation $loc o l r }
+
+size_atom:
+  | name = ALNUM { node $loc (Ast.Size_name name) }
+  | magnitude = NAT
+      { node $loc (Ast.Size_literal { negative = false; magnitude }) }
+  | l = LITERAL
+      { match l with
+        | Ast.Int { negative; magnitude } ->
+            node $loc (Ast.Size_literal { negative; magnitude })
+        | Word _ | Real _ | Char _ | String _ ->
+            refuse $loc Grammar_refusal.Bit_size_literal }
+  | LPAREN s = size RPAREN { s }
 
 exp_field:
   | label = label EQUALS value = exp { { Ast.label; value } }

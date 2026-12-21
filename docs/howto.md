@@ -605,6 +605,7 @@ each test's comment names its seed).
   answer types in `match_check_types.mli`; a datatype's
   constructors read from the datatype (`Constructor.of_datatype`), never
   from a dec met in the walk). Tests:
+  `test/test_bit_layout.ml` (bit syntax: `Bit_layout_check`, the pure verdicts on a layout (pairings, formats, binders, pins, size names, static checks) given its form, subject and the types in scope, run over every pattern and builder of `spec/bitsyntax/cases`, which `test/bit_layouts/render.rb` writes to `bit_layouts.txt` with the spec's complete findings; findings must be equal, and every form/format/term pairing equal to the spec's table; a mismatch names the case, layout and rule; grammar refusals of formats, sizes and terms in `test/test_syntax.ml`; Infer refuses bit syntax with `Bit_syntax_untyped`),
   `test/test_typing.ml` (types per binder, exact diagnostics, bounds
   literal ranges, incl. doubling abbreviations, operator meanings, no open var in any typed tree, QCheck over
   `Ast_gen`), `test/test_match_check.ml` (accepted matches, exact

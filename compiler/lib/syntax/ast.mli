@@ -55,6 +55,52 @@ and ty_desc =
   | Ty_arrow of { domain : ty; range : ty }
   | Ty_local of ty  (** [local ty]: a [local] mark on [ty] *)
 
+(** Bit syntax: a binary is a list of segments [term:format] between [<<]
+    and [>>], and the same segments make a bit pattern and a builder.  The
+    grammar reads every term in both forms and every size the formats
+    allow; which pairings and names a form accepts is the layout check's
+    (Bit_layout_check). *)
+
+type size_operator = Size_add | Size_sub | Size_mul | Size_div | Size_mod
+
+(** A size: names, integer literals, parentheses and the checked
+    operators [+], [-], [*], [div] and [mod], with no call. *)
+type size = size_desc node
+
+and size_desc =
+  | Size_literal of { negative : bool; magnitude : Int64.t }
+  | Size_name of string
+  | Size_operation of { operator : size_operator; left : size; right : size }
+
+type endian = Big_endian | Little_endian
+
+(** The formats that take a size: [bytes], [bits] and [pad]. *)
+type run = Bytes_run | Bits_run | Pad_run
+
+type format =
+  | Integer_format of { signed : bool; width : int; endian : endian }
+      (** [u16le] is unsigned, 16 bits wide, little endian.  The width is
+          as written, which the layout check bounds. *)
+  | Run_format of { run : run; size : size option; max : size option }
+      (** [bytes(n max 512)]; [bytes] and [bits] with no size are unsized,
+          and [pad] always has one.  A [max] stands only beside a size. *)
+
+type 'expression term =
+  | Term_name of string  (** a binder in a pattern, a variable in a builder *)
+  | Term_skip  (** [_] *)
+  | Term_literal of { negative : bool; magnitude : Int64.t }
+      (** an integer literal: [5], [~3], [0x1F] *)
+  | Term_pin of string  (** [^name] *)
+  | Term_expression of 'expression  (** [(e)] *)
+  | Term_string  (** a byte-string literal, which is no term *)
+
+(** A pattern holds no expression, so in a bit pattern a parenthesized
+    term keeps only its place, for the layout check to refuse it. *)
+type 'expression segment = {
+  term : 'expression term node;
+  format : format node;
+}
+
 type pat = pat_desc node
 
 and pat_desc =
@@ -75,6 +121,7 @@ and pat_desc =
   | Pat_constraint of { pat : pat; ty : ty }
   | Pat_as of { alias : string; pat : pat }
       (** [x as p]; [x : t as p] is this under a [Pat_constraint]. *)
+  | Pat_bits of unit segment list  (** [<<x:u8, rest:bytes>>] *)
 
 type type_binding = {
   type_params : string list;
@@ -129,6 +176,7 @@ and exp_desc =
   | At of { exp : exp; region : string }
       (** [e at r]: the object [e] builds is placed in the region [r];
           [at] binds as [:] does, so [x :: xs at r] places the cell *)
+  | Bits of exp segment list  (** a builder, [<<(n + 1):u8, p:bytes>>] *)
 
 and rule = {
   pat : pat;

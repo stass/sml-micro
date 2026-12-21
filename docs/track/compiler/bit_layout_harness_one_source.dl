@@ -1,0 +1,21 @@
+item(id: :bit_layout_harness_one_source, title: "The renderer of bit-syntax cases re-derives spec facts and copies the case expansion", severity: :medium) {
+  body(text: """
+    Found by the code review of the layout check's test harness (compiler/test/bit_layouts/
+    render.rb). (1) It derives each layout's subject from the stated input, clause and match
+    facts instead of querying the spec's derived subject relation from the checked model, as it
+    already does for the pairings; a new derivation in the spec would make the harness disagree
+    silently. Query subject(layout:, type:) instead. (2) Its expansion of ZEROSn placeholders
+    duplicates the one in spec/bitsyntax/test_bitsyntax.rb; two copies change together. Move it
+    to one shared file under spec/bitsyntax/ that both require. (3) test_bit_layout compares
+    finding sets (sort_uniq on both sides), so a finding the compiler reports twice goes
+    unnoticed; compare the compiler's sorted list without deduplication against the spec's set.
+
+    Low points from the review of the restructured check, left for the same pass: no golden pins
+    the order of size-name findings across two different names in one size (written order);
+    position_findings reads the lengths and positions arrays by field index, positions having one
+    entry more than the fields, where a per-field record of length and position would remove the
+    coupling; Grammar_refusal.Bit_max_word names its fields run and word where format and
+    bound_word would say what they hold; the renderer's usage line and abort prefix name its
+    own file.
+    """).
+}

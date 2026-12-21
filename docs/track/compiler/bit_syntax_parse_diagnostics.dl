@@ -1,0 +1,13 @@
+item(id: :bit_syntax_parse_diagnostics, title: "Some malformed bit-syntax sizes and spellings get a bare syntax error or a misfitting refusal", severity: :low) {
+  body(text: """
+    Found by the code review of the bit-syntax grammar. (1) The size productions admit only the
+    INFIX6 and INFIX7 levels, so `bytes(n = 2)`, `bytes(n < 2)` and a call `bytes(f n)` fail with
+    a generic syntax error, and most arms of the size-operator refusal (`=`, `<`, `::` and so on)
+    are unreachable: add refusing productions for the other levels, or narrow the refusal to the
+    operators it can meet. (2) The size-literal refusal says "without its word or float form"
+    also for a char or string literal such as `bytes("a")`: give those their own text. (3)
+    `val b=<<1:u8>>` lexes `=<<` as one symbolic identifier (as SML reads `=~1`), so the user sees
+    "a literal is not expected here"; the symbolic-run splitter could split a run at its first
+    `<<` or `>>` anywhere, not only at its start. Negative test for each.
+    """).
+}
