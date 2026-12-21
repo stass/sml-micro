@@ -60,14 +60,16 @@ let holder ?(applied = Core_ir.Known_name) name ~own bindings : Core_ir.func =
       {
         bindings =
           bindings c
-          @ [ bind [ r ] (Call_value { region = None; callee = Var c; applied; arguments = [ one ] }) ];
+          @ [ bind [ r ] (Core_ir.call_value authority
+            ~region:None ~callee:(Var c) ~applied ~arguments:[ one ]) ];
         result = [ Var r ];
       };
   }
 
 (* A binding calling [callee] with [arguments], its result unused. *)
 let call callee arguments =
-  bind [ var "s" u32 ] (Call { callee; region = None; arguments; contract = None })
+  bind [ var "s" u32 ] (Core_ir.call authority
+    ~callee ~region:None ~arguments ~contract:None)
 
 (* The entry: a closure of each of [codes], then [calls closures]. *)
 let main name codes calls : Core_ir.func =
@@ -84,7 +86,8 @@ let main name codes calls : Core_ir.func =
       {
         bindings =
           List.map2
-            (fun closure code -> bind [ closure ] (Fn { code; placement = Core_ir.heap authority; captures = [] }))
+            (fun closure code -> bind [ closure ] (Core_ir.fn authority
+              ~code ~placement:(Core_ir.heap authority) ~captures:[]))
             closures codes
           @ calls closures;
         result = [ one ];

@@ -139,9 +139,6 @@ type copying = {
   from_tree : Core_ir.operand Var_map.t;
   mutable renamed : Core_ir.operand Var_map.t;
   mutable copy_reads : Var_set.t;
-  mutable renaming : Core_ir.region_renaming;
-      (** each region a region block of the copy opens, standing for the
-          new region its copy opens instead *)
 }
 
 let spend cx amount =
@@ -593,7 +590,6 @@ and guard_copy cx bound guard =
       from_tree = bound;
       renamed = bound;
       copy_reads = Var_set.empty;
-      renaming = Core_ir.no_renaming;
     }
   in
   let copied = copy_block copying guard in
@@ -635,18 +631,15 @@ and copy_computation copying (computation : Core_ir.computation) :
   | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
   | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
   | Read_element _ | Write_element _ | Length _ ->
-      Core_ir.renamed copying.renaming
-        (Core_tree.map_operands (copy_operand copying) computation)
+      Core_ir.map_operands (copy_operand copying) computation
   | Match { subjects; rules } ->
       let subjects = List.map (copy_operand copying) subjects in
       Match { subjects; rules = List.map (copy_rule copying) rules }
   | Decide _ ->
       Internal_error.at copying.cx.at "a guard compiled before its copy"
-  | Region_block _ ->
-      Core_ir.copy_region_block copying.cx.env.names copying.renaming computation
-        ~copy:(fun renaming limit body ->
-          copying.renaming <- renaming;
-          let limit = Core_tree.map_limit (copy_operand copying) limit in
+  | Region_block region_block ->
+      Core_ir.copy_region_block copying.cx.env.names region_block ~copy:(fun limit body ->
+          let limit = Core_ir.map_limit (copy_operand copying) limit in
           (limit, copy_block copying body))
 
 and copy_rule copying (rule : Core_ir.rule) : Core_ir.rule =
@@ -684,7 +677,7 @@ and binding env ~budget (binding : Core_ir.binding) : Core_ir.binding =
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | New_ref _
   | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
   | Call_with_environment _ | Fn _ | Call_value _ | Decide _ | Region_block _ ->
-      { binding with computation = Core_tree.map_sub_blocks (block env ~budget) binding.computation }
+      { binding with computation = Core_ir.map_sub_blocks (block env ~budget) binding.computation }
 
 (* [decision env ~budget span subjects rules]: the rules' blocks, their
    own matches compiled first, become join points, and the tree compiles

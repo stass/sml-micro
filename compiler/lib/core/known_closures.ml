@@ -156,11 +156,11 @@ let rec rewrite_block calls code_of (block : Core_ir.block) : Core_ir.block =
 and rewrite calls code_of (computation : Core_ir.computation) :
     Core_ir.computation =
   match computation with
-  | Call_value { callee = environment; applied; region; arguments }
+  | Call_value ({ callee = environment; applied; region = _; arguments } as call)
     when made_direct calls applied -> (
       match code_of environment with
       | Some code ->
-          Call_with_environment { callee = code; region; environment; arguments }
+          Core_ir.direct_call_with_environment call ~callee:code ~environment ~arguments
       | None -> computation)
   | Call_value _
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
@@ -168,7 +168,7 @@ and rewrite calls code_of (computation : Core_ir.computation) :
   | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
   | Read_element _ | Write_element _ | Length _ | Match _ | Decide _
   | Region_block _ ->
-      Core_tree.map_sub_blocks (rewrite_block calls code_of) computation
+      Core_ir.map_sub_blocks (rewrite_block calls code_of) computation
 
 let program (program : Core_ir.program) =
   let declarations =

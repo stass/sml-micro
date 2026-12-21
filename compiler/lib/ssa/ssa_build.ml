@@ -64,7 +64,6 @@ type fx = {
   names : Core_name.supply;
   in_place : Core_ir.func Func_map.t;
   mutable entries : Ssa_ir.label Func_map.t;
-  mutable renaming : Core_ir.region_renaming;
   blocks : Ssa_ir.block option Dynarray.t;
 }
 
@@ -201,7 +200,7 @@ let rec bindings fx block span continuation (rest : Core_ir.binding list)
       let span = binding.span in
       let passes = One_continuation.passes_position ~rest binding ~result in
       match binding.computation with
-      | Call { callee; region; arguments; contract = _ } as computation -> (
+      | Call { callee; region = _; arguments; contract = _ } as computation -> (
           (match fx.role callee with
           | Direct -> ()
           | Closure ->
@@ -212,7 +211,7 @@ let rec bindings fx block span continuation (rest : Core_ir.binding list)
           | Enter entry -> finish fx block span (Jump { target = entry; arguments })
           | Build_here func ->
               end_with fx span continuation binding ~passes rest result
-                (fun exit -> in_place fx block span exit func computation region arguments)
+                (fun exit -> in_place fx block span exit func computation arguments)
           | Tail -> finish fx block span (tail_call fx callee arguments)
           | Instruction ->
               instruction fx block span continuation binding computation rest result)
@@ -237,9 +236,8 @@ let rec bindings fx block span continuation (rest : Core_ir.binding list)
           else instruction fx block span continuation binding computation rest result
       | Match _ ->
           invalid_arg "Ssa_build: a match is left after match compilation"
-      | Region_block { region; limit; body } ->
-          region_block fx block span continuation binding region limit body rest
-            result)
+      | Region_block opened ->
+          region_block fx block span continuation binding opened rest result)
 
 (* [instruction fx block span continuation binding computation rest
    result]: [binding] is an instruction of [block], and the rest of the
@@ -250,14 +248,14 @@ and instruction fx block span continuation (binding : Core_ir.binding)
     {
       defined = binding.defined;
       operation =
-        Compute (Core_ir.renamed fx.renaming computation);
+        Compute computation;
       span;
     }
     :: block.instructions;
   bindings fx block span continuation rest result
 
-(* [region_block fx block span continuation binding region limit body
-   rest result]: [block] enters the region, [body] follows, and every way out
+(* [region_block fx block span continuation binding opened rest result]:
+   [block] enters the region of the region block [opened], its body follows, and every way out
    of it jumps to a new block, made only if the body reaches it, whose
    parameters take the leaves the body gives, one new value for each leaf
    [binding] defines.  That block leaves the region, defining [binding]'s
@@ -266,10 +264,11 @@ and instruction fx block span continuation (binding : Core_ir.binding)
    [binding] passes on its block's position: the region must still be
    left, so a call the body ends with is no tail call, as
    One_continuation already counts it. *)
-and region_block fx block span continuation (binding : Core_ir.binding) region
-    limit (body : Core_ir.block) rest result =
+and region_block fx block span continuation (binding : Core_ir.binding)
+    (opened : Core_ir.region_block) rest result =
+  let body = opened.body in
   block.instructions <-
-    { defined = []; operation = Enter_region { region; limit }; span }
+    { defined = []; operation = Enter_region (Ssa_region.enter opened); span }
     :: block.instructions;
   let exit = lazy (reserve fx) in
   bindings fx block span (Continue exit) body.bindings body.result;
@@ -288,7 +287,8 @@ and region_block fx block span continuation (binding : Core_ir.binding) region
           defined = binding.defined;
           operation =
             Leave_region
-              { region; results = List.map (fun var -> Core_ir.Var var) given };
+              (Ssa_region.leave opened
+                 (List.map (fun var -> Core_ir.Var var) given));
           span;
         };
       ];
@@ -312,28 +312,21 @@ and end_with fx span continuation (binding : Core_ir.binding) ~passes rest
         (start (Lazy.force label) binding.defined)
         span continuation rest result
 
-(* [in_place fx block span exit func call region arguments]: [block]
-   ends with [call], the first call reached of [func], a function with
-   one continuation, passing [region] and [arguments]: a jump to a new entry block with
-   [func]'s parameters, where [func]'s body follows, its region parameter
-   standing for [region], and [func]'s result goes to [exit]. *)
-and in_place fx block span exit (func : Core_ir.func) call region arguments =
+(* [in_place fx block span exit func call arguments]: [block] ends with
+   [call], the first call reached of [func], a function with one
+   continuation, passing [arguments]: a jump to a new entry block with
+   [func]'s parameters, where [func]'s body follows as built in place of
+   [call] (Core_ir.body_in_place: its region parameter standing for the
+   region [call] passes), and [func]'s result goes to [exit]. *)
+and in_place fx block span exit (func : Core_ir.func) call arguments =
   let entry = reserve fx in
   fx.entries <- Func_map.add func.name entry fx.entries;
-  (match (func.region, region) with
-  | Some _, Some _ -> fx.renaming <- Core_ir.substitute_parameter fx.renaming func call
-  | None, None -> ()
-  | Some _, None ->
-      Internal_error.at span
-        ("a call of " ^ Core_name.func_text func.name
-       ^ " that passes no region where it takes one")
-  | None, Some _ ->
-      Internal_error.at span
-        ("a call of " ^ Core_name.func_text func.name
-       ^ " that passes a region where it takes none"));
+  let body =
+    try Core_ir.body_in_place func call
+    with Invalid_argument message -> Internal_error.at span message
+  in
   finish fx block span (Jump { target = entry; arguments });
-  bindings fx (start entry func.parameters) span (Leave exit)
-    func.body.bindings func.body.result
+  bindings fx (start entry func.parameters) span (Leave exit) body.bindings body.result
 
 (* [decision fx block span continuation joins tree]: [block] ends with the
    decision's tree, and the body of each join point the tree reaches gets
@@ -441,7 +434,6 @@ let func self names role in_place (func : Core_ir.func) : Ssa_ir.func =
       names;
       in_place;
       entries = Func_map.empty;
-      renaming = Core_ir.no_renaming;
       blocks = Dynarray.create ();
     }
   in

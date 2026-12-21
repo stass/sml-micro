@@ -2,12 +2,14 @@
     it reads, the walks over every block of a function built on them, and
     whether two operands are the same.
 
-    [sub_blocks] and [map_sub_blocks] are the one place that knows where
-    nested code lives; a walk that must look into every block of a
-    function recurses through them, so a new place holding a block is
-    handled once, here.  A walk that needs more than the blocks (the
-    variables a pattern or a join binds, a scope, an order of its own)
-    still matches the computations it treats itself and says why. *)
+    [sub_blocks], with Core_ir.map_sub_blocks for rebuilding (Core_ir
+    rebuilds every computation, since only it may rebuild one that holds a
+    region operand), is the one place that knows where nested code lives; a
+    walk that must look into every block of a function recurses through
+    them, so a new place holding a block is handled once, there.  A walk
+    that needs more than the blocks (the variables a pattern or a join
+    binds, a scope, an order of its own) still matches the computations it
+    treats itself and says why. *)
 
 (** How a nested block's result is used.  A guard gives one [bool] leaf,
     which decides whether its rule, or the [pass] path of its tree, is
@@ -22,27 +24,8 @@ type role = Guard | Body | Region_body
     a region block, its body.  Every other computation holds none. *)
 val sub_blocks : Core_ir.computation -> (role * Core_ir.block) list
 
-(** [map_sub_blocks f c]: [c] with each block [sub_blocks c] lists
-    replaced by [f] of it; everything else of [c], operands included,
-    unchanged.  [f] is applied in the order [sub_blocks] lists the blocks
-    but for a rule, whose body it is applied to before its guard: an [f]
-    that draws fresh names names them in this order. *)
-val map_sub_blocks :
-  (Core_ir.block -> Core_ir.block) -> Core_ir.computation -> Core_ir.computation
-
 (** The operand a region's limit reads: none for a stated limit. *)
 val limit_operands : Core_ir.limit -> Core_ir.operand list
-
-(** [map_limit f limit]: [limit] with the operand it reads replaced by [f]
-    of it. *)
-val map_limit :
-  (Core_ir.operand -> Core_ir.operand) -> Core_ir.limit -> Core_ir.limit
-
-(** [map_operands f c]: [c] with each operand it reads itself replaced by
-    [f] of it, the switch subjects and jump arguments of a decision's
-    tree included; the operands of its nested blocks unchanged. *)
-val map_operands :
-  (Core_ir.operand -> Core_ir.operand) -> Core_ir.computation -> Core_ir.computation
 
 (** Every operand [block] reads, nested blocks and trees included, each
     with whether it is the callee of a [Call_value]. *)

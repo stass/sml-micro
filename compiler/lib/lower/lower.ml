@@ -451,7 +451,8 @@ let zeroed_array cx builder ~name (exp : Typed_tree.exp) result placement length
   match (result : Core_type.leaf list) with
   | [ Array element ] ->
       define cx builder name exp.span result
-        (New_zeroed_array { placement; length; element })
+        (Core_ir.new_zeroed_array cx.state.authority
+          ~placement ~length ~element)
   | [] | [ (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Vector _ | Function _) ]
   | _ :: _ :: _ ->
       Internal_error.at exp.span "an array of zeros of no array type"
@@ -1063,12 +1064,9 @@ let rec lower_exp ?(name = "t") cx builder (exp : Typed_tree.exp) :
       in
       let inside = { cx with innermost = Some (opening region) } in
       define cx builder name exp.span (leaves cx exp.span exp.ty)
-        (Region_block
-           {
-             region;
-             limit;
-             body = block (fun builder -> lower_exp inside builder body);
-           })
+        (Core_ir.region_block cx.state.authority
+          ~region ~limit
+          ~body:(block (fun builder -> lower_exp inside builder body)))
   | At { exp = placed; region = _ } ->
       lower_placed ~name cx builder placed
         (Core_ir.in_region cx.state.authority (innermost cx exp.span))
@@ -1207,7 +1205,7 @@ and construct ~name ~placed cx builder span ty con payload =
   match result with
   | [ Ref _ ] ->
       define cx builder name span result
-        (New_ref { placement = placed; contents = payload })
+        (Core_ir.new_ref cx.state.authority ~placement:placed ~contents:payload)
   | [] | [ (Integer _ | Float _ | Bool | Char | Datatype _ | Array _ | Vector _ | Function _) ]
   | _ :: _ :: _ ->
       construction ~name ~placed cx builder span result
@@ -1240,7 +1238,8 @@ and construction ~name ~(placed : Core_ir.placement) cx builder span result
       [ Constant (singleton_object cx.state span constructor) ]
   | (In_slots | Object_built), Heap | Object_built, In _ ->
       define cx builder name span result
-        (Construct { constructor; placement = placed; payload })
+        (Core_ir.construct cx.state.authority
+          ~constructor ~placement:placed ~payload)
 
 (* A top-level value's atoms at a use, as Mono's walk met them there
    (Mono.constant), as the constants of [leaves]: data at its leaves
@@ -1389,7 +1388,7 @@ and push_code cx ~name ~wraps span ~own ~captured ~captures
    placed at [placed]: the one maker of a [Fn]. *)
 and closure_of ~name ~placed cx builder span ty code passed =
   define cx builder name span (leaves cx span ty)
-    (Fn { code; placement = placed; captures = passed })
+    (Core_ir.fn cx.state.authority ~code ~placement:placed ~captures:passed)
 
 (* The function value [callee], which the source wrote as [written],
    applied to each of [applied] in turn, each argument evaluated after the
@@ -1405,13 +1404,10 @@ and apply_values ~name ~written cx builder callee applied =
       let computation : Core_ir.computation =
         match callee with
         | [ ((Var _ | Constant _) as callee) ] ->
-            Call_value
-              {
-                callee;
-                applied = written;
-                region = passed_region cx node.span (value_type node.span callee);
-                arguments;
-              }
+            Core_ir.call_value cx.state.authority
+              ~callee ~applied:written
+              ~region:(passed_region cx node.span (value_type node.span callee))
+              ~arguments
         | [] | _ :: _ :: _ ->
             Internal_error.at node.span "a function value of other than one leaf"
       in
@@ -1495,32 +1491,21 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
       []
   | New_array, length :: initial ->
       define cx builder name exp.span result
-        (New_array
-           {
-             placement = Core_ir.placed (Core_ir.heap cx.state.authority);
-             length;
-             initial;
-           })
+        (Core_ir.new_array cx.state.authority
+          ~placement:(Core_ir.placed (Core_ir.heap cx.state.authority)) ~length
+          ~initial)
   | New_array_in, length :: initial ->
       (* The region argument has no leaves: the array goes to the
          innermost region, the only one typing lets the call name. *)
       define cx builder name exp.span result
-        (New_array
-           {
-             placement =
-               Core_ir.placed
-                 (Core_ir.in_region cx.state.authority (innermost cx exp.span));
-             length;
-             initial;
-           })
+        (Core_ir.new_array cx.state.authority
+          ~placement:(Core_ir.placed (Core_ir.in_region cx.state.authority (innermost cx exp.span)))
+          ~length ~initial)
   | Try_new_array_in, length :: initial ->
       define cx builder name exp.span result
-        (New_array
-           {
-             placement = Core_ir.checked cx.state.authority (innermost cx exp.span);
-             length;
-             initial;
-           })
+        (Core_ir.new_array cx.state.authority
+          ~placement:(Core_ir.checked cx.state.authority (innermost cx exp.span))
+          ~length ~initial)
   | Element_read, [ indexed; index ] ->
       define cx builder name exp.span result (Read_element { indexed; index })
   | Element_write, array :: index :: value ->
@@ -1773,13 +1758,11 @@ and lower_call ~name cx builder (exp : Typed_tree.exp)
     let result =
       define cx builder name call_node.span
         (leaves cx call_node.span call_node.ty)
-        (Call
-           {
-             callee = Mono.func callee;
-             region = passed_region cx call_node.span called;
-             arguments = own @ passed;
-             contract = contract cx head.span var head.ty ~arguments:arity;
-           })
+        (Core_ir.call cx.state.authority
+          ~callee:(Mono.func callee)
+          ~region:(passed_region cx call_node.span called)
+          ~arguments:(own @ passed)
+          ~contract:(contract cx head.span var head.ty ~arguments:arity))
     in
     apply_values ~name ~written:Function_value cx builder result further
 
@@ -1837,13 +1820,11 @@ and lower_function_value ~name cx builder (head : Typed_tree.exp) var callee
               (operands (passed @ held @ own))
           else
             define inside builder function_name span results
-              (Call
-                 {
-                   callee = Mono.func callee;
-                   region = passed_region inside span called;
-                   arguments = operands (held @ own @ passed);
-                   contract = contract cx span var head.ty ~arguments:arity;
-                 }))
+              (Core_ir.call cx.state.authority
+                ~callee:(Mono.func callee)
+                ~region:(passed_region inside span called)
+                ~arguments:(operands (held @ own @ passed))
+                ~contract:(contract cx span var head.ty ~arguments:arity)))
     in
     push_code cx ~name:function_name ~wraps:(if j + 1 = arity then Some (Mono.func callee) else None) span ~own
       ~captured:(passed @ held)
@@ -2049,13 +2030,9 @@ and lower_while cx builder (exp : Typed_tree.exp) ~condition ~body =
       {
         defined = [];
         computation =
-          Call
-            {
-              callee = loop;
-              region = taken ();
-              arguments = operands parameters;
-              contract = None;
-            };
+          Core_ir.call cx.state.authority
+            ~callee:loop ~region:(taken ()) ~arguments:(operands parameters)
+            ~contract:None;
         span = exp.span;
       };
     []
@@ -2091,13 +2068,10 @@ and lower_while cx builder (exp : Typed_tree.exp) ~condition ~body =
     {
       defined = [];
       computation =
-        Call
-          {
-            callee = loop;
-            region = Option.map (fun _ -> innermost cx exp.span) region;
-            arguments = passed;
-            contract = None;
-          };
+        Core_ir.call cx.state.authority
+          ~callee:loop
+          ~region:(Option.map (fun _ -> innermost cx exp.span) region)
+          ~arguments:passed ~contract:None;
       span = exp.span;
     };
   []
@@ -2283,7 +2257,7 @@ let unreachable_value_calls (state : state) (program : Core_ir.program) :
     | Call_with_environment _ | Call_value _ | Fn _ | Construct _ | New_ref _
     | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
     | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ | Region_block _ ->
-        { binding with computation = Core_tree.map_sub_blocks block binding.computation }
+        { binding with computation = Core_ir.map_sub_blocks block binding.computation }
   in
   {
     program with

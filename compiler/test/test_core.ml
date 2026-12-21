@@ -162,7 +162,8 @@ let circle_rule_calling computation : Core_ir.rule =
   }
 
 let call_twice : Core_ir.computation =
-  Call { contract = None; region = None; callee = twice_name; arguments = [ Var r ] }
+  Core_ir.call authority
+    ~contract:None ~region:None ~callee:twice_name ~arguments:[ Var r ]
 
 let square_rule : Core_ir.rule =
   {
@@ -225,7 +226,9 @@ let unit_square_name = Core_name.func names "unit_square" (at 12)
 let e = var "e" (Datatype shape) 13
 
 let square_binding operands =
-  bind [ e ] (Construct { constructor = square; placement = Core_ir.heap authority; payload = operands }) 13
+  bind [ e ] (Core_ir.construct authority
+    ~constructor:square ~placement:(Core_ir.heap authority)
+    ~payload:operands) 13
 
 let unit_square : Core_ir.func =
   {
@@ -489,12 +492,9 @@ let negative_index =
           bindings =
             [
               bind [ e ]
-                (Construct
-                   {
-                     constructor = { datatype = shape; index = -1 };
-                     placement = Core_ir.heap authority;
-                     payload = [];
-                   })
+                (Core_ir.construct authority
+                  ~constructor:{ datatype = shape; index = -1 }
+                  ~placement:(Core_ir.heap authority) ~payload:[])
                 13;
             ];
         };
@@ -670,7 +670,9 @@ let refusals =
       (Declared, 17, "constructor 5 of datatype shape.0 is not declared");
     refused "a function of another supply with a declared number"
       (with_circle_call
-         (Call { contract = None; region = None; callee = lookalike_func; arguments = [ Var r ] }))
+         (Core_ir.call authority
+           ~contract:None ~region:None ~callee:lookalike_func
+           ~arguments:[ Var r ]))
       (Declared, 9, "function other.0 is not declared");
     refused "a datatype of another supply with a declared number"
       (replace_function
@@ -724,13 +726,16 @@ let refusals =
       (with_twice_bindings [ big_binding; d_binding ])
       (Scope, 4, "d.2 is used outside the scope of its definition");
     refused "a call of an undeclared function"
-      (with_circle_call (Call { contract = None; region = None; callee = missing; arguments = [ Var r ] }))
+      (with_circle_call (Core_ir.call authority
+        ~contract:None ~region:None ~callee:missing ~arguments:[ Var r ]))
       ( Declared,
         9,
         "function " ^ Core_name.func_text missing ^ " is not declared" );
     refused "an argument of another type"
       (with_circle_call
-         (Call { contract = None; region = None; callee = twice_name; arguments = [ integer U8 1 ] }))
+         (Core_ir.call authority
+           ~contract:None ~region:None ~callee:twice_name
+           ~arguments:[ integer U8 1 ]))
       ( Operand_type,
         9,
         "the arguments: a leaf of type u8 where u32 is expected" );
@@ -802,7 +807,8 @@ let refusals =
         4,
         "the operands: a leaf of type u16 where u32 is expected" );
     refused "a call with an argument missing"
-      (with_circle_call (Call { contract = None; region = None; callee = twice_name; arguments = [] }))
+      (with_circle_call (Core_ir.call authority
+        ~contract:None ~region:None ~callee:twice_name ~arguments:[]))
       (Exact_leaves, 9, "the arguments: 0 leaves where its place takes 1");
     refused "a constant its type does not hold"
       (with_twice_bindings
@@ -893,8 +899,9 @@ let count_with environment : Core_ir.func =
         bindings =
           [
             bind [ picked ]
-              (Call_with_environment
-                 { callee = pick_name; region = None; environment; arguments = [ Var n ] })
+              (Core_ir.call_with_environment authority
+                ~callee:pick_name ~region:None ~environment
+                ~arguments:[ Var n ])
               33;
           ];
         result = [ Var picked ];
@@ -926,8 +933,9 @@ let tally : Core_ir.func =
         bindings =
           [
             bind [ tallied ]
-              (Call_with_environment
-                 { callee = pick_name; region = None; environment = Var tally_p; arguments = [ Var tn ] })
+              (Core_ir.call_with_environment authority
+                ~callee:pick_name ~region:None ~environment:(Var tally_p)
+                ~arguments:[ Var tn ])
               44;
           ];
         result = [ Var tallied ];
@@ -983,21 +991,29 @@ let c2 = var "c2" closure_type 35
 
 let cc = var "cc" closure_type 35
 
-let closure_of captures = bind [ c ] (Fn { placement = Core_ir.heap authority; code = pick_name; captures }) 35
+let closure_of captures = bind [ c ] (Core_ir.fn authority
+  ~placement:(Core_ir.heap authority) ~code:pick_name ~captures) 35
 
-let closure_of_pick2 = bind [ c2 ] (Fn { placement = Core_ir.heap authority; code = pick2_name; captures = [ Var hk ] }) 35
+let closure_of_pick2 = bind [ c2 ] (Core_ir.fn authority
+  ~placement:(Core_ir.heap authority) ~code:pick2_name ~captures:[ Var hk ]) 35
 
 (* A closure of tally, whose capture is known to hold a closure of pick. *)
-let tally_closure captured = bind [ cc ] (Fn { placement = Core_ir.heap authority; code = tally_name; captures = [ captured ] }) 35
+let tally_closure captured = bind [ cc ] (Core_ir.fn authority
+  ~placement:(Core_ir.heap authority) ~code:tally_name
+  ~captures:[ captured ]) 35
 
 let call_value_of callee : Core_ir.computation =
-  Call_value { callee; applied = Known_name; region = None; arguments = [ integer U32 1 ] }
+  Core_ir.call_value authority
+    ~callee ~applied:Known_name ~region:None ~arguments:[ integer U32 1 ]
 
 let call_count_with closure : Core_ir.computation =
-  Call { contract = None; region = None; callee = count_name; arguments = [ integer U32 2; closure ] }
+  Core_ir.call authority
+    ~contract:None ~region:None ~callee:count_name
+    ~arguments:[ integer U32 2; closure ]
 
 let call_direct_with environment : Core_ir.computation =
-  Call_with_environment { region = None; callee = pick_name; environment; arguments = [ integer U32 3 ] }
+  Core_ir.call_with_environment authority
+    ~region:None ~callee:pick_name ~environment ~arguments:[ integer U32 3 ]
 
 (* [holder_with ?bindings ?call_value ?call_count ?call_direct ()] is
    holder with the bindings before its calls, its call through a value,
@@ -1056,7 +1072,9 @@ let closures_accepted () =
 let joined_bindings =
   [
     closure_of [ Var hk ];
-    bind [ other ] (Fn { placement = Core_ir.heap authority; code = pick_name; captures = [ integer U32 5 ] }) 35;
+    bind [ other ] (Core_ir.fn authority
+      ~placement:(Core_ir.heap authority) ~code:pick_name
+      ~captures:[ integer U32 5 ]) 35;
     bind [ joined ]
       (Match
          {
@@ -1085,7 +1103,9 @@ let r0 = var "r0" u32 36
 
 (* A plain call of pick's code, passing its own leaf and its captured one. *)
 let plain_call_of_pick : Core_ir.computation =
-  Call { contract = None; region = None; callee = pick_name; arguments = [ integer U32 3; Var hk ] }
+  Core_ir.call authority
+    ~contract:None ~region:None ~callee:pick_name
+    ~arguments:[ integer U32 3; Var hk ]
 
 let closure_code_called_plainly func =
   Printf.sprintf
@@ -1178,7 +1198,9 @@ let ref_closure_program parameter_marks : Core_ir.program =
           annotations = [];
           body =
             {
-              bindings = [ bind [ ref_closure ] (Fn { placement = Core_ir.heap authority; code = keep_ref_name; captures = [] }) 53 ];
+              bindings = [ bind [ ref_closure ] (Core_ir.fn authority
+                ~placement:(Core_ir.heap authority) ~code:keep_ref_name
+                ~captures:[]) 53 ];
               result = [];
             };
         };
@@ -1226,7 +1248,9 @@ let function_refusals =
               [
                 closure_of [ Var hk ];
                 closure_of_pick2;
-                bind [ cc ] (Fn { placement = Core_ir.heap authority; code = count_name; captures = [ Var c ] }) 35;
+                bind [ cc ] (Core_ir.fn authority
+                  ~placement:(Core_ir.heap authority) ~code:count_name
+                  ~captures:[ Var c ]) 35;
               ]
             ()))
       (One_entry, 38, closure_code_called_plainly count_name);
@@ -1235,7 +1259,9 @@ let function_refusals =
          (holder_with
             ~bindings:
               [
-                bind [ r0 ] (Call { contract = None; region = None; callee = pick2_name; arguments = [ integer U32 3; Var hk ] }) 36;
+                bind [ r0 ] (Core_ir.call authority
+                  ~contract:None ~region:None ~callee:pick2_name
+                  ~arguments:[ integer U32 3; Var hk ]) 36;
                 closure_of [ Var hk ];
                 closure_of_pick2;
                 tally_closure (Var c);
@@ -1259,7 +1285,9 @@ let function_refusals =
                              patterns = [ Pat_wildcard ];
                              body =
                                {
-                                 bindings = [ bind [ other ] (Fn { placement = Core_ir.heap authority; code = pick2_name; captures = [ Var hk ] }) 35 ];
+                                 bindings = [ bind [ other ] (Core_ir.fn authority
+                                   ~placement:(Core_ir.heap authority)
+                                   ~code:pick2_name ~captures:[ Var hk ]) 35 ];
                                  result = [ Var other ];
                                };
                            };
@@ -1267,7 +1295,9 @@ let function_refusals =
                      })
                   35;
                 tally_closure (Var c);
-                bind [ r0 ] (Call { contract = None; region = None; callee = pick2_name; arguments = [ integer U32 3; Var hk ] }) 36;
+                bind [ r0 ] (Core_ir.call authority
+                  ~contract:None ~region:None ~callee:pick2_name
+                  ~arguments:[ integer U32 3; Var hk ]) 36;
               ]
             ()))
       (One_entry, 36, closure_code_called_plainly pick2_name);
@@ -1337,20 +1367,18 @@ let function_refusals =
     refused "a call through a value with an argument too many"
       (closures
          (holder_with
-            ~call_value:(Call_value { region = None; callee = Var c; applied = Known_name; arguments = [ integer U32 1; integer U32 1 ] })
+            ~call_value:(Core_ir.call_value authority
+              ~region:None ~callee:(Var c) ~applied:Known_name
+              ~arguments:[ integer U32 1; integer U32 1 ])
             ()))
       (Exact_leaves, 37, "the arguments: 2 leaves where its place takes 1");
     refused "a direct call with an environment and the captured leaves too"
       (closures
          (holder_with
             ~call_direct:
-              (Call_with_environment
-                 {
-                   callee = pick_name;
-                   region = None;
-                   environment = Var c;
-                   arguments = [ integer U32 3; integer U32 4 ];
-                 })
+              (Core_ir.call_with_environment authority
+                ~callee:pick_name ~region:None ~environment:(Var c)
+                ~arguments:[ integer U32 3; integer U32 4 ])
             ()))
       (Exact_leaves, 39, "the arguments: 2 leaves where its place takes 1");
   ]
@@ -1389,9 +1417,12 @@ let fill_placing placement : Core_ir.func =
         bindings =
           [
             bind [ fill_c ]
-              (Construct { constructor = circle; placement; payload = [ Var fill_n ] })
+              (Core_ir.construct authority
+                ~constructor:circle ~placement ~payload:[ Var fill_n ])
               61;
-            bind [ fill_k ] (New_ref { placement = Core_ir.in_region authority region_r; contents = [ Var fill_n ] }) 62;
+            bind [ fill_k ] (Core_ir.new_ref authority
+              ~placement:(Core_ir.in_region authority region_r)
+              ~contents:[ Var fill_n ]) 62;
           ];
         result = [ Var fill_n ];
       };
@@ -1450,13 +1481,18 @@ let build_g =
 
 let build_z = var "z" u32 67
 
-let call_fill region = bind [ build_y ] (Call { contract = None; callee = fill_name; region; arguments = [ Var build_n ] }) 65
+let call_fill region = bind [ build_y ] (Core_ir.call authority
+  ~contract:None ~callee:fill_name ~region ~arguments:[ Var build_n ]) 65
 
 let closure_of_step =
-  bind [ build_g ] (Fn { code = step_name; placement = Core_ir.in_region authority region_q; captures = [] }) 66
+  bind [ build_g ] (Core_ir.fn authority
+    ~code:step_name ~placement:(Core_ir.in_region authority region_q)
+    ~captures:[]) 66
 
 let call_g region =
-  bind [ build_z ] (Call_value { callee = Var build_g; applied = Function_value; region; arguments = [ Var build_y ] }) 67
+  bind [ build_z ] (Core_ir.call_value authority
+    ~callee:(Var build_g) ~applied:Function_value ~region
+    ~arguments:[ Var build_y ]) 67
 
 (* [build_with ?limit bindings result]: [build], its body one region block
    of [bindings] that gives [result]. *)
@@ -1474,7 +1510,8 @@ let build_with ?(limit = Core_ir.Stated (Exact.of_int 64)) bindings result : Cor
         bindings =
           [
             bind [ build_v ]
-              (Region_block { region = region_q; limit; body = { bindings; result = [ result ] } })
+              (Core_ir.region_block authority
+                ~region:region_q ~limit ~body:{ bindings; result = [ result ] })
               64;
           ];
         result = [ Var build_v ];
@@ -1531,27 +1568,27 @@ let inner_c = var "c2" (Datatype shape) 73
 
 let placed_in_outer_region =
   bind [ inner_v ]
-    (Region_block
-       {
-         region = region_q2;
-         limit = Stated (Exact.of_int 32);
-         body =
-           {
-             bindings =
-               [
-                 bind [ inner_c ]
-                   (Construct
-                      { constructor = circle; placement = Core_ir.in_region authority region_q; payload = [ Var build_n ] })
-                   73;
-               ];
-             result = [ Var build_n ];
-           };
-       })
+    (Core_ir.region_block authority
+      ~region:region_q2 ~limit:(Stated (Exact.of_int 32))
+      ~body:
+        {
+          bindings =
+            [
+              bind [ inner_c ]
+                (Core_ir.construct authority ~constructor:circle
+                   ~placement:(Core_ir.in_region authority region_q)
+                   ~payload:[ Var build_n ])
+                73;
+            ];
+          result = [ Var build_n ];
+        })
     72
 
 let region_q_again =
   bind [ inner_v ]
-    (Region_block { region = region_q; limit = Stated (Exact.of_int 32); body = { bindings = []; result = [ Var build_n ] } })
+    (Core_ir.region_block authority
+      ~region:region_q ~limit:(Stated (Exact.of_int 32))
+      ~body:{ bindings = []; result = [ Var build_n ] })
     72
 
 let region_refusals =
@@ -1573,7 +1610,9 @@ let region_refusals =
     refused "a call that passes a region to a function that takes none"
       (regions_program
          (build_with
-            [ bind [ build_y ] (Call { contract = None; callee = plain_name; region = Some region_q; arguments = [ Var build_n ] }) 65 ]
+            [ bind [ build_y ] (Core_ir.call authority
+              ~contract:None ~callee:plain_name ~region:(Some region_q)
+              ~arguments:[ Var build_n ]) 65 ]
             (Var build_y)))
       ( Region_passing,
         65,

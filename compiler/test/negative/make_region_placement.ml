@@ -3,7 +3,4 @@
    place a heap allocation in a region, so that it dies with the region
    while the program still holds it. *)
 
-let into (region : Core_name.region) (allocation : Core_ir.computation) : Core_ir.computation =
-  match allocation with
-  | Construct r -> Construct { r with placement = Core_ir.In region }
-  | other -> other
+let into (region : Core_name.region) : Core_ir.placement = Core_ir.In region

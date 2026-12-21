@@ -358,24 +358,35 @@ let count = Core_name.var names "count" (Integer U32) (at 19)
 let total = Core_name.var names "total" (Integer U32) (at 20)
 let held = Core_name.var names "held" (Integer U32) (at 17)
 
+(* A region block of [region], as lowering makes one: an SSA region
+   instruction is made only from one. *)
+let opened region : Core_ir.region_block =
+  match
+    Core_ir.region_block authority ~region ~limit:(Stated (Exact.of_int 64))
+      ~body:{ bindings = []; result = [] }
+  with
+  | Region_block opened -> opened
+  | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _
+  | Fn _ | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
+  | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _
+  | Decide _ ->
+      Alcotest.fail "a region block maker made another operation"
+
 let enter_region region : Ssa_ir.instruction =
-  {
-    defined = [];
-    operation = Enter_region { region; limit = Stated (Exact.of_int 64) };
-    span = at 13;
-  }
+  { defined = []; operation = Enter_region (Ssa_region.enter (opened region)); span = at 13 }
 
 (* [leaving region ~gives defined]: the exit of [region] giving [gives]
    as [defined]. *)
 let leaving region ~gives defined : Ssa_ir.instruction =
-  { defined; operation = Leave_region { region; results = gives }; span = at 14 }
+  { defined; operation = Leave_region (Ssa_region.leave (opened region) gives); span = at 14 }
 
 let leave_region region = leaving region ~gives:[] []
 
 let enter = enter_region region
 let leave = leave_region region
 let placed_in region =
-  instruction [ cell ] (New_ref { placement = Core_ir.in_region authority region; contents = [ u32 1 ] })
+  instruction [ cell ] (Core_ir.new_ref authority
+    ~placement:(Core_ir.in_region authority region) ~contents:[ u32 1 ])
 let placed_ref = placed_in region
 let read_cell = instruction [ held ] (Read_ref { ref = Var cell; leaf = 0 })
 let returning instructions = block ~instructions (Return [ u32 1 ])
@@ -383,7 +394,7 @@ let returning instructions = block ~instructions (Return [ u32 1 ])
 (* [call callee region]: a call of [callee] passing [region] and 0. *)
 let call callee region =
   instruction [ held ]
-    (Call { callee; region; arguments = [ u32 0 ]; contract = None })
+    (Core_ir.call authority ~callee ~region ~arguments:[ u32 0 ] ~contract:None)
 
 let region_accepted program () =
   match Ssa_check.check Ssa_check.no_captures program with
@@ -476,7 +487,8 @@ let region_programs =
              [
                enter;
                enter_region inner;
-               instruction [ cell ] (New_ref { placement = Core_ir.heap authority; contents = [ u32 1 ] });
+               instruction [ cell ] (Core_ir.new_ref authority
+                 ~placement:(Core_ir.heap authority) ~contents:[ u32 1 ]);
                leaving inner ~gives:[ Var cell; u32 2 ] [ given; count ];
                leaving region ~gives:[ Var given; Var count ] [ kept; total ];
                read_kept;
@@ -990,7 +1002,8 @@ let chain_against_label_order () =
     { defined = [ defined ]; computation; span = at line }
   in
   let call argument : Core_ir.computation =
-    Call { callee = loop; region = None; arguments = [ Var argument ]; contract = None }
+    Core_ir.call authority
+      ~callee:loop ~region:None ~arguments:[ Var argument ] ~contract:None
   in
   let func name parameter binding result : Core_ir.func =
     {
@@ -1689,11 +1702,13 @@ type seed = Drop_capture | Closure_of_direct_code | Plain_call
 let seeded seed program (i : Ssa_ir.instruction) : Core_ir.computation option =
   match (seed, (leaf_of i)) with
   | Drop_capture, Fn { code; placement; captures = _ :: _ as captures } ->
-      Some (Fn { code; placement; captures = List.rev (List.tl (List.rev captures)) })
+      Some (Core_ir.fn authority
+        ~code ~placement ~captures:(List.rev (List.tl (List.rev captures))))
   | Closure_of_direct_code, Fn { code = _; placement; captures } ->
-      Some (Fn { code = direct_code program; placement; captures })
+      Some (Core_ir.fn authority
+        ~code:(direct_code program) ~placement ~captures)
   | Plain_call, Call_with_environment { callee; region; environment = _; arguments } ->
-      Some (Call { callee; region; arguments; contract = None })
+      Some (Core_ir.call authority ~callee ~region ~arguments ~contract:None)
   | ( (Drop_capture | Closure_of_direct_code | Plain_call),
       ( Fn _ | Call_with_environment _ | Call_value _ | Operation _ | Integer_operation _
       | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _
@@ -1834,7 +1849,8 @@ let recaptured (program : Ssa_ir.program) ~code ~captures ~entry ~allocated =
             incr changed;
             {
               i with
-              operation = Compute (Fn { code; placement = Core_ir.heap authority; captures = allocated });
+              operation = Compute (Core_ir.fn authority
+                ~code ~placement:(Core_ir.heap authority) ~captures:allocated);
             }
         | Some _ | None -> i)
     | Enter_region _ | Leave_region _ -> i
@@ -1968,7 +1984,8 @@ let capture_added () =
             @ [
                 {
                   defined = [ built ];
-                  operation = Compute (Fn { code; placement = Core_ir.heap authority; captures = [] });
+                  operation = Compute (Core_ir.fn authority
+                    ~code ~placement:(Core_ir.heap authority) ~captures:[]);
                   span = block.span;
                 };
               ];
@@ -2032,7 +2049,9 @@ let direct_code_closed () =
                   i with
                   defined = [ Core_name.var names "w" closure_type i.span ];
                   operation =
-                    Compute (Fn { code = g.name; placement = Core_ir.heap authority; captures = [ x ] });
+                    Compute (Core_ir.fn authority
+                      ~code:g.name ~placement:(Core_ir.heap authority)
+                      ~captures:[ x ]);
                 };
                 i;
               ]

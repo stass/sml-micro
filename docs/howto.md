@@ -359,9 +359,10 @@ each test's comment names its seed).
   `Vector.fromListIn`/`tabulateIn` = builders w/ bodies
   `vectorFromListIn`/`vectorTabulateIn`, which take `arrayZeroedIn`
   (core `New_zeroed_array` placed `In` the innermost region -> ALLOCRN). Trap: a computation
-  gaining a region must join `Core_ir.renamed` (a copied region block and
-  a function built in place rename regions there), else Ssa_check's
-  Region_stack fails. Mono: `region` spreads
+  gaining a region operand gets a private payload in Core_ir, a maker
+  w/ the authority, a case in `Core_ir.map_operands` and in Core_ir's
+  region walk (`renamed_in`: a copied region block and a function built
+  in place rename regions there), else Ssa_check's Region_stack fails. Mono: `region` spreads
   to no leaf, a function type passes one where its domain is `region` or
   a tuple w/ a `region` component (`passes_region` in mono.ml, also ORed
   over `Mono.signature`'s arguments). Lower never reads a region's source
@@ -786,13 +787,22 @@ each test's comment names its seed).
   Internal_error: Arity_raising never clones code w/ a region nor
   removes a call passing one; Combinator_expansion keeps such calls and
   `fn ... at r`; neither clones nor expands code that takes or opens a
-  region (tracker `region_code_not_cloned`); regions change only by the
-  two renamings the program pairs (`Core_ir.region_renaming`):
-  `copy_region_block` (Match_compile's guard copy: fresh region via
-  `Core_name.region_copy`, which only Core_ir may call, build check) and
-  `substitute_parameter` (Ssa_build: callee's region parameter -> the
-  region its call passes); each applied per operation by
-  `Core_ir.renamed`; no renaming a pass chooses. Trap: emission's
+  region (tracker `region_code_not_cloned`); operations holding a region
+  operand (`Call`, `Call_with_environment`, `Call_value`, `Fn`,
+  `Construct`, `New_ref`, `New_array`, `New_zeroed_array`,
+  `Region_block`) have private payload records: readable + matchable,
+  made only by Core_ir's makers (authority, so only Lower and tests),
+  rebuilt only by `Core_ir.map_operands` / `map_sub_blocks` (region kept),
+  `direct_call` / `direct_call_with_environment` (Call_value made direct,
+  its region kept: Combinator_expansion, Known_closures) and
+  `call_passing_none` (Arity_raising); negative compile tests
+  `write_passed_region`, `move_placement`, `make_construct`,
+  `open_region`. Regions change only by the two operations that walk the
+  code themselves (no renaming value exported): `copy_region_block`
+  (Match_compile's guard copy: fresh region via `Core_name.region_copy`,
+  which only Core_ir may call, build check) and `body_in_place`
+  (Ssa_build: callee's body w/ its region parameter -> the region its
+  call passes). Trap: emission's
   `destination` is `None` for an operation that allocates nothing (never
   a forged heap placement),
   `Core_check` (the one checker = design 5 validation; named invariants
@@ -812,7 +822,7 @@ each test's comment names its seed).
   of the rows after it, nothing retested; the guard block copied w/
   fresh variables on each path (`guard_copy`; copies outside the work
   count, tracker `guard_copies_code_size`); passes looking into every
-  block of a function reach guards via `Core_tree.sub_blocks`/`map_sub_blocks`;
+  block of a function reach guards via `Core_tree.sub_blocks`/`Core_ir.map_sub_blocks`;
   Maranget clause matrix; `Heuristic` / `Leftmost` = off switch; refuses
   a match whose design-8 count (row cells built + jump arguments) passes
   `~limit` (`max_work` in a build; tests pass another to read a match's
@@ -1005,15 +1015,15 @@ each test's comment names its seed).
   `Call_with_environment` = instructions; `Ssa_build` raises an internal
   error on a plain call of closure code; regions erased: an instruction's
   `operation` = `Compute` | `Enter_region {region; limit}` |
-  `Leave_region {region; results}`, `func.region` (its region parameter); a
+  `Leave_region {region; results}` (private `Ssa_region` payloads, made
+  only from a core `Region_block`), `func.region` (its region parameter); a
   placement / passed region = the innermost open; Ssa_build builds a block
   as Enter, body, then an exit block whose params (new names, from the
   program's `Core_name.supply`, so `Ssa_build.program self names checked`)
   take the body's leaves and whose first instruction = Leave giving them
   as the region block's own leaves (`defined`); so a call ending a region
   body is no tail call; the exit's params are ordinary (trivial ones go), and has a function built in place's region parameter
-  stand for the region its call passes (`Core_ir.substitute_parameter`
-  into `fx.renaming`, applied by `Core_ir.renamed`)), `Ssa_check` (only way to a validated SSA
+  stand for the region its call passes (`Core_ir.body_in_place`)), `Ssa_check` (only way to a validated SSA
   program; `check captures program`: `captures` = `Ssa_check.captures a`
   of `a : Locality_check.accepted`, the abstract token only
   `Locality_check.verdict layout checked` makes (wraps the very
@@ -2696,8 +2706,9 @@ Run from repo root.
   stop at the first unclean node.
 * **Add a core IR place holding a block** (a computation, rule, join or
   tree field with nested code). List it in `Core_tree.sub_blocks` +
-  `map_sub_blocks` (role `Guard` or `Body`); operands it reads in
-  `own_uses` + `map_operands` there. Every walk into nested blocks
+  `Core_ir.map_sub_blocks` (role `Guard` or `Body`); operands it reads in
+  `Core_tree.own_uses` + `Core_ir.map_operands` (Core_ir rebuilds every
+  computation: only it may rebuild a sealed one). Every walk into nested blocks
   (`bindings`, `uses`, `rewrite`, `Core_check.roles`, `One_continuation`,
   `Known_closures`, `Arity_raising`, `Combinator_expansion.direct`,
   `Match_compile`) follows. Still per kind, by design, so check each

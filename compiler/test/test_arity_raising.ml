@@ -201,7 +201,8 @@ let wrapper_seeded_refused () =
           let wrapper : Core_ir.binding =
             {
               defined = [ built ];
-              computation = Fn { code; placement = Core_ir.heap authority; captures = [ Var x ] };
+              computation = Core_ir.fn authority
+                ~code ~placement:(Core_ir.heap authority) ~captures:[ Var x ];
               span = Core_name.func_span code;
             }
           in

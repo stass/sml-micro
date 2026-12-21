@@ -192,12 +192,12 @@ let rewritten (blocks : Ssa_ir.block array) removed =
     | Compute computation ->
         {
           instruction with
-          operation = Compute (Core_tree.map_operands operand computation);
+          operation = Compute (Core_ir.map_operands operand computation);
         }
-    | Leave_region { region; results } ->
-        { instruction with operation = Leave_region { region; results = List.map operand results } }
-    | Enter_region { region; limit } ->
-        { instruction with operation = Enter_region { region; limit = Core_tree.map_limit operand limit } }
+    | Leave_region leave ->
+        { instruction with operation = Leave_region (Ssa_region.map_leave operand leave) }
+    | Enter_region enter ->
+        { instruction with operation = Enter_region (Ssa_region.map_enter operand enter) }
   in
   List.map
     (fun (block : Ssa_ir.block) ->

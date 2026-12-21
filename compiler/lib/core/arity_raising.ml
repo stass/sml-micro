@@ -62,7 +62,7 @@ and copy_computation names renaming (c : Core_ir.computation) : Core_ir.computat
   | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
   | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
   | Read_element _ | Write_element _ | Length _ ->
-      Core_tree.map_operands op c
+      Core_ir.map_operands op c
   | Match o ->
       Match { subjects = List.map op o.subjects; rules = List.map (copy_rule names renaming) o.rules }
   | Decide o ->
@@ -318,7 +318,11 @@ and rewrite state once removed reversed (b : Core_ir.binding) =
       | Some closure ->
           let code, arguments = applied state closure arguments in
           remove_or_keep (find state code) arguments (fun () ->
-              { b with computation = Call { callee = clone_of state code; region = None; arguments; contract = None } }))
+              {
+                b with
+                computation =
+                  Core_ir.call_passing_none ~callee:(clone_of state code) ~arguments ~contract:None;
+              }))
   (* A call that passes a region is kept: removing it would remove the
      passing of a region, and a closure it applies is one of code that
      takes a region, which is never cloned. *)
@@ -329,7 +333,7 @@ and rewrite state once removed reversed (b : Core_ir.binding) =
   | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
   | Length _ | Match _ | Decide _ | Region_block _ ->
       ( removed,
-        { b with computation = Core_tree.map_sub_blocks (block state once removed) b.computation }
+        { b with computation = Core_ir.map_sub_blocks (block state once removed) b.computation }
         :: reversed )
 
 let rewritten state (func : Core_ir.func) =

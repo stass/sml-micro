@@ -20,26 +20,6 @@ and case_tree (case : Core_ir.case) =
   | Value_case { value = _; tree } | Constructor_case { constructor = _; fields = _; tree } ->
       tree
 
-let map_case_tree f (case : Core_ir.case) : Core_ir.case =
-  match case with
-  | Value_case { value; tree } -> Value_case { value; tree = f tree }
-  | Constructor_case { constructor; fields; tree } ->
-      Constructor_case { constructor; fields; tree = f tree }
-
-(* Each step is let-bound so [f] runs on the guards in tree order. *)
-let rec map_tree_guards f (tree : Core_ir.tree) : Core_ir.tree =
-  match tree with
-  | Jump { join = _; arguments = _ } -> tree
-  | Switch { subject; cases; default } ->
-      let cases = List.map (map_case_tree (map_tree_guards f)) cases in
-      let default = Option.map (map_tree_guards f) default in
-      Switch { subject; cases; default }
-  | Guard { guard; pass; fail } ->
-      let guard = f guard in
-      let pass = map_tree_guards f pass in
-      let fail = map_tree_guards f fail in
-      Guard { guard; pass; fail }
-
 let rec tree_operands (tree : Core_ir.tree) =
   match tree with
   | Jump { join = _; arguments } -> arguments
@@ -47,19 +27,6 @@ let rec tree_operands (tree : Core_ir.tree) =
       (subject :: List.concat_map (fun case -> tree_operands (case_tree case)) cases)
       @ Option.fold ~none:[] ~some:tree_operands default
   | Guard { guard = _; pass; fail } -> tree_operands pass @ tree_operands fail
-
-let rec map_tree_operands f (tree : Core_ir.tree) : Core_ir.tree =
-  match tree with
-  | Jump { join; arguments } -> Jump { join; arguments = List.map f arguments }
-  | Switch { subject; cases; default } ->
-      let subject = f subject in
-      let cases = List.map (map_case_tree (map_tree_operands f)) cases in
-      let default = Option.map (map_tree_operands f) default in
-      Switch { subject; cases; default }
-  | Guard { guard; pass; fail } ->
-      let pass = map_tree_operands f pass in
-      let fail = map_tree_operands f fail in
-      Guard { guard; pass; fail }
 
 let sub_blocks (c : Core_ir.computation) =
   match c with
@@ -81,33 +48,8 @@ let sub_blocks (c : Core_ir.computation) =
   | Read_element _ | Write_element _ | Length _ ->
       []
 
-let map_sub_blocks f (c : Core_ir.computation) : Core_ir.computation =
-  match c with
-  | Match { subjects; rules } ->
-      let rule ({ patterns; guard; body } : Core_ir.rule) : Core_ir.rule =
-        let body = f body in
-        let guard = Option.map f guard in
-        { patterns; guard; body }
-      in
-      Match { subjects; rules = List.map rule rules }
-  | Decide { joins; tree } ->
-      let tree = map_tree_guards f tree in
-      let join ({ join_parameters; join_body } : Core_ir.join) : Core_ir.join =
-        { join_parameters; join_body = f join_body }
-      in
-      Decide { joins = List.map join joins; tree }
-  | Region_block { region; limit; body } -> Region_block { region; limit; body = f body }
-  | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
-  | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
-  | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
-  | Read_element _ | Write_element _ | Length _ ->
-      c
-
 let limit_operands (limit : Core_ir.limit) =
   match limit with Stated _ -> [] | Computed count -> [ count ]
-
-let map_limit f (limit : Core_ir.limit) : Core_ir.limit =
-  match limit with Stated _ -> limit | Computed count -> Computed (f count)
 
 (* The operands [c] reads itself, each with whether it is the callee of a
    [Call_value]. *)
@@ -137,43 +79,6 @@ let own_uses (c : Core_ir.computation) =
   | Match { subjects; rules = _ } -> plain subjects
   | Decide { joins = _; tree } -> plain (tree_operands tree)
   | Region_block { limit; region = _; body = _ } -> plain (limit_operands limit)
-
-let map_operands f (c : Core_ir.computation) : Core_ir.computation =
-  let fs = List.map f in
-  match c with
-  | Operation { operation; at; left; right } ->
-      Operation { operation; at; left = f left; right = f right }
-  | Integer_operation { operation; at; left; right } ->
-      Integer_operation { operation; at; left = f left; right = f right }
-  | Convert { from; into; misfit; operand } -> Convert { from; into; misfit; operand = f operand }
-  | Fault _ -> c
-  | Call { callee; region; arguments; contract } ->
-      Call { callee; region; arguments = fs arguments; contract }
-  | Call_with_environment { callee; region; environment; arguments } ->
-      Call_with_environment
-        { callee; region; environment = f environment; arguments = fs arguments }
-  | Fn { code; placement; captures } -> Fn { code; placement; captures = fs captures }
-  | Call_value { callee; applied; region; arguments } ->
-      Call_value
-        { callee = f callee; applied; region; arguments = fs arguments }
-  | Construct { constructor; placement; payload } ->
-      Construct { constructor; placement; payload = fs payload }
-  | New_ref { placement; contents } -> New_ref { placement; contents = fs contents }
-  | Read_ref { ref; leaf } -> Read_ref { ref = f ref; leaf }
-  | Write_ref { ref; leaf; value } -> Write_ref { ref = f ref; leaf; value = f value }
-  | New_array { placement; length; initial } ->
-      New_array { placement; length = f length; initial = fs initial }
-  | New_zeroed_array { placement; length; element } ->
-      New_zeroed_array { placement; length = f length; element }
-  | Freeze o -> Freeze (f o)
-  | Read_element { indexed; index } -> Read_element { indexed = f indexed; index = f index }
-  | Write_element { array; index; value } ->
-      Write_element { array = f array; index = f index; value = fs value }
-  | Length o -> Length (f o)
-  | Match { subjects; rules } -> Match { subjects = fs subjects; rules }
-  | Decide { joins; tree } -> Decide { joins; tree = map_tree_operands f tree }
-  | Region_block { region; limit; body } ->
-      Region_block { region; limit = map_limit f limit; body }
 
 let rec uses (block : Core_ir.block) =
   List.concat_map
@@ -211,7 +116,7 @@ let rec rewrite ~keep f (block : Core_ir.block) : Core_ir.block =
               {
                 b with
                 computation =
-                  map_sub_blocks (rewrite ~keep f) (map_operands f b.computation);
+                  Core_ir.map_sub_blocks (rewrite ~keep f) (Core_ir.map_operands f b.computation);
               }
           else None)
         block.bindings;

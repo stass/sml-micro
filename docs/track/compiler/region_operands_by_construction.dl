@@ -51,23 +51,47 @@ item(id: :region_operands_by_construction, title: "No pass can make or change a 
     Core_ir.substitute_parameter, whose pairing comes from the copied block and from the call
     and its callee, applied by Core_ir.renamed; emission's destination is none for an
     operation that allocates nothing.
-    Open: the sealing. A pass still writes [Some r] on a call, moves a placement to another
-    operation ({ c with placement = other.placement }, or Core_ir.placed of another's), or
-    builds a Region_block or a function whose region is another's or one region_copy made
-    (Core_name.region_copy has one allowed caller under the build check, but nothing types its
-    result to the copy). To do: private payload records for Call, Call_with_environment,
-    Call_value, Fn, Construct, New_ref, New_array, New_zeroed_array and Region_block, readable,
-    with makers taking the authority, rewriters of their ordinary operands that keep the
-    operand (Core_tree.map_operands and map_sub_blocks over them), the call-form changes
-    Known_closures and Combinator_expansion make (Call_value to Call_with_environment or Call,
-    keeping the region), a call that passes nothing for Arity_raising; then the negative
-    compile tests for writing [Some r] and for moving an operand; and whether func.region is
-    sealed as well. Review of the first part (MEDIUM): a region_renaming is a value a pass
-    can keep and apply to operations it picks, so make the two operations do the renaming
-    themselves (Core_ir walks the copied body; a callee's body built in place with its region
-    parameter replaced) and export no renaming; that also drops Ssa_build.in_place's repeated
-    region check (LOW). The SSA IR's Enter_region, Leave_region and func.region are writable
-    too (MEDIUM): seal them with the rest. Design 5 does not yet state the region_copy site
-    of the build check (LOW): one sentence there.
-    """).
+    Built, the sealing: private payload records for Call, Call_with_environment, Call_value, Fn,
+    Construct, New_ref, New_array, New_zeroed_array and Region_block, readable and matchable, made
+    by Core_ir's makers, which take the authority; rebuilt only by Core_ir.map_operands and
+    map_sub_blocks (moved from Core_tree, since only Core_ir may rebuild a sealed operation), which
+    keep the region operand, by direct_call and direct_call_with_environment (a Call_value made
+    direct, passing its region: Combinator_expansion, Known_closures) and by call_passing_none
+    (Arity_raising). No renaming value is exported: Core_ir.copy_region_block walks the copied body
+    itself and Core_ir.body_in_place gives a callee's body with its region parameter replaced
+    (Ssa_build), which also drops Ssa_build's repeated region check. The SSA IR's Enter_region and
+    Leave_region carry private Ssa_region payloads made only from a core region block, so no pass
+    opens or leaves a region of its choosing around code (which the region stack cannot see).
+    Negative compile tests: write_passed_region, move_placement, make_construct (the maker without
+    the authority), open_region, with make_heap_placement and make_region_placement kept on
+    writing a placement. Design 5 names the region_copy site of the build check.
+    Not sealed: a function's region parameter (Core_ir.func.region and Ssa_ir.func.region).
+    For Ssa_ir.func.region the argument below holds (Ssa_check derives whether a function takes a
+    region and its stack base from it); for Core_ir.func.region it does not (Open, first point). It is a binder, not an operand: it releases nothing, and a call passes the
+    region open at it whatever the callee names it, so no change to it moves an object; and a change
+    to it alone is refused (the body's sealed placements and passed regions name it, Core_check's
+    scope and Ssa_check's region stack hold them to the innermost open region, and a call passes a
+    region exactly when its callee's type takes one). Likewise direct_call takes the region of the
+    call it is handed: within one scope that region is the innermost open one anyway, and across
+    scopes the region stack refuses it, so it moves no operand the checks do not see.
+Open, from the review of the sealing (HIGH, both there before it, neither a regression):
+- Core_ir.body_in_place renames over a func a pass can forge: { f with region = Some a; body =
+  code } renames a to the region the call passes across code the pass chose, so an allocation
+  moved into an inner region block and returned through its result passes Core_check and
+  Ssa_check (no check reads a region block's result). Fix: take the callee from what a pass
+  cannot forge (a lookup in the validated program, or func private with its region set only
+  with the authority and a no-region maker for Arity_raising's clones); negative compile test
+  forging a func.
+- Core_ir.copy_region_block renames over whatever body the copy callback returns, so a pass
+  can split a region block (part of its body into a fresh region whose result is used after
+  it is left). Fix: Core_ir copies the block's structure itself and takes only the variable
+  renaming callbacks (Match_compile's binder renaming, operand map, budget, copy_reads), or
+  the guard copy moves into Core_ir; negative compile test that a caller cannot hand in a body.
+Also (LOW): Core_ir.renamed_in updates payloads with { c with ... } instead of naming every
+field, so a second region field would go unrenamed; the duplicate-definitions warning is off
+over the whole recursive type group only so that rule and region_block share the label body
+(rename one instead); renamed_in rebuilds a copied body once per nesting level and
+body_in_place once per in-place build (a performance idea, unmeasured).
+Source: deep review of the sealing, 20 December 2026.
+""").
 }

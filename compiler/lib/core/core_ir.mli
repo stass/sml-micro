@@ -160,6 +160,58 @@ type applied =
           function among them: a call through the value's type until the
           core program is validated, made direct only after *)
 
+(** The payloads of the operations that place an object or pass a region,
+    and below them that of a region block, are private: a pass reads every
+    field and matches on them, and makes or rewrites one only through the
+    operations under "Region operands" below, which keep its region operand
+    with it. *)
+
+type call = private {
+  callee : Core_name.func;
+  region : Core_name.region option;
+  arguments : operand list;
+  contract : Core_type.marks option;
+}
+
+type call_with_environment = private {
+  callee : Core_name.func;
+  region : Core_name.region option;
+  environment : operand;
+  arguments : operand list;
+}
+
+type fn = private { code : Core_name.func; placement : placement; captures : operand list }
+
+type call_value = private {
+  callee : operand;
+  applied : applied;
+  region : Core_name.region option;
+  arguments : operand list;
+}
+
+type construct = private {
+  constructor : constructor;
+  placement : placement;
+  payload : operand list;
+}
+
+type new_ref = private { placement : placement; contents : operand list }
+
+type new_array = private {
+  placement : array_placement;
+  length : operand;
+  initial : operand list;
+}
+
+type new_zeroed_array = private {
+  placement : placement;
+  length : operand;
+  element : Core_type.leaf list;
+}
+
+(* [body] labels both a rule's block and a region block's. *)
+[@@@warning "-duplicate-definitions"]
+
 type computation =
   | Operation of {
       operation : Infix.operation;
@@ -203,12 +255,7 @@ type computation =
   | Fault of fault
       (** ends the process with the language fault; it never gives the
           leaves it defines, which may be of any type *)
-  | Call of {
-      callee : Core_name.func;
-      region : Core_name.region option;
-      arguments : operand list;
-      contract : Core_type.marks option;
-    }
+  | Call of call
       (** a plain direct call: the arguments are all the callee's
           parameter leaves, its own and then its captured ones, [region]
           the region it passes where the callee takes one, and it defines
@@ -219,12 +266,7 @@ type computation =
           result, which the locality rules read the call through and hold
           the callee to, in place of its summary.  Only a name a signature
           exports (Value_var.as_specified) makes one. *)
-  | Call_with_environment of {
-      callee : Core_name.func;
-      region : Core_name.region option;
-      environment : operand;
-      arguments : operand list;
-    }
+  | Call_with_environment of call_with_environment
       (** a direct call of [callee], the code of the closure
           [environment]: the arguments are the callee's own parameter
           leaves, its captured parameters are the closure's captures, and
@@ -232,31 +274,22 @@ type computation =
           closure of [callee] on every path: a variable a [Fn] of
           [callee] defines, or a captured parameter whose capture is
           [known] to be one (capture); [region] as for [Call] *)
-  | Fn of { code : Core_name.func; placement : placement; captures : operand list }
+  | Fn of fn
       (** a function value of [code]: [captures] are the leaves of
           [code]'s captured parameters, one for each in order, and the
           parameters before them are the value's own.  It defines one
           leaf, of type [Function] of those own parameters' types and
           [code]'s results, passing a region where [code] takes one, and
           allocates the closure at [placement] *)
-  | Call_value of {
-      callee : operand;
-      applied : applied;
-      region : Core_name.region option;
-      arguments : operand list;
-    }
+  | Call_value of call_value
       (** a call through the function value [callee], which the source
           wrote as [applied]: the arguments are the leaves of its type's
           parameters, [region] the region it passes where the type passes
           one, and it defines the leaves of its results *)
-  | Construct of {
-      constructor : constructor;
-      placement : placement;
-      payload : operand list;
-    }
+  | Construct of construct
       (** the constructor applied to its payload leaves, placed at
           [placement]; it defines one leaf of the datatype instance *)
-  | New_ref of { placement : placement; contents : operand list }
+  | New_ref of new_ref
       (** a new ref holding the leaves [contents], placed at [placement];
           it defines one leaf, of type [Ref] of their types *)
   | Read_ref of { ref : operand; leaf : int }
@@ -266,11 +299,7 @@ type computation =
       (** stores [value] as the leaf at [leaf] of what the ref holds; it
           defines no leaf.  Assigning a ref of several leaves is one write
           of each, in leaf order. *)
-  | New_array of {
-      placement : array_placement;
-      length : operand;
-      initial : operand list;
-    }
+  | New_array of new_array
       (** a new array of [length] elements, each the leaves [initial],
           at [placement]; placed, it defines one leaf, of type [Array] of
           their types, and checked, one leaf of a datatype of option's
@@ -280,11 +309,7 @@ type computation =
           HeapLimit where the heap has no room for an array in it and
           with RegionLimit where a region's ceiling leaves none for an
           array placed there *)
-  | New_zeroed_array of {
-      placement : placement;
-      length : operand;
-      element : Core_type.leaf list;
-    }
+  | New_zeroed_array of new_zeroed_array
       (** a new array of [length] elements of the leaves [element], every
           word of each zero or null, at [placement]; it defines one leaf, of type [Array]
           of [element], and faults as [New_array] does.  Only a builder's
@@ -314,10 +339,12 @@ type computation =
   | Decide of { joins : join list; tree : tree }
       (** a match after match compilation: the tree runs, and the block of the
           join point it jumps to gives the leaves the decision defines. *)
-  | Region_block of { region : Core_name.region; limit : limit; body : block }
+  | Region_block of region_block
       (** opens [region], with a ceiling of [limit] bytes, runs [body], in which it is the innermost open region until a
           nested block opens another, then leaves it, releasing every
           object placed in it; it defines the leaves of [body]'s result *)
+
+and region_block = private { region : Core_name.region; limit : limit; body : block }
 
 (** A binding defines [defined] by [computation], which [span] locates in
     the source. *)
@@ -380,6 +407,8 @@ and case =
           payload leaf, the variable [tree] reads it as, or [None] where
           [tree] does not use it.  The variables are in scope in [tree]
           alone. *)
+
+[@@@warning "+duplicate-definitions"]
 
 (** A variable of an enclosing function that a nested function, or the
     code of a [Fn], takes as parameters: its name as the program writes
@@ -465,54 +494,151 @@ type program = {
 
 (** {1 Region operands}
 
-    Only lowering makes a region (Core_name.region), a placement or a
-    region a call passes: each takes the authority (Core_name.authority)
-    lowering alone holds.  A later pass carries each operand with its
-    operation, and renames regions only as the program pairs them: a copy
-    of a region block takes a new region, binder for binder, and a function
-    built in place has its region parameter stand for the region its call
-    passes, as each of its parameters stands for its argument.  No renaming
-    over regions is the pass's own choice. *)
+    Only lowering makes a region (Core_name.region), a placement, a region
+    a call passes or an operation that holds one: each maker takes the
+    authority (Core_name.authority) lowering alone holds.  A later pass
+    reads such an operation and replaces its other operands, and the
+    region operand stays with its operation: the calls a pass makes pass no
+    region, or pass the one of the call they replace.  A pass
+    renames regions only as the program pairs them: a copy of a region
+    block takes a new region, binder for binder, and a function built in
+    place has its region parameter stand for the region its call passes,
+    as each of its parameters stands for its argument.  Each of the two is
+    one operation here that walks the code itself, so no renaming over
+    regions is a value a pass holds. *)
 
 val heap : Core_name.authority -> placement
 
 val in_region : Core_name.authority -> Core_name.region -> placement
 
 (** [placed placement]: an array placed as any allocation is, at
-    [placement], which lowering made. *)
+    [placement].  It needs no authority: only a maker puts it on an
+    operation. *)
 val placed : placement -> array_placement
 
 val checked : Core_name.authority -> Core_name.region -> array_placement
 
-(** Regions that stand for others, each pair from one of the two
-    operations below. *)
-type region_renaming
+(** {2 Makers}
 
-(** Renames nothing. *)
-val no_renaming : region_renaming
+    Each makes the operation of its name from its fields, the region
+    operand among them. *)
 
-(** [copy_region_block names renaming c ~copy]: the copy of the region
-    block [c], in a new region made from [names] before [copy] runs.
-    [copy renaming' limit body] gives the copy's limit and body, renaming
-    each operation of the body by [renaming'], which is [renaming] with
-    [c]'s region standing for the new one, so what the copy places in it or
-    passes names the new region.  Invalid_argument where [c] is not a
-    region block. *)
-val copy_region_block :
-  Core_name.supply ->
-  region_renaming ->
-  computation ->
-  copy:(region_renaming -> limit -> block -> limit * block) ->
+val call :
+  Core_name.authority ->
+  callee:Core_name.func ->
+  region:Core_name.region option ->
+  arguments:operand list ->
+  contract:Core_type.marks option ->
   computation
 
-(** [substitute_parameter renaming callee call]: [renaming] with
-    [callee]'s region parameter standing for the region [call] passes,
-    renamed by [renaming], for [callee]'s body built in place of [call].
-    Invalid_argument where [call] is not a direct call of [callee], or
-    passes a region where [callee] takes none or none where it takes one. *)
-val substitute_parameter : region_renaming -> func -> computation -> region_renaming
+val call_with_environment :
+  Core_name.authority ->
+  callee:Core_name.func ->
+  region:Core_name.region option ->
+  environment:operand ->
+  arguments:operand list ->
+  computation
 
-(** [renamed renaming c]: [c] with each region it places an object in or
-    passes to a callee replaced by the region that stands for it in [renaming];
-    a region block's own region and its body unchanged. *)
-val renamed : region_renaming -> computation -> computation
+val fn :
+  Core_name.authority ->
+  code:Core_name.func ->
+  placement:placement ->
+  captures:operand list ->
+  computation
+
+val call_value :
+  Core_name.authority ->
+  callee:operand ->
+  applied:applied ->
+  region:Core_name.region option ->
+  arguments:operand list ->
+  computation
+
+val construct :
+  Core_name.authority ->
+  constructor:constructor ->
+  placement:placement ->
+  payload:operand list ->
+  computation
+
+val new_ref : Core_name.authority -> placement:placement -> contents:operand list -> computation
+
+val new_array :
+  Core_name.authority ->
+  placement:array_placement ->
+  length:operand ->
+  initial:operand list ->
+  computation
+
+val new_zeroed_array :
+  Core_name.authority ->
+  placement:placement ->
+  length:operand ->
+  element:Core_type.leaf list ->
+  computation
+
+val region_block :
+  Core_name.authority -> region:Core_name.region -> limit:limit -> body:block -> computation
+
+(** {2 What a pass makes and rewrites} *)
+
+(** [call_passing_none ~callee ~arguments ~contract]: a plain direct call
+    that passes no region, of a callee that takes none. *)
+val call_passing_none :
+  callee:Core_name.func -> arguments:operand list -> contract:Core_type.marks option -> computation
+
+(** [direct_call c ~callee ~arguments ~contract]: the call [c] through a
+    function value made a plain direct call of [callee], passing the region
+    [c] passes. *)
+val direct_call :
+  call_value ->
+  callee:Core_name.func ->
+  arguments:operand list ->
+  contract:Core_type.marks option ->
+  computation
+
+(** [direct_call_with_environment c ~callee ~environment ~arguments]: the
+    call [c] through a function value made a direct call of [callee] with
+    the closure [environment], passing the region [c] passes. *)
+val direct_call_with_environment :
+  call_value ->
+  callee:Core_name.func ->
+  environment:operand ->
+  arguments:operand list ->
+  computation
+
+(** [map_limit f limit]: [limit] with the operand it reads replaced by [f]
+    of it. *)
+val map_limit : (operand -> operand) -> limit -> limit
+
+(** [map_operands f c]: [c] with each operand it reads itself replaced by
+    [f] of it, the switch subjects and jump arguments of a decision's tree
+    included; its region operand, and the operands of its nested blocks,
+    unchanged. *)
+val map_operands : (operand -> operand) -> computation -> computation
+
+(** [map_sub_blocks f c]: [c] with each block it holds one level down
+    (Core_tree.sub_blocks) replaced by [f] of it; everything else of [c],
+    operands and region operand included, unchanged.  [f] is applied in
+    the order Core_tree.sub_blocks lists the blocks but for a rule, whose
+    body it is applied to before its guard: an [f] that draws fresh names
+    names them in this order. *)
+val map_sub_blocks : (block -> block) -> computation -> computation
+
+(** {2 The two renamings} *)
+
+(** [copy_region_block names b ~copy]: a copy of the region block [b], in
+    a new region made from [names].  [copy] gives the copy's limit and body
+    from [b]'s, with variables of its own; then every operation of that
+    body, at any depth, that places an object in [b]'s region or passes it
+    names the new region instead. *)
+val copy_region_block :
+  Core_name.supply -> region_block -> copy:(limit -> block -> limit * block) -> computation
+
+(** [body_in_place callee c]: the body of [callee], to be built in place
+    of [c], a direct call of it: where [callee] takes a region, every
+    operation of the body, at any depth, that places an object in that
+    region parameter or passes it names the region [c] passes instead.
+    Invalid_argument where [c] is not a direct call of [callee], or passes
+    a region where [callee] takes none or none where it takes one. *)
+val body_in_place : func -> computation -> block

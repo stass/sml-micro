@@ -144,7 +144,13 @@ and binding cx substitution reversed (b : Core_ir.binding) =
             List.rev_append body.bindings reversed )
       | Some _, _, _ | None, Some _, _ | None, None, None ->
           let substitution, defined = define_all cx substitution b.defined in
-          (substitution, { b with defined; computation = Call { callee; region; arguments; contract } } :: reversed))
+          ( substitution,
+            {
+              b with
+              defined;
+              computation = Core_ir.map_operands (operand substitution) b.computation;
+            }
+            :: reversed ))
   | Operation _ | Integer_operation _ | Convert _ | Fault _
   | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
   | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
@@ -160,7 +166,7 @@ and computation cx substitution (c : Core_ir.computation) : Core_ir.computation 
   | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
   | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
   | Read_element _ | Write_element _ | Length _ ->
-      Core_tree.map_operands op c
+      Core_ir.map_operands op c
   | Match o ->
       let subjects = List.map op o.subjects in
       let kept = kept_subjects cx o.subjects o.rules in
@@ -171,12 +177,11 @@ and computation cx substitution (c : Core_ir.computation) : Core_ir.computation 
         }
   | Decide o ->
       Decide { joins = List.map (join cx substitution) o.joins; tree = tree cx substitution o.tree }
-  | Region_block { region; limit; body } ->
+  | Region_block _ as region_block ->
       if cx.copying then
         Internal_error.unlocated
           "Combinator_expansion: a copy of a region block, which would define its region twice";
-      Region_block
-        { region; limit = Core_tree.map_limit op limit; body = block cx substitution body }
+      Core_ir.map_sub_blocks (block cx substitution) (Core_ir.map_operands op region_block)
 
 (* Which subjects of a copied match stay: a function of several clauses
    matches its parameters, so the parameter a combinator only applies
@@ -297,7 +302,7 @@ and direct_binding applied (b : Core_ir.binding) =
   match b.computation with
   | Fn _ when List.exists (fun var -> Option.is_some (find_applied applied var)) b.defined ->
       None
-  | Call_value { callee; applied = _; region; arguments } -> (
+  | Call_value ({ callee; applied = _; region = _; arguments } as call) -> (
       let through =
         match callee with
         | Var var -> find_applied applied var
@@ -309,14 +314,15 @@ and direct_binding applied (b : Core_ir.binding) =
             {
               b with
               computation =
-                Call { callee = a.code; region; arguments = arguments @ a.captures; contract = None };
+                Core_ir.direct_call call ~callee:a.code ~arguments:(arguments @ a.captures)
+                  ~contract:None;
             }
       | None -> Some b)
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
   | Call_with_environment _ | Fn _ | Construct _ | New_ref _
   | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
   | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ | Region_block _ ->
-      Some { b with computation = Core_tree.map_sub_blocks (direct applied) b.computation }
+      Some { b with computation = Core_ir.map_sub_blocks (direct applied) b.computation }
 
 (* The variables [body] passes as an argument of a call of a combinator. *)
 let combinator_arguments combinators body =

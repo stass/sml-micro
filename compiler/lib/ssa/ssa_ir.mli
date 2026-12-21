@@ -41,11 +41,12 @@ type label = int
     since the region it passes is the innermost one open at the call and
     so at the callee's entry.  So a region stays a name here, and
     Ssa_check holds every placement, passed region and exit to naming the
-    innermost open region (its [Region_stack]). *)
+    innermost open region (its [Region_stack]).  Only a core region block
+    makes an [Enter_region] or a [Leave_region] (Ssa_region). *)
 type operation =
   | Compute of Core_ir.computation
-  | Enter_region of { region : Core_name.region; limit : Core_ir.limit }
-  | Leave_region of { region : Core_name.region; results : Core_ir.operand list }
+  | Enter_region of Ssa_region.enter
+  | Leave_region of Ssa_region.leave
 
 (** An instruction defines [defined] by [operation]; [span] locates it in
     the source. *)

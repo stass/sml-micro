@@ -1,6 +1,7 @@
 (* Core_ir: the types of the core IR, as the interface states them, and
-   the functions that make a placement or rename a region.  The interface
-   makes placements private, so these are the only ways to make one. *)
+   every function that makes or rebuilds a placement or an operation that
+   holds a region operand.  The interface makes those private, so these
+   are the only ways to make or rebuild one. *)
 
 type constructor = { datatype : Core_type.datatype; index : int }
 
@@ -58,6 +59,40 @@ type applied =
   | Known_name
   | Function_value
 
+type call = {
+  callee : Core_name.func;
+  region : Core_name.region option;
+  arguments : operand list;
+  contract : Core_type.marks option;
+}
+
+type call_with_environment = {
+  callee : Core_name.func;
+  region : Core_name.region option;
+  environment : operand;
+  arguments : operand list;
+}
+
+type fn = { code : Core_name.func; placement : placement; captures : operand list }
+
+type call_value = {
+  callee : operand;
+  applied : applied;
+  region : Core_name.region option;
+  arguments : operand list;
+}
+
+type construct = { constructor : constructor; placement : placement; payload : operand list }
+
+type new_ref = { placement : placement; contents : operand list }
+
+type new_array = { placement : array_placement; length : operand; initial : operand list }
+
+type new_zeroed_array = { placement : placement; length : operand; element : Core_type.leaf list }
+
+(* [body] labels both a rule's block and a region block's. *)
+[@@@warning "-duplicate-definitions"]
+
 type computation =
   | Operation of {
       operation : Infix.operation;
@@ -78,50 +113,24 @@ type computation =
       operand : operand;
     }
   | Fault of fault
-  | Call of {
-      callee : Core_name.func;
-      region : Core_name.region option;
-      arguments : operand list;
-      contract : Core_type.marks option;
-    }
-  | Call_with_environment of {
-      callee : Core_name.func;
-      region : Core_name.region option;
-      environment : operand;
-      arguments : operand list;
-    }
-  | Fn of { code : Core_name.func; placement : placement; captures : operand list }
-  | Call_value of {
-      callee : operand;
-      applied : applied;
-      region : Core_name.region option;
-      arguments : operand list;
-    }
-  | Construct of {
-      constructor : constructor;
-      placement : placement;
-      payload : operand list;
-    }
-  | New_ref of { placement : placement; contents : operand list }
+  | Call of call
+  | Call_with_environment of call_with_environment
+  | Fn of fn
+  | Call_value of call_value
+  | Construct of construct
+  | New_ref of new_ref
   | Read_ref of { ref : operand; leaf : int }
   | Write_ref of { ref : operand; leaf : int; value : operand }
-  | New_array of {
-      placement : array_placement;
-      length : operand;
-      initial : operand list;
-    }
-  | New_zeroed_array of {
-      placement : placement;
-      length : operand;
-      element : Core_type.leaf list;
-    }
+  | New_array of new_array
+  | New_zeroed_array of new_zeroed_array
   | Freeze of operand
   | Read_element of { indexed : operand; index : operand }
   | Write_element of { array : operand; index : operand; value : operand list }
   | Length of operand
   | Match of { subjects : operand list; rules : rule list }
   | Decide of { joins : join list; tree : tree }
-  | Region_block of { region : Core_name.region; limit : limit; body : block }
+  | Region_block of region_block
+and region_block = { region : Core_name.region; limit : limit; body : block }
 and binding = {
   defined : Core_name.var list;
   computation : computation;
@@ -146,6 +155,8 @@ and case =
       fields : Core_name.var option list;
       tree : tree;
     }
+
+[@@@warning "+duplicate-definitions"]
 
 type capture = {
   variable : string;
@@ -193,75 +204,187 @@ let placed placement = Placed placement
 
 let checked (_ : Core_name.authority) region = Checked region
 
-(* Pairs of a region and the region that stands for it, the latest first;
-   a region no pair names stands for itself. *)
-type region_renaming = (Core_name.region * Core_name.region) list
+let call (_ : Core_name.authority) ~callee ~region ~arguments ~contract =
+  Call { callee; region; arguments; contract }
 
-let no_renaming = []
+let call_with_environment (_ : Core_name.authority) ~callee ~region ~environment ~arguments =
+  Call_with_environment { callee; region; environment; arguments }
 
-let renamed_region renaming region =
-  match List.find_opt (fun (from, _) -> Core_name.same_region from region) renaming with
-  | Some (_, into) -> into
-  | None -> region
+let fn (_ : Core_name.authority) ~code ~placement ~captures = Fn { code; placement; captures }
 
-let renamed_placement renaming = function
-  | Heap -> Heap
-  | In region -> In (renamed_region renaming region)
+let call_value (_ : Core_name.authority) ~callee ~applied ~region ~arguments =
+  Call_value { callee; applied; region; arguments }
 
-let renamed renaming computation =
-  let passed = Option.map (renamed_region renaming) in
+let construct (_ : Core_name.authority) ~constructor ~placement ~payload =
+  Construct { constructor; placement; payload }
+
+let new_ref (_ : Core_name.authority) ~placement ~contents = New_ref { placement; contents }
+
+let new_array (_ : Core_name.authority) ~placement ~length ~initial =
+  New_array { placement; length; initial }
+
+let new_zeroed_array (_ : Core_name.authority) ~placement ~length ~element =
+  New_zeroed_array { placement; length; element }
+
+let region_block (_ : Core_name.authority) ~region ~limit ~body =
+  Region_block { region; limit; body }
+
+let call_passing_none ~callee ~arguments ~contract =
+  Call { callee; region = None; arguments; contract }
+
+let direct_call (c : call_value) ~callee ~arguments ~contract =
+  Call { callee; region = c.region; arguments; contract }
+
+let direct_call_with_environment (c : call_value) ~callee ~environment ~arguments =
+  Call_with_environment { callee; region = c.region; environment; arguments }
+
+(* Rebuilding a computation.  Every record is destructured with each field
+   named and every variant matched with each constructor named, so a new
+   place holding a block or an operand does not compile until it is
+   listed here. *)
+
+let map_case_tree f case =
+  match case with
+  | Value_case { value; tree } -> Value_case { value; tree = f tree }
+  | Constructor_case { constructor; fields; tree } ->
+      Constructor_case { constructor; fields; tree = f tree }
+
+(* Each step is let-bound so [f] runs on the guards in tree order. *)
+let rec map_tree_guards f tree =
+  match tree with
+  | Jump { join = _; arguments = _ } -> tree
+  | Switch { subject; cases; default } ->
+      let cases = List.map (map_case_tree (map_tree_guards f)) cases in
+      let default = Option.map (map_tree_guards f) default in
+      Switch { subject; cases; default }
+  | Guard { guard; pass; fail } ->
+      let guard = f guard in
+      let pass = map_tree_guards f pass in
+      let fail = map_tree_guards f fail in
+      Guard { guard; pass; fail }
+
+let rec map_tree_operands f tree =
+  match tree with
+  | Jump { join; arguments } -> Jump { join; arguments = List.map f arguments }
+  | Switch { subject; cases; default } ->
+      let subject = f subject in
+      let cases = List.map (map_case_tree (map_tree_operands f)) cases in
+      let default = Option.map (map_tree_operands f) default in
+      Switch { subject; cases; default }
+  | Guard { guard; pass; fail } ->
+      let pass = map_tree_operands f pass in
+      let fail = map_tree_operands f fail in
+      Guard { guard; pass; fail }
+
+let map_sub_blocks f computation =
   match computation with
-  | Call c -> Call { c with region = passed c.region }
-  | Call_with_environment c -> Call_with_environment { c with region = passed c.region }
-  | Call_value c -> Call_value { c with region = passed c.region }
-  | Fn c -> Fn { c with placement = renamed_placement renaming c.placement }
-  | Construct c -> Construct { c with placement = renamed_placement renaming c.placement }
-  | New_ref c -> New_ref { c with placement = renamed_placement renaming c.placement }
-  | New_zeroed_array c ->
-      New_zeroed_array { c with placement = renamed_placement renaming c.placement }
-  | New_array c ->
-      let placement =
-        match c.placement with
-        | Placed placement -> Placed (renamed_placement renaming placement)
-        | Checked region -> Checked (renamed_region renaming region)
+  | Match { subjects; rules } ->
+      let rule { patterns; guard; body } =
+        let body = f body in
+        let guard = Option.map f guard in
+        { patterns; guard; body }
       in
-      New_array { c with placement }
-  | Operation _ | Integer_operation _ | Convert _ | Fault _ | Read_ref _ | Write_ref _
-  | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _ | Decide _
-  | Region_block _ ->
-      computation
-
-let copy_region_block names renaming computation ~copy =
-  match computation with
-  | Region_block { region; limit; body } ->
-      let fresh = Core_name.region_copy names region in
-      let limit, body = copy ((region, fresh) :: renaming) limit body in
-      Region_block { region = fresh; limit; body }
+      Match { subjects; rules = List.map rule rules }
+  | Decide { joins; tree } ->
+      let tree = map_tree_guards f tree in
+      let join { join_parameters; join_body } = { join_parameters; join_body = f join_body } in
+      Decide { joins = List.map join joins; tree }
+  | Region_block { region; limit; body } -> Region_block { region; limit; body = f body }
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _
   | Fn _ | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
-  | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _
-  | Decide _ ->
-      invalid_arg "Core_ir.copy_region_block: not a region block"
+  | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ ->
+      computation
 
-let substitute_parameter renaming (callee : func) call =
-  let passed =
-    let called, region =
-      match call with
-      | Call { callee; region; _ } | Call_with_environment { callee; region; _ } -> (callee, region)
-      | Operation _ | Integer_operation _ | Convert _ | Fault _ | Fn _ | Call_value _
-      | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _
-      | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _ | Decide _
-      | Region_block _ ->
-          invalid_arg "Core_ir.substitute_parameter: not a direct call"
-    in
-    if not (Core_name.same_func called callee.name) then
-      invalid_arg "Core_ir.substitute_parameter: a call of another function";
-    region
+let map_limit f limit = match limit with Stated _ -> limit | Computed count -> Computed (f count)
+
+let map_operands f computation =
+  let fs = List.map f in
+  match computation with
+  | Operation { operation; at; left; right } ->
+      Operation { operation; at; left = f left; right = f right }
+  | Integer_operation { operation; at; left; right } ->
+      Integer_operation { operation; at; left = f left; right = f right }
+  | Convert { from; into; misfit; operand } -> Convert { from; into; misfit; operand = f operand }
+  | Fault _ -> computation
+  | Call { callee; region; arguments; contract } ->
+      Call { callee; region; arguments = fs arguments; contract }
+  | Call_with_environment { callee; region; environment; arguments } ->
+      Call_with_environment
+        { callee; region; environment = f environment; arguments = fs arguments }
+  | Fn { code; placement; captures } -> Fn { code; placement; captures = fs captures }
+  | Call_value { callee; applied; region; arguments } ->
+      Call_value { callee = f callee; applied; region; arguments = fs arguments }
+  | Construct { constructor; placement; payload } ->
+      Construct { constructor; placement; payload = fs payload }
+  | New_ref { placement; contents } -> New_ref { placement; contents = fs contents }
+  | Read_ref { ref; leaf } -> Read_ref { ref = f ref; leaf }
+  | Write_ref { ref; leaf; value } -> Write_ref { ref = f ref; leaf; value = f value }
+  | New_array { placement; length; initial } ->
+      New_array { placement; length = f length; initial = fs initial }
+  | New_zeroed_array { placement; length; element } ->
+      New_zeroed_array { placement; length = f length; element }
+  | Freeze operand -> Freeze (f operand)
+  | Read_element { indexed; index } -> Read_element { indexed = f indexed; index = f index }
+  | Write_element { array; index; value } ->
+      Write_element { array = f array; index = f index; value = fs value }
+  | Length operand -> Length (f operand)
+  | Match { subjects; rules } -> Match { subjects = fs subjects; rules }
+  | Decide { joins; tree } -> Decide { joins; tree = map_tree_operands f tree }
+  | Region_block { region; limit; body } -> Region_block { region; limit = map_limit f limit; body }
+
+(* [renamed_in ~from ~into block]: [block] with every operation, at any
+   depth, that places an object in [from] or passes it naming [into]
+   instead.  A nested region block keeps its own region. *)
+let rec renamed_in ~from ~into block =
+  let region r = if Core_name.same_region r from then into else r in
+  let placement = function Heap -> Heap | In r -> In (region r) in
+  let renamed computation =
+    match computation with
+    | Call c -> Call { c with region = Option.map region c.region }
+    | Call_with_environment c ->
+        Call_with_environment { c with region = Option.map region c.region }
+    | Call_value c -> Call_value { c with region = Option.map region c.region }
+    | Fn c -> Fn { c with placement = placement c.placement }
+    | Construct c -> Construct { c with placement = placement c.placement }
+    | New_ref c -> New_ref { c with placement = placement c.placement }
+    | New_zeroed_array c -> New_zeroed_array { c with placement = placement c.placement }
+    | New_array c ->
+        let placement =
+          match c.placement with
+          | Placed p -> Placed (placement p)
+          | Checked r -> Checked (region r)
+        in
+        New_array { c with placement }
+    | Operation _ | Integer_operation _ | Convert _ | Fault _ | Read_ref _ | Write_ref _
+    | Freeze _ | Read_element _ | Write_element _ | Length _ | Match _ | Decide _
+    | Region_block _ ->
+        map_sub_blocks (renamed_in ~from ~into) computation
   in
+  {
+    block with
+    bindings = List.map (fun b -> { b with computation = renamed b.computation }) block.bindings;
+  }
+
+let copy_region_block names { region; limit; body } ~copy =
+  let fresh = Core_name.region_copy names region in
+  let limit, body = copy limit body in
+  Region_block { region = fresh; limit; body = renamed_in ~from:region ~into:fresh body }
+
+let body_in_place (callee : func) call =
+  let called, passed =
+    match call with
+    | Call { callee; region; _ } | Call_with_environment { callee; region; _ } -> (callee, region)
+    | Operation _ | Integer_operation _ | Convert _ | Fault _ | Fn _ | Call_value _ | Construct _
+    | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
+    | Read_element _ | Write_element _ | Length _ | Match _ | Decide _ | Region_block _ ->
+        invalid_arg "Core_ir.body_in_place: not a direct call"
+  in
+  if not (Core_name.same_func called callee.name) then
+    invalid_arg "Core_ir.body_in_place: a call of another function";
   match (callee.region, passed) with
-  | Some parameter, Some passed -> (parameter, renamed_region renaming passed) :: renaming
-  | None, None -> renaming
+  | Some parameter, Some passed -> renamed_in ~from:parameter ~into:passed callee.body
+  | None, None -> callee.body
   | Some _, None | None, Some _ ->
       invalid_arg
-        "Core_ir.substitute_parameter: a call that passes no region where its callee takes \
-         one, or one where it takes none"
+        "Core_ir.body_in_place: a call that passes no region where its callee takes one, or \
+         one where it takes none"

@@ -32,26 +32,32 @@ let bind line defined computation : Core_ir.binding = { defined; computation; sp
 
 (* A new ref holding [operand], placed at [placement], at [line]. *)
 let new_ref line placement operand =
-  bind line [ fresh "cell" (Ref [ u32 ]) ] (New_ref { placement; contents = [ operand ] })
+  bind line [ fresh "cell" (Ref [ u32 ]) ] (Core_ir.new_ref authority
+    ~placement ~contents:[ operand ])
 
 (* A call of [callee] passing [argument], at [line], whose result is
    dropped. *)
 let call line callee argument =
-  bind line [ fresh "r" u32 ] (Call { callee; region = None; arguments = [ argument ]; contract = None })
+  bind line [ fresh "r" u32 ] (Core_ir.call authority
+    ~callee ~region:None ~arguments:[ argument ] ~contract:None)
 
 let call_value line callee argument =
   bind line [ fresh "r" u32 ]
-    (Call_value { callee; applied = Function_value; region = None; arguments = [ argument ] })
+    (Core_ir.call_value authority
+      ~callee ~applied:Function_value ~region:None ~arguments:[ argument ])
 
 (* A closure of [code], of type [leaf], built at [placement] at [line]. *)
 let closure ?(leaf = value_type) line code placement =
   let value = fresh "closure" leaf in
-  (value, bind line [ value ] (Fn { code; placement; captures = [] }))
+  (value, bind line [ value ] (Core_ir.fn authority
+    ~code ~placement ~captures:[]))
 
 (* A region opened at [line] around [inner region]. *)
 let in_region line inner =
   let region = Core_name.region authority names (Block "r") (at line) in
-  bind line [] (Region_block { region; limit = Stated (Exact.of_int 64); body = { bindings = inner region; result = [] } })
+  bind line [] (Core_ir.region_block authority
+    ~region ~limit:(Stated (Exact.of_int 64))
+    ~body:{ bindings = inner region; result = [] })
 
 (* A ref placed in a region opened around it. *)
 let region_ref line = in_region line (fun region -> [ new_ref line (Core_ir.in_region authority region) (one 1) ])
@@ -225,8 +231,9 @@ let ties_in_call_order () =
           [
             build;
             bind 123 [ fresh "r" u32 ]
-              (Call_with_environment
-                 { callee = heavy; region = None; environment = Var environment; arguments = [ one 1 ] });
+              (Core_ir.call_with_environment authority
+                ~callee:heavy ~region:None ~environment:(Var environment)
+                ~arguments:[ one 1 ]);
           ])
     in
     let callers = if through_first then [ through_func; direct_func ] else [ direct_func; through_func ] in
@@ -329,7 +336,8 @@ let arrays_and_environments () =
   let with_environment = named "with_environment" in
   let length = Core_ir.Constant (Integer { integer = I32; value = Exact.of_int 4 }) in
   let new_array line placement =
-    bind line [ fresh "array" (Array [ u32 ]) ] (New_array { placement; length; initial = [ one 1 ] })
+    bind line [ fresh "array" (Array [ u32 ]) ] (Core_ir.new_array authority
+      ~placement ~length ~initial:[ one 1 ])
   in
   let environment, build = closure 112 body (Core_ir.heap authority) in
   let summary =
@@ -340,15 +348,17 @@ let arrays_and_environments () =
         plain zeroed
           [
             bind 113 [ fresh "array" (Array [ u32 ]) ]
-              (New_zeroed_array { placement = Core_ir.heap authority; length; element = [ u32 ] });
+              (Core_ir.new_zeroed_array authority
+                ~placement:(Core_ir.heap authority) ~length ~element:[ u32 ]);
           ];
         plain body [ region_ref 115 ];
         plain with_environment
           [
             build;
             bind 116 [ fresh "r" u32 ]
-              (Call_with_environment
-                 { callee = body; region = None; environment = Var environment; arguments = [ one 1 ] });
+              (Core_ir.call_with_environment authority
+                ~callee:body ~region:None ~environment:(Var environment)
+                ~arguments:[ one 1 ]);
           ];
       ]
   in
