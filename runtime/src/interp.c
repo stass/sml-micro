@@ -412,6 +412,25 @@ tail_keep_work(smlm_hot_t *home, const smlm_hot_t *r)
 #endif
 }
 
+/*
+ * Writes back in *home what a step changes of r as the call ends with
+ * next: the slot base, the PC, the fuel left, the fuel the pending step
+ * needs when the call ends out of fuel (interpret() reads need only then,
+ * and storing it only then keeps the paid steps from loading it), and the
+ * work.  The rest of r is the call's own and the same as *home's
+ * (smlm_hot_t), so nothing else needs storing.
+ */
+static inline void
+tail_end(smlm_hot_t *home, const smlm_hot_t *r, smlm_step_next_t next)
+{
+	home->slots = r->slots;
+	home->pc = r->pc;
+	home->left = r->left;
+	if (next == SMLM_STEP_OUT_OF_FUEL)
+		home->need = r->need;
+	tail_keep_work(home, r);
+}
+
 /* Passes control to the step function of the instruction at r's PC. */
 #define	TAIL_NEXT(table) do {						\
 	tail_keep_work(home, &r);					\
@@ -440,7 +459,7 @@ table##_##name(TAIL_PARAMS)						\
 		[[clang::musttail]] return (tail_check_point(home,	\
 		    r.code, r.slots, r.pc, r.left));			\
 	}								\
-	*home = r;							\
+	tail_end(home, &r, next);					\
 	return (next);							\
 }
 
@@ -592,6 +611,7 @@ interpret(smlm_strategy_t *strategy, smlm_process_t *process,
 
 	*r = (smlm_hot_t){
 		.process = process,
+		.objects = process->objects,
 		.code = smlm_code_bytes(process->code),
 		.advances = smlm_code_advances(process->code),
 		.slots = process->stack + process->base.raw,

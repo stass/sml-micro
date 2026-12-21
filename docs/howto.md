@@ -1872,8 +1872,12 @@ each test's comment names its seed).
   LOAD/STORE accept by one shape compare (admission proved the operand's
   kind + writability: rule `shape_not_accepted`), TAG/CALL/FREEZE/KERNEL
   via `smlm_accepts_described` (describes); field load/store inline
-  there too (`load_field`/`store_field`, exported out of line as
-  `smlm_object_load`/`_store`; the inline store trusts its caller's
+  there too (`load_field`/`store_field`: heap range test inline, every
+  other word -> cold `smlm_{load,store}_field_outside_heap` in object.c,
+  both legs ending in `load_resolved_field`/`store_resolved_field`, so the
+  tail LDF/STF handlers hold no call on the heap path; exported out of line
+  as `smlm_object_load`/`_store`; steps read the object memory as
+  `r->objects`, a copy of `process->objects` in the hot state; the inline store trusts its caller's
   admitted shape operand (tracker `admitted_shape_operand_type`), the
   exported one judges the shape; element accesses + LEN still
   test `table`/`writable` on their description); `smlm_object_load`/`_store`/`_tag`/`_length`,

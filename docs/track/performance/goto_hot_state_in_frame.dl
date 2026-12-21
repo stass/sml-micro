@@ -6,6 +6,11 @@ item(id: :goto_hot_state_in_frame, title: "The computed-goto strategy keeps hot 
     around steps, and clang merges the per-label indirect jumps of GOTO_NEXT into a few shared
     jump sites, which gives up the per-opcode branch prediction that computed goto exists for.
     Seen while measuring decoding after dispatch (records:measurements/2026-12-20-decode-after-dispatch-mac.md@fec6632); not measured.
+    Taking LDF and STF off their cold calls cut goto's Richards instructions per iteration 13.5%
+    on p620 (Zen 3) yet raised its cycles 7.8%, outside the run spread, with the same 16 shared
+    indirect jumps in goto_call() before and after, while tail and switch fell 12.0% and 8.1%
+    (records:measurements/2026-12-21-field-access-leaf-path.md@e77f7bd): layout or the merged
+    jump sites, unexplained.
     """).
   idea(name: :goto_jumps_kept_apart, claim: "Keeping one indirect jump per label (by -fno-jump-tables-style options, tail duplication or the shape of the dispatch macro) and the hot fields in registers lowers cycles per VM instruction under computed goto; host instructions retired per VM instruction on the five benchmarks and B1.6b cycles per step on a board settle it",
        verdict: :untested, evidence: "").

@@ -287,6 +287,19 @@ bool	smlm_accepts_described(const smlm_objects_t *objects,
     const smlm_access_t *access, const smlm_object_t *object);
 
 /*
+ * The field load and store of a word outside the heap, whole and out of
+ * line: load_field() and store_field() below call them for every word the
+ * heap's range test refuses, so that the inline path of a heap object makes
+ * no call, passes no address of its own locals and needs no frame.  They
+ * give the answers of the inline functions for the same word.
+ */
+[[gnu::cold]] bool	smlm_load_field_outside_heap(
+    const smlm_objects_t *objects, uint32_t word, smlm_shape_id_t shape,
+    uint32_t index, uint32_t *value);
+[[gnu::cold]] bool	smlm_store_field_outside_heap(smlm_objects_t *objects,
+    uint32_t word, smlm_shape_id_t shape, uint32_t index, uint32_t value);
+
+/*
  * Whether block word w of the space s, below end, its frontier, is an
  * object start as the space's start map records, whose payload ends below
  * end; fills the at, shape and size of *found from its header.  The bound
@@ -356,6 +369,21 @@ accepts(const smlm_objects_t *objects, const smlm_access_t *access,
 }
 
 /*
+ * Whether word is an offset of a word of the heap below its frontier: the
+ * range test that picks the resolver's heap leg.  It reads the frontier from
+ * the object memory at every test, so it holds after any allocation or
+ * collection.
+ */
+[[gnu::always_inline]] static inline bool
+in_heap(const smlm_objects_t *objects, uint32_t word)
+{
+	uint32_t w = word / SMLM_IMAGE_WORD_BYTES;
+
+	return (word % SMLM_IMAGE_WORD_BYTES == 0 && w >= objects->heap.at &&
+	    w < objects->heap_frontier);
+}
+
+/*
  * The one resolver of every reference word: fills *object and returns true
  * when word names the header of an object below the frontier of a space
  * the access reaches, as that space's start map records, under a shape the
@@ -376,8 +404,7 @@ resolve_word(const smlm_objects_t *objects, uint32_t word,
 	smlm_object_t found = { .space = SMLM_SPACE_HEAP };
 	uint32_t w = word / SMLM_IMAGE_WORD_BYTES;
 
-	if (word % SMLM_IMAGE_WORD_BYTES != 0 || w < objects->heap.at ||
-	    w >= objects->heap_frontier)
+	if (!in_heap(objects, word))
 		return (smlm_resolve_outside_heap(objects, word, access,
 		    object));
 	if (!located(objects, &objects->heap, objects->heap_frontier, w,
@@ -505,10 +532,11 @@ owner_extent(const smlm_objects_t *objects, uint32_t word, extent_t *extent)
  * the word or index is not below the object's size.  For a LOAD the caller
  * passes the shape operand of an admitted LDF (accepts()).  The seeded fault
  * SMLM_OBJECT_SEED_NO_LOAD_BOUND (test/CMakeLists.txt) drops the bound on
- * index.
+ * index.  load_field() and smlm_load_field_outside_heap() are this load,
+ * each for its words.
  */
 [[gnu::always_inline]] static inline bool
-load_field(const smlm_objects_t *objects, uint32_t word,
+load_resolved_field(const smlm_objects_t *objects, uint32_t word,
     const smlm_access_t *access, uint32_t index, uint32_t *value)
 {
 	smlm_object_t o;
@@ -524,6 +552,25 @@ load_field(const smlm_objects_t *objects, uint32_t word,
 }
 
 /*
+ * The field load of an admitted LDF, load_resolved_field() for a LOAD of
+ * the shape, with the words outside the heap out of line: past the range
+ * test the heap leg's resolution is all inline (the test, repeated in
+ * resolve_word(), folds), and *value, which the step points at its
+ * destination slot, is written only on success.
+ */
+[[gnu::always_inline]] static inline bool
+load_field(const smlm_objects_t *objects, uint32_t word,
+    smlm_shape_id_t shape, uint32_t index, uint32_t *value)
+{
+	smlm_access_t access = { .kind = SMLM_ACCESS_LOAD, .shape = shape };
+
+	if (!in_heap(objects, word))
+		return (smlm_load_field_outside_heap(objects, word, shape,
+		    index, value));
+	return (load_resolved_field(objects, word, &access, index, value));
+}
+
+/*
  * Resolves word for a store to the shape and writes value to payload word
  * index of the object; returns false, writing nothing, when the resolver
  * refuses the word or index is not below the object's size.  The caller
@@ -531,9 +578,11 @@ load_field(const smlm_objects_t *objects, uint32_t word,
  * admitted STF: such a shape is of the table, writable and without a count
  * word (accepts()), so the word written is a field of a mutable object.
  * Given any other shape, an object of it would be written as one.
+ * store_field() and smlm_store_field_outside_heap() are this store, each
+ * for its words.
  */
 [[gnu::always_inline]] static inline bool
-store_field(smlm_objects_t *objects, uint32_t word,
+store_resolved_field(smlm_objects_t *objects, uint32_t word,
     smlm_shape_id_t shape, uint32_t index, uint32_t value)
 {
 	smlm_access_t access = { .kind = SMLM_ACCESS_STORE, .shape = shape };
@@ -543,6 +592,20 @@ store_field(smlm_objects_t *objects, uint32_t word,
 		return (false);
 	put_word(w, SMLM_IMAGE_OBJECT_HEADER_WORDS + index, value);
 	return (true);
+}
+
+/*
+ * The field store, store_resolved_field(), with the words outside the heap
+ * out of line, as load_field() does for the load.
+ */
+[[gnu::always_inline]] static inline bool
+store_field(smlm_objects_t *objects, uint32_t word,
+    smlm_shape_id_t shape, uint32_t index, uint32_t value)
+{
+	if (!in_heap(objects, word))
+		return (smlm_store_field_outside_heap(objects, word, shape,
+		    index, value));
+	return (store_resolved_field(objects, word, shape, index, value));
 }
 
 #endif /* !SMLM_OBJECT_ACCESS_H */

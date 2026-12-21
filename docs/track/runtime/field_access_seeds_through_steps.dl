@@ -1,0 +1,12 @@
+item(id: :field_access_seeds_through_steps, title: "The load bound and start-bit seeds bite only through smlm_object_load, not through the LDF step", severity: :medium) {
+  body(text: """
+    The seeded faults SMLM_OBJECT_SEED_NO_LOAD_BOUND and SMLM_OBJECT_SEED_NO_START_BIT fail
+    test_object only through smlm_object_load() and resolves(); no interpreter LDF case fails
+    under either, since the step runs load_field() (runtime/src/object_access.h), whose heap leg
+    and cold leg both end in load_resolved_field(). A later fast path in the heap leg that skips
+    the index bound or the start-map test would pass the suite. Needed: an LDF case under every
+    dispatch with an interior word whose payload decodes as a header of the accessed shape (so
+    NO_START_BIT bites through the step), and, if admission does not already bound the field
+    index by the shape, an index past the object's size for a heap and an image object.
+    """).
+}

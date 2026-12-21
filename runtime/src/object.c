@@ -707,6 +707,22 @@ smlm_resolve_outside_heap(const smlm_objects_t *objects, uint32_t word,
 }
 
 bool
+smlm_load_field_outside_heap(const smlm_objects_t *objects, uint32_t word,
+    smlm_shape_id_t shape, uint32_t index, uint32_t *value)
+{
+	smlm_access_t access = { .kind = SMLM_ACCESS_LOAD, .shape = shape };
+
+	return (load_resolved_field(objects, word, &access, index, value));
+}
+
+bool
+smlm_store_field_outside_heap(smlm_objects_t *objects, uint32_t word,
+    smlm_shape_id_t shape, uint32_t index, uint32_t value)
+{
+	return (store_resolved_field(objects, word, shape, index, value));
+}
+
+bool
 smlm_resolve(const smlm_objects_t *objects, uint32_t word,
     const smlm_access_t *access, smlm_object_t *object)
 {
@@ -717,7 +733,7 @@ bool
 smlm_object_load(const smlm_objects_t *objects, uint32_t word,
     const smlm_access_t *access, uint32_t index, uint32_t *value)
 {
-	return (load_field(objects, word, access, index, value));
+	return (load_resolved_field(objects, word, access, index, value));
 }
 
 bool
