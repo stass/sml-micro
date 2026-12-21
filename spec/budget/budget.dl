@@ -79,9 +79,7 @@ engine_config_name(id: :guard_reserve).  # alignment and guard reserve of an app
 engine_config_name(id: :mark_stack_entries). # entries of every process's mark stack
 engine_config_name(id: :period_ms).      # the configured period, milliseconds
 
-# The engine-wide reservations the board states in bytes. `engine_tables`
-# is the part of the engine tables that is not derived here: the restart
-# history is a line of its own.
+# The engine-wide reservations the board states in bytes.
 relation reservation_kind(id: symbol).
 reservation_kind(id: :engine_tables).
 reservation_kind(id: :diagnostics).
@@ -97,8 +95,8 @@ relation placement(line: symbol, memory: memory_class, part: symbol) lone per li
 placement(line: :app_control, memory: :normal, part: :app).
 placement(line: :request_metadata, memory: :normal, part: :app).
 placement(line: :guard, memory: :normal, part: :app).
+placement(line: :restart_history, memory: :normal, part: :app).
 placement(line: :engine_tables, memory: :normal, part: :engine).
-placement(line: :restart_history, memory: :normal, part: :engine).
 placement(line: :doorbells, memory: :normal, part: :engine).
 placement(line: :transfer_records, memory: :dma, part: :engine).
 placement(line: :pool_blocks, memory: :dma, part: :pools).
@@ -405,6 +403,21 @@ app_line(app: a, line: :guard, memory: m, bytes: g) if
   app(id: a),
   engine_config(name: :guard_reserve, value: g).
 
+# The restart history: one time for each allowed restart of each slot of a
+# class that restarts. It is part of the app's reservation, which lasts as
+# long as the history must, so an app that does not fit reserves none.
+relation restart_history(process: process, app: app, times: integer)
+  lone per process.
+restart_history(process: p, app: a, times: s * l) if
+  restarts(process: p), process(id: p, app: a, slots: s),
+  restart_bound(process: p, limit: l).
+
+app_line(app: a, line: :restart_history, memory: m, bytes: n * tb) if
+  placement(line: :restart_history, memory: m),
+  app(id: a),
+  size(name: :restart_time, bytes: tb),
+  n = sum(k) { restart_history(app: a, times: k) }.
+
 # The reservation per app and memory class, as the planning report prints
 # it.
 relation app_memory(app: app, memory: memory_class, bytes: integer)
@@ -427,18 +440,6 @@ relation engine_line(line: symbol, memory: memory_class, bytes: integer)
 
 engine_line(line: k, memory: m, bytes: n) if
   reservation(kind: k, bytes: n), placement(line: k, memory: m).
-# The restart history, one of the engine tables the board's reservation
-# does not cover: one time for each allowed restart of each slot of a class
-# that restarts.
-relation restart_history(process: process, times: integer) lone per process.
-restart_history(process: p, times: s * l) if
-  restarts(process: p), process(id: p, slots: s),
-  restart_bound(process: p, limit: l).
-
-engine_line(line: :restart_history, memory: m, bytes: n * tb) if
-  placement(line: :restart_history, memory: m),
-  size(name: :restart_time, bytes: tb),
-  n = sum(k) { restart_history(times: k) }.
 engine_line(line: :transfer_records, memory: m, bytes: n * rb) if
   placement(line: :transfer_records, memory: m),
   size(name: :transfer_record, bytes: rb),

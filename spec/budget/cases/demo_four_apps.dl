@@ -16,14 +16,16 @@ engine_abi(version: 1).
 # "That total is the sum over the arenas." The three
 # capacities sum to 131,072. The fast and dma capacities are what their
 # lines need, so the 27,392 bytes the design leaves unassigned ("26.75 KiB")
-# are in normal.
+# are in normal. The restart policies are this case's own: the illustration
+# states none, so its apps show no restart history, and here the histories
+# of eight classes (38 times of 8 bytes) take 304 of those bytes.
 arena(memory: :fast, bytes: 34688).
 arena(memory: :normal, bytes: 88832).
 arena(memory: :dma, bytes: 7552).
 
 # "Engine tables, transfer records and the event doorbells take 8 KiB":
-# 7,120 + 38 x 8 (the restart history) + 12 x 32 + 24 x 16.
-reservation(kind: :engine_tables, bytes: 7120).
+# 7,424 + 12 x 32 + 24 x 16.
+reservation(kind: :engine_tables, bytes: 7424).
 # "diagnostics plus bounded loader scratch 8 KiB".
 reservation(kind: :diagnostics, bytes: 6144).
 reservation(kind: :loader_scratch, bytes: 2048).

@@ -14,4 +14,5 @@ item(id: :restart_history_placement, title: "The restart history is an engine li
     worst case per app slot the configuration states, derived here from that figure. Found by
     the deep review of the spec/budget G6 alignment. Recommendation: A.
     """).
+  closed(as: :done, note: "Option A, decided after consultation (Opus-max, Astra; Q8, records:reviews/2026-12-20-m6-design-questions-consult-*.md@c3d9945), both advisors agreeing; recorded in design 20 (Restart history placement). Design 16 (RAM) charges the history to the app's reservation, kept in the app's control storage across its restarts. spec/budget: restart_history is an app line (normal, part app); the cases' engine_tables reservations return to 7,424 and 4,096; the case optional_app_left_out_with_history shows a left-out app's history is not reserved; README finding 21 closed by decision 26.").
 }

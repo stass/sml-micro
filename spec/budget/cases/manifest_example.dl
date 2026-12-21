@@ -16,7 +16,7 @@ arena(memory: :fast, bytes: 16384).
 arena(memory: :normal, bytes: 32768).
 arena(memory: :dma, bytes: 4096).
 
-reservation(kind: :engine_tables, bytes: 4016).   # 4 KiB with 10 x 8 of restart history
+reservation(kind: :engine_tables, bytes: 4096).
 reservation(kind: :diagnostics, bytes: 2048).
 reservation(kind: :loader_scratch, bytes: 1024).
 

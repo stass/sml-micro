@@ -119,14 +119,14 @@ class BudgetTest < Minitest::Test
       findings: [[:arena_overcommitted, { m: :dma, c: 2048, n: 2176 }]]
     },
     # The second way to overcommit an arena. App sensor is optional too.
-    # Beside the engine-wide lines (7,712) sensor fits (8,048: two worker
-    # blocks of 2,728 and 2,592 of app lines) and logger fits (7,088), but
-    # both together need 22,848. The design gives no order of admission, so
+    # Beside the engine-wide lines (7,712) sensor fits (8,088: two worker
+    # blocks of 2,728 and 2,632 of app lines) and logger fits (7,128), but
+    # both together need 22,928. The design gives no order of admission, so
     # neither app is named.
     "optional_apps_do_not_fit_together" => {
       edit: [[:set, :arena, { memory: :normal }, { bytes: 20_480 }],
              [:set, :app, { id: :sensor }, { required: :false }]],
-      findings: [[:arena_overcommitted, { m: :normal, c: 20_480, n: 22_848 }]]
+      findings: [[:arena_overcommitted, { m: :normal, c: 20_480, n: 22_928 }]]
     },
     # An error: the parser block of the required
     # app sensor is 8,608 bytes: a heap of 4,096 with a bitmap and a table of
@@ -137,11 +137,21 @@ class BudgetTest < Minitest::Test
       findings: [[:required_app_does_not_fit, { a: :sensor, m: :fast, n: 8608, c: 8192 }]]
     },
     # A report. The engine-wide lines and the required app sensor need
-    # 15,760; with the optional app logger it would be 22,848. The app is
+    # 15,800; with the optional app logger it would be 22,928. The app is
     # left out and what remains fits, so the arena is not overcommitted.
     "optional_app_left_out" => {
       edit: [[:set, :arena, { memory: :normal }, { bytes: 20_480 }]],
-      findings: [[:optional_app_left_out, { a: :logger, m: :normal, n: 22_848, c: 20_480 }]]
+      findings: [[:optional_app_left_out, { a: :logger, m: :normal, n: 22_928, c: 20_480 }]]
+    },
+    # A left-out app's restart history is not reserved. logger_main keeps
+    # 16 times (128 bytes) and the arena holds exactly the engine-wide lines
+    # and sensor (15,800), its own history of 40 bytes included. Logger's
+    # history is part of logger's share (7,216) only, so logger is left out
+    # and sensor fits; counted beside sensor, it would push sensor out.
+    "optional_app_left_out_with_history" => {
+      edit: [[:set, :restart_bound, { process: :logger_main }, { limit: 16 }],
+             [:set, :arena, { memory: :normal }, { bytes: 15_800 }]],
+      findings: [[:optional_app_left_out, { a: :logger, m: :normal, n: 23_016, c: 15_800 }]]
     },
     # A parser heap of 1,966,080,000 bytes takes 35/32 of that with its
     # bitmap, table and start map, 2,150,400,000, so with its other lines
@@ -424,19 +434,24 @@ class BudgetTest < Minitest::Test
     model = database("demo_four_apps").check!
     apps = model.rows(:app).map(&:id)
     assert_equal %i[console control sensor telemetry], apps
+    # The restart history of each app, 8 bytes a time: two classes of one
+    # slot that restart, each with a limit of five, and in control a limit
+    # of three for its loop. The illustration states no restart policies.
+    history = { console: 80, control: 64, sensor: 80, telemetry: 80 }
     apps.each do |app|
       lines = model.rows(:app_line, app:).to_h { [_1.line, _1.bytes] }
       assert_equal(
-        { processes: 17_344, app_control: 1536, request_metadata: 512, guard: 384 },
+        { processes: 17_344, app_control: 1536, request_metadata: 512, guard: 384,
+          restart_history: history.fetch(app) },
         lines, app
       )
       # "Total | 19,456 | 19 KiB per app", without the two processes' start
-      # maps.
-      assert_equal 19_776, model.fetch(:app_total, app:).bytes
-      assert_equal 19 * KIB, model.fetch(:app_total, app:).bytes - 2 * 160
+      # maps and the restart history.
+      assert_equal 19 * KIB, model.fetch(:app_total, app:).bytes - 2 * 160 - history.fetch(app)
     end
-    # "Four apps take 76 KiB", and 1,280 bytes of start maps.
-    assert_equal 76 * KIB + 1280, model.rows(:app_total).sum(&:bytes)
+    # "Four apps take 76 KiB", 1,280 bytes of start maps and 304 of restart
+    # history.
+    assert_equal 76 * KIB + 1280 + 304, model.rows(:app_total).sum(&:bytes)
   end
 
   def test_demo_engine_lines
@@ -447,11 +462,8 @@ class BudgetTest < Minitest::Test
     )
     assert_equal(
       {
-        engine_tables: [:normal, 7120], transfer_records: [:dma, 384],
+        engine_tables: [:normal, 7424], transfer_records: [:dma, 384],
         doorbells: [:normal, 384],
-        # Eight classes restart, each of one slot: seven with a limit of
-        # five, control's loop with three.
-        restart_history: [:normal, (7 * 5 + 3) * 8],
         pool_blocks: [:dma, 16 * 256 + 4 * 768], pool_metadata: [:normal, 1024],
         diagnostics: [:normal, 6144], loader_scratch: [:normal, 2048]
       },
@@ -464,29 +476,29 @@ class BudgetTest < Minitest::Test
     assert_equal(
       {
         fast: [34_688, 34_688, 0, 34_688],
-        normal: [88_832, 44_416, 17_024, 61_440],
+        normal: [88_832, 44_720, 17_024, 61_744],
         dma: [7552, 0, 7552, 7552]
       },
       model.rows(:arena_ledger).to_h { [_1.memory, [_1.capacity, _1.apps, _1.engine, _1.reserved]] }
     )
     # "That total is the sum over the arenas."
     # "for 100 KiB in total", and with the start maps "26.75 KiB of the
-    # envelope unassigned".
+    # envelope unassigned", of which this case's restart histories take 304.
     total = model.fetch(:ledger_total)
-    assert_equal [128 * KIB, 100 * KIB + 1280], [total.capacity, total.reserved]
-    assert_equal 26.75 * KIB, total.capacity - total.reserved
+    assert_equal [128 * KIB, 100 * KIB + 1280 + 304], [total.capacity, total.reserved]
+    assert_equal 26.75 * KIB, total.capacity - total.reserved + 304
     # The engine-wide lines and the two required apps, per arena.
     assert_equal(
-      { fast: [0, 34_688], normal: [17_024, 21_888], dma: [7552, 7552] },
+      { fast: [0, 34_688], normal: [17_024, 22_032], dma: [7552, 7552] },
       model.rows(:arena_base).to_h { [_1.memory, [_1.engine, _1.required]] }
     )
     assert_equal %i[console control sensor telemetry], model.rows(:fitting).map(&:app)
     # Per app and memory class, as the planning report prints it.
     assert_equal(
       {
-        %i[console normal] => 19_776, %i[control fast] => 17_344,
-        %i[control normal] => 2432, %i[sensor fast] => 17_344,
-        %i[sensor normal] => 2432, %i[telemetry normal] => 19_776
+        %i[console normal] => 19_856, %i[control fast] => 17_344,
+        %i[control normal] => 2496, %i[sensor fast] => 17_344,
+        %i[sensor normal] => 2512, %i[telemetry normal] => 19_856
       },
       model.rows(:app_memory).to_h { [[_1.app, _1.memory], _1.bytes] }
     )
@@ -551,13 +563,15 @@ class BudgetTest < Minitest::Test
 
     lines = model.rows(:app_line, app: :sensor).to_h { [_1.line, _1.bytes] }
     assert_equal(
-      { processes: 13_152, app_control: 1472, request_metadata: 512, guard: 384 },
+      { processes: 13_152, app_control: 1472, request_metadata: 512, guard: 384,
+        restart_history: 40 },
       lines
     )
     # "uses 15,232 bytes of the same envelope, 14.9 KiB, a little less than
     # the sum of the lines because app control loses one process entry":
-    # the lines of the second table less one entry, without the start maps.
-    total = model.fetch(:app_total, app: :sensor).bytes
+    # the lines of the second table less one entry, without the start maps
+    # and the case's restart history of five times.
+    total = model.fetch(:app_total, app: :sensor).bytes - 40
     assert_equal 15_520, total
     assert_equal 15_232, total - 288
     assert_equal 15_296, total - 288 + model.fetch(:size, name: :process_entry).bytes
@@ -593,7 +607,7 @@ class BudgetTest < Minitest::Test
       model.rows(:process_block).to_h { [_1.process, [_1.slots, _1.block_bytes, _1.reserved_bytes]] }
     )
     assert_equal(
-      { fast: [16_384, 8608], normal: [32_768, 22_848], dma: [4096, 2176] },
+      { fast: [16_384, 8608], normal: [32_768, 22_928], dma: [4096, 2176] },
       model.rows(:arena_ledger).to_h { [_1.memory, [_1.capacity, _1.reserved]] }
     )
     # A key the example leaves out has no row: the worker has no restart
