@@ -289,7 +289,12 @@ holds_address(form: f) if
 # are compared byte for byte, and no form that holds an address at any
 # depth binds.
 relation route(id: symbol, sender: form, receiver: form) lone per id.
-relation binding(route: route, outcome: symbol) lone per route.
+# The outcomes of the decision. A load admits a binding only when it binds;
+# each other outcome is the rule its refusal names.
+relation binding_outcome(name: symbol).
+binding_outcome(name: :address_on_route). binding_outcome(name: :forms_differ).
+binding_outcome(name: :binds).
+relation binding(route: route, outcome: binding_outcome) lone per route.
 
 relation crosses_address(route: route).
 

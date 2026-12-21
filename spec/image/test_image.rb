@@ -889,4 +889,99 @@ class TestImage < Minitest::Test
                                 name: "c").check.findings.map { summary(_1) }
     assert_equal [[:violation, :root_map_entry_outside_section, { i: :c, x: 0, b: 0, e: 8 }]], findings
   end
+
+  # ---- part 7: the catalog entry, the order of the rules, milliseconds -----
+
+  def test_catalog_entry
+    m = db.check!
+    assert_equal %i[digest number policy range required], m.rows(:catalog_member).map(&:name).sort
+    constants = m.rows(:constant).to_h { [_1.name, _1.value] }
+    assert_equal [1, 65_535, 32], constants.values_at(:least_app_number, :max_app_number, :digest_bytes)
+    assert_equal [["SHA-256 (FIPS 180-4)", 32]], m.rows(:digest).map { [_1.algorithm, _1.bytes] }
+  end
+
+  # Each entry's first refusal, the class its overlap names, and every rule
+  # it breaks.
+  def test_entry_rules
+    assert_findings [], "entries"
+    m = db("entries").check!
+    assert_equal %i[at_top held], m.rows(:entry_accepted).map(&:entry).sort
+    assert_equal [%i[adjacent_other digest_differs], %i[both range_overlaps_arena],
+                  %i[inside_other range_overlaps_arena], %i[last_byte range_overlaps_arena],
+                  %i[wraps range_wraps], %i[wraps_other range_wraps]],
+                 m.rows(:first_entry_refusal).map { [_1.entry, _1.rule] }.sort
+    assert_equal [%i[both tightly_coupled], %i[inside_other general], %i[last_byte tightly_coupled]],
+                 m.rows(:first_entry_refusal_class).map { [_1.entry, _1.arena_class] }.sort
+    assert_equal [%i[adjacent_other digest_differs], %i[both range_overlaps_arena],
+                  %i[inside_other digest_differs], %i[inside_other range_overlaps_arena],
+                  %i[last_byte range_overlaps_arena], %i[wraps range_wraps],
+                  %i[wraps_other digest_differs], %i[wraps_other range_wraps]],
+                 m.rows(:entry_breach).map { [_1.entry, _1.rule] }.sort
+  end
+
+  # The digest tried before the overlap would read a range an arena holds.
+  def test_image_read_before_storage_decided
+    patch = lambda { |t|
+      t.sub("rank: 2, place: :arena_class,   reads: 0", "rank: 3, place: :arena_class,   reads: 0")
+       .sub("rank: 3, place: :catalog_entry, reads: 1", "rank: 2, place: :catalog_entry, reads: 1")
+    }
+    assert_findings [[:violation, :image_read_before_storage_decided, { x: 2, y: 3 }]], patch: patch
+  end
+
+  def test_parts
+    m = db.check!
+    assert_equal [%i[container header], %i[stated_figures header], %i[code_form body], %i[shapes body],
+                  %i[schemas body], %i[constants body], %i[functions body], %i[root_maps body],
+                  %i[classes body], %i[derived_figures body]],
+                 m.rows(:rule_part).sort_by(&:rank).map { [_1.name, _1.phase] }
+  end
+
+  # A header part after a body part.
+  def test_phases_interleave
+    patch = lambda { |t|
+      t.sub("phase: :header, rank: 2)", "phase: :header, rank: 3)").sub("phase: :body,   rank: 3)", "phase: :body,   rank: 2)")
+    }
+    assert_findings [[:violation, :phases_interleave, { p: :header, r: 3, a: 1, q: :body, s: 2, b: 2 }]], patch: patch
+  end
+
+  # The quota rules on derived figures tried before the schemas derive them.
+  def test_derived_figure_read_before_derived
+    patch = lambda { |t|
+      t.sub("phase: :body,   rank: 5)", "phase: :body,   rank: 11)")
+       .sub("phase: :body,   rank: 10)", "phase: :body,   rank: 5)")
+       .sub("phase: :body,   rank: 11)", "phase: :body,   rank: 10)")
+    }
+    assert_findings [[:violation, :derived_figure_read_before_derived,
+                      { p: :derived_figures, r: 5, q: :schemas, s: 10 }]], patch: patch
+  end
+
+  # 42 bits of milliseconds stay below 2^62 ticks at 10^9 ticks a second; 43
+  # do not.
+  def test_ms_figure_reaches_tick_limit
+    assert_equal [1_000_000], db.check!.rows(:ticks_per_ms).map(&:ticks)
+    widen = ->(bits) { ->(t) { t.sub("name: :heartbeat_ms,      bits: 32", "name: :heartbeat_ms,      bits: #{bits}") } }
+    assert_findings [], patch: widen.call(42)
+    assert_findings [[:violation, :ms_figure_reaches_tick_limit, { w: 43, m: 1_000_000, t: 62 }]],
+                    patch: widen.call(43)
+  end
+
+  def test_scope_duration_zero
+    m = derived(:scopes, ["}", "  scope_duration(scope: 0, ms: 1).\n  scope_duration(scope: 1, ms: 0).\n}"])
+    assert_equal [], m.check.findings
+    assert_equal [%i[scopes scope_duration_zero]], m.check!.rows(:first_figure_refusal).map { [_1.image, _1.rule] }
+    m = derived(:scopes, ["}", "  scope_duration(scope: 0, ms: 1).\n  scope_duration(scope: 1, ms: 4294967295).\n}"])
+    assert_equal [[], []], [m.check.findings, m.check!.rows(:figure_breach).to_a]
+  end
+
+  # A header refusal stops the body: an image with a zero scope and a
+  # code section of an odd count of bytes gets the figure's refusal alone.
+  def test_header_refusal_stops_body
+    m = derived(:both_phases, ["offset: 116, bytes: 10", "offset: 116, bytes: 11"],
+                ["}", "  scope_duration(scope: 0, ms: 0).\n}"])
+    assert_equal [[:scope_duration_zero], [], []],
+                 [(r = m.check!).rows(:first_figure_refusal).map(&:rule), r.rows(:first_refusal).to_a,
+                  r.rows(:well_formed).to_a]
+    m = derived(:body_only, ["offset: 116, bytes: 10", "offset: 116, bytes: 11"])
+    assert_equal [:code_section_size], m.check!.rows(:first_refusal).map(&:rule)
+  end
 end

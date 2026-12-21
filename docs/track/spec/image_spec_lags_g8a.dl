@@ -1,6 +1,7 @@
 item(id: :image_spec_lags_g8a, title: "spec/image lags gate G8a's catalog entry, digest and header and body phases", severity: :medium) {
   needs(on: :g8a_admission_activation).
   tag(name: :spec).
+  closed(as: :done, note: "spec/image part 7 states the catalog entry's members, the app number's range, the SHA-256 digest of 32 bytes, the storage and identity rules (range_wraps, range_overlaps_arena naming the arena's class, digest_differs) with a constraint that nothing reads the image before the storage is decided, the one order of the image rules as rule_phase and rule_part (header: container, stated figures; body: form, shapes, schemas, constants, functions, root maps, classes, derived figures) with constraints that phases do not interleave and no derived figure is read before the schemas, a header refusal stopping the body, scope_duration_zero, and the bound on every millisecond figure derived from its width (at most 42 bits at 10^9 ticks a second; each is 32). The binding outcomes are spec/codec's closed binding_outcome; the endpoint rule is spec/budget's. Remaining: quota_section_rules_in_image_spec, image_rule_order_generated, image_spec_load_facts_copied").
   body(text: """
     Design 10, "Catalog, load and activation" and "Verification", names spec/image as the home of
     a catalog entry's members, the digest and its width, and the image rules in their order. The

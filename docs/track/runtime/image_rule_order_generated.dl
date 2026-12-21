@@ -1,0 +1,18 @@
+item(id: :image_rule_order_generated, title: "The verifier and admission run the image rules in an order written in C, not from spec/image's part table", severity: :medium) {
+  needs(on: :quota_section_rules_in_image_spec).
+  tag(name: :spec).
+  body(text: """
+    The owner's G8a load contract has the verifier and admission run the image rules, header then
+    body, from one generated table, so one image has one refusal at build and at load. spec/image
+    states the order as rule_part (with rule_phase) over the per-part rule tables, and the storage and
+    identity rules as entry_rule; spec/codec states the binding outcomes as binding_outcome.
+    tools/gen/tables.rb generates none of rule_part, rule_phase, entry_rule, figure_rule or
+    binding_outcome, and runtime/src/admission.c calls the parts in an order of its own. With the
+    loader of the catalog (M8.3): the generator emits the parts in order and the rule tables
+    the loader reads; the verifier and admission take their order from it, so a load can run
+    policy and capacity between the header and the body; the loader names its storage refusal
+    by entry_rule with the arena's class as the place, and a binding refusal by binding_outcome,
+    beside spec/budget's rule for an endpoint the manifest lacks. Until then nothing reads those
+    tables in C or OCaml.
+    """).
+}

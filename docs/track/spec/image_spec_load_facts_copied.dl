@@ -1,0 +1,19 @@
+item(id: :image_spec_load_facts_copied, title: "spec/image's clock limits, millisecond widths and arena classes are copies of facts other sources state", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    Review of spec/image part 7. ms_figure_reaches_tick_limit derives the widest millisecond
+    figure from time_limit (max_tick_hz 10^9, tick_bits 62) and ms_figure's widths, but each
+    input has a second copy that can change alone, and the bound then passes while a figure
+    reaches 2^62 ticks at load: runtime/src/engine.c states TICK_HZ_MAX and CLOCK_END by hand;
+    spec/budget types window_ms and heartbeat ms as 0..4294967295 and 1..4294967295 rather than
+    from ms_figure; and nothing makes ms_figure list every millisecond figure. The arena_class
+    column of spec/image's arena and first_entry_refusal_class is an open symbol, while the
+    classes are a closed set (SMLM_MEMORY_* in include/smlmicro.h, spec/budget memory_class), and
+    the entries case uses invented class names. A 64-bit host's address space (2^64 bytes)
+    cannot be stated as address_space(bytes:), since Strata integers stop below 2^64; stating it
+    as bits and deriving the bound with shl lets a case end a range at the top of a 64-bit space.
+    Wanted: the clock limits generated into C from time_limit; the memory classes in a file both
+    specs load (as spec/layout/object.dl is shared), typing arena_class; the quota section's
+    millisecond fields typed from ms_figure (with quota_section_rules_in_image_spec).
+    """).
+}

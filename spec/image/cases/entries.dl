@@ -1,0 +1,23 @@
+# The storage of one engine and the entries of a selection: a 32-bit
+# address space, two arenas of different classes, and an entry for each
+# storage rule, alone and together with a later one.
+address_space(bytes: 4294967296).
+arena(id: :fast,  arena_class: :tightly_coupled, start: 0x20000000, bytes: 0x10000).
+arena(id: :large, arena_class: :general,         start: 0x20008000, bytes: 0x100000).
+
+# In flash, below every arena, with its image: accepted.
+catalog_entry(id: :held,           number: 1, required: 1, start: 0x08000000, bytes: 188, digest_matches: 1).
+# Ends at the last byte of the space: accepted.
+catalog_entry(id: :at_top,         number: 2, required: 0, start: 0xFFFFFF44, bytes: 188, digest_matches: 1).
+# Ends one byte past the space.
+catalog_entry(id: :wraps,          number: 3, required: 1, start: 0xFFFFFF45, bytes: 188, digest_matches: 1).
+# Wraps, and holds other bytes: the range is refused before it is read.
+catalog_entry(id: :wraps_other,    number: 4, required: 1, start: 0xFFFFFF45, bytes: 188, digest_matches: 0).
+# Shares its last byte with the first arena.
+catalog_entry(id: :last_byte,      number: 5, required: 1, start: 0x1FFFFF45, bytes: 188, digest_matches: 1).
+# Shares bytes with both arenas: the class of the one that starts lowest.
+catalog_entry(id: :both,           number: 6, required: 0, start: 0x20007F00, bytes: 512, digest_matches: 1).
+# Inside an arena, and holds other bytes: refused unread for the overlap.
+catalog_entry(id: :inside_other,   number: 7, required: 0, start: 0x20010000, bytes: 188, digest_matches: 0).
+# Ends where the first arena starts: shares no byte, and holds other bytes.
+catalog_entry(id: :adjacent_other, number: 8, required: 0, start: 0x1FFFFF44, bytes: 188, digest_matches: 0).
