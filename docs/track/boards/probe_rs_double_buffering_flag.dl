@@ -1,0 +1,12 @@
+item(id: :probe_rs_double_buffering_flag, title: "Drop --disable-double-buffering from the nRF54L15 runner once probe-rs fixes issue 3775", severity: :low) {
+  tag(name: :simplify).
+  tag(name: :tooling).
+  idea(name: :fixed_release_loads_exact, claim: "12 alternating loads of two images without the flag are each byte-exact by a J-Link read-back on that release", verdict: :untested, evidence: "").
+  body(text: """
+    The runner downloads with `--disable-double-buffering` because probe-rs 0.32.0's default
+    J-Link transfer path writes wrong words into RRAM (tracker nrf54l15_download_verify; open
+    probe-rs issue 3775, https://github.com/probe-rs/probe-rs/issues/3775). When a probe-rs
+    release fixes it and the idea's test passes on that release, remove the flag and raise the
+    pinned minimum version.
+    """).
+}

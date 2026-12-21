@@ -1,0 +1,12 @@
+item(id: :jlink_connect_under_reset_fallback, title: "A failed J-Link attach on the Alif E7 DK pulses J16's reset line and cold-boots the chip", severity: :medium) {
+  serves(criterion: "inputs for B1").
+  tag(name: :tooling).
+  asks(question: "May debug sessions use J16's reset line as a deliberate recovery path?").
+  body(text: """
+    A failed attach by the J-Link Compact PLUS on J16 pulsed the reset line: 12 cold boots in
+    one session, each recovered (records:measurements/2026-12-21-alif-e7-jlink-probe.md@bc1791b).
+    Sessions therefore use a connect that does not fall back to reset. Answer needed: whether the
+    reset pulse may be used on purpose to recover a hung board in scripted runs; if so it becomes
+    a named, explicit recovery step rather than a side effect of a failed attach.
+    """).
+}

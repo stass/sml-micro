@@ -1,0 +1,6 @@
+item(id: :alif_e7_systimer_offsets, title: "Alif E7 system timers read zero at offset 0; find the counter offsets", severity: :low) {
+  body(text: """
+    The system timers at 0x1A210000 and 0x1A410000 read zero at offset 0 on the E7 DK. Find the
+    counter register offsets in the hardware reference manual before any timer-based measurement.
+    """).
+}

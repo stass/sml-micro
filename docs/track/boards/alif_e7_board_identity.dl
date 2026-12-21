@@ -1,0 +1,16 @@
+item(id: :alif_e7_board_identity, title: "The Alif E7 DK: part number and silicon revision still to read from the toolkit", severity: :medium) {
+  serves(criterion: "inputs for B1").
+  body(text: """
+    The owner has an Alif E7 development kit. Facts so far (records:measurements/2026-12-21-alif-e7-board-state.md@993ced8):
+    the Secure Enclave boot output reads SEROM v0.47.42, SES B0 EVALUATION_BOARD v0.79.0 of Aug 18
+    2023, Device ID 0x0000B000, LCS=1; the ATOC boots only a factory BLINK-HE image on the M55-HE.
+    The SE UART is /dev/cu.usbmodem2201 at 55000 baud (confirmed by the owner). Chip marking, read
+    by the owner: "-B1ADK 2319 UASY04002.016.1". The macOS Security Toolkit 1.112.00 is arm64-only
+    and fails on the Intel Mac; the owner supplied toolkit 1.103 (Python), the one for this
+    board's silicon.
+
+    Still to read with toolkit 1.103 (in progress): the part number and silicon revision. Record
+    them in the board facts kept outside the tree
+    (/Volumes/Optaine/smlmicro-sources/alif-e7/FACTS.md) and in the records repo.
+    """).
+}

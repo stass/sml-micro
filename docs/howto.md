@@ -2752,14 +2752,16 @@ Run from repo root.
   `nrf54l15_seed_key_push` builds the EXCLUDE_FROM_ALL target w/
   `seed_key_push.ld` and expects the ASSERT text. Lines from `smlm_run.h`
   tables (tag, field order, digits), never literals.
-* PDK board commands (probe `1366:1059:001057752740`, `--chip nRF54L15`;
-  auto-detect fails): `probe-rs download --chip nRF54L15 --probe P FW.elf`
+* PDK board commands (probe `1366:1069:001057752740`, `--chip nRF54L15`;
+  auto-detect fails; a J-Link firmware update can change the
+  probe's USB product id, so select the probe by serial number): `probe-rs download --chip nRF54L15 --probe P FW.elf`
   then `probe-rs verify ...` then `probe-rs reset ...`, each under
   `gtimeout -k 10`. Traps (tracker `nrf54l15_download_verify`): `verify`
   exits 0 on "Verification failed: contents do not match": read its text;
-  a first download of a new image often leaves one word wrong (a word
-  read back holding its neighbor's value), and a second download fixes it;
-  `download --verify` is not trusted either. Run frame cases by hand:
+  probe-rs 0.32.0's default download writes 1-2 wrong words on every new
+  image (issue 3775): download with `--disable-double-buffering`, accept only
+  verify's "Verification successful" text (J-Link loadfile is the fallback);
+  `download --verify` is not trusted. Run frame cases by hand:
   play the runner's flow w/ `RunFormat.line(:reset|:start, ...)` and read
   the bytes after the start line w/ `RunFormat::Reader`. Console =
   `/dev/cu.usbmodem0010577527403` (serial port 1; ...401 silent), 115200

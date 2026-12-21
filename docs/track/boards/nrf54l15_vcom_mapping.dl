@@ -16,5 +16,7 @@ item(id: :nrf54l15_vcom_mapping, title: "Which macOS device is the PDK's serial 
     verify lost bytes inside lines, and the same firmware read whole on the next boot, so the
     runner's refusal of a damaged block is needed in practice. Still open: the same read with
     DTR not asserted, which settles the DTR rule.
+    Recheck after the probe firmware update (J-Link OB, compiled Dec 3 2026): the console must
+    still arrive on ...403 and nothing on ...401. Untested.
     """).
 }

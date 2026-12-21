@@ -1,0 +1,8 @@
+item(id: :alif_e7_jtag_tdo_high, title: "The Alif E7 DK's JTAG TDO reads constant high; only SWD works", severity: :low) {
+  body(text: """
+    On J16 the external J-Link works over SWD only; with JTAG, TDO stays high
+    (records:measurements/2026-12-21-alif-e7-jlink-probe.md@bc1791b). Find whether the cause is the
+    board (a pin mux or jumper), the chip's debug configuration or the probe cable. Not needed
+    while SWD serves.
+    """).
+}

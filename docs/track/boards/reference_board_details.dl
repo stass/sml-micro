@@ -14,5 +14,8 @@ item(id: :reference_board_details, title: "The E8-AK board: revision, memory map
     the nRF54L15-PDK serve as interim real-hardware boards, each with its own target section and
     plan rows; their numbers are labeled per board and never stand in for E8 numbers, so B1-B3 on
     the E8 stay owed before release.
+
+    See also the Alif E7 DK the owner has (tracker alif_e7_board_identity); its facts are kept outside the tree
+    at /Volumes/Optaine/smlmicro-sources/alif-e7/FACTS.md.
     """).
 }
