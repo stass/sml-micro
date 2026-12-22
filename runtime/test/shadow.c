@@ -19,6 +19,7 @@
 #include "frame.h"
 #include "load.h"
 #include "shadow.h"
+#include "unstopped.h"
 
 /* The instruction a run is in: where it began, and its frame's base. */
 typedef struct instruction {
@@ -287,12 +288,13 @@ smlm_shadow_check(const smlm_shadow_run_t *run, uint64_t *spent,
 #ifdef SMLM_EVERY_DISPATCH
 			if (run->pc_counts != NULL)
 				call = smlm_interpret_by(SMLM_DISPATCH_SWITCH,
-				    run->process, smlm_fuel(quantum), &work,
+				    run->process, smlm_fuel(quantum),
+				    &smlm_unstopped, &work,
 				    run->pc_counts);
 			else
 #endif
 				call = smlm_interpret(run->process,
-				    smlm_fuel(quantum));
+				    smlm_fuel(quantum), &smlm_unstopped);
 			*spent += quantum - call.left.raw;
 			if (call.result != SMLM_ISA_RESULT_OUT_OF_FUEL ||
 			    call.left.raw != quantum)

@@ -27,7 +27,8 @@
  * - the dispatch strategies: the
  *   code admitted with advances runs under the schedule once for each,
  *   side by side, and every call gives the same answer and fuel work under
- *   each and leaves the same saved state, slots included;
+ *   each, polls at the same fuel, never more than POLL apart, and leaves the
+ *   same saved state, slots included;
  * - an ended process: a call returns the same end and spends nothing;
  * - the fuel the scheduled runs spend, each call's quantum less the fuel
  *   it left: one more process, of the code admitted without advances and
@@ -100,7 +101,9 @@ static uint32_t	 run_scheduled(const smlm_code_t *code, const bool *starts,
     const fuzz_schedule_t *schedule, smlm_fuzz_report_t *report,
     smlm_call_t *last);
 static bool	 same_refusal(const smlm_refusal_t *a, const smlm_refusal_t *b);
-static smlm_watch_t scheduled_watch(size_t i, uint32_t call);
+static smlm_watch_t scheduled_watch(size_t i, uint32_t call,
+    smlm_polls_t *polls);
+static bool stopped(const fuzz_schedule_t *schedule, uint32_t call);
 static void	 verify_admitted(const smlm_code_t *code, const bool *starts);
 static bool	 walk_admitted(const smlm_code_t *code, bool *starts);
 
@@ -506,6 +509,7 @@ run_scheduled(const smlm_code_t *code, const bool *starts,
 {
 	smlm_call_t again, got[SMLM_STRATEGIES];
 	smlm_call_work_t work[SMLM_STRATEGIES], ignored;
+	smlm_polls_t polls[SMLM_STRATEGIES];
 	smlm_watch_t watch;
 	smlm_fuel_t q;
 	uint32_t call, spent;
@@ -515,7 +519,9 @@ run_scheduled(const smlm_code_t *code, const bool *starts,
 	for (call = 0; call < SMLM_FUZZ_MAX_CALLS; call++) {
 		q = quantum(schedule, call);
 		for (i = 0; i < SMLM_STRATEGIES; i++) {
-			watch = scheduled_watch(i, call);
+			polls[i] = (smlm_polls_t){
+			    .stops = stopped(schedule, call) };
+			watch = scheduled_watch(i, call, &polls[i]);
 			got[i] = smlm_watched_interpret(&watch,
 			    scheduled[i].process, q, &work[i], NULL);
 			check_call(code, starts, scheduled[i].process, q,
@@ -523,6 +529,15 @@ run_scheduled(const smlm_code_t *code, const bool *starts,
 			require(smlm_same_answer(&got[i], &got[0]) &&
 			    smlm_same_work(&work[i], &work[0]),
 			    "the strategies answer differently");
+			require(smlm_same_polls(&polls[i], &polls[0]) &&
+			    smlm_polls_apart(&polls[i],
+			    q.raw - got[i].left.raw),
+			    "the strategies poll differently, or too far "
+			    "apart");
+			require((got[i].result == SMLM_ISA_RESULT_STOPPED) ==
+			    (polls[i].stops && polls[i].count > 0),
+			    "a call is stopped without a poll that found the "
+			    "flag, or goes on after one");
 			require(smlm_same_state(scheduled[i].process,
 			    scheduled[i].stack, scheduled[0].process,
 			    scheduled[0].stack, words),
@@ -534,7 +549,7 @@ run_scheduled(const smlm_code_t *code, const bool *starts,
 		if (smlm_is_end(last->result)) {
 			q = quantum(schedule, call + 1);
 			for (i = 0; i < SMLM_STRATEGIES; i++) {
-				watch = scheduled_watch(i, call + 1);
+				watch = scheduled_watch(i, call + 1, NULL);
 				again = smlm_watched_interpret(&watch,
 				    scheduled[i].process, q, &ignored, NULL);
 				require(smlm_same_end(&again, last) &&
@@ -550,7 +565,7 @@ run_scheduled(const smlm_code_t *code, const bool *starts,
 
 /* What call number call of the scheduled process of strategy i is for. */
 static smlm_watch_t
-scheduled_watch(size_t i, uint32_t call)
+scheduled_watch(size_t i, uint32_t call, smlm_polls_t *polls)
 {
 	return ((smlm_watch_t){
 		.what = "a fuzz input under its schedule",
@@ -559,6 +574,7 @@ scheduled_watch(size_t i, uint32_t call)
 			.strategy = smlm_strategies[i],
 			.block_charging = true,
 		},
+		.polls = polls,
 	});
 }
 
@@ -633,6 +649,7 @@ check_call(const smlm_code_t *code, const bool *starts,
 		break;
 	case SMLM_ISA_RESULT_OUT_OF_FUEL:
 	case SMLM_ISA_RESULT_YIELDED:
+	case SMLM_ISA_RESULT_STOPPED:
 		want = SMLM_ISA_STATUS_READY;
 		break;
 	default:
@@ -702,6 +719,14 @@ quantum(const fuzz_schedule_t *schedule, uint32_t call)
 		return (smlm_fuel(SMLM_FUZZ_MAX_QUANTUM));
 	return (smlm_fuel(schedule->bytes[call % schedule->count] %
 	    (SMLM_FUZZ_MAX_QUANTUM + 1)));
+}
+
+/* Whether the first poll of call number call finds the stop flag set. */
+static bool
+stopped(const fuzz_schedule_t *schedule, uint32_t call)
+{
+	return (schedule->count != 0 &&
+	    schedule->bytes[call % schedule->count] >= SMLM_FUZZ_STOPPED);
 }
 
 /* The same rule and the same place. */

@@ -13,11 +13,12 @@
 
 #include "interp.h"
 #include "units.h"
+#include "unstopped.h"
 
 smlm_call_t	smlm_seed_run(smlm_process_t *process, uint32_t bytes);
 
 smlm_call_t
 smlm_seed_run(smlm_process_t *process, uint32_t bytes)
 {
-	return (smlm_interpret(process, bytes));
+	return (smlm_interpret(process, bytes, &smlm_unstopped));
 }

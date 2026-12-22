@@ -180,9 +180,9 @@ wake_any(smlm_sched_t *s)
 /*
  * The worker under scheduler.h's contract: an ask commits nothing and answers
  * a cost of 1 to MAXSTEP; a hand-out spends at most its quantum, answers
- * YIELDED or ENDED only after a unit and OUT_OF_FUEL with a unit that does
- * not fit what is left of it, unless a unit woke a worker, which ends the
- * call whatever is left; the mandatory queue answers anything.
+ * YIELDED, ENDED or STOPPED only after a unit and OUT_OF_FUEL with a unit
+ * that does not fit what is left of it, unless a unit woke a worker, which
+ * ends the call whatever is left; the mandatory queue answers anything.
  */
 static smlm_sched_answer_t
 call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
@@ -199,13 +199,14 @@ call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
 		    "a turn's worker is handed no more than its credit");
 	answer.kind = nondet_u32();
 	__CPROVER_assume(answer.kind >= SMLM_SCHED_OUT_OF_FUEL &&
-	    answer.kind <= SMLM_SCHED_ENDED);
+	    answer.kind <= SMLM_SCHED_STOPPED);
 	__CPROVER_assume(spent <= quantum.raw);
 	__CPROVER_assume(cost >= 1 && cost <= w->s->config.maxstep);
 	if (quantum.raw == 0)
 		__CPROVER_assume(answer.kind == SMLM_SCHED_OUT_OF_FUEL);
 	if (answer.kind == SMLM_SCHED_YIELDED ||
-	    answer.kind == SMLM_SCHED_ENDED)
+	    answer.kind == SMLM_SCHED_ENDED ||
+	    answer.kind == SMLM_SCHED_STOPPED)
 		__CPROVER_assume(spent != 0);
 	if (spent != 0 && nondet_bool())
 		wake_any(w->s);

@@ -31,7 +31,10 @@
  * "Alternation"); it starts no round.  Each pass polls once, after judging
  * the turn and before applying what the selection decides (the scheduler
  * model's Settle, Poll, Select), so a stop leaves the same.  The next run
- * selects again from the state it finds.
+ * selects again from the state it finds.  A worker whose own poll found the
+ * stop flag answers STOPPED: its units are applied to the books and the run
+ * returns STOP at once, with the turn in flight and nothing judged, observed
+ * or selected, as after a grant that ended at the same fuel.
  *
  * Only a unit moves a cursor: a call that committed a unit puts its owner's
  * cursor just past the worker, and for an app's turn the ring cursor just
@@ -137,7 +140,7 @@ static void		 apply_period(smlm_sched_t *s, uint64_t period);
 static void		 apply_round(smlm_sched_t *s);
 static void		 ask(smlm_sched_t *s, const smlm_sched_env_t *env,
     smlm_sched_worker_t w);
-static void		 call_worker(smlm_sched_t *s,
+static bool		 call_worker(smlm_sched_t *s,
     const smlm_sched_env_t *env, smlm_sched_step_t step, uint32_t *left);
 static void		 observe(smlm_sched_t *s, const smlm_sched_env_t *env);
 static void		 report_end(const smlm_sched_t *s,
@@ -685,9 +688,10 @@ ask(smlm_sched_t *s, const smlm_sched_env_t *env, smlm_sched_worker_t w)
 
 /*
  * Calls the step's worker on its quantum and applies its answer; the
- * worker spends at most the quantum (scheduler.h).
+ * worker spends at most the quantum (scheduler.h).  Returns whether the worker
+ * was stopped, which ends the run.
  */
-static void
+static bool
 call_worker(smlm_sched_t *s, const smlm_sched_env_t *env,
     smlm_sched_step_t step, uint32_t *left)
 {
@@ -697,9 +701,11 @@ call_worker(smlm_sched_t *s, const smlm_sched_env_t *env,
 	*left -= answer.spent.raw;
 	if (step.worker.kind != SMLM_SCHED_MANDATORY) {
 		apply_answer(s, answer);
-		return;
+		return (answer.kind == SMLM_SCHED_STOPPED);
 	}
 	apply_mandatory(s, answer);
+	if (answer.kind == SMLM_SCHED_STOPPED)
+		return (true);
 #ifdef SMLM_SCHED_SEED_JUDGE_EVERY_CALL
 	if (s->phase == SMLM_SCHED_RUNNING &&
 	    is_ready(owner_of(s, s->turn.worker), s->turn.worker.index)) {
@@ -711,6 +717,7 @@ call_worker(smlm_sched_t *s, const smlm_sched_env_t *env,
 		}
 	}
 #endif
+	return (false);
 			}
 
 /*
@@ -739,6 +746,7 @@ apply_mandatory(smlm_sched_t *s, smlm_sched_answer_t answer)
 	case SMLM_SCHED_WAITING:
 	case SMLM_SCHED_YIELDED:
 	case SMLM_SCHED_ENDED:
+	case SMLM_SCHED_STOPPED:
 		break;
 	}
 			}
@@ -800,8 +808,9 @@ apply_answer(smlm_sched_t *s, smlm_sched_answer_t answer)
 		break;
 #ifndef SMLM_SCHED_SEED_ENDED_WAITS
 	case SMLM_SCHED_ENDED:
-		break;
 #endif
+	case SMLM_SCHED_STOPPED:
+		break;
 	}
 			}
 
@@ -978,9 +987,11 @@ apply_step(smlm_sched_t *s, const smlm_sched_env_t *env,
 		    .worker = step.worker);
 		return (false);
 	case SMLM_SCHED_HAND_OUT:
-		call_worker(s, env, step, left);
 		*polled = false;
-		return (false);
+		if (!call_worker(s, env, step, left))
+			return (false);
+		result->reason = SMLM_SCHED_RETURN_STOP;
+		return (true);
 	case SMLM_SCHED_GRANT:
 		result->reason = SMLM_SCHED_RETURN_GRANT;
 		result->needed = smlm_fuel(step.fuel);

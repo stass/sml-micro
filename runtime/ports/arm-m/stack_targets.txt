@@ -29,7 +29,18 @@ observe: port_now script_now test_now
 call: port_alarm script_alarm test_alarm
 smlm_run: port_alarm script_alarm test_alarm call observe poll no_mandatory decided
 poll: script_poll
+stop_requested: script_poll
 emit: script_trace
+
+# The interpreter's reader of the stop flag (smlm_stop_reader_t), called at a
+# draw: the engine's, or that of a caller with no engine.  switch_call and
+# goto_call draw in their loop, the tail calls in tail_poll.
+switch_call: stop_requested smlm_never_stopped
+goto_call: stop_requested smlm_never_stopped
+tail_poll: stop_requested smlm_never_stopped
+interpret: stop_requested smlm_never_stopped
+smlm_interpret: stop_requested smlm_never_stopped
+smlm_interpret_by: stop_requested smlm_never_stopped
 
 # The loader's fill (smlm_fill_t).
 smlm_engine_load: admit_into

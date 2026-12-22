@@ -1,0 +1,13 @@
+item(id: :engine_runner_spins, title: "engine_runner never ends on the benchmark programs", severity: :medium) {
+  body(text: """
+    runtime/test/engine_runner.c, given the image of any of the eight benchmark programs
+    (richards, bounce, list, permute, queens, towers, storage, binary_trees), calls smlm_run()
+    again and again and never ends, with a grant of 1000 or 1000000; bench_runner_switch ends
+    each of them with its result. The cause is not known: what reason smlm_run() returns and
+    whether it spends fuel was not looked at, nor why the process does not end. The runner's loop
+    leaves only on the process's end or on SMLM_RUN_ENDED, so a run that makes no progress spins
+    in place of failing. Fix the loop to fail with the reason on a run that spends nothing, then
+    find the cause. Until then the engine's instructions on these programs cannot be counted on a
+    host, so the engine's cost before and after a change is measured on a board only.
+    """).
+}

@@ -1894,7 +1894,11 @@ each test's comment names its seed).
   queue rings),
   `smlm_run` = `smlm_sched_run` w/ engine as env (observe = clock ->
   period, then `smlm_ring_admit` per queue in order; poll = ENDED/STOP/DEADLINE; call = `smlm_interpret` on slot's
-  process, scheduler.h contract checked + trap; first hand-out arms alarm,
+  process, lent `stop_requested()` (= the one load of `stop_flag`, after the
+  port's `poll(spent)`; the engine's poll calls it too), scheduler.h contract
+  checked + trap; a stopped call -> `stop_found()` (reason + trace record,
+  no second load) + `SMLM_SCHED_STOPPED`, on which the scheduler returns
+  STOP at once, turn saved; first hand-out arms alarm,
   return disarms; wake 0 iff `smlm_sched_next` not IDLE; mandatory
   predicate always false), `smlm_start` wakes started processes (cannot
   fail), `smlm_request_stop`; internal `smlm_engine_layout(cfg, limit, ...)` =
@@ -2254,7 +2258,10 @@ each test's comment names its seed).
   `smlm_window_width()` etc. in `load.h`; matrix over real owners +
   REV/REV64 table: `runtime/test/test_window.c`, own fixture, one program
   per window; seeds `test_window_seed_resolve_twice`, `_start_only`)
-  + `smlm_interpret` (process + `smlm_fuel_t` quantum ->
+  + `smlm_interpret` (process + `smlm_fuel_t` quantum + `smlm_stop_reader_t`
+  lent for the call (`poll(ctx, spent by the call)`; no engine:
+  `smlm_unstopped`, `unstopped.h`; tests: `smlm_polls_t` in `support.h`
+  records each poll's fuel + can stop) ->
   `smlm_call_t`: result, its payload, fuel left; no work counts: only
   `smlm_interpret_by()` reports them, as `smlm_call_work_t` (64-bit
   counts: fuel work + window work `window_loads`, `owner_resolutions`,
@@ -2294,12 +2301,20 @@ each test's comment names its seed).
   0): admission's `immediate_high()`, test oracles `instr.c`,
   `test_schedules.c` `draw_field()` + `pending_cost()`, `fuzz_admission.c`;
   `smlm_payment_t` constant per instantiation (`SMLM_PER_STEP` = the
-  per-step path: off switch + a run that does not fit, runs to the end
-  of the call, meets no check point; `SMLM_PAID_RUN`); all always
+  per-step path: off switch + a run the window does not hold, runs to the
+  end of the window, meets no check point; `SMLM_PAID_RUN`); all always
   inlined (`[[gnu::always_inline]]`, a GNU attribute; c-style note
   under "C23 used"; meanings reached through a constant pointer, so
-  out of line at -O0 only); `check_point()` (pays a
-  run or sends the call to the per-step path) + `after()` (where
+  out of line at -O0 only); `fuel_window.h` = the fuel of a call, its one owner:
+  window (at most POLL, the `window` of `smlm_hot_t`) + reserve (in
+  `smlm_home_t`), ops open/fill, `smlm_fuel_window_pay()`, `_give_back()`,
+  `_draw()`, `_left()`; `check_point()` (pays a run the window holds or
+  sends the steps to the per-step path), `draw()` (SMLM_STEP_DRAW: the
+  window does not hold the pending step's own price: out of fuel w/o a
+  poll, or poll -> stopped, or a new window), `window_payment()` (where a
+  window begins); seeds `SMLM_FUEL_WINDOW_SEED_*` + `SMLM_STEPS_SEED_{DRAW_*,
+  CHECK_POINT_IN_WINDOW, NO_GIVE_BACK}` = `test_schedules_seed_*`,
+  `test_object_seed_check_point_in_window`; + `after()` (where
   control goes after a step; give-back on an end in a paid run) shared
   by every strategy;
   `interp.c` = the dispatch strategies (design 9 "Dispatch
@@ -2412,8 +2427,10 @@ each test's comment names its seed).
   under the same
   quanta + one reference in `smlm_reference_mode` under the single-step
   schedule; `lineup_call()` checks every call (answer = first process's,
-  state = reference's at the fuel spent, fuel work = what
-  `work_model_t` derives from the reference's steps in each mode, exact), a failure = `breach_t` (promise + mode named); random
+  state = reference's at the fuel spent, fuel work + polls = what
+  `smlm_work_model_t` (`support.h`) derives from the reference's steps in each
+  mode, exact; `run_with_stops()` stops call i at its first poll past
+  `stops[i]`), a failure = `breach_t` (promise + mode named); random
   programs, expected-call cases, hostile owner, fault in a run =
   lineups, run once; one-process tests run in each mode; seeded
   failures = edited programs or adapters (`interp_t`) around
@@ -2493,7 +2510,9 @@ each test's comment names its seed).
   `SMLM_PERIOD_SEED_{END_LATE,ONE_STEP}`) enters one;
   `port.poll(ctx, spent)` before each stop-flag read; `env.step` = tests'
   per-step view, not the trace; tests `test_run.c` `test_trace_*`,
-  `test_poll_requests_stop`; seeds `SMLM_ENGINE_SEED_{NO_VERDICT,
+  `test_poll_requests_stop`; `test_run_worker_double` = the same file over
+  engine.c built to call `smlm_worker_double()` for the interpreter, + the
+  case of a worker stopped by its own poll; seeds `SMLM_ENGINE_SEED_{NO_VERDICT,
   PERIOD_LATE}` = `test_run_seed_*` over a seeded archive; trap: a test
   sink must keep `SMLM_TRACE_SINK_RESERVE` or a cut trace reads refused),
   `chokepoint_check.rb RULE` (build check `container_chokepoint`: any
@@ -2505,7 +2524,11 @@ each test's comment names its seed).
   `SMLM_INTERPRETER` (`#define`, `-D`, CMake definitions), tests
   included; `shape_table_chokepoint`: same for `SMLM_ADMISSION` but
   admission.c; `counter_chokepoint`: any C source naming the GRTC's MODE/
-  SYSCOUNTEREN/clear/stop or RRAMC CONFIG/WEN but nrf54l15/counter.c; seeds `chokepoint_seeds/`),
+  SYSCOUNTEREN/clear/stop or RRAMC CONFIG/WEN but nrf54l15/counter.c;
+  `window_chokepoint`: naming `window_only`/`reserve_only`, filling a window
+  or calling a call's stop reader but `fuel_window.h`; `window_open_chokepoint`:
+  opening one but interp.c; `stop_flag_chokepoint`: naming
+  `->stop_flag` but engine.c, there exactly 3 times (store, load, exchange); seeds `chokepoint_seeds/`),
   `link_check.rb` (link rules `static_state`, `unprefixed_global`,
   `unlisted_import` (imports beyond `link_imports.c`'s: the toolchain's
   own for float-free code; no float helper/libm/libc) + `link_seeds/`
@@ -2949,7 +2972,11 @@ Run from repo root.
   `vectors.c`), `.rodata` apart from `.data` (a table in a writable section
   is no constant), and `-fstack-size-section` in toolchain.cmake (changed
   flags need a fresh build dir). New call through a pointer ->
-  `arm-m/stack_targets.txt`.
+  `arm-m/stack_targets.txt`. A tail step function or a function of its
+  cycle that calls through a pointer -> `unproven_tail_cycle` or every table
+  entry `undeclared_target`: put the call in a noinline function outside the
+  cycle (`tail_poll()`). `C=qemu` builds switch only; `C=nrf54l15` +
+  `C=alif-hp` bound the tail builds, so run them after a change of interp.c.
 * Fault record of the board ports (`runtime/ports/arm-m/fault.{h,c}`):
   `smlm_hard_fault` = every unserved exception's vector, moves to the fault
   stack, lines `fault NAME HHHHHHHH`, `pc` or `fault frame missing`, then

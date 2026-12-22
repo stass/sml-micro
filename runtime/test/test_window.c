@@ -33,6 +33,7 @@
 #include "smlm_isa.h"
 #include "unit.h"
 #include "units.h"
+#include "unstopped.h"
 
 /* The block: word 0, heap, its map, scratch, its map, collector memory. */
 #define	HEAP_AT		1
@@ -290,6 +291,7 @@ run(smlm_unit_t *unit, fixture_t *f, smlm_objects_t *objects,
 	    .scratch_bytes = UINT32_MAX }, &f->process, &process).started)
 		smlm_unit_fail(unit, __FILE__, __LINE__, "start"), exit(1);
 	out.call = smlm_interpret_by(strategy, process, smlm_fuel(1000),
+	    &smlm_unstopped,
 	    &out.work, NULL);
 	memcpy(out.slots, f->stack, sizeof(out.slots));
 	return (out);

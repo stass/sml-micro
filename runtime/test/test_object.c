@@ -23,12 +23,17 @@
 
 #include "admission.h"
 #include "interp.h"
+#include "load.h"
 #include "object.h"
 #include "shadow.h"
 #include "smlm_image.h"
 #include "smlm_sched.h"
+#ifdef SMLM_EVERY_DISPATCH
+#include "support.h"
+#endif
 #include "unit.h"
 #include "units.h"
+#include "unstopped.h"
 #include "vectors.h"
 
 /* The shape IDs of the table: the four built-in shapes come first. */
@@ -218,14 +223,20 @@ fixture_of(smlm_unit_t *unit, smlm_isa_role_t role, const uint8_t *table,
 	    code_bytes, NULL, 0));
 }
 
-/* As fixture_of(), with the root-map table maps. */
+/* Set while a test wants its fixtures' steps to pay for themselves. */
+static bool	paid_by_step;
+
+/*
+ * As fixture_of(), with the root-map table maps, and with block charging on
+ * unless paid_by_step.
+ */
 static fixture_t *
 fixture_mapped(smlm_unit_t *unit, smlm_isa_role_t role, const uint8_t *table,
     size_t table_bytes, const uint8_t *code, size_t code_bytes,
     const uint8_t *maps, size_t maps_bytes)
 {
 	return (fixture_admitted(unit, role, table, table_bytes, code,
-	    code_bytes, maps, maps_bytes, true));
+	    code_bytes, maps, maps_bytes, !paid_by_step));
 }
 
 /*
@@ -882,7 +893,7 @@ run_function(smlm_unit_t *unit, fixture_t *f, smlm_objects_t *objects,
 
 	if (!smlm_process_start(&request, &f->process, &process).started)
 		smlm_unit_fail(unit, __FILE__, __LINE__, "not started"), exit(1);
-	return (smlm_interpret(process, smlm_fuel(1000)));
+	return (smlm_interpret(process, smlm_fuel(1000), &smlm_unstopped));
 }
 
 /* Runs function 0, as run_function does. */
@@ -992,7 +1003,8 @@ test_step_field_faults_every_dispatch(smlm_unit_t *unit)
 			pc_counts = (smlm_pc_counts_t){ .counts = counts,
 			    .units = p.units };
 			call = smlm_interpret_by(dispatches[d], process,
-			    smlm_fuel(1000), &work, &pc_counts);
+			    smlm_fuel(1000),
+			    &smlm_unstopped, &work, &pc_counts);
 			SMLM_CHECK(unit, cases[c].faults ? faulted_bounds(call) &&
 			    stack[a] == 77 :
 			    call.result == SMLM_ISA_RESULT_HALTED &&
@@ -1525,7 +1537,7 @@ test_step_alloc_stopped_after_every_step(smlm_unit_t *unit)
 	    &process).started);
 	/* LI, LI, RESERVE and the first step of ALLOC. */
 	call = smlm_interpret(process, smlm_fuel(2 * row_cost(SMLM_ISA_OPCODE_LI) +
-	    row_cost(SMLM_ISA_OPCODE_RESERVE) + price));
+	    row_cost(SMLM_ISA_OPCODE_RESERVE) + price), &smlm_unstopped);
 	for (int step = 1; step < 3; step++) {
 		SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_OUT_OF_FUEL &&
 		    call.needed.raw == price);
@@ -1534,17 +1546,18 @@ test_step_alloc_stopped_after_every_step(smlm_unit_t *unit)
 		    HEAP_AT);
 		SMLM_CHECK(unit, !smlm_resolve(f->objects, FIRST_REF, &access,
 		    &o));
-		call = smlm_interpret(process, smlm_fuel(0));
+		call = smlm_interpret(process, smlm_fuel(0), &smlm_unstopped);
 		SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_OUT_OF_FUEL &&
 		    call.needed.raw == price);
-		call = smlm_interpret(process, smlm_fuel(price));
+		call = smlm_interpret(process, smlm_fuel(price),
+		    &smlm_unstopped);
 	}
 	/* The last step published the object; HALT is still to run. */
 	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_OUT_OF_FUEL &&
 	    smlm_process_pc(process).raw == alloc_pc + 2);
 	SMLM_CHECK(unit, smlm_frontier(f->objects, SMLM_SPACE_HEAP) ==
 	    HEAP_AT + BIG_WORDS + 1);
-	call = smlm_interpret(process, smlm_fuel(1));
+	call = smlm_interpret(process, smlm_fuel(1), &smlm_unstopped);
 	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
 	    call.value == FIRST_REF);
 	SMLM_CHECK(unit, smlm_object_load(f->objects, FIRST_REF, &access, 2,
@@ -1596,7 +1609,9 @@ test_step_alloc_price(smlm_unit_t *unit)
 			    &process).started);
 			f->block[HEAP_AT] = poison;
 			call = smlm_interpret(process, smlm_fuel(
-			    row_cost(SMLM_ISA_OPCODE_RESERVE) + price - 1 + enough));
+			    row_cost(SMLM_ISA_OPCODE_RESERVE) + price - 1 +
+			    enough),
+			    &smlm_unstopped);
 			if (enough == 0) {
 				SMLM_CHECK(unit,
 				    call.result == SMLM_ISA_RESULT_OUT_OF_FUEL &&
@@ -1729,11 +1744,12 @@ test_step_allocn_price_and_faults(smlm_unit_t *unit)
 		past = f->block[HEAP_AT];
 		SMLM_CHECK(unit, smlm_process_start(&request, &f->process,
 		    &process).started);
-		call = smlm_interpret(process, smlm_fuel(lead + price - 1));
+		call = smlm_interpret(process, smlm_fuel(lead + price - 1),
+		    &smlm_unstopped);
 		SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_OUT_OF_FUEL &&
 		    call.needed.raw == price && f->block[HEAP_AT] == past);
 		call = smlm_interpret(process, smlm_fuel(price +
-		    row_cost(SMLM_ISA_OPCODE_HALT)));
+		    row_cost(SMLM_ISA_OPCODE_HALT)), &smlm_unstopped);
 		SMLM_CHECK(unit, c == 0 ?
 		    call.result == SMLM_ISA_RESULT_HALTED &&
 		    call.value == FIRST_REF :
@@ -1795,7 +1811,8 @@ test_step_allocn_stopped_after_every_step(smlm_unit_t *unit)
 	request.objects = f->objects;
 	SMLM_CHECK(unit, smlm_process_start(&request, &f->process,
 	    &process).started);
-	call = smlm_interpret(process, smlm_fuel(lead + price));
+	call = smlm_interpret(process, smlm_fuel(lead + price),
+	    &smlm_unstopped);
 	for (int step = 1; step < 3; step++) {
 		SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_OUT_OF_FUEL &&
 		    call.needed.raw == price);
@@ -1804,17 +1821,20 @@ test_step_allocn_stopped_after_every_step(smlm_unit_t *unit)
 		    HEAP_AT);
 		SMLM_CHECK(unit, !smlm_resolve(f->objects, FIRST_REF, &access,
 		    &o));
-		call = smlm_interpret(process, smlm_fuel(0));
+		call = smlm_interpret(process, smlm_fuel(0), &smlm_unstopped);
 		SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_OUT_OF_FUEL &&
 		    call.needed.raw == price);
-		call = smlm_interpret(process, smlm_fuel(price));
+		call = smlm_interpret(process, smlm_fuel(price),
+		    &smlm_unstopped);
 	}
 	/* The last step published the object; HALT is still to run. */
 	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_OUT_OF_FUEL &&
 	    smlm_process_pc(process).raw == allocn_pc + 2);
 	SMLM_CHECK(unit, smlm_frontier(f->objects, SMLM_SPACE_HEAP) ==
 	    HEAP_AT + 1 + 6 * 5);
-	call = smlm_interpret(process, smlm_fuel(row_cost(SMLM_ISA_OPCODE_HALT)));
+	call = smlm_interpret(process,
+	    smlm_fuel(row_cost(SMLM_ISA_OPCODE_HALT)),
+	    &smlm_unstopped);
 	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
 	    call.value == FIRST_REF);
 	for (uint32_t i = 0; i < 6 * 5; i++)
@@ -2308,7 +2328,7 @@ test_step_alloc_other_owner(smlm_unit_t *unit)
 	 * not name.
 	 */
 	call = smlm_interpret(process,
-	    smlm_fuel(row_cost(SMLM_ISA_OPCODE_RESERVE)));
+	    smlm_fuel(row_cost(SMLM_ISA_OPCODE_RESERVE)), &smlm_unstopped);
 	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_OUT_OF_FUEL &&
 	    smlm_process_pc(process).raw == 2);
 	SMLM_CHECK(unit, smlm_create_begin(f->objects, owner, SMLM_SPACE_HEAP,
@@ -2316,7 +2336,7 @@ test_step_alloc_other_owner(smlm_unit_t *unit)
 	SMLM_CHECK(unit, smlm_create_step(f->objects, owner, source, &o) ==
 	    SMLM_CREATE_MORE);
 	memcpy(heap, f->block + HEAP_AT, sizeof(heap));
-	call = smlm_interpret(process, smlm_fuel(1000));
+	call = smlm_interpret(process, smlm_fuel(1000), &smlm_unstopped);
 	SMLM_CHECK(unit, faulted_bounds(call));
 	SMLM_CHECK(unit, smlm_frontier(f->objects, SMLM_SPACE_HEAP) == HEAP_AT &&
 	    memcmp(heap, f->block + HEAP_AT, sizeof(heap)) == 0);
@@ -4339,7 +4359,7 @@ collect_in_turns(smlm_unit_t *unit, bool called, bool always)
 	uint32_t collecting = 0, given, pc, phases = 0;
 	bool priced = true;
 
-	call = smlm_interpret(process, smlm_fuel(1000));
+	call = smlm_interpret(process, smlm_fuel(1000), &smlm_unstopped);
 	golden_spent = 1000 - call.left.raw;
 	collections = smlm_objects_collections(f->objects).count;
 	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
@@ -4355,7 +4375,8 @@ collect_in_turns(smlm_unit_t *unit, bool called, bool always)
 		for (uint32_t i = 0; i < 10000; i++) {
 			given = quantum;
 			if (quantum == 0) {
-				call = smlm_interpret(process, smlm_fuel(0));
+				call = smlm_interpret(process, smlm_fuel(0),
+				    &smlm_unstopped);
 				if (smlm_collection_phase(f->objects, &phase)) {
 					collecting++;
 					phases |= 1u << phase;
@@ -4366,11 +4387,14 @@ collect_in_turns(smlm_unit_t *unit, bool called, bool always)
 					    (always && pc == 2));
 				}
 				given = call.needed.raw;
-				call = smlm_interpret(process, call.needed);
+				call = smlm_interpret(process, call.needed,
+				    &smlm_unstopped);
 				priced = priced && (call.result !=
 				    SMLM_ISA_RESULT_OUT_OF_FUEL || call.left.raw == 0);
 			} else
-				call = smlm_interpret(process, smlm_fuel(quantum));
+				call = smlm_interpret(process,
+				    smlm_fuel(quantum),
+				    &smlm_unstopped);
 			spent += given - call.left.raw;
 			if (call.result != SMLM_ISA_RESULT_OUT_OF_FUEL)
 				break;
@@ -4391,6 +4415,204 @@ collect_in_turns(smlm_unit_t *unit, bool called, bool always)
 	    1u << SMLM_SCHED_COLLECTOR_STEP_SLIDE |
 	    1u << SMLM_SCHED_COLLECTOR_STEP_UPDATE));
 }
+
+#ifdef SMLM_EVERY_DISPATCH
+/*
+ * A program whose collection, or whose construction in chunks, a window
+ * ends in: the collecting one makes a pair and reserves room that a dead
+ * array has taken, as turns_fixture()'s does, and then runs short runs and a
+ * long one; the other builds an array of 6 elements of FIVE in three
+ * chunks.  Both halt with a reference to what they made.
+ */
+static fixture_t *
+windows_fixture(smlm_unit_t *unit, program_t *p, maps_t *m, bool collects)
+{
+	smlm_object_t o;
+	fixture_t *f;
+
+	*p = (program_t){ .units = 0 };
+	*m = (maps_t){ .count = 0 };
+	if (!collects) {
+		emit_li(p, 1, 6);
+		for (uint32_t s = 0; s < 5; s++)
+			emit_li(p, 2 + s, 0x1000 + s);
+		emit_allocn(p, 2, 1, FIVE);
+		emit_word(p, SMLM_ISA_OPCODE_HALT, 2, 0);
+		return (step_fixture(unit, p));
+	}
+	emit_li(p, 2, 0x77);				/* 0 */
+	emit_reserve(p, 3);				/* 2 */
+	emit_alloc(p, 1, 2, PAIR);			/* 4 */
+	emit_reserve(p, 6);				/* 6 */
+	for (uint32_t run = 0; run < 3; run++) {
+		emit_word(p, SMLM_ISA_OPCODE_NOP, 0, 0);
+		emit_word(p, SMLM_ISA_OPCODE_JMP, 0, 0);
+		emit_unit(p, 0);
+	}
+	for (uint32_t i = 0; i < SMLM_ISA_POLL; i++)
+		emit_word(p, SMLM_ISA_OPCODE_NOP, 0, 0);
+	emit_word(p, SMLM_ISA_OPCODE_HALT, 1, 0);
+	emit_word(p, SMLM_ISA_OPCODE_HALT, 0, 0);	/* function 1 */
+	map_at(m, 2, 0);
+	map_at(m, 6, 1u << 1);
+	f = two_function_fixture(unit, p, p->units - 1, 1, m);
+	fixture_holds(unit, create(f, SMLM_SPACE_HEAP, BYTES,
+	    (HEAP_WORDS - 10) * 4, NULL, 0, &o) > 0);
+	return (f);
+}
+
+/* What a run of windows_fixture()'s program leaves. */
+typedef struct {
+	uint32_t	block[STACK_AT - HEAP_AT];
+	uint32_t	stack[STEP_SLOTS];
+	uint64_t	collections;
+	smlm_call_t	end;
+} left_t;
+
+static void
+leave(const fixture_t *f, const uint32_t stack[STEP_SLOTS], smlm_call_t end,
+    left_t *left)
+{
+	memcpy(left->block, f->block + HEAP_AT, sizeof(left->block));
+	memcpy(left->stack, stack, sizeof(left->stack));
+	left->collections = smlm_objects_collections(f->objects).count;
+	left->end = end;
+}
+
+static bool
+same_left(const left_t *a, const left_t *b)
+{
+	return (memcmp(a->block, b->block, sizeof(a->block)) == 0 &&
+	    memcmp(a->stack, b->stack, sizeof(a->stack)) == 0 &&
+	    a->collections == b->collections &&
+	    smlm_same_answer(&a->end, &b->end));
+}
+
+/* At a poll: whether the operation of the program is under way. */
+typedef struct {
+	const smlm_objects_t	*objects;
+	uint32_t		 under_way;
+} seen_t;
+
+static void
+see(void *ctx)
+{
+	seen_t *seen = ctx;
+
+	if (smlm_collection_pending(seen->objects) ||
+	    smlm_creation_pending(seen->objects))
+		seen->under_way++;
+}
+
+/*
+ * The model of a call of quantum on f's program (support.h), told each step
+ * of a run of one step per call, and what that run leaves.
+ */
+static smlm_work_model_t
+modeled(smlm_unit_t *unit, fixture_t *f, const program_t *p, uint32_t quantum,
+    left_t *left)
+{
+	uint32_t stack[STEP_SLOTS];
+	smlm_process_t *process = turns_start(unit, f, stack);
+	smlm_work_model_t m = smlm_work_begin(paid_by_step ? NULL : f->advances,
+	    quantum);
+	smlm_work_pending_t s = { .spent = 0 };
+	smlm_call_t call;
+
+	do {
+		call = smlm_interpret(process, smlm_fuel(0), &smlm_unstopped);
+		s.pc = smlm_process_pc(process).raw;
+		s.op = smlm_unit_field(smlm_code_unit_at(p->code, s.pc),
+		    SMLM_ISA_WORD_FIELD_OP);
+		s.price = call.needed.raw;
+		s.resumes = smlm_collection_pending(f->objects);
+		smlm_work_step(&m, &s);
+		s.spent += s.price;
+		call = smlm_interpret(process, call.needed, &smlm_unstopped);
+	} while (call.result == SMLM_ISA_RESULT_OUT_OF_FUEL);
+	call.left.raw = quantum - s.spent;
+	leave(f, stack, call, left);
+	return (m);
+}
+
+/*
+ * One call of a quantum of several windows through a collection, and
+ * through a construction in chunks, under each strategy and with block
+ * charging off and on.  It polls and does the fuel work that the steps of a
+ * run of one step per call imply: the polls at the same fuel in every mode,
+ * one of them inside the operation, and after the collection the per-step
+ * path to the end of the window, the short runs behind it included, and a
+ * run paid where the next window begins.  Stopped at each poll in turn, the
+ * operation under way or not, and called again with what it left, it leaves
+ * what the uninterrupted call does.
+ */
+static void
+test_step_windows_in_operations(smlm_unit_t *unit)
+{
+	const uint32_t quantum = 1000;
+	uint32_t stack[STEP_SLOTS];
+	program_t p;
+	maps_t m;
+	left_t cut, golden, whole;
+	seen_t seen;
+	smlm_work_model_t model;
+	smlm_call_work_t work;
+	smlm_polls_t first, polls;
+	smlm_stop_reader_t reader = smlm_polls_reader(&polls);
+	smlm_process_t *process;
+	smlm_call_t call;
+	fixture_t *f;
+
+	for (uint32_t c = 0; c < 2; c++) {
+		for (size_t n = 0; n < SMLM_MODES; n++) {
+			smlm_mode_t mode = smlm_mode_number(n);
+
+			paid_by_step = !mode.block_charging;
+			f = windows_fixture(unit, &p, &m, c == 0);
+			model = modeled(unit, f, &p, quantum, &golden);
+			release(f);
+
+			f = windows_fixture(unit, &p, &m, c == 0);
+			process = turns_start(unit, f, stack);
+			seen = (seen_t){ .objects = f->objects };
+			polls = (smlm_polls_t){ .at_poll = see, .ctx = &seen };
+			call = smlm_interpret_by(mode.strategy, process,
+			    smlm_fuel(quantum), &reader, &work, NULL);
+			leave(f, stack, call, &whole);
+			release(f);
+			SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED);
+			SMLM_CHECK(unit, same_left(&whole, &golden));
+			SMLM_CHECK(unit, seen.under_way > 0);
+			SMLM_CHECK(unit, smlm_same_polls(&polls, &model.polls));
+			SMLM_CHECK(unit, smlm_same_work(&work, &model.work));
+			SMLM_CHECK(unit, smlm_polls_apart(&polls,
+			    quantum - call.left.raw));
+			if (n == 0)
+				first = polls;
+			SMLM_CHECK(unit, smlm_same_polls(&polls, &first));
+
+			for (uint32_t k = 0; k < first.count; k++) {
+				f = windows_fixture(unit, &p, &m, c == 0);
+				process = turns_start(unit, f, stack);
+				polls = (smlm_polls_t){ .stops = true,
+				    .stop_from = first.at[k] };
+				call = smlm_interpret_by(mode.strategy, process,
+				    smlm_fuel(quantum), &reader, &work, NULL);
+				SMLM_CHECK(unit, call.result ==
+				    SMLM_ISA_RESULT_STOPPED &&
+				    call.left.raw == quantum - first.at[k]);
+				polls.stops = false;
+				call = smlm_interpret_by(mode.strategy, process,
+				    call.left, &reader, &work, NULL);
+				leave(f, stack, call, &cut);
+				SMLM_CHECK(unit, same_left(&cut, &whole));
+				release(f);
+			}
+		}
+	}
+	paid_by_step = false;
+}
+#endif
 
 /*
  * Collections in turns (collect_in_turns()), at a RESERVE of the caller
@@ -4415,7 +4637,8 @@ test_step_collect_in_turns(smlm_unit_t *unit)
 	for (uint32_t i = 0; i < 10000 && !(smlm_collection_phase(f->objects,
 	    &phase) && phase == SMLM_SCHED_COLLECTOR_STEP_UPDATE); i++)
 		(void)smlm_interpret(process,
-		    smlm_interpret(process, smlm_fuel(0)).needed);
+		    smlm_interpret(process, smlm_fuel(0),
+		    &smlm_unstopped).needed, &smlm_unstopped);
 	SMLM_CHECK(unit, smlm_collection_pending(f->objects) &&
 	    smlm_process_pc(process).raw == turns_point(false) &&
 	    smlm_objects_collections(f->objects).count == 0);
@@ -4424,6 +4647,9 @@ test_step_collect_in_turns(smlm_unit_t *unit)
 
 static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_step_collect_in_turns),
+#ifdef SMLM_EVERY_DISPATCH
+	SMLM_UNIT_CASE(test_step_windows_in_operations),
+#endif
 	SMLM_UNIT_CASE(test_collection_refuses_changes),
 	SMLM_UNIT_CASE(test_step_closure_calls),
 	SMLM_UNIT_CASE(test_step_closure_call_faults),

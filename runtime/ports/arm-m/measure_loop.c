@@ -21,6 +21,7 @@
 #include "measure_loop.h"
 #include "smlm_isa.h"
 #include "units.h"
+#include "unstopped.h"
 
 static_assert(SMLM_MEASURE_LOOP_BYTES == CODE_BYTES &&
     SMLM_MEASURE_LOOP_DISPATCHES == DISPATCHES, "the timed loop's sizes");
@@ -103,7 +104,7 @@ smlm_measure_loop(const char *name, const uint8_t code[], bool by_block)
 		smlm_measure_stack_paint();
 		start = smlm_measure_cycles();
 		call = smlm_interpret(process,
-		    smlm_fuel(SMLM_MEASURE_LOOP_FUEL));
+		    smlm_fuel(SMLM_MEASURE_LOOP_FUEL), &smlm_unstopped);
 		smlm_measure_sample(&figure, smlm_measure_cycles() - start);
 		smlm_measure_sample_mark(&stack_interpret);
 		smlm_measure_loop_check(call);

@@ -172,15 +172,18 @@ struct smlm_sched {
 
 /*
  * A worker's answer to a call.  A
- * slot answers any of the four; a source never ends, and the mandatory
+ * slot answers any of the five; a source never ends, and the mandatory
  * queue answers SMLM_SCHED_OUT_OF_FUEL while it has work and
- * SMLM_SCHED_WAITING once it has none.
+ * SMLM_SCHED_WAITING once it has none.  Any worker answers
+ * SMLM_SCHED_STOPPED when a poll inside its call found the stop flag set,
+ * at the boundary after its last committed unit.
  */
 typedef enum smlm_sched_answer_kind {
 	SMLM_SCHED_OUT_OF_FUEL = 1,	/* the pending unit costs cost */
 	SMLM_SCHED_YIELDED,		/* the turn ends */
 	SMLM_SCHED_WAITING,		/* the worker is no longer ready */
 	SMLM_SCHED_ENDED,		/* the slot keeps the turn */
+	SMLM_SCHED_STOPPED,		/* the run returns; the turn is saved */
 } smlm_sched_answer_kind_t;
 
 struct smlm_sched_answer {
@@ -284,8 +287,9 @@ struct smlm_sched_decision {
  * quantum; a quantum of 0, which the scheduler passes only to a ready
  * worker, commits nothing and answers SMLM_SCHED_OUT_OF_FUEL with the
  * cost; a cost it answers is 1 to MAXSTEP; its answer is one its kind
- * gives (smlm_sched_answer_kind_t), and SMLM_SCHED_YIELDED and
- * SMLM_SCHED_ENDED follow a committed unit; a call ends after a unit that
+ * gives (smlm_sched_answer_kind_t), and SMLM_SCHED_YIELDED,
+ * SMLM_SCHED_ENDED and SMLM_SCHED_STOPPED follow a committed unit; a call
+ * ends after a unit that
  * gives the mandatory queue work.  mandatory says whether the mandatory
  * queue has work, and the queue's call commits a tranche whenever it does,
  * answering SMLM_SCHED_WAITING once it has none.  The scheduler relies
@@ -312,7 +316,8 @@ struct smlm_sched_env {
 
 /* Why a run returned, in the order the scheduler tests them. */
 typedef enum smlm_sched_reason {
-	SMLM_SCHED_RETURN_STOP = 1,	/* a poll found the stop flag */
+	SMLM_SCHED_RETURN_STOP = 1,	/* a poll, the run's or a worker's,
+					   found the stop flag */
 	SMLM_SCHED_RETURN_IDLE,		/* nothing is runnable */
 	SMLM_SCHED_RETURN_GRANT,	/* the next unit does not fit */
 } smlm_sched_reason_t;

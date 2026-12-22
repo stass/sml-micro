@@ -34,6 +34,9 @@
 #include "smlmicro.h"
 #include "trace_reader.h"
 #include "unit.h"
+#ifdef SMLM_WORKER_DOUBLE
+#include "unstopped.h"
+#endif
 #include "vectors.h"
 
 /* The clock readings a test port gives, the last one repeated. */
@@ -873,6 +876,96 @@ test_trace_changes_nothing(smlm_unit_t *unit)
 	free(sink);
 }
 
+#ifdef SMLM_WORKER_DOUBLE
+/*
+ * What the engine of this build calls in place of the interpreter: the
+ * interpreter, with one poll more after poll_after fuel of a call (0 for
+ * none), where a call could go on, through the reader that the engine lent.
+ * The engine hands out no quantum in which the interpreter polls by itself.
+ */
+static uint32_t poll_after;
+
+smlm_call_t	smlm_worker_double(smlm_process_t *process,
+    smlm_fuel_t quantum, const smlm_stop_reader_t *stop);
+
+smlm_call_t
+smlm_worker_double(smlm_process_t *process, smlm_fuel_t quantum,
+    const smlm_stop_reader_t *stop)
+{
+	smlm_call_t got;
+	uint32_t left;
+
+	if (poll_after == 0 || quantum.raw <= poll_after)
+		return (smlm_interpret(process, quantum, stop));
+	got = smlm_interpret(process, smlm_fuel(poll_after), stop);
+	left = quantum.raw - poll_after + got.left.raw;
+	if (got.result == SMLM_ISA_RESULT_OUT_OF_FUEL &&
+	    got.needed.raw <= left) {
+		if (left != quantum.raw && stop->poll(stop->ctx,
+		    smlm_fuel(quantum.raw - left)))
+			return ((smlm_call_t){
+			    .result = SMLM_ISA_RESULT_STOPPED,
+			    .left = smlm_fuel(left) });
+		return (smlm_interpret(process, smlm_fuel(left),
+		    &smlm_unstopped));
+	}
+	got.left = smlm_fuel(left);
+	return (got);
+}
+
+/*
+ * A worker that its own poll stops, here after the LI of the body: the port
+ * is told what the run has spent there, the run returns STOP with that
+ * unit committed and nothing else done, the clock not read again, the trace
+ * holds the stop at that fuel, and the request is consumed.  The next run
+ * goes on with the turn and spends the rest of what an uncut run spends.
+ */
+static void
+test_worker_stopped(smlm_unit_t *unit)
+{
+	sink_t *sink = smlm_unit_alloc(sizeof(*sink));
+	smlm_trace_reader_t reader;
+	smlm_trace_record_t rec;
+	smlm_result_t r;
+	fixture_t f;
+	image_t image;
+	uint64_t at = 0, spent = 0;
+	uint32_t stops = 0, uncut = 0;
+
+	yield_cost(unit, &uncut);
+	*sink = (sink_t){ .cap = SINK_BYTES };
+	fixture_with(unit, &f, (smlm_config_t){ 0 }, sink);
+	image = app_image(7);
+	SMLM_CHECK_EQ(unit, load(&f, &image), SMLM_OK);
+	SMLM_CHECK_EQ(unit, smlm_start(f.e), SMLM_OK);
+	poll_after = 1;
+	f.port.poll_stop = 1;
+	r = smlm_run(f.e, 1000, SMLM_NEVER);
+	SMLM_CHECK_EQ(unit, r.reason, SMLM_RUN_STOP);
+	SMLM_CHECK_EQ(unit, r.spent, 1);
+	SMLM_CHECK(unit, r.wake == 0 && !ended(&f, 0));
+	SMLM_CHECK_EQ(unit, f.port.polls, 2);
+	SMLM_CHECK_EQ(unit, f.port.reads, 1);
+	start_reading(&reader, sink);
+	while (smlm_trace_next(&reader, &rec) == SMLM_TRACE_STATUS_RECORD)
+		if (rec.kind == SMLM_TRACE_KIND_STOP) {
+			stops++;
+			at = rec.fuel;
+			spent = FIELD(&rec, STOP, SPENT);
+		}
+	SMLM_CHECK(unit, stops == 1 && at == 1 && spent == 1);
+
+	r = smlm_run(f.e, 1000, SMLM_NEVER);
+	poll_after = 0;
+	SMLM_CHECK_EQ(unit, r.reason, SMLM_RUN_IDLE);
+	SMLM_CHECK_EQ(unit, r.spent, uncut - 1);
+	SMLM_CHECK(unit, returned(&f, 0, 7));
+	fixture_free(&f);
+	free(image.bytes);
+	free(sink);
+}
+#endif
+
 static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_runs_after_start),
 	SMLM_UNIT_CASE(test_grants_preempt),
@@ -883,6 +976,9 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_poll_requests_stop),
 	SMLM_UNIT_CASE(test_trace_records),
 	SMLM_UNIT_CASE(test_trace_changes_nothing),
+#ifdef SMLM_WORKER_DOUBLE
+	SMLM_UNIT_CASE(test_worker_stopped),
+#endif
 };
 
 int

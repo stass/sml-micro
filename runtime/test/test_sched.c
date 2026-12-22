@@ -991,6 +991,169 @@ test_stop_before_grant_or_idle(smlm_unit_t *unit)
 	}
 }
 
+/*
+ * A host whose worker, of the kind given, has a unit of SCRIPT_COST pending
+ * whatever has run, but for the mandatory queue, which has its tranches and
+ * lies behind a turn of the slot; and whose poll inside a call finds the stop
+ * flag set once stop_unit units have run, when the call could go on.
+ */
+typedef struct {
+	smlm_sched_t		sched;
+	smlm_sched_app_t	app;
+	smlm_sched_service_t	service;
+	uint32_t		ready;
+	uint32_t		source_ready;
+	uint32_t		tranches;
+	uint32_t		stop_unit;	/* 0 for none */
+	uint32_t		units;
+	uint32_t		observations;
+	uint8_t			kinds[64];	/* the worker of each unit */
+} stoppable_t;
+
+static smlm_sched_answer_t
+stoppable_call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
+{
+	stoppable_t *h = ctx;
+	uint32_t spent = 0;
+
+	while (quantum.raw - spent >= SCRIPT_COST) {
+		if (worker.kind == SMLM_SCHED_MANDATORY && h->tranches == 0)
+			return ((smlm_sched_answer_t){
+			    .kind = SMLM_SCHED_WAITING,
+			    .spent = smlm_fuel(spent) });
+		if (spent != 0 && h->units == h->stop_unit)
+			return ((smlm_sched_answer_t){
+			    .kind = SMLM_SCHED_STOPPED,
+			    .spent = smlm_fuel(spent) });
+		if (worker.kind == SMLM_SCHED_MANDATORY)
+			h->tranches--;
+		if (h->units < sizeof(h->kinds))
+			h->kinds[h->units] = (uint8_t)worker.kind;
+		h->units++;
+		spent += SCRIPT_COST;
+	}
+	return ((smlm_sched_answer_t){ .kind = SMLM_SCHED_OUT_OF_FUEL,
+	    .spent = smlm_fuel(spent), .cost = smlm_fuel(SCRIPT_COST) });
+}
+
+static uint64_t
+stoppable_observe(void *ctx)
+{
+	((stoppable_t *)ctx)->observations++;
+	return (0);
+}
+
+static bool
+stoppable_poll(void *ctx SMLM_UNUSED)
+{
+	return (false);
+}
+
+static bool
+stoppable_mandatory(void *ctx)
+{
+	return (((stoppable_t *)ctx)->tranches != 0);
+}
+
+static smlm_sched_result_t
+stoppable_run(stoppable_t *h, uint32_t grant)
+{
+	const smlm_sched_env_t env = { .ctx = h, .call = stoppable_call,
+	    .observe = stoppable_observe, .poll = stoppable_poll,
+	    .mandatory = stoppable_mandatory };
+
+	return (smlm_sched_run(&h->sched, &env, smlm_fuel(grant)));
+}
+
+/*
+ * With a slot and a source ready, whose turns alternate; for the mandatory
+ * queue, tranches arise after a first run that leaves a turn in flight.
+ */
+static void
+stoppable_setup(stoppable_t *h, bool mandatory)
+{
+	smlm_sched_config_t cfg = { .quantum = 32, .maxstep = SCRIPT_COST,
+	    .poll = 32 };
+
+	*h = (stoppable_t){ 0 };
+	h->app = (smlm_sched_app_t){ .weight = 1,
+	    .slots = { .count = 1, .ready = &h->ready } };
+	h->service.sources = (smlm_sched_rotation_t){ .count = 1,
+	    .ready = &h->source_ready };
+	if (!smlm_sched_init(&h->sched, &cfg, &h->app, 1, &h->service) ||
+	    !smlm_sched_wake(&h->sched, 0, 0) ||
+	    !smlm_sched_wake_source(&h->sched, 0))
+		abort();
+	if (mandatory) {
+		(void)stoppable_run(h, 2 * SCRIPT_COST);
+		h->tranches = 11;
+	}
+}
+
+/* The same agenda: the turn, the books, the cursors and what is observed. */
+static bool
+same_agenda(const stoppable_t *a, const stoppable_t *b)
+{
+	return (a->sched.phase == b->sched.phase &&
+	    (a->sched.phase == SMLM_SCHED_NONE ||
+	    (a->sched.turn.worker.kind == b->sched.turn.worker.kind &&
+	    a->sched.turn.worker.index == b->sched.turn.worker.index &&
+	    a->sched.turn.credit == b->sched.turn.credit)) &&
+	    a->sched.last_kind == b->sched.last_kind &&
+	    a->sched.unobserved == b->sched.unobserved &&
+	    a->sched.ring == b->sched.ring &&
+	    a->app.deficit == b->app.deficit &&
+	    a->app.slots.cursor == b->app.slots.cursor &&
+	    a->app.slots.ready_count == b->app.slots.ready_count &&
+	    a->service.sources.cursor == b->service.sources.cursor &&
+	    a->tranches == b->tranches && a->units == b->units &&
+	    a->observations == b->observations &&
+	    memcmp(a->kinds, b->kinds, sizeof(a->kinds)) == 0);
+}
+
+/*
+ * A worker that its own poll stops, at every unit at which a call could go
+ * on: the run returns STOP with the units before it, and leaves the agenda
+ * as a run whose grant ended at that fuel leaves it, the turn in flight and
+ * nothing observed since; the next run brings both to one end.  Over the
+ * runs a slot, a source and the mandatory queue are stopped each, the last
+ * with the slot's turn saved behind it.
+ */
+static void
+test_stopped_worker(smlm_unit_t *unit)
+{
+	const uint32_t grant = 30 * SCRIPT_COST;
+	smlm_sched_result_t r;
+	stoppable_t cut, bounded;
+	uint32_t kinds = 0, begun, u;
+
+	for (int mandatory = 0; mandatory < 2; mandatory++) {
+		for (u = 1; u < 30; u++) {
+			stoppable_setup(&cut, mandatory == 1);
+			begun = cut.units;
+			cut.stop_unit = begun + u;
+			r = stoppable_run(&cut, grant);
+			if (r.reason != SMLM_SCHED_RETURN_STOP)
+				continue;	/* a call ends there */
+			kinds |= 1u << cut.kinds[cut.units - 1];
+			SMLM_CHECK_EQ(unit, r.spent.raw, u * SCRIPT_COST);
+			SMLM_CHECK_EQ(unit, r.needed.raw, 0);
+			stoppable_setup(&bounded, mandatory == 1);
+			r = stoppable_run(&bounded, u * SCRIPT_COST);
+			SMLM_CHECK_EQ(unit, r.reason, SMLM_SCHED_RETURN_GRANT);
+			SMLM_CHECK(unit, same_agenda(&cut, &bounded));
+			cut.stop_unit = 0;
+			(void)stoppable_run(&cut, grant - u * SCRIPT_COST);
+			(void)stoppable_run(&bounded,
+			    grant - u * SCRIPT_COST);
+			SMLM_CHECK(unit, same_agenda(&cut, &bounded));
+			SMLM_CHECK_EQ(unit, cut.units, begun + 30);
+		}
+	}
+	SMLM_CHECK_EQ(unit, kinds, 1u << SMLM_SCHED_SLOT |
+	    1u << SMLM_SCHED_SOURCE | 1u << SMLM_SCHED_MANDATORY);
+}
+
 /* What smlm_sched_init() and smlm_sched_wake() refuse. */
 static void
 test_refusals(smlm_unit_t *unit)
@@ -1052,6 +1215,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_grant_then_period),
 	SMLM_UNIT_CASE(test_stop_before_dispatch),
 	SMLM_UNIT_CASE(test_stop_before_grant_or_idle),
+	SMLM_UNIT_CASE(test_stopped_worker),
 	SMLM_UNIT_CASE(test_refusals),
 };
 

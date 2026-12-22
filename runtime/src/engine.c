@@ -21,6 +21,7 @@
  * environment: the observation reads the port's clock and maps it to the
  * period, the poll reads the stop flag and the run's other reasons to
  * return, and the worker call is the interpreter on the slot's process,
+ * lent the one reader of the stop flag for the polls inside the call,
  * whose answer is checked against the scheduler's contract before the
  * scheduler sees it.  The decisions are the scheduler's; this file applies
  * them and is the edge where the clock, the alarm and the stop flag are
@@ -44,7 +45,7 @@
  * admits with the records' bytes, a poll that finds the stop flag), and
  * each decision the scheduler reports (scheduler.h).  The writer only takes
  * values: nothing the engine decides reads it back, so a sink that refuses
- * or is absent changes no decision.  Before each poll of the stop flag the
+ * or is absent changes no decision.  Before each load of the stop flag the
  * engine hands the port's poll() what the run has spent, so a port can
  * request the stop a trace recorded there.  None of a load's records is
  * written: no loader makes them.
@@ -130,7 +131,7 @@ struct smlm_engine {
 	/* smlm_start() has activated the apps; no load follows. */
 	bool			 started;
 	/* Nonzero: return to the host.  Set from any context. */
-	_Atomic uint32_t	 stop;
+	_Atomic uint32_t	 stop_flag;
 	/* The fuel spent since smlm_init(), saturating: a trace's fuel count. */
 	uint64_t		 fuel;
 	/* The replay trace, to the port's sink; with none it writes nothing. */
@@ -743,8 +744,8 @@ smlm_start(smlm_engine_t *e)
 
 /*
  * A run in progress, the scheduler's environment: the fuel its workers have
- * spent, the reason its poll found, and whether its first hand-out has
- * armed the alarm.
+ * spent in the calls that have returned, the reason a poll found, its own or
+ * a worker's, and whether its first hand-out has armed the alarm.
  */
 typedef struct {
 	smlm_engine_t	*e;
@@ -822,29 +823,54 @@ admit(smlm_engine_t *e, uint32_t queue)
 }
 
 /*
- * A poll: the reasons a poll returns for, in their order.  The end of the
- * engine's time and the deadline are those
- * of the clock value of the last observation, and no unit lies between
- * the two: an observation is made at the entry and at the end of a turn,
- * and the scheduler polls before the next step that hands anything out.
- * The port's poll(), if it has one, comes first, with what the run has
- * spent, which names the poll; a stop it requests is
- * found by this poll.  A stop found is an intake, with that figure.
+ * The one reader of the stop flag, for the engine's poll and, lent to a
+ * call of the interpreter, for the call's own: one load, whose value is
+ * what the poll goes by.  in_call is what the call under way has spent, 0
+ * from the engine's poll, which is made between calls.  The port's poll(),
+ * if it has one, comes first, with what the run has spent, which names the
+ * poll; a stop it requests is found by this poll.
+ */
+static bool
+stop_requested(void *ctx, smlm_fuel_t in_call)
+{
+	const run_t *run = ctx;
+	smlm_engine_t *e = run->e;
+
+	if (e->port.poll != NULL)
+		e->port.poll(e->port.ctx, run->spent + in_call.raw);
+	return (atomic_load_explicit(&e->stop_flag, memory_order_relaxed) != 0);
+}
+
+/*
+ * A stop that a poll found, once the fuel of the run's units is counted: it
+ * is an intake, recorded with what the run has spent.
+ */
+static void
+stop_found(run_t *run)
+{
+	run->reason = SMLM_RUN_STOP;
+	SMLM_TRACE_WRITE(&run->e->trace, stop, run->e->fuel,
+	    &(smlm_trace_stop_fields_t){ .spent = run->spent });
+}
+
+/*
+ * The engine's poll: the reasons a poll returns for, in their order.  The end
+ * of the engine's time and the deadline are those of the clock value of the
+ * last observation, and no unit lies between the two: an observation is made
+ * at the entry and at the end of a turn, and the scheduler polls before the
+ * next step that hands anything out.
  */
 static bool
 poll(void *ctx)
 {
 	run_t *run = ctx;
 	smlm_engine_t *e = run->e;
+	bool stopped = stop_requested(run, smlm_fuel(0));
 
-	if (e->port.poll != NULL)
-		e->port.poll(e->port.ctx, run->spent);
 	if (e->clock == SMLM_CLOCK_END) {
 		run->reason = SMLM_RUN_ENDED;
-	} else if (atomic_load_explicit(&e->stop, memory_order_relaxed) != 0) {
-		run->reason = SMLM_RUN_STOP;
-		SMLM_TRACE_WRITE(&e->trace, stop, e->fuel,
-		    &(smlm_trace_stop_fields_t){ .spent = run->spent });
+	} else if (stopped) {
+		stop_found(run);
 	} else if (e->clock >= run->deadline) {
 		run->reason = SMLM_RUN_DEADLINE;
 	} else {
@@ -870,13 +896,15 @@ no_mandatory(void *ctx SMLM_UNUSED)
  * with fuel, which is the run's first hand-out, arms the alarm for its
  * deadline.  An end answers WAITING: with no cleanup, the step that ends
  * the process is its slot's last unit, and the slot keeps the call that
- * ended it.
+ * ended it.  A call that its own poll stopped is recorded as the engine's
+ * poll records a stop, and the flag is not read again.
  */
 static smlm_sched_answer_t
 call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
 {
 	run_t *run = ctx;
 	smlm_engine_t *e = run->e;
+	const smlm_stop_reader_t stop = { .poll = stop_requested, .ctx = run };
 	smlm_app_slot_t *slot;
 	smlm_call_t c;
 	uint32_t spent;
@@ -890,7 +918,7 @@ call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
 		e->port.alarm(e->port.ctx, run->deadline);
 		run->armed = true;
 	}
-	c = smlm_interpret(slot->process, quantum);
+	c = smlm_interpret(slot->process, quantum, &stop);
 	if (c.left.raw > quantum.raw)
 		__builtin_trap();
 	spent = quantum.raw - c.left.raw;
@@ -909,6 +937,12 @@ call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
 		if (spent == 0)
 			__builtin_trap();
 		return ((smlm_sched_answer_t){ .kind = SMLM_SCHED_YIELDED,
+		    .spent = smlm_fuel(spent) });
+	case SMLM_ISA_RESULT_STOPPED:
+		if (spent == 0)
+			__builtin_trap();
+		stop_found(run);
+		return ((smlm_sched_answer_t){ .kind = SMLM_SCHED_STOPPED,
 		    .spent = smlm_fuel(spent) });
 	case SMLM_ISA_RESULT_HALTED:
 	case SMLM_ISA_RESULT_RETURNED:
@@ -1056,7 +1090,7 @@ smlm_run(smlm_engine_t *e, uint32_t fuel, uint64_t deadline)
 	}
 	if (run.armed)
 		e->port.alarm(e->port.ctx, SMLM_NEVER);
-	atomic_exchange_explicit(&e->stop, 0, memory_order_relaxed);
+	atomic_exchange_explicit(&e->stop_flag, 0, memory_order_relaxed);
 	SMLM_TRACE_WRITE(&e->trace, return, e->fuel, &result);
 	return (result);
 }
@@ -1064,7 +1098,7 @@ smlm_run(smlm_engine_t *e, uint32_t fuel, uint64_t deadline)
 void
 smlm_request_stop(smlm_engine_t *e)
 {
-	atomic_store_explicit(&e->stop, 1, memory_order_relaxed);
+	atomic_store_explicit(&e->stop_flag, 1, memory_order_relaxed);
 }
 
 smlm_ring_t *

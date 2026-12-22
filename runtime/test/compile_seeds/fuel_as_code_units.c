@@ -14,11 +14,13 @@
 #include "admission.h"
 #include "interp.h"
 #include "units.h"
+#include "unstopped.h"
 
 smlm_call_t	smlm_seed_run(smlm_process_t *process, const smlm_code_t *code);
 
 smlm_call_t
 smlm_seed_run(smlm_process_t *process, const smlm_code_t *code)
 {
-	return (smlm_interpret(process, smlm_code_length(code)));
+	return (smlm_interpret(process, smlm_code_length(code),
+	    &smlm_unstopped));
 }

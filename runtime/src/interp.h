@@ -112,11 +112,28 @@ struct smlm_start_outcome {
 };
 
 /*
- * What a call of the interpreter returns: one of the four results, its
+ * The reader of the stop flag, which the caller of the interpreter lends to
+ * a call.  poll loads the flag once and returns whether it was set; it is
+ * told what the call has spent, every step before the poll included and
+ * nothing paid ahead.  It neither reads nor changes the process, whose saved
+ * state is that of the call's start until the call returns.  A caller whose
+ * calls nothing stops lends one that returns false.
+ */
+typedef struct smlm_stop_reader smlm_stop_reader_t;
+
+struct smlm_stop_reader {
+	bool	 (*poll)(void *ctx, smlm_fuel_t spent);
+	void	 *ctx;
+};
+
+/*
+ * What a call of the interpreter returns: its result (the enumeration
+ * smlm_isa_result_t), its
  * payload, and the fuel the call left of its quantum, from 0 to the
  * quantum.  The result's payload is the fuel the pending step needs, more
  * than the fuel left, for out of fuel; the value of the HALT's slot for
- * halted; the fault for faulted; and nothing for yielded.
+ * halted; the fault for faulted; the count of words for returned; and
+ * nothing for yielded and for stopped.
  */
 typedef struct smlm_call smlm_call_t;
 
@@ -156,15 +173,23 @@ smlm_start_outcome_t smlm_process_start(const smlm_start_t *start,
  * it has any effect, and
  * runs only if the cost fits the fuel left.  The call returns when the
  * pending step does not fit (out of fuel; the process is as the last
- * committed step left it), after a YIELD (yielded; the PC past it), at a
+ * committed step left it), when a poll finds the stop flag set (stopped;
+ * the process likewise), after a YIELD (yielded; the PC past it), at a
  * HALT (halted; the process ends with the PC at the HALT), at a RET in the
  * entry frame (returned; the PC at the RET) or at a step that
  * cannot commit (faulted; the step is paid for, the process ends with the
  * PC at the step and its slots and region state as before it).  A call on
  * a process that has ended returns that end again and spends nothing.
  * Nothing but the saved state of the process and its stack is written.
+ *
+ * The call polls through stop after each SMLM_ISA_POLL of its fuel or less,
+ * counting from its start, at the boundary before a step that it can pay and
+ * runs next if the flag is clear; so a call of at most SMLM_ISA_POLL makes
+ * no poll, and its caller polls before it.  Stopping changes nothing else:
+ * the next call goes on as after a quantum of what this one spent.
  */
-smlm_call_t	smlm_interpret(smlm_process_t *process, smlm_fuel_t quantum);
+smlm_call_t	smlm_interpret(smlm_process_t *process, smlm_fuel_t quantum,
+    const smlm_stop_reader_t *stop);
 
 /* Complete types only where smlm_interpret_by is declared. */
 typedef struct smlm_pc_counts smlm_pc_counts_t;
@@ -186,9 +211,10 @@ typedef enum smlm_dispatch {
 /*
  * The work of one call of the interpreter, which the counting tests read.
  * Its fuel work, which the counting test of block fuel charging reads: the
- * charges of paid runs, and the fuel checks of steps that pay for
- * themselves, the check that finds a step too dear included.  Its window
- * work, which the counting tests of binary data read: the window loads
+ * charges of paid runs, the fuel checks of steps that pay for themselves,
+ * the check that finds a step too dear for the window included, and the
+ * polls.  Its work on window loads,
+ * which the counting tests of binary data read: the window loads
  * started, the owner resolutions and the range tests they made and the
  * bytes of an owner they read; and of the last load, the index in its
  * owner of the first and the last byte it read and how many reads it made
@@ -196,13 +222,15 @@ typedef enum smlm_dispatch {
  * window's bits has last_reads = last_byte - first_byte + 1.  Only the host
  * test build counts it, and only smlm_interpret_by reports it, so no other
  * build carries a counter or spends a step on one.  Every step costs at
- * least 1, so a call makes at most one piece of fuel work more than its
- * quantum, and at most one load, resolution and range test for each step
+ * least 1 and a poll follows a paid step, so a call makes at most three
+ * times its quantum of fuel work and one check more, and at most one load,
+ * resolution and range test for each step
  * and nine reads for each load: a count wider than the fuel holds it.
  */
 struct smlm_call_work {
 	uint64_t	run_charges;
 	uint64_t	step_checks;
+	uint64_t	polls;
 	uint64_t	window_loads;
 	uint64_t	owner_resolutions;
 	uint64_t	range_tests;
@@ -218,7 +246,7 @@ static_assert(sizeof(((smlm_call_work_t){}).run_charges) >
     sizeof(((smlm_fuel_t){}).raw) &&
     sizeof(((smlm_call_work_t){}).bytes_read) >
     sizeof(((smlm_fuel_t){}).raw),
-    "a call's work can exceed its quantum by one: count it wider");
+    "a call's work can exceed its quantum: count it wider");
 
 /*
  * How many times each instruction of a process's code has run: counts
@@ -247,7 +275,8 @@ struct smlm_pc_counts {
  * must be the length of the process's code in code units.
  */
 smlm_call_t	smlm_interpret_by(smlm_dispatch_t dispatch,
-    smlm_process_t *process, smlm_fuel_t quantum, smlm_call_work_t *work,
+    smlm_process_t *process, smlm_fuel_t quantum,
+    const smlm_stop_reader_t *stop, smlm_call_work_t *work,
     smlm_pc_counts_t *pc_counts);
 #endif
 

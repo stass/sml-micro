@@ -7,10 +7,11 @@
 /*
  * The interpreter: the start of a process, the passing of control from one
  * step to the next, and the saved state.  What each instruction does, the
- * check point of block fuel charging, the step that every instruction
- * shares and the decision after each step are in steps.h, the
- * interpreter's own header; the process type is complete there and here
- * alone.
+ * check point of block fuel charging, the draw of a window, the step that
+ * every instruction shares and the decision after each step are in steps.h,
+ * the interpreter's own header; the process type is complete there and here
+ * alone.  The window that a call spends its fuel through is
+ * fuel_window.h's.
  *
  * The start judges the request before it writes anything: the entry must
  * be a function of the code, and that function's frame must fit the
@@ -39,9 +40,10 @@
  * makes no call (smlm_cold_t).  Each strategy
  * instantiates its dispatch once for each payment of smlm_payment_t, with
  * the payment a constant.  Code with advances starts at a check point and
- * goes from paid run to check point while each run fits; code without
- * them, and the first check point that cannot pay its run, go to the
- * per-step path, which runs to the end of the call.
+ * goes from paid run to check point while the window holds each run; code
+ * without them, and a check point that cannot pay its run, go to the
+ * per-step path, which runs to the end of the window.  There a draw ends
+ * the call or begins a window, which starts like the call.
  *
  * - switch_call(): a loop that selects the step with a switch.
  * - goto_call(): each step ends by jumping through a table of label
@@ -72,7 +74,8 @@
 /*
  * smlm_interpret_by reports the work of its call and the instructions it
  * starts at each PC, so the build that offers it counts them (steps.h,
- * count_run(), count_check(), count_start() and the window counts), and no
+ * count_run(), count_check(), count_poll(), count_start() and the counts of
+ * the window loads), and no
  * other build does.
  */
 #ifdef SMLM_EVERY_DISPATCH
@@ -80,6 +83,7 @@
 #endif
 
 #include "admission.h"
+#include "fuel_window.h"
 #include "interp.h"
 #include "load.h"
 #include "smlm_isa.h"
@@ -99,7 +103,7 @@
 /*
  * A dispatch strategy's run of a call: from the PC of the hot state in
  * *home to the end of the call, paid as its advances allow, with the hot
- * state written back.  Returns how the call ended: out of fuel,
+ * state written back.  Returns how the call ended: out of fuel, stopped,
  * yielded or ended.
  */
 typedef smlm_step_next_t smlm_strategy_t(smlm_home_t *home);
@@ -107,7 +111,8 @@ typedef smlm_step_next_t smlm_strategy_t(smlm_home_t *home);
 static smlm_process_t *cleared(smlm_process_storage_t *storage);
 static smlm_call_t ended(const smlm_process_t *process, smlm_fuel_t left);
 static inline smlm_call_t interpret(smlm_strategy_t *strategy,
-    smlm_process_t *process, smlm_fuel_t quantum, smlm_pc_counts_t *pc_counts,
+    smlm_process_t *process, smlm_fuel_t quantum,
+    const smlm_stop_reader_t *stop, smlm_pc_counts_t *pc_counts,
     smlm_call_work_t *work);
 
 smlm_start_outcome_t
@@ -185,7 +190,7 @@ switch_step(smlm_payment_t payment, uint8_t byte, smlm_hot_t *r)
 
 /*
  * The steps from the PC paid by payment, up to the first that goes on to a
- * check point or ends the call.
+ * check point, does not fit the window or ends the call.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
 switch_steps(smlm_payment_t payment, smlm_hot_t *r)
@@ -199,9 +204,10 @@ switch_steps(smlm_payment_t payment, smlm_hot_t *r)
 }
 
 /*
- * A call begins at a check point.  Paid runs follow one another while each
- * fits; then, or at once for code without advances, the per-step path
- * runs to the end of the call.  Each payment's steps appear once.
+ * A turn of the outer loop is a window.  Paid runs follow one another while
+ * the window holds each; then, or at once for code without advances, the
+ * per-step path runs to the end of the window, where a draw begins the next
+ * or ends the call.  Each payment's steps appear once.
  */
 static smlm_step_next_t
 switch_call(smlm_home_t *home)
@@ -209,13 +215,18 @@ switch_call(smlm_home_t *home)
 	smlm_hot_t r = home->hot;
 	smlm_step_next_t next;
 
-	next = SMLM_STEP_CHECK_POINT;
-	if (r.call->advances != NULL)
-		while (next == SMLM_STEP_CHECK_POINT &&
-		    check_point(&r) == SMLM_PAID_RUN)
-			next = switch_steps(SMLM_PAID_RUN, &r);
-	if (next == SMLM_STEP_CHECK_POINT)
-		next = switch_steps(SMLM_PER_STEP, &r);
+	do {
+		next = SMLM_STEP_CHECK_POINT;
+		if (window_payment(home, &r) == SMLM_PAID_RUN)
+			do
+				next = switch_steps(SMLM_PAID_RUN, &r);
+			while (next == SMLM_STEP_CHECK_POINT &&
+			    check_point(&r) == SMLM_PAID_RUN);
+		if (next == SMLM_STEP_CHECK_POINT)
+			next = switch_steps(SMLM_PER_STEP, &r);
+		if (next == SMLM_STEP_DRAW)
+			next = draw(home, &r);
+	} while (next == SMLM_STEP_CHECK_POINT);
 	write_back(home, &r, next);
 	return (next);
 }
@@ -246,7 +257,8 @@ switch_call(smlm_home_t *home)
 
 /*
  * The block of opcode paid by payment: its step, then where after() sends
- * control.  On the per-step path after() never answers a check point.
+ * control.  On the per-step path after() never answers a check point, and
+ * only there does it answer a draw.
  */
 #define	GOTO_STEP(table, payment, opcode, name)				\
 table##_##name:								\
@@ -256,6 +268,8 @@ table##_##name:								\
 		GOTO_NEXT(table);					\
 	if (next == SMLM_STEP_CHECK_POINT)				\
 		goto at_check_point;					\
+	if (next == SMLM_STEP_DRAW)					\
+		goto at_draw;						\
 	goto out;
 
 #define	GOTO_PER_STEP(opcode, name)					\
@@ -290,12 +304,19 @@ goto_call(smlm_home_t *home)
 	smlm_hot_t h = home->hot;
 	smlm_step_next_t next;
 
-	if (h.call->advances == NULL)
-		GOTO_NEXT(per_step);
+at_window:
+	if (window_payment(home, &h) == SMLM_PAID_RUN)
+		GOTO_NEXT(paid);
+	GOTO_NEXT(per_step);
 at_check_point:
 	if (check_point(&h) == SMLM_PAID_RUN)
 		GOTO_NEXT(paid);
 	GOTO_NEXT(per_step);
+at_draw:
+	next = draw(home, &h);
+	if (next == SMLM_STEP_CHECK_POINT)
+		goto at_window;
+	goto out;
 
 	SMLM_ISA_OPCODE_LIST(GOTO_PER_STEP)
 	SMLM_ISA_OPCODE_LIST(GOTO_PAID)
@@ -333,9 +354,9 @@ out:
 /*
  * A step function of the tail-call strategy.  The hot state that every
  * step reads travels in arguments: the code bytes, the slot base, the PC
- * and the fuel left, which stay in registers where the calling convention
+ * and the window, which stay in registers where the calling convention
  * passes five arguments in registers (x86-64 and arm64 do; the Arm
- * convention of the M55 passes four, so there the fuel goes through the
+ * convention of the M55 passes four, so there the window goes through the
  * stack, tracker idea tail_arguments_in_registers_on_m55).  The call's
  * constants, read by few steps and most only on a fault, are read in
  * place in *home, so no step function holds them across its step; the
@@ -358,11 +379,11 @@ out:
 #endif
 
 typedef smlm_step_next_t smlm_tail_t(smlm_home_t *home, const uint8_t *code,
-    uint32_t *slots, uint32_t pc, uint32_t left) TAIL_CONVENTION;
+    uint32_t *slots, uint32_t pc, smlm_fuel_window_t window) TAIL_CONVENTION;
 
 #define	TAIL_PARAMS							\
 	smlm_home_t *home, const uint8_t *code, uint32_t *slots,	\
-	uint32_t pc, uint32_t left
+	uint32_t pc, smlm_fuel_window_t window
 
 /*
  * One step function per payment and opcode, tail_per_step_name and
@@ -386,6 +407,8 @@ static smlm_tail_t tail_paid_wide;
 static smlm_tail_t tail_per_step_cold;
 static smlm_tail_t tail_paid_cold;
 static smlm_tail_t tail_check_point;
+static smlm_tail_t tail_window;
+static smlm_tail_t tail_draw;
 static smlm_tail_t tail_no_opcode;
 
 /* The step functions of each payment, indexed by the opcode byte. */
@@ -411,7 +434,7 @@ tail_hot(TAIL_PARAMS)
 		.code = code,
 		.slots = slots,
 		.pc = pc,
-		.left = left,
+		.window = window,
 #ifdef SMLM_COUNT_WORK
 		.work = home->hot.work,
 #endif
@@ -437,7 +460,7 @@ tail_keep_work(smlm_home_t *home, const smlm_hot_t *r)
 #define	TAIL_PASS(f) do {						\
 	tail_keep_work(home, &r);					\
 	[[clang::musttail]] return ((f)(home, r.code, r.slots, r.pc,	\
-	    r.left));							\
+	    r.window));							\
 } while (0)
 
 /* Passes control to the step function of the instruction at r's PC. */
@@ -446,8 +469,10 @@ tail_keep_work(smlm_home_t *home, const smlm_hot_t *r)
 /*
  * Passes control where a step function of table goes after its step told
  * it next: the next step, a check point, the cold leg of the same step in
- * the payment's cold function (table_cold), or out of the call.  On the
- * per-step path after() never answers a check point.
+ * the payment's cold function (table_cold), a draw, which is told the price
+ * of the pending step in *home, or out of the call.  On the per-step path
+ * after() never answers a check point, and only there does it answer a
+ * draw.
  */
 #define	TAIL_AFTER(table, next) do {					\
 	if ((next) == SMLM_STEP_GO_ON)					\
@@ -456,6 +481,10 @@ tail_keep_work(smlm_home_t *home, const smlm_hot_t *r)
 		TAIL_PASS(tail_check_point);				\
 	if ((next) == SMLM_STEP_COLD)					\
 		TAIL_PASS(table##_cold);				\
+	if ((next) == SMLM_STEP_DRAW) {					\
+		home->hot.need = r.need;				\
+		TAIL_PASS(tail_draw);					\
+	}								\
 	write_back(home, &r, (next));					\
 	return (next);							\
 } while (0)
@@ -465,7 +494,7 @@ tail_keep_work(smlm_home_t *home, const smlm_hot_t *r)
 static smlm_step_next_t							\
 table##_##name(TAIL_PARAMS)						\
 {									\
-	smlm_hot_t r = tail_hot(home, code, slots, pc, left);		\
+	smlm_hot_t r = tail_hot(home, code, slots, pc, window);		\
 	smlm_step_next_t next;						\
 									\
 	next = take_step(payment, SMLM_COLD_PASSED, opcode,		\
@@ -490,7 +519,7 @@ static smlm_step_next_t							\
 table##_wide(TAIL_PARAMS)						\
 {									\
 	[[clang::musttail]] return (table[prefixed_opcode_byte(code,	\
-	    pc)](home, code, slots, pc, left));				\
+	    pc)](home, code, slots, pc, window));			\
 }
 
 TAIL_WIDE(tail_per_step)
@@ -506,7 +535,7 @@ TAIL_WIDE(tail_paid)
 static smlm_step_next_t							\
 table##_cold(TAIL_PARAMS)						\
 {									\
-	smlm_hot_t r = tail_hot(home, code, slots, pc, left);		\
+	smlm_hot_t r = tail_hot(home, code, slots, pc, window);		\
 	smlm_step_next_t next;						\
 	uint8_t byte;							\
 									\
@@ -524,11 +553,55 @@ TAIL_COLD(tail_paid, SMLM_PAID_RUN)
 static smlm_step_next_t
 tail_check_point(TAIL_PARAMS)
 {
-	smlm_hot_t r = tail_hot(home, code, slots, pc, left);
+	smlm_hot_t r = tail_hot(home, code, slots, pc, window);
 
 	if (check_point(&r) == SMLM_PAID_RUN)
 		TAIL_NEXT(tail_paid);
 	TAIL_NEXT(tail_per_step);
+}
+
+/* The beginning of a window, then the step at the PC paid as it chooses. */
+static smlm_step_next_t
+tail_window(TAIL_PARAMS)
+{
+	smlm_hot_t r = tail_hot(home, code, slots, pc, window);
+
+	if (window_payment(home, &r) == SMLM_PAID_RUN)
+		TAIL_NEXT(tail_paid);
+	TAIL_NEXT(tail_per_step);
+}
+
+/*
+ * The draw itself, for the price that *home holds, leaving in *home the
+ * window it was handed or the new one.  Never
+ * inlined: it calls the reader of the stop flag through a pointer, and a step
+ * function that held that call would save registers and make a stack frame on
+ * its hot path, and the cycle of tail calls would hold a call that returns, so
+ * nothing would bound the stack.
+ */
+[[gnu::noinline]] static smlm_step_next_t
+tail_poll(smlm_home_t *home, smlm_fuel_window_t window)
+{
+	home->hot.window = window;
+	return (draw(home, &home->hot));
+}
+
+/*
+ * The end of a window: a draw for the step at the PC, whose price the step
+ * function left in *home, then the beginning of the next, or the end of the
+ * call.  Never inlined, so that a step function only passes control here.
+ */
+[[gnu::noinline]] static smlm_step_next_t
+tail_draw(TAIL_PARAMS)
+{
+	smlm_step_next_t next = tail_poll(home, window);
+	smlm_hot_t r = tail_hot(home, code, slots, pc, home->hot.window);
+
+	if (next == SMLM_STEP_CHECK_POINT)
+		TAIL_PASS(tail_window);
+	r.need = home->hot.need;
+	write_back(home, &r, next);
+	return (next);
 }
 
 static smlm_step_next_t
@@ -539,7 +612,7 @@ tail_no_opcode(TAIL_PARAMS)
 	(void)code;
 	(void)slots;
 	(void)pc;
-	(void)left;
+	(void)window;
 	__builtin_trap();
 }
 
@@ -556,10 +629,7 @@ tail_call(smlm_home_t *home)
 {
 	const smlm_hot_t *h = &home->hot;
 
-	if (home->constants.advances == NULL)
-		return (tail_per_step[opcode_byte(h->code, h->pc)](home,
-		    h->code, h->slots, h->pc, h->left));
-	return (tail_check_point(home, h->code, h->slots, h->pc, h->left));
+	return (tail_window(home, h->code, h->slots, h->pc, h->window));
 }
 
 #undef TAIL_CONVENTION
@@ -584,14 +654,15 @@ tail_call(smlm_home_t *home)
 /* ---- The entries ------------------------------------------------------- */
 
 smlm_call_t
-smlm_interpret(smlm_process_t *process, smlm_fuel_t quantum)
+smlm_interpret(smlm_process_t *process, smlm_fuel_t quantum,
+    const smlm_stop_reader_t *stop)
 {
 #if defined(SMLM_DISPATCH_IS_SWITCH)
-	return (interpret(switch_call, process, quantum, NULL, NULL));
+	return (interpret(switch_call, process, quantum, stop, NULL, NULL));
 #elif defined(SMLM_DISPATCH_IS_GOTO)
-	return (interpret(goto_call, process, quantum, NULL, NULL));
+	return (interpret(goto_call, process, quantum, stop, NULL, NULL));
 #elif defined(SMLM_DISPATCH_IS_TAIL)
-	return (interpret(tail_call, process, quantum, NULL, NULL));
+	return (interpret(tail_call, process, quantum, stop, NULL, NULL));
 #else
 #error "the build names no dispatch strategy (runtime/cmake/dispatch.cmake)"
 #endif
@@ -600,7 +671,8 @@ smlm_interpret(smlm_process_t *process, smlm_fuel_t quantum)
 #ifdef SMLM_EVERY_DISPATCH
 smlm_call_t
 smlm_interpret_by(smlm_dispatch_t dispatch, smlm_process_t *process,
-    smlm_fuel_t quantum, smlm_call_work_t *work, smlm_pc_counts_t *pc_counts)
+    smlm_fuel_t quantum, const smlm_stop_reader_t *stop,
+    smlm_call_work_t *work, smlm_pc_counts_t *pc_counts)
 {
 	smlm_call_t call;
 
@@ -615,14 +687,16 @@ smlm_interpret_by(smlm_dispatch_t dispatch, smlm_process_t *process,
 	}
 	switch (dispatch) {
 	case SMLM_DISPATCH_SWITCH:
-		call = interpret(switch_call, process, quantum, pc_counts,
-		    work);
+		call = interpret(switch_call, process, quantum, stop,
+		    pc_counts, work);
 		break;
 	case SMLM_DISPATCH_GOTO:
-		call = interpret(goto_call, process, quantum, pc_counts, work);
+		call = interpret(goto_call, process, quantum, stop, pc_counts,
+		    work);
 		break;
 	case SMLM_DISPATCH_TAIL:
-		call = interpret(tail_call, process, quantum, pc_counts, work);
+		call = interpret(tail_call, process, quantum, stop, pc_counts,
+		    work);
 		break;
 	default:
 		/* Not reached: the caller passes a member of smlm_dispatch_t. */
@@ -658,7 +732,8 @@ leave_work(smlm_call_work_t *work, const smlm_home_t *home)
  */
 [[gnu::always_inline]] static inline smlm_call_t
 interpret(smlm_strategy_t *strategy, smlm_process_t *process,
-    smlm_fuel_t quantum, smlm_pc_counts_t *pc_counts, smlm_call_work_t *work)
+    smlm_fuel_t quantum, const smlm_stop_reader_t *stop,
+    smlm_pc_counts_t *pc_counts, smlm_call_work_t *work)
 {
 	smlm_home_t home = {
 		.constants = {
@@ -675,12 +750,12 @@ interpret(smlm_strategy_t *strategy, smlm_process_t *process,
 			.code = smlm_code_bytes(process->code),
 			.slots = process->stack + process->base.raw,
 			.pc = process->pc.raw,
-			.left = quantum.raw,
 			.need = 0,
 		},
 	};
 	smlm_call_t call;
 	smlm_step_next_t next;
+	smlm_fuel_t left;
 
 #ifndef SMLM_COUNT_WORK
 	(void)pc_counts;
@@ -689,12 +764,15 @@ interpret(smlm_strategy_t *strategy, smlm_process_t *process,
 		leave_work(work, &home);
 		return (ended(process, quantum));
 	}
+	home.hot.window = smlm_fuel_window_open(&home.reserve, quantum, stop);
 	next = strategy(&home);
 	leave_work(work, &home);
+	left = smlm_fuel_window_left(home.hot.window, &home.reserve);
 
 	/*
-	 * Out of fuel, the PC names the pending step; after a YIELD, the
-	 * instruction after it; at an end, the instruction that ended it.
+	 * Out of fuel or stopped, the PC names the pending step; after a
+	 * YIELD, the instruction after it; at an end, the instruction that
+	 * ended it.
 	 */
 	process->pc = smlm_code_units(home.hot.pc);
 	process->base = smlm_words((uint32_t)(home.hot.slots - process->stack));
@@ -702,15 +780,20 @@ interpret(smlm_strategy_t *strategy, smlm_process_t *process,
 		call = (smlm_call_t){
 			.result = SMLM_ISA_RESULT_OUT_OF_FUEL,
 			.needed = smlm_fuel(home.hot.need),
-			.left = smlm_fuel(home.hot.left),
+			.left = left,
+		};
+	else if (next == SMLM_STEP_STOPPED)
+		call = (smlm_call_t){
+			.result = SMLM_ISA_RESULT_STOPPED,
+			.left = left,
 		};
 	else if (next == SMLM_STEP_YIELDED)
 		call = (smlm_call_t){
 			.result = SMLM_ISA_RESULT_YIELDED,
-			.left = smlm_fuel(home.hot.left),
+			.left = left,
 		};
 	else
-		call = ended(process, smlm_fuel(home.hot.left));
+		call = ended(process, left);
 	return (call);
 }
 

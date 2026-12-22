@@ -69,6 +69,7 @@
 #include "section_file.h"
 #include "smlm_isa.h"
 #include "units.h"
+#include "unstopped.h"
 
 #ifdef SMLM_EVERY_DISPATCH
 #define	TOOL	"bench_counter"
@@ -201,7 +202,7 @@ call(smlm_process_t *process, uint32_t quantum)
 	    starts_by_unit.units * sizeof(*starts_by_unit.counts));
 #endif
 	return (smlm_interpret_by(SMLM_DISPATCH_SWITCH, process,
-	    smlm_fuel(quantum), &work, &starts_by_unit));
+	    smlm_fuel(quantum), &smlm_unstopped, &work, &starts_by_unit));
 }
 
 static void
@@ -277,7 +278,7 @@ steps_init(size_t code_bytes)
 static smlm_call_t
 call(smlm_process_t *process, uint32_t quantum)
 {
-	return (smlm_interpret(process, smlm_fuel(quantum)));
+	return (smlm_interpret(process, smlm_fuel(quantum), &smlm_unstopped));
 }
 
 static void
@@ -343,6 +344,7 @@ run(const runner_lent_t *lent, size_t code_bytes)
 		case SMLM_ISA_RESULT_HALTED:
 			printf("halted %08lx", (unsigned long)got.value);
 			break;
+		case SMLM_ISA_RESULT_STOPPED:	/* no flag stops these calls */
 		default:
 			fprintf(stderr, TOOL ": the interpreter gave result "
 			    "%d\n", (int)got.result);

@@ -948,14 +948,17 @@ forbid fault_range_not_the_faults if opcode(mnemonic: "FAULT", low: lo), lo != 1
 forbid fault_range_not_the_faults if
   opcode(mnemonic: "FAULT", high: hi), c = count { fault() }, hi != c.
 
-# The four results of a call, each with whether the process is ready
-# afterwards.
+# The results of a call, each with whether the process is ready afterwards.
+# No schedule below gives :stopped: the run is a call in which no poll finds
+# the stop flag set, and a stop leaves the state of a quantum that ends at
+# the same fuel.
 relation result(name: symbol, ready: 0..1) lone per name.
 result(name: :out_of_fuel, ready: 1).
 result(name: :yielded,     ready: 1).
 result(name: :halted,      ready: 0).
 result(name: :faulted,     ready: 0).
 result(name: :returned,    ready: 0).
+result(name: :stopped,     ready: 1).
 
 # What a process is between calls: ready, or ended by a HALT, a fault or a
 # RET in the entry frame.

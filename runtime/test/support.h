@@ -73,7 +73,10 @@ bool	smlm_same_end(const smlm_call_t *a, const smlm_call_t *b);
 /* The same answer: the result, its payload and the fuel left. */
 bool	smlm_same_answer(const smlm_call_t *a, const smlm_call_t *b);
 
-/* The same fuel work: the charges of runs and the checks of single steps. */
+/*
+ * The same fuel work: the charges of runs, the checks of single steps and
+ * the count of polls.
+ */
 bool	smlm_same_work(const smlm_call_work_t *a, const smlm_call_work_t *b);
 
 /* The saved state of a process as the readers of interp.h give it. */
@@ -111,10 +114,92 @@ bool	smlm_same_state(const smlm_process_t *a, const uint32_t *slots_a,
     const smlm_process_t *b, const uint32_t *slots_b, uint32_t words);
 
 /*
+ * The polls of one call, which its reader of the stop flag records: how
+ * many, and what the call had spent at each, the first SMLM_POLLS_MAX of
+ * them.  When stops is set, the first poll at stop_from or more fuel finds
+ * the flag set.  at_poll, unless NULL, is told each poll while the process
+ * stands at it.
+ */
+typedef struct smlm_polls smlm_polls_t;
+
+#define	SMLM_POLLS_MAX	128
+
+struct smlm_polls {
+	uint32_t	  count;
+	uint32_t	  at[SMLM_POLLS_MAX];
+	bool		  stops;
+	uint32_t	  stop_from;
+	void		(*at_poll)(void *ctx);
+	void		 *ctx;
+};
+
+/* The reader of the stop flag that records in *polls. */
+smlm_stop_reader_t smlm_polls_reader(smlm_polls_t *polls);
+
+/* The same polls: as many, at the same fuel. */
+bool	smlm_same_polls(const smlm_polls_t *a, const smlm_polls_t *b);
+
+/*
+ * Whether the polls divide spent, the fuel of their call, into stretches of
+ * 1 to SMLM_ISA_POLL fuel, but for the last, which a call that a poll
+ * stopped leaves empty: no poll is missing, and none falls at the fuel of
+ * the one before or of the call's start.
+ */
+bool	smlm_polls_apart(const smlm_polls_t *polls, uint32_t spent);
+
+/*
+ * The fuel work one call must do in one mode, worked out from the steps that
+ * a reference runs over the fuel the call spent, each told to
+ * smlm_work_step() before it runs.  Code without
+ * advances (advances NULL) checks the fuel of every step by itself.  Code
+ * with them has a check point where a window begins and after each step of
+ * a paid run that is not plain: there the run is paid if its advance is
+ * kept, no collection is under way and the window holds it, and otherwise the
+ * rest of the window is on the per-step path, which checks every step by
+ * itself.  A step that the window does not hold and the call can pay is
+ * checked, draws, and is then paid like the first step of a call.  A call
+ * that ends out of fuel also checks the pending step, which does not fit, and
+ * one that is stopped ends at the poll of its draw.
+ */
+typedef struct smlm_work_model smlm_work_model_t;
+
+struct smlm_work_model {
+	const smlm_advance_t	*advances;
+	smlm_call_work_t	 work;
+	smlm_polls_t		 polls;
+	uint32_t		 quantum;
+	uint32_t		 window;	/* under per-step charging */
+	bool			 per_step;
+	bool			 at_check_point;
+};
+
+/*
+ * A step pending when a call has spent spent of its quantum, or the one
+ * at which the call ended: stopped by the poll of its draw when stopped is
+ * set, else out of fuel.  resumes is set for a step of a collection under way.
+ */
+typedef struct smlm_work_pending smlm_work_pending_t;
+
+struct smlm_work_pending {
+	uint32_t	pc;
+	uint32_t	op;
+	uint32_t	price;
+	uint32_t	spent;
+	bool		resumes;
+	bool		stopped;
+};
+
+/* The model of a call of quantum on code with the advances given. */
+smlm_work_model_t smlm_work_begin(const smlm_advance_t *advances,
+    uint32_t quantum);
+void	smlm_work_step(smlm_work_model_t *m, const smlm_work_pending_t *s);
+
+/*
  * What a call of the interpreter is for, which the watchdog names: the
  * test or input (NULL when the caller names none), the seed of a random
  * test (0 when none), the number of the call in its run, from 0, and the
- * mode of the process.
+ * mode of the process.  polls records the call's polls and may stop it, or
+ * is NULL for a call that nothing stops.
  */
 typedef struct smlm_watch smlm_watch_t;
 
@@ -123,6 +208,7 @@ struct smlm_watch {
 	uint64_t	 seed;
 	uint32_t	 call;
 	smlm_mode_t	 mode;
+	smlm_polls_t	*polls;
 };
 
 /*

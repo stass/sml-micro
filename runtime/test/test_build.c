@@ -25,6 +25,7 @@
 #include "smlm_isa.h"
 #include "unit.h"
 #include "units.h"
+#include "unstopped.h"
 
 /* The block: the heap, the scratch, their maps and the collector's memory. */
 #define	HEAP_AT		1
@@ -694,14 +695,15 @@ run_two_functions(smlm_unit_t *unit, uint32_t s, smlm_dispatch_t strategy,
 	process = start(unit, f, f->objects);
 	at = smlm_frontier(f->objects, spaces[s]);
 	call = smlm_interpret_by(strategy, process,
-	    smlm_fuel(stepped ? 0 : 1000), &work, NULL);
+	    smlm_fuel(stepped ? 0 : 1000), &smlm_unstopped, &work, NULL);
 	while (call.result == SMLM_ISA_RESULT_OUT_OF_FUEL) {
 		if (smlm_build_open(f->objects)) {
 			opened++;
 			SMLM_CHECK(unit, smlm_frontier(f->objects, spaces[s]) ==
 			    at && !smlm_resolve(f->objects, 4 * at, &any, &o));
 		}
-		call = smlm_interpret_by(strategy, process, call.needed, &work,
+		call = smlm_interpret_by(strategy, process, call.needed,
+		    &smlm_unstopped, &work,
 		    NULL);
 	}
 	model_append(model, &given, 5, 3);
@@ -744,7 +746,8 @@ expect_fault(smlm_unit_t *unit, fixture_t *f, smlm_dispatch_t strategy,
 
 	admit(unit, f, UINT32_MAX, false);
 	process = start(unit, f, memory ? f->objects : NULL);
-	call = smlm_interpret_by(strategy, process, smlm_fuel(1000), &work,
+	call = smlm_interpret_by(strategy, process, smlm_fuel(1000),
+	    &smlm_unstopped, &work,
 	    NULL);
 	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_FAULTED &&
 	    call.fault == want);
@@ -829,7 +832,7 @@ test_step_build_collects_live(smlm_unit_t *unit)
 			heap_word(unit, f, 0xDEADDEAD, &word);
 		process = start(unit, f, f->objects);
 		call = smlm_interpret_by(strategies[c / 2 % 3], process,
-		    smlm_fuel(100000), &work, NULL);
+		    smlm_fuel(100000), &smlm_unstopped, &work, NULL);
 		if (fits) {
 			SMLM_CHECK(unit, call.result ==
 			    SMLM_ISA_RESULT_HALTED && call.value == 0xCAFEF00D);
@@ -1018,7 +1021,8 @@ test_step_objects_under_build(smlm_unit_t *unit)
 		/* The array is a header, a count and one word of bytes. */
 		at = s == 0 ? HEAP_AT : SCRATCH_AT + 3;
 		call = smlm_interpret_by(strategies[c % 3],
-		    start(unit, f, f->objects), smlm_fuel(1000), &work, NULL);
+		    start(unit, f, f->objects), smlm_fuel(1000),
+		    &smlm_unstopped, &work, NULL);
 		SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED);
 		SMLM_CHECK(unit, f->stack[5] == 4 * at && f->stack[7] == 8 &&
 		    is_string(f, spaces[s], at, BYTES, model, 8));

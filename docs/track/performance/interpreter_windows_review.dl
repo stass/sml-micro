@@ -1,0 +1,12 @@
+item(id: :interpreter_windows_review, title: "What the review of the interpreter's windows leaves", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    The review of the interpreter's fuel windows found nothing critical or high. Left:
+    - A seeded build of the window (runtime/test/CMakeLists.txt, seed_case) passes when any check
+      of the named case fails, and test_polls_of_a_loop has one check, so its two seeds, a poll
+      left out and a draw made for a run, are told apart only by what the case prints.
+    - The fuzz target of admission checks that a call answers stopped exactly when one of its
+      polls found the flag, and not that the stopped call could still pay the pending step;
+      test_schedules checks that on its own programs only.
+    """).
+}

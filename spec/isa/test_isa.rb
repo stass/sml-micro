@@ -244,7 +244,7 @@ class TestIsa < Minitest::Test
                     unreachable],
                  m.rows(:fault).sort_by(&:number).map(&:name)
     assert_equal (1..10).to_a, m.rows(:fault).map(&:number).sort
-    assert_equal({ out_of_fuel: 1, yielded: 1, halted: 0, faulted: 0, returned: 0 },
+    assert_equal({ out_of_fuel: 1, yielded: 1, halted: 0, faulted: 0, returned: 0, stopped: 1 },
                  m.rows(:result).to_h { [_1.name, _1.ready] })
     assert_equal({ ready: 1, halted: 0, faulted: 0, returned: 0 }, m.rows(:status).to_h { [_1.name, _1.ready] })
   end

@@ -15,9 +15,11 @@
 #include <sys/time.h>
 #include <unistd.h>
 
+#include "admission.h"
 #include "defs.h"
 #include "interp.h"
 #include "support.h"
+#include "unstopped.h"
 
 /*
  * The watchdog's message, built in a buffer of its own: the handler may
@@ -33,6 +35,9 @@ struct message {
 static void	add_number(message_t *m, uint64_t n);
 static void	add_text(message_t *m, const char *s);
 static void	on_tick(int number);
+static bool	poll(void *ctx, smlm_fuel_t spent);
+static void	work_check_point(smlm_work_model_t *m,
+    const smlm_work_pending_t *s);
 static void	start_watchdog(void);
 
 const smlm_dispatch_t smlm_strategies[3] = {
@@ -114,6 +119,7 @@ smlm_same_answer(const smlm_call_t *a, const smlm_call_t *b)
 	case SMLM_ISA_RESULT_RETURNED:
 		return (a->words == b->words);
 	case SMLM_ISA_RESULT_YIELDED:
+	case SMLM_ISA_RESULT_STOPPED:
 		return (true);
 	}
 	return (false);
@@ -123,7 +129,107 @@ bool
 smlm_same_work(const smlm_call_work_t *a, const smlm_call_work_t *b)
 {
 	return (a->run_charges == b->run_charges &&
-	    a->step_checks == b->step_checks);
+	    a->step_checks == b->step_checks && a->polls == b->polls);
+}
+
+smlm_stop_reader_t
+smlm_polls_reader(smlm_polls_t *polls)
+{
+	return ((smlm_stop_reader_t){ .poll = poll, .ctx = polls });
+}
+
+static bool
+poll(void *ctx, smlm_fuel_t spent)
+{
+	smlm_polls_t *polls = ctx;
+
+	if (polls->count < SMLM_POLLS_MAX)
+		polls->at[polls->count] = spent.raw;
+	polls->count++;
+	if (polls->at_poll != NULL)
+		polls->at_poll(polls->ctx);
+	return (polls->stops && spent.raw >= polls->stop_from);
+}
+
+bool
+smlm_same_polls(const smlm_polls_t *a, const smlm_polls_t *b)
+{
+	uint32_t i;
+
+	for (i = 0; i < a->count && i < SMLM_POLLS_MAX; i++)
+		if (i >= b->count || a->at[i] != b->at[i])
+			return (false);
+	return (a->count == b->count);
+}
+
+bool
+smlm_polls_apart(const smlm_polls_t *polls, uint32_t spent)
+{
+	uint32_t before, i;
+
+	if (polls->count > SMLM_POLLS_MAX)
+		return (false);
+	before = 0;
+	for (i = 0; i < polls->count; i++) {
+		if (polls->at[i] <= before ||
+		    polls->at[i] - before > SMLM_ISA_POLL)
+			return (false);
+		before = polls->at[i];
+	}
+	return (spent >= before && spent - before <= SMLM_ISA_POLL);
+}
+
+smlm_work_model_t
+smlm_work_begin(const smlm_advance_t *advances, uint32_t quantum)
+{
+	return ((smlm_work_model_t){
+		.advances = advances,
+		.quantum = quantum,
+		.window = quantum < SMLM_ISA_POLL ? quantum : SMLM_ISA_POLL,
+		.per_step = advances == NULL,
+		.at_check_point = true,
+	});
+}
+
+/*
+ * A check point at the step s, or the per-step path for code without
+ * advances.  The window there equals the interpreter's, since each paid
+ * advance is the sum of its run's prices; inside a paid run the interpreter's
+ * is lower.
+ */
+static void
+work_check_point(smlm_work_model_t *m, const smlm_work_pending_t *s)
+{
+	m->per_step = m->advances == NULL || s->resumes ||
+	    m->advances[s->pc] == 0 ||
+	    m->advances[s->pc] > m->window;
+	if (!m->per_step)
+		m->work.run_charges++;
+}
+
+void
+smlm_work_step(smlm_work_model_t *m, const smlm_work_pending_t *s)
+{
+	uint32_t left = m->quantum - s->spent;
+
+	if (!m->per_step && m->at_check_point)
+		work_check_point(m, s);
+	if (m->per_step) {
+		m->work.step_checks++;
+		if (s->price > m->window && s->price <= left) {
+			m->work.polls++;
+			m->polls.at[m->polls.count++] = s->spent;
+			if (s->stopped)
+				return;
+			m->window = left < SMLM_ISA_POLL ? left : SMLM_ISA_POLL;
+			work_check_point(m, s);
+			if (m->per_step)
+				m->work.step_checks++;
+		}
+	}
+	if (s->price <= m->window)
+		m->window -= s->price;
+	m->at_check_point = !smlm_plain((smlm_isa_opcode_t)s->op);
 }
 
 bool
@@ -180,6 +286,8 @@ smlm_call_t
 smlm_watched_interpret(const smlm_watch_t *watch, smlm_process_t *process,
     smlm_fuel_t quantum, smlm_call_work_t *work, smlm_pc_counts_t *pc_counts)
 {
+	smlm_stop_reader_t stop = watch->polls != NULL ?
+	    smlm_polls_reader(watch->polls) : smlm_unstopped;
 	smlm_call_t got;
 
 	if (!watchdog_started)
@@ -187,8 +295,8 @@ smlm_watched_interpret(const smlm_watch_t *watch, smlm_process_t *process,
 	watching = *watch;
 	begun = 1;
 	calling = 1;
-	got = smlm_interpret_by(watch->mode.strategy, process, quantum, work,
-	    pc_counts);
+	got = smlm_interpret_by(watch->mode.strategy, process, quantum, &stop,
+	    work, pc_counts);
 	calling = 0;
 	return (got);
 }

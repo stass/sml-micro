@@ -40,6 +40,7 @@
 #include "alif_hp_port.h"
 #include "measure.h"
 #include "test_support.h"
+#include "unstopped.h"
 #if defined(SMLM_ALIF_HP_CASE_dispatch)
 #include "measure_loop.h"
 #elif defined(SMLM_ALIF_HP_CASE_programs)
@@ -427,7 +428,7 @@ measure_events(const char *name, const uint8_t code[], bool by_block)
 
 			events_start(events[e].event);
 			call = smlm_interpret(process,
-			    smlm_fuel(SMLM_MEASURE_LOOP_FUEL));
+			    smlm_fuel(SMLM_MEASURE_LOOP_FUEL), &smlm_unstopped);
 			smlm_measure_sample(&figure, events_stop());
 			smlm_measure_loop_check(call);
 		}

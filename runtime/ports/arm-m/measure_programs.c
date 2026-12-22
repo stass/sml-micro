@@ -23,6 +23,7 @@
 #include "object_block.h"
 #include "smlm_isa.h"
 #include "units.h"
+#include "unstopped.h"
 #include "verifier.h"
 
 enum {
@@ -119,7 +120,8 @@ run(smlm_process_t *process, uint32_t quantum)
 	uint32_t given = quantum;
 
 	for (;;) {
-		smlm_call_t got = smlm_interpret(process, smlm_fuel(given));
+		smlm_call_t got = smlm_interpret(process, smlm_fuel(given),
+		    &smlm_unstopped);
 
 		if (got.result != SMLM_ISA_RESULT_OUT_OF_FUEL &&
 		    got.result != SMLM_ISA_RESULT_YIELDED)

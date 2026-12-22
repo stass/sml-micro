@@ -86,7 +86,8 @@ add_test(NAME shared_words_lock_free_refuse_port COMMAND ${CMAKE_COMMAND}
 # as a const member, and the hot state reaches them through a const pointer
 # to const and holds the code as a const member.  One seed for each
 # qualifier, each failing on that qualifier; the interpreter's own reads
-# are the uses that compile.
+# are the uses that compile.  window_debited_outside takes fuel from the
+# window beside the operation of fuel_window.h that pays.
 foreach(seed_expect IN ITEMS "code_declared|incomplete type"
     "frontier_moved|incomplete definition of type"
     "process_declared|incomplete type"
@@ -96,6 +97,7 @@ foreach(seed_expect IN ITEMS "code_declared|incomplete type"
     "step_writes_call_constants|with const-qualified type"
     "step_rebinds_call_constants|member 'call' with const-qualified type"
     "step_writes_code|member 'code' with const-qualified type"
+    "window_debited_outside|invalid operands to binary expression"
     "strategy_writes_call_constants|member 'constants' with const-qualified type"
     "objects_outside_access|object memory's own header"
     "shapes_outside_owners|admission's and the object memory's own header")
@@ -1015,6 +1017,82 @@ foreach(seed_case IN ITEMS "width|test_round_trip" "offset|test_round_trip"
 	endif()
 endforeach()
 
+# The seeded faults of the window that a call spends its fuel through
+# (src/fuel_window.h) and of its use (src/steps.h): a test over a runtime
+# archive with every dispatch strategy, compiled with one fault, which passes
+# only if the named case fails.  A window filled without a poll lets more than
+# POLL be spent between two; a poll made for a step that the call cannot pay
+# falls where its caller's next one does; a draw that drops what the window
+# had left loses fuel, and one that pays the step pays it twice; a stop
+# answered after the payment has fuel paid ahead; a draw for a run that does
+# not fit falls at another fuel with block charging than without; a fault that
+# keeps what its run holds returns too little; a per-step path that returns to
+# a check point inside its window pays a run there, after the collection that
+# sent it there; and a draw that begins no check point pays no run after the
+# first window.
+foreach(seed_case IN ITEMS
+    "fuel_window|no_poll|test_schedules|test_polls_of_a_loop"
+    "fuel_window|poll_too_dear|test_schedules|test_no_poll_for_a_step_too_dear"
+    "fuel_window|drop_rest|test_schedules|test_no_poll_for_a_step_too_dear"
+    "fuel_window|draw_pays|test_schedules|test_run_longer_than_a_window"
+    "fuel_window|stop_paid|test_schedules|test_stop_at_every_fuel"
+    "steps|draw_for_run|test_schedules|test_polls_of_a_loop"
+    "steps|no_give_back|test_schedules|test_run_longer_than_a_window"
+    "steps|draw_no_check_point|test_schedules|test_per_step_to_the_window_end"
+    "steps|check_point_in_window|test_object|test_step_windows_in_operations")
+	string(REPLACE "|" ";" seed_case "${seed_case}")
+	list(GET seed_case 0 module)
+	list(GET seed_case 1 seed)
+	list(GET seed_case 2 test)
+	list(GET seed_case 3 case)
+	string(TOUPPER "${module}_seed_${seed}" seed_macro)
+	set(archive smlmicro_seed_${seed})
+	set(name ${test}_seed_${seed})
+	smlm_runtime_archive(${archive} ${SMLM_DISPATCH_DEFINITION}
+	    SMLM_EVERY_DISPATCH SMLM_${seed_macro})
+	add_executable(${name} ${test}.c support.c modes.c)
+	if(test STREQUAL test_object)
+		target_sources(${name} PRIVATE shadow.c)
+	endif()
+	target_compile_definitions(${name} PRIVATE SMLM_EVERY_DISPATCH)
+	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
+	target_link_libraries(${name} PRIVATE smlm_unit smlm_tables
+	    smlm_vectors ${archive})
+	add_test(NAME ${name} COMMAND ${name} ${case})
+	set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION
+	    "FAIL ${case}: .*${test}\\.c:[0-9]+")
+	if(SMLM_SANITIZE)
+		target_compile_definitions(${name} PRIVATE SMLM_SANITIZED)
+		set_tests_properties(${name} PROPERTIES
+		    ENVIRONMENT "${sanitizer_env}")
+	endif()
+endforeach()
+
+# The engine over a double of its worker: test_run's cases again, and one
+# that needs a worker which its own poll stops, with the engine's source
+# compiled to call the double that test_run.c defines in place of the
+# interpreter.  The engine here comes from the object, so the archive's is
+# not linked.
+add_library(engine_over_double OBJECT ${PROJECT_SOURCE_DIR}/src/engine.c)
+target_include_directories(engine_over_double PRIVATE
+    ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/include)
+target_compile_definitions(engine_over_double PRIVATE
+    smlm_interpret=smlm_worker_double)
+target_link_libraries(engine_over_double PRIVATE smlm_tables)
+target_compile_options(engine_over_double PRIVATE ${SMLM_FREESTANDING})
+add_executable(test_run_worker_double test_run.c
+    $<TARGET_OBJECTS:engine_over_double>)
+target_compile_definitions(test_run_worker_double PRIVATE SMLM_WORKER_DOUBLE)
+target_include_directories(test_run_worker_double PRIVATE
+    ${PROJECT_SOURCE_DIR}/src)
+target_link_libraries(test_run_worker_double PRIVATE smlm_unit smlm_tables
+    smlm_vectors smlm_container_samples smlm_trace_readers smlmicro)
+add_test(NAME test_run_worker_double COMMAND test_run_worker_double)
+if(SMLM_SANITIZE)
+	set_tests_properties(test_run_worker_double PROPERTIES
+	    ENVIRONMENT "${sanitizer_env}")
+endif()
+
 # The seeded faults of the engine's trace (src/engine.c): test_run's
 # test_trace_records over a runtime archive compiled with one fault, which
 # passes only if that case fails on a check of test_run.c: a kind of
@@ -1135,6 +1213,38 @@ add_test(NAME trace_record_chokepoint_seed_refused COMMAND ${SMLM_RUBY}
 set_tests_properties(trace_record_chokepoint_seed_refused PROPERTIES
     PASS_REGULAR_EXPRESSION
     "src/builds_record.c: names smlm_trace_build_")
+
+# Only the window's module changes the window of a call and the reserve
+# behind it and polls inside a call, and only the engine names its stop flag,
+# loading it at one place: each check refuses the source of its seed tree
+# that breaks the rule, a debit written beside the module and a second load
+# in the reader.
+add_test(NAME window_chokepoint COMMAND ${SMLM_RUBY}
+    ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_check.rb window ${smlm_root}
+    runtime/src/fuel_window.h runtime/test)
+add_test(NAME window_chokepoint_seed_refused COMMAND ${SMLM_RUBY}
+    ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_check.rb window
+    ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_seeds window/window.h)
+set_tests_properties(window_chokepoint_seed_refused PROPERTIES
+    PASS_REGULAR_EXPRESSION
+    "window/debits_window.c: names window_only.*window/fills_window.c: names")
+add_test(NAME window_open_chokepoint COMMAND ${SMLM_RUBY}
+    ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_check.rb window_open ${smlm_root}
+    runtime/src/fuel_window.h,runtime/src/interp.c runtime/test)
+add_test(NAME window_open_chokepoint_seed_refused COMMAND ${SMLM_RUBY}
+    ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_check.rb window_open
+    ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_seeds window/window.h)
+set_tests_properties(window_open_chokepoint_seed_refused PROPERTIES
+    PASS_REGULAR_EXPRESSION
+    "window/opens_window.c: names smlm_fuel_window_open")
+add_test(NAME stop_flag_chokepoint COMMAND ${SMLM_RUBY}
+    ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_check.rb stop_flag ${smlm_root}
+    runtime/src/engine.c runtime/test)
+add_test(NAME stop_flag_chokepoint_seed_refused COMMAND ${SMLM_RUBY}
+    ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_check.rb stop_flag
+    ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_seeds stop_flag/engine.c)
+set_tests_properties(stop_flag_chokepoint_seed_refused PROPERTIES
+    PASS_REGULAR_EXPRESSION "stop_flag/engine.c: may .* 3 times, not 4")
 
 # Only the object memory and the interpreter open object_access.h, where
 # the object memory's type is complete, and steps.h: the check refuses any

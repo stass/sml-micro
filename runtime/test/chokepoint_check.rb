@@ -45,6 +45,17 @@
 # what startup put there.  Reading it, and selecting a region to read, are
 # free.
 #
+# window: only the window's module (runtime/src/fuel_window.h) names the members
+# of the window and of the reserve behind it, and calls the reader of the
+# stop flag that a call of the interpreter was lent: fuel leaves a call only
+# through the module's one operation that pays, and the window is filled
+# only behind a poll.  window_open: only the interpreter (interp.c), where a
+# call begins, opens one with a whole quantum.
+#
+# stop_flag: only the engine (runtime/src/engine.c) names its stop flag, and
+# three times: the store of a request, the one load of its reader, which each
+# poll makes once, and the exchange with which a run consumes a request.
+#
 # What the check sees is names: a source that reads a field at a literal
 # offset, includes a source that defines the macro (#include "object.c"), or
 # defines it through a variable or a shell or Ruby harness passes it, and
@@ -58,9 +69,12 @@
 # files under each EXEMPT directory. Paths are relative to ROOT. Each ALLOWED source must
 # exist, so a renamed one fails the check instead of emptying it. Exit 0
 # when no other file matches; exit 1 listing each file and the first match
-# otherwise.
+# otherwise.  A rule that states how many times the ALLOWED sources match
+# fails too when they match more or fewer times.
 module ChokepointCheck
-  Rule = Data.define(:files, :pattern, :verb, :guards)
+  Rule = Data.define(:files, :pattern, :verb, :guards, :times) do
+    def initialize(times: nil, **) = super
+  end
 
   # The files that can open a private header: sources and build files.
   OPENING_FILES = "**/{*.c,*.h,*.inc,*.def,CMakeLists.txt,*.cmake,Makefile}"
@@ -112,6 +126,27 @@ module ChokepointCheck
       pattern: defining("ADMISSION"),
       verb: "defines",
       guards: "open shape_table.h for admission"
+    ),
+    "window" => Rule.new(
+      files: "**/*.{c,h,inc,def}",
+      pattern: /\b(?<name>window_only|reserve_only|smlm_fuel_window_fill|
+                stop(?:->|\.)poll(?=[ \t]*\())/x,
+      verb: "names",
+      guards: "change the window and the reserve and poll in a call"
+    ),
+    "window_open" => Rule.new(
+      files: "**/*.{c,h,inc,def}",
+      pattern: /\b(?<name>smlm_fuel_window_open)\(/,
+      verb: "names",
+      guards: "open the window of a call",
+      times: 2
+    ),
+    "stop_flag" => Rule.new(
+      files: "**/*.{c,h,inc,def}",
+      pattern: /(?:->|\.)[ \t]*(?<name>stop_flag)\b/,
+      verb: "names",
+      guards: "name the stop flag",
+      times: 3
     )
   }.freeze
 
@@ -123,6 +158,19 @@ module ChokepointCheck
          found = File.read(File.join(root, path)).match(rule.pattern)
          "#{path}: #{rule.verb} #{found[:name]}" if found
        end
+  end
+
+  # What the allowed sources break of the count that the rule states.
+  def self.miscounts(rule, root, allowed)
+    return [] if rule.times.nil?
+
+    found = allowed.sum do |path|
+      File.read(File.join(root, path)).scan(rule.pattern).size
+    end
+    return [] if found == rule.times
+
+    ["#{allowed.join(' and ')}: may #{rule.guards} #{rule.times} times, " \
+     "not #{found}"]
   end
 
   def self.main(argv)
@@ -143,7 +191,9 @@ module ChokepointCheck
     found.each do
       warn "only #{allowed.join(' and ')} may #{rule.guards}; #{_1}"
     end
-    found.empty? ? 0 : 1
+    miscounts = miscounts(rule, root, allowed)
+    miscounts.each { warn _1 }
+    found.empty? && miscounts.empty? ? 0 : 1
   end
 end
 

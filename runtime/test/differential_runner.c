@@ -355,6 +355,8 @@ run(const lent_t *lent, smlm_function_id_t entry, size_t schedule,
 			continue;
 		case SMLM_ISA_RESULT_YIELDED:
 			continue;
+		case SMLM_ISA_RESULT_STOPPED:	/* no flag stops these calls */
+			break;
 		case SMLM_ISA_RESULT_RETURNED:
 			*end = (end_t){ ENDING_RETURNED, got.words, spent,
 			    window };

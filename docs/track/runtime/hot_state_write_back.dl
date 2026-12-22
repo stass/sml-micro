@@ -12,6 +12,13 @@ item(id: :hot_state_write_back, title: "A write-back of the interpreter's hot st
     runtime/src/steps.h, a spill that writes the PC and the fuel back, and helpers that can call
     out taking a value only the spill produces, so a step cannot reach them without it; land it
     with the first such step. Review of M1.7 (finding M3).
+
+    A draw calls the reader of the stop flag, and through the engine's reader the port's poll,
+    from inside a call of the interpreter (draw() in runtime/src/steps.h). It stands at a step
+    boundary with nothing paid ahead, and the reader reads nothing of the process, so nothing
+    is written back there. Design 9 and 11 ask a trace build to write the hot state back
+    before each call of the port's poll. No call of the engine draws until plan row M2.12,
+    which decides how a build says that it needs it and adds the write-back with the draws.
     """).
   idea(name: :helpers_take_values, claim: "Out-of-line helpers that take the hot-state values they need, never &r, keep the frame base, cursor and code base in registers across the call sites of the object family, and the write-back happens only before a helper that reads the PC; loads of hot-state members per dispatch in the M55 -O2 disassembly of a field-store step and a CALL step, before and after the object family lands, settle it", verdict: :untested, evidence: "").
 }
