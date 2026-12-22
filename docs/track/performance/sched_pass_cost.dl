@@ -6,5 +6,14 @@ item(id: :sched_pass_cost, title: "The scheduler's cost per pass and per hand-ou
     on every step of the worked examples, but no figure says what a pass costs in cycles.
     Searching for a ready worker scans the ready bits from the app's cursor, and dispatch
     scans the ring of apps: both grow with the number of slots and apps.
+    Read from sched.c: the loop decides again from the saved state at every step, so the end
+    of a turn that starts a round takes five steps (END, POLL, ROUND, DISPATCH, HAND_OUT),
+    asks the mandatory queue five times and makes the selection three times (decide,
+    select_dispatch), and a hand-out in the middle of a turn takes two. Plan row M2.14 makes
+    each decision of a pass once (design 11, "A pass is straight").
     """).
+  idea(name: :turn_end_one_pass, claim: "With each decision of a pass made once, the end of a turn with the next call costs under 600 cycles on the Alif DevKit's HP core with one app and one process ready, against about 1800 for five steps of the loop with three selections; the engine rows of plan row A1.5c before and after M2.14 settle it",
+       verdict: :untested, evidence: "").
+  idea(name: :interpreter_entry_lean, claim: "With a turn one call, the interpreter's exit and entry, about 175 cycles on the Alif DevKit's HP core, are paid once a turn; reading the three fields of the admitted code without calls takes 10 to 20 cycles off them (records:measurements/2026-12-22-alif-fuel-and-poll.md@1d1c420, option D, an estimate); the same rows before and after settle it",
+       verdict: :untested, evidence: "").
 }
